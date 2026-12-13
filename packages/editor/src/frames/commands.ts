@@ -62,6 +62,11 @@ export interface FrameCommands {
    * has one (SR-8: Replace <screen>), else on a new page; `new` is always a new screen at its own route.
    */
   makeReal?: (id: string, to?: "draft" | "route" | "new") => void;
+  /**
+   * #1932 (PF-Explore › P0-7): Make it real on a drawn top-level draft frame in a repo project: its page and route as one
+   * session step, and a live screen where the frame is. Resolves to that step, or null when refused (the host says why).
+   */
+  makeDrawnReal?: (frame: { id: string; name: string; x: number; y: number; w: number; h: number }) => Promise<{ step: number } | null>;
   /** SR-6: the route a new screen (a draft frame) gets on Make it real, as the designer typed it in its header. */
   proposeRoute?: (id: string, route: string) => void;
   /** #838: pick this take of a screen draft (the frame's id is the take's). Never removes the others. */

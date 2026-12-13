@@ -68,6 +68,7 @@ import { isTextField } from "./keys.js";
 import { PeerCursors } from "./PeerCursors.js";
 import { CanvasDraw, refOf } from "./scene/CanvasDraw.js";
 import { addDraftAt, draftBeside, draftSize, pasteTextAt, registerDraftAdder, topLevelBoxes } from "./scene/canvasMenu.js";
+import { bindMadeRealUndo, drawnTopFrame, makeDrawnFrameReal } from "./scene/drawnReal.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
 import { layersIn } from "./scene/draw.js";
@@ -287,11 +288,29 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       return layer;
     });
   }, [editable, view, docApi, motion, safe]);
+  // Make it real on a drawn draft frame in a repo project (#1932, PF-Explore › P0-7): the picked top-level frame, else
+  // the one the menu opened on, becomes a new screen; one ⌘Z (the drawing's undo) takes the page back with the frame.
+  const makeDrawnReal = frameCommands.makeDrawnReal;
+  const drawnToReal = useCallback(() => {
+    if (!editable || !makeDrawnReal) return null;
+    const v = view.getState();
+    const frame = drawnTopFrame(
+      readScene(canvasScene().doc),
+      v.drawSelection.map((r) => r.id),
+      pointer.current,
+    );
+    return frame ? () => void makeDrawnFrameReal(frame, makeDrawnReal) : null;
+  }, [editable, makeDrawnReal, view]);
+  const revertSteps = commands.revertSteps;
+  useEffect(() => (revertSteps ? bindMadeRealUndo((step) => void revertSteps([step], { quiet: true }).catch(() => undefined)) : undefined), [revertSteps]);
   useEffect(
     () =>
-      registerMenu(
-        "canvas",
-        emptyCanvasItems({
+      registerMenu("canvas", () => [
+        ...(() => {
+          const run = drawnToReal();
+          return run ? [{ id: "makeReal", label: "Make it real", run }] : [];
+        })(),
+        ...emptyCanvasItems({
           ...drawVerbs,
           addNote: placeNote,
           arrange,
@@ -301,8 +320,8 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
           showHidden: () => view.getState().showHiddenConnectors(),
           fitAll: personFit,
         }),
-      ),
-    [arrange, rearrange, personFit, placeNote, view, docApi, drawVerbs],
+      ]),
+    [arrange, rearrange, personFit, placeNote, view, docApi, drawVerbs, drawnToReal],
   );
   // /arrange in the composer (FR-15) does what the canvas menu's Arrange by flow does.
   useEffect(() => (arrange ? registerCommand({ name: "arrange", description: "the screens by flow, left to right", run: arrange }) : undefined), [arrange]);

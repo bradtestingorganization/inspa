@@ -717,7 +717,10 @@ export function draftCommands(
   api?: InspaApi,
   prev?: FrameCommands,
   place?: MadeRealPlace,
-): Pick<FrameCommands, "pickTake" | "pickExplore" | "bringBack" | "makeReal" | "proposeRoute" | "blank" | "remove" | "makeSketch" | "throwAwaySet"> {
+): Pick<
+  FrameCommands,
+  "pickTake" | "pickExplore" | "bringBack" | "makeReal" | "makeDrawnReal" | "proposeRoute" | "blank" | "remove" | "makeSketch" | "throwAwaySet"
+> {
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
@@ -794,6 +797,8 @@ export function draftCommands(
       };
       void makeExploreDraftReal(id.slice("explore:".length), refresh, to, land);
     },
+    // #1932: a drawn draft frame becomes a new screen on the repo's components and tokens, where the frame is.
+    makeDrawnReal: (frame) => makeDrawnFrameReal(api, facts, place, refresh, frame),
     proposeRoute: (id, route) => {
       const was = facts.getState().frames[id];
       if (was?.kind !== "draft" || was.take) return;
@@ -898,6 +903,39 @@ export async function makeDraftReal(
   toast(made.message);
   refresh();
   return made;
+}
+
+/**
+ * #1932 (PF-Explore › P0-7): Make it real on a drawn top-level draft frame. The daemon makes the frame's scene real on
+ * the repo's components and tokens as the page, with its route, one step (`POST /api/drafts/make-page` with `frame`);
+ * a live screen for the route goes where the frame is. The swap is remembered with the step (#1517), so an Undo of
+ * that step takes the live screen away again; the editor takes the drawn frame away and back with it. Resolves to the
+ * step, or null when refused (toasted in the daemon's own words).
+ */
+export async function makeDrawnFrameReal(
+  api: InspaApi | undefined,
+  facts: FramesStore,
+  place: MadeRealPlace | undefined,
+  refresh: () => void,
+  frame: { id: string; name: string; x: number; y: number; w: number; h: number },
+  make: typeof makeScreenPage = makeScreenPage,
+): Promise<{ step: number } | null> {
+  const name = newScreenName(frame.name);
+  const made = await make({ name, frame: frame.id });
+  if (!made.ok) {
+    toast(made.error);
+    return null;
+  }
+  const step = (made as { step?: unknown }).step;
+  const at = { id: `drawn:${frame.id}`, name, x: frame.x, y: frame.y, w: frame.w, h: frame.h } as Frame;
+  if (place && api?.getWorkspace && api.saveWorkspace) {
+    const placed = await placeMadeReal(api, facts, place, made.route, at);
+    if (placed && typeof step === "number")
+      madeReal.set(placed.screen.id, { step, file: made.file, route: made.route, screen: placed.screen, draftId: at.id, draft: null, live: true });
+  }
+  toast(made.message);
+  refresh();
+  return typeof step === "number" ? { step } : null;
 }
 
 /** Saves a screen for a made-real explore draft at its frame's place, and draws it at once (the doc and its facts). */

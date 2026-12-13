@@ -42,6 +42,12 @@ let shared: CanvasScene | null = null;
 /** The editor window's scene, made on first use. */
 export const canvasScene = (): CanvasScene => (shared ??= createCanvasScene());
 
+/** Saves the bound scene now instead of a moment later (#1932: Make it real reads the stored drawing). */
+let flushNow: (() => Promise<void>) | null = null;
+
+/** Saves the canvas scene's pending change now, when it is bound to a host that keeps it; resolves once saved. */
+export const flushSceneSave = (): Promise<void> => (flushNow ? flushNow() : Promise.resolve());
+
 /**
  * Loads the stored scene into `scene` (once, before the first save, so an empty doc never overwrites it) and saves each
  * change a moment after it. Returns the unbind.
@@ -81,6 +87,12 @@ export function bindSceneStorage(scene: CanvasScene, storage: SceneStorage): () 
     timer = setTimeout(() => put(saveScene(doc)), SAVE_AFTER_MS);
   };
   doc.on("update", onUpdate);
+  const flush = async () => {
+    if (!ready || !storage.save) return;
+    clearTimeout(timer);
+    await storage.save(saveScene(doc));
+  };
+  if (scene === shared) flushNow = flush;
   const fromLocal = (): unknown | null => {
     try {
       const text = local()?.getItem(KEY);
@@ -119,5 +131,6 @@ export function bindSceneStorage(scene: CanvasScene, storage: SceneStorage): () 
     live = false;
     clearTimeout(timer);
     doc.off("update", onUpdate);
+    if (flushNow === flush) flushNow = null;
   };
 }
