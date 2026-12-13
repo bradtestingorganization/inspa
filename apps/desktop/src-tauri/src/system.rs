@@ -45,10 +45,13 @@ const fn k(menu: &'static str, item: &'static str, key: Option<&'static str>) ->
 
 /// Every item of the shell's native menu on macOS and the key it binds: Tauri's default menu (tauri 2.12.5
 /// `Menu::default`, with muda 0.20.0's `PredefinedMenuItemType::accelerator` for macOS) plus updater.rs's "Check for
-/// Updates…" (no key). The test below pins those crate versions: a bump means doing this audit again.
+/// Updates…" and lib.rs's "Install / Remove the inspa command" (#1670), none with a key, after a separator (which has
+/// none either). The test below pins those crate versions: a bump means doing this audit again.
 pub const MACOS_MENU: &[MenuKey] = &[
     k("Inspa", "About Inspa", None),
     k("Inspa", "Check for Updates…", None),
+    k("Inspa", "Install the inspa command", None),
+    k("Inspa", "Remove the inspa command", None),
     k("Inspa", "Services", None),
     k("Inspa", "Hide Inspa", Some("Cmd+H")),
     k("Inspa", "Hide Others", Some("Alt+Cmd+H")),
@@ -221,18 +224,27 @@ mod tests {
         assert!(lock.contains("name = \"muda\"\nversion = \"0.20.0\"\n"), "muda moved: re-read PredefinedMenuItemType::accelerator and update MACOS_MENU");
     }
 
-    /// The shell's own menu code adds only "Check for Updates…", with no key, to the default menu. A new item, or a key
-    /// on one, has to come through MACOS_MENU.
+    /// The shell's own menu code adds only keyless items to the default menu: "Check for Updates…" (updater.rs) and
+    /// "Install / Remove the inspa command" after a separator (lib.rs, #1670). A new item, or a key on one, has to come
+    /// through MACOS_MENU.
     #[test]
     fn the_shell_adds_no_menu_key_of_its_own() {
         for (name, src) in [("lib.rs", include_str!("lib.rs")), ("updater.rs", include_str!("updater.rs"))] {
-            assert!(!src.contains("PredefinedMenuItem::"), "{name} adds a predefined menu item: list it in MACOS_MENU");
+            // A separator binds no key; any other predefined item (Copy, Quit, ...) would.
+            for (at, _) in src.match_indices("PredefinedMenuItem::") {
+                assert!(src[at..].starts_with("PredefinedMenuItem::separator("), "{name} adds a predefined menu item: list it in MACOS_MENU");
+            }
             assert!(!src.contains(".accelerator("), "{name} sets a menu key: list it in MACOS_MENU");
             for line in src.lines().filter(|l| l.contains("MenuItem::with_id(") || l.contains("MenuItem::new(")) {
                 assert!(line.contains("None::<&str>"), "{name} adds a menu item with a key: list it in MACOS_MENU\n{line}");
+                let label = line.split('"').nth(1).unwrap_or_else(|| panic!("{name}: a menu item's label is a literal\n{line}"));
+                assert!(MACOS_MENU.iter().any(|m| m.item == label && m.key.is_none()), "{name} adds \"{label}\": list it in MACOS_MENU");
             }
         }
         assert_eq!(include_str!("updater.rs").matches("MenuItem::with_id(").count(), 1);
-        assert!(MACOS_MENU.iter().any(|m| m.item == "Check for Updates…" && m.key.is_none()));
+        assert_eq!(include_str!("lib.rs").matches("MenuItem::with_id(").count(), 2);
+        for item in ["Check for Updates…", "Install the inspa command", "Remove the inspa command"] {
+            assert!(MACOS_MENU.iter().any(|m| m.item == item && m.key.is_none()), "{item}");
+        }
     }
 }

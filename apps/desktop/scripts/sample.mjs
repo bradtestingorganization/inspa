@@ -99,6 +99,23 @@ export function freePort() {
 }
 
 /**
+ * Why a setup run failed, never empty: its own error line, else how it ended (exit status, signal, spawn error) and
+ * the tail of whatever it printed. A run that printed nothing says so (#1812: macOS gave an empty reason).
+ */
+export function setupFailure(r, last) {
+  if (last?.error) return last.error;
+  const how = [
+    r.error ? r.error.message : null,
+    `exit status ${r.status ?? "none"}`,
+    r.signal ? `signal ${r.signal}` : null,
+    last ? `last step ${JSON.stringify(last.step)}, no "done"` : `no "done" step`,
+  ].filter(Boolean);
+  const tail = (s) => (s ?? "").trim().split("\n").slice(-5).join(" | ");
+  const out = [r.stderr && `stderr: ${tail(r.stderr)}`, r.stdout && `stdout: ${tail(r.stdout)}`].filter(Boolean);
+  return `${how.join(", ")}; ${out.length ? out.join("; ") : "it printed nothing"}`;
+}
+
+/**
  * Sets the sample up from `sampleDir` (a resources/sample) into `to` with `node`, then starts it as the launcher
  * would, with only `env` (no Node on PATH but the given one), and fetches its page and its /api/invoices. The
  * check of AC2 (#1396): bundle-runtime runs it on the runtime layout outside the repo, the unit test on this repo's.
@@ -113,7 +130,7 @@ export async function setUpAndFetch({ node, sampleDir, to, env, modules, preferO
     .filter(Boolean)
     .map((l) => JSON.parse(l));
   const last = lines.at(-1);
-  if (r.status !== 0 || last?.step !== "done") throw new Error(`sample setup failed: ${last?.error ?? r.error?.message ?? r.stderr}`);
+  if (r.status !== 0 || last?.step !== "done") throw new Error(`sample setup failed: ${setupFailure(r, last)}`);
   const port = await freePort();
   const started = Date.now();
   const child = spawn(node, [join(to, "node_modules", "vite", "bin", "vite.js"), "--port", String(port), "--strictPort", "--host", "127.0.0.1"], {
