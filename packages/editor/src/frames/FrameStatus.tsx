@@ -32,7 +32,8 @@ export function useFrameStatusClass(id: string): string {
   const build = useBuildFact();
   if (!build.ok) return "v-frame--dim";
   if (facts?.status.kind === "snapshot") return "v-frame--snap";
-  return facts?.pick?.rejected ? "ed-frame--rejected" : "";
+  if (facts?.pick?.rejected) return "ed-frame--rejected";
+  return facts?.dimmed ? "ed-frame--dimmed" : "";
 }
 
 /** Whether the frame shows its last picture instead of the live app (the app stopped or the relay is lost). */

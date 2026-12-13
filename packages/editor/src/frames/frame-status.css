@@ -10,6 +10,8 @@
 
 /* RN-8, FR-9: an option that lost a pick is drawn at 60%, as a snapshot is; its header and Rejected chip stay full. */
 .ed-frame.ed-frame--rejected { opacity: 0.6; }
+/* #1935: Drafts only. Real screens step back so the drafts read first; still there, still clickable. */
+.ed-frame.ed-frame--dimmed { opacity: 0.4; }
 
 /* Opacity only, 120 ms linear, so going to or from Snapshot or Build broken crossfades; at once with reduced motion. */
 @media (prefers-reduced-motion: no-preference) {

@@ -134,3 +134,32 @@ describe("a take explored from a screen pinned to a state (DX-11, #1539)", () =>
     expect(exploreDraftFrame(explore(), { showDrafts: false }).name).toBe("Stat-first, two cards");
   });
 });
+
+describe("the Explore badge names the set and the take (#1935, FR-19)", () => {
+  const take = (letter: string) =>
+    explore({ id: `invoices-x3-${letter.toLowerCase()}`, parent: { route: "/invoices" }, intent: { asked: `Make it calmer (take ${letter})`, references: [] } });
+
+  it("reads the screen's name and the take's letter for each take of a ×3 set", () => {
+    expect(["A", "B", "C"].map((l) => exploreDraftFrame(take(l), { showDrafts: false }).badge)).toEqual([
+      { set: "Invoices", take: "A", label: "Invoices · A" },
+      { set: "Invoices", take: "B", label: "Invoices · B" },
+      { set: "Invoices", take: "C", label: "Invoices · C" },
+    ]);
+  });
+
+  it("falls back to the ask, without its take marker, when the set has no screen", () => {
+    const b = explore({ id: "pricing-b", intent: { asked: "Pricing (take B)", references: [] } });
+    expect(exploreDraftFrame(b, { showDrafts: false }).badge).toEqual({ set: "Pricing", take: "B", label: "Pricing · B" });
+  });
+
+  it("names a single draft by its set alone, with no letter", () => {
+    expect(exploreDraftFrame(explore(), { showDrafts: false }).badge).toEqual({ set: "Stat-first, two cards", label: "Stat-first, two cards" });
+  });
+
+  it("never names inspa's own harness route as a set, and carries no git words", () => {
+    const onDraft = explore({ id: "card-a", parent: { route: "/__inspa/proto/card" }, intent: { asked: "Card (take A)", references: [] } });
+    const badge = exploreDraftFrame(onDraft, { showDrafts: false }).badge!;
+    expect(badge.label).toBe("Card · A");
+    expect(gitWordsIn(badge.label)).toEqual([]);
+  });
+});

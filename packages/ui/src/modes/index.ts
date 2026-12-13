@@ -8,6 +8,7 @@ export {
   REJECTED_LABEL,
   REJECTED_OPACITY,
   draftFrames,
+  exploreBadge,
   exploreDraftFrame,
   harnessSrc,
   metricWords,
@@ -15,7 +16,19 @@ export {
   screenDraftFrame,
   shownDraftFrames,
 } from "./draftFrames.js";
-export type { DraftFrame, DraftFramesInput, RejectedChip } from "./draftFrames.js";
+export type { DraftFrame, DraftFramesInput, ExploreBadgeInfo, RejectedChip } from "./draftFrames.js";
+export {
+  DRAFT_FILTER_EVENT,
+  DRAFT_FILTERS,
+  DRAFT_FILTER_LABELS,
+  createDraftFilterStore,
+  draftFilterStore,
+  draftFilterView,
+  isDraftFilter,
+  setDraftFilter,
+  useDraftFilter,
+} from "./draftFilter.js";
+export type { DraftFilter, DraftFilterStore, DraftFilterView } from "./draftFilter.js";
 export { EXPLORE_API_PATH, EXPLORE_DRAFTS_API_PATH, exploreApi } from "./explore-api.js";
 export type { ExploreApi, ExploreDesignSystemInfo } from "./explore-api.js";
 export {
