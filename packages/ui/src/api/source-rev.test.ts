@@ -304,6 +304,31 @@ describe("#1586: with no tokens held, the composer's prompt on a project without
     expect(JSON.parse(sent[0]!.body!).selection).toEqual({ src: token(TWO, R1) });
   });
 
+  it("#1700: a first prompt that went bound after a proof (another element's tokens held) teaches the path: the next with nothing held is proven before it goes", async () => {
+    const { sent, fetchImpl } = recording();
+    const prompt = (src: string) => ({ method: "POST", body: JSON.stringify({ prompt: "say Hello", selection: { src } }) });
+    const ROOT = `${FILE}:2:3`;
+    await withFrames(
+      (src) => select(src, R1),
+      async (posted) => {
+        // Another element's tokens are held: the first prompt is proven first and never refused.
+        noteFrameMessage(select(TWO, R1));
+        expect((await withSelection(fetchImpl)("/api/edit", prompt(THREE))).status).toBe(200);
+        expect(sent).toHaveLength(1);
+        expect(JSON.parse(sent[0]!.body!).selection).toEqual({ src: token(THREE, R1) });
+        // The page reloads (the file went back), and the screen is focused through the overlay (no inspa:select).
+        noteFrameMessage({ type: "inspa:ready", version: 1 });
+        expect(tokenFor(THREE)).toBeUndefined();
+        sent.length = 0;
+        expect((await withSelection(fetchImpl)("/api/edit", prompt(ROOT))).status).toBe(200);
+        expect(posted.at(-1)).toEqual({ type: "inspa:select-src", version: 1, src: ROOT });
+      },
+    );
+    // One request, bound: no refusal for want of a token.
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0]!.body!).selection).toEqual({ src: token(ROOT, R1) });
+  });
+
   it("a request the server takes as it is (a route that only stores a location, a page of the build plugin) asks no frame and goes as it was given", async () => {
     const seen: unknown[] = [];
     const given = { method: "POST", body: JSON.stringify({ src: THREE, text: "a note" }) };
