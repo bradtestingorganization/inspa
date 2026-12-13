@@ -9,7 +9,9 @@
 //
 // The changed files come from format-changed.mjs's `changedFiles`, the same selection CI's "format check (touched
 // files)" step uses, so the hook and CI can't drift. ESLint runs with the repo's eslint.config.js on the JS/TS ones;
-// Biome checks the JS/TS/JSON ones exactly as `npm run format:check` does. Skip the hook with `git push --no-verify`.
+// Biome checks the JS/TS/JSON ones exactly as `npm run format:check` does. The rest of `npm run lint`, the raw-colour
+// and e2e-sleep counts, runs too (repo-wide, ~1.5 s), so the hook covers all of CI's lint step. Skip the hook with
+// `git push --no-verify`.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -21,6 +23,9 @@ export const LINTED = /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/;
 
 const ESLINT = join(ROOT, "node_modules", "eslint", "bin", "eslint.js");
 const NAME = "pre-push";
+
+/** The non-ESLint half of `npm run lint` (package.json): repo-wide count checks, fast enough to run every push. */
+export const COUNT_LINTS = ["scripts/lint-raw-hex.mjs", "scripts/lint-e2e-sleeps.mjs"];
 
 /** Splits the branch's changed files into what ESLint lints and what Biome formats. */
 export function selectFiles(files) {
@@ -95,6 +100,16 @@ function main() {
       console.error(`Fix what can be fixed with:\n  npx eslint --fix ${lint.join(" ")}\n`);
     } else if (r.out) {
       console.log(r.out);
+    }
+  }
+  for (const script of COUNT_LINTS) {
+    const r = spawnSync(process.execPath, [join(ROOT, script)], { cwd: ROOT, encoding: "utf8" });
+    if (r.error) throw r.error;
+    if (r.status !== 0) {
+      failed = true;
+      console.error(`${NAME}: node ${script} failed:`);
+      console.error(`${r.stdout}${r.stderr}`.trim());
+      console.error("");
     }
   }
   const { unformatted, errors } = runBiome({ top, files: format });
