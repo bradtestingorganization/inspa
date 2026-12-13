@@ -59,9 +59,10 @@
 /* Rows are <button>s: left-aligned, with a detail or shortcut pushed to the right edge (E10 CM-3). */
 .ed-cmenu .v-li { justify-content: flex-start; width: 100%; text-align: left; }
 .ed-cmenu .v-li > :last-child:not(:first-child) { margin-left: auto; }
-/* A show/hide row (Show comments, #1310): its key keeps the right edge's slot and the tick sits after it, hidden while off. */
-.ed-cmenu .v-li > .k2:has(+ .ed-cmenu-check) { margin-left: auto; }
-.ed-cmenu .v-li > .ed-cmenu-check { width: 14px; height: 14px; flex: none; margin-left: 8px; visibility: hidden; }
+/* A show/hide row (Show comments, #1310): the tick sits just left of the key, which keeps the right edge like every
+   row's key; the tick is hidden while off. */
+.ed-cmenu .v-li > .ed-cmenu-check { width: 14px; height: 14px; flex: none; margin-left: auto; visibility: hidden; }
+.ed-cmenu .v-li > .ed-cmenu-check + .k2 { margin-left: 8px; }
 .ed-cmenu .v-li > .ed-cmenu-check[data-on] { visibility: visible; }
 
 /* CM-3d: words still being heard, grey until they settle into the input. */

@@ -38,12 +38,12 @@ export function PlusMenu({ items, tools, onConnect }: { items: readonly PlusItem
           onClick={it.run}
         >
           <span>{it.label}</span>
-          {it.key && <span className="k2">{it.key}</span>}
           {it.checked !== undefined && (
             <svg className="ed-cmenu-check" viewBox="0 0 16 16" aria-hidden="true" data-on={it.checked ? "" : undefined}>
               <path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           )}
+          {it.key && <span className="k2">{it.key}</span>}
         </button>
       ))}
       {(tools.length > 0 || onConnect) && <div className="v-sep" role="separator" />}
