@@ -168,6 +168,62 @@ class Filing(unittest.TestCase):
         self.assertFalse(rl.covers({"title": "Check pass polish", "body": "check-pass"}, "e2e/check-pass.spec.ts"))
 
 
+    def test_a_test_whose_ticket_closed_after_its_last_red_is_fixed_not_filed_again(self):
+        # Y's newest red run was created at T(6). #1689 names it and closed at T(7): the fix came after every red.
+        closed = [{"number": 1689, "title": "e2e flake: editor-surfaces SF-8", "closed_at": T(7),
+                   "body": "SF-8: drop a component on a frame fails CI", "labels": [{"name": "lane:engine"}]}]
+        r = reds()
+        out = rl.file_reds(r, [], "2026-12-11", closed=closed)
+        self.assertEqual(out[Y], "fixed: #1689")
+        self.assertEqual(out[X], "#2000 (new)")  # no closed ticket names X: filed as before
+        self.assertEqual(len(self.posts), 1)
+        self.assertNotIn("SF-8", self.posts[0][2]["body"])
+        md = rl.render_ledger(r, "w", out)
+        self.assertIn("fixed: #1689", md)
+        self.assertIn(f"| `{Y}` **file** | engine |", md)  # the fixing ticket's lane
+        day = {"first_pass_green_rate": 0.5, "outcomes": {"success": 1, "failure": 1}, "push_to_green_p75": 1.0}
+        line5 = rl.summary(day, day, r, out, None).strip().splitlines()[5]
+        self.assertIn("Filed or updated: #2000; fixed since (ticket closed after the last red): #1689", line5)
+
+    def test_a_rerun_after_the_close_is_still_the_old_code_but_a_new_run_is_red_again(self):
+        closed = [{"number": 1689, "title": "e2e flake", "closed_at": T(7),
+                   "body": "SF-8: drop a component on a frame", "labels": []}]
+        # A rerun: its job started at T(9), after the close, but the run (its merge ref) was created at T(4).
+        rerun = cm.red_tests([], [({"id": 90, "head_branch": "main", "created_at": T(4)}, {"started_at": T(9)}, {Y})])
+        self.assertEqual(rerun["tests"][0]["last_run"], T(4))
+        self.assertEqual(rl.file_reds(rerun, [], "2026-12-11", closed=closed), {Y: "fixed: #1689"})
+        self.assertEqual(self.posts, [])
+        # A run created at T(8), after the close: red again, a new ticket that names the closed one.
+        again = cm.red_tests([], [red(91, "main", [Y], T(8))], lane=LANES.get)
+        self.assertEqual(rl.file_reds(again, [], "2026-12-11", closed=closed), {Y: "#2000 (new)"})
+        self.assertIn("(red again after #1689 closed)", self.posts[0][2]["body"])
+        # An open ticket still wins over a closed one; a ticket with no close time, or closed as not planned or as a
+        # duplicate, is no fix.
+        self.posts.clear()
+        for no_fix in (dict(closed[0], closed_at=None), dict(closed[0], state_reason="not_planned"),
+                       dict(closed[0], state_reason="duplicate")):
+            self.assertEqual(rl.file_reds(rerun, [], "2026-12-11", dry_run=True, closed=[no_fix]),
+                             {Y: "new in platform (dry run)"})  # `rerun` has no lane: platform triages it
+        self.assertEqual(rl.file_reds(rerun, [{"number": 5, "title": "t", "body": rl.KEY_MARK.format(rl.key(Y)),
+                                               "labels": []}], "2026-12-11", dry_run=True, closed=closed),
+                         {Y: "#5 (commented)"})
+
+    def test_closed_since_reads_closed_issues_without_prs(self):
+        pages = {1: [{"number": n} for n in range(100)] + [], 2: [{"number": 7, "pull_request": {}}, {"number": 8}]}
+        pages[1][0]["pull_request"] = {}
+        seen = []
+
+        def gh(method, path, body=None, ok404=False):
+            seen.append(path)
+            return pages[int(path.rsplit("page=", 1)[1])]
+
+        with mock.patch.object(rl.board, "gh", gh), mock.patch.object(rl.board, "repo", lambda: "o/r"):
+            got = rl.closed_since("2026-12-11T00:00:00Z")
+        self.assertEqual([i["number"] for i in got], list(range(1, 100)) + [8])
+        self.assertIn("issues?state=closed&since=2026-12-11T00:00:00Z", seen[0])
+        self.assertEqual(len(seen), 2)
+
+
 class Summary(unittest.TestCase):
     def test_five_lines_with_rate_trend_and_top_tests(self):
         day = {"first_pass_green_rate": 0.5, "outcomes": {"success": 6, "failure": 4, "cancelled": 1},

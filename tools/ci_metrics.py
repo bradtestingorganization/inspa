@@ -261,21 +261,24 @@ def red_tests(failed: list[tuple[dict, dict, set[str]]], main_failed: list[tuple
     lane ticket) when it is main-red or failed on main."""
     tests: dict[str, dict] = {}
 
-    def row(t: str, at: str) -> dict:
-        e = tests.setdefault(t, {"branches": set(), "jobs": 0, "main": set(), "first": at, "last": at})
+    def row(t: str, at: str, run: dict) -> dict:
+        e = tests.setdefault(t, {"branches": set(), "jobs": 0, "main": set(), "first": at, "last": at, "run": ""})
         e["first"], e["last"] = min(e["first"], at), max(e["last"], at)
+        # The newest red run's created_at: when its code was fixed (a PR run tests the merge ref of that moment; a
+        # rerun keeps it), so a fix that closed its ticket after it came too late for that run (red_ledger's "fixed").
+        e["run"] = max(e["run"], run.get("created_at") or at)
         return e
 
     for run, job, names in failed:
         at = job.get("started_at") or run.get("created_at") or ""
         for t in names:
-            e = row(t, at)
+            e = row(t, at, run)
             e["branches"].add(run.get("head_branch") or "?")
             e["jobs"] += 1
     for run, job, names in main_failed:
         at = job.get("started_at") or run.get("created_at") or ""
         for t in names:
-            row(t, at)["main"].add(run["id"])
+            row(t, at, run)["main"].add(run["id"])
     main_red = {t for t, e in tests.items() if len(e["branches"]) >= MAIN_RED_BRANCHES}
     by_run: dict[int, list[set[str]]] = {}
     for run, _, names in failed:
@@ -289,7 +292,7 @@ def red_tests(failed: list[tuple[dict, dict, set[str]]], main_failed: list[tuple
         "unparsed_jobs": sum(1 for _, _, n in list(failed) + list(main_failed) if not n),
         "tests": [{"test": t, "file": t.split(" › ")[0], "branches": len(e["branches"]),
                    "branch_names": sorted(e["branches"]), "jobs": e["jobs"], "main_fails": len(e["main"]),
-                   "first": e["first"], "last": e["last"], "main_red": t in main_red,
+                   "first": e["first"], "last": e["last"], "last_run": e["run"], "main_red": t in main_red,
                    "to_file": t in main_red or bool(e["main"]),
                    "lane": lane(t.split(" › ")[0]) if lane else None} for t, e in rows],
     }
