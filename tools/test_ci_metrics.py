@@ -15,11 +15,18 @@ import ci_metrics as cm  # noqa: E402
 _ENV = mock.patch.dict(os.environ, {"INSPA_CI_METRICS_NO_CACHE": "1"})  # fixtures reuse run ids: no shared cache
 
 
+# board.QUOTA is filled by any real gh call an earlier test file made (unittest discover runs them in one process):
+# start every test with the quota unknown, so ci_metrics' refusal (#1957) never fires on another file's leftovers.
+_QUOTA = mock.patch.dict(cm.board.QUOTA, {"remaining": None, "reset": None, "warned": False})
+
+
 def setUpModule():
     _ENV.start()
+    _QUOTA.start()
 
 
 def tearDownModule():
+    _QUOTA.stop()
     _ENV.stop()
 
 
