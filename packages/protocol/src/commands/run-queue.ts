@@ -14,12 +14,19 @@
  * - `runs.runInLane { id }` (#144, RN-3 Waiting card): a queued run waiting on another run's files starts now in its
  *   own worktree lane and lands after, when lanes are on in Settings (`lanes`, the most lanes at once) and one is free.
  *   404 `not-found`; 409 `no-lane` (not queued behind another run, lanes off, or every lane in use).
- * - Event `runs.queue { queued }`: the queued ids, in the order they will start, after every change of the queue.
+ * - `runs.edit { id, prompt?, budget? }` (AG-Features › Prompt queue: "edit before it starts"): a queued run's prompt
+ *   and its ceiling (`budget: null` takes it off) change before it starts. 404 `not-found`; 409 `not-queued` (it has
+ *   started or ended: nothing changes).
+ * - `runs.pause` / `runs.resume` (AG-Features › Stop all, pause queue): no queued run inspa drives starts while the
+ *   queue is paused; going runs go on and land, and an MCP client's `claim_scope` is still granted. Answers with
+ *   `paused` and the queued ids; asking twice is not an error.
+ * - Event `runs.queue { queued, paused }`: the queued ids, in the order they will start, and whether the queue is
+ *   paused, after every change of either.
  *
  * A run stopped at its ceiling (`budget`: tokens are `inputTokens + outputTokens`, dollars `costUsd` when the
  * provider reports it) is `stopped` with `stopReason: "budget"` and does not land; its steps stay on its ref.
  *
- * The daemon owns one run scheduler (cli `scheduler-routes.ts`) and serves all four on it ({@link daemonRunQueueCommands},
+ * The daemon owns one run scheduler (cli `scheduler-routes.ts`) and serves them all on it ({@link daemonRunQueueCommands},
  * in `COMMANDS`), and sends `runs.queue` (in `DaemonEventSchema`). `runs.enqueue` turns each target into its run's
  * write lease (the target's file) and the daemon's edit agent's work on it; a target that is not a location of a file
  * inside the project is 400 `bad-target`, one whose file holds an element locked from agents is 403 `locked` (none is
@@ -105,14 +112,70 @@ export const runInLaneCommand = defineCommand({
   response: z.object({ ok: z.literal(true), run: RunRecordSchema }),
 });
 
-/** The queue changed: the queued ids, in the order they will start. */
+export const EditQueuedRunRequestSchema = z
+  .object({
+    id: RunIdSchema,
+    prompt: z
+      .string()
+      .max(100_000)
+      .refine((s) => s.trim() !== "", "a prompt")
+      .optional(),
+    /** The new ceiling; `null` takes it off. */
+    budget: RunBudgetSchema.nullable().optional(),
+  })
+  .refine((b) => b.prompt !== undefined || b.budget !== undefined, "a prompt or a budget to change");
+
+export const editQueuedRunCommand = defineCommand({
+  name: "runs.edit",
+  group: "runs",
+  method: "POST",
+  path: "/api/runs/edit",
+  summary: "Edit a queued run before it starts: its prompt, its budget (null: none). 404 not-found, 409 not-queued (nothing changes).",
+  request: EditQueuedRunRequestSchema,
+  response: z.object({ ok: z.literal(true), run: RunRecordSchema }),
+});
+
+/** What `runs.pause` and `runs.resume` answer: the queue as it is now. */
+const QueueStateResponseSchema = z.object({ ok: z.literal(true), paused: z.boolean(), queued: z.array(RunIdSchema) });
+
+export const pauseQueueCommand = defineCommand({
+  name: "runs.pause",
+  group: "runs",
+  method: "POST",
+  path: "/api/runs/pause",
+  summary: "Pause the queue: queued runs wait (going runs go on and land) until runs.resume.",
+  request: NoRequestSchema,
+  response: QueueStateResponseSchema,
+});
+
+export const resumeQueueCommand = defineCommand({
+  name: "runs.resume",
+  group: "runs",
+  method: "POST",
+  path: "/api/runs/resume",
+  summary: "Resume the queue: queued runs start again, in order.",
+  request: NoRequestSchema,
+  response: QueueStateResponseSchema,
+});
+
+/** The queue changed: the queued ids, in the order they will start, and whether it is paused. */
 export const RunQueueEventSchema = z.object({
   type: z.literal("runs.queue"),
   queued: z.array(RunIdSchema),
+  paused: z.boolean(),
 });
 export type RunQueueEvent = z.infer<typeof RunQueueEventSchema>;
 
-export const runQueueCommands = [enqueueRunsCommand, cancelRunCommand, stopAllRunsCommand, reorderRunsCommand, runInLaneCommand] as const;
+export const runQueueCommands = [
+  enqueueRunsCommand,
+  cancelRunCommand,
+  stopAllRunsCommand,
+  reorderRunsCommand,
+  runInLaneCommand,
+  editQueuedRunCommand,
+  pauseQueueCommand,
+  resumeQueueCommand,
+] as const;
 
 /** The queue commands the daemon serves (`COMMANDS`): all of {@link runQueueCommands}. */
 export const daemonRunQueueCommands = runQueueCommands;

@@ -13,11 +13,12 @@
  * Otherwise (a cold Claude, Codex, Cursor, the fake agent) the prompt carries the parent's prompt and the summary of
  * its steps as the history block (`describeHistory`), newest first and capped like the session's history.
  */
+import type { RunState } from "@inspa/protocol";
 import { capHistory, historyStep, MAX_HISTORY_BYTES } from "./history.js";
 import type { DrawnMark, EditHistoryStep, MentionRefs } from "./adapter.js";
 
-/** A run's states (`docs/architecture.md`, run record). */
-export type RunState = "queued" | "waiting" | "running" | "landing" | "landed" | "conflict" | "failed" | "stopped";
+/** A run's states: `@inspa/protocol`'s `RunStateSchema` (master doc › AG-Runtime › "The run record"). */
+export type { RunState };
 
 /** States a run is still going in: a follow-up to it queues behind it. */
 export const ACTIVE_RUN_STATES: readonly RunState[] = ["queued", "waiting", "running", "landing"];

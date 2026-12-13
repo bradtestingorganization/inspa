@@ -13,6 +13,7 @@ export type {
   AriaState,
   ForceStateMessage,
   ForcedState,
+  MotionReplayMessage,
   StateRule,
   StatesToOverlayMessage,
 } from "@inspa/protocol";

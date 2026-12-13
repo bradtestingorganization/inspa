@@ -65,6 +65,42 @@ describe("runEdit, open run", () => {
     expect(await readFile(join(dir, "src/App.tsx"), "utf8")).not.toContain(FAKE_OPEN_LINE);
   });
 
+  it("#1582: awaits onOpenPlan with the plan before the agent writes, and goes on when the hook throws", async () => {
+    const seen: Array<{ items: unknown; untouched: boolean }> = [];
+    let released = false;
+    const events = await collect(
+      runEdit({
+        root: dir,
+        selection: anchor,
+        prompt: "make the buttons rounder",
+        agent: new FakeAgent(),
+        openRun,
+        onOpenPlan: async (plan) => {
+          seen.push({ items: plan.items, untouched: !(await readFile(join(dir, "src/Button.tsx"), "utf8")).includes(FAKE_OPEN_LINE) });
+          await new Promise((r) => setTimeout(r, 50));
+          released = true;
+        },
+      }),
+    );
+    expect(seen).toEqual([{ items: [{ file: "src/Button.tsx", screen: "/buttons", why: "the Buttons screen" }], untouched: true }]);
+    expect(released).toBe(true);
+    expect(events.at(-1)).toMatchObject({ type: "done", files: ["src/Button.tsx"] });
+
+    const failing = await collect(
+      runEdit({
+        root: dir,
+        selection: anchor,
+        prompt: "make the buttons bigger",
+        agent: new FakeAgent(),
+        openRun,
+        onOpenPlan: () => {
+          throw new Error("no shot");
+        },
+      }),
+    );
+    expect(failing.at(-1)).toMatchObject({ type: "done", files: ["src/Button.tsx"] });
+  });
+
   it("plans the shared shell for a change to every screen", async () => {
     const events = await collect(runEdit({ root: dir, selection: anchor, prompt: "add a footer to every screen", agent: new FakeAgent(), openRun }));
     expect(events.find((e) => e.type === "plan")).toMatchObject({ screens: ["*"], items: [{ file: "src/App.tsx", screen: "*" }] });
