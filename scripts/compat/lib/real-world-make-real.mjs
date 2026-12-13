@@ -24,6 +24,9 @@
 // Failures: Inspa not starting is infrastructure (`infra: true`, matrix.mjs retries the app once and reports it as
 // infra); anything after Inspa answered is the product's (drafts lane), never retried. Every file the stage changed
 // is put back when it ends, pass or fail, the recorded draft too: the checkout is cached and reused by the next run.
+// A workspace with several apps (excalidraw) names the one its dev server runs in `inspaApp`: Inspa starts there, the
+// draft goes there, and the files are read there (from the root, Inspa asks which app to open and, with no terminal,
+// exits). Inspa's own output comes back as `log` (matrix.mjs writes it to make-real-inspa.log).
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadPlaywright, startInspa, stopInspa } from "./measure.mjs";
@@ -126,7 +129,7 @@ async function api(base, method, path, body, fetchFn) {
 }
 
 /** Open `url` in Chromium and wait for the heading; true when it shows. */
-async function rendersHeading(url, { timeoutMs = 60_000 } = {}) {
+async function rendersHeading(url, { timeoutMs = 30_000 } = {}) {
   const browser = await loadPlaywright().chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
@@ -211,10 +214,13 @@ export async function runMakeReal(
   devUrl,
   { log = () => {}, timeoutMs = 240_000, start = startInspa, stop = stopInspa, drive = driveMakeReal, env = {} } = {},
 ) {
+  // The app Inspa opens: the checkout, or the workspace app the dev server runs (`inspaApp`).
+  if (app.inspaApp) appDir = join(appDir, app.inspaApp);
   const before = snapshotSources(appDir);
   let removeDraft = () => {};
   let inspa = null;
   let seen;
+  let startLog = null;
   const t0 = Date.now();
   try {
     removeDraft = placeRecordedDraft(appDir);
@@ -226,6 +232,7 @@ export async function runMakeReal(
       });
     } catch (err) {
       inspa = err.child ? { child: err.child } : null;
+      startLog = String(err.message ?? err);
       seen = {
         error: `inspa did not start: ${String(err.message ?? err).split("\n")[0]}`,
         infra: true,
@@ -245,5 +252,6 @@ export async function runMakeReal(
   }
   const verdict = judgeMakeReal(seen);
   log(`${app.name}: make it real ${makeRealCell(verdict)} in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-  return { ...verdict, seen, ms: Date.now() - t0 };
+  const inspaLog = inspa?.log ? inspa.log() : startLog;
+  return { ...verdict, seen, ms: Date.now() - t0, ...(inspaLog ? { log: inspaLog } : {}) };
 }

@@ -66,6 +66,7 @@ describe("validateRealWorld", () => {
     [{ framework: "svelte" }, "framework must be one of"],
     [{ repo: "git@github.com:example/demo.git" }, "repo must be https://github.com/"],
     [{ dir: "../escape" }, "dir must be a folder inside the repo"],
+    [{ inspaApp: "/abs" }, "inspaApp must be a folder inside the checkout"],
     [{ install: "npm ci" }, "install must be a command as a list of arguments"],
     [{ routes: ["home"] }, "routes must list the paths"],
     [{ env: { lower: "x" } }, 'env["lower"]'],

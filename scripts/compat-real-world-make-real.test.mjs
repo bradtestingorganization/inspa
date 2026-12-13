@@ -374,6 +374,36 @@ describe("runMakeReal", () => {
       error: "inspa did not start: no port",
     });
   });
+  it("keeps Inspa's whole output when it exits before starting, so the reason is in make-real-inspa.log", async () => {
+    const r = await runMakeReal({ name: "demo" }, fresh(FILES), "http://d", {
+      start: async () => {
+        throw new Error("inspa exited (code 1) before starting\ninspa: This workspace has 3 apps. Pass one with --app <name|path>");
+      },
+      stop: vi.fn(),
+    });
+    expect(r.error).toBe("inspa did not start: inspa exited (code 1) before starting");
+    expect(r.log).toContain("Pass one with --app");
+  });
+  it("starts Inspa in the workspace app the dev server runs (inspaApp), with the draft there, and returns its log", async () => {
+    const dir = fresh({
+      "package.json": "{}\n",
+      "excalidraw-app/package.json": "{}\n",
+      ...Object.fromEntries(Object.entries(FILES).map(([f, t]) => [`excalidraw-app/${f}`, t])),
+    });
+    const app = join(dir, "excalidraw-app");
+    let cwdSeen;
+    let draftSeen;
+    const r = await runMakeReal({ name: "demo", inspaApp: "excalidraw-app" }, dir, "http://d", {
+      start: async (cwd) => ((cwdSeen = cwd), { url: "http://127.0.0.1:9/", child: { pid: 1 }, log: () => "Inspa is running at http://127.0.0.1:9/" }),
+      stop: vi.fn(),
+      drive: async ({ appDir }) => ((draftSeen = existsSync(join(appDir, DRAFT_FILE))), good()),
+    });
+    expect(cwdSeen).toBe(app);
+    expect(draftSeen).toBe(true);
+    expect(r).toMatchObject({ ok: true, log: "Inspa is running at http://127.0.0.1:9/" });
+    expect(existsSync(join(app, "inspa"))).toBe(false);
+    expect(existsSync(join(dir, "inspa"))).toBe(false);
+  });
 });
 
 const record = (makeReal, extra = {}) => ({

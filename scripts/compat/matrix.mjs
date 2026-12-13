@@ -266,6 +266,7 @@ export async function realWorldMain(opts, deps = {}) {
       // starting is infra (retried); the rest is the drafts lane's. An earlier red keeps the row's error.
       if (record.routes.length && record.routes.every((r) => r.ok) && opts.makeReal !== false) {
         const m = await makeReal(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs });
+        if (m.log) writeFileSync(join(dir, "make-real-inspa.log"), m.log);
         record.makeReal = { ok: m.ok, na: m.na, infra: m.infra, error: m.error, seen: m.seen, ms: m.ms };
         if (!m.ok && record.ok) record.error = `make-real: ${makeRealCell(m, { max: Number.POSITIVE_INFINITY })}`;
         record.ok = record.ok && m.ok;
@@ -320,7 +321,7 @@ export async function realWorldMain(opts, deps = {}) {
         const failure = failureKind(record);
         if (attempt > 1 || failure?.kind !== "infra") break;
         record.retried = { stage: failure.stage, error: record.error };
-        for (const f of ["dev.log", "inspa.log"]) if (existsSync(join(dir, f))) renameSync(join(dir, f), join(dir, `attempt1-${f}`));
+        for (const f of ["dev.log", "inspa.log", "make-real-inspa.log"]) if (existsSync(join(dir, f))) renameSync(join(dir, f), join(dir, `attempt1-${f}`));
         log(`${app.name}: infrastructure failure (${failure.stage}), retrying once`);
       }
       writeFileSync(join(dir, "result.json"), `${JSON.stringify({ ...record, durationMs: Date.now() - startedAt }, null, 2)}\n`);

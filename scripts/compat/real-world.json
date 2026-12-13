@@ -15,6 +15,7 @@
       "dev": ["npx", "--yes", "pnpm@11.28.12", "--dir", "excalidraw-app", "exec", "vite"],
       "env": { "VITE_APP_PORT": "{port}" },
       "routes": ["/"],
+      "inspaApp": "excalidraw-app",
       "verified": true
     },
     {

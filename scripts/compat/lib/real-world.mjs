@@ -37,6 +37,7 @@ const APP_KEYS = [
   "env",
   "routes",
   "canvas",
+  "inspaApp",
   "verified",
 ];
 const STAMP = ".compat-checkout.json";
@@ -85,6 +86,9 @@ export function validateRealWorld(cfg) {
     if (!Array.isArray(app.routes) || app.routes.length === 0 || !app.routes.every((r) => typeof r === "string" && r.startsWith("/")))
       errors.push(`${where}.routes must list the paths to open, each starting with "/"`);
     if (app.canvas !== undefined) errors.push(...validateCanvas(app.canvas, where));
+    // A workspace with several apps: the folder (in the checkout) of the one the dev server runs, where Make it real
+    // starts Inspa (from the root, Inspa would ask which app to open and, with no terminal, exit).
+    if (app.inspaApp !== undefined && !isInnerPath(app.inspaApp)) errors.push(`${where}.inspaApp must be a folder inside the checkout (relative, no "..")`);
     if (typeof app.verified !== "boolean") errors.push(`${where}.verified must be true once the harness has run the app green at this sha, false until then`);
   });
   return errors;
