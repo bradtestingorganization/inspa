@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { createRunsStore, keepOptions, keptCount, lineStatus, lineWord, needsYou, optionsDecided, MAX_LINES, runGroups, runMeta, segments, stackOf, STATE_WORD, summaryText, type Run } from "./store.js";
+import {
+  createRunsStore,
+  keepOptions,
+  keptCount,
+  lineStatus,
+  lineWord,
+  needsYou,
+  optionsDecided,
+  MAX_LINES,
+  runGroups,
+  runMeta,
+  segments,
+  stackOf,
+  STATE_WORD,
+  summaryText,
+  type Run,
+} from "./store.js";
 
 const run = (id: string, state: Run["state"], extra: Partial<Run> = {}): Run => ({ id, prompt: `prompt ${id}`, state, by: "me", at: 1000, ...extra });
 const NEEDS = { kind: "approval" as const, id: "h", reasons: ["behaviour" as const] };

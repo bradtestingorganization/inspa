@@ -374,7 +374,9 @@ test("#1732 RN-8: Keep all settles the run: the line reads Kept 3 options and le
       for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="run-card"]'))) {
         if (!el.textContent?.includes(p)) continue;
         const title = el.querySelector('[data-testid="run-line-title"]')?.textContent ?? "";
-        const acts = Array.from(el.querySelectorAll("[data-testid^='run-']")).map((b) => b.getAttribute("data-testid")).filter((t) => t !== "run-line-title");
+        const acts = Array.from(el.querySelectorAll("[data-testid^='run-']"))
+          .map((b) => b.getAttribute("data-testid"))
+          .filter((t) => t !== "run-line-title");
         const s = `${el.dataset.status}|${title}|${acts.join(",")}`;
         if (seen[seen.length - 1] !== s) seen.push(s);
       }
