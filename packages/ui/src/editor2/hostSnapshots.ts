@@ -42,12 +42,7 @@ const imageLoader: ShotLoader = (url, done) => {
   };
 };
 
-export function createDaemonSnapshots(
-  doc: DocStore,
-  frames?: FramesStore,
-  base = "",
-  load: ShotLoader = imageLoader,
-): SnapshotSource & { dispose(): void } {
+export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base = "", load: ShotLoader = imageLoader): SnapshotSource & { dispose(): void } {
   const listeners = new Set<(id: string) => void>();
   let n = 0;
   let disposed = false;
