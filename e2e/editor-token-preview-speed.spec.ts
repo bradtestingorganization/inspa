@@ -14,13 +14,7 @@
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { expect, type FrameLocator, type Page, test } from "@playwright/test";
-import {
-  killTree,
-  makeDemoCopy,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { median, p95 } from "./perf-stats.mjs";
 
 // A trace snapshots both pages around every action, inside the measured window (see perf in e2e/projects.mjs).
@@ -34,16 +28,8 @@ const SAMPLES = 10;
 const OWN = "rgb(43, 89, 255)";
 /** Painted with --color-accent on every Ledgerly screen (src/layout/Sidebar.css). */
 const ACCENT = ".sidebar__link--active";
-const PICKS = [
-  "#e8590c",
-  "#2f9e44",
-  "#ae3ec9",
-  "#f08c00",
-  "#1098ad",
-  "#c2255c",
-];
-const rgb = (hex: string) =>
-  `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
+const PICKS = ["#e8590c", "#2f9e44", "#ae3ec9", "#f08c00", "#1098ad", "#c2255c"];
+const rgb = (hex: string) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
 
 const SCREENS = [
   {
@@ -87,11 +73,7 @@ async function arm(doc: FrameLocator, want: string): Promise<void> {
       const el = document.querySelector(sel) ?? html;
       const now = () => performance.timeOrigin + performance.now();
       const check = () => {
-        if (
-          w.__tkSeen !== null ||
-          getComputedStyle(el).backgroundColor !== want
-        )
-          return;
+        if (w.__tkSeen !== null || getComputedStyle(el).backgroundColor !== want) return;
         requestAnimationFrame(() => {
           if (w.__tkSeen === null) w.__tkSeen = now();
         });
@@ -104,12 +86,7 @@ async function arm(doc: FrameLocator, want: string): Promise<void> {
   );
 }
 
-const seen = (doc: FrameLocator) =>
-  doc
-    .locator("html")
-    .evaluate(
-      () => (window as unknown as { __tkSeen: number | null }).__tkSeen,
-    );
+const seen = (doc: FrameLocator) => doc.locator("html").evaluate(() => (window as unknown as { __tkSeen: number | null }).__tkSeen);
 
 let app = "";
 let inspa: ChildProcess | undefined;
@@ -145,31 +122,20 @@ async function openCanvas(page: Page): Promise<FrameLocator[]> {
   const docs: FrameLocator[] = [];
   for (const s of SCREENS) {
     const frame = page.locator(`[data-frame="${s.id}"]`);
-    await expect(frame.getByTestId("editor-frame-body")).toHaveAttribute(
-      "data-detail",
-      "live",
-      { timeout: 30_000 },
-    );
+    await expect(frame.getByTestId("editor-frame-body")).toHaveAttribute("data-detail", "live", { timeout: 30_000 });
     await expect(frame.locator("iframe")).toHaveAttribute("data-loaded", "", {
       timeout: 60_000,
     });
     const doc = frame.locator("iframe").contentFrame();
-    await expect(doc.locator(ACCENT).first()).toHaveCSS(
-      "background-color",
-      OWN,
-      { timeout: 30_000 },
-    );
+    await expect(doc.locator(ACCENT).first()).toHaveCSS("background-color", OWN, { timeout: 30_000 });
     docs.push(doc);
   }
   return docs;
 }
 
-test("picking a token colour shows on every live Ledgerly frame within 100 ms, before anything is written", async ({
-  page,
-}, info) => {
+test("picking a token colour shows on every live Ledgerly frame within 100 ms, before anything is written", async ({ page }, info) => {
   test.setTimeout(240_000);
-  const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
   const docs = await openCanvas(page);
 
   // Mark menu › Design system › Tokens › accent.
@@ -177,9 +143,7 @@ test("picking a token colour shows on every live Ledgerly frame within 100 ms, b
   await page.getByTestId("editor-menu-system").click();
   const sheet = page.getByTestId("system-sheet");
   await expect(sheet).toBeVisible();
-  const row = sheet
-    .getByTestId("system-token")
-    .filter({ has: page.locator(".ed-sys-name", { hasText: /^accent$/ }) });
+  const row = sheet.getByTestId("system-token").filter({ has: page.locator(".ed-sys-name", { hasText: /^accent$/ }) });
   await expect(row).toHaveCount(1, { timeout: 20_000 });
   await row.click();
   const detail = sheet.getByTestId("system-token-detail");
@@ -194,10 +158,7 @@ test("picking a token colour shows on every live Ledgerly frame within 100 ms, b
     document.addEventListener(
       "input",
       (e) => {
-        if (
-          (e.target as HTMLElement | null)?.getAttribute?.("data-testid") ===
-          "system-token-pick"
-        ) {
+        if ((e.target as HTMLElement | null)?.getAttribute?.("data-testid") === "system-token-pick") {
           w.__tkInput = performance.timeOrigin + performance.now();
         }
       },
@@ -210,22 +171,11 @@ test("picking a token colour shows on every live Ledgerly frame within 100 ms, b
     const hex = PICKS[i % PICKS.length]!;
     const want = rgb(hex);
     for (const doc of docs) await arm(doc, want);
-    await page.evaluate(
-      () =>
-        void ((window as unknown as { __tkInput: number | null }).__tkInput =
-          null),
-    );
+    await page.evaluate(() => void ((window as unknown as { __tkInput: number | null }).__tkInput = null));
     await picker.fill(hex);
     // Every live frame shows it (Playwright's own check, not the measurement).
-    for (const doc of docs)
-      await expect(doc.locator(ACCENT).first()).toHaveCSS(
-        "background-color",
-        want,
-        { timeout: 5_000 },
-      );
-    const t0 = await page.evaluate(
-      () => (window as unknown as { __tkInput: number | null }).__tkInput,
-    );
+    for (const doc of docs) await expect(doc.locator(ACCENT).first()).toHaveCSS("background-color", want, { timeout: 5_000 });
+    const t0 = await page.evaluate(() => (window as unknown as { __tkInput: number | null }).__tkInput);
     expect(t0, "the picker's input event was stamped").not.toBeNull();
     const ends: number[] = [];
     for (const doc of docs) {
@@ -236,10 +186,7 @@ test("picking a token colour shows on every live Ledgerly frame within 100 ms, b
     if (i >= WARMUP) samples.push(Math.round(ms * 10) / 10);
   }
 
-  expect(
-    git("diff", "--numstat").trim(),
-    "nothing is written while previewing",
-  ).toBe("");
+  expect(git("diff", "--numstat").trim(), "nothing is written while previewing").toBe("");
   await page.screenshot({ path: info.outputPath("ledgerly-preview.png") });
 
   const mid = median(samples);
@@ -252,18 +199,8 @@ test("picking a token colour shows on every live Ledgerly frame within 100 ms, b
   // Revert: each frame has its own colour again, and still nothing is written.
   await sheet.getByRole("button", { name: "Revert" }).click();
   for (const doc of docs) {
-    await expect(doc.locator(ACCENT).first()).toHaveCSS(
-      "background-color",
-      OWN,
-      { timeout: 5_000 },
-    );
-    await expect
-      .poll(() =>
-        doc
-          .locator("html")
-          .evaluate((el) => el.style.getPropertyValue("--color-accent")),
-      )
-      .toBe("");
+    await expect(doc.locator(ACCENT).first()).toHaveCSS("background-color", OWN, { timeout: 5_000 });
+    await expect.poll(() => doc.locator("html").evaluate((el) => el.style.getPropertyValue("--color-accent"))).toBe("");
   }
   expect(git("diff", "--numstat").trim()).toBe("");
 });
