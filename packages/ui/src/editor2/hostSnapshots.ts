@@ -2,10 +2,12 @@
  * The frames' snapshot tiles from the daemon's `GET /api/canvas/shot` (what classic CanvasShot.tsx shows under a
  * zoomed-out or off-screen frame). `get` answers at once with the URL for the frame's route (with its data state),
  * size and theme; an <img> that cannot load hides itself (FrameBody). A hot reload in any frame bumps the cache key
- * and tells every listener, so tiles are re-shot after an edit.
+ * and tells every listener, so tiles are re-shot after an edit. A frame's first `inspa:ready` is its first load, not a
+ * reload (#1925): it bumps nothing, so a cold open keeps asking for the s-0 shots the daemon already warmed.
  */
 import type { DocStore, FramesStore, SnapshotSource } from "@inspa/editor";
 import { canvasShotPath, SHOT_BOOT } from "../CanvasShot.js";
+import { HOT_UPDATE_MESSAGE } from "../protocol.js";
 import { isReloadMessage } from "../reload-seen.js";
 
 export const RELOAD_TILE_DELAY_MS = 800;
@@ -16,8 +18,18 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
   const listeners = new Set<(id: string) => void>();
   let n = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // The frames (their windows) that have said `inspa:ready` once: only a later one from the same frame is a reload.
+  const loaded = new WeakSet<object>();
+  const NO_SOURCE = {};
   const onMessage = (e: MessageEvent) => {
     if (!isReloadMessage(e.data)) return;
+    if ((e.data as { type?: unknown }).type !== HOT_UPDATE_MESSAGE) {
+      const from = (e.source as object | null) ?? NO_SOURCE;
+      if (!loaded.has(from)) {
+        loaded.add(from);
+        return;
+      }
+    }
     clearTimeout(timer);
     timer = setTimeout(() => {
       n++;
