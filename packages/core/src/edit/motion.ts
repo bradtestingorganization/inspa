@@ -28,23 +28,12 @@ import path, { join } from "node:path";
 import ts from "typescript";
 import { writeFileAtomic } from "../atomic-write.js";
 import { assertInDesignerScope } from "../designer-scope.js";
-import {
-  commitSource,
-  readResolved,
-  resolveSource,
-  type ResolvedSource,
-} from "../source-resolve.js";
+import { commitSource, readResolved, resolveSource, type ResolvedSource } from "../source-resolve.js";
 import { rewriteClassList } from "../tailwind/classes.js";
 import { detectTailwind, themeFrom } from "../tailwind/theme.js";
 import { tokenSourceFiles } from "../token-refs.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
-import {
-  appendDeclaration,
-  declarationsOf,
-  topLevelRules,
-  type Declaration,
-  type TopRule,
-} from "./style-rule.js";
+import { appendDeclaration, declarationsOf, topLevelRules, type Declaration, type TopRule } from "./style-rule.js";
 import { findJsxElement } from "./text.js";
 
 export interface MotionTransition {
@@ -59,24 +48,14 @@ export interface MotionTransition {
 }
 
 export type MotionState = "hover" | "active" | "focusVisible";
-export const MOTION_STATES: readonly MotionState[] = [
-  "hover",
-  "active",
-  "focusVisible",
-];
+export const MOTION_STATES: readonly MotionState[] = ["hover", "active", "focusVisible"];
 
 export interface StyleDecl {
   prop: string;
   value: string;
 }
 
-export type MotionSystem =
-  | "css"
-  | "css-module"
-  | "tailwind"
-  | "inline"
-  | "library"
-  | "none";
+export type MotionSystem = "css" | "css-module" | "tailwind" | "inline" | "library" | "none";
 
 export interface MotionRead {
   transition: MotionTransition[];
@@ -157,14 +136,7 @@ export interface MotionEditResult {
   after: MotionRead;
 }
 
-export type MotionRefusal =
-  | "invalid"
-  | "not-found"
-  | "library"
-  | "no-rule"
-  | "ambiguous"
-  | "unsupported"
-  | "unchanged";
+export type MotionRefusal = "invalid" | "not-found" | "library" | "no-rule" | "ambiguous" | "unsupported" | "unchanged";
 
 export class MotionError extends Error {
   readonly reason: MotionRefusal;
@@ -179,18 +151,14 @@ export class MotionError extends Error {
 // Easing and the `transition` shorthand
 
 /** POL-Motion's springs (motion tokens card): stiffness and damping, mass 1. */
-export const MOTION_SPRINGS: Readonly<
-  Record<string, { stiffness: number; damping: number }>
-> = {
+export const MOTION_SPRINGS: Readonly<Record<string, { stiffness: number; damping: number }>> = {
   "spring.camera": { stiffness: 260, damping: 32 },
   "spring.cursor": { stiffness: 500, damping: 40 },
   "spring.pick": { stiffness: 320, damping: 30 },
 };
 
 /** A spring's settle time and its `linear()` approximation (17 samples, so CSS can play it). */
-export function springEasing(
-  name: string,
-): { easing: string; durationMs: number } | null {
+export function springEasing(name: string): { easing: string; durationMs: number } | null {
   const s = MOTION_SPRINGS[name];
   if (!s) return null;
   const dt = 1 / 1000;
@@ -214,8 +182,7 @@ export function springEasing(
   return { easing: `linear(${pts.join(", ")})`, durationMs: end };
 }
 
-const NAMED_EASING =
-  /^(?:ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end)$/;
+const NAMED_EASING = /^(?:ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end)$/;
 /** An easing function whose arguments are numbers, percentages, keywords or a custom property: nothing that can close a string or a class. */
 const EASING_FN = /^(?:cubic-bezier|linear|steps|var)\([\w\s.,%-]*\)$/;
 
@@ -227,9 +194,7 @@ function isEasing(part: string): boolean {
 function timeMs(part: string): number {
   const m = /^(-?\d*\.?\d+)(ms|s)$/i.exec(part);
   if (!m) return NaN;
-  return m[2]!.toLowerCase() === "s"
-    ? Math.round(Number(m[1]) * 1000)
-    : Number(m[1]);
+  return m[2]!.toLowerCase() === "s" ? Math.round(Number(m[1]) * 1000) : Number(m[1]);
 }
 
 /** Split on `sep` outside parentheses. */
@@ -270,9 +235,7 @@ export function parseTransition(value: string): MotionTransition[] {
       } else if (isEasing(part)) easing = part;
       else property = part;
     }
-    return behavior
-      ? { property, durationMs, easing, delayMs, behavior }
-      : { property, durationMs, easing, delayMs };
+    return behavior ? { property, durationMs, easing, delayMs, behavior } : { property, durationMs, easing, delayMs };
   });
 }
 
@@ -287,18 +250,9 @@ export function formatTransition(list: readonly MotionTransition[]): string {
     .join(", ");
 }
 
-function sameTransitions(
-  a: readonly MotionTransition[],
-  b: readonly MotionTransition[],
-): boolean {
+function sameTransitions(a: readonly MotionTransition[], b: readonly MotionTransition[]): boolean {
   const norm = (t: MotionTransition) =>
-    [
-      t.property,
-      t.durationMs,
-      (springEasing(t.easing)?.easing ?? t.easing).replace(/\s+/g, ""),
-      t.delayMs,
-      t.behavior ?? "",
-    ].join("|");
+    [t.property, t.durationMs, (springEasing(t.easing)?.easing ?? t.easing).replace(/\s+/g, ""), t.delayMs, t.behavior ?? ""].join("|");
   return a.length === b.length && a.every((t, i) => norm(t) === norm(b[i]!));
 }
 
@@ -310,115 +264,56 @@ const BAD_VALUE = /[;{}<>\n\r\\"'`[\]]|\/\*|!important/i;
 
 export function validateMotionPatch(patch: MotionPatch): void {
   if (!patch.transition && !patch.states && !patch.enter && !patch.exit) {
-    throw new MotionError(
-      "invalid",
-      "Nothing to change: send `transition`, `states`, `enter` or `exit`.",
-    );
+    throw new MotionError("invalid", "Nothing to change: send `transition`, `states`, `enter` or `exit`.");
   }
   for (const [which, a] of [
     ["enter", patch.enter],
     ["exit", patch.exit],
   ] as const) {
     if (!a) continue;
-    if (
-      a.preset !== undefined &&
-      a.preset !== "custom" &&
-      !(a.preset in MOTION_PRESETS)
-    )
+    if (a.preset !== undefined && a.preset !== "custom" && !(a.preset in MOTION_PRESETS))
       throw new MotionError("invalid", `Not a ${which} preset: ${a.preset}`);
-    if (!a.from && (a.preset === undefined || a.preset === "custom"))
-      throw new MotionError(
-        "invalid",
-        `\`${which}\` needs a preset or \`from\` values.`,
-      );
+    if (!a.from && (a.preset === undefined || a.preset === "custom")) throw new MotionError("invalid", `\`${which}\` needs a preset or \`from\` values.`);
     const from = a.from ?? MOTION_PRESETS[a.preset as MotionPreset] ?? {};
-    if (
-      from.opacity !== undefined &&
-      (!Number.isFinite(from.opacity) || from.opacity < 0 || from.opacity > 1)
-    ) {
+    if (from.opacity !== undefined && (!Number.isFinite(from.opacity) || from.opacity < 0 || from.opacity > 1)) {
       throw new MotionError("invalid", `Not an opacity: ${from.opacity}`);
     }
-    if (
-      from.transform !== undefined &&
-      (from.transform.length > 200 ||
-        BAD_VALUE.test(from.transform) ||
-        !/^[\w\s().,%+-]+$/.test(from.transform))
-    ) {
-      throw new MotionError(
-        "invalid",
-        `Not a transform this edit writes: ${from.transform}`,
-      );
+    if (from.transform !== undefined && (from.transform.length > 200 || BAD_VALUE.test(from.transform) || !/^[\w\s().,%+-]+$/.test(from.transform))) {
+      throw new MotionError("invalid", `Not a transform this edit writes: ${from.transform}`);
     }
-    if (from.opacity === undefined && from.transform === undefined)
-      throw new MotionError("invalid", `\`${which}.from\` sets nothing.`);
+    if (from.opacity === undefined && from.transform === undefined) throw new MotionError("invalid", `\`${which}.from\` sets nothing.`);
     for (const n of [a.duration, a.delay ?? 0]) {
-      if (!Number.isFinite(n) || n < 0 || n > 60_000)
-        throw new MotionError("invalid", `Not a time this edit writes: ${n}`);
+      if (!Number.isFinite(n) || n < 0 || n > 60_000) throw new MotionError("invalid", `Not a time this edit writes: ${n}`);
     }
-    if (
-      !MOTION_SPRINGS[a.easing] &&
-      (!isEasing(a.easing.trim()) ||
-        BAD_VALUE.test(a.easing) ||
-        a.easing.length > 300)
-    ) {
-      throw new MotionError(
-        "invalid",
-        `Not an easing this edit writes: ${a.easing}`,
-      );
+    if (!MOTION_SPRINGS[a.easing] && (!isEasing(a.easing.trim()) || BAD_VALUE.test(a.easing) || a.easing.length > 300)) {
+      throw new MotionError("invalid", `Not an easing this edit writes: ${a.easing}`);
     }
   }
   for (const t of patch.transition ?? []) {
-    if (t.property !== "all" && !PROP.test(t.property))
-      throw new MotionError(
-        "invalid",
-        `Not a property to transition: ${t.property}`,
-      );
+    if (t.property !== "all" && !PROP.test(t.property)) throw new MotionError("invalid", `Not a property to transition: ${t.property}`);
     for (const n of [t.durationMs, t.delayMs]) {
-      if (!Number.isFinite(n) || n < 0 || n > 60_000)
-        throw new MotionError("invalid", `Not a time this edit writes: ${n}`);
+      if (!Number.isFinite(n) || n < 0 || n > 60_000) throw new MotionError("invalid", `Not a time this edit writes: ${n}`);
     }
-    if (
-      !MOTION_SPRINGS[t.easing] &&
-      (!isEasing(t.easing.trim()) ||
-        BAD_VALUE.test(t.easing) ||
-        t.easing.length > 300)
-    ) {
-      throw new MotionError(
-        "invalid",
-        `Not an easing this edit writes: ${t.easing}`,
-      );
+    if (!MOTION_SPRINGS[t.easing] && (!isEasing(t.easing.trim()) || BAD_VALUE.test(t.easing) || t.easing.length > 300)) {
+      throw new MotionError("invalid", `Not an easing this edit writes: ${t.easing}`);
     }
   }
   for (const [state, decls] of Object.entries(patch.states ?? {})) {
-    if (!MOTION_STATES.includes(state as MotionState))
-      throw new MotionError(
-        "invalid",
-        `Not a state this edit writes: ${state}`,
-      );
+    if (!MOTION_STATES.includes(state as MotionState)) throw new MotionError("invalid", `Not a state this edit writes: ${state}`);
     for (const d of decls ?? []) {
-      if (!PROP.test(d.prop))
-        throw new MotionError(
-          "invalid",
-          `Not a property this edit writes: ${d.prop}`,
-        );
-      if (d.value.length > 300 || BAD_VALUE.test(d.value))
-        throw new MotionError(
-          "invalid",
-          `Not a value this edit writes: ${d.value}`,
-        );
+      if (!PROP.test(d.prop)) throw new MotionError("invalid", `Not a property this edit writes: ${d.prop}`);
+      if (d.value.length > 300 || BAD_VALUE.test(d.value)) throw new MotionError("invalid", `Not a value this edit writes: ${d.value}`);
     }
   }
 }
 
 /** The POST body's `patch`; throws `invalid`. */
 export function parseMotionPatch(raw: unknown): MotionPatch {
-  if (!raw || typeof raw !== "object")
-    throw new MotionError("invalid", "`patch` must be an object.");
+  if (!raw || typeof raw !== "object") throw new MotionError("invalid", "`patch` must be an object.");
   const r = raw as Record<string, unknown>;
   const patch: MotionPatch = {};
   if (r.transition !== undefined) {
-    if (!Array.isArray(r.transition) || r.transition.length > 12)
-      throw new MotionError("invalid", "`transition` must be a list.");
+    if (!Array.isArray(r.transition) || r.transition.length > 12) throw new MotionError("invalid", "`transition` must be a list.");
     patch.transition = r.transition.map((t) => {
       const o = (t ?? {}) as Record<string, unknown>;
       return {
@@ -430,44 +325,29 @@ export function parseMotionPatch(raw: unknown): MotionPatch {
     });
   }
   if (r.states !== undefined) {
-    if (!r.states || typeof r.states !== "object")
-      throw new MotionError("invalid", "`states` must be an object.");
+    if (!r.states || typeof r.states !== "object") throw new MotionError("invalid", "`states` must be an object.");
     patch.states = {};
     for (const [k, v] of Object.entries(r.states as Record<string, unknown>)) {
-      if (!Array.isArray(v) || v.length > 40)
-        throw new MotionError("invalid", `\`states.${k}\` must be a list.`);
+      if (!Array.isArray(v) || v.length > 40) throw new MotionError("invalid", `\`states.${k}\` must be a list.`);
       patch.states[k as MotionState] = v.map((d) => {
         const o = (d ?? {}) as Record<string, unknown>;
-        return {
-          prop: String(o.prop ?? "").trim(),
-          value: String(o.value ?? "").trim(),
-        };
+        return { prop: String(o.prop ?? "").trim(), value: String(o.value ?? "").trim() };
       });
     }
   }
   for (const which of ["enter", "exit"] as const) {
     const v = r[which];
     if (v === undefined) continue;
-    if (!v || typeof v !== "object")
-      throw new MotionError("invalid", `\`${which}\` must be an object.`);
+    if (!v || typeof v !== "object") throw new MotionError("invalid", `\`${which}\` must be an object.`);
     const o = v as Record<string, unknown>;
-    const f =
-      o.from && typeof o.from === "object"
-        ? (o.from as Record<string, unknown>)
-        : null;
+    const f = o.from && typeof o.from === "object" ? (o.from as Record<string, unknown>) : null;
     patch[which] = {
-      ...(typeof o.preset === "string"
-        ? { preset: o.preset as MotionPreset }
-        : {}),
+      ...(typeof o.preset === "string" ? { preset: o.preset as MotionPreset } : {}),
       ...(f
         ? {
             from: {
-              ...(f.opacity !== undefined
-                ? { opacity: Number(f.opacity) }
-                : {}),
-              ...(typeof f.transform === "string"
-                ? { transform: f.transform.trim() }
-                : {}),
+              ...(f.opacity !== undefined ? { opacity: Number(f.opacity) } : {}),
+              ...(typeof f.transform === "string" ? { transform: f.transform.trim() } : {}),
             },
           }
         : {}),
@@ -483,16 +363,11 @@ export function parseMotionPatch(raw: unknown): MotionPatch {
 // ---------------------------------------------------------------------------------------------
 // Plain CSS and CSS modules
 
-const STATE_PSEUDO: Record<MotionState, string> = {
-  hover: ":hover",
-  active: ":active",
-  focusVisible: ":focus-visible",
-};
+const STATE_PSEUDO: Record<MotionState, string> = { hover: ":hover", active: ":active", focusVisible: ":focus-visible" };
 
 function lineOf(text: string, offset: number): number {
   let n = 1;
-  for (let i = 0; i < offset && i < text.length; i++)
-    if (text.charCodeAt(i) === 10) n++;
+  for (let i = 0; i < offset && i < text.length; i++) if (text.charCodeAt(i) === 10) n++;
   return n;
 }
 
@@ -501,14 +376,7 @@ function ruleFor(rules: TopRule[], selector: string): TopRule | undefined {
 }
 
 /** The motion of `.cls` in one stylesheet. */
-export function readCssMotion(
-  css: string,
-  cls: string,
-): {
-  transition: MotionTransition[];
-  states: MotionRead["states"];
-  line: number;
-} | null {
+export function readCssMotion(css: string, cls: string): { transition: MotionTransition[]; states: MotionRead["states"]; line: number } | null {
   const rules = topLevelRules(css);
   const base = ruleFor(rules, `.${cls}`);
   if (!base) return null;
@@ -517,17 +385,9 @@ export function readCssMotion(
   const states: MotionRead["states"] = {};
   for (const s of MOTION_STATES) {
     const r = ruleFor(rules, `.${cls}${STATE_PSEUDO[s]}`);
-    if (r)
-      states[s] = declarationsOf(css.slice(r.bodyStart, r.close)).map((d) => ({
-        prop: d.prop,
-        value: d.value,
-      }));
+    if (r) states[s] = declarationsOf(css.slice(r.bodyStart, r.close)).map((d) => ({ prop: d.prop, value: d.value }));
   }
-  return {
-    transition: tr ? parseTransition(tr.value) : [],
-    states,
-    line: lineOf(css, base.bodyStart),
-  };
+  return { transition: tr ? parseTransition(tr.value) : [], states, line: lineOf(css, base.bodyStart) };
 }
 
 /** `body` with `prop` set to `value` (replaced in place, added when missing, removed for `null`). */
@@ -543,54 +403,30 @@ function setDecl(body: string, prop: string, value: string | null): string {
     const lineEnd = nl < 0 ? body.length : nl;
     const declStart = body.lastIndexOf(prop, last.start);
     // The declaration alone on its line: drop the line. Else just `prop: value;`.
-    if (
-      !body.slice(lineStart, declStart).trim() &&
-      !body.slice(end, lineEnd).trim()
-    ) {
-      return (
-        body.slice(0, lineStart) + body.slice(nl < 0 ? lineEnd : lineEnd + 1)
-      );
+    if (!body.slice(lineStart, declStart).trim() && !body.slice(end, lineEnd).trim()) {
+      return body.slice(0, lineStart) + body.slice(nl < 0 ? lineEnd : lineEnd + 1);
     }
     return body.slice(0, declStart) + body.slice(end).replace(/^ /, "");
   }
-  if (last)
-    return last.value === value
-      ? body
-      : body.slice(0, last.start) + value + body.slice(last.end);
+  if (last) return last.value === value ? body : body.slice(0, last.start) + value + body.slice(last.end);
   return appendDeclaration(body, prop, value);
 }
 
 /** `css` with the patch written into `.cls` and its state rules. Unchanged parts stay byte for byte. */
-export function writeCssMotion(
-  css: string,
-  cls: string,
-  patch: MotionPatch,
-): string {
+export function writeCssMotion(css: string, cls: string, patch: MotionPatch): string {
   let out = css;
   const base = () => {
     const r = ruleFor(topLevelRules(out), `.${cls}`);
-    if (!r)
-      throw new MotionError(
-        "no-rule",
-        `No .${cls} rule to write the transition into.`,
-      );
+    if (!r) throw new MotionError("no-rule", `No .${cls} rule to write the transition into.`);
     return r;
   };
   if (patch.transition) {
     const r = base();
     const body = out.slice(r.bodyStart, r.close);
-    const cur = [...declarationsOf(body)]
-      .reverse()
-      .find((d) => d.prop === "transition");
-    const same = cur
-      ? sameTransitions(parseTransition(cur.value), patch.transition)
-      : !patch.transition.length;
+    const cur = [...declarationsOf(body)].reverse().find((d) => d.prop === "transition");
+    const same = cur ? sameTransitions(parseTransition(cur.value), patch.transition) : !patch.transition.length;
     if (!same) {
-      const next = setDecl(
-        body,
-        "transition",
-        patch.transition.length ? formatTransition(patch.transition) : null,
-      );
+      const next = setDecl(body, "transition", patch.transition.length ? formatTransition(patch.transition) : null);
       out = out.slice(0, r.bodyStart) + next + out.slice(r.close);
     }
   }
@@ -603,8 +439,7 @@ export function writeCssMotion(
       const set = decls.filter((d) => d.value);
       if (!set.length) continue;
       const b = base();
-      const indent =
-        /\n([ \t]+)\S/.exec(out.slice(b.bodyStart, b.close))?.[1] ?? "  ";
+      const indent = /\n([ \t]+)\S/.exec(out.slice(b.bodyStart, b.close))?.[1] ?? "  ";
       const block = `\n\n${selector} {\n${set.map((d) => `${indent}${d.prop}: ${d.value};`).join("\n")}\n}`;
       out = out.slice(0, b.close + 1) + block + out.slice(b.close + 1);
       continue;
@@ -645,11 +480,7 @@ export function startingStyleBlocks(css: string): StartingStyleBlock[] {
     }
     if (i >= css.length) break;
     const start = open + 1;
-    const rules = topLevelRules(css.slice(start, i)).map((r) => ({
-      ...r,
-      bodyStart: r.bodyStart + start,
-      close: r.close + start,
-    }));
+    const rules = topLevelRules(css.slice(start, i)).map((r) => ({ ...r, bodyStart: r.bodyStart + start, close: r.close + start }));
     out.push({ bodyStart: start, close: i, rules });
     re.lastIndex = i;
   }
@@ -665,15 +496,10 @@ function normTransform(v: string): string {
 
 /** The preset `from` is exactly, else `custom`. */
 export function presetOf(from: MotionFrom): MotionPreset | "custom" {
-  for (const [name, p] of Object.entries(MOTION_PRESETS) as Array<
-    [MotionPreset, MotionFrom]
-  >) {
+  for (const [name, p] of Object.entries(MOTION_PRESETS) as Array<[MotionPreset, MotionFrom]>) {
     if (
       p.opacity === from.opacity &&
-      (p.transform === undefined
-        ? from.transform === undefined
-        : from.transform !== undefined &&
-          normTransform(p.transform) === normTransform(from.transform))
+      (p.transform === undefined ? from.transform === undefined : from.transform !== undefined && normTransform(p.transform) === normTransform(from.transform))
     )
       return name;
   }
@@ -694,13 +520,7 @@ export function patchFrom(a: MotionAnimPatch): MotionFrom {
   return a.from ?? MOTION_PRESETS[a.preset as MotionPreset] ?? {};
 }
 
-const NO_ANIM = {
-  preset: "none" as const,
-  from: {},
-  duration: 0,
-  easing: "ease",
-  delay: 0,
-};
+const NO_ANIM = { preset: "none" as const, from: {}, duration: 0, easing: "ease", delay: 0 };
 
 /** An enter or exit that isn't there and can't be written, with why. */
 export function unwritableEnter(reason: string): MotionEnter {
@@ -710,20 +530,10 @@ export function unsupportedExit(reason: string): MotionExit {
   return { ...NO_ANIM, writable: false, supported: false, reason };
 }
 
-function timingOf(
-  list: readonly MotionTransition[],
-  from: MotionFrom,
-): { duration: number; easing: string; delay: number } {
-  const props = [
-    from.opacity !== undefined ? "opacity" : null,
-    from.transform !== undefined ? "transform" : null,
-  ].filter(Boolean);
-  const t =
-    list.find((x) => props.includes(x.property)) ??
-    list.find((x) => x.property === "all");
-  return t
-    ? { duration: t.durationMs, easing: t.easing, delay: t.delayMs }
-    : { duration: 0, easing: "ease", delay: 0 };
+function timingOf(list: readonly MotionTransition[], from: MotionFrom): { duration: number; easing: string; delay: number } {
+  const props = [from.opacity !== undefined ? "opacity" : null, from.transform !== undefined ? "transform" : null].filter(Boolean);
+  const t = list.find((x) => props.includes(x.property)) ?? list.find((x) => x.property === "all");
+  return t ? { duration: t.durationMs, easing: t.easing, delay: t.delayMs } : { duration: 0, easing: "ease", delay: 0 };
 }
 
 /** How CSS hides the element, so an exit can play: the selector of its hidden state, and whether it sits in the top layer. */
@@ -737,36 +547,22 @@ export interface HiddenState {
 export function readCssEnter(css: string, cls: string): MotionEnter {
   const base = ruleFor(topLevelRules(css), `.${cls}`);
   const transition = base
-    ? parseTransition(
-        [...declarationsOf(css.slice(base.bodyStart, base.close))]
-          .reverse()
-          .find((d) => d.prop === "transition")?.value ?? "",
-      )
+    ? parseTransition([...declarationsOf(css.slice(base.bodyStart, base.close))].reverse().find((d) => d.prop === "transition")?.value ?? "")
     : [];
   for (const b of startingStyleBlocks(css)) {
     const r = ruleFor(b.rules, `.${cls}`);
     if (!r) continue;
     const from = fromDecls(declarationsOf(css.slice(r.bodyStart, r.close)));
     if (from.opacity === undefined && from.transform === undefined) continue;
-    return {
-      preset: presetOf(from),
-      from,
-      ...timingOf(transition, from),
-      writable: true,
-    };
+    return { preset: presetOf(from), from, ...timingOf(transition, from), writable: true };
   }
   return { ...NO_ANIM, writable: true };
 }
 
 /** The transition a rule declares, or null when it declares none. */
-function declaredTransition(
-  css: string,
-  r: TopRule | undefined | null,
-): MotionTransition[] | null {
+function declaredTransition(css: string, r: TopRule | undefined | null): MotionTransition[] | null {
   if (!r) return null;
-  const d = [...declarationsOf(css.slice(r.bodyStart, r.close))]
-    .reverse()
-    .find((x) => x.prop === "transition");
+  const d = [...declarationsOf(css.slice(r.bodyStart, r.close))].reverse().find((x) => x.prop === "transition");
   return d ? parseTransition(d.value) : null;
 }
 
@@ -775,25 +571,13 @@ function declaredTransition(
  * hidden state's transition (the after-change style): the hidden rule's own list, else the one it inherits
  * from `.cls` by the cascade. So the exit keeps its own timing, apart from the enter's on `.cls`.
  */
-export function readCssExit(
-  css: string,
-  cls: string,
-  hidden: HiddenState,
-): MotionExit {
+export function readCssExit(css: string, cls: string, hidden: HiddenState): MotionExit {
   const rules = topLevelRules(css);
   const r = ruleFor(rules, hidden.selector);
-  const transition =
-    declaredTransition(css, r) ??
-    declaredTransition(css, ruleFor(rules, `.${cls}`)) ??
-    [];
-  const discrete = transition.some(
-    (t) => t.property === "display" && t.behavior === "allow-discrete",
-  );
-  const from = r
-    ? fromDecls(declarationsOf(css.slice(r.bodyStart, r.close)))
-    : {};
-  if (!discrete || (from.opacity === undefined && from.transform === undefined))
-    return { ...NO_ANIM, writable: true, supported: true };
+  const transition = declaredTransition(css, r) ?? declaredTransition(css, ruleFor(rules, `.${cls}`)) ?? [];
+  const discrete = transition.some((t) => t.property === "display" && t.behavior === "allow-discrete");
+  const from = r ? fromDecls(declarationsOf(css.slice(r.bodyStart, r.close))) : {};
+  if (!discrete || (from.opacity === undefined && from.transform === undefined)) return { ...NO_ANIM, writable: true, supported: true };
   return {
     preset: presetOf(from),
     from,
@@ -803,10 +587,7 @@ export function readCssExit(
   };
 }
 
-function upsertTransition(
-  list: MotionTransition[],
-  t: MotionTransition,
-): MotionTransition[] {
+function upsertTransition(list: MotionTransition[], t: MotionTransition): MotionTransition[] {
   const i = list.findIndex((x) => x.property === t.property);
   if (i < 0) return [...list, t];
   const next = [...list];
@@ -817,30 +598,16 @@ function upsertTransition(
 /** `body` with each of `from`'s declarations set. */
 function setFrom(body: string, from: MotionFrom): string {
   let out = body;
-  if (from.opacity !== undefined)
-    out = setDecl(out, "opacity", String(from.opacity));
-  if (from.transform !== undefined)
-    out = setDecl(out, "transform", from.transform);
+  if (from.opacity !== undefined) out = setDecl(out, "opacity", String(from.opacity));
+  if (from.transform !== undefined) out = setDecl(out, "transform", from.transform);
   return out;
 }
 
-function fromBlock(
-  selector: string,
-  from: MotionFrom,
-  indent: string,
-  outer = "",
-  transition?: string,
-): string {
+function fromBlock(selector: string, from: MotionFrom, indent: string, outer = "", transition?: string): string {
   const lines = [
-    from.opacity !== undefined
-      ? `${outer}${indent}opacity: ${from.opacity};`
-      : null,
-    from.transform !== undefined
-      ? `${outer}${indent}transform: ${from.transform};`
-      : null,
-    transition !== undefined
-      ? `${outer}${indent}transition: ${transition};`
-      : null,
+    from.opacity !== undefined ? `${outer}${indent}opacity: ${from.opacity};` : null,
+    from.transform !== undefined ? `${outer}${indent}transform: ${from.transform};` : null,
+    transition !== undefined ? `${outer}${indent}transition: ${transition};` : null,
   ].filter(Boolean);
   return `${outer}${selector} {\n${lines.join("\n")}\n${outer}}`;
 }
@@ -851,30 +618,16 @@ function fromBlock(
  * the exit as the hidden state's values and its own transition there (opacity/transform at the exit's timing,
  * `display` and `overlay` `allow-discrete`), so a dialog can open in 220 ms and close in 140 ms. Unchanged parts stay byte for byte; a write of what is already there changes nothing.
  */
-export function writeCssEnterExit(
-  css: string,
-  cls: string,
-  patch: Pick<MotionPatch, "enter" | "exit">,
-  hidden: HiddenState | null,
-): string {
+export function writeCssEnterExit(css: string, cls: string, patch: Pick<MotionPatch, "enter" | "exit">, hidden: HiddenState | null): string {
   let out = css;
   const base = () => {
     const r = ruleFor(topLevelRules(out), `.${cls}`);
-    if (!r)
-      throw new MotionError(
-        "no-rule",
-        `No .${cls} rule to write the animation into.`,
-      );
+    if (!r) throw new MotionError("no-rule", `No .${cls} rule to write the animation into.`);
     return r;
   };
-  if (patch.exit && !hidden)
-    throw new MotionError(
-      "unsupported",
-      "Nothing in CSS hides this element, so an exit can't play.",
-    );
+  if (patch.exit && !hidden) throw new MotionError("unsupported", "Nothing in CSS hides this element, so an exit can't play.");
   const b0 = base();
-  const indent =
-    /\n([ \t]+)\S/.exec(out.slice(b0.bodyStart, b0.close))?.[1] ?? "  ";
+  const indent = /\n([ \t]+)\S/.exec(out.slice(b0.bodyStart, b0.close))?.[1] ?? "  ";
 
   // The enter's timing goes on `.cls` (the open state is the after-change style as it opens).
   if (patch.enter) {
@@ -887,15 +640,9 @@ export function writeCssEnterExit(
       delayMs: patch.enter.delay ?? 0,
     };
     let list = cur;
-    if (from.opacity !== undefined)
-      list = upsertTransition(list, { property: "opacity", ...t });
-    if (from.transform !== undefined)
-      list = upsertTransition(list, { property: "transform", ...t });
-    if (!sameTransitions(cur, list))
-      out =
-        out.slice(0, b0.bodyStart) +
-        setDecl(body0, "transition", formatTransition(list)) +
-        out.slice(b0.close);
+    if (from.opacity !== undefined) list = upsertTransition(list, { property: "opacity", ...t });
+    if (from.transform !== undefined) list = upsertTransition(list, { property: "transform", ...t });
+    if (!sameTransitions(cur, list)) out = out.slice(0, b0.bodyStart) + setDecl(body0, "transition", formatTransition(list)) + out.slice(b0.close);
   }
 
   // The exit's values and its own transition go on the hidden state (the after-change style as it closes):
@@ -911,10 +658,8 @@ export function writeCssEnterExit(
     const own = declaredTransition(out, r);
     const cur = own ?? declaredTransition(out, base()) ?? [];
     let list = cur;
-    if (from.opacity !== undefined)
-      list = upsertTransition(list, { property: "opacity", ...t });
-    if (from.transform !== undefined)
-      list = upsertTransition(list, { property: "transform", ...t });
+    if (from.opacity !== undefined) list = upsertTransition(list, { property: "opacity", ...t });
+    if (from.transform !== undefined) list = upsertTransition(list, { property: "transform", ...t });
     list = upsertTransition(list, {
       property: "display",
       ...t,
@@ -928,8 +673,7 @@ export function writeCssEnterExit(
       });
     if (r) {
       let body = setFrom(out.slice(r.bodyStart, r.close), from);
-      if (!own || !sameTransitions(own, list))
-        body = setDecl(body, "transition", formatTransition(list));
+      if (!own || !sameTransitions(own, list)) body = setDecl(body, "transition", formatTransition(list));
       out = out.slice(0, r.bodyStart) + body + out.slice(r.close);
     } else {
       const b = base();
@@ -942,11 +686,7 @@ export function writeCssEnterExit(
     const held = startingStyleBlocks(out)
       .map((blk) => ruleFor(blk.rules, `.${cls}`))
       .find(Boolean);
-    if (held)
-      out =
-        out.slice(0, held.bodyStart) +
-        setFrom(out.slice(held.bodyStart, held.close), from) +
-        out.slice(held.close);
+    if (held) out = out.slice(0, held.bodyStart) + setFrom(out.slice(held.bodyStart, held.close), from) + out.slice(held.close);
     else {
       const b = base();
       out = `${out.slice(0, b.close + 1)}\n\n@starting-style {\n${fromBlock(`.${cls}`, from, indent, indent)}\n}${out.slice(b.close + 1)}`;
@@ -957,9 +697,7 @@ export function writeCssEnterExit(
 
 /** The element is rendered only under a JSX `&&` or a ternary: React removes it, so CSS never sees it hide. */
 function reactUnmounts(el: Located): boolean {
-  const node: ts.Node = ts.isJsxSelfClosingElement(el.open)
-    ? el.open
-    : el.open.parent;
+  const node: ts.Node = ts.isJsxSelfClosingElement(el.open) ? el.open : el.open.parent;
   let n: ts.Node | undefined = node.parent;
   while (n && ts.isParenthesizedExpression(n)) n = n.parent;
   if (!n) return false;
@@ -978,27 +716,16 @@ function unmountReason(el: Located): string {
 }
 
 /** How CSS hides `.cls` on this element, or why an exit can't play. */
-function hiddenStateOf(
-  el: Located,
-  css: string,
-  cls: string,
-): HiddenState | { reason: string } {
+function hiddenStateOf(el: Located, css: string, cls: string): HiddenState | { reason: string } {
   if (reactUnmounts(el)) return { reason: unmountReason(el) };
-  if (el.tag === "dialog")
-    return { selector: `.${cls}:not([open])`, overlay: true };
-  if (el.attrs.has("popover"))
-    return { selector: `.${cls}:not(:popover-open)`, overlay: true };
-  if (el.attrs.has("hidden"))
-    return { selector: `.${cls}[hidden]`, overlay: false };
+  if (el.tag === "dialog") return { selector: `.${cls}:not([open])`, overlay: true };
+  if (el.attrs.has("popover")) return { selector: `.${cls}:not(:popover-open)`, overlay: true };
+  if (el.attrs.has("hidden")) return { selector: `.${cls}[hidden]`, overlay: false };
   const esc = cls.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const compound = new RegExp(`^\\.${esc}(?:[.:\\[][^\\s,>+~]*)$`);
   for (const r of topLevelRules(css)) {
     if (!compound.test(r.selector)) continue;
-    if (
-      declarationsOf(css.slice(r.bodyStart, r.close)).some(
-        (d) => d.prop === "display" && d.value === "none",
-      )
-    )
+    if (declarationsOf(css.slice(r.bodyStart, r.close)).some((d) => d.prop === "display" && d.value === "none"))
       return { selector: r.selector, overlay: false };
   }
   return {
@@ -1018,9 +745,7 @@ function framerFrom(el: Located, attr: string): MotionFrom | null {
     const v = p.initializer;
     const num = ts.isNumericLiteral(v)
       ? Number(v.text)
-      : ts.isPrefixUnaryExpression(v) &&
-          v.operator === ts.SyntaxKind.MinusToken &&
-          ts.isNumericLiteral(v.operand)
+      : ts.isPrefixUnaryExpression(v) && v.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(v.operand)
         ? -Number(v.operand.text)
         : null;
     if (num === null) continue;
@@ -1030,9 +755,7 @@ function framerFrom(el: Located, attr: string): MotionFrom | null {
     else if (name === "scale") tf.push(`scale(${num})`);
   }
   if (tf.length) from.transform = tf.join(" ");
-  return from.opacity === undefined && from.transform === undefined
-    ? null
-    : from;
+  return from.opacity === undefined && from.transform === undefined ? null : from;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1047,24 +770,11 @@ const TW_PROPERTY: Record<string, string> = {
   "transition-transform": "transform",
   "transition-none": "none",
 };
-const TW_EASE: Record<string, string> = {
-  "ease-linear": "linear",
-  "ease-in": "ease-in",
-  "ease-out": "ease-out",
-  "ease-in-out": "ease-in-out",
-};
-const TW_STATE: Record<string, MotionState> = {
-  "hover:": "hover",
-  "active:": "active",
-  "focus-visible:": "focusVisible",
-};
+const TW_EASE: Record<string, string> = { "ease-linear": "linear", "ease-in": "ease-in", "ease-out": "ease-out", "ease-in-out": "ease-in-out" };
+const TW_STATE: Record<string, MotionState> = { "hover:": "hover", "active:": "active", "focus-visible:": "focusVisible" };
 
 function isMotionUtility(cls: string): boolean {
-  return (
-    cls in TW_PROPERTY ||
-    /^(?:duration|delay)-(?:\d+|\[[^\]]+\])$/.test(cls) ||
-    /^ease-(?:linear|in|out|in-out|\[[^\]]+\])$/.test(cls)
-  );
+  return cls in TW_PROPERTY || /^(?:duration|delay)-(?:\d+|\[[^\]]+\])$/.test(cls) || /^ease-(?:linear|in|out|in-out|\[[^\]]+\])$/.test(cls);
 }
 
 function bracket(v: string): string {
@@ -1072,76 +782,49 @@ function bracket(v: string): string {
 }
 
 /** The motion a Tailwind class list says. */
-export function readTailwindMotion(classes: string): {
-  transition: MotionTransition[];
-  states: MotionRead["states"];
-} {
+export function readTailwindMotion(classes: string): { transition: MotionTransition[]; states: MotionRead["states"] } {
   let property: string | null = null;
   let durationMs = 150;
   let easing = "cubic-bezier(0.4, 0, 0.2, 1)";
   let delayMs = 0;
   const states: MotionRead["states"] = {};
   for (const cls of classes.split(/\s+/).filter(Boolean)) {
-    const variant = Object.keys(TW_STATE).find(
-      (v) => cls.startsWith(v) && !cls.slice(v.length).includes(":"),
-    );
+    const variant = Object.keys(TW_STATE).find((v) => cls.startsWith(v) && !cls.slice(v.length).includes(":"));
     if (variant) {
       const s = TW_STATE[variant]!;
-      (states[s] ??= []).push({
-        prop: "class",
-        value: cls.slice(variant.length),
-      });
+      (states[s] ??= []).push({ prop: "class", value: cls.slice(variant.length) });
       continue;
     }
     if (cls.includes(":")) continue;
     if (cls in TW_PROPERTY) property = TW_PROPERTY[cls]!;
     let m: RegExpExecArray | null;
     if ((m = /^duration-(\d+)$/.exec(cls))) durationMs = Number(m[1]);
-    else if ((m = /^duration-\[([^\]]+)\]$/.exec(cls)))
-      durationMs = timeMs(m[1]!) || durationMs;
+    else if ((m = /^duration-\[([^\]]+)\]$/.exec(cls))) durationMs = timeMs(m[1]!) || durationMs;
     else if ((m = /^delay-(\d+)$/.exec(cls))) delayMs = Number(m[1]);
-    else if ((m = /^delay-\[([^\]]+)\]$/.exec(cls)))
-      delayMs = timeMs(m[1]!) || delayMs;
+    else if ((m = /^delay-\[([^\]]+)\]$/.exec(cls))) delayMs = timeMs(m[1]!) || delayMs;
     else if (cls in TW_EASE) easing = TW_EASE[cls]!;
     else if ((m = /^ease-\[([^\]]+)\]$/.exec(cls))) easing = bracket(m[1]!);
   }
-  const transition =
-    property && property !== "none"
-      ? [{ property, durationMs, easing, delayMs }]
-      : [];
+  const transition = property && property !== "none" ? [{ property, durationMs, easing, delayMs }] : [];
   return { transition, states };
 }
 
 /** The Tailwind utilities for one transition. */
 export function tailwindTransitionClasses(t: MotionTransition): string[] {
-  const prop = Object.entries(TW_PROPERTY).find(
-    ([, v]) => v === t.property,
-  )?.[0];
-  if (!prop)
-    throw new MotionError(
-      "unsupported",
-      `Tailwind has no transition utility for ${t.property}; use all, colors, opacity, box-shadow or transform.`,
-    );
+  const prop = Object.entries(TW_PROPERTY).find(([, v]) => v === t.property)?.[0];
+  if (!prop) throw new MotionError("unsupported", `Tailwind has no transition utility for ${t.property}; use all, colors, opacity, box-shadow or transform.`);
   const out = [prop, `duration-${t.durationMs}`];
   const named = Object.entries(TW_EASE).find(([, v]) => v === t.easing)?.[0];
   const easing = springEasing(t.easing)?.easing ?? t.easing;
   if (named) out.push(named);
-  else if (easing !== "cubic-bezier(0.4, 0, 0.2, 1)")
-    out.push(`ease-[${easing.replace(/\s+/g, "")}]`);
+  else if (easing !== "cubic-bezier(0.4, 0, 0.2, 1)") out.push(`ease-[${easing.replace(/\s+/g, "")}]`);
   if (t.delayMs) out.push(`delay-${t.delayMs}`);
   return out;
 }
 
 /** `classes` with the patch's transition written as utilities (in place of the old ones). */
-export function writeTailwindTransition(
-  classes: string,
-  list: readonly MotionTransition[],
-): string {
-  if (list.length > 1)
-    throw new MotionError(
-      "unsupported",
-      "Tailwind writes one transition per element; this one would need several.",
-    );
+export function writeTailwindTransition(classes: string, list: readonly MotionTransition[]): string {
+  if (list.length > 1) throw new MotionError("unsupported", "Tailwind writes one transition per element; this one would need several.");
   const cur = readTailwindMotion(classes).transition;
   if (sameTransitions(cur, list)) return classes;
   const parts = classes.split(/(\s+)/);
@@ -1159,8 +842,7 @@ export function writeTailwindTransition(
     out.push(p);
   }
   let text = out.join("").replace(/\s{2,}/g, " ");
-  if (!inserted && next.length)
-    text = `${text.trimEnd()} ${next.join(" ")}`.trim();
+  if (!inserted && next.length) text = `${text.trimEnd()} ${next.join(" ")}`.trim();
   return text.trim() === text ? text : text.trim();
 }
 
@@ -1177,14 +859,10 @@ function tailwindFromClasses(classes: string, prefix: string): MotionFrom {
     const u = cls.slice(prefix.length);
     let m: RegExpExecArray | null;
     if ((m = /^opacity-(\d+)$/.exec(u))) from.opacity = Number(m[1]) / 100;
-    else if ((m = /^opacity-\[([\d.]+)\]$/.exec(u)))
-      from.opacity = Number(m[1]);
-    else if ((m = /^(-?)translate-([xy])-(\d+(?:\.\d+)?)$/.exec(u)))
-      tf.push(`translate${m[2]!.toUpperCase()}(${m[1]}${Number(m[3]) * 4}px)`);
-    else if ((m = /^(-?)translate-([xy])-\[([^\]]+)\]$/.exec(u)))
-      tf.push(`translate${m[2]!.toUpperCase()}(${m[1]}${bracket(m[3]!)})`);
-    else if ((m = /^scale-(\d+)$/.exec(u)))
-      tf.push(`scale(${String(Number(m[1]) / 100).replace(/^0\./, ".")})`);
+    else if ((m = /^opacity-\[([\d.]+)\]$/.exec(u))) from.opacity = Number(m[1]);
+    else if ((m = /^(-?)translate-([xy])-(\d+(?:\.\d+)?)$/.exec(u))) tf.push(`translate${m[2]!.toUpperCase()}(${m[1]}${Number(m[3]) * 4}px)`);
+    else if ((m = /^(-?)translate-([xy])-\[([^\]]+)\]$/.exec(u))) tf.push(`translate${m[2]!.toUpperCase()}(${m[1]}${bracket(m[3]!)})`);
+    else if ((m = /^scale-(\d+)$/.exec(u))) tf.push(`scale(${String(Number(m[1]) / 100).replace(/^0\./, ".")})`);
     else if ((m = /^scale-\[([\d.]+)\]$/.exec(u))) tf.push(`scale(${m[1]})`);
   }
   if (tf.length) from.transform = tf.join(" ");
@@ -1194,8 +872,7 @@ function tailwindFromClasses(classes: string, prefix: string): MotionFrom {
 /** The enter a Tailwind class list says through `starting:` utilities. */
 export function readTailwindEnter(classes: string): MotionEnter {
   const from = tailwindFromClasses(classes, STARTING);
-  if (from.opacity === undefined && from.transform === undefined)
-    return { ...NO_ANIM, writable: true };
+  if (from.opacity === undefined && from.transform === undefined) return { ...NO_ANIM, writable: true };
   const t = readTailwindMotion(classes).transition[0];
   return {
     preset: presetOf(from),
@@ -1213,9 +890,7 @@ function tailwindTransform(fn: string): string | null {
   if ((m = /^translate([XY])\((-?)([\d.]+)px\)$/.exec(fn))) {
     const steps = Number(m[3]) / 4;
     const axis = m[1]!.toLowerCase();
-    return Number.isInteger(steps * 2)
-      ? `${m[2]}translate-${axis}-${steps}`
-      : `${m[2]}translate-${axis}-[${m[3]}px]`;
+    return Number.isInteger(steps * 2) ? `${m[2]}translate-${axis}-${steps}` : `${m[2]}translate-${axis}-[${m[3]}px]`;
   }
   if ((m = /^scale\(([\d.]+)\)$/.exec(fn))) {
     const pct = Number(m[1]) * 100;
@@ -1229,20 +904,12 @@ export function tailwindStartingClasses(from: MotionFrom): string[] {
   const out: string[] = [];
   if (from.opacity !== undefined) {
     const pct = Math.round(from.opacity * 100);
-    out.push(
-      pct === from.opacity * 100
-        ? `${STARTING}opacity-${pct}`
-        : `${STARTING}opacity-[${from.opacity}]`,
-    );
+    out.push(pct === from.opacity * 100 ? `${STARTING}opacity-${pct}` : `${STARTING}opacity-[${from.opacity}]`);
   }
   if (from.transform !== undefined) {
     for (const fn of splitTop(from.transform, /\s/)) {
       const u = tailwindTransform(fn.replace(/\s+/g, ""));
-      if (!u)
-        throw new MotionError(
-          "unsupported",
-          `Tailwind has no utility for ${fn}; use translateX, translateY or scale.`,
-        );
+      if (!u) throw new MotionError("unsupported", `Tailwind has no utility for ${fn}; use translateX, translateY or scale.`);
       out.push(`${STARTING}${u}`);
     }
   }
@@ -1251,9 +918,7 @@ export function tailwindStartingClasses(from: MotionFrom): string[] {
 
 /** The `from` utilities for `from` under `prefix` (`starting:`, `not-open:`). Throws `unsupported` for a transform Tailwind's utilities can't say. */
 function tailwindPrefixed(from: MotionFrom, prefix: string): string[] {
-  return tailwindStartingClasses(from).map(
-    (c) => prefix + c.slice(STARTING.length),
-  );
+  return tailwindStartingClasses(from).map((c) => prefix + c.slice(STARTING.length));
 }
 
 // Tailwind v4 exit (MO-3): the hidden state's utilities and timing under a variant, plus `transition-discrete`.
@@ -1268,30 +933,17 @@ function isTimingUtility(u: string): boolean {
 }
 
 /** The transition on the hidden state: the base utilities with `variant`'s timing utilities over them. */
-function tailwindHiddenTransition(
-  classes: string,
-  variant: string,
-): MotionTransition | undefined {
+function tailwindHiddenTransition(classes: string, variant: string): MotionTransition | undefined {
   const list = classes.split(/\s+/).filter(Boolean);
-  const over = list
-    .filter(
-      (c) => c.startsWith(variant) && isTimingUtility(c.slice(variant.length)),
-    )
-    .map((c) => c.slice(variant.length));
-  return readTailwindMotion(
-    [...list.filter((c) => !c.includes(":")), ...over].join(" "),
-  ).transition[0];
+  const over = list.filter((c) => c.startsWith(variant) && isTimingUtility(c.slice(variant.length))).map((c) => c.slice(variant.length));
+  return readTailwindMotion([...list.filter((c) => !c.includes(":")), ...over].join(" ")).transition[0];
 }
 
 /** The exit a Tailwind class list says: `variant` utilities on the hidden state and `transition-discrete`. */
 export function readTailwindExit(classes: string, variant: string): MotionExit {
   const list = classes.split(/\s+/);
   const from = tailwindFromClasses(classes, variant);
-  if (
-    !list.includes(TW_DISCRETE) ||
-    (from.opacity === undefined && from.transform === undefined)
-  )
-    return { ...NO_ANIM, writable: true, supported: true };
+  if (!list.includes(TW_DISCRETE) || (from.opacity === undefined && from.transform === undefined)) return { ...NO_ANIM, writable: true, supported: true };
   const t = tailwindHiddenTransition(classes, variant);
   return {
     preset: presetOf(from),
@@ -1307,10 +959,7 @@ export function readTailwindExit(classes: string, variant: string): MotionExit {
 /** The Tailwind utility for an easing (`ease-out`, `ease-[…]`). */
 function tailwindEaseClass(easing: string): string {
   const named = Object.entries(TW_EASE).find(([, v]) => v === easing)?.[0];
-  return (
-    named ??
-    `ease-[${(springEasing(easing)?.easing ?? easing).replace(/\s+/g, "")}]`
-  );
+  return named ?? `ease-[${(springEasing(easing)?.easing ?? easing).replace(/\s+/g, "")}]`;
 }
 
 /**
@@ -1318,11 +967,7 @@ function tailwindEaseClass(easing: string): string {
  * easing and delay), `transition-discrete`, and a base transition that covers opacity, transform and display.
  * The base timing (the enter's) is left alone. A write of what is already there changes nothing.
  */
-export function writeTailwindExit(
-  classes: string,
-  a: MotionAnimPatch,
-  variant: string,
-): string {
+export function writeTailwindExit(classes: string, a: MotionAnimPatch, variant: string): string {
   const kept = classes.split(/\s+/).filter((c) => {
     if (!c) return false;
     if (!c.startsWith(variant)) return true;
@@ -1332,8 +977,7 @@ export function writeTailwindExit(
   // The base transition must cover display: `transition` (or `transition-all`) in place of a narrower one.
   const cur = readTailwindMotion(kept.join(" ")).transition[0];
   if (!cur || (cur.property !== "all" && cur.property !== "default")) {
-    for (let i = kept.length - 1; i >= 0; i--)
-      if (kept[i]! in TW_PROPERTY) kept.splice(i, 1);
+    for (let i = kept.length - 1; i >= 0; i--) if (kept[i]! in TW_PROPERTY) kept.splice(i, 1);
     kept.push("transition");
   }
   if (!kept.includes(TW_DISCRETE)) kept.push(TW_DISCRETE);
@@ -1341,11 +985,7 @@ export function writeTailwindExit(
   const timing = [`duration-${a.duration}`];
   if (a.easing !== base.easing) timing.push(tailwindEaseClass(a.easing));
   if ((a.delay ?? 0) !== base.delayMs) timing.push(`delay-${a.delay ?? 0}`);
-  const next = [
-    ...kept,
-    ...timing.map((u) => variant + u),
-    ...tailwindPrefixed(patchFrom(a), variant),
-  ].join(" ");
+  const next = [...kept, ...timing.map((u) => variant + u), ...tailwindPrefixed(patchFrom(a), variant)].join(" ");
   const before = readTailwindExit(classes, variant);
   const after = readTailwindExit(next, variant);
   const same =
@@ -1354,17 +994,12 @@ export function writeTailwindExit(
     before.duration === after.duration &&
     before.easing === after.easing &&
     before.delay === after.delay &&
-    sameTransitions(
-      readTailwindMotion(classes).transition,
-      readTailwindMotion(next).transition,
-    );
+    sameTransitions(readTailwindMotion(classes).transition, readTailwindMotion(next).transition);
   return same ? classes : next;
 }
 
 function isFromUtility(u: string): boolean {
-  return /^(?:opacity-(?:\d+|\[[\d.]+\])|-?translate-[xy]-(?:\d+(?:\.\d+)?|\[[^\]]+\])|scale-(?:\d+|\[[\d.]+\]))$/.test(
-    u,
-  );
+  return /^(?:opacity-(?:\d+|\[[\d.]+\])|-?translate-[xy]-(?:\d+(?:\.\d+)?|\[[^\]]+\])|scale-(?:\d+|\[[\d.]+\]))$/.test(u);
 }
 
 /** The Tailwind variant for the state CSS hides the element in, or why an exit can't play. */
@@ -1379,24 +1014,11 @@ function tailwindHiddenVariant(el: Located): string | { reason: string } {
 }
 
 /** `classes` with the enter written as `starting:` utilities and a transition that covers opacity and transform. */
-export function writeTailwindEnter(
-  classes: string,
-  a: MotionAnimPatch,
-): string {
+export function writeTailwindEnter(classes: string, a: MotionAnimPatch): string {
   const kept = classes.split(/\s+/).filter((c) => c && !c.startsWith(STARTING));
   const cur = readTailwindMotion(classes).transition[0];
-  const property =
-    cur && (cur.property === "all" || cur.property === "default")
-      ? cur.property
-      : "default";
-  let next = writeTailwindTransition(kept.join(" "), [
-    {
-      property,
-      durationMs: a.duration,
-      easing: a.easing,
-      delayMs: a.delay ?? 0,
-    },
-  ]);
+  const property = cur && (cur.property === "all" || cur.property === "default") ? cur.property : "default";
+  let next = writeTailwindTransition(kept.join(" "), [{ property, durationMs: a.duration, easing: a.easing, delayMs: a.delay ?? 0 }]);
   next = `${next} ${tailwindStartingClasses(patchFrom(a)).join(" ")}`.trim();
   // A write of what is already there leaves the class list as it was.
   const before = readTailwindEnter(classes);
@@ -1407,10 +1029,7 @@ export function writeTailwindEnter(
     before.duration === after.duration &&
     before.easing === after.easing &&
     before.delay === after.delay &&
-    sameTransitions(
-      readTailwindMotion(classes).transition,
-      readTailwindMotion(next).transition,
-    );
+    sameTransitions(readTailwindMotion(classes).transition, readTailwindMotion(next).transition);
   return same ? classes : next;
 }
 
@@ -1423,17 +1042,7 @@ function scriptKind(file: string): ts.ScriptKind {
   return ts.ScriptKind.JSX;
 }
 
-const LIBRARY_PROPS = new Set([
-  "whileHover",
-  "whileTap",
-  "whileFocus",
-  "whileInView",
-  "animate",
-  "initial",
-  "exit",
-  "variants",
-  "layout",
-]);
+const LIBRARY_PROPS = new Set(["whileHover", "whileTap", "whileFocus", "whileInView", "animate", "initial", "exit", "variants", "layout"]);
 const CLASS_FNS = /^(cn|clsx|cx|classnames|classNames|twMerge|twJoin)$/;
 
 type Located = {
@@ -1453,23 +1062,12 @@ async function locate(root: string, src: string): Promise<Located> {
     throw new MotionError("invalid", (e as Error).message);
   }
   const code = await readResolved(loc);
-  const sf = ts.createSourceFile(
-    loc.file,
-    code,
-    ts.ScriptTarget.Latest,
-    true,
-    scriptKind(loc.file),
-  );
+  const sf = ts.createSourceFile(loc.file, code, ts.ScriptTarget.Latest, true, scriptKind(loc.file));
   const el = findJsxElement(sf, loc.line, loc.column ?? 1);
-  if (!el)
-    throw new MotionError(
-      "not-found",
-      `No JSX element starts at ${src}; the file may have changed. Reload the app and try again.`,
-    );
+  if (!el) throw new MotionError("not-found", `No JSX element starts at ${src}; the file may have changed. Reload the app and try again.`);
   const open = ts.isJsxElement(el) ? el.openingElement : el;
   const attrs = new Map<string, ts.JsxAttribute>();
-  for (const p of open.attributes.properties)
-    if (ts.isJsxAttribute(p)) attrs.set(p.name.getText(sf), p);
+  for (const p of open.attributes.properties) if (ts.isJsxAttribute(p)) attrs.set(p.name.getText(sf), p);
   return { loc, code, sf, tag: open.tagName.getText(sf), open, attrs };
 }
 
@@ -1479,41 +1077,19 @@ function exprOf(attr: ts.JsxAttribute | undefined): ts.Expression | undefined {
   return ts.isJsxExpression(init) ? init.expression : init;
 }
 
-const isLit = (
-  n: ts.Node,
-): n is ts.StringLiteral | ts.NoSubstitutionTemplateLiteral =>
-  ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n);
+const isLit = (n: ts.Node): n is ts.StringLiteral | ts.NoSubstitutionTemplateLiteral => ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n);
 
-function propName(
-  p: ts.ObjectLiteralElementLike,
-  sf: ts.SourceFile,
-): string | null {
+function propName(p: ts.ObjectLiteralElementLike, sf: ts.SourceFile): string | null {
   if (!ts.isPropertyAssignment(p)) return null;
   const n = p.name;
   return ts.isIdentifier(n) || ts.isStringLiteral(n) ? n.text : n.getText(sf);
 }
 
 /** A JS animation library drives the element: which one, and what of its motion can be read. */
-function libraryMotion(
-  el: Located,
-): {
-  name: string;
-  transition: MotionTransition[];
-  enter?: MotionEnter;
-  exit?: MotionExit;
-} | null {
-  const fromFramer =
-    /^(?:motion|m)\.[a-z]/.test(el.tag) ||
-    [...el.attrs.keys()].some((k) => LIBRARY_PROPS.has(k));
-  const imports = el.sf.statements
-    .filter(ts.isImportDeclaration)
-    .map((d) =>
-      ts.isStringLiteral(d.moduleSpecifier) ? d.moduleSpecifier.text : "",
-    );
-  const framer = imports.some(
-    (m) =>
-      m === "framer-motion" || m === "motion/react" || m.startsWith("motion/"),
-  );
+function libraryMotion(el: Located): { name: string; transition: MotionTransition[]; enter?: MotionEnter; exit?: MotionExit } | null {
+  const fromFramer = /^(?:motion|m)\.[a-z]/.test(el.tag) || [...el.attrs.keys()].some((k) => LIBRARY_PROPS.has(k));
+  const imports = el.sf.statements.filter(ts.isImportDeclaration).map((d) => (ts.isStringLiteral(d.moduleSpecifier) ? d.moduleSpecifier.text : ""));
+  const framer = imports.some((m) => m === "framer-motion" || m === "motion/react" || m.startsWith("motion/"));
   if (fromFramer && (framer || /^(?:motion|m)\./.test(el.tag))) {
     const transition: MotionTransition[] = [];
     const t = exprOf(el.attrs.get("transition"));
@@ -1525,55 +1101,28 @@ function libraryMotion(
         const name = propName(p, el.sf);
         if (!name || !ts.isPropertyAssignment(p)) continue;
         const v = p.initializer;
-        if (name === "duration" && ts.isNumericLiteral(v))
-          durationMs = Math.round(Number(v.text) * 1000);
-        if (name === "delay" && ts.isNumericLiteral(v))
-          delayMs = Math.round(Number(v.text) * 1000);
-        if (name === "ease" && isLit(v))
-          easing = v.text.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
-        if (name === "type" && isLit(v) && v.text === "spring")
-          easing = "spring";
+        if (name === "duration" && ts.isNumericLiteral(v)) durationMs = Math.round(Number(v.text) * 1000);
+        if (name === "delay" && ts.isNumericLiteral(v)) delayMs = Math.round(Number(v.text) * 1000);
+        if (name === "ease" && isLit(v)) easing = v.text.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
+        if (name === "type" && isLit(v) && v.text === "spring") easing = "spring";
       }
       transition.push({ property: "all", durationMs, easing, delayMs });
     }
-    const why =
-      "This animation is written with Framer Motion, which inspa reads but doesn't change yet. Edit it in code, or ask the agent.";
+    const why = "This animation is written with Framer Motion, which inspa reads but doesn't change yet. Edit it in code, or ask the agent.";
     const t0 = transition[0];
-    const timing = t0
-      ? { duration: t0.durationMs, easing: t0.easing, delay: t0.delayMs }
-      : { duration: 0, easing: "ease", delay: 0 };
+    const timing = t0 ? { duration: t0.durationMs, easing: t0.easing, delay: t0.delayMs } : { duration: 0, easing: "ease", delay: 0 };
     const initial = framerFrom(el, "initial");
     const exit = framerFrom(el, "exit");
     return {
       name: "Framer Motion",
       transition,
-      enter: initial
-        ? {
-            preset: presetOf(initial),
-            from: initial,
-            ...timing,
-            writable: false,
-            reason: why,
-          }
-        : unwritableEnter(why),
+      enter: initial ? { preset: presetOf(initial), from: initial, ...timing, writable: false, reason: why } : unwritableEnter(why),
       exit: exit
-        ? {
-            preset: presetOf(exit),
-            from: exit,
-            ...timing,
-            writable: false,
-            supported: true,
-            reason: why,
-          }
+        ? { preset: presetOf(exit), from: exit, ...timing, writable: false, supported: true, reason: why }
         : { ...unsupportedExit(why), supported: true },
     };
   }
-  if (
-    imports.some(
-      (m) => m === "gsap" || m.startsWith("gsap/") || m === "@gsap/react",
-    )
-  )
-    return { name: "GSAP", transition: [] };
+  if (imports.some((m) => m === "gsap" || m.startsWith("gsap/") || m === "@gsap/react")) return { name: "GSAP", transition: [] };
   return null;
 }
 
@@ -1582,16 +1131,10 @@ function inlineStyle(el: Located): ts.ObjectLiteralExpression | null {
   return e && ts.isObjectLiteralExpression(e) ? e : null;
 }
 
-function inlineTransition(
-  el: Located,
-  obj: ts.ObjectLiteralExpression,
-): { node: ts.Expression | null; value: string } {
+function inlineTransition(el: Located, obj: ts.ObjectLiteralExpression): { node: ts.Expression | null; value: string } {
   for (const p of obj.properties) {
     if (propName(p, el.sf) === "transition" && ts.isPropertyAssignment(p)) {
-      return {
-        node: p.initializer,
-        value: isLit(p.initializer) ? p.initializer.text : "",
-      };
+      return { node: p.initializer, value: isLit(p.initializer) ? p.initializer.text : "" };
     }
   }
   return { node: null, value: "" };
@@ -1612,32 +1155,19 @@ function classInfo(el: Located): ClassInfo | null {
   if (ts.isCallExpression(e) && CLASS_FNS.test(e.expression.getText(el.sf))) {
     const lits = e.arguments.filter(isLit);
     if (!lits.length) return null;
-    return {
-      literal: lits[lits.length - 1]!,
-      text: lits.map((l) => l.text).join(" "),
-    };
+    return { literal: lits[lits.length - 1]!, text: lits.map((l) => l.text).join(" ") };
   }
   const access =
     ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression)
       ? { obj: e.expression.text, key: e.name.text }
-      : ts.isElementAccessExpression(e) &&
-          ts.isIdentifier(e.expression) &&
-          isLit(e.argumentExpression)
+      : ts.isElementAccessExpression(e) && ts.isIdentifier(e.expression) && isLit(e.argumentExpression)
         ? { obj: e.expression.text, key: e.argumentExpression.text }
         : null;
   if (access) {
     for (const d of el.sf.statements) {
-      if (!ts.isImportDeclaration(d) || !ts.isStringLiteral(d.moduleSpecifier))
-        continue;
-      if (
-        d.importClause?.name?.text === access.obj &&
-        /\.module\.css$/i.test(d.moduleSpecifier.text)
-      ) {
-        return {
-          literal: null,
-          text: access.key,
-          module: { from: d.moduleSpecifier.text, key: access.key },
-        };
+      if (!ts.isImportDeclaration(d) || !ts.isStringLiteral(d.moduleSpecifier)) continue;
+      if (d.importClause?.name?.text === access.obj && /\.module\.css$/i.test(d.moduleSpecifier.text)) {
+        return { literal: null, text: access.key, module: { from: d.moduleSpecifier.text, key: access.key } };
       }
     }
   }
@@ -1652,22 +1182,13 @@ interface CssTarget {
   module: boolean;
 }
 
-async function cssTarget(
-  root: string,
-  el: Located,
-  info: ClassInfo,
-): Promise<CssTarget | null> {
+async function cssTarget(root: string, el: Located, info: ClassInfo): Promise<CssTarget | null> {
   if (info.module) {
     const abs = path.resolve(path.dirname(el.loc.abs), info.module.from);
     const css = await readFile(abs, "utf8").catch(() => null);
     if (css === null) return null;
-    const file = path
-      .relative(path.resolve(root), abs)
-      .split(path.sep)
-      .join("/");
-    return ruleFor(topLevelRules(css), `.${info.module.key}`)
-      ? { file, abs, css, cls: info.module.key, module: true }
-      : null;
+    const file = path.relative(path.resolve(root), abs).split(path.sep).join("/");
+    return ruleFor(topLevelRules(css), `.${info.module.key}`) ? { file, abs, css, cls: info.module.key, module: true } : null;
   }
   const classes = [...new Set(info.text.split(/\s+/).filter(Boolean))];
   const found: CssTarget[] = [];
@@ -1675,15 +1196,7 @@ async function cssTarget(
     if (!/\.css$/i.test(f.rel) || /\.module\.css$/i.test(f.rel)) continue;
     if (!classes.some((c) => f.text.includes(`.${c}`))) continue;
     const rules = topLevelRules(f.text);
-    for (const c of classes)
-      if (ruleFor(rules, `.${c}`))
-        found.push({
-          file: f.rel,
-          abs: f.abs,
-          css: f.text,
-          cls: c,
-          module: false,
-        });
+    for (const c of classes) if (ruleFor(rules, `.${c}`)) found.push({ file: f.rel, abs: f.abs, css: f.text, cls: c, module: false });
   }
   if (!found.length) return null;
   // The class whose rule already holds motion wins; else the most specific (last) class: `btn btn--primary` → `.btn--primary`.
@@ -1694,38 +1207,16 @@ async function cssTarget(
   const pick = withMotion.length ? withMotion : found;
   const byClass = new Set(pick.map((t) => t.cls));
   if ([...byClass].some((c) => pick.filter((t) => t.cls === c).length > 1)) {
-    throw new MotionError(
-      "ambiguous",
-      `A class of <${el.tag}> has rules in more than one stylesheet, so which one to change isn't certain.`,
-    );
+    throw new MotionError("ambiguous", `A class of <${el.tag}> has rules in more than one stylesheet, so which one to change isn't certain.`);
   }
-  return pick.sort(
-    (a, b) => classes.indexOf(b.cls) - classes.indexOf(a.cls),
-  )[0]!;
+  return pick.sort((a, b) => classes.indexOf(b.cls) - classes.indexOf(a.cls))[0]!;
 }
 
 type Plan =
   | { system: "library"; read: MotionRead }
-  | {
-      system: "inline";
-      read: MotionRead;
-      el: Located;
-      obj: ts.ObjectLiteralExpression;
-    }
-  | {
-      system: "css" | "css-module";
-      read: MotionRead;
-      el: Located;
-      target: CssTarget;
-      hidden: HiddenState | null;
-    }
-  | {
-      system: "tailwind";
-      read: MotionRead;
-      el: Located;
-      info: ClassInfo;
-      variant: string | null;
-    }
+  | { system: "inline"; read: MotionRead; el: Located; obj: ts.ObjectLiteralExpression }
+  | { system: "css" | "css-module"; read: MotionRead; el: Located; target: CssTarget; hidden: HiddenState | null }
+  | { system: "tailwind"; read: MotionRead; el: Located; info: ClassInfo; variant: string | null }
   | { system: "none"; read: MotionRead };
 
 async function plan(root: string, src: string): Promise<Plan> {
@@ -1777,10 +1268,7 @@ async function plan(root: string, src: string): Promise<Plan> {
       const m = readCssMotion(target.css, target.cls)!;
       const system = target.module ? "css-module" : "css";
       const hidden = hiddenStateOf(el, target.css, target.cls);
-      const exit =
-        "reason" in hidden
-          ? unsupportedExit(hidden.reason)
-          : readCssExit(target.css, target.cls, hidden);
+      const exit = "reason" in hidden ? unsupportedExit(hidden.reason) : readCssExit(target.css, target.cls, hidden);
       return {
         system,
         el,
@@ -1800,23 +1288,13 @@ async function plan(root: string, src: string): Promise<Plan> {
     if (info.literal && detectTailwind(root)) {
       const m = readTailwindMotion(info.text);
       const variant = tailwindHiddenVariant(el);
-      const exit =
-        typeof variant === "string"
-          ? readTailwindExit(info.text, variant)
-          : unsupportedExit(variant.reason);
+      const exit = typeof variant === "string" ? readTailwindExit(info.text, variant) : unsupportedExit(variant.reason);
       return {
         system: "tailwind",
         el,
         info,
         variant: typeof variant === "string" ? variant : null,
-        read: {
-          ...m,
-          source: at,
-          system: "tailwind",
-          writable: true,
-          enter: readTailwindEnter(info.text),
-          exit,
-        },
+        read: { ...m, source: at, system: "tailwind", writable: true, enter: readTailwindEnter(info.text), exit },
       };
     }
   }
@@ -1825,51 +1303,24 @@ async function plan(root: string, src: string): Promise<Plan> {
     : `<${el.tag}> has no className or inline style to write its motion into. Ask the agent.`;
   return {
     system: "none",
-    read: {
-      transition: [],
-      states: {},
-      source: at,
-      system: "none",
-      writable: false,
-      why,
-      enter: unwritableEnter(why),
-      exit: unsupportedExit(why),
-    },
+    read: { transition: [], states: {}, source: at, system: "none", writable: false, why, enter: unwritableEnter(why), exit: unsupportedExit(why) },
   };
 }
 
 /** The element's transition and states as its source says (GET /api/motion). */
-export async function readMotion(
-  root: string,
-  src: string,
-): Promise<MotionRead> {
+export async function readMotion(root: string, src: string): Promise<MotionRead> {
   return (await plan(root, src)).read;
 }
 
-async function diffsOf(
-  writes: Array<{ file: string; before: string; after: string }>,
-): Promise<FileDiff[]> {
+async function diffsOf(writes: Array<{ file: string; before: string; after: string }>): Promise<FileDiff[]> {
   const diffs: FileDiff[] = [];
   const dir = await mkdtemp(join(tmpdir(), "inspa-motion-diff-"));
   try {
     for (const w of writes) {
       try {
-        diffs.push(
-          await buildFileDiff(
-            dir,
-            w.file,
-            Buffer.from(w.before),
-            Buffer.from(w.after),
-          ),
-        );
+        diffs.push(await buildFileDiff(dir, w.file, Buffer.from(w.before), Buffer.from(w.after)));
       } catch {
-        diffs.push({
-          file: w.file,
-          status: "modified",
-          diff: "",
-          added: 0,
-          removed: 0,
-        });
+        diffs.push({ file: w.file, status: "modified", diff: "", added: 0, removed: 0 });
       }
     }
   } finally {
@@ -1879,27 +1330,15 @@ async function diffsOf(
 }
 
 /** Write the patch into the element's motion source (POST /api/motion). Throws {@link MotionError}; nothing is written on a refusal. */
-export async function editMotion(
-  root: string,
-  req: MotionEditRequest,
-): Promise<MotionEditResult> {
+export async function editMotion(root: string, req: MotionEditRequest): Promise<MotionEditResult> {
   validateMotionPatch(req.patch);
   const p = await plan(root, req.src);
   if (p.system === "library") throw new MotionError("library", p.read.why!);
   if (p.system === "none") throw new MotionError("no-rule", p.read.why!);
-  const states = Object.entries(req.patch.states ?? {}).filter(
-    ([, d]) => d?.length,
-  );
-  if (req.patch.enter && !p.read.enter.writable)
-    throw new MotionError(
-      "unsupported",
-      p.read.enter.reason ?? "This element's enter can't be written.",
-    );
+  const states = Object.entries(req.patch.states ?? {}).filter(([, d]) => d?.length);
+  if (req.patch.enter && !p.read.enter.writable) throw new MotionError("unsupported", p.read.enter.reason ?? "This element's enter can't be written.");
   if (req.patch.exit && (!p.read.exit.supported || !p.read.exit.writable)) {
-    throw new MotionError(
-      "unsupported",
-      p.read.exit.reason ?? "This element's exit can't be written.",
-    );
+    throw new MotionError("unsupported", p.read.exit.reason ?? "This element's exit can't be written.");
   }
 
   if (p.system === "inline") {
@@ -1911,24 +1350,15 @@ export async function editMotion(
     }
     const list = req.patch.transition ?? [];
     const cur = inlineTransition(p.el, p.obj);
-    if (sameTransitions(parseTransition(cur.value), list))
-      throw new MotionError("unchanged", "The transition is already that.");
+    if (sameTransitions(parseTransition(cur.value), list)) throw new MotionError("unchanged", "The transition is already that.");
     const code = p.el.code;
     let next: string;
     if (cur.node) {
-      if (!isLit(cur.node))
-        throw new MotionError(
-          "unsupported",
-          "The inline transition is computed, so it can't be changed for certain.",
-        );
+      if (!isLit(cur.node)) throw new MotionError("unsupported", "The inline transition is computed, so it can't be changed for certain.");
       const q = code[cur.node.getStart(p.el.sf)]!;
       const prop = cur.node.parent as ts.PropertyAssignment;
       next = list.length
-        ? code.slice(0, cur.node.getStart(p.el.sf)) +
-          q +
-          formatTransition(list) +
-          q +
-          code.slice(cur.node.getEnd())
+        ? code.slice(0, cur.node.getStart(p.el.sf)) + q + formatTransition(list) + q + code.slice(cur.node.getEnd())
         : (() => {
             // Remove `transition: "…"` and the comma that joins it.
             let s = prop.getStart(p.el.sf);
@@ -1942,8 +1372,7 @@ export async function editMotion(
             return code.slice(0, s) + code.slice(e);
           })();
     } else {
-      if (!list.length)
-        throw new MotionError("unchanged", "There's no transition to remove.");
+      if (!list.length) throw new MotionError("unchanged", "There's no transition to remove.");
       const close = p.obj.getEnd() - 1;
       const props = p.obj.properties;
       const sep = props.length ? (props.hasTrailingComma ? " " : ", ") : " ";
@@ -1951,118 +1380,56 @@ export async function editMotion(
       next = `${head}${sep}transition: "${formatTransition(list)}" ${code.slice(close)}`;
     }
     commitSource(p.el.loc, next, true);
-    const diffs = await diffsOf([
-      { file: p.el.loc.file, before: code, after: next },
-    ]);
-    return {
-      files: [p.el.loc.file],
-      diffs,
-      system: "inline",
-      tag: p.el.tag,
-      after: await readMotion(root, req.src),
-    };
+    const diffs = await diffsOf([{ file: p.el.loc.file, before: code, after: next }]);
+    return { files: [p.el.loc.file], diffs, system: "inline", tag: p.el.tag, after: await readMotion(root, req.src) };
   }
 
   if (p.system === "tailwind") {
     const lit = p.info.literal!;
     let classes = lit.text;
-    if (req.patch.transition)
-      classes = writeTailwindTransition(classes, req.patch.transition);
+    if (req.patch.transition) classes = writeTailwindTransition(classes, req.patch.transition);
     if (req.patch.enter) classes = writeTailwindEnter(classes, req.patch.enter);
-    if (req.patch.exit && p.variant)
-      classes = writeTailwindExit(classes, req.patch.exit, p.variant);
+    if (req.patch.exit && p.variant) classes = writeTailwindExit(classes, req.patch.exit, p.variant);
     if (states.length) {
       const theme = detectTailwind(root)?.theme ?? themeFrom([], 4);
-      const variant: Record<MotionState, string> = {
-        hover: "hover",
-        active: "active",
-        focusVisible: "focus-visible",
-      };
-      const changes = states.flatMap(([s, decls]) =>
-        decls!.map((d) => ({
-          prop: d.prop,
-          value: d.value,
-          state: variant[s as MotionState],
-        })),
-      );
+      const variant: Record<MotionState, string> = { hover: "hover", active: "active", focusVisible: "focus-visible" };
+      const changes = states.flatMap(([s, decls]) => decls!.map((d) => ({ prop: d.prop, value: d.value, state: variant[s as MotionState] })));
       const r = rewriteClassList(classes, changes, theme);
       if (!r.ok) throw new MotionError("unsupported", r.error);
       classes = r.classes;
     }
-    if (classes === lit.text)
-      throw new MotionError("unchanged", "The motion is already that.");
+    if (classes === lit.text) throw new MotionError("unchanged", "The motion is already that.");
     const code = p.el.code;
     const start = lit.getStart(p.el.sf) + 1;
     const next = code.slice(0, start) + classes + code.slice(lit.getEnd() - 1);
     commitSource(p.el.loc, next, true);
-    const diffs = await diffsOf([
-      { file: p.el.loc.file, before: code, after: next },
-    ]);
-    return {
-      files: [p.el.loc.file],
-      diffs,
-      system: "tailwind",
-      tag: p.el.tag,
-      after: await readMotion(root, req.src),
-    };
+    const diffs = await diffsOf([{ file: p.el.loc.file, before: code, after: next }]);
+    return { files: [p.el.loc.file], diffs, system: "tailwind", tag: p.el.tag, after: await readMotion(root, req.src) };
   }
 
   const t = p.target;
-  let after =
-    req.patch.transition || req.patch.states
-      ? writeCssMotion(t.css, t.cls, req.patch)
-      : t.css;
-  if (req.patch.enter || req.patch.exit)
-    after = writeCssEnterExit(after, t.cls, req.patch, p.hidden);
-  if (after === t.css)
-    throw new MotionError("unchanged", "The motion is already that.");
+  let after = req.patch.transition || req.patch.states ? writeCssMotion(t.css, t.cls, req.patch) : t.css;
+  if (req.patch.enter || req.patch.exit) after = writeCssEnterExit(after, t.cls, req.patch, p.hidden);
+  if (after === t.css) throw new MotionError("unchanged", "The motion is already that.");
   assertInDesignerScope(root, [t.abs]);
   await writeFileAtomic(t.abs, after, "utf8");
   const diffs = await diffsOf([{ file: t.file, before: t.css, after }]);
-  return {
-    files: [t.file],
-    diffs,
-    system: p.system,
-    tag: p.el.tag,
-    after: await readMotion(root, req.src),
-  };
+  return { files: [t.file], diffs, system: p.system, tag: p.el.tag, after: await readMotion(root, req.src) };
 }
 
 /** The History / step line: `<button> transition 200ms ease-out, hover background (CSS)`. */
-export function motionEditSummary(
-  result: MotionEditResult,
-  patch: MotionPatch,
-): string {
+export function motionEditSummary(result: MotionEditResult, patch: MotionPatch): string {
   if ((patch.enter || patch.exit) && !patch.transition && !patch.states) {
-    const which =
-      patch.enter && patch.exit
-        ? "enter and exit animations"
-        : patch.enter
-          ? "enter animation"
-          : "exit animation";
+    const which = patch.enter && patch.exit ? "enter and exit animations" : patch.enter ? "enter animation" : "exit animation";
     return `Changed ${which} on <${result.tag}>`;
   }
   const parts: string[] = [];
   if (patch.transition)
-    parts.push(
-      patch.transition.length
-        ? `transition ${formatTransition(patch.transition).replace(/linear\([^)]*\)/g, "spring")}`
-        : "no transition",
-    );
+    parts.push(patch.transition.length ? `transition ${formatTransition(patch.transition).replace(/linear\([^)]*\)/g, "spring")}` : "no transition");
   for (const s of MOTION_STATES) {
     const d = patch.states?.[s];
-    if (d?.length)
-      parts.push(
-        `${s === "focusVisible" ? "focus" : s === "active" ? "press" : "hover"} ${d.map((x) => x.prop).join(", ")}`,
-      );
+    if (d?.length) parts.push(`${s === "focusVisible" ? "focus" : s === "active" ? "press" : "hover"} ${d.map((x) => x.prop).join(", ")}`);
   }
-  const label = {
-    css: "CSS",
-    "css-module": "CSS module",
-    tailwind: "Tailwind",
-    inline: "inline style",
-    library: "",
-    none: "",
-  }[result.system];
+  const label = { css: "CSS", "css-module": "CSS module", tailwind: "Tailwind", inline: "inline style", library: "", none: "" }[result.system];
   return `<${result.tag}> ${parts.join(", ")} (${label})`;
 }
