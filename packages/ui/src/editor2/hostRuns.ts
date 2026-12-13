@@ -1209,7 +1209,15 @@ export function pickView(v: PromptDetail["view"] | undefined): { view?: { width:
 /** OP-3: at most this many screens per option are drawn (each is a live frame, and ×3 makes three rows of them). */
 export const OPEN_OPTION_SCREENS = 4;
 
-type CanvasFrame = { id: string; route?: string; draft?: unknown; x: number; y: number; w: number; h: number };
+type CanvasFrame = { id: string; route?: string; draft?: unknown; stateOf?: unknown; x: number; y: number; w: number; h: number };
+
+/**
+ * A screen of the app on the canvas: an app route (`/…`), not a draft, an option, a take (`~`), a screen's spread or
+ * pinned state, or a drafts frame (explore, proposal, building-block), whose `route` is a file (`inspa/drafts/…`).
+ * #1803: a ×3 run's explore drafts on the canvas were taken for screens, so each open option was drawn 4 times, not 2.
+ */
+export const isAppScreen = (f: CanvasFrame): f is CanvasFrame & { route: string } =>
+  !!f.route && f.route.startsWith("/") && !f.route.startsWith("//") && !f.draft && !f.stateOf && !f.id.startsWith("option-") && !f.id.includes("~");
 
 /**
  * OP-3 (#1270): the frames of an open run's options. Each option shows on every screen its plan changed
@@ -1221,9 +1229,10 @@ export function openOptionFrames(
   set: readonly VariantInfo[],
   items: RunOption[],
 ): Array<{ id: string; name: string; route: string; x: number; y: number; w: number; h: number; src: string }> {
-  const screens = frames.filter((f): f is CanvasFrame & { route: string } => !!f.route && !f.draft && !f.id.startsWith("option-"));
+  const screens = frames.filter(isAppScreen);
   if (!screens.length) return [];
-  const bottom = Math.max(...screens.map((f) => f.y + f.h));
+  // Under everything already on the canvas (screens, their states, drafts), so an option row covers nothing.
+  const bottom = Math.max(...frames.filter((f) => !f.id.startsWith("option-")).map((f) => f.y + f.h));
   const rowH = Math.max(...screens.map((f) => f.h));
   const out: ReturnType<typeof openOptionFrames> = [];
   let row = 0;

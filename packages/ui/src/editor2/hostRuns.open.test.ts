@@ -187,6 +187,30 @@ describe("open runs from the editor (#1134)", () => {
     expect(cs[0]!.y).toBe(out.find((f) => f.name === "Option A")!.y + 300 + 120);
   });
 
+  it("openOptionFrames: explore drafts, takes, states and drafts are not screens; the rows go under them (#1803)", () => {
+    const screens = [
+      { id: "s1", route: "/dashboard", x: 0, y: 0, w: 1280, h: 800 },
+      { id: "s2", route: "/invoices", x: 1400, y: 0, w: 1280, h: 800 },
+    ];
+    const others = [
+      // An earlier ×3's explore drafts: their route is the take's file, not an app route.
+      ...["a", "b", "c"].map((l, i) => ({ id: `explore:louder-${l}`, route: `inspa/drafts/louder-${l}/src/A.tsx`, x: i * 700, y: 912, w: 640, h: 480 })),
+      { id: "proposal:Pill", route: "inspa/proposals/Pill.tsx", x: 0, y: 1500, w: 640, h: 480 },
+      { id: "s1~take-b", route: "/dashboard", x: 2800, y: 0, w: 1280, h: 800 },
+      { id: "s2-empty", route: "/invoices", stateOf: "s2", x: 2800, y: 900, w: 1280, h: 800 },
+      { id: "d1", route: "/new", draft: true, x: 4200, y: 0, w: 1280, h: 800 },
+    ];
+    const set = ["a", "b", "c"].map((id) => ({ id, branch: id, url: `http://h/${id}`, openPlan: { screens: ["*"], files: [] } }));
+    const items = set.map((v, i) => ({ id: v.id, letter: "ABC"[i]!, frameId: `option-${v.id}` }));
+    const out = openOptionFrames([...screens, ...others], set, items);
+    // Each option on the two screens only: 6 frames, not 12.
+    expect(out).toHaveLength(6);
+    for (const it of items) expect(out.filter((f) => f.name === `Option ${it.letter}`).map((f) => f.route)).toEqual(["/dashboard", "/invoices"]);
+    expect(items.map((it) => it.frameIds)).toEqual(set.map((v) => [`option-${v.id}`, `option-${v.id}~1`]));
+    // The first row clears the lowest frame on the canvas (the proposal, bottom 1980).
+    expect(Math.min(...out.map((f) => f.y))).toBe(1980 + 120);
+  });
+
   it("openTarget keeps app routes only", () => {
     expect(openTarget({ visible: ["/a", "//evil.example/", "x", "/a"], focus: "/a" })).toEqual({ kind: "open", visible: ["/a"], focus: "/a" });
     expect(openTarget({ focus: "//evil.example/" })).toEqual({ kind: "open" });
