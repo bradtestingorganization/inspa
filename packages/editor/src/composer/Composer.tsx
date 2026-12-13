@@ -1401,19 +1401,7 @@ function layoutLeft(el: HTMLElement): number {
   return x;
 }
 
-function SuggestionRow({
-  id,
-  row,
-  on,
-  onPick,
-  onHover,
-}: {
-  id: string;
-  row: Suggestion;
-  on: boolean;
-  onPick: () => void;
-  onHover: () => void;
-}) {
+function SuggestionRow({ id, row, on, onPick, onHover }: { id: string; row: Suggestion; on: boolean; onPick: () => void; onHover: () => void }) {
   const props = {
     id,
     role: "option" as const,

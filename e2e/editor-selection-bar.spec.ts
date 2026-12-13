@@ -71,8 +71,9 @@ test.beforeEach(async ({ page, request }) => {
 test.afterEach(async ({ page }) => {
   // A save still waiting on its 400 ms timer is refused here, so it never reaches the server; one already sent is
   // waited for until its response is back (the server has written it), so the next test's clear comes after it.
-  await page.route((url) => url.pathname === "/api/draft-scene", (route) =>
-    route.request().method() === "PUT" ? route.abort() : route.continue(),
+  await page.route(
+    (url) => url.pathname === "/api/draft-scene",
+    (route) => (route.request().method() === "PUT" ? route.abort() : route.continue()),
   );
   const inFlight = savesInFlight.get(page);
   if (inFlight) await expect.poll(() => inFlight.size, { message: "draft-scene saves still in flight" }).toBe(0);

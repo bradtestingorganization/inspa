@@ -4,8 +4,7 @@ import { describe, expect, it } from "vitest";
 import { optionSlots } from "./hostRuns.js";
 
 const box = (x: number, y = 0, w = 1280, h = 800) => ({ x, y, w, h });
-const overlaps = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) =>
-  a.x < b.x + b.w && b.x < a.x + a.w && a.y - 48 < b.y + b.h && b.y - 48 < a.y + a.h;
+const overlaps = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => a.x < b.x + b.w && b.x < a.x + a.w && a.y - 48 < b.y + b.h && b.y - 48 < a.y + a.h;
 
 describe("optionSlots", () => {
   it("an empty canvas: the options sit in a row right beside the original, 80 apart", () => {

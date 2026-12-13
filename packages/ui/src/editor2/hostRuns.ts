@@ -1269,11 +1269,7 @@ export function optionSlots(orig: Box, others: readonly Box[], n: number): numbe
   const hits = (x: number) =>
     others.find(
       (f) =>
-        f !== orig &&
-        x < f.x + f.w + OPTION_GAP &&
-        f.x < x + orig.w + OPTION_GAP &&
-        orig.y - HEADER_ROOM < f.y + f.h &&
-        f.y - HEADER_ROOM < orig.y + orig.h,
+        f !== orig && x < f.x + f.w + OPTION_GAP && f.x < x + orig.w + OPTION_GAP && orig.y - HEADER_ROOM < f.y + f.h && f.y - HEADER_ROOM < orig.y + orig.h,
     );
   const out: number[] = [];
   let x = orig.x + orig.w + OPTION_GAP;

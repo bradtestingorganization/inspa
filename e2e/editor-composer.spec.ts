@@ -193,7 +193,9 @@ const closeMenu = async (page: Page) => {
   await expect(page.getByTestId("composer-input")).not.toBeFocused();
 };
 
-test("CM-2 no Comment tool: the + menu's Show comments (C) row toggles the comments (on by default), like C; Space held shows the hand", async ({ page }, info) => {
+test("CM-2 no Comment tool: the + menu's Show comments (C) row toggles the comments (on by default), like C; Space held shows the hand", async ({
+  page,
+}, info) => {
   for (const theme of ["light", "dark"] as const) {
     await open(page, theme);
     await expect(page.getByTestId("composer-tool-comment")).toHaveCount(0);

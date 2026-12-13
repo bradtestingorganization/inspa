@@ -171,10 +171,12 @@ test("#1310 tools: after R one tool is pressed (Rectangle), not Draw and Rectang
   await expect(page.getByTestId("composer-draw-rect")).toHaveAttribute("aria-pressed", "true");
   // Exactly one key in the strip is filled: the picked tool's.
   const filled = await strip.locator(".v-ib").evaluateAll((els) =>
-    els.filter((el) => {
-      const bg = getComputedStyle(el).backgroundColor;
-      return bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent";
-    }).map((el) => el.getAttribute("data-testid")),
+    els
+      .filter((el) => {
+        const bg = getComputedStyle(el).backgroundColor;
+        return bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent";
+      })
+      .map((el) => el.getAttribute("data-testid")),
   );
   expect(filled).toEqual(["composer-draw-rect"]);
   await page.keyboard.press("Escape");
@@ -293,7 +295,11 @@ test("#1310 controls row: sans chips, ×3 on is an ink fill and the hint says �
   await expect(page.getByTestId("composer-hint")).toHaveText("↵ 3 options");
   await page.getByTestId("composer-mode").click();
   const menu = page.getByTestId("composer-mode-menu");
-  for (const [m, word] of [["visual", "Visual only"], ["ask", "Ask first"], ["auto", "Anything"]] as const)
+  for (const [m, word] of [
+    ["visual", "Visual only"],
+    ["ask", "Ask first"],
+    ["auto", "Anything"],
+  ] as const)
     await expect(menu.getByTestId(`composer-mode-${m}`)).toContainText(word);
   // CM-8: top to bottom as drawn; MO-CM-8: one highlight pill glides to the row under the pointer.
   const rows = menu.locator('[role="menuitemradio"]');
@@ -468,7 +474,9 @@ test("T-CM-13: ⌘↵ makes three options; the composer becomes the decide strip
     };
     const frames = Array.from(document.querySelectorAll<HTMLElement>(".ed-fr[data-frame]")).map((e) => ({ id: e.dataset.frame!, ...rect(e) }));
     const words = Array.from(document.querySelectorAll('[data-testid="editor-frame-header"]')).map((h) =>
-      Array.from(h.children).filter((c) => (c.textContent ?? "").trim()).map((c) => ({ text: c.textContent!.trim(), ...rect(c) })),
+      Array.from(h.children)
+        .filter((c) => (c.textContent ?? "").trim())
+        .map((c) => ({ text: c.textContent!.trim(), ...rect(c) })),
     );
     return { frames, words };
   });
