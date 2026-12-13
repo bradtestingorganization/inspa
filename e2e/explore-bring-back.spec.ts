@@ -10,7 +10,7 @@
 // Screenshots of each state go to the test's output folder for the polish pass.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Request } from "@playwright/test";
 import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -82,6 +82,24 @@ async function drafts(request: APIRequestContext): Promise<Record<string, string
   return Object.fromEntries(list.map((d) => [d.id, d.rejected ? `rejected (${d.rejected.won} won)` : "candidate"]));
 }
 
+/**
+ * Counts the page's canvas tile shots (`GET /api/canvas/shot`) in flight and returns a wait for none (#1603). A tile
+ * is an <img> the daemon holds open until its headless browser has shot it. On a worker's first test (a cold dev
+ * server, no shot kept, 4x CPU throttle) seven were held for over 20 s at once, filling the browser's six connections
+ * to the daemon, so the next click's POST (Bring back) sat in the browser's queue and never reached it (#1956). Each
+ * step that posts to the daemon waits for the tiles to land first: the real signal that a connection is free.
+ */
+function trackShots(page: Page): () => Promise<void> {
+  const inFlight = new Set<Request>();
+  const done = (r: Request) => void inFlight.delete(r);
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/api/canvas/shot") inFlight.add(r);
+  });
+  page.on("requestfinished", done);
+  page.on("requestfailed", done);
+  return () => expect.poll(() => inFlight.size, { message: "canvas tile shots still in flight", timeout: 90_000 }).toBe(0);
+}
+
 test.use({ actionTimeout: 20_000 });
 
 test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no working tree change", async ({ page, request }, info) => {
@@ -113,6 +131,7 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
     }
   });
   await page.setViewportSize({ width: 1440, height: 900 });
+  const tilesLanded = trackShots(page);
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("composer")).toBeVisible({ timeout: 30_000 });
 
@@ -120,6 +139,7 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
   const pickA = frame(page, "plans-a").getByTestId("editor-frame-pick-explore");
   await hoverFrame(page, "plans-a");
   await expect(pickA).toHaveText("Pick", { timeout: 30_000 });
+  await tilesLanded();
   await pickA.click();
   await expect(pile(page)).toHaveText("2 explore drafts", { timeout: 15_000 });
   expect(await drafts(request)).toEqual({ "plans-a": "candidate", "plans-b": "rejected (A won)", "plans-c": "rejected (A won)" });
@@ -131,6 +151,7 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
   await hoverFrame(page, "plans-b");
   await expect(frame(page, "plans-b").getByTestId("editor-frame-rejected")).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: info.outputPath("bring-back-offered.png") });
+  await tilesLanded();
   await frame(page, "plans-b").getByTestId("editor-frame-bring-back").click();
   await expect(page.getByText("Brought back B")).toBeVisible({ timeout: 15_000 });
   await expect(pile(page)).toHaveText("1 explore draft", { timeout: 15_000 });
@@ -142,6 +163,7 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
   await page.screenshot({ path: info.outputPath("brought-back.png") });
 
   // 3. Pick it instead: B wins, A is a Rejected take.
+  await tilesLanded();
   await instead.click();
   await expect(page.getByText("Picked B instead of A")).toBeVisible({ timeout: 15_000 });
   await expect(pile(page)).toHaveText("2 explore drafts", { timeout: 15_000 });
@@ -157,6 +179,7 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
   expect(prompts).toContain("Picked B instead of A · plans");
 
   // History: both steps by name; the Why view is on "Picked B instead of A": B won, A lost with its reasons.
+  await tilesLanded();
   await page.getByTestId("editor-steps").click();
   const sheet = page.getByTestId("history");
   await expect(sheet).toBeVisible();
@@ -175,8 +198,10 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
 
   // 4. ⌘Z twice: A is the pick again.
   await page.mouse.click(720, 880);
+  await tilesLanded();
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => drafts(request), { timeout: 15_000 }).toEqual({ "plans-a": "candidate", "plans-b": "candidate", "plans-c": "rejected (A won)" });
+  await tilesLanded();
   await page.keyboard.press("ControlOrMeta+z");
   await expect
     .poll(() => drafts(request), { timeout: 15_000 })
