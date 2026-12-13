@@ -5,6 +5,7 @@
 //   3. Its Why view lists the criterion, B's why, A's and C's reasons and each option's on-system score.
 //   4. git status, HEAD and every branch are as they were before the pick.
 //   5. The pick is in the Decisions search, linked to the step.
+//   6. After a reload it is still found from History's Why view; the rail has no Decisions panel (PN-10x, #1669).
 // Screenshots go to the test's output folder for the polish pass.
 import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -120,4 +121,22 @@ test("History shows 'Picked B · plans' and its Why view: the criterion, the why
   await expect(why.getByTestId("history-why-lost-C")).toContainText("% on-system");
   await pick.screenshot({ path: info.outputPath("history-why-view.png") });
   await page.screenshot({ path: info.outputPath("history-why-page.png") });
+
+  // PN-10x (#1669): History is the one place to look back. There is no Decisions panel on the rail, and the pick is
+  // still found from its Why view after a reload.
+  await expect(page.getByTestId("rail-decisions")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("editor-rail").getByRole("button")).toHaveCount(5);
+  await page.getByTestId("editor-steps").click();
+  const again = page.getByTestId("history").getByTestId("history-entry").filter({ hasText: "Picked B · plans" }).first();
+  await expect(again).toBeVisible({ timeout: 15_000 });
+  const pickAgain = again.getByTestId("history-pick");
+  await expect(pickAgain).toBeVisible({ timeout: 15_000 });
+  await pickAgain.getByTestId("history-why-toggle").click();
+  const whyAgain = pickAgain.getByTestId("history-why");
+  await expect(whyAgain.getByTestId("history-why-criteria")).toContainText("scannable");
+  await expect(whyAgain.getByTestId("history-why-won-B")).toContainText("the preview sells the plan");
+  await expect(whyAgain.getByTestId("history-why-lost-A")).toContainText("too busy");
+  await pickAgain.screenshot({ path: info.outputPath("history-why-after-reload.png") });
 });

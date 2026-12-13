@@ -79,12 +79,6 @@
 }
 .ed-filter-hl[data-on] { opacity: 1; }
 
-/* PN-10, V3-06 state 7: a decision is its pick, its reason and when · who · where. */
-.ed-dec-row { flex-direction: column; align-items: flex-start; gap: 2px; height: auto; padding-top: 6px; padding-bottom: 6px; white-space: normal; }
-.ed-dec-row b { font-weight: var(--fw-medium); }
-.ed-dec-why { color: var(--ink-2); font-size: 12px; }
-.ed-dec-meta { color: var(--muted); font: var(--fw-regular) 11px var(--mono); }
-
 /* ⌘\ hides it with the islands (the kit's [data-hidden] pose on .e-isl, which the dock can't wear: its padding and
    alignment are an island row's): it slides 8 px toward its edge, fades, and takes no input. */
 .ed-rail[data-hidden] { opacity: 0; transform: translateX(-8px); visibility: hidden; pointer-events: none; }
@@ -125,23 +119,6 @@
 .ed-chk--dismissed code { color: var(--muted); }
 .v-gh .v-tb--sm { margin-left: -8px; }
 .ed-rail .v-li .r { flex: none; }
-
-/* PN-10: a Decisions row's losing take and its Rejected chip (the kit's .v-dec has no chip yet). */
-.ed-dec-chip {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 4px;
-  background: var(--fill);
-  color: var(--ink-2);
-  font: var(--fw-regular) 10.5px var(--mono);
-}
-button.ed-dec-chip { cursor: pointer; }
-button.ed-dec-chip:hover { background: var(--fill-hover); color: var(--ink); }
-button.ed-dec-chip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-span.ed-dec-chip { color: var(--muted); }
 
 /* V3-06 MO-LS-12: Checks › Fix (or Dismiss). The dot becomes a 16 px ok check on snap; 300 ms later the row fades and
    slides 8 px left on the exit fade (the rows below FLIP up, rowFlip.ts). Reduced motion: no scale, no slide. */

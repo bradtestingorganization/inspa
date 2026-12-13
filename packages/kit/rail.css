@@ -1,14 +1,15 @@
 /*
  * inspa rail and panels v2 (#461, #313): the left rail and the panel it opens, as one island, from the master doc's
- * project/editor2.css ("rail and the panel it opens: one island"; Canvas screens › E08 Panels, PN-1 and PN-2; the
- * Decisions panel's rows from E15 Trust, PN-10; geometry from E02 Inventory). It builds on two kit files, loaded first:
+ * project/editor2.css ("rail and the panel it opens: one island"; Canvas screens › E08 Panels, PN-1 and PN-2; geometry
+ * from E02 Inventory). There is no Decisions panel (master doc › Decisions log, "Picks in History"), so no row for
+ * one. It builds on two kit files, loaded first:
  * @inspa/kit/shell.css for the icon buttons (.v-ib, .v-ib--on or aria-expanded) and count badges (.v-count,
  * .v-count--ink), and @inspa/kit/menu.css for the rows (.v-li, .v-gh, .v-sep; .q the muted italic aside). This file
  * adds only what is the rail's and the panels' own.
  *
  *   .v-dock         the island (PN-1): 12 px radius, sh-2 on paper; the rail and its open panel side by side
- *   .v-railcol      the 40 px rail: 32 px .v-ib buttons, 2 px apart, 4 px inset. Screens, Layers, Library, Checks,
- *                   Comments (and Decisions, ⌘6). The open one is filled: .v-ib--on or aria-expanded="true" (shell.css).
+ *   .v-railcol      the 40 px rail: 32 px .v-ib buttons, 2 px apart, 4 px inset. Screens, Flows, Layers, Library,
+ *                   Checks (⌘1 to ⌘5); Comments is the Cloud slot's. The open one is filled: .v-ib--on or aria-expanded="true" (shell.css).
  *                   Counts are a .v-count on the button: .v-count--ink for Checks, plain (--note) for Comments
  *   .v-pan          the panel frame (PN-2): 264 px (--v-pan-w, held to 220 to 400), a hairline from the rail.
  *                   Its width when nobody has dragged it is --v-pan-base: 264 px at 1440 and up, 248 px below 1440
@@ -31,9 +32,6 @@
  *   .v-pstate       a designed state in place of the list: b what is true, then a line, then one action (a .v-tb):
  *                   .v-pstate--err is an error (danger title, the reason in mono). Loading is .v-li--skel rows of
  *                   .v-thumb and .v-skel bars (--v-w their width), shown only after 300 ms
- *   .v-dec          a Decisions row (PN-10): .t the pick (a .v-thumb, b its name, .r the votes), .lost the options it
- *                   beat (.v-thumb--draft, kept as drafts), .why the reason in the designer's words, .m the screen
- *                   or component and .step the link to its step; .v-dec--sel when selected
  *
  * Panel bodies (#522, E08 PN-3 to PN-9; E05 FR-14 Flows), on the same rows (.v-li, .v-gh) and buttons (.v-tb):
  *   .v-flow         PN-3 a flow in Screens: its .v-li (a .v-tw, the name, .r the step count) then .v-li--step rows,
@@ -97,7 +95,7 @@
  */
 
 /* Buttons: no chrome of their own. Zero specificity, so every rule below wins. */
-:where(button, a):where(.v-filter, .v-tw, .v-dec, .v-pan-edge, .v-lock, .v-libc, .v-chk, .v-thr, .v-tok, .v-sp) {
+:where(button, a):where(.v-filter, .v-tw, .v-pan-edge, .v-lock, .v-libc, .v-chk, .v-thr, .v-tok, .v-sp) {
   appearance: none;
   box-sizing: border-box;
   margin: 0;
@@ -251,7 +249,7 @@
 /* The list stops 6 px short of the panel's right side, so its scrollbar never sits under the drag edge; its rows keep
    their 6 px inset from the panel by dropping their own right margin. */
 .v-pan-edge ~ .v-list, .v-list:has(~ .v-pan-edge) { margin-right: 6px; }
-:is(.v-pan-edge ~ .v-list, .v-list:has(~ .v-pan-edge)) > :is(.v-li, .v-dec, .v-sep) { margin-right: 0; }
+:is(.v-pan-edge ~ .v-list, .v-list:has(~ .v-pan-edge)) > :is(.v-li, .v-sep) { margin-right: 0; }
 .v-pan .v-li { min-height: var(--row); }
 .v-tree > .v-li { padding-left: calc(8px + var(--v-depth, 0) * 12px); }
 .v-li .r--err { color: var(--danger); }
@@ -309,37 +307,6 @@ button.v-tw::before { content: ""; position: absolute; inset: 0 -7px; }
 .v-li--skel .v-thumb { background: var(--fill); box-shadow: none; }
 .v-skel { flex: none; width: var(--v-w, 60%); height: 8px; border-radius: 4px; background: var(--fill); }
 .v-li--skel .v-skel + .v-skel { margin-left: auto; width: var(--v-w, 18%); }
-
-/* PN-10: a Decisions row */
-.v-dec {
-  box-sizing: border-box;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: 4px;
-  min-height: var(--row);
-  margin: 0 6px;
-  padding: 8px;
-  border-radius: var(--r-3);
-  color: var(--ink-2);
-  font-size: var(--fs-small);
-  line-height: var(--lh-small);
-  outline: none;
-}
-.v-dec .t { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink); }
-.v-dec .t b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
-.v-dec .t .r { margin-left: auto; color: var(--muted); font: var(--fw-regular) 10.5px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.v-dec .lost { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--muted); font-size: var(--fs-label); line-height: var(--lh-label); }
-.v-dec .lost .v-thumb { width: 18px; height: 12px; }
-.v-dec .why { margin: 0; color: var(--ink); }
-.v-dec .m { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: var(--fs-label); line-height: var(--lh-label); }
-.v-dec .m .step { margin-left: auto; color: var(--ink-2); font-family: var(--mono); text-decoration: none; white-space: nowrap; }
-.v-dec .m a.step:hover { color: var(--ink); text-decoration: underline; }
-.v-dec + .v-dec { margin-top: 2px; }
-.v-dec--sel { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
-:is(button, a, [role="option"]).v-dec:hover:not(.v-dec--sel) { background: var(--fill-hover); }
-:is(button, a, [role="option"]).v-dec:active:not(.v-dec--sel) { background: var(--fill-on); }
-.v-dec:focus-visible { box-shadow: var(--focus-ring-inset); }
 
 /* A small text button inside a row (Fix, Add, Run it, Decline, Fix all): shell.css's .v-tb at 24 px. */
 .v-tb--sm { height: var(--control-sm); padding: 0 8px; border-radius: 6px; font-size: var(--fs-small); }
@@ -557,7 +524,7 @@ button.v-lock:hover { color: var(--ink); }
 .v-thr-pin--agent { background: conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1)); }
 
 /* Disabled: dimmed, no hover or press. */
-:is(.v-filter, .v-tw, .v-dec, .v-pan-edge, .v-lock, .v-libc, .v-chk, .v-thr):is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
+:is(.v-filter, .v-tw, .v-pan-edge, .v-lock, .v-libc, .v-chk, .v-thr):is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
 
 /* Open and close: the panel enters and exits on @inspa/kit/motion's liquid recipes (V3-01: enter on glide from the
    rail, exit on the 120 ms fade; a crossfade under reduced motion), which set data-state and data-motion and paint

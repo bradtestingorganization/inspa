@@ -1,9 +1,9 @@
 /**
  * The rail and the panel it opens (master doc › Canvas screens › V3-06 Left sidebar, which replaces E08 PN-1 and
  * PN-2; E14 System, SY-1 and SY-2). ONE island (`editor-side`) on the left edge, 12 px from the left, from 64 px down
- * to 12 px from the bottom: the 44 px rail of six 32 px buttons (Screens, Flows, Layers, Library, Checks, Decisions;
- * a draft shows Pages, Flows, Layers, Library and Decisions) and, beside it after a 1 px hairline, the open panel, one at
- * a time. ⌘1 to ⌘6 toggle each one and `\` closes it (panelKeys.ts). Comments is a Cloud extension: its rail slot
+ * to 12 px from the bottom: the 44 px rail of five 32 px buttons (Screens, Flows, Layers, Library, Checks;
+ * a draft shows Pages, Flows, Layers and Library) and, beside it after a 1 px hairline, the open panel, one at
+ * a time. ⌘1 to ⌘5 toggle each one and `\` closes it (panelKeys.ts). Comments is a Cloud extension: its rail slot
  * (RailSlotButton) is the only way in. It is the "Panels" landmark, after the islands in the document (SY-2's F6
  * order: islands, rail panel, canvas, inspector, composer).
  *
@@ -14,7 +14,8 @@
  * error state is a boundary round the panel's body, with Try again.
  *
  * Screens (PN-3, ScreensPanel.tsx), Flows (FR-14, FlowsPanel.tsx), Layers (PN-4, ../layers/LayersPanel.tsx), Library
- * (PN-5 to PN-7), Checks (PN-8) and Decisions (PN-10, DecisionsPanel.tsx) are each a body of their own file. When a
+ * (PN-5 to PN-7) and Checks (PN-8) are each a body of their own file. There is no Decisions panel (master doc › Decisions
+ * log, "Picks in History"): a pick is a History step, "Picked <option>", with its Why view. When a
  * panel opens over the selected frame, the camera eases the frame clear (E02 Geometry, MO-LS-4).
  *
  * State is the panel store (store.ts), joined to the view store; ⌘\ (view.chromeHidden) hides the rail with the rest
@@ -59,7 +60,6 @@ import { useDismissed } from "./dismissed.js";
 import { ScreensPanel } from "./ScreensPanel.js";
 import { FlowsPanel } from "./FlowsPanel.js";
 import { ChecksPanel } from "./ChecksPanel.js";
-import { DecisionsPanel } from "./DecisionsPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
 import { showsRejected } from "./screens.js";
 import { RailSlotButton, RailSlotPanel } from "../cloud/SlotHosts.js";
@@ -468,10 +468,8 @@ function PanelFrame({
           <LayersPanel title={title} onClose={close} />
         ) : id === "library" ? (
           <LibraryPanel title={title} onClose={close} />
-        ) : id === "checks" ? (
-          <ChecksPanel title={title} onClose={close} />
         ) : (
-          <DecisionsPanel title={title} onClose={close} />
+          <ChecksPanel title={title} onClose={close} />
         )}
       </PanelBoundary>
       <PanelEdge store={store} width={width} />

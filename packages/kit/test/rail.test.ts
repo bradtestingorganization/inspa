@@ -1,6 +1,6 @@
 // Rail and panels (#461, #313): @inspa/kit/rail.css draws the v2 rail and the panel it opens as one island (E08
-// PN-1, PN-2), the panels' search, filters, list, thumbnails, tree parts and designed states, and the Decisions rows
-// (E15 PN-10), with the master doc's sizes (project/editor2.css), on the inspa tokens only. The buttons, badges and
+// PN-1, PN-2), the panels' search, filters, list, thumbnails, tree parts and designed states (no Decisions rows: there
+// is no Decisions panel), with the master doc's sizes (project/editor2.css), on the inspa tokens only. The buttons, badges and
 // rows are shell.css's and menu.css's, reused, not forked. Only the panel's open and close move, on @inspa/kit/motion's liquid recipes (V3-01), not
 // CSS. Parses the stylesheet: vitest stubs CSS imports.
 import { readFileSync } from "node:fs";
@@ -80,7 +80,7 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(decl(l, "overscroll-behavior")).toBe("contain");
     // The list's scrollbar stays clear of the 6 px drag edge; its rows keep their 6 px inset.
     expect(decl(rule(".v-pan-edge ~ .v-list, .v-list:has(~ .v-pan-edge)"), "margin-right")).toBe("6px");
-    expect(decl(rule(":is(.v-pan-edge ~ .v-list, .v-list:has(~ .v-pan-edge)) > :is(.v-li, .v-dec, .v-sep)"), "margin-right")).toBe("0");
+    expect(decl(rule(":is(.v-pan-edge ~ .v-list, .v-list:has(~ .v-pan-edge)) > :is(.v-li, .v-sep)"), "margin-right")).toBe("0");
   });
 
   it("header: 40 px, 12 px in, a 12.5 px semibold title, a muted mono count and 26 px buttons", () => {
@@ -134,7 +134,6 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(decl(rule(".v-pan .v-li"), "min-height")).toBe("var(--row)");
     expect(px("var(--row)")).toBeGreaterThanOrEqual(28);
     expect(px(decl(menu(".v-li"), "height"))).toBeGreaterThanOrEqual(28);
-    expect(decl(rule(".v-dec"), "min-height")).toBe("var(--row)");
     expect(decl(rule(".v-tree > .v-li"), "padding-left")).toBe("calc(8px + var(--v-depth, 0) * 12px)");
     const t = rule(".v-thumb");
     expect(decl(t, "width")).toBe("26px");
@@ -168,22 +167,9 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(decl(rule('.v-list[aria-busy="true"] > .v-li--skel'), "animation")).toBe("v-skel-in 120ms linear 300ms backwards");
   });
 
-  it("PN-10 Decisions row: the pick, its losers as drafts, the reason, the votes, where and the step link", () => {
-    const d = rule(".v-dec");
-    expect(decl(d, "flex-direction")).toBe("column");
-    expect(decl(d, "margin")).toBe("0 6px");
-    expect(decl(d, "padding")).toBe("8px");
-    expect(decl(d, "border-radius")).toBe("var(--r-3)");
-    expect(decl(rule(".v-dec .t b"), "font-weight")).toBe("var(--fw-semibold)");
-    expect(decl(rule(".v-dec .t .r"), "color")).toBe("var(--muted)");
-    expect(decl(rule(".v-dec .lost"), "color")).toBe("var(--muted)");
-    expect(decl(rule(".v-dec .why"), "color")).toBe("var(--ink)");
-    expect(decl(rule(".v-dec .m .step"), "font-family")).toBe("var(--mono)");
-    expect(decl(rule(".v-dec .m .step"), "text-decoration")).toBe("none");
-    expect(decl(rule(".v-dec--sel"), "background")).toBe("var(--sel-soft)");
-    expect(decl(rule(':is(button, a, [role="option"]).v-dec:hover:not(.v-dec--sel)'), "background")).toBe("var(--fill-hover)");
-    expect(decl(rule(".v-dec:focus-visible"), "box-shadow")).toBe("var(--focus-ring-inset)");
-    // A search hit (PN-10 "found by searching a word from its reason").
+  it('no Decisions row: there is no Decisions panel (master doc › Decisions log, "Picks in History")', () => {
+    expect(rules(css).has(".v-dec")).toBe(false);
+    // A search hit in a panel's list.
     expect(decl(rule(".v-pan mark"), "background")).toBe("var(--note-soft)");
   });
 
@@ -253,7 +239,7 @@ describe("@inspa/kit panel bodies (#522)", () => {
       expect(rules(css).has(sel), sel).toBe(false);
     }
     // Every button-shaped body part loses the browser's chrome.
-    expect(rules(css).has(":where(button, a):where(.v-filter, .v-tw, .v-dec, .v-pan-edge, .v-lock, .v-libc, .v-chk, .v-thr, .v-tok, .v-sp)")).toBe(true);
+    expect(rules(css).has(":where(button, a):where(.v-filter, .v-tw, .v-pan-edge, .v-lock, .v-libc, .v-chk, .v-thr, .v-tok, .v-sp)")).toBe(true);
     // Row buttons are shell.css's .v-tb at 24 px.
     const sm = rule(".v-tb--sm");
     expect(px(decl(sm, "height"))).toBe(24);

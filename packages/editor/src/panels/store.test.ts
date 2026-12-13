@@ -26,19 +26,20 @@ function memory() {
 }
 
 describe("the rail's panels (PN-1)", () => {
-  it("T-LS-01: six, in rail order, on ⌘1 to ⌘6: screens, flows, layers, library, checks, decisions; no comments (V3-06)", () => {
+  it("T-LS-01: five, in rail order, on ⌘1 to ⌘5: screens, flows, layers, library, checks; no comments, no decisions (PN-10x)", () => {
     expect(PANELS.map((p) => [p.id, p.key])).toEqual([
       ["screens", 1],
       ["flows", 2],
       ["layers", 3],
       ["library", 4],
       ["checks", 5],
-      ["decisions", 6],
     ]);
     // Comments is a Cloud extension: it lives in the extension's slot, never as a rail panel.
     expect(PANELS.some((p) => (p.id as string) === "comments")).toBe(false);
-    expect(panelsFor("repo")).toHaveLength(6);
-    expect(panelsFor("draft").map((p) => panelLabel(p, "draft"))).toEqual(["Pages", "Flows", "Layers", "Library", "Decisions"]);
+    // No Decisions panel (master doc › Decisions log, "Picks in History"): a pick is a History step with a Why view.
+    expect(PANELS.some((p) => (p.id as string) === "decisions")).toBe(false);
+    expect(panelsFor("repo")).toHaveLength(5);
+    expect(panelsFor("draft").map((p) => panelLabel(p, "draft"))).toEqual(["Pages", "Flows", "Layers", "Library"]);
   });
 
   it("one open at a time: toggle opens, toggles shut, and switches", () => {
@@ -68,9 +69,9 @@ describe("the rail's panels (PN-1)", () => {
     s.getState().setOpen("layers");
     expect(s.getState().open).toBe("layers");
     s.getState().setOpen(null);
-    s.getState().toggle("decisions");
+    s.getState().toggle("library");
     view.getState().setDepth("repo");
-    expect(s.getState().open).toBe("decisions");
+    expect(s.getState().open).toBe("library");
   });
 });
 
@@ -144,8 +145,8 @@ describe("the rail's keys (SY-1)", () => {
     ({ code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, target: null, ...init }) as KeyboardEvent;
   const field = { closest: () => null, tagName: "INPUT", type: "text", isContentEditable: false } as unknown as EventTarget;
 
-  it("⌘1 to ⌘6 (Ctrl on Windows and Linux) toggle each panel, also from a text field", () => {
-    const ids = ["screens", "flows", "layers", "library", "checks", "decisions"];
+  it("⌘1 to ⌘5 (Ctrl on Windows and Linux) toggle each panel, also from a text field", () => {
+    const ids = ["screens", "flows", "layers", "library", "checks"];
     for (const [i, id] of ids.entries()) {
       expect(panelKeyAction(ev(`Digit${i + 1}`, { metaKey: true }), "repo", null)).toEqual({ toggle: id });
       expect(panelKeyAction(ev(`Numpad${i + 1}`, { ctrlKey: true }), "repo", null)).toEqual({ toggle: id });
@@ -153,6 +154,15 @@ describe("the rail's keys (SY-1)", () => {
     expect(panelKeyAction(ev("Digit4", { metaKey: true, target: field }), "repo", "screens")).toEqual({ toggle: "library" });
     expect(panelKeyAction(ev("Digit7", { metaKey: true }), "repo", null)).toBeNull();
     expect(panelKeyAction(ev("Digit1", { metaKey: true, shiftKey: true }), "repo", null)).toBeNull();
+  });
+
+  it("⌘6 does nothing: there is no Decisions panel, in a repo file or a draft, open panel or not (PN-10x)", () => {
+    for (const depth of ["repo", "draft"] as const) {
+      for (const open of [null, "screens"] as const) {
+        expect(panelKeyAction(ev("Digit6", { metaKey: true }), depth, open)).toBeNull();
+        expect(panelKeyAction(ev("Numpad6", { ctrlKey: true }), depth, open)).toBeNull();
+      }
+    }
     expect(panelKeyAction(ev("Digit1"), "repo", null)).toBeNull();
   });
 
@@ -161,7 +171,6 @@ describe("the rail's keys (SY-1)", () => {
     expect(panelKeyAction(ev("Digit5", { metaKey: true }), "draft", null)).toBeNull();
     expect(panelKeyAction(ev("Digit7", { metaKey: true }), "draft", null)).toBeNull();
     expect(panelKeyAction(ev("Digit2", { metaKey: true }), "draft", null)).toEqual({ toggle: "flows" });
-    expect(panelKeyAction(ev("Digit6", { metaKey: true }), "draft", null)).toEqual({ toggle: "decisions" });
   });
 
   it("\\ closes whichever is open, never while typing, and leaves ⌘\\ to the shell", () => {
