@@ -1204,6 +1204,51 @@ def check_title(n: int, head: str, base: str, batch: list[tuple[int, str]] | Non
     return f"merge-check #{n} {head} onto {base}" + (f" batch {','.join(str(m) for m, _ in batch)}" if batch else "")
 
 
+def git_here(*args: str, timeout: int = 60) -> subprocess.CompletedProcess:
+    """git in this checkout (the one board.py runs from), with an identity for commit-tree."""
+    env = {**os.environ, "GIT_AUTHOR_NAME": "board", "GIT_AUTHOR_EMAIL": "board@localhost",
+           "GIT_COMMITTER_NAME": "board", "GIT_COMMITTER_EMAIL": "board@localhost", "GIT_TERMINAL_PROMPT": "0"}
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, timeout=timeout, env=env)
+
+
+def merge_conflicts(base: str, tip: str, heads: list[tuple[int, str]]) -> tuple[set[int], set[int]] | None:
+    """Which of `heads` ([(pr, head)], in merge order) conflict, found with `git merge-tree` in this checkout (#2010):
+    a git fetch, no runner and no REST call. (with `base` at `tip` alone, with `tip` plus the clean members before it
+    in the order merge-check.yml merges a batch). None when it can't tell (origin is not this repo, a fetch or merge
+    failed, an object is missing): then the caller dispatches as before. A clean merge says nothing about the tests."""
+    try:
+        url = git_here("config", "--get", "remote.origin.url").stdout.strip()
+        m = re.search(r"[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", url)
+        if not m or f"{m.group(1)}/{m.group(2)}".lower() != repo().lower():
+            return None
+        refs = [f"+refs/heads/{base}:refs/remotes/origin/{base}"] + [f"refs/pull/{n}/head" for n, _ in heads]
+        if git_here("fetch", "--quiet", "--no-tags", "origin", *refs).returncode:
+            return None
+        alone, chain, top = set(), set(), tip
+        for sha in [tip] + [h for _, h in heads]:
+            if git_here("cat-file", "-e", f"{sha}^{{commit}}").returncode:
+                return None
+        for n, h in heads:
+            r = git_here("merge-tree", "--write-tree", "--no-messages", tip, h)
+            if r.returncode == 1:
+                alone.add(n)
+                continue
+            if r.returncode == 0 and top != tip:
+                r = git_here("merge-tree", "--write-tree", "--no-messages", top, h)
+                if r.returncode == 1:
+                    chain.add(n)
+                    continue
+            if r.returncode:
+                return None
+            c = git_here("commit-tree", r.stdout.split()[0], "-p", top, "-p", h, "-m", f"merge #{n}")
+            if c.returncode:
+                return None
+            top = c.stdout.strip()
+        return alone, chain
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return None
+
+
 def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -> None:
     """Start merge-check.yml on `base`'s tip merged with the PR's head `sha`, and return (#402): one job, no push to the
     PR. A later pr-merge judges that run. A dispatch that fails (no permission, no such workflow on `base`) prints
@@ -1246,14 +1291,33 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
                 mates = [(m, h) for m, (h, _) in folded.items()] \
                     + [m for m in still_free(mates, base, tip) if m[0] not in folded]
                 mates = mates[:MAX_BATCH - 1]
-                for r in cancel:  # before the dispatch: once it lands, GitHub may have replaced a pending one itself
-                    try:  # 202, and the run still lists as queued for a while; one that started meanwhile: 409
-                        gh("POST", R(f"actions/runs/{r['id']}/cancel"))
-                        kind = "STALE" if check_base(r) != tip else "FOLDED"
-                        print(f"CANCELLED_{kind}: merge-check run {r['id']} on {base} {(check_base(r) or '')[:7]} "
-                              f"({r.get('display_title')})")
-                    except RuntimeError as e:
-                        print(f"CANCEL_FAILED: merge-check run {r['id']}: {str(e)[:200]}")
+        # #2010: a conflict is found here, by a local `git merge-tree` (git fetch, no runner, no REST call), not by a
+        # run: 10 of 14 merge-check reds in a 6 h window were conflicts. A clean merge proves nothing about the tests,
+        # so it never turns a dispatch into a merge; it only keeps a conflicting PR out of the run.
+        bad = merge_conflicts(base, tip, sorted([(n, sha)] + mates))
+        if bad and n in bad[0]:
+            release_dispatch_lock(lock)
+            lock = None
+            reject(n, CONFLICT)
+            print(f"CONFLICT: #{n}'s head {sha[:7]} conflicts with {base} {tip[:7]} (a local merge test, no "
+                  f"{MERGE_CHECK} run); sent back")
+            return
+        if bad and (bad[0] | bad[1]):
+            drop = bad[0] | bad[1]
+            if n in drop:  # n conflicts only with a mate merged before it: n runs alone, the mates wait for theirs
+                drop = {m for m, _ in mates}
+            print(f"CONFLICT_SKIPPED: {', '.join(f'#{m}' for m in sorted(drop))} left out of this batch: a local "
+                  f"merge test conflicts on {base} {tip[:7]}{' plus the batch' if bad[1] else ''}; their own "
+                  "pr-merge judges them")
+            mates = [m for m in mates if m[0] not in drop]
+        for r in cancel:  # before the dispatch: once it lands, GitHub may have replaced a pending one itself
+            try:  # 202, and the run still lists as queued for a while; one that started meanwhile: 409
+                gh("POST", R(f"actions/runs/{r['id']}/cancel"))
+                kind = "STALE" if check_base(r) != tip else "FOLDED"
+                print(f"CANCELLED_{kind}: merge-check run {r['id']} on {base} {(check_base(r) or '')[:7]} "
+                      f"({r.get('display_title')})")
+            except RuntimeError as e:
+                print(f"CANCEL_FAILED: merge-check run {r['id']}: {str(e)[:200]}")
         batch = sorted([(n, sha)] + mates) if mates else None
         inputs = {"pr": str(n), "head": sha, "base": tip}
         if batch:
