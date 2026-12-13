@@ -108,7 +108,7 @@ export async function offerCrash(
   choice: CrashReportsChoice = readCrashReports(),
 ): Promise<boolean> {
   if (choice === "never" || !load) return false;
-  let crash: FeedbackReportView | null = null;
+  let crash: FeedbackReportView | null;
   try {
     crash = await load();
   } catch {

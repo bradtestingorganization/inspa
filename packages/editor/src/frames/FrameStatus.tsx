@@ -47,7 +47,8 @@ export function FrameStatus({ frame: f }: { frame: Frame }) {
   const status = facts?.status ?? LIVE;
   const depth = useView((s) => s.depth);
   const commands = useFrameCommands();
-  const editorCommands = useCommands();
+  // Optional: a FrameStatus rendered without the editor's providers (tests) has no commands.
+  const editorCommands = useCommands() as ReturnType<typeof useCommands> | undefined;
   const view = useViewApi();
   const said = useAnnouncement(f.name, status, depth);
   const card = statusCard(status, depth, facts?.fix);
@@ -101,7 +102,7 @@ export function FrameStatus({ frame: f }: { frame: Frame }) {
                 );
               })}
               {/* FB-2 (#1535): a crashed screen can also go to the inspa team, the error in the person's words box. */}
-              {status.kind === "crashed" && editorCommands.loadFeedback && (
+              {status.kind === "crashed" && editorCommands?.loadFeedback && (
                 <button
                   type="button"
                   onPointerDown={(e) => e.stopPropagation()}

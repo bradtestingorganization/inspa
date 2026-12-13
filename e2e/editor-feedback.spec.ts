@@ -111,9 +111,12 @@ test.describe("send feedback and crash reports (FB-2, #1535)", () => {
 
     // Another crash, then the editor opens again: no toast.
     writeCrash(app);
+    const asked: string[] = [];
+    page.on("request", (r) => void (r.url().includes("/api/feedback/crash") && asked.push(r.url())));
     await page.reload();
     await expect(page.getByTestId("editor-frame")).toHaveCount(1, { timeout: 30_000 });
-    await page.waitForTimeout(2_000);
+    // The offer runs as the editor mounts, before its frames: by now Ask would have asked and toasted.
+    expect(asked, "Never does not ask the daemon for a crash").toEqual([]);
     await expect(page.getByTestId("editor-toast").filter({ hasText: "inspa hit a problem" })).toHaveCount(0);
     // Never does not even ask the daemon: the crash is still unoffered on disk.
     expect(JSON.parse(readFileSync(join(app, ".inspa", "last-crash.json"), "utf8")).offered).toBe(false);
