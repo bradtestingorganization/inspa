@@ -10,7 +10,7 @@ The research role (`.claude/skills/research/SKILL.md`) takes the first unchecked
 - [x] Design tokens round trip: reading tokens from Tailwind v4, CSS variables, and design-token JSON, editing them on the canvas, and writing them back without churn → `tokens-round-trip.md`
 - [x] Responsive design on the canvas: breakpoints per screen, how Framer and Webflow present them, and how edits map to media and container queries → `responsive.md`
 - [x] Undo and history across the agent and direct edits: one timeline the user trusts; what Figma, Cursor and v0 do → `undo-history.md`
-- [ ] Speed: time from a canvas edit to a visible change (HMR paths for Vite and Next), and how to stay under the 100 ms budget on big apps
+- [x] Speed: time from a canvas edit to a visible change (HMR paths for Vite and Next), and how to stay under the 100 ms budget on big apps → `speed.md`
 - [ ] Collaboration: comments, presence and review links that work for a team of designers and engineers, and what inspa Cloud must provide
 - [ ] Accessibility checks while designing: contrast, focus order, labels, and an agent that fixes them
 - [ ] Component discovery: finding the app's own components (and Storybook stories) to drop onto the canvas and swap into wireframes
