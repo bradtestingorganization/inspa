@@ -9,7 +9,10 @@ the flake ledger's rules). Then:
 - the ledger: a Markdown table of those tests (`--ledger PATH`, also the job summary);
 - filing (`--file`): a test red on ci_metrics.MAIN_RED_BRANCHES or more branches, or on main, gets a ticket in its
   lane, or a comment on the open ticket that already covers it (one carrying its marker, else one whose title or body
-  names the test). Never a second ticket for the same test, and at most one comment per ticket per test a day;
+  names the test). Never a second ticket for the same test, and at most one comment per ticket per test a day. A test
+  whose covering ticket closed as done after its newest red run was created is shown `fixed: #N` and not filed again
+  (a run created before the fix, a long-queued shard or a rerun that keeps its merge ref, can go red after it lands);
+  red in a run made after the close, it gets a new ticket that names the closed one;
 - the summary (`--post`): five lines on CI's ticket (#1135): first-pass green rate and its trend, push to green, the
   e2e reds main caused, the top five tests and what was filed.
 
@@ -156,14 +159,41 @@ def find_ticket(t: dict, open_issues: list[dict]) -> dict | None:
     return hits[0] if hits else None
 
 
+def closed_since(since: str, pages: int = 5) -> list[dict]:
+    """Issues closed and touched since `since` (the window's start): the tickets a fix may have just closed. REST
+    `since` filters on updated_at, which a close sets, so a few pages cover a day; PRs are left out."""
+    out: list[dict] = []
+    for page in range(1, pages + 1):
+        got = board.gh("GET", board.R(f"issues?state=closed&since={since}&per_page=100&page={page}")) or []
+        out += [i for i in got if "pull_request" not in i]
+        if len(got) < 100:
+            break
+    return out
+
+
+def fixed_by(t: dict, closed: list[dict]) -> tuple[dict | None, bool]:
+    """The closed ticket that covered test `t` (find_ticket's rules over closed tickets), and whether it closed after
+    the test's newest red run was created: the fix landed after every red, so the reds are history, not a new
+    ticket. A red run created after the close means the test is red again."""
+    # Closed as not planned or as a duplicate is no fix: only a completed close counts.
+    done = [i for i in closed if i.get("closed_at") and i.get("state_reason", "completed") == "completed"]
+    home = find_ticket(t, done)
+    if not home:
+        return None, False
+    return home, home["closed_at"] >= (t.get("last_run") or t.get("last") or "")
+
+
 def why(t: dict) -> str:
     return "on main" if t["main_fails"] else f"on {t['branches']} branches"
 
 
-def file_reds(reds: dict, open_issues: list[dict], day: str, dry_run: bool = False) -> dict[str, str]:
+def file_reds(reds: dict, open_issues: list[dict], day: str, dry_run: bool = False,
+              closed: list[dict] = ()) -> dict[str, str]:
     """Each test to file goes to the open ticket that covers it (one comment per ticket a day, a row per test it has
     not had today), else to a new ticket in its lane: one per spec file, listing its tests, so a file's tests (one
-    cause, usually) never make several tickets. Returns test -> "#N (new|commented|already today)"."""
+    cause, usually) never make several tickets. A test whose closed ticket (`closed`) closed after its newest red run
+    is fixed: no ticket; one red again after its ticket closed gets a new ticket that names the closed one.
+    Returns test -> "#N (new|commented|already today)" or "fixed: #N"."""
     out: dict[str, str] = {}
     since = dt.datetime.fromisoformat(day + "T00:00:00+00:00")
     found: dict[int, list[dict]] = {}
@@ -176,8 +206,15 @@ def file_reds(reds: dict, open_issues: list[dict], day: str, dry_run: bool = Fal
             continue
         if home:
             found.setdefault(home["number"], []).append(t)
-        else:
-            fresh.setdefault(t["file"], []).append(t)
+            continue
+        done, fixed = fixed_by(t, list(closed))
+        if fixed:
+            t["home_lane"] = board.lane_of(done)
+            out[t["test"]] = f"fixed: #{done['number']}"
+            continue
+        if done:
+            t["again_after"] = done["number"]
+        fresh.setdefault(t["file"], []).append(t)
     for n, ts in found.items():
         seen = "\n".join(c.get("body") or "" for c in ([] if dry_run else board.comments(n, since=since)))
         new = [t for t in ts if ROW_MARK.format(key(t["test"]), day) not in seen]
@@ -197,7 +234,9 @@ def file_reds(reds: dict, open_issues: list[dict], day: str, dry_run: bool = Fal
         body = ("\n".join([FILE_MARK.format(file)] + [KEY_MARK.format(key(t["test"])) for t in ts])
                 + f"\nThe red-test ledger (#1527) found {len(ts)} test(s) in `{file}` red on several branches or on "
                   "main over the last day, so they are not one PR's fault: every lane pays a rerun.\n\n"
-                + "\n".join(f"- red {why(t)}: {row_text(t)}" for t in ts) + "\n\n"
+                + "\n".join(f"- red {why(t)}: {row_text(t)}"
+                            + (f" (red again after #{t['again_after']} closed)" if t.get("again_after") else "")
+                            for t in ts) + "\n\n"
                 + ("" if ts[0].get("lane") in board.LANES else
                    f"No lane owns `{file}` by docs/ownership.md or e2e/affected.mjs; platform triages it.\n\n")
                 + "Acceptance criteria\n- The cause is fixed at the source (the test, its fixture or the feature)\n"
@@ -235,6 +274,7 @@ def summary(day_m: dict, week_m: dict, reds: dict, filed: dict[str, str], prev: 
     top = "; ".join(f"`{t['test']}` ({t['branches']} br, {t['main_fails']} main, {shown_lane(t)})"
                     for t in reds["tests"][:5]) or "none"
     acted = ", ".join(sorted({v.split(' ')[0] for v in filed.values() if v.startswith('#')})) or "none"
+    fixed = ", ".join(sorted({v.split(' ')[1] for v in filed.values() if v.startswith('fixed: ')}))
     rate_mark = "none" if rate is None else f"{rate:.3f}"
     return "\n".join([
         f"<!-- red-ledger-summary rate={rate_mark} -->",
@@ -245,7 +285,8 @@ def summary(day_m: dict, week_m: dict, reds: dict, filed: dict[str, str], prev: 
         f"main-e2e red on main: {reds.get('main_red_runs', 0)}"
         + (f"; {reds['unparsed_jobs']} red job logs with no test read" if reds.get("unparsed_jobs") else "") + ".",
         f"4. Top tests: {top}.",
-        f"5. Filed or updated: {acted}" + (f"; ledger: {url}" if url else "") + ".",
+        f"5. Filed or updated: {acted}" + (f"; fixed since (ticket closed after the last red): {fixed}" if fixed
+                                           else "") + (f"; ledger: {url}" if url else "") + ".",
     ]) + "\n"
 
 
@@ -268,7 +309,8 @@ def main(argv: list[str] | None = None) -> int:
     reds = cm.reds(since, runs, jobs, lane=cm.test_lane())
     filed: dict[str, str] = {}
     if a.file or a.dry_run:
-        filed = file_reds(reds, board.issues(), now.strftime("%Y-%m-%d"), dry_run=a.dry_run or not a.file)
+        filed = file_reds(reds, board.issues(), now.strftime("%Y-%m-%d"), dry_run=a.dry_run or not a.file,
+                          closed=closed_since(since) if any(t["to_file"] for t in reds["tests"]) else [])
     window = f"last {a.days * 24} h (since {since})"
     ledger = render_ledger(reds, window, filed)
     if a.ledger:
