@@ -1,8 +1,9 @@
 /** Reading computed styles, the box model and the spacing scale; inspector preview CSS (#189). */
 import { PREVIEW_ATTRIBUTE } from "./constants.js";
 import { type BoxModel, SIDES, type Sides, type SpacingToken, spacingScale } from "./design.js";
-import { FORCED_STATES, INSPECTED_PROPERTIES, type StyleChange } from "./protocol.js";
-import { rulesOf, statePreviewSelector, type RuleLike, type SheetLike } from "./states.js";
+import { FORCED_STATES, INSPECTED_PROPERTIES, THEME_ATTRIBUTES, type StyleChange } from "./protocol.js";
+import { rulesOf, splitSelectors, statePreviewSelector, type RuleLike, type SheetLike } from "./states.js";
+import { usesColorScheme } from "./theme.js";
 
 export const BOX_SIDES = ["top", "right", "bottom", "left"] as const;
 
@@ -233,4 +234,123 @@ export function readSpacingScale(win: Window): SpacingToken[] {
   const root = doc.documentElement ? win.getComputedStyle(doc.documentElement) : null;
   const entries: [string, string][] = [...raw].map(([name, value]) => [name, root?.getPropertyValue(name).trim() || value.trim()]);
   return spacingScale(entries, px(root?.fontSize) || 16);
+}
+
+/** `(min-width: …)`, `(max-width: …)` or a range `(width >= …)` in a media query: a size breakpoint. */
+const WIDTH_MEDIA = /\(\s*(?:(?:min|max)-)?width\s*[:<>=]|[<>=]\s*width\s*\)/i;
+/** A theme scope in a selector: `.dark` / `.light`, or a theme attribute (`[data-theme=dark]`, …). */
+const THEME_SCOPE = new RegExp(
+  `\\.(?:dark|light)(?![\\w-])|\\[\\s*(?:${THEME_ATTRIBUTES.join("|")})(?:\\s*[~|^$*]?=\\s*(?:"[^"]*"|'[^']*'|[^\\s\\]]+))?\\s*(?:[is]\\s*)?\\]`,
+  "gi",
+);
+/** Tailwind size variants: `sm:` … `2xl:`, `max-md:`, `min-[900px]:`, `max-[…]:`. */
+const TW_SIZE_VARIANT = /^(?:sm|md|lg|xl|2xl|max-(?:sm|md|lg|xl|2xl)|min-\[[^\]]+\]|max-\[[^\]]+\])$/;
+
+/** The variants of a Tailwind class (`md:hover:px-4` → `md`, `hover`), split on `:` outside brackets. */
+function classVariants(cls: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of cls) {
+    if (ch === "[") depth++;
+    else if (ch === "]") depth = Math.max(0, depth - 1);
+    if (ch === ":" && depth === 0) {
+      parts.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  return parts; // the last part (the utility itself) is never pushed
+}
+
+/** Where a selector's subject (its last compound) starts: after the last combinator outside `()`, `[]` and quotes. */
+function subjectStart(selector: string): number {
+  let depth = 0;
+  let quote: string | null = null;
+  let start = 0;
+  const sel = selector.trimEnd();
+  for (let i = 0; i < sel.length; i++) {
+    const ch = sel[i]!;
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
+    else if (depth === 0 && (/\s/.test(ch) || ch === ">" || ch === "+" || ch === "~")) start = i + 1;
+  }
+  return start;
+}
+
+/** Whether `el`'s own styles differ across sizes and themes (#1800), for the Inspector's scope chip. */
+export interface StyleScope {
+  size: boolean;
+  theme: boolean;
+}
+
+/**
+ * Whether the rules that style `el` differ across sizes or themes (#1800, master doc › V3-07: the scope
+ * chip shows only when they matter). Walks every rule of the readable stylesheets, inside every `@media`,
+ * matched or not:
+ *  - `size`: a rule matching `el` sits in a width `@media` (min-/max-width or a width range), or `el` has
+ *    a Tailwind size variant class (`md:px-4`, `max-lg:…`, `min-[900px]:…`);
+ *  - `theme`: a rule matching `el` (with its theme scope set aside) is theme-scoped (`.dark .pill`,
+ *    `[data-theme=dark] .pill`) or sits in `@media (prefers-color-scheme)`, or `el` has a `dark:` class.
+ * A token that swaps per theme (`:root[data-theme=dark] { --x }`) is no difference: that rule styles the
+ * root, not `el`, and `el`'s own rule names the same token in both themes.
+ * Undefined when it can't be told: no stylesheets API, or no sheet could be read at all and no class says
+ * so. Unreadable sheets beside readable ones are skipped (a font CDN's), as `readAuthoredSizes` does.
+ */
+export function readStyleScope(el: Element): StyleScope | undefined {
+  const sheets = el.ownerDocument?.styleSheets;
+  if (!sheets || typeof el.matches !== "function") return undefined;
+  const out: StyleScope = { size: false, theme: false };
+  for (const cls of Array.from(el.classList ?? [])) {
+    for (const v of classVariants(cls)) {
+      if (TW_SIZE_VARIANT.test(v)) out.size = true;
+      else if (v === "dark") out.theme = true;
+    }
+  }
+  let unreadable = false;
+  let readableAny = false;
+  const visit = (rules: readonly RuleLike[], inSize: boolean, inScheme: boolean) => {
+    for (const r of rules) {
+      if (out.size && out.theme) return;
+      if (typeof r.selectorText === "string" && r.style) {
+        for (const sel of splitSelectors(r.selectorText)) {
+          // Only an ancestor's theme scope counts: `.dark .pill`, `:root[data-theme=dark] .pill`. It matches
+          // the pill in either theme once that part matches anything. A bare `.dark { --x }` styles `.dark`.
+          const cut = subjectStart(sel);
+          const scope = sel.slice(0, cut);
+          THEME_SCOPE.lastIndex = 0;
+          const themed = THEME_SCOPE.test(scope);
+          THEME_SCOPE.lastIndex = 0;
+          const probe = themed ? scope.replace(THEME_SCOPE, ":where(*)") + sel.slice(cut) : sel;
+          if (!matchesSafely(el, probe)) continue;
+          if (inSize) out.size = true;
+          if (inScheme || themed) out.theme = true;
+        }
+        continue;
+      }
+      if (r.styleSheet) {
+        const imported = r.styleSheet as SheetLike;
+        visit(readable(imported), inSize, inScheme);
+        continue;
+      }
+      if (!r.cssRules) continue;
+      const media = r.media?.mediaText ?? "";
+      visit(rulesOf(r), inSize || WIDTH_MEDIA.test(media), inScheme || usesColorScheme(media));
+    }
+  };
+  const readable = (sheet: SheetLike): RuleLike[] => {
+    try {
+      const rules = sheet.cssRules ? Array.from(sheet.cssRules) : [];
+      readableAny = true;
+      return rules;
+    } catch {
+      unreadable = true; // a cross-origin stylesheet (a font CDN's, usually): skipped, as readAuthoredSizes does
+      return [];
+    }
+  };
+  for (const sheet of Array.from(sheets)) visit(readable(sheet as unknown as SheetLike), false, false);
+  if (unreadable && !readableAny && !out.size && !out.theme) return undefined;
+  return out;
 }
