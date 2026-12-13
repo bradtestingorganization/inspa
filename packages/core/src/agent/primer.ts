@@ -5,7 +5,7 @@
  */
 import { discoverComponents, loadConfig } from "../context.js";
 import { INVENTORY_CAP } from "../figma.js";
-import type { SessionPrimer } from "./types.js";
+import type { SessionPrimer } from "@inspa/agents";
 
 /** The component list for `root` (capped like the build-from-design inventory); empty when there is none or it cannot be read. */
 export function sessionPrimer(root: string): SessionPrimer {

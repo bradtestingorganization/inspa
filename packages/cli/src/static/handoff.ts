@@ -26,6 +26,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  cssToDtcgColor,
+  cssToDtcgDimension,
   defaultRunner,
   githubRepoUrl,
   htmlComponentName,
@@ -131,12 +133,42 @@ function tokenGroup(name: string): { group: string; key: string; tailwind?: stri
   return { group: group!, key, ...(known ? { tailwind: known.tailwind, type: known.type } : {}) };
 }
 
-/** The tokens as W3C Design Tokens (DTCG) JSON: `{ color: { accent: { $value, $type } } }`. */
-export function tokensToDtcg(tokens: Tokens): Record<string, Record<string, { $value: string; $type?: string }>> {
-  const out: Record<string, Record<string, { $value: string; $type?: string }>> = {};
+/** A DTCG token as the handoff writes it. */
+export interface DtcgToken {
+  $value: unknown;
+  $type?: string;
+}
+
+/**
+ * One token's DTCG 2025.10 `$value` (#1694): a colour or dimension object through the engine's
+ * converter, a `{a.b}` alias for `var(--a-b)`, else the CSS text. `type` is dropped when the value
+ * can't be written in that type's 2025.10 shape (a `clamp()` dimension, a shadow string), so the
+ * file never claims a type its value doesn't have.
+ */
+function dtcgToken(value: string, type: string | undefined): DtcgToken {
+  const alias = /^var\(\s*--([A-Za-z0-9_-]+)\s*\)$/.exec(value.trim());
+  if (alias) {
+    const { group, key } = tokenGroup(`--${alias[1]}`);
+    return { $value: `{${group}.${key}}`, ...(type ? { $type: type } : {}) };
+  }
+  if (type === "color") {
+    const c = cssToDtcgColor(value);
+    if (c) return { $value: c, $type: type };
+  } else if (type === "dimension") {
+    const d = cssToDtcgDimension(value);
+    if (d) return { $value: d, $type: type };
+  } else if (type === "fontFamily") {
+    return { $value: value, $type: type };
+  }
+  return { $value: value };
+}
+
+/** The tokens as W3C Design Tokens (DTCG 2025.10) JSON: `{ color: { accent: { $value: { colorSpace, … }, $type } } }`. */
+export function tokensToDtcg(tokens: Tokens): Record<string, Record<string, DtcgToken>> {
+  const out: Record<string, Record<string, DtcgToken>> = {};
   for (const [name, value] of tokens) {
     const { group, key, type } = tokenGroup(name);
-    (out[group] ??= {})[key] = { $value: value, ...(type ? { $type: type } : {}) };
+    (out[group] ??= {})[key] = dtcgToken(value, type);
   }
   return out;
 }

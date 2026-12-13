@@ -66,6 +66,13 @@ jobs:
           cache: npm
       # Tests make real commits and branches (sessions, options, hand-off) and need a git identity.
       - run: git config --global user.name ci && git config --global user.email ci@localhost
+      # The board tool's own tests (tools/test_*.py, stdlib unittest, GitHub and node mocked) take ~2 min on one core
+      # and need nothing from npm, so they run in the background from here, next to the build, lint, typecheck and
+      # vitest below (#1872: check's green p75 was 9.7 min, 2 of them these tests run last, alone). The step
+      # `tools tests` near the end waits for them and fails the job on their exit code, with their whole output.
+      - name: tools tests (start in the background)
+        run: |
+          nohup bash -c 'python3 -m unittest discover -s tools -p "test_*.py" > "$RUNNER_TEMP/tools-tests.log" 2>&1; echo $? > "$RUNNER_TEMP/tools-tests.exit"' > /dev/null 2>&1 &
       - run: npm ci --no-audit --no-fund
       # pnpm-lock.yaml must be what `pnpm import` makes of package-lock.json (#8; `npm install` regenerates it).
       - run: npm run lockfile:pnpm:check
@@ -99,6 +106,10 @@ jobs:
           restore-keys: |
             check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
             check-${{ runner.os }}-
+      # Lint before the build (#1802): with format, the likeliest red (19 of 36 sampled check reds), and it needs no
+      # dist, so a red stops the job in about a minute instead of after the build. board.py pr-open runs the same three
+      # (format, lint, build) before it pushes; tools/test_board.py keeps the two lists in step.
+      - run: npm run lint
       - run: npm run build
       # The draft import boundary (#515, drafts' command from #392) on every project with an inspa/ folder: a draft
       # imports only what the app could, the app never imports a draft. After the build (it runs
@@ -112,7 +123,6 @@ jobs:
         run: node scripts/eval/check.mjs --self-test
         env:
           INSPA_AGENT: fake
-      - run: npm run lint
       - run: npm run typecheck:built
       # Affected-only unit tests (#674): vitest for the workspaces the PR touches (HEAD^1..HEAD), the ones whose tests
       # import or read them (unitGraph in e2e/affected.mjs), and e2e/ and scripts/ (their tests scan the whole tree).
@@ -123,8 +133,14 @@ jobs:
       - run: node e2e/affected.mjs --vitest
         env:
           INSPA_UNIT_ALL: ${{ github.event_name == 'merge_group' && '1' || '' }}
-      # The board tool's own tests (tools/test_*.py, stdlib unittest, GitHub mocked).
-      - run: python3 -m unittest discover -s tools -p 'test_*.py'
+      # The board tool's tests, started in the background after the git identity (above): wait for them, print their
+      # output and fail on their exit code. A test that hangs fails here at the step limit, never at the job's.
+      - name: tools tests
+        timeout-minutes: 10
+        run: |
+          until [ -f "$RUNNER_TEMP/tools-tests.exit" ]; do sleep 2; done
+          cat "$RUNNER_TEMP/tools-tests.log"
+          exit "$(cat "$RUNNER_TEMP/tools-tests.exit")"
       # A red check ends its run (#1606): the head can't go green, and a new push cancels the run anyway, so the e2e
       # shards and perf would hold up to 5 runners for ~10 min for results nobody merges on. Cancelling the run stops
       # them. GitHub then reports the whole run, this job included, `cancelled`

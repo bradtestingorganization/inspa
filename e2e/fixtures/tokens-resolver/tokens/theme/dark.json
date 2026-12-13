@@ -1,0 +1,17 @@
+{
+  "color": {
+    "$type": "color",
+    "brand": {
+      "500": { "$value": { "colorSpace": "srgb", "components": [0.4549, 0.5608, 0.9882], "hex": "#748ffc" } },
+      "600": { "$value": { "colorSpace": "srgb", "components": [0.5686, 0.6549, 1], "hex": "#91a7ff" } }
+    },
+    "neutral": {
+      "0": { "$value": { "colorSpace": "srgb", "components": [0.0784, 0.0824, 0.0902], "hex": "#141517" } },
+      "100": { "$value": { "colorSpace": "srgb", "components": [0.1451, 0.149, 0.1686], "hex": "#25262b" } },
+      "900": { "$value": { "colorSpace": "srgb", "components": [0.9725, 0.9765, 0.9804], "hex": "#f8f9fa" } }
+    },
+    "success": {
+      "500": { "$value": { "colorSpace": "srgb", "components": [0.3176, 0.8118, 0.4], "hex": "#51cf66" } }
+    }
+  }
+}
