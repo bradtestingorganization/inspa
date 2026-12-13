@@ -107,6 +107,56 @@ async function plant(page: Page, typed: string): Promise<string> {
   return marker;
 }
 
+/**
+ * In every document the page loads (an init script, so it runs before the app's and the proxy's scripts): watch
+ * webpack-dev-server's client from inside the page, where its socket messages and its HMR log lines arrive in the
+ * order the client handles them. `hotClientSettled` is true once the newest `/ws` socket is open, its `ok` (or
+ * `still-ok`) has been handled, and no hot check that the client started is still running. After a dev-server
+ * restart the client either finds its build current (settled at once) or starts a check
+ * ("[HMR] Checking for updates on the server...") that ends in "[HMR] App is up to date." or in a full reload,
+ * whose new document starts again from not settled. This replaces a 3 s "no navigation" wall-clock window (#1701).
+ */
+async function trackHotClient(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const state = { socket: undefined as InstanceType<typeof globalThis.WebSocket> | undefined, okHandled: false, checks: 0, checksDone: 0 };
+    (window as unknown as { __inspaHotClient?: () => boolean }).__inspaHotClient = () =>
+      state.socket?.readyState === WebSocket.OPEN && state.okHandled && state.checks === state.checksDone;
+    const Native = window.WebSocket;
+    class Watched extends Native {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (new URL(this.url).pathname !== "/ws") return;
+        state.socket = this;
+        state.okHandled = false;
+        // Registered before the client sets `onmessage`, so it runs first; the timeout runs after the client's
+        // handler, which is when a non-current build has already logged its "Checking for updates".
+        this.addEventListener("message", (event: MessageEvent) => {
+          let type: unknown;
+          try {
+            type = (JSON.parse(String(event.data)) as { type?: unknown }).type;
+          } catch {
+            return;
+          }
+          if (type === "ok" || type === "still-ok") setTimeout(() => state.socket === this && (state.okHandled = true));
+        });
+      }
+    }
+    window.WebSocket = Watched;
+    for (const level of ["log", "info", "warn"] as const) {
+      const original = console[level];
+      console[level] = function (this: Console, ...args: unknown[]) {
+        const text = args.map(String).join(" ");
+        if (text.includes("[HMR] Checking for updates on the server")) state.checks++;
+        else if (text.includes("[HMR] App is up to date") || text.includes("[HMR] Update failed")) state.checksDone++;
+        return original.apply(this, args);
+      };
+    }
+  });
+}
+
+const hotClientSettled = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __inspaHotClient?: () => boolean }).__inspaHotClient?.() ?? false).catch(() => false);
+
 const markerOf = (page: Page) => page.evaluate(() => (window as unknown as { __hmrMarker?: string }).__hmrMarker);
 
 test("webpack-dev-server behind the proxy: the hot-reload socket goes through the proxy, also after a dev-server restart", async ({ page }) => {
@@ -120,15 +170,19 @@ test("webpack-dev-server behind the proxy: the hot-reload socket goes through th
   const term = (text: string) => page.locator("dt", { hasText: new RegExp(`^${text}$`) });
 
   const sockets = watchSockets(page);
+  await trackHotClient(page);
   let loads = 0;
   page.on("load", () => loads++);
 
   await page.goto(base);
   await expect(term("Owner")).toBeVisible({ timeout: 60_000 });
 
-  // The client computed `ws://127.0.0.1:<dev port>/ws`; the page opened it on the proxy.
-  await expect.poll(() => sockets.length, { timeout: 30_000 }).toBeGreaterThan(0);
-  const hmr = sockets[0]!;
+  // The client computed `ws://127.0.0.1:<dev port>/ws`; the page opened it on the proxy. The first page can still
+  // reload or reconnect once while the dev server's first builds settle (a second socket then carries the updates):
+  // wait for the client in the current document to settle and take its socket, not simply the first one.
+  await expect.poll(() => hotClientSettled(page), { timeout: 60_000, message: "hot client connected and settled" }).toBe(true);
+  const hmr = [...sockets].reverse().find((ws) => !ws.isClosed())!;
+  expect(hmr, "an open hot-reload socket").toBeTruthy();
   expect(new URL(hmr.url()).host).toBe(proxyHost);
   expect(new URL(hmr.url()).pathname).toBe("/ws");
   expect(sockets.filter((ws) => new URL(ws.url()).port === String(devPort))).toEqual([]);
@@ -160,13 +214,13 @@ test("webpack-dev-server behind the proxy: the hot-reload socket goes through th
     await startDevServer();
     // The client retries with a backoff. Once connected it checks the new build, which webpack-dev-server
     // usually cannot apply as a hot update after a restart ("Cannot find update. Need to do a full reload!"):
-    // the page reloads. Wait until a socket is open and the page has not navigated for 3 s.
-    let lastNavigation = Date.now();
-    page.on("framenavigated", (f) => {
-      if (f === page.mainFrame()) lastNavigation = Date.now();
-    });
+    // the page reloads. Wait for a socket opened since the restart and for the client in the current document
+    // to have handled its `ok` with no check (and so no reload) still pending.
     await expect
-      .poll(() => sockets.slice(socketsBefore).some((ws) => !ws.isClosed()) && Date.now() - lastNavigation > 3000, { timeout: 90_000, message: "reconnected and settled" })
+      .poll(async () => sockets.slice(socketsBefore).some((ws) => !ws.isClosed()) && (await hotClientSettled(page)), {
+        timeout: 90_000,
+        message: "reconnected and settled",
+      })
       .toBe(true);
     await page.waitForLoadState("load");
     for (const ws of sockets.slice(socketsBefore)) expect(new URL(ws.url()).host).toBe(proxyHost);

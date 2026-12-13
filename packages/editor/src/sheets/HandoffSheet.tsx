@@ -3,8 +3,10 @@
  * what would go: the session's changes (all ticked) with the files each touched, a summary for the engineer, the
  * picture before and after, the design check of the ticked changes, and the state of the pull request once one is
  * open, and (DX-15) what was explored when a change made an explore pick real: the takes, the pick, its criteria, reasons
- * and metric, as the PR body says them. The primary action sends the ticked changes: a branch and pull request, or a zip for a draft. Git words
- * (branch, PR, commit) show only with "I ship code" (Decisions, 29 Nov). A change can also be filed as a ticket.
+ * and metric, as the PR body says them. The primary action sends the ticked changes: a branch and pull request, or a zip
+ * for a draft. Git words (branch, PR, commit) show only with "I ship code" (Decisions, 29 Nov), which also adds Push beside
+ * Open pull request: the branch pushed with no pull request, the request one click away (#722, #1067). A change can also
+ * be filed as a ticket.
  */
 import { useEffect, useState } from "react";
 import { handoffScore } from "../runs/check.js";
@@ -23,7 +25,7 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
   const [off, setOff] = useState<Set<number>>(new Set());
   const [notes, setNotes] = useState("");
   const [check, setCheck] = useState<HandoffCheck | "loading" | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<false | "pr" | "zip" | "push">(false);
   const [result, setResult] = useState<HandoffResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ticket, setTicket] = useState<string | null>(null);
@@ -73,16 +75,18 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
       if (!next.delete(n)) next.add(n);
       return next;
     });
-  const send = async () => {
+  // Push ("I ship code" on a repo file; Terms › I ship code, E14 SY-3): the branch alone, the pull request one click away.
+  const canPush = ship && !info.draft;
+  const send = async (how: "pr" | "zip" | "push" = kind) => {
     if (!c.sendHandoff || busy || ticked.length === 0) return;
-    setBusy(true);
+    setBusy(how);
     setError(null);
     try {
-      const r = await c.sendHandoff({ exclude, notes: notes.trim(), kind });
+      const r = await c.sendHandoff({ exclude, notes: notes.trim(), kind: how });
       setResult(r);
       // SF-9: opening a pull request takes a while; one that opens while inspa is in the background says so (only
       // with "I ship code" on). The click brings the window back to this sheet, which still shows the result.
-      const note = prNote(r, kind, ship);
+      const note = how === "push" ? undefined : prNote(r, kind, ship);
       if (note && inBackground()) ((c as { notify?: NotifyCommand }).notify ?? browserNotify)(note, () => window.focus());
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : "Sending didn't work");
@@ -127,14 +131,26 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
                 Write a ticket
               </button>
             )}
+            {canPush && (
+              <button
+                type="button"
+                className="ip-kit-btn"
+                aria-disabled={!!busy || n === 0 || undefined}
+                onClick={() => void send("push")}
+                data-testid="handoff-push"
+                title="Push the branch without opening a pull request"
+              >
+                {busy === "push" ? "Pushing…" : "Push"}
+              </button>
+            )}
             <button
               type="button"
               className="ip-kit-btn ip-kit-btn--primary"
-              aria-disabled={busy || n === 0 || undefined}
+              aria-disabled={!!busy || n === 0 || undefined}
               onClick={() => void send()}
               data-testid="handoff-send"
             >
-              {busy ? "Sending…" : verb}
+              {busy && busy !== "push" ? "Sending…" : verb}
             </button>
           </>
         )

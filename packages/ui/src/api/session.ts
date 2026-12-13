@@ -135,6 +135,8 @@ export interface SessionHandoffRequest {
   /** Ids of pinned designer notes (#290) the designer unticked. */
   excludeNotes?: string[];
   commitPerStep?: boolean;
+  /** Push only (#1067, "I ship code"'s Push): push the branch and open no pull request. */
+  push?: boolean;
   /** Prototype screens (#437) to promote to real pages; the others stay local. */
   prototypes?: PrototypePromotion[];
   /** Flow reports (#1379) of the flows the session touched; the server adds them to the PR body. */

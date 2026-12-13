@@ -385,6 +385,35 @@ const MotionTransitionSchema = z.object({
   durationMs: z.number().min(0).max(60_000),
   easing: z.string().min(1).max(300),
   delayMs: z.number().min(0).max(60_000),
+  /** `allow-discrete`: `display` / `overlay` transition too (exit animations, MO-3). */
+  behavior: z.literal("allow-discrete").optional(),
+});
+
+/** The hidden end of an enter or exit (core `MotionFrom`). */
+const MotionFromSchema = z.object({ opacity: z.number().min(0).max(1).optional(), transform: z.string().max(200).optional() });
+
+/** An enter animation as read (core `MotionEnter`): a POL-Motion preset or custom values, MO-2's timing fields. */
+const MotionEnterSchema = z.object({
+  preset: z.enum(["fade", "rise", "scale", "custom", "none"]),
+  from: MotionFromSchema,
+  duration: z.number(),
+  easing: z.string(),
+  delay: z.number(),
+  writable: z.boolean(),
+  /** Why it can't be written (inline style, Tailwind, a JS library, nowhere certain). */
+  reason: z.string().optional(),
+});
+
+/** An exit as read (core `MotionExit`): `supported: false` when nothing in CSS hides the element (React unmounts it). */
+const MotionExitSchema = MotionEnterSchema.extend({ supported: z.boolean() });
+
+/** An enter or exit to write (core `MotionAnimPatch`): a preset or `from` values. */
+const MotionAnimPatchSchema = z.object({
+  preset: z.enum(["fade", "rise", "scale", "custom"]).optional(),
+  from: MotionFromSchema.optional(),
+  duration: z.number().min(0).max(60_000),
+  easing: z.string().min(1).max(300),
+  delay: z.number().min(0).max(60_000).optional(),
 });
 
 /** One declaration in a state; `""` removes it on a write. Tailwind state reads are `{ prop: "class", value: <utility> }`. */
@@ -406,6 +435,10 @@ const MotionReadShape = {
   writable: z.boolean(),
   /** Why it can't be written (a JS animation library, nowhere certain to write). */
   why: z.string().optional(),
+  /** The enter animation, `@starting-style` (MO-3). */
+  enter: MotionEnterSchema.optional(),
+  /** The exit animation, allow-discrete on a CSS-hidden element (MO-3). */
+  exit: MotionExitSchema.optional(),
 };
 
 export const motionReadCommand = defineCommand({
@@ -425,12 +458,20 @@ export const motionWriteCommand = defineCommand({
   method: "POST",
   path: "/api/motion",
   summary:
-    "Write an element's transition and state styles into its own styling system as one `inspector` step (MO-2). 422 `library`, `unchanged`, and `no-rule`, `ambiguous`, `unsupported` (with `agent: true`); 404 `not-found`.",
+    "Write an element's transition, state styles and enter / exit animations (MO-3: `@starting-style`, allow-discrete) into its own styling system as one `inspector` step (MO-2). 422 `library`, `unchanged`, and `no-rule`, `ambiguous`, `unsupported` (with `agent: true`); 404 `not-found`.",
   request: z.object({
     sel: SourceLocationSchema,
     patch: z
-      .object({ transition: z.array(MotionTransitionSchema).max(12).optional(), states: MotionStatesSchema.optional() })
-      .refine((p) => p.transition !== undefined || p.states !== undefined, "send `transition` or `states`"),
+      .object({
+        transition: z.array(MotionTransitionSchema).max(12).optional(),
+        states: MotionStatesSchema.optional(),
+        enter: MotionAnimPatchSchema.optional(),
+        exit: MotionAnimPatchSchema.optional(),
+      })
+      .refine(
+        (p) => p.transition !== undefined || p.states !== undefined || p.enter !== undefined || p.exit !== undefined,
+        "send `transition`, `states`, `enter` or `exit`",
+      ),
     direct: DirectTextSchema.optional(),
     route: PageRouteSchema.optional(),
   }),
