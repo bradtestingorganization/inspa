@@ -102,8 +102,7 @@ function mark(v: unknown, i: number): SketchMark {
       if (typeof m.text !== "string" || m.text.length > MAX_NOTE_TEXT) throw new BadRequest(`${what}.text must be text of at most ${MAX_NOTE_TEXT} characters`);
       return { kind: "note", at: point(m.at, `${what}.at`), text: m.text };
     case "text":
-      if (!coord(m.x) || !coord(m.y) || !coord(m.w) || !coord(m.h) || m.w < 0 || m.h < 0)
-        throw new BadRequest(`${what} must be a text { x, y, w, h, text }`);
+      if (!coord(m.x) || !coord(m.y) || !coord(m.w) || !coord(m.h) || m.w < 0 || m.h < 0) throw new BadRequest(`${what} must be a text { x, y, w, h, text }`);
       if (typeof m.text !== "string" || m.text.length > MAX_NOTE_TEXT) throw new BadRequest(`${what}.text must be text of at most ${MAX_NOTE_TEXT} characters`);
       return { kind: "text", x: m.x, y: m.y, w: m.w, h: m.h, text: m.text };
     default:

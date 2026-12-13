@@ -31,12 +31,12 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 function sketch(): SketchMark[] {
   return [
     { kind: "box", x: 100, y: 60, w: 400, h: 104 },
-    { kind: "note", at: { x: 110, y: 80 }, text: "Pick a plan" },
+    { kind: "text", x: 110, y: 80, w: 0, h: 0, text: "Pick a plan" },
     { kind: "box", x: 100, y: 188, w: 192, h: 160 },
     { kind: "box", x: 308, y: 188, w: 192, h: 160 },
-    { kind: "note", at: { x: 120, y: 200 }, text: "Basic card" },
+    { kind: "text", x: 120, y: 200, w: 0, h: 0, text: "Basic card" },
     { kind: "box", x: 100, y: 372, w: 160, h: 40 },
-    { kind: "note", at: { x: 110, y: 380 }, text: "Continue" },
+    { kind: "text", x: 110, y: 380, w: 0, h: 0, text: "Continue" },
     { kind: "note", at: { x: 700, y: 100 }, text: "Keep it calm" },
   ];
 }
@@ -75,7 +75,10 @@ describe("exploreStarterSketchDraft (#448)", () => {
     expect(code).toContain('import { Button } from "./kit/Button";');
     expect(code).toContain('import { Card } from "./kit/Card";');
     expect(code).toContain('import styles from "./A.module.css";');
-    expect(code).not.toMatch(/style=|\d+px|#[0-9a-f]{3,6}\b/i);
+    // The only inline style is each drawn box's placeholder block at its drawn size (#1795): no px, no colours.
+    expect(code.replace(/ style=\{\{ width: \d+, height: \d+, boxSizing: "border-box", border: "1px dashed", overflow: "hidden" \}\}/g, "")).not.toMatch(
+      /style=|\d+px|#[0-9a-f]{3,6}\b/i,
+    );
     expect(out.files["A.module.css"]).toMatch(/var\(--space-\d\)/);
     expect(out.files["A.module.css"]).not.toMatch(/\d+px|#[0-9a-f]{3,6}\b/i);
     expect(Object.keys(out.files).sort()).toEqual(["A.module.css", "A.tsx", "kit/Button.tsx", "kit/Card.tsx", "kit/tokens.css"]);

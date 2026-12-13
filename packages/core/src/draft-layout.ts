@@ -258,10 +258,7 @@ function groupGrids(bandsInOrder: DraftPlacement[][]): DraftPlacement[][] {
  * file). `spacingTokens` is the project's token list (`discoverTokens(root).tokens`, plus
  * `tailwindTokens(theme)` for a Tailwind project); only its spacing tokens are used.
  */
-export function inferDraftLayout(
-  placements: readonly DraftPlacement[],
-  spacingTokens: ReadonlyArray<{ name: string; value: string }>,
-): DraftLayout {
+export function inferDraftLayout(placements: readonly DraftPlacement[], spacingTokens: ReadonlyArray<{ name: string; value: string }>): DraftLayout {
   const builder = new Builder(spacingTokens);
   if (placements.length === 0) {
     return { root: { kind: "flex", direction: "column", gap: null, align: "start", justify: "start", children: [] }, offToken: [] };

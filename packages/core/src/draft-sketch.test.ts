@@ -432,7 +432,8 @@ describe("the draft keeps what you drew (#1795, PF-Explore OV-12 / FR-16)", () =
     const root = fixture("css-vars");
     const out = sketchDraft(root, drawing(), LIBRARY, { takes: 3 });
     expect(out.takes).toHaveLength(3);
-    const shape = (t: (typeof out.takes)[number]) => t.placements.map((p) => [p.sketch?.kind, p.x, p.y, p.width, p.height, p.sketch?.kind === "text" ? p.props?.children : null]);
+    const shape = (t: (typeof out.takes)[number]) =>
+      t.placements.map((p) => [p.sketch?.kind, p.x, p.y, p.width, p.height, p.sketch?.kind === "text" ? p.props?.children : null]);
     expect(shape(out.takes[1]!)).toEqual(shape(out.takes[0]!));
     expect(shape(out.takes[2]!)).toEqual(shape(out.takes[0]!));
     for (const t of out.takes) {

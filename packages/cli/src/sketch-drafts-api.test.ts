@@ -117,7 +117,14 @@ describe("POST /api/sketch-drafts: make this", () => {
     expect(take.code).toContain('<Button label="Continue" />');
     expect(r.body.intent.status).toBe("sketch");
     expect(r.body.intent.asked).toBe('make this: 4 boxes, 2 arrows (Card → Button, Card → Button), notes: "Keep it calm, one choice"');
-    expect(r.body.sketch).toMatchObject({ boxes: 4, flows: ["Card → Button", "Card → Button"], notes: ["Keep it calm, one choice"], strokes: 0, texts: 0, stickies: 1 });
+    expect(r.body.sketch).toMatchObject({
+      boxes: 4,
+      flows: ["Card → Button", "Card → Button"],
+      notes: ["Keep it calm, one choice"],
+      strokes: 0,
+      texts: 0,
+      stickies: 1,
+    });
 
     // Nothing written: the working tree is as it was.
     expect(git(dir, "status", "--porcelain")).toBe("");

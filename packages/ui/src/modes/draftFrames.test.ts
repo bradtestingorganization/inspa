@@ -147,7 +147,7 @@ describe("a draft made from a sketch says what it was made from (#1795)", () => 
     });
   it("names its frame from the sketch, with the take's letter in a set", () => {
     expect(exploreDraftFrame(sketch('make this: 1 box, 1 text, notes: "bold"'), { showDrafts: false }).name).toBe("From your sketch: 1 box, 1 text, 1 note");
-    expect(sketchNameOf(sketch('make this: 1 box, 1 text (take B)'))).toBe("From your sketch: 1 box, 1 text, 1 note · B");
+    expect(sketchNameOf(sketch("make this: 1 box, 1 text (take B)"))).toBe("From your sketch: 1 box, 1 text, 1 note · B");
   });
   it("leaves any other draft's name to its ask", () => {
     expect(sketchNameOf(explore())).toBeUndefined();

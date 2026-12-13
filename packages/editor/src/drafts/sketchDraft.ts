@@ -123,8 +123,7 @@ export function marksBounds(marks: readonly SketchDraftMark[]): { x: number; y: 
     else if (m.kind === "text") {
       add(m.x, m.y);
       add(m.x + m.w, m.y + m.h);
-    }
-    else add(m.at.x, m.at.y);
+    } else add(m.at.x, m.at.y);
   }
   if (!xs.length) return null;
   const x = Math.min(...xs);
