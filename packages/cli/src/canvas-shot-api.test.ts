@@ -123,6 +123,72 @@ describe("GET /api/canvas/shot (#415)", () => {
     expect(count).toBe(4);
   });
 
+  it("drops a queued shot whose every request has closed, and keeps one another request still waits on (#1874)", async () => {
+    const shot: string[] = [];
+    const gates: (() => void)[] = [];
+    const s = await start(async (r) => {
+      shot.push(new URL(r.url).pathname);
+      await new Promise<void>((done) => gates.push(done));
+      return PNG;
+    });
+    const tick = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+    // Two shots fill the screenshot browser's two pages.
+    const busy = [get(s, "route=/a&w=200&h=200&v=1"), get(s, "route=/b&w=200&h=200&v=1")];
+    await vi.waitFor(() => expect(shot).toHaveLength(2));
+    // /c queued behind them, then dropped by the canvas (a new `v`, or the tile gone): its connection closes.
+    const dropC = new AbortController();
+    const c = get(s, "route=/c&w=200&h=200&v=1");
+    void c.catch(() => undefined);
+    const cAborted = fetch(`${s.url}api/canvas/shot?route=/c&w=200&h=200&v=2`, { signal: dropC.signal }).catch(() => "aborted");
+    // /d is asked twice; one of the two goes away, the other still waits.
+    const dropD = new AbortController();
+    const dGone = fetch(`${s.url}api/canvas/shot?route=/d&w=200&h=200&v=1`, { signal: dropD.signal }).catch(() => "aborted");
+    const dKept = get(s, "route=/d&w=200&h=200&v=1");
+    await tick();
+    dropC.abort();
+    dropD.abort();
+    expect(await cAborted).toBe("aborted");
+    expect(await dGone).toBe("aborted");
+    // /c under v=1 is still asked for; only v=2 of it went away. Release every page as it is taken.
+    const release = setInterval(() => gates.splice(0).forEach((g) => g()), 10);
+    try {
+      expect((await Promise.all(busy)).map((r) => r.status)).toEqual([200, 200]);
+      expect((await dKept).status).toBe(200);
+      expect((await c).status).toBe(200);
+    } finally {
+      clearInterval(release);
+    }
+    // The v=2 shot of /c was never taken; /c v=1 and /d were.
+    expect(shot.sort()).toEqual(["/a", "/b", "/c", "/d"]);
+  });
+
+  it("takes no page for a shot whose only request closed while it waited (#1874)", async () => {
+    let count = 0;
+    const gates: (() => void)[] = [];
+    const s = await start(async () => {
+      count++;
+      await new Promise<void>((done) => gates.push(done));
+      return PNG;
+    });
+    const busy = [get(s, "route=/a&w=200&h=200&v=1"), get(s, "route=/b&w=200&h=200&v=1")];
+    await vi.waitFor(() => expect(count).toBe(2));
+    const drop = new AbortController();
+    const gone = fetch(`${s.url}api/canvas/shot?route=/c&w=200&h=200&v=1`, { signal: drop.signal }).catch(() => "aborted");
+    await new Promise((r) => setTimeout(r, 60));
+    drop.abort();
+    await gone;
+    await new Promise((r) => setTimeout(r, 60));
+    gates.splice(0).forEach((g) => g());
+    expect((await Promise.all(busy)).map((r) => r.status)).toEqual([200, 200]);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(count).toBe(2);
+    // Asked again later, it is shot then.
+    const again = get(s, "route=/c&w=200&h=200&v=1");
+    await vi.waitFor(() => expect(count).toBe(3));
+    gates.splice(0).forEach((g) => g());
+    expect((await again).status).toBe(200);
+  });
+
   it("shoots the main app for branch=main, and says so (409) while it isn't running", async () => {
     const calls: string[] = [];
     let s = await start(async (r) => {
@@ -322,6 +388,61 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
     // A held shot that fails answers like any miss.
     fail = true;
     expect((await get(s, "route=/d&w=200&h=200&v=0&cache=only")).status).toBe(404);
+  });
+
+  it("keeps a superseded v's shot that the new v joined, and drops it once both requests close (#1874)", async () => {
+    const shot: string[] = [];
+    const gates: (() => void)[] = [];
+    const api = createCanvasShotApi({
+      appUrl: "http://127.0.0.1:5173/",
+      shoot: async (req) => (shot.push(new URL(req.url).pathname), await new Promise<void>((r) => gates.push(r)), PNG),
+      fingerprint: async () => "fp",
+      eagerMisses: 0,
+    });
+    const http = createServer((req, res) => {
+      if (!api.handle(req, res, new URL(req.url ?? "/", "http://x").pathname)) res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+    try {
+      const { port } = http.address() as AddressInfo;
+      const at = (q: string, signal?: AbortSignal) =>
+        fetch(`http://127.0.0.1:${port}/api/canvas/shot?${q}`, { signal }).catch(() => "aborted" as const);
+      const tick = () => new Promise((r) => setTimeout(r, 60));
+      const busy = [at("route=/a&w=200&h=200&v=s-0"), at("route=/b&w=200&h=200&v=s-0")];
+      await vi.waitFor(() => expect(shot).toHaveLength(2));
+      // /c at s-0 waits for a page; the canvas bumps v and asks s-1, which joins it; then s-0's request closes.
+      const old = new AbortController();
+      const c0 = at("route=/c&w=200&h=200&v=s-0", old.signal);
+      await tick();
+      const c1 = at("route=/c&w=200&h=200&v=s-1");
+      await tick();
+      old.abort();
+      expect(await c0).toBe("aborted");
+      // /d at s-0 and s-1 both close: nobody waits for it any more.
+      const d0 = new AbortController();
+      const d1 = new AbortController();
+      const gone = [at("route=/d&w=200&h=200&v=s-0", d0.signal)];
+      await tick();
+      gone.push(at("route=/d&w=200&h=200&v=s-1", d1.signal));
+      await tick();
+      d0.abort();
+      d1.abort();
+      expect(await Promise.all(gone)).toEqual(["aborted", "aborted"]);
+      const release = setInterval(() => gates.splice(0).forEach((g) => g()), 10);
+      try {
+        const r = await c1;
+        expect(r !== "aborted" && r.status).toBe(200);
+        await Promise.all(busy);
+        await tick();
+      } finally {
+        clearInterval(release);
+      }
+      // /c was taken once, for both v; /d never.
+      expect(shot.sort()).toEqual(["/a", "/b", "/c"]);
+    } finally {
+      await api.close();
+      await new Promise((r) => http.close(r));
+    }
   });
 
   it("never holds a cache=only miss with eagerMisses 0", async () => {

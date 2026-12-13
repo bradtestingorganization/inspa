@@ -43,8 +43,11 @@
  *
  * Shots run in a single headless browser (the handoff's screenshot browser, kept open while shots keep coming, closed
  * after `idleMs`), at most `concurrency` pages at a time, so 20 zoomed-out screens never mean 20 browsers. Identical
- * requests in flight share one shot; results are kept in a small LRU cache too. Plain GET: the guard's Host check
- * applies; the only thing written is the shot cache under `.inspa/`.
+ * requests in flight share one shot; results are kept in a small LRU cache too. A shot still waiting for a page whose
+ * every request has closed (#1874: the canvas asked again under a new `v`, or dropped the tile) is never taken, so a
+ * superseded batch of 24 tiles does not hold up the ones still wanted; one the warm-up, the background drain or a
+ * `cache=only` read waits on is always taken. Plain GET: the guard's Host check applies; the only thing written is the
+ * shot cache under `.inspa/`.
  *
  * Frame status (FR-8, #442): `takenAt(route)` is when the newest shot of a route of this session's app that was served
  * was taken (a kept shot: its file's time), so a frame on a snapshot can say how old its picture is.
@@ -95,6 +98,13 @@ export class StateReplayError extends Error {
     readonly step?: number,
   ) {
     super(reason === "unreachable" ? `Couldn't reach this state: step ${(step ?? 0) + 1} is gone` : `Couldn't reach this state (${reason})`);
+  }
+}
+
+/** A shot nobody waits for any more (#1874): every request for it closed before it took a page. */
+class ShotDropped extends Error {
+  constructor() {
+    super("no request waits for this shot any more");
   }
 }
 
@@ -431,39 +441,81 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     newest.set(same, { key, etag });
     if (newest.size > 256) newest.delete(newest.keys().next().value!);
   };
-  /** That shot, from memory or joining it in flight; null when there is none. */
-  const sameSource = async (same: string, key: string): Promise<{ png: Buffer; etag: string } | null> => {
+  /**
+   * That shot, from memory or joining it in flight (as the request `signal` is, #1874; for good without one); null when
+   * there is none.
+   */
+  const sameSource = async (same: string, key: string, signal?: AbortSignal): Promise<{ png: Buffer; etag: string } | null> => {
     // Without a source fingerprint (no project root) `v` is the only thing that tells an edit apart: never.
     if (!opts.root && !opts.fingerprint) return null;
     const near = newest.get(same);
     if (!near || near.key === key) return null;
+    if (!cache.get(near.key)) want(near.key, signal);
     const png = cache.get(near.key) ?? (await inflight.get(near.key)?.catch(() => null)) ?? null;
     return png ? { png, etag: near.etag } : null;
   };
 
-  const get = (key: string, etag: string | null, req: CanvasShotRequest): Promise<Buffer> => {
+  /**
+   * Who still waits on each shot in flight (#1631, #1874): `pinned` once anything that cannot go away joins it (the
+   * warm-up, the background drain, a `cache=only` or same-source read), else the count of requests still open. A shot
+   * whose every request has gone (the canvas dropped the tile, or asked again under a new `v`) is dropped before it
+   * takes one of the screenshot browser's pages, so a superseded batch never delays the shots still wanted.
+   */
+  const wanted = new Map<string, { pinned: boolean; live: number }>();
+  const want = (key: string, signal?: AbortSignal) => {
+    const w = wanted.get(key);
+    if (!w) return;
+    if (!signal) {
+      w.pinned = true;
+      return;
+    }
+    if (signal.aborted) return;
+    w.live++;
+    signal.addEventListener("abort", () => void w.live--, { once: true });
+  };
+
+  /** The shot for `key`; `signal` is the asking request's (aborted when its connection closes), none for one that stays. */
+  const get = (key: string, etag: string | null, req: CanvasShotRequest, signal?: AbortSignal): Promise<Buffer> => {
     const hit = cache.get(key);
     if (hit) return Promise.resolve(hit);
     const pending = inflight.get(key);
-    if (pending) return pending;
+    if (pending) {
+      want(key, signal);
+      return pending;
+    }
+    wanted.set(key, { pinned: false, live: 0 });
+    want(key, signal);
     const p = (async () => {
       const kept = await readKept(key, diskFile(etag));
       if (kept) return kept;
-      const png = await limit(() => shoot(req));
+      const png = await limit(() => {
+        const w = wanted.get(key);
+        if (w && !w.pinned && w.live <= 0) {
+          // Forgotten at once, so a request that comes in now starts a shot of its own instead of joining this one.
+          forget();
+          throw new ShotDropped();
+        }
+        return shoot(req);
+      });
       noteTaken(key, Date.now());
       track(toDisk(etag, png));
       return png;
     })().then(
       (png) => {
         cache.set(key, png);
-        inflight.delete(key);
+        forget();
         return png;
       },
       (e: unknown) => {
-        inflight.delete(key);
+        forget();
         throw e;
       },
     );
+    const forget = () => {
+      if (inflight.get(key) !== p) return;
+      inflight.delete(key);
+      wanted.delete(key);
+    };
     inflight.set(key, p);
     return p;
   };
@@ -473,7 +525,10 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     const hit = cache.get(key);
     if (hit) return hit;
     const pending = inflight.get(key);
-    if (pending) return pending.catch(() => null);
+    if (pending) {
+      want(key);
+      return pending.catch(() => null);
+    }
     const kept = await readKept(key, diskFile(etag));
     if (kept) cache.set(key, kept);
     return kept;
@@ -613,6 +668,11 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         send(res, 404, { error: "that option isn't in the current set" });
         return true;
       }
+      // The browser closes a tile's connection when the canvas drops it or asks again under a new `v` (#1874).
+      const gone = new AbortController();
+      res.on("close", () => {
+        if (!res.writableEnded) gone.abort();
+      });
       const base = option ? option.url : q.branch === "main" ? opts.mainUrl?.() : opts.appUrl;
       if (!base) {
         send(res, 409, {
@@ -658,7 +718,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
             eager--;
             held++;
             noteNewest(same, key, etag);
-            png = await get(key, kept, shot)
+            png = await get(key, kept, shot, gone.signal)
               .catch(() => null)
               .finally(() => held--);
           }
@@ -682,7 +742,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
           // Asked under a new `v` with the source unchanged (#1631: the editor's reload count also moves when its frames
           // first load): the picture already taken of it, as a shot of the same source looks the same. The source is
           // read again first, so a hot reload after an edit is never answered with the picture from before it.
-          const near = !option && q.branch !== "main" && !cache.get(key) && newest.has(same) ? await sameSource(same, key) : null;
+          const near = !option && q.branch !== "main" && !cache.get(key) && newest.has(same) ? await sameSource(same, key, gone.signal) : null;
           if (near && (await fingerprint(true)) === source) {
             png = near.png;
             quoted = `"${near.etag}"`;
@@ -690,7 +750,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         }
         if (!png) {
           if (!option && q.branch !== "main") noteNewest(same, key, etag);
-          png = await get(key, kept, shot).then(
+          png = await get(key, kept, shot, gone.signal).then(
             (p) => {
               if (recipe && q.state) opts.onReplay?.(q.state, { ok: true });
               return p;
@@ -717,7 +777,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         });
         res.end(req.method === "HEAD" ? undefined : png);
       })().catch((e: unknown) => {
-        if (res.headersSent) return res.end();
+        if (res.headersSent || gone.signal.aborted) return res.end();
         if (e instanceof StateReplayError) return send(res, 409, { error: e.message, reason: e.reason, ...(e.step !== undefined ? { step: e.step } : {}) });
         const unavailable = e instanceof ScreenshotsUnavailableError;
         send(res, unavailable ? 503 : 502, {
