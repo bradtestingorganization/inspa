@@ -324,8 +324,12 @@ export function SelectionBar(props: SelectionBarProps) {
       const p = placeBar(a, { w: b.offsetWidth, h: b.offsetHeight }, { w: W, h: H }, cam.zoom, {
         safe: { top: s.top, left: s.left, right: W - s.right, bottom: H - s.bottom },
         ...(frame && f ? { frame, header: headerLaneOnScreen(f, cam) } : {}),
+        // #1793: a drawn mark's bar keeps off every frame's name strip too.
+        ...(t.source === "scene" ? { headers: framesRef.current.map((x) => headerLaneOnScreen(x, cam)) } : {}),
       });
       b.hidden = !p.visible;
+      // #1793: where the bar lands, for the overlay's tab to keep off it without reading layout every frame.
+      b.dataset.rect = `${Math.round(p.x)},${Math.round(p.y)},${b.offsetWidth},${b.offsetHeight}`;
       const key =
         t.source === "live"
           ? `${t.els.map((e) => `${e.frameId}|${e.src}|${e.nth}`).join(";")}|${curLikeAll ? "like" : "one"}`

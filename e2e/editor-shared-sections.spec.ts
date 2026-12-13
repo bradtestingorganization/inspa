@@ -344,8 +344,9 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   await page.keyboard.press("ControlOrMeta+1");
   await expect(page.frameLocator(`[data-frame="${homeId}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 30_000 });
   // One step, one undo: ⌘Z puts the partial back, and nothing else ever changed. The step exists once the edit job is
-  // done (the daemon frees the project before it sends `done`).
+  // done (the daemon frees the project before it sends `done`); History then shows that one step.
   expect(await (await edited).finished()).toBeNull();
+  await expect(page.getByTestId("editor-steps")).toHaveAttribute("aria-label", /^History, 1 step\b/, { timeout: 15_000 });
   await page.mouse.click(720, 700);
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 30_000 }).toEqual([]);

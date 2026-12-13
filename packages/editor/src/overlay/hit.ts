@@ -6,6 +6,7 @@
  */
 import type { MarkBox } from "@inspa/protocol";
 import type { ElementRef } from "./selection.js";
+import { placeTag, type TagAvoid } from "../selectionBar/barModel.js";
 
 /** One element of a frame, with its place in the tree. Coordinates are the frame's viewport CSS px. */
 export interface BoxNode {
@@ -154,7 +155,8 @@ export function chipPlacement(
   gap = 4,
   frameTop?: number,
   typing?: TypingChip,
-): { y: number; below: boolean; inside?: boolean } {
+  avoid?: ChipAvoid,
+): { y: number; below: boolean; inside?: boolean; x?: number } {
   // V3-02 / V3-03: the frame's header lane is never covered. A selection whose top is within TUCK_PX of its frame's top
   // wears the tab inside its ring instead of above it, in the header lane.
   const tuck = frameTop !== undefined && box.y - frameTop < TUCK_PX;
@@ -163,8 +165,26 @@ export function chipPlacement(
   // OV-9: while its text is typed into, the chip never sits on the box (that would hide the words being typed): with no
   // room above it goes below, under the selection bar when the bar is below the box too.
   if (typing) return { y: box.y + box.height + (typing.barBelow ? BAR_GAP + typing.barHeight : 0) + gap, below: true };
+  // #1793: the one tab rule (selectionBar/barModel placeTag): inside a corner that covers none of the element's own
+  // text, else below it (under the bar), so "Invoices" stays readable while PageHeader is selected.
+  if (avoid) {
+    const p = placeTag(
+      { x: avoid.x, y: box.y, w: avoid.width, h: box.height },
+      { w: avoid.chipWidth, h: chipHeight },
+      { ...avoid, top, gap, ...(frameTop !== undefined ? { frameTop } : {}) },
+    );
+    if (p.side === "below") return { y: p.y, x: p.x, below: true };
+    return { y: p.y, x: p.x, below: false, ...(p.side === "above" ? {} : { inside: true }) };
+  }
   if (tuck) return { y: box.y + 4, below: false, inside: true };
   return { y: box.y + box.height + gap, below: true };
+}
+
+/** #1793: what the chip needs to keep off the selected element's own text: its box's x and width, the chip's width. */
+export interface ChipAvoid extends TagAvoid {
+  x: number;
+  width: number;
+  chipWidth: number;
 }
 
 /** The selection bar's gap under the box (V3-03: "Bar 8 px BELOW"; GAP in selectionBar/barModel.ts). */

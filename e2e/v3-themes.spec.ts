@@ -87,10 +87,22 @@ async function selectStatusHeader(page: Page) {
  * the first open needn't show its last column. Selects it from its header, ⇧2 to it (V3-02 T-CV-08: fitted in the safe
  * area), then Esc lets the selection go so the inspector leaves.
  */
-async function focusInvoices(page: Page) {
+async function focusInvoices(page: Page, fromScreens = false) {
   const frame = page.locator('[data-frame="s2"]');
-  await frame.getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });
-  await page.keyboard.press("Shift+Digit2");
+  const canvas = page.getByTestId("editor-canvas");
+  // The first open's own fit (CS-1) can land after an early ⇧2 and leave the Status column past the window's edge:
+  // ⇧2 again until the camera has settled with the whole frame inside the window.
+  await expect(async () => {
+    if (fromScreens) {
+      // With the Screens panel open, its row selects the frame (the panel can cover the frame's header).
+      await page.getByTestId("screens-list").locator('[data-testid="screens-row"][data-frame-id="s2"]').click();
+    } else await frame.getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });
+    await expect(frame).toHaveAttribute("data-selected", "", { timeout: 3000 });
+    await page.keyboard.press("Shift+Digit2");
+    await expect(canvas).not.toHaveAttribute("data-flying", "", { timeout: 5000 });
+    const box = (await frame.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  }).toPass({ timeout: 30_000 });
   await expect(frame.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("editor-inspector")).toHaveCount(0);
@@ -396,6 +408,15 @@ test("T-TH-04 & T-TH-09: full-editor visuals and Axe across 1440/1280/1024 light
 }, info) => {
   test.setTimeout(180_000);
   const dir = process.env.INSPA_POLISH_DIR;
+  // Each open() is an editor at rest, with no rail panel: the open panel survives a reload (Rail.tsx,
+  // `inspa:open-panel`), so the Screens panel the 1440 Axe pass opens would come back over the frame headers at 1024.
+  await page.addInitScript(() => {
+    try {
+      localStorage.removeItem("inspa:open-panel");
+    } catch {
+      // Storage blocked: the rail starts closed anyway.
+    }
+  });
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const size of [
@@ -413,8 +434,9 @@ test("T-TH-04 & T-TH-09: full-editor visuals and Axe across 1440/1280/1024 light
     // T-TH-09: Axe at 1440 & 1024 with inspector, rail panel, menu, and composer card open.
     for (const width of [1440, 1024]) {
       await open(page, { width, height: 900 });
-      await focusInvoices(page);
+      // The panel opens first, so ⇧2 fits Invoices beside it rather than under it (the Status column was covered).
       if (width === 1440) await page.getByTestId("rail-screens").click();
+      await focusInvoices(page, width === 1440);
       await selectStatusHeader(page);
       await page.getByTestId("composer").locator("textarea").focus();
       await page.getByTestId("editor-project").click();

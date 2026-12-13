@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { appendFile, copyFile, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { variantLetter } from "./agent/fake.js";
-import type { AgentAdapter, AgentEvent, AgentUsage, EditTask } from "./agent/types.js";
+import type { AgentAdapter, AgentEvent, AgentUsage, EditTask } from "@inspa/agents";
 import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, sumUsage, type OpenPlan } from "@inspa/agents";
 import { getFreePort, npmDevServer, type DevServerStarter, type RunningDevServer } from "./devserver.js";
 import { applyHouseRules, readHouseRules, type HouseRules } from "./rules.js";

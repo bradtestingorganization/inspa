@@ -823,12 +823,25 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
         </pre>
       )}
       <div className="a">
-        {again && (
+        {/* SR-3 / SR-6: a screen with no page of its own. Fix it and Retry would only be refused the same way. */}
+        {run.noPage && (
+          <button
+            type="button"
+            className="v-act v-act--primary"
+            data-testid="run-make-page"
+            disabled={!commands.makePage || run.noPage.busy}
+            aria-busy={run.noPage.busy || undefined}
+            onClick={() => commands.makePage?.(run.id)}
+          >
+            {run.noPage.busy ? "Making its page…" : "Make it a page"}
+          </button>
+        )}
+        {again && !run.noPage && (
           <button type="button" className="v-act v-act--primary" data-testid="run-fix" disabled={!commands.fix} onClick={() => commands.fix?.(run.id)}>
             Fix it
           </button>
         )}
-        {again && (
+        {again && !run.noPage && (
           <button type="button" className="v-act" data-testid="run-retry" disabled={!commands.retry} onClick={() => commands.retry?.(run.id)}>
             Retry from last good step
           </button>

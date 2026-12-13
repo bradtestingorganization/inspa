@@ -18,7 +18,7 @@
  */
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
-import type { AgentAdapter, EditTask } from "./agent/types.js";
+import type { AgentAdapter, EditTask } from "@inspa/agents";
 import type { DevServerStarter } from "./devserver.js";
 import { playwrightScreenshotter, type Screenshotter, type ScreenshotRequest } from "./handoff.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";

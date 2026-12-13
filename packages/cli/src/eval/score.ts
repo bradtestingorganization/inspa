@@ -26,6 +26,8 @@ export interface EvalTask {
   allow?: string[];
   /** Globs of the files the task must never change. */
   forbid?: string[];
+  /** Routes its `dom` checks read: each is rendered after the run into the run directory's `dom/<route>.html`. */
+  domRoutes?: string[];
 }
 
 /** A `scripts/eval/tasks.json` glob (`src/data/**`, `src/*.css`) as a regex on an app-relative path. */

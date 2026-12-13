@@ -49,6 +49,8 @@ export interface EditRequest {
   oneFix?: boolean;
   /** RN-10 Fix it (#443): start from the step this failed run held back, after `runs.resolve { kind: "failure", choice: "fix" }`. */
   fromHeldStep?: string;
+  /** CM-3e (#1009): this run's leash, over the project's controls for this run only (never saved). */
+  mode?: "ask" | "visual" | "auto";
 }
 
 /** Before / after (#1369): the size of the designer's frame and the theme forced in it. */

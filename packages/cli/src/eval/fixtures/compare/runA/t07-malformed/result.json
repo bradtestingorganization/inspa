@@ -1,0 +1,1 @@
+{"schemaVersion":1,"task":"t07-malformed","agent":"fake","landed":true,"files":["src/App.tsx"],"checkPass":"clean","onSystem":1,"tokens":1000,"ms":5000,"error":null}

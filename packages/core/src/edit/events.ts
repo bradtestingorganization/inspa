@@ -3,7 +3,7 @@
  * HTTP/WebSocket API (#9) and the UI (#44) import, so the wire format lives here.
  * Every event is plain JSON-serialisable data.
  */
-import type { EditContext } from "../agent/types.js";
+import type { EditContext } from "@inspa/agents";
 import type { AskFirstReason } from "../guardrails/ask-first.js";
 import type { EditTiming } from "./timing.js";
 import type { EditDoneEvent, EditErrorEvent, EditEvent as ProtocolEditEvent } from "@inspa/protocol";

@@ -15,7 +15,7 @@
  * step with one undo. A call that fails has its files put back and the others stay (`partial`).
  */
 import { basename } from "node:path";
-import { scopedFiles } from "../agent/mode.js";
+import { scopedFiles } from "@inspa/agents";
 import type { AgentAdapter, AgentEvent, EditContext, EditResult, EditScopeContext, EditTask, WriteExpectation } from "../agent/types.js";
 import { MAX_SELECTED, type AlsoSelected, type EditGroupResult, type Selection } from "./events.js";
 import type { GroupTiming } from "./timing.js";
@@ -95,7 +95,14 @@ export function planGroups(root: string, selection: Selection, prompt: string): 
     return [];
   }
   for (const b of buckets) {
-    const files = scopedFiles(taskOf(root, b.elements.map((e) => e.el), prompt), root);
+    const files = scopedFiles(
+      taskOf(
+        root,
+        b.elements.map((e) => e.el),
+        prompt,
+      ),
+      root,
+    );
     if (!files) return [];
     b.files = files;
   }
@@ -155,7 +162,12 @@ const BLOCK_HEAD = /^<[^>\s]+> at (\S+?):\d+(?::\d+)?(?: \(.*\))?:$/;
  */
 export function partPrompt(prompt: string, group: EditGroup, groups: readonly EditGroup[]): string {
   const mine = new Set(group.files);
-  const theirs = new Set(groups.filter((g) => g !== group).flatMap((g) => g.files).filter((f) => !mine.has(f)));
+  const theirs = new Set(
+    groups
+      .filter((g) => g !== group)
+      .flatMap((g) => g.files)
+      .filter((f) => !mine.has(f)),
+  );
   if (!theirs.size) return prompt;
   return prompt
     .split(/\n{2,}/)
@@ -291,7 +303,10 @@ export function confineParts(outcomes: PartOutcome[]): { revert: string[] } {
   outcomes.forEach((o, i) => {
     const outside = o.reported.filter((f) => !o.group.files.includes(f));
     if (!outside.length) return;
-    fail(i, `It changed ${outside.join(", ")}, outside its own ${o.group.files.length === 1 ? "file" : "files"} (${o.group.files.join(", ")}). Its changes were put back.`);
+    fail(
+      i,
+      `It changed ${outside.join(", ")}, outside its own ${o.group.files.length === 1 ? "file" : "files"} (${o.group.files.join(", ")}). Its changes were put back.`,
+    );
     for (const f of outside) {
       const j = owner.get(f);
       if (j === undefined) stray.add(f);

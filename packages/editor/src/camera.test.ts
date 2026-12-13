@@ -10,6 +10,7 @@ import {
   fitFrames,
   HEADER_LANE,
   keepInSafe,
+  shiftKeepingRoom,
   safeArea,
   CAMERA_MIN_ZOOM,
   createFlight,
@@ -650,5 +651,43 @@ describe("a panel opening keeps every whole frame clear of it (V3-02 MO-CV-3, #1
     const back = keepInSafe(cam, [], { ...closed, left: 329 }, closed, VW, VH)!;
     expect(back.x - cam.x).toBeCloseTo(-(329 - 80) / 2, 5);
     expect(keepInSafe(cam, frames, closed, closed, VW, VH)).toBeNull();
+  });
+});
+
+describe("a panel's shift for a covered selection keeps the other whole frames clear too (V3-02 MO-CV-3, #1157)", () => {
+  // Two 1280 px screens side by side at 36 %, the inspector already open (left edge 1132): the audit's steps 2 and 3.
+  const frames = [0, 1440].map((x) => ({ x, y: 0, w: 1280, h: 800 }));
+  const cam = { zoom: 0.36, x: 100, y: 120 };
+  const prev = { top: 80, right: VW - 1132 + 24, bottom: 194, left: 80 };
+  const next = { ...prev, left: 305 + 24 };
+  const sel = [frames[0]!];
+  const at = (c: Camera, f: { x: number; w: number }) => ({ left: f.x * c.zoom + c.x, right: (f.x + f.w) * c.zoom + c.x });
+  // The Screens panel's own shift (MO-LS-4): the selection's left edge to the panel's edge plus 24.
+  const shifted = { ...cam, x: cam.x + (329 - at(cam, frames[0]!).left) };
+
+  it("the shift alone would push the right-hand screen under the inspector", () => {
+    expect(at(shifted, frames[1]!).right).toBeGreaterThan(1132);
+  });
+
+  it("instead both screens fit between the panel and the inspector, zooming out only", () => {
+    const to = shiftKeepingRoom(cam, shifted, frames, sel, prev, next, VW, VH);
+    expect(to.zoom).toBeLessThan(cam.zoom);
+    for (const f of frames) {
+      expect(at(to, f).left).toBeGreaterThanOrEqual(329 - 1);
+      expect(at(to, f).right).toBeLessThanOrEqual(1132 - 24 + 1);
+    }
+  });
+
+  it("keeps the shift as it is when nothing else would end under the chrome", () => {
+    const one = [frames[0]!];
+    expect(shiftKeepingRoom(cam, shifted, one, sel, prev, next, VW, VH)).toBe(shifted);
+    // A wider window: both screens still fit after the shift.
+    const wide = { ...prev, right: 24 };
+    expect(shiftKeepingRoom(cam, shifted, frames, sel, wide, { ...wide, left: 329 }, 2400, VH)).toBe(shifted);
+  });
+
+  it("frames not whole before (cut by the window) don't count", () => {
+    const off = [frames[0]!, { x: 3200, y: 0, w: 1280, h: 800 }];
+    expect(shiftKeepingRoom(cam, shifted, off, sel, prev, next, VW, VH)).toBe(shifted);
   });
 });
