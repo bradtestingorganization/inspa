@@ -44,6 +44,7 @@ export * from "./draft-location.js";
 export * from "./draft-scene.js";
 export * from "./draft-shots.js";
 export * from "./draft-sketch.js";
+export * from "./dtcg-values.js";
 export * from "./edit-plan.js";
 export * from "./edit/check-critics.js";
 export * from "./edit/check-pass.js";
