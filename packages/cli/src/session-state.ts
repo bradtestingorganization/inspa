@@ -398,6 +398,9 @@ export function publicSession(s: Session, files?: Array<string[] | undefined>) {
       ...(files?.[n] ? { files: files[n] } : {}),
       ...(c.runId ? { runId: c.runId } : {}),
       ...(c.reverts?.length ? { reverts: [...c.reverts] } : {}),
+      ...(c.before !== undefined ? { before: c.before } : {}),
+      ...(c.after !== undefined ? { after: c.after } : {}),
+      ...(c.tokens?.length ? { tokens: [...c.tokens] } : {}),
       at: c.at,
     })),
   };

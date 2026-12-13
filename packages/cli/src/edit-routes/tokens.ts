@@ -36,6 +36,7 @@ import {
   parseTokenValueEdit,
   setTokenValue,
   TokenValueError,
+  tokenValueStepDetail,
   tokenValueStepPrompt,
   checkNewToken,
   parseNewToken,
@@ -99,7 +100,8 @@ export function createTokensEditApi(opts: EditApiOptions) {
           await checkpoint(session, {
             kind: "tokens",
             prompt,
-            summary: `Changed ${result.name} in ${result.tokensFile}`,
+            summary: `${prompt} in ${result.tokensFile}`,
+            ...tokenValueStepDetail(result),
             ...(route ? { route } : {}),
           });
           step = session.cur;

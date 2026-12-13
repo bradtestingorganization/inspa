@@ -444,8 +444,25 @@ async function setJsonFileTokenValue(root: string, file: string, edit: TokenValu
   return { ...edit, previous: prev?.value ?? "", tokensFile: file, ...(edit.mode ? { files: [file] } : {}) };
 }
 
-/** History / handoff line: `Design system: --color-primary #2563eb → #ff3366`. */
-export function tokenValueStepPrompt(r: Pick<TokenValueResult, "name" | "previous" | "value" | "mode">): string {
+/**
+ * A token's name as a person reads it, the way the editor's token labels show it: no leading `--`, and no
+ * `color-`, `colour-`, `space-`, `spacing-` or `radius-` group: `--color-brand-500` → `brand-500`.
+ */
+export function tokenDisplayName(name: string): string {
+  return name.replace(/^--(color|colour|space|spacing|radius)-/, "").replace(/^--/, "");
+}
+
+/**
+ * History / handoff title (master doc › PM-Specs-TK, TK-2 user flow): `Changed token brand-500`, with the mode when
+ * the edit was one mode's (`Changed token brand-500 (dark)`). The old and new values are not in the title: the step
+ * keeps them as its `before` and `after` (see {@link tokenValueStepDetail}), for History's detail view.
+ */
+export function tokenValueStepPrompt(r: Pick<TokenValueResult, "name" | "mode">): string {
   const mode = r.mode ? ` (${r.mode === ALL_MODES ? "all modes" : r.mode})` : "";
-  return `Design system: ${r.name}${mode} ${r.previous} → ${r.value}`;
+  return `Changed token ${tokenDisplayName(r.name)}${mode}`;
+}
+
+/** What a token edit's step records besides its title: the token, its value before and after, for History's detail. */
+export function tokenValueStepDetail(r: Pick<TokenValueResult, "name" | "previous" | "value">): { tokens: string[]; before: string; after: string } {
+  return { tokens: [r.name], before: r.previous, after: r.value };
 }

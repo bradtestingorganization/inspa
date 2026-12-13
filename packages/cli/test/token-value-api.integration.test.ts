@@ -65,14 +65,22 @@ describe("token value API (#423)", () => {
       value: "#ff3366",
       previous: "#2b59ff",
       tokensFile: TOKENS,
-      message: "Design system: --color-accent #2b59ff → #ff3366",
+      message: "Changed token accent",
       step: 1,
     });
     const diff = git("diff", "--numstat");
     expect(diff.trim()).toBe(`1\t1\t${TOKENS}`);
     expect(read(TOKENS)).toContain("  --color-accent: #ff3366;");
     const s = (await (await get("/api/session")).json()) as { session: { steps: Array<{ kind: string; files?: string[] }> } };
-    expect(s.session.steps[1]).toMatchObject({ kind: "tokens", files: [TOKENS] });
+    // #1937: History's title names the token; the values are the step's before and after, for the detail view.
+    expect(s.session.steps[1]).toMatchObject({
+      kind: "tokens",
+      prompt: "Changed token accent",
+      tokens: ["--color-accent"],
+      before: "#2b59ff",
+      after: "#ff3366",
+      files: [TOKENS],
+    });
     expect(agentRuns).toBe(0);
 
     expect((await post("/api/undo")).status).toBe(200);
@@ -108,8 +116,12 @@ describe("token value API (#423)", () => {
       mode: "dark",
       previous: "#5b7cff",
       tokensFile: TOKENS,
-      message: "Design system: --color-accent (dark) #5b7cff → #8899ff",
+      message: "Changed token accent (dark)",
+      step: 1,
     });
+    const s = (await (await get("/api/session")).json()) as { session: { steps: unknown[] } };
+    expect(s.session.steps).toHaveLength(2);
+    expect(s.session.steps[1]).toMatchObject({ kind: "tokens", prompt: "Changed token accent (dark)", before: "#5b7cff", after: "#8899ff" });
     expect(git("diff", "--numstat").trim()).toBe(`1\t1\t${TOKENS}`);
     expect(read(TOKENS)).toContain("  --color-accent: #2b59ff;");
     expect(read(TOKENS)).toContain("  --color-accent: #8899ff;");

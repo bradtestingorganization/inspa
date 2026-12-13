@@ -9,6 +9,7 @@ import {
   tokenValueFile,
   TokenValueError,
   tokenValueInCss,
+  tokenValueStepDetail,
   tokenValueStepPrompt,
 } from "./token-value.js";
 
@@ -120,7 +121,8 @@ describe("setTokenValue (files)", () => {
     const r = await setTokenValue(root, { name: "--color-primary", value: "#ff3366" });
     expect(r).toEqual({ name: "--color-primary", value: "#ff3366", previous: "#2563eb", tokensFile: "tokens.css" });
     expect(changedLines(CSS, readFileSync(path.join(root, "tokens.css"), "utf8"))).toEqual(["  --color-primary: #ff3366;"]);
-    expect(tokenValueStepPrompt(r)).toBe("Design system: --color-primary #2563eb → #ff3366");
+    expect(tokenValueStepPrompt(r)).toBe("Changed token primary");
+    expect(tokenValueStepDetail(r)).toEqual({ tokens: ["--color-primary"], before: "#2563eb", after: "#ff3366" });
   });
 
   it("writes back to a Next.js app/globals.css, the base :root value only (#1217)", async () => {

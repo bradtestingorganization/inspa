@@ -133,6 +133,13 @@ export interface CheckpointInput {
   runId?: string;
   /** #879: a `revert` step: the steps it took back, so History marks those changes reverted. */
   reverts?: number[];
+  /**
+   * A direct write's value before and after it (#1937: a token edit), for History's detail view; the step's title
+   * (`prompt`) leaves them out. `tokens` names the design tokens the write changed.
+   */
+  before?: string;
+  after?: string;
+  tokens?: string[];
 }
 
 export interface Checkpoint extends CheckpointInput {

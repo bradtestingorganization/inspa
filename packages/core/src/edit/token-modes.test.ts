@@ -5,7 +5,17 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { discoverTokens } from "../context.js";
 import { parseThemedCssTokens, scanCssTokenDeclarations } from "../token-themes.js";
-import { parseTokenValueEdit, setTokenModeValueInCss, setTokenValue, tokenModeSources, TokenValueError, tokenValueStepPrompt } from "./token-value.js";
+import {
+  ALL_MODES,
+  parseTokenValueEdit,
+  setTokenModeValueInCss,
+  setTokenValue,
+  tokenDisplayName,
+  tokenModeSources,
+  TokenValueError,
+  tokenValueStepDetail,
+  tokenValueStepPrompt,
+} from "./token-value.js";
 
 const VARS = `:root {
   --color-bg: #ffffff;
@@ -143,9 +153,24 @@ describe("parseTokenValueEdit: mode is optional", () => {
     expect(() => parseTokenValueEdit({ name: "--a", value: "1px", mode: "dark mode" })).toThrow(TokenValueError);
   });
 
-  it("names the mode in the History line", () => {
-    expect(tokenValueStepPrompt({ name: "--a", previous: "#000", value: "#111", mode: "dark" })).toBe("Design system: --a (dark) #000 → #111");
-    expect(tokenValueStepPrompt({ name: "--a", previous: "#000", value: "#111" })).toBe("Design system: --a #000 → #111");
+  it("names the mode in the History title, and leaves the values out of it (#1937)", () => {
+    expect(tokenValueStepPrompt({ name: "--color-brand-500", mode: "dark" })).toBe("Changed token brand-500 (dark)");
+    expect(tokenValueStepPrompt({ name: "--color-brand-500" })).toBe("Changed token brand-500");
+    expect(tokenValueStepPrompt({ name: "--a", mode: ALL_MODES })).toBe("Changed token a (all modes)");
+    const r = { name: "--color-brand-500", previous: "#3b5bdb", value: "#748ffc", mode: "dark" };
+    expect(tokenValueStepPrompt(r)).not.toMatch(/#3b5bdb|#748ffc|→/);
+    expect(tokenValueStepDetail(r)).toEqual({ tokens: ["--color-brand-500"], before: "#3b5bdb", after: "#748ffc" });
+  });
+
+  it("reads a token's name the way the editor labels it", () => {
+    expect(tokenDisplayName("--color-brand-500")).toBe("brand-500");
+    expect(tokenDisplayName("--colour-ink")).toBe("ink");
+    expect(tokenDisplayName("--space-gutter")).toBe("gutter");
+    expect(tokenDisplayName("--spacing-4")).toBe("4");
+    expect(tokenDisplayName("--radius-card")).toBe("card");
+    expect(tokenDisplayName("--font-display")).toBe("font-display");
+    expect(tokenDisplayName("--button-bg")).toBe("button-bg");
+    expect(tokenDisplayName("--color")).toBe("color");
   });
 });
 

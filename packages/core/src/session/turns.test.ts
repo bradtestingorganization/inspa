@@ -104,6 +104,26 @@ describe("historyEntries (#879)", () => {
     expect(h.counts).toEqual({ entries: 3, changes: 4 });
   });
 
+  it("a token edit is a direct entry titled by the token, its values kept as the change's before and after (#1937)", () => {
+    const s = fakeSession();
+    s.checkpoints.push(
+      step(5, {
+        kind: "tokens",
+        prompt: "Changed token brand-500 (dark)",
+        summary: "Changed token brand-500 (dark) in src/tokens.css",
+        tokens: ["--color-brand-500"],
+        before: "#3b5bdb",
+        after: "#748ffc",
+      }),
+    );
+    s.cur = 5;
+    const entry = HistoryEntrySchema.parse(historyEntries(s).at(-1));
+    expect(entry.kind).toBe("direct");
+    const change = entry.changes[0]!;
+    expect(change).toMatchObject({ step: 5, tokens: ["--color-brand-500"], before: "#3b5bdb", after: "#748ffc" });
+    expect(change.title).not.toMatch(/#3b5bdb|#748ffc/);
+  });
+
   it("marks changes a revert step took back, and a revert of the turn only takes the ones left", () => {
     const s = fakeSession();
     s.checkpoints.push(step(5, { kind: "revert", summary: "Undid change 2", reverts: [2] }));

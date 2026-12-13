@@ -90,6 +90,11 @@ export const SessionStepSchema = z.object({
   runId: z.string().optional(),
   /** #879: a `revert` step: the steps it took back. */
   reverts: z.array(z.number().int().min(1)).optional(),
+  /** A direct write's value before and after it (#1937: a token edit), for History's detail; never in `prompt`. */
+  before: z.string().optional(),
+  after: z.string().optional(),
+  /** The design tokens a direct write changed (#1937). */
+  tokens: z.array(z.string()).optional(),
   /** ISO time. */
   at: z.string(),
 });
