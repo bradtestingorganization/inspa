@@ -55,7 +55,11 @@ test.afterAll(async () => {
 
 async function open(page: Page) {
   await page.route("**/api/drafts/file", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: true }) }),
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ repoLinked: true }),
+    }),
   );
   await page.addInitScript(() => {
     try {
@@ -66,7 +70,9 @@ async function open(page: Page) {
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
-  await expect(page.getByTestId("editor-frame")).toHaveCount(SCREENS.length, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-frame")).toHaveCount(SCREENS.length, {
+    timeout: 30_000,
+  });
 }
 
 const box = async (l: Locator) => {
@@ -75,6 +81,31 @@ const box = async (l: Locator) => {
   return b!;
 };
 const width = async (l: Locator) => (await box(l)).width;
+
+/**
+ * Waits for the camera to be at rest: the world layer says still (V3-02 › DOM contract) and its transform holds for ten
+ * frames running, so a glide that starts a frame late (afterFrame) counts as moving too. Under a 4x CPU throttle the
+ * ⇧1 fit and the selection's own glide are still running when a panel opens, and any other camera write stops the
+ * rail's shift where it is (flights.ts), so T-LS-07 waits for the camera a person would see settle first (#1699).
+ */
+async function cameraStill(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const w = document.querySelector<HTMLElement>("[data-world]");
+        let last = "";
+        let same = 0;
+        const tick = () => {
+          const t = w?.style.transform ?? "";
+          same = t === last && w?.dataset.state === "still" ? same + 1 : 0;
+          last = t;
+          if (same >= 10) return resolve();
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+}
 
 test("T-LS-04: the rail is inside one island, 44 wide; ⌘1 grows it to 293 with Screens, ⌘1 again pulls it back", async ({ page }) => {
   await open(page);
@@ -157,14 +188,29 @@ test("T-LS-07: opening a panel never covers the selected frame: the camera makes
   await page.keyboard.press("Shift+1");
   const frame = page.locator('[data-frame="s1"]');
   await frame.getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });
+  await expect(frame).toHaveAttribute("data-selected", "");
+  await cameraStill(page);
   const side = page.getByTestId("editor-side");
+  const t0 = await page.evaluate(() => performance.now());
   await page.keyboard.press("ControlOrMeta+1");
   await expect(side).toHaveAttribute("data-state", "open");
-  await expect(async () => {
-    const s = await box(side);
-    const f = await box(frame.getByTestId("editor-frame-header"));
-    expect(f.x).toBeGreaterThanOrEqual(s.x + s.width + 8);
-  }).toPass({ timeout: 3000 });
+  // The rail's shift (MO-LS-4, flights.ts) is a "panel" move in the camera trace. Under a 4x CPU throttle mounting the
+  // panel holds the main thread for seconds, so the shift's first frame can land well after data-state="open" (3.5 s in a
+  // local throttled run): wait for the shift to start, then for the camera to come to rest, and read the boxes once.
+  await expect
+    .poll(() =>
+      page.evaluate((since) => {
+        const w = window as unknown as {
+          __inspaCameraTrace?: () => { t: number; kind: string }[];
+        };
+        return (w.__inspaCameraTrace?.() ?? []).some((m) => m.t > since && m.kind === "panel");
+      }, t0),
+    )
+    .toBe(true);
+  await cameraStill(page);
+  const s = await box(side);
+  const f = await box(frame.getByTestId("editor-frame-header"));
+  expect(f.x).toBeGreaterThanOrEqual(s.x + s.width + 8);
 });
 
 test("T-LS-12: the panel's edge resizes it, snaps to 248 within 8 px, takes arrows and Home, and the width persists", async ({ page }) => {
@@ -200,7 +246,9 @@ test("T-LS-12: the panel's edge resizes it, snaps to 248 within 8 px, takes arro
   await drag(40);
   await expect(edge).toHaveAttribute("aria-valuenow", "288");
   await page.reload();
-  await expect(page.getByTestId("editor-frame")).toHaveCount(SCREENS.length, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-frame")).toHaveCount(SCREENS.length, {
+    timeout: 30_000,
+  });
   await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
   await expect(page.getByTestId("editor-panel-edge")).toHaveAttribute("aria-valuenow", "288");
 });
@@ -350,24 +398,40 @@ test("MO-LS-15: a filter row has one ink marker that glides to the pressed filte
   expect(["rgba(0, 0, 0, 0)", "transparent"]).toContain(bg);
 });
 
-test("T-LS-13 (axe): the rail and each of the six open panels have no violations", async ({ page }) => {
+// T-LS-13 (axe): the rail, then each of the six open panels, one test apiece. One axe pass over the side island takes
+// 2.5 to 7 s under a 4x CPU throttle (injecting axe, its partial run, the finishing page), so seven in one test ran past
+// the 30 s test timeout every time on the e2e-stress runner (#1699); each test now runs one or two passes.
+async function axeSide(page: Page, what: string) {
+  const r = await new AxeBuilder({ page }).include('[data-testid="editor-side"]').analyze();
+  expect(
+    r.violations.map((v) => `${v.id}: ${v.nodes.map((x) => x.target.join(" ")).join(", ")}`),
+    what,
+  ).toEqual([]);
+}
+
+test("T-LS-13 (axe): the rail has no violations", async ({ page }) => {
   await open(page);
   await page.mouse.click(720, 880);
-  const check = async (what: string) => {
-    const r = await new AxeBuilder({ page }).include('[data-testid="editor-side"]').analyze();
-    expect(
-      r.violations.map((v) => `${v.id}: ${v.nodes.map((x) => x.target.join(" ")).join(", ")}`),
-      what,
-    ).toEqual([]);
-  };
-  await check("rail");
-  for (const k of [1, 2, 3, 4, 5, 6]) {
+  await axeSide(page, "rail");
+});
+
+for (const [k, name] of [
+  [1, "Screens"],
+  [2, "Flows"],
+  [3, "Layers"],
+  [4, "Library"],
+  [5, "Checks"],
+  [6, "Decisions"],
+] as const) {
+  test(`T-LS-13 (axe): the open ${name} panel (⌘${k}) has no violations`, async ({ page }) => {
+    await open(page);
+    await page.mouse.click(720, 880);
     await page.keyboard.press(`ControlOrMeta+${k}`);
     await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
     await page.waitForTimeout(500);
-    await check(`panel ${k}`);
-  }
-});
+    await axeSide(page, `panel ${k}`);
+  });
+}
 
 // ---- P4 part 3: Checks Fix, the panels' states ----
 
@@ -437,7 +501,10 @@ test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list 
   expect(what, "the first fixable row is the seeded 13px gap in PageHeader").toMatch(/^13px gap on PageHeader/);
   const shares = await screensRendering(page, ".page-header", "column-gap", "13px");
   expect(shares, "Dashboard renders PageHeader, so at least its own screen shares the finding").toBeGreaterThan(0);
-  test.info().annotations.push({ type: "T-LS-10", description: `before ${before}, shared by ${shares} screens` });
+  test.info().annotations.push({
+    type: "T-LS-10",
+    description: `before ${before}, shared by ${shares} screens`,
+  });
   // MO-LS-12 holds the check for only 420 ms (300 ms, then a 120 ms exit): on a busy runner the first poll after the
   // click can land after the row has left (#1147: no row at the 2 s check, the panel already saying "Used --space-3").
   // Record the row's states in the page from before the click (listed, fixed: its check, leaving, gone), each with
@@ -459,7 +526,12 @@ test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list 
       },
       true,
     );
-    new MutationObserver(read).observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-fixed", "data-leaving"] });
+    new MutationObserver(read).observe(el, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["data-fixed", "data-leaving"],
+    });
   }, what);
   await row.getByTestId("checks-fix").click();
   // MO-LS-12: the row's dot becomes a check at once (data-fixed), then the row leaves.
@@ -470,7 +542,10 @@ test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list 
   expect(seen[0], `the row was listed before the click (${trail})`).toBe("listed");
   const fixedAt = seen.indexOf("fixed");
   const ms = Math.round((fixLog.states[fixedAt]?.at ?? Number.NaN) - (fixLog.clickAt ?? Number.NaN));
-  test.info().annotations.push({ type: "T-LS-10 check", description: `${trail}; check ${ms} ms after the click` });
+  test.info().annotations.push({
+    type: "T-LS-10 check",
+    description: `${trail}; check ${ms} ms after the click`,
+  });
   expect(fixedAt, `its check shows (${trail})`).toBeGreaterThan(0);
   expect(fixedAt, `its check shows before it leaves (${trail})`).toBeLessThan(seen.lastIndexOf("gone"));
   expect(fixLog.clickAt, "the Fix click reached the list").not.toBeNull();
@@ -515,7 +590,11 @@ test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, a
   const bands = await loading.locator(".v-li--skel").evaluateAll((rows) =>
     rows.map((r) => {
       const cs = getComputedStyle(r, "::after");
-      return { name: cs.animationName, dur: cs.animationDuration, delay: cs.animationDelay };
+      return {
+        name: cs.animationName,
+        dur: cs.animationDuration,
+        delay: cs.animationDelay,
+      };
     }),
   );
   expect(bands.every((b) => b.name !== "none" && b.dur === "1.8s")).toBe(true);
@@ -526,7 +605,11 @@ test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, a
   await page.unroute("**/api/workspace");
   await page.route("**/api/workspace", (route) =>
     route.request().method() === "GET"
-      ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schemaVersion: 2, screens: [] }) })
+      ? route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ schemaVersion: 2, screens: [] }),
+        })
       : route.fallback(),
   );
   await page.reload();
@@ -546,12 +629,16 @@ test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, a
       ? route.fulfill({
           status: 500,
           contentType: "application/json",
-          body: JSON.stringify({ error: "src/components/index.ts has a syntax error on line 12" }),
+          body: JSON.stringify({
+            error: "src/components/index.ts has a syntax error on line 12",
+          }),
         })
       : route.fallback(),
   );
   await page.reload();
-  await expect(page.getByTestId("editor-frame")).toHaveCount(SCREENS.length, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-frame")).toHaveCount(SCREENS.length, {
+    timeout: 30_000,
+  });
   await page.mouse.click(720, 880);
   await page.keyboard.press("ControlOrMeta+4");
   const error = page.getByTestId("panel-error");
@@ -560,7 +647,9 @@ test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, a
   await expect(error).toContainText("syntax error on line 12");
   fail = false;
   await error.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByTestId("panel-error")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId("panel-error")).toHaveCount(0, {
+    timeout: 30_000,
+  });
   await expect(page.getByTestId("library-components").or(page.getByTestId("library-empty"))).toBeVisible({ timeout: 30_000 });
 });
 
@@ -590,14 +679,20 @@ test("MO-LS-16: a Screens row's click flies to its frame and the frame's ring pu
             readRing();
           }
         });
-        obs.observe(el, { attributes: true, attributeFilter: ["data-pulse"] });
+        obs.observe(el, {
+          attributes: true,
+          attributeFilter: ["data-pulse"],
+        });
         el.addEventListener(
           "animationstart",
           (ev) => {
             if ((ev as AnimationEvent).animationName === "ed-ring-pulse") {
               readRing();
               obs.disconnect();
-              resolve({ pulsed: pulsed || el.hasAttribute("data-pulse"), ring });
+              resolve({
+                pulsed: pulsed || el.hasAttribute("data-pulse"),
+                ring,
+              });
             }
           },
           { once: true },
@@ -637,7 +732,10 @@ async function liveInvoices(page: Page) {
     const seen: string[] = [];
     (window as unknown as { __lsWorldStates: string[] }).__lsWorldStates = seen;
     if (!w) return;
-    new MutationObserver(() => seen.push(w.dataset.state ?? "")).observe(w, { attributes: true, attributeFilter: ["data-state"] });
+    new MutationObserver(() => seen.push(w.dataset.state ?? "")).observe(w, {
+      attributes: true,
+      attributeFilter: ["data-state"],
+    });
   });
   await page.keyboard.press("Shift+Digit2");
   await page.waitForFunction(
@@ -684,7 +782,9 @@ test("T-LS-09: Library: a card drags out as a lifted ghost (1.04); Esc puts it b
   const before = diff();
   await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
   await page.mouse.down();
-  await page.mouse.move(c.x + c.width / 2 + 12, c.y + c.height / 2, { steps: 3 });
+  await page.mouse.move(c.x + c.width / 2 + 12, c.y + c.height / 2, {
+    steps: 3,
+  });
   await page.mouse.move(frame.x + frame.width / 2, frame.y + 60, { steps: 6 });
   await expect(ghost).toHaveCount(1);
   await expect.poll(() => scaleOf(ghost)).toBeCloseTo(1.04, 3);
@@ -696,7 +796,9 @@ test("T-LS-09: Library: a card drags out as a lifted ghost (1.04); Esc puts it b
   expect(diff()).toBe(before);
 
   // A drop near the top of the Invoices page (its header): the element is written and the overlay selects it.
-  await card.dragTo(page.locator('[data-frame="s2"]'), { targetPosition: { x: frame.width / 2, y: 40 } });
+  await card.dragTo(page.locator('[data-frame="s2"]'), {
+    targetPosition: { x: frame.width / 2, y: 40 },
+  });
   await expect.poll(diff, { timeout: 30_000 }).not.toBe(before);
   expect(execFileSync("git", ["diff"], { cwd: app, encoding: "utf8" })).toContain("<Button");
   await expect(page.getByTestId("editor-selbar-tag").first()).toContainText("Button", { timeout: 30_000 });
@@ -736,7 +838,9 @@ test("T-LS-13 (visuals): six panels, loading, empty, and error in light and dark
   const dir = process.env.INSPA_POLISH_DIR;
   let count = 0;
   const snap = async (name: string) => {
-    const buf = await page.getByTestId("editor-side").screenshot({ path: dir ? join(dir, `${name}.png`) : info.outputPath(`${name}.png`) });
+    const buf = await page.getByTestId("editor-side").screenshot({
+      path: dir ? join(dir, `${name}.png`) : info.outputPath(`${name}.png`),
+    });
     expect(buf.byteLength, name).toBeGreaterThan(1000);
     count++;
   };
@@ -770,7 +874,9 @@ test("T-LS-13 (visuals): six panels, loading, empty, and error in light and dark
     });
     await page.goto(new URL("/", baseUrl).toString());
     await page.getByTestId("rail-screens").click();
-    await expect(page.getByTestId("screens-loading")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("screens-loading")).toBeVisible({
+      timeout: 30_000,
+    });
     await snap(`p4-${scheme}-7-loading`);
     hang = false;
     await page.unroute("**/api/workspace");
@@ -778,12 +884,18 @@ test("T-LS-13 (visuals): six panels, loading, empty, and error in light and dark
     // 8: empty state ([] screens)
     await page.route("**/api/workspace", (route) =>
       route.request().method() === "GET"
-        ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schemaVersion: 2, screens: [] }) })
+        ? route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ schemaVersion: 2, screens: [] }),
+          })
         : route.fallback(),
     );
     await page.reload();
     await page.getByTestId("rail-screens").click();
-    await expect(page.getByTestId("screens-empty")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("screens-empty")).toBeVisible({
+      timeout: 30_000,
+    });
     await snap(`p4-${scheme}-8-empty`);
     await page.unroute("**/api/workspace");
 
@@ -792,14 +904,20 @@ test("T-LS-13 (visuals): six panels, loading, empty, and error in light and dark
       route.fulfill({
         status: 500,
         contentType: "application/json",
-        body: JSON.stringify({ error: "src/components/index.ts has a syntax error on line 12" }),
+        body: JSON.stringify({
+          error: "src/components/index.ts has a syntax error on line 12",
+        }),
       }),
     );
     await page.reload();
-    await expect(page.getByTestId("editor-frame")).toHaveCount(SCREENS.length, { timeout: 30_000 });
+    await expect(page.getByTestId("editor-frame")).toHaveCount(SCREENS.length, {
+      timeout: 30_000,
+    });
     await page.mouse.click(720, 880);
     await page.keyboard.press("ControlOrMeta+4");
-    await expect(page.getByTestId("panel-error")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("panel-error")).toBeVisible({
+      timeout: 30_000,
+    });
     await snap(`p4-${scheme}-9-error`);
     await page.unroute("**/api/components");
   }
