@@ -212,11 +212,15 @@ describe("makeRealFromScene writes the drawn layers' motion (MO-4, DX-13, #1805)
   const motion = {
     save: {
       transition: [{ property: "background-color", durationMs: 150, easing: "ease-out", delayMs: 0 }],
-      states: { hover: [{ prop: "background-color", value: HOVER }], focusVisible: [{ prop: "outline", value: "var(--focus-ring)" }] },
+      states: {
+        hover: [{ prop: "background-color", value: HOVER }],
+        active: [{ prop: "transform", value: "scale(0.98)" }],
+        focusVisible: [{ prop: "outline", value: "var(--focus-ring)" }],
+      },
     },
   };
 
-  it("HTML: the transition joins the layer's class rule, :hover and :focus-visible rules sit right after it", () => {
+  it("HTML: the transition joins the layer's class rule, :hover, :active and :focus-visible rules sit right after it", () => {
     const out = makeRealFromScene(saveScene(), { format: "html", motion });
     const css = out.files.find((f) => f.path.endsWith(".css"))!.content;
     const html = out.files.find((f) => f.path.endsWith(".html"))!.content;
@@ -226,7 +230,8 @@ describe("makeRealFromScene writes the drawn layers' motion (MO-4, DX-13, #1805)
     const at = lines.findIndex((l) => l.startsWith(`.${cls} {`));
     expect(lines[at]).toContain("transition: background-color 150ms ease-out;");
     expect(lines[at + 1]).toBe(`.${cls}:hover { background-color: ${HOVER}; }`);
-    expect(lines[at + 2]).toBe(`.${cls}:focus-visible { outline: var(--focus-ring); }`);
+    expect(lines[at + 2]).toBe(`.${cls}:active { transform: scale(0.98); }`);
+    expect(lines[at + 3]).toBe(`.${cls}:focus-visible { outline: var(--focus-ring); }`);
     // MO-2 reads it back from the same rule shape it writes, so the made-real CSS stays editable from the inspector.
     const back = readCssMotion(css, cls!);
     expect(back?.transition).toEqual([{ property: "background-color", durationMs: 150, easing: "ease-out", delayMs: 0 }]);
@@ -241,11 +246,14 @@ describe("makeRealFromScene writes the drawn layers' motion (MO-4, DX-13, #1805)
     const [tsx, mod] = out.files.map((f) => f.content) as [string, string];
     expect(parses(tsx)).toEqual([]);
     expect(tsx).toContain('import styles from "./Checkout.module.css";');
-    expect(tsx).toContain("<div data-layer={\"Save button\"} className={styles.saveButton} />");
+    expect(tsx).toContain('<div data-layer={"Save button"} className={styles.saveButton} />');
     // No inline style on it: an inline background would beat the :hover rule.
     expect(tsx).not.toMatch(/data-layer=\{"Save button"\}[^\n]*style=/);
-    expect(mod).toContain(".saveButton {\n  width: 120px;\n  height: 40px;\n  box-sizing: border-box;\n  background: var(--color-accent);\n  transition: background-color 150ms ease-out;\n}");
+    expect(mod).toContain(
+      ".saveButton {\n  width: 120px;\n  height: 40px;\n  box-sizing: border-box;\n  background: var(--color-accent);\n  transition: background-color 150ms ease-out;\n}",
+    );
     expect(mod).toContain(`.saveButton:hover {\n  background-color: ${HOVER};\n}`);
+    expect(mod).toContain(".saveButton:active {\n  transform: scale(0.98);\n}");
     expect(mod).toContain(".saveButton:focus-visible {\n  outline: var(--focus-ring);\n}");
     expect(readCssMotion(mod, "saveButton")?.states.hover).toEqual([{ prop: "background-color", value: HOVER }]);
   });
@@ -281,14 +289,20 @@ describe("makeRealFromScene writes the drawn layers' motion (MO-4, DX-13, #1805)
     const out = makeRealFromScene(saveScene(), { format: "html", motion: onTok, tokens });
     expect(out.files[1]!.content).toContain("transition: background-color var(--duration-fast) var(--ease-out);");
     expect(out.offToken).toEqual([]);
-    const off = makeRealFromScene(saveScene(), { format: "html", motion: { save: { ...onTok.save, transition: [{ ...onTok.save.transition[0]!, durationMs: 170 }] } }, tokens });
+    const off = makeRealFromScene(saveScene(), {
+      format: "html",
+      motion: { save: { ...onTok.save, transition: [{ ...onTok.save.transition[0]!, durationMs: 170 }] } },
+      tokens,
+    });
     expect(off.offToken).toEqual([{ layer: "save", field: "transition.duration", value: "170ms" }]);
     // A repo with no motion tokens has nothing to snap to: the raw time is written and not flagged.
     expect(makeRealFromScene(saveScene(), { format: "html", motion: onTok }).offToken).toEqual([]);
   });
 
   it("writes enter as a keyframe the element plays from", () => {
-    const enter = { save: { transition: [{ property: "opacity", durationMs: 200, easing: "ease-out", delayMs: 0 }], states: { enter: [{ prop: "opacity", value: "0" }] } } };
+    const enter = {
+      save: { transition: [{ property: "opacity", durationMs: 200, easing: "ease-out", delayMs: 0 }], states: { enter: [{ prop: "opacity", value: "0" }] } },
+    };
     const mod = makeRealFromScene(saveScene(), { motion: enter }).files[1]!.content;
     expect(mod).toContain("animation: saveButtonEnter 200ms ease-out both;");
     expect(mod).toContain("@keyframes saveButtonEnter {\n  from {\n    opacity: 0;\n  }\n}");

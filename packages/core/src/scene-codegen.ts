@@ -145,8 +145,9 @@ function motionTokens(tokens: MakeRealOptions["tokens"]): { durations: Map<numbe
   return { durations, easings };
 }
 
-/** A state value that is a token, a keyword or a plain number is on-token; a raw colour or length is not. */
-const onToken = (v: string) => v.includes("var(") || /^[a-z-]+$/i.test(v) || /^-?\d*\.?\d+$/.test(v);
+/** A raw colour or length in a state is off-token (what a token could have said); keywords, numbers, transforms aren't. */
+const RAW_STATE_VALUE = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\(|\d(?:px|rem|em)\b/i;
+const onToken = (v: string) => v.includes("var(") || !RAW_STATE_VALUE.test(v);
 
 /** A layer's motion as CSS, durations and easings on the project's motion tokens, raw values counted as off-token. */
 function motionRules(ctx: Ctx, layer: string, motion: DraftMotion, enterName: string): MotionRules {
@@ -167,7 +168,14 @@ function motionRules(ctx: Ctx, layer: string, motion: DraftMotion, enterName: st
   const base: Css = {};
   if (motion.transition.length) {
     base.transition = motion.transition
-      .map((t) => [t.property, time(t.durationMs, "transition.duration"), ease(t.easing, "transition.easing"), ...(t.delayMs ? [time(t.delayMs, "transition.delay")] : [])].join(" "))
+      .map((t) =>
+        [
+          t.property,
+          time(t.durationMs, "transition.duration"),
+          ease(t.easing, "transition.easing"),
+          ...(t.delayMs ? [time(t.delayMs, "transition.delay")] : []),
+        ].join(" "),
+      )
       .join(", ");
   }
   const decls = (state: string, list: DraftMotion["states"]["hover"]): Array<[string, string]> =>
@@ -457,7 +465,12 @@ function toJsx(n: Node, depth: number, mod?: MotionModule): string {
     // The whole style moves into the module: an inline style would win over the :hover rule.
     const cls = moduleClass(mod, n.motion);
     const m = mod.rulesFor(n.motion, `${cls}Enter`);
-    const block = [`.${cls} {\n${declLines(Object.entries({ ...n.css, ...m.base }).map(([k, v]) => [kebab(k), cssValue(k, v)]), "  ")}\n}`];
+    const block = [
+      `.${cls} {\n${declLines(
+        Object.entries({ ...n.css, ...m.base }).map(([k, v]) => [kebab(k), cssValue(k, v)]),
+        "  ",
+      )}\n}`,
+    ];
     for (const [pseudo, decls] of m.states) block.push(`.${cls}${pseudo} {\n${declLines(decls, "  ")}\n}`);
     if (m.enter) block.push(`@keyframes ${cls}Enter {\n  from {\n${declLines(m.enter, "    ")}\n  }\n}`);
     mod.rules.push(block.join("\n\n"));

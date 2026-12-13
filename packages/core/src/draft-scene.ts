@@ -275,42 +275,6 @@ export function copyDraftSceneMotion(from: DraftSceneMotion, ids?: Readonly<Reco
   return out;
 }
 
-const fmtMs = (ms: number) => `${ms}ms`;
-
-/**
- * Plain CSS for a made-real draft element, used by Make it real until MO-2's writer (#1533) takes the stored motion:
- * the transition on the element, `:hover`, `:active` and `:focus-visible` rules, and `enter` as a keyframe the element
- * plays from when it appears. `tokens` (a token's value → its CSS variable, e.g. `150ms` → `var(--duration-fast)`)
- * swaps a duration or easing for the repo's motion token, so the file has no off-token values where one exists.
- */
-export function draftMotionCss(selector: string, motion: DraftMotion, tokens: Readonly<Record<string, string>> = {}): string {
-  const tok = (v: string) => tokens[v] ?? v;
-  const rules: string[] = [];
-  const base: string[] = [];
-  if (motion.transition.length) {
-    const list = motion.transition.map((t) => [t.property, tok(fmtMs(t.durationMs)), tok(t.easing), ...(t.delayMs ? [tok(fmtMs(t.delayMs))] : [])].join(" "));
-    base.push(`  transition: ${list.join(", ")};`);
-  }
-  const enter = motion.states.enter;
-  const name = `inspa-enter-${selector.replace(/[^A-Za-z0-9_-]/g, "")}`;
-  if (enter?.length) {
-    const t = motion.transition[0];
-    base.push(`  animation: ${name} ${tok(fmtMs(t?.durationMs ?? 200))} ${tok(t?.easing ?? "ease-out")} both;`);
-  }
-  if (base.length) rules.push(`${selector} {\n${base.join("\n")}\n}`);
-  const pseudo: [DraftMotionState, string][] = [
-    ["hover", ":hover"],
-    ["active", ":active"],
-    ["focusVisible", ":focus-visible"],
-  ];
-  for (const [state, sel] of pseudo) {
-    const decls = motion.states[state];
-    if (decls?.length) rules.push(`${selector}${sel} {\n${decls.map((d) => `  ${d.prop}: ${d.value};`).join("\n")}\n}`);
-  }
-  if (enter?.length) rules.push(`@keyframes ${name} {\n  from {\n${enter.map((d) => `    ${d.prop}: ${d.value};`).join("\n")}\n  }\n}`);
-  return rules.length ? `${rules.join("\n\n")}\n` : "";
-}
-
 type MotionBlock = { version: number; scenes: Record<string, unknown> };
 
 function motionBlock(doc: CanvasDoc): MotionBlock {

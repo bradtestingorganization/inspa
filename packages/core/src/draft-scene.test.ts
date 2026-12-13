@@ -11,7 +11,6 @@ import {
   copyDraftMotion,
   copyDraftSceneMotion,
   DRAFT_MOTION_VERSION,
-  draftMotionCss,
   DraftSceneError,
   readDraftMotion,
   readDraftScene,
@@ -230,21 +229,6 @@ describe("motion on draft elements (#1600)", () => {
     expect(await readDraftMotion(home, "take-b")).toEqual({});
     expect(await readDraftMotion(home, "take-a")).toEqual({ r1: hoverChange });
     expect(copyDraftSceneMotion({ r1: hoverChange, gone: hoverChange }, { r1: "b-r1" })).toEqual({ "b-r1": hoverChange });
-  });
-
-  it("writes plain CSS for Make it real, on the repo's motion tokens when it has them", () => {
-    const css = draftMotionCss(".save-button", {
-      transition: [{ property: "background-color", durationMs: 150, easing: "ease-out", delayMs: 0 }],
-      states: { ...hoverChange.states, active: [{ prop: "transform", value: "scale(0.98)" }], enter: [{ prop: "opacity", value: "0" }] },
-    });
-    expect(css).toContain(".save-button {\n  transition: background-color 150ms ease-out;\n  animation: inspa-enter-save-button 150ms ease-out both;\n}");
-    expect(css).toContain(".save-button:hover {\n  background-color: #1d4ed8;\n}");
-    expect(css).toContain(".save-button:active {\n  transform: scale(0.98);\n}");
-    expect(css).toContain("@keyframes inspa-enter-save-button {\n  from {\n    opacity: 0;\n  }\n}");
-    const onTokens = draftMotionCss(".b", hoverChange, { "150ms": "var(--duration-fast)", "ease-out": "var(--ease-out)" });
-    expect(onTokens).toContain("transition: background-color var(--duration-fast) var(--ease-out);");
-    expect(onTokens).not.toMatch(/150ms|ease-out;/);
-    expect(draftMotionCss(".b", { transition: [], states: {} })).toBe("");
   });
 });
 
