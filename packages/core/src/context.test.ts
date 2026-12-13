@@ -205,7 +205,10 @@ describe("discoverTokens", () => {
     });
 
     it("keeps a Tailwind file with no variables behind @theme as it was", () => {
-      writeFileSync(path.join(dir, "src/app.css"), `@import "tailwindcss";\n.dark { --color-a: #000; }\n:root { --x: 1px; }\n@theme {\n  --color-a: #fff;\n  --color-b: var(--color-a);\n}\n`);
+      writeFileSync(
+        path.join(dir, "src/app.css"),
+        `@import "tailwindcss";\n.dark { --color-a: #000; }\n:root { --x: 1px; }\n@theme {\n  --color-a: #fff;\n  --color-b: var(--color-a);\n}\n`,
+      );
       expect(discoverTokens(dir).tokens).toEqual([
         { name: "--color-a", value: "#fff", themes: { dark: "#000" }, file: "src/app.css" },
         { name: "--color-b", value: "var(--color-a)", file: "src/app.css" },
