@@ -259,7 +259,9 @@
 .ed-cmp {
   position: absolute;
   inset: 0;
-  z-index: 3;
+  /* Above History's viewing cover (.ed-hist-viewing, 4): a change opened while viewing the past shows its split, not
+     the cover's picture over it (#1300, V3-10 › One change). */
+  z-index: 5;
   overflow: hidden;
   background: var(--paper);
 }

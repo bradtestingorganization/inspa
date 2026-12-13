@@ -419,8 +419,15 @@ export function describe(sel) {
   return `e2e: ${sel.projects.length} of ${sel.total} projects (${by})`;
 }
 
-/** The e2e shards ci.yml runs on a pull request (`e2e (1)` .. `e2e (4)`, all required checks in tools/board.py). */
-export const CI_SHARDS = 4;
+/**
+ * The e2e shards ci.yml runs on a pull request (`e2e (1)` .. `e2e (6)`; tools/board.py requires those the plan starts).
+ * The whole suite runs on all of them. 6, not 4 (#1522 part 4): a shard's test step takes its spec seconds over its 2
+ * workers, plus about 1 min of setup (run 49034051089: 53 s from checkout to the first test). e2e/durations.json plus
+ * the mean for its unrecorded specs comes to about 5,300 test-s: 11 min of test step per shard on 4, 8.8 on 5 (about
+ * 10 min with setup) and 7.3 on 6 (about 8.3 min), the only count under the 9 min target. Runner-minutes per full-suite
+ * run grow by 2 setups (about 2 min of about 48); the runners stay busy for the same test-seconds.
+ */
+export const CI_SHARDS = 6;
 /**
  * Selected projects per shard before the plan adds a shard (#1135). Each working shard costs about 1.5 min of setup
  * and a runner from the shared pool, and queue wait grows once the pool is busy. 20 keeps a selective shard under the
@@ -450,13 +457,14 @@ const ciPrChanged = (changed) => changed.filter((f) => matches(CI_PR_PATHS, f));
 
 /**
  * The pull request's e2e plan for .github/workflows/ci.yml (#322): which projects its e2e shards run, and on how
- * many of the 4. `files` are the PR's changed paths (`git diff --no-renames --name-only` of the merge commit, so a
+ * many of the CI_SHARDS. `files` are the PR's changed paths (`git diff --no-renames --name-only` of the merge commit, so a
  * rename lists its old and its new path). Returns { all, shards, projects, summary }:
- *   all       run the whole suite (no --project), on all 4 shards. When a CI_PR_PATHS file changed (ci.yml or
+ *   all       run the whole suite (no --project), on all CI_SHARDS shards. When a CI_PR_PATHS file changed (ci.yml or
  *             what it calls), a shared file changed, a changed source file maps to no project (`unmapped`: only the always-run loop
  *             would cover it, e.g. packages/overlay, packages/protocol), nothing was selected, or the
  *             selection is half the suite or more (one big project then beats 70 small ones, see oneProjectRun).
- *   shards    how many of the 4 shards run tests: 1 per CI_PER_SHARD selected projects; the others pass at once.
+ *   shards    how many of the CI_SHARDS run tests: 1 per CI_PER_SHARD selected projects (under half the suite, so
+ *             at most 5); the others never start.
  *             0 when no product file changed (only tools/, .claude/, another .github/ workflow or a root *.md:
  *             `select` drops those, and no e2e spec can see them).
  *   projects  the selected project names, without CI_SKIP (`--project` arguments for the shards).

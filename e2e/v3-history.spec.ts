@@ -254,6 +254,13 @@ test("#1300 MO-HI-4/6: scrubbing to a turn on Invoices edges and pictures Invoic
   const knob = (await slider.locator(".ed-cmp-knob").boundingBox())!;
   expect(Math.round(knob.width)).toBe(26);
   expect(Math.round(knob.height)).toBe(26);
+  // The frame is still viewed (its picture cover stays mounted), and the split paints above that cover, so the person
+  // sees Before | After and the knob, not the cover's picture. The cover ignores the pointer, so a hit test can't tell:
+  // compare the two siblings' stacking in the frame.
+  const cover = invoices.getByTestId("history-viewing-cover");
+  await expect(cover).toHaveCount(1);
+  const z = (l: typeof cover) => l.evaluate((el) => Number(getComputedStyle(el).zIndex) || 0);
+  expect(await z(slider)).toBeGreaterThan(await z(cover));
 });
 
 test("T-HI-09: Restore to here adds a Restore turn and reverts file content; Undo restore adds another and restores file", async ({ page }) => {

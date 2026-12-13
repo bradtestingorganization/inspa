@@ -23,11 +23,14 @@
 // never this machine's Node and checkout paths. init writes the ON-7 helper's form, which is `inspa …` only when
 // `inspa` is on PATH, so init (and the --check run) get a PATH with an `inspa` shim on it: a temp folder holding a
 // symlink to this checkout's bin/inspa.js, as the desktop app's "Install the inspa command" installs it (ON-7b).
+// Whatever init writes, assemblePlugin also swaps a `<node> <…>/bin/inspa.js` launcher for the published command from
+// @inspa/protocol (#1954), and the shape check rejects any absolute path, so a shipped plugin never carries this machine's.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inspaCommand, inspaCommandParts } from "@inspa/protocol";
 import { diffNames, listMcpTools } from "./mcp-stdio.mjs";
 
 export const REPO = fileURLToPath(new URL("..", import.meta.url));
@@ -63,6 +66,43 @@ export function writeTree(dir, files) {
 
 const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
 
+// The launcher init writes when inspa isn't on PATH (`@inspa/core`'s resolveInspaLauncher): this Node and the CLI's bin.
+const NODE_WORD = /(^|[/\\])node(\.exe)?$/i;
+const BIN_WORD = /[/\\]bin[/\\]inspa\.js$/;
+const unquote = (w) => (/^".*"$/.test(w) ? w.slice(1, -1).replace(/\\(["\\$`])/g, "$1") : w);
+
+/** `{ command, args }` for an MCP server, with a `<node> <…>/bin/inspa.js` launcher swapped for the published one. */
+export function publishedServer(entry) {
+  const [first, second, ...rest] = [entry.command, ...entry.args];
+  if (NODE_WORD.test(first) && BIN_WORD.test(second ?? "")) return { ...entry, ...inspaCommandParts(rest) };
+  return entry;
+}
+
+/** A hook command line with a leading `<node> <…>/bin/inspa.js` (quoted or not) swapped for the published command. */
+export function publishedCommandLine(line) {
+  const m = line.match(/^("(?:[^"\\]|\\.)*"|\S+) ("(?:[^"\\]|\\.)*"|\S+)(?=\s|$)/);
+  if (!m || !NODE_WORD.test(unquote(m[1])) || !BIN_WORD.test(unquote(m[2]))) return line;
+  return inspaCommand() + line.slice(m[0].length);
+}
+
+/** init's .mcp.json with every server in the published form. */
+function publishedMcpJson(content) {
+  const doc = JSON.parse(content);
+  for (const [name, entry] of Object.entries(doc.mcpServers ?? {})) doc.mcpServers[name] = publishedServer(entry);
+  return json(doc);
+}
+
+/** init's hooks with every hook command in the published form. */
+function publishedHooks(hooks) {
+  const out = {};
+  for (const [event, list] of Object.entries(hooks))
+    out[event] = list.map((e) => ({
+      ...e,
+      hooks: (e.hooks ?? []).map((h) => (typeof h.command === "string" ? { ...h, command: publishedCommandLine(h.command) } : h)),
+    }));
+  return out;
+}
+
 /**
  * Map what `inspa init --agent claude` wrote (relative path -> content) to the plugin's files.
  * Pure, so the mapping is unit-tested; throws on a file it doesn't know.
@@ -72,12 +112,12 @@ export function assemblePlugin(initFiles, { version, license }) {
   const unknown = [];
   for (const [rel, content] of Object.entries(initFiles)) {
     let m;
-    if (rel === ".mcp.json") out[".mcp.json"] = content;
+    if (rel === ".mcp.json") out[".mcp.json"] = publishedMcpJson(content);
     else if (rel === ".claude/settings.json") {
       const doc = JSON.parse(content);
       const other = Object.keys(doc).filter((k) => k !== "hooks");
       if (other.length) throw new Error(`init wrote .claude/settings.json keys a plugin can't carry: ${other.join(", ")}`);
-      if (doc.hooks) out["hooks/hooks.json"] = json({ hooks: doc.hooks });
+      if (doc.hooks) out["hooks/hooks.json"] = json({ hooks: publishedHooks(doc.hooks) });
     } else if ((m = rel.match(/^\.claude\/skills\/([^/]+)\/SKILL\.md$/))) out[`skills/${m[1]}/SKILL.md`] = content;
     else if ((m = rel.match(/^\.claude\/commands\/([^/]+\.md)$/))) out[`commands/${m[1]}`] = content;
     else if ((m = rel.match(/^\.claude\/agents\/([^/]+\.md)$/))) out[`agents/${m[1]}`] = content;
@@ -103,6 +143,9 @@ export function assemblePlugin(initFiles, { version, license }) {
   });
   return out;
 }
+
+/** An absolute path (POSIX or Windows, quoted or not): a shipped plugin must not carry the build machine's. */
+const isMachinePath = (w) => /^"?(\/|[A-Za-z]:[/\\]|\\\\)/.test(w);
 
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
@@ -138,6 +181,8 @@ export function checkPluginShape(files) {
     problems.push(".mcp.json: mcpServers.inspa needs command and args");
   else if (server && ![server.command, ...server.args].join(" ").match(/\binspa mcp\b/))
     problems.push(`.mcp.json: inspa server runs "${server.command} ${server.args.join(" ")}", not inspa mcp`);
+  else if (server && [server.command, ...server.args].some(isMachinePath))
+    problems.push(`.mcp.json: inspa server runs "${server.command} ${server.args.join(" ")}", a path on the build machine`);
   if (files["hooks/hooks.json"] !== undefined) {
     const hooks = parse("hooks/hooks.json");
     for (const [event, list] of Object.entries(hooks?.hooks ?? {})) {
@@ -146,7 +191,10 @@ export function checkPluginShape(files) {
         for (const e of list)
           if (!Array.isArray(e.hooks) || e.hooks.some((h) => h.type !== "command" || !h.command))
             problems.push(`hooks.json: a ${event} entry has a hook without type "command" and a command`);
-          else for (const h of e.hooks) if (!/\binspa hook\b/.test(h.command)) problems.push(`hooks.json: a ${event} hook runs "${h.command}", not inspa hook`);
+          else
+            for (const h of e.hooks)
+              if (!/\binspa hook\b/.test(h.command)) problems.push(`hooks.json: a ${event} hook runs "${h.command}", not inspa hook`);
+              else if (isMachinePath(h.command.split(" ")[0])) problems.push(`hooks.json: a ${event} hook runs "${h.command}", a path on the build machine`);
     }
   }
   const skills = Object.keys(files).filter((r) => /^skills\/[^/]+\/SKILL\.md$/.test(r));
