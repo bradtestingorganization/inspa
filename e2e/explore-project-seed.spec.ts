@@ -96,7 +96,14 @@ test.describe("explore project seeded from the design system (#1794)", () => {
     }
 
     // Saved where the design keeps drawings, not in the project's files.
-    await page.waitForTimeout(1500);
+    // Wait for the save itself: the design's drawing (GET /api/draft-scene) holds the frame.
+    const sceneUrl = new URL("/api/draft-scene", baseUrl).toString();
+    const origin = new URL(baseUrl).origin;
+    await expect
+      .poll(async () => JSON.stringify(await (await page.request.get(sceneUrl, { headers: { origin } })).json()), { timeout: 15_000 })
+      .toContain(`Explore · ${project}`);
+    const saved = (await (await page.request.get(sceneUrl, { headers: { origin } })).json()) as { where?: string };
+    expect(saved.where).toBe("explore");
     expect(git(app, "status", "--porcelain", "-uall")).toBe(before);
 
     // A reload keeps it.
