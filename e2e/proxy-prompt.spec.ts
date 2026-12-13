@@ -139,8 +139,12 @@ test("a project without the build plugin, through the proxy: a prompt lands with
       return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: e.ownerDocument.defaultView?.innerWidth ?? 1 };
     });
     const k = f!.width / inner.w;
-    await page.mouse.move(f!.x + inner.x * k, f!.y + inner.y * k);
-    await page.waitForTimeout(120); // the editor asks the frame's boxes when the pointer comes in
+    // The editor asks the frame for its boxes when the pointer comes in: come in from outside the frame, then wait
+    // for the outline those boxes draw (the signal that the press will hit-test fresh boxes), not a fixed pause.
+    const at = { x: f!.x + inner.x * k, y: f!.y + inner.y * k };
+    await page.mouse.move(at.x, 4);
+    await page.mouse.move(at.x, at.y, { steps: 4 });
+    await expect(page.getByTestId("editor-hover").first()).toBeVisible({ timeout: 1000 });
     await page.keyboard.down(mod);
     await page.mouse.down();
     await page.mouse.up();
