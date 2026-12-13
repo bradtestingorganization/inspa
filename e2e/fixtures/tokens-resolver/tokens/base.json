@@ -1,0 +1,27 @@
+{
+  "color": {
+    "$type": "color",
+    "neutral": {
+      "500": { "$value": { "colorSpace": "srgb", "components": [0.5255, 0.5569, 0.5882], "hex": "#868e96" } }
+    },
+    "accent": { "$value": "{color.brand.600}" },
+    "warning": {
+      "500": { "$value": { "colorSpace": "srgb", "components": [0.9098, 0.349, 0.0471], "hex": "#e8590c" } }
+    }
+  },
+  "button": {
+    "$type": "color",
+    "bg": { "$value": "{color.accent}" }
+  },
+  "space": {
+    "$type": "dimension",
+    "gutter": { "$value": { "value": 1.5, "unit": "rem" } }
+  },
+  "radius": {
+    "$type": "dimension",
+    "card": { "$value": { "value": 0.75, "unit": "rem" } }
+  },
+  "font": {
+    "display": { "$type": "fontFamily", "$value": ["Instrument Sans", "system-ui", "sans-serif"] }
+  }
+}

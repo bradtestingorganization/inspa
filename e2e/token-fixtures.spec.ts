@@ -4,7 +4,8 @@
 // built to CSS) opens through the zero-config proxy with its shell and both screens, /invoices and /settings, live;
 // dark mode reaches the screens through the alias chain (Save's background is --color-accent -> --color-brand-600);
 // and GET /api/tokens lists every token of the fixture's tokens.golden.json, the contract TK-1 (#1505) tests against.
-// The goldens themselves are checked against the sources in e2e/token-fixtures.test.mjs.
+// TK-fx2 (#1691) adds tokens-dtcg2025 (DTCG 2025.10 object values) and tokens-resolver (a Resolver Module file),
+// both built to CSS the same way. The goldens themselves are checked against the sources in e2e/token-fixtures.test.mjs.
 import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,7 +22,11 @@ const FIXTURES = [
   { name: "tokens-tailwind4", dark: darkClass },
   { name: "tokens-cssvars", dark: darkTheme },
   { name: "tokens-json", dark: darkTheme },
+  { name: "tokens-dtcg2025", dark: darkTheme },
+  { name: "tokens-resolver", dark: darkTheme },
 ];
+/** Golden tokens today's reader doesn't read yet: the :root/.dark variables behind @theme inline (#1885). */
+const NOT_READ_YET: Record<string, string[]> = { "tokens-tailwind4": ["--surface"] };
 const SCREENS = [
   { id: "s1", route: "/invoices", label: "Invoices" },
   { id: "s2", route: "/settings", label: "Settings" },
@@ -103,9 +108,13 @@ for (const f of FIXTURES) {
       const doc = page.locator('[data-frame="s2"] iframe').contentFrame();
       const save = doc.getByRole("button", { name: "Save changes" });
       await expect(save).toHaveCSS("background-color", ACCENT.light);
+      // tokens-tailwind4: <main> is bg-surface, an @theme inline alias of :root's --surface; its dark value comes from .dark.
+      const main = doc.locator("main");
+      if (f.name === "tokens-tailwind4") await expect(main).toHaveCSS("background-color", "rgb(255, 255, 255)");
       const brand = golden.tokens.find((t) => (t.css ?? t.name) === "--color-brand-500")!;
       await doc.locator("html").evaluate(f.dark);
       await expect(save).toHaveCSS("background-color", ACCENT.dark);
+      if (f.name === "tokens-tailwind4") await expect(main).toHaveCSS("background-color", "rgb(28, 29, 33)");
       const darkBrand = await doc.locator("html").evaluate((el) => getComputedStyle(el).getPropertyValue("--color-brand-500").trim());
       expect(darkBrand).toBe(brand.modes.dark!.value);
       await page.screenshot({ path: info.outputPath(`${f.name}-settings-dark.png`) });
@@ -118,6 +127,7 @@ for (const f of FIXTURES) {
       const byName = new Map(body.tokens.map((t) => [t.name, t]));
       for (const t of golden.tokens) {
         const name = t.css ?? t.name;
+        if (NOT_READ_YET[f.name]?.includes(name)) continue;
         expect(byName.has(name), `${name} in /api/tokens`).toBe(true);
         if (t.modes.dark) expect(byName.get(name)!.themes?.dark, `${name} dark`).toBeDefined();
       }

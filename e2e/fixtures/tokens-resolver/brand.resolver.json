@@ -1,0 +1,26 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
+  "name": "Tidewater brands",
+  "version": "2025.10",
+  "description": "Two axes, brand x theme: inspa reads this as a matrix and does not edit it in v1.",
+  "sets": {
+    "base": { "sources": [{ "$ref": "tokens/base.json" }] }
+  },
+  "modifiers": {
+    "brand": {
+      "contexts": {
+        "tidewater": [{ "$ref": "tokens/brand/tidewater.json" }],
+        "harbour": [{ "$ref": "tokens/brand/harbour.json" }]
+      },
+      "default": "tidewater"
+    },
+    "theme": {
+      "contexts": {
+        "light": [{ "$ref": "tokens/theme/light.json" }],
+        "dark": [{ "$ref": "tokens/theme/dark.json" }]
+      },
+      "default": "light"
+    }
+  },
+  "resolutionOrder": [{ "$ref": "#/sets/base" }, { "$ref": "#/modifiers/brand" }, { "$ref": "#/modifiers/theme" }]
+}

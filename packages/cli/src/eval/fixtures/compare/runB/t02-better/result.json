@@ -1,0 +1,1 @@
+{"schemaVersion":1,"task":"t02-better","agent":"fake","landed":true,"files":["src/layout/PageHeader.tsx"],"checkPass":"clean","onSystem":1,"critics":0.9,"typecheck":true,"costUsd":0.018,"tokens":1600,"ms":8000,"error":null}
