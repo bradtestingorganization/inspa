@@ -99,6 +99,10 @@ jobs:
           restore-keys: |
             check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
             check-${{ runner.os }}-
+      # Lint before the build (#1802): with format, the likeliest red (19 of 36 sampled check reds), and it needs no
+      # dist, so a red stops the job in about a minute instead of after the build. board.py pr-open runs the same three
+      # (format, lint, build) before it pushes; tools/test_board.py keeps the two lists in step.
+      - run: npm run lint
       - run: npm run build
       # The draft import boundary (#515, drafts' command from #392) on every project with an inspa/ folder: a draft
       # imports only what the app could, the app never imports a draft. After the build (it runs
@@ -112,7 +116,6 @@ jobs:
         run: node scripts/eval/check.mjs --self-test
         env:
           INSPA_AGENT: fake
-      - run: npm run lint
       - run: npm run typecheck:built
       # Affected-only unit tests (#674): vitest for the workspaces the PR touches (HEAD^1..HEAD), the ones whose tests
       # import or read them (unitGraph in e2e/affected.mjs), and e2e/ and scripts/ (their tests scan the whole tree).

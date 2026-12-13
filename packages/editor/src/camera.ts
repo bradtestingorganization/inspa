@@ -197,6 +197,41 @@ export function keepInSafe(
   return to && clearOf(to, keep, next, vw, 0.5, rows) ? to : null;
 }
 
+/**
+ * V3-02 MO-CV-3 when the chrome's own shift moves a covered selection (V3-06 MO-LS-4): `to` is that shift from `cam`,
+ * as the safe area goes from `prev` to `next`. When it would carry a frame that was whole in `prev` out of `next` (the
+ * audit's #1157 case: the inspector already open over the right-hand frames, then a panel opening over the selection
+ * on the left pushes them under the inspector), the camera that keeps every such frame, the selection with them,
+ * inside `next` instead: a pan when one is enough, else their fit in `next`, which only zooms out (PM-Specs-CS States,
+ * 12 Dec: a panel zooms out only when no pan can clear the selection). Otherwise `to`, unchanged. `keep` is the
+ * selection's boxes; the result always leaves them inside `next` on x, or it is `to`.
+ */
+export function shiftKeepingRoom(
+  cam: Camera,
+  to: Camera,
+  frames: readonly Box[],
+  keep: readonly Box[],
+  prev: Insets,
+  next: Insets,
+  vw: number,
+  vh: number,
+): Camera {
+  const whole = frames.filter((f) => insideSafe(cam, f, prev, vw, vh));
+  if (whole.every((f) => insideSafe(to, f, next, vw, vh))) return to;
+  const room = moveInSafe(cam, frames, prev, next, vw, vh, false);
+  return room && clearOnX(room, keep, next, vw, 1) ? room : to;
+}
+
+/** Whether frame `f` and its header lane are inside the safe area `s` at `cam`, within a pixel. */
+function insideSafe(cam: Camera, f: Box, s: Insets, vw: number, vh: number): boolean {
+  return (
+    f.x * cam.zoom + cam.x >= s.left - 1 &&
+    (f.x + f.w) * cam.zoom + cam.x <= vw - s.right + 1 &&
+    f.y * cam.zoom + cam.y - HEADER_LANE >= s.top - 1 &&
+    (f.y + f.h) * cam.zoom + cam.y <= vh - s.bottom + 1
+  );
+}
+
 /** A band of screen rows, in px from the canvas's top: [top, bottom). */
 export interface Rows {
   top: number;

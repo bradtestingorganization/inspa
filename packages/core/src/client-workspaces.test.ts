@@ -15,7 +15,7 @@ import {
 import { getAgentFor, getGuestAgent } from "./agent/index.js";
 import { readHouseRules, readProjectHouseRules } from "./rules.js";
 import { PROVIDERS, resolveAgentSettings, writeSettings } from "./settings.js";
-import type { ClaudeAgent } from "./agent/claude.js";
+import type { ClaudeAgent } from "@inspa/agents";
 
 let dir: string;
 let cfg: string;

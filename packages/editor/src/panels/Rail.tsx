@@ -44,7 +44,9 @@ import { glideTo } from "../surfaces/useGlidePill.js";
 import { tip } from "../surfaces/tips.js";
 import type { Depth } from "../session.js";
 import { createPanelCamera, type PanelCamera } from "./flights.js";
-import { clearOfPanelAll } from "./geometry.js";
+import { clearOfPanelAll, frameBox, panelRight } from "./geometry.js";
+import { SAFE_MARGIN, shiftKeepingRoom } from "../camera.js";
+import { canvasSafeArea } from "../canvasCamera.js";
 import { PanelGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { usePanelKeys } from "./panelKeys.js";
@@ -165,7 +167,15 @@ export function Rail() {
         if (!frames.length) return;
         const { w, h } = canvasSize(ref.current);
         const to = clearOfPanelAll(v.camera, frames, w, h, s.width);
-        if (to) camera.shift(to);
+        if (!to) return;
+        // MO-CV-3 (#1157): the shift must not carry the other whole frames under the chrome on the far side (the
+        // inspector, already open). The canvas's safe area is still the one before this opening (the panel mounts on
+        // the next render); the panel's edge plus the margin is the new left.
+        const canvas = (ref.current?.closest(".ed") ?? document).querySelector<HTMLElement>('[data-testid="editor-canvas"]');
+        if (!canvas) return camera.shift(to);
+        const prevSafe = canvasSafeArea(canvas);
+        const nextSafe = { ...prevSafe, left: Math.max(prevSafe.left, panelRight(s.width) + SAFE_MARGIN) };
+        camera.shift(shiftKeepingRoom(v.camera, to, doc.getState().frames, frames.map(frameBox), prevSafe, nextSafe, w, h));
       }),
     [store, view, doc, camera],
   );

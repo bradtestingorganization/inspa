@@ -194,6 +194,7 @@ import {
   parseShotView,
   shotConditions,
   shotSelector,
+  plannedRoute,
   shotUrl,
   type OpenTarget,
 } from "./edit-routes/request.js";
@@ -322,6 +323,13 @@ function selectionScreenTake(root: string, src: string): { slug: string; take: s
   if (!slug || !m || !screenDraftSlugs(root).includes(slug) || rel !== prototypeTakeFile(slug, m[1]!)) return undefined;
   return prototypeTakes(root, slug).includes(m[1]!) ? { slug, take: m[1]! } : undefined;
 }
+
+/**
+ * #1582: how long an open run waits, once its plan is known, for the before shot of the planned screen before the agent
+ * edits. The shot is on disk by then on a warm browser; a slower one is still kept if the files were untouched.
+ */
+export const OPEN_PLAN_SHOT_WAIT_MS = 3000;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref?.());
 
 /** Creates the request handler for `/api/edit`, its cancel, `/api/prototypes` and the thread. Returns true when it handled the request. */
 /**
@@ -677,23 +685,32 @@ export function createEditApi(opts: EditApiOptions) {
     // now and the edit does not wait for it: it is kept only if the files were still untouched when it
     // was on disk. The after shot is taken once the step exists (see `remember`).
     const shotStep = session ? session.cur + 1 : undefined;
-    const conditions = shotConditions(input.view, input.route);
-    const shotRun =
-      session && opts.shots
-        ? startStepShots({
-            session,
-            step: shotStep!,
-            url: shotUrl(opts.shots.url, input.route),
-            selector: shotSelector(input.selection),
-            ...(conditions ? { conditions } : {}),
-            ...(session.checkpoints[session.cur] ? { baseSha: session.checkpoints[session.cur]!.sha } : {}),
-            // Nothing can have changed before the agent was started; after that, ask git.
-            dirty: async () => agentStarted && (session.cur !== shotStep! - 1 || (await handEditedFiles(session)).length > 0),
-            ...(opts.shots.screenshot ? { screenshot: opts.shots.screenshot } : {}),
-            ...(opts.shots.browserStatus ? { browserStatus: opts.shots.browserStatus } : {}),
-            ...(opts.shots.timeoutMs !== undefined ? { timeoutMs: opts.shots.timeoutMs } : {}),
-          })
-        : undefined;
+    // Open run (#1133): its context once, for the agent and for finding the screen its plan changes (#1582).
+    const openRun = input.target ? openRunFor(opts.root, input.target, input.planFiles) : undefined;
+    /**
+     * The route the step records and is shot at: the page the designer was on; for an open run, the screen its plan
+     * changes (#1582), known once the plan is (`onOpenPlan` below), so History opens the change on that screen.
+     */
+    let stepRoute = input.route;
+    const startShots = (route: string | undefined) => {
+      if (!session || !opts.shots) return undefined;
+      const conditions = shotConditions(input.view, route);
+      return startStepShots({
+        session,
+        step: shotStep!,
+        url: shotUrl(opts.shots.url, route),
+        selector: shotSelector(input.selection),
+        ...(conditions ? { conditions } : {}),
+        ...(session.checkpoints[session.cur] ? { baseSha: session.checkpoints[session.cur]!.sha } : {}),
+        // Nothing can have changed before the agent was started; after that, ask git.
+        dirty: async () => agentStarted && (session.cur !== shotStep! - 1 || (await handEditedFiles(session)).length > 0),
+        ...(opts.shots.screenshot ? { screenshot: opts.shots.screenshot } : {}),
+        ...(opts.shots.browserStatus ? { browserStatus: opts.shots.browserStatus } : {}),
+        ...(opts.shots.timeoutMs !== undefined ? { timeoutMs: opts.shots.timeoutMs } : {}),
+      });
+    };
+    // An open run's before shot waits for its plan (#1582): until then nothing says which screen it changes.
+    let shotRun = openRun ? undefined : startShots(stepRoute);
     /** Set once the step's after shot has been asked for; an edit that made no step drops its before shot. */
     let shotsKept = false;
     let agentStarted = false;
@@ -739,12 +756,38 @@ export function createEditApi(opts: EditApiOptions) {
     const checkPass: CheckPassOptions | undefined = opts.checkPass
       ? { ...(opts.checkPass === true ? {} : opts.checkPass), ...(render && !(opts.checkPass !== true && opts.checkPass.render) ? { render } : {}) }
       : undefined;
+    // Ask first (#142): what the session step records if the run is held and then approved. An open run's planned
+    // route is set on it once the plan is known (#1582); core reads it when the run is held, after the plan.
+    const askFirstStep: Record<string, unknown> = {
+      kind: "prompt",
+      prompt: input.prompt,
+      src: input.selection.src,
+      ...(input.selection.component ? { component: input.selection.component } : {}),
+      ...(input.selection.also?.length ? { also: checkpointAlso(input.selection.also) } : {}),
+      ...(input.selection.count ? { count: input.selection.count } : {}),
+      ...(input.route ? { route: input.route } : {}),
+      model: agent.model ?? DEFAULT_MODEL,
+      // #198: a guest's held run keeps the guest's credit when the host approves it.
+      ...(input.author ? { author: { ...input.author, agent: agent.name } } : {}),
+    };
     const job = runEdit({
       root: opts.root,
       selection: input.selection,
       prompt: input.prompt,
       agent,
-      ...(input.target ? { openRun: openRunFor(opts.root, input.target, input.planFiles) } : {}),
+      ...(openRun
+        ? {
+            openRun,
+            // #1582: the plan names the screen: the step records its route, and the before shot is taken there now,
+            // while the plan step has changed nothing (waited for, at most OPEN_PLAN_SHOT_WAIT_MS).
+            onOpenPlan: async (plan: { items: ReadonlyArray<{ file: string; screen?: string }> }) => {
+              stepRoute = plannedRoute(plan, openRun.screens, input.target?.focus) ?? input.route;
+              if (stepRoute) askFirstStep.route = stepRoute;
+              shotRun = startShots(stepRoute);
+              if (shotRun) await Promise.race([shotRun.before, sleep(OPEN_PLAN_SHOT_WAIT_MS)]);
+            },
+          }
+        : {}),
       ...(input.screenScope ? { screen: input.screenScope } : {}),
       ...(steps.length ? { history: steps } : {}),
       ...(input.images.length ? { images: input.images } : {}),
@@ -769,20 +812,7 @@ export function createEditApi(opts: EditApiOptions) {
       onSplit: (x) => (split = x),
       ...(checkPass ? { checkPass } : {}),
       // Ask first (#142): what the session step records if the run is held and then approved.
-      askFirst: {
-        step: {
-          kind: "prompt",
-          prompt: input.prompt,
-          src: input.selection.src,
-          ...(input.selection.component ? { component: input.selection.component } : {}),
-          ...(input.selection.also?.length ? { also: checkpointAlso(input.selection.also) } : {}),
-          ...(input.selection.count ? { count: input.selection.count } : {}),
-          ...(input.route ? { route: input.route } : {}),
-          model: agent.model ?? DEFAULT_MODEL,
-          // #198: a guest's held run keeps the guest's credit when the host approves it.
-          ...(input.author ? { author: { ...input.author, agent: agent.name } } : {}),
-        },
-      },
+      askFirst: { step: askFirstStep },
       // RN-6: the agent's ask_designer; the run waits on the designer's answer (and may clash, RN-7).
       ask: (q) => desk.ask(job.id, q),
       signal: controller.signal, // a cancel during setup cancels the job at once
@@ -888,7 +918,7 @@ export function createEditApi(opts: EditApiOptions) {
             : last.summary
               ? { summary: last.summary }
               : {}),
-          ...(input.route ? { route: input.route } : {}),
+          ...(stepRoute ? { route: stepRoute } : {}),
           model: agent.model ?? DEFAULT_MODEL,
           // #141: the adapter that ran; the session adds the person.
           // #198: a guest's run is credited to the guest (and the adapter that ran), never the host.

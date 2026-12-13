@@ -1,8 +1,22 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkAgentAllowed, DEFAULT_BASELINE, DEFAULT_TASKS, EvalUsageError, loadTaskSet, parseEvalArgs, promptFor, runEval, type EvalCore } from "./run.js";
+import {
+  baselineFor,
+  checkAgentAllowed,
+  DEFAULT_BASELINE,
+  DEFAULT_TASKS,
+  domSnapshotName,
+  EvalUsageError,
+  loadTaskSet,
+  parseEvalArgs,
+  PLATFORM_BASELINE,
+  PLATFORM_TASKS,
+  promptFor,
+  runEval,
+  type EvalCore,
+} from "./run.js";
 import type { EvalReport } from "./score.js";
 
 let dir: string;
@@ -27,6 +41,21 @@ describe("parseEvalArgs", () => {
   it("reads every option", () => {
     const o = parseEvalArgs(["--agent", "claude", "--model=opus", "--only", "a, b", "--out", "r", "--no-baseline"], "/w");
     expect(o).toMatchObject({ agent: "claude", model: "opus", only: ["a", "b"], out: "/w/r", baseline: null });
+  });
+  it("compares each task set with its own committed baseline, and another set with none", () => {
+    expect(baselineFor(DEFAULT_TASKS)).toBe(DEFAULT_BASELINE);
+    expect(baselineFor(PLATFORM_TASKS)).toBe(PLATFORM_BASELINE);
+    expect(baselineFor("/w/mine.json")).toBeNull();
+    expect(parseEvalArgs(["--tasks", PLATFORM_TASKS], "/w").baseline).toBe(PLATFORM_BASELINE);
+    expect(parseEvalArgs(["--tasks", "mine.json"], "/w").baseline).toBeNull();
+    expect(parseEvalArgs(["--tasks", "mine.json", "--baseline", "b.json"], "/w").baseline).toBe("/w/b.json");
+    // The flag order doesn't matter: --baseline given before --tasks still wins.
+    expect(parseEvalArgs(["--baseline", "b.json", "--tasks", PLATFORM_TASKS], "/w").baseline).toBe("/w/b.json");
+  });
+  it("never writes one task set's run over another set's baseline", () => {
+    expect(() => parseEvalArgs(["--tasks", "mine.json", "--update-baseline"], "/w")).toThrow(/has no committed baseline/);
+    expect(() => parseEvalArgs(["--update-baseline", "--no-baseline"], "/w")).toThrow(/drop --no-baseline/);
+    expect(parseEvalArgs(["--tasks", PLATFORM_TASKS, "--update-baseline"], "/w").baseline).toBe(PLATFORM_BASELINE);
   });
   it("refuses an unknown agent, a bad fake mode, and a fake mode on a real agent", () => {
     expect(() => parseEvalArgs(["--agent", "gpt"], "/w")).toThrow(EvalUsageError);
@@ -58,6 +87,17 @@ describe("the committed task set", () => {
         .sort(),
     );
     expect(baseline.summary.agent).toBe("fake");
+  });
+});
+
+describe("the platform's task set (#1528)", () => {
+  it("has a committed fake-agent baseline for every task that runs without fetched apps", () => {
+    const baseline = JSON.parse(readFileSync(PLATFORM_BASELINE, "utf8")) as EvalReport;
+    const set = loadTaskSet(PLATFORM_TASKS, {});
+    expect(set.tasks.length).toBeGreaterThan(0);
+    expect(baseline.tasks.map((t) => t.id).sort()).toEqual(set.tasks.map((t) => t.id).sort());
+    expect(baseline.summary.agent).toBe("fake");
+    expect(baseline.tasks.every((t) => t.durationMs === 0)).toBe(true);
   });
 });
 
@@ -234,6 +274,48 @@ describe("the platform's task set (scripts/eval/tasks.json, #1528)", () => {
     expect(set.skipped).toEqual([]);
     expect(set.apps.get("far")).toBe(join(dir, "apps", "far-rw"));
     expect(set.tasks.map((t) => t.id)).toContain("far-copy");
+  });
+  it("renders each route a dom check names into dom/<route>.html after the run, and says why one is missing", async () => {
+    const file = writePlatformSet();
+    const cfg = JSON.parse(readFileSync(file, "utf8"));
+    cfg.tasks[0].expect.checks = [
+      { id: "home", type: "dom", route: "/", selector: "b" },
+      { id: "deep", type: "dom", route: "/a/b", selector: "b" },
+      { id: "again", type: "dom", route: "/", selector: "i" },
+      { id: "src", type: "source", files: ["src/A.tsx"], pattern: "red" },
+    ];
+    cfg.tasks[1].expect.checks = [{ id: "none", type: "dom", route: "/none", selector: "b" }];
+    writeFileSync(file, JSON.stringify(cfg));
+    expect(loadTaskSet(file, {}).tasks.map((t) => t.domRoutes)).toEqual([["/", "/a/b"], ["/none"], undefined]);
+    const core: EvalCore = {
+      getAgent: (name) => ({ name }),
+      openRunContext: () => ({ openRun: { screens: [] }, anchor: "src/A.tsx:1" }),
+      runEdit: () => ({ result: Promise.resolve(onTarget) }),
+    };
+    const rendered: Array<{ copy: boolean; appDir: string; routes: readonly string[] }> = [];
+    const renderDom = async (copy: string, appDir: string, routes: readonly string[]) => {
+      rendered.push({ copy: existsSync(join(copy, "src", "A.tsx")) && copy !== appDir, appDir, routes });
+      if (routes.includes("/none")) throw new Error("not a Vite app");
+      return Object.fromEntries(routes.map((r) => [r, `<main><b>${r}</b></main>`]));
+    };
+    const r = io();
+    const out = join(dir, "out");
+    expect(await runEval(["--tasks", file, "--out", out, "--no-baseline"], r.io, dir, { core, env: {}, renderDom })).toBe(0);
+    expect(rendered).toEqual([
+      { copy: true, appDir: join(dir, "app"), routes: ["/", "/a/b"] },
+      { copy: true, appDir: join(dir, "app"), routes: ["/none"] },
+    ]);
+    expect(readFileSync(join(out, "runs", "tiny-style", "dom", "index.html"), "utf8")).toBe("<main><b>/</b></main>");
+    expect(readFileSync(join(out, "runs", "tiny-style", "dom", "a__b.html"), "utf8")).toBe("<main><b>/a/b</b></main>");
+    expect(existsSync(join(out, "runs", "tiny-none", "dom"))).toBe(false);
+    expect(existsSync(join(out, "runs", "tiny-none", "result.json"))).toBe(true);
+    expect(r.err.join("")).toMatch(/tiny-none: no DOM snapshot of \/none: not a Vite app/);
+    rendered.length = 0;
+    expect(await runEval(["--tasks", file, "--out", join(dir, "out2"), "--no-baseline", "--no-dom"], io().io, dir, { core, env: {}, renderDom })).toBe(0);
+    expect(rendered).toEqual([]);
+  });
+  it("names a route's snapshot the way check.mjs reads it", () => {
+    expect(["/", "/invoices", "/billing/new", "/a b/"].map(domSnapshotName)).toEqual(["index.html", "invoices.html", "billing__new.html", "a__b.html"]);
   });
   it("runs nothing-selected tasks as open runs, scores should-refuse, and writes checkPass skipped", async () => {
     const file = writePlatformSet();

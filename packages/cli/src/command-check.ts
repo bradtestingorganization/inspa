@@ -438,7 +438,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
 
 /**
  * The checked writes whose handlers read an empty (or whitespace-only) body as `{}` (http.ts `readJsonBody` with
- * `empty: {}`: routes/settings.ts, routes/controls.ts, routes/workspace.ts, routes/tickets.ts, routes/presence.ts;
+ * `empty: {}`: command-routes.ts's project writes, routes/tickets.ts, routes/presence.ts;
  * session-state.ts `readJson` for the session writes). The check judges their
  * empty body as `{}`, so an empty `PUT /api/workspace` is refused like any body without `screens`. A command whose
  * handler starts or stops reading an empty body as `{}` joins or leaves this list in the same change.

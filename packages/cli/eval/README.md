@@ -27,7 +27,12 @@ exit code is 1 when a task that passed in the baseline fails now.
 the file, `off-token` ignores the check's findings so off-token values land marked, `bad` does both.
 
 The baseline is the fake agent's run (timings zeroed). After a change that is meant to move it, rerun with
-`--update-baseline` and commit `baseline.json`, so the change shows as a diff in the pull request.
+`--update-baseline`, run `npm run format` (Biome lays the JSON out) and commit `baseline.json`, so the change shows
+as a diff in the pull request.
+
+Each task set has its own committed baseline: the gate 11 set compares with `baseline.json`, the platform's set
+(`--tasks scripts/eval/tasks.json`) with `baseline-platform.json`. Another task set has none: pass
+`--baseline <file>` to compare or to write one (`--update-baseline` never writes one set's run over another's).
 
 ## With a real agent (the founder's run for #613)
 
@@ -73,5 +78,15 @@ INSPA_EVAL_APPS=~/inspa-eval-apps node packages/cli/bin/inspa.js eval --tasks sc
 node scripts/eval/check.mjs eval-claude/runs
 ```
 
-Not yet written: `dom/<route>.html` snapshots for the tasks with DOM checks (check.mjs reports those checks as
-missing a snapshot).
+`baseline-platform.json` is the fake agent on the tasks that run without fetched apps (Ledgerly's 16): 11 pass. The
+fake agent can't refuse, write copy or add a screen, so the should-refuse, new-screen and one nothing-selected task
+fail there by design; what matters is that a change shows as a diff.
+
+#### DOM snapshots
+
+For a task with `dom` checks, after the run its copy of the app is served by Vite and each route a check names is
+rendered in headless Chromium into `<runs>/<task id>/dom/<route>.html` (`/` is `index.html`, `/billing/new` is
+`billing__new.html`), the snapshot check.mjs's `dom` checks read. It needs the app's own install (Vite is found from
+the app folder up: the repo's for Ledgerly, the app's `node_modules` for a fetched one) and Playwright's Chromium
+(`npx playwright install chromium` once). An app with no `vite.config` (Astro) gets no snapshot, and the run says why
+on stderr for each task; check.mjs then fails those checks as "no DOM snapshot". `--no-dom` skips rendering.
