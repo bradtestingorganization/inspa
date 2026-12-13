@@ -18,7 +18,8 @@ export { describeMentions } from "@inspa/agents";
 import { resolveSource } from "./source-resolve.js";
 import { FileCache, fileStamp } from "./file-cache.js";
 import { isTailwindV4Css, parseTailwindTheme, stripTailwindTheme } from "./tailwind-tokens.js";
-import { parseCssTokenPlaces, resolveTokenPlaces, type ThemedToken, type TokenPlaces } from "./token-themes.js";
+import { isResolverFile, readResolverLayout, type ResolverLayout } from "./token-resolver.js";
+import { BASE_MODE, parseCssTokenPlaces, resolveTokenPlaces, type ThemedToken, type TokenPlaces } from "./token-themes.js";
 
 /** Optional `inspa.config.json` at the project root. */
 export interface InspaConfig {
@@ -89,6 +90,8 @@ export interface TokenSet {
   files: string[];
   /** `file` is always set here (relative to root, POSIX). */
   tokens: Array<DesignToken & { file: string }>;
+  /** TK-7 (#1695): the DTCG resolvers found, and the mode of each token file they list. */
+  resolver?: ResolverLayout;
 }
 
 export interface DesignSystemComponent {
@@ -493,12 +496,18 @@ export function discoverTokens(root: string, config: InspaConfig = {}): TokenSet
   // Tailwind v4 stylesheets (#749): only their @theme tokens are read.
   let tailwind = new Set<string>();
   let nextGlobals = new Set<string>();
+  // TK-7 (#1695): token files a DTCG resolver lists, each read as its mode.
+  let layout: ResolverLayout | null = null;
+  let resolverFiles: string[] = [];
   if (config.tokens) {
     files = config.tokens.map((f) => resolveInsideRoot(root, f));
   } else {
     const all = walk(root);
+    resolverFiles = all.filter((f) => isResolverFile(path.basename(f)));
+    layout = resolverFiles.length ? readResolverLayout(root, resolverFiles.map((f) => toPosix(path.relative(root, f)))) : null;
+    const listed = (layout?.files ?? []).map((f) => path.join(root, f.file)).filter((f) => existsSync(f));
     const css = all.filter((f) => isCssTokenFile(path.basename(f)));
-    const json = all.filter((f) => path.basename(f) === "tokens.json");
+    const json = [...listed, ...all.filter((f) => path.basename(f) === "tokens.json" && !listed.includes(f))];
     const explicit = new Set([...css, ...json]);
     // Tailwind detection is cached per file by mtime + size too (#961).
     const detect = tailwindDetectCache(root);
@@ -527,7 +536,7 @@ export function discoverTokens(root: string, config: InspaConfig = {}): TokenSet
   // Per name, in first-seen order: the raw places across files, and the file of its first base value.
   const cache = tokenCache(root);
   // The merged set is reused while every file keeps its mtime + size (#961); callers get copies.
-  const stamps = files.map((f) => fileStamp(f));
+  const stamps = [...files, ...resolverFiles].map((f) => fileStamp(f));
   const signature = stamps.every(Boolean) ? JSON.stringify([files, [...tailwind], stamps]) : undefined;
   const memo = tokenResults.get(path.resolve(root));
   if (signature && memo?.signature === signature) return copyTokenSet(memo.set);
@@ -543,10 +552,13 @@ export function discoverTokens(root: string, config: InspaConfig = {}): TokenSet
     // A Tailwind stylesheet with no @theme tokens, or a globals.css with no custom properties, is not a token file.
     if ((isTw || isGlobals) && parsed.length === 0) continue;
     used.push(rel);
+    // A resolver context file's values are that context's mode (TK-7).
+    const fileMode = layout?.files.find((f) => f.file === rel)?.mode;
+    const places = fileMode && fileMode !== BASE_MODE ? parsed.map((t) => ({ ...t, base: undefined, themes: { [fileMode]: t.base ?? t.fallback } })) : parsed;
     // The first file with a base value wins the base (and is the token's `file`);
     // themes merge, the first file to set a theme winning it, so a separate
     // `dark.tokens.css` adds the dark values instead of being dropped.
-    for (const t of parsed) {
+    for (const t of places) {
       const cur = merged.get(t.name);
       if (!cur) {
         merged.set(t.name, { places: { ...t, themes: { ...t.themes } }, file: rel, hasBase: t.base !== undefined });
@@ -563,7 +575,7 @@ export function discoverTokens(root: string, config: InspaConfig = {}): TokenSet
   cache.prune(new Set(files.filter((f) => !tailwind.has(f))));
   tailwindCache(root).prune(tailwind);
   const tokens: TokenSet["tokens"] = [...merged.values()].map(({ places, file }) => ({ ...resolveTokenPlaces(places), file }));
-  const set = { files: used, tokens };
+  const set: TokenSet = layout ? { files: used, tokens, resolver: layout } : { files: used, tokens };
   if (signature) tokenResults.set(path.resolve(root), { signature, set });
   return copyTokenSet(set);
 }
@@ -574,6 +586,7 @@ const tokenResults = new Map<string, { signature: string; set: TokenSet }>();
 const copyTokenSet = (set: TokenSet): TokenSet => ({
   files: [...set.files],
   tokens: set.tokens.map((t) => (t.themes ? { ...t, themes: { ...t.themes } } : { ...t })),
+  ...(set.resolver ? { resolver: set.resolver } : {}),
 });
 
 function parseTokenFile(abs: string, rel: string, tailwind = false, nextGlobals = false): TokenPlaces[] {

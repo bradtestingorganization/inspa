@@ -20,9 +20,11 @@ import { parseNewToken, TokenWriteError } from "../tokens-write.js";
 import { assertInDesignerScope } from "../designer-scope.js";
 import { BASE_MODE, scanCssTokenDeclarations, type TokenBlock, type TokenDeclaration } from "../token-themes.js";
 import { JsonTokenError, scanJsonTokens, setJsonTokenValue } from "./token-json.js";
+import { resolverWritePlan, writeResolverToken } from "./token-resolver-write.js";
 import { generatedRefusal, tokenSourcePlan, writeTokenToSource } from "./token-source.js";
 
-export type TokenValueReason = "invalid" | "not-found" | "not-css" | "no-mode" | "generated";
+/** `read-only`: a token only a multi-modifier DTCG resolver (brand × theme) defines (TK-7, #1695). */
+export type TokenValueReason = "invalid" | "not-found" | "not-css" | "no-mode" | "generated" | "read-only";
 
 export class TokenValueError extends Error {
   constructor(
@@ -408,6 +410,9 @@ async function setTokenModeValue(root: string, edit: TokenValueEdit & { mode: st
  * {@link setTokenModeValueInCss}.
  */
 export async function setTokenValue(root: string, edit: TokenValueEdit): Promise<TokenValueResult> {
+  // TK-7 (#1695): a token a DTCG resolver's files define is edited in the file of that mode's context.
+  const resolved = resolverWritePlan(root, edit);
+  if (resolved) return writeResolverToken(root, resolved, edit);
   // TK-4 (#1693): a token declared in generated CSS is edited in its JSON source (and the built file spliced to match).
   const plan = tokenSourcePlan(root, edit.name);
   if (plan?.kind === "refuse") throw new TokenValueError(generatedRefusal(edit.name, plan), "generated");

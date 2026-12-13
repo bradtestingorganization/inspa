@@ -18,6 +18,7 @@ import { writeFileAtomic } from "../atomic-write.js";
 import { discoverTokens, loadConfig, type InspaConfig } from "../context.js";
 import { assertInDesignerScope } from "../designer-scope.js";
 import { generatedNotice, generatedReason, headerSources, tokenRoles } from "../token-generated.js";
+import { resolverFileOf, type ResolverLayout } from "../token-resolver.js";
 import { BASE_MODE, scanCssTokenDeclarations } from "../token-themes.js";
 import { scanJsonTokens, setJsonTokenValue } from "./token-json.js";
 import { setTokenModeValueInCss, TokenValueError } from "./token-value.js";
@@ -33,7 +34,7 @@ export type TokenSourcePlan =
  * Finds the JSON source of tokens declared in generated files, for one discovery: JSON scans are
  * cached for the life of the finder, so the model can ask once per token cheaply.
  */
-export function tokenSourceFinder(root: string, config: InspaConfig, files: readonly string[]) {
+export function tokenSourceFinder(root: string, config: InspaConfig, files: readonly string[], resolver?: ResolverLayout) {
   const names = new Map<string, Set<string> | null>();
   const namesIn = (rel: string): Set<string> | null => {
     if (!names.has(rel)) {
@@ -46,7 +47,8 @@ export function tokenSourceFinder(root: string, config: InspaConfig, files: read
     return names.get(rel)!;
   };
   const roles = tokenRoles(config);
-  const json = files.filter((f) => f.endsWith(".json"));
+  // A file a DTCG resolver lists holds one mode's values: edits to it go through the resolver (TK-7, ../token-resolver.ts).
+  const json = files.filter((f) => f.endsWith(".json") && !resolverFileOf(resolver, f));
   /** The JSON source of `name` for the generated file `rel` (contents `text`), or null. */
   return (name: string, rel: string, text: string): string | null => {
     const cands = [...headerSources(root, rel, text), ...roles.source.filter((f) => f.endsWith(".json")), ...json];
@@ -62,9 +64,12 @@ export function tokenSourceFinder(root: string, config: InspaConfig, files: read
 export function tokenSourcePlan(root: string, name: string): TokenSourcePlan | null {
   let config: InspaConfig;
   let files: string[];
+  let resolver: ResolverLayout | undefined;
   try {
     config = loadConfig(root);
-    files = discoverTokens(root, config).files;
+    const set = discoverTokens(root, config);
+    files = set.files;
+    resolver = set.resolver;
   } catch {
     return null;
   }
@@ -83,7 +88,7 @@ export function tokenSourcePlan(root: string, name: string): TokenSourcePlan | n
     else handWritten = true;
   }
   if (!generated.length) return null;
-  const find = tokenSourceFinder(root, config, files);
+  const find = tokenSourceFinder(root, config, files, resolver);
   for (const g of generated) {
     const source = find(name, g.file, g.text);
     if (source) return { kind: "source", source, generated: generated.map((x) => x.file) };

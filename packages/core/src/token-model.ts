@@ -16,6 +16,7 @@ import { tokenSourceFinder } from "./edit/token-source.js";
 import { generatedReason } from "./token-generated.js";
 import { isTailwindV4Css } from "./tailwind-tokens.js";
 import { refsInText, tokenSourceFiles } from "./token-refs.js";
+import { resolverFileOf, resolverTarget } from "./token-resolver.js";
 import { BASE_MODE, scanCssTokenDeclarations } from "./token-themes.js";
 
 export type TokenFormat = "tailwind" | "css" | "json";
@@ -84,7 +85,26 @@ function formatOf(file: string, text: string): TokenFormat {
 export function readTokenModel(root: string, opts: { usages?: boolean } = {}): TokenModelEntry[] {
   const config = loadConfig(root);
   const set = discoverTokens(root, config);
-  const sourceOf = tokenSourceFinder(root, config, set.files);
+  const sourceOf = tokenSourceFinder(root, config, set.files, set.resolver);
+  // A generated file built from a resolver: its source for a token is the resolver file an edit in that mode writes (TK-7).
+  const resolverSourceOf = (name: string, modes: readonly string[]): string | null => {
+    if (!set.resolver) return null;
+    const t = resolverTarget(set.resolver, modes[0] ?? BASE_MODE, (f) => jsonNames(f).has(name));
+    return t && "file" in t ? t.file : null;
+  };
+  const jsonNameCache = new Map<string, Set<string>>();
+  const jsonNames = (rel: string): Set<string> => {
+    let n = jsonNameCache.get(rel);
+    if (!n) {
+      try {
+        n = new Set(scanJsonTokens(readFileSync(path.join(root, rel), "utf8")).declarations.map((d) => d.name));
+      } catch {
+        n = new Set();
+      }
+      jsonNameCache.set(rel, n);
+    }
+    return n;
+  };
   const defs = new Map<string, TokenDefinition[]>();
   const formats = new Map<string, TokenFormat>();
   const names = new Set(set.tokens.map((t) => t.name));
@@ -104,10 +124,13 @@ export function readTokenModel(root: string, opts: { usages?: boolean } = {}): T
       } catch {
         continue;
       }
+      // TK-7 (#1695): a file a resolver lists holds the values of its context's mode.
+      const rf = resolverFileOf(set.resolver, file);
       for (const d of scanned.declarations) {
         if (!names.has(d.name)) continue;
         const list = defs.get(d.name) ?? [];
-        list.push({ file, line: d.line, mode: d.mode, value: d.value, format, editable: true });
+        const mode = rf && d.mode === BASE_MODE ? rf.mode : d.mode;
+        list.push({ file, line: d.line, mode, value: d.value, format, editable: rf?.readOnly ? { reason: rf.readOnly } : true });
         defs.set(d.name, list);
       }
       continue;
@@ -117,7 +140,7 @@ export function readTokenModel(root: string, opts: { usages?: boolean } = {}): T
     for (const d of scanCssTokenDeclarations(text).declarations) {
       if (!names.has(d.name) || d.modes.length === 0) continue;
       const list = defs.get(d.name) ?? [];
-      const source = generated ? sourceOf(d.name, file, text) : null;
+      const source = generated ? (sourceOf(d.name, file, text) ?? resolverSourceOf(d.name, d.modes)) : null;
       const edit: Pick<TokenDefinition, "generatedFrom" | "editable"> = !generated
         ? { editable: true }
         : source
