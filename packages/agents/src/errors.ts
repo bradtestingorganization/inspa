@@ -27,7 +27,9 @@ export const CODEX_INSTALL_HINT = "The Codex CLI isn't installed on this compute
 const HINTS: Record<AgentProvider, Record<Exclude<AgentErrorKind, "other">, string>> = {
   claude: {
     "not-installed": CLAUDE_INSTALL_HINT,
-    auth: "Sign in to Claude Code: run `claude` and type /login (or set ANTHROPIC_API_KEY), then try again.",
+    // #1806 (ON-3, ON-7): the app's Sign in to Claude runs Claude Code's own login (POST /api/agents/claude/sign-in),
+    // so the fix names that button, never a terminal command.
+    auth: "Sign in to Claude Code: choose Sign in to Claude and finish in your browser, then try again.",
     "rate-limited": "Claude's rate or usage limit is reached; wait a few minutes (or check your plan), then try again.",
     "model-unavailable": "That Claude model isn't available to you; pick another model (or the default) in Settings.",
   },

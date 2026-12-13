@@ -446,7 +446,9 @@ describe("claudeSignInStatus / checkSignIn (#184)", () => {
   it("is a warning with the exact fix when not signed in, and skipped for the fake agent", () => {
     const r = checkSignIn(signIn({ HOME: home }));
     expect(r).toMatchObject({ id: "signin", ok: false, severity: "warning", fix: SIGN_IN_FIX });
-    expect(r.fix).toContain("`claude`");
+    // #1806 (ON-7): the in-app Sign in to Claude, not a terminal command.
+    expect(r.fix).toContain("Sign in to Claude");
+    expect(r.fix).not.toContain("`claude`");
     expect(checkSignIn(signIn({ HOME: home, INSPA_AGENT: "fake" }))).toMatchObject({ ok: true });
     expect(hasHardFailure([r])).toBe(false);
   });

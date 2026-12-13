@@ -119,6 +119,46 @@ export const agentSignInCommand = defineCommand({
 });
 
 /**
+ * Where the agent's own login is (#1806, PM-Specs-ON › ON-3, ON-7): `running` while `setup.agentSignIn` waits on it
+ * (with the sign-in page the agent printed, when it printed one), then `signed-in` or `failed` with one line, until
+ * the next sign-in. `idle` when none ran for this agent since the daemon started. The editor shows a waiting state
+ * from this (or the `agent.signin` events) and offers Cancel (`setup.agentSignIn.cancel`).
+ */
+export const AgentSignInStatusSchema = z.object({
+  state: z.enum(["idle", "running", "signed-in", "failed"]),
+  /** One line for the designer (`signed-in`, `failed`). */
+  message: z.string().max(2000).optional(),
+  /** The sign-in page the agent printed, when it printed one (`running`). */
+  url: z.string().url().max(2000).optional(),
+});
+export type AgentSignInStatus = z.infer<typeof AgentSignInStatusSchema>;
+
+export const agentSignInStatusCommand = defineCommand({
+  name: "setup.agentSignIn.status",
+  group: "setup",
+  method: "GET",
+  path: "/api/agents/:agent/sign-in",
+  summary: "Whether the agent's own login is running, signed in or failed (and the sign-in page it printed).",
+  request: NoRequestSchema,
+  response: AgentSignInStatusSchema,
+});
+
+/**
+ * Cancel (#1806): stop the agent's login that is running; the pending `setup.agentSignIn` then replies (signed out,
+ * unless the agent finished first) and an `agent.signin` `failed` event says "Sign-in cancelled.". `cancelled` is false
+ * when no login was running for this agent. Nothing the agent wrote is touched.
+ */
+export const agentSignInCancelCommand = defineCommand({
+  name: "setup.agentSignIn.cancel",
+  group: "setup",
+  method: "POST",
+  path: "/api/agents/:agent/sign-in/cancel",
+  summary: "Stop the agent's own login that is running.",
+  request: NoRequestSchema,
+  response: z.object({ cancelled: z.boolean() }),
+});
+
+/**
  * The clone's own dev server while the app is a deployed preview (#851, cli `attach/local-frame.ts`): started on
  * request only, when `setup.config`'s `frameUpdates.via` is `local`. 409 otherwise (no preview, or the clone can't run
  * one); 502 with the reason when it fails to start.
@@ -169,6 +209,8 @@ export const setupCommands = [
   configCommand,
   setupCommand,
   agentSignInCommand,
+  agentSignInStatusCommand,
+  agentSignInCancelCommand,
   getAgentCommand,
   cancelGetAgentCommand,
   localFrameStartCommand,

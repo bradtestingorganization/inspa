@@ -53,7 +53,9 @@ describe("classifyAgentError (#1222)", () => {
   });
 
   it("gives each provider its own fix", () => {
-    expect(classifyAgentError("claude", "Please run /login").hint).toMatch(/\/login/);
+    // #1806 (ON-7): Claude's sign-in fix names the app's Sign in to Claude, never a terminal command.
+    expect(classifyAgentError("claude", "401 Unauthorized").hint).toMatch(/Sign in to Claude/);
+    expect(classifyAgentError("claude", "401 Unauthorized").hint).not.toMatch(/run `claude`|\/login|terminal/);
     expect(classifyAgentError("openai", "401 Unauthorized").hint).toMatch(/codex login/);
     expect(classifyAgentError("cursor", "401 Unauthorized").hint).toMatch(/cursor-agent login/);
     expect(classifyAgentError("cursor", "not installed").hint).toMatch(/cursor\.com\/install/);

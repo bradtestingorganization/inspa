@@ -36,8 +36,10 @@ describe("startSetup (#184)", () => {
     let out = "";
     const s = startSetup({ deps: { env: {}, ...noFiles }, browser: false, out: (t) => (out += t) });
     expect(out).toBe("");
-    expect(SIGN_IN_LINE).toContain("`claude`");
-    expect(s.info()).toMatchObject({ agent: "claude", signIn: { signedIn: false, fix: expect.stringContaining("claude") } });
+    // #1806 (ON-7): the fix names the app's Sign in to Claude, not a terminal command.
+    expect(SIGN_IN_LINE).toContain("Sign in to Claude");
+    expect(SIGN_IN_LINE).not.toContain("`claude`");
+    expect(s.info()).toMatchObject({ agent: "claude", signIn: { signedIn: false, fix: expect.stringContaining("Sign in to Claude") } });
   });
 
   it("reads sign-in again on every request: signing in after startup shows without a restart (#1453)", () => {

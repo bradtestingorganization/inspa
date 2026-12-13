@@ -8,12 +8,13 @@
  *    so it can't show in a process list; anything the agent prints is scrubbed of it before it reaches an event or a
  *    reply. Claude Code has no command that stores a key it is given, so for it a key is refused (400) with the fix.
  *  - the fake agent's "login" is the stub tests use: it clears the fake's signed-out fail file (setup.ts `signInInfo`).
- * Progress goes out as `agent.signin` events (`@inspa/protocol`); one login at a time.
+ * Progress goes out as `agent.signin` events (`@inspa/protocol`); one login at a time. Where it is (running, signed in,
+ * failed) can be read back (`status`), and a running login can be stopped (`cancel`, #1806: the editor's Cancel).
  */
 import { spawn as nodeSpawn } from "node:child_process";
 import { rmSync } from "node:fs";
 import { selectedAgent } from "@inspa/core";
-import type { AgentSignInEvent, AgentSignInResult } from "@inspa/protocol";
+import type { AgentSignInEvent, AgentSignInResult, AgentSignInStatus } from "@inspa/protocol";
 
 /** Why a sign-in was refused before anything ran: the HTTP status and one line. */
 export class SignInRefused extends Error {
@@ -68,12 +69,17 @@ export function loginCommand(
   throw new SignInRefused(409, `${agent} has no sign-in inspa can run.`);
 }
 
-/** Spawn the login with no shell; stdout and stderr line by line; stdin closed after the key (if any). */
-export const spawnLogin: LoginRunner = (cmd, onLine, signal) =>
+/** Spawn the login with no shell (in `env`, default the process's); stdout and stderr line by line; stdin closed after the key (if any). */
+export const spawnLogin = (...[cmd, onLine, signal, env]: [...Parameters<LoginRunner>, env?: NodeJS.ProcessEnv]): ReturnType<LoginRunner> =>
   new Promise((resolve) => {
     let child;
     try {
-      child = nodeSpawn(cmd.bin, cmd.args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, ...(signal ? { signal } : {}) });
+      child = nodeSpawn(cmd.bin, cmd.args, {
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+        ...(env ? { env } : {}),
+        ...(signal ? { signal } : {}),
+      });
     } catch (e) {
       onLine((e as Error).message);
       resolve({ code: null });
@@ -113,29 +119,59 @@ const URL_RE = /https:\/\/[^\s"'<>]+/;
 export interface AgentSignIn {
   /** Run the agent's login (or hand it the key) and resolve with the sign-in status afterwards. */
   signIn(agent: string, input: { apiKey?: string }): Promise<AgentSignInResult>;
+  /** Where `agent`'s last login is (#1806): running (with its sign-in page), signed in, failed, or idle. */
+  status(agent: string): AgentSignInStatus;
+  /** Stop `agent`'s running login (#1806); false when none was running. The pending `signIn` then resolves. */
+  cancel(agent: string): boolean;
 }
 
+/** What a cancelled login says, in its `failed` event and status. */
+export const SIGN_IN_CANCELLED = "Sign-in cancelled.";
+
 export function createAgentSignIn(opts: AgentSignInOptions): AgentSignIn {
-  const run = opts.run ?? spawnLogin;
+  // The login runs in the daemon's env (opts.env), so what the daemon was started with reaches the agent (#1806).
+  const run: LoginRunner = opts.run ?? ((cmd, onLine, signal) => spawnLogin(cmd, onLine, signal, opts.env));
   const timeoutMs = opts.timeoutMs ?? 10 * 60_000;
-  let busy = false;
+  /** The login that is running now, so `cancel` can stop it. */
+  let running: { agent: string; stop: AbortController } | undefined;
+  /** Each agent's last login, for `status`. */
+  const last = new Map<string, AgentSignInStatus>();
 
   const result = (): AgentSignInResult => {
     const s = opts.status();
     // An agent that needs no sign-in is signed in.
     return s ? { signedIn: s.signedIn, message: s.message, ...(s.fix ? { fix: s.fix } : {}) } : { signedIn: true, message: "Signed in." };
   };
+  const publish = (event: AgentSignInEvent) => {
+    const { agent, state, message, url } = event;
+    last.set(
+      agent,
+      state === "started" || state === "waiting"
+        ? { state: "running", ...(url ? { url } : {}) }
+        : { state, ...(message !== undefined ? { message } : {}) },
+    );
+    opts.publish(event);
+  };
 
   return {
+    status(agent) {
+      return last.get(agent) ?? { state: "idle" };
+    },
+    cancel(agent) {
+      if (!running || running.agent !== agent || running.stop.signal.aborted) return false;
+      running.stop.abort("cancel");
+      return true;
+    },
     async signIn(agent, input) {
       const selected = selectedAgent(opts.env);
       if (agent !== selected) throw new SignInRefused(409, `The agent in use is ${selected}, not ${agent}.`);
       const apiKey = input.apiKey?.trim() || undefined;
       const cmd = loginCommand(agent, apiKey, opts.env);
-      if (busy) throw new SignInRefused(409, "A sign-in is already running.");
-      busy = true;
-      opts.publish({ type: "agent.signin", agent, state: "started" });
-      let last = "";
+      if (running) throw new SignInRefused(409, "A sign-in is already running.");
+      const stop = new AbortController();
+      running = { agent, stop };
+      publish({ type: "agent.signin", agent, state: "started" });
+      let said = "";
       try {
         if ("fake" in cmd) {
           // The fake agent's own login (tests): clear its signed-out fail file.
@@ -143,42 +179,43 @@ export function createAgentSignIn(opts: AgentSignInOptions): AgentSignIn {
           if (file) rmSync(file, { force: true });
         } else {
           let waiting = false;
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          const stop = new AbortController();
+          let current: string | undefined;
+          const timer = setTimeout(() => stop.abort("timeout"), timeoutMs);
+          const stopped = new Promise<{ code: null; stopped: true }>((resolve) => {
+            stop.signal.addEventListener("abort", () => resolve({ code: null, stopped: true }), { once: true });
+          });
           const outcome = await Promise.race([
             run(
               cmd,
               (raw) => {
                 const line = scrub(raw, apiKey).trim();
-                if (!line) return;
-                last = line;
+                if (!line || stop.signal.aborted) return;
+                said = line;
                 const url = URL_RE.exec(line)?.[0];
-                if (!waiting || url) {
+                if (!waiting || (url && url !== current)) {
                   waiting = true;
-                  opts.publish({ type: "agent.signin", agent, state: "waiting", ...(url ? { url } : {}) });
+                  if (url) current = url;
+                  publish({ type: "agent.signin", agent, state: "waiting", ...(url ? { url } : {}) });
                 }
               },
               stop.signal,
             ),
-            new Promise<{ code: null; timedOut: true }>((resolve) => {
-              timer = setTimeout(() => resolve({ code: null, timedOut: true }), timeoutMs);
-            }),
+            stopped,
           ]);
           clearTimeout(timer);
-          if ("timedOut" in outcome) {
-            stop.abort();
-            last = "The sign-in took too long. Try again.";
-          } else if (outcome.code !== 0 && !last) last = `The sign-in ended with code ${String(outcome.code)}.`;
+          if ("stopped" in outcome) {
+            said = stop.signal.reason === "cancel" ? SIGN_IN_CANCELLED : "The sign-in took too long. Try again.";
+          } else if (outcome.code !== 0 && !said) said = `The sign-in ended with code ${String(outcome.code)}.`;
         }
         const after = result();
-        opts.publish(
+        publish(
           after.signedIn
             ? { type: "agent.signin", agent, state: "signed-in", message: after.message }
-            : { type: "agent.signin", agent, state: "failed", message: (last || after.message).slice(0, 2000) },
+            : { type: "agent.signin", agent, state: "failed", message: (said || after.message).slice(0, 2000) },
         );
         return after;
       } finally {
-        busy = false;
+        running = undefined;
       }
     },
   };

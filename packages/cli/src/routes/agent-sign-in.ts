@@ -3,9 +3,9 @@ import { BodyTooLargeError, readJsonBody } from "../http.js";
 import { SignInRefused } from "../agent-sign-in.js";
 import { reply, type RouteFactory } from "./types.js";
 
-/** Every route under it is `POST /api/agents/:agent/sign-in` (protocol `setup.agentSignIn`). */
+/** Every route under it is `/api/agents/:agent/sign-in` (protocol `setup.agentSignIn`, `.status`, `.cancel`). */
 const PREFIX = "/api/agents/";
-const PATH = /^\/api\/agents\/([a-z0-9_-]{1,40})\/sign-in$/;
+const PATH = /^\/api\/agents\/([a-z0-9_-]{1,40})\/sign-in(\/cancel)?$/;
 
 /**
  * `POST /api/agents/:agent/sign-in` (#1442, protocol `setup.agentSignIn`): run the agent's own login, or hand it the
@@ -15,9 +15,16 @@ const PATH = /^\/api\/agents\/([a-z0-9_-]{1,40})\/sign-in$/;
 export const createAgentSignInRoutes: RouteFactory = (ctx) => (req, res, path) => {
   if (!path.startsWith(PREFIX)) return false;
   const m = PATH.exec(path);
-  if (!m || req.method !== "POST" || !ctx.signIn) return false;
+  if (!m || !ctx.signIn) return false;
   const agent = m[1]!;
   const signIn = ctx.signIn;
+  // #1806: where the login is (`GET`), and Cancel (`POST …/cancel`) while it runs.
+  if (m[2]) {
+    if (req.method !== "POST") return reply(res, { error: "Use POST" }, 405);
+    return reply(res, { cancelled: signIn.cancel(agent) });
+  }
+  if (req.method === "GET") return reply(res, signIn.status(agent));
+  if (req.method !== "POST") return false;
   void (async () => {
     let body: unknown;
     try {

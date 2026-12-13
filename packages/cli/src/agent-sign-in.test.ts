@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentSignInEventSchema, type AgentSignInEvent } from "@inspa/protocol";
-import { createAgentSignIn, loginCommand, scrub, SignInRefused, type LoginRunner } from "./agent-sign-in.js";
+import { createAgentSignIn, loginCommand, scrub, SIGN_IN_CANCELLED, SignInRefused, type LoginRunner } from "./agent-sign-in.js";
 import { createAgentSignInRoutes } from "./routes/agent-sign-in.js";
 import { signInInfo } from "./setup.js";
+import { STUB_CLAUDE_BIN, stubClaudeEnv } from "../test/fixtures/stub-claude/index.js";
 
 /** A key shaped like a real one, built at run time (never a literal in the repo). */
 const makeKey = () => ["sk", "test", randomBytes(12).toString("hex")].join("-");
@@ -205,5 +206,111 @@ describe("POST /api/agents/:agent/sign-in with an API key (#1442)", () => {
       out.mockRestore();
       err.mockRestore();
     }
+  });
+});
+
+describe("the login's status and Cancel (#1806)", () => {
+  /** A login that prints its page and then waits until it is stopped, as a person who hasn't signed in yet. */
+  const waitingRun: LoginRunner = (_cmd, onLine, signal) =>
+    new Promise((resolve) => {
+      onLine("Opening https://example.test/oauth/authorize in your browser…");
+      signal?.addEventListener("abort", () => resolve({ code: null }));
+    });
+
+  it("reads running with the sign-in page, then Cancel stops it and says so", async () => {
+    const env = { INSPA_AGENT: "claude", HOME: home };
+    const events: AgentSignInEvent[] = [];
+    const signIn = createAgentSignIn({ env, status: setupFor(env), run: waitingRun, publish: (e) => events.push(e) });
+    expect(signIn.status("claude")).toEqual({ state: "idle" });
+    expect(signIn.cancel("claude")).toBe(false);
+    const pending = signIn.signIn("claude", {});
+    await vi.waitFor(() => expect(signIn.status("claude")).toEqual({ state: "running", url: "https://example.test/oauth/authorize" }));
+    // A second sign-in while one runs is refused; Cancel for another agent does nothing.
+    await expect(signIn.signIn("claude", {})).rejects.toMatchObject({ status: 409 });
+    expect(signIn.cancel("openai")).toBe(false);
+    expect(signIn.cancel("claude")).toBe(true);
+    expect(await pending).toMatchObject({ signedIn: false });
+    expect(signIn.status("claude")).toEqual({ state: "failed", message: SIGN_IN_CANCELLED });
+    expect(events.at(-1)).toEqual({ type: "agent.signin", agent: "claude", state: "failed", message: SIGN_IN_CANCELLED });
+    expect(signIn.cancel("claude")).toBe(false);
+  });
+
+  it("the stub claude (a real process, never the real agent): signed out, its own login, then signed in", async () => {
+    const config = join(home, "claude-config");
+    const env = { ...process.env, ...stubClaudeEnv(config) };
+    const status = () => signInInfo({ env, readFile, platform: "linux", homeDir: home });
+    expect(status()).toMatchObject({ signedIn: false });
+    // The fix the app shows names the button, not a terminal command (ON-7).
+    expect(status()?.fix).not.toMatch(/run `claude`|\/login|terminal/);
+    expect(loginCommand("claude", undefined, env)).toEqual({ bin: STUB_CLAUDE_BIN, args: ["auth", "login"] });
+    const events: AgentSignInEvent[] = [];
+    const signIn = createAgentSignIn({ env, status, publish: (e) => events.push(AgentSignInEventSchema.parse(e)) });
+    expect(await signIn.signIn("claude", {})).toMatchObject({ signedIn: true });
+    expect(events.map((e) => e.state)).toEqual(["started", "waiting", "signed-in"]);
+    expect(events[1]?.url).toBe("https://claude.example.test/oauth/authorize?client=stub");
+    expect(signIn.status("claude")).toMatchObject({ state: "signed-in" });
+    // Its own credentials file, in the test's folder only.
+    expect(readFileSync(join(config, ".credentials.json"), "utf8")).toContain("accessToken");
+  });
+
+  it("the stub claude's login that fails, and one cancelled while it waits (the process is stopped)", async () => {
+    const config = join(home, "claude-config");
+    const failing = { ...process.env, ...stubClaudeEnv(config, { fail: true }) };
+    const status = () => signInInfo({ env: failing, readFile, platform: "linux", homeDir: home });
+    const a = createAgentSignIn({ env: failing, status, publish: () => {} });
+    expect(await a.signIn("claude", {})).toMatchObject({ signedIn: false });
+    expect(a.status("claude")).toEqual({ state: "failed", message: "Login failed." });
+
+    const slow = { ...process.env, ...stubClaudeEnv(config, { delayMs: 30_000 }) };
+    const b = createAgentSignIn({ env: slow, status, publish: () => {} });
+    const started = Date.now();
+    const pending = b.signIn("claude", {});
+    await vi.waitFor(() => expect(b.status("claude")).toMatchObject({ state: "running", url: expect.any(String) }), { timeout: 5_000 });
+    expect(b.cancel("claude")).toBe(true);
+    expect(await pending).toMatchObject({ signedIn: false });
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(b.status("claude")).toEqual({ state: "failed", message: SIGN_IN_CANCELLED });
+    expect(status()?.signedIn).toBe(false);
+  });
+});
+
+describe("GET /api/agents/:agent/sign-in and POST …/cancel (#1806)", () => {
+  let server: Server | undefined;
+  afterEach(async () => {
+    await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
+    server = undefined;
+  });
+
+  it("reads where the login is and cancels it over HTTP", async () => {
+    const env = { INSPA_AGENT: "claude", HOME: home };
+    const signIn = createAgentSignIn({
+      env,
+      status: setupFor(env),
+      run: (_cmd, onLine, signal) =>
+        new Promise((resolve) => {
+          onLine("Opening https://example.test/oauth in your browser…");
+          signal?.addEventListener("abort", () => resolve({ code: null }));
+        }),
+      publish: () => {},
+    });
+    const route = createAgentSignInRoutes({ appUrl: "http://x", editEnabled: false, projectRoot: project, signIn });
+    server = createServer((req, res) => {
+      if (!route(req, res, new URL(req.url ?? "/", "http://x").pathname)) {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+    await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/agents/claude/sign-in`;
+    expect(await (await fetch(base)).json()).toEqual({ state: "idle" });
+    const pending = fetch(base, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    await vi.waitFor(async () => expect(await (await fetch(base)).json()).toEqual({ state: "running", url: "https://example.test/oauth" }));
+    expect((await fetch(`${base}/cancel`)).status).toBe(405);
+    expect(await (await fetch(`${base}/cancel`, { method: "POST" })).json()).toEqual({ cancelled: true });
+    const done = await pending;
+    expect(done.status).toBe(200);
+    expect(await done.json()).toMatchObject({ signedIn: false });
+    expect(await (await fetch(base)).json()).toEqual({ state: "failed", message: SIGN_IN_CANCELLED });
+    expect(await (await fetch(`${base}/cancel`, { method: "POST" })).json()).toEqual({ cancelled: false });
   });
 });

@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// A stub `claude` for tests (#1806): never the real agent. Not signed in until its own login runs, then signed in.
+//   claude auth login   prints a sign-in page, waits STUB_CLAUDE_LOGIN_DELAY_MS (default 0), then writes Claude Code's
+//                       own credentials file ($CLAUDE_CONFIG_DIR/.credentials.json) and exits 0.
+//                       STUB_CLAUDE_LOGIN_FAIL=1: says "Login failed." and exits 1, writing nothing.
+//   claude auth status  prints {"loggedIn":…} and exits 0 when signed in, 1 when not.
+//   anything else       exits 1, "Not logged in · Please run /login" while signed out (how the real one fails).
+// It needs CLAUDE_CONFIG_DIR (a test's temp folder), so it can never touch the real ~/.claude of the machine it runs on.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const dir = process.env.CLAUDE_CONFIG_DIR?.trim();
+if (!dir) {
+  console.error("stub claude: set CLAUDE_CONFIG_DIR to a temp folder (it never uses the real ~/.claude).");
+  process.exit(2);
+}
+const file = join(dir, ".credentials.json");
+const signedIn = () => existsSync(file) && readFileSync(file, "utf8").includes("accessToken");
+const [cmd, sub] = process.argv.slice(2);
+
+if (cmd === "auth" && sub === "login") {
+  console.log("Opening https://claude.example.test/oauth/authorize?client=stub in your browser…");
+  await new Promise((r) => setTimeout(r, Number(process.env.STUB_CLAUDE_LOGIN_DELAY_MS) || 0));
+  if (process.env.STUB_CLAUDE_LOGIN_FAIL === "1") {
+    console.error("Login failed.");
+    process.exit(1);
+  }
+  mkdirSync(dir, { recursive: true });
+  // Built at run time: no credential-shaped literal in the repo.
+  writeFileSync(file, JSON.stringify({ claudeAiOauth: { accessToken: ["stub", "access", Date.now()].join("-") } }));
+  console.log("Login successful.");
+  process.exit(0);
+}
+if (cmd === "auth" && sub === "status") {
+  console.log(JSON.stringify({ loggedIn: signedIn() }));
+  process.exit(signedIn() ? 0 : 1);
+}
+console.error(signedIn() ? "stub claude: only `auth login` and `auth status` are stubbed." : "Not logged in · Please run /login");
+process.exit(1);
