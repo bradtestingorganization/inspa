@@ -1,15 +1,7 @@
 /** Home › From a prompt (#1195): the editor's first drafts run, drafts only, with a card that names what it made. */
 import { createRunsStore } from "@inspa/editor";
 import { describe, expect, it, vi } from "vitest";
-import {
-  draftKindOf,
-  draftWords,
-  firstDraftsPrompt,
-  PROMPT_DRAFT_COPY,
-  promptDraftName,
-  startFirstDrafts,
-  withFirstDrafts,
-} from "./promptDrafts.js";
+import { draftKindOf, draftWords, firstDraftsPrompt, PROMPT_DRAFT_COPY, promptDraftName, startFirstDrafts, withFirstDrafts } from "./promptDrafts.js";
 
 const proto = {
   slug: "a-habit-tracker-with-a-daily-view",
