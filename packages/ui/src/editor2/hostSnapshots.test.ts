@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceDoc } from "../canvasModel.js";
 import { HOT_UPDATE_MESSAGE } from "../protocol.js";
 import { docOf } from "./EditorHost.js";
-import { createDaemonSnapshots, RELOAD_TILE_DELAY_MS } from "./hostSnapshots.js";
+import { BOOT_MS, createDaemonSnapshots, RELOAD_TILE_DELAY_MS } from "./hostSnapshots.js";
 
 const WS = {
   schemaVersion: 2,
@@ -34,16 +34,38 @@ describe("the daemon's tiles: what bumps their key (#1925, E03 SH-6)", () => {
     document.body.innerHTML = "";
   });
 
-  it("a frame's first inspa:ready is its first load: v stays s-0 and no tile is asked again", () => {
+  it("a frame's first inspa:ready is its first load: v stays s-0, and once the frames are quiet each tile is asked once more without cache=only", () => {
     const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
     const snaps = createDaemonSnapshots(doc);
     const asked = vi.fn();
     snaps.subscribe(asked);
+    expect(new URL(snaps.get("a") ?? "", "http://x").searchParams.get("cache")).toBe("only");
     const [a, b] = [frameWindow(), frameWindow()];
-    post("inspa:ready", a);
-    post("inspa:ready", b);
-    expect(vOf(snaps.get("a"))).toBe("s-0");
+    globalThis.dispatchEvent(new MessageEvent("message", { data: { type: "inspa:ready" }, source: a }));
+    vi.advanceTimersByTime(RELOAD_TILE_DELAY_MS / 2);
+    globalThis.dispatchEvent(new MessageEvent("message", { data: { type: "inspa:ready" }, source: b }));
+    vi.advanceTimersByTime(RELOAD_TILE_DELAY_MS / 2);
+    expect(asked).not.toHaveBeenCalled(); // debounced: b's ready restarted the wait
+    vi.advanceTimersByTime(RELOAD_TILE_DELAY_MS / 2 + 1);
+    expect(asked.mock.calls.map(([id]) => id)).toEqual(["a", "b"]);
+    const u = new URL(snaps.get("a") ?? "", "http://x");
+    expect(u.searchParams.get("v")).toBe("s-0");
+    expect(u.searchParams.get("cache")).toBeNull();
+    vi.advanceTimersByTime(BOOT_MS);
+    expect(asked).toHaveBeenCalledTimes(2); // the boot window already ended: BOOT_MS asks nothing more
+    snaps.dispose();
+  });
+
+  it("with no frame saying ready, the boot window still ends at BOOT_MS", () => {
+    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
+    const snaps = createDaemonSnapshots(doc);
+    const asked = vi.fn();
+    snaps.subscribe(asked);
+    vi.advanceTimersByTime(BOOT_MS - 1);
     expect(asked).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(new URL(snaps.get("b") ?? "", "http://x").searchParams.get("cache")).toBeNull();
     snaps.dispose();
   });
 
@@ -54,6 +76,7 @@ describe("the daemon's tiles: what bumps their key (#1925, E03 SH-6)", () => {
     snaps.subscribe(asked);
     const a = frameWindow();
     post("inspa:ready", a);
+    asked.mockClear(); // the boot window's end (tested above)
     post("inspa:ready", a);
     expect(vOf(snaps.get("a"))).toBe("s-1");
     expect(asked.mock.calls.map(([id]) => id)).toEqual(["a", "b"]);
