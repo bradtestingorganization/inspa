@@ -154,9 +154,7 @@ test("the chip shows the state and the count; the menu lists fixtures first and 
   await expect(c).toBeFocused();
 });
 
-test("the menu shows the daemon's pictures: Data, Empty and Error within 3 s, then Loading and Request error (FR-3, #1450, #1456, #1955)", async ({
-  page,
-}) => {
+test("the menu shows the daemon's pictures: Data, Empty and Error within 3 s, then Loading and Request error (FR-3, #1450, #1456, #1955)", async ({ page }) => {
   test.setTimeout(90_000);
   await open(page);
   const c = chip(page, "s2");

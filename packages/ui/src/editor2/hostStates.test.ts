@@ -108,7 +108,14 @@ describe("hostStates (FR-3)", () => {
     // Only the daemon's own picture URLs are taken.
     expect(thumbsOf({ states: [{ id: "live", source: { from: "live" }, thumbnail: "https://elsewhere/x.png" }] })).toEqual({});
     expect(thumbsOf({ states: [{ id: "empty", source: { from: "declared" }, thumbnail: "https://elsewhere/x.png" }] })).toEqual({});
-    expect(thumbsOf({ states: [{ id: 3, thumbnail: live }, { id: "error", thumbnail: 7 }] })).toEqual({});
+    expect(
+      thumbsOf({
+        states: [
+          { id: 3, thumbnail: live },
+          { id: "error", thumbnail: 7 },
+        ],
+      }),
+    ).toEqual({});
 
     const recipe = { version: 1, steps: [] };
     const pins = pinsOf([{ id: "s1~pin-pin-new-ab12cd", name: "New", route: "/invoices", stateOf: "s1", recipe }]);
