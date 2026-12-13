@@ -3705,3 +3705,37 @@ class StaleGroupSweep(unittest.TestCase):
                 mock.patch.object(board, "sweep_stale_groups", lambda **k: swept.append(1) or []):
             board.cmd_reap(argparse.Namespace(lane=None, hours=2, review_hours=1))
         self.assertEqual(swept, [1])
+
+
+class JobLog(unittest.TestCase):
+    """#1527: the runner's newer gh refuses a colored job log unless passed --allow-escape-sequences; an older gh
+    doesn't know the flag. job_log asks again with it only when gh asks for it, and says why a log stayed unread."""
+
+    def run_with(self, answers):
+        calls = []
+
+        def run(args, **kw):
+            calls.append(args)
+            code, out, err = answers[len(calls) - 1]
+            return mock.Mock(returncode=code, stdout=out, stderr=err)
+
+        err = io.StringIO()
+        with mock.patch.object(board, "repo", lambda: "o/r"), mock.patch.object(board.subprocess, "run", run), \
+                contextlib.redirect_stderr(err):
+            return board.job_log(7), calls, err.getvalue()
+
+    def test_an_old_gh_reads_it_in_one_call(self):
+        log, calls, err = self.run_with([(0, "\x1b[31m  1 failed\x1b[0m", "")])
+        self.assertEqual((log, len(calls), err), ("\x1b[31m  1 failed\x1b[0m", 1, ""))
+
+    def test_a_new_gh_is_asked_again_with_the_flag(self):
+        refusal = "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway"
+        log, calls, err = self.run_with([(1, "", refusal), (0, "\x1b[31m  1 failed", "")])
+        self.assertEqual(log, "\x1b[31m  1 failed")
+        self.assertEqual(calls[1], ["gh", "api", "repos/o/r/actions/jobs/7/logs", "--allow-escape-sequences"])
+        self.assertEqual(err, "")
+
+    def test_an_unread_log_is_empty_and_says_why(self):
+        log, calls, err = self.run_with([(1, "", "HTTP 404: Not Found")])
+        self.assertEqual((log, len(calls)), ("", 1))
+        self.assertIn("job 7 log unread: HTTP 404", err)

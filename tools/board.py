@@ -2590,7 +2590,17 @@ def cmd_held(a):
 
 
 def job_log(job_id: int) -> str:
-    return subprocess.run(["gh", "api", R(f"actions/jobs/{job_id}/logs")], capture_output=True, text=True).stdout
+    """One job's log text; "" when it can't be read, with gh's reason on stderr. A newer gh (the Actions runner's)
+    refuses a response with terminal escape sequences, which every colored job log has, unless it is passed
+    --allow-escape-sequences; an older gh doesn't know that flag. So ask again with it only when gh asks for it: before
+    this, every log read in a workflow came back empty and the red-test ledger found no red test (#1527)."""
+    args = ["gh", "api", R(f"actions/jobs/{job_id}/logs")]
+    r = subprocess.run(args, capture_output=True, text=True)
+    if r.returncode != 0 and "--allow-escape-sequences" in r.stderr:
+        r = subprocess.run(args + ["--allow-escape-sequences"], capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"board: job {job_id} log unread: {r.stderr.strip()[:300]}", file=sys.stderr)
+    return r.stdout
 
 
 def failed_logs(sha: str, lines: int) -> str:
