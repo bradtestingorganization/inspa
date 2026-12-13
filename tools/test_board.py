@@ -2475,6 +2475,18 @@ class PrMergeStaleBatches(unittest.TestCase):
                                                                                     ("main02", "41,42")])
         self.assertEqual(r.cancels, [500])
 
+    def test_a_waiting_run_main_moved_past_where_it_does_not_overlap_keeps_its_place(self):
+        r = BatchRepo(self, members=(41, 42), fresh=True, concurrency=True)
+        r.pr_merge(41)
+        r.main_hist.append(("main02", ["docs/notes.md"]))  # #2010: nothing either PR touches or depends on
+        out = r.pr_merge(42)
+        self.assertNotIn("was still waiting for a runner", out)
+        self.assertIn("PENDING: check on main main01 plus head42", out)
+        self.assertEqual((len(r.dispatches), r.cancels), (1, []))  # no cancelled run, no second run
+        r.live()[0].update(status="completed", conclusion="success")
+        r.pr_merge(41)
+        self.assertEqual(r.merged, [41, 42])  # its green on main01 still merges both onto main02
+
     def test_used_checks_takes_off_one_marker_per_dropped_run(self):
         def hist(marks, dropped):
             return {"checks": [{"head": "h", "base": b} for b in marks], "main_red": set(), "dropped": dropped}

@@ -1646,7 +1646,7 @@ def judge_check_run(n: int, sha: str, base: str, k: dict, run: dict | None, hist
             tip = gh("GET", R(f"commits/{base}"))["sha"]
         except (RuntimeError, KeyError, TypeError):
             tip = k["base"]
-        if tip != k["base"]:
+        if tip != k["base"] and queued_stale(n, k, base):
             dispatch_check(n, sha, base, f"{label} was still waiting for a runner and {base} has moved to {tip[:7]}")
             return "STALE"
     if run.get("status") != "completed":
@@ -1661,6 +1661,16 @@ def judge_check_run(n: int, sha: str, base: str, k: dict, run: dict | None, hist
     if red_after_check(n, sha, base, k, run, hist):
         dispatch_check(n, sha, base, f"{base} was red when {label} failed, and is not any more")
     return "FAILED"
+
+
+def queued_stale(n: int, k: dict, base: str) -> bool:
+    """A waiting run of `k` on a main that has moved is stale only when what landed since overlaps one of its PRs
+    (#2010): otherwise its green still merges them (pr-merge compares from the main it ran on), so replacing it would
+    cost a cancelled run and a new one for nothing. Unreadable counts as stale, as before."""
+    try:
+        return any(overlap_with_base(m, k["base"], base)[1] for m, _ in (k.get("batch") or [(n, k["head"])]))
+    except (RuntimeError, KeyError, TypeError):
+        return True
 
 
 def base_red(base: str) -> str | None:
