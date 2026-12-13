@@ -179,7 +179,10 @@ export function withDrafts(
           }
         : peers.length
           ? { pick: { rejected: false, peers, ...(rec && broughtBack(rec, explore) ? { instead: true } : {}) } }
-          : {}),
+          : rec && broughtBack(rec, explore)
+            ? // #1597: brought back from a ×3 pick, whose winner is in the files, not on the canvas: Pick it instead swaps the code.
+              { pick: { rejected: false, peers: [], instead: true } }
+            : {}),
     };
     if (!place) x += EXPLORE_W + TAKE_GAP;
   }
@@ -759,7 +762,7 @@ export function draftCommands(
       const peers = pick?.peers ?? [];
       const strip = (x: string) => x.slice("explore:".length);
       const plain = () => post(explorePath(strip(id), "pick"), { losers: peers.map(strip) }).then(refresh, refresh);
-      if (!peers.length) return;
+      if (!peers.length && !pick?.instead) return;
       // DX-9: an option brought back re-runs its pick as one step ("Picked B instead of A"); any other is a plain pick.
       void exploreStep(explorePath(strip(id), "pick-instead"), (r) => `Picked ${r.option ?? "it"} instead of ${r.instead ?? "the last pick"}`, refresh).then(
         (done) => (done ? undefined : plain()),

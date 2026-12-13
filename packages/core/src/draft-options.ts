@@ -122,7 +122,7 @@ const PROBE_EXT = ["", ".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".
  * Where a loser's files are re-pointed from: an explore draft's files are written as if it lived in
  * `inspa/drafts/<id>/`, and only the folder's depth matters to a relative import, so any one draft name will do.
  */
-const AS_IF_IN = `${DRAFTS_PATH}/explore`;
+export const AS_IF_IN = `${DRAFTS_PATH}/explore`;
 
 /**
  * Keep the options that lost as explore drafts on the session's explore ref, and record the run in the pick's intent
@@ -327,7 +327,7 @@ function git(cwd: string, args: string[]): Promise<Buffer> {
 }
 
 /** True when a relative import in `fromRel` names another file of the same take, so it should keep pointing there. */
-function sameTake(fromRel: string, spec: string, files: Set<string>): boolean {
+export function sameTake(fromRel: string, spec: string, files: Set<string>): boolean {
   const target = path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), spec));
   const stems = [target];
   // `./Header.js` written for TypeScript's ESM resolution names `Header.ts(x)`.

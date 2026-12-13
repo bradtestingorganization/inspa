@@ -89,6 +89,7 @@ export * from "./edit/token-value.js";
 export * from "./edit/unwrap.js";
 export * from "./edit/wrap.js";
 export * from "./explore-drafts.js";
+export * from "./explore-variant-instead.js";
 export * from "./figma-import.js";
 export * from "./figma-tokens.js";
 export * from "./figma.js";

@@ -97,6 +97,7 @@ import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
 import type { EditApiOptions } from "./edit-api.js";
 import { exploreFromPrompt, type ExplorePromptInput, MAX_EXPLORE_PROMPT_TAKES } from "./explore-prompt.js";
 import { BadRequest, readBody, sendJson } from "./edit-routes/shared.js";
+import { applyStep, applyVariantInstead, isVariantPickOption, planVariantPickInstead } from "@inspa/core";
 
 export const EXPLORE_DRAFTS_PATH = "/api/explore-drafts";
 /** Most files one explore draft sends. */
@@ -555,6 +556,23 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       const draft = await restoreExploreDraft(opts.root, await from(), id);
       if (!draft) return sendJson(res, 404, { ok: false, error: `There is no thrown-away explore draft "${id}" to bring back`, reason: "not-found" });
       return sendJson(res, 200, { ok: true, draft });
+    }
+    if (action === "pick-instead" && earlier === null && (await isVariantPickOption(await session(), id))) {
+      // DX-9 (#1597): an option of a composer ×3 pick ("Continue with this option"): the winner's code is in the files,
+      // so picking this one instead swaps the code as ONE History step (hand edits go in first, as their own step) and
+      // the explore ref follows it. One ⌘Z puts the old pick's code and the decision back.
+      const input = parsePickInsteadRequest(await body(req));
+      const s = await session();
+      const hand = (await handEditedFiles(s).catch(() => [])).length > 0;
+      const plan = await planVariantPickInstead(s, id, { ...input, step: s.cur + 1 + (hand ? 1 : 0) });
+      const step = await applyStep(s, plan.patch, {
+        kind: "pick",
+        prompt: `Picked ${plan.option} instead of ${plan.instead} · ${plan.name}`,
+        summary: `${plan.option}'s code in place of ${plan.instead}'s; ${plan.instead} kept as a rejected take`,
+        component: plan.name,
+      });
+      await applyVariantInstead(opts.root, s.id, step.at, plan.files);
+      return sendJson(res, 200, { ok: true, name: plan.name, option: plan.option, instead: plan.instead, step: s.cur });
     }
     if (action === "pick") {
       const input = parsePickRequest(id, await body(req));
