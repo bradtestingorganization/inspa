@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AgentNameSchema, AgentProviderSchema, findCommand } from "./index.js";
 
-/** The answers below are shaped as cli `routes/settings.ts`, `controls.ts`, `recipes.ts`, `workspace.ts` and `app-routes.ts` build them. */
+/** The answers below are shaped as cli `command-routes.ts`, `routes/recipes.ts` and `routes/app-routes.ts` build them. */
 const cmd = (method: "GET" | "POST" | "PUT", path: string) => {
   const c = findCommand(method, path);
   if (!c) throw new Error(`no command for ${method} ${path}`);
