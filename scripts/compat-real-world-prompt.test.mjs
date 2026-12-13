@@ -259,7 +259,11 @@ describe("runPrompts", () => {
       canvas: canvas({ elements: [{ id: "hero", selector: "h1", source: "index.html:1:1" }], edit: { element: "hero", text: "Yo", file: "index.html" } }),
     });
     const begin = vi.fn(async () => ({ url: "http://127.0.0.1:5001", child }));
-    await runPrompts(html, dir, "http://127.0.0.1:8080", { start: begin, stop: async () => {}, drive: async () => ({ selected: { error: "x" }, open: { error: "x" } }) });
+    await runPrompts(html, dir, "http://127.0.0.1:8080", {
+      start: begin,
+      stop: async () => {},
+      drive: async () => ({ selected: { error: "x" }, open: { error: "x" } }),
+    });
     expect(begin).toHaveBeenCalledWith(dir, expect.objectContaining({ args: [] }));
   });
 
