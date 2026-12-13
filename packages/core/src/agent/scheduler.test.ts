@@ -965,3 +965,69 @@ describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #4
     expect(r.failure).toBeUndefined();
   });
 });
+
+describe("RunScheduler queue control (#556: pause the queue, edit a queued run)", () => {
+  it("pauses the queue: going runs land, queued runs wait until resumed, and the queue listeners hear it", async () => {
+    const s = scheduler({ maxRuns: 1 });
+    const heard: { queued: string[]; paused: boolean }[] = [];
+    s.subscribeQueue((queued, paused) => heard.push({ queued, paused }));
+    const hold = gate();
+    const a = s.submit({ ...ask("A", fakeWork("A", hold.promise)), id: "run-a" });
+    s.submit({ ...ask("B", fakeWork("B")), id: "run-b" });
+    await until(() => s.get(a.id)?.state === "running", "the first run");
+    expect(s.pause()).toBe(true);
+    expect(s.pause()).toBe(false); // already paused
+    expect(s.paused).toBe(true);
+    expect(heard.at(-1)).toEqual({ queued: ["run-b"], paused: true });
+    // A run asked while paused queues even on free files with a free slot... once the slot frees.
+    s.submit({ ...ask("C", fakeWork("C")), id: "run-c" });
+    hold.open();
+    expect((await a.done).state).toBe("landed"); // the going run goes on and lands
+    await new Promise((r) => setTimeout(r, 100));
+    expect(states(s.list())).toEqual(["landed", "queued", "queued"]);
+    expect(s.get("run-b")?.waitingOn).toBeUndefined(); // it waits for the queue, not for a run
+    expect(s.resume()).toBe(true);
+    expect(s.resume()).toBe(false);
+    expect(heard.at(-1)?.paused).toBe(false);
+    await until(() => s.list().every((r) => r.state === "landed"), "every run to land");
+    expect(session.checkpoints).toHaveLength(4);
+  });
+
+  it("a paused queue still grants an MCP client's claim (heartbeat manual)", async () => {
+    const s = scheduler();
+    s.pause();
+    const auto = s.submit({ ...ask("A", fakeWork("A")), id: "run-a" });
+    const claim = s.submit({ ...ask("B", () => new Promise(() => {})), id: "run-b", heartbeat: "manual" });
+    await until(() => s.get(claim.id)?.state === "running", "the claim");
+    expect(s.get(auto.id)?.state).toBe("queued");
+    claim.stop();
+  });
+
+  it("edits a queued run's prompt and budget before it starts; a started run can't be edited", async () => {
+    const s = scheduler({ maxRuns: 1 });
+    const hold = gate();
+    const a = s.submit({ ...ask("A", fakeWork("A", hold.promise)), id: "run-a" });
+    const seen: string[] = [];
+    const b = s.submit({
+      ...ask("B", async (ctx) => {
+        seen.push(ctx.record().prompt);
+        return fakeWork("B")(ctx);
+      }),
+      id: "run-b",
+      budget: { tokens: 1 },
+    });
+    await until(() => s.get(a.id)?.state === "running", "the first run");
+    expect(s.edit("run-a", { prompt: "too late" })).toBeUndefined(); // running
+    expect(s.edit("run-zz", { prompt: "no such run" })).toBeUndefined();
+    expect(() => s.edit("run-b", { prompt: "  " })).toThrow(/prompt/);
+    expect(s.edit("run-b", { prompt: "make B quieter", budget: { tokens: 5 } })).toMatchObject({ prompt: "make B quieter", budget: { tokens: 5 } });
+    const off = s.edit("run-b", { budget: null });
+    expect(off?.prompt).toBe("make B quieter");
+    expect(off?.budget).toBeUndefined();
+    hold.open();
+    const done = await b.done;
+    expect(seen).toEqual(["make B quieter"]);
+    expect(done.state).toBe("landed"); // its 1-token ceiling was taken off before it started
+    expect(s.edit("run-b", { prompt: "after" })).toBeUndefined();
+  });
+});

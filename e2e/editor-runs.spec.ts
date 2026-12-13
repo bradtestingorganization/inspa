@@ -84,6 +84,35 @@ async function send(page: Page, prompt: string) {
   ] as const);
 }
 
+/**
+ * Sends `prompt` like `send` and returns the page's own time, in ms, from the prompt event to the stack line for it
+ * with `status` in the DOM. Timed in the page, so Playwright's round trips (slow under CPU throttle) are not counted.
+ */
+async function sendAndTimeLine(page: Page, prompt: string, status: string) {
+  return page.evaluate(
+    ([prompt, selection, status]) =>
+      new Promise<number>((ok, fail) => {
+        const line = `[data-testid="runs-stack"] [data-testid="runs-lines"] [data-testid="run-card"][aria-label*=${JSON.stringify(prompt)}][data-status=${JSON.stringify(status)}]`;
+        const t0 = performance.now();
+        const seen = () => {
+          if (!document.querySelector(line)) return;
+          obs.disconnect();
+          clearTimeout(timer);
+          ok(performance.now() - t0);
+        };
+        const obs = new MutationObserver(seen);
+        obs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-status", "aria-label"] });
+        const timer = setTimeout(() => {
+          obs.disconnect();
+          fail(new Error(`no ${status} line for "${prompt}" 10 s after the prompt`));
+        }, 10_000);
+        window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt, selection } }));
+        seen();
+      }),
+    [prompt, selection, status] as const,
+  );
+}
+
 /** Ctrl-clicks the demo's "Status" table header in the app frame, so the overlay selects it (`editor-sel`). */
 async function selectHeader(page: Page, frameId?: string) {
   const app = frameId ? page.locator(`[data-frame="${frameId}"] iframe.ed-app`) : page.locator("iframe.ed-app");
@@ -157,11 +186,14 @@ test("a run: a stack line within 1 s, the queue, the expanded stack, then landed
   hold!.hold();
   await open(page);
   await expect(stack(page).getByTestId("run-card")).toHaveCount(0);
-  const t0 = Date.now();
-  await send(page, "Overdue rows louder");
+  // The 1 s is the designer's: timed in the page, from the prompt event to its running line in the DOM (#1700). The
+  // test's own clock also counted Playwright's round trips to a page under 4x CPU throttle (1.6 s and 1.8 s on stress
+  // run 49045473695, with the line itself in time).
+  const ms = await sendAndTimeLine(page, "Overdue rows louder", "running");
+  console.log(`[a run] running line ${Math.round(ms)} ms after the prompt`);
+  expect(ms).toBeLessThan(1000);
   const running = lineOf(page, "Overdue rows louder");
   await expect(running).toHaveAttribute("data-status", "running", { timeout: 1000 });
-  expect(Date.now() - t0).toBeLessThan(1500);
 
   // Two more while it runs: both queue, with their place in the queue.
   await send(page, "Denser stat cards");
@@ -832,15 +864,12 @@ test("RN-6: a question waits on the card by the element and in the tray; a quick
       timeout: 60_000,
     })
     .toBe(true);
-  // Not asserted: the landing. With the check pass on (#444, the default) the fake edit is sent back with the same
-  // prompt and the agent asks again on every try, so the run asks a second and a third time instead of landing.
-  // Reported on #610 for the engine lane.
-  // #1891: so the run is still going when this test ends, holding the header (the next run on it fails "Another run is
-  // changing this element") and writing to the file under the next test. Stop it here, wait until it has ended and its
-  // questions are closed on the server, then put the file back for the tests after this one.
-  await page.keyboard.press("ControlOrMeta+Period");
-  const status = () => need.getAttribute("data-status", { timeout: 500 }).catch(() => "gone");
-  await expect.poll(status, { timeout: 30_000 }).toMatch(/^(stopped|gone)$/);
+  // And it lands. The check pass (#444, the default) sends the fake edit back once; since #1201 the retry knows the
+  // answer and does not ask again, so the run lands after its fix. Waiting for it here also keeps this run's late write
+  // (the check fix's token) out of the next test, which reads the file at its start (#1700, RN-6 + ⌘.).
+  await expect(page.getByTestId("runs-live")).toHaveText("Bolder header ask: Bold or caps? landed", { timeout: 90_000 });
+  // #1891: the run has ended, so nothing writes under the next test. Its questions are closed on the server, and the
+  // file goes back to how this test found it, so the tests after this one start from the demo's own source.
   await expect.poll(openQuestions, { timeout: 30_000 }).toEqual([]);
   writeFileSync(join(app, REL), before);
 });

@@ -15,7 +15,7 @@ import {
   writeAsset,
 } from "./assets.js";
 import { applyFakeEdit, FakeAgent, setFakeAttr } from "./agent/fake.js";
-import { buildClaudePrompt } from "./agent/claude.js";
+import { buildClaudePrompt } from "@inspa/agents";
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M0 0h16v16H0z"/></svg>';
 const b64 = (s: string | Buffer) => Buffer.from(s).toString("base64");
@@ -105,9 +105,7 @@ describe("SVG sanitising (#296)", () => {
 
 describe("asset import hint and the agents (#296)", () => {
   it("imports a bundled asset relative to the element's file; public assets are URLs", () => {
-    expect(assetImportHint("src/assets/my-logo.svg", "src/billing/InvoiceTable.tsx")).toContain(
-      'import myLogoUrl from "../assets/my-logo.svg"',
-    );
+    expect(assetImportHint("src/assets/my-logo.svg", "src/billing/InvoiceTable.tsx")).toContain('import myLogoUrl from "../assets/my-logo.svg"');
     expect(assetImportHint("src/billing/star.svg", "src/billing/InvoiceTable.tsx")).toContain('from "./star.svg"');
     expect(assetImportHint("public/icons/x.png", "src/App.tsx")).toContain('<img src="/icons/x.png"');
   });

@@ -10,7 +10,7 @@
 // Screenshots of each state go to the test's output folder for the polish pass.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Request } from "@playwright/test";
 import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -47,15 +47,45 @@ const repoState = () => ({
 const frame = (page: Page, id: string) => page.locator(`[data-frame="explore:${id}"]`);
 const pile = (page: Page) => page.locator('[data-frame="s1"]').getByTestId("explore-pile");
 
+/**
+ * Wheels the canvas by (dx, dy) from mid-screen and waits on signals, never wall time: the camera trace (CS-1's test
+ * hook, window.__inspaCameraTrace) records the wheel's move, and the world layer is painted at that move's camera
+ * (the writer paints on the next frame). A loaded runner can take as long as it needs; an idle one doesn't wait.
+ */
+async function wheelPan(page: Page, dx: number, dy: number) {
+  const lastMove = () =>
+    page.evaluate(() => {
+      const moves = (window as unknown as { __inspaCameraTrace?: () => { t: number }[] }).__inspaCameraTrace?.() ?? [];
+      return moves.at(-1)?.t ?? -1;
+    });
+  const before = await lastMove();
+  await page.mouse.move(720, 450);
+  await page.mouse.wheel(dx, dy);
+  await expect.poll(lastMove, { message: "the wheel's move lands in the camera trace" }).toBeGreaterThan(before);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          type Move = { to: { x: number; y: number; zoom: number } };
+          const moves = (window as unknown as { __inspaCameraTrace?: () => Move[] }).__inspaCameraTrace?.() ?? [];
+          const to = moves.at(-1)?.to;
+          const world = document.querySelector<HTMLElement>('[data-testid="editor-world"]');
+          // The writer sets `translate(xpx, ypx) scale(zoom)`; the browser may reformat the numbers, so compare them.
+          const [x = Number.NaN, y = Number.NaN, zoom = Number.NaN] = (world?.style.transform.match(/-?[\d.]+(?:e-?\d+)?/g) ?? []).map(Number);
+          return !!to && Math.abs(x - to.x) < 0.5 && Math.abs(y - to.y) < 0.5 && Math.abs(zoom - to.zoom) < 1e-4;
+        }),
+      { message: "the world layer is painted at the camera's latest move" },
+    )
+    .toBe(true);
+}
+
 /** Pans the canvas until `f`'s top is mid-screen. */
 async function panTo(page: Page, f: ReturnType<Page["locator"]>) {
   for (let i = 0; i < 10; i++) {
     const b = (await f.boundingBox())!;
     const [dx, dy] = [b.x + Math.min(b.width / 2, 300) - 720, b.y - 250];
     if (Math.abs(dx) < 120 && Math.abs(dy) < 120) break;
-    await page.mouse.move(720, 450);
-    await page.mouse.wheel(Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
-    await page.waitForTimeout(200);
+    await wheelPan(page, Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
   }
 }
 
@@ -67,9 +97,7 @@ async function hoverFrame(page: Page, id: string) {
     const b = (await f.boundingBox())!;
     const [dx, dy] = [b.x + b.width / 2 - 720, b.y - 250];
     if (Math.abs(dx) < 120 && Math.abs(dy) < 120) break;
-    await page.mouse.move(720, 450);
-    await page.mouse.wheel(Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
-    await page.waitForTimeout(200);
+    await wheelPan(page, Math.max(-600, Math.min(600, dx)), Math.max(-600, Math.min(600, dy)));
   }
   const bb = (await f.boundingBox())!;
   await page.mouse.move(bb.x + bb.width / 2, bb.y + Math.min(bb.height / 2, 200));
@@ -80,6 +108,24 @@ async function drafts(request: APIRequestContext): Promise<Record<string, string
   const res = await request.get(new URL("/api/explore-drafts", baseUrl).toString());
   const { drafts: list } = (await res.json()) as { drafts: { id: string; rejected?: { won?: string } }[] };
   return Object.fromEntries(list.map((d) => [d.id, d.rejected ? `rejected (${d.rejected.won} won)` : "candidate"]));
+}
+
+/**
+ * Counts the page's canvas tile shots (`GET /api/canvas/shot`) in flight and returns a wait for none (#1603). A tile
+ * is an <img> the daemon holds open until its headless browser has shot it. On a worker's first test (a cold dev
+ * server, no shot kept, 4x CPU throttle) seven were held for over 20 s at once, filling the browser's six connections
+ * to the daemon, so the next click's POST (Bring back) sat in the browser's queue and never reached it (#1956). Each
+ * step that posts to the daemon waits for the tiles to land first: the real signal that a connection is free.
+ */
+function trackShots(page: Page): () => Promise<void> {
+  const inFlight = new Set<Request>();
+  const done = (r: Request) => void inFlight.delete(r);
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/api/canvas/shot") inFlight.add(r);
+  });
+  page.on("requestfinished", done);
+  page.on("requestfailed", done);
+  return () => expect.poll(() => inFlight.size, { message: "canvas tile shots still in flight", timeout: 90_000 }).toBe(0);
 }
 
 test.use({ actionTimeout: 20_000 });
@@ -113,6 +159,7 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
     }
   });
   await page.setViewportSize({ width: 1440, height: 900 });
+  const tilesLanded = trackShots(page);
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("composer")).toBeVisible({ timeout: 30_000 });
 
@@ -120,6 +167,7 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
   const pickA = frame(page, "plans-a").getByTestId("editor-frame-pick-explore");
   await hoverFrame(page, "plans-a");
   await expect(pickA).toHaveText("Pick", { timeout: 30_000 });
+  await tilesLanded();
   await pickA.click();
   await expect(pile(page)).toHaveText("2 explore drafts", { timeout: 15_000 });
   expect(await drafts(request)).toEqual({ "plans-a": "candidate", "plans-b": "rejected (A won)", "plans-c": "rejected (A won)" });
@@ -131,6 +179,7 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
   await hoverFrame(page, "plans-b");
   await expect(frame(page, "plans-b").getByTestId("editor-frame-rejected")).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: info.outputPath("bring-back-offered.png") });
+  await tilesLanded();
   await frame(page, "plans-b").getByTestId("editor-frame-bring-back").click();
   await expect(page.getByText("Brought back B")).toBeVisible({ timeout: 15_000 });
   await expect(pile(page)).toHaveText("1 explore draft", { timeout: 15_000 });
@@ -142,6 +191,7 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
   await page.screenshot({ path: info.outputPath("brought-back.png") });
 
   // 3. Pick it instead: B wins, A is a Rejected take.
+  await tilesLanded();
   await instead.click();
   await expect(page.getByText("Picked B instead of A")).toBeVisible({ timeout: 15_000 });
   await expect(pile(page)).toHaveText("2 explore drafts", { timeout: 15_000 });
@@ -157,6 +207,7 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
   expect(prompts).toContain("Picked B instead of A · plans");
 
   // History: both steps by name; the Why view is on "Picked B instead of A": B won, A lost with its reasons.
+  await tilesLanded();
   await page.getByTestId("editor-steps").click();
   const sheet = page.getByTestId("history");
   await expect(sheet).toBeVisible();
@@ -175,8 +226,10 @@ test("DX-9: pick A, bring back B, pick B instead, ⌘Z twice puts A back; no wor
 
   // 4. ⌘Z twice: A is the pick again.
   await page.mouse.click(720, 880);
+  await tilesLanded();
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => drafts(request), { timeout: 15_000 }).toEqual({ "plans-a": "candidate", "plans-b": "candidate", "plans-c": "rejected (A won)" });
+  await tilesLanded();
   await page.keyboard.press("ControlOrMeta+z");
   await expect
     .poll(() => drafts(request), { timeout: 15_000 })
