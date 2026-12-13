@@ -10,17 +10,10 @@
  */
 
 export * from "./add-variant.js";
-export * from "./agent/claude-warm.js";
-export * from "./agent/claude.js";
-export * from "./agent/cursor.js";
-export * from "./agent/fake-fixtures.js";
 export * from "./agent/fake.js";
 export * from "./agent/index.js";
 export * from "./agent/merge-card.js";
-export * from "./agent/mode.js";
-export * from "./agent/openai.js";
 export * from "./agent/primer.js";
-export * from "./agent/prompt.js";
 export * from "./agent/scheduler-events.js";
 export * from "./agent/scheduler.js";
 export * from "./agent/types.js";
@@ -55,6 +48,7 @@ export * from "./edit-plan.js";
 export * from "./edit/check-critics.js";
 export * from "./edit/check-pass.js";
 export * from "./edit/check-types.js";
+export * from "./edit/colour-notation.js";
 export * from "./edit/detach.js";
 export * from "./edit/diff.js";
 export * from "./edit/direct-support.js";
