@@ -5,6 +5,11 @@
 // is ready → click an element (selected) → double-click its text, type, ↵ (a direct edit) → the source file has the new
 // text. Then, out of the timed window, a reload of the editor still shows it.
 //
+// The desktop bundle (#1839): `INSPA_E2E_DESKTOP_RESOURCES=<apps/desktop/src-tauri/resources>` runs a built bundle's
+// own Node and CLI (apps/desktop/scripts/bundle-runtime.mjs builds them, on macOS and Windows only) instead of this
+// repo's, exactly as the Tauri shell does and as first-accepted.spec.ts (ON-8) does, so a bundle-only break turns the
+// direct-edit row red too. Without it (CI on Linux, local runs) it runs the repo's built CLI. The report says which.
+//
 // Phases, each from the end of the previous one:
 //   launch   spawn `inspa desktop` → it prints its URL
 //   open     the launcher's page loaded, the folder path submitted → its first step ("Starting your app") shows
@@ -30,13 +35,13 @@
 // Until #1388 lands the launcher's gate refuses a webpack folder ("doesn't look like an app"): that stack is then an
 // expected failure naming #1388, decided by what the launcher answers, so it turns green by itself once #1388 merges.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 // @ts-expect-error the compat harness is plain .mjs with no declarations
 import * as compat from "../scripts/compat/lib/prepare.mjs";
 import { makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
-import { startLauncher, type E2eLauncher } from "./launcher-helpers";
+import { desktopBundleRuntime, startLauncher, type E2eLauncher } from "./launcher-helpers";
 import { conclude, config as rules, type MachineReading, readMachine, type Result } from "./perf-fitness";
 import { allowedMs, finalVerdict } from "./perf-stats.mjs";
 
@@ -98,6 +103,11 @@ const STACKS: Stack[] = [
 const budgetFile = JSON.parse(readFileSync(new URL("./first-change-budget.json", import.meta.url), "utf8")) as {
   budgetMs: Record<Stack["key"], Record<Phase, number> | null>;
 };
+
+/** A built desktop bundle's resources folder, when given: its runtime runs the launcher. */
+const bundle = process.env.INSPA_E2E_DESKTOP_RESOURCES;
+const runtime = bundle ? desktopBundleRuntime(bundle) : undefined;
+const runsOn = runtime ? `desktop bundle ${bundle}` : "repo CLI (no desktop bundle on this machine)";
 
 test.describe.configure({ retries: 0 });
 
@@ -177,6 +187,7 @@ for (const s of STACKS) {
 
     test(`${s.key}: launcher → open → select → direct edit lands within budget`, async ({ page }, info) => {
       test.setTimeout(600_000);
+      if (runtime) expect(existsSync(runtime.node) && existsSync(runtime.cli), `no desktop bundle runtime in ${bundle}`).toBe(true);
       ({ dir, owned } = await prepare(s, info.parallelIndex));
       const before = readFileSync(join(dir, s.file), "utf8");
       expect(before).toContain(`>${s.from}<`);
@@ -185,7 +196,7 @@ for (const s of STACKS) {
       // Read outside the timed window: whether the machine is fit to judge a phase on (#1601).
       const machine: MachineReading[] = [await readMachine()];
       const t0 = Date.now();
-      launcher = await startLauncher();
+      launcher = await startLauncher(runtime ? { runtime } : {});
       at.launch = Date.now();
 
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -299,6 +310,7 @@ for (const s of STACKS) {
       const total = prev - t0;
       const budget = budgetFile.budgetMs[s.key];
       const table = [
+        `runs on: ${runsOn}`,
         `phase    ms       budget`,
         ...PHASES.map((p) => `${p.padEnd(8)} ${String(ms[p]).padStart(6)}   ${budget ? String(budget[p]).padStart(6) : "     -"}`),
         `total    ${String(total).padStart(6)}   ${String(TOTAL_MS).padStart(6)}`,

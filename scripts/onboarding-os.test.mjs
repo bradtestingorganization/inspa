@@ -173,9 +173,16 @@ describe("the workflow", () => {
     expect(yml).toContain('--project first-accepted"');
     expect(yml).toContain("bundle-runtime.mjs --no-build --out");
     expect(yml).toContain("INSPA_E2E_DESKTOP_RESOURCES=$dest");
-    // The summary never says a spec ran on the bundle when it did not: ON-6's spec always runs the repo CLI.
-    expect(yml).toContain("first-change: repo CLI");
-    expect(yml).toContain("bundle installed, not exercised");
+    // Both specs run the bundle when it is installed (#1839), so the summary says so for every row, with no split.
+    expect(yml).toContain('runs_on="desktop bundle installed in the profile"');
+    expect(yml).not.toContain("first-change: repo CLI");
+    expect(yml).toContain('runs_on="repo CLI (no desktop bundle on Linux)"');
+    for (const spec of ["first-change", "first-accepted"]) {
+      const src = readFileSync(join(PRODUCT, "e2e", `${spec}.spec.ts`), "utf8");
+      expect(src, spec).toContain("process.env.INSPA_E2E_DESKTOP_RESOURCES");
+      expect(src, spec).toContain("startLauncher(runtime ? { runtime } : {})");
+      expect(src, spec).toContain("runs on: ${runsOn}");
+    }
     expect(yml.indexOf("name: profile")).toBeLessThan(yml.indexOf("name: install the desktop bundle into the profile"));
   });
 });
