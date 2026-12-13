@@ -18,8 +18,11 @@ import {
   coordinationCallCommand,
   coordinationTouchCommand,
   DaemonEventSchema,
+  editQueuedRunCommand,
   enqueueRunsCommand,
+  pauseQueueCommand,
   reorderRunsCommand,
+  resumeQueueCommand,
   runInLaneCommand,
   stopAllRunsCommand,
   type DaemonEvent,
@@ -93,15 +96,19 @@ const until = async (check: () => boolean, ms = 5000) => {
   }
 };
 const queueEvents = () => events.filter((e): e is Extract<DaemonEvent, { type: "runs.queue" }> => e.type === "runs.queue").map((e) => e.queued);
+const pausedEvents = () => events.flatMap((e) => (e.type === "runs.queue" ? [e.paused] : []));
 
 describe("the daemon's run scheduler (#556)", () => {
-  it("serves the eight commands at the paths the protocol names, all in COMMANDS", () => {
+  it("serves the eleven commands at the paths the protocol names, all in COMMANDS", () => {
     expect(SCHEDULER_ROUTE_PATHS).toEqual({
       enqueue: enqueueRunsCommand.path,
       cancel: cancelRunCommand.path,
       stopAll: stopAllRunsCommand.path,
       reorder: reorderRunsCommand.path,
       runInLane: runInLaneCommand.path,
+      edit: editQueuedRunCommand.path,
+      pause: pauseQueueCommand.path,
+      resume: resumeQueueCommand.path,
       answer: answerQuestionCommand.path,
       coordinationCall: coordinationCallCommand.path,
       coordinationTouch: coordinationTouchCommand.path,
@@ -112,6 +119,9 @@ describe("the daemon's run scheduler (#556)", () => {
       stopAllRunsCommand,
       reorderRunsCommand,
       runInLaneCommand,
+      editQueuedRunCommand,
+      pauseQueueCommand,
+      resumeQueueCommand,
       answerQuestionCommand,
       coordinationCallCommand,
       coordinationTouchCommand,
@@ -344,6 +354,51 @@ describe("the daemon's run scheduler (#556)", () => {
     const ended = events.filter((e) => e.type === "run.state" && e.runId === "run-b").map((e) => (e as { state: string }).state);
     expect(ended).toContain("stopped");
     expect(queueEvents().at(-1)).toEqual([]);
+  });
+
+  it("pauses and resumes the queue and edits a queued run over HTTP; the queue event says when it is paused", async () => {
+    const scheduler = server.runs!.scheduler;
+    const first = gate("src/C.tsx");
+    const holder = scheduler.submit({ id: "run-p", author, prompt: "first", scope: { files: ["src/C.tsx"] }, work: first.work });
+    const prompts: string[] = [];
+    const queued = scheduler.submit({
+      id: "run-q",
+      author,
+      prompt: "second",
+      scope: { files: ["src/C.tsx"] },
+      work: async (ctx) => {
+        prompts.push(ctx.record().prompt);
+      },
+    });
+    await until(() => scheduler.queued().length === 1);
+
+    const edited = await post("/api/runs/edit", { id: "run-q", prompt: "second, but quieter", budget: { tokens: 1000 } });
+    expect(edited.status).toBe(200);
+    expect(editQueuedRunCommand.response.parse(edited.json).run).toMatchObject({ id: "run-q", prompt: "second, but quieter", budget: { tokens: 1000 } });
+    expect(events.some((e) => e.type === "run.state" && e.runId === "run-q")).toBe(true);
+    expect((await post("/api/runs/edit", { id: "run-q", budget: null })).json).toMatchObject({ ok: true });
+    expect(scheduler.get("run-q")?.budget).toBeUndefined();
+    expect(await post("/api/runs/edit", { id: "run-p", prompt: "too late" })).toMatchObject({ status: 409, json: { reason: "not-queued" } });
+    expect(await post("/api/runs/edit", { id: "run-nope", prompt: "p" })).toMatchObject({ status: 404, json: { reason: "not-found" } });
+    expect(await post("/api/runs/edit", { id: "run-q" })).toMatchObject({ status: 400, json: { reason: "invalid-request" } });
+
+    const paused = await post("/api/runs/pause");
+    expect(paused.status).toBe(200);
+    expect(pauseQueueCommand.response.parse(paused.json)).toEqual({ ok: true, paused: true, queued: ["run-q"] });
+    expect(pausedEvents().at(-1)).toBe(true);
+    expect((await post("/api/runs/pause")).json).toEqual({ ok: true, paused: true, queued: ["run-q"] }); // twice is fine
+
+    first.release();
+    expect((await holder.done).state).toBe("landed"); // the going run lands while paused
+    await new Promise((ok) => setTimeout(ok, 100));
+    expect(scheduler.get("run-q")?.state).toBe("queued"); // free files, free slot: it still waits
+
+    const resumed = await post("/api/runs/resume");
+    expect(resumeQueueCommand.response.parse(resumed.json).paused).toBe(false);
+    expect(pausedEvents().at(-1)).toBe(false);
+    expect((await queued.done).state).toBe("landed");
+    expect(prompts).toEqual(["second, but quieter"]);
+    for (const e of events) expect(DaemonEventSchema.safeParse(e).success, JSON.stringify(e)).toBe(true);
   });
 
   it("stops every queued and going run with runs.stopAll", async () => {

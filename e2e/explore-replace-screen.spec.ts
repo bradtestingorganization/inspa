@@ -84,6 +84,38 @@ async function open(page: Page, id: string) {
 }
 
 /**
+ * Wheels the canvas by (dx, dy) from mid-screen and waits on signals, never wall time: the camera trace (CS-1's test
+ * hook, window.__inspaCameraTrace) records the wheel's move, and the world layer is painted at that move's camera
+ * (the writer paints on the next frame). A loaded runner can take as long as it needs; an idle one doesn't wait.
+ */
+async function wheelPan(page: Page, dx: number, dy: number) {
+  const lastMove = () =>
+    page.evaluate(() => {
+      const moves = (window as unknown as { __inspaCameraTrace?: () => { t: number }[] }).__inspaCameraTrace?.() ?? [];
+      return moves.at(-1)?.t ?? -1;
+    });
+  const before = await lastMove();
+  await page.mouse.move(720, 450);
+  await page.mouse.wheel(dx, dy);
+  await expect.poll(lastMove, { message: "the wheel's move lands in the camera trace" }).toBeGreaterThan(before);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          type Move = { to: { x: number; y: number; zoom: number } };
+          const moves = (window as unknown as { __inspaCameraTrace?: () => Move[] }).__inspaCameraTrace?.() ?? [];
+          const to = moves.at(-1)?.to;
+          const world = document.querySelector<HTMLElement>('[data-testid="editor-world"]');
+          // The writer sets `translate(xpx, ypx) scale(zoom)`; the browser may reformat the numbers, so compare them.
+          const [x = Number.NaN, y = Number.NaN, zoom = Number.NaN] = (world?.style.transform.match(/-?[\d.]+(?:e-?\d+)?/g) ?? []).map(Number);
+          return !!to && Math.abs(x - to.x) < 0.5 && Math.abs(y - to.y) < 0.5 && Math.abs(zoom - to.zoom) < 1e-4;
+        }),
+      { message: "the world layer is painted at the camera's latest move" },
+    )
+    .toBe(true);
+}
+
+/**
  * A header under 260 px on screen hides its chips, the frame menu too (FR-2): zoom to the frame (⇧2) first when it is
  * that narrow or under the composer (as editor-explore-actions.spec.ts), then open its menu.
  */
@@ -95,9 +127,7 @@ async function openMenu(page: Page, id: string) {
   const covered = !!(hbox && cbox && hbox.y + hbox.height > cbox.y - 8 && hbox.x + hbox.width > cbox.x && hbox.x < cbox.x + cbox.width);
   if ((fbox?.width ?? 0) < 280 || covered) {
     if (covered) {
-      await page.mouse.move(720, 450);
-      await page.mouse.wheel(0, 160);
-      await page.waitForTimeout(150);
+      await wheelPan(page, 0, 160);
     }
     await frame(page, id)
       .getByTestId("editor-frame-header")

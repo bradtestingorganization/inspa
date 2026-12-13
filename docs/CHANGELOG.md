@@ -2,6 +2,17 @@
 
 What changed for people using inspa, one section per day (UTC).
 
+## 2026-12-12
+
+- **Bring back what you didn't pick:** an option you passed over in a ×3 can be brought back, or picked instead of the winner, each as one undo step. Explorations now outlive the session, listed under Earlier explorations, and a mix keeps every option as a rejected draft you can return to.
+- **Drafts get closer to code:** drafts speak your project's tokens, and Make it real snaps them onto those tokens and tells you what it left. Drawn layers get handles, snapping and smart guides, can carry hover and press motion that plays live, and undoing Make it real puts the drawing back.
+- **Motion in the inspector:** a Motion section edits transitions, easing and state styles, pins a state such as Press to see it live, and writes the result into your CSS, CSS modules, Tailwind or inline styles.
+- **Tokens and components:** inspa reads and writes Tailwind v4, CSS variables and token JSON without churning your files, shows where each token is used, and a component catalogue lists every component's props, variants and the screens that use it.
+- **History and the inspector explain themselves:** scrubbing History edges and pictures the frame that changed and dims the rest, and the inspector says how many elements an edit will change and where they are used.
+- **A steadier canvas:** the camera only moves when you ask; opening a project fits once, and finding a new screen, reloading or the pages bar no longer jump the view. Frames waiting on their first picture show a skeleton, then fade in.
+- **Frames tell you when something is wrong:** a Build broken banner with Show and Fix it, an App stopped banner with Restart app, and frame status that follows sign-in redirects, error boundaries and Turbopack updates. Each frame's states come with a small picture.
+- **Getting started:** inspa uses the Claude Code you already have, or offers to get it; you can try it on a sample app from the launcher; the desktop app can install the `inspa` command; and Next 16 on Turbopack is supported. You can send feedback and crash reports, and nothing is sent without asking.
+
 ## 2026-12-11
 
 - **Prompt with nothing selected:** you can now type a prompt with nothing on the canvas selected. inspa plans from your real pages and layout, sends any image you drop in, and works the same with Claude Code, Codex and Cursor. An app with no routes still gets the change.

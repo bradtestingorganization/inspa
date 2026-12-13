@@ -30,7 +30,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
-import { OPENAI_MODELS } from "./agent/openai.js";
+import { OPENAI_MODELS } from "@inspa/agents";
 import { currentClientWorkspace } from "./client-workspaces.js";
 
 export const SETTINGS_FILE = "settings.json";

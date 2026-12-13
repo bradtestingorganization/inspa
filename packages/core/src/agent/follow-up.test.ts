@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runEdit } from "../edit/run.js";
 import { FakeAgent } from "./fake.js";
 import { planFollowUp, type ParentRun } from "@inspa/agents";
-import { buildEditPrompt } from "./prompt.js";
+import { buildEditPrompt } from "@inspa/agents";
 import type { AgentAdapter, EditResult, EditTask, RunOptions } from "./types.js";
 
 describe("follow-up with the fake agent", () => {

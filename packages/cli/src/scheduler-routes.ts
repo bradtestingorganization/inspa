@@ -6,7 +6,8 @@
  *
  * - every change of a run's record → core `schedulerRunEvents` → `run.created` / `run.state` / `run.question` /
  *   `run.cost` (RN-3: a queued run's `waitingOn` names what it waits for);
- * - every change of the queue → `runs.queue { queued }`, the queued ids in the order they will start;
+ * - every change of the queue → `runs.queue { queued, paused }`, the queued ids in the order they will start and
+ *   whether the queue is paused;
  * - the coordinator's `question.asked`, `question.answered` and `comment.created`.
  *
  * The commands it serves (protocol `daemonRunQueueCommands` and `questionCommands`, all in `COMMANDS`):
@@ -26,6 +27,11 @@
  *   POST /api/runs/run-in-lane { id } → { ok, run }: a queued run waiting on another run's files starts now in its own
  *                                       worktree lane (RN-3 Waiting card); 404 `not-found`; 409 `no-lane` (not waiting
  *                                       on a run, lanes off in Settings, or every lane in use)
+ *   POST /api/runs/edit { id, prompt?, budget? } → { ok, run }: a queued run's prompt and ceiling (null: none) change
+ *                                       before it starts; 404 `not-found`; 409 `not-queued` (nothing changes)
+ *   POST /api/runs/pause              → { ok, paused: true, queued }: queued runs wait until resumed (going runs go
+ *                                       on and land; an MCP client's claim is still granted)
+ *   POST /api/runs/resume             → { ok, paused: false, queued }: queued runs start again, in order
  *   POST /api/questions/answer { questionId, answer } → { ok, questionId }; 404 `not-found`
  *   POST /api/coordination/call { client?, tool, args? } → { ok, result }: `inspa mcp`'s bridge (protocol
  *                                       `coordinationCommands`): one coordination tool (`claim_scope`, `release_scope`,
@@ -80,8 +86,11 @@ import {
   cancelRunCommand,
   coordinationCallCommand,
   coordinationTouchCommand,
+  editQueuedRunCommand,
   enqueueRunsCommand,
+  pauseQueueCommand,
   reorderRunsCommand,
+  resumeQueueCommand,
   runInLaneCommand,
   stopAllRunsCommand,
   type DaemonEvent,
@@ -99,6 +108,9 @@ export const SCHEDULER_ROUTE_PATHS = {
   stopAll: "/api/runs/stop-all",
   reorder: "/api/runs/reorder",
   runInLane: "/api/runs/run-in-lane",
+  edit: "/api/runs/edit",
+  pause: "/api/runs/pause",
+  resume: "/api/runs/resume",
   answer: "/api/questions/answer",
   coordinationCall: "/api/coordination/call",
   coordinationTouch: "/api/coordination/touch",
@@ -145,6 +157,7 @@ const ENQUEUE_BODY = { body: { maxBytes: 1_000_000 } } as const;
 
 /** One target of `runs.enqueue`, checked: what an enqueued run's work is built from. */
 export interface EnqueuedRunTask {
+  /** The prompt as asked. The work reads the run's own (`ctx.record().prompt`): `runs.edit` may change it while queued. */
   prompt: string;
   /** The target as sent, `file:line[:col]` (a selection token taken out). */
   target: string;
@@ -167,7 +180,10 @@ export function agentRunWork(task: EnqueuedRunTask): RunWork {
     const start = Math.max(1, Math.min(task.at.line, lines.length) - AROUND);
     const end = Math.min(lines.length, task.at.line + AROUND);
     const result = await task.agent.run(
-      { prompt: task.prompt, context: { target: { ...task.at }, surroundingSource: lines.slice(start - 1, end).join("\n"), surroundingStartLine: start } },
+      {
+        prompt: ctx.record().prompt,
+        context: { target: { ...task.at }, surroundingSource: lines.slice(start - 1, end).join("\n"), surroundingStartLine: start },
+      },
       {
         cwd: ctx.root,
         signal: ctx.signal,
@@ -257,7 +273,7 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
       for (const event of runEvents(run)) publish(event);
     },
   });
-  const unsubscribeQueue = scheduler.subscribeQueue((queued) => publish({ type: "runs.queue", queued }));
+  const unsubscribeQueue = scheduler.subscribeQueue((queued, paused) => publish({ type: "runs.queue", queued, paused }));
   const coordinator = new ScopeCoordinator({ root: opts.root, scheduler, onEvent: publish });
 
   const work = opts.work ?? agentRunWork;
@@ -330,6 +346,23 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
         ];
       }
       return [200, { ok: true, run: scheduler.get(id)! }];
+    }),
+    commandRoute(editQueuedRunCommand, BODY, (body) => {
+      const parsed = editQueuedRunCommand.request.safeParse(body);
+      if (!parsed.success) return invalid(parsed.error);
+      const { id, prompt, budget } = parsed.data;
+      if (!scheduler.get(id)) return [404, { error: `No run ${id}.`, reason: "not-found" }];
+      const run = scheduler.edit(id, { ...(prompt !== undefined ? { prompt } : {}), ...(budget !== undefined ? { budget } : {}) });
+      if (!run) return [409, { error: "Only a queued run can be edited: that one has started or ended.", reason: "not-queued" }];
+      return [200, { ok: true, run }];
+    }),
+    commandRoute(pauseQueueCommand, BODY, () => {
+      scheduler.pause();
+      return [200, { ok: true, paused: scheduler.paused, queued: scheduler.queued() }];
+    }),
+    commandRoute(resumeQueueCommand, BODY, () => {
+      scheduler.resume();
+      return [200, { ok: true, paused: scheduler.paused, queued: scheduler.queued() }];
     }),
     commandRoute(answerQuestionCommand, BODY, (body) => {
       const { status, body: reply } = answerQuestionCommandHandler(coordinator, body);

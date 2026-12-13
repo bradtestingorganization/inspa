@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent } from "./agent/fake.js";
-import type { EditTask } from "./agent/types.js";
+import type { EditTask } from "@inspa/agents";
 import type { DevServerStarter } from "./devserver.js";
 import { cleanupVariants, createVariants, variantPatch } from "./variants.js";
 
@@ -59,10 +59,9 @@ describe("seedDrafts (#28)", () => {
         expect((await variantPatch(repo, v)).toString("utf8")).not.toContain("inspa/drafts/");
       }
       // The main working tree keeps its uncommitted drafts as they were.
-      expect(execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: repo, encoding: "utf8" }).split("\n").filter(Boolean).sort()).toEqual([
-        " M inspa/drafts/welcome/A.tsx",
-        "?? inspa/drafts/billing/A.tsx",
-      ]);
+      expect(
+        execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: repo, encoding: "utf8" }).split("\n").filter(Boolean).sort(),
+      ).toEqual([" M inspa/drafts/welcome/A.tsx", "?? inspa/drafts/billing/A.tsx"]);
     } finally {
       await cleanupVariants({ root: repo, variants });
     }

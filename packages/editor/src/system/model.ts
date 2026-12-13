@@ -13,6 +13,31 @@ export function modesOf(t: LibToken): Array<{ mode: string; label: string; value
   return [{ mode: "base", label: themes.length ? "Light" : "Value", value: t.value }, ...themes];
 }
 
+/** The `#rrggbb` a native colour picker takes for a value, or null when it is not a hex colour (oklch, rgb… keep the text field). */
+export function pickerHex(value: string): string | null {
+  const v = value.trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(v)) return v;
+  if (/^#[0-9a-f]{3}$/.test(v)) return `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`;
+  if (/^#[0-9a-f]{8}$/.test(v)) return v.slice(0, 7);
+  return null;
+}
+
+/** What the native colour input starts at when the value is not a hex colour. */
+// allow-raw-hex: the native colour input needs some #rrggbb when the value is oklch or an alias; data, not a style
+export const PICKER_FALLBACK = "#000000";
+
+/** The token a value points at when it is exactly `var(--name)`, else null. */
+export function aliasOf(value: string): string | null {
+  const m = /^var\(\s*(--[A-Za-z0-9_-]+)\s*\)$/.exec(value.trim());
+  return m ? m[1]! : null;
+}
+
+/** A new token's custom property from what was typed (`brand-700` or `--brand-700`), or null when it can't be one. */
+export function newTokenName(typed: string): string | null {
+  const t = typed.trim().replace(/^-*/, "");
+  return /^[A-Za-z][A-Za-z0-9_-]{0,62}$/.test(t) ? `--${t}` : null;
+}
+
 /** A token's uses in code, or null when the audit has not been read (or does not know the name). */
 export const usesOf = (audit: SystemAuditLite | null, name: string): number | null => audit?.uses[name]?.n ?? null;
 
