@@ -71,6 +71,9 @@ test.describe("explore project seeded from the design system (#1794)", () => {
     const tag = frame.getByTestId("scene-sketch-tag");
     await expect(tag).toHaveText(`Sketch · Explore · ${project}`);
     expect(await tag.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    // At 100% zoom its words fit a 240 px frame: the tag's full width, in canvas px at zoom 1, is under 240.
+    const atZoom1 = await tag.evaluate((el) => el.scrollWidth / (parseFloat(getComputedStyle(el).getPropertyValue("--ed-px")) || 1));
+    expect(atZoom1).toBeLessThan(240);
     await expect(page.getByText(`Explore · ${project}`, { exact: false })).toHaveCount(1);
 
     // Every component the card counted, each once, as the app renders it.
