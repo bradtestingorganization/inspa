@@ -7,7 +7,7 @@ import { execFileSync, type ChildProcess } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, selectInApp, startInspa } from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const TSX = "src/billing/InvoiceDialog.tsx";
 const CSS = "src/billing/InvoiceDialog.css";
@@ -67,7 +67,25 @@ async function openAndSelectDialog(page: Page) {
   await expect(page.locator(IFRAME)).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await expect(page.frameLocator(IFRAME).locator(".invoice-dialog")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
-  await selectInApp(page, page.frameLocator(IFRAME).locator(".invoice-dialog"), "ialog");
+  await expect(async () => {
+    const f = await page.locator(IFRAME).evaluate((el: HTMLIFrameElement) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+    });
+    const r = await page
+      .frameLocator(IFRAME)
+      .locator(".invoice-dialog")
+      .evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return { x: b.left + 12, y: b.top + b.height / 2 };
+      });
+    await page.mouse.move(5, 5);
+    await page.mouse.move(f.x + r.x * f.k, f.y + r.y * f.k);
+    await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", /./, { timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
+  console.log("hover name:", await page.getByTestId("editor-hover").getAttribute("data-name"));
+  await page.mouse.down();
+  await page.mouse.up();
   const head = page.getByTestId("editor-design-motion-head");
   await expect(head).toBeVisible({ timeout: 15_000 });
   if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
