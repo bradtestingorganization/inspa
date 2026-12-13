@@ -60,7 +60,10 @@ test.describe("explore project seeded from the design system (#1794)", () => {
     await expect(from).toContainText(/\d+ components? and \d+ tokens? from your design system/, { timeout: 15_000 });
     const count = Number(/(\d+) components?/.exec((await from.textContent()) ?? "")![1]);
     expect(count).toBeGreaterThan(0);
-    const project = /^In (.+?): /.exec((await from.textContent()) ?? "")![1]!.split(/[\\/]/).pop()!;
+    const project = /^In (.+?): /
+      .exec((await from.textContent()) ?? "")![1]!
+      .split(/[\\/]/)
+      .pop()!;
     await page.getByTestId("editor-home-explore-start").click();
     await expect(home).toHaveCount(0);
 
@@ -85,7 +88,8 @@ test.describe("explore project seeded from the design system (#1794)", () => {
     await expect(first.locator("body")).not.toBeEmpty({ timeout: 15_000 });
 
     // The token strip: colour swatches painted with the project's tokens, type sizes, spacing steps.
-    for (const h of ["Components", "Colour", "Type", "Spacing"]) await expect(frame.locator('[data-kind="text"]', { hasText: new RegExp(`^${h}$`) })).toHaveCount(1);
+    for (const h of ["Components", "Colour", "Type", "Spacing"])
+      await expect(frame.locator('[data-kind="text"]', { hasText: new RegExp(`^${h}$`) })).toHaveCount(1);
     const swatch = frame.locator('[data-kind="rect"]').first();
     const bg = await swatch.evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(bg).not.toMatch(/^rgba\(0, 0, 0, 0\)$|^transparent$/);
@@ -113,6 +117,5 @@ test.describe("explore project seeded from the design system (#1794)", () => {
     await open(page);
     await expect(page.locator('[data-scene] [data-kind="frame"][data-sketch]')).toHaveCount(1, { timeout: 15_000 });
     expect(git(app, "status", "--porcelain", "-uall")).toBe(before);
-
   });
 });

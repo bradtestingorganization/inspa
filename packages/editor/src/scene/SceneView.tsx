@@ -193,7 +193,8 @@ function Body({ layer }: { layer: Layer }) {
     case "component": {
       const c = WIREFRAME_COMPONENTS.find((x) => x.name === layer.component);
       // A project component (#1794): the app's own render of it (the Library's harness page), where the host has one.
-      const src = !c && layer.from ? (projectSrc?.({ name: layer.component, file: layer.from }, (layer.props ?? {}) as Record<string, string | boolean>) ?? null) : null;
+      const src =
+        !c && layer.from ? (projectSrc?.({ name: layer.component, file: layer.from }, (layer.props ?? {}) as Record<string, string | boolean>) ?? null) : null;
       if (src)
         return (
           <iframe

@@ -144,14 +144,31 @@ export function exploreSeedOps(input: ExploreSeedInput, at: { x: number; y: numb
     y += HEADING_H + 8;
     for (const s of strip.spacing) {
       const w = Math.min(inner - 200, Math.max(1, s.px));
-      kids.push({ id: id(), kind: "rect", name: s.name, parent: frame, box: { x: PAD, y: y + 2, w, h: 12 }, style: { fill: { value: "currentColor" }, opacity: 0.6 } });
+      kids.push({
+        id: id(),
+        kind: "rect",
+        name: s.name,
+        parent: frame,
+        box: { x: PAD, y: y + 2, w, h: 12 },
+        style: { fill: { value: "currentColor" }, opacity: 0.6 },
+      });
       text(`${s.name} · ${s.px}px`, PAD + w + 12, y, 240, 16);
       y += 24;
     }
   }
   const h = Math.max(400, y + PAD);
   const ops: SceneOp[] = [
-    { op: "create", layer: { id: frame, kind: "frame", name: exploreDraftName(input.project), parent: null, box: { x: Math.round(at.x), y: Math.round(at.y), w: SEED_W, h }, layout: { mode: "free" } } },
+    {
+      op: "create",
+      layer: {
+        id: frame,
+        kind: "frame",
+        name: exploreDraftName(input.project),
+        parent: null,
+        box: { x: Math.round(at.x), y: Math.round(at.y), w: SEED_W, h },
+        layout: { mode: "free" },
+      },
+    },
     ...kids.map((layer): SceneOp => ({ op: "create", layer })),
   ];
   return { frame, ops };

@@ -16,7 +16,10 @@ import { type ExploreSeedInput, exploreSeedOps } from "./exploreSeed.js";
  * Each component at its default variant: the Library's Default cell props (required props filled, as the Design system
  * sheet renders it), matched by file and name; a component the Library doesn't list renders with none.
  */
-export function withDefaultProps(components: ExploreSeedInput["components"], library: readonly Pick<LibComponent, "name" | "file" | "props">[]): ExploreSeedInput["components"] {
+export function withDefaultProps(
+  components: ExploreSeedInput["components"],
+  library: readonly Pick<LibComponent, "name" | "file" | "props">[],
+): ExploreSeedInput["components"] {
   return components.map((c) => {
     const lib = library.find((l) => l.name === c.name && l.file === c.file) ?? library.find((l) => l.name === c.name);
     const props = lib ? cellProps(lib, { prop: null, value: null, label: "Default" }) : {};
@@ -32,7 +35,13 @@ export async function startExploreFromLibrary(
   view: Pick<ViewStore, "getState">,
 ): Promise<string> {
   const library = loadComponents
-    ? await Promise.race([loadComponents().then((r) => r.components, () => []), new Promise<LibComponent[]>((r) => setTimeout(() => r([]), 4000))])
+    ? await Promise.race([
+        loadComponents().then(
+          (r) => r.components,
+          () => [],
+        ),
+        new Promise<LibComponent[]>((r) => setTimeout(() => r([]), 4000)),
+      ])
     : [];
   return startExplore({ ...input, components: withDefaultProps(input.components, library) }, doc, view);
 }
@@ -40,7 +49,10 @@ export async function startExploreFromLibrary(
 const GAP = 160;
 
 /** Where the explore draft goes: right of every live frame and every top-level drawing. */
-export function explorePlace(frames: ReadonlyArray<{ x: number; y: number; w: number }>, drawn: ReadonlyArray<{ x: number; y: number; w: number }>): { x: number; y: number } {
+export function explorePlace(
+  frames: ReadonlyArray<{ x: number; y: number; w: number }>,
+  drawn: ReadonlyArray<{ x: number; y: number; w: number }>,
+): { x: number; y: number } {
   const all = [...frames, ...drawn];
   if (!all.length) return { x: 0, y: 0 };
   return { x: Math.max(...all.map((b) => b.x + b.w)) + GAP, y: Math.min(...all.map((b) => b.y)) };

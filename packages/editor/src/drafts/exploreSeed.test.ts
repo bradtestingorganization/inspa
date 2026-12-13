@@ -50,7 +50,8 @@ describe("explore draft seed (#1794, PF-Explore P0-12)", () => {
     expect(comps.every((c) => c.kind === "component" && c.props === undefined)).toBe(true);
     for (const a of comps)
       for (const b of comps)
-        if (a !== b) expect(a.box.x + a.box.w <= b.box.x || b.box.x + b.box.w <= a.box.x || a.box.y + a.box.h <= b.box.y || b.box.y + b.box.h <= a.box.y).toBe(true);
+        if (a !== b)
+          expect(a.box.x + a.box.w <= b.box.x || b.box.x + b.box.w <= a.box.x || a.box.y + a.box.h <= b.box.y || b.box.y + b.box.h <= a.box.y).toBe(true);
   });
 
   it("adds the token strip: colour swatches by token, type sizes and spacing steps", () => {
@@ -73,10 +74,14 @@ describe("explore draft seed (#1794, PF-Explore P0-12)", () => {
   });
 
   it("says so when the project has no components, and still shows its tokens", () => {
-    const { ops } = exploreSeedOps({ project: "Empty", components: [], tokens }, { x: 0, y: 0 }, (() => {
-      let n = 0;
-      return () => `e${n++}`;
-    })());
+    const { ops } = exploreSeedOps(
+      { project: "Empty", components: [], tokens },
+      { x: 0, y: 0 },
+      (() => {
+        let n = 0;
+        return () => `e${n++}`;
+      })(),
+    );
     const texts = ops.flatMap((o) => (o.op === "create" && o.layer.kind === "text" ? [o.layer.text] : []));
     expect(texts[0]).toBe("Components: none found in this project yet");
     expect(texts).toContain("Colour");
@@ -89,8 +94,19 @@ describe("explore draft seed (#1794, PF-Explore P0-12)", () => {
 
   it("renders each component at its default variant: the Library's Default cell props, required props filled", () => {
     const library = [
-      { name: "StatusPill", file: "src/components/StatusPill.tsx", props: [{ name: "status", type: "string", optional: false, values: ["paid", "pending"] }, { name: "size", type: "string", optional: true }] },
-      { name: "Button", file: "src/components/Button.tsx", props: [{ name: "variant", type: "string", optional: true, values: ["primary", "ghost"], default: "primary" }] },
+      {
+        name: "StatusPill",
+        file: "src/components/StatusPill.tsx",
+        props: [
+          { name: "status", type: "string", optional: false, values: ["paid", "pending"] },
+          { name: "size", type: "string", optional: true },
+        ],
+      },
+      {
+        name: "Button",
+        file: "src/components/Button.tsx",
+        props: [{ name: "variant", type: "string", optional: true, values: ["primary", "ghost"], default: "primary" }],
+      },
     ];
     const out = withDefaultProps(components.slice(0, 3), library);
     expect(out[0]).toEqual(components[0]); // Button: nothing required, its own default variant
