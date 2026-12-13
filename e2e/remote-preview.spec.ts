@@ -179,6 +179,17 @@ const received = (page: Page, type: string) => page.evaluate((t) => (window as u
 const sendToApp = (page: Page, message: Record<string, unknown>) =>
   page.evaluate((m) => (window as unknown as { sendToApp(m: unknown): void }).sendToApp(m), message);
 
+/**
+ * A fence on the overlay's messages: it answers `inspa:announce` with `inspa:ready` at once, and a frame's messages reach
+ * this page in the order it sent them, so once that ready is here, every message the frame sent before it (a select a
+ * click made, say) is here too. "Nothing came" is then a fact, not a wait.
+ */
+async function fence(page: Page) {
+  const readies = (await received(page, "inspa:ready")).length;
+  await sendToApp(page, { type: "inspa:announce" });
+  await expect.poll(async () => (await received(page, "inspa:ready")).length).toBeGreaterThan(readies);
+}
+
 test("inspa --url https://… in a clone: no dev server, the proxy fronts the preview, a selection resolves to file:line in the clone", async ({ page }) => {
   test.setTimeout(90_000);
   // No dev server was started: the https URL is used as given, through the proxy.
@@ -251,7 +262,7 @@ test("inspa --url https://… in a clone: no dev server, the proxy fronts the pr
   await expect.poll(async () => (await received(page, "inspa:selection-lost")).length).toBeGreaterThan(0);
   const selects = (await received(page, "inspa:select")).length;
   await add.click();
-  await page.waitForTimeout(500);
+  await fence(page);
   expect(await received(page, "inspa:select")).toHaveLength(selects);
 });
 

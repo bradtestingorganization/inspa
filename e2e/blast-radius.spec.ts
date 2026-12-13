@@ -106,6 +106,7 @@ test("P0-8: a Component edit of StatusPill shows the screens it changes before i
   await expect(tiles).toHaveCount(2);
   await expect(usedOn.locator('[data-testid="editor-usedon-screen"].hit')).toHaveCount(2);
   expect(await tiles.evaluateAll((els) => els.map((e) => e.getAttribute("data-frame-id")).sort())).toEqual(["s1", "s2"]);
+  // Each tile's name is its tooltip (tip(): data-tip, since #1783), not a native title.
   expect(await tiles.evaluateAll((els) => els.map((e) => e.getAttribute("data-tip")).sort())).toEqual(["Invoices", "Invoices · narrow"]);
   // Each thumbnail is the screen's snapshot; no file paths in Used on.
   await expect(usedOn.getByTestId("editor-usedon-thumb")).toHaveCount(2);
