@@ -117,7 +117,6 @@ export function createTokensEditApi(opts: EditApiOptions) {
     }
   }
 
-
   return function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
     if (path === "/api/make-token") {
       // Make token (#409), a dry run: which tokens file a new token would go in, or why it can't.

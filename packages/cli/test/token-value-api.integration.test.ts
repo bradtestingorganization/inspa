@@ -50,8 +50,7 @@ afterEach(async () => {
 });
 
 const headers = () => ({ "content-type": "application/json", origin: new URL(server!.url).origin });
-const post = (path: string, body: unknown = {}) =>
-  fetch(new URL(path, server!.url), { method: "POST", headers: headers(), body: JSON.stringify(body) });
+const post = (path: string, body: unknown = {}) => fetch(new URL(path, server!.url), { method: "POST", headers: headers(), body: JSON.stringify(body) });
 const get = (path: string) => fetch(new URL(path, server!.url), { headers: headers() });
 
 describe("token value API (#423)", () => {

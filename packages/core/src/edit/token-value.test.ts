@@ -95,7 +95,12 @@ describe("setTokenValueInCss", () => {
 describe("parseTokenValueEdit", () => {
   it("accepts a name and value, rejects bad ones as invalid", () => {
     expect(parseTokenValueEdit({ name: "--color-primary", value: " #fff " })).toEqual({ name: "--color-primary", value: "#fff" });
-    for (const bad of [{ name: "color", value: "#fff" }, { name: "--x", value: "" }, { name: "--x", value: "red; --y: 1" }, { name: "--x", value: "var(--x)" }]) {
+    for (const bad of [
+      { name: "color", value: "#fff" },
+      { name: "--x", value: "" },
+      { name: "--x", value: "red; --y: 1" },
+      { name: "--x", value: "var(--x)" },
+    ]) {
       expect(() => parseTokenValueEdit(bad)).toThrow(expect.objectContaining({ reason: "invalid" }));
     }
   });
