@@ -171,8 +171,8 @@ test("MO-1: a hover transition and a pressed scale set in the inspector land in 
   await scale.fill("0.97");
   await scale.press("Enter");
   await expect.poll(read, { timeout: 15_000 }).toMatch(/\.sidebar:active \{\n {2}scale: 0\.97;\n\}/);
-  // In the frame: the :active rule is in its live stylesheets after hot reload. (The overlay's forced copy of a new
-  // :active rule doesn't show `scale` yet while Press is pinned: noted on #1507 for the overlay.)
+  // In the frame: the :active rule is in its live stylesheets after hot reload, and with Press pinned the overlay's
+  // forced copy shows it on the selected element (#1685: the editor names the element in inspa:force-state).
   const activeRule = () =>
     page
       .frameLocator(IFRAME)
@@ -191,6 +191,7 @@ test("MO-1: a hover transition and a pressed scale set in the inspector land in 
         return null;
       });
   await expect.poll(activeRule, { timeout: 30_000 }).toBe("0.97");
+  await expect.poll(async () => (await live(page)).scale, { timeout: 30_000 }).toBe("0.97");
   await expect(page.getByTestId("editor-motion-reduced")).toContainText("reduce motion");
   await page.screenshot({ path: info.outputPath("motion-press-pinned.png") });
 
@@ -199,6 +200,7 @@ test("MO-1: a hover transition and a pressed scale set in the inspector land in 
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(read, { timeout: 15_000 }).toBe(afterHover);
   await expect.poll(activeRule, { timeout: 30_000 }).toBe(null);
+  await expect.poll(async () => (await live(page)).scale, { timeout: 30_000 }).toBe("none");
 });
 
 // Polish pass (POL-Motion, POL-Feel; .claude/skills/polish-pass): runs only with INSPA_POLISH_DIR set, after the test

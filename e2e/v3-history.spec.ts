@@ -208,6 +208,54 @@ test("T-HI-08: opening a change shows [data-testid=compare-slider] at 50; ArrowR
   expect(Math.abs(val - 25)).toBeLessThanOrEqual(2);
 });
 
+test("#1300 MO-HI-4/6: scrubbing to a turn on Invoices edges and pictures Invoices, dims Dashboard to 55%, and its change splits Invoices", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await open(page);
+  // Three turns, viewing the middle one: the session's first step has no before picture (#1582 notes it), so it isn't the one opened.
+  await send(page, "Scrub change one\n- color: var(--color-danger)", "/invoices");
+  await send(page, "Scrub change two\n- font-weight: 700", "/invoices");
+  await send(page, "Scrub change three\n- color: var(--color-ink)", "/invoices");
+
+  await page.keyboard.press("Shift+H");
+  const list = page.getByTestId("history-entries");
+  await expect(list.getByTestId("history-entry")).toHaveCount(3, { timeout: 10_000 });
+  await list.getByTestId("history-entry").first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("history-viewing")).toContainText("Viewing 1 turn ago", { timeout: 5000 });
+
+  const invoices = page.locator('[data-testid="editor-frame"][aria-label$="/invoices"]');
+  const dashboard = page.locator('[data-testid="editor-frame"][aria-label$="/dashboard"]');
+  // The frame the turn changed carries the 1.5 px ink edge and shows its picture from then, never "No picture".
+  await expect(invoices).toHaveAttribute("data-viewing", /\d/);
+  await expect(invoices).not.toHaveAttribute("data-viewing-dim", /.*/);
+  await expect(invoices.getByTestId("history-viewing-shot")).toBeVisible({ timeout: 10_000 });
+  await expect(invoices.getByTestId("history-viewing-note")).toHaveCount(0);
+  // The edge is 1.5 screen px at any zoom: its spread in frame px times the frame's on-screen scale.
+  const edge = await invoices.locator(":scope > .ed-frame").evaluate((el) => {
+    const spread = /0px 0px 0px ([\d.]+)px/.exec(getComputedStyle(el).boxShadow)?.[1];
+    return spread ? Number(spread) * (el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth) : 0;
+  });
+  expect(edge).toBeCloseTo(1.5, 1);
+  // The frame it didn't touch steps back to 55%, with no ink edge.
+  await expect(dashboard).toHaveAttribute("data-viewing-dim", "");
+  await expect(dashboard).not.toHaveAttribute("data-viewing", /.*/);
+  await expect.poll(() => dashboard.evaluate((el) => getComputedStyle(el).opacity), { timeout: 5000 }).toBe("0.55");
+
+  // ↵ opens the change: the split sits on the changed frame (Invoices), with its Before and After pictures and a 26 px knob.
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("history-change-opened")).toBeVisible({ timeout: 5000 });
+  const slider = invoices.getByTestId("compare-slider");
+  await expect(slider).toBeVisible({ timeout: 5000 });
+  await expect(dashboard.getByTestId("compare-slider")).toHaveCount(0);
+  await expect(slider.locator('img[alt="Before screen"]')).toHaveCount(1, { timeout: 10_000 });
+  await expect(slider.locator('img[alt="After screen"]')).toHaveCount(1);
+  const knob = (await slider.locator(".ed-cmp-knob").boundingBox())!;
+  expect(Math.round(knob.width)).toBe(26);
+  expect(Math.round(knob.height)).toBe(26);
+});
+
 test("T-HI-09: Restore to here adds a Restore turn and reverts file content; Undo restore adds another and restores file", async ({ page }) => {
   test.setTimeout(180_000);
   await open(page);
@@ -823,6 +871,18 @@ test.describe("MO-HI-5 motion on", () => {
     // The banner was drawn narrower than its new width and grew into it (FLIP: scale < 1 toward 1).
     expect(seen.scales.some((s) => s < 0.999)).toBe(true);
     await page.screenshot({ path: test.info().outputPath("mo-hi-5-banner.png") });
+    // Back to now after the width morph: the banner exits toward its own origin, top centre, not the morph's 0 0.
+    await page.evaluate(() => {
+      const w = window as unknown as { __exitOrigin: string | null };
+      w.__exitOrigin = null;
+      new MutationObserver(() => {
+        const b = document.querySelector<HTMLElement>('[data-testid="editor-banner-leaving"][data-kind="viewing"]');
+        if (b && b.dataset.state === "closing" && w.__exitOrigin === null) w.__exitOrigin = b.style.transformOrigin;
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "data-state", "data-testid"] });
+    });
+    await page.getByTestId("history-back-to-now").click();
+    await expect(page.getByTestId("history-viewing")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __exitOrigin: string | null }).__exitOrigin)).toBe("50% 0%");
   });
 });
 

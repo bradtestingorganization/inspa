@@ -25,7 +25,7 @@ import {
   variantLetter,
 } from "./fake.js";
 import { AgentError } from "@inspa/agents";
-import type { AgentEvent, EditTask } from "./types.js";
+import type { AgentEvent, EditTask } from "@inspa/agents";
 
 const APP = `export function App() {
   return (

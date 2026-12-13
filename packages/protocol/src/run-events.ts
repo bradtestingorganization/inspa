@@ -36,23 +36,14 @@
 
 import { z } from "zod";
 import { AgentUsageSchema } from "./commands/agent-edit.js";
-import { NeedsApprovalSchema, RunFailureSchema, RunIdSchema, RunQuestionIdSchema } from "./commands/runs.js";
-import { SourceLocationSchema } from "./commands/shapes.js";
-import { RunAuthorSchema, RunSandboxSchema, RunStateSchema } from "./run.js";
+import { NeedsApprovalSchema, RunFailureSchema, RunIdSchema } from "./commands/runs.js";
+import { RunAuthorSchema, RunLineSchema as LineSchema, RunMergeSchema, RunQuestionSchema, RunSandboxSchema, RunStateSchema, RunWaitSchema } from "./run.js";
 import { CheckResultSchema, MAX_CHECK_ATTEMPTS, OnSystemScoreSchema } from "./check.js";
 
 /** The most plan steps a run shows (core's planner keeps at most 12). */
 export const MAX_RUN_PLAN_STEPS = 12;
 /** The most targets a run card keeps (a multi-selection edit takes 20 elements). */
 export const MAX_RUN_TARGETS = 20;
-/** How long a card's one-line texts may be; the engine cuts longer ones with "…". */
-export const MAX_RUN_LINE = 200;
-
-/** One line of text for a card: not blank, no line break. */
-const LineSchema = z
-  .string()
-  .max(MAX_RUN_LINE)
-  .refine((s) => s.trim() !== "" && !/[\r\n]/.test(s), "one line, not blank");
 
 /** The states a run can start in. */
 export const RunStartStateSchema = z.enum(["queued", "waiting", "running"]);
@@ -81,31 +72,11 @@ export const RunPartsSchema = z
   })
   .refine((p) => p.done + p.failed <= p.of, "done and failed add up to at most `of`");
 
-/** What a queued run waits for: who holds the lease (`Maya`, `Claude Code`) and on what (`StatusPill`). */
-export const RunWaitSchema = z.object({
-  /** The run that holds it, when it is a run. */
-  runId: RunIdSchema.optional(),
-  holder: LineSchema,
-  scope: LineSchema,
-});
-
 /** Today's agent spend on this machine, in dollars, and the daily cap when one is set. */
 export const RunSpendSchema = z.object({
   usd: z.number().nonnegative(),
   capUsd: z.number().positive().optional(),
 });
-
-/** The most quick answers a question offers as buttons. */
-export const MAX_QUICK_ANSWERS = 6;
-/** The longest source snippet a merge card shows for one version. */
-export const MAX_MERGE_SNIPPET = 20_000;
-
-/** Text of a few sentences: not blank. */
-const TextSchema = (max: number) =>
-  z
-    .string()
-    .max(max)
-    .refine((s) => s.trim() !== "", "not blank");
 
 /** A guest's run (PP-8, #240): who asked, and the sandbox it runs in. The approval card shows both. */
 export const RunGuestSchema = z.object({
@@ -114,35 +85,10 @@ export const RunGuestSchema = z.object({
 });
 export type RunGuest = z.infer<typeof RunGuestSchema>;
 
-/** What a run asks the designer (RN-6, MCP `ask_designer`): the run waits for the answer. */
-export const RunQuestionSchema = z.object({
-  questionId: RunQuestionIdSchema,
-  text: TextSchema(1000),
-  /** Shown as buttons beside the answer field: "Every tab", "Only All". */
-  quickAnswers: z.array(LineSchema).max(MAX_QUICK_ANSWERS).optional(),
-  /** The element it is about, `file:line[:col]`, when it is about one. */
-  target: SourceLocationSchema.optional(),
-});
-
-/** One side of a merge card: whose change it is and the element's source as that change has it. */
-export const RunMergeVersionSchema = z.object({
-  /** "Yours", "Maya's". */
-  who: LineSchema,
-  /** The run that made it, when a run did. */
-  runId: RunIdSchema.optional(),
-  source: z.string().max(MAX_MERGE_SNIPPET),
-  location: SourceLocationSchema,
-});
-
-/** Two changes clashed on one element (RN-7): both versions, so the designer picks; never a silent overwrite. */
-export const RunMergeSchema = z.object({
-  /** The element's name: "StatusPill". */
-  element: LineSchema,
-  ours: RunMergeVersionSchema,
-  theirs: RunMergeVersionSchema,
-});
-
-/** RN-10's failure detail lives in `commands/runs.ts` (`RunFailureSchema`), so the edit stream's `error` can carry it too. */
+/**
+ * The card parts the run record carries too (`RunWaitSchema`, `RunQuestionSchema`, `RunMergeSchema`) live in `./run.ts`.
+ * RN-10's failure detail lives in `commands/runs.ts` (`RunFailureSchema`), so the edit stream's `error` can carry it too.
+ */
 
 const RunEventBase = {
   runId: RunIdSchema,

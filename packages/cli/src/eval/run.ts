@@ -15,6 +15,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { type DomRenderer, renderRoutes } from "./dom.js";
 import { compare, parseElement, renderTable, summarize, taskRecord, type EvalEvent, type EvalReport, type EvalTask, type TaskRecord } from "./score.js";
 
 export const EVAL_AGENTS = ["fake", "claude", "openai", "cursor"] as const;
@@ -25,10 +26,23 @@ export type FakeMode = (typeof FAKE_MODES)[number];
 export const EVAL_DIR = fileURLToPath(new URL("../../eval/", import.meta.url));
 export const DEFAULT_TASKS = join(EVAL_DIR, "tasks.json");
 export const DEFAULT_BASELINE = join(EVAL_DIR, "baseline.json");
+/** The platform's canonical task set (#1528) and its committed baseline: the fake agent on the tasks that run without
+ * fetched real-world apps (Ledgerly's), so a regression on that set shows as a diff too. */
+export const PLATFORM_TASKS = resolve(EVAL_DIR, "../../../scripts/eval/tasks.json");
+export const PLATFORM_BASELINE = join(EVAL_DIR, "baseline-platform.json");
+
+/** The committed baseline a task set compares with by default, or `null` for a task set that has none. */
+export function baselineFor(tasks: string): string | null {
+  const file = resolve(tasks);
+  if (file === resolve(DEFAULT_TASKS)) return DEFAULT_BASELINE;
+  if (file === PLATFORM_TASKS) return PLATFORM_BASELINE;
+  return null;
+}
 
 export const EVAL_HELP = `Usage: inspa eval [--agent fake|claude|openai|cursor] [--model <id>] [--tasks <file>]
                   [--only <id,...>] [--fake-mode wrong-element|off-token|bad]
                   [--out <dir>] [--runs <dir>] [--baseline <file> | --no-baseline] [--update-baseline]
+                  [--no-dom]
 
 Runs a fixed task set (the 50 gate 11 prompts on the Ledgerly demo) through inspa with an agent,
 one edit per task on a fresh copy of the app, with the check pass on. Each task records whether
@@ -37,7 +51,9 @@ contrast findings, files touched outside the element's file, time and tokens.
 
 Writes report.json and report.md to --out (default: .inspa/eval), prints the table, and
 compares with the committed baseline (packages/cli/eval/baseline.json): what got better or
-worse. Exit code 1 when a task that passed in the baseline fails now.
+worse. Exit code 1 when a task that passed in the baseline fails now. The platform's set
+(--tasks scripts/eval/tasks.json) compares with packages/cli/eval/baseline-platform.json;
+another task set has no committed baseline: pass --baseline <file>.
 
   --agent <name>        The adapter (default: fake). A real agent costs money and a key;
                         it is refused when CI is set.
@@ -52,10 +68,16 @@ worse. Exit code 1 when a task that passed in the baseline fails now.
   --out <dir>           Where to write the report.
   --runs <dir>          Where each task's run directory goes (default: <out>/runs):
                         <runs>/<task id>/result.json, before/<path>, after/<path>,
-                        the input of node scripts/eval/check.mjs <runs> (#1528).
+                        dom/<route>.html for a task with dom checks: the input of
+                        node scripts/eval/check.mjs <runs> (#1528).
+  --no-dom              Don't render dom/<route>.html (each needs the app's Vite and
+                        Playwright's Chromium: npx playwright install chromium).
   --baseline <file>     Compare with this report instead of the committed one.
   --no-baseline         Don't compare.
-  --update-baseline     Write this run's report.json as the baseline.
+  --update-baseline     Write this run's report.json as the baseline (the task set's
+                        committed one, or --baseline <file>).
+
+inspa eval compare <runA> <runB> compares two runs task by task (inspa eval compare --help).
 `;
 
 export class EvalUsageError extends Error {}
@@ -71,6 +93,8 @@ export interface EvalOptions {
   /** One run directory per task goes here (`<runs>/<task id>/result.json`, `before/`, `after/`): check.mjs's input. */
   runs: string;
   updateBaseline: boolean;
+  /** Render the routes a task's `dom` checks name after its run (default on; `--no-dom` skips it). */
+  dom: boolean;
   help: boolean;
 }
 
@@ -82,8 +106,11 @@ export function parseEvalArgs(argv: readonly string[], cwd: string): EvalOptions
     runs: "",
     baseline: DEFAULT_BASELINE,
     updateBaseline: false,
+    dom: true,
     help: false,
   };
+  // `undefined`: not given, so the task set's committed baseline (`baselineFor`), worked out once --tasks is known.
+  let baseline: string | null | undefined;
   for (let i = 0; i < argv.length; i++) {
     const raw = argv[i]!;
     const eq = raw.startsWith("--") ? raw.indexOf("=") : -1;
@@ -131,19 +158,27 @@ export function parseEvalArgs(argv: readonly string[], cwd: string): EvalOptions
         opts.runs = resolve(cwd, value());
         break;
       case "--baseline":
-        opts.baseline = resolve(cwd, value());
+        baseline = resolve(cwd, value());
         break;
       case "--no-baseline":
-        opts.baseline = null;
+        baseline = null;
         break;
       case "--update-baseline":
         opts.updateBaseline = true;
+        break;
+      case "--no-dom":
+        opts.dom = false;
         break;
       default:
         throw new EvalUsageError(`unknown argument ${raw}`);
     }
   }
   if (!opts.runs) opts.runs = join(opts.out, "runs");
+  if (opts.updateBaseline && baseline === null) throw new EvalUsageError("--update-baseline needs a baseline to write; drop --no-baseline");
+  opts.baseline = baseline === undefined ? baselineFor(opts.tasks) : baseline;
+  // Never write one task set's run over another set's committed baseline.
+  if (opts.updateBaseline && !opts.baseline)
+    throw new EvalUsageError(`--update-baseline: ${opts.tasks} has no committed baseline; pass --baseline <file> to write one`);
   if (opts.fakeMode && opts.agent !== "fake") throw new EvalUsageError("--fake-mode only works with --agent fake");
   return opts;
 }
@@ -223,7 +258,7 @@ interface PlatformTaskFile {
     category?: unknown;
     prompt?: unknown;
     target?: { element?: unknown } | null;
-    expect?: { landed?: unknown; allow?: unknown; forbid?: unknown };
+    expect?: { landed?: unknown; allow?: unknown; forbid?: unknown; checks?: unknown };
   }>;
 }
 
@@ -287,6 +322,8 @@ function loadPlatformTaskSet(file: string, cfg: PlatformTaskFile, env: NodeJS.Pr
     const target = t.target == null ? null : { file: parseElement(String(element)).file, element: String(element) };
     const allow = strings(t.expect?.allow);
     const forbid = strings(t.expect?.forbid);
+    const checks = Array.isArray(t.expect?.checks) ? (t.expect.checks as Array<{ type?: unknown; route?: unknown } | null>) : [];
+    const domRoutes = [...new Set(checks.flatMap((c) => (c?.type === "dom" && typeof c.route === "string" && c.route.startsWith("/") ? [c.route] : [])))];
     tasks.push({
       id: t.id,
       set: t.app,
@@ -296,6 +333,7 @@ function loadPlatformTaskSet(file: string, cfg: PlatformTaskFile, env: NodeJS.Pr
       ...(t.expect?.landed === false ? { expectLanded: false } : {}),
       ...(allow ? { allow } : {}),
       ...(forbid ? { forbid } : {}),
+      ...(domRoutes.length ? { domRoutes } : {}),
     });
   }
   if (!tasks.length) throw new EvalUsageError(`${file}: no task can run (${[...missing.values()].join("; ")})`);
@@ -365,6 +403,14 @@ export interface RunDir {
   /** Each changed file before the run (absent for a new file), and as the run left it (absent for a deleted one). */
   before: Record<string, string>;
   after: Record<string, string>;
+  /** The rendered HTML of each route a `dom` check names, after the run (`dom/<route>.html`). */
+  dom?: Record<string, string>;
+}
+
+/** The route's snapshot file name, as check.mjs's `domSnapshotName`: `index.html` for `/`, `billing__new.html` for `/billing/new`. */
+export function domSnapshotName(route: string): string {
+  const slug = route.replace(/^\/+|\/+$/g, "").replace(/[^A-Za-z0-9._-]+/g, "__");
+  return `${slug || "index"}.html`;
 }
 
 /** Reads a changed file's two sides from the task's copy: HEAD is the pristine app, the work tree is what the run left. */
@@ -405,7 +451,7 @@ export function runDirName(id: string): string {
   return id.replace(/[\\/]/g, "__");
 }
 
-/** Writes `<dir>/result.json`, `<dir>/before/<path>` and `<dir>/after/<path>`; same layout as check.mjs's `writeRunDir`. */
+/** Writes `<dir>/result.json`, `before/<path>`, `after/<path>` and `dom/<route>.html`: the layout of check.mjs's `writeRunDir`. */
 export function writeRunDir(dir: string, run: RunDir): void {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -419,6 +465,10 @@ export function writeRunDir(dir: string, run: RunDir): void {
       mkdirSync(dirname(abs), { recursive: true });
       writeFileSync(abs, text);
     }
+  for (const [route, html] of Object.entries(run.dom ?? {})) {
+    mkdirSync(join(dir, "dom"), { recursive: true });
+    writeFileSync(join(dir, "dom", domSnapshotName(route)), html);
+  }
   writeFileSync(join(dir, "result.json"), `${JSON.stringify({ schemaVersion: 1, ...run.result }, null, 2)}\n`);
 }
 
@@ -439,6 +489,8 @@ export async function runTask(
   task: EvalTask,
   opts: Pick<EvalOptions, "agent" | "model" | "fakeMode">,
   runsDir?: string,
+  /** Renders the task's dom check routes after the run (`./dom.ts`); `log` says why a snapshot is missing. */
+  dom?: { render: DomRenderer; log: (text: string) => void },
 ): Promise<TaskRecord> {
   const dir = freshCopy(appDir);
   const t0 = Date.now();
@@ -451,6 +503,7 @@ export async function runTask(
   let event: EvalEvent | null;
   let files: string[] = [];
   let sides: Pick<RunDir, "before" | "after"> = { before: {}, after: {} };
+  let snapshots: Record<string, string> = {};
   try {
     // Nothing selected: an open run, anchored where the app's own prompt bar anchors it (`openRunContext`).
     const open = task.target ? null : core.openRunContext ? core.openRunContext(dir) : null;
@@ -472,6 +525,13 @@ export async function runTask(
     if (runsDir) {
       files = changedFiles(dir);
       sides = captureSides(dir, files);
+      // After the changed files are read: rendering links the app's install into the copy.
+      const routes = task.domRoutes ?? [];
+      if (dom && routes.length)
+        snapshots = await dom.render(dir, appDir, routes).catch((e: unknown) => {
+          dom.log(`[eval] ${task.id}: no DOM snapshot of ${routes.join(", ")}: ${(e as Error)?.message ?? String(e)}\n`);
+          return {};
+        });
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -480,7 +540,7 @@ export async function runTask(
   const rec = rec0.durationMs ? rec0 : { ...rec0, durationMs: Date.now() - t0 };
   if (runsDir) {
     const agent = opts.fakeMode ? `${opts.agent} (${opts.fakeMode})` : opts.agent;
-    writeRunDir(join(runsDir, runDirName(task.id)), { result: runResult(rec, agent, files), ...sides });
+    writeRunDir(join(runsDir, runDirName(task.id)), { result: runResult(rec, agent, files), ...sides, dom: snapshots });
   }
   return rec;
 }
@@ -490,7 +550,14 @@ export interface EvalIO {
   err: (text: string) => void;
 }
 
-export async function runEval(argv: readonly string[], io: EvalIO, cwd: string, deps: { core?: EvalCore; env?: NodeJS.ProcessEnv } = {}): Promise<number> {
+export async function runEval(
+  argv: readonly string[],
+  io: EvalIO,
+  cwd: string,
+  deps: { core?: EvalCore; env?: NodeJS.ProcessEnv; renderDom?: DomRenderer } = {},
+): Promise<number> {
+  // `inspa eval compare <runA> <runB>` (#1752, QH-2b): reads two runs' result.json files, runs nothing.
+  if (argv[0] === "compare") return (await import("./compare.js")).runCompare(argv.slice(1), io, cwd);
   let opts: EvalOptions;
   let set: TaskSet;
   try {
@@ -515,10 +582,12 @@ export async function runEval(argv: readonly string[], io: EvalIO, cwd: string, 
   }
   const core = deps.core ?? ((await import("@inspa/core")) as unknown as EvalCore);
   const agentLabel = opts.fakeMode ? `${opts.agent} (${opts.fakeMode})` : opts.agent;
+  // DOM snapshots for dom checks: the real renderer (Vite plus Playwright's Chromium) unless --no-dom; tests inject one.
+  const render = opts.dom ? (deps.renderDom ?? (deps.core ? undefined : renderRoutes)) : undefined;
   for (const s of set.skipped) io.err(`[eval] skipped ${s.tasks} task(s) on ${s.app}: ${s.why}\n`);
   const records: TaskRecord[] = [];
   for (const [i, task] of set.tasks.entries()) {
-    const rec = await runTask(core, set.apps.get(task.set)!, task, opts, opts.runs);
+    const rec = await runTask(core, set.apps.get(task.set)!, task, opts, opts.runs, render ? { render, log: io.err } : undefined);
     records.push(rec);
     io.err(`[eval] ${i + 1}/${set.tasks.length} ${task.id}: ${rec.pass ? "pass" : `fail (${rec.why})`}\n`);
   }
@@ -541,8 +610,10 @@ export async function runEval(argv: readonly string[], io: EvalIO, cwd: string, 
       if (cmp.worse.length) code = 1;
     }
   }
-  if (opts.updateBaseline) {
-    const target = opts.baseline ?? DEFAULT_BASELINE;
+  if (!opts.baseline && !opts.updateBaseline && !argv.includes("--no-baseline"))
+    io.out(`No committed baseline for ${opts.tasks}: pass --baseline <file> to compare.\n`);
+  if (opts.updateBaseline && opts.baseline) {
+    const target = opts.baseline;
     // Timing and tokens vary run to run; the baseline keeps them at zero so a re-run with the same agent is no diff.
     const stable: EvalReport = summarize(
       records.map((r) => ({ ...r, durationMs: 0 })),

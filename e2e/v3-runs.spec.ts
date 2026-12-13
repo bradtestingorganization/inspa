@@ -399,9 +399,10 @@ test("T-RN-06 (aura half): edited frame wears the aura and agent-tag; no other f
   inspa = started.child;
   baseUrl = started.url;
   await open(page);
+  // The app can say Running before the canvas has drawn the seeded screens (CI shard 4 read 0 frames 10 ms after
+  // Running, #1779): wait for both frames rather than read the count once.
   const frames = page.locator('[data-testid="editor-frame"]');
-  const totalFrames = await frames.count();
-  expect(totalFrames).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => frames.count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
   const editedFrame = page.locator('[data-testid="editor-frame"][data-frame="s1"]');
   const otherFrame = page.locator('[data-testid="editor-frame"][data-frame="s2"]');
   // The "before" read must be the frame's settled surface: while its app is still loading the body shows --paper

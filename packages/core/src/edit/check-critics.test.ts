@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { CheckResultSchema, type Critic, type CriticFinding, StepCheckSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent } from "../agent/fake.js";
-import type { EditResult, EditTask, RunOptions } from "../agent/types.js";
+import type { EditResult, EditTask, RunOptions } from "@inspa/agents";
 import { checkFindingOf, criticMessage, criticsCheck, withoutTwins } from "./check-critics.js";
 import { checkStep, retryNote } from "./check-pass.js";
 import type { EditEvent } from "./events.js";

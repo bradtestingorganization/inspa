@@ -1,0 +1,1 @@
+{"schemaVersion":1,"task":"t01-same","agent":"fake","landed":true,"files":["src/App.tsx"],"checkPass":"clean","onSystem":0.92,"critics":0.82,"typecheck":true,"costUsd":0.021,"tokens":1850,"ms":9800,"error":null}

@@ -37,10 +37,12 @@ import { docOf } from "./EditorHost.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
 import { exploreApi, type SessionExploreDraft } from "../modes/explore-api.js";
 import { factsOf, withBoxes } from "./hostFrames.js";
-import { ownPage, srcFile } from "./hostComposer.js";
+import { askAgentForPage, ownPage, srcFile } from "./hostComposer.js";
 import { prototypeSlugOf } from "../PrototypeLink.js";
 import { makeScreenPage, proposedScreenRoute, routeLabel, type MadePage } from "../modes/screenPages.js";
-import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
+
+/** SR-6's no-router run lives with Make it a page's in hostComposer; still reachable from here. */
+export { askAgentForPage };
 
 /** The hidden dev route prototypes (one-take screen drafts) are served at (core's `PROTO_ROUTE`). */
 const PROTO_ROUTE = "/__inspa/proto";
@@ -759,19 +761,14 @@ export function draftCommands(
       const plain = () => post(explorePath(strip(id), "pick"), { losers: peers.map(strip) }).then(refresh, refresh);
       if (!peers.length) return;
       // DX-9: an option brought back re-runs its pick as one step ("Picked B instead of A"); any other is a plain pick.
-      void exploreStep(
-        explorePath(strip(id), "pick-instead"),
-        (r) => `Picked ${r.option ?? "it"} instead of ${r.instead ?? "the last pick"}`,
+      void exploreStep(explorePath(strip(id), "pick-instead"), (r) => `Picked ${r.option ?? "it"} instead of ${r.instead ?? "the last pick"}`, refresh).then(
+        (done) => (done ? undefined : plain()),
         refresh,
-      ).then((done) => (done ? undefined : plain()), refresh);
+      );
     },
     bringBack: (id) => {
       if (!id.startsWith("explore:")) return;
-      void exploreStep(
-        explorePath(id.slice("explore:".length), "bring-back"),
-        (r) => `Brought back ${r.option ?? "the option"}`,
-        refresh,
-      ).catch(refresh);
+      void exploreStep(explorePath(id.slice("explore:".length), "bring-back"), (r) => `Brought back ${r.option ?? "the option"}`, refresh).catch(refresh);
     },
     makeReal: (id, to = "route") => {
       if (id.startsWith("proposal:")) {
@@ -901,16 +898,6 @@ export async function makeDraftReal(
   toast(made.message);
   refresh();
   return made;
-}
-
-/** SR-6, a hand-rolled router: the run the no-router toast offers, about the app's router and the new page only. */
-export function askAgentForPage(name: string, route: string, target: EventTarget | undefined = globalThis.window): void {
-  const detail: PromptDetail = {
-    prompt: `Add a ${name} page at ${route || `/${name.toLowerCase()}`}, and show it at that route where this app switches its pages`,
-    target: { kind: "open" },
-    context: "Change only the file that switches between the app's pages and the new page's own file.",
-  };
-  target?.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
 }
 
 /** Saves a screen for a made-real explore draft at its frame's place, and draws it at once (the doc and its facts). */

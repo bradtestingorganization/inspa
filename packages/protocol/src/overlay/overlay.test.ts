@@ -362,6 +362,12 @@ const toOverlay: Family[] = [
     invalid: { type: "inspa:force-state", version, state: "pressed" },
   },
   {
+    name: "states: motion replay",
+    schema: StatesToOverlayMessageSchema,
+    valid: { type: "inspa:motion-replay", version, which: "enter", src: "src/InvoiceDialog.tsx:3:3", component: "InvoiceDialog", tag: "dialog" },
+    invalid: { type: "inspa:motion-replay", version, which: "bounce", src: "src/InvoiceDialog.tsx:3:3" },
+  },
+  {
     name: "themes",
     schema: ThemesToOverlayMessageSchema,
     valid: { type: "inspa:force-theme", version, theme: "dark" },
