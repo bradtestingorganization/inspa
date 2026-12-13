@@ -1,7 +1,8 @@
 /**
- * The Decisions panel's commands for the new editor (#687, master doc › E15 › PN-10) over #657's route,
- * `GET /api/decisions?q=&screen=&component=` (protocol `listDecisionsCommand`). Each key sends the query; the daemon
- * searches its cached index. A refusal reads as the route's own reason, shown with Try again.
+ * The decisions command for the new editor (#687) over #657's route, `GET /api/decisions?q=&screen=&component=`
+ * (protocol `listDecisionsCommand`). History reads it for each "Picked <option>" step's Why view (there is no Decisions
+ * panel: master doc › Decisions log, "Picks in History"); the daemon searches its cached index. A refusal reads as the
+ * route's own reason.
  */
 import type { DecisionQuery, EditorCommands } from "@inspa/editor";
 import { listDecisionsCommand, type Decision } from "@inspa/protocol";

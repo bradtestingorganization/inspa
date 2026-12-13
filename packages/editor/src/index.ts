@@ -11,7 +11,6 @@ export type {
   ConnectionsInfo,
   AddedContext,
   ContextInput,
-  DecisionLink,
   DecisionQuery,
   EditorCommands,
   HandoffCheck,

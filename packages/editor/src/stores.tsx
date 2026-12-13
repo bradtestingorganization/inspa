@@ -193,12 +193,11 @@ export interface EditorCommands {
    */
   addContext?: (project: string, input: ContextInput) => Promise<{ count: number; entry?: AddedContext }>;
   /**
-   * The Decisions panel (E15 › PN-10, ⌘7): `GET /api/decisions?q=&screen=&component=` (protocol
-   * `listDecisionsCommand`), newest first. Sent on every key; the daemon searches its cached index.
+   * The picks History reads for its "Picked <option>" steps and their Why view (DX-2, DX-9; master doc › Decisions
+   * log, "Picks in History": there is no Decisions panel): `GET /api/decisions?q=&screen=&component=` (protocol
+   * `listDecisionsCommand`), newest first. The daemon searches its cached index.
    */
   loadDecisions?: (query: DecisionQuery) => Promise<Decision[]>;
-  /** A Decisions row's link: the draft, a losing take's explore draft, or the History step the pick made. */
-  openDecision?: (link: DecisionLink, decision: Decision) => void;
   /**
    * Canvas notes (E05 FR-16), saved in the shared doc and never in the code. The editor draws the change at once;
    * without `addNote` there is no Add a note and N does nothing.
@@ -300,17 +299,12 @@ export interface HandoffResult {
   manual?: string;
 }
 
-/** What the Decisions panel sends: a word from a reason, and the screen or component filter. */
+/** What a decisions search sends: a word from a reason, and the screen or component filter. */
 export interface DecisionQuery {
   q?: string;
   screen?: string;
   component?: string;
 }
-
-export type DecisionLink =
-  | { kind: "draft"; draft: string; letter?: string }
-  | { kind: "explore-draft"; id: string }
-  | { kind: "step"; step: number; session?: string };
 
 /** A design or a draft on Home, as `/api/home/folders` names it: `project` is the folder that holds it. */
 export type HomeItem = { kind: "design"; project: string; design: string } | { kind: "draft"; project: string; draft: string };

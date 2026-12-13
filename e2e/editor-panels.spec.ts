@@ -80,15 +80,17 @@ async function safeCentreX(page: Page): Promise<number> {
   return (side.x + side.width + 24 + right - 24) / 2;
 }
 
-test("the rail: six buttons at 12 / 64 (V3-06: 44 wide); ⌘1 opens Screens with every frame, ⌘1 and \\ close it", async ({ page }) => {
+test("the rail: five buttons at 12 / 64 (V3-06: 44 wide); ⌘1 opens Screens with every frame, ⌘1 and \\ close it", async ({ page }) => {
   const rail = await open(page);
   const r = await box(rail);
   expect(r.x).toBe(12);
   expect(r.y).toBe(64);
   expect(r.width).toBe(44);
   const buttons = rail.getByRole("button");
-  await expect(buttons).toHaveCount(6);
-  for (const [i, name] of ["Screens", "Flows", "Layers", "Library", "Checks", "Decisions"].entries()) {
+  // Five: there is no Decisions panel (master doc › Decisions log, "Picks in History"; PN-10x).
+  await expect(buttons).toHaveCount(5);
+  await expect(rail.getByTestId("rail-decisions")).toHaveCount(0);
+  for (const [i, name] of ["Screens", "Flows", "Layers", "Library", "Checks"].entries()) {
     await expect(buttons.nth(i)).toHaveAttribute("aria-label", name);
     // SF-5: the name and key show in the kit tooltip (data-tip), not a native title.
     await expect(buttons.nth(i)).toHaveAttribute("data-tip", name);
@@ -141,9 +143,9 @@ test("the rail: six buttons at 12 / 64 (V3-06: 44 wide); ⌘1 opens Screens with
   await expect(panel(page).locator(`[data-testid="library-card"][data-name="Button"]`)).toBeVisible({ timeout: 15_000 });
 });
 
-test("⌘1 to ⌘6 each open one panel, in rail order, and ⌘2 is Flows (#881)", async ({ page }) => {
+test("⌘1 to ⌘5 each open one panel, in rail order, and ⌘2 is Flows (#881); ⌘6 opens nothing (PN-10x)", async ({ page }) => {
   await open(page);
-  const ids = ["screens", "flows", "layers", "library", "checks", "decisions"];
+  const ids = ["screens", "flows", "layers", "library", "checks"];
   for (const [i, id] of ids.entries()) {
     await page.keyboard.press(`ControlOrMeta+${i + 1}`);
     await expect(panel(page)).toHaveCount(1);
@@ -151,15 +153,26 @@ test("⌘1 to ⌘6 each open one panel, in rail order, and ⌘2 is Flows (#881)"
     await expect(page.getByTestId(`rail-${id}`)).toHaveAttribute("aria-expanded", "true");
     await expect(page.locator(".v-railcol [aria-expanded=true]")).toHaveCount(1);
   }
-  await page.keyboard.press("ControlOrMeta+6");
+  await page.keyboard.press("ControlOrMeta+5");
   await expect(panel(page)).toHaveCount(0);
-  // The shortcuts sheet says ⌘1 to ⌘6.
+  // ⌘6 is no rail key: no panel opens, and the editor leaves the key alone (no handler calls preventDefault).
+  const prevented = await page.evaluate(() => {
+    const e = new KeyboardEvent("keydown", { code: "Digit6", key: "6", metaKey: true, ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  expect(prevented).toBe(false);
+  await page.keyboard.press("ControlOrMeta+6");
+  await page.waitForTimeout(300);
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.locator(".v-railcol [aria-expanded=true]")).toHaveCount(0);
+  // The shortcuts sheet says ⌘1 to ⌘5.
   await page.mouse.click(720, 450);
   await page.keyboard.press("?");
   const sheet = page.getByTestId("editor-shortcuts-sheet");
   // ⌘ is Ctrl on Windows and Linux.
   const railRow = sheet.locator(".ed-set-row").filter({ hasText: "Rail panels" });
-  await expect(railRow.locator("dd")).toHaveText(/^(⌘|Ctrl\+)1 to (⌘|Ctrl\+)6$/);
+  await expect(railRow.locator("dd")).toHaveText(/^(⌘|Ctrl\+)1 to (⌘|Ctrl\+)5$/);
   await page.keyboard.press("Escape");
 });
 

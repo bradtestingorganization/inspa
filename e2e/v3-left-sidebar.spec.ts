@@ -1,7 +1,8 @@
 // V3-06 Left sidebar (master doc › Canvas screens › V3-06 LeftSidebar; #1089 P4): the rail and its panel are one
 // island (`editor-side`). Opening a panel grows the island from the 44 px rail to rail + 1 px + the 248 px panel,
 // revealed by clip-path; switching panels keeps the shape; one marker glides between rail buttons and one highlight
-// glides through each list. Six panels on ⌘1 to ⌘6: Screens, Flows, Layers, Library, Checks, Decisions.
+// glides through each list. Five panels on ⌘1 to ⌘5: Screens, Flows, Layers, Library, Checks. There is no Decisions
+// panel (master doc › Decisions log, "Picks in History", which supersedes V3-06's PN-10 and ⌘6; PN-10x).
 // examples/ledgerly with the real daemon and the FakeAgent (INSPA_AGENT=fake); T-LS-01/02 are unit tests
 // (panels/store.test.ts, panels/geometry.test.ts) and T-LS-14 is in e2e/v3-motion.spec.ts.
 import { execFileSync, type ChildProcess } from "node:child_process";
@@ -205,16 +206,18 @@ test("T-LS-12: the panel's edge resizes it, snaps to 248 within 8 px, takes arro
   await expect(page.getByTestId("editor-panel-edge")).toHaveAttribute("aria-valuenow", "288");
 });
 
-test("V3-06: ⌘6 opens Decisions (Comments is not a rail panel)", async ({ page }) => {
+test("PN-10x: no Decisions panel and no Comments panel on the rail; ⌘6 opens nothing", async ({ page }) => {
   await open(page);
   await expect(page.getByTestId("rail-comments")).toHaveCount(0);
-  await expect(page.getByTestId("rail-decisions")).toBeVisible();
+  await expect(page.getByTestId("rail-decisions")).toHaveCount(0);
+  await expect(page.getByTestId("editor-rail").getByRole("button")).toHaveCount(5);
   await page.mouse.click(720, 880);
   await page.keyboard.press("ControlOrMeta+6");
+  await page.waitForTimeout(400);
   const side = page.getByTestId("editor-side");
-  await expect(side).toHaveAttribute("data-panel", "decisions");
-  await expect(page.getByTestId("editor-panel").getByRole("heading", { name: "Decisions" })).toBeVisible();
-  await expect(page.getByTestId("decisions-list").or(page.getByTestId("decisions-empty"))).toBeVisible();
+  await expect(side).not.toHaveAttribute("data-state", "open");
+  await expect(page.getByTestId("editor-panel")).toHaveCount(0);
+  await expect(page.getByTestId("decisions-list")).toHaveCount(0);
 });
 
 // ---- P4 part 2: Layers, the filter marker, axe ----
@@ -350,7 +353,7 @@ test("MO-LS-15: a filter row has one ink marker that glides to the pressed filte
   expect(["rgba(0, 0, 0, 0)", "transparent"]).toContain(bg);
 });
 
-test("T-LS-13 (axe): the rail and each of the six open panels have no violations", async ({ page }) => {
+test("T-LS-13 (axe): the rail and each of the five open panels have no violations", async ({ page }) => {
   await open(page);
   await page.mouse.click(720, 880);
   const check = async (what: string) => {
@@ -361,7 +364,7 @@ test("T-LS-13 (axe): the rail and each of the six open panels have no violations
     ).toEqual([]);
   };
   await check("rail");
-  for (const k of [1, 2, 3, 4, 5, 6]) {
+  for (const k of [1, 2, 3, 4, 5]) {
     await page.keyboard.press(`ControlOrMeta+${k}`);
     await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
     await page.waitForTimeout(500);
@@ -726,7 +729,7 @@ test("V3-06 Keys: Enter on a Library card places it with the keyboard: arrows pi
   await expect(page.getByTestId("library-note")).toHaveText(/^Button placed in \S+/, { timeout: 30_000 });
 });
 
-test("T-LS-13 (visuals): six panels, loading, empty, and error in light and dark (18 shots)", async ({ page }, info) => {
+test("T-LS-13 (visuals): five panels, the five-button rail after ⌘6, loading, empty, and error in light and dark (18 shots)", async ({ page }, info) => {
   test.setTimeout(180_000);
   const dir = process.env.INSPA_POLISH_DIR;
   let count = 0;
@@ -741,14 +744,13 @@ test("T-LS-13 (visuals): six panels, loading, empty, and error in light and dark
     await open(page);
     await page.mouse.click(720, 880);
 
-    // 1-6: each of the six panels open
+    // 1-5: each of the five panels open
     for (const [k, name] of [
       [1, "screens"],
       [2, "flows"],
       [3, "layers"],
       [4, "library"],
       [5, "checks"],
-      [6, "decisions"],
     ] as const) {
       await page.keyboard.press(`ControlOrMeta+${k}`);
       await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
@@ -756,6 +758,15 @@ test("T-LS-13 (visuals): six panels, loading, empty, and error in light and dark
       await page.waitForTimeout(350);
       await snap(`p4-${scheme}-${k}-${name}`);
     }
+
+    // 6: the rail alone, five buttons, after ⌘5 closes Checks and ⌘6 opens nothing (PN-10x: no Decisions panel)
+    await page.keyboard.press("ControlOrMeta+5");
+    await expect(page.getByTestId("editor-panel")).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+6");
+    await page.waitForTimeout(400);
+    await expect(page.getByTestId("editor-panel")).toHaveCount(0);
+    await expect(page.getByTestId("editor-rail").getByRole("button")).toHaveCount(5);
+    await snap(`p4-${scheme}-6-rail-five`);
 
     // 7: loading state (hang /api/workspace)
     let hang = true;
