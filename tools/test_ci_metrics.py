@@ -104,6 +104,26 @@ class Jobs(unittest.TestCase):
             self.assertIn(want, out)
 
 
+class PerfMotion(unittest.TestCase):
+    """#1135: ci.yml's perf-motion (T-MO-08 beside perf on a PR) is read like perf: its start is runner wait, its time
+    green work, its red a red job and its check-stopped cancel saved minutes."""
+
+    def test_it_counts_as_a_ci_job(self):
+        self.assertIn("perf-motion", cm.CI_JOBS)
+        self.assertNotIn("perf-motion", cm.board.REQUIRED_CHECKS)
+        jobs = {5: [job("check", "success", T(0), T(5)), job("perf", "success", T(0), T(7)),
+                    job("perf-motion", "success", T(3), T(6))],
+                3: [job("perf", "success", T(1), T(9)), job("perf-motion", "failure", T(1), T(4))]}
+        m = cm.summarize(RUNS, jobs)
+        self.assertEqual(m["green_job_p75"]["perf-motion"], 3.0)
+        self.assertEqual(m["red_runs_by_job"], {"perf-motion": 1})
+        self.assertEqual(m["job_queue_p75"], 3.0)  # run 5's last start is perf-motion's, 10:03
+
+    def test_a_check_stopped_perf_motion_is_a_stopped_job(self):
+        self.assertTrue(cm.stopped_jobs({"name": "perf-motion", "conclusion": "cancelled"}))
+        self.assertFalse(cm.stopped_jobs({"name": "perf-motion", "conclusion": "failure"}))
+
+
 class PushToGreenParts(unittest.TestCase):
     """#1135: where each green head's push-to-green minutes went, so a platform run knows which lever is the limit."""
 

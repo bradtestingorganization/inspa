@@ -83,6 +83,9 @@ WIP_LIMIT = int(os.environ.get("INSPA_WIP_LIMIT") or 20)
 # counts a skipped job as passing too), and the shards are `e2e (N)` for the planned ones only, or one skipped `e2e`
 # (a skipped matrix job keeps its unexpanded name) when none runs. GitHub creates them all when `plan` finishes, so
 # at least one run named E2E or `E2E (N)` must be there (else PENDING) and every one that is there must pass.
+# ci.yml's `perf-motion` (#1135: T-MO-08 on its own runner beside `perf`, pull requests only) is not listed: like
+# `desktop`, verdict() holds a head while it is pending and calls it RED when it fails, and a branch whose ci.yml
+# predates the job (T-MO-08 then runs in `perf`) never waits for a run that will not come.
 REQUIRED_CHECKS = ["check", "plan", "perf"]
 SKIP_OK = {"perf"}
 E2E = "e2e"

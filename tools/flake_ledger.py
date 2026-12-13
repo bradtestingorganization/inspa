@@ -395,7 +395,8 @@ def table() -> list[tuple[str, str]]:
         return ownership_table(f.read())
 
 
-FLAKY_NAMES = ("flaky-e2e-1", "flaky-e2e-2", "flaky-e2e-3", "flaky-e2e-4", "flaky-perf")  # ci.yml's and main-e2e's
+# ci.yml's and main-e2e's; `flaky-perf-motion` is ci.yml's perf-motion job (#1135, T-MO-08 beside `perf` on a PR).
+FLAKY_NAMES = ("flaky-e2e-1", "flaky-e2e-2", "flaky-e2e-3", "flaky-e2e-4", "flaky-perf", "flaky-perf-motion")
 
 
 def recent_artifacts(since: dt.datetime, pages: int = 10) -> dict[int, list[dict]]:

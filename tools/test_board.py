@@ -767,6 +767,19 @@ class CheckVerdict(unittest.TestCase):
         self.assertEqual(lines[-1], "PENDING")
         self.assertEqual(self.pr_wait(with_run(base, "e2e (1)", "completed", "failure"))[-1], "RED")
 
+    def test_perf_motion_gates_the_head_without_being_required(self):
+        # #1135: ci.yml's perf-motion runs T-MO-08 beside perf. Not in REQUIRED_CHECKS (a branch whose ci.yml predates
+        # it never makes one), yet a head waits for it while it runs and is RED when it fails.
+        self.assertNotIn("perf-motion", board.REQUIRED_CHECKS)
+        base = all_green_runs()
+        self.assertEqual(self.pr_wait(base)[-1], "GREEN")  # an older branch: no perf-motion run at all
+        self.assertEqual(self.pr_wait(with_run(base, "perf-motion", "completed", "success"))[-1], "GREEN")
+        self.assertEqual(self.pr_wait(with_run(base, "perf-motion", "completed", "skipped"))[-1], "GREEN")
+        self.assertEqual(self.pr_wait(with_run(base, "perf-motion", "in_progress"))[-1], "PENDING")
+        self.assertEqual(self.pr_wait(with_run(base, "perf-motion", "queued"))[-1], "PENDING")
+        self.assertEqual(self.pr_wait(with_run(base, "perf-motion", "completed", "failure"))[-1], "RED")
+        self.assertEqual(self.pr_wait(with_run(base, "perf-motion", "completed", "timed_out"))[-1], "RED")
+
     def test_a_red_check_that_stopped_the_run_is_red_on_check(self):
         # #1606: ci.yml cancels the rest of a pull_request run when check fails. The shards and perf read cancelled
         # (or still in_progress while the cancel lands): RED on check, never PENDING or a newer push's cancel.
@@ -1631,6 +1644,27 @@ class MergeCheckWorkflow(unittest.TestCase):
         self.assertIn("actions: write", perf)
         self.assertIn("stop if the merge group is gone", perf)
         self.assertNotIn("/cancel", self.read("merge-check.yml"))
+
+    def test_perf_and_perf_motion_split_the_perf_project_on_a_pull_request(self):
+        """#1135: on a PR, perf runs the perf project minus T-MO-08 and perf-motion runs only T-MO-08, on its own runner,
+        under the same plan condition; a merge group runs the whole project in perf and starts no perf-motion."""
+        ci = self.read("ci.yml")
+        job = lambda name: re.search(rf"\n  {name}:\n(.*?)(?=\n  [a-z][\w-]*:\n|\Z)", ci, re.S).group(1)  # noqa: E731
+        perf, motion = job("perf"), job("perf-motion")
+        code = lambda j: "\n".join(l for l in j.splitlines() if not l.lstrip().startswith("#"))  # noqa: E731
+        perf, motion = code(perf), code(motion)
+        self.assertIn("SPLIT: ${{ github.event_name == 'pull_request' && '--grep-invert T-MO-08' || '' }}", perf)
+        self.assertIn("npx playwright test --project perf $SPLIT ", perf)
+        self.assertIn("npx playwright test --project perf --grep T-MO-08 ", motion)
+        plan = "(needs.plan.result != 'success' || needs.plan.outputs.perf == 'true')"
+        self.assertIn(plan, perf)
+        self.assertIn(f"if: ${{{{ !cancelled() && github.event_name != 'merge_group' && {plan} }}}}", motion)
+        self.assertIn("needs: plan", motion)
+        self.assertNotIn("actions: write", motion)
+        self.assertIn("name: flaky-perf-motion", motion)  # one artifact name per job: upload-artifact@v4 refuses twins
+        self.assertNotIn("name: flaky-perf\n", motion)
+        import flake_ledger
+        self.assertIn("flaky-perf-motion", flake_ledger.FLAKY_NAMES)
 
     def test_its_run_name_is_what_board_looks_for(self):
         mine = self.read("merge-check.yml")

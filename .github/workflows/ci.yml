@@ -472,8 +472,13 @@ jobs:
       - if: steps.plan.outputs.run == 'true'
         timeout-minutes: 8
         run: bash .github/scripts/playwright-install.sh chromium
+      # On a pull request, T-MO-08's four tests run in `perf-motion` (below) on their own runner at the same time
+      # (#1135), so this job runs the rest of the perf project (the budgets test). A merge group runs the whole project
+      # here, as before: no perf-motion job starts there.
       - if: steps.plan.outputs.run == 'true'
-        run: npx playwright test --project perf --reporter=list,./e2e/flaky-reporter.mjs
+        env:
+          SPLIT: ${{ github.event_name == 'pull_request' && '--grep-invert T-MO-08' || '' }}
+        run: npx playwright test --project perf $SPLIT --reporter=list,./e2e/flaky-reporter.mjs
       # #749: the tests that passed only on their retry (e2e/flaky-reporter.mjs), for tools/flake_ledger.py.
       - uses: actions/upload-artifact@v4
         if: always() && steps.plan.outputs.run == 'true'
@@ -486,5 +491,70 @@ jobs:
         if: always() && steps.plan.outputs.run == 'true'
         with:
           name: perf-results
+          path: test-results/
+          retention-days: 7
+
+  # T-MO-08 (master doc › V3-01 Motion › Tests: no main-thread task over 50 ms while surfaces open and close), the perf
+  # project's tests whose names start with T-MO-08, on their own runner beside `perf` (#1135). Measured 13 Dec on PR
+  # runs: `perf` was the critical path of every run that planned it (green p75 12.6 min, over the 12-min push-to-green
+  # target with no queue at all): about 1.7 min of setup, then 10.6 min of tests in one worker, 7.8 of them the budgets
+  # test and 2.6 the four T-MO-08 tests. Split, `perf` is about 9.5 min and this job about 4.5, so a run that plans perf
+  # finishes about 3 min sooner, for about 2 more runner-minutes (this job's setup). Each test still measures alone on
+  # its runner, as #1131 asked (it put them in one worker so they never shared a CPU; separate runners share none).
+  # Same `if` as `perf` (the plan's perf, or a failed plan), pull requests only: a merge group runs every perf test in
+  # `perf`. Not in the ruleset or board.py's REQUIRED_CHECKS: board.py's verdict already holds a head while any check
+  # run on it is queued or running and calls it RED when any concluded red, and GitHub creates this job's check run
+  # with `perf`'s, when `plan` ends. A branch whose ci.yml predates this job runs T-MO-08 in `perf`, as before.
+  # `--grep T-MO-08` and perf's `--grep-invert T-MO-08` split the project with nothing left out, and a rename that
+  # matches no test fails this job ("No tests found"). main-e2e.yml's `perf` still runs the whole project in one job.
+  perf-motion:
+    needs: plan
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (needs.plan.result != 'success' || needs.plan.outputs.perf == 'true') }}
+    runs-on: ubuntu-latest
+    # Green about 4.5 min (1.7 setup, 2.6 tests); 10 ends a hung one early.
+    timeout-minutes: 10
+    env:
+      INSPA_AGENT: fake
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: git config --global user.name ci && git config --global user.email ci@localhost
+      - run: npm ci --no-audit --no-fund
+      # The same read-only restores as `perf`: the `check-*` Turborepo cache and main's cached Playwright browser.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules/.cache
+            node_modules/.vite/vitest
+            examples/*/node_modules/.cache
+          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js', 'turbo.json') }}
+          restore-keys: |
+            check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            check-${{ runner.os }}-
+      - run: npm run build
+      - id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      - timeout-minutes: 8
+        run: bash .github/scripts/playwright-install.sh chromium
+      - run: npx playwright test --project perf --grep T-MO-08 --reporter=list,./e2e/flaky-reporter.mjs
+      # #749: for tools/flake_ledger.py (FLAKY_NAMES).
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flaky-perf-motion
+          path: flaky.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-motion-results
           path: test-results/
           retention-days: 7

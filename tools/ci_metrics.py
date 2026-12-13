@@ -120,6 +120,10 @@ TEST_LINE = re.compile(r"^\S+Z\s+[✓✘]\s+\d+ \[[^\]]+\] › (e2e/[\w.-]+\.spe
 TEST_UNIT = {"ms": 0.001, "s": 1.0, "m": 60.0}
 E2E_SHARDS = [f"{board.E2E} ({i})" for i in range(1, 5)]  # ci.yml's 4 shards (#1687: only planned ones start)
 CI_JOBS = [*board.REQUIRED_CHECKS, *E2E_SHARDS]  # ci.yml's jobs on a PR (#1687: the shards are no longer required by name)
+# #1135: T-MO-08 runs in its own job beside `perf` on a PR. Not required by name: board.py's verdict holds a head on
+# any check run that is pending or red. Counted here so its queue, minutes and reds are read like perf's.
+PERF_MOTION = "perf-motion"
+CI_JOBS.append(PERF_MOTION)
 
 
 def ts(s: str | None) -> dt.datetime | None:
@@ -164,7 +168,8 @@ def classify(runs: list[dict], jobs: dict[int, list[dict]]) -> list[dict]:
 
 
 def stopped_jobs(j: dict) -> bool:
-    return j.get("conclusion") == "cancelled" and ((j.get("name") or "").startswith("e2e (") or j.get("name") == "perf")
+    return j.get("conclusion") == "cancelled" and ((j.get("name") or "").startswith("e2e (")
+                                                    or j.get("name") in ("perf", PERF_MOTION))
 
 
 def saved_minutes(runs: list[dict], jobs: dict[int, list[dict]], typical: dict[str, float]) -> dict:
@@ -306,7 +311,7 @@ def summarize(runs: list[dict], jobs: dict[int, list[dict]] | None = None) -> di
                         per.setdefault(j["name"], []).append(m)
         typical = {k: pct(v, 50) for k, v in per.items()}
     out["check_stopped"] = saved_minutes(runs, jobs or {}, typical)
-    out["check_stopped"]["typical_from_window"] = sorted(k for k in typical if k.startswith("e2e (") or k == "perf")
+    out["check_stopped"]["typical_from_window"] = sorted(k for k in typical if k.startswith("e2e (") or k in ("perf", PERF_MOTION))
     return out
 
 
