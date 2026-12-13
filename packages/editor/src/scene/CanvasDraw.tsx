@@ -60,7 +60,7 @@ import { alignOps, distributeOps, duplicateOps, groupOps, toggleFlagOps, ungroup
 import { escStep, pressTarget } from "./mode.js";
 import { COMPONENT_DROP_SIZE, registerSceneDrop } from "./sceneDrop.js";
 import { createHostStore } from "./hostStore.js";
-import { historyKey, tokenVars, withPreviews } from "./drawnTokens.js";
+import { editorTheme, historyKey, type ThemedToken, tokenVars, withPreviews } from "./drawnTokens.js";
 import { SceneView } from "./SceneView.js";
 import { TextEdit } from "./TextEdit.js";
 import { applyOp, readScene } from "./yscene.js";
@@ -260,7 +260,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     () =>
       getTokens?.().then(
         (ts) => {
-          sourceTokens.current = tokenVars(ts);
+          sourceTokens.current = tokenVars(ts as readonly ThemedToken[], editorTheme());
           return true;
         },
         () => false,

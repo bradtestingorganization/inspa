@@ -6,6 +6,15 @@ describe("drawn layers follow token edits (DX-20, #1997)", () => {
     expect(tokenVars([{ name: "--brand-500", value: "#2448d8" }, { name: "spacing.4", value: "16px" }])).toEqual({ "--brand-500": "#2448d8" });
   });
 
+  it("draws a token's value for the editor's theme when the project gives one", () => {
+    const ts = [
+      { name: "--color-accent", value: "#2b59ff", themes: { dark: "#5b7cff" } },
+      { name: "--space-4", value: "16px" },
+    ];
+    expect(tokenVars(ts, "dark")).toEqual({ "--color-accent": "#5b7cff", "--space-4": "16px" });
+    expect(tokenVars(ts)).toEqual({ "--color-accent": "#2b59ff", "--space-4": "16px" });
+  });
+
   it("puts a previewed value over the source's, and leaves the rest", () => {
     const base = { "--brand-500": "#2448d8", "--ink": "#111" };
     const out = withPreviews(base, new Map([["--brand-500", "#ff0055"]]));
