@@ -690,7 +690,7 @@ export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
   // Asked before the page is written: a new pages folder can make a hand-rolled app look like a file router.
   const router = fileRouted ? "file-routes" : discoverRoutes(root).router;
   if (router === "links" || router === "none")
-    throw new DraftPageError("This app has no router config inspa can read (its pages are switched by hand), so the page wasn't made", "no-router");
+    throw new DraftPageError("This app's routes aren't in a file inspa can edit, so the page wasn't made", "no-router");
 
   let code = draftPageSource(component, name || titleOfSlug(slug));
   if (input.draft !== undefined) {
@@ -701,15 +701,15 @@ export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
   }
   // TanStack file routes (#1736): the page serves only through its `createFileRoute` export, and a route tree that
   // no plugin regenerates gets its entry. Asked before anything is written, so a refusal leaves the tree as it was.
-  let also: Array<{ file: string; data: string }> = [];
+  let routed: ReturnType<typeof fileRoutedPage>;
   try {
-    const routed = fileRoutedPage(root, file, route, code);
-    code = routed.code;
-    also = routed.also;
+    routed = fileRoutedPage(root, file, route, code);
   } catch (e) {
     if (e instanceof PrototypePromotionError) throw new DraftPageError(e.message, "unsupported");
     throw e;
   }
+  code = routed.code;
+  const also = routed.also;
 
   // The first folder this write makes, so a refusal takes it away again.
   let made: string | undefined;

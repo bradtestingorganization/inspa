@@ -466,7 +466,9 @@ describe("Make it real on the nightly's real-world app shapes (#1736)", () => {
     put("package.json", '{"dependencies":{"react":"19.0.0"}}');
     put("src/App.tsx", "export default function App() {\n  return <canvas />;\n}\n");
     heading();
-    expect(() => makeDraftPage(root, { name: "Pricing", draft: "pricing" })).toThrow(expect.objectContaining({ reason: "no-router" }));
+    expect(() => makeDraftPage(root, { name: "Pricing", draft: "pricing" })).toThrow(
+      expect.objectContaining({ reason: "no-router", message: "This app's routes aren't in a file inspa can edit, so the page wasn't made" }),
+    );
     expect(existsSync(path.join(root, "src/pages"))).toBe(false);
     expect(existsSync(path.join(root, "pages"))).toBe(false);
   });
