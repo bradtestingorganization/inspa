@@ -16,8 +16,9 @@
  * - `offline` (CM-1, CM-10): the browser's own online state (`navigator.onLine` and its `online` / `offline` events).
  *   While offline the composer queues prompts locally and sends them, in order, when the connection is back.
  *
- * The permission mode and ×3 ride with each prompt: hostRuns sets `.inspa/controls.json` for the run (visualOnly,
- * approval.maxFiles) and puts the project's own back after; ×3 goes to `/api/variants` and draws the options as frames.
+ * The permission mode and ×3 ride with each prompt: hostRuns sends the mode as the run's leash in its own request
+ * (`POST /api/edit` or `/api/variants { mode }`), never touching `.inspa/controls.json`; ×3 goes to `/api/variants` and
+ * draws the options as frames.
  */
 import { SOLO, toast, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
