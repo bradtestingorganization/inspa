@@ -7,7 +7,8 @@
  *
  * `marks` are the selected sketch marks and notes in canvas px, core's `SketchMark` shapes:
  * `{ kind: "box", x, y, w, h }`, `{ kind: "arrow", from, to }`, `{ kind: "pen", points }`,
- * `{ kind: "note", at, text }`. `takes` is 1 (the default) or up to 3 ("×3"). `name` is the draft's name
+ * `{ kind: "note", at, text }` (a sticky note: an instruction, never drawn), `{ kind: "text", x, y, w, h, text }` (a drawn
+ * text: text in the draft where it was drawn, or a box's label, #1795). `takes` is 1 (the default) or up to 3 ("×3"). `name` is the draft's name
  * (a draft folder name, default `sketch`).
  *
  * The library is core's `sketchLibrary` (the shared components, imported from their own files), and the takes are
@@ -100,8 +101,13 @@ function mark(v: unknown, i: number): SketchMark {
     case "note":
       if (typeof m.text !== "string" || m.text.length > MAX_NOTE_TEXT) throw new BadRequest(`${what}.text must be text of at most ${MAX_NOTE_TEXT} characters`);
       return { kind: "note", at: point(m.at, `${what}.at`), text: m.text };
+    case "text":
+      if (!coord(m.x) || !coord(m.y) || !coord(m.w) || !coord(m.h) || m.w < 0 || m.h < 0)
+        throw new BadRequest(`${what} must be a text { x, y, w, h, text }`);
+      if (typeof m.text !== "string" || m.text.length > MAX_NOTE_TEXT) throw new BadRequest(`${what}.text must be text of at most ${MAX_NOTE_TEXT} characters`);
+      return { kind: "text", x: m.x, y: m.y, w: m.w, h: m.h, text: m.text };
     default:
-      throw new BadRequest(`${what}.kind must be box, arrow, pen or note`);
+      throw new BadRequest(`${what}.kind must be box, arrow, pen, note or text`);
   }
 }
 

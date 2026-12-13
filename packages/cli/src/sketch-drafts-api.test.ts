@@ -76,13 +76,13 @@ const post = async (body: unknown) => {
 /** A title band, two plan cards, a button, arrows from each card to the button, and a loose note. */
 const BOXES_AND_ARROWS = [
   { kind: "box", x: 116, y: 100, w: 400, h: 64 },
-  { kind: "note", at: { x: 130, y: 120 }, text: "Pick a plan" },
+  { kind: "text", x: 130, y: 120, w: 0, h: 0, text: "Pick a plan" },
   { kind: "box", x: 116, y: 188, w: 192, h: 160 },
   { kind: "box", x: 324, y: 188, w: 192, h: 160 },
-  { kind: "note", at: { x: 130, y: 200 }, text: "Basic" },
-  { kind: "note", at: { x: 340, y: 200 }, text: "Pro" },
+  { kind: "text", x: 130, y: 200, w: 0, h: 0, text: "Basic" },
+  { kind: "text", x: 340, y: 200, w: 0, h: 0, text: "Pro" },
   { kind: "box", x: 116, y: 372, w: 160, h: 40 },
-  { kind: "note", at: { x: 120, y: 380 }, text: "Continue" },
+  { kind: "text", x: 120, y: 380, w: 0, h: 0, text: "Continue" },
   { kind: "arrow", from: { x: 200, y: 300 }, to: { x: 150, y: 390 } },
   { kind: "arrow", from: { x: 420, y: 300 }, to: { x: 200, y: 395 } },
   { kind: "note", at: { x: 600, y: 120 }, text: "Keep it calm, one choice" },
@@ -117,7 +117,7 @@ describe("POST /api/sketch-drafts: make this", () => {
     expect(take.code).toContain('<Button label="Continue" />');
     expect(r.body.intent.status).toBe("sketch");
     expect(r.body.intent.asked).toBe('make this: 4 boxes, 2 arrows (Card → Button, Card → Button), notes: "Keep it calm, one choice"');
-    expect(r.body.sketch).toEqual({ boxes: 4, flows: ["Card → Button", "Card → Button"], notes: ["Keep it calm, one choice"], strokes: 0 });
+    expect(r.body.sketch).toMatchObject({ boxes: 4, flows: ["Card → Button", "Card → Button"], notes: ["Keep it calm, one choice"], strokes: 0, texts: 0, stickies: 1 });
 
     // Nothing written: the working tree is as it was.
     expect(git(dir, "status", "--porcelain")).toBe("");
@@ -150,11 +150,11 @@ describe("POST /api/sketch-drafts: make this", () => {
     const r = await post({
       marks: [
         { kind: "box", x: 0, y: 0, w: 480, h: 200 },
-        { kind: "note", at: { x: 10, y: 10 }, text: "Invoices" },
+        { kind: "text", x: 10, y: 10, w: 0, h: 0, text: "Invoices" },
         { kind: "box", x: 0, y: 220, w: 232, h: 160 },
         { kind: "box", x: 248, y: 220, w: 232, h: 160 },
         { kind: "box", x: 0, y: 400, w: 120, h: 40 },
-        { kind: "note", at: { x: 10, y: 410 }, text: "Send" },
+        { kind: "text", x: 10, y: 410, w: 0, h: 0, text: "Send" },
         { kind: "arrow", from: { x: 100, y: 300 }, to: { x: 50, y: 420 } },
         {
           kind: "pen",
@@ -258,8 +258,8 @@ describe("make this over a real screen (FR-19, #775)", () => {
     const r = await post({ marks: BOXES_AND_ARROWS, name: "plans", parent: { route: "/invoices", file: "src/Missing.tsx" } });
     expect(r.status).toBe(200);
     expect(r.body.takes[0]!.components).toEqual(["Heading", "Card", "Card", "Button"]);
-    expect((r.body.intent as unknown as { references: string[] }).references).toEqual([
-      "screen /invoices has no file to start from, so this started from a blank page",
-    ]);
+    const refs = (r.body.intent as unknown as { references: string[] }).references;
+    expect(refs[0]).toMatch(/^From your sketch: 4 boxes/);
+    expect(refs.at(-1)).toBe("screen /invoices has no file to start from, so this started from a blank page");
   });
 });

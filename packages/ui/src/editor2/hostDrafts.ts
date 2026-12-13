@@ -646,7 +646,10 @@ export async function makeSketchDraft(
   }
   refresh();
   const made = typeof reply.name === "string" ? reply.name : name;
-  toast(takes === 3 ? `Made 3 lo-fi drafts to pick from, ${made}` : `Made a lo-fi draft, ${made}`);
+  // How the marks were read (#1795): "From your sketch: 1 box, 1 text, 1 note", as the draft's intent keeps it.
+  const refs = (reply.intent as { references?: unknown } | undefined)?.references;
+  const from = Array.isArray(refs) && typeof refs[0] === "string" && refs[0].startsWith("From your sketch: ") ? ` · ${refs[0]}` : "";
+  toast(takes === 3 ? `Made 3 lo-fi drafts to pick from, ${made}${from}` : `Made a lo-fi draft, ${made}${from}`);
   return true;
 }
 

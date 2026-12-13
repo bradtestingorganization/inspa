@@ -35,6 +35,8 @@ export const SketchDraftMarkSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("arrow"), from: SketchPointSchema, to: SketchPointSchema }),
   z.object({ kind: z.literal("pen"), points: z.array(SketchPointSchema).max(MAX_STROKE_POINTS) }),
   z.object({ kind: z.literal("note"), at: SketchPointSchema, text: z.string().max(MAX_NOTE_TEXT) }),
+  /** A drawn text (#1795): text in the draft where it was drawn; inside a box it labels the box. */
+  z.object({ kind: z.literal("text"), x: CoordSchema, y: CoordSchema, w: CoordSchema.min(0), h: CoordSchema.min(0), text: z.string().max(MAX_NOTE_TEXT) }),
 ]);
 
 /** A component a sketch draft may use (core `SketchLibraryComponent`). */
@@ -108,6 +110,10 @@ export const sketchDraftCommand = defineCommand({
       flows: z.array(z.string()),
       notes: z.array(z.string()),
       strokes: z.number().int().min(0),
+      /** Drawn texts outside a box, sticky notes, and how each mark was read (#1795). */
+      texts: z.number().int().min(0).optional(),
+      stickies: z.number().int().min(0).optional(),
+      readings: z.array(z.string()).optional(),
     }),
     /**
      * What the takes are built from: the project's own components, the inspa starter kit (P0-12), or the real screen

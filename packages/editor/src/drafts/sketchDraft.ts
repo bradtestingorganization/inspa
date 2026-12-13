@@ -1,8 +1,9 @@
 /**
  * "Make this" on a drawing (P0-12, #449, #1149; master doc › PF-Explore "Sketch to lo-fi draft", E16 OV-12 and DR-12):
  * the drawn layers picked on the canvas as the marks `POST /api/sketch-drafts` takes (boxes, arrows, pens, notes).
- * A rect, ellipse or frame is a box, a line or an arrow keeps its two ends, a pencil stroke is a pen and a text or a
- * sticky note is a note (text inside a rect lands inside its box, so the route reads it as the box's label). Everything
+ * A rect, ellipse or frame is a box, a line or an arrow keeps its two ends, a pencil stroke is a pen, a text is a text
+ * (drawn as text in the draft; inside a rect the route reads it as the box's label) and a sticky note is a note (an
+ * instruction listed on the draft, never drawn, #1795). Everything
  * is in canvas px with the parents' offsets applied (`absOrigin`); a picked frame brings the layers drawn in it.
  * Pure: the selection bar gates on `hasBox` and the host sends the marks.
  */
@@ -18,7 +19,8 @@ export type SketchDraftMark =
       to: { x: number; y: number };
     }
   | { kind: "pen"; points: { x: number; y: number }[] }
-  | { kind: "note"; at: { x: number; y: number }; text: string };
+  | { kind: "note"; at: { x: number; y: number }; text: string }
+  | { kind: "text"; x: number; y: number; w: number; h: number; text: string };
 
 /** The route's caps (protocol `MAX_SKETCH_MARKS`, `MAX_STROKE_POINTS`, `MAX_NOTE_TEXT`). */
 const MAX_MARKS = 200;
@@ -54,7 +56,13 @@ export function layerMark(scene: Scene, l: Layer): SketchDraftMark | null {
             points: l.points.slice(0, MAX_POINTS).map(([x, y]) => pt(o.x + x, o.y + y)),
           }
         : null;
-    case "text":
+    case "text": {
+      // A drawn text stays text in the draft, where it was drawn (#1795); inside a box the route reads it as its label.
+      const text = (l.text ?? "").trim().slice(0, MAX_NOTE);
+      return text
+        ? { kind: "text", x: Math.round(o.x), y: Math.round(o.y), w: Math.max(0, Math.round(l.box.w)), h: Math.max(0, Math.round(l.box.h)), text }
+        : null;
+    }
     case "note": {
       const text = (l.text ?? "").trim().slice(0, MAX_NOTE);
       return text
@@ -112,6 +120,10 @@ export function marksBounds(marks: readonly SketchDraftMark[]): { x: number; y: 
       add(m.from.x, m.from.y);
       add(m.to.x, m.to.y);
     } else if (m.kind === "pen") for (const p of m.points) add(p.x, p.y);
+    else if (m.kind === "text") {
+      add(m.x, m.y);
+      add(m.x + m.w, m.y + m.h);
+    }
     else add(m.at.x, m.at.y);
   }
   if (!xs.length) return null;

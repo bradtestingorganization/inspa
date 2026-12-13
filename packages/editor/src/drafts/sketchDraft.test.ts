@@ -66,12 +66,14 @@ describe("layerMark: drawn layers as route marks", () => {
     });
   });
 
-  it("text and sticky notes are notes; text inside a rect lands inside its box (its label); an empty one gives nothing", () => {
+  it("a text is a text (its box, so the route draws it or reads it as a label) and a sticky note is a note; an empty one gives nothing", () => {
     const t = layerMark(scene, label);
-    expect(t).toMatchObject({ kind: "note", text: "Sign up" });
+    expect(t).toMatchObject({ kind: "text", text: "Sign up" });
     const r = layerMark(scene, rect) as { x: number; y: number; w: number; h: number };
-    const at = (t as { at: { x: number; y: number } }).at;
-    expect(at.x >= r.x && at.x <= r.x + r.w && at.y >= r.y && at.y <= r.y + r.h).toBe(true);
+    const tb = t as { x: number; y: number; w: number; h: number };
+    const cx = tb.x + tb.w / 2;
+    const cy = tb.y + tb.h / 2;
+    expect(cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h).toBe(true);
     expect(layerMark(scene, note)).toMatchObject({ kind: "note", text: "pay later" });
     expect(layerMark(scene, emptyNote)).toBeNull();
   });
@@ -84,7 +86,7 @@ describe("layerMark: drawn layers as route marks", () => {
 describe("toSketchDraftMarks and hasBox", () => {
   it("a picked frame brings what is drawn in it, each once", () => {
     const marks = toSketchDraftMarks(scene, ["f", "r", "p"]);
-    expect(marks.map((m) => m.kind)).toEqual(["box", "box", "note", "pen"]);
+    expect(marks.map((m) => m.kind)).toEqual(["box", "box", "text", "pen"]);
     expect(hasBox(marks)).toBe(true);
   });
 

@@ -135,8 +135,10 @@ export function blankDraftSource(root: string, tree: DraftLayout | DraftLayoutNo
 
   // Imports: one binding per distinct (module, component), named from the sorted list, so moving a
   // box never renames or reorders them.
-  const placements: DraftPlacement[] = [];
-  collect(node, placements);
+  const all: DraftPlacement[] = [];
+  collect(node, all);
+  // A sketch's drawn text is plain text: no component, nothing to import (#1795).
+  const placements = all.filter((p) => p.sketch?.kind !== "text");
   const moduleOf = new Map<string, string>();
   for (const p of placements) {
     if (!COMPONENT_NAME.test(p.component)) throw new Error(`"${p.component}" is not a component name a draft can render`);
@@ -185,8 +187,19 @@ export function blankDraftSource(root: string, tree: DraftLayout | DraftLayoutNo
     const pad = INDENT.repeat(depth);
     if (n.kind === "item") {
       const p = n.placement;
+      if (p.sketch?.kind === "text") return [`${pad}<p data-sketch="text" style={{ margin: 0 }}>${jsxText(String(p.props?.children ?? ""))}</p>`];
       const spec = moduleOf.get(`${p.importPath}\0${p.component}`)!;
-      return [pad + element(local.get(`${spec}\0${p.component}`)!, p.props)];
+      const el = element(local.get(`${spec}\0${p.component}`)!, p.props);
+      if (p.sketch?.kind !== "box") return [pad + el];
+      // The drawn box as a placeholder block at its size, so the draft shows the drawing even when the component is empty.
+      const size = `width: ${Math.round(p.width)}, height: ${Math.round(p.height)}`;
+      const label = p.sketch.label ? [`${pad}${INDENT}<span>${jsxText(p.sketch.label)}</span>`] : [];
+      return [
+        `${pad}<div data-sketch="box" style={{ ${size}, boxSizing: "border-box", border: "1px dashed", overflow: "hidden" }}>`,
+        `${pad}${INDENT}${el}`,
+        ...label,
+        `${pad}</div>`,
+      ];
     }
     const attr = className(n, at);
     if (!n.children.length) return [`${pad}<div ${attr} />`];

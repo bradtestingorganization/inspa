@@ -71,13 +71,13 @@ const LIBRARY: SketchLibraryComponent[] = [
 function boxesAndArrows(): SketchMark[] {
   return [
     { kind: "box", x: 116, y: 100, w: 400, h: 48 + 16 },
-    { kind: "note", at: { x: 130, y: 120 }, text: "Pick a plan" },
+    { kind: "text", x: 130, y: 120, w: 0, h: 0, text: "Pick a plan" },
     { kind: "box", x: 116, y: 188, w: 192, h: 160 },
     { kind: "box", x: 324, y: 188, w: 192, h: 160 },
-    { kind: "note", at: { x: 130, y: 200 }, text: "Basic" },
-    { kind: "note", at: { x: 340, y: 200 }, text: "Pro" },
+    { kind: "text", x: 130, y: 200, w: 0, h: 0, text: "Basic" },
+    { kind: "text", x: 340, y: 200, w: 0, h: 0, text: "Pro" },
     { kind: "box", x: 116, y: 372, w: 160, h: 40 },
-    { kind: "note", at: { x: 120, y: 380 }, text: "Continue" },
+    { kind: "text", x: 120, y: 380, w: 0, h: 0, text: "Continue" },
     { kind: "arrow", from: { x: 200, y: 300 }, to: { x: 150, y: 390 } },
     { kind: "arrow", from: { x: 420, y: 300 }, to: { x: 200, y: 395 } },
     { kind: "note", at: { x: 600, y: 120 }, text: "Keep it calm, one choice" },
@@ -118,7 +118,11 @@ describe.each(["tailwind", "css-vars"] as const)("make this on a sketch in a %s 
     expect(code).toContain("<Heading>Pick a plan</Heading>");
     expect(code).toContain('<Card title="Basic" />');
     expect(code).toContain('<Button label="Continue" />');
-    expect(code).not.toMatch(/style=|\d+px|#[0-9a-f]{3,6}\b/i);
+    // The only inline style is each drawn box's placeholder block at its drawn size (#1795): no px, no colours.
+    expect(code.replace(/ style=\{\{ width: \d+, height: \d+, boxSizing: "border-box", border: "1px dashed", overflow: "hidden" \}\}/g, "")).not.toMatch(
+      /style=|\d+px|#[0-9a-f]{3,6}\b/i,
+    );
+    expect(code.match(/data-sketch="box"/g)).toHaveLength(4);
 
     // Only what the app could import, and the check pass finds 0 off-token values.
     const files: Record<string, string> = { "inspa/drafts/plans/A.tsx": code };
@@ -133,7 +137,25 @@ describe("sketchDraft", () => {
   it("records the sketch in the draft's intent, and the record round-trips through intent.md", () => {
     const root = fixture("css-vars");
     const out = sketchDraft(root, boxesAndArrows(), LIBRARY, { name: "plans" });
-    expect(out.sketch).toEqual({ boxes: 4, flows: ["Card → Button", "Card → Button"], notes: ["Keep it calm, one choice"], strokes: 1 });
+    expect(out.sketch).toEqual({
+      boxes: 4,
+      flows: ["Card → Button", "Card → Button"],
+      notes: ["Keep it calm, one choice"],
+      strokes: 1,
+      texts: 0,
+      stickies: 1,
+      readings: [
+        'Box 1: a placeholder block 400×64 with Heading, labelled "Pick a plan"',
+        'Box 2: a placeholder block 192×160 with Card, labelled "Basic"',
+        'Box 3: a placeholder block 192×160 with Card, labelled "Pro"',
+        'Box 4: a placeholder block 160×40 with Button, labelled "Continue"',
+        'Note: "Keep it calm, one choice", an instruction (not drawn)',
+        "Arrow: Card → Button, a flow (not drawn)",
+        "Arrow: Card → Button, a flow (not drawn)",
+        "1 pencil stroke: kept as a reference (not drawn)",
+      ],
+    });
+    expect(out.intent.references[0]).toBe("From your sketch: 4 boxes, 1 note, 2 arrows, 1 stroke");
     expect(out.intent.status).toBe("sketch");
     expect(out.intent.asked).toBe('make this: 4 boxes, 2 arrows (Card → Button, Card → Button), 1 stroke, notes: "Keep it calm, one choice"');
     expect(out.intent.takes).toEqual([{ letter: "A", summary: "Lo-fi from the sketch: Heading, 2 Card, Button" }]);
@@ -163,7 +185,7 @@ describe("sketchDraft", () => {
       { kind: "box", x: 0, y: 0, w: 320, h: 40 },
       { kind: "box", x: 0, y: 56, w: 120, h: 40 },
       { kind: "box", x: 0, y: 112, w: 320, h: 200 },
-      { kind: "note", at: { x: 10, y: 120 }, text: "search field" },
+      { kind: "text", x: 10, y: 120, w: 0, h: 0, text: "search field" },
     ];
     const out = sketchDraft(root, marks, LIBRARY);
     expect(out.takes[0].placements.map((p) => p.component)).toEqual(["Input", "Button", "Input"]);
@@ -264,9 +286,9 @@ describe("sketchLibrary: the components make this builds from", () => {
     // The ledgerly repro: the sketch's words end up in the code.
     const marks: SketchMark[] = [
       { kind: "box", x: 0, y: 0, w: 400, h: 200 },
-      { kind: "note", at: { x: 10, y: 10 }, text: "Invoices" },
+      { kind: "text", x: 10, y: 10, w: 0, h: 0, text: "Invoices" },
       { kind: "box", x: 0, y: 220, w: 120, h: 40 },
-      { kind: "note", at: { x: 10, y: 230 }, text: "Send" },
+      { kind: "text", x: 10, y: 230, w: 0, h: 0, text: "Send" },
     ];
     const ledgerly = sketchLibrary(root).filter((c) => c.name === "Button" || c.name === "Card");
     const out = sketchDraft(root, marks, ledgerly, { name: "invoices" });
@@ -334,7 +356,7 @@ describe("sketchLibrary: the components make this builds from", () => {
 describe("screenSketchAsk: make this over a real screen (FR-19, OV-12 / FR-16, #775)", () => {
   const marks: SketchMark[] = [
     { kind: "box", x: 300, y: 200, w: 400, h: 48 },
-    { kind: "note", at: { x: 310, y: 210 }, text: "Filters  here" },
+    { kind: "text", x: 310, y: 210, w: 0, h: 0, text: "Filters  here" },
     { kind: "box", x: 300, y: 280, w: 120, h: 40 },
     { kind: "arrow", from: { x: 320, y: 220 }, to: { x: 340, y: 300 } },
     { kind: "note", at: { x: 900, y: 900 }, text: "calmer" },
@@ -354,5 +376,76 @@ describe("screenSketchAsk: make this over a real screen (FR-19, OV-12 / FR-16, #
 
   it("refuses a selection with no box", () => {
     expect(() => screenSketchAsk([{ kind: "note", at: { x: 0, y: 0 }, text: "x" }])).toThrow(SketchDraftError);
+  });
+});
+
+describe("the draft keeps what you drew (#1795, PF-Explore OV-12 / FR-16)", () => {
+  /** A box, the text "Total due" under it and a sticky note beside them, as the canvas sends them. */
+  const drawing = (): SketchMark[] => [
+    { kind: "box", x: 100, y: 100, w: 240, h: 120 },
+    { kind: "text", x: 100, y: 240, w: 120, h: 24, text: "Total due" },
+    { kind: "note", at: { x: 500, y: 100 }, text: "make the total bold" },
+  ];
+
+  it("draws the box as a placeholder block at its size and the text as text, in the same order; the note is listed, never drawn", () => {
+    const root = fixture("css-vars");
+    const out = sketchDraft(root, drawing(), LIBRARY, { name: "totals" });
+    const take = out.takes[0]!;
+    const box = take.placements.find((p) => p.sketch?.kind === "box")!;
+    const text = take.placements.find((p) => p.sketch?.kind === "text")!;
+    // Same relative position and size as drawn: the box at the sketch's corner, the text 140 px under its top.
+    expect([box.x, box.y, box.width, box.height]).toEqual([0, 0, 240, 120]);
+    expect([text.x, text.y, text.props?.children]).toEqual([0, 140, "Total due"]);
+    const code = take.source.code;
+    expect(code).toMatch(/<div data-sketch="box" style=\{\{ width: 240, height: 120,/);
+    expect(code).toContain('<p data-sketch="text" style={{ margin: 0 }}>Total due</p>');
+    // The block comes before the text, as drawn top to bottom, and the text imports nothing.
+    expect(code.indexOf('data-sketch="box"')).toBeLessThan(code.indexOf("Total due"));
+    expect(code).not.toMatch(/import \{[^}]*\bText\b/);
+    // The sticky note is an instruction: on the draft's intent, not in its code.
+    expect(code).not.toContain("make the total bold");
+    expect(out.sketch.notes).toEqual(["make the total bold"]);
+    expect(out.intent.references).toEqual([
+      "From your sketch: 1 box, 1 text, 1 note",
+      "Box 1: a placeholder block 240×120 with Card",
+      'Text: "Total due", drawn as text',
+      'Note: "make the total bold", an instruction (not drawn)',
+    ]);
+    expect(out.intent.asked).toBe('make this: 1 box, 1 text, notes: "make the total bold"');
+  });
+
+  it("a text inside a box labels it; a component with no text prop shows the label in the placeholder", () => {
+    const root = fixture("css-vars");
+    const marks: SketchMark[] = [
+      { kind: "box", x: 0, y: 0, w: 300, h: 200 },
+      { kind: "text", x: 20, y: 20, w: 80, h: 20, text: "Recent invoices" },
+    ];
+    const plain = sketchDraft(root, marks, [{ name: "Panel", importPath: "@/components/Card" }]);
+    expect(plain.takes[0]!.placements).toHaveLength(1);
+    expect(plain.takes[0]!.source.code).toContain("<span>Recent invoices</span>");
+    const titled = sketchDraft(root, marks, LIBRARY);
+    expect(titled.takes[0]!.source.code).toContain('<Card title="Recent invoices" />');
+    expect(titled.takes[0]!.source.code).not.toContain("<span>");
+  });
+
+  it("×3 seeds each take with the same placeholders and text", () => {
+    const root = fixture("css-vars");
+    const out = sketchDraft(root, drawing(), LIBRARY, { takes: 3 });
+    expect(out.takes).toHaveLength(3);
+    const shape = (t: (typeof out.takes)[number]) => t.placements.map((p) => [p.sketch?.kind, p.x, p.y, p.width, p.height, p.sketch?.kind === "text" ? p.props?.children : null]);
+    expect(shape(out.takes[1]!)).toEqual(shape(out.takes[0]!));
+    expect(shape(out.takes[2]!)).toEqual(shape(out.takes[0]!));
+    for (const t of out.takes) {
+      expect(t.source.code.match(/data-sketch="box"/g)).toHaveLength(1);
+      expect(t.source.code).toContain(">Total due</p>");
+    }
+  });
+
+  it("over a screen, a drawn text outside a box goes to the agent as text to show", () => {
+    const ask = screenSketchAsk(drawing());
+    expect(ask.sketch.notes).toEqual(["make the total bold"]);
+    expect(ask.sketch.texts).toBe(1);
+    expect(ask.prompt).toContain(`- Text "Total due" at 0, 140 from the sketch's top-left.`);
+    expect(ask.asked).toBe('make this: 1 box, 1 text, notes: "make the total bold"');
   });
 });

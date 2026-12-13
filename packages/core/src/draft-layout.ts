@@ -32,6 +32,12 @@ export interface DraftPlacement {
   y: number;
   width: number;
   height: number;
+  /**
+   * A lo-fi sketch draft's mark (#1795, PF-Explore OV-12 / FR-16): `box` draws the component inside a dashed
+   * placeholder block of the drawn box's size (with `label` as text in it when the component takes none); `text` is a
+   * drawn text, written as plain text (`props.children`) with no component and no import.
+   */
+  sketch?: { kind: "box"; label?: string } | { kind: "text" };
 }
 
 export type DraftAlign = "start" | "center" | "end";

@@ -42,7 +42,9 @@ export type SketchMark =
   | { kind: "box"; x: number; y: number; w: number; h: number }
   | { kind: "arrow"; from: SketchPoint; to: SketchPoint }
   | { kind: "pen"; points: SketchPoint[] }
-  | { kind: "note"; at: SketchPoint; text: string };
+  | { kind: "note"; at: SketchPoint; text: string }
+  /** A drawn text layer (#1795): written as text in the draft where it was drawn; inside a box it labels the box. */
+  | { kind: "text"; x: number; y: number; w: number; h: number; text: string };
 
 /** A library component the draft may use. */
 export interface SketchLibraryComponent {
@@ -85,6 +87,12 @@ export interface SketchSummary {
   notes: string[];
   /** Freehand strokes. */
   strokes: number;
+  /** Drawn texts (#1795). */
+  texts?: number;
+  /** Sticky notes: read as instructions, never drawn (#1795). */
+  stickies?: number;
+  /** How each mark was read, in reading order (#1795): `Box 1: a placeholder block 240×120, with Card`. */
+  readings?: string[];
 }
 
 export interface SketchDraft {
@@ -97,6 +105,7 @@ export interface SketchDraft {
 export class SketchDraftError extends Error {}
 
 type Box = Extract<SketchMark, { kind: "box" }>;
+type Text = Extract<SketchMark, { kind: "text" }>;
 type Role = "button" | "input" | "heading" | "card";
 
 /** Words in a component name that say which role it fills, most specific first. */
@@ -186,21 +195,24 @@ export function sketchDraft(
   const tokens = blankDraftTokens(root, styling);
 
   const labels: Array<string[]> = boxes.map(() => []);
+  // Sticky notes are instructions to the draft, listed on it and never drawn (#1795, E16 DR-13).
   const loose: Array<{ at: SketchPoint; text: string }> = [];
   const noteMarks = marks.filter((m): m is Extract<SketchMark, { kind: "note" }> => m.kind === "note").sort((a, b) => readingOrder(a.at, b.at));
-  for (const n of noteMarks) {
-    const text = n.text.trim();
-    if (!text) continue;
-    const i = boxAt(n.at, boxes);
-    const into = labels[i];
-    if (into) into.push(text);
-    else loose.push({ at: n.at, text });
+  const stickies = noteMarks.filter((n) => n.text.trim()).map((n) => ({ at: n.at, text: n.text.trim() }));
+  loose.push(...stickies);
+  // A drawn text labels the box its centre sits in; any other is text in the draft, where it was drawn.
+  const texts: Text[] = [];
+  const textMarks = marks.filter((m): m is Text => m.kind === "text" && !!m.text.trim()).sort((a, b) => readingOrder(a, b));
+  for (const t of textMarks) {
+    const into = labels[boxAt({ x: t.x + t.w / 2, y: t.y + t.h / 2 }, boxes)];
+    if (into) into.push(t.text.trim());
+    else texts.push(t);
   }
   const label = labels.map((ls) => (ls.length ? ls.join(" ") : undefined));
   const ranked = boxes.map((b, i) => rankFor(b, label[i], library));
 
-  const originX = Math.min(...boxes.map((b) => b.x));
-  const originY = Math.min(...boxes.map((b) => b.y));
+  const originX = Math.min(...boxes.map((b) => b.x), ...texts.map((t) => t.x));
+  const originY = Math.min(...boxes.map((b) => b.y), ...texts.map((t) => t.y));
   const takes: SketchDraftTake[] = [];
   for (let t = 0; t < count; t++) {
     const letter = String.fromCharCode(65 + t);
@@ -217,14 +229,29 @@ export function sketchDraft(
         y: b.y - originY,
         width: b.w,
         height: b.h,
+        sketch: { kind: "box", ...(text && !c.textProp ? { label: text } : {}) },
       };
     });
+    texts.forEach((m, i) =>
+      placements.push({
+        id: `text${i + 1}`,
+        component: "Text",
+        importPath: "",
+        props: { children: m.text.trim() },
+        x: m.x - originX,
+        y: m.y - originY,
+        width: m.w,
+        height: m.h,
+        sketch: { kind: "text" },
+      }),
+    );
     const layout = inferDraftLayout(placements, tokens);
     takes.push({ letter, placements, layout, source: blankDraftSource(root, layout, { name, styling, take: letter }) });
   }
 
   const first = takes[0]?.placements ?? [];
-  // A label take A has no prop for stays a note on the sketch, so the designer's words are never dropped.
+  // A label take A has no prop for is drawn in its box's placeholder and stays a note on the sketch, so the designer's
+  // words are never dropped.
   boxes.forEach((b, i) => {
     const text = label[i];
     if (text && !first[i]?.props) loose.push({ at: { x: b.x, y: b.y }, text });
@@ -239,7 +266,19 @@ export function sketchDraft(
     const b = first[to];
     if (a && b && from !== to) flows.push(`${a.component} → ${b.component}`);
   }
-  const sketch: SketchSummary = { boxes: boxes.length, flows, notes, strokes: marks.filter((m) => m.kind === "pen").length };
+  const strokes = marks.filter((m) => m.kind === "pen").length;
+  const readings = [
+    ...boxes.map((b, i) => {
+      const p = first[i];
+      const said = label[i] ? `, labelled "${oneLine(label[i]!)}"` : "";
+      return `Box ${i + 1}: a placeholder block ${Math.round(b.w)}×${Math.round(b.h)}${p ? ` with ${p.component}` : ""}${said}`;
+    }),
+    ...texts.map((t) => `Text: "${oneLine(t.text)}", drawn as text`),
+    ...stickies.map((n) => `Note: "${oneLine(n.text)}", an instruction (not drawn)`),
+    ...flows.map((f) => `Arrow: ${f}, a flow (not drawn)`),
+    ...(strokes ? [`${strokes} pencil ${strokes === 1 ? "stroke" : "strokes"}: kept as a reference (not drawn)`] : []),
+  ];
+  const sketch: SketchSummary = { boxes: boxes.length, flows, notes, strokes, texts: texts.length, stickies: stickies.length, readings };
 
   return {
     takes,
@@ -247,7 +286,7 @@ export function sketchDraft(
     intent: {
       draft: name,
       status: "sketch",
-      references: [],
+      references: [sketchHeadline(sketch), ...readings],
       asked: [SKETCH_DRAFT_ASKED, describeSketch(sketch)].join(": "),
       takes: takes.map((t) => ({ letter: t.letter, summary: `Lo-fi from the sketch: ${countNames(t.placements.map((p) => p.component))}` })),
       offSystem: [],
@@ -284,6 +323,15 @@ export function screenSketchAsk(marks: readonly SketchMark[]): ScreenSketchAsk {
     if (into) into.push(text);
     else loose.push(text);
   }
+  // A drawn text (#1795) labels the box its centre sits in, else it is text to show where it was drawn.
+  const shown: Text[] = [];
+  for (const t of marks.filter((m): m is Text => m.kind === "text").sort((a, b) => readingOrder(a, b))) {
+    const text = oneLine(t.text);
+    if (!text) continue;
+    const into = labels[boxAt({ x: t.x + t.w / 2, y: t.y + t.h / 2 }, boxes)];
+    if (into) into.push(text);
+    else shown.push({ ...t, text });
+  }
   const flows: string[] = [];
   for (const m of marks) {
     if (m.kind !== "arrow") continue;
@@ -293,9 +341,9 @@ export function screenSketchAsk(marks: readonly SketchMark[]): ScreenSketchAsk {
   }
   const strokes = marks.filter((m) => m.kind === "pen").length;
   const labelled = labels.flatMap((ls, i) => (ls.length ? [`box ${i + 1}: ${ls.join(" ")}`] : []));
-  const sketch: SketchSummary = { boxes: boxes.length, flows, notes: [...labelled, ...loose], strokes };
-  const originX = Math.min(...boxes.map((b) => b.x));
-  const originY = Math.min(...boxes.map((b) => b.y));
+  const sketch: SketchSummary = { boxes: boxes.length, flows, notes: [...labelled, ...loose], strokes, ...(shown.length ? { texts: shown.length } : {}) };
+  const originX = Math.min(...boxes.map((b) => b.x), ...shown.map((t) => t.x));
+  const originY = Math.min(...boxes.map((b) => b.y), ...shown.map((t) => t.y));
   const round = (v: number): number => Math.round(v);
   const lines = [
     `The designer sketched over this screen and asked to make it. Change the screen so it has what the sketch shows, built from the app's own components and tokens, and keep the rest of the screen as it is.`,
@@ -303,6 +351,7 @@ export function screenSketchAsk(marks: readonly SketchMark[]): ScreenSketchAsk {
       const label = labels[i]?.length ? `, labelled "${labels[i]!.join(" ")}"` : "";
       return `- Box ${i + 1}: ${round(b.w)}×${round(b.h)} px at ${round(b.x - originX)}, ${round(b.y - originY)} from the sketch's top-left${label}.`;
     }),
+    ...shown.map((t) => `- Text "${t.text}" at ${round(t.x - originX)}, ${round(t.y - originY)} from the sketch's top-left.`),
     ...flows.map((f) => `- Arrow: ${f}.`),
     ...loose.map((n) => `- Note: "${n}".`),
     ...(strokes ? [`- ${strokes} freehand ${strokes === 1 ? "stroke" : "strokes"}.`] : []),
@@ -310,9 +359,26 @@ export function screenSketchAsk(marks: readonly SketchMark[]): ScreenSketchAsk {
   return { sketch, asked: [SKETCH_DRAFT_ASKED, describeSketch(sketch)].join(": "), prompt: lines.join("\n") };
 }
 
+const oneLine = (t: string): string => t.trim().replace(/\s+/g, " ");
+
+/**
+ * What the draft's card says it was made from (#1795, PF-Explore OV-12 / FR-16): `From your sketch: 1 box, 1 text,
+ * 1 note`. Counts what was drawn: boxes, drawn texts outside a box, sticky notes, arrows and pencil strokes.
+ */
+export function sketchHeadline(s: SketchSummary): string {
+  const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+  const parts = [n(s.boxes, "box", "boxes")];
+  if (s.texts) parts.push(n(s.texts, "text", "texts"));
+  if (s.stickies) parts.push(n(s.stickies, "note", "notes"));
+  if (s.flows.length) parts.push(n(s.flows.length, "arrow", "arrows"));
+  if (s.strokes) parts.push(n(s.strokes, "stroke", "strokes"));
+  return `From your sketch: ${parts.join(", ")}`;
+}
+
 /** `3 boxes, 2 arrows (Card → Button), notes: "pick a plan"`, in the designer's terms. */
 export function describeSketch(s: SketchSummary): string {
   const parts = [`${s.boxes} ${s.boxes === 1 ? "box" : "boxes"}`];
+  if (s.texts) parts.push(`${s.texts} ${s.texts === 1 ? "text" : "texts"}`);
   if (s.flows.length) parts.push(`${s.flows.length} ${s.flows.length === 1 ? "arrow" : "arrows"} (${s.flows.join(", ")})`);
   if (s.strokes) parts.push(`${s.strokes} ${s.strokes === 1 ? "stroke" : "strokes"}`);
   if (s.notes.length) parts.push(`notes: ${s.notes.map((n) => `"${n.replace(/\s+/g, " ")}"`).join(", ")}`);

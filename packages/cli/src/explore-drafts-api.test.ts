@@ -60,11 +60,11 @@ async function call(method: string, p: string, body?: unknown): Promise<{ status
 
 const BOXES_AND_ARROWS = [
   { kind: "box", x: 116, y: 100, w: 400, h: 64 },
-  { kind: "note", at: { x: 130, y: 120 }, text: "Pick a plan" },
+  { kind: "text", x: 130, y: 120, w: 0, h: 0, text: "Pick a plan" },
   { kind: "box", x: 116, y: 188, w: 192, h: 160 },
   { kind: "box", x: 324, y: 188, w: 192, h: 160 },
   { kind: "box", x: 116, y: 372, w: 400, h: 48 },
-  { kind: "note", at: { x: 130, y: 390 }, text: "Continue" },
+  { kind: "text", x: 130, y: 390, w: 0, h: 0, text: "Continue" },
   { kind: "arrow", from: { x: 212, y: 348 }, to: { x: 300, y: 372 } },
 ];
 
