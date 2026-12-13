@@ -106,7 +106,10 @@ test("Home › Blank draft puts a draft frame on this canvas, kept in the projec
 test("the draft takes the selected screen's size chip and takes a Library Button inside it", async ({ page, request }, info) => {
   await open(page);
   // Focus the phone screen (its header, then F), as a person does before starting a draft beside it.
-  await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").click({ position: { x: 30, y: 8 } });
+  await page
+    .locator('[data-frame="s2"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 30, y: 8 } });
   await expect(page.locator('[data-frame="s2"]')).toHaveAttribute("data-selected", /.*/);
   await page.keyboard.press("f");
   await blankDraftFromHome(page);

@@ -955,7 +955,8 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                 c.addContext && target
                   ? async (input) => {
                       const { addContext, loadHome } = c;
-                      const added = target.kind === "draft" ? await addContext!(target.id, { ...input, draft: target.id }) : await addContext!(target.id, input);
+                      const added =
+                        target.kind === "draft" ? await addContext!(target.id, { ...input, draft: target.id }) : await addContext!(target.id, input);
                       // The listing again: counts, a draft's "Context · N" and what search can find.
                       if (loadHome) setInfo(await loadHome());
                       return added?.entry;

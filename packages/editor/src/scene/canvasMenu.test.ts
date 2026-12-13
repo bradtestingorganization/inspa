@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { Scene } from "@inspa/protocol";
-import { addDraftBeside, canAddDraft, DRAFT_GAP, DRAFT_SIZE, draftBeside, draftOps, draftSize, pasteOps, PASTE_MAX, registerDraftAdder, topLevelBoxes } from "./canvasMenu.js";
+import {
+  addDraftBeside,
+  canAddDraft,
+  DRAFT_GAP,
+  DRAFT_SIZE,
+  draftBeside,
+  draftOps,
+  draftSize,
+  pasteOps,
+  PASTE_MAX,
+  registerDraftAdder,
+  topLevelBoxes,
+} from "./canvasMenu.js";
 
 const empty: Scene = { layers: {}, children: { "": [] } } as unknown as Scene;
 
