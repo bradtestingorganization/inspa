@@ -23,6 +23,12 @@ import { parseCssTokenPlaces, resolveTokenPlaces, type ThemedToken, type TokenPl
 export interface InspaConfig {
   /** Token files (relative to root): `.json` or `.css`. Overrides discovery. */
   tokens?: string[];
+  /**
+   * TK-4 (#1693), from `"tokens": { "source": [...], "generated": [...] }`: token files that are the source of truth
+   * (edits land here) and files built from them (never edited alone). Both are read on top of discovery.
+   */
+  tokenSource?: string[];
+  tokenGenerated?: string[];
   /** Directories (relative to root) holding shared components. Default `["src/components"]`. */
   components?: string[];
   /** Lines of context on each side of the selected line. Default 15. */
@@ -222,7 +228,24 @@ export function loadConfig(root: string): InspaConfig {
     return v as string[];
   };
   const out: InspaConfig = {};
-  const tokens = strArray("tokens");
+  // `tokens` is a list of files (overrides discovery), or `{ files?, source?, generated? }` (TK-4, #1693).
+  const tokenCfg = cfg.tokens;
+  if (tokenCfg && typeof tokenCfg === "object" && !Array.isArray(tokenCfg)) {
+    const t = tokenCfg as Record<string, unknown>;
+    for (const [k, into] of [
+      ["files", "tokens"],
+      ["source", "tokenSource"],
+      ["generated", "tokenGenerated"],
+    ] as const) {
+      const v = t[k];
+      if (v === undefined) continue;
+      if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) {
+        throw new Error(`Invalid inspa.config.json: "tokens.${k}" must be an array of strings`);
+      }
+      out[into] = v as string[];
+    }
+  }
+  const tokens = tokenCfg && typeof tokenCfg === "object" && !Array.isArray(tokenCfg) ? undefined : strArray("tokens");
   const components = strArray("components");
   if (tokens) out.tokens = tokens;
   if (components) out.components = components;
@@ -479,6 +502,11 @@ export function discoverTokens(root: string, config: InspaConfig = {}): TokenSet
     const globals = all.filter((f) => GLOBALS_CSS.has(toPosix(path.relative(root, f))) && !explicit.has(f));
     nextGlobals = new Set(globals);
     files = [...css, ...json, ...tw, ...globals.filter((f) => !tailwind.has(f))];
+    // TK-4 (#1693): configured sources and generated files are token files too, wherever they are.
+    for (const rel of [...(config.tokenGenerated ?? []), ...(config.tokenSource ?? [])]) {
+      const abs = resolveInsideRoot(root, rel);
+      if (existsSync(abs) && !files.includes(abs)) files.push(abs);
+    }
   }
   // Per name, in first-seen order: the raw places across files, and the file of its first base value.
   const cache = tokenCache(root);
