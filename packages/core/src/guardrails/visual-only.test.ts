@@ -364,6 +364,8 @@ const items = ["a", "b"];
       .replace("<h1>", "<section><h1>")
       .replace("</h1>", "</h1></section>");
     expect(classifyChange("src/pages/index.astro", page, after)).toEqual({ kind: "visual", reasons: [] });
+    const styled = page.replace("</body>", "<style>body { margin: 0; }</style></body>");
+    expect(classifyChange("src/pages/index.astro", styled, styled.replace("margin: 0", "margin: 2rem"))).toEqual({ kind: "visual", reasons: [] });
   });
   it("frontmatter code, template expressions, scripts and handlers are behaviour", () => {
     expect(classifyChange("src/pages/index.astro", page, page.replace('["a", "b"]', "await load()")).kind).toBe("behaviour");

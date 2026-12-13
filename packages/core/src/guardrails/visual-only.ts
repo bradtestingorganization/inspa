@@ -202,7 +202,9 @@ function astroParts(text: string): { code: string; template: string } {
 }
 
 /** The `{expressions}` of an Astro template that are not a visual attribute's value (`class`, `style`, `data-inspa-*`). */
-function astroExpressions(template: string): string[] {
+function astroExpressions(markup: string): string[] {
+  // A `<style>` body is CSS and a `<script>` body is htmlChange's: their braces are no template expressions.
+  const template = markup.replace(/(<(style|script)\b[^>]*>)[\s\S]*?(<\/\2\s*>)/gi, "$1$3");
   const out: string[] = [];
   for (let i = 0; i < template.length; i++) {
     if (template[i] !== "{") continue;
