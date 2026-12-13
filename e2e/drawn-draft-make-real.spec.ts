@@ -57,7 +57,15 @@ test("Make it real on a drawn draft frame makes it a routed page on the repo's c
         version: 1,
         layers: [
           { id: "d1", kind: "frame", name: "Draft", parent: null, box: { x: 470, y: 0, w: 1280, h: 800 } },
-          { id: "c1", kind: "component", name: "Sidebar", component: "Sidebar", from: "src/layout/Sidebar.tsx", parent: "d1", box: { x: 0, y: 0, w: 240, h: 800 } },
+          {
+            id: "c1",
+            kind: "component",
+            name: "Sidebar",
+            component: "Sidebar",
+            from: "src/layout/Sidebar.tsx",
+            parent: "d1",
+            box: { x: 0, y: 0, w: 240, h: 800 },
+          },
         ],
       },
     },
@@ -90,7 +98,10 @@ test("Make it real on a drawn draft frame makes it a routed page on the repo's c
   await expect(page.getByTestId("editor-context-menu")).toBeVisible();
   const row = page.getByTestId("editor-ctx-makeReal");
   await expect(row).toHaveText(/Make it real/);
-  await info.attach("menu.png", { body: await page.screenshot({ path: join("test-results", "drawn-draft-make-real-shots", "menu.png") }), contentType: "image/png" });
+  await info.attach("menu.png", {
+    body: await page.screenshot({ path: join("test-results", "drawn-draft-make-real-shots", "menu.png") }),
+    contentType: "image/png",
+  });
   const reply = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/drafts/make-page");
   await row.click();
   const made = (await (await reply).json()) as { ok: boolean; route: string; file: string; offToken?: unknown[]; step?: number };
