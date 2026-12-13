@@ -10,10 +10,15 @@ Tickets are GitHub issues with labels:
 The pinned issue labelled `company-status` holds the plan and one section per lane.
 Label it `drain` to stop new claims: open PRs still land.
 
-  python3 tools/board.py list --lane engine
-  python3 tools/board.py claim --lane engine          # or: claim 12
+  python3 tools/board.py list --lane engine           # in this slot's claim order (see claim)
+  python3 tools/board.py claim --lane engine          # or: claim 12; claim 12 --lane engine falls back to the lane
+                                                      # if #12 is gone (#1734). --slot <n> (default: read from
+                                                      # AGENT_ID `<lane>-s<n>-...`) spreads the lane's running
+                                                      # slots over the queue: of k slots holding a lane lock, the
+                                                      # r-th tries each priority's items r, r+k, r+2k, ... first,
+                                                      # then its rest (P1 before P2 always); a lost race moves on
   python3 tools/board.py comment 12 "took items 1-2"
-  python3 tools/board.py pr-open 12 --title "..." --body "..." --part  # runs CI's format check first (#1135)
+  python3 tools/board.py pr-open 12 --title "..." --body "..." --part  # runs CI's format, lint, build, then pushes (#1135, #1802)
   python3 tools/board.py pr-list --lane engine
   python3 tools/board.py pr-wait 40                   # waits for every check run on the PR's head: GREEN, RED or PENDING
   python3 tools/board.py pr-approve 40                # optional: label qa-approved, then merge when green
@@ -472,7 +477,9 @@ def show_ticket(i) -> None:
 
 # ---------------------------------------------------------------- commands
 def cmd_list(a):
-    for i in claimable(a.lane):
+    # #1734: in this slot's claim order, so an orchestrator that hands out `claim <N>` from the top of the list
+    # picks other tickets than a sibling slot does.
+    for i in lane_order(a.lane, slot_of(getattr(a, "slot", None))):
         print(f"#{i['number']} P{prio_of(i)} lane:{lane_of(i)} {i['title']}")
 
 
@@ -561,6 +568,74 @@ def try_claim(i) -> bool:
     return True
 
 
+# #1734: an orchestrator's RUN is `<lane>-s<slot>-<UTC start>` and its engineers claim as `<RUN>-eng-<i>`, so the id
+# names the slot. Slots of one lane start within a minute of each other; going down one sorted list they all race for
+# its top (12 Dec 00:06, editor s1-s4: 4 of s3's first 5 spawns lost their claims).
+SLOT_OF_ID = re.compile(rf"^(?:{'|'.join(LANES)})-s(\d+)-\d{{8}}T\d{{4}}(?:-|$)")
+# Slots assumed running when the lane locks can't be read ("up to four slots of five engineers", WIP_LIMIT).
+LANE_SLOTS = 4
+
+
+def slot_of(given: int | None = None) -> int | None:
+    """The slot this claim runs in: --slot, else the one AGENT_ID names, else None (no spreading)."""
+    if given:
+        return given
+    m = SLOT_OF_ID.match(os.environ.get("AGENT_ID") or "")
+    return int(m.group(1)) if m else None
+
+
+def running_slots(lane: str, mine: int) -> list[int]:
+    """#1734: the slots of `lane` running now, by their run locks (`lock acquire` markers on the status issue that
+    no unlock followed, younger than LOCK_MINUTES), `mine` always among them. Unreadable: slots 1..LANE_SLOTS."""
+    slots = {mine}
+    try:
+        s = status_issue()
+        recent = comments(s["number"], since=now() - dt.timedelta(minutes=LOCK_MINUTES + 5)) if s else []
+    except (RuntimeError, KeyError, TypeError) as e:
+        print(f"board: couldn't read the lane locks ({str(e)[:200]}); spreading over {LANE_SLOTS} slots",
+              file=sys.stderr)
+        return sorted(slots | set(range(1, LANE_SLOTS + 1)))
+    last: dict[int, tuple[str, str]] = {}
+    for c in sorted(recent, key=lambda c: c["created_at"]):
+        m = re.search(rf"<!-- (lock|unlock) lane={re.escape(lane)} slot=(\d+)\b", c.get("body") or "")
+        if m:
+            last[int(m.group(2))] = (m.group(1), c["created_at"])
+    for slot, (kind, at) in last.items():
+        if kind == "lock" and (now() - parse_time(at)).total_seconds() < LOCK_MINUTES * 60:
+            slots.add(slot)
+    return sorted(slots)
+
+
+def spread(cands: list, rank: int, k: int) -> list:
+    """#1734: the claim order for the `rank`-th (from 0) of `k` simultaneous slots. Within each priority, its own picks
+    (the priority's items rank, rank+k, ...) come first, then that priority's rest; P1 always before P2, so a slot
+    never skips a P1 for a P2 that is its pick. Four slots over eight tickets of one priority start on four different
+    ones; one slot (k=1) keeps the plain order. A priority with fewer tickets than slots wraps round."""
+    if k <= 1 or not cands:
+        return list(cands)
+    out, groups = [], {}
+    for i in cands:  # claimable() sorts by priority, then number; keep that order inside each priority
+        groups.setdefault(prio_of(i), []).append(i)
+    for prio in sorted(groups):
+        group = groups[prio]
+        off = rank % k
+        if off >= len(group):
+            off %= len(group)
+        mine = group[off::k]
+        taken = {i["number"] for i in mine}
+        out += mine + [i for i in group if i["number"] not in taken]
+    return out
+
+
+def lane_order(lane: str | None, slot: int | None) -> list:
+    """The lane's claimable tickets in the order this slot tries them (plain priority order without a slot)."""
+    cands = claimable(lane)
+    if not lane or not slot or len(cands) < 2:
+        return cands
+    slots = running_slots(lane, slot)
+    return spread(cands, slots.index(slot), len(slots))
+
+
 def cmd_claim(a):
     warn = agent_id_warning()
     if warn:
@@ -568,23 +643,30 @@ def cmd_claim(a):
     if draining():
         print("DRAINING (the status issue is labelled drain)\nNOTHING_TO_CLAIM")
         return
+    slot = slot_of(getattr(a, "slot", None))
     if a.number:
         i = gh("GET", R(f"issues/{a.number}"))
-        if "todo" not in labels_of(i) or labels_of(i) & HOLDS:
+        if i and "todo" in labels_of(i) and not labels_of(i) & HOLDS:
+            blocking = [n for n in deps_of(i.get("body")) if is_open_issue(n)]
+            if blocking:  # checked before try_claim, which posts a claim comment
+                print(f"BLOCKED: #{i['number']} depends on {', '.join(f'#{n}' for n in blocking)} (open)\n"
+                      "NOTHING_TO_CLAIM")
+                return
+            if try_claim(i):
+                show_ticket(gh("GET", R(f"issues/{i['number']}")))
+                return
+        # #1734: `claim <N> --lane <lane>` takes the lane's next ticket when another slot got #N first (12 Dec 22:08:
+        # platform s3's engineers lost #1519 and #1679 to s1's). A bare `claim <N>` (a fixer's) never takes another.
+        if not a.lane:
             print("NOTHING_TO_CLAIM")
             return
-        blocking = [n for n in deps_of(i.get("body")) if is_open_issue(n)]
-        if blocking:  # checked before try_claim, which posts a claim comment
-            print(f"BLOCKED: #{i['number']} depends on {', '.join(f'#{n}' for n in blocking)} (open)\nNOTHING_TO_CLAIM")
-            return
-        cands = [i]
-    else:
-        if a.lane and len(lane_prs(a.lane)) >= WIP_LIMIT:
-            print(f"WIP_LIMIT ({WIP_LIMIT} open PRs in lane {a.lane})\nNOTHING_TO_CLAIM")
-            return
-        cands = claimable(a.lane)
-    for i in cands:
-        if try_claim(i):
+        print(f"board: #{a.number} is taken or not claimable; taking lane {a.lane}'s next ticket", file=sys.stderr)
+    if a.lane and len(lane_prs(a.lane)) >= WIP_LIMIT:
+        print(f"WIP_LIMIT ({WIP_LIMIT} open PRs in lane {a.lane})\nNOTHING_TO_CLAIM")
+        return
+    # #1239: a lost race moves on to the next candidate; try_claim re-reads each one and posts nothing on a taken one.
+    for i in lane_order(a.lane, slot):
+        if i["number"] != a.number and try_claim(i):
             show_ticket(gh("GET", R(f"issues/{i['number']}")))
             return
     print("NOTHING_TO_CLAIM")
@@ -736,20 +818,69 @@ def format_preflight() -> str | None:
             "pr-open again (--skip-format-check opens it anyway).")
 
 
+# #1802: the fast gate pr-open runs before it pushes, in ci.yml check's order: the format check (format_preflight),
+# then these, each the exact `run:` line of a check step (tools/test_board.py fails if ci.yml drops or reorders one).
+# 33 of 36 sampled red check runs (12 Dec) failed on format, lint or build: each cost a push and a whole queue wait.
+FAST_GATE = (("lint", ["npm", "run", "lint"], 600), ("build", ["npm", "run", "build"], 1200))
+
+
+def local_gate(format_check: bool = True) -> str | None:
+    """#1802: CI's fast steps on this worktree before pr-open pushes: format (format_preflight), lint, build, stopping
+    at the first red. Returns the refusal (the failing step and its output's tail) or None when green. Fail-open like
+    #1135 when it can't run here (no node_modules, no npm, a timeout): a warning, not a verdict. Lint and build see the
+    working tree, so a red with uncommitted tracked changes says they may be the cause."""
+    refusal = format_preflight() if format_check else None
+    if refusal:
+        return refusal
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    if not top or not pathlib.Path(top, "node_modules").is_dir():
+        print("pr-open: lint and build skipped (no node_modules; run `npm ci` to check before CI does)", file=sys.stderr)
+        return None
+    for name, cmd, timeout in FAST_GATE:
+        print(f"pr-open: {' '.join(cmd)} (CI's check runs it too)...", file=sys.stderr)
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, cwd=top, timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"pr-open: {name} skipped ({e})", file=sys.stderr)
+            continue
+        if r.returncode == 0:
+            continue
+        tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-60:])
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True,
+                               text=True, cwd=top).stdout.strip()
+        note = ("\nNote: the worktree has uncommitted changes, which lint and build saw but CI won't; commit or "
+                "drop them and run pr-open again.\n" if dirty else "")
+        return (f"pr-open: `{' '.join(cmd)}` failed (exit {r.returncode}), so CI's `check` would go red. Nothing "
+                f"was pushed and no PR opened.\n\n{tail}\n{note}\nFix it, commit, then pr-open again "
+                "(--skip-local-gate \"<reason>\" pushes and opens anyway, with the reason on the PR).")
+    return None
+
+
 def cmd_pr_open(a):
     branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True).stdout.strip()
     if branch in ("", "HEAD", "main"):
         sys.exit("pr-open: check out your agent/<n>-<slug> branch first and push it")
-    if not getattr(a, "skip_format_check", False):
-        refusal = format_preflight()
+    skip = (getattr(a, "skip_local_gate", None) or "").strip()
+    if getattr(a, "skip_local_gate", None) is not None and not skip:
+        sys.exit("pr-open: --skip-local-gate needs a reason; it is written on the PR")
+    if not skip:
+        refusal = local_gate(format_check=not getattr(a, "skip_format_check", False))
         if refusal:
             sys.exit(refusal)
+    # #1802: pr-open pushes the branch itself, after the gate, so a red branch never reaches a PR (ci.yml runs only on
+    # pull_request and merge_group). Running pr-open again on an open PR pushes through the gate the same way.
+    push = subprocess.run(["git", "push", "-u", "origin", "HEAD"], capture_output=True, text=True)
+    if push.returncode != 0:
+        sys.exit(f"pr-open: git push failed (exit {push.returncode}):\n{(push.stdout + push.stderr).strip()}")
     t = gh("GET", R(f"issues/{a.number}"))
     closes = "" if a.part else f"\n\nCloses #{a.number}"
-    body = f"Ticket #{a.number}{' (one slice)' if a.part else ''}\n\n{a.body}{closes}\n\nAgent: `{agent_id()}`\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+    skipped = f"\n\n**Local gate skipped** (`pr-open --skip-local-gate`): {skip}" if skip else ""
+    body = f"Ticket #{a.number}{' (one slice)' if a.part else ''}\n\n{a.body}{skipped}{closes}\n\nAgent: `{agent_id()}`\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
     owner = repo().split("/")[0]
     existing = gh("GET", R(f"pulls?state=open&head={owner}:{branch}"))
     pr = existing[0] if existing else gh("POST", R("pulls"), {"title": a.title, "head": branch, "base": "main", "body": body})
+    if skip and existing:  # #1802: the body is already written; the skip goes on the PR as a comment instead
+        comment(pr["number"], f"**Local gate skipped** (`pr-open --skip-local-gate`) for this push: {skip}")
     keep = [l for l in labels_of(t) if l.startswith("lane:") or l in PRIO or l in ("bug", "docs")]
     if keep:
         gh("POST", R(f"issues/{pr['number']}/labels"), {"labels": keep})
@@ -897,6 +1028,13 @@ def cmd_pr_merge(a):
     pr = gh("GET", R(f"pulls/{a.number}"))
     if pr["state"] != "open":
         print(f"#{a.number} is {pr['state']}")
+        return
+    if "changes-requested" in labels_of(pr):
+        # #1777: a sent-back PR is never merged or queued (#1723 merged red), and leaves the queue in this run if the
+        # send-back could not take it out (#1762). Its fixer runs `unlabel <PR> changes-requested` after the fix.
+        leave_queue(pr)
+        print(f"CHANGES_REQUESTED: #{a.number} is labelled changes-requested; not merged or queued until its fixer "
+              "removes the label")
         return
     if pr.get("mergeable") is False:
         reject(a.number, CONFLICT)
@@ -1445,6 +1583,8 @@ def batch_block(m: int, head: str, k: dict, base: str, done: dict[int, str],
     on top of those, so without them m was checked only if they meet nowhere), and nothing else that landed on `base`
     since the batch's main overlaps it."""
     pr = gh("GET", R(f"pulls/{m}"))
+    if "changes-requested" in labels_of(pr):  # #1777: sent back since the batch ran
+        return {f"#{m}"}, f"#{m}, checked in a batch, has been sent back (changes-requested) since"
     if pr.get("state") != "open" or pr["head"]["sha"] != head or verdict(checks_of(head))[0] != "GREEN":
         return {f"#{m}"}, f"#{m}, checked in a batch, is not open on `{head[:7]}` with green CI any more"
     if stopped:
@@ -1991,7 +2131,11 @@ def graphql(query: str, **variables) -> dict:
 def enqueue(pr) -> str | None:
     """Add a PR to its base branch's merge queue; returns which route did it, or None when none works here. GitHub has
     no REST endpoint for the queue: GraphQL `enqueuePullRequest` is the API. Cloud sessions block GraphQL but offer a
-    REST route that turns on auto-merge, which on a queue-required branch means "enqueue when ready"."""
+    REST route that turns on auto-merge, which on a queue-required branch means "enqueue when ready". Never for a PR
+    labelled changes-requested (#1777)."""
+    if "changes-requested" in labels_of(pr):
+        print(f"enqueue: #{pr['number']} is labelled changes-requested; not enqueued (#1777)")
+        return None
     try:
         graphql("mutation($id: ID!) { enqueuePullRequest(input: {pullRequestId: $id}) { mergeQueueEntry { position } } }",
                 id=pr["node_id"])
@@ -2305,7 +2449,8 @@ def reject(n: int, reason: str) -> None:
     gh("POST", R(f"issues/{n}/labels"), {"labels": ["changes-requested"]})
     conflict = reason == CONFLICT or names_conflict(reason) or pr_dirty(n, pr)
     mark = SENT_BACK + (CONFLICT_MARK if conflict else "")
-    comment(n, f"{mark}\nSent back by `{agent_id()}`:\n\n{reason}")
+    left = leave_queue(pr)
+    comment(n, f"{mark}\nSent back by `{agent_id()}`:\n\n{reason}" + (f"\n\n{left}" if left else ""))
     t = ticket_of_pr(pr)
     if t:
         # A merge conflict is not a quality problem: it never counts toward the needs-human limit. Neither does a
@@ -2319,6 +2464,49 @@ def reject(n: int, reason: str) -> None:
         else:
             comment(t, f"<!-- release -->\nPR #{n} sent back: {reason}\nContinue on branch `{pr['head']['ref']}`.")
             set_labels(t, add=["todo"], remove=["in-review", "in-progress"])
+
+
+def leave_queue(pr: dict) -> str | None:
+    """#1777: take a sent-back PR out of auto-merge and its base's merge queue, so a PR labelled changes-requested
+    never merges red (#1723) and its fixer can push (a queued branch refuses pushes, GH006). Auto-merge off is REST
+    (`ccr/auto_merge` DELETE, the route enqueue uses); a queue entry from its timeline is left with GraphQL
+    `dequeuePullRequest`, which cloud sessions block. Returns a line for the send-back comment (what it did, or that
+    it could not and a human must remove it in the GitHub UI), or None when the PR was in neither."""
+    n = pr["number"]
+    if pr.get("state") not in (None, "open") or pr.get("merged"):
+        return None
+    done, failed = [], []
+    if pr.get("auto_merge"):
+        try:
+            gh("DELETE", R(f"pulls/{n}/ccr/auto_merge"), ok404=True)
+            done.append("auto-merge turned off")
+        except RuntimeError as e:
+            failed.append(f"auto-merge could not be turned off ({str(e)[:200]})")
+    def queued() -> bool:  # an added_to_merge_queue with no removed_from_merge_queue after it
+        last = {}
+        for e in queue_events(n):
+            last[e["event"]] = e
+        added, removed = last.get("added_to_merge_queue"), last.get("removed_from_merge_queue")
+        return bool(added and not (removed and parse_time(removed["created_at"]) >= parse_time(added["created_at"])))
+    if queued():
+        try:
+            graphql("mutation($id: ID!) { dequeuePullRequest(input: {id: $id}) { mergeQueueEntry { position } } }",
+                    id=pr["node_id"])
+            done.append("removed from the merge queue")
+        except RuntimeError as e:
+            # Turning auto-merge off may have taken the entry out already: read the timeline once more first.
+            if not (done and not queued()):
+                failed.append(f"it is still in the merge queue: GraphQL dequeuePullRequest was refused "
+                              f"({str(e)[:200]})")
+    if failed:
+        print(f"DEQUEUE_FAILED #{n}: {'; '.join(failed)}")
+        return (f"pr-merge could not take it out of the queue (#1777): {'; '.join(failed)}. Until someone removes it "
+                "(Remove from queue in the GitHub UI), the queue can still merge it and a push to its branch is "
+                "refused (GH006).")
+    if done:
+        print(f"DEQUEUED #{n}: {', '.join(done)}")
+        return f"Taken out of the queue (#1777): {', '.join(done)}."
+    return None
 
 
 def cmd_pr_reject(a):
@@ -2526,13 +2714,14 @@ def cmd_api_calls(a):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("list"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_list)
-    s = sub.add_parser("claim"); s.add_argument("number", nargs="?", type=int); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_claim)
+    s = sub.add_parser("list"); s.add_argument("--lane", choices=LANES); s.add_argument("--slot", type=int, help="list in this slot's claim order (default: from AGENT_ID; #1734)"); s.set_defaults(f=cmd_list)
+    s = sub.add_parser("claim"); s.add_argument("number", nargs="?", type=int); s.add_argument("--lane", choices=LANES)
+    s.add_argument("--slot", type=int, help="the orchestrator slot this claim runs in (default: from AGENT_ID); running slots of one lane start on different tickets (#1734)"); s.set_defaults(f=cmd_claim)
     s = sub.add_parser("release"); s.add_argument("number", type=int); s.add_argument("note"); s.set_defaults(f=cmd_release)
     s = sub.add_parser("comment"); s.add_argument("number", type=int); s.add_argument("text"); s.set_defaults(f=cmd_comment)
     s = sub.add_parser("move"); s.add_argument("number", type=int); s.add_argument("status", choices=["todo", "in-progress", "in-review"]); s.add_argument("--note"); s.set_defaults(f=cmd_move)
     s = sub.add_parser("create"); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--lane", choices=LANES, required=True); s.add_argument("--priority", choices=list(PRIO), default="P2"); s.add_argument("--label", action="append"); s.set_defaults(f=cmd_create)
-    s = sub.add_parser("pr-open"); s.add_argument("number", type=int); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--part", action="store_true"); s.add_argument("--skip-format-check", action="store_true", help="open it even when CI's format check would fail (#1135)"); s.set_defaults(f=cmd_pr_open)
+    s = sub.add_parser("pr-open"); s.add_argument("number", type=int); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--part", action="store_true"); s.add_argument("--skip-format-check", action="store_true", help="skip only the format check of the local gate (#1135); lint and build still run"); s.add_argument("--skip-local-gate", metavar="REASON", help="push and open even when the local gate (format, lint, build) would fail; REASON is written on the PR (#1802)"); s.set_defaults(f=cmd_pr_open)
     s = sub.add_parser("pr-list"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_pr_list)
     s = sub.add_parser("pr-wait"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.set_defaults(f=cmd_pr_wait)
     s = sub.add_parser("pr-approve"); s.add_argument("number", type=int); s.add_argument("--note"); s.set_defaults(f=cmd_pr_approve)

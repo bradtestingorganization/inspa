@@ -484,6 +484,9 @@ test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list 
 });
 
 test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, an error says Try again and refetches", async ({ page }) => {
+  // Three page loads (loading, empty, error), each allowed 30 s for its panel: the default 30 s for the whole test ran
+  // out under 4 local workers (#1803).
+  test.setTimeout(120_000);
   // Loading: the screens never arrive.
   let hang = true;
   await page.route("**/api/workspace", async (route) => {
@@ -522,7 +525,9 @@ test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, a
       : route.fallback(),
   );
   await page.reload();
-  await page.getByTestId("rail-screens").click();
+  // The open panel survives the reload (Rail.tsx, `inspa:open-panel`): Screens comes back open on its own, and a click
+  // here would race the restore and close it.
+  await expect(page.getByTestId("rail-screens")).toHaveAttribute("aria-expanded", "true", { timeout: 30_000 });
   const empty = page.getByTestId("screens-empty");
   await expect(empty).toBeVisible({ timeout: 30_000 });
   await expect(empty.getByRole("button", { name: "Add a screen" })).toBeVisible();
@@ -551,7 +556,7 @@ test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, a
   fail = false;
   await error.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByTestId("panel-error")).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.getByTestId("library-components").or(page.getByTestId("library-empty"))).toBeVisible();
+  await expect(page.getByTestId("library-components").or(page.getByTestId("library-empty"))).toBeVisible({ timeout: 30_000 });
 });
 
 test("MO-LS-16: a Screens row's click flies to its frame and the frame's ring pulses once (scale 1 → 1.01 → 1)", async ({ page }) => {

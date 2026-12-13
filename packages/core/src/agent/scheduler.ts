@@ -27,7 +27,9 @@
  *
  * The queue (#14, master doc › AG-Features › Many prompts): {@link RunScheduler.enqueue} asks one prompt over many
  * targets, one run per target; {@link RunScheduler.reorder} moves queued runs ahead of others (running and ended runs
- * keep their place); {@link RunScheduler.subscribeQueue} hears the queued ids after every change of the queue.
+ * keep their place); {@link RunScheduler.edit} changes a queued run's prompt or budget before it starts;
+ * {@link RunScheduler.pause} holds every queued run the scheduler drives until {@link RunScheduler.resume} (going runs
+ * go on); {@link RunScheduler.subscribeQueue} hears the queued ids, and whether the queue is paused, after every change.
  *
  * Budgets (#14, master doc › AG-Features › Staying in control › Budgets per run): a run's `budget` is a ceiling on its
  * tokens (`inputTokens + outputTokens`) and dollars (`costUsd`, only when the provider reports it). The usage a step
@@ -422,8 +424,10 @@ export class RunScheduler {
   private readonly entries = new Map<string, Entry>();
   private readonly order: string[] = [];
   private readonly listeners = new Set<(run: RunRecord) => void>();
-  private readonly queueListeners = new Set<(queued: string[]) => void>();
+  private readonly queueListeners = new Set<(queued: string[], paused: boolean) => void>();
   private lastQueue = "";
+  /** The queue is paused (`runs.pause`): no queued run the scheduler drives starts until {@link resume}. */
+  private queuePaused = false;
   private readonly sweeper: ReturnType<typeof setInterval>;
   private landing: Promise<unknown> = Promise.resolve();
   private closed = false;
@@ -545,8 +549,60 @@ export class RunScheduler {
     return true;
   }
 
-  /** Listen to the queue: the queued ids in order, after every change of it. Returns the unsubscribe. */
-  subscribeQueue(fn: (queued: string[]) => void): () => void {
+  /**
+   * Edit a queued run before it starts (`runs.edit`, master doc › AG-Features › Prompt queue: "edit before it starts"):
+   * its prompt and its budget (`null` takes the ceiling off). Its work reads the prompt from its record when it starts
+   * (`ctx.record().prompt`). The edited record, or undefined (nothing changes) when the run is not queued.
+   */
+  edit(id: string, change: { prompt?: string; budget?: RunRecord["budget"] | null }): RunRecord | undefined {
+    const e = this.entries.get(id);
+    if (!e || e.over || e.run.state !== "queued") return undefined;
+    if (change.prompt !== undefined) {
+      if (!change.prompt.trim()) throw new Error("A run needs a prompt.");
+      e.run.prompt = change.prompt;
+      e.req = { ...e.req, prompt: change.prompt };
+    }
+    if (change.budget === null) {
+      delete e.run.budget;
+      const { budget: _drop, ...req } = e.req;
+      e.req = req;
+    } else if (change.budget !== undefined) {
+      e.run.budget = { ...change.budget };
+      e.req = { ...e.req, budget: { ...change.budget } };
+    }
+    this.changed(e);
+    return this.snapshot(e);
+  }
+
+  /**
+   * Pause the queue (AG-Features › Stop all, pause queue): queued runs the scheduler drives stay queued; going runs go
+   * on and land, a lane run done working still lands, and an MCP client's claim (`heartbeat: "manual"`, an agent
+   * already working in the user's terminal) is still granted. Queue listeners hear it. False when it was paused already.
+   */
+  pause(): boolean {
+    if (this.queuePaused) return false;
+    this.queuePaused = true;
+    this.pump(); // a paused run names no holder: it waits for the queue, not a run
+    this.queueChanged();
+    return true;
+  }
+
+  /** Resume the queue: queued runs start again in order. False when it was not paused. */
+  resume(): boolean {
+    if (!this.queuePaused) return false;
+    this.queuePaused = false;
+    this.queueChanged();
+    this.pump();
+    return true;
+  }
+
+  /** Whether the queue is paused. */
+  get paused(): boolean {
+    return this.queuePaused;
+  }
+
+  /** Listen to the queue: the queued ids in order and whether it is paused, after every change of either. Returns the unsubscribe. */
+  subscribeQueue(fn: (queued: string[], paused: boolean) => void): () => void {
     this.queueListeners.add(fn);
     return () => this.queueListeners.delete(fn);
   }
@@ -667,12 +723,12 @@ export class RunScheduler {
   /** Tell queue listeners when the queued ids (or their order) changed. */
   private queueChanged(): void {
     const queued = this.queued();
-    const key = queued.join(",");
+    const key = `${this.queuePaused ? "paused:" : ""}${queued.join(",")}`;
     if (key === this.lastQueue) return;
     this.lastQueue = key;
     for (const fn of this.queueListeners) {
       try {
-        fn([...queued]);
+        fn([...queued], this.queuePaused);
       } catch {
         // A listener never breaks the scheduler.
       }
@@ -741,6 +797,11 @@ export class RunScheduler {
         continue;
       }
       if (e.run.state !== "queued") continue;
+      if (this.queuePaused && (e.req.heartbeat ?? "auto") === "auto") {
+        // Paused: it waits for the queue, not for a run, and holds no place ahead of a claim that may still go.
+        this.waitOn(e, []);
+        continue;
+      }
       if (queuedAhead.length) {
         // An earlier queued run takes these files first; the run that holds them now is the one to name, if any.
         this.waitOn(e, [...this.leases.blockers(e.scope, id), ...queuedAhead]);

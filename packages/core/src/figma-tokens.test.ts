@@ -330,3 +330,72 @@ describe("Figma modes as theme values (#557)", () => {
     expect(readFileSync(path.join(root, "src/tokens-dark.css"), "utf8")).toBe('[data-theme="dark"] {\n  --color-ink: #dddddd;\n}\n');
   });
 });
+
+describe("Figma values that would break out of the tokens file (#1325)", () => {
+  /** Values a shared Figma file could hold that end the declaration and write CSS of their own. */
+  const UNSAFE = ["Inter; } body { display: none } :root { --y: z", "Inter }", "Inter {", "Inter */", "Inter /* x", "Inter\n--y: z"];
+
+  /** One STRING variable in a Light / Dark collection. */
+  const stringVariable = (name: string, light: string, dark: string): FigmaVariablesResponse => ({
+    meta: {
+      variables: { "v:0": { id: "v:0", name, resolvedType: "STRING", variableCollectionId: "c:1", valuesByMode: { "m:l": light, "m:d": dark } } },
+      variableCollections: {
+        "c:1": {
+          id: "c:1",
+          name: "Theme",
+          defaultModeId: "m:l",
+          modes: [
+            { modeId: "m:l", name: "Light" },
+            { modeId: "m:d", name: "Dark" },
+          ],
+        },
+      },
+    },
+  });
+
+  const useThemedFont = () => {
+    writeFileSync(path.join(root, "src/tokens.css"), THEMED_CSS.replace("--space-2: 8px;", "--space-2: 8px;\n  --font-body: Inter;"));
+    sh(root, "commit", "--quiet", "-am", "themed tokens with a font");
+    return readFileSync(path.join(root, "src/tokens.css"), "utf8");
+  };
+
+  it.each(UNSAFE)("refuses a changed token whose value is %j and writes nothing", async (value) => {
+    const vars = tenVariables();
+    const font = Object.values(vars.meta.variables).find((v) => v.name === "font/body")!;
+    font.valuesByMode["m:light"] = value;
+    const fromFigma = figmaTokenProposalsFor(root, vars);
+    expect(fromFigma.find((p) => p.name === "--font-body")).toMatchObject({ status: "changed", value, current: "Inter" });
+    await expect(acceptTokenProposals(s, fromFigma, ["--font-body", "--color-danger"])).rejects.toThrow(/--font-body.*Nothing was written/s);
+    expect(readFileSync(path.join(root, "src/tokens.css"), "utf8")).toBe(TOKENS_CSS);
+    expect(s.checkpoints).toHaveLength(1);
+  });
+
+  it.each(UNSAFE)("refuses a mode value %j on a token whose base is unchanged and writes nothing", async (value) => {
+    const before = useThemedFont();
+    const proposals = figmaTokenProposalsFor(root, stringVariable("font/body", "Inter", value));
+    const p = proposals.find((x) => x.name === "--font-body")!;
+    expect(p).toMatchObject({ status: "changed", value: "Inter", current: "Inter", modes: { dark: { value } } });
+    await expect(acceptTokenProposals(s, proposals, ["--font-body"])).rejects.toThrow(/dark value for --font-body.*Nothing was written/s);
+    expect(readFileSync(path.join(root, "src/tokens.css"), "utf8")).toBe(before);
+    expect(s.checkpoints).toHaveLength(1);
+  });
+
+  it.each(UNSAFE)("refuses a new token whose value is %j and writes nothing", async (value) => {
+    const proposals = figmaTokenProposalsFor(root, stringVariable("font/display", value, "Inter"));
+    expect(proposals.find((p) => p.name === "--font-display")).toMatchObject({ status: "new", value });
+    await expect(acceptTokenProposals(s, proposals, ["--font-display"])).rejects.toThrow(/--font-display.*Nothing was written/s);
+    expect(readFileSync(path.join(root, "src/tokens.css"), "utf8")).toBe(TOKENS_CSS);
+    expect(s.checkpoints).toHaveLength(1);
+  });
+
+  it("still writes a safe STRING value, base and dark", async () => {
+    useThemedFont();
+    const proposals = figmaTokenProposalsFor(root, stringVariable("font/body", "Inter, sans-serif", '"Inter Dark", serif'));
+    const res = await acceptTokenProposals(s, proposals, ["--font-body"]);
+    const text = readFileSync(path.join(root, "src/tokens.css"), "utf8");
+    expect(res.files).toEqual(["src/tokens.css"]);
+    const cut = text.indexOf('[data-theme="dark"]');
+    expect(text.slice(0, cut)).toContain("--font-body: Inter, sans-serif;");
+    expect(text.slice(cut)).toContain('--font-body: "Inter Dark", serif;');
+  });
+});
