@@ -5,15 +5,16 @@
  */
 import { useEffect, useState } from "react";
 import { useFrameCommands } from "../frames/facts.js";
-import { useDocApi, useSession, useViewApi } from "../stores.js";
+import { useCommands, useDocApi, useSession, useViewApi } from "../stores.js";
 import type { ExploreStart } from "./blank.js";
-import { startExplore } from "./startExplore.js";
+import { startExploreFromLibrary } from "./startExplore.js";
 import "./blank-draft.css";
 
 export function ExploreProjectCard() {
   const blank = useFrameCommands().blank;
   const view = useViewApi();
   const docApi = useDocApi();
+  const loadComponents = useCommands().panels?.loadComponents;
   const project = useSession((s) => s.project);
   const [ds, setDs] = useState<ExploreStart | null>(null);
   useEffect(() => {
@@ -38,7 +39,7 @@ export function ExploreProjectCard() {
         data-testid="editor-explore-start"
         onClick={() =>
           ds.list
-            ? startExplore({ project: (project ?? "").split(/[\\/]/).pop() ?? "", ...ds.list }, docApi, view)
+            ? void startExploreFromLibrary({ project: (project ?? "").split(/[\\/]/).pop() ?? "", ...ds.list }, loadComponents, docApi, view)
             : void blank.create!({ x: 0, y: 0 }).then((id) => id && view.getState().select(id))
         }
       >

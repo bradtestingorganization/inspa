@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applySceneOp, emptyScene, type Layer } from "@inspa/protocol";
 import { exploreDraftName, exploreSeedOps, tokenStrip } from "./exploreSeed.js";
-import { explorePlace } from "./startExplore.js";
+import { explorePlace, withDefaultProps } from "./startExplore.js";
 
 const components = ["Button", "Card", "StatusPill", "Field", "Table", "Tabs", "Avatar"].map((name) => ({ name, file: `src/components/${name}.tsx` }));
 const tokens = [
@@ -85,5 +85,19 @@ describe("explore draft seed (#1794, PF-Explore P0-12)", () => {
   it("lands right of every frame and drawing", () => {
     expect(explorePlace([], [])).toEqual({ x: 0, y: 0 });
     expect(explorePlace([{ x: 0, y: 40, w: 1280 }], [{ x: 1400, y: -20, w: 300 }])).toEqual({ x: 1860, y: -20 });
+  });
+
+  it("renders each component at its default variant: the Library's Default cell props, required props filled", () => {
+    const library = [
+      { name: "StatusPill", file: "src/components/StatusPill.tsx", props: [{ name: "status", type: "string", optional: false, values: ["paid", "pending"] }, { name: "size", type: "string", optional: true }] },
+      { name: "Button", file: "src/components/Button.tsx", props: [{ name: "variant", type: "string", optional: true, values: ["primary", "ghost"], default: "primary" }] },
+    ];
+    const out = withDefaultProps(components.slice(0, 3), library);
+    expect(out[0]).toEqual(components[0]); // Button: nothing required, its own default variant
+    expect(out[2]).toEqual({ ...components[2], props: { status: "paid" } });
+    let n = 0;
+    const { ops } = exploreSeedOps({ project: "Ledgerly", components: out, tokens: [] }, { x: 0, y: 0 }, () => `p${n++}`);
+    const pill = ops.flatMap((o) => (o.op === "create" && o.layer.kind === "component" && o.layer.component === "StatusPill" ? [o.layer] : []))[0];
+    expect(pill?.kind === "component" && pill.props).toEqual({ status: "paid" });
   });
 });

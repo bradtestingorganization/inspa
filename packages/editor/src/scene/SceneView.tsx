@@ -199,10 +199,9 @@ function Body({ layer }: { layer: Layer }) {
           <iframe
             src={src}
             title={layer.component}
-            loading="lazy"
             tabIndex={-1}
             data-scene-component={layer.component}
-            style={{ width: "100%", height: "100%", border: 0, display: "block", pointerEvents: "none", background: "transparent" }}
+            style={{ width: "100%", height: "100%", border: 0, display: "block", pointerEvents: "none", background: "white" }}
           />
         );
       if (!c) return <span className="inspa-draft-missing">{layer.component}</span>;

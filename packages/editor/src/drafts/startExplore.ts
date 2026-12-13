@@ -8,7 +8,34 @@ import type { ViewStore } from "../view.js";
 import { CANVAS_ORIGIN, canvasScene } from "../scene/canvasScene.js";
 import { newLayerId } from "../scene/draw.js";
 import { applyOp, readScene } from "../scene/yscene.js";
+import type { LibComponent } from "../panels/commands.js";
+import { cellProps } from "../system/model.js";
 import { type ExploreSeedInput, exploreSeedOps } from "./exploreSeed.js";
+
+/**
+ * Each component at its default variant: the Library's Default cell props (required props filled, as the Design system
+ * sheet renders it), matched by file and name; a component the Library doesn't list renders with none.
+ */
+export function withDefaultProps(components: ExploreSeedInput["components"], library: readonly Pick<LibComponent, "name" | "file" | "props">[]): ExploreSeedInput["components"] {
+  return components.map((c) => {
+    const lib = library.find((l) => l.name === c.name && l.file === c.file) ?? library.find((l) => l.name === c.name);
+    const props = lib ? cellProps(lib, { prop: null, value: null, label: "Default" }) : {};
+    return Object.keys(props).length ? { ...c, props } : c;
+  });
+}
+
+/** Start exploring with the Library's list (`loadComponents`) for default props; a list that fails or is slow is skipped. */
+export async function startExploreFromLibrary(
+  input: ExploreSeedInput,
+  loadComponents: (() => Promise<{ components: LibComponent[] }>) | undefined,
+  doc: Pick<DocStore, "getState">,
+  view: Pick<ViewStore, "getState">,
+): Promise<string> {
+  const library = loadComponents
+    ? await Promise.race([loadComponents().then((r) => r.components, () => []), new Promise<LibComponent[]>((r) => setTimeout(() => r([]), 4000))])
+    : [];
+  return startExplore({ ...input, components: withDefaultProps(input.components, library) }, doc, view);
+}
 
 const GAP = 160;
 

@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileDrop, useFileUploads } from "./FileDrop.js";
 import { useFrameCommands } from "../frames/facts.js";
 import type { ExploreStart } from "../drafts/blank.js";
-import { startExplore } from "../drafts/startExplore.js";
+import { startExploreFromLibrary } from "../drafts/startExplore.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { Logo } from "../Logo.js";
 import { confirm } from "../surfaces/Overlays.js";
@@ -289,7 +289,7 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     onClose();
     const list = explore && explore !== "loading" ? explore.list : undefined;
     if (!list) return newDraft();
-    startExplore({ project: (openProject ?? "").split(/[\\/]/).pop() ?? "", ...list }, docApi, view);
+    void startExploreFromLibrary({ project: (openProject ?? "").split(/[\\/]/).pop() ?? "", ...list }, c.panels?.loadComponents, docApi, view);
   };
   const sendPrompt = async () => {
     const text = promptText.trim();

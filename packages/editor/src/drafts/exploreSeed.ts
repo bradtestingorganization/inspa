@@ -10,7 +10,8 @@ import type { Layer, SceneOp } from "@inspa/protocol";
 export interface ExploreSeedInput {
   /** The open project's name ("Ledgerly"); empty when unknown. */
   project: string;
-  components: ReadonlyArray<{ name: string; file: string }>;
+  /** Each component as the Library lists it; `props`: what its Default cell renders with (required props filled). */
+  components: ReadonlyArray<{ name: string; file: string; props?: Record<string, string | boolean> }>;
   tokens: ReadonlyArray<{ name: string; value: string }>;
 }
 
@@ -100,6 +101,7 @@ export function exploreSeedOps(input: ExploreSeedInput, at: { x: number; y: numb
       box: { x: PAD + col * (CELL.w + GAP), y: y + row * (CELL.h + GAP), ...CELL },
       component: c.name,
       from: c.file,
+      ...(c.props && Object.keys(c.props).length ? { props: { ...c.props } } : {}),
     });
   });
   if (components.length) y += Math.ceil(components.length / COLS) * (CELL.h + GAP) + 16;
