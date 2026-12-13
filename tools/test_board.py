@@ -779,6 +779,14 @@ class CheckVerdict(unittest.TestCase):
         self.assertEqual(self.pr_wait(with_run(base, "perf-motion", "queued"))[-1], "PENDING")
         self.assertEqual(self.pr_wait(with_run(base, "perf-motion", "completed", "failure"))[-1], "RED")
         self.assertEqual(self.pr_wait(with_run(base, "perf-motion", "completed", "timed_out"))[-1], "RED")
+        # #1606: a red check cancels perf-motion with the rest of the run: RED on check, perf-motion named as stopped.
+        stopped = with_run(base, "check", "completed", "failure")
+        for name in ("perf", "perf-motion"):
+            stopped = with_run(stopped, name, "completed", "cancelled")
+        lines = self.pr_wait(stopped)
+        self.assertEqual(lines[-1], "RED")
+        self.assertEqual(lines[-2], "failing job: check; check failed: shards stopped to free runners "
+                                    "(perf, perf-motion cancelled)")
 
     def test_a_red_check_that_stopped_the_run_is_red_on_check(self):
         # #1606: ci.yml cancels the rest of a pull_request run when check fails. The shards and perf read cancelled
@@ -1656,9 +1664,9 @@ class MergeCheckWorkflow(unittest.TestCase):
         self.assertIn("SPLIT: ${{ github.event_name == 'pull_request' && '--grep-invert T-MO-08' || '' }}", perf)
         self.assertIn("npx playwright test --project perf $SPLIT ", perf)
         self.assertIn("npx playwright test --project perf --grep T-MO-08 ", motion)
-        plan = "(needs.plan.result != 'success' || needs.plan.outputs.perf == 'true')"
-        self.assertIn(plan, perf)
-        self.assertIn(f"if: ${{{{ !cancelled() && github.event_name != 'merge_group' && {plan} }}}}", motion)
+        plan = "needs.plan.result != 'success' || needs.plan.outputs.perf == 'true'"
+        self.assertIn(f"if: ${{{{ !cancelled() && (github.event_name == 'merge_group' || {plan}) }}}}", perf)
+        self.assertIn(f"if: ${{{{ !cancelled() && github.event_name != 'merge_group' && ({plan}) }}}}", motion)
         self.assertIn("needs: plan", motion)
         self.assertNotIn("actions: write", motion)
         self.assertIn("name: flaky-perf-motion", motion)  # one artifact name per job: upload-artifact@v4 refuses twins
