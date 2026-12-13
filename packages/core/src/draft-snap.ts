@@ -107,7 +107,11 @@ export function tokensForMode(tokens: SnapTokens, mode: string = BASE_MODE): Mod
           ? { name: t.name, values: t.values, uses: Array.isArray(t.usages) ? t.usages.length : 0 }
           : { name: t.name, values: { [BASE_MODE]: (t as { value: string }).value }, uses: 0 },
       )
-    : Object.entries(tokens as Readonly<Record<string, string>>).map(([name, value]) => ({ name: name.startsWith("--") ? name : `--${name}`, values: { [BASE_MODE]: value }, uses: 0 }));
+    : Object.entries(tokens as Readonly<Record<string, string>>).map(([name, value]) => ({
+        name: name.startsWith("--") ? name : `--${name}`,
+        values: { [BASE_MODE]: value },
+        uses: 0,
+      }));
   const byName = new Map<string, (typeof raw)[number]>();
   for (const t of raw) if (!byName.has(t.name)) byName.set(t.name, t);
   const valueIn = (t: (typeof raw)[number]) => t.values[mode] ?? t.values[BASE_MODE] ?? Object.values(t.values)[0] ?? "";

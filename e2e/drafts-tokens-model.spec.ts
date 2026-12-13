@@ -102,7 +102,10 @@ for (const fixture of ["tokens-tailwind4", "tokens-cssvars", "tokens-json"]) {
       const css = `.plans a {\n  color: ${NEAR_500};\n}\n.dark .plans {\n  color: ${NEAR_500_DARK};\n  border-color: ${BRAND_600_DARK};\n}\n`;
       const { id, take } = await drawWith(request, "plans", `color: "${NEAR_500}", padding: "23px", borderRadius: 13`, css);
       const before = sessionRefs();
-      const r = await post<{ made: { offToken: OffToken } }>(request, `/api/explore-drafts/${encodeURIComponent(id)}/make-real`, { to: "draft", name: "plans" });
+      const r = await post<{ made: { offToken: OffToken } }>(request, `/api/explore-drafts/${encodeURIComponent(id)}/make-real`, {
+        to: "draft",
+        name: "plans",
+      });
       const { snapped, left } = r.made.offToken;
       expect(left, "nothing left off-token").toEqual([]);
       const byValue = (file: string, value: string) => snapped.filter((s) => s.file === file && s.value === value).map((s) => s.token);
@@ -127,7 +130,10 @@ for (const fixture of ["tokens-tailwind4", "tokens-cssvars", "tokens-json"]) {
       test.setTimeout(120_000);
       const { id } = await drawWith(request, "terms", `color: "${NEAR_500}"`, `.dark .terms {\n  background: ${FAR};\n}\n`);
       const before = sessionRefs();
-      const r = await post<{ made: { offToken: OffToken } }>(request, `/api/explore-drafts/${encodeURIComponent(id)}/make-real`, { to: "draft", name: "terms" });
+      const r = await post<{ made: { offToken: OffToken } }>(request, `/api/explore-drafts/${encodeURIComponent(id)}/make-real`, {
+        to: "draft",
+        name: "terms",
+      });
       expect(r.made.offToken.left.map((f) => `${f.file}:${f.line} ${f.kind} ${f.value}`)).toEqual([`A.css:2 color ${FAR}`]);
       const found = await handOffOffToken(before);
       expect(found.map((f) => f.value)).toEqual([FAR]);

@@ -166,7 +166,13 @@ describe.each([
     const scene: SceneJson = {
       version: 1,
       layers: [
-        { id: "f", kind: "frame", parent: null, box: { x: 0, y: 0, w: 100, h: 100 }, style: { fill: { value: NEAR_500_DARK }, stroke: { value: BRAND_600_DARK } } },
+        {
+          id: "f",
+          kind: "frame",
+          parent: null,
+          box: { x: 0, y: 0, w: 100, h: 100 },
+          style: { fill: { value: NEAR_500_DARK }, stroke: { value: BRAND_600_DARK } },
+        },
       ] as SceneJson["layers"],
     };
     const dark = snapSceneToTokens(scene, model, { mode: "dark" });
