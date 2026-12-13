@@ -52,7 +52,15 @@ export function panelsCommands(api: InspaApi): Pick<EditorCommands, "panels"> {
         : {}),
       ...(api.getTokens ? { loadTokens: async () => api.getTokens!() } : {}),
       ...(api.getTokenRefs ? { tokenRefs: (name) => api.getTokenRefs!(name) } : {}),
-      ...(api.setTokenValue ? { setTokenValue: async (name, value, mode) => void (await api.setTokenValue!(name, value, mode)) } : {}),
+      ...(api.setTokenValue
+        ? {
+            setTokenValue: async (name, value, mode) => {
+              const r = await api.setTokenValue!(name, value, mode);
+              return r.notice ? { notice: r.notice } : undefined;
+            },
+          }
+        : {}),
+      ...(api.getTokenModel ? { loadTokenModel: () => api.getTokenModel!() } : {}),
       ...(api.planTokenRename ? { planTokenRename: (from, to) => api.planTokenRename!(from, to) } : {}),
       ...(api.renameToken ? { renameToken: async (from, to) => void (await api.renameToken!(from, to)) } : {}),
       ...(api.addToken ? { addToken: async (token) => void (await api.addToken!(token)) } : {}),

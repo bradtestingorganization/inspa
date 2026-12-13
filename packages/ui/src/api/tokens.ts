@@ -42,6 +42,10 @@ export interface TokenValueResult {
   previous: string;
   mode?: string;
   files?: string[];
+  /** TK-4 (#1693): the edit went to a tokens source and these built files were spliced to match. */
+  generated?: string[];
+  /** TK-4: e.g. "Saved to tokens/tokens.json. src/tokens.css is generated; run your token build to regenerate it." */
+  notice?: string;
 }
 
 /** One mode's declaration of a token (`GET /api/tokens/modes`). */
@@ -51,6 +55,43 @@ export interface TokenModeSource {
   value: string;
   file: string;
   line: number;
+}
+
+/** One place a token's value is written, as far as the editor needs it (`GET /api/tokens/model`, TK-4 #1693). */
+export interface TokenDefinitionLite {
+  file: string;
+  /** `base` or a theme id. */
+  mode: string;
+  /** This file is generated from that tokens source: an edit goes there. */
+  generatedFrom?: string;
+  /** `true`, or why an edit of this definition is refused. */
+  editable: true | { reason: string };
+}
+
+/** `GET /api/tokens/model` from untrusted JSON: each token's definitions, keyed by name. Malformed entries are dropped. */
+export function parseTokenModel(raw: unknown): Record<string, TokenDefinitionLite[]> {
+  const out: Record<string, TokenDefinitionLite[]> = {};
+  const tokens = raw && typeof raw === "object" && Array.isArray((raw as { tokens?: unknown }).tokens) ? (raw as { tokens: unknown[] }).tokens : [];
+  for (const t of tokens) {
+    if (!t || typeof t !== "object") continue;
+    const { name, definitions } = t as { name?: unknown; definitions?: unknown };
+    if (typeof name !== "string" || !Array.isArray(definitions)) continue;
+    const defs: TokenDefinitionLite[] = [];
+    for (const d of definitions as unknown[]) {
+      if (!d || typeof d !== "object") continue;
+      const { file, mode, generatedFrom, editable } = d as Record<string, unknown>;
+      if (typeof file !== "string" || typeof mode !== "string") continue;
+      const reason = editable && typeof editable === "object" ? (editable as { reason?: unknown }).reason : undefined;
+      defs.push({
+        file,
+        mode,
+        ...(typeof generatedFrom === "string" ? { generatedFrom } : {}),
+        editable: editable === true ? true : { reason: typeof reason === "string" ? reason : `${file} can't be edited here.` },
+      });
+    }
+    out[name] = defs;
+  }
+  return out;
 }
 
 /** A token's per-theme values (#747) from untrusted JSON: string values only; nothing when there are none. */
@@ -76,6 +117,8 @@ export interface TokensApi {
    * without it, the server's pre-mode behaviour. Call it through `editToken` (../tokenEdits.ts).
    */
   setTokenValue?(name: string, value: string, mode?: string): Promise<TokenValueResult>;
+  /** Every token's definitions, with where an edit goes and why one is refused (`GET /api/tokens/model`, TK-4 #1693). */
+  getTokenModel?(): Promise<Record<string, TokenDefinitionLite[]>>;
   /** Where each mode of a token is declared: `GET /api/tokens/modes?name=`. */
   getTokenModes?(name: string): Promise<TokenModeSource[]>;
   /** Rename a token (#454) preview: `GET /api/tokens/rename`, every file and line that changes. Rejects with why not. */
@@ -96,10 +139,9 @@ export function tokensApi({ call }: Http): TokensApi {
       const body = await call<{ files?: unknown; tokens?: unknown }>("/api/tokens");
       const files = Array.isArray(body.files) ? body.files.filter((f): f is string => typeof f === "string") : [];
       const tokens = Array.isArray(body.tokens)
-        ? (body.tokens as Array<Record<string, unknown>>).filter(
-            (t): t is Record<string, unknown> & Token =>
-              !!t && typeof t.name === "string" && typeof t.value === "string" && typeof t.file === "string",
-          ).map(({ name, value, file, themes }) => ({ name, value, file, ...themesOf(themes) }))
+        ? (body.tokens as Array<Record<string, unknown>>)
+            .filter((t): t is Record<string, unknown> & Token => !!t && typeof t.name === "string" && typeof t.value === "string" && typeof t.file === "string")
+            .map(({ name, value, file, themes }) => ({ name, value, file, ...themesOf(themes) }))
         : [];
       return { files, tokens };
     },
@@ -113,23 +155,33 @@ export function tokensApi({ call }: Http): TokensApi {
       return { tokensFile: body.tokensFile };
     },
     async setTokenValue(name, value, mode) {
-      const body = await call<{ tokensFile?: unknown; previous?: unknown; mode?: unknown; files?: unknown }>("/api/tokens/value", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(mode ? { name, value, mode } : { name, value }),
-      });
+      const body = await call<{ tokensFile?: unknown; previous?: unknown; mode?: unknown; files?: unknown; generated?: unknown; notice?: unknown }>(
+        "/api/tokens/value",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(mode ? { name, value, mode } : { name, value }),
+        },
+      );
       if (typeof body.tokensFile !== "string") throw new ApiError("The server didn't say which tokens file it changed", 500);
       const out: TokenValueResult = { tokensFile: body.tokensFile, previous: typeof body.previous === "string" ? body.previous : "" };
       if (typeof body.mode === "string") out.mode = body.mode;
       if (Array.isArray(body.files)) out.files = body.files.filter((f): f is string => typeof f === "string");
+      if (Array.isArray(body.generated)) out.generated = body.generated.filter((f): f is string => typeof f === "string");
+      if (typeof body.notice === "string" && body.notice) out.notice = body.notice;
       return out;
+    },
+    async getTokenModel() {
+      return parseTokenModel(await call<unknown>("/api/tokens/model"));
     },
     async getTokenModes(name) {
       const body = await call<{ modes?: unknown }>(`/api/tokens/modes?name=${encodeURIComponent(name)}`);
-      return (Array.isArray(body.modes) ? (body.modes as Array<Record<string, unknown>>) : []).filter(
-        (m): m is Record<string, unknown> & TokenModeSource =>
-          !!m && typeof m.mode === "string" && typeof m.value === "string" && typeof m.file === "string" && typeof m.line === "number",
-      ).map(({ mode, value, file, line }) => ({ mode, value, file, line }));
+      return (Array.isArray(body.modes) ? (body.modes as Array<Record<string, unknown>>) : [])
+        .filter(
+          (m): m is Record<string, unknown> & TokenModeSource =>
+            !!m && typeof m.mode === "string" && typeof m.value === "string" && typeof m.file === "string" && typeof m.line === "number",
+        )
+        .map(({ mode, value, file, line }) => ({ mode, value, file, line }));
     },
     async planTokenRename(from, to) {
       return parseTokenRenamePlan(await call<unknown>(`/api/tokens/rename?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`));
@@ -156,7 +208,11 @@ export function tokensApi({ call }: Http): TokensApi {
     },
     async systemFix(fix, dryRun) {
       return parseFixPlan(
-        await call<unknown>("/api/system/fix", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(dryRun ? { ...fix, dryRun: true } : fix) }),
+        await call<unknown>("/api/system/fix", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(dryRun ? { ...fix, dryRun: true } : fix),
+        }),
       );
     },
   };

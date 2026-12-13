@@ -12,7 +12,7 @@
  *   is written.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { LibComponent, LibToken, LibTokenRef, SystemAuditLite } from "../panels/commands.js";
+import type { LibComponent, LibToken, LibTokenDefinition, LibTokenRef, SystemAuditLite } from "../panels/commands.js";
 import {
   filterComponents,
   filterTokens,
@@ -34,6 +34,8 @@ import {
   heat,
   KIND_WORDS,
   aliasOf,
+  editTarget,
+  editTargetLine,
   modesOf,
   newTokenName,
   PICKER_FALLBACK,
@@ -58,6 +60,8 @@ interface Data {
   components: LibComponent[];
   harness: boolean;
   audit: SystemAuditLite | null;
+  /** Each token's definitions (TK-4 model): where an edit goes, or why it is refused. Null when the host can't say. */
+  model: Record<string, LibTokenDefinition[]> | null;
 }
 
 export function SystemSheet({ onClose, closing }: { onClose: () => void; closing: boolean }) {
@@ -67,12 +71,13 @@ export function SystemSheet({ onClose, closing }: { onClose: () => void; closing
 
   const read = useCallback(async () => {
     if (!panels?.loadTokens && !panels?.loadComponents) throw new Error("The design system isn't available here.");
-    const [t, c, audit] = await Promise.all([
+    const [t, c, audit, model] = await Promise.all([
       panels.loadTokens?.() ?? { tokens: [], files: [] },
       panels.loadComponents?.() ?? { components: [], harness: true },
       panels.loadAudit?.().catch(() => null) ?? null,
+      panels.loadTokenModel?.().catch(() => null) ?? null,
     ]);
-    return { tokens: t.tokens, components: c.components, harness: c.harness, audit } satisfies Data;
+    return { tokens: t.tokens, components: c.components, harness: c.harness, audit, model } satisfies Data;
   }, [panels]);
 
   const refresh = useCallback(() => {
@@ -193,7 +198,7 @@ function TokensTab({ data, onChanged }: { data: Data; onChanged: () => void }) {
       </div>
       <aside className="ed-sys-detail" aria-label="Token">
         {token ? (
-          <TokenDetail key={token.name} token={token} all={data.tokens} audit={data.audit} onChanged={onChanged} />
+          <TokenDetail key={token.name} token={token} all={data.tokens} audit={data.audit} defs={data.model?.[token.name]} onChanged={onChanged} />
         ) : (
           <p className="ed-empty">Select a token to edit its values and see where it is used.</p>
         )}
@@ -308,9 +313,31 @@ function NewToken({ all, onAdded }: { all: readonly LibToken[]; onAdded: (name: 
   );
 }
 
-function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: readonly LibToken[]; audit: SystemAuditLite | null; onChanged: () => void }) {
+function TokenDetail({
+  token,
+  all,
+  audit,
+  defs,
+  onChanged,
+}: {
+  token: LibToken;
+  all: readonly LibToken[];
+  audit: SystemAuditLite | null;
+  defs: readonly LibTokenDefinition[] | undefined;
+  onChanged: () => void;
+}) {
   const { panels } = useCommands();
   const modes = modesOf(token);
+  // TK-2 line 7 (TK-4 #1693): where each mode's edit lands, said before the edit; a mode the engine refuses says why.
+  const targets = modes.map((m) => ({ mode: m.mode, label: m.label, target: editTarget(defs, m.mode) }));
+  const refusedIn = (mode: string) => {
+    const t = targets.find((x) => x.mode === mode)?.target;
+    return t && "refused" in t ? t.refused : null;
+  };
+  const refusals = [...new Set(targets.flatMap((t) => (t.target && "refused" in t.target ? [t.target.refused] : [])))];
+  const where = editTargetLine(targets);
+  const showWhere = where !== null && targets.some((t) => t.target && "file" in t.target && t.target.file !== token.file);
+  const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -320,6 +347,7 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
   // TK-2 instant preview: every live frame shows the value as it is typed, before anything is written.
   const preview = useLiveTokenPreview();
   const edit = (mode: string, value: string, was: string) => {
+    setNotice(null);
     setDraft((d) => ({ ...d, [mode]: value }));
     preview(token.name, value.trim() && value !== was ? value.trim() : null);
   };
@@ -346,9 +374,12 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
     if (!panels?.setTokenValue) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      for (const m of dirty) await panels.setTokenValue(token.name, draft[m.mode]!.trim(), m.mode);
+      let said: string | null = null;
+      for (const m of dirty) said = (await panels.setTokenValue(token.name, draft[m.mode]!.trim(), m.mode))?.notice ?? said;
       setDraft({});
+      setNotice(said);
       onChanged();
       // The source has the value now; Hot reload brings it in, then the preview steps aside.
       setTimeout(() => preview(token.name, null), 800);
@@ -373,6 +404,16 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
             : `${n} use${n === 1 ? "" : "s"}${audit?.uses[token.name] ? ` in ${audit.uses[token.name]!.files.length} file${audit.uses[token.name]!.files.length === 1 ? "" : "s"}` : ""}`}{" "}
         · {token.file}
       </p>
+      {showWhere ? (
+        <p className="ed-sys-meta" data-testid="system-token-where">
+          {where}
+        </p>
+      ) : null}
+      {refusals.map((r) => (
+        <p key={r} className="ed-sys-err" data-testid="system-token-refused">
+          {r}
+        </p>
+      ))}
       {modes.map((m) => {
         const v = draft[m.mode] ?? m.value;
         return (
@@ -383,7 +424,7 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
               className="ip-kit-input"
               value={v}
               spellCheck={false}
-              disabled={!panels?.setTokenValue || busy}
+              disabled={!panels?.setTokenValue || busy || refusedIn(m.mode) !== null}
               aria-label={`${token.name} ${m.label}`}
               onFocus={() => setAliasMode(m.mode)}
               onChange={(e) => edit(m.mode, e.target.value, m.value)}
@@ -393,7 +434,7 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
                 type="color"
                 className="ed-sys-pick"
                 value={pickerHex(resolveValue(v, all) ?? v) ?? PICKER_FALLBACK}
-                disabled={!panels?.setTokenValue || busy}
+                disabled={!panels?.setTokenValue || busy || refusedIn(m.mode) !== null}
                 aria-label={`Pick ${token.name} ${m.label}`}
                 data-testid="system-token-pick"
                 onChange={(e) => edit(m.mode, e.target.value, m.value)}
@@ -410,7 +451,7 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
             className="ip-kit-input"
             aria-label={`${token.name} alias of`}
             data-testid="system-token-alias"
-            disabled={busy}
+            disabled={busy || refusedIn(aliasMode) !== null}
             value={aliasOf(draft[aliasMode] ?? modes.find((m) => m.mode === aliasMode)?.value ?? "") ?? ""}
             onChange={(e) => {
               const was = modes.find((m) => m.mode === aliasMode)!.value;
@@ -425,6 +466,11 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
       {error ? (
         <p className="ed-sys-err" role="alert">
           {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p className="ed-sys-meta" role="status" data-testid="system-token-notice">
+          {notice}
         </p>
       ) : null}
       <div className="ed-sys-actions">

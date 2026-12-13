@@ -909,7 +909,7 @@ function TokenDetail({
             data-testid="library-token-keep"
             onClick={() =>
               run(
-                () => panels!.setTokenValue!(token.name, value.trim(), modes.length > 1 ? mode : undefined),
+                async () => void (await panels!.setTokenValue!(token.name, value.trim(), modes.length > 1 ? mode : undefined)),
                 `${token.name}${modes.length > 1 ? ` (${mode})` : ""} is now ${value.trim()}`,
               )
             }
