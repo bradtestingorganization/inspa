@@ -639,8 +639,7 @@ export function clearRouteCache(root?: string): void {
 }
 
 /** A file route discovery reads: a source file, not a test, story or declaration, outside node_modules. */
-const isRouteSource = (rel: string) =>
-  SOURCE_FILE.test(rel) && !SKIP_FILE.test(rel) && !TEST_DIR.test(rel) && !rel.split("/").includes("node_modules");
+const isRouteSource = (rel: string) => SOURCE_FILE.test(rel) && !SKIP_FILE.test(rel) && !TEST_DIR.test(rel) && !rel.split("/").includes("node_modules");
 
 function scanRouteFile(abs: string, f: string, rel: string, dep: (p: string) => void): FileRoutes {
   const out: FileRoutes = { router: [], links: [] };
@@ -737,7 +736,6 @@ export function discoverRoutes(root: string): RouteDiscovery {
       if (p) files.push({ path: p, source: "file", file: rel, line: 1 });
     }
   }
-
 
   cache.prune(seen);
 

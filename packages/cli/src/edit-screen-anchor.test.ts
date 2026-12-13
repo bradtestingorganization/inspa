@@ -85,7 +85,10 @@ const changed = (repo: string) =>
 async function expectLandsIn(repo: string, base: string, route: string, src: string, page: string) {
   const { status, lines, text } = await screenPrompt(base, route, src);
   expect(status, text).toBe(200);
-  expect(lines.find((l) => l.type === "error" || l.type === "stale-source"), text).toBeUndefined();
+  expect(
+    lines.find((l) => l.type === "error" || l.type === "stale-source"),
+    text,
+  ).toBeUndefined();
   expect(lines.at(-1), text).toMatchObject({ type: "done" });
   expect(changed(repo)).toEqual([page]);
   expect(await readFile(path.join(repo, page), "utf8")).toContain("data-inspa-edit");
