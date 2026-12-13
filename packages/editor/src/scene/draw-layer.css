@@ -15,7 +15,7 @@
 /* A drawn frame at the top level is a sketch: its name tag says so, above the frame at screen size. Text and strokes inside
    default to its ink; nested frames keep the neutral wireframe look. */
 .ed-draw [data-sketch] { color: var(--sketch-frame-ink); }
-.ed-sketch-tag { position: absolute; left: 0; top: calc(-18 * var(--ed-px, 1px)); display: inline-flex; align-items: center; height: calc(16 * var(--ed-px, 1px)); padding: 0 calc(6 * var(--ed-px, 1px)); border-radius: calc(4 * var(--ed-px, 1px)); background: var(--fill); color: var(--muted); font: 600 calc(10 * var(--ed-px, 1px)) / 1 var(--sans); letter-spacing: 0.02em; pointer-events: none; }
+.ed-sketch-tag { position: absolute; left: 0; top: calc(-18 * var(--ed-px, 1px)); height: calc(16 * var(--ed-px, 1px)); padding: 0 calc(6 * var(--ed-px, 1px)); border-radius: calc(4 * var(--ed-px, 1px)); background: var(--fill); color: var(--muted); font: 600 calc(10 * var(--ed-px, 1px)) / 1 var(--sans); letter-spacing: 0.02em; pointer-events: none; max-width: 100%; box-sizing: border-box; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: block; line-height: calc(16 * var(--ed-px, 1px)); }
 
 /* Select mode owns the layers: always pointer-active, above the frames and what is in them. A thin stroke is easy to hit:
    its hit area reaches 8 px (screen) past the line. */

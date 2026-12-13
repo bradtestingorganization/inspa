@@ -387,6 +387,8 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await noGitWords(home);
     await page.getByTestId("editor-home-explore-start").click();
     await expect(home).toHaveCount(0);
-    await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 15_000 });
+    // The explore draft is drawn on the canvas (#1794): one sketch frame, no new live frame.
+    await expect(page.locator('[data-scene] [data-kind="frame"][data-sketch]')).toHaveCount(1, { timeout: 15_000 });
+    await expect(page.getByTestId("editor-frame")).toHaveCount(2);
   });
 });

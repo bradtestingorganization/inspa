@@ -14,6 +14,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileDrop, useFileUploads } from "./FileDrop.js";
 import { useFrameCommands } from "../frames/facts.js";
+import type { ExploreStart } from "../drafts/blank.js";
+import { startExplore } from "../drafts/startExplore.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { Logo } from "../Logo.js";
 import { confirm } from "../surfaces/Overlays.js";
@@ -83,11 +85,6 @@ const START: Array<{ kind: StartCard; title: string; detail: string }> = [
   },
 ];
 
-type ExploreStart = {
-  source: "repo" | "starter";
-  components: number;
-  tokens: number;
-};
 
 /** What an explore project starts from, in plain words (the same line as the empty canvas's card). */
 function exploreFrom(ds: ExploreStart): string {
@@ -286,9 +283,13 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     if (kind === "prompt" || kind === "open" || kind === "explore") return setStart(start === kind ? null : kind);
     c.startNew?.(kind);
   };
+  // Start exploring (#1794): the explore draft, seeded with the design system's components and tokens. With no lists
+  // (an older daemon), a blank draft as before.
   const startExploring = () => {
     onClose();
-    newDraft();
+    const list = explore && explore !== "loading" ? explore.list : undefined;
+    if (!list) return newDraft();
+    startExplore({ project: (openProject ?? "").split(/[\\/]/).pop() ?? "", ...list }, docApi, view);
   };
   const sendPrompt = async () => {
     const text = promptText.trim();
