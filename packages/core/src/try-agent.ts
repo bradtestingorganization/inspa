@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgent } from "./agent/index.js";
-import type { AgentAdapter, AgentEvent, EditContext, EditResult } from "./agent/types.js";
+import type { AgentAdapter, AgentEvent, EditContext, EditResult } from "@inspa/agents";
 import { buildContext, toEditContext } from "./context.js";
 import { resolveInside } from "@inspa/agents";
 

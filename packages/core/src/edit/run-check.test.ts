@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { type RunCard, RunEventSchema, StepCheckSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FAKE_STUBBORN_HINT, FakeAgent } from "../agent/fake.js";
-import type { EditResult, EditTask, RunOptions } from "../agent/types.js";
+import type { EditResult, EditTask, RunOptions } from "@inspa/agents";
 import type { CheckRenderer } from "./check-pass.js";
 import type { EditEvent } from "./events.js";
 import { editRequests, makeSelectionToken, newEditRequest, resolveSelection } from "../source-resolve.js";

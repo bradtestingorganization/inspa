@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { FakeAgent, runEdit, type AgentAdapter, type EditEvent, type EditSplit, type EditTask, type FakeAgentOptions, type RunOptions } from "../index.js";
-import { buildEditPrompt } from "../agent/prompt.js";
+import { buildEditPrompt } from "@inspa/agents";
 import { EditGuard } from "@inspa/agents";
 import { FAKE_ELSEWHERE_LINE, locateShown } from "../agent/fake.js";
 import { writeFileAtomic } from "../atomic-write.js";

@@ -11,6 +11,12 @@
 # Locally, the same run:
 #   INSPA_E2E_CPU_THROTTLE=4 INSPA_AGENT=fake npx playwright test <specs> --repeat-each 20 --retries 0 --reporter=list,./e2e/repeat-reporter.mjs
 #
+# At most 2 dispatched runs hold a runner at once (#1801). On 12 Dec 16 runs were dispatched in 20 s, one spec per branch,
+# and held 16 of the account's ~20 runners for up to 2 hours while every PR's jobs queued behind them (PR job queue
+# wait p75 71 min). `gate` lets a dispatched run go only while fewer than 2 older dispatched runs are queued or
+# running, and otherwise fails in seconds, naming them: pass every spec in one dispatch (`specs` takes a list) and
+# dispatch again when those finish. A pull request's self-test is not gated.
+#
 # A pull request that changes this tool (this file, the throttle hook or the reporter) runs it once as a self-test:
 # e2e/clock-helper.spec.ts, 2 repeats, 4x. It is not a required check and does not read or touch main-e2e.yml, whose
 # newest run is what tools/board.py takes for main's colour.
@@ -50,7 +56,36 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  gate:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MAX_RUNS: "2"
+    steps:
+      - name: At most 2 dispatched stress runs at once
+        run: |
+          set -euo pipefail
+          older=""
+          for st in queued in_progress; do
+            older+=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/e2e-stress.yml/runs?event=workflow_dispatch&status=${st}&per_page=100" \
+              --jq ".workflow_runs[] | select(.id < ${GITHUB_RUN_ID}) | \"\\(.html_url) (\\(.head_branch))\"")$'\n'
+          done
+          n=$(grep -c . <<< "$older" || true)
+          if [ "$n" -ge "$MAX_RUNS" ]; then
+            echo "::error::${n} older e2e-stress runs are still queued or running, and at most ${MAX_RUNS} hold a runner at once so PR jobs get runners (#1801). Put every spec in one dispatch (specs takes a space-separated list) and dispatch again when these finish."
+            sed '/^$/d' <<< "$older"
+            exit 1
+          fi
+          echo "${n} older dispatched run(s) queued or running; going ahead."
+
   stress:
+    needs: gate
+    # A pull request's self-test skips `gate`; a dispatched run goes only when `gate` passed.
+    if: ${{ !cancelled() && needs.gate.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { formatColourLike } from "./edit/colour-notation.js";
 import { renameToken } from "./edit/rename-token.js";
 import { addJsonToken, scanJsonTokens, setJsonTokenValue } from "./edit/token-json.js";
 import { setTokenValue } from "./edit/token-value.js";
@@ -121,11 +122,14 @@ describe.each(FORMATS)("tokens round trip: $fixture", ({ fixture, file, format, 
     const root = project(fixture);
     const was = readTokenModel(root).find((e) => e.name === alias)!;
     expect(was.aliases.base![0]).toBe(target);
-    await setTokenValue(root, { name: target, value: "#ff3366" });
+    const targetWas = readTokenModel(root).find((e) => e.name === target)!.values.base!;
+    const r = await setTokenValue(root, { name: target, value: "#ff3366" });
+    // TK-5: the colour is written in the target's own notation (oklch on the Tailwind v4 fixture).
+    expect(r.value).toBe(formatColourLike(targetWas, "#ff3366"));
     const now = readTokenModel(root).find((e) => e.name === alias)!;
     expect(now.values.base).toBe(was.values.base);
     expect(now.aliases.base![0]).toBe(target);
-    expect(now.resolved.base).toBe("#ff3366");
+    expect(now.resolved.base).toBe(r.value);
   });
 
   it("renaming a token changes its definition and every usage in one call", async () => {

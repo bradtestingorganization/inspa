@@ -1,0 +1,1 @@
+{"schemaVersion":1,"task":"t03-landed-regression","agent":"fake","landed":true,"files":["src/pages/Invoices.tsx"],"checkPass":"clean","onSystem":1,"critics":0.85,"typecheck":true,"costUsd":0.03,"tokens":2100,"ms":10000,"error":null}

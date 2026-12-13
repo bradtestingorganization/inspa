@@ -120,17 +120,30 @@ test("DX-8: a pick's losers fold into the explore pile chip, unfold beside the f
   await page.keyboard.press("2");
   await expect(strip.getByTestId("composer-decide-option").nth(1)).toHaveAttribute("aria-checked", "true");
   const continued = page.waitForResponse((r) => r.url().endsWith("/api/variants/continue") && r.request().method() === "POST", { timeout: 180_000 });
-  const folding = page.waitForSelector('[data-frame^="option-"][data-folding]', { state: "attached", timeout: 60_000 }).then(
-    () => true,
-    () => false,
-  );
+  // The fold lives ~220 ms per loser, shorter than Playwright's server-side poll (it backs off to 500 ms), so under CPU
+  // throttle a poll can step over it (#1603). A MutationObserver in the page sees the attribute the moment flipPick sets
+  // it; flipPick sets it before the option frames go, so once they are gone the flag is final.
+  await page.evaluate(() => {
+    const w = window as unknown as { __inspaFolded?: boolean };
+    w.__inspaFolded = false;
+    const seen = new MutationObserver((records) => {
+      for (const m of records)
+        if (m.target instanceof HTMLElement && m.target.matches('[data-frame^="option-"][data-folding]')) {
+          w.__inspaFolded = true;
+          seen.disconnect();
+          return;
+        }
+    });
+    seen.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-folding"] });
+  });
   await page.keyboard.press("Enter");
   expect((await continued).ok()).toBe(true);
   const landed = Date.now();
   await expect(pile(page)).toHaveText("2 explore drafts", { timeout: 1000 });
   info.annotations.push({ type: "pile-after-pick-ms", description: String(Date.now() - landed) });
-  expect(await folding, "the losers travel into the chip (data-folding)").toBe(true);
   await expect(page.locator('[data-frame^="option-"]')).toHaveCount(0, { timeout: 10_000 });
+  const folded = await page.evaluate(() => (window as unknown as { __inspaFolded?: boolean }).__inspaFolded);
+  expect(folded, "the losers travel into the chip (data-folding)").toBe(true);
   await expect(losers(page)).toHaveCount(0);
   // The camera came back to the Invoices frame with the pick (MO-CM-14), so the chip is on screen.
   await expect(pile(page)).toBeInViewport();

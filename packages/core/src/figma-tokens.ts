@@ -20,7 +20,7 @@ import { assertInDesignerScope } from "./designer-scope.js";
 import { setTokenModeValueInCss, setTokenValueInCss, TokenValueError, tokenValueFile } from "./edit/token-value.js";
 import { FIGMA_API, FigmaImportError, type FigmaFetch } from "./figma-import.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
-import { addTokenToCss, tokensWriteFile } from "./tokens-write.js";
+import { addTokenToCss, tokensWriteFile, tokenValueProblem } from "./tokens-write.js";
 
 interface FigmaColor {
   r: number;
@@ -382,6 +382,17 @@ export async function acceptTokenProposals(s: Session, proposals: readonly Token
     accepted.push(p);
   }
   if (!accepted.length) throw new FigmaImportError("not-found", "Pick at least one new or changed token");
+  // #1325: a value comes from the Figma file unchanged (a STRING variable, a style's font family), so every one this
+  // could write, new, changed or per mode, goes through the tokens file's one value check before anything is read or
+  // written. One bad value refuses the whole accept.
+  for (const p of accepted) {
+    const values: Array<[string, string]> = [["", p.value], ...Object.entries(p.modes ?? {}).map(([mode, m]): [string, string] => [mode, m.value])];
+    for (const [mode, value] of values) {
+      const problem = tokenValueProblem(value);
+      if (problem)
+        throw new FigmaImportError("figma", `Figma's ${mode ? `${mode} value` : "value"} for ${p.name} can't be used: ${problem}. Nothing was written.`);
+    }
+  }
   const texts = new Map<string, string>();
   const read = async (file: string) => texts.get(file) ?? (await readFile(path.join(s.root, file), "utf8"));
   const skippedModes: AcceptedTokens["skippedModes"] = [];
