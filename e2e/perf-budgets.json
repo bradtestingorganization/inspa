@@ -22,6 +22,12 @@
       "label": "Edit overhead around the agent (queued → step recorded, minus the agent's run; fake agent)",
       "p95": 500
     },
+    "editOverheadToken": {
+      "label": "Edit overhead around the agent, edits to a spacing token's value (fake agent; 20 edits)",
+      "p95": 500,
+      "enforce": false,
+      "$comment": "#1599: an edit whose value is one of the demo's spacing tokens records about 130 ms slower on a quiet machine and up to 1 s slower on a loaded one. editOverhead counted its values upwards, so round 1 held six token edits among its samples, round 2 one and round 3 none; now every editOverhead round makes the same off-token edits and the token path is this row. Reported only until #1969 (the engine lane's) makes token edits record as fast as the rest; then it is enforced at the same budget as editOverhead, never scaled."
+    },
     "devToCanvas": {
       "label": "Running dev server → canvas (inspa started → first screen's app + overlay; median of 5 starts)",
       "p95": 5000
