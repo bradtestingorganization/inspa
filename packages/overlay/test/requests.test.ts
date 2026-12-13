@@ -24,7 +24,17 @@ describe("requestMatches (#307)", () => {
   });
 
   it("never touches the dev server's own requests", () => {
-    for (const p of ["/@vite/client", "/@fs/x.ts", "/__inspa/harness", "/__vite_ping", "/node_modules/.vite/deps/react.js"]) {
+    for (const p of [
+      "/@vite/client",
+      "/@fs/x.ts",
+      "/__inspa/harness",
+      "/__vite_ping",
+      "/node_modules/.vite/deps/react.js",
+      // Next's own files (#1898): the Pages Router reads its middleware matchers from this JSON.
+      "/_next/static/development/_devMiddlewareManifest.json",
+      "http://app.test/_next/static/development/_devPagesManifest.json",
+      "/_next/data/development/invoices.json",
+    ]) {
       expect(requestMatches(p, ORIGIN)).toBe(false);
     }
   });
@@ -124,6 +134,18 @@ describe("createRequestInterceptor (#307)", () => {
     // Cross-origin is never touched.
     await window.fetch("https://elsewhere.test/x");
     expect(real).toHaveBeenCalledTimes(1);
+    i.set(null);
+  });
+
+  it("Request error and Loading leave Next's own files alone (#1898)", async () => {
+    const i = createRequestInterceptor(window);
+    const manifest = "/_next/static/development/_devMiddlewareManifest.json";
+    for (const mode of ["error", "network", "loading"] as const) {
+      i.set({ mode });
+      expect(await (await window.fetch(manifest)).text()).toBe(`real ${manifest}`);
+    }
+    expect(i.held).toBe(0);
+    expect(real).toHaveBeenCalledTimes(3);
     i.set(null);
   });
 
