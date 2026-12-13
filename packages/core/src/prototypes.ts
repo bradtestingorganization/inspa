@@ -1102,3 +1102,48 @@ export function htmlTakePreview(root: string, page: string, target: HtmlTakeTarg
     return `<div data-inspa-take="${target.name}" style="display: contents">${filled}</div>`;
   });
 }
+
+/** The query of an HTML take's preview page (DX-14): `/<page>?inspa-take=<copy>/<L>.html&inspa-take-of=<file>`. */
+export const HTML_TAKE_PARAM = "inspa-take";
+export const HTML_TAKE_OF_PARAM = "inspa-take-of";
+/** A take in an explore draft's git-ignored copy (`.inspa/explore/<session>--<id>--<version>/B.html`), nothing else. */
+const HTML_TAKE_COPY = /^\.inspa\/explore\/[A-Za-z0-9][\w.-]*\/[A-Z]\.html$/;
+
+/** The page a route names in an HTML project: `/` → `index.html`, `/story.html` → `story.html`, `/docs/` → `docs/index.html`. */
+function htmlPageOfRoute(route: string | undefined): string | undefined {
+  if (!route?.startsWith("/")) return undefined;
+  const rel = route.slice(1).split(/[?#]/)[0]!;
+  return !rel || rel.endsWith("/") ? `${rel}index.html` : rel;
+}
+
+/**
+ * Where an explore frame previews HTML take `take` (`B`) of `target` (DX-14), as an app page path: the page the take
+ * was asked from when it shows the target, else the first page that does. `copy` is the draft's git-ignored copy
+ * folder. The static server answers it with {@link htmlTakePage}. Undefined when no page shows the target.
+ */
+export function htmlTakePageUrl(copy: string, take: string, target: HtmlTakeTarget, route?: string): string | undefined {
+  const asked = htmlPageOfRoute(route);
+  const page = asked && target.pages.includes(asked) ? asked : target.pages[0];
+  if (!page) return undefined;
+  const query = new URLSearchParams({ [HTML_TAKE_PARAM]: `${copy}/${take}.html`, [HTML_TAKE_OF_PARAM]: target.file });
+  return `/${page.split("/").map(encodeURIComponent).join("/")}?${query}`;
+}
+
+/**
+ * The static server's answer to a page asked with {@link htmlTakePageUrl}'s query (DX-14): page `page` with the take in
+ * place of its target ({@link htmlTakePreview}). Only a take in an explore copy under `.inspa/explore/` is read, and
+ * only a project HTML file is a target. Undefined when the query is anything else or the page doesn't show the target.
+ */
+export function htmlTakePage(root: string, page: string, query: URLSearchParams): string | undefined {
+  const take = query.get(HTML_TAKE_PARAM) ?? "";
+  if (!HTML_TAKE_COPY.test(take)) return undefined;
+  const target = htmlTakeTarget(root, query.get(HTML_TAKE_OF_PARAM) ?? "");
+  if (!target) return undefined;
+  let html: string;
+  try {
+    html = readFileSync(path.join(root, ...take.split("/")), "utf8");
+  } catch {
+    return undefined;
+  }
+  return htmlTakePreview(root, page, target, html);
+}

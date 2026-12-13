@@ -143,13 +143,21 @@ test("pick B, Make it real: the section file is B, every page shows it, ⌘Z res
   test.setTimeout(180_000);
   const headers = { origin: new URL(baseUrl).origin };
   const before = git(app, "status", "--porcelain", "-uall");
-  // The set on the canvas before the pick (polish evidence): three explore frames beside the pages. Their live HTML
-  // preview isn't built yet (#1601 part 3), so only the frames are checked here.
+  // The set on the canvas before the pick (polish evidence): three explore frames beside the pages, each a live preview
+  // of the page it was asked from (Home) with its take in place of the section, nothing written to the project yet.
   await open(page);
   for (const id of ["header-a", "header-b", "header-c"])
     await expect(page.locator(`[data-frame="explore:${id}"]`)).toHaveCount(1, {
       timeout: 30_000,
     });
+  for (const letter of ["a", "b", "c"]) {
+    const doc = await live(page, `explore:header-${letter}`);
+    await expect(doc.locator(`[data-inspa-take="site-header"] header.site-header[data-inspa-edit="${letter}"]`)).toHaveCount(1, { timeout: 30_000 });
+    // The include's data-brand fills the take's {{brand}}; the rest of Home is the page as it is.
+    await expect(doc.locator("header.site-header")).not.toContainText("{{brand}}");
+    await expect(doc.locator("main")).toHaveCount(1);
+  }
+  expect(git(app, "status", "--porcelain", "-uall")).toBe(before);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Shift+!");
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");

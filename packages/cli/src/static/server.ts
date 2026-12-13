@@ -15,7 +15,7 @@
 import { createReadStream, readFileSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import path from "node:path";
-import { stampHtml } from "@inspa/core";
+import { HTML_TAKE_PARAM, htmlTakePage, stampHtml } from "@inspa/core";
 
 export const EVENTS_PATH = "/__inspa_static/events";
 /** How a partial (an `.html` file with no `<html>`) is sent. */
@@ -159,6 +159,15 @@ export function startStaticServer(opts: StaticServerOptions): Promise<StaticServ
     const headers = { "Content-Type": type, "Cache-Control": "no-store" };
     if (ext === ".html" || ext === ".htm") {
       const rel = path.relative(root, file).split(path.sep).join("/");
+      // An explore frame's HTML take (DX-14): the page with the take in place, from its git-ignored copy. Not stamped:
+      // the page's lines aren't the take's, so the canvas edits the take only after Make it real.
+      if (url.searchParams.has(HTML_TAKE_PARAM)) {
+        const preview = htmlTakePage(root, rel, url.searchParams);
+        const body = preview === undefined ? undefined : Buffer.from(live ? withLiveReload(preview) : preview, "utf8");
+        if (!body) res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }).end(`Not found: ${url.pathname}`);
+        else res.writeHead(200, { ...headers, "Content-Length": body.length }).end(req.method === "HEAD" ? undefined : body);
+        return;
+      }
       const stamped = stampHtml(readFileSync(file, "utf8"), rel).code;
       // A partial (no <html>) is not a page: it gets no script of its own, and it is sent as text so that the proxy
       // puts no overlay into it either (`<html-include>` reads it with fetch; only the page runs scripts).

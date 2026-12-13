@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkExploreDraft, createExploreDraft, listExploreDrafts, makeExploreDraftReal, parentSeedReference, pickExploreDraft } from "./explore-drafts.js";
-import { htmlTakeCss, htmlTakeOffToken, htmlTakePreview, htmlTakeTarget } from "./prototypes.js";
+import { htmlTakeCss, htmlTakeOffToken, htmlTakePage, htmlTakePageUrl, htmlTakePreview, htmlTakeTarget } from "./prototypes.js";
 import { createSession, undo, type Session } from "./session/session.js";
 
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -112,6 +112,44 @@ describe("previewing an HTML take where it shows (DX-14)", () => {
     const target = htmlTakeTarget(root, "shop.html")!;
     expect(htmlTakePreview(root, "shop.html", target, "<p>x</p>")).toBe("<p>x</p>");
     expect(htmlTakePreview(root, "index.html", target, "<p>x</p>")).toBeUndefined();
+  });
+});
+
+describe("an explore frame's HTML take page (DX-14)", () => {
+  const COPY = ".inspa/explore/s1--site-header-b--0123456789ab";
+
+  it("is the page the take was asked from, else the first page that shows the target", () => {
+    const section = htmlTakeTarget(root, "components/site-header.html")!;
+    const url = htmlTakePageUrl(COPY, "B", section, "/shop.html")!;
+    expect(url.split("?")[0]).toBe("/shop.html");
+    const q = new URL(url, "http://x").searchParams;
+    expect(q.get("inspa-take")).toBe(`${COPY}/B.html`);
+    expect(q.get("inspa-take-of")).toBe("components/site-header.html");
+    expect(htmlTakePageUrl(COPY, "A", section, "/")!.split("?")[0]).toBe("/index.html");
+    expect(htmlTakePageUrl(COPY, "A", section, "/nope.html")!.split("?")[0]).toBe(`/${section.pages[0]}`);
+    expect(htmlTakePageUrl(COPY, "A", { ...section, pages: [] }, "/")).toBeUndefined();
+    expect(htmlTakePageUrl(COPY, "A", htmlTakeTarget(root, "story.html")!, "/")!.split("?")[0]).toBe("/story.html");
+  });
+
+  it("serves the page with the take from its copy in place, and nothing outside an explore copy", () => {
+    write(`${COPY}/B.html`, TAKE("B", "background: var(--leaf)"));
+    const section = htmlTakeTarget(root, "components/site-header.html")!;
+    const q = (url: string) => new URL(url, "http://x").searchParams;
+    const html = htmlTakePage(root, "story.html", q(htmlTakePageUrl(COPY, "B", section, "/story.html")!))!;
+    expect(html).toContain('<div data-inspa-take="site-header" style="display: contents"><header class="site-header" style="background: var(--leaf)">');
+    expect(html).toContain("<h1>Grown at 1,800 m</h1>");
+    // Only `.inspa/explore/<copy>/<L>.html` is read, and only a project HTML file is a target.
+    write("secret.html", "<p>secret</p>");
+    for (const [take, of] of [
+      ["secret.html", "components/site-header.html"],
+      [".inspa/explore/../../secret.html", "components/site-header.html"],
+      [".inspa/explore/x/../B.html", "components/site-header.html"],
+      [`${COPY}/B.tsx`, "components/site-header.html"],
+      [`${COPY}/C.html`, "components/site-header.html"],
+      [`${COPY}/B.html`, "../outside.html"],
+      [`${COPY}/B.html`, ".git/config"],
+    ])
+      expect(htmlTakePage(root, "story.html", new URLSearchParams({ "inspa-take": take!, "inspa-take-of": of! }))).toBeUndefined();
   });
 });
 
