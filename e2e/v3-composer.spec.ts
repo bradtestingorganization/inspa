@@ -371,15 +371,15 @@ test("#1732 RN-8: Keep all settles the run: the line reads Kept 3 options and le
     const seen: string[] = [];
     (window as unknown as { __lineSeen: string[] }).__lineSeen = seen;
     const look = () => {
-      for (const el of document.querySelectorAll<HTMLElement>('[data-testid="run-card"]')) {
+      for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="run-card"]'))) {
         if (!el.textContent?.includes(p)) continue;
         const title = el.querySelector('[data-testid="run-line-title"]')?.textContent ?? "";
-        const acts = [...el.querySelectorAll("[data-testid^='run-']")].map((b) => b.getAttribute("data-testid")).filter((t) => t !== "run-line-title");
+        const acts = Array.from(el.querySelectorAll("[data-testid^='run-']")).map((b) => b.getAttribute("data-testid")).filter((t) => t !== "run-line-title");
         const s = `${el.dataset.status}|${title}|${acts.join(",")}`;
         if (seen[seen.length - 1] !== s) seen.push(s);
       }
       // The toast is brief too: keep what it said.
-      for (const t of document.querySelectorAll('[data-testid="editor-toast"]')) {
+      for (const t of Array.from(document.querySelectorAll('[data-testid="editor-toast"]'))) {
         const s = `toast|${t.textContent ?? ""}`;
         if (!seen.includes(s)) seen.push(s);
       }
