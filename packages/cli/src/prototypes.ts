@@ -57,6 +57,10 @@ import {
   loadConfig,
   makeDraftPage,
   makeHtmlPage,
+  makeRealFromScene,
+  MakeRealError,
+  readDraftScene,
+  DraftSceneError,
   type HtmlPageInput,
   MAX_TAKES,
   nextTakeLetters,
@@ -88,6 +92,8 @@ import {
   type SketchLibraryComponent,
   type SketchMark,
 } from "@inspa/core";
+import { sceneFromJson } from "@inspa/protocol";
+import { projectTokens, sceneHome } from "./draft-scene-api.js";
 import type { EditApiOptions } from "./edit-api.js";
 import { editState, readBody, sendJson } from "./edit-routes/shared.js";
 import { starterFiles } from "./launcher/starter.js";
@@ -995,7 +1001,7 @@ const MAKE_PAGE_STATUS: Record<DraftPageReason, number> = {
  * `existing: true` is Make it a page on a declared route with no page of its own (#1462), so it needs the route. `menu`
  * (an HTML/CSS project's "Add to the menu", C07 #1452) also links the new page from the menu the pages share.
  */
-export function parseMakePage(o: Record<string, unknown>): HtmlPageInput {
+export function parseMakePage(o: Record<string, unknown>): HtmlPageInput & { frame?: string } {
   const str = (k: string) => (typeof o[k] === "string" ? (o[k] as string).trim() : undefined);
   const name = (str("name") ?? "").slice(0, MAX_PROTOTYPE_NAME);
   const route = str("route");
@@ -1006,12 +1012,16 @@ export function parseMakePage(o: Record<string, unknown>): HtmlPageInput {
   if (existing && !route) throw new BlankDraftError(400, "invalid", "Say which route gets the page, e.g. /settings.");
   if (draft !== undefined && draft !== "" && !isDraftName(draft)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
   if (o.menu !== undefined && typeof o.menu !== "boolean") throw new BlankDraftError(400, "invalid", "menu is true or false.");
+  const frame = str("frame");
+  if (frame !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(frame)) throw new BlankDraftError(400, "invalid", "A drawn frame is named by its id.");
+  if (frame !== undefined && (draft || existing)) throw new BlankDraftError(400, "invalid", "Make a page from a drawn frame or from a draft, not both.");
   return {
     name: name || route!.replace(/^\/+/, ""),
     ...(route ? { route } : {}),
     ...(draft ? { draft } : {}),
     ...(existing ? { existing } : {}),
     ...(o.menu === true ? { menu: true } : {}),
+    ...(frame ? { frame } : {}),
   };
 }
 
@@ -1124,7 +1134,24 @@ export function createBlankDraftApi(opts: EditApiOptions) {
       if (req.method !== "POST") return methodNotAllowed(res, "POST");
       const o = await body(req, {});
       if (!o || typeof o !== "object" || Array.isArray(o)) throw new BlankDraftError(400, "invalid-request", "The body must be a JSON object.");
-      const input = parseMakePage(o as Record<string, unknown>);
+      const { frame, ...input } = parseMakePage(o as Record<string, unknown>);
+      // #1932 (PF-Explore › P0-7): a drawn top-level frame on this canvas becomes the page. Its code is the scene's Make it
+      // real (DR-9) on the project's components and tokens, written straight at the page's place, never in inspa/drafts/.
+      let offToken: Array<{ layer: string; field: string; value: string }> | undefined;
+      if (frame !== undefined) {
+        if (isStaticProject(opts.root)) throw new BlankDraftError(422, "unsupported", "A drawn frame becomes a page in a React app only, for now.");
+        try {
+          const got = await readDraftScene(await sceneHome(opts));
+          if (!got.scene) throw new BlankDraftError(404, "not-found", "That drawn frame isn't on this canvas any more.");
+          const out = makeRealFromScene(sceneFromJson(got.scene), { screen: frame, tokens: projectTokens(opts.root) });
+          const made = out.files[0]!;
+          input.source = { code: made.content, from: made.path };
+          offToken = out.offToken;
+        } catch (e) {
+          if (e instanceof DraftSceneError || e instanceof MakeRealError) throw new BlankDraftError(400, "invalid", e.message);
+          throw e;
+        }
+      }
       const route = input.route || proposedRoute(input.name);
       const meta = {
         prompt: `${input.existing ? "Make it a page" : "Make it real"}: ${input.name || route}`,
@@ -1139,7 +1166,7 @@ export function createBlankDraftApi(opts: EditApiOptions) {
           if (e instanceof DraftPageError) throw new BlankDraftError(MAKE_PAGE_STATUS[e.reason], e.reason, e.message);
           throw e;
         }
-        return { ok: true, ...made, message: meta.summary };
+        return { ok: true, ...made, ...(offToken ? { offToken } : {}), message: meta.summary };
       });
     }
     const m = /^\/api\/drafts\/([^/]+)\/arrangement$/.exec(p);

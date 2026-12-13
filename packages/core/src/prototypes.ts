@@ -593,6 +593,12 @@ export interface DraftPageInput {
    * its own, so its declaration is pointed at the new page instead of a route being added. Needs `route`.
    */
   existing?: boolean;
+  /**
+   * Code made elsewhere that becomes the page (#1932, PF-Explore › P0-7): a drawn frame's Make it real (scene codegen,
+   * `makeRealFromScene`), written as if at `from` (root-relative), so its relative imports are re-pointed for the page's
+   * place and its default export takes the page's component name. Wins over `draft`.
+   */
+  source?: { code: string; from: string };
 }
 
 export interface DraftPage {
@@ -665,6 +671,12 @@ export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
     const from = screenDraftFile(input.draft);
     const src = path.join(root, from);
     if (existsSync(src)) code = promotePrototypeSource(readFileSync(src, "utf8"), from, file, new Map()).code;
+  }
+  if (input.source) {
+    code = promotePrototypeSource(input.source.code, input.source.from, file, new Map()).code.replace(
+      /export default function [A-Za-z_$][\w$]*\s*\(/,
+      `export default function ${component}(`,
+    );
   }
 
   // The first folder this write makes, so a refusal takes it away again.

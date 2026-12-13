@@ -238,6 +238,11 @@ export const makeDraftPageCommand = defineCommand({
       existing: z.boolean().optional(),
       /** An HTML/CSS project's "Add to the menu" (C07, #1452): also link the page from the menu its pages share, in the same step. */
       menu: z.boolean().optional(),
+      /** A drawn top-level frame on this canvas (#1932): its scene, made real on the project's components and tokens, becomes the page. */
+      frame: z
+        .string()
+        .regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)
+        .optional(),
     })
     .refine((o) => Boolean(o.name?.trim() || o.route?.trim()), { message: "name the screen, or give its route" })
     .refine((o) => !o.existing || Boolean(o.route?.trim()), { message: "Make it a page needs the route" }),
@@ -253,6 +258,8 @@ export const makeDraftPageCommand = defineCommand({
     routerFile: z.string().optional(),
     /** Root-relative files written: the page, and the router file when one changed. */
     files: z.array(z.string()),
+    /** From a drawn frame: the values that stayed off the project's tokens (none means the page is all on-token). */
+    offToken: z.array(z.object({ layer: z.string(), field: z.string(), value: z.string() })).optional(),
     message: z.string(),
     step: z.number().int().min(0).optional(),
   }),

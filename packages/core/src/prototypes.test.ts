@@ -374,6 +374,22 @@ describe("makeDraftPage on a react-router app", () => {
     expect(read("src/pages/Plans.tsx")).toContain('from "../layout/Sidebar.js"');
   });
 
+  it("takes a drawn frame's code (#1932): imports re-pointed, the default export named for the page", () => {
+    const made = makeDraftPage(root, {
+      name: "Draft",
+      source: {
+        from: "inspa/drafts/Draft.tsx",
+        code: 'import { Button } from "../../src/components/Button";\n\nexport default function Draft() {\n  return <Button />;\n}\n',
+      },
+    });
+    expect(made).toMatchObject({ route: "/draft", file: "src/pages/Draft.tsx", component: "Draft" });
+    const page = read("src/pages/Draft.tsx");
+    expect(page).toContain('from "../components/Button"');
+    expect(page).toContain("export default function Draft(");
+    const other = makeDraftPage(root, { name: "Plans", source: { from: "inspa/drafts/Draft.tsx", code: "export default function Draft() {\n  return null;\n}\n" } });
+    expect(read(other.file)).toContain("export default function Plans(");
+  });
+
   it("puts nothing on disk when the route is refused", () => {
     const before = read("src/App.tsx");
     expect(() => makeDraftPage(root, { name: "Projects again", route: "/projects" })).toThrow(DraftPageError);

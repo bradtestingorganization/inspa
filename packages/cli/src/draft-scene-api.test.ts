@@ -3,7 +3,7 @@
  * a repo design on the session's explore ref with `git status` clean; refusals are plain sentences.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -14,6 +14,7 @@ import { EditHistory, EXPLORE_CANVAS_FILE, exploreRef } from "@inspa/core";
 import { SCENE_VERSION } from "@inspa/protocol";
 import { createDraftSceneApi, DRAFT_MOTION_PATH, DRAFT_SCENE_PATH, MAKE_REAL_PATH } from "./draft-scene-api.js";
 import { createEditRoutes } from "./edit-routes.js";
+import { createBlankDraftApi } from "./prototypes.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -32,9 +33,10 @@ let server: Server | undefined;
 let base: string;
 let session: SessionState | undefined;
 
-async function start(root: string, withSession: boolean): Promise<void> {
+async function start(root: string, withSession: boolean, pages = false): Promise<void> {
   session = withSession ? createSessionState(root) : undefined;
-  const routes = createEditRoutes({ root, ...(session ? { session } : {}), history: new EditHistory() }, [createDraftSceneApi]);
+  const apis = pages ? [createDraftSceneApi, createBlankDraftApi] : [createDraftSceneApi];
+  const routes = createEditRoutes({ root, ...(session ? { session } : {}), history: new EditHistory() }, apis);
   server = createServer((req, res) => {
     const p = new URL(req.url ?? "/", "http://x").pathname;
     if (!routes(req, res, p) && !session?.handle(req, res)) res.writeHead(404).end();
@@ -160,6 +162,45 @@ describe("/api/draft-scene", () => {
     expect((await makeReal({ format: "svg" })).status).toBe(400);
     expect((await makeReal({ screen: "nope", dryRun: true })).status).toBe(400);
     expect((await fetch(base + MAKE_REAL_PATH)).status).toBe(405);
+  });
+});
+
+describe("a drawn frame made a page (#1932, PF-Explore › P0-7)", () => {
+  it("writes the frame's code at the page's place with its route, the repo's component imported, one session step", async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "inspa-draft-scene-page-"));
+    cpSync(path.resolve(import.meta.dirname, "../../../e2e/fixtures/react-router-app"), dir, { recursive: true });
+    await writeFile(path.join(dir, "tokens.css"), ":root { --space-2: 8px; --space-3: 12px; }\n");
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "config", "user.email", "t@example.com");
+    git(dir, "config", "user.name", "Maya");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "init");
+    await start(dir, true, true);
+    const scene = {
+      version: SCENE_VERSION,
+      layers: [
+        { id: "d1", kind: "frame", name: "Draft", parent: null, box: { x: 2000, y: 0, w: 1280, h: 800 } },
+        { id: "c1", kind: "component", name: "Sidebar", component: "Sidebar", from: "src/layout/Sidebar.tsx", parent: "d1", box: { x: 0, y: 0, w: 240, h: 800 } },
+      ],
+    };
+    expect((await put({ scene })).status).toBe(200);
+    const makePage = (body: unknown) =>
+      fetch(`${base}/api/drafts/make-page`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const res = await makePage({ name: "Draft", frame: "d1" });
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ ok: true, route: "/draft", file: "src/pages/Draft.tsx", component: "Draft", offToken: [] });
+    expect(typeof body.step).toBe("number");
+    const page = readFileSync(path.join(dir, "src/pages/Draft.tsx"), "utf8");
+    expect(page).toContain('import { Sidebar } from "../layout/Sidebar";');
+    expect(page).toContain("export default function Draft()");
+    expect(page).toContain("<Sidebar");
+    expect(readFileSync(path.join(dir, "src/App.tsx"), "utf8")).toContain('<Route path="draft" element={<Draft />} />');
+    expect(existsSync(path.join(dir, "inspa", "drafts", "Draft.tsx"))).toBe(false);
+    // Refusals: a frame that isn't on the canvas, a frame and a draft at once, an id that isn't one.
+    expect((await makePage({ name: "Other", frame: "nope" })).status).toBe(400);
+    expect((await makePage({ name: "Other", frame: "d1", draft: "pricing" })).status).toBe(400);
+    expect((await makePage({ name: "Other", frame: "../x" })).status).toBe(400);
   });
 });
 

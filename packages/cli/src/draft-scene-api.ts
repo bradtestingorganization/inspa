@@ -54,18 +54,30 @@ async function isNoRepoDraft(root: string): Promise<boolean> {
   return (await gitOut(root, ["remote"])) === "";
 }
 
-export function createDraftSceneApi(opts: EditApiOptions) {
-  async function home(): Promise<SceneHome> {
-    if (await isNoRepoDraft(opts.root)) return { kind: "folder", dir: opts.root };
-    if (!opts.session) throw new DraftSceneError("Drawings need a design open on this project.");
-    let id: string;
-    try {
-      id = (await opts.session.ensure()).id;
-    } catch {
-      throw new DraftSceneError("Drawings need a design open on this project.");
-    }
-    return { kind: "explore", root: opts.root, sessionId: id };
+/** Where this project's drawing is kept: its own folder (a draft with no repo) or the session's explore ref. */
+export async function sceneHome(opts: Pick<EditApiOptions, "root" | "session">): Promise<SceneHome> {
+  if (await isNoRepoDraft(opts.root)) return { kind: "folder", dir: opts.root };
+  if (!opts.session) throw new DraftSceneError("Drawings need a design open on this project.");
+  let id: string;
+  try {
+    id = (await opts.session.ensure()).id;
+  } catch {
+    throw new DraftSceneError("Drawings need a design open on this project.");
   }
+  return { kind: "explore", root: opts.root, sessionId: id };
+}
+
+/** The project's tokens for Tidy's gaps and padding; none (a draft with no system) is fine. */
+export function projectTokens(root: string): Array<{ name: string; value: string }> {
+  try {
+    return discoverTokens(root, loadConfig(root)).tokens;
+  } catch {
+    return [];
+  }
+}
+
+export function createDraftSceneApi(opts: EditApiOptions) {
+  const home = () => sceneHome(opts);
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? "GET";
@@ -116,14 +128,7 @@ export function createDraftSceneApi(opts: EditApiOptions) {
     return sendJson(res, 200, { ok: true, motion, where: where.kind });
   }
 
-  /** The project's tokens for Tidy's gaps and padding; none (a draft with no system) is fine. */
-  function tokens(): Array<{ name: string; value: string }> {
-    try {
-      return discoverTokens(opts.root, loadConfig(opts.root)).tokens;
-    } catch {
-      return [];
-    }
-  }
+  const tokens = () => projectTokens(opts.root);
 
   async function makeReal(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "Use POST to make a drawing real." });
