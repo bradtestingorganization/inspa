@@ -832,9 +832,10 @@ test("RN-6: a question waits on the card by the element and in the tray; a quick
       timeout: 60_000,
     })
     .toBe(true);
-  // Not asserted: the landing. With the check pass on (#444, the default) the fake edit is sent back with the same
-  // prompt and the agent asks again on every try, so the run asks a second and a third time instead of landing.
-  // Reported on #610 for the engine lane.
+  // And it lands. The check pass (#444, the default) sends the fake edit back once; since #1201 the retry knows the
+  // answer and does not ask again, so the run lands after its fix. Waiting for it here also keeps this run's late write
+  // (the check fix's token) out of the next test, which reads the file at its start (#1700, RN-6 + ⌘.).
+  await expect(page.getByTestId("runs-live")).toHaveText("Bolder header ask: Bold or caps? landed", { timeout: 90_000 });
 });
 
 // #610 (12-10 21:21): ⌘. on a run parked on its question. The run never guesses past it, and it never waits on it forever
