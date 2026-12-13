@@ -17,19 +17,27 @@ export type Inspected =
   | { kind: "element"; el: ElementRef; frame: Frame | null }
   | { kind: "component"; el: ElementRef; frame: Frame | null }
   | { kind: "multi"; els: readonly ElementRef[]; frame: Frame | null }
-  | { kind: "frame"; frame: Frame };
+  | { kind: "frame"; frame: Frame }
+  /** Drawn layers on the canvas scene (E16 › DR-6, #1696): the Draw section. They sit in no app frame. */
+  | { kind: "drawn"; ids: readonly string[]; frame: null };
 
 /**
  * The context for a selection: the overlay's elements first (several, one component instance, or one element), then
- * the view's selected frame, else nothing. A selected frame that is no longer in the document is nothing.
+ * the picked drawn layers, then the view's selected frame, else nothing. A selected frame that is no longer in the document is nothing.
  */
-export function inspected(selection: readonly ElementRef[], selectedFrame: string | null, frames: readonly Frame[]): Inspected {
+export function inspected(
+  selection: readonly ElementRef[],
+  selectedFrame: string | null,
+  frames: readonly Frame[],
+  drawn: readonly { id: string }[] = [],
+): Inspected {
   const first = selection[0];
   if (first) {
     const frame = frames.find((f) => f.id === first.frameId) ?? null;
     if (selection.length > 1) return { kind: "multi", els: selection, frame };
     return { kind: first.isComponent ? "component" : "element", el: first, frame };
   }
+  if (drawn.length) return { kind: "drawn", ids: drawn.map((r) => r.id), frame: null };
   const frame = selectedFrame ? frames.find((f) => f.id === selectedFrame) : undefined;
   return frame ? { kind: "frame", frame } : { kind: "none" };
 }

@@ -188,6 +188,9 @@ importers:
 
   packages/editor:
     dependencies:
+      '@inspa/core':
+        specifier: 0.2.0
+        version: link:../core
       '@inspa/kit':
         specifier: 0.2.0
         version: link:../kit

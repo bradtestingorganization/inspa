@@ -21,6 +21,7 @@
     "test": "vitest run --root ../.. packages/editor"
   },
   "dependencies": {
+    "@inspa/core": "0.2.0",
     "@inspa/kit": "0.2.0",
     "@inspa/protocol": "0.2.0",
     "yjs": "^13.6.33",
