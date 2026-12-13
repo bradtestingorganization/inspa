@@ -408,6 +408,8 @@ export function harnessModuleSource(info: HarnessModuleInfo): string {
 
 /** `postMessage` type the single render sends to its parent (not an `inspa:` overlay message). */
 export const LIBRARY_MESSAGE = "inspa-library:render";
+/** The editor's token preview message (`inspa:token-preview`), which the single render follows without the overlay. */
+export const TOKEN_PREVIEW_MESSAGE = "inspa:token-preview";
 /** Marker in the single render's HTML: the overlay client isn't injected there. */
 export const SINGLE_MARKER = '<meta name="inspa-harness" content="single" />';
 /** Module that exposes the overlay's forced-state CSS rewriting (overlay/states.ts) to the single render. */
@@ -490,6 +492,24 @@ export function singleModuleSource(info: SingleModuleInfo): string {
     css.textContent = ${JSON.stringify(SINGLE_CSS)};
     document.head.appendChild(css);
     function post(m) { try { if (window.parent !== window) window.parent.postMessage(Object.assign({ type: MSG, name: NAME, state: STATE }, m), "*"); } catch (e) {} }
+    // The editor's instant token preview (TK-2), as the overlay takes it (#423): an explore take renders here with no
+    // overlay, so it follows a token being edited from this listener (DX-20, #1997). Only from the parent; the value
+    // goes on :root's inline style, null puts back what was there.
+    const PREVIEWED = new Map();
+    window.addEventListener("message", (e) => {
+      const d = e.data;
+      if (e.source !== window.parent || !d || d.type !== ${JSON.stringify(TOKEN_PREVIEW_MESSAGE)}) return;
+      if (typeof d.name !== "string" || !/^--[A-Za-z0-9_-]{1,64}$/.test(d.name)) return;
+      const st = document.documentElement.style;
+      if (typeof d.value === "string" && d.value.length <= 200 && !/[;{}]/.test(d.value)) {
+        if (!PREVIEWED.has(d.name)) PREVIEWED.set(d.name, { value: st.getPropertyValue(d.name), priority: st.getPropertyPriority(d.name) });
+        st.setProperty(d.name, d.value);
+      } else if (d.value === null && PREVIEWED.has(d.name)) {
+        const was = PREVIEWED.get(d.name);
+        PREVIEWED.delete(d.name);
+        if (was.value) st.setProperty(d.name, was.value, was.priority); else st.removeProperty(d.name);
+      }
+    });
     const errText = (e) => (e && e.message) || String(e);
     class Boundary extends React.Component {
       constructor(p) { super(p); this.state = { error: null }; }
