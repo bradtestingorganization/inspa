@@ -70,7 +70,7 @@ export function requestHoldLabel(hold: Pick<RequestHold, "mode">): string {
 /**
  * Whether a forced request state applies to a request for `url` made by a page at
  * `origin`: same-origin only, never the dev server's own requests (`/@vite/…`,
- * `/__inspa/…`, `/node_modules/…`). With a filter: a substring of the URL, or with
+ * `/__inspa/…`, `/node_modules/…`, Next's `/_next/…`). With a filter: a substring of the URL, or with
  * `*` a glob over the whole path + query (or the whole URL).
  */
 export function requestMatches(url: string, origin: string, match?: string): boolean {
@@ -84,6 +84,9 @@ export function requestMatches(url: string, origin: string, match?: string): boo
   if (u.origin !== base) return false;
   const p = u.pathname;
   if (p.startsWith("/@") || p.startsWith("/__") || p.startsWith("/node_modules/")) return false;
+  // Next's own files (#1898): its Pages Router fetches /_next/static/<build>/_devMiddlewareManifest.json and calls
+  // `.some` on the JSON, so a forced 500 body there threw in the page, and a held one stalled its navigation.
+  if (p.startsWith("/_next/")) return false;
   const filter = match?.trim();
   if (!filter) return true;
   const rel = p + u.search;
