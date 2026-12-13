@@ -61,6 +61,7 @@ import {
   FrameStateIdSchema,
   RESTORE_FAILURES,
   type RestoreFailure,
+  type DataStates,
   type StateRecipe,
 } from "@inspa/protocol";
 import { shotUrl } from "./edit-api.js";
@@ -98,8 +99,14 @@ export class StateReplayError extends Error {
   }
 }
 
-/** Takes one viewport-sized PNG of `url`. */
-export type CanvasShooter = (req: CanvasShotRequest) => Promise<Buffer>;
+/** What a shooter read from a page it loaded (#1873): its `window.__INSPA__.dataStates`, unparsed. */
+export type PageFacts = (url: string, facts: { dataStates: unknown }) => void;
+
+/**
+ * Takes one viewport-sized PNG of `url`, and says what the page declared through `onPage` (#1873). A shot that ends
+ * without calling it counts as a page that declares nothing.
+ */
+export type CanvasShooter = (req: CanvasShotRequest, onPage?: PageFacts) => Promise<Buffer>;
 
 export interface CanvasShotApiOptions {
   appUrl: string;
@@ -170,6 +177,14 @@ export interface FrameShots {
   peekThumb(spec: StateThumbSpec, build: string): Promise<Buffer | null>;
   /** Render a state's thumbnail at build `build` (or reuse the one already rendered); the same limit as every shot. */
   thumb(spec: StateThumbSpec, build: string): Promise<Buffer>;
+  /**
+   * The app's declared data states (#291, `window.__INSPA__.dataStates`, what the overlay sends in `inspa:ready`), read
+   * from the last page of this project's app the screenshot browser loaded (#1873): null when it declares none,
+   * undefined while no page has been loaded. Asking while unknown loads the app's `/` once, past the shot caches.
+   */
+  dataStates(): DataStates | null | undefined;
+  /** Called when the app's declared data states are first known or change. Returns the unsubscribe. */
+  onDataStates(fn: () => void): () => void;
 }
 
 /** One frame state to picture (#1456): the screen's route and width, and the state (a fixture state or a pin). */
@@ -178,6 +193,26 @@ export interface StateThumbSpec {
   /** The screen's viewport width: the page is laid out at it, then scaled down. */
   width: number;
   state: string;
+  /**
+   * The route with the state applied, as the editor's state row loads it (#1873): a declared state's own query
+   * (`/invoices?state=empty`), a held request state's `__inspa_requests`. Absent: the state goes on the URL as
+   * `__inspa_state` (a fixtures file or saved state), or a pin replays its recipe.
+   */
+  at?: string;
+}
+
+/** A page's `window.__INSPA__.dataStates` if well-formed (overlay `parseDataStates`): a short query, 1–12 short values. */
+export function parsePageDataStates(v: unknown): DataStates | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as { query?: unknown; values?: unknown };
+  if (typeof o.query !== "string" || !/^[\w.-]{1,64}$/.test(o.query) || !Array.isArray(o.values)) return null;
+  const values: string[] = [];
+  for (const x of o.values) {
+    if (typeof x !== "string" || !/^[\w.-]{1,64}$/.test(x) || values.includes(x)) continue;
+    values.push(x);
+    if (values.length === 12) break;
+  }
+  return values.length ? { query: o.query, values } : null;
 }
 
 /**
@@ -334,8 +369,39 @@ function limiter(n: number) {
 
 export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   const concurrency = Math.max(1, opts.concurrency ?? 2);
+  // The app's declared data states (#1873), read from each page of this project's app the shooter loads.
+  let declared: DataStates | null | undefined;
+  const declaredListeners = new Set<() => void>();
+  const appOrigin = (() => {
+    try {
+      return new URL(opts.appUrl).origin;
+    } catch {
+      return "";
+    }
+  })();
+  const ofApp = (url: string) => {
+    try {
+      return new URL(url).origin === appOrigin;
+    } catch {
+      return false;
+    }
+  };
+  const settle = (next: DataStates | null) => {
+    if (declared !== undefined && JSON.stringify(next) === JSON.stringify(declared)) return;
+    declared = next;
+    for (const fn of declaredListeners) fn();
+  };
+  const learn: PageFacts = (url, facts) => {
+    if (ofApp(url)) settle(parsePageDataStates(facts.dataStates));
+  };
   const owned = opts.shoot ? undefined : createPlaywrightCanvasShooter(60_000, concurrency);
-  const shoot = opts.shoot ?? owned!.shoot;
+  const shootPage = opts.shoot ?? owned!.shoot;
+  const shoot = async (req: CanvasShotRequest): Promise<Buffer> => {
+    const png = await shootPage(req, learn);
+    // A page of this app that said nothing declares nothing.
+    if (declared === undefined && ofApp(req.url)) settle(null);
+    return png;
+  };
   const cache = new Lru<Buffer>(opts.cacheSize ?? 64);
   const inflight = new Map<string, Promise<Buffer>>();
   const limit = limiter(concurrency);
@@ -528,9 +594,9 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   /** A state thumbnail's request and key (#1456): a pin on its recipe's route over its base state, else the state on the URL. */
   const thumbRequest = async (spec: StateThumbSpec, build: string) => {
     const recipe = await pinnedState(spec.state);
-    // `live` is the app's own data: no state parameter.
+    // `live` is the app's own data: no state parameter. A state the editor loads on its own query (`at`) goes there.
     const stateParam = recipe ? recipe.state : spec.state === "live" ? null : spec.state;
-    const url = withState(shotUrl(opts.appUrl, recipe ? recipe.route : spec.route), stateParam);
+    const url = !recipe && spec.at ? shotUrl(opts.appUrl, spec.at) : withState(shotUrl(opts.appUrl, recipe ? recipe.route : spec.route), stateParam);
     const view = thumbViewport(spec.width);
     const req: CanvasShotRequest = {
       url,
@@ -542,8 +608,22 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     };
     return { req, ...keyOf(url, view.width, view.height, null, null, `thumb:${spec.state}`, build, recipe) };
   };
+  let probed = false;
   const frames: FrameShots = {
     fingerprint: (fresh) => fingerprint(fresh),
+    dataStates() {
+      // Unknown (every shot so far came from the caches): load the app's `/` once to read it.
+      if (declared === undefined && !probed && !closed && !opts.shoot) {
+        probed = true;
+        const req = frameRequest({ route: "/", width: WARM_SIZE.width, height: WARM_SIZE.height, theme: null, scheme: null });
+        void limit(() => (closed ? Promise.resolve(null) : shoot(req))).catch(() => undefined);
+      }
+      return declared;
+    },
+    onDataStates(fn) {
+      declaredListeners.add(fn);
+      return () => declaredListeners.delete(fn);
+    },
     async peekThumb(spec, build) {
       const { key, etag } = await thumbRequest(spec, build);
       return cached(key, etag);
@@ -812,7 +892,7 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
     if (b) await (await b.catch(() => undefined))?.close().catch(() => undefined);
   };
 
-  const shoot: CanvasShooter = async ({ url, width, height, theme, scheme, recipe, scaleTo }) => {
+  const shoot: CanvasShooter = async ({ url, width, height, theme, scheme, recipe, scaleTo }, onPage) => {
     if (timer) clearTimeout(timer);
     busy++;
     let page: Page | undefined;
@@ -827,7 +907,14 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
       // The page is reused: set the colour scheme every time (light unless the viewer's is dark).
       await page.emulateMedia({ colorScheme: scheme ?? "light" });
       await page.goto(url, { waitUntil: "load", timeout: 30_000 });
-      await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
+      // A page whose requests are held loading (#307, the Loading state) never goes idle: wait only a moment for it.
+      const holdsLoading = new URL(url).searchParams.get("__inspa_requests") === "loading";
+      await page.waitForLoadState("networkidle", { timeout: holdsLoading ? 800 : 5_000 }).catch(() => undefined);
+      if (onPage) {
+        // What the overlay sends in `inspa:ready` (#291): the app's declared data states (string script: no DOM types).
+        const dataStates = await page.evaluate("(window.__INSPA__ && window.__INSPA__.dataStates) || null").catch(() => null);
+        onPage(url, { dataStates });
+      }
       if (theme) {
         // A string script: this package has no DOM types. The overlay answers its own window when not framed.
         const msg = JSON.stringify({

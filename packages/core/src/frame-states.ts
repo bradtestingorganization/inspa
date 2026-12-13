@@ -82,20 +82,29 @@ export interface FrameStatesInput {
   files?: readonly { name: string; fixtures: readonly Pick<Fixture, "status" | "body">[] }[];
   /** What the app declared in `inspa:ready` (#291), if anything. */
   declared?: DataStates | null;
+  /** List the held request states, Loading (`loading`) and Request error (`request-error`) (#307). */
+  held?: boolean;
+  /** The project's saved state folders and Signed out (DA-7, `GET /api/data/states`), by their ids. */
+  saved?: readonly { id: string; label: string }[];
   /** The frame's pinned states, kept as they were pinned (one whose replay failed may carry `reachable: false`). */
   pinned?: readonly FrameState[];
   /** The state the frame shows; absent or unknown: the first state. */
   current?: string;
 }
 
+/** A state id as the editor's state menu names its rows: a declared value as it is, when it is a valid id. */
+const STATE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
 /**
- * A frame's states: Data first (the `default` fixtures file, else the live app), then the other fixtures files and
- * declared values by kind (Data, Empty, Loading, Error), then the pinned modals and drawers in pin order. At most
+ * A frame's states: Data first (the `default` fixtures file, else the live app), then the other fixtures files,
+ * declared values, held request states and saved states by kind (Data, Empty, Loading, Error), then the pinned modals
+ * and drawers in pin order. A declared state's id is its value (the editor's row id) when that is a valid id. At most
  * `MAX_FRAME_STATES`; a repeated id keeps its first state. A pinned state whose base state is gone stays, marked
  * `reachable: false` with `reason: "missing-base"`, so the editor shows "Couldn't reach this state" with Re-record.
  */
 export function frameStatesFromFixtures(input: FrameStatesInput): FrameStates {
   const found: FrameState[] = [];
+  const files = new Set((input.files ?? []).map((f) => f.name));
   for (const file of input.files ?? []) {
     const kind = LOADING_NAME.test(file.name) ? "loading" : fixturesStateKind(file.fixtures);
     found.push({ id: file.name, name: stateName(file.name, kind), kind, source: { from: "fixtures", name: file.name } });
@@ -104,18 +113,31 @@ export function frameStatesFromFixtures(input: FrameStatesInput): FrameStates {
   for (const value of declared ? declared.values : []) {
     if (!declared) continue;
     const kind = declaredKind(value);
-    const id = value
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, "-")
-      .replace(/^[^a-z0-9]+/, "")
-      .slice(0, 64);
+    const id = STATE_ID.test(value)
+      ? value
+      : value
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, "-")
+          .replace(/^[^a-z0-9]+/, "")
+          .slice(0, 64);
     if (!id) continue;
     found.push({ id, name: stateName(value, kind), kind, source: { from: "declared", query: declared.query, value } });
+  }
+  if (input.held) {
+    found.push({ id: "loading", name: "Loading", kind: "loading", source: { from: "held", mode: "loading" } });
+    found.push({ id: "request-error", name: "Request error", kind: "error", source: { from: "held", mode: "error" } });
+  }
+  for (const s of input.saved ?? []) {
+    if (!STATE_ID.test(s.id)) continue;
+    const kind = declaredKind(s.id);
+    found.push({ id: s.id, name: stateName(s.label || s.id, kind), kind, source: { from: "fixtures", name: s.id } });
   }
   // `default` leads its kind; otherwise the order files and values came in.
   found.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || Number(b.id === "default") - Number(a.id === "default"));
   const states: FrameState[] = [];
-  if (!found.some((s) => s.kind === "data")) states.push({ id: "live", name: "Data", kind: "data", source: { from: "live" } });
+  // The live app is Data unless a fixtures file is (a declared, held or saved state never stands in for it).
+  if (!found.some((s) => s.kind === "data" && s.source.from === "fixtures" && files.has(s.id)))
+    states.push({ id: "live", name: "Data", kind: "data", source: { from: "live" } });
   for (const s of [...found, ...(input.pinned ?? [])]) {
     if (states.length === MAX_FRAME_STATES || states.some((x) => x.id === s.id)) continue;
     if (s.source.from === "pinned") {

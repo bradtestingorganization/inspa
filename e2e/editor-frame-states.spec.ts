@@ -491,3 +491,57 @@ test("a pin is listed under Pinned in its screen's state menu; picking it restor
     seedWorkspace(app, WORKSPACE);
   }
 });
+
+test("the daemon lists Ledgerly's declared and held states under the editor's row ids, each with its own 264 × 180 picture (FR-3, #1873)", async () => {
+  test.setTimeout(90_000);
+  type Report = { states: { id: string; thumbnail?: string; source: { from: string } }[] };
+  const ask = async (): Promise<Report> => (await fetch(new URL("/api/frames/states?frameId=s2", baseUrl))).json() as Promise<Report>;
+  const pictured = (r: Report, id: string) => r.states.find((s) => s.id === id)?.thumbnail;
+  const asked = Date.now();
+  let report = await ask();
+  // Empty and Error, the app's own `?state=` values, are pictured within 5 s of the first ask.
+  await expect
+    .poll(
+      async () => {
+        report = await ask();
+        return ["empty", "error"].filter((id) => pictured(report, id));
+      },
+      { timeout: 5_000, intervals: [100] },
+    )
+    .toEqual(["empty", "error"]);
+  console.log(`declared states pictured ${Date.now() - asked} ms after the first ask`);
+  // Loading and Request error (held requests) are listed and pictured too.
+  await expect
+    .poll(
+      async () => {
+        report = await ask();
+        return ["loading", "request-error"].filter((id) => pictured(report, id));
+      },
+      { timeout: 30_000 },
+    )
+    .toEqual(["loading", "request-error"]);
+  expect(report.states.map((s) => [s.id, s.source.from])).toEqual(
+    expect.arrayContaining([
+      ["live", "live"],
+      ["empty", "declared"],
+      ["error", "declared"],
+      ["loading", "held"],
+      ["request-error", "held"],
+    ]),
+  );
+  await expect.poll(async () => pictured((report = await ask()), "live"), { timeout: 30_000 }).toBeTruthy();
+  const pngs = new Map<string, Buffer>();
+  for (const id of ["live", "empty", "error", "loading", "request-error"]) {
+    const res = await fetch(new URL(pictured(report, id)!, baseUrl));
+    expect(res.status).toBe(200);
+    const png = Buffer.from(await res.arrayBuffer());
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([264, 180]);
+    pngs.set(id, png);
+    if (process.env.INSPA_SHOTS) writeFileSync(join(process.env.INSPA_SHOTS, `state-thumb-${id}.png`), png);
+  }
+  // Each is that state's screen, not Data's. (Ledgerly answers a failed request with its own error screen, so Request
+  // error may look like Error; the others all differ.)
+  for (const id of ["empty", "error", "loading", "request-error"]) expect(pngs.get(id)!.equals(pngs.get("live")!)).toBe(false);
+  const own = ["empty", "error", "loading"].map((id) => pngs.get(id)!);
+  for (let i = 0; i < own.length; i++) for (let j = i + 1; j < own.length; j++) expect(own[i]!.equals(own[j]!)).toBe(false);
+});

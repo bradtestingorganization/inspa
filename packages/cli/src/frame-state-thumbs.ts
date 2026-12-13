@@ -13,10 +13,14 @@
  *   When renders finish, `onReady(frameId)` is called (once per frame per burst), so the daemon can send the frame's
  *   report again and the editor never polls.
  *
+ * - A state the editor loads on its own query (a declared state, a held request state; #1873) is pictured on that
+ *   route (`at`), so the picture is what the editor's row shows. {@link StateThumbs.declared} is the app's declaration,
+ *   read by the screenshot browser; when it is first known or changes, every frame asked about gets `onReady`.
+ *
  * All work is in the daemon; the editor only loads finished PNGs.
  */
 import { createHash } from "node:crypto";
-import type { DaemonEvent } from "@inspa/protocol";
+import type { DaemonEvent, DataStates } from "@inspa/protocol";
 import type { FrameShots, StateThumbSpec } from "./canvas-shot-api.js";
 import type { EventBus } from "./event-bus.js";
 import { routePath } from "./frame-status.js";
@@ -40,10 +44,12 @@ export interface StateThumbsOptions {
 }
 
 export interface StateThumbs {
-  /** The picture's URL when its PNG is ready, else undefined (and its render starts). */
-  url(screen: ThumbScreen, state: string): Promise<string | undefined>;
+  /** The picture's URL when its PNG is ready, else undefined (and its render starts). `at`: see StateThumbSpec. */
+  url(screen: ThumbScreen, state: string, at?: string): Promise<string | undefined>;
   /** The picture's PNG, rendered now if it isn't yet. Null while there is no app to shoot. */
-  png(screen: ThumbScreen, state: string): Promise<Buffer | null>;
+  png(screen: ThumbScreen, state: string, at?: string): Promise<Buffer | null>;
+  /** The app's declared data states (#291): null for none, undefined while not known yet (`FrameShots.dataStates`). */
+  declared(): DataStates | null | undefined;
   /** Stop listening for landed edits. */
   close(): void;
 }
@@ -89,14 +95,15 @@ export function createStateThumbs(opts: StateThumbsOptions): StateThumbs {
     return `${fp}:${landed.get(route) ?? 0}`;
   };
 
-  const specOf = (screen: ThumbScreen, state: string): StateThumbSpec => ({
+  const specOf = (screen: ThumbScreen, state: string, at?: string): StateThumbSpec => ({
     route: screen.route,
     width: screen.w && screen.w > 0 ? screen.w : DEFAULT_WIDTH,
     state,
+    ...(at ? { at } : {}),
   });
   const keyOf = (spec: StateThumbSpec, b: string) =>
     createHash("sha1")
-      .update(JSON.stringify([routePath(spec.route), spec.state, spec.width, b]))
+      .update(JSON.stringify([routePath(spec.route), spec.state, spec.width, b, ...(spec.at ? [spec.at] : [])]))
       .digest("hex")
       .slice(0, 16);
 
@@ -133,11 +140,28 @@ export function createStateThumbs(opts: StateThumbsOptions): StateThumbs {
   const urlFor = (screen: ThumbScreen, state: string, key: string) =>
     `/api/frames/${encodeURIComponent(screen.id)}/states/${encodeURIComponent(state)}/thumb.png?v=${key}`;
 
+  /** Frames asked about: each is told when the app's declaration becomes known or changes (its states change). */
+  const seen = new Set<string>();
+  let offDeclared: (() => void) | undefined;
+  const watch = (shots: FrameShots) => {
+    offDeclared ??= shots.onDataStates(() => {
+      for (const id of seen) ready(id);
+    });
+  };
+
   return {
-    async url(screen, state) {
+    declared() {
       const shots = opts.shots();
       if (!shots) return undefined;
-      const spec = specOf(screen, state);
+      watch(shots);
+      return shots.dataStates();
+    },
+    async url(screen, state, at) {
+      const shots = opts.shots();
+      if (!shots) return undefined;
+      watch(shots);
+      seen.add(screen.id);
+      const spec = specOf(screen, state, at);
       const b = await build(shots, routePath(screen.route));
       const key = keyOf(spec, b);
       // Rendering: not ready, and never wait for it (a report must not hang on a shot or a replay).
@@ -147,15 +171,16 @@ export function createStateThumbs(opts: StateThumbsOptions): StateThumbs {
       if (failedAt === undefined || Date.now() - failedAt > RETRY_FAILED_MS) void render(shots, screen, spec, b, key);
       return undefined;
     },
-    async png(screen, state) {
+    async png(screen, state, at) {
       const shots = opts.shots();
       if (!shots) return null;
-      const spec = specOf(screen, state);
+      const spec = specOf(screen, state, at);
       const b = await build(shots, routePath(screen.route));
       return (await shots.peekThumb(spec, b)) ?? (await shots.thumb(spec, b));
     },
     close() {
       off();
+      offDeclared?.();
       for (const t of readyTimers.values()) clearTimeout(t);
       readyTimers.clear();
     },

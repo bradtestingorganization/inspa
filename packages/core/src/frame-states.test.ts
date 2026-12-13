@@ -63,6 +63,31 @@ describe("frame states (#314)", () => {
     expect(frameStatesFromFixtures({ frameId: "s1", route: "/", current: "gone" }).current).toBe("live");
   });
 
+  it("lists the held request states and the saved states under the editor's row ids (#1873)", () => {
+    const report = frameStatesFromFixtures({
+      frameId: "s1",
+      route: "/invoices",
+      declared: { query: "state", values: ["empty", "error", "Big.One"] },
+      held: true,
+      saved: [
+        { id: "big-customer", label: "Big customer" },
+        { id: "signed-out", label: "Signed out" },
+      ],
+    });
+    expect(FrameStatesSchema.parse(report)).toEqual(report);
+    expect(report.states.map((s) => [s.id, s.name, s.kind, s.source.from])).toEqual([
+      ["live", "Data", "data", "live"],
+      ["big-one", "Big One", "data", "declared"],
+      ["big-customer", "Big customer", "data", "fixtures"],
+      ["signed-out", "Signed out", "data", "fixtures"],
+      ["empty", "Empty", "empty", "declared"],
+      ["loading", "Loading", "loading", "held"],
+      ["error", "Error", "error", "declared"],
+      ["request-error", "Request error", "error", "held"],
+    ]);
+    expect(report.states.find((s) => s.id === "request-error")?.source).toEqual({ from: "held", mode: "error" });
+  });
+
   it("puts pinned modals and drawers last, and keeps one whose base state is gone as unreachable (missing-base)", () => {
     const drawer: FrameState = { ...pinned("pin-filters"), name: "Filters", kind: "drawer" };
     const report = frameStatesFromFixtures({
