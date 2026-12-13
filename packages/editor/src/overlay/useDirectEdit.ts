@@ -53,7 +53,12 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
   /** Where the text being edited lives (`at`), by src, for the commit. */
   const editing = useRef(new Map<string, string | undefined>());
 
+  /** Stops the last double-click's wait: a newer one supersedes it (no stale decline notice mid-typing). */
+  const active = useRef<(() => void) | null>(null);
+
   const editText = (frameId: string, src: string, usage?: string) => {
+    active.current?.();
+    active.current = null;
     const { commands, bridge, iframe, notify } = d.current;
     const b = bridge(frameId);
     if (!commands.readText || !commands.editText || !b) return notify("This Inspa server can't edit text in place; use the prompt.", true);
@@ -140,6 +145,11 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
         (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
       );
     }
+    active.current = () => {
+      clearTimeout(noTree);
+      clearTimeout(decline);
+      off();
+    };
     // Page text goes only to a window that said hello.
     const sent = b.post({ type: "inspa:hello", version: PROTOCOL_VERSION }) && b.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION });
     if (!sent) {

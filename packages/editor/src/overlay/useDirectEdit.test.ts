@@ -71,3 +71,16 @@ describe("useDirectEdit.editText waits for a slow frame (#1874)", () => {
     expect(t.notify).toHaveBeenCalledWith("The page isn't ready to edit its text yet; try again in a moment.", true);
   });
 });
+
+describe("a newer double-click supersedes the waiting one (#1874)", () => {
+  it("drops the first wait: one select, no stale notice", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.edit.editText("f1", "a.tsx:1:1");
+    t.edit.editText("f1", "a.tsx:1:1");
+    t.send({ type: "inspa:tree", nodes: [{ id: "n1", src: "a.tsx:1:1", children: [] }] });
+    expect(t.posted.filter((x) => x === "inspa:select-node")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(TREE_MS);
+    expect(t.notify).toHaveBeenCalledTimes(1);
+  });
+});
