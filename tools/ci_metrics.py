@@ -80,8 +80,19 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
   acceptance line: all-runs p75 under TARGET_MINUTES over a full window after. A head is in the window its run was
   created in. PR runs only: not with --reds, --merge-check, --runner-minutes or --merge-group.
 
+- REST budget (#1957): the token's 5,000 calls an hour are shared by every lane, and board.py pr-merge refuses under
+  500. So every run lists its runs first (a call per 100), then prints an estimate of the jobs and log reads that
+  follow (one per run whose jobs are read and not cached, one per red run whose logs --reds or --merge-check read),
+  and the quota left (the lists' x-ratelimit headers). It refuses (exit 3, one line naming the reset time) when the
+  quota minus the estimate is under QUOTA_FLOOR (1,000), unless --force-quota. --jobs and --reds read the newest
+  --max-runs PR runs (default 150), like --runner-minutes. A completed run attempt's job list is kept on disk
+  (INSPA_CI_METRICS_CACHE, default ci-jobs/ in board.py's cache dir; keyed by repo, run id and attempt), so a second
+  measurement the same hour reads only the runs it has not seen. The last stderr line is the calls made and the quota
+  left.
+
   python3 tools/ci_metrics.py [--days 7 | --since 2026-12-10T23:30:00Z] [--until ISO] [--jobs] [--reds]
-                              [--merge-check] [--runner-minutes [--max-runs 150]] [--merge-group] [--json]
+                              [--merge-check] [--runner-minutes] [--max-runs 150] [--merge-group] [--force-quota]
+                              [--json]
   python3 tools/ci_metrics.py --compare 2026-12-12T08:08:00Z [--days 7] [--jobs] [--json]
   python3 tools/ci_metrics.py --spec-durations 48833705548 > e2e/durations.json
 
@@ -95,6 +106,7 @@ import json
 import math
 import re
 import os
+import pathlib
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -505,13 +517,13 @@ def iso(t: dt.datetime) -> str:
     return t.astimezone(dt.timezone.utc).strftime(ISO)
 
 
-def measure(since: str, until: str | None, read_green: bool) -> tuple[list[dict], dict, dict | None, dict]:
-    """The PR runs created in [since, until) and their metrics: (runs, every job list read, the decided runs' jobs or
-    None, summarize's dict). Every run that is not green has its jobs read, to tell a check-stopped run (#1606) from
-    one a newer push replaced; green ones too with `read_green` (--jobs, --reds)."""
-    runs = fetch_runs(since, until=until)
-    read = ("success", "failure", "cancelled") if read_green else ("failure", "cancelled")
-    known = {r["id"]: fetch_jobs(r["id"]) for r in runs if r.get("conclusion") in read}
+def measure(since: str, until: str | None, read_green: bool,
+            runs: list[dict] | None = None) -> tuple[list[dict], dict, dict | None, dict]:
+    """The PR runs created in [since, until) (or `runs`, already listed) and their metrics: (runs, every job list
+    read, the decided runs' jobs or None, summarize's dict). Every run that is not green has its jobs read, to tell a
+    check-stopped run (#1606) from one a newer push replaced; green ones too with `read_green` (--jobs, --reds)."""
+    runs = fetch_runs(since, until=until) if runs is None else runs
+    known = {r["id"]: run_jobs(r) for r in to_read(runs, read_green)}
     runs = classify(runs, known)
     decided = {r["id"]: r for r in runs if r.get("conclusion") in ("success", "failure")}
     jobs = {rid: js for rid, js in known.items() if rid in decided} if read_green else None
@@ -902,6 +914,60 @@ def render_merge_group(m: dict) -> str:
     ])
 
 
+QUOTA_FLOOR = 1000  # #1957: never leave the shared token (every lane's board.py pr-merge) under this many calls
+CALLS = {"n": 0}  # REST calls this run made (rate_limit excluded), for the closing line
+
+
+def get(path: str):
+    """One GET of a repo path through board.gh, counted."""
+    CALLS["n"] += 1
+    return board.gh("GET", board.R(path))
+
+
+def job_log(job_id: int) -> str:
+    CALLS["n"] += 1
+    return board.job_log(job_id)
+
+
+def newest(rs: list[dict], n: int) -> list[dict]:
+    return sorted(rs, key=lambda r: r.get("created_at") or "", reverse=True)[:n]
+
+
+def to_read(runs: list[dict], read_green: bool) -> list[dict]:
+    """The PR runs whose jobs measure reads: every run that is not green, and green ones with `read_green`."""
+    read = ("success", "failure", "cancelled") if read_green else ("failure", "cancelled")
+    return [r for r in runs if r.get("conclusion") in read]
+
+
+def estimate(reads: list[dict], logs: int) -> dict:
+    """The REST calls the reads after the run lists will cost (#1957): one per run whose jobs are not cached (each
+    run counted once), plus `logs` log reads (about one per red run read for its logs)."""
+    seen, rs = set(), []
+    for r in reads:
+        if r["id"] not in seen:
+            seen.add(r["id"])
+            rs.append(r)
+    miss = len(uncached(rs))
+    return {"calls": miss + logs, "jobs": miss, "cached": len(rs) - miss, "logs": logs}
+
+
+def quota_check(est: dict, force: bool) -> int | None:
+    """Print the estimate (stderr) and refuse (3) when the shared quota minus it would fall under QUOTA_FLOOR, unless
+    `force`. The quota is the x-ratelimit headers of the run lists just read (board.QUOTA); unknown means no
+    refusal."""
+    left, reset = board.QUOTA.get("remaining"), board.QUOTA.get("reset")
+    at = f"{dt.datetime.fromtimestamp(reset, dt.timezone.utc):%H:%M} UTC" if reset else "the next hour"
+    print(f"ci_metrics: estimate {est['calls']} REST calls for jobs and logs ({est['jobs']} jobs reads, "
+          f"{est['cached']} cached; {est['logs']} log reads); quota "
+          f"{left if left is not None else 'unknown'} remaining, resets {at}", file=sys.stderr)
+    if left is None or force or left - est["calls"] >= QUOTA_FLOOR:
+        return None
+    print(f"ci_metrics: refusing: GitHub REST quota at {left} and this run needs about {est['calls']} calls, which "
+          f"would leave {left - est['calls']} (< {QUOTA_FLOOR}) for every lane's board.py; it resets at {at} "
+          "(--force-quota runs anyway) (#1957)", file=sys.stderr)
+    return 3
+
+
 def created(since: str, until: str | None = None) -> str:
     """The actions runs API's `created` filter: from `since`, or the range since..until (both ends inclusive there;
     in_window drops a run created exactly at `until`)."""
@@ -920,8 +986,7 @@ def fetch_runs(since: str, pages: int = 10, workflow: str = WORKFLOW, event: str
     ev = f"event={event}&" if event else ""
     for page in range(1, pages + 1):
         st = f"status={status}&" if status else ""
-        got = board.gh("GET", board.R(f"actions/workflows/{workflow}/runs?{ev}{st}"
-                                      f"per_page=100&page={page}&{created(since, until)}")) or {}
+        got = get(f"actions/workflows/{workflow}/runs?{ev}{st}per_page=100&page={page}&{created(since, until)}") or {}
         rs = got.get("workflow_runs", [])
         out += rs
         if len(rs) < 100:
@@ -940,7 +1005,7 @@ def fetch_merged(since: str, pages: int = 10, until: str | None = None) -> list[
     out: list[int] = []
     start, end = ts(since), ts(until)
     for page in range(1, pages + 1):
-        got = board.gh("GET", board.R(f"pulls?state=closed&sort=updated&direction=desc&per_page=100&page={page}"))
+        got = get(f"pulls?state=closed&sort=updated&direction=desc&per_page=100&page={page}")
         got = got if isinstance(got, list) else []
         for p in got:
             at = ts(p.get("merged_at"))
@@ -956,8 +1021,7 @@ def fetch_all_runs(since: str, pages: int = 20, until: str | None = None) -> lis
     """Every workflow's completed runs created since `since` (and before `until`), any event."""
     out = []
     for page in range(1, pages + 1):
-        got = board.gh("GET", board.R(f"actions/runs?status=completed&per_page=100&page={page}&"
-                                      f"{created(since, until)}")) or {}
+        got = get(f"actions/runs?status=completed&per_page=100&page={page}&{created(since, until)}") or {}
         rs = got.get("workflow_runs", [])
         out += rs
         if len(rs) < 100:
@@ -965,9 +1029,66 @@ def fetch_all_runs(since: str, pages: int = 20, until: str | None = None) -> lis
     return in_window(out, until)
 
 
-def fetch_jobs(run_id: int) -> list[dict]:
-    got = board.gh("GET", board.R(f"actions/runs/{run_id}/jobs?per_page=100")) or {}
-    return got.get("jobs", [])
+def jobs_cache_dir() -> pathlib.Path | None:
+    """Where completed runs' job lists are kept (#1957): INSPA_CI_METRICS_CACHE, else ci-jobs/ in board.py's cache
+    dir; None (no cache) when INSPA_CI_METRICS_NO_CACHE is set."""
+    if os.environ.get("INSPA_CI_METRICS_NO_CACHE"):
+        return None
+    d = os.environ.get("INSPA_CI_METRICS_CACHE")
+    p = pathlib.Path(d) if d else board.cache_dir() / "ci-jobs"
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    return p
+
+
+def jobs_cache_file(run_id: int, attempt: int | None) -> pathlib.Path | None:
+    d = jobs_cache_dir() if attempt else None
+    if d is None:
+        return None
+    repo = re.sub(r"[^\w.-]", "_", board.repo())
+    return d / f"{repo}-{run_id}-{attempt}.json"
+
+
+def cached_jobs(run_id: int, attempt: int | None) -> list[dict] | None:
+    """A completed run attempt's jobs as read before, or None (no cache, or not read yet)."""
+    f = jobs_cache_file(run_id, attempt)
+    try:
+        got = json.loads(f.read_text()) if f else None
+    except (OSError, ValueError):
+        return None
+    return got if isinstance(got, list) else None
+
+
+def fetch_jobs(run_id: int, attempt: int | None = None) -> list[dict]:
+    """A run's jobs (its latest attempt). With the run's `attempt` (callers pass only completed runs), the list is
+    kept on disk by run id and attempt (#1957): a finished attempt's jobs never change, so a second measurement reads
+    only the runs it has not seen. A list with a job still running, or an empty one, is not kept."""
+    hit = cached_jobs(run_id, attempt)
+    if hit is not None:
+        return hit
+    got = get(f"actions/runs/{run_id}/jobs?per_page=100") or {}
+    js = got.get("jobs", [])
+    f = jobs_cache_file(run_id, attempt)
+    if f and js and all(j.get("status") in (None, "completed") for j in js):
+        tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
+        try:
+            tmp.write_text(json.dumps(js))
+            os.replace(tmp, f)
+        except OSError:
+            pass
+    return js
+
+
+def run_jobs(r: dict) -> list[dict]:
+    """fetch_jobs for a completed run dict, through the cache."""
+    return fetch_jobs(r["id"], r.get("run_attempt"))
+
+
+def uncached(rs: list[dict]) -> list[dict]:
+    """The runs whose jobs a read would cost a REST call (not in the cache)."""
+    return [r for r in rs if cached_jobs(r["id"], r.get("run_attempt")) is None]
 
 
 def failing_job(jobs: list[dict]) -> tuple[int | None, str | None]:
@@ -992,18 +1113,23 @@ def red_e2e_jobs(js: list[dict]) -> list[dict]:
     return [j for j in js if (j.get("name") or "").startswith("e2e (") and j.get("conclusion") not in RAN_OK]
 
 
-def reds(since: str, runs: list[dict], jobs: dict[int, list[dict]], lane=None, until: str | None = None) -> dict:
+def main_red_runs(since: str, until: str | None = None) -> list[dict]:
+    """main-e2e's red runs on main in the window (one list call per 100 runs)."""
+    return [r for r in fetch_runs(since, workflow=MAIN_E2E, event="", until=until)
+            if r.get("conclusion") == "failure" and r.get("head_branch") == "main"]
+
+
+def reds(since: str, runs: list[dict], jobs: dict[int, list[dict]], lane=None, until: str | None = None,
+         main_runs: list[dict] | None = None) -> dict:
     """red_tests over the window: the failed e2e shards of the PR runs (`runs`, `jobs`) and of main-e2e's red runs on
     main since `since` (one jobs call per red main run, one log read per red shard)."""
     by_id = {r["id"]: r for r in runs}
     # A check-stopped run's (#1606) cancelled shards never got to a verdict: not red tests.
-    failed = [(by_id[rid], j, failed_tests(board.job_log(j["id"])))
+    failed = [(by_id[rid], j, failed_tests(job_log(j["id"])))
               for rid, js in jobs.items() for j in red_e2e_jobs(js)
               if not (by_id[rid].get("stopped_by_check") and j.get("conclusion") == "cancelled")]
-    main_runs = [r for r in fetch_runs(since, workflow=MAIN_E2E, event="", until=until)
-                 if r.get("conclusion") == "failure" and r.get("head_branch") == "main"]
-    on_main = [(r, j, failed_tests(board.job_log(j["id"])))
-               for r in main_runs for j in red_e2e_jobs(fetch_jobs(r["id"]))]
+    main_runs = main_red_runs(since, until) if main_runs is None else main_runs
+    on_main = [(r, j, failed_tests(job_log(j["id"]))) for r in main_runs for j in red_e2e_jobs(run_jobs(r))]
     return {**red_tests(failed, on_main, lane), "check_steps": check_red_steps(runs, jobs)}
 
 
@@ -1012,6 +1138,13 @@ def test_lane():
     import flake_ledger  # noqa: PLC0415 - only --lanes needs it (it reads docs/ownership.md and runs node once)
     tbl, specs = flake_ledger.table(), flake_ledger.spec_lanes()
     return lambda f: flake_ledger.lane_for(f, tbl, specs)
+
+
+def done() -> None:
+    """The closing line (stderr): the REST calls this run made, and the shared quota now."""
+    left = board.QUOTA.get("remaining")
+    print(f"ci_metrics: {CALLS['n']} REST calls made (cached job lists cost none); quota "
+          f"{left if left is not None else 'unknown'} remaining", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1036,15 +1169,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--runner-minutes", action="store_true",
                     help="also read every completed run's jobs (all workflows): runner-minutes and e2e shard balance")
     ap.add_argument("--max-runs", type=int, default=150,
-                    help="--runner-minutes reads the jobs of at most this many runs, newest first (default 150)")
+                    help="--jobs, --reds and --runner-minutes read the jobs of at most this many runs each, newest "
+                         "first (default 150)")
+    ap.add_argument("--force-quota", action="store_true",
+                    help=f"read even when the shared REST quota minus this run's estimate is under {QUOTA_FLOOR}")
     ap.add_argument("--merge-group", action="store_true",
                     help="also summarize ci.yml's merge_group runs: outcomes, stale cancels, minutes, builds per PR")
     ap.add_argument("--spec-durations", type=int, metavar="RUN_ID",
                     help="print each e2e spec's seconds in that run's shard logs as JSON (for e2e/durations.json)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    CALLS["n"] = 0
     if a.spec_durations:
-        logs = [board.job_log(j["id"]) for j in fetch_jobs(a.spec_durations) if j.get("name") in E2E_SHARDS]
+        logs = [job_log(j["id"]) for j in fetch_jobs(a.spec_durations) if j.get("name") in E2E_SHARDS]
         print(json.dumps(spec_durations(logs), indent=2))
         return 0
     now = dt.datetime.now(dt.timezone.utc)
@@ -1060,8 +1197,15 @@ def main(argv: list[str] | None = None) -> int:
         span = dt.timedelta(days=a.days)
         end = min(at + span, now)
         b_since, b_until, a_until = iso(at - span), iso(at), iso(end)
-        _, _, _, before = measure(b_since, b_until, a.jobs)
-        _, _, _, after = measure(b_until, a_until, a.jobs)
+        sides = [fetch_runs(b_since, until=b_until), fetch_runs(b_until, until=a_until)]
+        if a.jobs:
+            sides = [newest(rs, a.max_runs) for rs in sides]
+        refused = quota_check(estimate([r for rs in sides for r in to_read(rs, a.jobs)], 0), a.force_quota)
+        if refused:
+            return refused
+        _, _, _, before = measure(b_since, b_until, a.jobs, sides[0])
+        _, _, _, after = measure(b_until, a_until, a.jobs, sides[1])
+        done()
         c = compare(before, after, b_until, a.days, (end - at).total_seconds() / 86400)
         if a.json:
             print(json.dumps({"compare": c, "before": before, "after": after}, indent=2))
@@ -1078,19 +1222,35 @@ def main(argv: list[str] | None = None) -> int:
     else:
         since = iso(now - dt.timedelta(days=a.days))
         window = f"last {a.days:g} days (since {since})"
-    runs, known, jobs, m = measure(since, until, a.jobs or a.reds)
+    # #1957: list every run first, estimate the jobs and log reads that follow, and refuse before reading them when
+    # the shared token would fall under QUOTA_FLOOR (every lane's board.py pr-merge needs it).
+    read_green = a.jobs or a.reds
+    pr_runs = fetch_runs(since, until=until)
+    runs = newest(pr_runs, a.max_runs) if read_green else pr_runs
+    all_runs = (newest(fetch_all_runs(since, pages=math.ceil(a.max_runs / 100), until=until), a.max_runs)
+                if a.runner_minutes else [])
+    mc = fetch_runs(since, workflow=board.MERGE_CHECK, event="workflow_dispatch", until=until) if a.merge_check else []
+    mc_red = [r for r in mc if r.get("conclusion") == "failure"]
+    mc_read = [r for r in mc if r.get("conclusion") == "failure" or (a.jobs and r.get("conclusion") == "success")]
+    main_runs = main_red_runs(since, until) if a.reds else []
+    reads = to_read(runs, read_green) + all_runs + mc_read + main_runs
+    logs = (sum(r.get("conclusion") == "failure" for r in runs) + len(main_runs) if a.reds else 0) + len(mc_red)
+    refused = quota_check(estimate(reads, logs), a.force_quota)
+    if refused:
+        return refused
+    runs, known, jobs, m = measure(since, until, read_green, runs)
     text = render(m, window)
+    if read_green and len(pr_runs) > len(runs):
+        text += f"\n(jobs read for the newest {len(runs)} of {len(pr_runs)} PR runs, --max-runs {a.max_runs})"
     if a.reds:
-        m["reds"] = reds(since, runs, jobs, lane=a.lanes and test_lane(), until=until)
+        m["reds"] = reds(since, runs, jobs, lane=a.lanes and test_lane(), until=until, main_runs=main_runs)
         text += "\n" + render_reds(m["reds"])
     if a.merge_check:
-        mc = fetch_runs(since, workflow=board.MERGE_CHECK, event="workflow_dispatch", until=until)
         # #1871: with --jobs, each run that got a runner is read once (for its job's start: the runner wait), reds too.
-        js = {r["id"]: fetch_jobs(r["id"]) for r in mc
-              if r.get("conclusion") == "failure" or (a.jobs and r.get("conclusion") == "success")}
-        failed = {r["id"]: failing_job(js[r["id"]]) for r in mc if r.get("conclusion") == "failure"}
+        js = {r["id"]: run_jobs(r) for r in mc_read}
+        failed = {r["id"]: failing_job(js[r["id"]]) for r in mc_red}
         steps = {rid: step for rid, (_, step) in failed.items()}
-        tests = {rid: vitest_failures(board.job_log(jid)) for rid, (jid, step) in failed.items()
+        tests = {rid: vitest_failures(job_log(jid)) for rid, (jid, step) in failed.items()
                  if jid and red_kind(step) == "check"}
         starts = {rid: min((j["started_at"] for j in jl if j.get("started_at")), default=None)
                   for rid, jl in js.items()} if a.jobs else None
@@ -1098,11 +1258,8 @@ def main(argv: list[str] | None = None) -> int:
         text += "\n" + render_merge_check(m["merge_check"])
     if a.runner_minutes:
         # Bounded REST use: one jobs call per run, for the newest --max-runs runs only (the shared token's quota is
-        # 5,000 calls an hour); a run already read for --jobs is not read again.
-        all_runs = sorted(fetch_all_runs(since, pages=math.ceil(a.max_runs / 100), until=until),
-                          key=lambda r: r.get("created_at") or "", reverse=True)[:a.max_runs]
-        known = jobs or {}
-        all_jobs = {r["id"]: known.get(r["id"]) or fetch_jobs(r["id"]) for r in all_runs}
+        # 5,000 calls an hour); a run already read for the PR metrics, or cached on disk (#1957), is not read again.
+        all_jobs = {r["id"]: known.get(r["id"]) or run_jobs(r) for r in all_runs}
         pr_jobs = {r["id"]: all_jobs[r["id"]] for r in runs if r["id"] in all_jobs}
         m["runner_minutes"] = runner_minutes([r for r in runs if r["id"] in pr_jobs], pr_jobs, all_runs, all_jobs)
         text += f"\n(runner-minutes over the newest {len(all_runs)} runs of the window, --max-runs {a.max_runs})"
@@ -1111,6 +1268,7 @@ def main(argv: list[str] | None = None) -> int:
         mg = fetch_runs(since, event="merge_group", status=None, until=until)
         m["merge_group"] = merge_group(mg, (all_jobs if a.runner_minutes else None))
         text += "\n" + render_merge_group(m["merge_group"])
+    done()
     print(json.dumps(m, indent=2) if a.json else text)
     return 0
 
