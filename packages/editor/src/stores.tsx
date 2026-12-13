@@ -283,8 +283,11 @@ export interface ExportMenuView {
 export interface HandoffRequest {
   exclude: number[];
   notes: string;
-  /** "pr": branch and pull request (or a compare page); "zip": a download. */
-  kind: "pr" | "zip";
+  /**
+   * "pr": branch and pull request (or a compare page); "zip": a download; "push" ("I ship code" only, Terms › I ship
+   * code): the branch pushed with no pull request, the request one click away (#1067, #722).
+   */
+  kind: "pr" | "zip" | "push";
   commitPerStep?: boolean;
 }
 

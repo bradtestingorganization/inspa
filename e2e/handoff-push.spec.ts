@@ -110,3 +110,43 @@ test("Push puts the session's branch on the remote with no PR; a second Push add
     expect(await currentCard(page)).toMatchObject({ changedSinceHandoff: false, changesSinceHandoff: 0 });
   });
 });
+
+// #722 acceptance 3 (drafts lane): with "I ship code" on, the Send to dev sheet says Open pull request and has Push
+// beside it; Push puts the branch on the remote, opens no pull request and says "Branch pushed", the request one click
+// away. Without "I ship code" there is no Push and no git word on the sheet.
+test("the sheet's Push button (I ship code) pushes the branch and leaves the pull request one click away", async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.goto(inspaUrl);
+  await makeStep(page, "Louder header", 1);
+
+  await test.step("without I ship code: Send to dev, no Push", async () => {
+    await page.reload();
+    await page.getByTestId("editor-handoff").click();
+    const sheet = page.getByTestId("sheet-send");
+    await expect(sheet.getByTestId("handoff-send")).toHaveText("Send to dev", { timeout: 30_000 });
+    await expect(sheet.getByTestId("handoff-push")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+  });
+
+  await test.step("with I ship code: Open pull request and Push; Push says Branch pushed", async () => {
+    await page.evaluate(() => localStorage.setItem("inspa.editor.shipCode", "1"));
+    await page.reload();
+    await page.getByTestId("editor-handoff").click();
+    const sheet = page.getByTestId("sheet-send");
+    await expect(sheet.getByTestId("handoff-send")).toHaveText("Open pull request", { timeout: 30_000 });
+    const push = sheet.getByTestId("handoff-push");
+    await expect(push).toHaveText("Push");
+    if (process.env.INSPA_SHOTS) await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/722-push-sheet.png` });
+    await push.click();
+    const result = sheet.getByTestId("handoff-result");
+    await expect(result).toContainText("Branch pushed", { timeout: 60_000 });
+    if (process.env.INSPA_SHOTS) await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/722-push-done.png` });
+    // The branch the sheet names is on the remote at the session's tip, and the session has nothing left to send.
+    const card = await currentCard(page);
+    expect(card).toMatchObject({ status: "handed-off", changesSinceHandoff: 0 });
+    await expect(result).toContainText(card.branch!);
+    expect(git(bare, "rev-parse", `refs/heads/${card.branch!}`)).toBe(git(tmp, "rev-parse", card.branch!));
+    await expect(sheet.getByText(/pull request opened/i)).toHaveCount(0);
+  });
+});

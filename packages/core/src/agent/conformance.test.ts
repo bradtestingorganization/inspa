@@ -10,12 +10,12 @@ import { EventEmitter } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { PassThrough } from "node:stream";
-import { ClaudeAgent, type QueryFn, type SdkMessage, type SdkUserMessage } from "./claude.js";
+import { ClaudeAgent, type QueryFn, type SdkMessage, type SdkUserMessage } from "@inspa/agents";
 import { expect } from "vitest";
 import { describeAgentConformance, isScopedPrompt, type ConformanceFixture, type ConformanceHarness } from "./conformance.js";
-import { CursorAgent, type CursorChild, type CursorSpawner } from "./cursor.js";
+import { CursorAgent, type CursorChild, type CursorSpawner } from "@inspa/agents";
 import { FakeAgent } from "./fake.js";
-import { OpenAIAgent, type CodexEvent, type CodexInput, type CodexLike, type CodexThreadOptions } from "./openai.js";
+import { OpenAIAgent, type CodexEvent, type CodexInput, type CodexLike, type CodexThreadOptions } from "@inspa/agents";
 import { isInside } from "@inspa/agents";
 
 describeAgentConformance("fake", ({ script }) => ({
@@ -52,7 +52,11 @@ function claudeHarness({ cwd, script }: ConformanceFixture): ConformanceHarness 
     signal.addEventListener("abort", () => (aborted = true), { once: true });
     const askPermission = options.canUseTool as (tool: string, input: Record<string, unknown>) => Promise<{ behavior: string }>;
     // Like the SDK: the PreToolUse hooks run before every tool call, then the permission callback.
-    type Hook = (input: { hook_event_name: string; tool_name: string; tool_input: unknown }) => Promise<{ hookSpecificOutput?: { permissionDecision?: string } }>;
+    type Hook = (input: {
+      hook_event_name: string;
+      tool_name: string;
+      tool_input: unknown;
+    }) => Promise<{ hookSpecificOutput?: { permissionDecision?: string } }>;
     const hooks = ((options.hooks as { PreToolUse?: Array<{ hooks: Hook[] }> } | undefined)?.PreToolUse ?? []).flatMap((m) => m.hooks);
     const canUseTool = async (tool: string, input: Record<string, unknown>): Promise<{ behavior: string }> => {
       for (const hook of hooks) {
@@ -160,7 +164,8 @@ function openaiHarness({ script }: ConformanceFixture): ConformanceHarness {
             const root = options.workingDirectory;
             if (scoped && script.scopedLoops) {
               // Keeps running commands; the adapter's scoped step limit has to stop it.
-              for (let i = 0; i < 50; i++) yield { type: "item.started", item: { id: `loop${i}`, type: "command_execution", command: "rg padding src", status: "in_progress" } };
+              for (let i = 0; i < 50; i++)
+                yield { type: "item.started", item: { id: `loop${i}`, type: "command_execution", command: "rg padding src", status: "in_progress" } };
             }
             for (const [i, file] of script.writes.entries()) {
               const abs = resolve(root, file);
@@ -250,7 +255,12 @@ function cursorHarness({ script }: ConformanceFixture): ConformanceHarness {
       if (scoped && script.scopedLoops) {
         // Keeps reading; the adapter's scoped tool-call limit has to kill it.
         for (let i = 0; i < 50 && !closed; i++) {
-          line({ type: "tool_call", subtype: "started", call_id: `loop${i}`, tool_call: { readToolCall: { args: { path: resolve(workspace, "src/App.tsx") } } } });
+          line({
+            type: "tool_call",
+            subtype: "started",
+            call_id: `loop${i}`,
+            tool_call: { readToolCall: { args: { path: resolve(workspace, "src/App.tsx") } } },
+          });
         }
         return;
       }
