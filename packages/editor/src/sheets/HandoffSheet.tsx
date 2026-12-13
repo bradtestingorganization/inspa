@@ -2,15 +2,16 @@
  * Send to dev (master doc › E12 Surfaces, C09): the Medium sheet behind the people island's primary button. It shows
  * what would go: the session's changes (all ticked) with the files each touched, a summary for the engineer, the
  * picture before and after, the design check of the ticked changes, and the state of the pull request once one is
- * open. The primary action sends the ticked changes: a branch and pull request, or a zip for a draft. Git words
- * (branch, PR, commit) show only with "I ship code" (Decisions, 29 Nov), which also adds Push beside Open pull request:
- * the branch pushed with no pull request, the request one click away (#722, #1067). A change can also be filed as a
- * ticket.
+ * open, and (DX-15) what was explored when a change made an explore pick real: the takes, the pick, its criteria, reasons
+ * and metric, as the PR body says them. The primary action sends the ticked changes: a branch and pull request, or a zip
+ * for a draft. Git words (branch, PR, commit) show only with "I ship code" (Decisions, 29 Nov), which also adds Push beside
+ * Open pull request: the branch pushed with no pull request, the request one click away (#722, #1067). A change can also
+ * be filed as a ticket.
  */
 import { useEffect, useState } from "react";
 import { handoffScore } from "../runs/check.js";
 import { useCommands, useSession, useView } from "../stores.js";
-import type { HandoffCheck, HandoffInfo, HandoffResult } from "../stores.js";
+import type { HandoffCheck, HandoffExplored, HandoffInfo, HandoffResult } from "../stores.js";
 import { browserNotify, inBackground, prNote, type NotifyCommand } from "../surfaces/notify.js";
 import { Sheet } from "./Sheet.js";
 
@@ -211,6 +212,7 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
               {info.shots.after && <img src={info.shots.after} alt="After" style={{ maxWidth: "48%", borderRadius: "var(--r-3)" }} />}
             </div>
           )}
+          {check && check !== "loading" && check.explored?.length ? <Explored picks={check.explored} /> : null}
           {check && (
             <div className="ed-col" data-testid="handoff-check">
               <b>Design check</b>
@@ -260,6 +262,33 @@ function PrCard({ pr, ship }: { pr: NonNullable<HandoffInfo["pr"]>; ship: boolea
         <span className="ed-quiet">{pr.checks === "passing" ? "Checks passing" : pr.checks === "failing" ? "Checks failing" : "Checks running"}</span>
       ) : null}
       {pr.changesSince ? <span className="ed-quiet">{pr.changesSince} new changes since it was sent</span> : null}
+    </div>
+  );
+}
+
+/** DX-15: each explore pick the ticked changes make real, in the words the PR body's Explored section uses. */
+function Explored({ picks }: { picks: HandoffExplored[] }) {
+  return (
+    <div className="ed-col" data-testid="handoff-explored" role="group" aria-label="Explored">
+      <b>Explored</b>
+      {picks.map((p) => (
+        <div key={p.name} style={{ display: "flex", flexDirection: "column", gap: 2 }} data-testid="handoff-explored-pick">
+          {picks.length > 1 && <span>{p.name}</span>}
+          <span className="ed-quiet">
+            {p.takes.length === 1 ? "1 take" : `${p.takes.length} takes`} explored; {p.picked} was picked{p.by ? ` by ${p.by}` : ""} and made real.
+          </span>
+          {p.criteria.length > 0 && <span className="ed-quiet">Criteria: {p.criteria.join(", ")}</span>}
+          <span className="ed-quiet">
+            Picked {p.picked}: {p.why ?? "no reason given"}
+          </span>
+          {p.notPicked.map((n) => (
+            <span key={n.option} className="ed-quiet">
+              {n.option} not picked: {n.reasons.length ? n.reasons.join("; ") : "no reason given"}
+            </span>
+          ))}
+          {p.metric && <span className="ed-quiet">Metric: {p.metric}</span>}
+        </div>
+      ))}
     </div>
   );
 }

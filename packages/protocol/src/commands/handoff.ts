@@ -101,6 +101,21 @@ export const sessionHandoffCheckCommand = defineCommand({
       }),
       z.object({ error: z.string() }),
     ]),
+    /** DX-15: the explore picks the ticked steps make real (takes, pick, criteria, reasons, metric); absent when none. */
+    explored: z
+      .array(
+        z.object({
+          name: z.string(),
+          picked: z.string(),
+          takes: z.array(z.string()),
+          by: z.string().optional(),
+          criteria: z.array(z.string()),
+          why: z.string().optional(),
+          notPicked: z.array(z.object({ option: z.string(), reasons: z.array(z.string()) })),
+          metric: z.string().optional(),
+        }),
+      )
+      .optional(),
   }),
 });
 

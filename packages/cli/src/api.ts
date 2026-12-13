@@ -79,6 +79,8 @@
  *                                                    contrast?: [{ file, line, foreground, background, ratio, required, large, suggestion?, src? }] } | { error } }
  * `file` is repo-relative (as in the PR body); `src` (`file:line`, app-root-relative) is the
  * JSX element the finding sits in, in the working tree, for selecting it on the canvas.
+ * `explored` (DX-15, only when there is one): each explore pick the ticked steps make real, for the sheet:
+ *   [{ name, picked, takes, by?, criteria, why?, notPicked: [{ option, reasons }], metric? }]
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -103,6 +105,7 @@ import type {
   VariantPlan,
 } from "@inspa/core";
 import { frameworkDevServer } from "./devserver.js";
+import { sessionExplored } from "./explored-sheet.js";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 import { handoffIdProblem } from "./handoff-body.js";
@@ -1224,7 +1227,10 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       if (e instanceof core.HandoffError) throw new HttpError(400, e.message);
       throw e;
     }
-    if ("error" in check) return { check };
+    // DX-15 (#1602): the explore picks the ticked steps make real, as the PR body's Explored section says them.
+    const picks = await sessionExplored(session, raw.map(Number));
+    const explored = picks.length ? { explored: picks } : {};
+    if ("error" in check) return { check, ...explored };
     const top = await gitOut(opts.root, ["rev-parse", "--show-toplevel"]);
     const findings = await Promise.all(
       check.findings.map(async (f) => {
@@ -1238,7 +1244,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         return src ? { ...f, src } : f;
       }),
     );
-    return { check: { findings, ...(contrast.length ? { contrast } : {}) } };
+    return { check: { findings, ...(contrast.length ? { contrast } : {}) }, ...explored };
   }
 
   /**

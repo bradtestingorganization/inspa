@@ -14,6 +14,7 @@ export type {
   DecisionQuery,
   EditorCommands,
   HandoffCheck,
+  HandoffExplored,
   HandoffInfo,
   HandoffPr,
   HandoffRequest,

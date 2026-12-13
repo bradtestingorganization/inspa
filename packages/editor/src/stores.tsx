@@ -279,6 +279,20 @@ export interface HandoffInfo {
 export interface HandoffCheck {
   lines: string[];
   error?: string;
+  /** DX-15: the explore picks the ticked changes make real, in the words the hand-off carries. */
+  explored?: HandoffExplored[];
+}
+
+/** One explore pick a hand-off makes real (DX-15): its takes, the one picked, criteria, reasons and metric. */
+export interface HandoffExplored {
+  name: string;
+  picked: string;
+  takes: string[];
+  by?: string;
+  criteria: string[];
+  why?: string;
+  notPicked: Array<{ option: string; reasons: string[] }>;
+  metric?: string;
 }
 
 /** The Export ▾ menu as plain data (C07): one item per served target, then the Cloud line (when connected) and the note. */
