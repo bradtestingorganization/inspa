@@ -31,7 +31,7 @@ function Shell() {
           {dark ? "Light mode" : "Dark mode"}
         </button>
       </nav>
-      <main className="p-gutter">
+      <main className="bg-surface p-gutter">
         <Outlet />
       </main>
     </div>
