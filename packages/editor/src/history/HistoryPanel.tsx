@@ -11,7 +11,7 @@
  * - Esc walks back one level at a time: opened change -> clear viewing back to now -> close History.
  */
 import { flipTo, liquid, prefersReducedMotion, springs } from "@inspa/kit/motion";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Decision } from "@inspa/protocol";
 import type { ComposerCommands } from "../composer/Composer.js";
 import { compose } from "../composer/compose.js";
@@ -45,6 +45,8 @@ import {
   framesChanged,
   shotInText,
   shotPair,
+  absoluteTime,
+  relativeTime,
   skippedLabel,
   timeOf,
   withPendingRun,
@@ -111,6 +113,12 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
   const completed = useMemo(() => withSkipped(entriesOf(steps, cur, you?.name ?? null), skipped, you?.name ?? null), [steps, cur, you, skipped]);
   const all = useMemo(() => withPendingRun(completed, liveRuns, you?.id ?? "you"), [completed, liveRuns, you]);
   const shown = useMemo(() => filterEntries(all, filter, query), [all, filter, query]);
+  // The cards' "2 min ago" keeps up while History is open (V3-10 Turn card: relative, absolute on hover).
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, []);
 
   const [selId, setSelId] = useState<number | null>(() => entryAt(all, historyAt)?.id ?? all[0]?.id ?? null);
   const [opened, setOpened] = useState<number | null>(null);
@@ -619,10 +627,10 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
       ) : (
         <div
           className="ed-hist-tl"
-          // A role=list must own listitems (axe aria-required-children), so the
-          // empty state renders in a plain container, not an empty list.
-          role={shown.length > 0 ? "list" : undefined}
-          aria-label={shown.length > 0 ? "Timeline" : undefined}
+          // V3-10 Screen readers: the timeline is a listbox of turns, each an option. A listbox must own options (axe
+          // aria-required-children), so the empty state renders in a plain container, not an empty listbox.
+          role={shown.length > 0 ? "listbox" : undefined}
+          aria-label={shown.length > 0 ? "Turns" : undefined}
           ref={listRef}
           onKeyDown={onListKey}
           onPointerLeave={() => {
@@ -658,6 +666,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
                   selected={selected}
                   isNow={isNow}
                   isViewing={isViewingThis}
+                  now={now}
                   repo={repo}
                   restoring={restoring}
                   canRestore={canRestore}
@@ -686,12 +695,53 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
   );
 }
 
+/**
+ * A card action inside a turn. A turn is a listbox option (V3-10 Screen readers) and an option's content is
+ * presentational, so no focusable widget may sit inside it, not even one with tabindex -1 (axe nested-interactive,
+ * #1312). The action is drawn as a kit button and clicked with the pointer; the keyboard and screen readers reach the
+ * same actions the way V3-10's Keyboard rows say: ↑ ↓ previews a turn and the Viewing banner holds Restore to here and
+ * Back to now; ↵ opens the turn's change, where Tab reaches its buttons.
+ */
+function Act({
+  testId,
+  className = "ip-kit-btn ip-kit-btn--sm",
+  disabled = false,
+  expanded,
+  onAct,
+  children,
+}: {
+  testId: string;
+  className?: string;
+  disabled?: boolean;
+  expanded?: boolean;
+  onAct?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={className}
+      aria-hidden="true"
+      data-act=""
+      data-disabled={disabled || !onAct ? "" : undefined}
+      data-expanded={expanded === undefined ? undefined : String(expanded)}
+      data-testid={testId}
+      onClick={(ev) => {
+        ev.stopPropagation();
+        if (!disabled && onAct) onAct();
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
 function TurnCard({
   entry: e,
   index,
   selected,
   isNow,
   isViewing,
+  now,
   repo,
   restoring,
   canRestore,
@@ -707,6 +757,8 @@ function TurnCard({
   selected: boolean;
   isNow: boolean;
   isViewing: boolean;
+  /** The clock the relative times read against (ticks while History is open). */
+  now: number;
   repo: boolean;
   restoring: boolean;
   canRestore: boolean;
@@ -731,13 +783,20 @@ function TurnCard({
         )?.chip;
   const firstStep = e.steps[0];
   const label = e.prompt ?? said(e.line, repo);
+  const when = relativeTime(e.at, now);
+  const whoId = `ed-turn-who-${String(e.id).replace(/[^\w-]/g, "_")}`;
+  // AU-11: the prompt shows once per card. A change whose name only repeats it shows its pictures and file, not the words again.
+  const same = (t: string) => t.trim().toLowerCase() === label.trim().toLowerCase();
 
   return (
     <div
-      role="listitem"
+      // V3-10 Screen readers: each turn is an option, its prompt as name, who and when as description.
+      role="option"
+      aria-selected={selected}
       data-selected={selected ? "true" : undefined}
       aria-current={isViewing ? "step" : undefined}
-      aria-label={`${label}, ${e.who}${e.at ? `, ${timeOf(e.at)}` : ""}`}
+      aria-label={label}
+      aria-describedby={whoId}
       tabIndex={selected ? 0 : -1}
       data-testid="history-entry"
       data-entry={e.id}
@@ -750,16 +809,26 @@ function TurnCard({
       onClick={onSelect}
       onPointerEnter={onHover}
     >
-      <div className="ed-turn-who">
+      {/* The option's description: who and when ("You · 2 min ago"), and whether it is now or being viewed. */}
+      <span className="ed-sr" id={whoId}>
+        {[e.who, when, isNow ? "now" : isViewing ? "viewing" : ""].filter(Boolean).join(" · ")}
+      </span>
+      <div className="ed-turn-who" aria-hidden="true">
         {e.pending ? (
           <span className="ed-turn-dot" aria-hidden="true" />
         ) : (
-          <span className="v-av" style={{ background: colorOfName(person) }} aria-hidden="true">
+          // The person's colour from the kit's set (light and dark keyed), initials on the tinted disc.
+          <span className="v-av" data-person={colorOfName(person)} data-testid="history-avatar" aria-hidden="true">
             {initials(person)}
           </span>
         )}
         <b>{e.who}</b>
-        {e.at !== undefined && <span className="tm">{timeOf(e.at)}</span>}
+        {e.at !== undefined && when && (
+          <time className="tm" dateTime={new Date(e.at).toISOString()} title={absoluteTime(e.at)} data-testid="history-when">
+            <span aria-hidden="true">· </span>
+            {when}
+          </time>
+        )}
         {isNow && (
           <span className="ed-turn-badge" data-testid="history-here">
             now
@@ -797,24 +866,16 @@ function TurnCard({
             <div key={s.n} className="ed-turn-ch" data-testid="history-change">
               <Shots n={s.n} small />
               <div className="ed-turn-ch-info">
-                <span className="n">{said(s.label, repo)}</span>
+                {!same(said(s.label, repo)) && <span className="n">{said(s.label, repo)}</span>}
                 {repo && stepFile(s) && (
                   <span className="f" data-testid="history-file">
                     {stepFile(s)}
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                className="ip-kit-btn ip-kit-btn--sm"
-                data-testid="history-open-change"
-                onClick={(ev) => {
-                  ev.stopPropagation();
-                  onOpenChange(s.n);
-                }}
-              >
+              <Act testId="history-open-change" onAct={() => onOpenChange(s.n)}>
                 Open
-              </button>
+              </Act>
             </div>
           ))}
         </div>
@@ -826,18 +887,9 @@ function TurnCard({
 
       {canRestore && (
         <div className="ed-turn-acts">
-          <button
-            type="button"
-            className="ip-kit-btn ip-kit-btn--sm"
-            disabled={restoring}
-            data-testid="history-revert-turn"
-            onClick={(ev) => {
-              ev.stopPropagation();
-              onRestore();
-            }}
-          >
+          <Act testId="history-revert-turn" disabled={restoring} onAct={onRestore}>
             {restoring ? "Restoring…" : "Restore to here"}
-          </button>
+          </Act>
         </div>
       )}
     </div>
@@ -869,9 +921,9 @@ function SkippedRow({ entry: e, run: k, repo, onRan }: { entry: HistoryEntry; ru
     <div className="ed-turn-skipped" data-testid="history-skipped">
       <span className="e-flag">Behaviour change · skipped</span>
       <span>{said(k.rerun.prompt || k.title, repo)}</span>
-      <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!runNow || busy} onClick={runNow} data-testid="history-run-now">
+      <Act testId="history-run-now" disabled={busy} onAct={runNow}>
         {busy ? "Running…" : "Run it now"}
-      </button>
+      </Act>
     </div>
   );
 }
@@ -916,18 +968,9 @@ function PickLine({ decision: d }: { decision: Decision }) {
   return (
     <div className="ed-turn-pick" data-testid="history-pick">
       Picked <b>{name}</b>
-      <button
-        type="button"
-        className="ed-turn-why-toggle"
-        aria-expanded={open}
-        data-testid="history-why-toggle"
-        onClick={(ev) => {
-          ev.stopPropagation();
-          setOpen((o) => !o);
-        }}
-      >
+      <Act testId="history-why-toggle" className="ed-turn-why-toggle" expanded={open} onAct={() => setOpen((o) => !o)}>
         Why
-      </button>
+      </Act>
       {open && (
         <dl className="ed-turn-why" data-testid="history-why">
           {whyRows(d).map((r) => (

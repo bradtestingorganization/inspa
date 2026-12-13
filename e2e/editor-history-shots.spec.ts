@@ -139,7 +139,7 @@ test("a 170-turn History asks for the shots list once per open, and again only a
   // A new step: the next open asks again, once.
   await edit(page, HISTORY_TURNS);
   // The editor has read the new step (its key for the list changes with it) before History opens.
-  await expect(page.getByTestId("editor-steps")).toHaveAttribute("aria-label", new RegExp(`\\b${HISTORY_TURNS + 1} steps`), { timeout: 15_000 });
+  await expect(page.getByTestId("editor-steps")).toHaveAttribute("aria-label", new RegExp(`\\b${HISTORY_TURNS + 1} turns`), { timeout: 15_000 });
   lists.n = 0;
   await openHistory(page, HISTORY_TURNS + 1, HISTORY_TURNS);
   await listsSettled(page, lists);
