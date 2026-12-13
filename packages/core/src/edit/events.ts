@@ -4,7 +4,7 @@
  * Every event is plain JSON-serialisable data.
  */
 import type { AgentErrorKind, OpenPlanItem } from "@inspa/agents";
-import type { AgentEvent, AgentUsage, EditContext } from "../agent/types.js";
+import type { AgentEvent, AgentUsage, EditContext } from "@inspa/agents";
 import type { FileDiff } from "./diff.js";
 import type { Finding } from "../guardrails/offSystem.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";

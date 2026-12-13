@@ -1,0 +1,1 @@
+{"schemaVersion":1,"task":"t09-typecheck-regression","agent":"fake","landed":true,"files":["src/App.tsx"],"checkPass":"marked","onSystem":1,"critics":0.9,"typecheck":false,"costUsd":0.02,"tokens":1000,"ms":5000,"error":null}

@@ -16,7 +16,11 @@ export function useLiquid(ref: RefObject<HTMLElement | null>, closing: boolean, 
     const el = ref.current;
     if (!el) return;
     if (closing) {
-      if (entered.current) void liquid.exit(el, { remove: false });
+      if (!entered.current) return;
+      // A width morph (liquid.morph, MO-HI-5) leaves transform-origin at 0 0, its FLIP origin; the exit scales toward
+      // the surface's own origin again (the Viewing banner's top centre), never toward its top-left corner.
+      if (origin) el.style.transformOrigin = origin;
+      void liquid.exit(el, { remove: false });
       return;
     }
     entered.current = true;
