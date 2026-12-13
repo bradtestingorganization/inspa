@@ -279,7 +279,15 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     // tokens (#1932, PF-Explore › P0-7); no new project, no second server.
     if (kind === "blank" && openProject && canAddDraft()) {
       onClose();
-      addDraftBeside();
+      if (addDraftBeside()) {
+        // The canvas has the keys next (⌘Z takes the draft back), not the control focus returns to as Home closes.
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const a = document.activeElement;
+            if (a instanceof HTMLElement && a.closest(".ed-isl")) a.blur();
+          }),
+        );
+      }
       return;
     }
     // A blank start with no project open, or a prompt, makes a NEW project: the launcher's New project asks where to save it.
