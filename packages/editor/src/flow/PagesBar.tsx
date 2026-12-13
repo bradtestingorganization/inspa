@@ -25,7 +25,7 @@ export function PagesBar() {
           }}
         >
           <label>
-            <code>{example}</code> needs an example
+            <code title={example}>{example}</code> needs an example
             <input className="ip-kit-input" value={path} placeholder={example.replace(/:\w+|\*/g, "1")} onChange={(e) => setPath(e.target.value)} />
           </label>
         </form>
