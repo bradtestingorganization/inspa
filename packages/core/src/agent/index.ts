@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
-import { ClaudeAgent } from "./claude.js";
-import { CursorAgent } from "./cursor.js";
+import { ClaudeAgent } from "@inspa/agents";
+import { CursorAgent } from "@inspa/agents";
 import { FAKE_LOCATE_MODES, FakeAgent, type FakeLocate } from "./fake.js";
-import { OpenAIAgent } from "./openai.js";
+import { OpenAIAgent } from "@inspa/agents";
 import type { AgentAdapter } from "./types.js";
 import { agentDataDir, findAgentExecutable, nodeFindAgentDeps, type AgentBinary, type AgentProviderConfig, type ProviderConfigError } from "@inspa/agents";
 import { DEFAULT_MODEL, resolveAgentSettings, type ModelRole } from "../settings.js";

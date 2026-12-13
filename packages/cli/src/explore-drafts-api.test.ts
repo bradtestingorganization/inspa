@@ -9,11 +9,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ExploreDraftError, exploreRef, getAgent, parentSeedOf, parentSeedReference } from "@inspa/core";
+import { ExploreDraftError, exploreRef, getAgent, parentSeedOf, parentSeedReference, pickSummaryForHandoff, type Screenshotter } from "@inspa/core";
 import { findCommand } from "@inspa/protocol";
 import { createEditRoutes } from "./edit-routes.js";
 import { createDecisionsApi } from "./decisions-api.js";
-import { createExploreDraftsApi, exploreFailure, hasGitWords, parseExploreDraftRequest, parseMakeRealRequest } from "./explore-drafts-api.js";
+import { createExploreDraftsApi, exploreFailure, hasGitWords, parseExploreDraftRequest, parseMakeRealRequest, shootPickTakes } from "./explore-drafts-api.js";
 import { rewriteRelativeImports, takeRootSrc, withDefaultExport } from "./explore-prompt.js";
 import { createSketchDraftsApi } from "./sketch-drafts-api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
@@ -955,5 +955,107 @@ describe("plain words (SY-3)", () => {
     expect(parseMakeRealRequest({ to: "route", take: "B" })).toEqual({ to: "route", take: "B" });
     expect(() => parseMakeRealRequest({ to: "elsewhere" })).toThrow();
     expect(() => parseMakeRealRequest({ to: "route", take: "b" })).toThrow();
+  });
+});
+
+describe("Make it real shoots the pick's takes for the hand-off (DX-15, #1602)", () => {
+  /** A stand-in PNG per page shot, built at run time: the signature plus the page it was asked for. */
+  const fakePng = (url: string) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(url)]);
+
+  async function serve(screenshot: Screenshotter): Promise<{ url: string; close: () => Promise<void> }> {
+    const api = createEditRoutes({ root: dir, session, agent: () => getAgent("fake"), shots: { url: "http://app.test/", screenshot } }, [
+      createSketchDraftsApi,
+      createExploreDraftsApi,
+    ]);
+    const srv = createServer((req, res) => {
+      const p = new URL(req.url ?? "/", "http://x").pathname;
+      if (session.handle(req, res)) return;
+      if (!api(req, res, p)) res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+    return { url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, close: () => new Promise<void>((r) => srv.close(() => r())) };
+  }
+
+  const pickB = async (at: string) => {
+    const post = (p: string, b: unknown) =>
+      fetch(`${at}${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then(async (r) => ({
+        status: r.status,
+        body: (await r.json()) as Record<string, unknown>,
+      }));
+    expect((await post("/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 3, name: "plans" })).status).toBe(200);
+    const picked = await post("/api/explore-drafts/plans-b/pick", {
+      losers: ["plans-a", "plans-c"],
+      why: "clearest plan cards",
+      criteria: ["scannable"],
+      reasons: { "plans-a": ["too busy"], "plans-c": ["button too far down"] },
+    });
+    expect(picked.status).toBe(200);
+    return post;
+  };
+
+  it("keeps a picture of every take on the explore ref, so the hand-off's Explored section shows all three", async () => {
+    const asked: string[] = [];
+    const shoot: Screenshotter = async (reqs) => {
+      for (const r of reqs) {
+        asked.push(r.url);
+        await writeFile(r.pageFile, fakePng(r.url));
+      }
+      return reqs.map((r) => r.pageFile);
+    };
+    const app = await serve(shoot);
+    try {
+      const post = await pickB(app.url);
+      const made = await post("/api/explore-drafts/plans-b/make-real", {});
+      expect(made.status).toBe(200);
+      // One shot per take, each on its own component page of the app, at desktop width.
+      expect(asked).toHaveLength(3);
+      for (const u of asked) expect(u).toMatch(/^http:\/\/app\.test\/__inspa\/component\?/);
+      const s = session.current()!;
+      // The losers keep theirs on the ref; the winner's is in the change before Make it real cleared it.
+      for (const [id, l] of [
+        ["plans-a", "A"],
+        ["plans-c", "C"],
+      ])
+        expect(execFileSync("git", ["cat-file", "-e", `${exploreRef(s.id)}:${id}/shots/${l}.png`], { cwd: dir }).length).toBe(0);
+      const shotsDir = path.join(dir, ".inspa", "explored");
+      const summary = await pickSummaryForHandoff(dir, s.id, [s.checkpoints[s.cur]!.at], { shotsDir });
+      expect(summary.shots.map((x) => x.option).sort()).toEqual(["A", "B", "C"]);
+      const section = summary.section((name, alt) => `![${alt}](https://example.test/${name})`).join("\n");
+      expect(section.match(/!\[take [ABC]\]/g)).toHaveLength(3);
+      expect(section).toContain("**B (picked)**");
+      expect(section).not.toContain("couldn't be attached");
+      // A thumbnail never becomes part of the page or the draft's files.
+      expect(git(dir, "status", "--porcelain", "--untracked-files=all")).not.toMatch(/\.png/);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("still makes it real when the pictures can't be taken, and the section says so in one sentence", async () => {
+    const app = await serve(async () => {
+      throw new Error("no screenshot browser");
+    });
+    try {
+      const post = await pickB(app.url);
+      expect((await post("/api/explore-drafts/plans-b/make-real", {})).status).toBe(200);
+      const s = session.current()!;
+      const summary = await pickSummaryForHandoff(dir, s.id, [s.checkpoints[s.cur]!.at], { shotsDir: path.join(dir, ".inspa", "explored") });
+      expect(summary.trails).toHaveLength(1);
+      expect(summary.shots).toEqual([]);
+      expect(summary.section(() => "x")).toContain("_Pictures of the takes couldn't be attached to this hand-off._");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("shoots nothing for an explore draft that wasn't picked", async () => {
+    let shots = 0;
+    expect(
+      await shootPickTakes(dir, session.current()?.id ?? "none", "plans-b", "http://app.test", async (r) => {
+        shots += r.length;
+        return [];
+      }),
+    ).toEqual([]);
+    expect(shots).toBe(0);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildClaudePrompt, ClaudeAgent, type SdkMessage } from "./agent/claude.js";
+import { buildClaudePrompt, ClaudeAgent, type SdkMessage } from "@inspa/agents";
 import { FakeAgent, fakePlanFor } from "./agent/fake.js";
 import type { AgentAdapter, EditContext, EditTask } from "./agent/types.js";
 import { buildPlanPrompt, fallbackPlan, normalizeDirections, outsideScope, parsePlan, PlanParseError, planVariants, scopeFiles } from "./plan.js";

@@ -18,7 +18,7 @@ Label it `drain` to stop new claims: open PRs still land.
                                                       # r-th tries each priority's items r, r+k, r+2k, ... first,
                                                       # then its rest (P1 before P2 always); a lost race moves on
   python3 tools/board.py comment 12 "took items 1-2"
-  python3 tools/board.py pr-open 12 --title "..." --body "..." --part  # runs CI's format check first (#1135)
+  python3 tools/board.py pr-open 12 --title "..." --body "..." --part  # runs CI's format, lint, build, then pushes (#1135, #1802)
   python3 tools/board.py pr-list --lane engine
   python3 tools/board.py pr-wait 40                   # waits for every check run on the PR's head: GREEN, RED or PENDING
   python3 tools/board.py pr-approve 40                # optional: label qa-approved, then merge when green
@@ -818,20 +818,69 @@ def format_preflight() -> str | None:
             "pr-open again (--skip-format-check opens it anyway).")
 
 
+# #1802: the fast gate pr-open runs before it pushes, in ci.yml check's order: the format check (format_preflight),
+# then these, each the exact `run:` line of a check step (tools/test_board.py fails if ci.yml drops or reorders one).
+# 33 of 36 sampled red check runs (12 Dec) failed on format, lint or build: each cost a push and a whole queue wait.
+FAST_GATE = (("lint", ["npm", "run", "lint"], 600), ("build", ["npm", "run", "build"], 1200))
+
+
+def local_gate(format_check: bool = True) -> str | None:
+    """#1802: CI's fast steps on this worktree before pr-open pushes: format (format_preflight), lint, build, stopping
+    at the first red. Returns the refusal (the failing step and its output's tail) or None when green. Fail-open like
+    #1135 when it can't run here (no node_modules, no npm, a timeout): a warning, not a verdict. Lint and build see the
+    working tree, so a red with uncommitted tracked changes says they may be the cause."""
+    refusal = format_preflight() if format_check else None
+    if refusal:
+        return refusal
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    if not top or not pathlib.Path(top, "node_modules").is_dir():
+        print("pr-open: lint and build skipped (no node_modules; run `npm ci` to check before CI does)", file=sys.stderr)
+        return None
+    for name, cmd, timeout in FAST_GATE:
+        print(f"pr-open: {' '.join(cmd)} (CI's check runs it too)...", file=sys.stderr)
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, cwd=top, timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"pr-open: {name} skipped ({e})", file=sys.stderr)
+            continue
+        if r.returncode == 0:
+            continue
+        tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-60:])
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True,
+                               text=True, cwd=top).stdout.strip()
+        note = ("\nNote: the worktree has uncommitted changes, which lint and build saw but CI won't; commit or "
+                "drop them and run pr-open again.\n" if dirty else "")
+        return (f"pr-open: `{' '.join(cmd)}` failed (exit {r.returncode}), so CI's `check` would go red. Nothing "
+                f"was pushed and no PR opened.\n\n{tail}\n{note}\nFix it, commit, then pr-open again "
+                "(--skip-local-gate \"<reason>\" pushes and opens anyway, with the reason on the PR).")
+    return None
+
+
 def cmd_pr_open(a):
     branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True).stdout.strip()
     if branch in ("", "HEAD", "main"):
         sys.exit("pr-open: check out your agent/<n>-<slug> branch first and push it")
-    if not getattr(a, "skip_format_check", False):
-        refusal = format_preflight()
+    skip = (getattr(a, "skip_local_gate", None) or "").strip()
+    if getattr(a, "skip_local_gate", None) is not None and not skip:
+        sys.exit("pr-open: --skip-local-gate needs a reason; it is written on the PR")
+    if not skip:
+        refusal = local_gate(format_check=not getattr(a, "skip_format_check", False))
         if refusal:
             sys.exit(refusal)
+    # #1802: pr-open pushes the branch itself, after the gate, so a red branch never reaches a PR (ci.yml runs only on
+    # pull_request and merge_group). Running pr-open again on an open PR pushes through the gate the same way.
+    push = subprocess.run(["git", "push", "-u", "origin", "HEAD"], capture_output=True, text=True)
+    if push.returncode != 0:
+        sys.exit(f"pr-open: git push failed (exit {push.returncode}):\n{(push.stdout + push.stderr).strip()}")
     t = gh("GET", R(f"issues/{a.number}"))
     closes = "" if a.part else f"\n\nCloses #{a.number}"
-    body = f"Ticket #{a.number}{' (one slice)' if a.part else ''}\n\n{a.body}{closes}\n\nAgent: `{agent_id()}`\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+    skipped = f"\n\n**Local gate skipped** (`pr-open --skip-local-gate`): {skip}" if skip else ""
+    body = f"Ticket #{a.number}{' (one slice)' if a.part else ''}\n\n{a.body}{skipped}{closes}\n\nAgent: `{agent_id()}`\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
     owner = repo().split("/")[0]
     existing = gh("GET", R(f"pulls?state=open&head={owner}:{branch}"))
     pr = existing[0] if existing else gh("POST", R("pulls"), {"title": a.title, "head": branch, "base": "main", "body": body})
+    if skip and existing:  # #1802: the body is already written; the skip goes on the PR as a comment instead
+        comment(pr["number"], f"**Local gate skipped** (`pr-open --skip-local-gate`) for this push: {skip}")
     keep = [l for l in labels_of(t) if l.startswith("lane:") or l in PRIO or l in ("bug", "docs")]
     if keep:
         gh("POST", R(f"issues/{pr['number']}/labels"), {"labels": keep})
@@ -2590,7 +2639,17 @@ def cmd_held(a):
 
 
 def job_log(job_id: int) -> str:
-    return subprocess.run(["gh", "api", R(f"actions/jobs/{job_id}/logs")], capture_output=True, text=True).stdout
+    """One job's log text; "" when it can't be read, with gh's reason on stderr. A newer gh (the Actions runner's)
+    refuses a response with terminal escape sequences, which every colored job log has, unless it is passed
+    --allow-escape-sequences; an older gh doesn't know that flag. So ask again with it only when gh asks for it: before
+    this, every log read in a workflow came back empty and the red-test ledger found no red test (#1527)."""
+    args = ["gh", "api", R(f"actions/jobs/{job_id}/logs")]
+    r = subprocess.run(args, capture_output=True, text=True)
+    if r.returncode != 0 and "--allow-escape-sequences" in r.stderr:
+        r = subprocess.run(args + ["--allow-escape-sequences"], capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"board: job {job_id} log unread: {r.stderr.strip()[:300]}", file=sys.stderr)
+    return r.stdout
 
 
 def failed_logs(sha: str, lines: int) -> str:
@@ -2662,7 +2721,7 @@ def main():
     s = sub.add_parser("comment"); s.add_argument("number", type=int); s.add_argument("text"); s.set_defaults(f=cmd_comment)
     s = sub.add_parser("move"); s.add_argument("number", type=int); s.add_argument("status", choices=["todo", "in-progress", "in-review"]); s.add_argument("--note"); s.set_defaults(f=cmd_move)
     s = sub.add_parser("create"); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--lane", choices=LANES, required=True); s.add_argument("--priority", choices=list(PRIO), default="P2"); s.add_argument("--label", action="append"); s.set_defaults(f=cmd_create)
-    s = sub.add_parser("pr-open"); s.add_argument("number", type=int); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--part", action="store_true"); s.add_argument("--skip-format-check", action="store_true", help="open it even when CI's format check would fail (#1135)"); s.set_defaults(f=cmd_pr_open)
+    s = sub.add_parser("pr-open"); s.add_argument("number", type=int); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--part", action="store_true"); s.add_argument("--skip-format-check", action="store_true", help="skip only the format check of the local gate (#1135); lint and build still run"); s.add_argument("--skip-local-gate", metavar="REASON", help="push and open even when the local gate (format, lint, build) would fail; REASON is written on the PR (#1802)"); s.set_defaults(f=cmd_pr_open)
     s = sub.add_parser("pr-list"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_pr_list)
     s = sub.add_parser("pr-wait"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.set_defaults(f=cmd_pr_wait)
     s = sub.add_parser("pr-approve"); s.add_argument("number", type=int); s.add_argument("--note"); s.set_defaults(f=cmd_pr_approve)
