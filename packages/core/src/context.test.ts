@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,9 @@ import {
   findEnclosingComponent,
   loadConfig,
   parseJsonTokens,
+  readTokenModel,
   renderPrompt,
+  setTokenValue,
   toEditContext,
   resolveInsideRoot,
 } from "./index.js";
@@ -143,6 +145,99 @@ describe("discoverTokens", () => {
     } finally {
       rmSync(tw, { recursive: true, force: true });
     }
+  });
+
+  describe("Tailwind v4 :root/.dark variables behind @theme (#1885)", () => {
+    // The shadcn shape: the value in :root with a .dark override, aliased from @theme inline.
+    const SHADCN = `@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-*: initial;
+  --color-brand: #3b5bdb;
+  --radius-sm: calc(var(--radius) - 4px);
+}
+
+:root {
+  --surface: var(--gray-0);
+  --gray-0: #ffffff;
+  --radius: 0.625rem;
+  --header-height: 56px;
+}
+
+.dark {
+  --surface: #1c1d21;
+}
+
+.card { --card-pad: var(--pad); --pad: 8px; }
+
+@theme inline {
+  --color-surface: var(--surface);
+  --color-card: var(--card-pad);
+}
+`;
+    let dir = "";
+    beforeEach(() => {
+      dir = mkdtempSync(path.join(tmpdir(), "inspa-tw-inline-"));
+      mkdirSync(path.join(dir, "src"));
+      writeFileSync(path.join(dir, "src/app.css"), SHADCN);
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    it("reads the variables an @theme token reaches, with their dark values, in source order", () => {
+      const set = discoverTokens(dir);
+      expect(set.files).toEqual(["src/app.css"]);
+      expect(set.tokens).toEqual([
+        { name: "--color-brand", value: "#3b5bdb", file: "src/app.css" },
+        { name: "--radius-sm", value: "calc(var(--radius) - 4px)", file: "src/app.css" },
+        { name: "--surface", value: "var(--gray-0)", themes: { dark: "#1c1d21" }, file: "src/app.css" },
+        { name: "--gray-0", value: "#ffffff", file: "src/app.css" },
+        { name: "--radius", value: "0.625rem", file: "src/app.css" },
+        { name: "--color-surface", value: "var(--surface)", file: "src/app.css" },
+        { name: "--color-card", value: "var(--card-pad)", file: "src/app.css" },
+      ]);
+    });
+
+    it("leaves out --color-*: initial, unreferenced :root variables and component-local ones", () => {
+      const names = discoverTokens(dir).tokens.map((t) => t.name);
+      for (const n of ["--header-height", "--card-pad", "--pad"]) expect(names).not.toContain(n);
+      expect(names.some((n) => n.includes("*"))).toBe(false);
+    });
+
+    it("keeps a Tailwind file with no variables behind @theme as it was", () => {
+      writeFileSync(
+        path.join(dir, "src/app.css"),
+        `@import "tailwindcss";\n.dark { --color-a: #000; }\n:root { --x: 1px; }\n@theme {\n  --color-a: #fff;\n  --color-b: var(--color-a);\n}\n`,
+      );
+      expect(discoverTokens(dir).tokens).toEqual([
+        { name: "--color-a", value: "#fff", themes: { dark: "#000" }, file: "src/app.css" },
+        { name: "--color-b", value: "var(--color-a)", file: "src/app.css" },
+      ]);
+    });
+
+    it("resolves the @theme inline alias per mode in the token model", () => {
+      const model = new Map(readTokenModel(dir).map((e) => [e.name, e]));
+      expect(model.get("--color-surface")).toMatchObject({
+        values: { base: "var(--surface)" },
+        aliases: { base: ["--surface", "--gray-0"], dark: ["--surface"] },
+        resolved: { base: "#ffffff", dark: "#1c1d21" },
+      });
+      // A literal no token on its chain overrides stays base-only.
+      expect(model.get("--color-brand")!.resolved).toEqual({ base: "#3b5bdb" });
+      expect(model.get("--surface")!.definitions.map((d) => [d.line, d.mode])).toEqual([
+        [11, "base"],
+        [18, "dark"],
+      ]);
+    });
+
+    it("edits --surface's dark value in .dark, and never edits --color-*: initial", async () => {
+      const r = await setTokenValue(dir, { name: "--surface", value: "#101114", mode: "dark" });
+      expect(r.tokensFile).toBe("src/app.css");
+      const after = readFileSync(path.join(dir, "src/app.css"), "utf8");
+      expect(after).toBe(SHADCN.replace("--surface: #1c1d21;", "--surface: #101114;"));
+      await expect(setTokenValue(dir, { name: "--color-*", value: "#000" })).rejects.toThrow();
+      expect(readFileSync(path.join(dir, "src/app.css"), "utf8")).toBe(after);
+    });
   });
 
   describe("Next.js globals.css (#1217)", () => {

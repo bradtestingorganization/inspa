@@ -18,7 +18,7 @@ export { describeMentions } from "@inspa/agents";
 import { resolveSource } from "./source-resolve.js";
 import { FileCache, fileStamp } from "./file-cache.js";
 import { isTailwindV4Css, parseTailwindTheme, stripTailwindTheme } from "./tailwind-tokens.js";
-import { parseCssTokenPlaces, resolveTokenPlaces, type ThemedToken, type TokenPlaces } from "./token-themes.js";
+import { parseCssTokenPlaces, resolveTokenPlaces, scanCssTokenDeclarations, type ThemedToken, type TokenPlaces } from "./token-themes.js";
 
 /** Optional `inspa.config.json` at the project root. */
 export interface InspaConfig {
@@ -584,7 +584,7 @@ function parseTokenFile(abs: string, rel: string, tailwind = false, nextGlobals 
     const modes = new Map(parseCssTokenPlaces(text).map((p) => [p.name, p.themes]));
     const theme = parseTailwindTheme(text).map((t) => ({ name: t.name, base: t.value, themes: { ...(modes.get(t.name) ?? {}) }, fallback: t.value }));
     // A Next.js globals.css that is also a Tailwind v4 stylesheet is read both ways (#1217).
-    return nextGlobals ? [...parseGlobalsCss(text), ...theme] : theme;
+    return nextGlobals ? [...parseGlobalsCss(text), ...theme] : withThemeVariables(text, theme);
   }
   if (nextGlobals) return parseGlobalsCss(text);
   if (!abs.endsWith(".json")) return parseCssTokenPlaces(text);
@@ -593,6 +593,39 @@ function parseTokenFile(abs: string, rel: string, tailwind = false, nextGlobals 
   } catch (err) {
     throw new Error(`Invalid token file ${rel}: ${(err as Error).message}`, { cause: err });
   }
+}
+
+/**
+ * A Tailwind v4 stylesheet's `@theme` tokens plus the variables behind them (#1885). The shadcn shape keeps the
+ * value in `:root` with a `.dark` override and aliases it from `@theme inline { --color-surface: var(--surface) }`,
+ * so `--surface` is read too, with its base and theme values, or the alias can't resolve per mode. Only variables
+ * an `@theme` token reaches through `var()` (directly, inside `calc()`, or through another such variable) and that
+ * sit in a base or theme block count: the stylesheet's other custom properties stay component-local, not tokens.
+ * With any added, the tokens come back in source order (each by its first declaration in a known place).
+ */
+function withThemeVariables(css: string, theme: TokenPlaces[]): TokenPlaces[] {
+  const own = new Set(theme.map((t) => t.name));
+  const vars = new Map(
+    parseCssTokenPlaces(stripTailwindTheme(css))
+      .filter((p) => !own.has(p.name) && (p.base !== undefined || Object.keys(p.themes).length > 0))
+      .map((p) => [p.name, p]),
+  );
+  const refs = (p: TokenPlaces) =>
+    [p.base, ...Object.values(p.themes)].flatMap((v) => [...(v ?? "").matchAll(/var\(\s*(--[A-Za-z0-9_-]+)/g)].map((m) => m[1]!));
+  const added = new Set<string>();
+  const queue = theme.flatMap(refs);
+  for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+    const p = vars.get(name);
+    if (!p || added.has(name)) continue;
+    added.add(name);
+    queue.push(...refs(p));
+  }
+  if (added.size === 0) return theme;
+  const line = new Map<string, number>();
+  for (const d of scanCssTokenDeclarations(css).declarations) if (d.modes.length && !line.has(d.name)) line.set(d.name, d.line);
+  const at = (p: TokenPlaces) => line.get(p.name) ?? Number.MAX_SAFE_INTEGER;
+  // Array.prototype.sort is stable, so @theme tokens with no known line keep their order.
+  return [...theme, ...[...vars.values()].filter((p) => added.has(p.name))].sort((a, b) => at(a) - at(b));
 }
 
 /** One parse cache per project root (#961): a token file is re-read only when its mtime or size changed. */

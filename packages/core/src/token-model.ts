@@ -56,7 +56,10 @@ export interface TokenModelEntry {
    * with `--color-accent: var(--blue-500)` gives `["--color-accent", "--blue-500"]`. Empty: a literal.
    */
   aliases: Record<string, string[]>;
-  /** Per mode, the value at the end of the alias chain (the value as written when it isn't an alias). */
+  /**
+   * Per mode, the value at the end of the alias chain (the value as written when it isn't an alias). Its modes are
+   * `base`, those in `values` and those a token on the chain sets (#1885), as are `aliases`'; a mode left out is base's.
+   */
   resolved: Record<string, string>;
   /** Every declaration of the token in the tokens files, in file order. */
   definitions: TokenDefinition[];
@@ -133,23 +136,31 @@ export function readTokenModel(root: string, opts: { usages?: boolean } = {}): T
     const v = valuesOf.get(name);
     return v ? (v[mode] ?? v[BASE_MODE]) : undefined;
   };
+  const follow = (name: string, mode: string) => {
+    const chain: string[] = [];
+    let v = valueIn(name, mode)!;
+    const seen = new Set([name]);
+    for (let target = tokenAliasTarget(v); target && chain.length < MAX_CHAIN; target = tokenAliasTarget(v)) {
+      chain.push(target);
+      const next = valueIn(target, mode);
+      if (next === undefined || seen.has(target)) break;
+      seen.add(target);
+      v = next;
+    }
+    return { chain, value: v };
+  };
+  const modeIds = [...new Set(set.tokens.flatMap((t) => Object.keys(t.themes ?? {})))];
   const entries: TokenModelEntry[] = set.tokens.map((t) => {
     const values = valuesOf.get(t.name)!;
     const aliases: Record<string, string[]> = {};
     const resolved: Record<string, string> = {};
-    for (const mode of Object.keys(values)) {
-      const chain: string[] = [];
-      let v = values[mode]!;
-      const seen = new Set([t.name]);
-      for (let target = tokenAliasTarget(v); target && chain.length < MAX_CHAIN; target = tokenAliasTarget(v)) {
-        chain.push(target);
-        const next = valueIn(target, mode);
-        if (next === undefined || seen.has(target)) break;
-        seen.add(target);
-        v = next;
-      }
+    // #1885: a mode the token doesn't set itself still resolves differently when a token on its chain sets it
+    // (`@theme inline { --color-surface: var(--surface) }` with `.dark { --surface }`), so it gets that mode too.
+    for (const mode of [BASE_MODE, ...modeIds]) {
+      const { chain, value } = follow(t.name, mode);
+      if (mode !== BASE_MODE && !(mode in values) && !chain.some((n) => valuesOf.get(n)?.[mode] !== undefined)) continue;
       aliases[mode] = chain;
-      resolved[mode] = v;
+      resolved[mode] = value;
     }
     return { name: t.name, format: formats.get(t.file) ?? formatOf(t.file, ""), file: t.file, values, aliases, resolved, definitions: defs.get(t.name) ?? [] };
   });
