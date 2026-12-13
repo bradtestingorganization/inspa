@@ -25,7 +25,7 @@ import type {
   EditImage,
   EditResult,
   EditTask,
-} from "../agent/types.js";
+} from "@inspa/agents";
 import type { CheckFinding, CheckResult, StepCheck } from "@inspa/protocol";
 import { checkLine, checkStep, retryNote, stepCheck, type CheckPassOptions, type CheckStepInput } from "./check-pass.js";
 import { writeAsset } from "../assets.js";
