@@ -8,11 +8,11 @@
  *   does not fit.
  * - `GET /api/runs/questions`: the questions runs wait on now, for a tab that opened after they were asked.
  *
- * Kept apart from `./runs.ts` because the question's shape lives in `../run-events.ts`, which imports `./runs.ts`.
+ * Kept apart from `./runs.ts` because the question's shape lives in `../run.ts`, which imports `./runs.ts`.
  */
 
 import { z } from "zod";
-import { RunQuestionSchema } from "../run-events.js";
+import { RunQuestionSchema } from "../run.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { RunIdSchema } from "./runs.js";
 

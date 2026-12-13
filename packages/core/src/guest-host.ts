@@ -88,7 +88,7 @@ interface Held {
   envelope: GuestCommandEnvelope;
   plan: Planned[];
   budget?: RunRecord["budget"];
-  marks?: RunRecord["marks"];
+  marks?: DrawnMark[];
 }
 
 /** A mark as protocol `DrawnMarkSchema` parses it (`n` optional). */
