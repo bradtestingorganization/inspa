@@ -20,6 +20,7 @@ import {
 import {
   dropExploreRefs,
   exploreCell,
+  isTokenAsk,
   exploreTargets,
   gitChanged,
   gitState,
@@ -88,6 +89,33 @@ const good = () => ({
   changedFiles: [TARGETS.file],
   gitFiles: [TARGETS.file],
   refsLeft: [],
+});
+
+describe("isTokenAsk", () => {
+  it("is the server asking for the selection's token, which the editor answers by sending again", () => {
+    expect(
+      isTokenAsk({
+        status: 409,
+        body: {
+          ok: false,
+          reason: "stale-source",
+          why: "no-token",
+          at: "src/A.tsx:1:1",
+        },
+      }),
+    ).toBe(true);
+    expect(
+      isTokenAsk({ status: 409, body: { reason: "stale-source", why: "rev" } }),
+    ).toBe(false);
+    expect(
+      isTokenAsk({
+        status: 500,
+        body: { reason: "stale-source", why: "no-token" },
+      }),
+    ).toBe(false);
+    expect(isTokenAsk({ status: 409, body: null })).toBe(false);
+    expect(isTokenAsk(undefined)).toBe(false);
+  });
 });
 
 describe("exploreTargets", () => {
