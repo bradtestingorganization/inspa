@@ -101,7 +101,10 @@ function reactRouterConfig(root: string): string | null {
   for (const ext of ["ts", "tsx", "js", "jsx", "mts", "mjs"]) {
     const rel = `app/routes.${ext}`;
     const abs = path.join(root, rel);
-    if (existsSync(abs) && /from\s+["'](?:@react-router\/(?:dev\/routes|fs-routes)|react-router-auto-routes|remix-flat-routes)["']/.test(readFileSync(abs, "utf8")))
+    if (
+      existsSync(abs) &&
+      /from\s+["'](?:@react-router\/(?:dev\/routes|fs-routes)|react-router-auto-routes|remix-flat-routes)["']/.test(readFileSync(abs, "utf8"))
+    )
       return rel;
   }
   return null;

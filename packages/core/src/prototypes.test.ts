@@ -449,7 +449,10 @@ describe("Make it real on the nightly's real-world app shapes (#1736)", () => {
   it("TanStack file routes with the router plugin (tanstack start, shadcn-admin): the page serves through createFileRoute, the tree is left to the plugin", () => {
     put("vite.config.ts", 'import { tanstackRouter } from "@tanstack/router-plugin/vite";\nexport default { plugins: [tanstackRouter()] };\n');
     put("src/routes/__root.tsx", 'import { createRootRoute } from "@tanstack/react-router";\nexport const Route = createRootRoute({});\n');
-    put("src/routes/index.tsx", 'import { createFileRoute } from "@tanstack/react-router";\nexport const Route = createFileRoute("/")({ component: () => <p /> });\n');
+    put(
+      "src/routes/index.tsx",
+      'import { createFileRoute } from "@tanstack/react-router";\nexport const Route = createFileRoute("/")({ component: () => <p /> });\n',
+    );
     put("src/routeTree.gen.ts", "// generated\n");
     heading();
     const made = makeDraftPage(root, { name: "Pricing", draft: "pricing" });
