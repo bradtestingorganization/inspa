@@ -1,6 +1,6 @@
 /**
- * Commands: the project's own settings, the files the editor keeps beside the code (cli `routes/settings.ts`,
- * `routes/controls.ts`, `routes/recipes.ts`, `routes/workspace.ts`, `routes/app-routes.ts`):
+ * Commands: the project's own settings, the files the editor keeps beside the code (cli `command-routes.ts`,
+ * `routes/recipes.ts`, `routes/app-routes.ts`):
  *  - agent settings in `.inspa/settings.json` (core `settings.ts`),
  *  - the agent provider (Bedrock, Vertex, Azure OpenAI) in the per-user settings file (core `user-settings.ts`),
  *  - the House rules in `inspa/rules.md` or `.inspa/rules.md` and the designer controls in `.inspa/controls.json`,

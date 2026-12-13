@@ -67,8 +67,8 @@ async function open(page: Page, baseUrl: string) {
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 60_000 });
   // Both frames reported their page's sources: the shell (layout / _app / root route and the Sidebar) is known.
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-shell", /[1-9]/, { timeout: 30_000 });
-  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
-  await page.waitForTimeout(400);
+  // The camera's first fit may still be easing: wait until the Invoices frame stops moving.
+  await settle(page);
 }
 
 /** A screen point on `selector`'s element in the Invoices frame where the element itself is the topmost thing. */
@@ -93,13 +93,22 @@ async function blankOf(page: Page, selector: string): Promise<{ x: number; y: nu
 /** The camera may ease after a selection: wait until the Invoices frame stops moving. */
 async function settle(page: Page) {
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+  // Two painted frames apart, in the page itself: a frame that is still moving moves between them, whatever the CPU.
   await expect
-    .poll(async () => {
-      const a = (await appFrame(page).boundingBox())!;
-      await page.waitForTimeout(120);
-      const b = (await appFrame(page).boundingBox())!;
-      return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.width - b.width);
-    })
+    .poll(() =>
+      appFrame(page).evaluate(
+        (el) =>
+          new Promise<number>((done) => {
+            const a = el.getBoundingClientRect();
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                const b = el.getBoundingClientRect();
+                done(Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.width - b.width));
+              }),
+            );
+          }),
+      ),
+    )
     .toBeLessThan(0.5);
 }
 
