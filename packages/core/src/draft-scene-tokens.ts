@@ -9,16 +9,32 @@
  * - {@link snapSceneToTokens}: Make it real's snap: raw values within ΔE 2 / 2 px become their token; the rest are
  *   listed, never refused.
  *
+ * Tokens come from TK-1's one model (#1751: `GET /api/tokens/model`'s entries, or core `readTokenModel`), read in the
+ * draft's mode (`{ mode: "dark" }`): each token's value in that mode, an alias resolved through its target's. An alias
+ * is offered and snapped to over the token it points to. A plain `{ name, value }` list still works.
+ *
  * Pure: no file or network access, so the editor can run it too.
  */
 import type { Layer, SceneJson, ValueRef } from "@inspa/protocol";
 import { parseColor } from "./guardrails/offSystem.js";
-import { deltaE, SNAP_DELTA_E, SNAP_PX, toPx } from "./draft-snap.js";
+import { BASE_MODE, deltaE, type ModeToken, type ModelToken, preferToken, SNAP_DELTA_E, SNAP_PX, toPx, tokensForMode } from "./draft-snap.js";
 
 /** What a value slot holds, as the pickers and the check name it. */
 export type ValueKind = "color" | "spacing" | "font-size" | "radius" | "shadow";
 
-export type SceneToken = { name: string; value: string };
+/** A token as the scene reads it: TK-1's model entry, or a plain `{ name, value }`. */
+export type SceneToken = ModelToken | { name: string; value: string };
+
+/** Which of each token's values to read. */
+export interface SceneTokenOptions {
+  /** The mode the draft is drawn in (a theme id such as `dark`); default `base`. */
+  mode?: string;
+}
+
+/** Each token in `mode`, as `{ name, value }` with its value resolved, plus how the tie-break ranks it. */
+function inMode(tokens: readonly SceneToken[], opts: SceneTokenOptions): ModeToken[] {
+  return tokensForMode(tokens, opts.mode ?? BASE_MODE);
+}
 
 /** Token names of each non-colour family (the design check's naming). */
 const FAMILY_NAME: Record<Exclude<ValueKind, "color">, RegExp> = {
@@ -28,8 +44,12 @@ const FAMILY_NAME: Record<Exclude<ValueKind, "color">, RegExp> = {
   shadow: /shadow|elevation/i,
 };
 
-/** The project's tokens of one kind, in the order the project lists them. */
-export function tokensOfKind(tokens: readonly SceneToken[], kind: ValueKind): SceneToken[] {
+/** The project's tokens of one kind, in the order the project lists them, each with its value in `opts.mode`. */
+export function tokensOfKind(tokens: readonly SceneToken[], kind: ValueKind, opts: SceneTokenOptions = {}): ModeToken[] {
+  return ofKind(inMode(tokens, opts), kind);
+}
+
+function ofKind(tokens: readonly ModeToken[], kind: ValueKind): ModeToken[] {
   if (kind === "color") return tokens.filter((t) => parseColor(t.value) !== undefined && !FAMILY_NAME.shadow.test(t.name));
   return tokens.filter((t) => FAMILY_NAME[kind].test(t.name.replace(/^--/, "")));
 }
@@ -50,8 +70,8 @@ export interface TokenChoice {
  * them), then the slot's current raw value when it is off-token, so a person always sees the system before a free
  * value. A current value equal to a token is that token, not a second choice.
  */
-export function tokenChoices(tokens: readonly SceneToken[], kind: ValueKind, current?: ValueRef): TokenChoice[] {
-  const fam = tokensOfKind(tokens, kind);
+export function tokenChoices(tokens: readonly SceneToken[], kind: ValueKind, current?: ValueRef, opts: SceneTokenOptions = {}): TokenChoice[] {
+  const fam = tokensOfKind(tokens, kind, opts);
   const out: TokenChoice[] = fam.map((t) => ({ ref: { token: t.name }, label: t.name.replace(/^--/, ""), value: t.value }));
   if (current && "value" in current && !fam.some((t) => same(kind, t.value, current.value)))
     out.push({ ref: current, label: current.value, value: current.value, offToken: true });
@@ -119,8 +139,8 @@ export interface SceneOffToken {
   snapLabel?: string;
 }
 
-function nearest(kind: ValueKind, value: string, fam: readonly SceneToken[]): { token: string; distance: number } | undefined {
-  let best: { token: string; distance: number } | undefined;
+function nearest(kind: ValueKind, value: string, fam: readonly ModeToken[]): { token: string; distance: number } | undefined {
+  let best: { token: string; distance: number; t: ModeToken } | undefined;
   for (const t of fam) {
     let d: number;
     if (kind === "color") {
@@ -137,9 +157,10 @@ function nearest(kind: ValueKind, value: string, fam: readonly SceneToken[]): { 
       if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
       d = Math.abs(a - b);
     }
-    if (!best || d < best.distance) best = { token: t.name, distance: d };
+    // Equal distance: an alias over its target, then the one the repo uses more (`preferToken`).
+    if (!best || d < best.distance || (d === best.distance && preferToken(t, best.t))) best = { token: t.name, distance: d, t };
   }
-  return best;
+  return best && { token: best.token, distance: best.distance };
 }
 
 /** Layers that become UI on Make it real (notes and pencil marks never do), in scene order. */
@@ -149,13 +170,14 @@ const uiLayers = (scene: SceneJson): Layer[] => scene.layers.filter((l) => l.kin
  * Every raw value in a drawn draft (notes and pencil marks skipped: they never become code), each with the nearest
  * token of its kind so the token-off mark can offer "Snap to <token>". A `{ token }` ref is on-system and not listed.
  */
-export function sceneOffTokens(scene: SceneJson, tokens: readonly SceneToken[]): SceneOffToken[] {
+export function sceneOffTokens(scene: SceneJson, tokens: readonly SceneToken[], opts: SceneTokenOptions = {}): SceneOffToken[] {
   const out: SceneOffToken[] = [];
+  const all = inMode(tokens, opts);
   for (const layer of uiLayers(scene)) {
     for (const slot of SLOTS) {
       const ref = slot.get(layer);
       if (!ref || !("value" in ref)) continue;
-      const fam = tokensOfKind(tokens, slot.kind);
+      const fam = ofKind(all, slot.kind);
       // A value equal to a token's is still raw: snapping it changes nothing on screen but names the token.
       const near = nearest(slot.kind, ref.value, fam);
       out.push({
@@ -191,8 +213,8 @@ export interface SceneSnap {
  * Make it real's snap on a drawn draft: every raw value within ΔE 2 (colour) or 2 px (length) of a token of its kind
  * becomes `{ token }`; the others stay and are listed in `left`. Nothing is refused. The input is not changed.
  */
-export function snapSceneToTokens(scene: SceneJson, tokens: readonly SceneToken[]): SceneSnap {
-  const offs = sceneOffTokens(scene, tokens);
+export function snapSceneToTokens(scene: SceneJson, tokens: readonly SceneToken[], opts: SceneTokenOptions = {}): SceneSnap {
+  const offs = sceneOffTokens(scene, tokens, opts);
   const snapped: SceneSnap["snapped"] = [];
   const left: SceneOffToken[] = [];
   const byLayer = new Map<string, SceneOffToken[]>();

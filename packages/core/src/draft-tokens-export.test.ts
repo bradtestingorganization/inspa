@@ -43,7 +43,7 @@ describe("@inspa/core draft token subpaths", () => {
 
   it("the draft scene token model loads no Node built-in, so the editor can import it in a browser", () => {
     const { files, bare } = loadGraph(join(SRC, "draft-scene-tokens.ts"));
-    expect(files.map((f) => f.slice(SRC.length + 1)).sort()).toEqual(["draft-scene-tokens.ts", "draft-snap.ts", "guardrails/offSystem.ts"]);
+    expect(files.map((f) => f.slice(SRC.length + 1)).sort()).toEqual(["draft-scene-tokens.ts", "draft-snap.ts", "guardrails/offSystem.ts", "token-themes.ts"]);
     expect(bare.filter((s) => s.startsWith("node:") || ["fs", "path", "child_process", "os"].includes(s))).toEqual([]);
   });
 

@@ -34,8 +34,9 @@ import {
 } from "@inspa/protocol";
 import { writeFileAtomic } from "./atomic-write.js";
 import { discoverTokens, loadConfig, parseCssTokens } from "./context.js";
+import { readTokenModel } from "./token-model.js";
 import { CHECKED_EXTENSIONS, checkDiff, type Finding } from "./guardrails/offSystem.js";
-import { snapDraftToTokens, type SnappedValue } from "./draft-snap.js";
+import { type ModelToken, snapDraftToTokens, type SnappedValue } from "./draft-snap.js";
 import { DRAFTS_PATH, draftDir, ensureDesignWorkspace, isDraftName } from "./design-workspace.js";
 import { formatIntent, parseIntent, withCriteria, withPick, withPickedAt, withPickedStep, withTake, type IntentRecord } from "./draft-intent.js";
 import type { OnSystemScore } from "@inspa/protocol";
@@ -892,11 +893,13 @@ function folderHasFiles(dir: string): boolean {
  * same tokens as its check pass (the project's plus its own `kit/` stylesheets'), the kit's own files untouched.
  */
 function snapExploreFiles(root: string, files: Map<string, Buffer>): { files: Map<string, Buffer>; offToken: MadeReal["offToken"] } {
-  const tokens = [...discoverTokens(root, loadConfig(root)).tokens];
+  // TK-1's one model (#1751): each token's value per mode and its alias chain, with its usages so an alias the repo
+  // uses is the one a near value snaps to.
+  const tokens: Array<ModelToken | { name: string; value: string }> = [...readTokenModel(root, { usages: true })];
   const take: Record<string, string> = {};
   for (const [file, data] of files) {
     if (file.startsWith(`${KIT_DIR}/`)) {
-      if (file.endsWith(".css")) tokens.push(...parseCssTokens(data.toString("utf8")).map((t) => ({ ...t, file })));
+      if (file.endsWith(".css")) tokens.push(...parseCssTokens(data.toString("utf8")).map((t) => ({ name: t.name, value: t.value })));
     } else if (CHECKED_EXTENSIONS.some((ext) => file.endsWith(ext))) take[file] = data.toString("utf8");
   }
   const snap = snapDraftToTokens(take, tokens);
