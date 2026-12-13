@@ -835,6 +835,14 @@ test("RN-6: a question waits on the card by the element and in the tray; a quick
   // Not asserted: the landing. With the check pass on (#444, the default) the fake edit is sent back with the same
   // prompt and the agent asks again on every try, so the run asks a second and a third time instead of landing.
   // Reported on #610 for the engine lane.
+  // #1891: so the run is still going when this test ends, holding the header (the next run on it fails "Another run is
+  // changing this element") and writing to the file under the next test. Stop it here, wait until it has ended and its
+  // questions are closed on the server, then put the file back for the tests after this one.
+  await page.keyboard.press("ControlOrMeta+Period");
+  const status = () => need.getAttribute("data-status", { timeout: 500 }).catch(() => "gone");
+  await expect.poll(status, { timeout: 30_000 }).toMatch(/^(stopped|gone)$/);
+  await expect.poll(openQuestions, { timeout: 30_000 }).toEqual([]);
+  writeFileSync(join(app, REL), before);
 });
 
 // #610 (12-10 21:21): ⌘. on a run parked on its question. The run never guesses past it, and it never waits on it forever
