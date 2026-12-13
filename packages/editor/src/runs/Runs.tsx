@@ -333,7 +333,15 @@ function RunLine({ run, host, you, simple, life }: { run: Run; host: RunsHost; y
     if (li.current) morphFrom.current = li.current.getBoundingClientRect();
     setOpen(next);
     if (!next) requestAnimationFrame(() => li.current?.focus());
-    else requestAnimationFrame(() => li.current?.querySelector<HTMLElement>("button:not([disabled]), input, textarea")?.focus());
+    // A card may name the control to land on ([data-autofocus], the plan's Run plan, #1461): focusing a text field
+    // after a click would draw its focus ring, which POL-Feel keeps for keyboard focus.
+    else
+      requestAnimationFrame(() =>
+        (
+          li.current?.querySelector<HTMLElement>("[data-autofocus]:not([disabled])") ??
+          li.current?.querySelector<HTMLElement>("button:not([disabled]), input, textarea")
+        )?.focus(),
+      );
   };
 
   // MO-RN-16: follow a run: the camera glides to its frame.
@@ -1016,6 +1024,34 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
 }
 
 /** Plan first: the agent's plan before it edits. Change the steps, answer what it asks, then Run plan. */
+/**
+ * A plan step as a kit field (.v-card .f) that wraps and grows with its text (#1461): a long step ("file (screen): why")
+ * shows from its start instead of its tail. ↵ doesn't add a line: a step is one line of intent.
+ */
+function PlanStepField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      className="f ed-plan-step-f"
+      rows={1}
+      aria-label={label}
+      data-testid="run-plan-step"
+      value={value}
+      onChange={(e) => onChange(e.target.value.replace(/\n/g, " "))}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.preventDefault();
+      }}
+    />
+  );
+}
+
 function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   const plan = run.plan!;
   const [steps, setSteps] = useState<string[]>(() => [...plan.steps]);
@@ -1029,17 +1065,13 @@ function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
       <div className="ed-approval-prompt" title={run.prompt}>
         {run.prompt}
       </div>
+      {/* #1461: each step is a kit field (.f) that wraps, so a long step reads from its start; × sits on its first line. */}
       {steps.map((x, i) => (
-        <div key={i} className="e">
-          <input
-            aria-label={`Plan step ${i + 1}`}
-            data-testid="run-plan-step"
-            value={x}
-            onChange={(e) => setSteps((all) => all.map((v, k) => (k === i ? e.target.value : v)))}
-          />
+        <div key={i} className="ed-plan-step">
+          <PlanStepField label={`Plan step ${i + 1}`} value={x} onChange={(v) => setSteps((all) => all.map((old, k) => (k === i ? v : old)))} />
           <button
             type="button"
-            className="v-act"
+            className="v-act v-act--ghost ed-plan-step-x"
             aria-label={`Remove step ${i + 1}`}
             disabled={steps.length <= 1}
             onClick={() => setSteps((all) => all.filter((_, k) => k !== i))}
@@ -1057,9 +1089,10 @@ function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
       {/* P0-8: the screens the plan's files render on, before anything is edited. */}
       <RunBlast files={plan.files} route={run.route} />
       {plan.questions.map((q, i) => (
-        <label key={i} className="e">
+        <label key={i} className="ed-plan-q">
           {q}
           <input
+            className="f"
             aria-label={`Answer: ${q}`}
             placeholder="Your answer (optional)"
             value={answers[i] ?? ""}
@@ -1072,6 +1105,7 @@ function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
           type="button"
           className="v-act v-act--primary"
           data-testid="run-plan-run"
+          data-autofocus
           disabled={!kept.length || !commands.runPlan}
           onClick={() =>
             commands.runPlan?.(run.id, {
