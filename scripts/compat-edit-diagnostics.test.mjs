@@ -78,7 +78,7 @@ describe("a double-click that left no text edit field: which side stopped (#1874
     expect(read(1, { editable: true }).lookup).toBe("inspector");
   });
   it("says the editor never looked the text up when only the Inspector read it (next-app-router-playground, run 49039381179)", () => {
-    const why = " (the editor never looked up the text to edit: no GET /api/text with the page's words after the double-click)";
+    const why = " (the editor never looked the text up after the double-click)";
     expect(whyNoField([], 100)).toBe(why);
     expect(whyNoField([read(1121, { editable: true }), read(20211, { editable: true })], 100)).toBe(why);
     // A lookup from before this gesture is not this gesture's.
@@ -86,12 +86,12 @@ describe("a double-click that left no text edit field: which side stopped (#1874
   });
   it("names the server's refusal or its no", () => {
     const refused = lookup(200, { ok: false, reason: "stale-source", why: "no-token", error: "No token." }, 409);
-    expect(whyNoField([refused], 100)).toBe(" (the Inspa server answered the text lookup 409 stale-source (no-token): No token.)");
-    expect(whyNoField([lookup(200, { editable: false })], 100)).toBe(" (the Inspa server said the text is not editable in place)");
+    expect(whyNoField([refused], 100)).toBe(" (the text lookup was refused: 409 stale-source (no-token): No token.)");
+    expect(whyNoField([lookup(200, { editable: false })], 100)).toBe(" (the server said the text can't be edited in place)");
   });
   it("says the frame made nothing editable when the server said yes", () => {
     expect(whyNoField([read(150, { editable: true }), lookup(200, { editable: true })], 100)).toBe(
-      " (the Inspa server said the text is editable, but the frame made nothing editable)",
+      " (the server said editable, but the frame made nothing editable)",
     );
   });
 });

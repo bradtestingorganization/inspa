@@ -394,11 +394,11 @@ export function serverSaid(answers) {
  */
 export function whyNoField(answers, since) {
   const lookup = answers.filter((a) => a.api === "/api/text" && a.lookup === "direct-edit" && a.t >= since).at(-1);
-  if (!lookup) return " (the editor never looked up the text to edit: no GET /api/text with the page's words after the double-click)";
+  if (!lookup) return " (the editor never looked the text up after the double-click)";
   if (lookup.status >= 400)
-    return ` (the Inspa server answered the text lookup ${lookup.status}${lookup.reason ? ` ${lookup.reason}` : ""}${lookup.why ? ` (${lookup.why})` : ""}${lookup.error ? `: ${lookup.error}` : ""})`;
-  if (lookup.editable !== true) return " (the Inspa server said the text is not editable in place)";
-  return " (the Inspa server said the text is editable, but the frame made nothing editable)";
+    return ` (the text lookup was refused: ${lookup.status}${lookup.reason ? ` ${lookup.reason}` : ""}${lookup.why ? ` (${lookup.why})` : ""}${lookup.error ? `: ${lookup.error}` : ""})`;
+  if (lookup.editable !== true) return " (the server said the text can't be edited in place)";
+  return " (the server said editable, but the frame made nothing editable)";
 }
 
 export async function measure({
