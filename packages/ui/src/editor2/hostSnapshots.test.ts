@@ -35,7 +35,7 @@ describe("the daemon's tiles: what bumps their key (#1925, E03 SH-6)", () => {
   });
 
   it("a frame's first inspa:ready is its first load: v stays s-0 and no tile is asked again", () => {
-    const doc = createDocStore(docOf(WS, null));
+    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
     const snaps = createDaemonSnapshots(doc);
     const asked = vi.fn();
     snaps.subscribe(asked);
@@ -48,7 +48,7 @@ describe("the daemon's tiles: what bumps their key (#1925, E03 SH-6)", () => {
   });
 
   it("a second inspa:ready from the same frame is a reload: v moves on and every tile is asked again", () => {
-    const doc = createDocStore(docOf(WS, null));
+    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
     const snaps = createDaemonSnapshots(doc);
     const asked = vi.fn();
     snaps.subscribe(asked);
@@ -61,7 +61,7 @@ describe("the daemon's tiles: what bumps their key (#1925, E03 SH-6)", () => {
   });
 
   it("a hot update always bumps, even before any frame said ready", () => {
-    const doc = createDocStore(docOf(WS, null));
+    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
     const snaps = createDaemonSnapshots(doc);
     post(HOT_UPDATE_MESSAGE, frameWindow());
     expect(vOf(snaps.get("b"))).toBe("s-1");
@@ -69,7 +69,7 @@ describe("the daemon's tiles: what bumps their key (#1925, E03 SH-6)", () => {
   });
 
   it("a message with no source window: its first ready is a load too, the next one a reload", () => {
-    const doc = createDocStore(docOf(WS, null));
+    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
     const snaps = createDaemonSnapshots(doc);
     post("inspa:ready", null);
     expect(vOf(snaps.get("a"))).toBe("s-0");
@@ -79,7 +79,7 @@ describe("the daemon's tiles: what bumps their key (#1925, E03 SH-6)", () => {
   });
 
   it("ignores messages that are not about the app loading code", () => {
-    const doc = createDocStore(docOf(WS, null));
+    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
     const snaps = createDaemonSnapshots(doc);
     const a = frameWindow();
     post("inspa:ready", a);
