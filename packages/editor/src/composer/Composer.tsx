@@ -220,12 +220,14 @@ export const NO_TARGET_PLACEHOLDER = "Describe a change, the agent finds where";
 export const SECTION_PLACEHOLDER = "Describe a change to every page";
 
 /** State 1 and 2: the placeholder names what will change. */
-export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean, reviewer = false): string {
+export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean, reviewer = false, chips = false): string {
   if (reviewer) return REVIEWER_PLACEHOLDER;
   if (!canPrompt) return "Go to a screen, or type / for commands";
   // V3-08 CM-4: the chip names the target, so the placeholder never repeats it (it said "App").
   // #1134: nothing selected is a prompt too; the agent picks what to change and says so on the run's card.
-  if (!targets.length) return NO_TARGET_PLACEHOLDER;
+  // #1793: a chip in the row (a mark, a mention, a file, a skill) leaves too little room for the long line, which then
+  // clipped mid-word ("the agent finc"): the short one always fits.
+  if (!targets.length) return chips ? "Describe a change" : NO_TARGET_PLACEHOLDER;
   // C07 (#1413): a shared section changes on every page that has it.
   if (targets.length === 1 && targets[0]!.section) return SECTION_PLACEHOLDER;
   return "Describe a change";
@@ -255,6 +257,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const frames = useDoc((d) => d.frames);
   const selection = useView((v) => v.selection);
   const drawn = useView((v) => v.drawSelection);
+  // #1793: the Context chip sits in the row too, so it shortens the placeholder like the others.
+  const [contextCount, setContextCount] = useState(0);
   // SR-3: the focused screen is the prompt's scope; its chip names the route.
   const focused = useView((v) => v.focusedFrame);
   const focusedLanded = useLandedOf(focused, frames);
@@ -1119,7 +1123,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                     </button>
                   </span>
                 ))}
-              {!s.goTo && <ContextChips />}
+              {!s.goTo && <ContextChips onCount={setContextCount} />}
               {contextPicker.input}
               {!s.goTo && s.skill && (
                 <span className="v-chip2" data-testid="composer-skill">
@@ -1156,7 +1160,13 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 aria-label="Composer"
                 aria-controls={rows.length ? "composer-sugg" : undefined}
                 aria-activedescendant={rows.length && active >= 0 ? `composer-row-${active}` : undefined}
-                placeholder={s.goTo ? "A screen" : viewingAt && !reviewer ? viewingPlaceholder(viewingAt) : placeholderFor(targets, canPrompt, reviewer)}
+                placeholder={
+                  s.goTo
+                    ? "A screen"
+                    : viewingAt && !reviewer
+                      ? viewingPlaceholder(viewingAt)
+                      : placeholderFor(targets, canPrompt, reviewer, drawn.length + s.mentions.length + s.attachments.length + contextCount > 0 || !!s.skill)
+                }
                 data-testid="composer-input"
                 onFocus={() => store.getState().setOpen(true)}
                 onChange={(e) => {

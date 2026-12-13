@@ -77,7 +77,7 @@ import {
   type PartRun,
 } from "./groups.js";
 import { sumUsage } from "@inspa/agents";
-import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, type OpenRunContext } from "@inspa/agents";
+import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, type OpenPlan, type OpenRunContext } from "@inspa/agents";
 import { type ScreenScope, screenScopeFiles } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import {
@@ -185,6 +185,12 @@ export interface RunEditOptions {
    * edits only the plan's files and their stylesheets. Fails `invalid-request` with an agent that cannot plan one.
    */
   openRun?: OpenRunContext;
+  /**
+   * #1582: an open run's plan is known (right after the `plan` event, before the agent edits anything). Awaited, so the
+   * caller can start the step's before picture at the planned screen while the files are still untouched; a hook that
+   * throws is ignored. Not called for a run that is not open.
+   */
+  onOpenPlan?: (plan: OpenPlan) => Promise<void> | void;
   /**
    * Screen run (#1138, SR-2): the prompt is aimed at this screen (`screenScope`). The agent is told it, a run on its page
    * is scoped to the page and its exclusive imports, and the `context` event names those files (`scope`).
@@ -1467,6 +1473,23 @@ async function execute(
           const c = getCancelReason();
           if (c) throw new EditFailure(c.reason, c.message);
           throw agentFailure(errMessage(err), err);
+        }
+        // #1582: the caller's before picture of the planned screen, taken while the plan step has changed nothing.
+        const plan = task.openRun?.plan;
+        if (plan && opts.onOpenPlan) {
+          const hook = opts.onOpenPlan;
+          try {
+            await withAbort(
+              Promise.resolve()
+                .then(() => hook(plan))
+                .catch(() => undefined),
+              signal,
+            );
+          } catch (err) {
+            const c = getCancelReason();
+            if (c) throw new EditFailure(c.reason, c.message);
+            throw err;
+          }
         }
       }
       const agentRun = opts.agent.run(task, runOptions(guards[0]!, wrote));

@@ -3539,6 +3539,177 @@ class PrOpenFormatPreflight(unittest.TestCase):
         self.assertEqual(self.calls, [True])
 
 
+class PrOpenLocalGate(unittest.TestCase):
+    """#1802: pr-open runs CI's fast gate (format, lint, build) and pushes only when it is green; a red gate exits
+    non-zero before any push or GitHub call. --skip-local-gate REASON pushes anyway and writes the reason on the PR."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.top = pathlib.Path(self.tmp.name)
+        (self.top / "node_modules").mkdir()
+        self.calls, self.opened = [], []
+
+    def fake_run(self, red=None, dirty=""):
+        """subprocess.run with git and npm faked: `red` names the gate step ("lint", "build") that fails."""
+        def run(args, **kw):
+            self.calls.append(args)
+            if args[:2] == ["git", "rev-parse"]:
+                out = "agent/1802-x\n" if "--abbrev-ref" in args else f"{self.top}\n"
+                return mock.Mock(returncode=0, stdout=out, stderr="")
+            if args[:2] == ["git", "status"]:
+                return mock.Mock(returncode=0, stdout=dirty, stderr="")
+            if args[:2] == ["git", "push"]:
+                return mock.Mock(returncode=0, stdout="", stderr="")
+            if args[:2] == ["npm", "run"]:
+                if args[2] == red:
+                    return mock.Mock(returncode=1, stdout="", stderr=f"x.ts\n  1:1  error  {red} is red\n")
+                return mock.Mock(returncode=0, stdout="ok", stderr="")
+            raise AssertionError(f"unexpected subprocess {args}")
+        return run
+
+    def gh(self, method, path, body=None, ok404=False):
+        if not any(c[:2] == ["git", "push"] for c in self.calls):
+            raise AssertionError("no GitHub call before the push")
+        if method == "GET" and path.endswith("/issues/1802"):
+            return {"number": 1802, "labels": [{"name": "lane:platform"}]}
+        if method == "GET" and "/pulls?" in path:
+            return []
+        if method == "POST" and path.endswith("/pulls"):
+            self.opened.append(body)
+            return {"number": 9, "html_url": "https://example.test/pull/9"}
+        return None
+
+    def pr_open(self, red=None, skip=None, dirty=""):
+        args = argparse.Namespace(number=1802, title="t", body="b", part=False, skip_format_check=False,
+                                  skip_local_gate=skip)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board.subprocess, "run", self.fake_run(red, dirty)), \
+                mock.patch.object(board, "gh", self.gh), mock.patch.object(board, "format_preflight", lambda: None), \
+                mock.patch.object(board, "comment", lambda n, text: None), \
+                mock.patch.object(board, "set_labels", lambda *a, **k: None), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            board.cmd_pr_open(args)
+        return err.getvalue()
+
+    def pushes(self):
+        return [c for c in self.calls if c[:2] == ["git", "push"]]
+
+    def npm_steps(self):
+        return [c[2] for c in self.calls if c[:2] == ["npm", "run"]]
+
+    def test_gate_red_on_lint_refuses_with_its_output_and_pushes_nothing(self):
+        with self.assertRaises(SystemExit) as e:
+            self.pr_open(red="lint")
+        msg = str(e.exception.code)
+        self.assertIn("`npm run lint` failed", msg)
+        self.assertIn("lint is red", msg)
+        self.assertIn("--skip-local-gate", msg)
+        self.assertEqual(self.pushes(), [])
+        self.assertEqual(self.opened, [])
+        self.assertEqual(self.npm_steps(), ["lint"])  # stops at the first red: no build
+
+    def test_gate_red_on_build_pushes_nothing_and_names_uncommitted_changes(self):
+        with self.assertRaises(SystemExit) as e:
+            self.pr_open(red="build", dirty=" M packages/core/src/x.ts\n")
+        self.assertIn("`npm run build` failed", str(e.exception.code))
+        self.assertIn("uncommitted changes", str(e.exception.code))
+        self.assertEqual(self.pushes(), [])
+
+    def test_a_format_miss_stops_before_lint(self):
+        args = argparse.Namespace(number=1802, title="t", body="b", part=False, skip_format_check=False,
+                                  skip_local_gate=None)
+        with mock.patch.object(board.subprocess, "run", self.fake_run()), \
+                mock.patch.object(board, "format_preflight", lambda: "pr-open: CI's `check` would fail its format"):
+            with self.assertRaises(SystemExit):
+                board.cmd_pr_open(args)
+        self.assertEqual(self.npm_steps(), [])
+        self.assertEqual(self.pushes(), [])
+
+    def test_gate_green_runs_lint_then_build_then_pushes_then_opens(self):
+        self.pr_open()
+        self.assertEqual(self.npm_steps(), ["lint", "build"])
+        self.assertEqual(self.pushes(), [["git", "push", "-u", "origin", "HEAD"]])
+        self.assertEqual(len(self.opened), 1)
+        self.assertNotIn("Local gate skipped", self.opened[0]["body"])
+
+    def test_skip_local_gate_pushes_without_the_gate_and_writes_the_reason_on_the_pr(self):
+        self.pr_open(red="lint", skip="main is red on lint, fixed in #1800")
+        self.assertEqual(self.npm_steps(), [])
+        self.assertEqual(len(self.pushes()), 1)
+        self.assertIn("**Local gate skipped** (`pr-open --skip-local-gate`): main is red on lint, fixed in #1800",
+                      self.opened[0]["body"])
+
+    def test_skip_local_gate_on_an_open_pr_comments_the_reason_on_it(self):
+        comments = []
+        gh = self.gh
+
+        def gh_existing(method, path, body=None, ok404=False):
+            if method == "GET" and "/pulls?" in path:
+                return [{"number": 9, "html_url": "https://example.test/pull/9"}]
+            return gh(method, path, body, ok404)
+
+        args = argparse.Namespace(number=1802, title="t", body="b", part=False, skip_format_check=False,
+                                  skip_local_gate="flaky build cache")
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board.subprocess, "run", self.fake_run()), mock.patch.object(board, "gh", gh_existing), \
+                mock.patch.object(board, "comment", lambda n, text: comments.append((n, text))), \
+                mock.patch.object(board, "set_labels", lambda *a, **k: None), contextlib.redirect_stdout(io.StringIO()):
+            board.cmd_pr_open(args)
+        self.assertEqual(self.opened, [])
+        self.assertIn((9, "**Local gate skipped** (`pr-open --skip-local-gate`) for this push: flaky build cache"),
+                      comments)
+
+    def test_skip_local_gate_needs_a_reason(self):
+        with self.assertRaises(SystemExit) as e:
+            self.pr_open(skip="  ")
+        self.assertIn("needs a reason", str(e.exception.code))
+        self.assertEqual(self.pushes(), [])
+        with mock.patch.object(sys, "argv", ["board.py", "pr-open", "5", "--title", "t", "--body", "b",
+                                             "--skip-local-gate"]), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                board.main()
+
+    def test_a_failed_push_opens_no_pr(self):
+        run = self.fake_run()
+
+        def failing_push(args, **kw):
+            if args[:2] == ["git", "push"]:
+                self.calls.append(args)
+                return mock.Mock(returncode=1, stdout="", stderr="rejected (non-fast-forward)")
+            return run(args, **kw)
+
+        args = argparse.Namespace(number=1802, title="t", body="b", part=False, skip_format_check=False,
+                                  skip_local_gate=None)
+        with mock.patch.object(board.subprocess, "run", failing_push), \
+                mock.patch.object(board, "format_preflight", lambda: None), \
+                mock.patch.object(board, "gh", self.gh), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as e:
+                board.cmd_pr_open(args)
+        self.assertIn("non-fast-forward", str(e.exception.code))
+        self.assertEqual(self.opened, [])
+
+    def test_no_node_modules_warns_and_still_pushes(self):
+        (self.top / "node_modules").rmdir()
+        err = self.pr_open()
+        self.assertIn("lint and build skipped", err)
+        self.assertEqual(len(self.pushes()), 1)
+
+    def test_the_gate_is_ci_check_s_own_steps_in_fail_fast_order(self):
+        """FAST_GATE's commands are check's `run:` lines, and check runs format, then lint, before the build."""
+        ci = (pathlib.Path(board.__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml").read_text()
+        check = ci.split("\n  check:\n", 1)[1].split("\n  plan:\n", 1)[0]
+        runs = [line.strip()[len("- run: "):] for line in check.splitlines() if line.strip().startswith("- run: ")]
+        for _, cmd, _ in board.FAST_GATE:
+            self.assertIn(" ".join(cmd), runs)
+        fmt = check.index("npm run format:check")
+        lint, build = check.index("- run: npm run lint"), check.index("- run: npm run build")
+        self.assertLess(fmt, lint)
+        self.assertLess(lint, build)
+        self.assertEqual([n for n, _, _ in board.FAST_GATE], ["lint", "build"])
+
+
 def gh_out(status: int, body: str = "", etag: str | None = None, remaining: int = 4000, reset: int = 2_000_000_000) -> str:
     """What `gh api -i` prints: a status line, CRLF headers, a blank line, the body."""
     head = [f"HTTP/1.1 {status} {'OK' if status == 200 else 'Not Modified'}", f"X-Ratelimit-Remaining: {remaining}\r",
@@ -3845,3 +4016,37 @@ class StaleGroupSweep(unittest.TestCase):
                 mock.patch.object(board, "sweep_stale_groups", lambda **k: swept.append(1) or []):
             board.cmd_reap(argparse.Namespace(lane=None, hours=2, review_hours=1))
         self.assertEqual(swept, [1])
+
+
+class JobLog(unittest.TestCase):
+    """#1527: the runner's newer gh refuses a colored job log unless passed --allow-escape-sequences; an older gh
+    doesn't know the flag. job_log asks again with it only when gh asks for it, and says why a log stayed unread."""
+
+    def run_with(self, answers):
+        calls = []
+
+        def run(args, **kw):
+            calls.append(args)
+            code, out, err = answers[len(calls) - 1]
+            return mock.Mock(returncode=code, stdout=out, stderr=err)
+
+        err = io.StringIO()
+        with mock.patch.object(board, "repo", lambda: "o/r"), mock.patch.object(board.subprocess, "run", run), \
+                contextlib.redirect_stderr(err):
+            return board.job_log(7), calls, err.getvalue()
+
+    def test_an_old_gh_reads_it_in_one_call(self):
+        log, calls, err = self.run_with([(0, "\x1b[31m  1 failed\x1b[0m", "")])
+        self.assertEqual((log, len(calls), err), ("\x1b[31m  1 failed\x1b[0m", 1, ""))
+
+    def test_a_new_gh_is_asked_again_with_the_flag(self):
+        refusal = "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway"
+        log, calls, err = self.run_with([(1, "", refusal), (0, "\x1b[31m  1 failed", "")])
+        self.assertEqual(log, "\x1b[31m  1 failed")
+        self.assertEqual(calls[1], ["gh", "api", "repos/o/r/actions/jobs/7/logs", "--allow-escape-sequences"])
+        self.assertEqual(err, "")
+
+    def test_an_unread_log_is_empty_and_says_why(self):
+        log, calls, err = self.run_with([(1, "", "HTTP 404: Not Found")])
+        self.assertEqual((log, len(calls)), ("", 1))
+        self.assertIn("job 7 log unread: HTTP 404", err)

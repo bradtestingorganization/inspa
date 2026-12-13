@@ -12,34 +12,18 @@
  * When one side deleted the element, its parent is shown on both sides instead, so the side that deleted it never
  * shows an unrelated sibling that now sits on those lines; past the outermost element, that side shows nothing.
  *
- * The shapes match `@inspa/protocol` `RunMergeSchema` (the protocol exports the schema, not named types).
+ * The shapes are `@inspa/protocol`'s `RunMergeSchema` (via its `RunRecord`), never typed by hand here (#1287).
  */
 import { basename } from "node:path";
-import { MAX_MERGE_SNIPPET, MAX_RUN_LINE } from "@inspa/protocol";
+import { MAX_MERGE_SNIPPET, MAX_RUN_LINE, type RunRecord } from "@inspa/protocol";
 import ts from "typescript";
 import { findJsxElement } from "../edit/text.js";
 
-/** One side of a merge card (`@inspa/protocol` `RunMergeVersionSchema`). */
-export interface RunMergeVersion {
-  /** Whose change it is: "Maya's". The editor says "Yours" when that is the person looking. */
-  who: string;
-  /** The run that made it, when a run did (the conflicting run's own version). */
-  runId?: string;
-  /** The element's source as this change has it. */
-  source: string;
-  /** Where it starts in this version, `file:line[:col]`. */
-  location: string;
-}
+/** Two changes clashed on one element (`@inspa/protocol` `RunMergeSchema`, RN-7): `ours` is the run's version, `theirs` the session's. */
+export type RunMerge = NonNullable<RunRecord["merge"]>;
 
-/** Two changes clashed on one element (`@inspa/protocol` `RunMergeSchema`, RN-7). */
-export interface RunMerge {
-  /** The element's name: its component ("StatusPill"), else its tag, else the file's name. */
-  element: string;
-  /** The run's version. */
-  ours: RunMergeVersion;
-  /** The session's version. */
-  theirs: RunMergeVersion;
-}
+/** One side of a merge card (`@inspa/protocol` `RunMergeVersionSchema`): whose change, its source and where it starts. */
+export type RunMergeVersion = RunMerge["ours"];
 
 /** A file's text in the merge base and in each side; `undefined` where the file does not exist. */
 export interface MergeTexts {
