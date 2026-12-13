@@ -8,10 +8,11 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { commandRead, commandRoute, createProjectCommands, type CommandRoute } from "./command-routes.js";
+import { commandRead, commandReadReply, commandRoute, createProjectCommands, type CommandRoute } from "./command-routes.js";
+import { createTokenCommands } from "./routes/tokens.js";
 import { sendJson } from "./http.js";
 import { createDaemonListener, type NodeHandler } from "./router.js";
-import { getSettingsCommand, putSettingsCommand } from "@inspa/protocol";
+import { getControlsCommand, getSettingsCommand, putSettingsCommand } from "@inspa/protocol";
 
 const TOKEN = ["t", "o", "k"].join("").repeat(8);
 let server: Server | undefined;
@@ -176,5 +177,68 @@ describe("the project writes as Hono handlers (#12)", () => {
     await send(port, "/api/settings", "POST", "{}");
     expect(got).toEqual(["sonnet"]);
     expect(seen).toEqual(["POST /api/settings"]);
+  });
+});
+
+describe("the token reads as Hono handlers (#12)", () => {
+  /** A project with one token, declared for the base and dark modes, used once. */
+  function project(): void {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "p" }));
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "src", "tokens.css"), ":root {\n  --brand: #f00;\n}\n.dark {\n  --brand: #0f0;\n}\n");
+    writeFileSync(join(dir, "src", "app.css"), ".a {\n  color: var(--brand);\n}\n");
+  }
+
+  it("serves /api/tokens, /usage, /modes and /model itself, GET and HEAD; other methods still reach the mounted handler", async () => {
+    project();
+    const { port, seen } = await start(createTokenCommands({ projectRoot: dir }));
+    const tokens = await send(port, "/api/tokens", "GET");
+    expect(tokens.status).toBe(200);
+    expect(tokens.type).toBe("application/json; charset=utf-8");
+    expect(JSON.parse(tokens.body).tokens).toEqual(expect.arrayContaining([expect.objectContaining({ name: "--brand", value: "#f00" })]));
+    const head = await send(port, "/api/tokens", "HEAD");
+    expect(head).toMatchObject({ status: 200, body: "", type: "application/json; charset=utf-8" });
+    const refs = await send(port, "/api/tokens/usage?name=--brand", "GET");
+    expect(refs.status).toBe(200);
+    expect(JSON.parse(refs.body).name).toBe("--brand");
+    expect((await send(port, "/api/tokens/usage", "GET")).status).toBe(200);
+    expect((await send(port, "/api/tokens/usage?token=--brand", "GET")).status).toBe(200);
+    const modes = await send(port, "/api/tokens/modes?name=--brand", "GET");
+    expect(modes.status).toBe(200);
+    expect(JSON.parse(modes.body)).toMatchObject({ name: "--brand", modes: expect.any(Array) });
+    const model = await send(port, "/api/tokens/model?usages=1", "GET");
+    expect(model.status).toBe(200);
+    expect(JSON.parse(model.body).tokens).toEqual(expect.arrayContaining([expect.objectContaining({ name: "--brand" })]));
+    // The token writes have paths of their own; any other method on a read's path is not the read's.
+    await send(port, "/api/tokens", "POST", "{}");
+    await send(port, "/api/tokens/model", "DELETE");
+    expect(seen).toEqual(["POST /api/tokens", "DELETE /api/tokens/model"]);
+  });
+
+  it("keeps the routes' own refusals: 400 for a name that is not a custom property, 404 without a project", async () => {
+    project();
+    const { port } = await start(createTokenCommands({ projectRoot: dir }));
+    const modes = await send(port, "/api/tokens/modes?name=brand", "GET");
+    expect(modes.status).toBe(400);
+    expect(JSON.parse(modes.body).error).toMatch(/name/);
+    expect((await send(port, "/api/tokens/usage?token=brand", "GET")).status).toBe(400);
+    expect((await send(port, "/api/tokens/usage?name=", "GET")).status).toBe(400);
+    await new Promise<void>((ok) => server!.close(() => ok()));
+    const bare = await start(createTokenCommands({}));
+    for (const path of ["/api/tokens", "/api/tokens/usage", "/api/tokens/modes?name=--brand", "/api/tokens/model"]) {
+      const got = await send(bare.port, path, "GET");
+      expect([path, got.status, JSON.parse(got.body)]).toEqual([path, 404, { error: "no project root" }]);
+    }
+    expect(bare.seen).toEqual([]);
+  });
+
+  it("answers a token read that throws or rejects with 500 and its message", async () => {
+    const throws = commandReadReply(getSettingsCommand, {}, () => {
+      throw new Error("broken");
+    });
+    const rejects = commandReadReply(getControlsCommand, {}, () => Promise.reject(new Error("gone")));
+    const { port } = await start([throws, rejects]);
+    expect(await send(port, "/api/settings", "GET")).toMatchObject({ status: 500, body: JSON.stringify({ error: "broken" }) });
+    expect(await send(port, "/api/controls", "GET")).toMatchObject({ status: 500, body: JSON.stringify({ error: "gone" }) });
   });
 });

@@ -5,6 +5,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
+  /* Drop Tailwind's default palette: only these colours make utilities. Never a token. */
+  --color-*: initial;
   --color-brand-500: #3b5bdb;
   --color-brand-600: #2f4ac0;
   --color-neutral-0: #ffffff;
@@ -17,6 +19,20 @@
   --spacing-gutter: 1.5rem;
   --radius-card: 0.75rem;
   --font-display: "Instrument Sans", system-ui, sans-serif;
+}
+
+/* shadcn-style: the value lives in :root and .dark, and @theme inline makes bg-surface read it (an alias whose dark
+   value comes from .dark, not from @theme). */
+:root {
+  --surface: #ffffff;
+}
+
+.dark {
+  --surface: #1c1d21;
+}
+
+@theme inline {
+  --color-surface: var(--surface);
 }
 
 @layer theme {

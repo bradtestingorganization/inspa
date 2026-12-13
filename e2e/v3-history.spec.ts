@@ -254,6 +254,13 @@ test("#1300 MO-HI-4/6: scrubbing to a turn on Invoices edges and pictures Invoic
   const knob = (await slider.locator(".ed-cmp-knob").boundingBox())!;
   expect(Math.round(knob.width)).toBe(26);
   expect(Math.round(knob.height)).toBe(26);
+  // The frame is still viewed (its picture cover stays mounted), and the split paints above that cover, so the person
+  // sees Before | After and the knob, not the cover's picture. The cover ignores the pointer, so a hit test can't tell:
+  // compare the two siblings' stacking in the frame.
+  const cover = invoices.getByTestId("history-viewing-cover");
+  await expect(cover).toHaveCount(1);
+  const z = (l: typeof cover) => l.evaluate((el) => Number(getComputedStyle(el).zIndex) || 0);
+  expect(await z(slider)).toBeGreaterThan(await z(cover));
 });
 
 test("T-HI-09: Restore to here adds a Restore turn and reverts file content; Undo restore adds another and restores file", async ({ page }) => {
@@ -871,6 +878,18 @@ test.describe("MO-HI-5 motion on", () => {
     // The banner was drawn narrower than its new width and grew into it (FLIP: scale < 1 toward 1).
     expect(seen.scales.some((s) => s < 0.999)).toBe(true);
     await page.screenshot({ path: test.info().outputPath("mo-hi-5-banner.png") });
+    // Back to now after the width morph: the banner exits toward its own origin, top centre, not the morph's 0 0.
+    await page.evaluate(() => {
+      const w = window as unknown as { __exitOrigin: string | null };
+      w.__exitOrigin = null;
+      new MutationObserver(() => {
+        const b = document.querySelector<HTMLElement>('[data-testid="editor-banner-leaving"][data-kind="viewing"]');
+        if (b && b.dataset.state === "closing" && w.__exitOrigin === null) w.__exitOrigin = b.style.transformOrigin;
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "data-state", "data-testid"] });
+    });
+    await page.getByTestId("history-back-to-now").click();
+    await expect(page.getByTestId("history-viewing")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __exitOrigin: string | null }).__exitOrigin)).toBe("50% 0%");
   });
 });
 

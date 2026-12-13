@@ -30,6 +30,7 @@ describe("the prompt queue (#14)", () => {
     scope: { files: ["src/Card.tsx"], elements: ["src/Card.tsx:3"] },
     lane: "main",
     state: "queued",
+    queuedAt: "2026-12-12T22:00:00.000Z",
     budget: { tokens: 200, usd: 0.5 },
   };
 

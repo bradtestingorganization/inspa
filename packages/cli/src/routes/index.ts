@@ -17,11 +17,11 @@ import { createRecipesRoutes } from "./recipes.js";
 import { createStaticExportRoutes } from "./static-export.js";
 import { createStaticHandoffRoutes } from "./static-handoff.js";
 import { createTicketsRoutes } from "./tickets.js";
-import { createBreakpointsRoutes, createTokensRoutes } from "./tokens.js";
+import { createBreakpointsRoutes } from "./tokens.js";
 import type { Route, RouteContext, RouteFactory } from "./types.js";
 
 export type { Route, RouteContext, RouteFactory } from "./types.js";
-export { readTokens, TAILWIND_TOKEN_FILE } from "./tokens.js";
+export { createTokenCommands, readTokens, TAILWIND_TOKEN_FILE } from "./tokens.js";
 
 /**
  * Registry of the server's project/read routes (#962). `startInspaServer` builds every
@@ -35,7 +35,6 @@ export { readTokens, TAILWIND_TOKEN_FILE } from "./tokens.js";
  */
 export const ROUTES: readonly RouteFactory[] = [
   createMetaRoutes, // GET /api/health, /api/config, /api/setup (#184)
-  createTokensRoutes, // GET /api/tokens, /api/tokens/usage (#356)
   createBreakpointsRoutes, // GET /api/breakpoints (#395)
   createComponentsRoutes, // GET /api/components[/:name] (#210)
   createRecipesRoutes, // GET/POST /api/recipes (#295)

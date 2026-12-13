@@ -172,14 +172,17 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     // also need the shots sooner, perf-budgets.json says why).
     firstFrameCold: 1419,
     whiteBoxCold: 1419,
-    // SY-6 "no main-thread task during hover, drag or camera: < 50 ms": over in 25 of 96 perf jobs (#1414's baseline).
-    longTaskV2: 1431,
   };
 
   it("composer suggestions and the teammate cursor gate merges since #1414's baseline (SY-6: < 50 ms, 150 ms)", () => {
     const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
     expect(budgets.composerSuggest.enforce).not.toBe(false);
     expect(budgets.teammateCursor.enforce).not.toBe(false);
+  });
+
+  it("the longest task during hover and drag gates merges since #1431's baseline (SY-6: < 50 ms)", () => {
+    const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
+    expect(budgets.longTaskV2.enforce).not.toBe(false);
   });
 
   it("every reported-only row's $comment names the ticket that makes it enforced", () => {

@@ -1,0 +1,8 @@
+{
+  "color": {
+    "$type": "color",
+    "brand": {
+      "700": { "$value": { "colorSpace": "srgb", "components": [0.4, 0.851, 0.9098], "hex": "#66d9e8" } }
+    }
+  }
+}

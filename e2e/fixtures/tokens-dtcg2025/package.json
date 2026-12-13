@@ -1,0 +1,11 @@
+{
+  "name": "e2e-fixture-tokens-dtcg2025",
+  "version": "0.0.0",
+  "description": "e2e token fixture (TK-fx2, #1691): Vite + React with DTCG 2025.10 tokens in tokens/tokens.json (colour objects with and without hex, dimension objects, $type inherited from groups, {a.b.c} and whole-token $ref aliases, one property-level $ref, per-mode values in $extensions.mode), built to src/tokens.css (:root and [data-theme=\"dark\"]) by build-tokens.mjs (`npm run tokens`; the built file is committed). Same shell and screens as tokens-json. tokens.golden.json is the contract the engine tests against. Run in a copy under examples/ (e2e/token-fixtures.spec.ts).",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "tokens": "node build-tokens.mjs"
+  }
+}

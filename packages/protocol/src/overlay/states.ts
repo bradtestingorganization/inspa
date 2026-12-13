@@ -47,6 +47,24 @@ export const ForceStateMessageSchema = z.object({
 });
 export type ForceStateMessage = z.infer<typeof ForceStateMessageSchema>;
 
+/**
+ * UI → app (MO-3, #1753): play the named element's enter or exit animation again, writing nothing. Enter hides the
+ * element for one style flush so its `@starting-style` plays; exit hides it the way CSS does (`<dialog>` closes, a
+ * popover hides, `hidden` is set), then shows it again after `ms`. The element is found as for `inspa:force-state`.
+ */
+export const MotionReplayMessageSchema = z.object({
+  type: z.literal("inspa:motion-replay"),
+  version: VersionSchema,
+  which: z.enum(["enter", "exit"]),
+  src: z.string().min(1),
+  usage: z.string().optional(),
+  component: z.string().optional(),
+  tag: z.string().optional(),
+  /** How long the exit plays before the element comes back (its duration plus delay); default 400. */
+  ms: z.number().min(0).max(10_000).optional(),
+});
+export type MotionReplayMessage = z.infer<typeof MotionReplayMessageSchema>;
+
 /** This family's messages by direction: `./index.ts` builds `UiToOverlayMessage` from these (it sends nothing to the UI). */
-export const StatesToOverlayMessageSchema = ForceStateMessageSchema;
+export const StatesToOverlayMessageSchema = z.discriminatedUnion("type", [ForceStateMessageSchema, MotionReplayMessageSchema]);
 export type StatesToOverlayMessage = z.infer<typeof StatesToOverlayMessageSchema>;

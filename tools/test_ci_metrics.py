@@ -617,6 +617,46 @@ class MergeCheck(unittest.TestCase):
             "packages/ui/src/broken.test.ts",
         ])
 
+    def test_queued_to_start_and_runs_cancelled_as_stale(self):
+        # #1871: three batches on three mains; the first two were cancelled while they waited (main moved), then a
+        # batch on main c was replaced on the same main (not stale) and the last one ran.
+        def at(base, i, conclusion, created, started, updated):
+            r = mc(i, f"merge-check #10 {H} onto {base} batch 10,11", conclusion, created, updated)
+            r["run_started_at"] = started
+            return r
+        runs = [at("a" * 16, 1, "cancelled", T(0), T(0), T(3)), at("b" * 16, 2, "cancelled", T(3), T(3), T(6)),
+                at("c" * 16, 3, "cancelled", T(6), T(6), T(7)), at("c" * 16, 4, "success", T(7), T(9), T(20)),
+                mc(5, f"merge-check #12 {H} onto {'c' * 16}", "failure", T(8), T(12))]
+        m = cm.merge_check(runs)
+        self.assertEqual(m["cancelled_stale"], 2)
+        self.assertEqual(m["queued_to_start"], {"runs": 2, "p50": 0.0, "p75": 2.0, "to": "run start"})
+        out = cm.render_merge_check(m)
+        self.assertIn("queued to start (run start, concurrency wait only: --jobs for the runner; 2 runs that got a "
+                      "runner): p50 0.0 min, p75 2.0 min; cancelled as stale (main moved before it finished): 2 of 3 "
+                      "cancelled", out)
+        m = cm.merge_check(runs, job_starts={4: T(15), 5: T(10)})  # --jobs: the job's start, runner wait included
+        self.assertEqual(m["queued_to_start"], {"runs": 2, "p50": 2.0, "p75": 8.0, "to": "job start"})
+
+    def test_main_with_jobs_reads_each_run_that_got_a_runner_once(self):
+        calls = []
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append((method, path))
+            if "/jobs" in path:
+                return {"jobs": [{"started_at": T(30), "steps": [{"name": "check the inputs",
+                                                                   "conclusion": "failure"}]}]}
+            if "merge-check.yml" in path:
+                return {"workflow_runs": MC_RUNS}
+            return {"workflow_runs": []}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--merge-check", "--jobs"]), 0)
+        jobs = [p for _, p in calls if "/jobs" in p]
+        self.assertEqual(sorted(jobs), [f"repos/o/r/actions/runs/{i}/jobs?per_page=100" for i in range(1, 7)])
+        self.assertIn("queued to start (job start; 6 runs that got a runner)", out.getvalue())
+
     def test_runs_per_merged_pr(self):
         # #1642: 6 runs over 4 merged PRs; #10, #11, #12 were checked in a run, #10 and #11 in a batch, #99 in none.
         m = cm.merge_check(MC_RUNS, MC_STEPS, merged=[10, 11, 12, 99])
@@ -695,6 +735,15 @@ class RunnerMinutes(unittest.TestCase):
         red = self.shards(1, 1, 1, 4, conclusion="failure")[3:]
         self.assertIsNone(cm.shard_balance(self.shards(6, 8, 10, 12)[:3] + red))
         self.assertIsNone(cm.shard_balance(self.shards(6, 8, 10)))
+
+    def test_shard_balance_reads_six_shard_full_suite_runs(self):
+        # #1522 part 4: a full suite runs on 6 shards; a selective plan (at most 5) is not a full suite.
+        b = cm.shard_balance(self.shards(7, 8, 8, 8, 8, 9))
+        self.assertEqual(b["shards"], [7.0, 8.0, 8.0, 8.0, 8.0, 9.0])
+        self.assertAlmostEqual(b["ratio"], 9 / 8)
+        self.assertIsNone(cm.shard_balance(self.shards(7, 8, 8, 8, 9)))
+        red = self.shards(1, 1, 1, 1, 1, 9, conclusion="failure")[5:]
+        self.assertIsNone(cm.shard_balance(self.shards(7, 8, 8, 8, 8) + red))
 
     def test_runner_minutes_per_pr_run_and_per_workflow(self):
         pr = [dict(GREEN_D, name="ci"), dict(RED_B, name="ci")]
@@ -785,7 +834,7 @@ class RunnerMinutes(unittest.TestCase):
                 redirect_stdout(out):
             self.assertEqual(cm.main(["--days", "1", "--runner-minutes"]), 0)
         self.assertIn("runner-minutes per ci.yml PR run: p50 36.0 min", out.getvalue())
-        self.assertIn("full-suite PR runs (4 green e2e shards): 1", out.getvalue())
+        self.assertIn("full-suite PR runs (4 or 6 green e2e shards): 1", out.getvalue())
 
         out = io.StringIO()
         log = "2026-12-11T17:45:28.80Z   ✓    2 [prod] › e2e/prod.spec.ts:5:1 › renders (2.0s)"
