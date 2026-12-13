@@ -30,6 +30,12 @@
       "setup": [["cp", ".env.example", ".env"], ["npx", "prisma", "migrate", "deploy"], ["npx", "prisma", "generate", "--sql"]],
       "dev": ["npm", "run", "dev"],
       "routes": ["/", "/login"],
+      "canvas": {
+        "$comment": "/login's heading, a plain <h1> (#1523). Not '/': its heading is a link (h1 > a, app/routes/_marketing/index.tsx:55:7), and there the editor also asks /api/text about the page's <main> after the double-click and no edit field opens (4 of 4 runs on 12 Dec, 1 of 1 on 13 Dec; editor lane, #1641 / #1874). /login once failed with 'screen not on the canvas'; since #1822 it opens with all 7 screens.",
+        "route": "/login",
+        "elements": [{ "id": "welcome", "selector": "h1:text-is(\"Welcome back!\")", "source": "app/routes/_auth/login.tsx:105:6" }],
+        "edit": { "element": "welcome", "text": "Good to see you", "file": "app/routes/_auth/login.tsx" }
+      },
       "verified": true
     },
     {
