@@ -127,12 +127,14 @@ export function tokensForMode(tokens: SnapTokens, mode: string = BASE_MODE): Mod
 }
 
 /**
- * Of two tokens at the same distance, the one a draft should name: an alias over the token it points to (the repo
- * says `--button-bg`, not `--brand-600`), then the one the repo uses more, then the first listed.
+ * Of two tokens at the same distance, the one a draft should name: an alias over a literal (the repo writes
+ * `--color-accent`, not the `--brand-600` it points to), then the one the repo uses more (`usages`), then the longer
+ * chain (`--button-bg` → `--color-accent` → …), then the first listed. True when `a` beats `b`.
  */
 export function preferToken(a: ModeToken, b: ModeToken): boolean {
-  if (a.depth !== b.depth) return a.depth > b.depth;
-  return a.uses > b.uses;
+  if (a.depth > 0 !== b.depth > 0) return a.depth > 0;
+  if (a.uses !== b.uses) return a.uses > b.uses;
+  return a.depth > b.depth;
 }
 
 /** `13px` → 13, `0.875rem` → 14, `6` → 6; NaN for anything else. */
