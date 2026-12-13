@@ -21,7 +21,8 @@
  * ignore them. `n` of a drawn mark is optional, since the route numbers the marks itself. What a schema can't know is
  * refused by the route alone: an image `ref` to a thread entry that is gone, a token that already exists.
  *
- * Schemas only, no exported types: `@inspa/ui` re-exports this package's types next to its own names (#60).
+ * Schemas, plus the few types other packages infer from them (`EditEvent`, `EditDoneEvent`, `EditErrorEvent`: core's
+ * `EditEvent` is this type, #1771; `EditStreamItem`). `@inspa/ui` re-exports this package's types next to its own names (#60).
  */
 
 import { z } from "zod";
@@ -227,6 +228,11 @@ const DoneEventShape = {
   headline: z.string().optional(),
   outOfScope: OutOfScopeSchema.optional(),
   usage: AgentUsageSchema.optional(),
+  /**
+   * Credit (#141): the adapter that ran (`claude`, `openai`, `cursor`, `fake`) and the model it ran on (the provider's
+   * report first, else the one it was asked for). The session adds the person to the step.
+   */
+  author: z.object({ agent: z.string(), model: z.string().optional() }).optional(),
   timing: SessionStepTimingSchema.optional(),
   /** The scoped run was retried as the open task. */
   widened: z.boolean().optional(),
@@ -271,6 +277,8 @@ const EditEventSchemas = [
     summary: z.string(),
     /** What the agent was given (core `EditContext`). */
     context: ReadyContextSchema,
+    /** The saved project context (`inspa/context/`) the run was told about, root-relative. */
+    used: z.array(z.string()).optional(),
     /** A screen run (#1138, SR-2): the files it may edit (the screen's page, its exclusive imports and their stylesheets). */
     scope: z.array(z.string()).optional(),
   }),
@@ -316,6 +324,13 @@ const ErrorEventSchema = z.object({
 
 /** One event of an edit job as core `runEdit` yields it. */
 export const EditEventSchema = z.discriminatedUnion("type", [...EditEventSchemas, z.object(DoneEventShape), ErrorEventSchema]);
+
+/** One event of an edit job (core `EditEvent` is this type: one schema, no hand-kept copy, #1771). */
+export type EditEvent = z.infer<typeof EditEventSchema>;
+/** The last event of an edit that ran to the end. */
+export type EditDoneEvent = Extract<EditEvent, { type: "done" }>;
+/** The last event of an edit that failed. */
+export type EditErrorEvent = z.infer<typeof ErrorEventSchema>;
 
 /** One line of the NDJSON answer: the thread entry's id first, then a new screen's prototype, then the edit's events. */
 export const EditStreamLineSchema = z.discriminatedUnion("type", [

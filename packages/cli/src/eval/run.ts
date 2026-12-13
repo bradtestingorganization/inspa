@@ -519,7 +519,8 @@ export async function runTask(
     });
     event = (await job.result) as EvalEvent;
   } catch (e) {
-    event = { type: "error", message: (e as Error)?.message ?? String(e) };
+    // The eval could not run the edit at all (no open run context, runEdit threw): a terminal event of its own.
+    event = { type: "error", jobId: "", reason: "agent-failed", message: (e as Error)?.message ?? String(e), files: [], durationMs: 0 };
   }
   try {
     if (runsDir) {
