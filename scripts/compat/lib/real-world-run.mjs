@@ -11,6 +11,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { cleanEnv, registerGroup, unregisterGroup } from "./prepare.mjs";
 import { promptCell } from "./real-world-prompt.mjs";
+import { exploreCell } from "./real-world-explore.mjs";
 
 export const INSTALL_STAMP = ".compat-install.json";
 const PORT = "{port}";
@@ -257,11 +258,12 @@ export function failureKind(r) {
   if (r.dev && !r.dev.ok) return { kind: "infra", stage: "dev" };
   if (r.canvas && !r.canvas.ok) return { kind: "product", stage: "canvas" };
   if (r.prompts && !r.prompts.ok) return { kind: "product", stage: "prompt" };
+  if (r.explore && !r.explore.ok) return { kind: "product", stage: "explore" };
   return { kind: "product", stage: "routes" };
 }
 
-/** The lane that owns a failure: the canvas, its direct edit and the prompts are the engine's, the rest the harness's. */
-export const owningLane = (failure) => (failure?.stage === "canvas" || failure?.stage === "prompt" ? "engine" : "platform");
+/** The lane that owns a failure: the canvas, its direct edit, the prompts and ×3 are the engine's, the rest the harness's. */
+export const owningLane = (failure) => (["canvas", "prompt", "explore"].includes(failure?.stage) ? "engine" : "platform");
 
 const cell = (s) =>
   String(s ?? "")
@@ -270,8 +272,8 @@ const cell = (s) =>
     .slice(0, 160);
 
 const TABLE_HEAD = [
-  "| App | Framework | Pinned | Install | Dev ready | Routes | Canvas | Prompts | Outcome |",
-  "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+  "| App | Framework | Pinned | Install | Dev ready | Routes | Canvas | Prompts | ×3 Pick | Outcome |",
+  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
 ];
 
 /** One app's row of the table. */
@@ -281,13 +283,14 @@ export function reportRow(r) {
   const exact = r.canvas?.sources ? ` (${r.canvas.sources.exact ?? 0}/${r.canvas.sources.total ?? 0} exact)` : "";
   const canvas = !r.canvas ? "-" : `${r.canvas.ok ? "pass" : "failed"}${exact}`;
   const prompts = r.prompts ? cell(promptCell(r.prompts)) : "-";
+  const explore = r.explore ? cell(exploreCell(r.explore)) : "-";
   const routes = r.routes?.length ? r.routes.map((p) => `${p.route} ${p.ok ? "ok" : (p.status ?? "x")}`).join(", ") : "-";
   const first = r.retried ? `${r.retried.stage}: ${cell(r.retried.error)}` : "";
   const failure = failureKind(r);
   const outcome = r.ok
     ? `pass${first ? ` after a retry (first attempt: ${first})` : ""}`
     : `**fail** (${failure.kind}, ${failure.stage}): ${cell(r.error)}${first ? `; retried once (first attempt: ${first})` : ""}`;
-  return `| ${r.name} | ${r.framework} | \`${r.sha.slice(0, 12)}\` | ${install} | ${dev} | ${routes} | ${canvas} | ${prompts} | ${outcome} |`;
+  return `| ${r.name} | ${r.framework} | \`${r.sha.slice(0, 12)}\` | ${install} | ${dev} | ${routes} | ${canvas} | ${prompts} | ${explore} | ${outcome} |`;
 }
 
 /** One table for the run: what `--real-world` prints and writes to real-world/report.md. */
@@ -295,6 +298,8 @@ export function renderRealWorldReport(results, { missing = [] } = {}) {
   const passed = results.filter((r) => r.ok).length;
   const noCanvas = results.filter((r) => !r.canvas).map((r) => r.name);
   const prompted = results.filter((r) => r.prompts);
+  const explored = results.filter((r) => r.explore);
+  const explorePassed = explored.filter((r) => r.explore.ok).length;
   const promptsPassed = prompted.reduce((n, r) => n + (r.prompts.selected?.ok ? 1 : 0) + (r.prompts.open?.ok ? 1 : 0), 0);
   const withSources = results.filter((r) => r.canvas?.sources);
   const exact = withSources.reduce((n, r) => n + (r.canvas.sources.exact ?? 0), 0);
@@ -309,6 +314,9 @@ export function renderRealWorldReport(results, { missing = [] } = {}) {
           "",
         ]
       : []),
+    ...(explored.length
+      ? [`×3 Pick: ${explorePassed}/${explored.length} app(s) drew three options and landed B in the selected element's file only.`, ""]
+      : []),
     ...(withSources.length
       ? [`Exact selection: ${exact}/${total} elements across ${withSources.length} app(s) selected with their exact source (the engine owns misses).`, ""]
       : []),
@@ -318,9 +326,10 @@ export function renderRealWorldReport(results, { missing = [] } = {}) {
     ...(missing.length ? ["", `No app yet for: ${missing.join(", ")}`] : []),
     ...(noCanvas.length ? ["", `Canvas not run (no canvas entry yet, or the run stopped before it): ${noCanvas.join(", ")}.`] : []),
     "",
-    "A failure is `infra` (checkout, install, setup, the dev server's start: retried once) or `product` (a route, the canvas, the direct edit, a prompt: never retried).",
+    "A failure is `infra` (checkout, install, setup, the dev server's start: retried once) or `product` (a route, the canvas, the direct edit, a prompt, ×3 Pick: never retried).",
     "The canvas check opens one route in the canvas frame, selects an element and makes one direct text edit; the other routes and Send to dev are not checked on the canvas yet (#229).",
     "The prompts (fake agent) then send one prompt with that element selected (it must land in the element's file, show in the frame and undo with ⌘Z) and one with nothing selected and the screen focused (it must land in the screen's page, not the shell).",
+    "×3 Pick (fake agent) then turns ×3 on with that element selected: three option frames must show, Pick B must land in the element's file only (bytes and git status), and the explore drafts it left are cleaned up.",
   ].join("\n");
 }
 

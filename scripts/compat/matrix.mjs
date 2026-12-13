@@ -55,13 +55,18 @@
 //                          element selected, which must land in that element's file, show in the frame
 //                          and come back off with ⌘Z, and one with nothing selected and the first screen
 //                          focused, which must land in the screen's page and not the shell.
+//                          Once both prompts passed, the ×3 stage (lib/real-world-explore.mjs, CP-7
+//                          #1796) turns ×3 on with the entry's element selected: three option frames
+//                          must show, Pick B must land in that element's file only (bytes and git
+//                          status), and the explore refs it left are deleted.
 //                          A failure before the dev server answers (checkout, install, setup, start) is
 //                          infrastructure and is retried once; a route, canvas or edit failure is the
 //                          product's and never is. <out>/real-world/bugs.json lists one bug per failing
 //                          app with its owning lane, for the workflow's notify job.
 //   --no-start             with --real-world: stop after the checkout
 //   --no-canvas            with --real-world: stop after the routes, even for an app with a `canvas` entry
-//   --no-prompts           with --real-world: stop after the canvas's direct edit, without the two prompts
+//   --no-prompts           with --real-world: stop after the canvas's direct edit, without the two prompts (nor ×3)
+//   --no-explore           with --real-world: stop after the two prompts, without ×3 and Pick
 //
 // Exit code: 0 when the matrix ran to its end, whatever the cells did (report.mjs gives the verdict),
 // 1 when a --real-world app did not pass, 2 for a usage or configuration error, 129 / 130 / 143 when SIGHUP / SIGINT / SIGTERM stopped it.
@@ -76,6 +81,7 @@ import { acquireLock, cacheRoot, killRegisteredGroups } from "./lib/prepare.mjs"
 import { checkoutApp, coverage, loadRealWorld, renderRealWorldPlan, selectApps } from "./lib/real-world.mjs";
 import { runCanvas } from "./lib/real-world-canvas.mjs";
 import { promptCell, runPrompts } from "./lib/real-world-prompt.mjs";
+import { runExplore } from "./lib/real-world-explore.mjs";
 import { failureKind, freePort, installApp, probeRoutes, realWorldBugs, renderRealWorldReport, startDev, stopDev } from "./lib/real-world-run.mjs";
 import { RESULT_SCHEMA_VERSION } from "./lib/result.mjs";
 
@@ -84,7 +90,7 @@ export class UsageError extends Error {}
 export const MATRIX_SCHEMA_VERSION = 1;
 const LIST_RE = /^[a-z0-9*-]+(,[a-z0-9*-]+)*$/;
 const USAGE =
-  "usage: node scripts/compat/matrix.mjs [--out <dir>] [--fixtures a,b*] [--changed-file <file>] [--browsers firefox,webkit] [--cell-timeout <s>] [--budget-min <m>] [--no-checks] [--dry-run] [--list-browsers] [--real-world <apps|all> [--no-start] [--no-canvas] [--no-prompts]]";
+  "usage: node scripts/compat/matrix.mjs [--out <dir>] [--fixtures a,b*] [--changed-file <file>] [--browsers firefox,webkit] [--cell-timeout <s>] [--budget-min <m>] [--no-checks] [--dry-run] [--list-browsers] [--real-world <apps|all> [--no-start] [--no-canvas] [--no-prompts] [--no-explore]]";
 
 export function parseArgs(argv) {
   const opts = {
@@ -101,6 +107,7 @@ export function parseArgs(argv) {
     start: true,
     canvas: true,
     prompts: true,
+    explore: true,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -132,6 +139,7 @@ export function parseArgs(argv) {
     else if (arg === "--no-start") opts.start = false;
     else if (arg === "--no-canvas") opts.canvas = false;
     else if (arg === "--no-prompts") opts.prompts = false;
+    else if (arg === "--no-explore") opts.explore = false;
     else if (arg === "--real-world") {
       const list = value();
       if (!LIST_RE.test(list))
@@ -142,6 +150,7 @@ export function parseArgs(argv) {
   if (!opts.start && !opts.realWorld) throw new UsageError("--no-start only goes with --real-world (it stops after the checkout)");
   if (!opts.canvas && !opts.realWorld) throw new UsageError("--no-canvas only goes with --real-world (it stops after the routes)");
   if (!opts.prompts && !opts.realWorld) throw new UsageError("--no-prompts only goes with --real-world (it stops after the canvas)");
+  if (!opts.explore && !opts.realWorld) throw new UsageError("--no-explore only goes with --real-world (it stops after the prompts)");
   if (opts.realWorld && (opts.fixtures || opts.changedFile || opts.browsers || opts.listBrowsers))
     throw new UsageError(
       "--real-world runs the real-world apps, not the fixtures: it does not go with --fixtures, --changed-file, --browsers or --list-browsers",
@@ -169,6 +178,7 @@ export async function realWorldMain(opts, deps = {}) {
     probe = probeRoutes,
     canvas = runCanvas,
     prompts = runPrompts,
+    explore = runExplore,
     port = freePort,
     lock = acquireLock,
     env = process.env,
@@ -252,6 +262,13 @@ export async function realWorldMain(opts, deps = {}) {
           record.prompts = { ok: p.ok, selected: p.selected, open: p.open, seen: p.seen };
           record.ok = p.ok;
           if (!p.ok) record.error = `prompt: ${promptCell(p, { max: Number.POSITIVE_INFINITY })}`;
+          // ×3 and Pick (CP-7, #1796): only once both prompts landed. Never retried, like the prompts.
+          if (p.ok && opts.explore !== false) {
+            const x = await explore(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs, diagDir: dir });
+            record.explore = { ok: x.ok, error: x.error, seen: x.seen };
+            record.ok = x.ok;
+            if (!x.ok) record.error = `explore: ${x.error}`;
+          }
         }
       }
     } catch (err) {
@@ -261,7 +278,11 @@ export async function realWorldMain(opts, deps = {}) {
         // The server was up: a throw from the routes or the canvas is the product's, never retried.
         record.ok = false;
         const routesOk = record.routes.length > 0 && record.routes.every((r) => r.ok);
-        if (record.canvas?.ok && opts.prompts !== false) {
+        if (record.prompts?.ok && opts.explore !== false) {
+          const error = `inspa: ${why.split("\n")[0]}`;
+          record.explore = { ok: false, error };
+          record.error = `explore: ${error}`;
+        } else if (record.canvas?.ok && opts.prompts !== false) {
           const error = `inspa: ${why.split("\n")[0]}`;
           record.prompts = { ok: false, selected: { ok: false, error }, open: { ok: false, error } };
           record.error = `prompt: ${error}`;
@@ -298,7 +319,7 @@ export async function realWorldMain(opts, deps = {}) {
       // One retry, only for an infrastructure failure (checkout, install, setup, the dev server's
       // start): a route, canvas, edit or prompt failure is the product's and is never retried.
       for (let attempt = 1; ; attempt++) {
-        Object.assign(record, { ok: false, error: null, checkout: null, install: null, dev: null, routes: [], canvas: null, prompts: null });
+        Object.assign(record, { ok: false, error: null, checkout: null, install: null, dev: null, routes: [], canvas: null, prompts: null, explore: null });
         await attemptApp(app, record, dir);
         const failure = failureKind(record);
         if (attempt > 1 || failure?.kind !== "infra") break;

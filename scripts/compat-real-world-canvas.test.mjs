@@ -224,6 +224,8 @@ describe("matrix.mjs --real-world with a canvas entry", () => {
         ran.push([`${a.name}:prompts`, appDirArg, url]);
         return { ok: true, selected: { ok: true, error: null }, open: { ok: true, error: null }, seen: {} };
       },
+      // The ×3 and Pick stage (CP-7, #1796): passes; its own tests are compat-real-world-explore.test.mjs.
+      explore: async () => ({ ok: true, error: null, seen: {} }),
       lock: async () => () => {},
     };
     return { deps, ran };
@@ -270,12 +272,12 @@ describe("matrix.mjs --real-world with a canvas entry", () => {
     expect(readFileSync(join(out, "real-world", "drawn", "inspa.log"), "utf8")).toBe("inspa drawn");
     const report = readFileSync(join(out, "real-world", "report.md"), "utf8");
     expect(report).toContain("Real-world apps: 2/3 passed");
-    expect(report).toContain("| plain | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | - | - | pass |");
+    expect(report).toContain("| plain | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | - | - | - | pass |");
     expect(report).toContain(
-      "| drawn | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | pass (1/2 exact) | selected pass; nothing selected pass | pass |",
+      "| drawn | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | pass (1/2 exact) | selected pass; nothing selected pass | pass | pass |",
     );
     expect(report).toContain(
-      "| stray | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | failed (1/2 exact) | - | **fail** (product, canvas): canvas: the edit also changed src/App.tsx",
+      "| stray | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | failed (1/2 exact) | - | - | **fail** (product, canvas): canvas: the edit also changed src/App.tsx",
     );
     expect(report).toContain("Exact selection: 2/4 elements across 2 app(s)");
     // A canvas or edit failure is never retried, and its bug goes to the engine lane.

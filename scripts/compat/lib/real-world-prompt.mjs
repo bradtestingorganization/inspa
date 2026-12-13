@@ -138,7 +138,7 @@ export function promptCell(verdict, { max = 55 } = {}) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The runs stack's landed and failed counts (`data-landed`, `data-failed` on runs-stack). */
-async function runCounts(page) {
+export async function runCounts(page) {
   const stack = page.locator('[data-testid="runs-stack"]').first();
   const read = async (attr) => Number((await stack.getAttribute(attr, { timeout: 1000 }).catch(() => null)) ?? 0) || 0;
   return {
@@ -184,7 +184,7 @@ async function waitLanded(page, base, until) {
  * Select `selector` in the live app frame the way a person does in editor 2 (lib/measure.mjs `pressOn`, #1007): the
  * frames are shielded, so a ⌘/Ctrl-press at the element's place on the page, then the editor's selection ring.
  */
-async function selectInFrame(page, frameSel, selector) {
+export async function selectInFrame(page, frameSel, selector) {
   const f = await page
     .locator(frameSel)
     .first()
@@ -229,7 +229,7 @@ async function selectInFrame(page, frameSel, selector) {
 }
 
 /** Poll `fn` until it is true or `until`; returns its last value. */
-async function until(fn, deadline, every = 250) {
+export async function until(fn, deadline, every = 250) {
   let v = await fn();
   while (!v && Date.now() < deadline) {
     await sleep(every);

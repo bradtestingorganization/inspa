@@ -182,10 +182,10 @@ describe("a red prompt in the nightly report and bugs", () => {
       record(judgePrompts(seen, TARGETS), { name: "red" }),
       record(judgePrompts(good(), TARGETS), { name: "no-canvas", canvas: null, prompts: null }),
     ]);
-    expect(report).toContain("| Routes | Canvas | Prompts | Outcome |");
+    expect(report).toContain("| Routes | Canvas | Prompts | ×3 Pick | Outcome |");
     expect(report).toContain("Prompts: 3/4 landed in the expected file across 2 app(s)");
-    expect(report).toContain("| pass (1/1 exact) | selected pass; nothing selected pass | pass |");
-    expect(report).toContain("| selected pass; nothing selected **fail**: landed in src/layouts/Layout.tsx, not src/Page.tsx | **fail** (product, prompt):");
+    expect(report).toContain("| pass (1/1 exact) | selected pass; nothing selected pass | - | pass |");
+    expect(report).toContain("| selected pass; nothing selected **fail**: landed in src/layouts/Layout.tsx, not src/Page.tsx | - | **fail** (product, prompt):");
     expect(report).toMatch(/\| no-canvas \|.*\| - \| - \| pass \|/);
   });
 });
