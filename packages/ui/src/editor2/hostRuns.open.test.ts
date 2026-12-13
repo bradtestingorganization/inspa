@@ -201,7 +201,7 @@ describe("open runs from the editor (#1134)", () => {
       { id: "d1", route: "/new", draft: true, x: 4200, y: 0, w: 1280, h: 800 },
     ];
     const set = ["a", "b", "c"].map((id) => ({ id, branch: id, url: `http://h/${id}`, openPlan: { screens: ["*"], files: [] } }));
-    const items = set.map((v, i) => ({ id: v.id, letter: "ABC"[i]!, frameId: `option-${v.id}` }));
+    const items: Parameters<typeof openOptionFrames>[2] = set.map((v, i) => ({ id: v.id, letter: "ABC"[i]!, frameId: `option-${v.id}` }));
     const out = openOptionFrames([...screens, ...others], set, items);
     // Each option on the two screens only: 6 frames, not 12.
     expect(out).toHaveLength(6);
