@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { describeSupport, findSupport, SUPPORT, supportTableMarkdown } from "./doctor-support.js";
+import { gitState, planInit } from "./init-plan.js";
 import { startLauncherServer, type LauncherServer } from "./launcher/server.js";
 import { openNote, renderOpenNote, supportSentence } from "./support-note.js";
 
@@ -144,6 +145,11 @@ describe("the note on open", () => {
     expect(note.fix).toBe("Update React to 19.1 or later, or add the Inspa build plugin with `inspa init`, which makes this change:");
     expect(note.init).toContain("vite.config.ts");
     expect(note.init).toMatch(/^\+.*inspa/m);
+    // Outside git, the init text is the change only: it starts at the diff, with no git sentence (#1866, master doc › Terms).
+    expect(gitState(path.join(root, "vite.config.ts"))).toBe("unknown");
+    expect(note.init!.startsWith("--- a/vite.config.ts\n")).toBe(true);
+    expect(note.init).not.toMatch(/\bgit\b|Note:/);
+    expect(note.init).toBe(planInit(root).files[0]!.diff);
     expect(openNote(root)).toEqual(note);
     // Read only: nothing was written.
     expect(readFileSync(path.join(root, "vite.config.ts"), "utf8")).not.toContain("inspa");

@@ -10,7 +10,7 @@
  *   (App Router) and the custom App (Pages Router) get `<InspaScript />`; what can't be edited
  *   safely is listed in `manualSteps` with the lines to paste.
  * - `renderInitPlan(plan)` is the text shown to the user: a note per file that has uncommitted
- *   changes (or is outside git), then the diffs.
+ *   changes (or is outside git), then the diffs. `{ git: false }` leaves the git notes out.
  * - `applyInitPlan(plan)` writes exactly the `after` text of each file, and refuses when a file
  *   no longer holds the text the plan was made from.
  * - `unifiedDiff(name, before, after)` is the diff itself: standard unified format (`git apply`
@@ -564,12 +564,18 @@ const paint = (line: string): string => {
   return code ? `\x1b[${code}m${line}\x1b[0m` : line;
 };
 
-/** The plan as shown before anything is written: per file, the git note (if any) and the unified diff. */
-export function renderInitPlan(plan: InitPlan, color = false): string {
+/**
+ * The plan as shown before anything is written: per file, the git note (if any) and the unified diff.
+ * With `git: false` (#1866) the notes about a file's git state are left out, so the text is the change only: what the
+ * launcher's open answer shows a designer, who never reads git words (master doc › Terms). A file the plan creates keeps
+ * its "does not exist yet" note, which says what the change is.
+ */
+export function renderInitPlan(plan: InitPlan, color = false, options: { git?: boolean } = {}): string {
+  const git = options.git ?? true;
   return plan.files
     .map((f) => {
       const diff = color ? f.diff.split("\n").map(paint).join("\n") : f.diff;
-      return `${gitNote(f)}${diff}`;
+      return `${git || f.create ? gitNote(f) : ""}${diff}`;
     })
     .join("\n");
 }

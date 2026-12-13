@@ -20,7 +20,7 @@ export interface OpenNote {
   text: string;
   /** What fixes it, when something does (React 19.0 without the plugin). */
   fix?: string;
-  /** The `inspa init` diff the fix refers to, when init has a change to make. */
+  /** The `inspa init` diff the fix refers to, when init has a change to make: the change only, no git words (#1866). */
   init?: string;
 }
 
@@ -61,7 +61,8 @@ export function openNote(root: string): OpenNote | null {
   const fix = "Update React to 19.1 or later, or add the Inspa build plugin with `inspa init`";
   let init = "";
   try {
-    init = renderInitPlan(planInit(project.dir));
+    // The change only: no note about the file's git state (#1866), since a designer reads this in the launcher.
+    init = renderInitPlan(planInit(project.dir), false, { git: false });
   } catch {
     // No plan (no config file init can edit): the fix still names init, which says what to do by hand.
   }
