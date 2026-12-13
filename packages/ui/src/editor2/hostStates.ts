@@ -7,10 +7,11 @@
  *   (#307), after the live data. Until a frame says `inspa:ready` only the held ones and the live data are listed, marked
  *   `statesPending` so the chip shows no count that would jump (#1450; at most STATES_WAIT_MS).
  *   Then the screen's pinned states (FR-10), from its pinned frames.
- * - Thumbnails (FR-3, engine #1456): the daemon's report for each route frame (`GET /api/frames/states`), then its
- *   `frames.states.changed` events on the event socket (`/api/events`) once a render finishes, so nothing polls. Only
- *   what the daemon pictured lands on a row: its `live` state on Data, a pin on the same pin. A declared, held or DA-7
- *   state the daemon doesn't list keeps the loading fill: never a made-up picture.
+ * - Thumbnails (FR-3, engine #1456, #1873): the daemon's report for each route frame (`GET /api/frames/states`), then
+ *   its `frames.states.changed` events on the event socket (`/api/events`) once a render finishes, so nothing polls.
+ *   Only what the daemon pictured lands on a row, under the row's own id: its `live` state on Data, every other state
+ *   (declared, held, DA-7, pinned) on the row with the same id. A state the daemon hasn't pictured yet keeps the
+ *   loading fill: never a made-up picture.
  * - Picking a pinned state restores its recipe in this frame only (the frame's `recipe`, which FrameBody replays when
  *   the app is ready) and is not saved; picking a fixture state again drops the recipe.
  * - `switchState` saves the screen's `dataState` in the canvas layout (`api.saveWorkspace`, as FR-1's writes do) and
@@ -110,9 +111,10 @@ export type StateThumbs = Readonly<Record<string, Readonly<Record<string, string
 
 /**
  * A frame's pictures from the daemon's report (`FrameStatesSchema`), keyed by the editor's state ids: the daemon's
- * `live` is the editor's Data (`LIVE_STATE`), a pinned state keeps its pin id. Nothing else is taken: the daemon's
- * fixtures-file states are pictured through its own state parameter, not the route the editor's rows load, so a
- * picture under the same id could show another screen.
+ * `live` is the editor's Data (`LIVE_STATE`); every other state keeps its id. The daemon pictures each state under the
+ * editor's row id, on the URL that row loads (`screenRoute`, #1873): `empty` / `error` on the app's `?state=` value
+ * (source `declared`), `loading` / `request-error` on a held request (`held`), DA-7 states and `signed-out` on
+ * `__inspa_state=<id>` (`fixtures`), a pin on its recipe (`pinned`). Only pictures the daemon serves are taken.
  */
 export function thumbsOf(report: unknown): Record<string, string> {
   const states = (report as { states?: unknown } | null)?.states;
@@ -121,7 +123,7 @@ export function thumbsOf(report: unknown): Record<string, string> {
   for (const s of states as { id?: unknown; thumbnail?: unknown; source?: { from?: unknown } }[]) {
     if (typeof s?.id !== "string" || typeof s.thumbnail !== "string" || !s.thumbnail.startsWith("/api/frames/")) continue;
     if (s.source?.from === "live") out[LIVE_STATE] = s.thumbnail;
-    else if (s.source?.from === "pinned") out[s.id] = s.thumbnail;
+    else out[s.id] = s.thumbnail;
   }
   return out;
 }

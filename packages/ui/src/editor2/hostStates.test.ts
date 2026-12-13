@@ -80,25 +80,42 @@ describe("hostStates (FR-3)", () => {
     expect(withStates(out, { query: "state", values: ["empty"] }, {}).s1!.states.some((s) => s.kind === "pinned")).toBe(false);
   });
 
-  it("puts the daemon's pictures on Data and the pins only, never on a state it didn't picture (#1456)", () => {
-    const live = "/api/frames/s1/states/live/thumb.png?v=1";
-    const pin = "/api/frames/s1/states/pin-new-ab12cd/thumb.png?v=1";
+  it("puts each of the daemon's pictures on the row with its id, Data's on Data, and makes none up (#1456, #1873)", () => {
+    const pic = (id: string) => `/api/frames/s1/states/${id}/thumb.png?v=1`;
+    const live = pic("live");
+    const pin = pic("pin-new-ab12cd");
     const report = {
       frameId: "s1",
       route: "/invoices",
       current: "live",
       states: [
         { id: "live", name: "Data", kind: "data", source: { from: "live" }, thumbnail: live },
-        // A fixtures file the daemon pictures through its own state parameter: not the editor's "empty" row.
-        { id: "empty", name: "Empty", kind: "empty", source: { from: "fixtures", name: "empty" }, thumbnail: "/api/frames/s1/states/empty/thumb.png?v=1" },
+        // The app's `?state=` value and a held request, pictured on the route the editor's row loads (#1873).
+        { id: "empty", name: "Empty", kind: "empty", source: { from: "declared", value: "empty" }, thumbnail: pic("empty") },
+        { id: "loading", name: "Loading", kind: "loading", source: { from: "held" }, thumbnail: pic("loading") },
+        // Listed but not pictured yet: no picture.
+        { id: "request-error", name: "Request error", kind: "error", source: { from: "held" } },
+        // A DA-7 fixtures state, pictured on `__inspa_state=<id>`.
+        { id: "signed-out", name: "Signed out", kind: "auth", source: { from: "fixtures", name: "signed-out" }, thumbnail: pic("signed-out") },
         { id: "pin-new-ab12cd", name: "New", kind: "modal", source: { from: "pinned" }, thumbnail: pin },
         { id: "pin-other-00aa11", name: "Other", kind: "modal", source: { from: "pinned" } },
       ],
     };
     const pics = thumbsOf(report);
-    expect(pics).toEqual({ "": live, "pin-new-ab12cd": pin });
+    expect(pics).toEqual({ "": live, empty: pic("empty"), loading: pic("loading"), "signed-out": pic("signed-out"), "pin-new-ab12cd": pin });
     expect(thumbsOf(null)).toEqual({});
+    expect(thumbsOf({ states: "nope" })).toEqual({});
+    // Only the daemon's own picture URLs are taken.
     expect(thumbsOf({ states: [{ id: "live", source: { from: "live" }, thumbnail: "https://elsewhere/x.png" }] })).toEqual({});
+    expect(thumbsOf({ states: [{ id: "empty", source: { from: "declared" }, thumbnail: "https://elsewhere/x.png" }] })).toEqual({});
+    expect(
+      thumbsOf({
+        states: [
+          { id: 3, thumbnail: live },
+          { id: "error", thumbnail: 7 },
+        ],
+      }),
+    ).toEqual({});
 
     const recipe = { version: 1, steps: [] };
     const pins = pinsOf([{ id: "s1~pin-pin-new-ab12cd", name: "New", route: "/invoices", stateOf: "s1", recipe }]);
@@ -108,8 +125,12 @@ describe("hostStates (FR-3)", () => {
     const row = (id: string) => out.s1!.states.find((s) => s.id === id);
     expect(row("")!.thumbnail).toBe(live);
     expect(row("pin-new-ab12cd")!.thumbnail).toBe(pin);
-    // Declared and held states keep the loading fill: no picture is made up for them.
-    for (const id of ["empty", "loading", "request-error"]) expect(row(id)).not.toHaveProperty("thumbnail");
+    expect(row("empty")!.thumbnail).toBe(pic("empty"));
+    expect(row("loading")!.thumbnail).toBe(pic("loading"));
+    // A state the daemon hasn't pictured keeps the loading fill: no picture is made up for it.
+    expect(row("request-error")).not.toHaveProperty("thumbnail");
+    // A picture for a state the frame doesn't list lands on no row.
+    expect(out.s1!.states.some((s) => s.id === "signed-out")).toBe(false);
     expect(out.s2!.states.some((s) => s.thumbnail)).toBe(false);
     // The same pictures keep the object; a new picture is a new one.
     expect(withStates(out, decl, pins, [], false, { s1: pics }).s1).toBe(out.s1);

@@ -154,9 +154,8 @@ test("the chip shows the state and the count; the menu lists fixtures first and 
   await expect(c).toBeFocused();
 });
 
-test("the menu shows the daemon's picture of the live data within 3 s; states it didn't picture keep the loading fill (FR-3, #1450, #1456)", async ({
-  page,
-}) => {
+test("the menu shows the daemon's pictures: Data, Empty and Error within 3 s, then Loading and Request error (FR-3, #1450, #1456, #1955)", async ({ page }) => {
+  test.setTimeout(90_000);
   await open(page);
   const c = chip(page, "s2");
   await showChips(page, "s2");
@@ -164,19 +163,34 @@ test("the menu shows the daemon's picture of the live data within 3 s; states it
   const menu = page.getByTestId("editor-frame-state-menu");
   await expect(menu).toBeVisible();
   const opened = Date.now();
-  const data = menu.locator('[data-item=""] img.v-tn');
-  await expect(data).toHaveAttribute("src", /^\/api\/frames\/s2\/states\/live\/thumb\.png\?v=/, { timeout: 3_000 });
+  const pic = (id: string) => menu.locator(`[data-item="${id}"] img.v-tn`);
+  const thumbUrl = (id: string) => new RegExp(`^/api/frames/s2/states/${id}/thumb\\.png\\?v=`);
   // A real 264 × 180 PNG (2× of the 132 × 90 box), loaded.
-  await expect
-    .poll(() => data.evaluate((el) => [(el as HTMLImageElement).naturalWidth, (el as HTMLImageElement).naturalHeight]), { timeout: 3_000 })
-    .toEqual([264, 180]);
+  const loaded = (id: string) =>
+    expect
+      .poll(() => pic(id).evaluate((el) => [(el as HTMLImageElement).naturalWidth, (el as HTMLImageElement).naturalHeight]), { timeout: 3_000 })
+      .toEqual([264, 180]);
+  await expect(pic("")).toHaveAttribute("src", thumbUrl("live"), { timeout: 3_000 });
+  await loaded("");
   console.log(`state thumbnail: Data pictured ${Date.now() - opened} ms after the menu opened`);
-  // The daemon doesn't picture Ledgerly's declared or held states yet (engine #1456): no picture is made up for them.
-  for (const id of ["empty", "error", "loading", "request-error"]) {
-    const row = menu.locator(`[data-item="${id}"]`);
-    await expect(row.locator("img.v-tn")).toHaveCount(0);
-    await expect(row.locator(".v-tn--loading")).toHaveCount(1);
+  // Ledgerly's declared states (its `?state=` values), each under its own row id (engine #1873).
+  for (const id of ["empty", "error"]) {
+    await expect(pic(id)).toHaveAttribute("src", thumbUrl(id), { timeout: Math.max(1, 3_000 - (Date.now() - opened)) });
+    await loaded(id);
   }
+  console.log(`state thumbnail: Empty and Error pictured ${Date.now() - opened} ms after the menu opened`);
+  // The held request states: the daemon renders them after the declared ones; until then the row keeps the loading fill.
+  for (const id of ["loading", "request-error"]) {
+    const row = menu.locator(`[data-item="${id}"]`);
+    await expect(row.locator(".v-tn")).toHaveCount(1);
+    await expect(pic(id)).toHaveAttribute("src", thumbUrl(id), { timeout: 45_000 });
+    await loaded(id);
+    await expect(row.locator(".v-tn--loading")).toHaveCount(0);
+  }
+  console.log(`state thumbnail: Loading and Request error pictured ${Date.now() - opened} ms after the menu opened`);
+  // Each row shows its own picture.
+  const srcs = await Promise.all(["", "empty", "error", "loading", "request-error"].map((id) => pic(id).getAttribute("src")));
+  expect(new Set(srcs).size).toBe(5);
   if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "state-menu-thumbnail.png") });
 });
 
