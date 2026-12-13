@@ -1,18 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Scene } from "@inspa/protocol";
-import {
-  addDraftBeside,
-  canAddDraft,
-  DRAFT_GAP,
-  DRAFT_SIZE,
-  draftBeside,
-  draftOps,
-  draftSize,
-  pasteOps,
-  PASTE_MAX,
-  registerDraftAdder,
-  topLevelBoxes,
-} from "./canvasMenu.js";
+import { addDraftBeside, canAddDraft, DRAFT_GAP, DRAFT_SIZE, draftBeside, draftOps, draftSize, pasteOps, PASTE_MAX, registerDraftAdder, topLevelBoxes } from "./canvasMenu.js";
 
 const empty: Scene = { layers: {}, children: { "": [] } } as unknown as Scene;
 
@@ -23,26 +11,14 @@ describe("canvas menu drawing verbs (SH-1)", () => {
     const op = ops[0]!;
     expect(op.op).toBe("create");
     if (op.op !== "create") return;
-    expect(op.layer).toMatchObject({
-      id: "d1",
-      kind: "frame",
-      name: "Draft",
-      parent: null,
-      box: { x: 100, y: 51, w: 390, h: 300 },
-    });
+    expect(op.layer).toMatchObject({ id: "d1", kind: "frame", name: "Draft", parent: null, box: { x: 100, y: 51, w: 390, h: 300 } });
   });
 
   it("Paste makes one text layer with the clipboard's text, sized to it", () => {
-    const ops = pasteOps(
-      empty,
-      "  Hello\r\nworld, a longer line  ",
-      { x: 10, y: 20 },
-      "t1",
-    );
+    const ops = pasteOps(empty, "  Hello\r\nworld, a longer line  ", { x: 10, y: 20 }, "t1");
     expect(ops).toHaveLength(1);
     const op = ops[0]!;
-    if (op.op !== "create" || op.layer.kind !== "text")
-      throw new Error("not a text create");
+    if (op.op !== "create" || op.layer.kind !== "text") throw new Error("not a text create");
     expect(op.layer.text).toBe("Hello\nworld, a longer line");
     expect(op.layer.parent).toBeNull();
     expect(op.layer.box.x).toBe(10);
@@ -52,20 +28,14 @@ describe("canvas menu drawing verbs (SH-1)", () => {
   it("Paste of nothing makes nothing, and long text is cut", () => {
     expect(pasteOps(empty, "   \n ", { x: 0, y: 0 })).toEqual([]);
     const op = pasteOps(empty, "x".repeat(PASTE_MAX + 50), { x: 0, y: 0 })[0]!;
-    if (op.op !== "create" || op.layer.kind !== "text")
-      throw new Error("not a text create");
+    if (op.op !== "create" || op.layer.kind !== "text") throw new Error("not a text create");
     expect(op.layer.text).toHaveLength(PASTE_MAX);
   });
 
   it("a draft takes a screen's size chip when given one", () => {
     const op = draftOps({ x: 0, y: 0 }, "d2", { w: 390.4, h: 844 })[0]!;
     if (op.op !== "create") throw new Error("not a create");
-    expect(op.layer).toMatchObject({
-      kind: "frame",
-      name: "Draft",
-      parent: null,
-      box: { x: 0, y: 0, w: 390, h: 844 },
-    });
+    expect(op.layer).toMatchObject({ kind: "frame", name: "Draft", parent: null, box: { x: 0, y: 0, w: 390, h: 844 } });
   });
 });
 
@@ -84,32 +54,16 @@ describe("a blank draft in an open project (#1932)", () => {
 
   it("goes right of every frame and top-level drawing, level with the topmost frame", () => {
     expect(draftBeside(frames, [])).toEqual({ x: 1750 + DRAFT_GAP, y: 0 });
-    expect(draftBeside(frames, [{ x: 1800, y: 900, w: 400, h: 300 }])).toEqual({
-      x: 2200 + DRAFT_GAP,
-      y: 0,
-    });
-    expect(draftBeside([], [{ x: 10, y: 20, w: 30, h: 40 }])).toEqual({
-      x: 40 + DRAFT_GAP,
-      y: 20,
-    });
+    expect(draftBeside(frames, [{ x: 1800, y: 900, w: 400, h: 300 }])).toEqual({ x: 2200 + DRAFT_GAP, y: 0 });
+    expect(draftBeside([], [{ x: 10, y: 20, w: 30, h: 40 }])).toEqual({ x: 40 + DRAFT_GAP, y: 20 });
     expect(draftBeside([], [])).toEqual({ x: 0, y: 0 });
   });
 
   it("counts only top-level drawn layers", () => {
     const scene = {
       layers: {
-        f: {
-          id: "f",
-          kind: "frame",
-          parent: null,
-          box: { x: 0, y: 0, w: 100, h: 100 },
-        },
-        r: {
-          id: "r",
-          kind: "rect",
-          parent: "f",
-          box: { x: 500, y: 0, w: 10, h: 10 },
-        },
+        f: { id: "f", kind: "frame", parent: null, box: { x: 0, y: 0, w: 100, h: 100 } },
+        r: { id: "r", kind: "rect", parent: "f", box: { x: 500, y: 0, w: 10, h: 10 } },
       },
       children: { "": ["f"], f: ["r"] },
     } as unknown as Scene;
