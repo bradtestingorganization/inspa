@@ -117,13 +117,7 @@ function Privacy() {
         <span className="ed-col">
           {(["ask", "never"] as const).map((c) => (
             <label key={c} className="ed-li ed-li--static">
-              <input
-                type="radio"
-                name="crash-reports"
-                checked={choice === c}
-                onChange={() => pick(c)}
-                data-testid={`editor-settings-crash-${c}`}
-              />
+              <input type="radio" name="crash-reports" checked={choice === c} onChange={() => pick(c)} data-testid={`editor-settings-crash-${c}`} />
               <span>{c === "ask" ? "Ask" : "Never"}</span>
             </label>
           ))}

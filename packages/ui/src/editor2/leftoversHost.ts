@@ -73,9 +73,11 @@ export function leftoverCommands(
       try {
         // inspa gone (the daemon-lost banner's Send report): no daemon to build the link, so the browser builds it from
         // what the sheet shows, which is the person's words and diagnostics the daemon already redacted, if any.
-        const r = await fetch("/api/feedback/url", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title, body }) }).catch(
-          () => null,
-        );
+        const r = await fetch("/api/feedback/url", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title, body }),
+        }).catch(() => null);
         if (!r) {
           const url = `${REPO}/issues/new?${new URLSearchParams({ title, body: body.slice(0, 6000) }).toString()}`;
           if (tab) {

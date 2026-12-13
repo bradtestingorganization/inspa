@@ -9,7 +9,16 @@ import "./feedback.css";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useSession, useViewApi } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
-import { composeFeedback, diagnosticsOf, doingOf, offerCrash, setFeedbackStart, takeFeedbackStart, type FeedbackReportView, type FeedbackStart } from "./feedback.js";
+import {
+  composeFeedback,
+  diagnosticsOf,
+  doingOf,
+  offerCrash,
+  setFeedbackStart,
+  takeFeedbackStart,
+  type FeedbackReportView,
+  type FeedbackStart,
+} from "./feedback.js";
 
 export function FeedbackSheet({ onClose, closing }: { onClose: () => void; closing?: boolean }) {
   const c = useCommands();
@@ -101,12 +110,17 @@ export function FeedbackSheet({ onClose, closing }: { onClose: () => void; closi
           <input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} data-testid="feedback-include" />
           <span>
             Include diagnostics
-            <span className="ed-quiet"> · inspa version, OS, framework{kind === "crash" ? ", the error" : ", inspa doctor"}. Home paths, keys and tokens are taken out.</span>
+            <span className="ed-quiet">
+              {" "}
+              · inspa version, OS, framework{kind === "crash" ? ", the error" : ", inspa doctor"}. Home paths, keys and tokens are taken out.
+            </span>
           </span>
         </label>
         {include && (
           <details className="ed-fb-field" data-testid="feedback-details">
-            <summary className="ed-quiet ed-fb-sum">{report ? `Show the full text (${lines} ${lines === 1 ? "line" : "lines"}, editable)` : "Reading diagnostics…"}</summary>
+            <summary className="ed-quiet ed-fb-sum">
+              {report ? `Show the full text (${lines} ${lines === 1 ? "line" : "lines"}, editable)` : "Reading diagnostics…"}
+            </summary>
             <textarea
               className="ip-kit-input ed-mono"
               rows={12}
