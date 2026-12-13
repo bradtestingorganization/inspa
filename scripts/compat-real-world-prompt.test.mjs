@@ -252,6 +252,21 @@ describe("runPrompts", () => {
     expect(readFileSync(join(dir, "src/pages/index.astro"), "utf8")).toBe(FILES["src/pages/index.astro"]);
   });
 
+  it("starts inspa on an html-css app with no --url, as the canvas stage does (#1523)", async () => {
+    const dir = fresh({ "index.html": "<h1>Hi</h1>\n" });
+    const html = app({
+      framework: "html-css",
+      canvas: canvas({ elements: [{ id: "hero", selector: "h1", source: "index.html:1:1" }], edit: { element: "hero", text: "Yo", file: "index.html" } }),
+    });
+    const begin = vi.fn(async () => ({ url: "http://127.0.0.1:5001", child }));
+    await runPrompts(html, dir, "http://127.0.0.1:8080", {
+      start: begin,
+      stop: async () => {},
+      drive: async () => ({ selected: { error: "x" }, open: { error: "x" } }),
+    });
+    expect(begin).toHaveBeenCalledWith(dir, expect.objectContaining({ args: [] }));
+  });
+
   it("a planted wrong-file open run turns the app red, and the checkout is still restored", async () => {
     const dir = fresh(FILES);
     const drive = async ({ appDir }) => {
