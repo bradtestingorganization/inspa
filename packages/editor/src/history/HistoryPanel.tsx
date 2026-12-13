@@ -655,7 +655,8 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
           ) : (
             drawn.map((e, idx) => {
               const selected = sel?.id === e.id;
-              const isNow = idx === 0 && !e.pending && !e.undone;
+              // A settled run with no change (#1732) is never where the files are: "now" stays on the newest turn.
+              const isNow = e.id === drawn.find((x) => !x.settled)?.id && !e.pending && !e.undone;
               const isViewingThis = !!(viewing && e.steps.some((s) => s.n === viewing.n));
               const canRestore = !e.pending && !isNow && !e.undone && e.steps.length > 0 && !!revertSteps;
               return (
@@ -842,7 +843,7 @@ function TurnCard({
       <div className="ed-turn-meta">
         <span>
           {e.agent ? `${e.agent} · ` : ""}
-          {e.pending ? "Working…" : n === 0 ? entryVerb(e.kind) : n === 1 ? "1 change" : `${n} changes`}
+          {e.pending ? "Working…" : e.settled ? e.settled : n === 0 ? entryVerb(e.kind) : n === 1 ? "1 change" : `${n} changes`}
           {check ? ` · ${check}` : ""}
           {cost ? ` · ${cost}` : ""}
         </span>

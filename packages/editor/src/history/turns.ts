@@ -39,6 +39,8 @@ export interface HistoryEntry {
   pending?: boolean;
   /** Run id of a pending turn. */
   runId?: string;
+  /** A run that ended with no change (#1732: a ×3 run whose options were all kept): its settled words, for the meta line. */
+  settled?: string;
 }
 
 /**
@@ -563,14 +565,18 @@ export interface PendingRunInput {
   byName?: string;
   agent?: string;
   at: number;
+  /** A ×3 run's options; `kept` once Keep all settled it (#1732). */
+  options?: { kept?: boolean; items: ReadonlyArray<{ failed?: string }> };
+  endedAt?: number;
 }
 
 /**
  * Prepends active (`running`, `waiting`, `landing`) runs as pending turns at the top of the timeline (T-HI-01, MO-HI-10).
  */
 export function withPendingRun(entries: readonly HistoryEntry[], runs: readonly PendingRunInput[], you: string | null = "you"): HistoryEntry[] {
-  const active = runs.filter((r) => r.state === "running" || r.state === "waiting" || r.state === "landing");
-  if (!active.length) return [...entries];
+  const active = runs.filter((r) => (r.state === "running" || r.state === "waiting" || r.state === "landing") && !r.options?.kept);
+  const settled = withKeptRuns(entries, runs, you);
+  if (!active.length) return settled;
   const pending: HistoryEntry[] = active
     .slice()
     .sort((a, b) => b.at - a.at)
@@ -591,5 +597,37 @@ export function withPendingRun(entries: readonly HistoryEntry[], runs: readonly 
         runId: r.id,
       };
     });
-  return [...pending, ...entries];
+  return [...pending, ...settled];
+}
+
+/**
+ * V3-10 / V3-08 (#1732): a ×3 run settled by Keep all made no change, so it has no step; its turn reads settled ("Kept
+ * 3 as explore drafts"), in time order among the turns, for as long as this window knows the run.
+ */
+function withKeptRuns(entries: readonly HistoryEntry[], runs: readonly PendingRunInput[], you: string | null): HistoryEntry[] {
+  const kept = runs.filter((r) => r.options?.kept);
+  if (!kept.length) return [...entries];
+  const out = [...entries];
+  for (const [i, r] of kept.entries()) {
+    const mine = !r.by || r.by === you || r.by.toLowerCase() === "you";
+    const n = r.options!.items.filter((o) => !o.failed).length;
+    const at = r.endedAt ?? r.at;
+    const e: HistoryEntry = {
+      id: -(2_000_000_000 + r.at + i),
+      kind: "prompt",
+      steps: [],
+      who: mine ? "You" : (r.byName ?? r.by),
+      mine,
+      agent: r.agent ?? "Claude",
+      prompt: r.prompt,
+      line: `Kept ${n} as explore drafts`,
+      at,
+      undone: false,
+      runId: r.id,
+      settled: "kept as explore drafts",
+    };
+    const k = out.findIndex((x) => (x.at ?? 0) < at);
+    out.splice(k < 0 ? out.length : k, 0, e);
+  }
+  return out;
 }

@@ -174,6 +174,8 @@ export interface RunOptions {
   criteria?: string[];
   /** The id picked, once the vote is done. */
   picked?: string;
+  /** V3-08 Esc / Keep all: none picked, every finished option kept as an explore draft. The run is settled. */
+  kept?: boolean;
   /** Why a pick didn't go through. */
   error?: string;
   busy?: boolean;
@@ -209,6 +211,8 @@ export interface RunsCommands {
    * keys to take when some were left out; an option it doesn't name goes whole.
    */
   combine?: (id: string, optionIds: readonly string[], sections?: Readonly<Record<string, readonly string[]>>) => void;
+  /** V3-08 Esc while deciding: keep every option of run `id` as an explore draft; the run settles ({@link keepOptions}). */
+  keep?: (id: string) => void;
   /** RN-8: pick option `optionId` of run `id`; the others stay as rejected drafts. */
   pick?: (id: string, optionId: string, reason?: string) => void;
   /** RN-5: land the held step (`/api/runs/approve`) or drop it (`/api/runs/reject`). */
@@ -320,8 +324,33 @@ export function isLive(r: Run): boolean {
   return LIVE.includes(r.state);
 }
 
+/**
+ * RN-8 / V3-08: how an options run was decided: an option picked, every option kept, or not yet (null). The one read the
+ * run line, the decide strip and History share (#1732), so none of them keeps a copy of its own.
+ */
+export function optionsDecided(r: Pick<Run, "options">): "picked" | "kept" | null {
+  if (!r.options) return null;
+  if (r.options.picked) return "picked";
+  return r.options.kept ? "kept" : null;
+}
+
+/** The options a Keep all keeps: every one that finished (as the decide strip's toast counts them). */
+export function keptCount(r: Pick<Run, "options">): number {
+  return r.options?.items.filter((i) => !i.failed).length ?? 0;
+}
+
+/**
+ * V3-08 Esc / Keep all (#1732): the transition that settles an options run with none picked. Nothing changed in the
+ * files, so the run ends Stopped underneath (no landed wash, no hot-reload hold, no step to see) while its line reads
+ * "Kept 3 options" with the landed mark and leaves on the usual 4 s; History reads it as kept, not Working.
+ */
+export function keepOptions(r: Run, now: number = Date.now()): Partial<Run> {
+  if (!r.options || optionsDecided(r)) return {};
+  return { state: "stopped", endedAt: now, activity: undefined, options: { ...r.options, kept: true, busy: false, error: undefined } };
+}
+
 export function needsYou(r: Run): boolean {
-  return !!r.needs || r.state === "conflict" || (!!r.options && !r.options.picked) || !!r.plan || !!r.question;
+  return !!r.needs || r.state === "conflict" || (!!r.options && !optionsDecided(r)) || !!r.plan || !!r.question;
 }
 
 /** V3-09 RN-1: the stack shows three lines; more fold into one summary line. */
@@ -334,7 +363,8 @@ export function lineStatus(r: Run): LineStatus {
   if (needsYou(r)) return "need";
   if (r.state === "failed") return "failed";
   if (r.state === "queued") return "queued";
-  if (r.state === "landed") return "landed";
+  // A Keep all settled the run: it reads as done, like a landing, though nothing was written.
+  if (r.state === "landed" || optionsDecided(r) === "kept") return "landed";
   if (r.state === "stopped") return "stopped";
   return "running";
 }
@@ -352,6 +382,7 @@ export function lineWord(r: Run, simple = false): string {
     case "queued":
       return "Queued";
     case "landed":
+      if (optionsDecided(r) === "kept") return `Kept ${keptCount(r)} ${keptCount(r) === 1 ? "option" : "options"}`;
       return "Landed";
     case "stopped":
       return "Stopped";

@@ -18,6 +18,8 @@ import {
   arriveOptions,
   createRunsStore,
   flipPick,
+  keepOptions,
+  keptCount,
   explorePileStore,
   setExplorePiles,
   fixPrompt,
@@ -899,6 +901,16 @@ ${p.context}`
             },
           }),
       );
+    },
+    // V3-08 Esc while deciding (#1732): every option stays on the canvas as an explore draft and the run settles.
+    keep: (id) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      if (!r?.options || r.options.busy) return;
+      const settled = keepOptions(r);
+      if (!settled.options) return;
+      patch(id, settled);
+      const n = keptCount(r);
+      store.getState().say(`${r.prompt}: kept ${n} ${n === 1 ? "option" : "options"} as explore drafts`);
     },
     // RN-8: Pick makes the option the session's step; the other frames stay as drafts, marked Rejected.
     pick: (id, optionId, reason) => {

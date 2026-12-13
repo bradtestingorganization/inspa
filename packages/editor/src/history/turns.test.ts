@@ -421,6 +421,25 @@ describe("T-HI-01: pending running run at top & restore turns", () => {
     expect(withRun[1]).toMatchObject({ kind: "revert", line: 'Restored to "Start"' });
     expect(withRun[2]).toMatchObject({ kind: "prompt", prompt: "Tighter header" });
   });
+
+  it("#1732: a ×3 run settled by Keep all is a settled turn in time order, never Working", async () => {
+    const mod = await import("./turns.js");
+    const steps: Step[] = [
+      { n: 1, kind: "prompt", label: "Tighter header", prompt: "Tighter header", runId: "r1", agent: "Claude", at: at(0, 14, 1) },
+      { n: 2, kind: "prompt", label: "Bigger total", prompt: "Bigger total", runId: "r3", agent: "Claude", at: at(0, 14, 9) },
+    ];
+    const base = mod.entriesOf(steps, 2, "You");
+    const items = [{}, {}, { failed: "timed out" }, {}];
+    const all = mod.withPendingRun(base, [
+      { id: "r2", prompt: "Three takes", state: "stopped", by: "you", agent: "fake", at: at(0, 14, 3), endedAt: at(0, 14, 5), options: { kept: true, items } },
+    ]);
+    expect(all.map((e) => e.prompt)).toEqual(["Bigger total", "Three takes", "Tighter header"]);
+    expect(all[1]).toMatchObject({ settled: "kept as explore drafts", line: "Kept 3 as explore drafts", agent: "fake", runId: "r2", steps: [] });
+    expect(all[1]!.pending).toBeUndefined();
+    // Still running with its options waiting: the usual pending turn.
+    const waiting = mod.withPendingRun(base, [{ id: "r2", prompt: "Three takes", state: "running", by: "you", at: at(0, 14, 3), options: { items } }]);
+    expect(waiting[0]).toMatchObject({ pending: true, line: "Working…" });
+  });
 });
 
 describe("shotPair and shotInText (C11 › before and after, editor 1's ChangeShots #1369)", () => {

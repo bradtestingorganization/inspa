@@ -356,3 +356,65 @@ test("T-CM-14: Esc while deciding keeps all three as explore drafts and leaves t
   await expect(page.locator('[data-frame^="option-"]')).toHaveCount(3);
   await expect(page.locator("[data-frame][data-dim]")).toHaveCount(0);
 });
+
+test("#1732 RN-8: Keep all settles the run: the line reads Kept 3 options and leaves; History says kept, not Working", async ({ page }) => {
+  test.setTimeout(300_000);
+  await open(page);
+  const prompt = "Three takes on the footer";
+  await askForThree(page, prompt);
+  const line = page.getByTestId("run-card").filter({ hasText: prompt });
+  // While deciding, the run line waits on you: "3 options ready · Decide".
+  await expect(line).toHaveAttribute("data-status", "need");
+  await expect(line.getByTestId("run-decide")).toBeVisible();
+  // The settled line shows for only 4 s, which a slow machine can spend on the assertions: record every look it has.
+  await page.evaluate((p) => {
+    const seen: string[] = [];
+    (window as unknown as { __lineSeen: string[] }).__lineSeen = seen;
+    const look = () => {
+      for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="run-card"]'))) {
+        if (!el.textContent?.includes(p)) continue;
+        const title = el.querySelector('[data-testid="run-line-title"]')?.textContent ?? "";
+        const acts = Array.from(el.querySelectorAll("[data-testid^='run-']"))
+          .map((b) => b.getAttribute("data-testid"))
+          .filter((t) => t !== "run-line-title");
+        const s = `${el.dataset.status}|${title}|${acts.join(",")}`;
+        if (seen[seen.length - 1] !== s) seen.push(s);
+      }
+      // The toast is brief too: keep what it said.
+      for (const t of Array.from(document.querySelectorAll('[data-testid="editor-toast"]'))) {
+        const s = `toast|${t.textContent ?? ""}`;
+        if (!seen.includes(s)) seen.push(s);
+      }
+    };
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  }, prompt);
+  await page.mouse.click(5, 450);
+  await page.keyboard.press("Escape");
+  const seen = () => page.evaluate(() => (window as unknown as { __lineSeen: string[] }).__lineSeen);
+  await expect.poll(async () => (await seen()).some((l) => l.startsWith("toast|") && l.includes("Kept 3 as explore drafts")), { timeout: 10_000 }).toBe(true);
+  // The run settles: the landed mark and "Kept 3 options", no Decide, no See changes.
+  await expect.poll(seen, { timeout: 10_000 }).toContain(`landed|Kept 3 options · ${prompt}|`);
+  // After the need, the only look the line had was the settled one (never "need" again).
+  const looks = await seen();
+  const lineLooks = looks.filter((l) => !l.startsWith("toast|"));
+  expect(lineLooks.slice(lineLooks.findIndex((l) => l.startsWith("landed|"))).every((l) => l.startsWith("landed|Kept 3 options"))).toBe(true);
+  await expect(page.getByTestId("composer")).toHaveAttribute("data-state", "rest");
+  // History: the turn reads settled (kept as explore drafts), never Working.
+  await page.keyboard.press("Shift+H");
+  const turn = page.getByTestId("history-entries").getByTestId("history-entry").filter({ hasText: prompt });
+  await expect(turn).toHaveCount(1, { timeout: 10_000 });
+  await expect(turn).not.toHaveAttribute("data-pending", "");
+  await expect(turn).toContainText("kept as explore drafts");
+  await expect(page.getByTestId("history-entries")).not.toContainText("Working…");
+  await page.keyboard.press("Escape");
+  // The line leaves on the usual timer (V3-09 MO-RN-12, 4 s), with the pointer away from it.
+  await page.mouse.move(5, 450);
+  await expect(line).toHaveCount(0, { timeout: 10_000 });
+  // After a reload nothing comes back unsettled: no "options ready", no strip, no Working.
+  await page.reload();
+  await expect(page.getByTestId("composer")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(FRAME)).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await expect(page.getByTestId("run-decide")).toHaveCount(0);
+  await expect(page.getByText("options ready")).toHaveCount(0);
+  await expect(page.getByTestId("composer")).toHaveAttribute("data-state", "rest");
+});
