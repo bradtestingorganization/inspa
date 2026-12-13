@@ -449,6 +449,50 @@ class Reds(unittest.TestCase):
         self.assertIn("1 branches, 1 jobs", out.getvalue())
 
 
+def step(name, conclusion):
+    return {"name": name, "conclusion": conclusion}
+
+
+class CheckRedSteps(unittest.TestCase):
+    """#1802: --reds counts each red `check` by the step it first failed in, to measure pr-open's local gate."""
+
+    def check(self, conclusion, *steps):
+        return {**job("check", conclusion, T(0), T(3)), "steps": [step("Set up job", "success"), *steps]}
+
+    def test_red_checks_by_first_failed_step(self):
+        runs = [{"id": i} for i in range(1, 7)]
+        jobs = {
+            1: [self.check("failure", step("Run npm run lint", "failure"), step("stop the run (check failed)",
+                                                                                "success"))],
+            # #1606: the run's own cancel reached the job first; the failed step still says why.
+            2: [self.check("cancelled", step("Run npm run lint", "failure"))],
+            3: [self.check("failure", step("format check (touched files)", "failure"))],
+            4: [self.check("success", step("Run npm run lint", "success")), job("e2e (1)", "failure", T(0), T(9))],
+            5: [self.check("timed_out", step("Run npm run build", "in_progress"))],
+            6: [self.check("failure", step("Run npm run build", "failure"), step("Run npm run lint", "skipped"))],
+        }
+        c = cm.check_red_steps(runs, jobs)
+        self.assertEqual(c["check_red_runs"], 5)  # run 4 is green on check (an e2e red is not a check red)
+        self.assertEqual(c["by_step"], {"Run npm run lint": 2, "Run npm run build": 1,
+                                        "format check (touched files)": 1, "no failed step": 1})
+        self.assertEqual(list(c["by_step"])[0], "Run npm run lint")
+        self.assertEqual(cm.render_check_steps(c), "check reds by step (5 red check jobs): Run npm run lint 2, "
+                         "Run npm run build 1, format check (touched files) 1, no failed step 1")
+        self.assertEqual(cm.render_check_steps(cm.check_red_steps(runs, {})), "check reds by step: none")
+
+    def test_main_reds_prints_the_step_breakdown(self):
+        def gh(method, path, body=None, ok404=False):
+            if "/jobs" in path:
+                return {"jobs": [dict(self.check("failure", step("Run npm run build", "failure")), id=32)]}
+            return {"workflow_runs": [dict(RED_B, head_branch="agent/1-x")]}
+
+        out = io.StringIO()
+        with mock.patch.object(cm.board, "gh", gh), mock.patch.object(cm.board, "repo", lambda: "o/r"), \
+                mock.patch.object(cm.board, "job_log", lambda jid: ""), redirect_stdout(out):
+            self.assertEqual(cm.main(["--days", "1", "--reds"]), 0)
+        self.assertIn("check reds by step (1 red check jobs): Run npm run build 1", out.getvalue())
+
+
 def mc(rid, title, conclusion, created, updated):
     return {"id": rid, "display_title": title, "conclusion": conclusion, "created_at": created,
             "run_started_at": created, "updated_at": updated}

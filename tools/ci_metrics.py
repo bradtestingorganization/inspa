@@ -31,7 +31,9 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
 - red tests (with --reds): reads the log of every failed e2e shard and lists each failing Playwright test with the
   number of distinct branches it failed on. A test that failed on MAIN_RED_BRANCHES or more unrelated branches in the
   window is marked likely main-red (broken on main, or a flake every PR hits), not the PR's own change; those runs are
-  counted, so the share of e2e reds that main causes is one number.
+  counted, so the share of e2e reds that main causes is one number. Also, every red `check` by the step it first
+  failed in (#1802: format, lint and build reds are what board.py pr-open's local gate stops before a push), so the
+  gate's effect is one line: `check reds by step`.
 
 - merge-check (with --merge-check): the runs of merge-check.yml (board.py pr-merge's one-job `check` of main plus a
   PR, #402) in the window, the biggest runner cost outside PR runs. Runs, outcomes and minutes (run start to end: one
@@ -359,12 +361,37 @@ def red_tests(failed: list[tuple[dict, dict, set[str]]], main_failed: list[tuple
     }
 
 
+def check_red_steps(runs: list[dict], jobs: dict[int, list[dict]]) -> dict:
+    """#1802: each red `check` job of the window's runs by its first failed step (GitHub names an unnamed step `Run
+    <command>`). A check-stopped run (#1606) counts too: its job ends `cancelled`, its failed step stays `failure`.
+    A check that failed with no failed step (a timeout, a runner lost) is `no failed step`."""
+    by_step: dict[str, int] = {}
+    for r in runs:
+        for j in jobs.get(r["id"]) or []:
+            if j.get("name") != "check" or not check_failed([j]):
+                continue
+            step = next((st.get("name") for st in j.get("steps") or [] if st.get("conclusion") == "failure"), None)
+            key = step or "no failed step"
+            by_step[key] = by_step.get(key, 0) + 1
+    return {"check_red_runs": sum(by_step.values()),
+            "by_step": dict(sorted(by_step.items(), key=lambda kv: (-kv[1], kv[0])))}
+
+
+def render_check_steps(c: dict) -> str:
+    if not c["check_red_runs"]:
+        return "check reds by step: none"
+    return f"check reds by step ({c['check_red_runs']} red check jobs): " + ", ".join(
+        f"{step} {n}" for step, n in c["by_step"].items())
+
+
 def render_reds(r: dict, top: int = 15) -> str:
     lines = [f"e2e-red runs: {r['e2e_red_runs']}; failed only on likely main-red tests (each seen on "
              f">= {MAIN_RED_BRANCHES} branches): {r['e2e_red_runs_only_main_red']}"
              + (f"; main-e2e red runs on main: {r['main_red_runs']}" if r.get("main_red_runs") else "")
              + (f"; {r['unparsed_jobs']} failed jobs with no test line (setup or timeout)"
                 if r["unparsed_jobs"] else "")]
+    if r.get("check_steps"):
+        lines.insert(0, render_check_steps(r["check_steps"]))
     for t in r["tests"][:top]:
         mark = "main-red " if t["main_red"] else ""
         on_main = f", {t['main_fails']} on main" if t.get("main_fails") else ""
@@ -858,7 +885,7 @@ def reds(since: str, runs: list[dict], jobs: dict[int, list[dict]], lane=None, u
                  if r.get("conclusion") == "failure" and r.get("head_branch") == "main"]
     on_main = [(r, j, failed_tests(board.job_log(j["id"])))
                for r in main_runs for j in red_e2e_jobs(fetch_jobs(r["id"]))]
-    return red_tests(failed, on_main, lane)
+    return {**red_tests(failed, on_main, lane), "check_steps": check_red_steps(runs, jobs)}
 
 
 def test_lane():
@@ -881,7 +908,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--jobs", action="store_true",
                     help="also read each green run's jobs (one call per run; red and cancelled runs' are always read)")
     ap.add_argument("--reds", action="store_true",
-                    help="also read each failed e2e shard's log, rank its failing tests by branches (implies --jobs)")
+                    help="also read each failed e2e shard's log, rank its failing tests by branches, and count red check jobs by "
+                         "their failed step (implies --jobs)")
     ap.add_argument("--lanes", action="store_true",
                     help="with --reds: name each red test's owning lane (docs/ownership.md, e2e/affected.mjs)")
     ap.add_argument("--merge-check", action="store_true",
