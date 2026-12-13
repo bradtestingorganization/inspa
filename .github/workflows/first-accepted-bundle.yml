@@ -11,9 +11,9 @@
 #
 # When it runs: by hand (workflow_dispatch, on any branch, once this file is on main), and on pull requests that
 # change the spec, its budget or this file. Not a required check (tools/board.py REQUIRED_CHECKS); like desktop.yml,
-# when it runs on a PR a red run holds that PR. While #1586 is open the spec marks both stacks as expected failures
-# (Playwright counts them as passes) at the prompt, and prints the phases reached before it; the full table comes once
-# the composer fix lands: run this by hand then for the report.
+# when it runs on a PR a red run holds that PR. #1586 (a prompt refused 409 no-token on a project without the build
+# plugin) is fixed by #1657: both stacks now run through accepted, and a refused prompt fails the stack, printing the
+# phases it reached.
 name: first-accepted-bundle
 
 on:
@@ -51,9 +51,11 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run build
       # The desktop bundle's resources for this Mac (Node runtime + app/), checked outside the repo by the script's
-      # own step 4 and held to its 280 MiB budget. --no-build: the step above built dist/.
+      # own step 4 and held to its 280 MiB budget. --no-build: the step above built dist/. --no-sample: the spec opens
+      # the Vite and Next fixtures, not the bundled sample (ON-5), whose macOS setup check fails with no output (#1812) on
+      # #1804's first run (see #1530); the sample's own check stays in desktop.yml.
       - name: Desktop bundle resources
-        run: node apps/desktop/scripts/bundle-runtime.mjs --no-build
+        run: node apps/desktop/scripts/bundle-runtime.mjs --no-build --no-sample
       - id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
@@ -69,7 +71,7 @@ jobs:
         run: |
           set -o pipefail
           npx playwright test e2e/first-accepted.spec.ts --reporter=list 2>&1 | tee first-accepted.log
-      # The report: each stack's phase table as the spec printed it (the phases reached, while #1586 gates the prompt).
+      # The report: each stack's phase table as the spec printed it (only the phases reached, when a stack failed early).
       - name: Report
         if: always()
         run: |

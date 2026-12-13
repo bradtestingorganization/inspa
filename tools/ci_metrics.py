@@ -62,8 +62,16 @@ From the completed `pull_request` runs of ci.yml in a window (actions REST, thro
 - spec durations (--spec-durations RUN_ID): each e2e spec file's seconds summed from the `list` reporter lines of that
   run's e2e shard logs (every attempt, retries included), as JSON for e2e/durations.json. Run it on a full-suite run.
 
-  python3 tools/ci_metrics.py [--days 7 | --since 2026-12-10T23:30:00Z] [--jobs] [--reds] [--merge-check]
-                              [--runner-minutes [--max-runs 150]] [--merge-group] [--json]
+- window end (--until ISO): the window is [--since, --until), or the --days before --until; runs created at or after
+  --until are left out, so a past window measures the same however late it is read.
+- before and after (--compare ISO, #1135): the same PR-run metrics for the --days before that time (a fix's merge) and
+  the --days from it (up to now), side by side with each change, the targets line of each side, and #1135's
+  acceptance line: all-runs p75 under TARGET_MINUTES over a full window after. A head is in the window its run was
+  created in. PR runs only: not with --reds, --merge-check, --runner-minutes or --merge-group.
+
+  python3 tools/ci_metrics.py [--days 7 | --since 2026-12-10T23:30:00Z] [--until ISO] [--jobs] [--reds]
+                              [--merge-check] [--runner-minutes [--max-runs 150]] [--merge-group] [--json]
+  python3 tools/ci_metrics.py --compare 2026-12-12T08:08:00Z [--days 7] [--jobs] [--json]
   python3 tools/ci_metrics.py --spec-durations 48833705548 > e2e/durations.json
 
 It only reads: no rerun, no comment.
@@ -430,6 +438,90 @@ def render(m: dict, window: str) -> str:
     return "\n".join(lines)
 
 
+ISO = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def iso(t: dt.datetime) -> str:
+    return t.astimezone(dt.timezone.utc).strftime(ISO)
+
+
+def measure(since: str, until: str | None, read_green: bool) -> tuple[list[dict], dict, dict | None, dict]:
+    """The PR runs created in [since, until) and their metrics: (runs, every job list read, the decided runs' jobs or
+    None, summarize's dict). Every run that is not green has its jobs read, to tell a check-stopped run (#1606) from
+    one a newer push replaced; green ones too with `read_green` (--jobs, --reds)."""
+    runs = fetch_runs(since, until=until)
+    read = ("success", "failure", "cancelled") if read_green else ("failure", "cancelled")
+    known = {r["id"]: fetch_jobs(r["id"]) for r in runs if r.get("conclusion") in read}
+    runs = classify(runs, known)
+    decided = {r["id"]: r for r in runs if r.get("conclusion") in ("success", "failure")}
+    jobs = {rid: js for rid, js in known.items() if rid in decided} if read_green else None
+    m = summarize(runs, jobs)
+    if jobs is None:  # no --jobs: the saved minutes still come from the check-stopped runs' own jobs
+        m["check_stopped"] = {**saved_minutes(runs, known, {}), "typical_from_window": []}
+    return runs, known, jobs, m
+
+
+# (label, key, kind): the rows of the before/after table; kind "min" is minutes (lower is better), "pct" a rate
+# (higher is better), "n" a count.
+COMPARE_ROWS = [("PR runs completed", "runs", "n"), ("push to green p75", "push_to_green_p75", "min"),
+                ("push to green p50", "push_to_green_p50", "min"), ("all-runs p75", "all_p75", "min"),
+                ("success-path p75", "success_p75", "min"), ("first-pass green", "first_pass_green_rate", "pct"),
+                ("job queue wait p75", "job_queue_p75", "min"),
+                ("required jobs that did work", "required_jobs_that_worked_avg", "n")]
+
+
+def compare(before: dict, after: dict, at: str, days: float, after_days: float) -> dict:
+    """The before/after table for --compare (#1135): each row's two values and the change, the limit each side names,
+    and the ticket's acceptance (all-runs p75 < TARGET_MINUTES over a full window after `at`): None until the after
+    window is `days` long."""
+    rows = []
+    for label, key, kind in COMPARE_ROWS:
+        b, a = before.get(key), after.get(key)
+        if key not in before and key not in after:
+            continue  # job rows only with --jobs
+        rows.append({"label": label, "key": key, "kind": kind, "before": b, "after": a,
+                     "change": None if a is None or b is None else a - b})
+    limit = lambda m: (m.get("push_to_green_parts") or {}).get("limit")  # noqa: E731
+    p75 = after.get("all_p75")
+    full = after_days >= days - 1e-9
+    return {"at": at, "days": days, "after_days": after_days, "rows": rows,
+            "limit": {"before": limit(before), "after": limit(after)},
+            "acceptance": {"all_p75": p75, "full_window": full,
+                           "met": None if p75 is None or not full else p75 < TARGET_MINUTES}}
+
+
+def render_compare(c: dict, before: dict, after: dict, windows: tuple[str, str]) -> str:
+    def val(v, kind):
+        if v is None:
+            return "-"
+        return f"{100 * v:.0f}%" if kind == "pct" else (f"{v:.1f} min" if kind == "min" else f"{v:g}"
+                                                         if float(v).is_integer() else f"{v:.1f}")
+
+    def chg(v, kind):
+        if v is None:
+            return "-"
+        return f"{100 * v:+.0f} pts" if kind == "pct" else (f"{v:+.1f} min" if kind == "min" else f"{v:+g}"
+                                                             if float(v).is_integer() else f"{v:+.1f}")
+
+    lines = [f"ci.yml pull_request runs before and after {c['at']} ({c['days']:g} days each side)",
+             f"  before: {windows[0]}", f"  after:  {windows[1]}",
+             f"{'':30}{'before':>12}{'after':>12}{'change':>12}"]
+    lines += [f"{r['label']:30}{val(r['before'], r['kind']):>12}{val(r['after'], r['kind']):>12}"
+              f"{chg(r['change'], r['kind']):>12}" for r in c["rows"]]
+    lim = c["limit"]
+    if lim["before"] or lim["after"]:
+        lines.append("limit: before " + (PART_LABELS.get(lim["before"]) or "-")
+                     + "; after " + (PART_LABELS.get(lim["after"]) or "-"))
+    lines += ["before " + render_targets(before), "after  " + render_targets(after)]
+    ac = c["acceptance"]
+    so_far = f"not yet a full window ({round(c['after_days'], 2):g} of {c['days']:g} days)"
+    verdict = ("met" if ac["met"] else "MISSED") if ac["met"] is not None else (
+        "-" if ac["all_p75"] is None else so_far)
+    lines.append(f"#1135 acceptance: all-runs p75 < {TARGET_MINUTES} min over {c['days']:g} days after: "
+                 f"{fmt(ac['all_p75'])} {verdict}")
+    return "\n".join(lines)
+
+
 def spec_durations(logs: list[str]) -> dict[str, float]:
     """Each spec file's seconds in these e2e job logs: the sum of its tests' attempts (TEST_LINE), sorted by file."""
     out: dict[str, float] = {}
@@ -664,32 +756,49 @@ def render_merge_group(m: dict) -> str:
     ])
 
 
+def created(since: str, until: str | None = None) -> str:
+    """The actions runs API's `created` filter: from `since`, or the range since..until (both ends inclusive there;
+    in_window drops a run created exactly at `until`)."""
+    return f"created={since}..{until}" if until else f"created=>={since}"
+
+
+def in_window(rs: list[dict], until: str | None) -> list[dict]:
+    """The runs created before `until` (all of them without one)."""
+    end = ts(until)
+    return [r for r in rs if not end or not r.get("created_at") or ts(r["created_at"]) < end]
+
+
 def fetch_runs(since: str, pages: int = 10, workflow: str = WORKFLOW, event: str = "pull_request",
-               status: str | None = "completed") -> list[dict]:
+               status: str | None = "completed", until: str | None = None) -> list[dict]:
     out = []
     ev = f"event={event}&" if event else ""
     for page in range(1, pages + 1):
         st = f"status={status}&" if status else ""
         got = board.gh("GET", board.R(f"actions/workflows/{workflow}/runs?{ev}{st}"
-                                      f"per_page=100&page={page}&created=>={since}")) or {}
+                                      f"per_page=100&page={page}&{created(since, until)}")) or {}
         rs = got.get("workflow_runs", [])
         out += rs
         if len(rs) < 100:
             break
-    return out
+    total = got.get("total_count") or 0
+    if total > len(out):  # the runs API serves at most 1,000 runs per query; the window's oldest are missing
+        print(f"warning: read {len(out)} of {total} {workflow} {event or 'any-event'} runs in the window (the API "
+              "serves at most 1,000 per query): the oldest are left out; use a shorter --days or --until",
+              file=sys.stderr)
+    return in_window(out, until)
 
 
-def fetch_merged(since: str, pages: int = 10) -> list[int]:
-    """The numbers of the PRs merged at or after `since`: closed pulls, newest updated first, read page by page until
-    one was last updated before `since` (a PR merged in the window was updated in it too)."""
+def fetch_merged(since: str, pages: int = 10, until: str | None = None) -> list[int]:
+    """The numbers of the PRs merged at or after `since` (and before `until`): closed pulls, newest updated first, read
+    page by page until one was last updated before `since` (a PR merged in the window was updated in it too)."""
     out: list[int] = []
-    start = ts(since)
+    start, end = ts(since), ts(until)
     for page in range(1, pages + 1):
         got = board.gh("GET", board.R(f"pulls?state=closed&sort=updated&direction=desc&per_page=100&page={page}"))
         got = got if isinstance(got, list) else []
         for p in got:
             at = ts(p.get("merged_at"))
-            if at and at >= start:
+            if at and at >= start and not (end and at >= end):
                 out.append(p["number"])
         last = ts(got[-1].get("updated_at")) if got else None
         if len(got) < 100 or (last and last < start):
@@ -697,16 +806,17 @@ def fetch_merged(since: str, pages: int = 10) -> list[int]:
     return out
 
 
-def fetch_all_runs(since: str, pages: int = 20) -> list[dict]:
-    """Every workflow's completed runs created since `since`, any event."""
+def fetch_all_runs(since: str, pages: int = 20, until: str | None = None) -> list[dict]:
+    """Every workflow's completed runs created since `since` (and before `until`), any event."""
     out = []
     for page in range(1, pages + 1):
-        got = board.gh("GET", board.R(f"actions/runs?status=completed&per_page=100&page={page}&created=>={since}")) or {}
+        got = board.gh("GET", board.R(f"actions/runs?status=completed&per_page=100&page={page}&"
+                                      f"{created(since, until)}")) or {}
         rs = got.get("workflow_runs", [])
         out += rs
         if len(rs) < 100:
             break
-    return out
+    return in_window(out, until)
 
 
 def fetch_jobs(run_id: int) -> list[dict]:
@@ -736,7 +846,7 @@ def red_e2e_jobs(js: list[dict]) -> list[dict]:
     return [j for j in js if (j.get("name") or "").startswith("e2e (") and j.get("conclusion") not in RAN_OK]
 
 
-def reds(since: str, runs: list[dict], jobs: dict[int, list[dict]], lane=None) -> dict:
+def reds(since: str, runs: list[dict], jobs: dict[int, list[dict]], lane=None, until: str | None = None) -> dict:
     """red_tests over the window: the failed e2e shards of the PR runs (`runs`, `jobs`) and of main-e2e's red runs on
     main since `since` (one jobs call per red main run, one log read per red shard)."""
     by_id = {r["id"]: r for r in runs}
@@ -744,7 +854,7 @@ def reds(since: str, runs: list[dict], jobs: dict[int, list[dict]], lane=None) -
     failed = [(by_id[rid], j, failed_tests(board.job_log(j["id"])))
               for rid, js in jobs.items() for j in red_e2e_jobs(js)
               if not (by_id[rid].get("stopped_by_check") and j.get("conclusion") == "cancelled")]
-    main_runs = [r for r in fetch_runs(since, workflow=MAIN_E2E, event="")
+    main_runs = [r for r in fetch_runs(since, workflow=MAIN_E2E, event="", until=until)
                  if r.get("conclusion") == "failure" and r.get("head_branch") == "main"]
     on_main = [(r, j, failed_tests(board.job_log(j["id"])))
                for r in main_runs for j in red_e2e_jobs(fetch_jobs(r["id"]))]
@@ -763,6 +873,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--days", type=float, default=7,
                     help="window length in days, fractions allowed (e.g. 0.25 for 6 h, to spare the REST quota)")
     ap.add_argument("--since", help="ISO time to start the window at (overrides --days), e.g. a fix's merge time")
+    ap.add_argument("--until", help="ISO time to end the window at (runs created before it); with --days, the window "
+                                    "is the --days before it")
+    ap.add_argument("--compare", metavar="ISO",
+                    help="before/after: the --days before this time (a fix's merge) and the --days from it, side by "
+                         "side with each change (PR runs only; two windows, so twice the REST calls)")
     ap.add_argument("--jobs", action="store_true",
                     help="also read each green run's jobs (one call per run; red and cancelled runs' are always read)")
     ap.add_argument("--reds", action="store_true",
@@ -785,39 +900,54 @@ def main(argv: list[str] | None = None) -> int:
         logs = [board.job_log(j["id"]) for j in fetch_jobs(a.spec_durations) if j.get("name") in E2E_SHARDS]
         print(json.dumps(spec_durations(logs), indent=2))
         return 0
+    now = dt.datetime.now(dt.timezone.utc)
+    if a.compare:
+        extra = [f for f, on in (("--since", a.since), ("--until", a.until), ("--reds", a.reds),
+                                 ("--merge-check", a.merge_check), ("--runner-minutes", a.runner_minutes),
+                                 ("--merge-group", a.merge_group)) if on]
+        if extra:
+            ap.error(f"--compare measures PR runs over its own two windows: drop {', '.join(extra)}")
+        at = ts(a.compare)
+        if at is None or at.tzinfo is None or at >= now:
+            ap.error("--compare takes a past ISO time with a zone, e.g. 2026-12-12T08:08:00Z")
+        span = dt.timedelta(days=a.days)
+        end = min(at + span, now)
+        b_since, b_until, a_until = iso(at - span), iso(at), iso(end)
+        _, _, _, before = measure(b_since, b_until, a.jobs)
+        _, _, _, after = measure(b_until, a_until, a.jobs)
+        c = compare(before, after, b_until, a.days, (end - at).total_seconds() / 86400)
+        if a.json:
+            print(json.dumps({"compare": c, "before": before, "after": after}, indent=2))
+        else:
+            print(render_compare(c, before, after, (f"{b_since} to {b_until}", f"{b_until} to {a_until}")))
+        return 0
+    until = iso(ts(a.until)) if a.until else None
     if a.since:
-        since = ts(a.since).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        window = f"since {since}"
+        since = iso(ts(a.since))
+        window = f"since {since}" + (f" until {until}" if until else "")
+    elif until:
+        since = iso(ts(until) - dt.timedelta(days=a.days))
+        window = f"{a.days:g} days until {until} (since {since})"
     else:
-        since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=a.days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        since = iso(now - dt.timedelta(days=a.days))
         window = f"last {a.days:g} days (since {since})"
-    runs = fetch_runs(since)
-    # Every run that is not green, to tell a check-stopped run (#1606) from one a newer push replaced; green ones too
-    # with --jobs.
-    read = ("success", "failure", "cancelled") if a.jobs or a.reds else ("failure", "cancelled")
-    known = {r["id"]: fetch_jobs(r["id"]) for r in runs if r.get("conclusion") in read}
-    runs = classify(runs, known)
-    decided = {r["id"]: r for r in runs if r.get("conclusion") in ("success", "failure")}
-    jobs = {rid: js for rid, js in known.items() if rid in decided} if a.jobs or a.reds else None
-    m = summarize(runs, jobs)
-    if jobs is None:  # no --jobs: the saved minutes still come from the check-stopped runs' own jobs
-        m["check_stopped"] = {**saved_minutes(runs, known, {}), "typical_from_window": []}
+    runs, known, jobs, m = measure(since, until, a.jobs or a.reds)
     text = render(m, window)
     if a.reds:
-        m["reds"] = reds(since, runs, jobs, lane=a.lanes and test_lane())
+        m["reds"] = reds(since, runs, jobs, lane=a.lanes and test_lane(), until=until)
         text += "\n" + render_reds(m["reds"])
     if a.merge_check:
-        mc = fetch_runs(since, workflow=board.MERGE_CHECK, event="workflow_dispatch")
+        mc = fetch_runs(since, workflow=board.MERGE_CHECK, event="workflow_dispatch", until=until)
         failed = {r["id"]: failing_job(fetch_jobs(r["id"])) for r in mc if r.get("conclusion") == "failure"}
         steps = {rid: step for rid, (_, step) in failed.items()}
         tests = {rid: vitest_failures(board.job_log(jid)) for rid, (jid, step) in failed.items()
                  if jid and red_kind(step) == "check"}
-        m["merge_check"] = merge_check(mc, steps, tests, fetch_merged(since))
+        m["merge_check"] = merge_check(mc, steps, tests, fetch_merged(since, until=until))
         text += "\n" + render_merge_check(m["merge_check"])
     if a.runner_minutes:
         # Bounded REST use: one jobs call per run, for the newest --max-runs runs only (the shared token's quota is
         # 5,000 calls an hour); a run already read for --jobs is not read again.
-        all_runs = sorted(fetch_all_runs(since, pages=math.ceil(a.max_runs / 100)),
+        all_runs = sorted(fetch_all_runs(since, pages=math.ceil(a.max_runs / 100), until=until),
                           key=lambda r: r.get("created_at") or "", reverse=True)[:a.max_runs]
         known = jobs or {}
         all_jobs = {r["id"]: known.get(r["id"]) or fetch_jobs(r["id"]) for r in all_runs}
@@ -826,7 +956,7 @@ def main(argv: list[str] | None = None) -> int:
         text += f"\n(runner-minutes over the newest {len(all_runs)} runs of the window, --max-runs {a.max_runs})"
         text += "\n" + render_runner_minutes(m["runner_minutes"])
     if a.merge_group:
-        mg = fetch_runs(since, event="merge_group", status=None)
+        mg = fetch_runs(since, event="merge_group", status=None, until=until)
         m["merge_group"] = merge_group(mg, (all_jobs if a.runner_minutes else None))
         text += "\n" + render_merge_group(m["merge_group"])
     print(json.dumps(m, indent=2) if a.json else text)

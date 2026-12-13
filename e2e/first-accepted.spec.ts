@@ -51,12 +51,6 @@ type Phase = (typeof PHASES)[number];
 const TOTAL_MS = 90_000;
 /** What the fake agent writes on the element it edits (packages/core/src/agent/fake.ts, `fakeEditFor(0)`). */
 const FAKE_MARK = 'data-inspa-edit="a"';
-/**
- * #1586: the composer sends a prompt's location with no selection token on a project without the build plugin (every
- * folder the launcher opens zero-config), and /api/edit refuses it (409 `no-token`). Until it lands that refusal is an
- * expected failure naming it, decided by what the server answers, so the stacks turn green by themselves once it merges.
- */
-const GATED_BY = 1586;
 
 interface Stack {
   /** The row in first-accepted-budget.json. */
@@ -216,23 +210,21 @@ for (const s of STACKS) {
       at.prompt = Date.now();
       const body = request.postDataJSON() as { prompt: string; selection?: { src: string } };
       const answer = await request.response();
-      if (answer?.status() === 409) {
-        const why = (await answer.json().catch(() => ({}))) as { reason?: string; why?: string; error?: string };
-        if (why.why === "no-token") {
-          // How far the flow got before the gate, so a run on the desktop bundle still says which phases it reached.
-          let prev = t0;
-          const reached: string[] = [];
-          for (const p of PHASES) {
-            if (at[p] === undefined) break;
-            reached.push(`${p.padEnd(9)} ${String(at[p]! - prev).padStart(6)}`);
-            prev = at[p]!;
-          }
-          console.log(
-            `\nInstall to first accepted change (#1530), ${s.key} (${s.fixture}), reached before #${GATED_BY}:\nruns on: ${runsOn}\n${reached.join("\n")}\n`,
-          );
-          test.fail(true, `#${GATED_BY}: a prompt on a project without the build plugin goes with no selection token`);
-          throw new Error(`#${GATED_BY}: /api/edit refused the prompt's location (${body.selection?.src}): ${why.error}`);
+      // #1586 (fixed by #1657): a prompt on a project without the build plugin (every folder the launcher opens
+      // zero-config) went with no selection token and /api/edit refused it, 409 `no-token`. Any refusal now fails the
+      // stack, printing the phases it reached so a run on the desktop bundle still says how far it got.
+      if (answer && !answer.ok()) {
+        let prev = t0;
+        const reached: string[] = [];
+        for (const p of PHASES) {
+          if (at[p] === undefined) break;
+          reached.push(`${p.padEnd(9)} ${String(at[p]! - prev).padStart(6)}`);
+          prev = at[p]!;
         }
+        console.log(
+          `\nInstall to first accepted change (#1530), ${s.key} (${s.fixture}), reached before the prompt was refused:\nruns on: ${runsOn}\n${reached.join("\n")}\n`,
+        );
+        throw new Error(`${s.key}: /api/edit refused the prompt (${answer.status()}) at ${body.selection?.src}: ${await answer.text().catch(() => "")}`);
       }
       expect(body.prompt).toContain(PROMPT);
       expect(body.selection?.src ?? "", JSON.stringify(body.selection)).toContain(s.file);
