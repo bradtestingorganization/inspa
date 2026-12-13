@@ -377,11 +377,10 @@ group("e2e/affected.mjs", () => {
 
   it("a carved-out cli/core module runs its specs plus smoke, not everything; any other cli/core file still runs it all (#1135)", () => {
     const smoke = loadHandWritten().smoke;
-    // #1159's changed files: the Figma import and its unit tests.
-    const figma = ciPlan(["packages/core/src/figma-import.ts", "packages/core/src/figma-import.test.ts", "packages/cli/src/figma-api.test.ts"]);
-    expect(figma.all).toBe(false);
-    expect(figma.shards).toBe(1);
-    expect(figma.projects.sort()).toEqual([...new Set([...smoke, "flow-options"])].sort());
+    // The Figma import is no longer carved out (#1830): every mapped daemon runs figma-import.ts's top-level table, so
+    // it is shared like any cli/core source (with no map here, the full suite).
+    expect(SHARED_CARVE_OUTS["flow-options"]).toBeUndefined();
+    for (const f of ["packages/core/src/figma-import.ts", "packages/core/src/figma-tokens.ts"]) expect(select([f]).all, f).toBe(true);
     const mcp = select(["packages/cli/src/mcp/server.ts", "packages/cli/src/mcp/tools/check.ts", "packages/cli/src/routes/mcp-status.ts"]);
     expect(mcp.all).toBe(false);
     expect(mcp.projects.sort()).toEqual([...new Set([...smoke, "data-gaps", "editor-composer-core", "editor-sheets"])].sort());
@@ -398,16 +397,17 @@ group("e2e/affected.mjs", () => {
     }
     // Next to any other cli/core source the whole suite still runs.
     for (const other of ["packages/core/src/index.ts", "packages/cli/src/command-check.ts", "packages/core/src/agent/fake.ts"]) {
-      const plan = ciPlan(["packages/core/src/figma-import.ts", other]);
+      const plan = ciPlan(["packages/cli/src/mcp/server.ts", other]);
       expect(plan.all, other).toBe(true);
       expect(plan.summary, other).toContain(`shared file changed: ${other}`);
     }
     // A carved-out file whose project is missing from the map is unmapped, so it still runs everything.
     const map = loadMap();
-    const without = { ...map, projects: Object.fromEntries(Object.entries(map.projects).filter(([p]) => p !== "flow-options")) };
-    const lost = ciPlan(["packages/core/src/figma-import.ts"], without);
+    const gone = Object.keys(SHARED_CARVE_OUTS);
+    const without = { ...map, projects: Object.fromEntries(Object.entries(map.projects).filter(([p]) => !gone.includes(p))) };
+    const lost = ciPlan(["packages/cli/src/mcp/server.ts"], without);
     expect(lost.all).toBe(true);
-    expect(lost.summary).toContain("no project maps packages/core/src/figma-import.ts");
+    expect(lost.summary).toContain("no project maps packages/cli/src/mcp/server.ts");
   });
 
   group("the measured cli/core map (#1679)", () => {
@@ -530,11 +530,11 @@ group("e2e/affected.mjs", () => {
 
     it("cli/core unit tests and carve-outs keep their own rules", () => {
       const map = withCoreMap({
-        "editor-sheets": ["packages/core/src/decisions.test.ts", "packages/core/src/figma-import.ts"],
+        "flow-options": ["packages/core/src/decisions.test.ts", "packages/cli/src/mcp/server.ts"],
       });
       expect(select(["packages/core/src/decisions.test.ts"], map, SHARED_CARVE_OUTS, NOW).projects).toEqual(loadHandWritten().always);
-      expect(select(["packages/core/src/figma-import.ts"], map, SHARED_CARVE_OUTS, NOW).projects).toContain("flow-options");
-      expect(select(["packages/core/src/figma-import.ts"], map, SHARED_CARVE_OUTS, NOW).projects).not.toContain("editor-sheets");
+      expect(select(["packages/cli/src/mcp/server.ts"], map, SHARED_CARVE_OUTS, NOW).projects).toContain("editor-sheets");
+      expect(select(["packages/cli/src/mcp/server.ts"], map, SHARED_CARVE_OUTS, NOW).projects).not.toContain("flow-options");
     });
 
     // The committed map (core-map.yml run 48903748748 on main ea50e390). Each test is evaluated at the map's own
@@ -580,6 +580,18 @@ group("e2e/affected.mjs", () => {
         const notMapped = new Set([...committed.unmapped, ...committed.red, ...Object.keys(committed.lost)]);
         const expected = names.filter((p) => !Object.hasOwn(committed.projects, p) || notMapped.has(p) || holders(CMD).includes(p) || smoke().includes(p));
         expect(sel.projects.sort()).toEqual(expected.sort());
+      });
+
+      it("the Figma import goes through the map: every mapped daemon loads both files, so all of them run (#1830)", () => {
+        const mapped = Object.keys(committed.projects).filter((p) => !committed.unmapped.includes(p));
+        for (const f of ["packages/core/src/figma-import.ts", "packages/core/src/figma-tokens.ts"]) {
+          expect(holders(f).length, f).toBeGreaterThan(0);
+          const sel = select([f], withCommitted(), SHARED_CARVE_OUTS, at());
+          expect(sel.measured, f).toEqual([f]);
+          expect(sel.projects, f).toEqual(expect.arrayContaining([...holders(f).filter((p) => mapped.includes(p)), ...smoke()]));
+        }
+        // figma-import.ts's top-level table runs in every mapped daemon (the reason the carve-out went).
+        for (const p of mapped) expect(committed.projects[p].ran, p).toContain("packages/core/src/figma-import.ts");
       });
 
       it("the map's unmapped, lost and red projects run for every placed file", () => {
