@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ScreenshotsUnavailableError } from "@inspa/core";
 import type { CanvasShotRequest, ShotOption } from "./canvas-shot-api.js";
-import { createCanvasShotApi, parseShotQuery, prune, SHOT_CACHE_DIR, sourceFingerprint } from "./canvas-shot-api.js";
+import { createCanvasShotApi, PAGE_READY, parseShotQuery, prune, SHOT_CACHE_DIR, sourceFingerprint } from "./canvas-shot-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 
 const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
@@ -388,5 +388,98 @@ describe("prune", () => {
         .filter((n) => n.endsWith(".png"))
         .sort(),
     ).toEqual(["3.png", "4.png"]);
+  });
+});
+
+describe("PAGE_READY", () => {
+  function runPageReady(opts?: { text?: string; busy?: boolean }) {
+    let now = 0;
+    let onMutation: (() => void) | undefined;
+    const disconnect = vi.fn();
+    const observe = vi.fn();
+    let text = opts?.text ?? "Hello";
+    let busy = opts?.busy ?? false;
+    const win: Record<string, unknown> = {};
+    const doc = {
+      body: {
+        get innerText() {
+          return text;
+        },
+        querySelector: () => null,
+        querySelectorAll: () => (busy ? [{ checkVisibility: () => true }] : []),
+      },
+    };
+    class FakeObserver {
+      constructor(cb: () => void) {
+        onMutation = cb;
+      }
+      observe = observe;
+      disconnect = disconnect;
+    }
+    const check = new Function("window", "document", "performance", "MutationObserver", `return ${PAGE_READY}`) as (
+      w: Record<string, unknown>,
+      d: typeof doc,
+      p: { now(): number },
+      M: typeof FakeObserver,
+    ) => boolean;
+    return {
+      poll: () => check(win, doc, { now: () => now }, FakeObserver),
+      advance: (ms: number) => {
+        now += ms;
+      },
+      mutate: () => onMutation?.(),
+      setText: (next: string) => {
+        text = next;
+      },
+      setBusy: (next: boolean) => {
+        busy = next;
+      },
+      observe,
+      disconnect,
+    };
+  }
+
+  it("waits until mutations have settled for 300 ms, then disconnects", () => {
+    const p = runPageReady();
+    expect(p.poll()).toBe(false);
+    expect(p.observe).toHaveBeenCalledTimes(1);
+    p.advance(200);
+    expect(p.poll()).toBe(false);
+    p.mutate();
+    p.advance(250);
+    expect(p.poll()).toBe(false);
+    p.advance(50);
+    expect(p.poll()).toBe(true);
+    expect(p.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("caps waiting for endless mutations at 1.5 s once content is drawn and not busy", () => {
+    const p = runPageReady();
+    expect(p.poll()).toBe(false);
+    for (let i = 0; i < 14; i++) {
+      p.advance(100);
+      p.mutate();
+      expect(p.poll()).toBe(false);
+    }
+    p.advance(100);
+    p.mutate();
+    expect(p.poll()).toBe(true);
+    expect(p.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start the settle cap while the page is blank or busy", () => {
+    const p = runPageReady({ text: "", busy: false });
+    expect(p.poll()).toBe(false);
+    p.advance(2_000);
+    expect(p.poll()).toBe(false);
+    p.setText("Loaded");
+    p.setBusy(true);
+    p.advance(2_000);
+    expect(p.poll()).toBe(false);
+    p.setBusy(false);
+    p.mutate();
+    expect(p.poll()).toBe(false);
+    p.advance(300);
+    expect(p.poll()).toBe(true);
   });
 });

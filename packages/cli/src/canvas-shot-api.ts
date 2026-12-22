@@ -808,19 +808,37 @@ export async function prune(dir: string, max = MAX_DISK_SHOTS): Promise<void> {
   await Promise.all(withTime.slice(max).map((x) => unlink(path.join(dir, x.n)).catch(() => undefined)));
 }
 
+/** How long a loaded page must stop changing before it is shot (a chart drawing itself in). */
+const SETTLE_MS = 300;
+/** Longest a page that already shows content and no spinner waits for mutations to stop (an endless animation). */
+const SETTLE_MAX_MS = 1_500;
 /**
  * Whether the page shows something and is done loading, as a script (this package has no DOM types): it has words or a
  * picture or a control, nothing on screen says it is still busy (a spinner, a skeleton), and it has not changed for
- * 300 ms (a chart drawing itself in). The first call starts watching for changes.
+ * 300 ms (or 1.5 s since it showed content, so an endless animation cannot stall the shot). The first call starts
+ * watching for changes; the observer disconnects once the page is ready.
  */
-const PAGE_READY = `(() => {
-  if (!window.__inspaChanged) {
-    window.__inspaChanged = performance.now();
-    new MutationObserver(() => (window.__inspaChanged = performance.now())).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+export const PAGE_READY = `(() => {
+  const w = window;
+  const now = performance.now();
+  if (!w.__inspaObs) {
+    w.__inspaChanged = now;
+    w.__inspaReadyAt = null;
+    const obs = new MutationObserver(() => { w.__inspaChanged = performance.now(); });
+    obs.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    w.__inspaObs = obs;
   }
   const b = document.body;
-  if (performance.now() - window.__inspaChanged < 300 || !b || !(b.innerText.trim() || b.querySelector("img, svg, canvas, video, input, button"))) return false;
-  return ![...b.querySelectorAll('[aria-busy="true"], .animate-spin, .animate-pulse')].some((e) => e.checkVisibility());
+  const drawn = !!b && !!(b.innerText.trim() || b.querySelector("img, svg, canvas, video, input, button"));
+  const busy = drawn && [...b.querySelectorAll('[aria-busy="true"], .animate-spin, .animate-pulse')].some((e) => e.checkVisibility());
+  if (!drawn || busy) {
+    w.__inspaReadyAt = null;
+    return false;
+  }
+  if (w.__inspaReadyAt === null) w.__inspaReadyAt = now;
+  if (now - w.__inspaChanged < ${SETTLE_MS} && now - w.__inspaReadyAt < ${SETTLE_MAX_MS}) return false;
+  w.__inspaObs.disconnect();
+  return true;
 })()`;
 /** How long a page may stay blank or busy once its network is quiet: past this it is drawn as it is. */
 const READY_TIMEOUT_MS = 4_000;
@@ -873,7 +891,7 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
       if (answer?.status() === 502 && (await answer.text()).startsWith("Inspa proxy:")) throw new Error("The app's dev server did not answer");
       // A page whose requests are held loading (#307, the Loading state) never goes idle: wait only a moment for it.
       const holdsLoading = new URL(url).searchParams.get("__inspa_requests") === "loading";
-      await page.evaluate(PAGE_READY).catch(() => undefined);
+      if (!holdsLoading && !recipe) await page.evaluate(PAGE_READY).catch(() => undefined);
       await page.waitForLoadState("networkidle", { timeout: holdsLoading ? 800 : 5_000 }).catch(() => undefined);
       // A quiet network is not a drawn page: a cold dev server may still be about to reload it, or its data to arrive.
       if (!holdsLoading && !recipe) await page.waitForFunction(PAGE_READY, undefined, { timeout: READY_TIMEOUT_MS }).catch(() => undefined);
