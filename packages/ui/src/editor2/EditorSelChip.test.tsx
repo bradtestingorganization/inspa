@@ -44,7 +44,7 @@ afterEach(() => {
 const nextFrame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
 
 function mount(reducedMotion: boolean, frames?: FramesProp) {
-  const view = createViewStore({ reducedMotion, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
+  const view = createViewStore({ tool: "edit", reducedMotion, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
   const doc = createDocStore({ frames: [FRAME], loaded: true });
   render(<Editor session={createSessionStore()} doc={doc} view={view} snapshots={NO_SNAPSHOTS} {...(frames ? { frames } : {})} />);
   const iframe = document.querySelector<HTMLIFrameElement>(`[data-frame="inv"] iframe`)!;
@@ -120,7 +120,7 @@ describe("selection chip (OV-3)", () => {
     press(310, 48);
     await nextFrame();
     expect(chip().tagName).toBe("DIV");
-    expect(screen.queryByTestId("editor-panel")).toBeNull();
+    expect(screen.queryByTestId("editor-panel")?.dataset.panel).toBe("chat");
     // The element stays selected.
     expect(labels()).toEqual([["k-label", "◇ StatusPill"]]);
   });

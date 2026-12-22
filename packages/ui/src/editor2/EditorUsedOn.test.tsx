@@ -34,7 +34,7 @@ const send = (win: Window, data: unknown) => window.dispatchEvent(new MessageEve
 
 async function mount() {
   const snapshots = createFakeSnapshotSource();
-  const view = createViewStore({ reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
+  const view = createViewStore({ tool: "edit", reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
   const doc = createDocStore({ frames: FRAMES, loaded: true });
   const session = createSessionStore({ app: { state: "running", url: ORIGIN } });
   render(<Editor session={session} doc={doc} view={view} snapshots={snapshots} />);

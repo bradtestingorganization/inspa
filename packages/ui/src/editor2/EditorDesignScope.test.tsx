@@ -31,7 +31,7 @@ async function mount(styling: string | null, breakpoints: readonly number[] | un
       return true;
     },
   };
-  const view = createViewStore({ reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
+  const view = createViewStore({ tool: "edit", reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
   const doc = createDocStore({ frames: [INV], loaded: true });
   const session = createSessionStore({ app: { state: "running", url: ORIGIN } });
   session.getState().mirror({ facts: { ...session.getState().facts, styling } });

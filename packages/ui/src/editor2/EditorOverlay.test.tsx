@@ -47,7 +47,7 @@ afterEach(async () => {
 const nextFrame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
 
 function mount() {
-  const view = createViewStore({ reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
+  const view = createViewStore({ tool: "edit", reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
   const doc = createDocStore({ frames: [FRAME], loaded: true });
   render(<Editor session={createSessionStore()} doc={doc} view={view} snapshots={NO_SNAPSHOTS} />);
   const iframe = document.querySelector<HTMLIFrameElement>(`[data-frame="inv"] iframe`)!;
