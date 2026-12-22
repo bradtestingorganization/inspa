@@ -5,8 +5,7 @@
  * it says so and has no badge. It shows when the inspector is pinned open with nothing selected.
  */
 import { useEffect, useState } from "react";
-import { panelLink } from "../panels/panelLink.js";
-import { useCommands, useSession, useViewApi } from "../stores.js";
+import { useCommands, useSession } from "../stores.js";
 
 const KIND_WORDS: Record<string, [string, string]> = {
   color: ["colour", "colours"],
@@ -27,7 +26,6 @@ export function checkSentence(raw: ReadonlyArray<{ kind: string }>): string {
 export function Summary() {
   const c = useCommands();
   const facts = useSession((s) => s.facts);
-  const view = useViewApi();
   const [components, setComponents] = useState<number | null>(null);
   const [raw, setRaw] = useState<ReadonlyArray<{ kind: string }> | null>(null);
   useEffect(() => {

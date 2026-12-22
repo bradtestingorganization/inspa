@@ -105,7 +105,6 @@ import type {
   VariantPlan,
 } from "@inspa/core";
 import { frameworkDevServer } from "./devserver.js";
-import { sessionExplored } from "./explored-sheet.js";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 import { handoffIdProblem } from "./handoff-body.js";
@@ -1288,9 +1287,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       if (e instanceof core.HandoffError) throw new HttpError(400, e.message);
       throw e;
     }
-    // DX-15 (#1602): the explore picks the ticked steps make real, as the PR body's Explored section says them.
-    const picks = await sessionExplored(session, raw.map(Number));
-    const explored = picks.length ? { explored: picks } : {};
+    const explored: { explored?: never[] } = {};
     if ("error" in check) return { check, ...explored };
     const top = await gitOut(opts.root, ["rev-parse", "--show-toplevel"]);
     const findings = await Promise.all(

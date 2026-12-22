@@ -11,7 +11,7 @@
  * the project. logout revokes it on the server (`DELETE /api/tokens/current`) and deletes the file.
  */
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, hostname as osHostname } from "node:os";
+import { hostname as osHostname } from "node:os";
 import { dirname, join } from "node:path";
 import { configDir, type Env } from "./config-dir.js";
 

@@ -51,7 +51,6 @@ import { ResizeHandles } from "./ResizeHandles.js";
 import { SpacingHandles } from "./SpacingHandles.js";
 import { SelectionChip } from "./SelectionChip.js";
 import { SelectionBar } from "../selectionBar/SelectionBar.js";
-import { panelLink } from "../panels/panelLink.js";
 import { registerLockAnnouncer } from "./frame-lock.js";
 import { isLocked, lockChip } from "./locks.js";
 import { useBoundaryKeys } from "./useBoundaryKeys.js";

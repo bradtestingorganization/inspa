@@ -33,7 +33,6 @@ import {
   type FramesStore,
   type EditorCommands,
   type Frame,
-  type Person,
   type SessionData,
   type RunsStore,
   type SessionStore,
@@ -66,7 +65,7 @@ import { imageNoteCommand, notesCommands, notesOf } from "./hostNotes.js";
 import { useHostDataGaps } from "./hostDataGaps.js";
 import { useHostBuildState, useHostFrameStatus, useHostFrameUpdates } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
-import { bringBackExploration, draftCommands, useHostDrafts, useMadeRealUndo } from "./hostDrafts.js";
+import { draftCommands, useHostDrafts, useMadeRealUndo } from "./hostDrafts.js";
 import { FIRST_DRAFTS_PARAM, firstDraftsPrompt, placeFirstDraft, startFirstDrafts } from "../modes/promptDrafts.js";
 import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
@@ -604,8 +603,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ...imports,
       ...ops.commands,
       showRejected: setShowRejected,
-      // DX-12: Screens › Explore › Earlier explorations › Bring back.
-      bringBackExploration: (key: string) => bringBackExploration(key, refreshDrafts),
     }),
     [commands, imports, ops.commands, refreshDrafts],
   );

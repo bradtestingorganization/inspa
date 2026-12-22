@@ -29,7 +29,7 @@ import { resetAsk } from "./sessions/resetAsk.js";
 import { usePresence } from "./sheets/Sheet.js";
 import { ShareLinks, shareWords } from "./share/ShareLinks.js";
 import { appStatus, initials, personColor, type ProjectFacts } from "./session.js";
-import { useCommands, useDoc, useFileDepth, useSession, useView, useViewApi } from "./stores.js";
+import { useCommands, useFileDepth, useSession, useView, useViewApi } from "./stores.js";
 import type { Popover as PopoverName } from "./view.js";
 
 /** Which island button opens each popover, to give focus back to it. */
@@ -523,8 +523,6 @@ function SharePop({ animate }: { animate: boolean }) {
   const you = useSession((s) => s.you);
   const people = useSession((s) => s.people);
   const c = useCommands();
-  const view = useViewApi();
-  const frames = useDoc((d) => d.frames);
   // A draft file's Share is a link only (SY-3): no Session rules row (shareWords).
   const words = shareWords(useView((v) => v.depth === "draft"));
   const [email, setEmail] = useState("");
