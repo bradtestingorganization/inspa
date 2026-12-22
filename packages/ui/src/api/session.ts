@@ -463,8 +463,6 @@ export interface SessionApi {
     action: SessionAction,
     body?: { n?: number; steps?: number[]; name?: string; id?: string; reason?: string | null; discard?: boolean },
   ): Promise<SessionActionResult>;
-  /** Fork session (#493): the repo's sessions to switch between (`GET /api/session/list`). */
-  listSessions?(): Promise<SessionSummary[]>;
   /** Sessions view (#1378): every session with its status read from the handoff and the PR (`GET /api/session/overview`). */
   sessionCards?(): Promise<SessionCard[]>;
   /**
@@ -479,12 +477,6 @@ export interface SessionApi {
    * handoff's diff). Rejects with an ApiError (`reason: "conflict"` with `files`).
    */
   sessionDiff?(q: SessionDiffQuery): Promise<FileDiff[]>;
-  /**
-   * History and changes (#880, engine #879): `GET /api/session/history`, only the behaviour changes the designer
-   * skipped (held runs said no to). They made no step, so the session's steps don't show them: History lists them as
-   * "not made", with Run it now (`rerun`: the same prompt and target as a new run).
-   */
-  sessionSkipped?(): Promise<SkippedChange[]>;
   /**
    * Hand off sheet design check (#452): `GET /api/session/check?exclude=…`, the design-system
    * check the PR body will carry for the ticked steps, and (DX-15) the explore picks they make real. Rejects with an
@@ -510,10 +502,6 @@ export function sessionApi({ base, fetchImpl, call }: Http): SessionApi {
     async getSession() {
       const body = await call<{ session?: unknown }>("/api/session");
       return parseSession(body.session);
-    },
-    async listSessions() {
-      const body = await call<{ sessions?: unknown }>("/api/session/list");
-      return parseSessionList(body.sessions);
     },
     async sessionCards() {
       const body = await call<{ sessions?: unknown }>("/api/session/overview");
@@ -562,15 +550,6 @@ export function sessionApi({ base, fetchImpl, call }: Http): SessionApi {
         throw new ApiError(msg, res.ok ? 500 : res.status, typeof body.reason === "string" ? body.reason : undefined, files);
       }
       return parseDiffs(body.diffs);
-    },
-    async sessionSkipped() {
-      const res = await fetchImpl(`${base}/api/session/history`);
-      const body = (await readJson(res)) as Record<string, unknown>;
-      if (!res.ok || body.ok === false || !Array.isArray(body.days)) {
-        const msg = typeof body.error === "string" ? body.error : `${res.status} ${res.statusText}`.trim();
-        throw new ApiError(msg, res.ok ? 500 : res.status);
-      }
-      return parseSkipped(body.days);
     },
     async sessionCheck(exclude) {
       const res = await fetchImpl(`${base}/api/session/check?exclude=${exclude.join(",")}`);
@@ -639,62 +618,4 @@ export function sessionApi({ base, fetchImpl, call }: Http): SessionApi {
       return parseThread(await call<unknown>("/api/session/thread"));
     },
   };
-}
-
-/** A behaviour change the designer skipped (#879): no step, so History shows it as "not made", with Run it now. */
-export interface SkippedChange {
-  /** The change's id (`k<run id>`). */
-  id: string;
-  /** Its turn's id (`r<run id>`). */
-  entry: string;
-  /** When its run started (ms). */
-  at: number;
-  title: string;
-  /** Who asked, and which agent ran it. */
-  person?: string;
-  agent?: string;
-  component?: string;
-  /** Repo files only: the files it would have changed (the engine leaves them out on a draft). */
-  files: string[];
-  /** Run it now: a new run with the same prompt and target. */
-  rerun: { prompt: string; src?: string; component?: string; route?: string };
-}
-
-const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
-
-/** The skipped changes of `GET /api/session/history`'s days, oldest first. Anything malformed is left out. */
-export function parseSkipped(days: unknown[]): SkippedChange[] {
-  const out: SkippedChange[] = [];
-  for (const d of days) {
-    const entries = (d as { entries?: unknown }).entries;
-    if (!Array.isArray(entries)) continue;
-    for (const e of entries as Array<Record<string, unknown>>) {
-      const at = Date.parse(String(e.at));
-      const who = (e.who ?? {}) as Record<string, unknown>;
-      if (typeof e.id !== "string" || !Array.isArray(e.changes) || Number.isNaN(at)) continue;
-      for (const c of e.changes as Array<Record<string, unknown>>) {
-        const rerun = (c.rerun ?? {}) as Record<string, unknown>;
-        if (c.status !== "skipped" || typeof c.id !== "string" || typeof rerun.prompt !== "string") continue;
-        const element = (c.element ?? {}) as Record<string, unknown>;
-        const person = str(who.person);
-        const agent = str(who.agent);
-        const component = str(element.component);
-        const src = str(rerun.src);
-        const rComponent = str(rerun.component);
-        const route = str(rerun.route);
-        out.push({
-          id: c.id,
-          entry: e.id,
-          at,
-          title: str(c.title) ?? rerun.prompt,
-          ...(person ? { person } : {}),
-          ...(agent ? { agent } : {}),
-          ...(component ? { component } : {}),
-          files: Array.isArray(c.files) ? strings(c.files) : [],
-          rerun: { prompt: rerun.prompt, ...(src ? { src } : {}), ...(rComponent ? { component: rComponent } : {}), ...(route ? { route } : {}) },
-        });
-      }
-    }
-  }
-  return out.sort((a, b) => a.at - b.at);
 }

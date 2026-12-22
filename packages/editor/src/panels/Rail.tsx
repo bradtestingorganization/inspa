@@ -46,7 +46,6 @@ import { ChatPanel } from "./ChatPanel.js";
 import { HistoryPanel } from "../history/HistoryPanel.js";
 import type { RunsHost } from "../runs/cards.js";
 import type { SnapshotSource } from "../snapshots.js";
-import { showsRejected } from "./screens.js";
 import { createPanelStore, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, PANELS, panelDef, snapWidth, type PanelId, type PanelStore } from "./store.js";
 
 /** The panel's element id, for the rail buttons' aria-controls. */
@@ -64,24 +63,12 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
   const [camera] = useState(() => createPanelCamera(view, () => canvasSize(ref.current)));
   useEffect(() => () => camera.stop(), [camera]);
   usePanelKeys(store, view);
-  const commands = useContext(EditorContext)!.commands;
-  const commandsRef = useRef(commands);
-  commandsRef.current = commands;
   // The selection chip (OV-3) opens Layers through this link.
   useEffect(() => linkPanels(view, store), [view, store]);
 
-  // RN-8: the Screens filter decides whether the options that lost a pick are on the canvas; the host draws them.
-  useEffect(
-    () =>
-      store.subscribe((s, prev) => {
-        if (showsRejected(s.screensFilter) !== showsRejected(prev.screensFilter)) commandsRef.current.showRejected?.(showsRejected(s.screensFilter));
-      }),
-    [store],
-  );
   const open = useStore(store, (s) => s.open);
   const folded = useStore(store, (s) => (s.open ? null : s.folded));
   const width = useStore(store, (s) => s.width);
-  const depth = useView((s) => s.depth);
   const hidden = useView((s) => s.chromeHidden);
   const { shown, closing } = usePanelPresence(open);
 
@@ -201,9 +188,9 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
         {shown && shown !== "chat" && (
           <PanelFrame key={shown} id={shown} closing={closing} width={width} store={store}>
             {shown === "screens" ? (
-              <ScreensPanel title="Pages" simple={depth === "draft"} width={width} camera={camera} panels={store} />
+              <ScreensPanel camera={camera} {...(snapshots ? { snapshots } : {})} />
             ) : shown === "history" ? (
-              <HistoryPanel onClose={() => view.getState().closeHistory()} {...(runs ? { runs } : {})} />
+              <HistoryPanel />
             ) : (
               <LibraryPanel title="Your library" />
             )}

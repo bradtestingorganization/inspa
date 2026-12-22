@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
 import { panelKeyAction } from "./panelKeys.js";
-import { showsRejected } from "./screens.js";
 import { clampWidth, createPanelStore, loadWidth, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, PANELS, saveWidth, snapWidth, WIDTH_KEY } from "./store.js";
 
 function memory() {
@@ -59,27 +58,6 @@ describe("the rail's panels (PN-1)", () => {
     s.getState().toggle("library");
     expect(view.getState().historyOpen).toBe(false);
     expect(s.getState().open).toBe("library");
-  });
-});
-
-describe("the Screens filter outlives the panel (PN-3, RN-8)", () => {
-  it("starts at All, is kept while the panel closes and opens again, and decides whether rejected options show", () => {
-    const s = createPanelStore(createViewStore(), { storage: memory() });
-    expect(s.getState().screensFilter).toBe("all");
-    expect(showsRejected(s.getState().screensFilter)).toBe(false);
-    s.getState().setOpen("screens");
-    s.getState().setScreensFilter("drafts");
-    s.getState().close();
-    s.getState().setOpen("screens");
-    expect(s.getState().screensFilter).toBe("drafts");
-    expect(showsRejected(s.getState().screensFilter)).toBe(true);
-    s.getState().setScreensFilter("problems");
-    expect(showsRejected(s.getState().screensFilter)).toBe(false);
-  });
-
-  it("Drafts shows the options that lost a pick; every other filter keeps them off the canvas", () => {
-    const all = ["all", "changed", "drafts", "problems"] as const;
-    expect(all.filter((f) => showsRejected(f))).toEqual(["drafts"]);
   });
 });
 

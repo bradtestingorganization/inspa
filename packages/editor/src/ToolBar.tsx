@@ -8,6 +8,7 @@
  */
 import { useEffect, useState, type ReactElement } from "react";
 import { isTextField } from "./keys.js";
+import { PickBar } from "./frames/PickBar.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
 import { TOOLS as DRAW_TOOLS } from "./scene/draw.js";
@@ -122,6 +123,7 @@ export function ToolBar() {
           ))}
         </div>
       )}
+      <PickBar />
       <div className="ed-tools-row" role="toolbar" aria-label="Tools" data-testid="composer-tools">
         {shown.map((t) => (
           <button

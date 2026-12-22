@@ -1,0 +1,123 @@
+/**
+ * Designs for the editor (`/api/designs`, protocol `commands/designs.ts`). The daemon answers every route for the open
+ * design, so another one open means everything this page holds is another app's: the page loads again. The one switch
+ * that keeps the page is the first change on the original app, which the daemon puts in a new design: the frames only
+ * move to that design's app.
+ */
+import { ORIGINAL_APP, type Design, type DesignComparison, type DesignsList, type DesignUpdates } from "@inspa/protocol";
+import { toast, type DesignCommands, type DocStore, type SessionStore } from "@inspa/editor";
+import { useEffect } from "react";
+import type { InspaApi } from "../api.js";
+import { createHttp } from "../api/http.js";
+
+/** The event socket closed: the daemon closes it when another design opens. */
+export const EVENTS_CLOSED = "inspa:events-closed";
+
+/** This page asked for another design, and loads again once it is open. */
+let leaving = false;
+
+const http = createHttp("", (...a) => fetch(...a));
+
+const read = () => http.call<DesignsList>("/api/designs");
+
+/** `src` on the app at `to`, when it is on the app at `from`. */
+export function movedSrc(src: string | null | undefined, from: string, to: string): string | null | undefined {
+  try {
+    const at = new URL(src!);
+    return at.origin === new URL(from).origin ? new URL(at.pathname + at.search + at.hash, to).toString() : src;
+  } catch {
+    return src;
+  }
+}
+
+/** Keeps the session's `designs`, and follows the daemon when another design opens. */
+export function useHostDesigns(api: InspaApi, store: SessionStore, doc: DocStore): void {
+  useEffect(() => {
+    let live = true;
+    const refresh = async () => {
+      const next = await read().catch(() => null);
+      if (!live || !next || leaving) return;
+      const was = store.getState().designs?.open;
+      // Nothing is open yet, or inspa started again: changes would go into the user's folder. The original app is
+      // opened, which protects it, or the design this page is on.
+      if (next.open === null && !next.unavailable) {
+        const slug = was ?? ORIGINAL_APP;
+        await http.postJson("/api/designs/open", { slug });
+        next.open = slug;
+      }
+      if (!live || leaving) return;
+      if (was && next.open !== was) {
+        if (was !== ORIGINAL_APP) return window.location.reload();
+        const url = (await api.getConfig()).appUrl;
+        const from = store.getState().app.url;
+        if (from) {
+          const d = doc.getState();
+          d.mirror({ frames: d.frames.map((f) => ({ ...f, src: movedSrc(f.src, from, url) ?? null })) });
+        }
+        store.getState().mirror({ app: { ...store.getState().app, url } });
+        const name = next.designs.find((x) => x.slug === next.open)?.name;
+        if (name) toast(`Your changes are in ${name}. The original app stays as it was.`);
+      }
+      store.getState().mirror({ designs: next });
+    };
+    let last = Promise.resolve();
+    const again = () => void (last = last.then(refresh).catch(() => undefined));
+    again();
+    window.addEventListener("focus", again);
+    window.addEventListener(EVENTS_CLOSED, again);
+    const off = store.subscribe((s, prev) => {
+      if (s.cur !== prev.cur || s.steps.length !== prev.steps.length) again();
+    });
+    return () => {
+      live = false;
+      window.removeEventListener("focus", again);
+      window.removeEventListener(EVENTS_CLOSED, again);
+      off();
+    };
+  }, [api, store, doc]);
+}
+
+export function designCommands(api: InspaApi, store: SessionStore): DesignCommands {
+  const post = <T>(action: string, body: unknown) => http.postJson<T>(`/api/designs${action}`, body);
+  const refresh = async () => store.getState().mirror({ designs: await read() });
+  /** Opens `slug`, readies its canvas, and loads the page again on it. */
+  const go = async (slug: string, ready?: () => Promise<unknown>) => {
+    leaving = true;
+    try {
+      await post("/open", { slug });
+      await ready?.();
+      window.location.reload();
+    } catch (e) {
+      leaving = false;
+      throw e;
+    }
+  };
+  return {
+    create: async (d) => {
+      const { design } = await post<{ design: Design }>("", d);
+      await go(design.slug, async () => {
+        if (!d.pages || !api.getWorkspace || !api.saveWorkspace) return;
+        const { workspace } = await api.getWorkspace();
+        await api.saveWorkspace({ ...workspace, screens: workspace.screens.filter((s) => d.pages!.includes(s.route)) });
+      });
+    },
+    open: (slug) => go(slug),
+    rename: async (slug, name) => {
+      await post("/rename", { slug, name });
+      await refresh();
+    },
+    remove: async (slug) => {
+      const was = store.getState().designs?.open;
+      const { open } = await post<{ open: string | null }>("/delete", { slug });
+      if (open !== was) window.location.reload();
+      else await refresh();
+    },
+    updates: (slug) => http.call<DesignUpdates>(`/api/designs/updates?slug=${encodeURIComponent(slug)}`),
+    update: async (slug) => {
+      await post("/update", { slug });
+      await refresh();
+    },
+    start: async (slug) => (await post<{ url: string }>("/start", { slug })).url,
+    compare: (a, b) => http.call<DesignComparison>(`/api/designs/compare?${new URLSearchParams({ a, b })}`),
+  };
+}

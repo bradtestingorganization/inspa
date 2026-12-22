@@ -9,8 +9,7 @@
  *   to and Open a folder.
  * - **App status** (SH-10, V3-05's log): the dev server, Start when stopped, Restart and Open in terminal (a repo file
  *   with "I ship code").
- * - **Session** (the chip, SH-11): where it started, steps, ready, behind main; Catch up, Fork, Rename, Switch, and
- *   Reset to main, which asks first.
+ * - **Designs** (the design crumb): designs/DesignsMenu.tsx.
  * - **Share** (SH-16), under the people island: people by email, the Live, Snapshot and Private links (FR-17,
  *   share/ShareLinks.tsx), session rules, the local preview URL.
  *
@@ -24,8 +23,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Popover } from "./surfaces/Popover.js";
 import { toast } from "./surfaces/toasts.js";
-import { confirm } from "./surfaces/Overlays.js";
-import { resetAsk } from "./sessions/resetAsk.js";
+import { DesignsMenu } from "./designs/DesignsMenu.js";
 import { usePresence } from "./sheets/Sheet.js";
 import { appStatus, type ProjectFacts } from "./session.js";
 import { useCommands, useFileDepth, useSession, useView, useViewApi } from "./stores.js";
@@ -37,7 +35,7 @@ const TRIGGER: Record<PopoverName, string> = {
   "project-menu": "editor-project",
   project: "editor-project",
   status: "editor-app-state",
-  session: "editor-session",
+  designs: "editor-session",
   zoom: "editor-zoom-pct",
   more: "editor-more",
 };
@@ -73,8 +71,12 @@ function which(popover: PopoverName | null, animate: boolean) {
       return <ProjectPop animate={animate} />;
     case "status":
       return <StatusPop animate={animate} />;
-    case "session":
-      return <SessionPop animate={animate} />;
+    case "designs":
+      return (
+        <Pop label="Designs" role="dialog" animate={animate} testId="editor-designs-pop" className="ds-menu">
+          <DesignsMenu />
+        </Pop>
+      );
     default:
       return null;
   }
@@ -406,99 +408,5 @@ function Btn({ cmd, children }: { cmd: (() => void) | undefined; children: React
     >
       {children}
     </button>
-  );
-}
-
-function SessionPop({ animate }: { animate: boolean }) {
-  const session = useSession((s) => s.session);
-  const branch = useSession((s) => s.branch);
-  const cur = useSession((s) => s.cur);
-  const ready = useSession((s) => s.handoff.ready);
-  const c = useCommands();
-  const view = useViewApi();
-  const ship = useView((s) => s.shipCode);
-  const orig = ship ? "main" : "the original";
-  // SF-7: Reset can't be undone, so it asks in the confirm dialog. The popover closes first (one surface asks at a
-  // time); the dialog rises from the session chip that opened it, and focus goes back there.
-  const { resetToMain } = c;
-  const askReset = resetToMain
-    ? () => {
-        const chip = document.querySelector<HTMLElement>('[data-testid="editor-session"]');
-        void confirm({ ...resetAsk(ship), opener: chip }).then((ok) => ok && resetToMain());
-      }
-    : undefined;
-  const facts = [
-    branch.from ? `Started from ${branch.from}.` : null,
-    `${cur === 1 ? "1 step" : `${Math.max(0, cur)} steps`}, ${ready} ready to hand off.`,
-    branch.behind > 0
-      ? ship
-        ? `main is ${branch.behind === 1 ? "1 commit" : `${branch.behind} commits`} ahead.`
-        : `The original has ${branch.behind === 1 ? "1 change" : `${branch.behind} changes`} since.`
-      : `Up to date with ${orig}.`,
-    branch.conflict ? `It conflicts with ${orig}.` : null,
-  ].filter(Boolean);
-  return (
-    <Pop label="Session" role="dialog" animate={animate} testId="editor-session-pop" className="ed-pop-w">
-      <span className="ed-t ed-mono">{session ?? "No session"}</span>
-      <span data-testid="editor-session-facts">{facts.join(" ")}</span>
-      <div className="ed-col">
-        <Item role={undefined} cmd={c.catchUp}>
-          {ship ? "Catch up with main" : "Catch up with the latest"}
-        </Item>
-        <Item role={undefined} cmd={c.forkSession}>
-          Fork this session
-        </Item>
-        <Item role={undefined} cmd={c.renameSession}>
-          Rename
-        </Item>
-        <Item role={undefined} cmd={c.sessionCards ? () => view.getState().openSheet("sessions") : undefined} testId="editor-session-all">
-          All sessions…
-        </Item>
-        {c.listSessions && c.switchSessionTo ? (
-          <SessionList />
-        ) : (
-          <Item role={undefined} cmd={c.switchSession}>
-            Switch session
-          </Item>
-        )}
-        <Item role={undefined} danger cmd={askReset} testId="editor-session-reset">
-          {ship ? "Reset to main…" : "Start over from the original…"}
-        </Item>
-      </div>
-    </Pop>
-  );
-}
-
-function SessionList() {
-  const c = useCommands();
-  const view = useViewApi();
-  const [list, setList] = useState<Awaited<ReturnType<NonNullable<typeof c.listSessions>>> | null>(null);
-  return (
-    <div className="ed-col" data-testid="editor-session-list">
-      {list === null ? (
-        <button type="button" className="ed-li" onClick={() => void c.listSessions!().then(setList, () => setList([]))}>
-          Switch session
-        </button>
-      ) : list.length === 0 ? (
-        <span className="ed-quiet">No other sessions</span>
-      ) : (
-        list.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            className="ed-li"
-            aria-current={s.current ? "true" : undefined}
-            onClick={() => {
-              if (s.current) return;
-              view.getState().open(null);
-              c.switchSessionTo!(s.id);
-            }}
-          >
-            <span className="ed-grow">{s.name}</span>
-            <span className="ed-small">{s.steps === 1 ? "1 step" : `${s.steps} steps`}</span>
-          </button>
-        ))
-      )}
-    </div>
   );
 }
