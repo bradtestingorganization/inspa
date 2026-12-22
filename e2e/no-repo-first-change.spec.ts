@@ -191,8 +191,7 @@ test("no repo: From a prompt → first draft → ×3 → pick → Make it real, 
   await expect(page.locator(`[data-frame-name="${slug}"]`).first()).toBeVisible({ timeout: 60_000 });
   at["first-draft"] = now();
   await shot("2-first-draft");
-  const runs = page.getByTestId("runs-stack");
-  await expect(runs.locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(`Made the draft ${slug}`)}]`)).toHaveCount(1, {
+  await expect(page.getByTestId("chat-entry").filter({ hasText: `Made the draft ${slug}` })).toHaveCount(1, {
     timeout: 30_000,
   });
 

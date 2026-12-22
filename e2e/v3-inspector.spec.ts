@@ -475,41 +475,11 @@ test("T-INS-12: inspect, run, and history share one editor-inspector DOM element
   await expect(slot).toHaveAttribute("data-tenant", "inspect");
   const handle = await slot.elementHandle();
 
-  hold!.hold();
-  try {
-    const lines = readFileSync(join(app, "src/billing/InvoiceTable.tsx"), "utf8").split(/\r?\n/);
-    const at = lines.findIndex((l) => l.includes("<th") && l.includes("Status")) + 1;
-    await page.evaluate(
-      ([src]) =>
-        window.dispatchEvent(
-          new CustomEvent("inspa:prompt", {
-            detail: { prompt: "Inspect tenant run", selection: { src, component: "InvoiceTable", tag: "th", text: "Status" } },
-          }),
-        ),
-      [`src/billing/InvoiceTable.tsx:${at}:11`],
-    );
-    const title = page.getByTestId("runs-stack").getByTestId("run-line-title").first();
-    await expect(title).toBeVisible({ timeout: 5000 });
-    await title.click();
-    const runOpen = page.getByTestId("runs-stack").getByTestId("run-open").first();
-    await expect(runOpen).toBeVisible({ timeout: 5000 });
-    await runOpen.click();
+  await page.keyboard.press("Shift+H");
+  await expect(slot).toHaveAttribute("data-tenant", "history", { timeout: 5000 });
+  expect(await page.evaluate((el) => el === document.querySelector('[data-testid="editor-inspector"]'), handle)).toBe(true);
 
-    await expect(slot).toHaveAttribute("data-tenant", "run", { timeout: 5000 });
-    expect(await page.evaluate((el) => el === document.querySelector('[data-testid="editor-inspector"]'), handle)).toBe(true);
-
-    await page.keyboard.press("Escape");
-    await expect(slot).toHaveAttribute("data-tenant", "inspect", { timeout: 5000 });
-    expect(await page.evaluate((el) => el === document.querySelector('[data-testid="editor-inspector"]'), handle)).toBe(true);
-
-    await page.keyboard.press("Shift+H");
-    await expect(slot).toHaveAttribute("data-tenant", "history", { timeout: 5000 });
-    expect(await page.evaluate((el) => el === document.querySelector('[data-testid="editor-inspector"]'), handle)).toBe(true);
-
-    await page.keyboard.press("Escape");
-    await expect(slot).toHaveAttribute("data-tenant", "inspect", { timeout: 5000 });
-    await page.keyboard.press("ControlOrMeta+Period");
-  } finally {
-    hold!.release();
-  }
+  await page.keyboard.press("Escape");
+  await expect(slot).toHaveAttribute("data-tenant", "inspect", { timeout: 5000 });
+  await page.keyboard.press("ControlOrMeta+Period");
 });

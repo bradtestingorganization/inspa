@@ -53,7 +53,7 @@ describe("fixed sleeps of a second or more in e2e (#1495)", () => {
   });
 
   it("reads specs and helpers under e2e/, not fixtures, snapshots or other folders", () => {
-    expect(isScanned("e2e/editor-runs.spec.ts")).toBe(true);
+    expect(isScanned("e2e/chat.spec.ts")).toBe(true);
     expect(isScanned("e2e/helpers.ts")).toBe(true);
     expect(isScanned("e2e/fixtures/app/src/main.ts")).toBe(false);
     expect(isScanned("e2e/v3-canvas.spec.ts-snapshots/x.ts")).toBe(false);

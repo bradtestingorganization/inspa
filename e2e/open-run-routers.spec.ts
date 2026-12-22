@@ -187,10 +187,7 @@ for (const fx of FIXTURES) {
       const body = (await edit).postDataJSON() as { selection?: unknown; target?: { kind: string } };
       expect(body.selection).toBeUndefined();
       expect(body.target?.kind).toBe("open");
-      const stack = page.getByTestId("runs-stack");
-      await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 2000 });
-      await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
-      await expect(stack).not.toHaveAttribute("data-failed", "1");
+      await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
       await expect(page.getByTestId("run-failure")).toHaveCount(0);
       expect(changed()).toEqual(["src/Invoices.tsx"]);
       await page.screenshot({ path: info.outputPath("no-router-1-open-run-landed.png") });

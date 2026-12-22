@@ -918,7 +918,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
   // `/api/prop-edit`), flipped between primary and secondary: from the select's `change` event (its time on the wall
   // clock Node reads, not timeOrigin + timeStamp, #1599) to the first read of InvoicesPage.tsx, polled from Node every
   // 2 ms, that holds the new call site. `agentSign`: a prompt sent from the composer on a selected StatusPill (fake agent): from Enter's keydown
-  // to the frame that paints the run's card in the runs stack (packages/editor/src/runs, `run-card`), each run left to
+  // to the frame that paints the message in Chat (packages/editor/src/panels/ChatMessages.tsx, `chat-entry`), each run left to
   // land before the next; the median of a few prompts, as each one is a whole agent run. `editVisible` is described
   // where it is measured, below. All three are enforced since #1414's part 3 (perf-budgets.json gives the baseline).
   await test.step("direct edit written, direct edit visible and first agent sign", async () => {
@@ -1117,26 +1117,25 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
 
       await tab.keyboard.press("Escape");
       await pickInApp(live.locator(".pill").first(), "StatusPill");
-      const stack = tab.getByTestId("runs-stack");
       const input = tab.getByTestId("composer-input");
       let prompts = 0;
-      const failedBefore = Number((await stack.getAttribute("data-failed")) ?? 0);
+      const landedCount = () => tab.locator('[data-testid="chat-entry"][data-status="landed"]').count();
       const signOnce = async () => {
-        const landed = Number((await stack.getAttribute("data-landed")) ?? 0);
+        const landed = await landedCount();
         await input.click();
         await expect(input).toBeFocused();
         await tab.keyboard.type(`Softer pill ${++prompts}`);
         // The cards already there are marked, so the sign armed is this run's new card.
         await tab.evaluate(() => {
-          document.querySelectorAll('[data-testid="run-card"]').forEach((el) => el.setAttribute("data-perf-seen", ""));
+          document.querySelectorAll('[data-testid="chat-entry"]').forEach((el) => el.setAttribute("data-perf-seen", ""));
         });
         const edit = tab.waitForRequest((q) => q.url().endsWith("/api/edit") && q.method() === "POST");
-        await armVisibleClick(tab, '[data-testid="run-card"]:not([data-perf-seen])', true, "keydown");
+        await armVisibleClick(tab, '[data-testid="chat-entry"]:not([data-perf-seen])', true, "keydown");
         await tab.keyboard.press("Enter");
-        const ms = await visibleClickMs(tab, `prompt ${prompts} → its run card`);
+        const ms = await visibleClickMs(tab, `prompt ${prompts} → its message in Chat`);
         const body = (await edit).postDataJSON() as { selection: { component?: string } };
         expect(body.selection.component, "the prompt is anchored on the selected StatusPill").toBe("StatusPill");
-        await expect(stack).toHaveAttribute("data-landed", String(landed + 1), { timeout: 60_000 });
+        await expect.poll(landedCount, { timeout: 60_000 }).toBe(landed + 1);
         return ms;
       };
       await metric(
@@ -1148,7 +1147,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         },
         median,
       );
-      await expect(stack).toHaveAttribute("data-failed", String(failedBefore));
+      await expect(tab.getByTestId("run-failure")).toHaveCount(0);
     } finally {
       await tab.close();
     }

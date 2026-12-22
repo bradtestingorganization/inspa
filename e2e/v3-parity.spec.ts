@@ -137,8 +137,6 @@ async function collectChromeBoxes(page: Page): Promise<Rect[]> {
     pick("people-island", document.querySelector('[data-testid="people-island"]'));
     pick("editor-side", document.querySelector('[data-testid="editor-side"]'));
     pick("editor-inspector", document.querySelector('[data-testid="editor-inspector"]'));
-    const runs = document.querySelector('[data-testid="runs-stack"]');
-    if (runs && runs.children.length > 0) pick("runs-stack", runs);
     pick("composer", document.querySelector('[data-testid="composer"]'));
     document.querySelectorAll('[data-testid="editor-toast"]').forEach((t, i) => pick(`editor-toast-${i}`, t));
     pick("editor-selbar", document.querySelector('[data-testid="editor-selbar"]'));
@@ -392,7 +390,7 @@ for (const scheme of ["light", "dark"] as const) {
           "Parity check running edit",
           selection,
         ] as const);
-        const runCard = page.getByTestId("runs-stack").locator('[data-status="running"]');
+        const runCard = page.locator('[data-testid="chat-entry"][data-status="working"]');
         await expect(runCard).toHaveCount(1, { timeout: 20_000 });
         await expect(runCard.first()).toHaveCSS("opacity", "1", { timeout: 5_000 });
         await auditState("running", { checkChromeOverlap: true });
@@ -401,7 +399,7 @@ for (const scheme of ["light", "dark"] as const) {
       }
 
       // 5. Landed
-      const landedCard = page.getByTestId("runs-stack").locator('[data-status="landed"]');
+      const landedCard = page.locator('[data-testid="chat-entry"][data-status="landed"]');
       await expect(landedCard).toHaveCount(1, { timeout: 30_000 });
       await expect(landedCard.first()).toHaveCSS("opacity", "1", { timeout: 5_000 });
       // #1147: Send to dev counts the change as its card says Landed, not one session poll (3 s) later; the baseline
@@ -413,7 +411,7 @@ for (const scheme of ["light", "dark"] as const) {
       await auditState("landed", { checkChromeOverlap: true });
 
       // Wait briefly so agent isn't busy before asking for 3 options (deciding).
-      await expect(page.getByTestId("runs-stack").locator('[data-status="running"], [data-status="queued"]')).toHaveCount(0, {
+      await expect(page.locator('[data-testid="chat-entry"]:is([data-status="working"], [data-status="queued"])')).toHaveCount(0, {
         timeout: 30_000,
       });
 

@@ -227,7 +227,7 @@ test("T-SF-12 (part): toasts, the confirm dialog and sheets carry data-surface",
   await expect(page.getByTestId("editor-shortcuts-sheet")).toHaveAttribute("data-surface", "sheet");
 });
 
-test("T-SF-06 & MO-SF-7/9: toast sits >= 8 px above composer & runs-stack, centered on composer; stacks 3 up", async ({ page }) => {
+test("T-SF-06 & MO-SF-7/9: toast sits >= 8 px above composer, centered on composer; stacks 3 up", async ({ page }) => {
   await open(page);
   await page.getByTestId("editor-project").click();
   await page.getByTestId("project-menu-copy").click();

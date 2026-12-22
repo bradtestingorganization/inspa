@@ -505,7 +505,7 @@ function useSafeAreaCamera(
         if (
           r.target instanceof Element &&
           r.target.matches(
-            '[data-testid="editor-side"], [data-testid="editor-panel"], [data-testid="editor-inspector"], .ed-isl, [data-testid="composer"], [data-testid="editor-runs"], [data-testid="editor-pages-bar"], [data-testid="editor-rail"]',
+            '[data-testid="editor-side"], [data-testid="editor-panel"], [data-testid="editor-inspector"], .ed-isl, [data-testid="composer"], [data-testid="editor-pages-bar"], [data-testid="editor-rail"]',
           )
         ) {
           soon();

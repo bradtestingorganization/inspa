@@ -103,17 +103,10 @@ test("Generate on the Missing data chip is a run in the tray and a step in Histo
   expect(existsSync(written)).toBe(true);
   expect(JSON.parse(readFileSync(join(app, "inspa", "fixtures", "_manifest.json"), "utf8")).endpoints["GET api.invoices"].from).toBe("agent-run");
 
-  // The run is in the run stack with its label; once its landed line has left (V3-09, 4 s), under Landed today in
-  // the expanded stack (⌘J), with its agent.
+  // The run is in Chat with its label.
   const label = /Generated sample data \(\d+ fixtures?\)/;
-  const stack = page.getByTestId("runs-stack");
-  await expect(stack.locator('[data-status="landed"]')).toHaveCount(0, { timeout: 10_000 });
-  await page.keyboard.press("ControlOrMeta+j");
-  await page.getByTestId("runs-group-ended").click();
-  await expect(stack.getByTestId("runs-list").getByText(label).first()).toBeVisible();
-  await expect(stack.getByTestId("runs-list")).toContainText("Fake agent");
-  await page.screenshot({ path: info.outputPath("tray.png") });
-  await page.keyboard.press("ControlOrMeta+j");
+  await expect(page.getByTestId("chat-entry").filter({ hasText: label })).toHaveAttribute("data-status", "landed");
+  await page.screenshot({ path: info.outputPath("chat.png") });
 
   // History has it as a step with the same label.
   await page.getByTestId("editor-steps").click();

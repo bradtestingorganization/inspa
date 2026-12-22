@@ -37,7 +37,7 @@ test("a prompt project's first run starts by itself and writes draft frames, nev
   await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
 
   // AC1: the run is there with no key press, and the address no longer carries the prompt.
-  const card = page.getByTestId("runs-stack").locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(`First drafts: ${PROMPT}`)}]`);
+  const card = page.getByTestId("chat-entry").filter({ hasText: `First drafts: ${PROMPT}` });
   await expect(card).toHaveCount(1, { timeout: 10_000 });
   await expect.poll(() => new URL(page.url()).searchParams.get("drafts")).toBeNull();
 
@@ -48,7 +48,7 @@ test("a prompt project's first run starts by itself and writes draft frames, nev
     .toHaveLength(1);
   const slug = readdirSync(drafts).find((d) => existsSync(join(drafts, d, "A.tsx")))!;
   // The run card says which draft it made.
-  await expect(page.getByTestId("runs-stack").locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(`Made the draft ${slug}`)}]`)).toHaveCount(1, {
+  await expect(page.getByTestId("chat-entry").filter({ hasText: `Made the draft ${slug}` })).toHaveCount(1, {
     timeout: 30_000,
   });
   // The layout holds it as a frame at the draft's own page (the harness), never an app route; the canvas draws it.
