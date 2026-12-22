@@ -150,7 +150,6 @@ import {
 import { type RequestStates, installRequestStates } from "./requests.js";
 import { type SelectionKey, currentPeers, refindSelection, sameFingerprint, sameStamp, selectionKey } from "./selection-key.js";
 import { baseRule, matchingRules, offeredStates } from "./states.js";
-import { installStress } from "./stress.js";
 import { readComputedStyle } from "./styles.js";
 
 export * from "./constants.js";
@@ -299,7 +298,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     post,
     parentOrigin: () => parentOrigin,
     selected: () => selected,
-    textLocked: () => stress.textLocked,
+    textLocked: () => false,
     cancelDrag: () => dm.cancelDrag(),
     focusSelf,
     schedule,
@@ -408,21 +407,6 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   // Measure and the layout grid (#280): ./features/measure.ts
   const measure = installMeasure(ctx, { dragging: () => !!dm.drag, editingText: () => !!te.editing });
   if (!presenting) (doc.documentElement ?? doc.body).appendChild(layer);
-  // Stress test (#428): preview-only text / direction / size stress, see ./stress.ts.
-  const stress = installStress({
-    win,
-    doc,
-    post: (msg) => post(msg),
-    select: (el) => {
-      try {
-        el.scrollIntoView({ block: "center", inline: "nearest" });
-      } catch {
-        // no layout (a test DOM)
-      }
-      select(el);
-    },
-    cancelText: () => te.cancelText(),
-  });
   // Eyedropper (#382): pick mode gets every pointer event (and Esc) first; see ./eyedropper.ts.
   const dropper = createEyedropper({
     doc,
@@ -1405,7 +1389,6 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     notes,
     te,
     dm,
-    stress,
     dropper,
     designCheck,
     ft,
@@ -1528,7 +1511,6 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
       dm.discardPreview();
       dropper.destroy();
       designCheck.destroy();
-      stress.destroy();
       layer.remove();
       for (const sh of sheets) sh.remove();
       delete (win as unknown as { __INSPA_OVERLAY__?: OverlayHandle }).__INSPA_OVERLAY__;

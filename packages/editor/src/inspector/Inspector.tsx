@@ -26,7 +26,6 @@ import "./inspector.css";
 import "./commands.js";
 import { tip } from "../surfaces/tips.js";
 import { CodeTab } from "./CodeTab.js";
-import { StressSection } from "./Stress.js";
 import { FrameRows } from "./FrameRows.js";
 import { SlotsSection } from "./Structure.js";
 import {
@@ -855,7 +854,6 @@ function FrameContext({ frame }: { frame: Frame }) {
       </div>
       <div className="ed-insp-body">
         <FrameRows frame={frame} />
-        <StressSection frame={frame} />
         <div className="v-sec ed-insp-actions">
           <button
             type="button"
