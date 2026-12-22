@@ -78,7 +78,7 @@ function who(c: Pick<Checkpoint, "author" | "model">): StepAuthor | undefined {
 }
 
 /** Which step took each step back: revert steps still in the files only. */
-function revertedBy(s: Source): Map<number, number> {
+export function revertedBy(s: Source): Map<number, number> {
   const out = new Map<number, number>();
   s.checkpoints.forEach((c, n) => {
     if (n < 1 || n > s.cur || c.kind !== "revert") return;

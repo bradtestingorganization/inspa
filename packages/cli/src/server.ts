@@ -22,6 +22,7 @@ import { createEventSocket, EVENTS_PATH } from "./event-socket.js";
 import { createFrameSnapshots, type FrameSnapshotsApi } from "./frame-snapshots.js";
 import { openDraftsLocation, type DraftsSync } from "./drafts-sync.js";
 import { createDaemonRuns, type DaemonRuns } from "./scheduler-routes.js";
+import type { DesignsApi } from "./designs-api.js";
 import { laneDevServer } from "./lane-devserver.js";
 
 export { readTokens } from "./routes/index.js";
@@ -83,6 +84,10 @@ export interface InspaServerOptions {
   fileWatch?: { debounceMs?: number } | false;
   /** #144: starts a lane's dev server (tests pass a stand-in). Default the launcher's dev-server manager. */
   laneDevServer?: DevServerStarter;
+  /** Designs (designs-api.ts): once one is open it answers in this server's place. */
+  designs?: DesignsApi;
+  /** This server is a design's, inside another daemon: what the process shares outlives it. */
+  nested?: boolean;
 }
 
 export interface InspaServer {
@@ -291,8 +296,14 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
         })
       : undefined;
   const atProject = projectRoot ? { projectRoot } : {};
-  const commands = [...createProjectCommands(atProject), ...createTokenCommands(atProject), ...createRecipeCommands(atProject), ...(daemonRuns?.routes ?? [])];
-  const server = createServer(createDaemonListener({ token, port: () => boundPort, handle, commands }));
+  const commands = [
+    ...createProjectCommands(atProject),
+    ...createTokenCommands(atProject),
+    ...createRecipeCommands(atProject),
+    ...(daemonRuns?.routes ?? []),
+    ...(opts.designs?.routes ?? []),
+  ];
+  const server = createServer(createDaemonListener({ token, port: () => boundPort, handle, commands, ...(opts.designs ? { take: opts.designs.take } : {}) }));
   // Keep local HTTP/1.1 sockets open longer than Node's 5 s default so bursty client requests don't hit close races.
   server.keepAliveTimeout = 60_000;
   server.headersTimeout = 65_000;
@@ -301,6 +312,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   // one WebSocket route.
   server.on("upgrade", (req, socket, head) => {
     const denied = checkRequest(req, boundPort, token, true);
+    if (!denied && upgradePath(req) === EVENTS_PATH && opts.designs?.takeUpgrade(req, socket, head)) return;
     if (!denied && upgradePath(req) === EVENTS_PATH) return eventSocket.handleUpgrade(req, socket, head);
     const [status, text] = denied ? [denied.status, "Forbidden"] : [404, "Not Found"];
     socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
@@ -330,7 +342,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
       clearTimeout(timer);
     }
     await daemonRuns?.close(); // #556: every scheduler run stops (its steps stay on its ref), its lane goes (capped)
-    closeWarmAgents(); // #1371: the agent kept warm for the design session goes with the server
+    if (!opts.nested) closeWarmAgents(); // #1371: the agent kept warm for the design session goes with the server
     // Upgraded sockets are not the server's connections any more (closeAllConnections misses them), so the event
     // socket drops its clients first; server.close() would otherwise wait on them.
     fileWatcher?.close();

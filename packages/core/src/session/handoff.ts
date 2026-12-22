@@ -81,7 +81,7 @@ export interface SessionShot {
 export interface SessionHandoffOptions {
   /** Branch the PR targets, e.g. `main` (an `origin/` prefix is stripped). */
   baseRef: string;
-  /** Handoff branch. Default `inspa/<session name slug>`. */
+  /** Handoff branch. Default the design's own branch, else `inspa/<session name slug>`. */
   branch?: string;
   /** PR title. Default: the session name. */
   title?: string;
@@ -592,7 +592,7 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
   const remote = opts.remote ?? "origin";
   const root = session.root;
   const base = opts.baseRef.replace(new RegExp(`^(refs/remotes/)?${remote.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`), "");
-  const branch = opts.branch ?? `inspa/${handoffSlug(session.name)}`;
+  const branch = opts.branch ?? session.design?.branch ?? `inspa/${handoffSlug(session.name)}`;
   const git = async (...args: string[]) => {
     const r = await run("git", args, { cwd: root });
     if (r.code !== 0) throw new HandoffError(`git ${args.join(" ")} failed: ${(r.stderr || r.stdout).trim()}`);
@@ -671,8 +671,8 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
   const title = opts.title?.trim() ? prTitle(opts.title) : prTitle(session.name);
   const commits: string[] = [];
   let parent = session.base;
-  const commit = async (tree: string, msg: string) => {
-    parent = await git(...who, "commit-tree", tree, "-p", parent, "-m", msg);
+  const commit = async (tree: string, msg: string, merged?: string) => {
+    parent = await git(...who, "commit-tree", tree, "-p", parent, ...(merged ? ["-p", merged] : []), "-m", msg);
     commits.push(parent);
   };
   if (opts.commitPerStep) {
@@ -702,7 +702,10 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
       parent = prevTip;
       if ((await git("rev-parse", `${prevTip}^{tree}`)) === finalTree) commits.push(prevTip);
       else {
-        await commit(finalTree, `${title}\n\nUpdated from Inspa session "${oneLine(session.name)}":\n${stepList(steps)}`);
+        // A design updated from its base since (rebaseDesign): a merge of it, or its commits would read as the design's own.
+        const behind = (await run("git", ["merge-base", "--is-ancestor", session.base, prevTip], { cwd: root })).code !== 0;
+        const msg = `${title}\n\nUpdated from Inspa session "${oneLine(session.name)}":\n${stepList(steps)}`;
+        await commit(finalTree, msg, session.design && behind ? session.base : undefined);
       }
     }
   }
