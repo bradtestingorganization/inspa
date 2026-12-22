@@ -46,7 +46,6 @@ import "../tokens.css";
 import "../kit.css";
 import { setupNotices } from "../api/setup.js";
 import { createApi, resolveAppUrl, type InspaApi, type SessionInfo } from "../api.js";
-import { presenceRoom, usePeople, type PresenceRoom, type PresenceState } from "../app/usePresence.js";
 import { harnessUrl } from "../components.js";
 import { pinnedFrames, screenRoute, screenTitle, stateFrames, type WorkspaceDoc } from "../canvasModel.js";
 import { stepTitle } from "../History.js";
@@ -98,8 +97,6 @@ export interface EditorHostProps {
   search?: string;
   /** Leaves for another page (the launcher, the classic editor). Default: this tab goes there. */
   go?: (url: string) => void;
-  /** The presence room (tests). Default: this tab's. */
-  room?: PresenceRoom;
   /** The session store to feed (tests). Default: a new one per mount. */
   store?: SessionStore;
   /** The doc store to feed (tests). Default: a new one per mount. */
@@ -297,24 +294,6 @@ export function watchLandings(runs: Pick<RunsStore, "getState" | "subscribe">, o
   });
 }
 
-/** The presence room as the editor's people: you first, then the others, in the kit's four colours by order. */
-export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "people"> {
-  const you: Person | null = presence.you ? { id: presence.you.id, name: presence.you.name } : null;
-  return {
-    you,
-    people: presence.peers.map((p) => ({
-      id: p.id,
-      name: p.name,
-      ...(presence.moved.get(p.id) ? { lastActive: presence.moved.get(p.id)! } : {}),
-      // A pointer on the canvas is in canvas px (this editor sends it so); one inside a screen is not drawn here.
-      ...(!p.view && p.cursor ? { cursor: { x: p.cursor.x, y: p.cursor.y } } : {}),
-      // The screen they are on and what they have selected there (E13 PP-3).
-      ...(p.view?.url ? { route: p.view.url } : {}),
-      ...(p.focus ? { focus: { src: p.focus.src, label: p.focus.label } } : {}),
-    })),
-  };
-}
-
 /**
  * Where the frames' snapshot tiles come from (SH-3): the daemon's shots. `?snapshots=fake` paints a fake tile for
  * every frame instead (e2e and demos of the level of detail): never the default, so nobody mistakes it for their app.
@@ -326,7 +305,7 @@ export function snapshotsFor(search: string, doc?: DocStore, frames?: FramesStor
 
 const defaultGo = (url: string) => window.location.assign(url);
 
-export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: storeProp, doc: docProp }: EditorHostProps) {
+export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeProp, doc: docProp }: EditorHostProps) {
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
   const [own] = useState(() => storeProp ?? createSessionStore());
   const store = storeProp ?? own;
@@ -445,8 +424,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
     };
   }, []);
 
-  const presence = usePeople(room ?? presenceRoom());
-  useEffect(() => store.getState().mirror(peopleOf(presence)), [presence, store]);
   // A new version of inspa is ready (SF-6, the lowest banner): the desktop shell's word (hostUpdate.ts).
   useEffect(
     () =>
@@ -455,12 +432,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       }),
     [store],
   );
-  // The room's relay is down (SF-6): edits stay saved here. Signed out or no workspace is not an outage.
-  useEffect(() => {
-    const relayLost = presence.off?.reason === "error";
-    if (!!store.getState().banners?.relayLost !== relayLost) store.getState().mirror({ banners: { ...store.getState().banners, relayLost } });
-  }, [presence.off, store]);
-
   // A draft file's failed run tries one fix by itself first (E11 RN-10 Simple); the controller reads the depth live.
   const depthRef = useRef(depth);
   depthRef.current = depth;
@@ -528,12 +499,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
         // Another project's design: a recent project's id is its folder, which the launcher opens.
         else if (item.project !== store.getState().project) void toLauncher(isFolderPath(item.project) ? { open: item.project } : { focus: "recent" });
       },
-      // Presence: your pointer on the canvas goes to the room (E13 PP-2); following a person toggles (PP-4).
-      pointer: (at) => (room ?? presenceRoom()).pointer(at ? { x: at.x, y: at.y } : null),
-      follow: (id) => store.getState().mirror({ following: store.getState().following === id ? null : id }),
-      unfollow: () => store.getState().mirror({ following: null }),
-      // Presence: the screen you are on and the element you picked, for their selection outline on your screen (PP-3).
-      where: (route, focus) => (room ?? presenceRoom()).where(route, focus ? { src: focus.src, label: focus.label ?? "" } : null),
       copyPreviewUrl: () => {
         const url = store.getState().app.url;
         if (url) void navigator.clipboard?.writeText(url).catch(() => undefined);

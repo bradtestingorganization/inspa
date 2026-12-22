@@ -269,7 +269,6 @@ export * from "./protocol/canvas.js";
 export * from "./protocol/audit.js";
 export * from "./protocol/tokens.js";
 export * from "./protocol/anchors.js";
-export * from "./protocol/presence.js";
 export * from "./protocol/draw.js";
 export * from "./protocol/frame-error.js";
 

@@ -17,7 +17,7 @@ import { inspectorWriteCommands } from "./inspector-writes.js";
 import { inspectorAssetCommands } from "./inspector-assets.js";
 import { intentionalCommands } from "./intentional.js";
 import { launcherCommands } from "./launcher.js";
-import { presenceCommands } from "./presence.js";
+import { selectionCommands } from "./selection.js";
 import { projectCommands } from "./project.js";
 import { clientWorkspacesCommands } from "./client-workspaces.js";
 import { runsCommands } from "./runs.js";
@@ -64,7 +64,7 @@ export * from "./variants.js";
 export * from "./plan-shapes.js";
 export * from "./direct-edits.js";
 export * from "./inspector-writes.js";
-export * from "./presence.js";
+export * from "./selection.js";
 export * from "./project.js";
 export * from "./client-workspaces.js";
 export * from "./compare-main.js";
@@ -110,7 +110,7 @@ export const COMMANDS: readonly Command[] = [
   ...variantsCommands,
   ...directEditCommands,
   ...inspectorWriteCommands,
-  ...presenceCommands,
+  ...selectionCommands,
   ...projectCommands,
   ...clientWorkspacesCommands,
   ...compareMainCommands,

@@ -17,8 +17,6 @@ import { canHandOff, openHandoff } from "./keys.js";
 import { makeItReal } from "./drafts/makeItReal.js";
 import { shareIslandModel } from "./islands.js";
 import { RollingCount } from "./ProjectIsland.js";
-import { initials, isIdle, personColor, personLine, type Person } from "./session.js";
-import { useAgentMembers } from "./people/guests.js";
 import { useCommands, useFileDepth, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
 
 export function PeopleIsland() {
@@ -42,7 +40,6 @@ export function PeopleIsland() {
           <span className="ed-div" aria-hidden="true" />
         </>
       )}
-      <Presence />
       {tight ? <MoreButton /> : <ShareButton />}
       {draft ? <MakeReal /> : <SendToDev />}
     </div>
@@ -83,58 +80,6 @@ function ZoomButton() {
         Zoom {spoken}%
       </span>
     </>
-  );
-}
-
-function Presence() {
-  const you = useSession((s) => s.you);
-  const people = useSession((s) => s.people);
-  const { follow } = useCommands();
-  // PP-9: agents are members while they work: yours, and each guest's run on this machine.
-  const agents = useAgentMembers();
-  if (people.length === 0 && agents.length === 0) return null;
-  const everyone: Person[] = [...(you ? [you] : []), ...people, ...agents];
-  const { avatars: shown, more, moreLabel } = shareIslandModel({ file: "repo", ready: 0, people: everyone });
-  const now = Date.now();
-  const n = everyone.filter((p) => !p.agent).length;
-  const label = n === 0 ? "An agent is working" : n === 1 ? "1 person here" : `${n} people here`;
-  return (
-    <span className="ed-avs" role="group" aria-label={label} data-testid="editor-people">
-      {shown.map((p, i) => {
-        const line = personLine(p, p === you);
-        const spark = p.agent && p.working;
-        return (
-          <button
-            key={p.id}
-            type="button"
-            className="ed-av"
-            data-person={spark ? undefined : personColor(p, i)}
-            data-agent={spark ? "" : undefined}
-            data-idle={isIdle(p, now) ? "" : undefined}
-            aria-label={line}
-            aria-disabled={!follow || p === you || undefined}
-            tabIndex={i === 0 ? 0 : -1}
-            title={p === you ? line : follow ? `${line}\nClick to follow` : `${line}\nFollowing arrives with PP-4`}
-            data-testid="editor-avatar"
-            onClick={() => p !== you && follow?.(p.id)}
-          >
-            {spark ? null : initials(p.name) || "?"}
-          </button>
-        );
-      })}
-      {more > 0 && (
-        <span
-          className="ed-av ed-av--more"
-          title={everyone
-            .slice(shown.length)
-            .map((p) => personLine(p))
-            .join("\n")}
-          data-testid="editor-people-more"
-        >
-          {moreLabel}
-        </span>
-      )}
-    </span>
   );
 }
 

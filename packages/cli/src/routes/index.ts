@@ -11,7 +11,6 @@ import { createLauncherRoutes } from "./launcher.js";
 import { createMcpStatusRoutes } from "./mcp-status.js";
 import { createMetaRoutes } from "./meta.js";
 import { createAgentSignInRoutes } from "./agent-sign-in.js";
-import { createPresenceRoutes } from "./presence.js";
 import { createScratchImageRoutes } from "./scratch-images.js";
 import { createStaticHandoffRoutes } from "./static-handoff.js";
 import { createTicketsRoutes } from "./tickets.js";
@@ -40,7 +39,6 @@ export const ROUTES: readonly RouteFactory[] = [
   createSharedSectionsRoutes, // GET /api/sections (#1413)
   createTicketsRoutes, // GET/POST /api/tickets, GET /api/tickets/open, POST /api/tickets/start (#1359)
   createDirectSupportRoutes, // GET /api/direct-support (#1493)
-  createPresenceRoutes(), // GET/POST /api/presence (Ink v8: who else is in the editor, via Inspa Cloud)
   createScratchImageRoutes, // GET/POST /api/scratch/images (Ink v8: reference images on Scratch, in .inspa/)
   createLauncherRoutes(), // POST /api/launcher (Ink: the Inspa logo opens the launcher, the projects home)
   createStaticHandoffRoutes(), // GET/POST /api/static/handoff (HTML/CSS projects: Send to engineers)

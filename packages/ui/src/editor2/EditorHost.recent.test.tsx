@@ -6,7 +6,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { createSessionStore } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InspaApi } from "../api.js";
-import type { PresenceRoom, PresenceState } from "../app/usePresence.js";
 import { EditorHost } from "./EditorHost.js";
 
 afterEach(() => {
@@ -15,8 +14,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const EMPTY_PRESENCE: PresenceState = { peers: [], you: null, off: null, room: null, moved: new Map(), idleMs: 10_000 };
-const room = { subscribe: () => () => undefined, get: () => EMPTY_PRESENCE, where: () => undefined, pointer: () => undefined } as unknown as PresenceRoom;
 const LAUNCHER = "http://127.0.0.1:4100/";
 
 const api = {
@@ -40,7 +37,7 @@ function stubDaemon(recents: object[] | null) {
 function mount() {
   const go = vi.fn();
   const store = createSessionStore();
-  render(<EditorHost api={api} room={room} go={go} store={store} search="?editor=2" />);
+  render(<EditorHost api={api} go={go} store={store} search="?editor=2" />);
   return { go, store };
 }
 

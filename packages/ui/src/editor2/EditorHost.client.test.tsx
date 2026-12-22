@@ -6,7 +6,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { createSessionStore } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InspaApi, WorkspacesInfo } from "../api.js";
-import type { PresenceRoom, PresenceState } from "../app/usePresence.js";
 import { clientOf, EditorHost } from "./EditorHost.js";
 
 afterEach(() => {
@@ -22,9 +21,6 @@ const ACME: WorkspacesInfo = {
   ],
 };
 
-const EMPTY_PRESENCE: PresenceState = { peers: [], you: null, off: null, room: null, moved: new Map(), idleMs: 10_000 };
-const room = { subscribe: () => () => undefined, get: () => EMPTY_PRESENCE, where: () => undefined, pointer: () => undefined } as unknown as PresenceRoom;
-
 function fakeApi(workspaces?: () => Promise<WorkspacesInfo | null>, extra: object = {}): InspaApi {
   return {
     getConfig: vi.fn(async () => ({ appUrl: "http://localhost:5173", project: "Ledgerly" })),
@@ -36,7 +32,7 @@ function fakeApi(workspaces?: () => Promise<WorkspacesInfo | null>, extra: objec
 
 function mount(api: InspaApi) {
   const store = createSessionStore();
-  render(<EditorHost api={api} room={room} go={vi.fn()} store={store} search="?editor=2" />);
+  render(<EditorHost api={api} go={vi.fn()} store={store} search="?editor=2" />);
   return store;
 }
 

@@ -57,35 +57,19 @@ export function createEventBus(opts: EventBusOptions = {}): EventBus {
   const now = opts.now ?? (() => new Date());
   const kept: EventFrame[] = [];
   const listeners = new Set<(frame: EventFrame) => void>();
-  /** The kept `presence.update` of each member, by member id. */
-  const presence = new Map<string, EventFrame>();
   /** The newest `seq` pushed out by `capacity`: a client that saw less than this missed something. */
   let evictedThrough = 0;
   let seq = 0;
-
-  const drop = (frame: EventFrame | undefined) => {
-    if (!frame) return;
-    const at = kept.indexOf(frame);
-    if (at >= 0) kept.splice(at, 1);
-  };
 
   return {
     boot,
     publish(event) {
       const parsed = DaemonEventSchema.parse(event);
       const frame: EventFrame = { kind: "event", seq: ++seq, at: now().toISOString(), event: parsed };
-      if (parsed.type === "presence.update") {
-        drop(presence.get(parsed.member.id));
-        presence.set(parsed.member.id, frame);
-      } else if (parsed.type === "presence.leave") {
-        drop(presence.get(parsed.id));
-        presence.delete(parsed.id);
-      }
       kept.push(frame);
       if (kept.length > capacity) {
         const out = kept.shift()!;
         evictedThrough = out.seq;
-        if (out.event.type === "presence.update" && presence.get(out.event.member.id) === out) presence.delete(out.event.member.id);
       }
       for (const listener of [...listeners]) {
         try {

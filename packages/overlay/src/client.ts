@@ -149,7 +149,6 @@ import {
 } from "./protocol.js";
 import { type RequestStates, installRequestStates } from "./requests.js";
 import { type SelectionKey, currentPeers, refindSelection, sameFingerprint, sameStamp, selectionKey } from "./selection-key.js";
-import { createPresence } from "./presence.js";
 import { baseRule, matchingRules, offeredStates } from "./states.js";
 import { installStress } from "./stress.js";
 import { readComputedStyle } from "./styles.js";
@@ -455,9 +454,6 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     },
   });
 
-  // Presence (#739): post the pointer to Cloud and draw other people's cursors; see ./presence.ts.
-  const presence = createPresence({ doc, win, layer, post: (msg, origin) => post(msg, origin), findStamped });
-
   function makeBox(style: "dashed" | "solid"): HTMLDivElement {
     const box = doc.createElement("div");
     box.setAttribute(OVERLAY_ATTRIBUTE, style === "dashed" ? "hover" : "select");
@@ -652,7 +648,6 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     designCheck.render();
     edits.render();
     notes.render();
-    presence.render();
     routes.postViewIfChanged();
     dm.render();
     measure.render();
@@ -1042,7 +1037,6 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
             if (highlight.active || routes.watchingView || a11y.focusOrderOn) schedule();
             edits.schedule();
             notes.schedule();
-            presence.domChanged(); // a teammate's selection waiting for its element to render (#528)
           }
         })
       : null;
@@ -1414,7 +1408,6 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     stress,
     dropper,
     designCheck,
-    presence,
     ft,
   ];
 
@@ -1535,7 +1528,6 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
       dm.discardPreview();
       dropper.destroy();
       designCheck.destroy();
-      presence.destroy();
       stress.destroy();
       layer.remove();
       for (const sh of sheets) sh.remove();

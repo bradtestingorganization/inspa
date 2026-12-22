@@ -63,7 +63,6 @@ import {
 } from "./camera.js";
 import { canvasSafeArea, createCameraMotion, listenPinch, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
-import { PeerCursors } from "./PeerCursors.js";
 import { CanvasDraw, refOf } from "./scene/CanvasDraw.js";
 import { addDraftAt, draftBeside, draftSize, pasteTextAt, registerDraftAdder, topLevelBoxes } from "./scene/canvasMenu.js";
 import { can } from "./people/roles.js";
@@ -299,7 +298,6 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         <NotesLayer frames={frames} />
         <Guides />
         <SpreadBracket />
-        <PeerCursors />
       </div>
       <CanvasDraw root={root} world={world} />
       <OverlayLayer />

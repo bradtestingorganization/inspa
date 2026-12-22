@@ -47,10 +47,6 @@
       "types": "./fidelity.d.ts",
       "default": "./fidelity.js"
     },
-    "./follow": {
-      "types": "./follow.d.ts",
-      "default": "./follow.js"
-    },
     "./wireframe.css": "./wireframe.css",
     "./wireframe": {
       "types": "./wireframe.d.ts",
@@ -96,8 +92,6 @@
     "options.css",
     "fidelity.js",
     "fidelity.d.ts",
-    "follow.js",
-    "follow.d.ts",
     "wireframe.css",
     "wireframe.js",
     "wireframe.d.ts",

@@ -28,7 +28,6 @@ import { DataWritesToOverlayMessageSchema, DataWritesToUiMessageSchema } from ".
 import { FrameErrorToUiMessageSchema } from "./frame-error.js";
 import { LayersToOverlayMessageSchema, LayersToUiMessageSchema } from "./layers.js";
 import { FidelityToOverlayMessageSchema } from "./fidelity.js";
-import { PresenceToOverlayMessageSchema, PresenceToUiMessageSchema } from "./presence.js";
 import { RequestsToOverlayMessageSchema, RequestsToUiMessageSchema } from "./requests.js";
 import { RoutesToOverlayMessageSchema, RoutesToUiMessageSchema } from "./routes.js";
 import { SelectionToOverlayMessageSchema, SelectionToUiMessageSchema } from "./selection.js";
@@ -58,7 +57,6 @@ export * from "./canvas.js";
 export * from "./audit.js";
 export * from "./tokens.js";
 export * from "./anchors.js";
-export * from "./presence.js";
 export * from "./draw.js";
 export * from "./frame-error.js";
 export * from "./data-gaps.js";
@@ -79,7 +77,6 @@ export const OverlayToUiMessageSchema = z.discriminatedUnion("type", [
   AuditToUiMessageSchema,
   TokensToUiMessageSchema,
   AnchorsToUiMessageSchema,
-  PresenceToUiMessageSchema,
   DrawToUiMessageSchema,
   FrameErrorToUiMessageSchema,
   DataGapsToUiMessageSchema,
@@ -105,7 +102,6 @@ export const UiToOverlayMessageSchema = z.discriminatedUnion("type", [
   AuditToOverlayMessageSchema,
   TokensToOverlayMessageSchema,
   AnchorsToOverlayMessageSchema,
-  PresenceToOverlayMessageSchema,
   DrawToOverlayMessageSchema,
   StateRecipeToOverlayMessageSchema,
   DataWritesToOverlayMessageSchema,

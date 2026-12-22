@@ -51,7 +51,6 @@
  */
 
 import { z } from "zod";
-import { PresenceMemberSchema } from "./commands/presence.js";
 import { SessionStepSchema } from "./commands/session.js";
 import { RunEventSchema } from "./run-events.js";
 import { FrameSnapshotUpdatedEventSchema } from "./frame-snapshots.js";
@@ -115,16 +114,6 @@ export const HmrAppliedEventSchema = z.object({
   ms: z.number().nonnegative().optional(),
 });
 
-// ── presence.* ──
-
-export const PresenceJoinEventSchema = z.object({ type: z.literal("presence.join"), member: PresenceMemberSchema });
-export const PresenceUpdateEventSchema = z.object({ type: z.literal("presence.update"), member: PresenceMemberSchema });
-export const PresenceLeaveEventSchema = z.object({
-  type: z.literal("presence.leave"),
-  id: z.string().min(1),
-  reason: z.enum(["closed", "timeout"]),
-});
-
 // ── options.measured ──
 
 /** One option of the set and its metrics; `metrics` is absent when the check pass couldn't run on it. */
@@ -177,9 +166,6 @@ export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
   StepMovedEventSchema,
   FileChangedEventSchema,
   HmrAppliedEventSchema,
-  PresenceJoinEventSchema,
-  PresenceUpdateEventSchema,
-  PresenceLeaveEventSchema,
   FrameSnapshotUpdatedEventSchema,
   FrameStatusChangedEventSchema,
   FrameStatesChangedEventSchema,
