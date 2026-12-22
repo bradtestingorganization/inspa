@@ -303,7 +303,9 @@ describe("findRunningDevServer: the fingerprint, where the directory cannot be r
   it("knows Next by its page and has nothing to go on for an unknown framework", async () => {
     const port = await listen(htmlOnly(page(`<script src="/_next/static/chunks/main.js"></script>`), 404));
     const next = project({ framework: "next", vite: null, port });
-    expect((await findRunningDevServer(next, { ...windows, nextHome: async () => PROJECT_DIR, ports: [port], fs: noFiles })).server?.verifiedBy).toBe("fingerprint");
+    expect((await findRunningDevServer(next, { ...windows, nextHome: async () => PROJECT_DIR, ports: [port], fs: noFiles })).server?.verifiedBy).toBe(
+      "fingerprint",
+    );
     expect((await findRunningDevServer(project({ port }), { ...windows, ports: [port], fs: noFiles })).server).toBeNull();
     const unknown = await findRunningDevServer(project({ framework: "unknown", port }), { ...windows, ports: [port], fs: noFiles });
     expect(unknown.server).toBeNull();

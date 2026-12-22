@@ -87,11 +87,15 @@ export async function findStartingDevServer(
     const pids = rows.map((r) => r.pid);
     const cwds = owners.cwdsOf
       ? await owners.cwdsOf(pids)
-      : new Map((await Promise.all(pids.map(async (pid) => [pid, await owners.cwdOf(pid)] as const))).filter((e): e is readonly [number, string] => e[1] !== null));
-    return rows.filter((r) => {
-      const cwd = cwds.get(r.pid);
-      return cwd !== undefined && isSameDir(cwd, project.dir);
-    }).sort((a, b) => a.ageS - b.ageS);
+      : new Map(
+          (await Promise.all(pids.map(async (pid) => [pid, await owners.cwdOf(pid)] as const))).filter((e): e is readonly [number, string] => e[1] !== null),
+        );
+    return rows
+      .filter((r) => {
+        const cwd = cwds.get(r.pid);
+        return cwd !== undefined && isSameDir(cwd, project.dir);
+      })
+      .sort((a, b) => a.ageS - b.ageS);
   } catch {
     return [];
   }
