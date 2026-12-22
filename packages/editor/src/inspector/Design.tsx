@@ -421,7 +421,7 @@ export function DesignSections({
           value={value}
           tokens={list}
           testId={`editor-field-${spec.id}`}
-          {...(isColour ? { note: isMixed(value) ? null : opacityText(previewOf(value)) } : {})}
+          {...(spec.id === "shadow" ? { note: null } : isColour ? { note: isMixed(value) ? null : opacityText(previewOf(value)) } : {})}
           {...(lead ? { lead } : {})}
           narrow={NARROW.has(spec.id)}
           onPreview={(v) => show([spec.change(v, first)])}
@@ -865,7 +865,7 @@ function Swatches({ colours, value, onPick }: { colours: readonly Token[]; value
   }, [colours, current]);
   if (!list.length) return null;
   return (
-    <div className="ed-swatches" role="group" aria-label="Fill colours" data-testid="editor-design-swatches">
+    <div className="ed-fills" role="group" aria-label="Fill colours" data-testid="editor-design-swatches">
       {list.map((t) => {
         const label = shortName(t.name);
         const on = normColour(t.value) === current;

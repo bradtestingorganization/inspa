@@ -16,6 +16,7 @@
 /* One choice of a few: a filled track, and one chip that glides to the choice (segThumb.tsx). */
 .ed-seg {
   position: relative;
+  margin: 0;
   padding: 3px;
   border-radius: 9px;
 }
@@ -423,7 +424,7 @@
 .ed-insp .ed-cmts-p { display: inline-flex; align-items: center; gap: 6px; height: 32px; min-height: 0; margin: 0; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font: var(--fw-medium) 13px / 1 var(--sans); cursor: default; }
 .ed-insp .ed-cmts-p:hover { background: var(--fill); }
 .ed-insp .ed-cmts-p[aria-pressed="true"] { background: var(--fill-on); color: var(--ink); font-weight: var(--fw-semibold); }
-.ed-insp .ed-cmts-r { display: flex; flex: none; gap: 10px; box-sizing: border-box; width: 100%; min-height: 0; margin: 0; padding: 11px 14px; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: var(--fw-regular) 12.5px / 18px var(--sans); text-align: left; cursor: default; }
+.ed-insp .ed-cmts-r { display: flex; align-items: flex-start; flex: none; gap: 10px; box-sizing: border-box; width: 100%; min-height: 0; margin: 0; padding: 11px 14px; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: var(--fw-regular) 12.5px / 18px var(--sans); text-align: left; cursor: default; }
 .ed-insp .ed-cmts-r:hover { background: var(--fill); }
 .ed-insp .ed-cmts-r[aria-pressed="true"] { background: var(--sel-soft); }
 .ed-cmts-n { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 13px 13px 13px 3px; background: var(--note); color: var(--on-note); font: var(--fw-bold) 11px / 1 var(--sans); }
@@ -475,10 +476,10 @@
 .ed-place > button:hover::before { width: 6px; height: 6px; background: var(--ink); }
 .ed-place > button[aria-checked="true"]::before { width: 12px; height: 10px; border-radius: 2px; background: var(--ink); }
 .ed-insp .ed-place > button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.ed-swatches { display: flex; gap: 6px; padding: 2px 0; }
-.ed-insp .ed-swatches > button { flex: none; width: 28px; height: 28px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent); cursor: default; }
-.ed-insp .ed-swatches > button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent), 0 0 0 2px var(--float), 0 0 0 4px var(--sel); }
-.ed-insp .ed-swatches > button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-fills { display: flex; gap: 6px; padding: 2px 0; }
+.ed-insp .ed-fills > button { flex: none; width: 28px; height: 28px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent); cursor: default; }
+.ed-insp .ed-fills > button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent), 0 0 0 2px var(--float), 0 0 0 4px var(--sel); }
+.ed-insp .ed-fills > button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
 /* More: everything a designer reaches for less often. */
 .ed-more > summary { display: flex; align-items: center; gap: 6px; padding: 12px var(--pad-panel); color: var(--ink); font: var(--fw-semibold) 12px / 16px var(--sans); list-style: none; cursor: default; }

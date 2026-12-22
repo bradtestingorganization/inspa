@@ -106,9 +106,7 @@ export function InlineComment() {
       .then(
         (next) => {
           useThreads.getState().set(next);
-          const made = next.reduce((m, x) => (x.n > m.n ? x : m), next[0]!);
           leave();
-          if (made) useThreads.getState().openThread(made.id);
         },
         (e: unknown) => setError(e instanceof Error ? e.message : "Could not add the comment"),
       )

@@ -165,6 +165,14 @@ function sendToAgent(req: DesignWrite): void {
   window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
 }
 
+let last: Promise<unknown> = Promise.resolve();
+/** Hand edits and their undos one after another: the daemon refuses a write while one is running, and that edit would be lost. */
+export function inTurn<T>(write: () => Promise<T>): Promise<T> {
+  const next = last.then(write);
+  last = next.catch(() => undefined);
+  return next;
+}
+
 /**
  * A Design-tab edit as one History step, with no agent: the element's own rule, or its Tailwind classes. "Only here" is
  * written where the component is used and never in the component. What the daemon refuses for a reason the agent can
@@ -176,22 +184,26 @@ export async function writeDesign(api: Pick<InspaApi, "styleEdit" | "tailwindEdi
   try {
     if (tailwind && api.tailwindEdit) {
       const changes = tailwindChanges(req);
-      await api.tailwindEdit({
-        items: [here ? { src: here, definition: req.src, changes } : { src: req.src, changes }],
-        ...(req.title ? { title: req.title } : {}),
-        ...(req.route ? { route: req.route } : {}),
-      });
+      await inTurn(() =>
+        api.tailwindEdit!({
+          items: [here ? { src: here, definition: req.src, changes } : { src: req.src, changes }],
+          ...(req.title ? { title: req.title } : {}),
+          ...(req.route ? { route: req.route } : {}),
+        }),
+      );
     } else if (api.styleEdit) {
-      await api.styleEdit({
-        src: req.src,
-        // A resize on the canvas sends the call site too, for a component whose className is computed.
-        ...(here ? { usage: here, only: true } : req.callSite && req.usage ? { usage: req.usage } : {}),
-        changes: req.changes,
-        ...(req.title ? { title: req.title } : {}),
-        ...(req.media ? { media: req.media } : {}),
-        ...(req.themes?.length ? { themes: req.themes } : {}),
-        ...(req.route ? { route: req.route } : {}),
-      });
+      await inTurn(() =>
+        api.styleEdit!({
+          src: req.src,
+          // A resize on the canvas sends the call site too, for a component whose className is computed.
+          ...(here ? { usage: here, only: true } : req.callSite && req.usage ? { usage: req.usage } : {}),
+          changes: req.changes,
+          ...(req.title ? { title: req.title } : {}),
+          ...(req.media ? { media: req.media } : {}),
+          ...(req.themes?.length ? { themes: req.themes } : {}),
+          ...(req.route ? { route: req.route } : {}),
+        }),
+      );
     } else return false;
     return true;
   } catch (e) {

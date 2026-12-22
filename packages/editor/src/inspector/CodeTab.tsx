@@ -27,7 +27,8 @@ export function CodeTab({ what }: { what: Exclude<Inspected, { kind: "none" | "d
   const file = chosen?.key === key ? chosen.file : (at?.file ?? null);
   const line = file === at?.file ? at?.line : file === inside?.file ? inside?.line : undefined;
   const [code, setCode] = useState<{ file: string; text: string } | { file: string; error: string } | null>(null);
-  const [diffs, setDiffs] = useState<ReadonlyArray<{ file: string; diff: string }>>([]);
+  const [diffs, setDiffs] = useState<ReadonlyArray<{ file: string; diff: string }> | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!file || !readSource) return;
     let live = true;
@@ -42,15 +43,19 @@ export function CodeTab({ what }: { what: Exclude<Inspected, { kind: "none" | "d
   useEffect(() => {
     let live = true;
     sourceDiffs?.().then(
-      (d) => live && setDiffs(d),
-      () => undefined,
+      (d) => {
+        if (!live) return;
+        setDiffs(d);
+        setFailed(false);
+      },
+      () => live && setFailed(true),
     );
     return () => {
       live = false;
     };
   }, [sourceDiffs, rev, cur]);
   const added = useMemo(() => {
-    const mine = diffs.find((d) => d.file === file);
+    const mine = diffs?.find((d) => d.file === file);
     return new Set(mine ? parseHunks(mine.diff).flatMap((h) => h.lines.flatMap((l) => (l.kind === "add" ? [l.newNo!] : []))) : []);
   }, [diffs, file]);
   const shown = code && code.file === file ? code : null;
@@ -72,7 +77,7 @@ export function CodeTab({ what }: { what: Exclude<Inspected, { kind: "none" | "d
   }, [copied]);
 
   if (!file || !readSource) return <p className="ed-insp-note ed-insp-none">Click something on the page to see its code.</p>;
-  const files = [...new Set([at!.file, ...(inside ? [inside.file] : []), ...diffs.map((d) => d.file)])];
+  const files = [...new Set([at!.file, ...(inside ? [inside.file] : []), ...(diffs ?? []).map((d) => d.file)])];
   const name = (f: string) => f.replace(/^.*\//, "");
   const lang = langFor(file);
   const from = Math.max(0, (line ?? 1) - AROUND);
@@ -139,7 +144,15 @@ export function CodeTab({ what }: { what: Exclude<Inspected, { kind: "none" | "d
           );
         })}
       </div>
-      <p className="ed-code-f">{added.size ? "Green lines are changes you made and have not sent yet." : "Nothing in this file has changed yet."}</p>
+      <p className="ed-code-f">
+        {added.size
+          ? "Green lines are changes you made and have not sent yet."
+          : failed
+            ? "Couldn't read your changes, so none are marked here."
+            : diffs
+              ? "Nothing in this file has changed yet."
+              : "Reading your changes…"}
+      </p>
     </div>
   );
 }
