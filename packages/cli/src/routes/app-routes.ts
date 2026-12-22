@@ -38,14 +38,24 @@ export const createSharedSectionsRoutes: RouteFactory = (ctx) => (req, res, path
   return replyWith(res, () => ({ sections: sharedSections(root, listPages(root)) }));
 };
 
+/**
+ * The app's routes. #1285: the project's files are parsed in slices first (cached per file after that), so a cold scan
+ * never holds the server up; a designer's first text lookup waits behind it otherwise.
+ */
+export async function appRoutes(root: string): Promise<RouteDiscovery> {
+  if (isStaticProject(root)) return staticPageRoutes(root);
+  await warmRouteScan(root);
+  return discoverRoutes(root);
+}
+
 /** `GET /api/routes` (Pages tab, #264): the app's routes from its router config, file routes or nav links. */
 export const createAppRoutesRoutes: RouteFactory = (ctx) => (req, res, path) => {
   if (path !== "/api/routes" || !isRead(req)) return false;
   const root = ctx.projectRoot;
   if (!root) return reply(res, { router: "none", routes: [] });
-  if (isStaticProject(root)) return replyWith(res, () => staticPageRoutes(root));
-  // #1285: parse the project's files in slices first (cached per file after that), so a cold scan never holds the
-  // server up; a designer's first text lookup waits behind it otherwise.
-  void warmRouteScan(root).then(() => replyWith(res, () => discoverRoutes(root)));
+  void appRoutes(root).then(
+    (found) => reply(res, found),
+    (e: unknown) => reply(res, { error: (e as Error).message }, 500),
+  );
   return true;
 };

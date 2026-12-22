@@ -22,6 +22,7 @@ import {
   createFakeSnapshotSource,
   createSessionStore,
   Editor,
+  needsExample,
   NO_SNAPSHOTS,
   compose,
   type Arrow,
@@ -109,9 +110,9 @@ export interface EditorHostProps {
   doc?: DocStore;
 }
 
-/** A screen's URL in the app (its route resolved against the app's URL), or null when there is no app. */
+/** A screen's URL in the app (its route resolved against the app's URL), or null when there is no app or the route needs an example. */
 export function frameSrc(appUrl: string | null, route: string): string | null {
-  if (!appUrl) return null;
+  if (!appUrl || needsExample(route)) return null;
   try {
     return new URL(route, appUrl).toString();
   } catch {
@@ -319,8 +320,7 @@ export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "pe
 }
 
 /**
- * Where the frames' snapshot tiles come from (SH-3). The engine takes them (#314); until its source lands there are
- * none, so a frame outside the live budget is a white block with its name. `?snapshots=fake` paints a fake tile for
+ * Where the frames' snapshot tiles come from (SH-3): the daemon's shots. `?snapshots=fake` paints a fake tile for
  * every frame instead (e2e and demos of the level of detail): never the default, so nobody mistakes it for their app.
  */
 export function snapshotsFor(search: string, doc?: DocStore, frames?: FramesStore): SnapshotSource {
@@ -339,11 +339,15 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
   const query = search ?? window.location.search;
   const [agentSetup, setAgentSetup] = useState<AgentSetup | null>(null);
 
-  // The canvas layout, once the app's URL is known (the frames load the app).
+  // The canvas layout, once the app's URL is known (the frames load the app). A first open has none yet: usePagesHost
+  // lays the app's pages out and shows them.
   useEffect(() => {
     let live = true;
-    void Promise.all([resolveAppUrl(api, query), api.getWorkspace ? api.getWorkspace().then((r) => r.workspace) : Promise.resolve(null)]).then(
-      ([url, ws]) => live && doc.getState().mirror({ ...(ws ? docOf(ws, url) : { frames: [], arrows: [], notes: [], flows: [] }), loaded: true }),
+    void Promise.all([resolveAppUrl(api, query), api.getWorkspace ? api.getWorkspace() : null]).then(
+      ([url, r]) =>
+        live &&
+        !(r?.fresh && api.getRoutes && api.saveWorkspace) &&
+        doc.getState().mirror({ ...(r ? docOf(r.workspace, url) : { frames: [], arrows: [], notes: [], flows: [] }), loaded: true }),
       () => live && doc.getState().mirror({ loaded: true }),
     );
     return () => {

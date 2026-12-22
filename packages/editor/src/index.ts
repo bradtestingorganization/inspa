@@ -124,24 +124,27 @@ export {
 } from "./flow/flows.js";
 export {
   AUTO_LAYOUT_CAP,
-  chainsFromLinks,
   examplesFromLinks,
   gridAt,
+  gridColumns,
   matchRoute,
   missingPages,
-  nameForRoute,
+  needsExample,
+  nextPlace,
+  PAGE_H,
+  PAGE_W,
   pagesOf,
+  routeFor,
   routePath,
-  routesNeedingExample,
   type PageLinks,
   type PageLinkSet,
   type RouteRef,
 } from "./flow/routes.js";
 export { PagesBar } from "./flow/PagesBar.js";
 export { chromeCheckFor } from "./frames/chromeCheck.js";
+export { canvasFreeArea } from "./canvasCamera.js";
 export { createDetailStore, type DetailClock, type DetailStore } from "./detail.js";
 export {
-  BLOCK_BELOW,
   CROSSFADE_MS,
   KEEP_ALIVE_MS,
   LIVE_FROM,

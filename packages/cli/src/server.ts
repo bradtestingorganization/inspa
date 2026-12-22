@@ -2,7 +2,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, resolve, sep } from "node:path";
-import { closeWarmAgents, getAgentFor, readSettings, type DevServerStarter } from "@inspa/core";
+import { closeWarmAgents, getAgentFor, loadWorkspace, readSettings, type DevServerStarter } from "@inspa/core";
 import type { FrameUpdates } from "./attach/frame-updates.js";
 import { prepareEditAgent, type EditApiOptions } from "./edit-api.js";
 import { createEditRoutes } from "./edit-routes.js";
@@ -14,6 +14,7 @@ import { createProjectCommands } from "./command-routes.js";
 import { createCanvasShotApi, type CanvasShooter, type CanvasShotApiOptions, type FrameShots } from "./canvas-shot-api.js";
 import { createComponentStillsApi } from "./component-stills-api.js";
 import { createExportImageApi, type ExportImageApiOptions } from "./export-image-api.js";
+import { appRoutes } from "./routes/app-routes.js";
 import { createSelectionApi } from "./selection-api.js";
 import { createEventBus, type EventBus } from "./event-bus.js";
 import type { AgentSignIn } from "./agent-sign-in.js";
@@ -137,6 +138,14 @@ function listen(server: Server, port: number, host: string): Promise<number> {
   });
 }
 
+/** The pages the canvas opens on, shot as the daemon starts: a first open's grid (packages/ui hostPages.ts), else just `/`. */
+async function firstPages(root: string | undefined): Promise<string[]> {
+  if (!root || !(await loadWorkspace(root)).fresh) return ["/"];
+  const { routes } = await appRoutes(root);
+  const pages = routes.filter((r) => !r.dynamic).map((r) => r.path);
+  return pages.length ? pages.slice(0, 24) : ["/"];
+}
+
 /**
  * Start the local Inspa server: the built UI, the project/read routes registered in
  * routes/index.ts (#962), /api/canvas/shot (#415), /api/selection (#591), Export as PNG (#471)
@@ -162,7 +171,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     ...(opts.canvasShooter ? { shoot: opts.canvasShooter } : {}),
     // #1631: a cold dev server's first load is done before the first tile is asked for. Not where the browser check is
     // skipped (unit tests, most e2e specs: no headless browser at startup, #977).
-    warm: !opts.canvasShooter && process.env.INSPA_SKIP_BROWSER_CHECK !== "1",
+    ...(!opts.canvasShooter && process.env.INSPA_SKIP_BROWSER_CHECK !== "1" ? { warm: () => firstPages(projectRoot) } : {}),
   });
   const events = opts.events ?? createEventBus();
   const routes = createRoutes({

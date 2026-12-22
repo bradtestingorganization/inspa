@@ -478,7 +478,7 @@
 /*
  * Level of detail (SH-3, lod.ts; FrameBody.tsx sets data-detail on .ed-frame). Shielded in this slice: the pointer
  * and the wheel are the canvas's, never the app's.
- *   block     the app's white; below 15% with the screen's name, 13 px on screen at any zoom, and no headers
+ *   block     nothing to show yet: a skeleton, or a line saying why
  *   snapshot  the tile from the frame's last load, edge to edge
  *   live      the app, hidden until it has loaded, then a 120 ms linear crossfade over the snapshot (or, with no
  *             snapshot, over the skeleton that shows only after 300 ms): never a white flash. Opacity only, so the
@@ -502,25 +502,28 @@
   user-select: none;
   -webkit-user-drag: none;
 }
-.ed-frame[data-detail="block"] { display: flex; align-items: center; justify-content: center; }
-.ed-block-name {
-  max-width: 90%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* Why a frame has nothing to show, and the question an opened page with parameters asks: its size on screen at any zoom. */
+.ed-frame-note {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max-content;
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  transform: translate(-50%, -50%) scale(calc(1 / var(--k-zoom, 1)));
   color: var(--ink-2);
-  font: var(--fw-semibold) calc(13 * var(--ed-px, 1px)) / 1.3 var(--sans);
+  font: var(--fw-regular) 13px / 1.4 var(--sans);
 }
-/* Below 15% (data-lod, the zoom's tier) the block carries the name and the headers go; from 15% a block with nothing to
-   show yet (no snapshot, off the live budget) is plain white under its header. */
-.ed-canvas[data-lod="block"] .ed-fh { visibility: hidden; }
-.ed-canvas:not([data-lod="block"]) .ed-block-name { display: none; }
+.ed-frame-note label { display: grid; gap: 6px; }
+.ed-frame-note [role="alert"] { position: absolute; top: 100%; margin-top: 6px; }
 /* SH-3, SH-6 (#1419): the first tile of a frame, while the engine is still rendering it, leaves the paper (never the
    app's white); from 300 ms the skeleton holds the frame and the tile is held back (data-pending), then crossfades in
    over the skeleton in 120 ms, linear, when it loads. Opacity only, so it stays with reduced motion (SY-2). A tile that
    loads within 300 ms shows at once. */
 .ed-frame[data-detail="snapshot"]:has(> .ed-snap--tile[data-pending]),
-.ed-frame[data-detail="snapshot"]:has(> .ed-skel) { background: var(--paper); }
+.ed-frame:is([data-detail="block"], [data-detail="snapshot"]):has(> .ed-skel),
+.ed-frame:has(> .ed-frame-note) { background: var(--paper); }
 .ed-snap--tile { transition: opacity 120ms linear; }
 .ed-snap--tile[data-pending] { opacity: 0; }
 /* The skeleton of a frame still loading with no snapshot: the page's rough layout in kit skeleton bars, on paper. */
@@ -1155,7 +1158,7 @@
 .ed-play-empty b { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .ed-fr { transition: none; } }
 
-/* The pages bar ("Add N more", "… needs an example", #1884): in the islands' row, top centre between them, vertically
+/* The pages bar ("Add N more", #1884): in the islands' row, top centre between them, vertically
    centred on the 44 px islands. That row is outside every fit's safe area, so the bar never covers a fitted screen,
    though it arrives seconds after the first open and discovery never moves the camera (CS-1). */
 .ed-pages-bar {
@@ -1172,19 +1175,12 @@
   box-shadow: var(--sh-2);
   font-size: 12.5px;
   color: var(--ink-2);
-  /* Between the top islands, never under them: the left island (12 + 260 px) and a 16 px gap on each side. At md
-     (1024 px) that leaves 448 px, so the wide "… needs an example" form shortens its route instead of meeting the
-     island or wrapping onto a second line. */
+  /* Between the top islands, never under them: the left island (12 + 260 px) and a 16 px gap on each side. */
   box-sizing: border-box;
   max-width: calc(100% - 2 * 288px);
   white-space: nowrap;
 }
 .ed-pages-bar > button { flex: none; }
-.ed-pages-ex { display: flex; min-width: 0; }
-.ed-pages-ex label { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.ed-pages-ex code { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ed-pages-ex input { flex: 0 1 160px; min-width: 72px; }
-
 .ed-pin-dialog {
   position: absolute;
   left: 50%;

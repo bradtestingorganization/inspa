@@ -81,9 +81,7 @@ describe("components commands", () => {
 
   it("check a canvas shot's query: whole sides from 100 to 4000, same-origin route", () => {
     const shot = findCommand("GET", "/api/canvas/shot")!;
-    expect(
-      shot.request.safeParse({ route: "/invoices", w: "1280", h: "800", theme: "dark", scheme: "dark", branch: "main", v: "3", cache: "only" }).success,
-    ).toBe(true);
+    expect(shot.request.safeParse({ route: "/invoices", w: "1280", h: "800", theme: "dark", scheme: "dark", branch: "main", v: "3" }).success).toBe(true);
     expect(shot.request.safeParse({ w: "99", h: "800" }).success).toBe(false);
     expect(shot.request.safeParse({ w: "1280.5", h: "800" }).success).toBe(false);
     expect(shot.request.safeParse({ route: "//evil.example", w: "1280", h: "800" }).success).toBe(false);

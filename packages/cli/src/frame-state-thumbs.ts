@@ -3,7 +3,7 @@
  * state (FR-10) of a screen, so the state menu shows the state, not a loading placeholder. The editor half is #1450.
  *
  * - Each picture is rendered once, off-screen, through the canvas shots (`canvas-shot-api.ts` `frames.thumb`: the same
- *   headless browser, at most 2 renders at a time with every other shot, memory and disk caches): the screen's route
+ *   headless browser, after every other shot, memory and disk caches): the screen's route
  *   in that state, laid out at the screen's width and scaled down by the browser to 264 × 180 (2× of 132 × 90).
  * - It is keyed by route + state + the app's build: the project's source fingerprint when the route's pictures were
  *   last made, and a count of the edits that landed on that route since (`step.added` on the route, or with none;

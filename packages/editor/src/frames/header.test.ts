@@ -82,13 +82,13 @@ describe("frame header truncation (FR-2)", () => {
   it("under 260 px keeps only the state chip", () => {
     expect(headerMode(259, 1, false)).toEqual({ route: true, chips: "state" });
   });
-  it("under 200 px hides the route too", () => {
-    expect(headerMode(200, 1, false).route).toBe(true);
-    expect(headerMode(199, 1, false).route).toBe(false);
+  it("under 120 px hides the route too", () => {
+    expect(headerMode(120, 1, false).route).toBe(true);
+    expect(headerMode(119, 1, false).route).toBe(false);
   });
   it("under 200 px shrinks the state chip to its badge, and under 64 px shows the name only (#1412)", () => {
     expect(headerMode(200, 1, false)).toEqual({ route: true, chips: "state" });
-    expect(headerMode(199, 1, false)).toEqual({ route: false, chips: "badge" });
+    expect(headerMode(199, 1, false)).toEqual({ route: true, chips: "badge" });
     // A phone-width frame beside desktop ones at 24%: 390 px is 94 px on screen, narrower than the state chip's words.
     expect(headerMode(390 * 0.24, 0.24, false)).toEqual({ route: false, chips: "badge" });
     expect(headerMode(64, 1, false).chips).toBe("badge");
@@ -99,9 +99,9 @@ describe("frame header truncation (FR-2)", () => {
     for (const w of [439, 307, 259, 94, 40]) expect(sizeThemeInMenu(headerMode(w, 1, false).chips), `${w} px`).toBe(true);
     expect(sizeThemeInMenu(headerMode(1000, 0.1, false).chips)).toBe(true);
   });
-  it("under 15% zoom shows the name only", () => {
+  it("under 15% zoom shows the name and route, no chips", () => {
     expect(headerMode(1000, 0.15, false)).toEqual({ route: true, chips: "all" });
-    expect(headerMode(1000, 0.149, false)).toEqual({ route: false, chips: "none" });
+    expect(headerMode(1000, 0.149, false)).toEqual({ route: true, chips: "none" });
   });
   it("Simple drops the route at any size", () => {
     expect(headerMode(1280, 1, true)).toEqual({ route: false, chips: "all" });

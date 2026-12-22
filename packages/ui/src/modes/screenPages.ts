@@ -7,10 +7,8 @@
  * - Make it real on it ({@link makeScreenPage}) asks the daemon for its page and its route, one step
  *   (`POST /api/drafts/make-page`); the host then puts a live screen for the route where the draft was.
  * - A prompt that adds pages adds a screen per page it added ({@link addedRoutes} of `GET /api/routes` before and
- *   after the run, laid out by {@link withAddedScreens}).
+ *   after the run, put after the others by hostPages.ts).
  */
-import { addAllPages, type WorkspaceDoc } from "../canvasModel.js";
-
 /** The daemon route Make it real on a new screen posts to. */
 export const MAKE_PAGE_PATH = "/api/drafts/make-page";
 
@@ -52,18 +50,6 @@ export function routeLabel(route: string): string {
   const last = route.split("/").filter(Boolean).pop() ?? "";
   const words = last.replace(/[-_]+/g, " ").trim();
   return words ? words[0]!.toUpperCase() + words.slice(1) : "Home";
-}
-
-/**
- * The layout with a screen for each added route no screen shows yet, laid out below the others (`addAllPages`), each
- * labelled from its route. The same layout when there is none.
- */
-export function withAddedScreens(ws: WorkspaceDoc, added: readonly string[], size = "desktop"): WorkspaceDoc {
-  const fresh = added.filter((r) => !ws.screens.some((s) => s.route === r && !s.branch));
-  if (!fresh.length) return ws;
-  const next = addAllPages(ws, fresh, size);
-  const had = new Set(ws.screens.map((s) => s.id));
-  return { ...next, screens: next.screens.map((s) => (had.has(s.id) || s.label ? s : { ...s, label: routeLabel(s.route) })) };
 }
 
 /** What Make it real on a new screen answers. */
