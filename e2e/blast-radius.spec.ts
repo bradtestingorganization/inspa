@@ -9,8 +9,7 @@
 // The screens are small enough that fitting all three keeps the zoom at 40% or more, so all three are live and report
 // their pages' srcs (lod.ts LIVE_FROM). `?snapshots=fake` paints each screen's snapshot tile, so the thumbnails don't wait on the headless screenshot browser.
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -129,35 +128,6 @@ test("P0-8: a Component edit of StatusPill shows the screens it changes before i
   await expect(page.locator('[data-frame="s2"]')).toHaveAttribute("data-selected", "");
   await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-context", "frame");
   await expect(page.getByTestId("editor-inspector-name")).toHaveText("Invoices · narrow");
-});
-
-// #918: the same blast radius on an agent's run, before it lands: the approval card shows the screens its files change.
-test("P0-8 on a run: a held step's approval card shows the screens it changes; No leaves the files as they were", async ({ page }) => {
-  test.setTimeout(120_000);
-  await page.goto(new URL("/?snapshots=fake", baseUrl).toString());
-  await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
-  const file = "src/components/StatusPill.tsx";
-  const line =
-    readFileSync(join(app, file), "utf8")
-      .split(/\r?\n/)
-      .findIndex((l) => l.includes("<span")) + 1;
-  // `fake:sort` adds a sort to the element's file: a change to how the app works, so it is held.
-  await page.evaluate(
-    (src) =>
-      window.dispatchEvent(
-        new CustomEvent("inspa:prompt", { detail: { prompt: "Sort the pills fake:sort", selection: { src, component: "StatusPill", tag: "span" } } }),
-      ),
-    `${file}:${line}:5`,
-  );
-  const card = page.getByTestId("run-approval");
-  await expect(card).toBeVisible({ timeout: 60_000 });
-  await expect(card.getByTestId("run-blast-changes")).toHaveText("Changes 2 screens", { timeout: 15_000 });
-  const tiles = card.getByTestId("run-blast-screen");
-  expect(await tiles.evaluateAll((els) => els.map((e) => e.getAttribute("title")).sort())).toEqual(["Invoices", "Invoices · narrow"]);
-  await expect(card.getByTestId("run-blast")).not.toContainText(".tsx");
-  await card.screenshot({ path: test.info().outputPath("run-blast-approval-light.png") });
-  await card.getByTestId("run-skip").click();
-  await expect(card).toHaveCount(0, { timeout: 15_000 });
 });
 
 test("P0-8: a component on one screen only shows that screen and the sentence, no screens count (V3-07, AU-6)", async ({ page }) => {

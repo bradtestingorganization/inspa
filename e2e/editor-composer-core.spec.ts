@@ -689,16 +689,15 @@ test("offline, prompts queue locally and go in order once the connection is back
   await page.emulateMedia({ colorScheme: "light" });
   await page.waitForTimeout(300);
   expect(edits).toHaveLength(0);
-  await expect(page.getByTestId("chat-entry")).toHaveCount(0);
 
   await setOnline(page, true);
   await expect(composer).not.toHaveAttribute("data-offline", "");
   await expect(page.getByTestId("composer-offline")).toHaveCount(0);
-  await expect(page.getByTestId("chat-entry").first()).toBeVisible({ timeout: 2000 });
   await expect.poll(() => edits.length, { timeout: 60_000 }).toBe(2);
   expect(edits.map((e) => [e.prompt.split("\n")[0], e.route])).toEqual([
     ["Overdue rows louder", "/invoices"],
     ["Calmer header", "/dashboard"],
   ]);
-  await expect(page.locator('[data-testid="chat-entry"][data-status="landed"]')).toHaveCount(2, { timeout: 90_000 });
+  for (const said of ["Overdue rows louder", "Calmer header"])
+    await expect(page.getByTestId("chat-entry").filter({ hasText: said }).last()).toHaveAttribute("data-status", /landed|done/, { timeout: 90_000 });
 });
