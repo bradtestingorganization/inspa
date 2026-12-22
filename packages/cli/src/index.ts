@@ -31,6 +31,7 @@ import { createAppControlApi } from "./app-control-api.js";
 import { closeCheckRenderBrowser } from "./check-render.js";
 import { createSkillsApi } from "./skills-api.js";
 import { createAgentAsksApi } from "./agent-asks-api.js";
+import { Thread } from "./thread.js";
 import { createBranchApi } from "./branch-api.js";
 import { createDataApi } from "./data-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
@@ -540,6 +541,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // it rebuilds the chain-editing history.
   const history = new EditHistory();
   const session = createSessionState(opts.cwd, { history, events });
+  // The chats of the designs (./chats.ts), under the project's own folder: prompt edits and sets of options are messages in them.
+  const chats = new Thread(opts.cwd);
   const stopStepEvents = publishStepEvents(events, opts.cwd);
   // Visual compare (#214): screenshot the app before and after each prompt step.
   const shots = { url: appUrl };
@@ -551,6 +554,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     afterSessionHandoff: () => designSystemHook.republish?.(),
     session,
     history,
+    chats,
     optionShots: {},
     events,
     ...(app.startDevServer ? { startDevServer: app.startDevServer } : {}),
@@ -680,6 +684,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         root: opts.cwd,
         session,
         history,
+        chats,
         shots,
         events,
         // #444: the check pass runs after every run; INSPA_CHECK_PASS=0 turns it off.
