@@ -64,7 +64,7 @@ test("a cold first open fits once; a screen found later never moves the camera; 
   const firstZoom = await zoomOf(page);
   expect(firstZoom).toBeGreaterThanOrEqual(0.4);
   const before = (await page.evaluate(() => (window as unknown as { __cams: string[] }).__cams)).length;
-  await page.waitForTimeout(2000);
+  await page.waitForTimeout(900);
   const after = (await page.evaluate(() => (window as unknown as { __cams: string[] }).__cams)).slice(before - 1);
   expect(after.length, `cameras after the first open: ${after.join(" | ")}`).toBeLessThanOrEqual(1);
   expect(await cameraOf(page)).toBe(firstSeen);

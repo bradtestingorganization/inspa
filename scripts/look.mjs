@@ -131,10 +131,9 @@ try {
     await page.goto(inspa.url);
     await frames.first().waitFor({ timeout: 60_000 });
     shownAt = Date.now();
+    await sleep(1000); // the pages rise a few px into place as they appear
     first = await overview();
-    await sleep(2000);
-    const { pages, drawn } = await overview();
-    return { pages, drawn, zoom: await zoom() };
+    return { pages: first.pages, drawn: first.drawn, zoom: await zoom() };
   });
   await step("overview-15s", async () => {
     let moved = false;
