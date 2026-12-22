@@ -18,7 +18,6 @@ let dir: string;
 let server: InspaServer | undefined;
 let line: number;
 
-
 // examples/ledgerly committed once per file, copied per test (#432).
 const invoicesRepo = useLedgerlyRepo("inspa-thread-api-");
 
@@ -78,12 +77,15 @@ describe("prompt thread API (#256)", () => {
     expect(await thread()).toEqual({ session: null, entries: [] });
 
     const r1 = await post("/api/edit", { selection: sel(), prompt: "- padding: 1px" });
-    const b1 = (await r1.json()) as { thread: string };
+    const b1 = (await r1.json()) as { thread: string; chat: string };
     expect(b1.thread).toBe("t1");
     // Streamed: the first line names the entry.
     const r2 = await post("/api/edit", { selection: sel(), prompt: "- padding: 2px" }, NDJSON);
-    const lines = (await r2.text()).split("\n").filter(Boolean).map((l) => JSON.parse(l) as { type: string; id?: string });
-    expect(lines[0]).toEqual({ type: "thread", id: "t2" });
+    const lines = (await r2.text())
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as { type: string; id?: string });
+    expect(lines[0]).toEqual({ type: "thread", id: "t2", chat: b1.chat });
 
     let t = await thread();
     expect(t.session).toEqual(expect.any(String));
