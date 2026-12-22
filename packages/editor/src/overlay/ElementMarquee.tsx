@@ -8,11 +8,11 @@
  * says the pointer never moved (a click).
  */
 import { useEffect, useRef } from "react";
-import { useDoc, useViewApi } from "../stores.js";
+import { useDoc, useView, useViewApi } from "../stores.js";
 import { hitTest, type BoxTree } from "./hit.js";
 import type { MarqueePreview } from "./LikeRings.js";
 import { textEditingOf } from "./text-editing.js";
-import { elementKey, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
+import { elementKey, type ElementRef, type OverlayStore } from "./selection.js";
 
 /** How far (px) the pointer moves before a press becomes a marquee drag. */
 export const THRESHOLD = 5;
@@ -68,7 +68,7 @@ export function ElementMarquee({
   const frames = useDoc((s) => s.frames);
   const framesRef = useRef(frames);
   framesRef.current = frames;
-  const interact = useOverlay((s) => s.interact);
+  const off = useView((s) => s.tool !== "edit");
   const box = useRef<HTMLDivElement>(null);
   const previewRef = useRef(onPreview);
   previewRef.current = onPreview;
@@ -81,7 +81,7 @@ export function ElementMarquee({
 
   useEffect(() => {
     const root = box.current?.closest(".ed-ov")?.parentElement;
-    if (!root || interact) return;
+    if (!root || off) return;
     let drag: { frameId: string; wx: number; wy: number; sx: number; sy: number; moved: boolean; add: boolean; before: ElementRef[] } | null = null;
     const hide = () => {
       if (box.current) box.current.hidden = true;
@@ -187,7 +187,7 @@ export function ElementMarquee({
       window.removeEventListener("keydown", onKey, true);
       hide();
     };
-  }, [view, store, treeOf, refOf, interact]);
+  }, [view, store, treeOf, refOf, off]);
 
   return <div ref={box} className="ed-marquee" data-testid="editor-element-marquee" hidden />;
 }

@@ -299,10 +299,10 @@ function FrameMenu({
         view.getState().select(id);
         fly();
       },
-      // OV-14: Interact on this frame. Select it first, so ⌘⇧S (FR-10) and the banner's V act on the frame the menu was for.
+      // Use this page like the real app.
       interact: () => {
-        view.getState().select(id);
-        overlay?.getState().setInteract(true);
+        view.getState().setTool("move");
+        view.getState().focusFrame(id);
       },
       // A frame in the selection takes the whole selection with it (one window each); any other frame goes alone.
       openInChrome: () => commands.openInChrome?.(inSelection(id)),

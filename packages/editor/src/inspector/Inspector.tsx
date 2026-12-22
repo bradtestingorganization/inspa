@@ -29,7 +29,6 @@ import { CodeTab } from "./CodeTab.js";
 import { FrameRows } from "./FrameRows.js";
 import { SlotsSection } from "./Structure.js";
 import {
-  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -41,12 +40,11 @@ import {
 } from "react";
 import type { Frame } from "../doc.js";
 import { useFrameCommands } from "../frames/facts.js";
-import { OverlayContext, useOverlay, type ElementRef } from "../overlay/selection.js";
+import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import { usePresence } from "../sheets/Sheet.js";
-import { SegThumb, useSegThumb } from "./segThumb.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { parseSrcLocation, usedOn, type BlastTarget } from "../usedOn.js";
-import { frameOf, inspected, isOpen, multiSummary, multiTitle, sourceLabel, type Inspected } from "./context.js";
+import { frameOf, inspected, multiSummary, multiTitle, sourceLabel, type Inspected } from "./context.js";
 import { AppliesTo } from "./AppliesTo.js";
 import { useFrameTree } from "../layers/frameTree.js";
 import { usedOnSentence, type UsedOnFacts } from "./usedOnSentence.js";
@@ -54,16 +52,19 @@ import { appliesCounts, appliesOptions, appliesTarget, validAppliesTo, type Appl
 import { DesignSections } from "./Design.js";
 import { DrawContext } from "./Draw.js";
 import { PropsSection } from "./Props.js";
-import { clearShift, clearShiftAll, elementRect, flyTo, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
+import { fitFrames } from "../camera.js";
+import { canvasSafeArea } from "../canvasCamera.js";
+import { CLEAR, clearShift, clearShiftAll, elementRect, flyTo, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
 import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
 import { useShortFold } from "../surfaces/shortFold.js";
-import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
+import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi, type InspectorTab } from "./store.js";
 import { BreakpointsContext, useWriteScope } from "./writeScope.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { ThumbsContext, useThumb } from "./thumbs.js";
 import { viewingNote } from "../history/readOnly.js";
-import { activeTenant, slotWidthFor, type SlotTenant } from "../history/slot.js";
-import { HistoryPanel } from "../history/HistoryPanel.js";
+import { CommentsTab } from "../people/CommentsTab.js";
+import { panelLink } from "../panels/panelLink.js";
+import { useThreads } from "../people/threads.js";
 import { RunInspectorBody } from "../runs/RunInspector.js";
 import type { RunsHost } from "../runs/Runs.js";
 import { useLiquid } from "../useLiquid.js";
@@ -79,6 +80,9 @@ export interface InspectorProps {
   /** Runs host so the shared right slot can switch to the Run tenant in place (`T-INS-12`). */
   runs?: RunsHost;
 }
+
+/** What the right panel shows: the tabs, or a run's details. */
+type SlotTenant = "inspect" | "run";
 
 /** IN-11: six thumbnails, then "+n". */
 const THUMBS = 6;
@@ -108,15 +112,30 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: Inspe
   const store = useInspectorApi();
   const selection = useOverlay((s) => s.selection);
   const selected = useView((s) => s.selected);
-  const sheet = useView((s) => s.sheet);
+  const tool = useView((s) => (s.draw === null ? s.tool : "move"));
+  const hiddenByPerson = useInspector((s) => s.hidden);
   const chromeHidden = useView((s) => s.chromeHidden);
   const frames = useDoc((s) => s.frames);
   const drawn = useView((s) => s.drawSelection);
   const runInspecting = useStore(runs?.store ?? EMPTY_RUNS_STORE, (s) => s.inspecting);
   const what = useMemo(() => inspected(selection, selected, frames, drawn), [selection, selected, frames, drawn]);
-  // V3-07 / V3-10: one right-slot island hosts inspect, run, or history cleanly, keeping underlying selection intact.
-  const hasSelection = isOpen(what, false);
-  const tenant = activeTenant({ historyOpen: sheet === "history", runInspecting, hasSelection });
+  // Edit and Comment open it before anything is picked; with Move or Draw a picked page alone doesn't.
+  const hasSelection = what.kind !== "none" && what.kind !== "frame";
+  const tenant: SlotTenant | null = runInspecting ? "run" : (hasSelection || tool !== "move") && !hiddenByPerson ? "inspect" : null;
+  // Comment shows the comments; leaving it for another tool goes back to Design. Another tool or pick undoes Hide panel.
+  const whoKey = selection.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join() || selected;
+  useEffect(() => store.getState().setHidden(false), [store, tool, whoKey]);
+  // A narrow window has room for one side panel: this one opening closes the left one (surfaces.css is the other way).
+  const showing = tenant !== null;
+  useEffect(() => {
+    if (showing && document.querySelector<HTMLElement>(".ed")?.dataset.size === "md") panelLink(view)?.getState().close();
+  }, [showing, view]);
+  const wasComment = useRef(false);
+  useEffect(() => {
+    if (tool === "comment") store.getState().setTab("comments");
+    else if (wasComment.current && store.getState().tab === "comments") store.getState().setTab("design");
+    wasComment.current = tool === "comment";
+  }, [store, tool]);
   const open = tenant !== null && !chromeHidden;
   // V3-12 fold order: from 1024 to 1279 the right slot opening folds the rail panel, and closing brings it back.
   useFoldOrder(view, tenant !== null);
@@ -125,7 +144,7 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: Inspe
 
   // Remember last selection and tenant so an exit fade never slides out blank.
   const shown = useRef<Inspected>({ kind: "none" });
-  if (hasSelection) shown.current = what;
+  if (tenant === "inspect") shown.current = what;
   const shownTenant = useRef<SlotTenant>("inspect");
   if (tenant) shownTenant.current = tenant;
   const content = shown.current;
@@ -145,6 +164,17 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: Inspe
     const v = view.getState();
     const cam = v.camera;
     const panel = panelRect(vw, vh, store.getState().width);
+    // The open page, whole on screen but wider than the room both panels leave: fit it between them.
+    const page = frames.find((f) => f.id === v.focusedFrame);
+    if (page) {
+      const safe = canvasSafeArea(canvas!);
+      const right = Math.max(safe.right, vw - panel.left + CLEAR);
+      const r = frameRect(page, cam);
+      if (r.x >= safe.left - CLEAR - 1 && r.x + r.width <= vw && r.width > vw - safe.left - right) {
+        glide(view, fitFrames([page], vw, vh, { ...safe, right }));
+        return;
+      }
+    }
     let dx: number;
     if (what.kind === "frame") {
       // Every selected frame, not only the first (#1157): the canvas yields when any of them is covered.
@@ -159,22 +189,13 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: Inspe
     if (dx) glide(view, { ...cam, x: cam.x + dx });
   }, [active, open, what, view, store, frames]);
 
-  if (!present || (active === "inspect" && content.kind === "none")) return null;
+  if (!present) return null;
   return (
-    <RightSlotSheet
-      tenant={active}
-      content={content}
-      closing={closing}
-      hidden={chromeHidden}
-      breakpoints={breakpoints}
-      snapshots={snapshots}
-      runs={runs}
-      onCloseHistory={() => view.getState().openSheet(null)}
-    />
+    <RightSlotSheet tenant={active} content={content} closing={closing} hidden={chromeHidden} breakpoints={breakpoints} snapshots={snapshots} runs={runs} />
   );
 }
 
-/** The shared right-slot island, mounted while inspect, run, or history is active and for its exit fade (MO-INS-1/2, T-INS-12). */
+/** The right panel, mounted while it has something to show and for its exit fade. */
 function RightSlotSheet({
   tenant,
   content,
@@ -183,7 +204,6 @@ function RightSlotSheet({
   breakpoints,
   snapshots,
   runs,
-  onCloseHistory,
 }: {
   tenant: SlotTenant;
   content: Inspected;
@@ -193,7 +213,6 @@ function RightSlotSheet({
   breakpoints: readonly number[] | undefined;
   snapshots: SnapshotSource;
   runs?: RunsHost;
-  onCloseHistory: () => void;
 }) {
   // SF-10: viewing a History step, the fields are read-only and a line says why.
   const viewingAt = useView((s) => s.historyViewing?.at ?? null);
@@ -202,21 +221,21 @@ function RightSlotSheet({
   // V3-01 › enter, exit: in on the glide spring from its right edge, out on the 120 ms fade; liquid sets data-state.
   useLiquid(root, closing || hidden, { spring: "glide", origin: "100% 50%" });
   useShortFold(root);
-  const w = slotWidthFor(tenant, width);
+  const tab = useInspector((s) => s.tab);
   useEffect(() => {
     const ed = root.current?.closest<HTMLElement>('[data-testid="editor"]');
     if (!ed) return;
-    ed.style.setProperty("--ed-insp-cur", `${w}px`);
+    ed.style.setProperty("--ed-insp-cur", `${width}px`);
     return () => {
       ed.style.removeProperty("--ed-insp-cur");
     };
-  }, [w]);
+  }, [width]);
   return (
     <section
       ref={root}
       className="v-insp ed-insp"
       role="complementary"
-      aria-label={tenant === "history" ? "History" : tenant === "run" ? "Run" : "Inspector"}
+      aria-label={tenant === "run" ? "Run" : "Inspector"}
       data-region="inspector"
       data-testid="editor-inspector"
       data-tenant={tenant}
@@ -225,16 +244,21 @@ function RightSlotSheet({
       aria-hidden={closing || hidden ? true : undefined}
       data-hidden={hidden ? "" : undefined}
       inert={closing || hidden}
-      style={{ width: w }}
+      style={{ width }}
     >
       {tenant === "inspect" && <WidthGrip />}
-      {tenant === "history" ? (
-        <HistoryPanel onClose={onCloseHistory} runs={runs} />
-      ) : tenant === "run" && runs ? (
+      {tenant === "inspect" && <PanelTabs />}
+      {tenant === "run" && runs ? (
         <ThumbsContext.Provider value={snapshots}>
           <RunInspectorBody host={runs} />
         </ThumbsContext.Provider>
-      ) : content.kind !== "none" ? (
+      ) : tab === "comments" ? (
+        <CommentsTab />
+      ) : content.kind === "none" ? (
+        <p className="ed-insp-note ed-insp-none" data-testid="editor-inspector-none">
+          Click anything on a page to change it.
+        </p>
+      ) : (
         <>
           {viewingAt && (
             <p className="ed-insp-viewing" role="status" data-testid="inspector-viewing">
@@ -247,8 +271,64 @@ function RightSlotSheet({
             </ThumbsContext.Provider>
           </BreakpointsContext.Provider>
         </>
-      ) : null}
+      )}
     </section>
+  );
+}
+
+const TABS: ReadonlyArray<{ id: InspectorTab; label: string }> = [
+  { id: "design", label: "Design" },
+  { id: "comments", label: "Comments" },
+  { id: "code", label: "Code" },
+];
+
+/** The right panel's one header: Design, Comments (with how many are open), Code, and Hide panel. */
+function PanelTabs() {
+  const store = useInspectorApi();
+  const tab = useInspector((s) => s.tab);
+  const openNotes = useThreads((s) => s.notes.filter((n) => !n.resolved).length);
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const i = TABS.findIndex((t) => t.id === tab);
+    const next = TABS[(i + (e.key === "ArrowRight" ? 1 : -1) + TABS.length) % TABS.length]!.id;
+    store.getState().setTab(next);
+    e.currentTarget.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
+  };
+  return (
+    <div className="ed-rh">
+      <div className="ed-rh-tabs" role="tablist" aria-label="Right panel" onKeyDown={onKey}>
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            className="ed-rh-t"
+            aria-selected={tab === t.id}
+            tabIndex={tab === t.id ? 0 : -1}
+            data-tab={t.id}
+            data-testid={`editor-inspector-tab-${t.id}`}
+            onClick={() => store.getState().setTab(t.id)}
+          >
+            {t.label}
+            {t.id === "comments" && openNotes > 0 && <span className="n">{openNotes}</span>}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="v-ib"
+        aria-label="Hide panel"
+        {...tip("Hide panel")}
+        data-testid="editor-inspector-close"
+        onClick={() => store.getState().setHidden(true)}
+      >
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
+          <rect x="2" y="3" width="12" height="10" rx="1.5" />
+          <path d="M10 3v10" />
+        </svg>
+      </button>
+    </div>
   );
 }
 
@@ -302,29 +382,6 @@ function WidthGrip() {
   );
 }
 
-/** V3-07 Header: close. It clears the selection, so the sheet leaves (as Esc on the canvas does). */
-function CloseButton() {
-  const view = useViewApi();
-  const overlay = useContext(OverlayContext);
-  return (
-    <button
-      type="button"
-      className="ed-insp-pin"
-      aria-label="Close inspector"
-      {...tip("Close inspector", "Esc")}
-      data-testid="editor-inspector-close"
-      onClick={() => {
-        overlay?.getState().select(null);
-        view.getState().select(null);
-      }}
-    >
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true">
-        <path d="M4 4l8 8M12 4l-8 8" />
-      </svg>
-    </button>
-  );
-}
-
 /** IN-2: the kind icon. */
 function KindIcon({ kind }: { kind: "component" | "element" | "frame" }) {
   const common = { viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, "aria-hidden": true } as const;
@@ -348,15 +405,17 @@ function KindIcon({ kind }: { kind: "component" | "element" | "frame" }) {
 }
 
 function Body({ what, canvas }: { what: Exclude<Inspected, { kind: "none" }>; canvas: () => HTMLElement | null }) {
+  const tab = useInspector((s) => s.tab);
+  if (tab === "code" && (what.kind === "frame" || what.kind === "drawn"))
+    return <p className="ed-insp-note ed-insp-none">Pick Edit and click something on a page to see its code.</p>;
   if (what.kind === "frame") return <FrameContext frame={what.frame} />;
-  if (what.kind === "drawn") return <DrawContext ids={what.ids} close={<CloseButton />} />;
+  if (what.kind === "drawn") return <DrawContext ids={what.ids} />;
   return <SelectionContext what={what} canvas={canvas} />;
 }
 
 function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "none" | "frame" | "drawn" }>; canvas: () => HTMLElement | null }) {
   const commands = useCommands();
   const tab = useInspector((s) => s.tab);
-  const store = useInspectorApi();
   const ids = useId();
   const frame = frameOf(what);
   const multi = what.kind === "multi";
@@ -367,18 +426,6 @@ function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "
   const name = multi ? multiTitle(what.els.length) : section ? `<${section.name}>` : el.name;
   const kind = multi ? null : what.kind === "component" ? "component" : "element";
   const current = tab;
-  const tabs: Array<{ id: "design" | "code"; label: string }> = [
-    { id: "design", label: "Design" },
-    { id: "code", label: "Code" },
-  ];
-  const onTabKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    e.preventDefault();
-    const next = current === "design" ? "code" : "design";
-    store.getState().setTab(next);
-    e.currentTarget.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
-  };
-  const track = useRef<HTMLDivElement>(null);
   // The tab this sheet opened on arrives with the sheet; a body only enters on its own once the tab has switched.
   const lastTab = useRef(current);
   const switched = useRef(false);
@@ -386,8 +433,6 @@ function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "
     lastTab.current = current;
     switched.current = true;
   }
-  // MO-INS-4: one thumb glides between Design and Code.
-  useSegThumb(track, current);
   // MO-INS-3: another selection keeps the sheet's shape; its name and source crossfade in place.
   const who = multi ? `multi:${what.els.length}` : `${el.frameId}|${el.src}|${el.nth}`;
   return (
@@ -405,7 +450,6 @@ function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "
           ) : (
             frame && <ScopeChip frame={frame} />
           )}
-          <CloseButton />
         </div>
         {section ? (
           <span key={who} className="src ed-xfade" data-testid="editor-inspector-src" title={section.file}>
@@ -419,28 +463,7 @@ function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "
           <SourceLine key={who} src={el.src} frame={frame} open={commands.openSource} />
         )}
       </div>
-      {
-        <div ref={track} className="v-iseg ed-seg ed-tabs" role="tablist" aria-label="Inspector tabs" onKeyDown={onTabKey}>
-          <SegThumb />
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              id={`${ids}-${t.id}`}
-              aria-selected={current === t.id}
-              aria-controls={`${ids}-panel`}
-              tabIndex={current === t.id ? 0 : -1}
-              data-tab={t.id}
-              data-testid={`editor-inspector-tab-${t.id}`}
-              onClick={() => store.getState().setTab(t.id)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      }
-      <TabBody key={current} id={`${ids}-panel`} labelledBy={`${ids}-${current}`} animate={switched.current}>
+      <TabBody key={current} id={`${ids}-panel`} label={current === "code" ? "Code" : "Design"} animate={switched.current}>
         {current === "code" ? (
           <CodeTab els={multi ? what.els : [what.el]} />
         ) : // IN-4 Applies to, then the Design sections (#547), then IN-11 Used on; IN-5 Props comes with the rest of #547.
@@ -458,14 +481,14 @@ function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "
 }
 
 /** MO-INS-4: a tab's body comes in on glide (y 6 → 0, from its top edge) as the thumb glides; the old one is gone at once. */
-function TabBody({ id, labelledBy, animate, children }: { id: string; labelledBy: string; animate: boolean; children: React.ReactNode }) {
+function TabBody({ id, label, animate, children }: { id: string; label: string; animate: boolean; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (animate && ref.current) void liquid.enter(ref.current, { spring: "glide", origin: "50% 0%" });
     // Only on mount: a body that stays is not entered again.
   }, []);
   return (
-    <div ref={ref} className="ed-insp-body" role="tabpanel" id={id} aria-labelledby={labelledBy}>
+    <div ref={ref} className="ed-insp-body" role="tabpanel" id={id} aria-label={label}>
       {children}
     </div>
   );
@@ -834,7 +857,6 @@ function FrameContext({ frame }: { frame: Frame }) {
           <span className="n" data-testid="editor-inspector-name">
             {frame.name}
           </span>
-          <CloseButton />
         </div>
         {/* The frame's source file joins the route when the doc store carries it (#486); Simple shows no paths. */}
         {(frame.route || frame.draft) && (

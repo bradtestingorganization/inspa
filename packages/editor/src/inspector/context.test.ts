@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Frame } from "../doc.js";
 import type { ElementRef } from "../overlay/selection.js";
-import { frameOf, inspected, isOpen, multiSummary, multiTitle, plainName, sourceLabel } from "./context.js";
+import { frameOf, inspected, multiSummary, multiTitle, plainName, sourceLabel } from "./context.js";
 
 const FRAME: Frame = { id: "inv", name: "Invoices", route: "/invoices", x: 0, y: 0, w: 1280, h: 800, src: "http://localhost:5173/invoices" };
 const OTHER: Frame = { ...FRAME, id: "cus", name: "Customers", route: "/customers" };
@@ -20,8 +20,6 @@ describe("inspected (IN-15)", () => {
   it("nothing selected: none, and the inspector is closed unless pinned", () => {
     const what = inspected([], null, [FRAME]);
     expect(what).toEqual({ kind: "none" });
-    expect(isOpen(what, false)).toBe(false);
-    expect(isOpen(what, true)).toBe(true);
     expect(frameOf(what)).toBeNull();
   });
 
@@ -34,7 +32,6 @@ describe("inspected (IN-15)", () => {
     const pill = el("StatusPill", true);
     const what = inspected([pill], "inv", [FRAME, OTHER]);
     expect(what).toMatchObject({ kind: "component", el: pill, frame: FRAME });
-    expect(isOpen(what, false)).toBe(true);
     expect(frameOf(what)).toBe(FRAME);
   });
 

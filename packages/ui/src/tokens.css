@@ -263,12 +263,12 @@
   --canvas: #141311;
   --line: #36342f;
   --line-strong: #4a4740;
-  --fill: #2d2b27;
-  --fill-hover: #35332f;
-  --fill-on: #403d37;
+  --fill: #393631;
+  --fill-hover: #423f39;
+  --fill-on: #524e47;
   --ink: #f2f0ea;
   --ink-2: #cdc9be;
-  --muted: #a29d90;
+  --muted: #b0ab9e;
   --on-ink: #1c1b18;
   /* The dark gray scale (#897), the same values as the dark theme. */
   --ip-gray-1: #1a1a1a;

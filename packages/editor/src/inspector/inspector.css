@@ -22,6 +22,7 @@
   z-index: 1;
 }
 .ed-insp.v-insp {
+  background: var(--float);
   border-radius: var(--r-isl, 14px);
   transition: none;
 }
@@ -613,3 +614,69 @@
   font-family: var(--mono);
   overflow-wrap: anywhere;
 }
+
+/* The right panel's header: Design, Comments, Code, and Hide panel. */
+.ed-rh { display: flex; flex: none; align-items: center; height: 44px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); }
+.ed-insp .ed-rh > .v-ib { min-height: 0; padding: 0; border: 0; }
+.ed-insp .ed-rh > .v-ib:not(:hover, :active) { background: transparent; }
+.ed-rh-tabs { display: flex; flex: 1; gap: 2px; min-width: 0; }
+.ed-insp .ed-rh-t {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: var(--fw-medium) 12.5px / 1 var(--sans);
+  cursor: default;
+}
+.ed-insp .ed-rh-t:hover { color: var(--ink); }
+.ed-insp .ed-rh-t[aria-selected="true"] { background: var(--fill); color: var(--ink); font-weight: var(--fw-semibold); }
+.ed-insp :is(.ed-rh-t, .ed-cmts-p, .ed-cmts-r):focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-insp :is(.ed-rh-t, .ed-cmts-p) .n { font: 11px / 1 var(--mono); opacity: 0.7; }
+.ed-insp .ed-insp-none { padding: 14px; }
+
+/* Comments: Open and Resolved, then one row per note. */
+.ed-cmts { flex: 1; min-height: 0; overflow-y: auto; }
+.ed-cmts-f { display: flex; gap: 4px; padding: 10px 14px 6px; }
+.ed-insp .ed-cmts-p {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: var(--fw-medium) 12px / 1 var(--sans);
+  cursor: default;
+}
+.ed-insp .ed-cmts-p[aria-pressed="true"] { background: var(--fill); color: var(--ink); }
+.ed-insp .ed-cmts-r {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 11px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: var(--fw-regular) 12.5px / 18px var(--sans);
+  text-align: left;
+  cursor: default;
+}
+.ed-insp .ed-cmts-r:hover { background: var(--fill); }
+.ed-insp .ed-cmts-r[aria-pressed="true"] { background: var(--sel-soft); }
+.ed-cmts-n { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 50% 50% 50% 4px; background: var(--note); color: var(--on-note, var(--ink)); font: var(--fw-semibold) 11px / 1 var(--sans); }
+.ed-cmts-b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ed-cmts-b .t { display: block; }
+.ed-cmts-b .m { color: var(--muted); }

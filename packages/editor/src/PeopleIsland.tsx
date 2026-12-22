@@ -1,14 +1,7 @@
 /**
- * The share island (master doc › Canvas screens › V3-05 Islands, which replaces E07 SH-13 to SH-17): top-right, 12 px
- * from the window's edges, the same 44 px island as the project's. How you look at it and who it goes to: the zoom %
- * (it opens the zoom menu: zoom in and out, 100%, fit, the minimap; the bottom-right navigator is gone), a divider,
- * presence (SH-14, only when someone else is here), Export ▾ on an HTML/CSS project (C07), Share (SH-16) and the one
- * primary button: Send to dev in a repo file (ink with its count when something is ready; muted, saying why, when not)
- * or Make it real in a draft file (Decisions › Words). There is no depth switch: depth follows the file (SY-3).
- *
- * Controls that can't act yet stay in the Tab order with `aria-disabled` and a tooltip that says why.
- * Motion: the zoom figure updates every frame in tabular figures (MO-ISL-14, no roll); Send to dev's count rolls
- * (MO-ISL-6) and, when it becomes ready, its fill crossfades to ink with one soft pulse (MO-ISL-7).
+ * The top-right bar: the zoom (its menu has fit, 100% and the map), your agents, and the one primary button: Create PR
+ * with how many changes are ready, or Make it real on a draft. Create PR stays in the Tab order when it can't act, and
+ * its tooltip says why. Its count rolls and its fill crossfades to ink with one soft pulse when it becomes ready.
  */
 import { useEffect, useRef, useState } from "react";
 import { tip } from "./surfaces/tips.js";
@@ -16,7 +9,7 @@ import { canHandOff, openHandoff } from "./keys.js";
 import { makeItReal } from "./drafts/makeItReal.js";
 import { shareIslandModel } from "./islands.js";
 import { RollingCount } from "./ProjectIsland.js";
-import { useCommands, useFileDepth, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
+import { useCommands, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
 
 export function PeopleIsland() {
   const hidden = useView((s) => s.chromeHidden);
@@ -25,13 +18,15 @@ export function PeopleIsland() {
     <div
       className="e-isl e-tr ed-isl ed-isl--top"
       role="group"
-      aria-label="Share and view"
+      aria-label="View and send"
       data-testid="people-island"
       data-state={hidden ? "closed" : "open"}
       data-hidden={hidden ? "" : undefined}
       inert={hidden}
     >
       <ZoomButton />
+      <span className="ed-div" aria-hidden="true" />
+      <AgentsButton />
       {draft ? <MakeReal /> : <SendToDev />}
     </div>
   );
@@ -74,6 +69,24 @@ function ZoomButton() {
   );
 }
 
+function AgentsButton() {
+  const view = useViewApi();
+  return (
+    <button
+      type="button"
+      className="ed-tb ed-press ed-agents"
+      aria-label="Your agents"
+      {...tip("Your agents")}
+      data-testid="editor-agents"
+      onClick={() => view.getState().openSheet("settings", "agents")}
+    >
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M5.5 2v3M10.5 2v3M4 5h8v3a4 4 0 0 1-8 0zM8 12v2.5" />
+      </svg>
+    </button>
+  );
+}
+
 export { makeItReal };
 
 /** Decisions › Words: in a draft file the primary button links the draft to a repo, never the hand-off. */
@@ -104,19 +117,17 @@ function SendToDev() {
   const commands = useCommands();
   const session = useSessionApi();
   const view = useViewApi();
-  const depth = useFileDepth();
   const model = shareIslandModel({ file: "repo", ready }).send;
   const on = "enabled" in model && model.enabled;
   const can = on && (!!commands.handOff || !!commands.loadHandoff) && available;
-  // Decisions, 29 Nov: the button says Send to dev (Hand off is a retired term); "I ship code" says Open pull request.
-  const word = depth === "repo+code" ? "Open pull request" : "Send to dev";
+  const word = "Create PR";
   const why =
     "reason" in model
       ? model.reason
       : !commands.handOff && !commands.loadHandoff
-        ? "Send to dev arrives with its sheet (slice 7, #312)"
+        ? "This project can't create a pull request"
         : !available
-          ? "Send to dev can't start here yet"
+          ? "A pull request can't start here yet"
           : null;
   const count = ready === 1 ? "1 change" : `${ready} changes`;
   const pulse = usePulse(can);

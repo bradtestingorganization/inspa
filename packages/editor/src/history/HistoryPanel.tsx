@@ -1,14 +1,11 @@
 /**
- * History and changes in the right slot (V3-10, replacing HistorySheet): a 320 px vertical timeline on the right edge
- * that shares the slot island with Inspector and RunInspector (`editor-inspector` with `data-slot="history"`).
+ * History, a part of the left panel: every turn, newest first.
  *
- * - Hovering or arrowing along turns moves the single scrub dot (`[data-glide="history-scrub"]`) and crossfades the
- *   canvas to that moment (`viewStep`), read-only, with the Viewing banner at top centre.
- * - Restore to here adds a new Restore turn without modifying earlier turns, with a toast to Undo it (Undo restore when it
- *   undid several turns).
- * - Opening a change shows the in-slot detail view and opens the canvas Compare slider (`[data-testid="compare-slider"]`)
- *   on the changed frame.
- * - Esc walks back one level at a time: opened change -> clear viewing back to now -> close History.
+ * - Hovering or arrowing along turns moves the single scrub dot and shows the canvas as it was then, read-only, with the
+ *   Viewing banner at top centre.
+ * - Restore to here adds a new turn without modifying earlier ones, with a toast to undo it.
+ * - Opening a change shows its details here and the before and after slider on the changed page.
+ * - Esc walks back one level at a time: opened change, back to now, close History.
  */
 import { flipTo, liquid, prefersReducedMotion, springs } from "@inspa/kit/motion";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
@@ -16,7 +13,7 @@ import type { Decision } from "@inspa/protocol";
 import type { ComposerCommands } from "../composer/Composer.js";
 import { compose } from "../composer/compose.js";
 import { fitFrames } from "../camera.js";
-import { BOTTOM, EDGE, glide, RAIL_EDGE, TOP } from "../inspector/glide.js";
+import { glide } from "../inspector/glide.js";
 import { colorOfName } from "../people/CommentPins.js";
 import { checkRows, handoffScore, stepScoreChip } from "../runs/check.js";
 import { CheckRows, type RunsHost } from "../runs/Runs.js";
@@ -25,7 +22,7 @@ import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.
 import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { toast } from "../surfaces/toasts.js";
 import { useStore } from "zustand";
-import { HISTORY_SLOT_WIDTH } from "./slot.js";
+import { canvasSafeArea } from "../canvasCamera.js";
 import { CodeDiff } from "./CodeDiff.js";
 import { fileChanges, type FileChange, type LineFinding } from "./diff.js";
 import { styleChanges, type NamedToken, type StyleChange } from "./styleWords.js";
@@ -143,7 +140,7 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     const vw = canvas?.clientWidth ?? 0;
     const vh = canvas?.clientHeight ?? 0;
     if (!vw || !vh) return;
-    glide(view, fitFrames(targetFrames, vw, vh, { left: RAIL_EDGE + 16, right: EDGE + HISTORY_SLOT_WIDTH + 16, top: TOP, bottom: BOTTOM + 40 }));
+    glide(view, fitFrames(targetFrames, vw, vh, canvasSafeArea(canvas!)));
     if (shouldPulse(historyAt, pulsedAtRef.current, view.getState().reducedMotion)) {
       pulsedAtRef.current = historyAt;
       pulseChanged(targetFrames.map((f) => f.id));
@@ -562,25 +559,10 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
               {turnCount === 1 ? "1 turn" : `${turnCount} turns`}
             </span>
           )}
-          <button
-            type="button"
-            className="v-ib"
-            aria-label="Close History"
-            data-testid="history-close"
-            onClick={() => {
-              view.getState().viewStep(null);
-              closeCompare();
-              onClose();
-            }}
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-              <path d="M4 4l8 8M12 4l-8 8" />
-            </svg>
-          </button>
         </div>
         {turnCount > 0 && (
           <div className="ed-hist-subtools">
-            <span className="src">{ready === 1 ? "1 change not sent to dev" : `${ready} changes not sent to dev`}</span>
+            <span className="src">{ready === 1 ? "1 change not sent yet" : `${ready} changes not sent yet`}</span>
             <input
               type="search"
               className="ip-kit-input ip-kit-input--sm ed-hist-search"
@@ -1020,7 +1002,7 @@ function ChangeOpened({
     const vw = canvas?.clientWidth ?? 0;
     const vh = canvas?.clientHeight ?? 0;
     if (vw && vh) {
-      glide(view, fitFrames([targetFrame], vw, vh, { left: RAIL_EDGE + 16, right: EDGE + HISTORY_SLOT_WIDTH + 16, top: TOP, bottom: BOTTOM + 40 }));
+      glide(view, fitFrames([targetFrame], vw, vh, canvasSafeArea(canvas!)));
     }
     return () => closeCompare();
   }, [targetFrame, s.n, view]);
@@ -1031,7 +1013,7 @@ function ChangeOpened({
     const canvas = document.querySelector<HTMLElement>(".ed .ed-canvas");
     const vw = canvas?.clientWidth ?? 0;
     const vh = canvas?.clientHeight ?? 0;
-    if (vw && vh) glide(view, fitFrames([targetFrame], vw, vh, { left: RAIL_EDGE + 16, right: EDGE + HISTORY_SLOT_WIDTH + 16, top: TOP, bottom: BOTTOM + 40 }));
+    if (vw && vh) glide(view, fitFrames([targetFrame], vw, vh, canvasSafeArea(canvas!)));
   };
 
   const ask = () => {

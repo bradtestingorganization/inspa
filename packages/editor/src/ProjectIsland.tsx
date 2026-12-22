@@ -1,24 +1,16 @@
 /**
- * The project island (master doc › Canvas screens › V3-05 Islands, which replaces E07 SH-7 to SH-12): top-left, 12 px
- * from the window's edges, 44 px tall, 6 px inset, 32 px buttons. Who and where: the mark (the inspa menu; its ring
- * winds in the spark colours while any run works), the project's name (the project menu), the app status (a repo file
- * only: Running, Starting, or App stopped, a button that shows why), the Draft chip (a draft file), a divider, the
- * branch chip (a repo file with "I ship code" on) and History (its count hides at zero).
- *
- * Motion (V3-05 › Motion, recipes from V3-01): it arrives on soft when the editor opens (MO-ISL-1); ⌘\ hides it on
- * the 120 ms fade and brings it back on glide (MO-ISL-2, 3, CSS in editor.css); the ring crossfades in and winds
- * (MO-ISL-4) and stops at the end of its turn, never mid-turn; the app status chip FLIP-morphs to its new width on
- * snap with its label crossfading (MO-ISL-5); History's count rolls (MO-ISL-6); buttons sink on press (MO-ISL-8).
+ * The top-left bar: the mark (the inspa menu; its ring winds in the spark colours while any run works), Home, the
+ * project (its menu), and the design you are on (your branch's name, or "Original app"), which opens its details. The
+ * app's status shows only when it isn't simply running, and a draft says Draft.
  */
 import { liquid } from "@inspa/kit/motion";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
-import { Branch, Chevron, Clock, External } from "./icons.js";
-import { projectIslandModel, statusKind } from "./islands.js";
+import { Chevron, External, HomeGrid } from "./icons.js";
+import { statusKind } from "./islands.js";
 import { Mark } from "./Mark.js";
 import { isLive, type RunsStore } from "./runs/store.js";
 import { appStatus } from "./session.js";
-import { entriesOf, turnsLabel } from "./history/turns.js";
 import { usePresence } from "./sheets/Sheet.js";
 import { useSession, useView, useViewApi } from "./stores.js";
 import type { Popover } from "./view.js";
@@ -71,18 +63,13 @@ function useWinding(working: boolean, ring: React.RefObject<HTMLElement | null>)
 export function ProjectIsland({ runs }: { runs?: RunsStore }) {
   const project = useSession((s) => s.project);
   const client = useSession((s) => s.client?.name ?? null);
-  const cur = useSession((s) => s.cur);
-  const steps = useSession((s) => s.steps);
-  const you = useSession((s) => s.you?.name ?? null);
-  // V3-10 The way in: the button counts turns (a run's steps are one turn), as History's header does; undone ones don't count.
-  const turns = useMemo(() => entriesOf(steps, cur, you).filter((e) => !e.undone).length, [steps, cur, you]);
   const working = useWorking(runs);
   const ring = useRef<HTMLSpanElement>(null);
   const winding = useWinding(working, ring);
   const hidden = useView((s) => s.chromeHidden);
   const draft = useView((s) => s.depth === "draft");
-  const shipCode = useView((s) => s.shipCode);
-  const model = projectIslandModel({ file: draft ? "draft" : "repo", shipCode, history: turns });
+  const running = useSession((s) => s.app.state === "running");
+  const view = useViewApi();
   const menu = usePopoverButton("menu");
   const name = usePopoverButton("project-menu");
   return (
@@ -114,6 +101,17 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
       </button>
       <button
         type="button"
+        className="ed-tb ed-press ed-home"
+        {...tip("Home", "⌘⇧H")}
+        data-testid="editor-home"
+        onClick={() => view.getState().openSheet("home")}
+      >
+        <HomeGrid />
+        Home
+      </button>
+      <span className="ed-div" aria-hidden="true" />
+      <button
+        type="button"
         className="ed-tb ed-press ed-name"
         aria-haspopup="menu"
         {...tip(client ? `${client} · ${project ?? "This project"}` : (project ?? "This project"))}
@@ -130,18 +128,21 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
             </span>
           </>
         ) : null}
-        <b>{project ?? "This project"}</b>
-        <Chevron />
+        <span className="ed-pname">{project ?? "This project"}</span>
       </button>
-      {model.appStatus ? <AppStatus /> : null}
-      {model.draftChip ? (
+      {draft ? (
         <span className="ed-draft-chip" data-testid="editor-draft-chip">
           Draft
         </span>
-      ) : null}
-      <span className="ed-div" aria-hidden="true" />
-      {model.branch ? <SessionChip /> : null}
-      <HistoryButton count={model.history.count} showCount={model.history.showCount} />
+      ) : (
+        <>
+          <span className="ed-quiet" aria-hidden="true">
+            /
+          </span>
+          <DesignCrumb />
+          {running ? null : <AppStatus />}
+        </>
+      )}
     </div>
   );
 }
@@ -198,32 +199,24 @@ function AppStatus() {
   );
 }
 
-function SessionChip() {
+/** The design you are on: your branch's name, "Original app" with none. A conflict with the original turns it amber. */
+function DesignCrumb() {
   const session = useSession((s) => s.session);
   const branch = useSession((s) => s.branch.name);
-  const behind = useSession((s) => s.branch.behind);
   const conflict = useSession((s) => s.branch.conflict);
-  const pop = usePopoverButton("session");
-  // V3-05 › 11: the chip reads the git branch ("invoices-polish"); the session's name only until the daemon says.
-  const name = branch || session || "No branch";
+  const name = session || branch || "Original app";
   return (
     <button
       type="button"
       className="ed-tb ed-press ed-session"
       aria-haspopup="dialog"
-      aria-label={`Branch ${name}${behind ? `, ${behind} behind main` : ""}${conflict ? ", conflicts with main" : ""}`}
-      {...tip(conflict ? "This branch conflicts with main" : `Branch ${name}`)}
+      {...tip(conflict ? "This design conflicts with the original app" : "The design you're on")}
       data-conflict={conflict ? "" : undefined}
       data-testid="editor-session"
-      {...pop}
+      {...usePopoverButton("session")}
     >
-      <Branch />
-      <span className="ed-mono">{name}</span>
-      {behind > 0 && (
-        <span className="ed-behind" data-testid="editor-session-behind">
-          {behind} behind
-        </span>
-      )}
+      <b>{name}</b>
+      <Chevron />
     </button>
   );
 }
@@ -256,38 +249,6 @@ export function RollingCount({ value, testId, className = "", arrived = false }:
         {value}
       </span>
     </span>
-  );
-}
-
-/**
- * History (SH-12, V3-05): the clock, and the count in mono once there is one (zero shows the clock only, never "0").
- * A blue dot stays until History is opened after a new step (C11). It opens History on the latest change.
- */
-function HistoryButton({ count, showCount }: { count: number; showCount: boolean }) {
-  const seenAt = useView((s) => s.historySeenAt);
-  const open = useView((s) => s.sheet === "history");
-  const fresh = useSession((s) => s.steps.some((x) => x.at !== undefined && x.at > seenAt));
-  const view = useViewApi();
-  const dot = fresh && !open;
-  // The count as the island first showed it: a later first count rolls in (MO-ISL-6) rather than blinking on.
-  const first = useRef(count);
-  return (
-    <button
-      type="button"
-      className="ed-tb ed-press ed-steps"
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      // V3-10 Anatomy › The way in: "History, 12 turns ⇧H" in the aria and the tooltip.
-      aria-label={`History, ${turnsLabel(count)}${dot ? ", a new step landed" : ""}`}
-      aria-keyshortcuts="Shift+H"
-      {...tip(count > 0 ? `History, ${turnsLabel(count)}` : "History", "⇧H")}
-      data-testid="editor-steps"
-      data-new={dot ? "" : undefined}
-      onClick={() => view.getState().toggleHistory()}
-    >
-      <Clock />
-      {showCount ? <RollingCount value={count} testId="editor-steps-count" className="ed-mono ed-count" arrived={first.current !== count} /> : null}
-    </button>
   );
 }
 

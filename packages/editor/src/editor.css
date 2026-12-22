@@ -42,7 +42,7 @@
  * V3-05 › Motion. MO-ISL-1: when the editor opens the left island, then the right one 40 ms later, rise 8 px and fade
  * in on soft (opacity only, 120 ms, under reduced motion). MO-ISL-2: ⌘\ sends every island toward its nearest edge (12
  * px) on one 120 ms exit fade, all at once. MO-ISL-3: ⌘\ again brings them back on glide, 24 ms apart (top-left,
- * top-right, side, composer); a second ⌘\ mid-way retargets from where each one is (CSS transitions). Reduced motion:
+ * top-right, side); a second ⌘\ mid-way retargets from where each one is (CSS transitions). Reduced motion:
  * opacity only, 120 ms.
  */
 @keyframes v3-isl-in { from { opacity: 0; transform: translateY(-8px); } }
@@ -51,28 +51,25 @@
 .ed-isl--top.e-tr { animation-delay: var(--stagger); }
 .ed .ed-isl--top { --e-from: translateY(-12px); }
 .ed .ed-rail[data-hidden] { transform: translateX(-12px); }
-.ed .ed-compwrap[data-hidden] { opacity: 0; transform: translateY(12px); visibility: hidden; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   .ed .ed-isl--top,
-  .ed .ed-rail,
-  .ed .ed-compwrap {
+  .ed .ed-rail {
     transition: transform var(--dur-glide) var(--spring-glide), opacity var(--dur-glide) var(--spring-glide), visibility 0s;
   }
   .ed .ed-isl--top.e-tr { transition-delay: 24ms; }
   .ed .ed-rail { transition-delay: 48ms; }
-  .ed .ed-compwrap { transition-delay: 72ms; }
-  .ed :is(.ed-isl--top, .ed-rail, .ed-compwrap)[data-hidden] {
+  .ed :is(.ed-isl--top, .ed-rail)[data-hidden] {
     transition: transform var(--dur-fade) var(--ease-exit), opacity var(--dur-fade) var(--ease-exit), visibility 0s var(--dur-fade);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .ed-isl--top { animation: v3-isl-fade-in var(--dur-fade) linear backwards; }
-  .ed :is(.ed-isl--top, .ed-rail, .ed-compwrap),
-  .ed :is(.ed-isl--top, .ed-rail, .ed-compwrap)[data-hidden] {
+  .ed :is(.ed-isl--top, .ed-rail),
+  .ed :is(.ed-isl--top, .ed-rail)[data-hidden] {
     transform: none;
     transition: opacity var(--dur-fade) linear, visibility 0s;
   }
-  .ed :is(.ed-isl--top, .ed-rail, .ed-compwrap)[data-hidden] { transition: opacity var(--dur-fade) linear, visibility 0s var(--dur-fade); }
+  .ed :is(.ed-isl--top, .ed-rail)[data-hidden] { transition: opacity var(--dur-fade) linear, visibility 0s var(--dur-fade); }
 }
 
 /* V3-05 state 12: the ⌘\ hint, an ink pill above the composer's place; it arrives on soft and leaves after 2 s. */
@@ -331,6 +328,12 @@
 .ed-seg > button[aria-checked="true"] { background: var(--paper); color: var(--ink); font-weight: var(--fw-semibold); box-shadow: var(--sh-1); }
 
 /* SH-16, V3-05: Share is a fill button. */
+.ed-isl .ed-tb { font-weight: var(--fw-medium); border-radius: 9px; }
+.ed-isl .ed-tb:is(.ed-home, .ed-agents, .ed-project) { color: var(--ink-2); }
+.ed-agents { width: 32px; padding: 0; justify-content: center; }
+.ed-agents svg { width: 16px; height: 16px; }
+.ed-session b { overflow: hidden; max-width: 220px; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
+.ed-session[data-conflict] { color: var(--warn-text); }
 .ed-fillbtn { background: var(--fill); padding: 0 12px; font-weight: var(--fw-medium); }
 
 /* SH-17, V3-05: Send to dev, ink, the one primary in the window, with its count in mono; with nothing to send it is
@@ -782,17 +785,15 @@
 .ed-kbd { margin-left: auto; font: 11px var(--mono); color: var(--muted); }
 .ed-sep { height: 1px; background: var(--line); margin: 4px 6px; flex: none; }
 
-/* The minimap (SH-5, V3-05 › Minimap): a 220 × 140 card under the share island (8 px gap, right edges aligned), radius
-   14, the map scaled to the whole content box; it never scrolls. liquid moves it (a morph out of the zoom menu's row,
-   an enter, the exit fade), so the kit's island transition is off for it. */
+/* The minimap: bottom right, beside the right panel when it is open. liquid moves it, so it has no transition of its own. */
 .ed-mapcard { display: contents; }
 .ed .ed-minimap {
   position: absolute;
   right: 12px;
-  top: calc(12px + 44px + 8px);
+  bottom: 12px;
   box-sizing: border-box;
-  width: 220px;
-  height: 140px;
+  width: 164px;
+  height: 110px;
   padding: 8px;
   display: flex;
   flex-direction: column;
@@ -800,7 +801,7 @@
   border-radius: var(--r-isl, 14px);
   background: var(--float);
   box-shadow: var(--sh-isl, var(--sh-3));
-  transform-origin: 100% 0;
+  transform-origin: 100% 100%;
   transition: none;
 }
 .ed:has(.ed-insp:not([data-hidden])) .ed-minimap {
@@ -889,7 +890,7 @@
    only a transform moves. */
 .ed-pages-bar { transition: translate var(--dur-3) var(--ease-out); }
 /* Stepped down under a top-centre banner (below), the bar also steps under the first-run hint (60 px from the top). */
-.ed:has(.ed-interact-banner, .ed-section-note, .ed-build-banner, .ed-chrome-notice) .ed-canvas:has(> .ed-first-hint) > .ed-pages-bar { translate: 0 36px; }
+.ed:has(.ed-section-note, .ed-build-banner, .ed-chrome-notice) .ed-canvas:has(> .ed-first-hint) > .ed-pages-bar { translate: 0 36px; }
 @media (prefers-reduced-motion: reduce) { .ed-pages-bar { transition: none; } }
 
 /* First open (V3-02 MO-CV-5; EmptyCanvas.tsx useCanvasArrival): each frame waits, hidden, for its first paint, then
@@ -1143,7 +1144,7 @@
 .ed-record { position: absolute; top: 52px; left: 50%; translate: -50% 0; z-index: 30; display: flex; align-items: center; gap: 8px; }
 .ed-record .ed-flows-name { margin: 0; min-width: 180px; }
 /* The pages bar steps down under a top-centre quiet banner (12 px from the top) rather than meet it... */
-.ed:has(.ed-interact-banner, .ed-section-note, .ed-build-banner, .ed-chrome-notice) .ed-pages-bar { top: 72px; }
+.ed:has(.ed-section-note, .ed-build-banner, .ed-chrome-notice) .ed-pages-bar { top: 72px; }
 /* ...and further under the Record a flow bar. */
 .ed-canvas:has(> .ed-record) > .ed-pages-bar { top: 100px; }
 .ed-record-dot { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--danger); }

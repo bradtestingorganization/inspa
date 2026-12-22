@@ -30,6 +30,17 @@ export function Branch() {
   );
 }
 
+export function HomeGrid() {
+  return (
+    <svg {...base} className="ed-ic">
+      <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+      <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+      <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+      <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+    </svg>
+  );
+}
+
 export function Clock() {
   return (
     <svg {...base} className="ed-ic">

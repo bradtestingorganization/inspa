@@ -18,7 +18,7 @@ describe("Esc while viewing a History step (SF-6)", () => {
   });
 
   it("leaves Esc to whatever is above the banner: a sheet, popover, tool sheet or menu closes first", () => {
-    expect(escEndsViewing("Escape", { ...viewing, sheet: "history" }, null)).toBe(false);
+    expect(escEndsViewing("Escape", { ...viewing, sheet: "settings" }, null)).toBe(false);
     expect(escEndsViewing("Escape", { ...viewing, popover: "share" }, null)).toBe(false);
     expect(escEndsViewing("Escape", { ...viewing, surfaceOpen: true }, null)).toBe(false);
   });

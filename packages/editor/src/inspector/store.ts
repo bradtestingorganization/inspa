@@ -1,6 +1,6 @@
 /**
  * The inspector store (master doc › E09 Inspector, IN-1, IN-3, IN-12): per person and per window, never synced. It
- * holds the pin that keeps the inspector open with nothing selected, the open tab (Design or Code), the inspector's
+ * holds whether the person hid it, the open tab (Design, Comments or Code), the inspector's
  * width (296 px, 280 to 420 by dragging its edge) and the scope chip's choice for the frame it was made on. What is
  * selected is not here: that is the overlay store's elements and the view's frame (overlay/selection.ts), and the
  * inspector reads both.
@@ -16,7 +16,7 @@ import type { SectionId } from "./designModel.js";
 import type { FieldValue } from "./fieldModel.js";
 import type { Scope } from "./scope.js";
 
-export type InspectorTab = "design" | "code";
+export type InspectorTab = "design" | "comments" | "code";
 
 /** IN-1: 296 px, 280 to 420 by dragging. */
 export const INSPECTOR_WIDTH = 296;
@@ -26,7 +26,8 @@ export const INSPECTOR_MAX = 420;
 export const clampWidth = (w: number) => Math.round(Math.min(INSPECTOR_MAX, Math.max(INSPECTOR_MIN, w)));
 
 export interface InspectorData {
-  pinned: boolean;
+  /** Hide panel: away until another tool or selection. */
+  hidden: boolean;
   tab: InspectorTab;
   width: number;
   /** IN-3: the scope chosen in the chip's menu, and the frame it was chosen on. On another frame the default applies. */
@@ -43,7 +44,7 @@ export interface InspectorData {
 }
 
 export interface InspectorState extends InspectorData {
-  setPinned: (on: boolean) => void;
+  setHidden: (on: boolean) => void;
   setTab: (tab: InspectorTab) => void;
   setWidth: (w: number) => void;
   /** Records the scope chip's choice for `frameId`. */
@@ -57,7 +58,7 @@ export type InspectorStore = StoreApi<InspectorState>;
 
 export function createInspectorStore(view: ViewStore, init: Partial<InspectorData> = {}): InspectorStore {
   const store = createStore<InspectorState>((set) => ({
-    pinned: false,
+    hidden: false,
     tab: "design",
     width: INSPECTOR_WIDTH,
     scope: null,
@@ -65,7 +66,7 @@ export function createInspectorStore(view: ViewStore, init: Partial<InspectorDat
     like: null,
     lastSection: null,
     ...init,
-    setPinned: (on) => set((s) => (s.pinned === on ? s : { pinned: on })),
+    setHidden: (on) => set((s) => (s.hidden === on ? s : { hidden: on })),
     setTab: (tab) => set((s) => (s.tab === tab ? s : { tab })),
     setWidth: (w) => set((s) => (s.width === clampWidth(w) ? s : { width: clampWidth(w) })),
     setScope: (frameId, scope) => set({ scope: { frameId, scope } }),

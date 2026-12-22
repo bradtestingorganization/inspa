@@ -161,6 +161,8 @@ try {
     return { zoom: await zoom() };
   });
   await step("select", async () => {
+    await page.keyboard.press("e");
+    await sleep(700); // the page glides clear of the right panel
     await target().click({ timeout: 5000 });
     // One click, and the panel names a line of code; with only the page selected it shows the route instead.
     const source = page.locator('[data-testid="editor-inspector-src"]').filter({ hasText: /:\d+/ }).first();
@@ -180,6 +182,35 @@ try {
     await sleep(1500);
     if (walk.file && !diff.endsWith(walk.file)) throw new Error(`changed ${diff}, not ${walk.file}`);
     return { diff };
+  });
+  const rail = (id) => page.locator(`[data-testid="rail-${id}"]`).click();
+  await step("comments", async () => {
+    await page.keyboard.press("Escape");
+    await page.locator('[data-testid="composer-tool-comment"]').click();
+    await page.locator('[data-testid="comments-tab"]').waitFor({ timeout: 3000 });
+  });
+  for (const [label, id] of [
+    ["pages", "screens"],
+    ["history", "history"],
+    ["library", "library"],
+  ]) {
+    await step(label, async () => {
+      await rail(id);
+      await sleep(700);
+    });
+  }
+  await step("draw", async () => {
+    await rail("chat");
+    await page.keyboard.press("d");
+    await page.locator('[data-testid="composer-draw-strip"]').waitFor({ timeout: 3000 });
+    await sleep(500);
+  });
+  await step("dark", async () => {
+    await page.keyboard.press("e");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await sleep(700);
+    await page.screenshot({ path: join(out, "dark-page.png") });
+    await page.emulateMedia({ colorScheme: "light" });
   });
   await step("send", async () => {
     await page.keyboard.press("Escape");

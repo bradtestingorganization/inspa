@@ -23,16 +23,8 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* OV-14: Interact mode unshields the frames (interact.ts sets data-interact on the canvas); its quiet banner is the
-   kit's .v-banner--quiet, top centre between the islands (screen-space chrome, layer 6). */
+/* The page in use takes the pointer (interact.ts sets data-interact on the canvas). */
 .ed-canvas[data-interact]:not([data-cmd]) .ed-fr .ed-app { pointer-events: auto; }
-.ed-interact-banner {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  translate: -50% 0;
-  z-index: 30;
-}
 /* C07 (#1413): the shared-section note, once per project; the quiet banner's place and entrance (SF-6). */
 .ed-section-note {
   position: absolute;

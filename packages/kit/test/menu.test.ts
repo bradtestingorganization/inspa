@@ -35,7 +35,7 @@ describe("@inspa/kit menu (#418)", () => {
     expect(decl(m, "color")).toBe("var(--ink)");
     // --float is paper in light (the doc's ground) and one step lighter in dark (DS-Dark, #297).
     expect(decl(m, "background")).toBe("var(--float)");
-    expect(light).toMatch(/--float:\s*var\(--paper\);/);
+    expect(light).toMatch(/--float:\s*#ffffff;/);
   });
 
   it("group header: 11 px semibold muted; in a menu 6 8 2 px", () => {

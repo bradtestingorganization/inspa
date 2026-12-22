@@ -9,20 +9,20 @@ describe("inspector store", () => {
   it("starts unpinned on Design at 296 px with no scope chosen", () => {
     const s = createInspectorStore(createViewStore()).getState();
     expect(s).toMatchObject({
-      pinned: false,
+      hidden: false,
       tab: "design",
       width: INSPECTOR_WIDTH,
       scope: null,
     });
   });
 
-  it("pins, switches tabs and keeps its width between 280 and 420", () => {
+  it("hides, switches tabs and keeps its width between 280 and 420", () => {
     const store = createInspectorStore(createViewStore());
-    store.getState().setPinned(true);
+    store.getState().setHidden(true);
     store.getState().setTab("code");
     store.getState().setWidth(1000);
     expect(store.getState()).toMatchObject({
-      pinned: true,
+      hidden: true,
       tab: "code",
       width: INSPECTOR_MAX,
     });
@@ -33,7 +33,7 @@ describe("inspector store", () => {
   it("the same value changes nothing (no render)", () => {
     const store = createInspectorStore(createViewStore());
     const before = store.getState();
-    store.getState().setPinned(false);
+    store.getState().setHidden(false);
     store.getState().setTab("design");
     store.getState().setWidth(INSPECTOR_WIDTH);
     expect(store.getState()).toBe(before);

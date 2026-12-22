@@ -11,25 +11,20 @@ describe("the comments toggle", () => {
     vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
   });
 
-  it("is on by default, toggles, and is kept across a reload", () => {
-    const v = createViewStore();
-    expect(v.getState().showComments).toBe(true);
-    v.getState().toggleComments();
-    expect(v.getState().showComments).toBe(false);
+  it("is on by default, and hiding them is kept across a reload", () => {
+    createViewStore().getState().setShowComments(false);
     expect(createViewStore().getState().showComments).toBe(false);
-    v.getState().toggleComments();
+    createViewStore().getState().setTool("comment");
     expect(createViewStore().getState().showComments).toBe(true);
   });
 
-  it("turning it off closes the new-comment box; opening a box turns it back on", () => {
+  it("another tool closes the new-comment box", () => {
     const v = createViewStore();
+    v.getState().setTool("comment");
     v.getState().openComment({ src: "frame:f", name: "Home" });
     expect(v.getState().commentTarget?.src).toBe("frame:f");
-    v.getState().toggleComments();
+    v.getState().setTool("edit");
     expect(v.getState().commentTarget).toBeNull();
-    v.getState().openComment({ src: "frame:f", name: "Home" });
-    expect(v.getState().showComments).toBe(true);
-    expect(v.getState().commentTarget).not.toBeNull();
   });
 });
 

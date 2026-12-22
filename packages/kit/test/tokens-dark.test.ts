@@ -46,7 +46,14 @@ function props(body: string): Map<string, string> {
   for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1], norm(m[2]));
   return out;
 }
-const norm = (v: string) => v.trim().replace(/\s*,\s*/g, ", ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")").replace(/\s+/g, " ").toLowerCase();
+const norm = (v: string) =>
+  v
+    .trim()
+    .replace(/\s*,\s*/g, ", ")
+    .replace(/\(\s+/g, "(")
+    .replace(/\s+\)/g, ")")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
 const decl = (body: string, prop: string) => body.match(new RegExp(`(?:^|[;{\\s])${prop}\\s*:\\s*([^;]+);`))?.[1]?.trim();
 
 const top = rules(css);
@@ -59,7 +66,7 @@ const ALIASES = ["--focus-ring", "--focus-ring-inset"];
 // The master doc's project/editor.css `.e-dark` (Canvas screens › E00 Editor overhaul), as published 28 Nov. Its
 // dot-grid background-image is left out on purpose (see tokens-dark.css).
 const DOC_E_DARK =
-  "--paper:#211f1c;--raised:#292724;--canvas:#141311;--line:#36342f;--line-strong:#4a4740;--fill:#2d2b27;--fill-hover:#35332f;--fill-on:#403d37;--ink:#f2f0ea;--ink-2:#cdc9be;--muted:#a29d90;--on-ink:#1c1b18;--sel:#5b7dff;--sel-soft:rgba(91,125,255,0.18);--sel-text:#93a8ff;--spark-1:#a78bfa;--spark-2:#22d3ee;--spark-3:#f472b6;--live:#34d399;--note:#fb923c;--warn:#e8a93f;--warn-soft:rgba(232,169,63,0.14);--ok:#5fcf8f;--ok-soft:rgba(95,207,143,0.14);--sh-1:0 0 0 1px rgba(0,0,0,0.35);--sh-2:0 0 0 1px #36342f,0 8px 24px rgba(0,0,0,0.45);--sh-3:0 0 0 1px #36342f,0 24px 64px rgba(0,0,0,0.6);";
+  "--paper:#211f1c;--raised:#292724;--canvas:#141311;--line:#36342f;--line-strong:#4a4740;--fill:#393631;--fill-hover:#423f39;--fill-on:#524e47;--ink:#f2f0ea;--ink-2:#cdc9be;--muted:#b0ab9e;--on-ink:#1c1b18;--sel:#5b7dff;--sel-soft:rgba(91,125,255,0.18);--sel-text:#9db0ff;--spark-1:#a78bfa;--spark-2:#22d3ee;--spark-3:#f472b6;--live:#34d399;--note:#fb923c;--warn:#e8a93f;--warn-soft:rgba(232,169,63,0.14);--ok:#5fcf8f;--ok-soft:rgba(95,207,143,0.14);--sh-1:0 0 0 1px rgba(0,0,0,0.35);--sh-2:0 0 0 1px #36342f,0 8px 24px rgba(0,0,0,0.45);--sh-3:0 0 0 1px #36342f,0 24px 64px rgba(0,0,0,0.6);";
 
 describe("@inspa/kit dark editor, .e-dark (#313)", () => {
   it("is a public export of the kit, shipped with it", () => {

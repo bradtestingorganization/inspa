@@ -42,11 +42,6 @@ export function inspected(
   return frame ? { kind: "frame", frame } : { kind: "none" };
 }
 
-/** IN-1: it opens from the selection; a pin keeps it open with nothing selected. */
-export function isOpen(what: Inspected, pinned: boolean): boolean {
-  return pinned || what.kind !== "none";
-}
-
 /** The frame an edit of this selection lands in (the scope chip's size and theme are that frame's). */
 export function frameOf(what: Inspected): Frame | null {
   return what.kind === "none" ? null : what.frame;

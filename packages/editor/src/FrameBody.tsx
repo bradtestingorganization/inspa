@@ -20,11 +20,10 @@ import type { Frame } from "./doc.js";
 import { CROSSFADE_MS, showSkeleton, showSnapshotSkeleton, SKELETON_MS, tierChange, type Detail, type TierChange } from "./lod.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { matchRoute, needsExample } from "./flow/routes.js";
-import { EditorContext, useCommands, useView } from "./stores.js";
+import { EditorContext, useCommands, useView, useViewApi } from "./stores.js";
 import { FrameStatus, useFrameStatusClass, useShowsSnapshot } from "./frames/FrameStatus.js";
 import { COMING_SOON } from "./frames/commands.js";
 import { useFrameCommands } from "./frames/facts.js";
-import { OverlayContext } from "./overlay/selection.js";
 import { useFrameHolding, useFrameRipples, useFrameSkeletons } from "./runs/editingFrames.js";
 
 interface LodContextValue {
@@ -362,16 +361,15 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
     return () => window.removeEventListener("message", on);
   }, [f.id, f.recipe]);
   const skeleton = !shown && showSkeleton(late ? SKELETON_MS : 0, false, snapshot);
-  // Re-record: select this frame and turn Interact on, so the designer opens the state again in it; the host's next
+  // Re-record: select this frame and open it, so the designer opens the state again in it; the host's next
   // ⌘⇧S on this frame then replaces the pin's recipe (FR-10), never adding a pin.
   const rerecord = useFrameCommands().rerecordState;
-  const overlay = useContext(OverlayContext);
-  const select = useView((s) => s.select);
+  const view = useViewApi();
   const startRerecord = () => {
     if (!rerecord) return;
     setLost(false);
-    select(f.id);
-    overlay?.getState().setInteract(true);
+    view.getState().setTool("move");
+    view.getState().focusFrame(f.id);
     rerecord(f.id);
   };
   return (

@@ -65,14 +65,12 @@ export function ScreensPanel({
   simple,
   width,
   camera,
-  onClose,
   panels,
 }: {
   title: string;
   simple: boolean;
   width: number;
   camera: PanelCamera;
-  onClose: () => void;
   /** Where the filter is kept, so it outlives the panel: Drafts also shows the rejected options on the canvas (RN-8). */
   panels?: PanelStore;
 }) {
@@ -249,11 +247,11 @@ export function ScreensPanel({
     },
     { id: "drafts", label: groupLabel("drafts", draftRows.length, simple), rows: draftRows },
   ];
-  const what = simple ? "page" : "screen";
+  const what = "page";
 
   return (
     <>
-      <PanelHeader title={title} count={loaded ? frames.length : undefined} onClose={onClose} />
+      <PanelHeader title={title} count={loaded ? frames.length : undefined} />
       <label className="v-search">
         <SearchGlyph />
         <input

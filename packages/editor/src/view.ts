@@ -16,7 +16,7 @@ import type { Depth } from "./session.js";
 export type Popover = "menu" | "project-menu" | "project" | "status" | "session" | "zoom" | "more";
 
 /** A sheet (master doc › E12 SF-1): one at a time, over the canvas. */
-export type SheetId = "shortcuts" | "settings" | "home" | "handoff" | "system" | "sessions" | "route" | "preview" | "history";
+export type SheetId = "shortcuts" | "settings" | "home" | "handoff" | "system" | "sessions" | "route" | "preview";
 
 /** The Settings sheet's sections (C10); a host adds its own by id (EditorProps.settingsSections). */
 const CONNECTORS_KEY = "inspa:show-connectors";
@@ -36,7 +36,7 @@ function writeConnectors(on: boolean): void {
 }
 
 const COMMENTS_KEY = "inspa:show-comments";
-/** Comments are shown unless the person turned them off (C); kept across reloads. */
+/** Comments are shown unless the person turned them off; kept across reloads. */
 function readComments(): boolean {
   try {
     return globalThis.localStorage?.getItem(COMMENTS_KEY) !== "0";
@@ -51,6 +51,12 @@ function writeComments(on: boolean): void {
     /* private mode: it just isn't kept */
   }
 }
+
+/** The bottom bar's tools. Draw is `draw !== null`, so the tool in hand is `toolOf(view)`. */
+export type Tool = "move" | "edit" | "comment";
+
+/** The one tool in hand: Move picks and moves pages, Edit picks what is on them, Comment pins a note, Draw sketches. */
+export const toolOf = (s: Pick<ViewState, "tool" | "draw">): Tool | "draw" => (s.draw !== null ? "draw" : s.tool);
 
 /** What a new comment is about: a live element (`src` + `nth`), a frame (`frame:<id>`) or a drawn layer (`layer:<id>`). */
 export interface CommentTarget {
@@ -76,6 +82,8 @@ export interface DrawnRef {
 export type SettingsSection = "general" | "appearance" | "agents" | "connections" | "shortcuts" | (string & {});
 
 export interface ViewData {
+  /** The bottom bar's tool under Draw (`toolOf` says which one is in hand). */
+  tool: Tool;
   popover: Popover | null;
   /** The open sheet, or null. Opening one closes any popover. */
   sheet: SheetId | null;
@@ -118,6 +126,8 @@ export interface ViewData {
   hiddenConnectors: readonly string[];
   /** The picked flow (E05 FR-14): other frames dim to 30%, its steps get ink numbers, the Screens list narrows to it. */
   flow: string | null;
+  /** History is the open part of the left panel. */
+  historyOpen: boolean;
   /** History and changes (C11): the step whose entry it opens on, or null for the latest. */
   historyAt: number | null;
   /** When History was last seen (ms): a step made after it puts the blue dot on the History button (SH-12). */
@@ -153,10 +163,11 @@ export interface ViewState extends ViewData {
   selectedNotes: readonly string[];
   /** Selects image notes; `keepFrames` leaves the frame selection as it is (the marquee adds both). */
   setSelectedNotes: (ids: readonly string[], keepFrames?: boolean) => void;
-  /** C: comment pins and threads are drawn on the canvas. A plain visibility toggle; on by default, kept across reloads. */
+  /** Comment pins and threads are drawn on the canvas: on by default, kept across reloads. */
   showComments: boolean;
-  toggleComments: () => void;
   setShowComments: (on: boolean) => void;
+  /** Takes a tool in hand, leaving Draw. Comment shows the comments; another tool drops the comment being written. */
+  setTool: (tool: Tool) => void;
   /** The object a new comment is being written on (the inline box), or null. Opening one turns the comments on. */
   commentTarget: CommentTarget | null;
   openComment: (t: CommentTarget | null) => void;
@@ -205,6 +216,7 @@ export interface ViewState extends ViewData {
   /** Opens History and changes (C11) on the entry of step `at` (the latest when left out), and marks it seen. */
   openHistory: (at?: number | null) => void;
   /** ⇧H: opens History on the latest entry, or closes it when it is open. */
+  closeHistory: () => void;
   toggleHistory: () => void;
   /** Previews the app at step `v` in place without closing History in the right slot, or returns to now with null. */
   viewStep: (v: { n: number; at: string; turnsAgo?: number; frames?: readonly string[]; restorable?: boolean } | null) => void;
@@ -238,12 +250,17 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     selected: null,
     focusedFrame: null,
     selectedNotes: [],
-    showComments: readComments(),
-    toggleComments: () =>
+    tool: "move",
+    setTool: (tool) =>
       set((s) => {
-        writeComments(!s.showComments);
-        return { showComments: !s.showComments, commentTarget: null };
+        if (tool === "comment" && !s.showComments) writeComments(true);
+        return {
+          ...(s.draw !== null ? leaveDraw(s) : {}),
+          tool,
+          ...(tool === "comment" ? { showComments: true } : { commentTarget: null }),
+        };
       }),
+    showComments: readComments(),
     setShowComments: (on) =>
       set((s) => {
         if (s.showComments === on) return s;
@@ -289,6 +306,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     selectedConnector: null,
     hiddenConnectors: [],
     flow: null,
+    historyOpen: false,
     historyAt: null,
     historySeenAt: Date.now(),
     historyHover: [],
@@ -328,9 +346,10 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
     toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
     setDepth: (d) => set((s) => (s.depth === d ? s : { depth: d })),
-    openHistory: (at) => set({ sheet: "history", popover: null, historyAt: at ?? null, historySeenAt: Date.now() }),
+    openHistory: (at) => set({ historyOpen: true, popover: null, historyAt: at ?? null, historySeenAt: Date.now() }),
+    closeHistory: () => set((s) => (s.historyOpen ? { historyOpen: false } : s)),
     toggleHistory: () =>
-      set((s) => (s.sheet === "history" ? { sheet: null } : { sheet: "history", popover: null, historyAt: null, historySeenAt: Date.now() })),
+      set((s) => (s.historyOpen ? { historyOpen: false } : { historyOpen: true, popover: null, historyAt: null, historySeenAt: Date.now() })),
     openSheet: (id, section, focus) =>
       set((s) => (id ? { sheet: id, popover: null, settingsSection: section ?? s.settingsSection, settingsFocus: focus ?? null } : { sheet: null })),
     clearSettingsFocus: () => set((s) => (s.settingsFocus === null ? s : { settingsFocus: null })),

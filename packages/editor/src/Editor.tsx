@@ -16,7 +16,6 @@ import "@inspa/kit/islands.css";
 import "@inspa/kit/surfaces.css";
 import "./editor.css";
 import { Canvas } from "./Canvas.js";
-import { Composer } from "./composer/Composer.js";
 import { createDocStore, type DocStore } from "./doc.js";
 import { Inspector } from "./inspector/Inspector.js";
 import { InspectorProvider } from "./inspector/InspectorProvider.js";
@@ -25,6 +24,7 @@ import { useEditorKeys } from "./keys.js";
 import { useFirstRun, useShellCommands } from "./shellCommands.js";
 import { useWindowSize } from "./windowSize.js";
 import { Rail } from "./panels/Rail.js";
+import { ToolBar } from "./ToolBar.js";
 import { Regions } from "./regions.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
@@ -32,7 +32,7 @@ import { ChromeHint, ProjectIsland } from "./ProjectIsland.js";
 import { Runs, type RunsHost } from "./runs/Runs.js";
 import { PeopleLayer } from "./people/PeopleLayer.js";
 import { restrictCommands, restrictOverlay } from "./people/enforce.js";
-import { can, roleOf } from "./people/roles.js";
+import { roleOf } from "./people/roles.js";
 import { useStore } from "zustand";
 import { RunsCanvas } from "./runs/RunsCanvas.js";
 import { FrameDeleteKey } from "./frames/FrameDeleteKey.js";
@@ -143,10 +143,10 @@ export function Editor({
               <div className="ed-chrome" data-testid="editor-chrome-default" data-hidden={chromeHidden ? "" : undefined} style={{ display: "contents" }}>
                 <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
                 <PeopleIsland />
-                <Rail />
+                <Rail {...(runs ? { runs } : {})} {...(snapshots ? { snapshots } : {})} />
+                <ToolBar />
                 <FrameDeleteKey />
                 <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} {...(runs ? { runs } : {})} />
-                {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
               </div>
               <Popovers />
               <Sheets settingsSections={settingsSections} />

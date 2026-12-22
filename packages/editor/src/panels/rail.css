@@ -5,25 +5,24 @@
  * Prefix ed-.
  */
 
-/* PN-1: 12 px from the left and 64 px from the top, under the project island. Closed, it is as tall as its buttons;
-   open, it reaches down to 12 px from the bottom and the panel's list scrolls inside it. */
+/* 12 px from the left and 64 px from the top, under the project bar, down to 12 px from the bottom, open or closed. */
 .ed-rail {
   position: absolute;
   left: 12px;
   top: 64px;
+  bottom: 12px;
   z-index: 2;
-  max-height: calc(100% - 76px);
 }
-.ed-rail[data-open] { bottom: 12px; }
 
 /*
  * V3-06: the rail and its panel are ONE island (editor-side): left 12, top 64, bottom 12, radius 14, on the float
- * ground. Closed it is the 44 px rail; open, the rail, a 1 px hairline and the panel (248 by default), so 293. The
+ * ground. Closed it is the 44 px rail; open, the rail, a 1 px hairline and the panel. The
  * panel is laid out at its full width and revealed by the island's clip-path (Rail.tsx useSideMorph, MO-LS-1, 2);
  * nothing here animates width.
  */
 .ed-side { border-radius: 14px; background: var(--float); }
-.ed-side .v-railcol { position: relative; width: 44px; padding: 6px; }
+.ed-side .v-railcol { position: relative; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; width: 44px; height: 100%; padding: 6px; }
+.ed-side .ed-rail-end { margin-top: auto; }
 .ed-side .v-railcol > .v-ib { position: relative; z-index: 1; }
 /* The open panel's fill rides on one marker (data-glide=rail-active) that glides between the buttons (MO-LS-3). */
 .ed-rail-hl {
@@ -184,16 +183,36 @@
 }
 .ed-sec-row[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 
-/* V3-06 › Rail: counts are 14 px ink badges top-right. Lifted 3 px up and out over the rail's padding so the badge sits
-   on the button's corner and leaves its glyph clear (#1225: the Checks count hid the check icon). */
-.ed-side .v-railcol > .v-ib > .v-count {
-  top: -3px;
-  right: -3px;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: 7px;
-  font-size: 9px;
-  line-height: 14px;
-  box-shadow: 0 0 0 2px var(--float);
+.ed-side .v-ph { height: 44px; padding: 0 6px 0 14px; }
+.ed-side .v-ph b { font-size: 13px; }
+
+/* Chat: what the next message is about, then the composer at the bottom. */
+.ed-chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 14px 14px;
+  color: var(--ink-2);
+  font: var(--fw-regular) 13px / 19px var(--sans);
 }
+.ed-chat b { color: var(--ink); font-weight: var(--fw-semibold); }
+.ed-chat p { margin: 0; }
+.ed-chat-try { display: flex; flex-direction: column; gap: 6px; }
+.ed-rail .ed-chat-s {
+  display: block;
+  min-height: 34px;
+  margin: 0;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--ink);
+  font: var(--fw-medium) 13px / 19px var(--sans);
+  text-align: left;
+  cursor: default;
+}
+.ed-rail .ed-chat-s:hover { background: var(--fill-hover); }
+.ed-rail .ed-chat-s:focus-visible { outline: none; box-shadow: var(--focus-ring); }

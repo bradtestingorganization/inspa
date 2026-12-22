@@ -1,8 +1,5 @@
-/** A panel's 40 px header (master doc › E08 Panels, PN-2): the title, then a mono count, then Close (`\`). */
-import { tip } from "../surfaces/tips.js";
-import { CloseGlyph } from "./icons.js";
-
-export function PanelHeader({ title, count, scope, onClose }: { title: string; count?: number; scope?: string; onClose: () => void }) {
+/** A left panel's 44 px header: the title, then a mono count. */
+export function PanelHeader({ title, count, scope }: { title: string; count?: number; scope?: string }) {
   return (
     <header className="v-ph">
       {/* V3-06 › Panel: the title is the panel's heading. */}
@@ -19,9 +16,6 @@ export function PanelHeader({ title, count, scope, onClose }: { title: string; c
           {count}
         </span>
       )}
-      <button type="button" className="v-ib" aria-label={`Close ${title}`} {...tip("Close", "\\")} onClick={onClose} data-testid="editor-panel-close">
-        <CloseGlyph />
-      </button>
     </header>
   );
 }

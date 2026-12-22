@@ -21,6 +21,7 @@ import { linkOverlay } from "../layers/overlayLink.js";
 import { useFrameTree } from "../layers/frameTree.js";
 import { likeThisCount } from "../layers/matchingCount.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
+import { toolOf } from "../view.js";
 import { BoundaryMark } from "./Boundary.js";
 import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary-geometry.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
@@ -42,6 +43,7 @@ import {
   type OverlayStore,
 } from "./selection.js";
 import { LikeRings, type MarqueePreview } from "./LikeRings.js";
+import { commentTargetOf } from "../people/target.js";
 import { Measure } from "./Measure.js";
 import { ElementMarquee } from "./ElementMarquee.js";
 import { canvasSafeArea } from "../canvasCamera.js";
@@ -53,7 +55,7 @@ import { SelectionBar } from "../selectionBar/SelectionBar.js";
 import { registerLockAnnouncer } from "./frame-lock.js";
 import { isLocked, lockChip } from "./locks.js";
 import { useBoundaryKeys } from "./useBoundaryKeys.js";
-import { INTERACT_BANNER, interactMessage, useInteractAttr } from "./interact.js";
+import { interactMessage, useInteractAttr } from "./interact.js";
 import { indexOf, useOverlayKeys, walkTo } from "./useOverlayKeys.js";
 import { useLockKeys, useLocks } from "./useLockKeys.js";
 import { useDirectEdit } from "./useDirectEdit.js";
@@ -191,6 +193,13 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   likeTreeRef.current = likeFrame && likeTree.status === "ready" ? { frameId: likeFrame.id, nodes: likeTree.nodes, truncated: likeTree.truncated } : null;
   const likeAll = useOverlay((s) => s.likeAll);
   const interact = useOverlay((s) => s.interact);
+  // The page in use: Move in hand and one page open. Putting Edit down lets go of what it had picked.
+  const editing = useView((s) => toolOf(s) === "edit");
+  const inUse = useView((s) => s.tool === "move" && s.draw === null && s.focusedFrame !== null);
+  useEffect(() => store.getState().setInteract(inUse), [store, inUse]);
+  useEffect(() => {
+    if (!editing) store.getState().select(null);
+  }, [store, editing]);
   const unsized = useOverlay((s) => s.unsized);
   const reducedMotion = useView((s) => s.reducedMotion);
   // MO-SEL-2 / MO-SEL-4: ring + tab + bar share one lifecycle state (entering -> open -> closing on exit).
@@ -789,11 +798,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         if (m.type === "inspa:ready" || m.type === "inspa:hot-update") {
           for (const fn of paintListeners.current) fn(f.id);
         }
-        // OV-14: V and ⌘-click while the app's frame has the keyboard, forwarded by the in-frame overlay.
+        // A ⌘-click while the app's frame has the keyboard, forwarded by the in-frame overlay.
         const act = interactMessage(m, store.getState().interact);
-        if (act && "interact" in act) store.getState().setInteract(false);
-        else if (act) {
-          const { x, y, add } = act.select;
+        if (act) {
+          const { x, y, add } = act;
           // The app may have changed since the last boxes (that is what Interact is for): hit-test fresh ones.
           void bridge.request({ type: "inspa:get-boxes" }, "inspa:boxes").then((b) => {
             const tree = b ? buildTree(b.boxes as MarkBox[]) : trees.current.get(f.id)?.tree;
@@ -929,6 +937,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     /** The frame the pointer is in, to tell when it comes into one. */
     let inFrame: string | null = null;
     const at = (e: Pick<PointerEvent, "target" | "clientX" | "clientY">, deep: boolean, track = false): ElementRef | null => {
+      // Move picks pages, not what is on them (⌘ still reaches in).
+      if (view.getState().tool === "move" && !deep) return null;
       const t = e.target as Element | null;
       if (!t?.closest?.(".ed-frame") || root.dataset.space !== undefined || root.dataset.panning !== undefined) return null;
       const r = root.getBoundingClientRect();
@@ -1042,12 +1052,17 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         markHandled(e);
         return;
       }
-      const p = e.shiftKey ? null : pressAt(e, hit, e.metaKey || e.ctrlKey);
+      const p = e.shiftKey || view.getState().tool === "move" ? null : pressAt(e, hit, e.metaKey || e.ctrlKey);
       // A press on a frame where no element is: the canvas selects the frame, and no element stays selected.
       if (!hit) store.getState().select(null);
       else markHandled(e);
       if (marqueeArmed.current) pendingSelect.current = { hit, add: e.shiftKey, press: p };
       else press(hit, e.shiftKey, p);
+      if (view.getState().tool === "comment" && view.getState().draw === null) {
+        const frame = framesRef.current.find((f) => f.id === t.closest<HTMLElement>("[data-frame]")?.dataset.frame);
+        if (hit) view.getState().openComment(commentTargetOf({ els: [hit] }));
+        else if (frame) view.getState().openComment(commentTargetOf({ frame: { id: frame.id, name: frame.name } }));
+      }
     };
     root.addEventListener("pointermove", onMove, { passive: true });
     root.addEventListener("pointerleave", onLeave);
@@ -1055,7 +1070,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     // A double-click on the selection: on text it edits the text (OV-9); on a component instance that isn't text it
     // enters it (OV-10; not in Simple, not on a header: that renames).
     const onDouble = (e: MouseEvent) => {
-      if (store.getState().interact) return;
+      if (view.getState().tool !== "edit") return;
       const sel = store.getState().selection;
       const t = e.target as Element | null;
       if (!t?.closest?.(".ed-frame") || sel.length !== 1) return;
@@ -1231,14 +1246,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         onDoneText={doneTextEdit}
       />
       {!interact && <SectionNote store={store} />}
-      {interact && (
-        <div className="v-banner v-banner--quiet ed-interact-banner" role="status" data-testid="editor-interact-banner">
-          {INTERACT_BANNER}
-          <button type="button" onClick={() => store.getState().setInteract(false)} data-testid="editor-interact-exit">
-            Select · V
-          </button>
-        </div>
-      )}
       {notice && (
         <div
           className={`v-banner v-banner--quiet ed-edit-notice${notice.failed ? " ed-edit-notice--failed" : ""}`}

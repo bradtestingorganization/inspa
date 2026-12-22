@@ -289,7 +289,7 @@ const opening = (el: Element | null) => {
 /**
  * The open chrome over `canvas`, in the canvas's own px: the side island's right edge (the rail, plus the panel while
  * it is open or opening), the inspector's left edge when it is open or opening (liquid's data-state, never its box: a
- * closed inspector keeps its box), the composer stack's top, and the lowest top edge of the chrome along the top.
+ * closed inspector keeps its box), the tool bar's top, and the lowest top edge of the chrome along the top.
  */
 export function readChrome(canvas: HTMLElement): Chrome {
   const doc = canvas.ownerDocument;
@@ -313,11 +313,9 @@ export function readChrome(canvas: HTMLElement): Chrome {
   const insp = doc.querySelector<HTMLElement>('[data-testid="editor-inspector"]');
   const inspOpen = !!insp && opening(insp) && insp.offsetWidth > 0;
   const inspLeft = inspOpen ? layoutRect(insp).left - c.left : vw;
-  let composerTop = vh;
-  for (const sel of ['[data-testid="composer"]', '[data-testid="editor-runs"]']) {
-    const el = doc.querySelector<HTMLElement>(sel);
-    if (visible(el)) composerTop = Math.min(composerTop, el.getBoundingClientRect().top - c.top);
-  }
+  let toolsTop = vh;
+  const tools = doc.querySelector<HTMLElement>('[data-testid="editor-tools"]');
+  if (visible(tools)) toolsTop = tools.getBoundingClientRect().top - c.top;
   let top = ISLANDS_BOTTOM;
   for (const el of doc.querySelectorAll<HTMLElement>('.ed-isl, [data-testid="editor-pages-bar"]')) {
     if (!visible(el)) continue;
@@ -325,7 +323,7 @@ export function readChrome(canvas: HTMLElement): Chrome {
     // Only the chrome along the top (the bottom islands are the composer stack's row).
     if (r.top - c.top < vh / 3 && r.left - c.left < vw && r.right > c.left) top = Math.max(top, r.bottom - c.top);
   }
-  return { vw, vh, left: { open: panelOpen, right }, inspector: { open: inspOpen, left: inspLeft }, composerTop, top };
+  return { vw, vh, left: { open: panelOpen, right }, inspector: { open: inspOpen, left: inspLeft }, composerTop: toolsTop, top };
 }
 
 /** The safe area over `canvas` now: camera.ts's safeArea of what readChrome sees. */

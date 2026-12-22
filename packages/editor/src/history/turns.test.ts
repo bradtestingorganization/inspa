@@ -215,12 +215,12 @@ describe("History and changes: the ways in (SH-12)", () => {
     const view = createViewStore({ reducedMotion: true, historySeenAt: 0 });
     view.getState().open("session");
     view.getState().openHistory(3);
-    expect(view.getState()).toMatchObject({ sheet: "history", historyAt: 3, popover: null });
+    expect(view.getState()).toMatchObject({ historyOpen: true, historyAt: 3, popover: null });
     expect(view.getState().historySeenAt).toBeGreaterThan(0);
     view.getState().toggleHistory();
-    expect(view.getState().sheet).toBeNull();
+    expect(view.getState().historyOpen).toBe(false);
     view.getState().toggleHistory();
-    expect(view.getState()).toMatchObject({ sheet: "history", historyAt: null });
+    expect(view.getState()).toMatchObject({ historyOpen: true, historyAt: null });
   });
 });
 
@@ -380,7 +380,7 @@ describe("History: the app as it was at a step (SF-10, the Viewing banner)", () 
     v.getState().setHistoryHover(["f1"]);
     v.getState().viewStep({ n: 3, at: "13:30" });
     expect(v.getState().historyViewing).toEqual({ n: 3, at: "13:30" });
-    expect(v.getState().sheet).toBe("history");
+    expect(v.getState().historyOpen).toBe(true);
     expect(v.getState().historyHover).toEqual([]);
     v.getState().viewStep(null);
     expect(v.getState().historyViewing).toBeNull();

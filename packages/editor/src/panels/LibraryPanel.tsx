@@ -54,11 +54,11 @@ const TABS: readonly { id: Tab; label: string }[] = [
   { id: "assets", label: "Assets" },
 ];
 
-export function LibraryPanel({ title, onClose }: { title: string; onClose: () => void }) {
+export function LibraryPanel({ title }: { title: string }) {
   const [tab, setTab] = useState<Tab>("components");
   return (
     <>
-      <PanelHeader title={title} onClose={onClose} />
+      <PanelHeader title={title} />
       <div className="v-filters" role="group" aria-label="Library">
         {TABS.map((t) => (
           <button key={t.id} type="button" className="v-filter" aria-pressed={tab === t.id} data-testid={`library-tab-${t.id}`} onClick={() => setTab(t.id)}>

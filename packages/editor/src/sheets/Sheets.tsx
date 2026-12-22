@@ -15,7 +15,7 @@ import { usePresence } from "./Sheet.js";
 
 export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsSection[] }) {
   // V3-10: History lives in the right slot (`Inspector`), never as a modal Sheet covering the canvas.
-  const sheet = useView((s) => (s.sheet === "history" ? null : s.sheet));
+  const sheet = useView((s) => s.sheet);
   const view = useViewApi();
   const opener = useRef<HTMLElement | null>(null);
   const { shown, closing } = usePresence(sheet);

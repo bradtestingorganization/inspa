@@ -764,10 +764,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         return;
       }
       if (mod || e.altKey || dragRef.current) return;
-      if (k === "v" && !e.shiftKey && v.draw !== null) {
-        eat();
-        v.leaveDraw();
-      } else if (k === "q" && !e.shiftKey && v.draw !== null) {
+      if (k === "q" && !e.shiftKey && v.draw !== null) {
         eat();
         v.toggleDrawLock();
       } else {

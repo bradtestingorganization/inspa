@@ -219,9 +219,9 @@ describe("@inspa/kit composer (#420)", () => {
     expect(decl(sugg, "padding")).toBe("6px");
     expect(decl(sugg, "border-radius")).toBe("12px");
     expect(decl(sugg, "box-shadow")).toBe("var(--sh-3)");
-    // --float is paper in light (the doc's value) and one step up in dark (#297: menus and popovers float).
+    // --float is white in light and one step up in dark (menus and popovers float).
     expect(decl(sugg, "background")).toBe("var(--float)");
-    expect(value(light, "--float")).toBe(value(light, "--paper"));
+    expect(value(light, "--float")).toBe("#ffffff");
     const li = rule(".v-sugg .v-li");
     expect(decl(li, "height")).toBe("32px");
     expect(decl(li, "margin")).toBe("0");

@@ -12,7 +12,7 @@
  *
  * Several layers picked: the first one is shown (the Draw section edits one layer at a time for now).
  */
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Layer, Scene, SceneOp, ValueRef } from "@inspa/protocol";
 import { useCommands } from "../stores.js";
 import { usePresence } from "../sheets/Sheet.js";
@@ -100,7 +100,7 @@ function fieldValue(ref: ValueRef | undefined, tokens: readonly Token[]): FieldV
 const refOf = (v: FieldValue): ValueRef | null =>
   typeof v === "symbol" ? null : "token" in v ? { token: v.token.name } : "raw" in v ? (v.raw.trim() ? { value: v.raw.trim() } : null) : null;
 
-export function DrawContext({ ids, close }: { ids: readonly string[]; close: ReactNode }) {
+export function DrawContext({ ids }: { ids: readonly string[] }) {
   const scene = useCanvasScene();
   const layer = ids.map((id) => scene.layers[id]).find((l): l is Layer => !!l);
   if (!layer) return null;
@@ -111,7 +111,6 @@ export function DrawContext({ ids, close }: { ids: readonly string[]; close: Rea
           <span className="n" data-testid="editor-inspector-name">
             {layer.name}
           </span>
-          {close}
         </div>
         <span className="src" data-testid="editor-inspector-src">
           {ids.length > 1 ? `${KIND_NAME[layer.kind] ?? "Layer"} · 1 of ${ids.length} picked` : (KIND_NAME[layer.kind] ?? "Layer")}

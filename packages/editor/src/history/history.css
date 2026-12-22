@@ -1,6 +1,5 @@
 /*
- * V3-10 History in the right slot (replaces E12 HistorySheet): 320 px timeline island sharing the right slot
- * with Inspector and RunInspector. Zero custom one-off keyframes.
+ * History, a part of the left panel (panels/Rail.tsx).
  * All transitions/keyframes use compositor properties (`opacity`, `transform`, `scale`, `clip-path`) + V3 tokens.
  */
 .ed-hist-panel {

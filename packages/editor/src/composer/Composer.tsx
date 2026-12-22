@@ -1,8 +1,8 @@
 /**
- * The composer (master doc › E10 Composer; #609, part 1): one input at the bottom of the canvas for commands (/),
+ * The composer (master doc › E10 Composer; #609, part 1): one input at the bottom of the left panel's Chat for commands (/),
  * going to a screen (⌘P) and prompting the agent (⌘K). Built so far: the frame (CM-1), the input with its control
  * row (CM-3), / commands (CM-3b, built-ins plus `registerCommand`), the permission mode (CM-3e), the target chip for
- * the selected elements or frames (CM-4), the tools (CM-2, Select and Interact), ×3 (CM-7), the agent's name (CM-8, plain ink), Send (CM-10), the suggestions (CM-11)
+ * the selected elements or frames (CM-4), ×3 (CM-7), the agent's name (CM-8, plain ink), Send (CM-10), the suggestions (CM-11)
  * and the no-agent state. The +, @ and voice menus, attachments, the agent picker and the element chip are part 2.
  *
  * It holds no project state: it reads the doc and view stores and sends through the host's `prompt` command, one
@@ -22,9 +22,9 @@ import {
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import { useStore } from "zustand";
 import "@inspa/kit/composer.css";
-import { liquid } from "@inspa/kit/motion";
 import { ContextChips, useContextPicker } from "../context/ContextChips.js";
 import "./composer.css";
 import type { Frame } from "../doc.js";
@@ -47,7 +47,6 @@ import { attachmentProblem, createComposerStore, PERMISSION_LABEL, promptAgent, 
 import { activeIndex, suggestions, type Suggestion } from "./suggest.js";
 import { inputKey, useComposerKeys } from "./useComposerKeys.js";
 import { setComposerRect } from "./anchor.js";
-import { placeComposer } from "./placement.js";
 import { flyDrop } from "./flight.js";
 import { chipFor, chipsFor } from "./chip.js";
 import { decideBridge } from "./deciding.js";
@@ -56,10 +55,10 @@ import { toast } from "../surfaces/toasts.js";
 import { onComposerAttach, onComposerFiles, withAttached } from "./attach.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
 import { AgentMenu, MentionChip, MentionMenu, ModeMenu, PlusMenu, type PlusItem } from "./menus.js";
-import { ComposerTools } from "./tools.js";
 import { can } from "../people/roles.js";
 import { peopleApi } from "../people/api.js";
 import { useThreads } from "../people/threads.js";
+import { panelLink } from "../panels/panelLink.js";
 import { useRole, useYou } from "../people/useRole.js";
 import { tip } from "../surfaces/tips.js";
 import { focusCanvas, pulseSelection } from "../regions.js";
@@ -160,7 +159,6 @@ export interface ComposerCommands {
 }
 
 // V3-08: the capsule is 520 (360 under 1280 px) with the tools segment inside it, so the field may be narrow.
-const MIN_INPUT = 160;
 
 function useCommandList(): readonly ComposerCommand[] {
   const ref = useRef<readonly ComposerCommand[]>(commandList());
@@ -238,21 +236,13 @@ const withView = (view: RunView | undefined): { view?: RunView } => (view ? { vi
 /** A prompt's `marks` field, left out when none was drawn. */
 const withMarks = (marks: DrawnMark[]): { marks?: DrawnMark[] } => (marks.length ? { marks } : {});
 
-/** Nothing selected (#1134): the prompt still sends, and the agent finds what to change. */
-export const NO_TARGET_PLACEHOLDER = "Describe a change, the agent finds where";
-
 /** C07 (#1413): the placeholder with a shared section selected. */
 export const SECTION_PLACEHOLDER = "Describe a change to every page";
 
 /** State 1 and 2: the placeholder names what will change. */
-export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean, reviewer = false, chips = false): string {
+export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean, reviewer = false): string {
   if (reviewer) return REVIEWER_PLACEHOLDER;
   if (!canPrompt) return "Go to a screen, or type / for commands";
-  // V3-08 CM-4: the chip names the target, so the placeholder never repeats it (it said "App").
-  // #1134: nothing selected is a prompt too; the agent picks what to change and says so on the run's card.
-  // #1793: a chip in the row (a mark, a mention, a file, a skill) leaves too little room for the long line, which then
-  // clipped mid-word ("the agent finc"): the short one always fits.
-  if (!targets.length) return chips ? "Describe a change" : NO_TARGET_PLACEHOLDER;
   // C07 (#1413): a shared section changes on every page that has it.
   if (targets.length === 1 && targets[0]!.section) return SECTION_PLACEHOLDER;
   return "Describe a change";
@@ -275,15 +265,11 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const [own] = useState(() => storeProp ?? createComposerStore());
   const store = storeProp ?? own;
   const s = useStore(store);
-  // The input box: the capsule's field and, focused, the card. One element, so the swap is a liquid morph.
-  const boxRef = useRef<HTMLDivElement>(null);
   const commands = useCommands() as EditorCommands & ComposerCommands;
   const view = useViewApi();
   const frames = useDoc((d) => d.frames);
   const selection = useView((v) => v.selection);
   const drawn = useView((v) => v.drawSelection);
-  // #1793: the Context chip sits in the row too, so it shortens the placeholder like the others.
-  const [contextCount, setContextCount] = useState(0);
   // SR-3: the focused screen is the prompt's scope; its chip names the route.
   const focused = useView((v) => v.focusedFrame);
   const focusedLanded = useLandedOf(focused, frames);
@@ -308,8 +294,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   );
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [left, setLeft] = useState(0);
-  const [right, setRight] = useState(0);
   const [busy, setBusy] = useState(0);
   const [caret, setCaret] = useState(0);
   // Esc on the @ list closes it for that @word (its start); typing another @ opens it again.
@@ -427,9 +411,11 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   }, [drawing]);
 
   const focus = useCallback(() => {
+    // Another part of the left panel may show: Chat comes first, drawn at once so its input can take focus.
+    flushSync(() => panelLink(view)?.getState().setOpen("chat"));
     store.getState().setOpen(true);
     inputRef.current?.focus();
-  }, [store]);
+  }, [store, view]);
   // History's Follow up and Ask about this change (C11): the words and the element, ready to send.
   useEffect(
     () =>
@@ -438,10 +424,11 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         st.setText(r.text);
         for (const m of r.mentions ?? []) if (!st.mentions.some((x) => x.kind === m.kind && x.id === m.id)) st.addMention(m);
         setComposeTarget(r.target ?? null);
+        panelLink(view)?.getState().setOpen("chat");
         st.setOpen(true);
         requestAnimationFrame(() => inputRef.current?.focus());
       }),
-    [store],
+    [store, view],
   );
   // ⌘K and ⌘P leave a modal sheet (SF-1) alone: focus never goes to the composer under it.
   const isHidden = useCallback(() => view.getState().chromeHidden || view.getState().sheet !== null, [view]);
@@ -457,10 +444,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       }),
     [store, focus],
   );
-  const minimap = useView((s) => s.minimap);
-  usePlacement(wrapRef, setLeft, setRight, minimap);
-  useAnchor(wrapRef, hidden, left, right);
-  useCardMorph(boxRef, s.open);
+  useAnchor(wrapRef, hidden);
 
   const fly = useCallback(
     (f: Frame) => {
@@ -950,7 +934,14 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       onClick={() => toggleMenu("plus")}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <path
+          d="M10.5 4.5l-5 5a1.6 1.6 0 0 0 2.3 2.3l5.4-5.4a3 3 0 0 0-4.3-4.3L3.4 7.6a4.4 4.4 0 0 0 6.2 6.2l3.4-3.4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       </svg>
     </button>
   );
@@ -973,7 +964,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
     <div
       className="ed-compwrap"
       ref={wrapRef}
-      style={{ left, right }}
       data-testid="composer-wrap"
       data-state={hidden ? "closed" : "open"}
       data-hidden={hidden ? "" : undefined}
@@ -999,7 +989,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       }}
       {...dropProps}
     >
-      {/* V3-08: one island. The tools are the first segment of the composer itself (below), not an island beside it. */}
       {/* V3-04 › Regions: the last F6 region, the composer's own column (its glow fits the composer); it holds the
           suggestions and menus too, so focus there is still the composer's. */}
       <div className="ed-ccol" role="region" aria-label="Composer" data-region="composer">
@@ -1053,7 +1042,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
           </div>
         )}
         <div
-          className={`v-comp ed-comp${open ? " v-comp--open" : ""}${s.dropping ? " v-comp--drop" : ""}`}
+          className={`v-comp ed-comp v-comp--open${s.dropping ? " v-comp--drop" : ""}`}
           data-testid="composer"
           data-state={s.shape}
           data-motion="glide"
@@ -1065,7 +1054,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
             if (!open && !deciding) focus();
           }}
         >
-          {/* V3-08 deciding: the capsule becomes the decide strip (the tools and the input step aside, composer.css). */}
+          {/* A ×3 run waiting for a pick: the decide strip takes the input's place (composer.css). */}
           {deciding && offer && (
             <DecideStrip
               key={offer.runId}
@@ -1079,10 +1068,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
               }}
             />
           )}
-          {/* CM-2: the tools segment, divided from the input by a hairline; it steps aside inside the card. */}
-          <ComposerTools hidden={open} />
-          <div ref={boxRef} className={open ? "v-cbox" : "v-in"} style={{ minWidth: open ? undefined : MIN_INPUT }} data-testid="composer-box">
-            <div className={open ? "v-ctext" : "ed-cline"} data-counter="">
+          <div className="v-cbox" data-testid="composer-box">
+            <div className="v-ctext">
               {s.goTo && (
                 <span className="v-chip2" data-testid="composer-goto">
                   Go to
@@ -1158,7 +1145,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                   {marksChip.label}
                 </span>
               )}
-              {!s.goTo && <ContextChips onCount={setContextCount} />}
+              {!s.goTo && <ContextChips />}
               {contextPicker.input}
               {!s.goTo && s.skill && (
                 <span className="v-chip2" data-testid="composer-skill">
@@ -1190,23 +1177,12 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 ))}
               <textarea
                 ref={inputRef}
-                rows={1}
+                rows={2}
                 value={s.text}
                 aria-label="Composer"
                 aria-controls={rows.length ? "composer-sugg" : undefined}
                 aria-activedescendant={rows.length && active >= 0 ? `composer-row-${active}` : undefined}
-                placeholder={
-                  s.goTo
-                    ? "A screen"
-                    : viewingAt && !reviewer
-                      ? viewingPlaceholder(viewingAt)
-                      : placeholderFor(
-                          targets,
-                          canPrompt,
-                          reviewer,
-                          drawn.length + marks.length + s.mentions.length + s.attachments.length + contextCount > 0 || !!s.skill,
-                        )
-                }
+                placeholder={s.goTo ? "A screen" : viewingAt && !reviewer ? viewingPlaceholder(viewingAt) : placeholderFor(targets, canPrompt, reviewer)}
                 data-testid="composer-input"
                 onFocus={() => store.getState().setOpen(true)}
                 onChange={(e) => {
@@ -1239,14 +1215,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                   e.target.value = "";
                 }}
               />
-              {!open && (commands.offline || s.queued.length > 0) && (
-                <span className="v-cnote" data-testid="composer-offline-rest">
-                  {offlineNote(!!commands.offline, s.queued.length)}
-                </span>
-              )}
-              {!open && <span className="v-chint">⌘K</span>}
             </div>
-            {open && reviewer && (
+            {reviewer && (
               <div className="v-cctl ed-review" data-testid="composer-review">
                 <span className="v-chint" data-testid="composer-review-hint" role="status">
                   {reviewNote ?? reviewerHint(targets, s.text, s.mentions)}
@@ -1269,7 +1239,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 </button>
               </div>
             )}
-            {open && !canPrompt && !reviewer && (
+            {!canPrompt && !reviewer && (
               <div className="v-cctl ed-noagent" data-testid="composer-noagent">
                 {plusButton}
                 {agentButton}
@@ -1287,7 +1257,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 </button>
               </div>
             )}
-            {open && canPrompt && (
+            {canPrompt && (
               <div className="v-cctl" data-testid="composer-controls">
                 {plusButton}
                 {!draftFile && (
@@ -1331,9 +1301,11 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                     {offlineNote(!!commands.offline, s.queued.length)}
                   </span>
                 )}
-                <span className="v-chint" data-testid="composer-hint">
-                  {busy > 0 && !s.text.trim() ? "Running" : viewingAt ? "Back to now to send" : s.x3 ? "↵ 3 options" : "↵ send"}
-                </span>
+                {(viewingAt || (busy > 0 && !s.text.trim())) && (
+                  <span className="v-chint" data-testid="composer-hint">
+                    {viewingAt ? "Back to now to send" : "Running"}
+                  </span>
+                )}
                 <button
                   type="button"
                   className={`v-send${hasText && !viewingAt ? "" : " v-send--off"}`}
@@ -1449,119 +1421,20 @@ function PlaceThumb({ frame }: { frame: Frame }) {
   return <span className="v-tn v-tn--loading" aria-hidden="true" data-testid="composer-place-thumb" />;
 }
 
-/** CM-1: centred on the canvas area between the open panels, never under them, the navigator or the minimap. */
-function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: number) => void, setRight: (n: number) => void, minimap: boolean) {
-  useLayoutEffect(() => {
-    const wrap = ref.current;
-    const host = editorRoot(wrap);
-    if (!wrap || !host) return;
-    const measure = () => {
-      const hr = host.getBoundingClientRect();
-      // V3-08: centred in the free canvas, between the left island's right edge (the rail, with its panel when one is
-      // open) and the inspector's left edge (V3-07: the sheet is only there while it is open).
-      const insp = host.querySelector<HTMLElement>(".ed-insp:not([data-hidden])");
-      const rightEdge = insp ? Math.round(insp.getBoundingClientRect().left - hr.left) : hr.width;
-      const rail = host.querySelector<HTMLElement>(".ed-rail");
-      const leftEdge = rail ? Math.max(0, Math.round(rail.getBoundingClientRect().right - hr.left)) : 0;
-      const place = placeComposer({ width: hr.width, leftEdge, rightEdge });
-      setLeft(place.left);
-      setRight(place.right);
-      wrap.style.setProperty("--ed-capsule", `${place.capsule}px`);
-    };
-    measure();
-    // Only the rail's open state and the window's size move it: the camera's per-frame style writes don't.
-    const mo = new MutationObserver(measure);
-    mo.observe(host, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["data-open", "data-hidden"],
-    });
-    // The inspector stays mounted and hides with data-hidden (above); this catches it mounting late.
-    const kids = new MutationObserver(measure);
-    kids.observe(host, { childList: true });
-    // The inspector mounts in the default chrome's wrapper, the composer's own parent (#1192), not in the root.
-    if (wrap.parentElement && wrap.parentElement !== host) kids.observe(wrap.parentElement, { childList: true });
-    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
-    const rail = host.querySelector(".ed-rail");
-    if (ro && rail) ro.observe(rail);
-    for (const el of host.querySelectorAll(".ed-br")) ro?.observe(el);
-    window.addEventListener("resize", measure);
-    return () => {
-      mo.disconnect();
-      kids.disconnect();
-      ro?.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [ref, setLeft, setRight, minimap]);
-}
-
-/**
- * V3-01 › morph: the capsule's field rises into the card and sinks back into it on the glide spring (M1: one body
- * moves). The rect at the end of every commit is the next morph's `before`: it is read with the live transform, so a
- * change of mind mid-flight starts from where the box is on screen. Declared after the placement and anchor effects so
- * the box is already where it lands when morph measures it. liquid owns data-state (open: the card, closed: the field).
- */
-function useCardMorph(ref: React.RefObject<HTMLDivElement | null>, open: boolean) {
-  const before = useRef<DOMRect | null>(null);
-  const was = useRef(open);
-  const follow = useRef(0);
-  const flight = useRef(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) {
-      before.current = null;
-      was.current = open;
-      return;
-    }
-    if (was.current !== open && before.current) {
-      const done = liquid.morph(el, before.current, {
-        spring: "glide",
-        to: open ? "open" : "closed",
-        radius: open ? 10 : 9,
-      });
-      // While it flies no commit happens, so follow it on screen every frame: Esc mid-flight (T-MO-06) then starts
-      // from where the box is, not from where this morph began.
-      cancelAnimationFrame(follow.current);
-      const mine = ++flight.current;
-      follow.current = requestAnimationFrame(function track() {
-        before.current = el.getBoundingClientRect();
-        follow.current = requestAnimationFrame(track);
-      });
-      void done.then(() => {
-        // A later morph (a change of mind) owns the follow now.
-        if (flight.current !== mine) return;
-        cancelAnimationFrame(follow.current);
-        before.current = el.isConnected ? el.getBoundingClientRect() : null;
-      });
-    } else if (!el.dataset.state) {
-      // First paint (or back from hidden chrome): it is simply where it is, no motion.
-      el.dataset.state = open ? "open" : "closed";
-      el.dataset.motion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "fade" : "glide";
-    }
-    was.current = open;
-  });
-  // The box's rect as it is on screen, read in the render that flips `open`, while the DOM still shows the old shape
-  // (mid-flight that is the morph's current pose). Only then: reading it after every commit forced a synchronous
-  // layout in every render of the composer, about 12 ms of each selection change (T-MO-08's ring glide went over 50).
-  if (open !== was.current && ref.current) before.current = ref.current.getBoundingClientRect();
-  useLayoutEffect(() => () => cancelAnimationFrame(follow.current), []);
-}
-
-/** CM-1: publishes the capsule's rect for the runs pill (RN-1, `useComposerAnchor()`). */
-function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean, left: number, right: number) {
+/** Publishes the composer's rect for the runs above it (`useComposerAnchor()`); null while Chat isn't the open part. */
+function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean) {
   useLayoutEffect(() => {
     const comp = ref.current?.querySelector<HTMLElement>(".ed-comp");
     const host = editorRoot(ref.current);
     if (!comp || !host) return setComposerRect(null);
     const write = () => {
       const c = comp.getBoundingClientRect();
+      if (!c.width) return setComposerRect(null);
       const h = host.getBoundingClientRect();
-      // V3-08: one island; the tools segment is inside the capsule, so its edge is the capsule's.
-      const left = c.left;
       setComposerRect({
-        left: Math.round(left - h.left),
+        left: Math.round(c.left - h.left),
         top: Math.round(c.top - h.top),
-        width: Math.round(c.right - left),
+        width: Math.round(c.width),
         height: Math.round(c.height),
       });
     };
@@ -1575,8 +1448,7 @@ function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean,
       window.removeEventListener("resize", write);
       setComposerRect(null);
     };
-    // A panel opening moves the capsule without resizing it, so its placement re-runs this too.
-  }, [ref, hidden, left, right]);
+  }, [ref, hidden]);
 }
 
 /** SR-3: `{ landed }` when the target's frame shows a page other than its screen's route. */

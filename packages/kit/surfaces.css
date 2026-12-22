@@ -482,7 +482,7 @@
 /* The destructive verb: danger text on its soft fill, then on the kit's hover and press fills. */
 .v-confirm .a > button.danger { background: var(--danger-soft); color: var(--danger); font-weight: var(--fw-semibold); }
 .v-confirm .a > button.danger:hover { background: var(--fill-hover); }
-.v-confirm .a > button.danger:active { background: var(--fill-on); }
+.v-confirm .a > button.danger:active { background: var(--danger-soft); }
 /* A toast's action is small and tints the toast it sits on. */
 .v-toast > button { height: var(--control-sm); padding: 0 8px; font-size: var(--fs-small); background: color-mix(in srgb, var(--on-ink) 12%, transparent); color: var(--on-ink); }
 .v-toast > button:hover { background: color-mix(in srgb, var(--on-ink) 18%, transparent); }

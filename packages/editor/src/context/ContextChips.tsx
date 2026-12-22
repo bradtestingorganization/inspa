@@ -24,11 +24,9 @@ export function addContextFile<R>(add: (input: { kind: "file"; name: string; con
   });
 }
 
-/** `onCount`: how many items the chip stands for (0 when it is not shown), so the composer can shorten its placeholder (#1793). */
-export function ContextChips({ onCount }: { onCount?: (n: number) => void } = {}) {
+export function ContextChips() {
   const { listContext } = useCommands();
   const [items, setItems] = useState<ContextItem[]>([]);
-  useEffect(() => onCount?.(items.length), [items.length, onCount]);
   const load = useCallback(() => void listContext?.().then(setItems, () => setItems([])), [listContext]);
   useEffect(() => {
     load();

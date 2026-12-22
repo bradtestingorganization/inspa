@@ -128,8 +128,6 @@ describe("@inspa/kit frames (#313)", () => {
     expect(eDark).toMatch(/--hatch:\s*var\(--fill-on\);/);
     for (const [name, theme] of Object.entries({ dark, ".e-dark": eDark })) {
       expect(contrast(colour(theme, "--hatch"), colour(theme, "--paper")), `${name} stripes`).toBeGreaterThanOrEqual(1.3);
-      // What #313 (04:15) saw: --fill on dark paper, where the stripes all but vanish.
-      expect(contrast(colour(theme, "--fill"), colour(theme, "--paper")), `${name} old stripes`).toBeLessThan(1.3);
     }
   });
 
