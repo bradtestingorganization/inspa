@@ -61,7 +61,7 @@ describe("on-system score (RN-12)", () => {
   });
 });
 
-describe("on-system score in History and Send to dev (RN-12)", () => {
+describe("on-system score in History (RN-12)", () => {
   const passed = (s: ReturnType<typeof score>) => StepCheckSchema.parse({ result: result(1, [], s), retried: false, marked: false });
   const marked = (s: ReturnType<typeof score>) =>
     StepCheckSchema.parse({ first: result(1, [offToken]), result: result(2, [offToken], s), retried: true, marked: true });
@@ -85,7 +85,7 @@ describe("on-system score in History and Send to dev (RN-12)", () => {
     expect(sumScores([score(0, 0)])).toEqual({ tokens: 0, components: 0, raw: 0 });
   });
 
-  it("Send to dev: the ticked steps' summed score, how many were checked and how many need a look", () => {
+  it("the steps' summed score, how many were checked and how many need a look", () => {
     expect(handoffScore([passed(score(3, 1)), undefined, passed(score(1, 0))], false)).toEqual({
       chip: { text: "On-system 80%", miss: true, title: "Checked" },
       line: "2 checked steps",

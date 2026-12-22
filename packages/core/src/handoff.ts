@@ -53,8 +53,8 @@ export interface CommandResult {
   stderr: string;
 }
 
-/** Runs `cmd args…` in `cwd` without a shell. Never throws for a non-zero exit. */
-export type CommandRunner = (cmd: string, args: string[], opts: { cwd: string }) => Promise<CommandResult>;
+/** Runs `cmd args…` in `cwd` without a shell. Never throws for a non-zero exit. `onError`: what it prints to stderr, as it comes. */
+export type CommandRunner = (cmd: string, args: string[], opts: { cwd: string; onError?: (text: string) => void }) => Promise<CommandResult>;
 
 export interface ScreenshotRequest {
   url: string;
@@ -77,8 +77,8 @@ export interface ScreenshotRequest {
   fresh?: boolean;
 }
 
-/** Takes screenshots and returns the absolute paths of the files it actually wrote. */
-export type Screenshotter = (requests: ScreenshotRequest[]) => Promise<string[]>;
+/** Takes screenshots and returns the absolute paths of the files it actually wrote. `onShot`: after each request, how many are done. */
+export type Screenshotter = (requests: ScreenshotRequest[], onShot?: (done: number) => void) => Promise<string[]>;
 
 export interface HandoffOptions {
   /** Working tree of the repository (where `branch` is, or can be, checked out). */
@@ -162,11 +162,13 @@ export interface HandoffResult {
   prBody?: string;
   /** Raw git/gh output behind `manualReason`, for a collapsed "Details" section. Never in the PR body. */
   manualDetails?: string;
+  /** The project is on GitHub, but `gh` is missing or signed out: nothing was pushed, and connecting it is the way on. */
+  needsGithub?: "install" | "sign-in";
   /** The changes were pushed onto this existing pull request's branch (#1668); `prUrl` is that PR. */
   addedToPr?: string;
   /**
-   * Push-only delivery (#1067, `Delivery.push`): the branch is on the remote and no PR was opened. The PR is one
-   * click away on {@link HandoffResult.compareUrl}, with {@link HandoffResult.prTitle} and `prBody` to paste.
+   * The branch is on the remote and no PR was opened: a push-only delivery (#1067, `Delivery.push`), a host `gh` can't
+   * open PRs on, or a PR that couldn't be opened on a branch that was there before. The PR is one click away on {@link HandoffResult.compareUrl}, with {@link HandoffResult.prTitle} and `prBody` to paste.
    */
   pushed?: true;
   /**
@@ -199,9 +201,9 @@ export class HandoffError extends Error {
 }
 
 /** Default runner: `execFile` (no shell), collecting output. */
-export const defaultRunner: CommandRunner = (cmd, args, { cwd }) =>
+export const defaultRunner: CommandRunner = (cmd, args, { cwd, onError }) =>
   new Promise((resolve) => {
-    execFile(cmd, args, { cwd, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+    const child = execFile(cmd, args, { cwd, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
       if (error && typeof (error as NodeJS.ErrnoException).code === "string") {
         // Spawn failure, e.g. ENOENT when the binary isn't on PATH.
         resolve({
@@ -214,6 +216,7 @@ export const defaultRunner: CommandRunner = (cmd, args, { cwd }) =>
       const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
       resolve({ code, stdout: String(stdout), stderr: String(stderr) });
     });
+    if (onError) child.stderr?.on("data", (chunk) => onError(String(chunk)));
   });
 
 /**
@@ -221,7 +224,7 @@ export const defaultRunner: CommandRunner = (cmd, args, { cwd }) =>
  * {@link sharedScreenshotBrowser} (Edge → Chrome → Playwright's Chromium → one-time download).
  * Throws {@link ScreenshotsUnavailableError} when no browser can be had.
  */
-export const playwrightScreenshotter: Screenshotter = (requests) => screenshotterWith(() => sharedScreenshotBrowser().launch())(requests);
+export const playwrightScreenshotter: Screenshotter = (...args) => screenshotterWith(() => sharedScreenshotBrowser().launch())(...args);
 
 /**
  * A screenshotter on the browser `launch` opens (closed after the shots). Tests pass Playwright's
@@ -229,13 +232,13 @@ export const playwrightScreenshotter: Screenshotter = (requests) => screenshotte
  * has them a cold system-browser launch alone can take most of a minute.
  */
 export function screenshotterWith(launch: () => Promise<import("playwright").Browser>): Screenshotter {
-  return async (requests) => {
+  return async (requests, onShot) => {
     const browser = await launch();
     try {
       const page = await browser.newPage({
         viewport: { width: 1280, height: 800 },
       });
-      return await shootRequests(page, requests);
+      return await shootRequests(page, requests, onShot);
     } finally {
       await browser.close();
     }
@@ -265,9 +268,10 @@ export const ELEMENT_SHOT_TIMEOUT_MS = 5000;
  * network-idle, so waiting the full {@link ELEMENT_SHOT_TIMEOUT_MS} for it only slows every
  * handoff and component preview down. The whole-page shot still shows the page either way.
  */
-export async function shootRequests(page: ShotPage, requests: ScreenshotRequest[]): Promise<string[]> {
+export async function shootRequests(page: ShotPage, requests: ScreenshotRequest[], onShot?: (done: number) => void): Promise<string[]> {
   const written: string[] = [];
-  for (const req of requests) {
+  for (const [i, req] of requests.entries()) {
+    if (i) onShot?.(i);
     await page.goto(req.url, { waitUntil: "load" });
     await page.waitForLoadState("networkidle").catch(() => undefined);
     if (!req.elementOnly) {
@@ -285,6 +289,7 @@ export async function shootRequests(page: ShotPage, requests: ScreenshotRequest[
       }
     }
   }
+  onShot?.(requests.length);
   return written;
 }
 
@@ -696,7 +701,15 @@ export interface Delivery {
    * forced: a branch with commits Inspa didn't make is left as it is.
    */
   push?: boolean;
+  /** Open the PR as a draft. Default true. */
+  draft?: boolean;
+  /** The branch was on the remote before this delivery: a PR that can't be opened leaves it there. */
+  pushedBefore?: boolean;
+  onProgress?: (p: DeliveryProgress) => void;
 }
+
+/** Where a delivery is: `done` of `total` pictures, or git's last line while it pushes. */
+export type DeliveryProgress = { step: "pictures"; done: number; total: number } | { step: "push"; output?: string } | { step: "open" };
 
 /** A pull request a hand-off adds to instead of opening a new one (#1668). */
 export interface ExistingPr {
@@ -735,7 +748,8 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
     let screenshotsSkipped: string | undefined;
     let screenshotsSkippedDetails: string | undefined;
     try {
-      written = await shoot(requests);
+      if (requests.length) d.onProgress?.({ step: "pictures", done: 0, total: requests.length });
+      written = await shoot(requests, (done) => d.onProgress?.({ step: "pictures", done, total: requests.length }));
       if (written.length === 0) screenshotsSkipped = "no screenshots were taken";
     } catch (e) {
       if (e instanceof ScreenshotsUnavailableError) {
@@ -816,6 +830,12 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
     };
     const out = (r: CommandResult) => (r.stderr || r.stdout).trim();
     let shotsPushed = false;
+    const showPush = (output: string | undefined) => output && d.onProgress?.({ step: "push", output });
+    /** On GitHub only `gh` can open the pull request: nothing is pushed until it is connected. */
+    const notConnected = (needsGithub: "install" | "sign-in", details: string): HandoffResult => ({
+      ...manual("GitHub isn't connected, so nothing was pushed.", false, details),
+      needsGithub,
+    });
 
     const deleteRemote = async (refs: string[]) => {
       const failed: string[] = [];
@@ -827,11 +847,25 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
     };
     /** Push the screenshots ref, then the branch. A failed branch push takes the screenshots ref back. */
     const pushBranch = async (): Promise<CommandResult> => {
+      d.onProgress?.({ step: "push" });
       if (sideRef) {
         const pushShots = await run("git", ["push", "--quiet", remote, `+${ref}:${ref}`], { cwd: root });
         shotsPushed = pushShots.code === 0;
       }
-      const push = await run("git", ["push", "-u", remote, branch], { cwd: root });
+      const push = await run("git", ["push", "-u", ...(d.onProgress ? ["--progress"] : []), remote, branch], {
+        cwd: root,
+        ...(d.onProgress
+          ? {
+              onError: (text) =>
+                showPush(
+                  text
+                    .trim()
+                    .split(/[\r\n]+/)
+                    .pop(),
+                ),
+            }
+          : {}),
+      });
       if (push.code !== 0 && shotsPushed) {
         await deleteRemote([ref]);
         shotsPushed = false;
@@ -861,7 +895,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
         true,
         ghDetails,
       );
-      return url ? { ...result, compareUrl: url, prTitle: title, prBody: body } : result;
+      return { ...result, pushed: true, ...(url ? { compareUrl: url, prTitle: title, prBody: body } : {}) };
     };
 
     // 4-pr. A session opened from a pull request (#1668): add to that PR. git alone does it; nothing new is opened.
@@ -891,6 +925,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
       return { branch, prUrl: target.url, screenshots, ...shotsFields, designCheck, addedToPr: target.url, ...(d.push ? { pushed: true as const } : {}) };
     }
 
+    d.onProgress?.({ step: "push" });
     // 4a. Preflight: nothing is pushed unless a PR can be opened (or, without gh, its page).
     if (!remoteUrl) return manual(`No "${remote}" remote is configured, so nothing was pushed.`, false);
 
@@ -914,10 +949,12 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
     if (d.gh === false) return manual("Opening PRs with gh is turned off, so nothing was pushed.", false);
     const ghVersion = await run("gh", ["--version"], { cwd: root });
     if (ghVersion.code !== 0) {
+      if (repoUrl) return notConnected("install", out(ghVersion));
       return pushWithoutGh("The GitHub CLI (gh) isn't installed", "Install it and run `gh auth login` to get PRs opened for you.", out(ghVersion));
     }
     const auth = await run("gh", ["auth", "status"], { cwd: root });
     if (auth.code !== 0) {
+      if (repoUrl) return notConnected("sign-in", out(auth));
       return pushWithoutGh("gh isn't signed in", "Run `gh auth login` to get PRs opened for you.", out(auth));
     }
     if (repoUrl) {
@@ -938,11 +975,20 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
     const push = await pushBranch();
     if (push.code !== 0) return manual("Pushing the branch failed, so no PR was opened.", false, out(push));
 
-    // 4c. Open the draft PR.
+    // 4c. Open the PR.
+    d.onProgress?.({ step: "open" });
     const bodyFile = path.join(tmp, "pr-body.md");
     await writeFile(bodyFile, makeBody(shotsPushed), "utf8");
-    const pr = await run("gh", ["pr", "create", "--draft", "--base", base, "--head", branch, "--title", title, "--body-file", bodyFile], { cwd: root });
+    const pr = await run(
+      "gh",
+      ["pr", "create", ...(d.draft === false ? [] : ["--draft"]), "--base", base, "--head", branch, "--title", title, "--body-file", bodyFile],
+      { cwd: root },
+    );
     if (pr.code !== 0) {
+      if (d.pushedBefore) {
+        const url = compareUrl({ remoteUrl, base, branch, title, body: makeBody(shotsPushed) });
+        return { ...manual("GitHub didn't open the pull request. The branch is pushed.", true, out(pr)), pushed: true, ...(url ? { compareUrl: url } : {}) };
+      }
       // Take back what we pushed, so a failed handoff leaves no stray branch on the team's remote.
       const failed = await deleteRemote([branch, ...(shotsPushed ? [ref] : [])]);
       if (!failed.includes(branch)) {

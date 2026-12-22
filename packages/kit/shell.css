@@ -2,7 +2,7 @@
  * inspa editor shell v2 (#313, #417, #597): the top islands and the navigator, from the master doc's project/editor2.css
  * (Canvas screens › E07 Top islands, SH-7 to SH-17; E03 Canvas, SH-4 Navigator, SH-5 Minimap, SH-6 Empty canvas;
  * geometry from E02 Inventory), as the 29 Nov Decisions have them: no depth switch (Files, not modes), the primary is
- * Send to dev (Words), and no git words unless "I ship code" is on (No git words).
+ * Create PR (Words), and no git words unless "I ship code" is on (No git words).
  * The canvas is the whole window; these are the only chrome on it at rest.
  *
  *   .v-isl          an island (SH-7, SH-13, SH-4): 40 px tall, 4 px inset, 2 px gap, 12 px radius, sh-2 on paper
@@ -11,7 +11,7 @@
  *   .v-count        a 16 px count badge on a button's corner, mono 10 px on --note; --ink on ink
  *   .v-tb           a 32 px text button (SH-12 History, SH-16 Share, the project name): 13 px, 10 px padding;
  *                   .m muted text, b the semibold name (truncates at 180 px, SH-7), .n an inline mono count;
- *                   --primary the one primary in the window (SH-17 Send to dev, below), --fill, --off
+ *                   --primary the one primary in the window (SH-17 Create PR, below), --fill, --off
  *   .v-div          the 1 x 20 px divider between groups
  *   .v-mark         the inspa mark as the app menu (SH-8): a 32 px button holding the 22 px mark. Its SVG parts are
  *                   .v-mark-back .v-mark-sel .v-mark-handle .v-mark-spiral, the spark stops .v-mark-stop1..3
@@ -24,7 +24,7 @@
  *                   picks the teammate colour; --more the "+n", --agent an agent working, --idle, --follow
  *   .v-nav-zoom     the navigator's zoom readout (SH-4): a .v-tb in 12 px mono with tabular figures, fixed width
  *
- * SH-17, Send to dev (.v-tb--primary), on repo files: "Send to dev", .n the ready count, a .v-dot when one carries a
+ * SH-17, Create PR (.v-tb--primary), on repo files: "Create PR", .n the ready count, a .v-dot when one carries a
  * Behaviour change. The label sits in .v-swap, which stacks every label it holds in one cell and shows the .on one,
  * so the island keeps the widest label's width and never jumps when "I ship code" switches it to "Open pull
  * request". A draft file shows "Make it real" (FR-19) in the same slot and the same ink. 0 changes: the fill and
@@ -75,7 +75,7 @@
  * States: hover and press change the fill in the same frame (never animated, docs/polish.md); [aria-expanded="true"]
  * looks pressed while its popover is open; keyboard focus is the kit focus ring (--focus-ring, #359). Disabled
  * buttons dim to 0.45 and take no input, except the primary, which goes to the fill and keeps its hover for the tooltip
- * (SH-17: "0 changes: Send to dev in fill, disabled, tooltip says why"). Nothing here moves but the working mark, the
+ * (SH-17: "0 changes: Create PR in fill, disabled, tooltip says why"). Nothing here moves but the working mark, the
  * History count's crossfade and the zoom menu and minimap opening, all only without reduced motion.
  *
  * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Dark follows the tokens, under

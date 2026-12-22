@@ -4,9 +4,7 @@
  * run's card in the tray). It goes through the host's `notify` command, so the editor never touches the desktop shell;
  * a browser host without one falls back to the web Notification API.
  *
- * Not here: mentions are Cloud (Decisions 30 Nov, Cloud code: comments live there), and the Cloud bundle can call the
- * same host command. "A PR opens" ({@link prNote}) is said only to people with "I ship code" on (No git words,
- * Decisions 29 Nov): the hand-off sheet sends it when its pull request opens while inspa is in the background.
+ * A pull request that is ready ({@link prNote}) is said by the Create PR pop-up that asked for it.
  */
 import { landedText } from "../history/LandedToast.js";
 import { newlyLanded } from "../runs/landed.js";
@@ -60,15 +58,10 @@ export function runNotes(runs: readonly Run[], prev: readonly Run[]): SystemNote
   return out;
 }
 
-/**
- * SF-9 "a PR opens": the note for a hand-off that opened a pull request, only for people with "I ship code" on (No git
- * words, Decisions 29 Nov). Everyone else gets none: "Sent to dev" is their own click, not news. Null when nothing
- * opened (a zip, or no link back).
- */
-export function prNote(result: { text: string; url?: string }, kind: "pr" | "zip", ship: boolean): { title: string; body: string; tag: string } | null {
-  // Only a real pull request's link: a compare page ("one more click opens the request") or manual steps opened none.
-  if (!ship || kind !== "pr" || !result.url || !/\/pulls?\/\d+/.test(result.url)) return null;
-  return { title: "Pull request opened", body: result.text, tag: `inspa-pr-${result.url}` };
+/** The note for a pull request that is ready; null when none was opened. */
+export function prNote(url: string | null | undefined): { title: string; body: string; tag: string } | null {
+  const n = url && /\/pulls?\/(\d+)/.exec(url)?.[1];
+  return n ? { title: `Pull request ${n} is ready`, body: "Create PR has its link", tag: `inspa-pr-${url}` } : null;
 }
 
 /** inspa is in the background: its window is hidden or another app has the focus. */

@@ -2,19 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { Run } from "../runs/store.js";
 import { inBackground, prNote, runNotes } from "./notify.js";
 
-describe("prNote (SF-9: a PR opens)", () => {
-  const sent = { text: "Sent 3 changes", url: "https://example.test/pulls/7" };
-  it("says a pull request opened only with I ship code on", () => {
-    expect(prNote(sent, "pr", true)).toEqual({ title: "Pull request opened", body: "Sent 3 changes", tag: "inspa-pr-https://example.test/pulls/7" });
-    // No git words for everyone else (Decisions 29 Nov): no note at all.
-    expect(prNote(sent, "pr", false)).toBeNull();
-  });
-  it("says nothing when no pull request opened (a zip, or no link back)", () => {
-    expect(prNote(sent, "zip", true)).toBeNull();
-    expect(prNote({ text: "Saved the steps to follow" }, "pr", true)).toBeNull();
-    // A compare page: one more click opens the request, so none is open yet.
-    expect(prNote({ text: "Sent to dev: one more click opens the request", url: "https://example.test/o/r/compare/main...inspa/x" }, "pr", true)).toBeNull();
-  });
+it("prNote says which pull request is ready, and nothing when none was opened", () => {
+  const url = "https://github.com/acme/ledgerly/pull/48";
+  expect(prNote(url)).toEqual({ title: "Pull request 48 is ready", body: "Create PR has its link", tag: `inspa-pr-${url}` });
+  expect(prNote(null)).toBeNull();
+  expect(prNote("https://github.com/acme/ledgerly/compare/main...inspa/x")).toBeNull();
 });
 
 const run = (id: string, over: Partial<Run> = {}): Run => ({ id, prompt: "Make the overdue rows louder", state: "running", by: "p1", at: 1, ...over });

@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { tip } from "./surfaces/tips.js";
-import { canHandOff, openHandoff } from "./keys.js";
+import { canHandOff } from "./keys.js";
 import { makeItReal } from "./drafts/makeItReal.js";
 import { shareIslandModel } from "./islands.js";
 import { RollingCount } from "./ProjectIsland.js";
@@ -27,7 +27,7 @@ export function PeopleIsland() {
       <ZoomButton />
       <span className="ed-div" aria-hidden="true" />
       <AgentsButton />
-      {draft ? <MakeReal /> : <SendToDev />}
+      {draft ? <MakeReal /> : <CreatePr />}
     </div>
   );
 }
@@ -106,11 +106,11 @@ function MakeReal() {
 }
 
 /**
- * Send to dev (SH-17, V3-05): ink, with the count in mono, when there is something to send; the fill and muted, with
+ * Create PR (SH-17, V3-05): ink, with the count in mono, when there is something to send; the fill and muted, with
  * the reason in its tooltip, when not (aria-disabled, never `disabled`, so it stays in the Tab order and says why).
  * MO-ISL-7: when it becomes ready the fill crossfades to ink and it pulses once on soft; going back has no pulse.
  */
-function SendToDev() {
+function CreatePr() {
   const ready = useSession((s) => s.handoff.ready);
   const available = useSession((s) => s.handoff.available);
   const behaviour = useSession((s) => !!s.handoff.behaviour);
@@ -119,12 +119,12 @@ function SendToDev() {
   const view = useViewApi();
   const model = shareIslandModel({ file: "repo", ready }).send;
   const on = "enabled" in model && model.enabled;
-  const can = on && (!!commands.handOff || !!commands.loadHandoff) && available;
+  const can = on && !!commands.loadHandoff && available;
   const word = "Create PR";
   const why =
     "reason" in model
       ? model.reason
-      : !commands.handOff && !commands.loadHandoff
+      : !commands.loadHandoff
         ? "This project can't create a pull request"
         : !available
           ? "A pull request can't start here yet"
@@ -145,7 +145,7 @@ function SendToDev() {
       {...tip(why ?? `${word}: ${count}`, "⌘⇧↵")}
       data-testid="editor-handoff"
       onClick={() => {
-        if (canHandOff(session, commands)) openHandoff(view, commands);
+        if (canHandOff(session, commands)) view.getState().openSheet("handoff");
       }}
     >
       {word}

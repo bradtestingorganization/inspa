@@ -1,144 +1,23 @@
 // The design session: history steps, diff, design check, screenshots, prompt thread and handoff (`/api/session/*`).
-import type { ContrastFinding } from "@inspa/core/contrast";
 import { StepCheckSchema, type SessionHandoffResultSchema, type StepCheck } from "@inspa/protocol";
 import { parseEditTiming, type EditTiming } from "@inspa/core/timing";
 import type { HandoffInfo } from "../variantsApi.js";
 import { parseThread, type ThreadEntry } from "../threadModel.js";
 import { ApiError, readJson, strings, type Http } from "./http.js";
 import type { Infer } from "./infer.js";
-import { parseDiffs, parseFindings, type FileDiff, type Finding } from "./edit.js";
-import type { PrototypePromotion } from "./prototypes.js";
+import { parseDiffs, type FileDiff } from "./edit.js";
 
 export type SessionDiffQuery = { step: number } | { exclude: number[] };
 
-/** A design-check finding for the Hand off sheet (#452): core's `Finding` plus the element it sits in. */
-export interface SessionCheckFinding extends Finding {
-  /** `file:line` of the JSX element on the canvas the value sits in (none for CSS files). */
-  src?: string;
-}
-
-/** A text/background pair below WCAG AA (#466): core's `ContrastFinding` plus the element it sits in. */
-export interface SessionContrastFinding extends ContrastFinding {
-  /** `file:line` of the JSX element on the canvas (none for CSS files). */
-  src?: string;
-}
-
-/**
- * `GET /api/session/check` (#452): the PR body's design-system check, or why it couldn't run.
- * `contrast` is present only when some pair fails (#466).
- */
-export type SessionCheck = { findings: SessionCheckFinding[]; contrast?: SessionContrastFinding[] } | { error: string };
-
-/** DX-15 (#1602): one explore pick the ticked changes make real, as the Send to dev sheet says it. */
-export interface SessionExplored {
-  name: string;
-  picked: string;
-  takes: string[];
-  by?: string;
-  criteria: string[];
-  why?: string;
-  notPicked: Array<{ option: string; reasons: string[] }>;
-  metric?: string;
-}
-
-/** Keep only well-formed explore picks from untrusted JSON (`GET /api/session/check`'s `explored`). */
-export function parseExplored(v: unknown): SessionExplored[] {
-  if (!Array.isArray(v)) return [];
-  const strs = (x: unknown) => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
-  const out: SessionExplored[] = [];
-  for (const raw of v) {
-    if (!raw || typeof raw !== "object") continue;
-    const o = raw as Record<string, unknown>;
-    if (typeof o.name !== "string" || typeof o.picked !== "string") continue;
-    out.push({
-      name: o.name,
-      picked: o.picked,
-      takes: strs(o.takes),
-      ...(typeof o.by === "string" && o.by ? { by: o.by } : {}),
-      criteria: strs(o.criteria),
-      ...(typeof o.why === "string" && o.why ? { why: o.why } : {}),
-      notPicked: (Array.isArray(o.notPicked) ? o.notPicked : []).flatMap((n: unknown) => {
-        const r = n as Record<string, unknown> | null;
-        return r && typeof r.option === "string" ? [{ option: r.option, reasons: strs(r.reasons) }] : [];
-      }),
-      ...(typeof o.metric === "string" && o.metric ? { metric: o.metric } : {}),
-    });
-  }
-  return out;
-}
-
-/** Keep only well-formed contrast findings from untrusted JSON. */
-export function parseContrastFindings(v: unknown): SessionContrastFinding[] {
-  if (!Array.isArray(v)) return [];
-  const out: SessionContrastFinding[] = [];
-  for (const raw of v) {
-    if (!raw || typeof raw !== "object") continue;
-    const f = raw as Record<string, unknown>;
-    if (
-      typeof f.file !== "string" ||
-      typeof f.line !== "number" ||
-      typeof f.foreground !== "string" ||
-      typeof f.background !== "string" ||
-      typeof f.ratio !== "number" ||
-      typeof f.required !== "number" ||
-      typeof f.large !== "boolean"
-    )
-      continue;
-    const s = f.suggestion as Record<string, unknown> | undefined;
-    const suggestion =
-      s && typeof s === "object" && typeof s.token === "string" && typeof s.ratio === "number" && (s.property === "color" || s.property === "background-color")
-        ? { property: s.property as "color" | "background-color", token: s.token, ratio: s.ratio }
-        : undefined;
-    out.push({
-      file: f.file,
-      line: f.line,
-      foreground: f.foreground,
-      background: f.background,
-      ratio: f.ratio,
-      required: f.required,
-      large: f.large,
-      ...(suggestion ? { suggestion } : {}),
-      ...(typeof f.src === "string" && f.src ? { src: f.src } : {}),
-    });
-  }
-  return out;
-}
-
-/** Keep only a well-formed design check from untrusted JSON. */
-export function parseSessionCheck(v: unknown): SessionCheck | undefined {
-  if (!v || typeof v !== "object") return undefined;
-  const o = v as Record<string, unknown>;
-  if (typeof o.error === "string") return { error: o.error };
-  const findings = parseFindings(o.findings);
-  if (!findings) return undefined;
-  const contrast = parseContrastFindings(o.contrast);
-  return {
-    findings: findings.map((f) => {
-      const src: unknown = (f as SessionCheckFinding).src;
-      return {
-        file: f.file,
-        line: f.line,
-        kind: f.kind,
-        value: f.value,
-        ...(f.suggestion !== undefined ? { suggestion: f.suggestion } : {}),
-        ...(typeof src === "string" && src ? { src } : {}),
-      };
-    }),
-    ...(contrast.length ? { contrast } : {}),
-  };
-}
-
 export interface SessionHandoffRequest {
-  /** Steps the designer unticked. */
-  exclude: number[];
+  title?: string;
   notes?: string;
-  /** Ids of pinned designer notes (#290) the designer unticked. */
-  excludeNotes?: string[];
-  commitPerStep?: boolean;
-  /** Push only (#1067, "I ship code"'s Push): push the branch and open no pull request. */
+  /** Before and after pictures (default). */
+  pictures?: boolean;
+  /** Open it as a draft (default). */
+  draft?: boolean;
+  /** Push the branch and open no pull request; one that is open gets the changes. */
   push?: boolean;
-  /** Prototype screens (#437) to promote to real pages; the others stay local. */
-  prototypes?: PrototypePromotion[];
 }
 
 /**
@@ -486,12 +365,6 @@ export interface SessionApi {
    */
   sessionSkipped?(): Promise<SkippedChange[]>;
   /**
-   * Hand off sheet design check (#452): `GET /api/session/check?exclude=…`, the design-system
-   * check the PR body will carry for the ticked steps, and (DX-15) the explore picks they make real. Rejects with an
-   * ApiError (`reason: "conflict"`).
-   */
-  sessionCheck?(exclude: number[]): Promise<SessionCheck & { explored?: SessionExplored[] }>;
-  /**
    * Visual compare (#214): the design session's before/after screenshots (`GET /api/session/shots`).
    * `wait: false` (#1369) answers at once: steps still being shot are marked `pending`.
    */
@@ -571,18 +444,6 @@ export function sessionApi({ base, fetchImpl, call }: Http): SessionApi {
         throw new ApiError(msg, res.ok ? 500 : res.status);
       }
       return parseSkipped(body.days);
-    },
-    async sessionCheck(exclude) {
-      const res = await fetchImpl(`${base}/api/session/check?exclude=${exclude.join(",")}`);
-      const body = (await readJson(res)) as Record<string, unknown>;
-      const check = res.ok && body.ok !== false ? parseSessionCheck(body.check) : undefined;
-      if (!check) {
-        const msg = typeof body.error === "string" ? body.error : `${res.status} ${res.statusText}`.trim();
-        const files = Array.isArray(body.files) ? strings(body.files) : undefined;
-        throw new ApiError(msg, res.ok ? 500 : res.status, typeof body.reason === "string" ? body.reason : undefined, files);
-      }
-      const explored = parseExplored(body.explored);
-      return explored.length ? { ...check, explored } : check;
     },
     async warmShots(req) {
       await call("/api/session/shots/warm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req) });

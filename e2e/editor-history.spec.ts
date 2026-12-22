@@ -7,7 +7,7 @@
 //      entry, grouped by day; the filters and search narrow it.
 //   3. Selecting a turn shows its changes; opening one shows before and after; Revert this change adds one entry.
 //   4. A follow-up from the sheet lands as the next entry; a run is one turn (#879 runId); Compare with main (repo
-//      files) and the Send to dev footer.
+//      files) and the Create PR footer.
 //   6. Keyboard only: ⇧H opens it, arrows move, ↵ opens a change, Esc goes back, then closes; focus returns to History.
 //   7. One change opened: Side by side, Slider, and Code (repo files) views; the step's check findings sit under the added
 //      line they flag.
@@ -403,7 +403,7 @@ test("a follow-up from Ask about this change primes the composer and lands as th
   await page.screenshot({ path: info.outputPath("follow-up-landed.png") });
 });
 
-test("a run is one turn with its changes count; hand off opens from the top rail", async ({ page }, info) => {
+test("a run is one turn with its changes count; hand off opens from the top rail", async ({ page }) => {
   test.setTimeout(60_000);
   await open(page);
   await page.keyboard.press("Shift+H");
@@ -419,13 +419,6 @@ test("a run is one turn with its changes count; hand off opens from the top rail
   await page.keyboard.press("Escape");
   if ((await page.getByTestId("history").count()) > 0) await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
-
-  await page.getByTestId("editor-handoff").click();
-  await expect(page.getByTestId("sheet-send")).toBeVisible();
-  await settle(page);
-  await page.screenshot({ path: info.outputPath("send-to-dev-footer.png") });
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("sheet-send")).toHaveCount(0);
 });
 
 test("one change opened: Side by side, Code view, and interactive canvas compare slider", async ({ page }, info) => {

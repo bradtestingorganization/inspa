@@ -1,13 +1,12 @@
 /**
  * The shell's commands in the composer's `/` list (master doc › E14 SY-1, E10 CM-3b): Settings, Home, History, Undo,
- * Redo, Send to dev, Share, Keyboard shortcuts, Hide chrome. Only the palette registry is touched
+ * Redo, Create PR, Share, Keyboard shortcuts, Hide chrome. Only the palette registry is touched
  * (composer/commands.ts `registerCommand`); a command whose host command is missing is left out, so there is never a
  * row that does nothing.
  */
 import { useEffect } from "react";
 import { toast } from "./surfaces/toasts.js";
 import { registerCommand } from "./composer/commands.js";
-import { openHandoff } from "./keys.js";
 import type { SessionStore } from "./session.js";
 import type { EditorCommands } from "./stores.js";
 import type { ViewStore } from "./view.js";
@@ -30,14 +29,14 @@ export function useShellCommands(view: ViewStore, session: SessionStore, command
       ...(commands.whatsNew ? [{ name: "whats-new", description: "what changed in inspa", run: () => commands.whatsNew!() }] : []),
       ...(commands.undo ? [{ name: "undo", description: "the last step", key: "⌘Z", run: () => commands.undo!() }] : []),
       ...(commands.redo ? [{ name: "redo", description: "the step you undid", key: "⌘⇧Z", run: () => commands.redo!() }] : []),
-      ...(commands.handOff || commands.loadHandoff
+      ...(commands.loadHandoff
         ? [
             {
-              name: "send-to-dev",
-              description: "your changes to the engineers",
+              name: "create-pr",
+              description: "your changes as a pull request",
               key: "⌘⇧↵",
-              // A draft has no Send to dev (Decisions › Files, not modes): the command never opens the hand-off there.
-              run: () => view.getState().depth !== "draft" && session.getState().handoff.ready > 0 && openHandoff(view, commands),
+              // A draft has no pull request: it is made real first.
+              run: () => view.getState().depth !== "draft" && session.getState().handoff.ready > 0 && v().openSheet("handoff"),
             },
           ]
         : []),

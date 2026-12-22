@@ -67,7 +67,7 @@ export interface Step {
   direct?: boolean;
   /** The run (edit job) that made it (#879): a run's steps are one prompt turn in History (C11). */
   runId?: string;
-  /** The check pass the step landed with (RN-11), whose on-system score History and Send to dev show (RN-12). */
+  /** The check pass the step landed with (RN-11), whose on-system score History shows (RN-12). */
   check?: StepCheck;
   /** A revert step (#879): the earlier steps it took back. History's ⌘Z walks past them to the turn before. */
   reverts?: readonly number[];

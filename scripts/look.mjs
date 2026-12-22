@@ -215,7 +215,7 @@ try {
   await step("send", async () => {
     await page.keyboard.press("Escape");
     await page
-      .getByRole("button", { name: /send to dev|create pr/i })
+      .getByRole("button", { name: /create pr/i })
       .first()
       .click({ timeout: 5000 });
     await page.getByRole("dialog").first().waitFor({ timeout: 5000 });

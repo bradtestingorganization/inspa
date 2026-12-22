@@ -8,11 +8,11 @@ import { appStatus, IDLE_MS, isIdle, MAX_AVATARS, personLine, presence, RELOAD_S
 import { createViewStore } from "./view.js";
 
 describe("T-ISL-02: shareIslandModel", () => {
-  it("a repo file with nothing ready: Send to dev is off and says why", () => {
+  it("a repo file with nothing ready: Create PR is off and says why", () => {
     expect(shareIslandModel({ file: "repo", ready: 0 }).send).toEqual({ enabled: false, reason: "Nothing to send yet: make a change first" });
   });
 
-  it("a repo file with three ready: Send to dev is on with the count", () => {
+  it("a repo file with three ready: Create PR is on with the count", () => {
     expect(shareIslandModel({ file: "repo", ready: 3 }).send).toEqual({ enabled: true, count: 3 });
   });
 

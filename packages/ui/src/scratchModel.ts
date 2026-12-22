@@ -133,7 +133,7 @@ export function pruneProposals(items: readonly ScratchItem[], names: ReadonlySet
 }
 
 /**
- * "Not included: 1 proposal and 2 notes from your drafts", for Send to dev; null when the drafts hold neither. Says
+ * "Not included: 1 proposal and 2 notes from your drafts", for Create PR; null when the drafts hold neither. Says
  * "drafts", not "Scratch" (master doc › Terms retires Scratch for Draft).
  */
 export function scratchLeftOut(items: readonly Pick<ScratchItem, "kind">[]): string | null {

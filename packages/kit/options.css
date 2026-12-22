@@ -2,7 +2,7 @@
  * inspa options set (#608): the ×3 options on the canvas, from the master doc's Canvas screens › E11 Runs (RN-8
  * Options set, RN-9 Landed wash) and E04 Frames (FR-3 Sample, FR-9 Rejected at 60%, FR-11 Compare with main), on the
  * inspa tokens. Decisions › Losing options: losers stay explore drafts with a Rejected chip, their metrics and the
- * vote's reasons, never in the code or Send to dev. Decisions › Defaults: one result by default, ×3 a choice.
+ * vote's reasons, never in the code or Create PR. Decisions › Defaults: one result by default, ×3 a choice.
  *
  * Load after @inspa/kit/tokens.css, frames.css (.v-fh, .v-chip), menu.css (.v-li) and runs.css (.v-act, .v-metric).
  * The motion is the canvas kit's, reused: .k-option-in / .k-option-out / flipTo() and .k-landed (canvas.css).

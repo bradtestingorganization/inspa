@@ -40,7 +40,7 @@ describe("overlayKey", () => {
     expect(overlayKey(key("Tab"), one)).toEqual({ walk: "next" });
     expect(overlayKey(key("Tab", { shiftKey: true }), one)).toEqual({ walk: "prev" });
   });
-  it("leaves Tab and ↵ alone with nothing selected (no keyboard trap), and ⌘⇧↵ to Send to dev", () => {
+  it("leaves Tab and ↵ alone with nothing selected (no keyboard trap), and ⌘⇧↵ to Create PR", () => {
     expect(overlayKey(key("Tab"), { selection: [], interact: false })).toBeNull();
     expect(overlayKey(key("Enter"), { selection: [], interact: false })).toBeNull();
     expect(overlayKey(key("Enter", { metaKey: true, shiftKey: true }), one)).toBeNull();

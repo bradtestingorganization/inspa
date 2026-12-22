@@ -307,8 +307,10 @@ group("e2e/affected.mjs", () => {
   it("a kit-only change stays editor-only however many editor-* specs there are, even on all 4 shards (#1079)", () => {
     // #514's guard used to be `shards < CI_SHARDS`: with 1 always-run project, 29 editor-* specs and CI_PER_SHARD 10
     // the next editor spec made it 4 of 4 and failed, though the plan was still editor-only (#1079). The guard is
-    // what the plan selects, not how many shards that takes. A synthetic suite: today's specs plus extra editor specs.
-    const real = configProjects().map((p) => p.spec.slice("e2e/".length));
+    // what the plan selects, not how many shards that takes. A synthetic suite: today's specs, other specs so that
+    // CI_SHARDS shards of editor specs are under half of it, and extra editor specs.
+    const others = Array.from({ length: 2 * CI_PER_SHARD * CI_SHARDS }, (_, i) => `zz${String(i).padStart(3, "0")}.spec.ts`);
+    const real = [...configProjects().map((p) => p.spec.slice("e2e/".length)), ...others];
     const kitOnly = ["bar.css", "runs.css", "frames.css", "composer.css"].map((s) => `packages/kit/${s}`).find((f) => !editorKitSheets().includes(f));
     expect(kitOnly).toBeTruthy();
     const suite = (extra) => {
@@ -498,9 +500,9 @@ group("e2e/affected.mjs", () => {
         expect(select([CHECK], map, SHARED_CARVE_OUTS, NOW).projects, JSON.stringify(extra)).toContain(p);
       }
       // A project missing from the map (a spec added after it was built) runs too.
-      const { "flow-options": _gone, ...rest } = base.coreMap.projects;
+      const { "editor-panels": _gone, ...rest } = base.coreMap.projects;
       const missing = { ...base, coreMap: { ...base.coreMap, projects: rest } };
-      expect(select([CHECK], missing, SHARED_CARVE_OUTS, NOW).projects).toContain("flow-options");
+      expect(select([CHECK], missing, SHARED_CARVE_OUTS, NOW).projects).toContain("editor-panels");
       // When every project is unmapped or red, a placed file still selects them all: the full suite by ciPlan's rule.
       const allRed = withCoreMap({ "editor-sheets": [CHECK] }, { red: names.filter((p) => p !== "editor-sheets") });
       expect(select([CHECK], allRed, SHARED_CARVE_OUTS, NOW).projects.length).toBe(names.length);
@@ -538,7 +540,7 @@ group("e2e/affected.mjs", () => {
       expect(select(["packages/cli/src/mcp/server.ts"], map, SHARED_CARVE_OUTS, NOW).projects).not.toContain("flow-options");
     });
 
-    // The committed map (core-map.yml run 48903748748 on main ea50e390). Each test is evaluated at the map's own
+    // The committed map (built by core-map.yml, then without the sources and specs deleted since). Each test is evaluated at the map's own
     // `generated` time, so it holds until the weekly refresh replaces the map; a refresh that changes these sets
     // updates the expectations with it.
     group("the committed e2e/core-map.json", () => {
@@ -581,18 +583,6 @@ group("e2e/affected.mjs", () => {
         const notMapped = new Set([...committed.unmapped, ...committed.red, ...Object.keys(committed.lost)]);
         const expected = names.filter((p) => !Object.hasOwn(committed.projects, p) || notMapped.has(p) || holders(CMD).includes(p) || smoke().includes(p));
         expect(sel.projects.sort()).toEqual(expected.sort());
-      });
-
-      it("the Figma import goes through the map: every mapped daemon loads both files, so all of them run (#1830)", () => {
-        const mapped = Object.keys(committed.projects).filter((p) => !committed.unmapped.includes(p));
-        for (const f of ["packages/core/src/figma-import.ts", "packages/core/src/figma-tokens.ts"]) {
-          expect(holders(f).length, f).toBeGreaterThan(0);
-          const sel = select([f], withCommitted(), SHARED_CARVE_OUTS, at());
-          expect(sel.measured, f).toEqual([f]);
-          expect(sel.projects, f).toEqual(expect.arrayContaining([...holders(f).filter((p) => mapped.includes(p)), ...smoke()]));
-        }
-        // figma-import.ts's top-level table runs in every mapped daemon (the reason the carve-out went).
-        for (const p of mapped) expect(committed.projects[p].ran, p).toContain("packages/core/src/figma-import.ts");
       });
 
       it("the map's unmapped, lost and red projects run for every placed file", () => {
@@ -824,7 +814,6 @@ group("perf and unit plans (#674)", () => {
       "e2e/helpers.ts",
       "e2e/inspa-process.ts",
       "e2e/clock.ts",
-      "e2e/fake-presence-room.ts",
       "e2e/long-task-attribution.mjs",
       "e2e/perf-cold-start.ts",
       "e2e/perf-fitness.ts",

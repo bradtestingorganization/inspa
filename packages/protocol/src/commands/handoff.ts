@@ -27,9 +27,11 @@ export const HandoffResultSchema = z.looseObject({
   compareUrl: z.string().optional(),
   prTitle: z.string().optional(),
   prBody: z.string().optional(),
+  /** On GitHub with `gh` missing or signed out: nothing was pushed. */
+  needsGithub: z.enum(["install", "sign-in"]).optional(),
   /** The changes went onto this open pull request's branch. */
   addedToPr: z.string().optional(),
-  /** A push-only hand-off (`push: true`) pushed the branch and opened no PR. */
+  /** The branch is on the remote and no PR was opened. */
   pushed: z.literal(true).optional(),
 });
 
@@ -67,8 +69,14 @@ export const handOffSessionCommand = defineCommand({
     excludeNotes: z.array(z.string()).optional(),
     /** One commit per step instead of one for the session. */
     commitPerStep: z.boolean().optional(),
-    /** Push the branch and open no PR ("I ship code" Push); a branch with an open PR is added to. */
+    /** Push the branch and open no PR; a branch with an open PR is added to. */
     push: z.boolean().optional(),
+    /** The PR's title; default the session's name. */
+    title: z.string().optional(),
+    /** Open the PR as a draft; default true. */
+    draft: z.boolean().optional(),
+    /** Take before and after pictures; default true. */
+    pictures: z.boolean().optional(),
     flowReports: z.array(HandoffFlowReportSchema).nullish(),
     /** Prototype screens to promote to real pages. */
     prototypes: z.array(z.object({ slug: z.string(), file: z.string(), route: z.string() })).optional(),
@@ -76,47 +84,87 @@ export const handOffSessionCommand = defineCommand({
   response: z.object({ handoff: SessionHandoffResultSchema, kept: z.string() }),
 });
 
-/** A token finding or a contrast failure of the design check, with `src` (`file:line`) when it is in a JSX element. */
-const CheckFinding = z.looseObject({ file: z.string(), line: z.number(), src: z.string().optional() });
+export const HandoffStatusSchema = z.object({
+  /** The branch the pull request goes into. */
+  into: z.string(),
+  /** `owner/name` on GitHub; null for another host or no remote. */
+  repo: z.string().nullable(),
+  /** The session's pull request, once it has one. `changed`: the session has changed since. */
+  pr: z.object({ number: z.number(), url: z.string(), open: z.boolean(), changed: z.boolean() }).optional(),
+  /** The hand-off that runs, or what came of the last one while the session is as it was; else null. */
+  progress: z
+    .object({
+      state: z.enum(["running", "done", "failed"]),
+      step: z.enum(["check", "pictures", "push", "open"]),
+      branch: z.string(),
+      /** It is opened as a draft. */
+      draft: z.boolean(),
+      /** How many lines it changes, once counted. */
+      lines: z.number().optional(),
+      /** Absent when none were asked for. */
+      pictures: z.object({ done: z.number(), total: z.number() }).optional(),
+      /** Git's last line while it pushes. */
+      output: z.string().optional(),
+      /** Why it `failed`. */
+      error: z.string().optional(),
+      result: z
+        .object({
+          prUrl: z.string().nullable(),
+          /** The branch is on the remote. */
+          pushed: z.boolean(),
+          /** The changes went onto the pull request that was already open. */
+          added: z.boolean().optional(),
+          compareUrl: z.string().optional(),
+          /** Why there is no pull request, and what git or `gh` said. */
+          reason: z.string().optional(),
+          details: z.string().optional(),
+          warning: z.string().optional(),
+          needsGithub: z.enum(["install", "sign-in"]).optional(),
+          picturesSkipped: z.string().optional(),
+          /** The first page's pictures, as addresses under `/api/session/handoff/picture/`. */
+          before: z.string().optional(),
+          after: z.string().optional(),
+          /** The changes as a patch, when nothing was pushed. */
+          patch: z.string().optional(),
+        })
+        .optional(),
+    })
+    .nullable(),
+  /** GitHub's sign-in, once started: the code to type at `url`. */
+  connect: z
+    .object({ state: z.enum(["waiting", "connected", "failed"]), code: z.string().optional(), url: z.string().optional(), message: z.string().optional() })
+    .nullable(),
+});
+export type HandoffStatus = z.infer<typeof HandoffStatusSchema>;
 
-export const sessionHandoffCheckCommand = defineCommand({
-  name: "handoff.check",
+export const handoffStatusCommand = defineCommand({
+  name: "handoff.status",
   group: "handoff",
   method: "GET",
-  path: "/api/session/check",
-  summary: "The design check the handoff PR body will carry, for the ticked steps (`exclude` = unticked).",
-  request: z.object({
-    exclude: z
-      .string()
-      .regex(/^[\d\s,]*$/)
-      .optional(),
-  }),
-  response: z.object({
-    check: z.union([
-      z.object({
-        findings: z.array(CheckFinding.extend({ kind: z.string(), value: z.string(), suggestion: z.string().optional() })),
-        contrast: z
-          .array(CheckFinding.extend({ foreground: z.string(), background: z.string(), ratio: z.number(), required: z.number(), large: z.boolean() }))
-          .optional(),
-      }),
-      z.object({ error: z.string() }),
-    ]),
-    /** DX-15: the explore picks the ticked steps make real (takes, pick, criteria, reasons, metric); absent when none. */
-    explored: z
-      .array(
-        z.object({
-          name: z.string(),
-          picked: z.string(),
-          takes: z.array(z.string()),
-          by: z.string().optional(),
-          criteria: z.array(z.string()),
-          why: z.string().optional(),
-          notPicked: z.array(z.object({ option: z.string(), reasons: z.array(z.string()) })),
-          metric: z.string().optional(),
-        }),
-      )
-      .optional(),
-  }),
+  path: "/api/session/handoff",
+  summary: "Where the session's pull request goes, how far the one being created is, and what came of it.",
+  request: NoRequestSchema,
+  response: HandoffStatusSchema,
+});
+
+export const handoffPictureCommand = defineCommand({
+  name: "handoff.picture",
+  group: "handoff",
+  method: "GET",
+  path: "/api/session/handoff/picture/:file",
+  summary: "A before or after picture of the last hand-off, as `image/png`.",
+  request: NoRequestSchema,
+  response: z.instanceof(Uint8Array),
+});
+
+export const connectGithubCommand = defineCommand({
+  name: "handoff.connect",
+  group: "handoff",
+  method: "POST",
+  path: "/api/session/handoff/connect",
+  summary: "Start GitHub's own sign-in (`gh auth login`); `handoff.status` has its code and whether it is done.",
+  request: NoRequestSchema,
+  response: z.object({ ok: z.literal(true) }),
 });
 
 export const handOffVariantCommand = defineCommand({
@@ -202,7 +250,9 @@ export const sendStaticHandoffCommand = defineCommand({
 /** Not `handoffCommands`: `@inspa/ui`'s palette has a function of that name. */
 export const handoffApiCommands = [
   handOffSessionCommand,
-  sessionHandoffCheckCommand,
+  handoffStatusCommand,
+  handoffPictureCommand,
+  connectGithubCommand,
   handOffVariantCommand,
   staticHandoffStatusCommand,
   sendStaticHandoffCommand,

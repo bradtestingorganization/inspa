@@ -206,7 +206,7 @@ describe("@inspa/kit shell v2 (#417)", () => {
     expect(decl(primary, "font-weight")).toBe("var(--fw-semibold)");
     expect(decl(rule(".v-tb--fill"), "background")).toBe("var(--fill)");
     expect(decl(rule(".v-tb--off"), "color")).toBe("var(--muted)");
-    // SH-17: with nothing to send, "Send to dev" in fill, disabled; it still takes hover, so its tooltip can say why.
+    // SH-17: with nothing to send, "Create PR" in fill, disabled; it still takes hover, so its tooltip can say why.
     const off = rule('.v-tb--primary:is(:disabled, [aria-disabled="true"]), .v-tb--primary:is(:disabled, [aria-disabled="true"]):is(:hover, :active)');
     expect(decl(off, "background")).toBe("var(--fill)");
     expect(decl(off, "color")).toBe("var(--muted)");
@@ -368,7 +368,7 @@ describe("@inspa/kit shell v2 (#417)", () => {
     expect(top.has(".v-seg")).toBe(true);
   });
 
-  it("Send to dev (SH-17): the label slot holds the widest label, so Open pull request and Make it real never jump", () => {
+  it("Create PR (SH-17): the label slot holds the widest label, so Open pull request and Make it real never jump", () => {
     expect(decl(rule(".v-swap"), "display")).toBe("inline-grid");
     expect(decl(rule(".v-swap > *"), "grid-area")).toBe("1 / 1");
     expect(decl(rule(".v-swap > :not(.on)"), "visibility")).toBe("hidden");

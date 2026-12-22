@@ -336,7 +336,7 @@
 .ed-session[data-conflict] { color: var(--warn-text); }
 .ed-fillbtn { background: var(--fill); padding: 0 12px; font-weight: var(--fw-medium); }
 
-/* SH-17, V3-05: Send to dev, ink, the one primary in the window, with its count in mono; with nothing to send it is
+/* SH-17, V3-05: Create PR, ink, the one primary in the window, with its count in mono; with nothing to send it is
    the fill and muted, and its tooltip says why. MO-ISL-7: becoming ready crossfades fill → ink and pulses once on
    soft (1 → 1.04 → 1); going back has no pulse; reduced motion changes colour only. */
 .ed-handoff { position: relative; isolation: isolate; appearance: none; border: 0; margin: 0; padding: 0 12px; font: inherit; font-weight: var(--fw-semibold); background: var(--ink); color: var(--on-ink); cursor: pointer; }
@@ -1212,7 +1212,7 @@
 }
 
 /* Home is its own top level: the open project stays loaded behind it, but everything of the project (canvas, headers, pins,
-   islands with the project's name, Share and Send to dev, panels, composer, runs, toasts) is out of sight and out of
+   islands with the project's name, Share and Create PR, panels, composer, runs, toasts) is out of sight and out of
    reach. One rule on the shell: only the sheet layer, which holds Home, is left. */
 .ed[data-home] > :not(.ed-sheet-layer, .ed-confirm-scrim),
 .ed[data-home] > .ed-chrome > *,
@@ -1256,7 +1256,7 @@
   pointer-events: none;
 }
 /* The avatar spot: just left of the top-right island, out of its flow, so filling or emptying it never moves zoom,
-   Share or Send to dev (the island would otherwise grow leftwards). */
+   Share or Create PR (the island would otherwise grow leftwards). */
 .ed-slot-avatar { position: absolute; right: calc(100% + 8px); top: 0; bottom: 0; display: flex; align-items: center; justify-content: flex-end; white-space: nowrap; }
 .ed-slot-icon { display: contents; }
 .ed-slot-pan { overflow: auto; }

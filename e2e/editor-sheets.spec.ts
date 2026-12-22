@@ -66,6 +66,7 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     // (Terms › I ship code); everything else is checked.
     const text = (await scope.innerText())
       .replace(/claude mcp add inspa -- inspa mcp/g, "")
+      .replace(/Create PR/g, "")
       .replace(/Shows code words, Open pull request, Push and the terminal\./g, "");
     expect(text, "sheet text").not.toMatch(GIT_WORDS);
   }
@@ -297,7 +298,7 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     }
   });
 
-  test("6. no git words in Settings, Shortcuts or Home while I ship code is off; Send to dev, not Hand off", async ({ page }) => {
+  test("6. no git words in Settings, Shortcuts or Home while I ship code is off; the button says Create PR", async ({ page }) => {
     await open(page);
     await page.keyboard.press("ControlOrMeta+Comma");
     const settings = page.getByRole("dialog", { name: "Settings" });
@@ -319,20 +320,7 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await page.keyboard.press("Escape");
     await expect(shortcuts).toHaveCount(0);
 
-    // A repo project's primary button says Send to dev; "I ship code" turns it into Open pull request.
-    const primary = page.getByTestId("editor-handoff");
-    await expect(primary).toHaveAccessibleName(/^Send to dev/);
-    await expect(primary).not.toHaveAccessibleName(/hand off/i);
-    await page.keyboard.press("ControlOrMeta+Comma");
-    await page.getByTestId("editor-settings-tab-general").click();
-    await page.getByTestId("editor-settings-shipcode").check();
-    await page.keyboard.press("Escape");
-    await expect(primary).toHaveAccessibleName(/^Open pull request/);
-    await page.keyboard.press("ControlOrMeta+Comma");
-    await page.getByTestId("editor-settings-tab-general").click();
-    await page.getByTestId("editor-settings-shipcode").uncheck();
-    await page.keyboard.press("Escape");
-    await expect(primary).toHaveAccessibleName(/^Send to dev/);
+    await expect(page.getByTestId("editor-handoff")).toHaveAccessibleName(/^Create PR/);
   });
 
   // Polish evidence (docs/polish.md): each sheet in both themes. Written to test-results/editor-sheets-shots/.

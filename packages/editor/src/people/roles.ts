@@ -4,7 +4,7 @@
  * (a local session) you are the host. Prices and seats are Cloud's, not here.
  *
  *   Host        the designer whose app it is: everything.
- *   Editor      comment, edit (applied by the host's daemon), prompt (sandboxed on the host), vote, pick, send to dev.
+ *   Editor      comment, edit (applied by the host's daemon), prompt (sandboxed on the host), vote, pick, create a pull request.
  *   Contributor comment, prompt (sandboxed, the host approves each run), vote. No direct edits, no picking.
  *   Reviewer    comment, @agent proposals, vote. Read-only otherwise.
  *   Viewer      see and follow. Nothing else.
@@ -48,7 +48,7 @@ export function why(role: Role, ability: Ability): string {
   if (ability === "edit") return `${who} can't edit directly`;
   if (ability === "pick") return `${who} can't pick an option`;
   if (ability === "prompt") return `${who} can't prompt an agent`;
-  if (ability === "handoff") return `${who} can't send to dev`;
+  if (ability === "handoff") return `${who} can't create a pull request`;
   if (ability === "comment") return `${who} can't comment`;
   return `${who} can't do that`;
 }

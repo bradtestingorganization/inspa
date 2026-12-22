@@ -1,7 +1,7 @@
-// Playwright project `decisions-handoff` (derived from this file, see e2e/projects.mjs): decision memory's engine half (#686; master doc › E15 › RN-13 Option criteria, PN-10 Decisions, P1-12): on Ledgerly with the fake agent, ×3 with criteria from the composer, a pick with a vote reason, then Send to dev: the summary lists the decision with no git words, and `GET /api/decisions` shows the criteria, the vote and the step; starts `inspa` itself
+// Playwright project `decisions-handoff` (derived from this file, see e2e/projects.mjs): decision memory's engine half (#686; master doc › E15 › RN-13 Option criteria, PN-10 Decisions, P1-12): on Ledgerly with the fake agent, ×3 with criteria from the composer, a pick with a vote reason, then Create PR: the summary lists the decision with no git words, and `GET /api/decisions` shows the criteria, the vote and the step; starts `inspa` itself
 //
 // The composer's criteria field and the vote come from the editor and Cloud (#141); this spec sends the requests from
-// the editor's own page, as they will. The demo copy has no remote, so Send to dev stops at the manual steps, which
+// the editor's own page, as they will. The demo copy has no remote, so Create PR stops at the manual steps, which
 // carry the summary to paste.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -51,9 +51,7 @@ interface Decision {
   losers: Array<{ letter: string; reasons: string[] }>;
 }
 
-test("×3 with criteria, a pick with a vote reason, Send to dev: the summary lists the decision; /api/decisions has criteria, vote and step", async ({
-  page,
-}) => {
+test("×3 with criteria, a pick with a vote reason, Create PR: the summary lists the decision; /api/decisions has criteria, vote and step", async ({ page }) => {
   test.setTimeout(300_000);
   await page.goto(inspaUrl);
   const context = { target: { file: "src/billing/InvoiceTable.tsx", line: 14, component: "InvoiceTable" } };
@@ -98,7 +96,7 @@ test("×3 with criteria, a pick with a vote reason, Send to dev: the summary lis
     return d;
   });
 
-  await test.step("Send to dev: the summary has the Decisions section, with no git words", async () => {
+  await test.step("Create PR: the summary has the Decisions section, with no git words", async () => {
     const r = await call(page, "POST", "/api/session/handoff", {});
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const handoff = r.body["handoff"] as { decisions?: Decision[]; manualSteps?: string };

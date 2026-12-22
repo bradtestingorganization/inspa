@@ -5,7 +5,7 @@
  */
 import { createContext, useContext } from "react";
 import { useStore } from "zustand";
-import type { Decision } from "@inspa/protocol";
+import type { Decision, HandoffStatus } from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
 import { fileDepth, type FileDepth, type SessionData, type SessionReader, type SessionStore } from "./session.js";
@@ -79,15 +79,17 @@ export interface EditorCommands {
   follow?: (id: string) => void;
   /** Presence (PP-4): stop following (Esc, a wheel or press on the canvas, a click that flies to someone). */
   unfollow?: () => void;
-  /**
-   * Send to dev (E12 C09, ⌘⇧↵). With `loadHandoff` the button opens the sheet: the session's changes with their files,
-   * the design check, before and after, the PR's state; `sendHandoff` sends the ticked ones.
-   */
+  /** Create PR (⌘⇧↵): what the open design would send, or to whom for an HTML/CSS project. */
   loadHandoff?: () => Promise<HandoffInfo>;
-  loadHandoffCheck?: (exclude: number[]) => Promise<HandoffCheck>;
-  sendHandoff?: (req: HandoffRequest) => Promise<HandoffResult>;
-  /** The people island: Send to dev (⌘⇧↵), when there is no sheet. */
-  handOff?: () => void;
+  /** Where the pull request goes, how far the one being created is and what came of it; the daemon keeps it. */
+  handoffStatus?: () => Promise<HandoffStatus>;
+  /** Another design that changes one of these pages and is not merged, if any. */
+  handoffOverlap?: (routes: string[]) => Promise<{ design: string; route: string } | null>;
+  /** Resolves when it is over; `handoffStatus` has the result. */
+  sendHandoff?: (req: HandoffRequest) => Promise<void>;
+  /** Starts GitHub's own sign-in; `handoffStatus` has its code. */
+  connectGithub?: () => Promise<void>;
+  sendToEngineers?: (req: { title: string; notes: string; to: string }) => Promise<StaticHandoffSent>;
   /** The empty canvas (SH-6): Add a preview URL, Point at a route. */
   addPreviewUrl?: () => void;
   /** E16: what is drawn on the canvas, read from and written to the canvas document (the workspace's `scene`). */
@@ -182,13 +184,6 @@ export interface EditorCommands {
   /** The host's tools (removed with Area 3). */
 }
 
-/** Send to dev: one change with the files it touched. */
-export interface HandoffStep {
-  n: number;
-  label: string;
-  files: string[];
-}
-
 /** One card of the Sessions overview (mirrors the daemon's `GET /api/session/overview`). */
 export interface SessionCardView {
   id: string;
@@ -205,63 +200,31 @@ export interface SessionCardView {
   changedSinceHandoff: boolean;
 }
 
-/** The state of a session's pull request (PrStatusCard). `checks` is passing, failing or running. */
-export interface HandoffPr {
-  label: string;
-  branch?: string;
-  number?: number;
-  url?: string;
-  checks?: "passing" | "failing" | "running";
-  changesSince?: number;
-}
-
 export interface HandoffInfo {
-  steps: HandoffStep[];
-  /** A draft (HTML/CSS): the way out is a zip, not a branch. */
-  draft: boolean;
-  /** The picture of the whole session, when the daemon has shot it. */
-  shots?: { before?: string; after?: string };
-  pr?: HandoffPr;
-}
-
-/** The design check of the ticked changes, as lines to read. `error` is why it couldn't run. */
-export interface HandoffCheck {
-  lines: string[];
-  error?: string;
-  /** DX-15: the explore picks the ticked changes make real, in the words the hand-off carries. */
-  explored?: HandoffExplored[];
-}
-
-/** One explore pick a hand-off makes real (DX-15): its takes, the one picked, criteria, reasons and metric. */
-export interface HandoffExplored {
+  /** The design's name. */
   name: string;
-  picked: string;
-  takes: string[];
-  by?: string;
-  criteria: string[];
-  why?: string;
-  notPicked: Array<{ option: string; reasons: string[] }>;
-  metric?: string;
+  /** Its changes: what changed, and what it is now when that is known ("Button fill", "ink"). */
+  changes: Array<{ label: string; value?: string }>;
+  /** The page each change was made on. */
+  routes: string[];
+  /** An HTML/CSS project: its changes go to the engineers' repository ("" until it is given). */
+  engineers?: { repo: string };
 }
 
 export interface HandoffRequest {
-  exclude: number[];
+  title: string;
   notes: string;
-  /**
-   * "pr": branch and pull request (or a compare page); "zip": a download; "push" ("I ship code" only, Terms › I ship
-   * code): the branch pushed with no pull request, the request one click away (#1067, #722).
-   */
-  kind: "pr" | "zip" | "push";
-  commitPerStep?: boolean;
+  /** Before and after pictures. */
+  pictures: boolean;
+  draft: boolean;
+  /** Only push the branch; a pull request open on it gets the changes. */
+  push?: boolean;
 }
 
-export interface HandoffResult {
-  /** One plain sentence for the result. */
-  text: string;
+/** What an HTML/CSS project sent: the folder it is in, and the issue's address. */
+export interface StaticHandoffSent {
+  rel: string;
   url?: string;
-  urlLabel?: string;
-  /** Manual steps when no PR could be opened. */
-  manual?: string;
 }
 
 /** What a decisions search sends: a word from a reason, and the screen or component filter. */
