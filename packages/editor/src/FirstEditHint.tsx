@@ -1,6 +1,6 @@
 /**
  * The first-edit hint (ON-5, #1393; research onboarding T5): on a project's first open, one dismissible line on the
- * canvas says what to do first: "Click anything in your app, then change it in the inspector." It leaves after the
+ * canvas says what to do first: "Pick Edit, then click anything in your app to change it." It leaves after the
  * first edit lands (a new step in the session) or when dismissed, and never returns for that project. No tour, no
  * modal (Decisions: lead with direct edits on the live app). Only for people who can edit, over a canvas with frames.
  *
@@ -21,7 +21,7 @@ import { picking } from "./frames/picking.js";
 import { useDoc, useSession, useView } from "./stores.js";
 import { useLiquid } from "./useLiquid.js";
 
-export const FIRST_EDIT_HINT = "Click anything in your app, then change it in the inspector.";
+export const FIRST_EDIT_HINT = "Pick Edit, then click anything in your app to change it.";
 /** The hint's first line while the frames are pictures: how to get into a screen before an edit can happen. */
 export const STEP_IN_HINT = "Double-click a screen, or click it and press F, to go in.";
 const KEY_PREFIX = "inspa.hint.first-edit.";

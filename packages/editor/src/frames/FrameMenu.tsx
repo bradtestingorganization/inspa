@@ -15,13 +15,12 @@
  *
  * It joins every header through `registerFrameChip` when this module loads, at order 90 (the last chip).
  */
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { Frame } from "../doc.js";
 import { useFrameLock } from "../overlay/frame-lock.js";
-import { OverlayContext } from "../overlay/selection.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import { useFrameSlow } from "./slow.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
@@ -222,9 +221,6 @@ function FrameMenu({
   const menu = useRef<HTMLDivElement>(null);
   const hostCommands = useCommands();
   const role = useRole();
-  // OV-14: Interact is the overlay store's (the editor provides it above the canvas). A canvas mounted without one has
-  // no Interact, so the row stays disabled there.
-  const overlay = useContext(OverlayContext);
   // #1412: the header's own rule says whether its size and theme chips are showing; when not, the menu carries them.
   const inMenu = useView((s) => sizeThemeInMenu(headerMode(frame.w * s.camera.zoom, s.camera.zoom, s.depth === "draft").chips));
   const items = frameMenuItems(commands, {
@@ -237,7 +233,6 @@ function FrameMenu({
     comment: !!hostCommands.panels?.addNote && can(role, "comment"),
     locked,
     slow,
-    interact: !!overlay,
     ...(facts?.exploreSet ? { exploreSet: facts.exploreSet } : {}),
     ...(facts?.origin ? { origin: facts.origin } : {}),
     // The chips' own words; Theme only where the theme chip would show (a dark mode, not a draft).
@@ -291,11 +286,6 @@ function FrameMenu({
     if (item.id === "size") return onSub(item.id, pos);
     const act: Partial<Record<FrameMenuItemId, () => void>> = {
       focus: () => view.getState().focusFrame(id),
-      // Use this page like the real app.
-      interact: () => {
-        view.getState().setTool("move");
-        view.getState().focusFrame(id);
-      },
       // A frame in the selection takes the whole selection with it (one window each); any other frame goes alone.
       openInChrome: () => commands.openInChrome?.(inSelection(id)),
       copyUrl: () => commands.copyUrl?.(id),
@@ -313,8 +303,8 @@ function FrameMenu({
       remove: () => commands.remove?.(id),
       throwAwaySet: () => commands.throwAwaySet?.(id),
     };
-    // Focus and Interact hand the keyboard to the canvas (F's flight; V back to Select), so focus doesn't go back to ⋯.
-    onClose(item.id !== "focus" && item.id !== "interact");
+    // Focus hands the keyboard to the canvas, so focus doesn't go back to ⋯.
+    onClose(item.id !== "focus");
     act[item.id]?.();
   };
 

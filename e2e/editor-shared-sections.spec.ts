@@ -78,8 +78,7 @@ async function openScreens(page: Page, url: string, scheme: "light" | "dark" = "
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/?editor=2", url).toString());
   await expect(page.locator("[data-testid=editor-frame]").first()).toBeVisible({ timeout: 30_000 });
-  await page.mouse.click(720, 880);
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.getByTestId("rail-screens").click();
   await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "screens");
   await expect(page.getByTestId("screens-list")).toBeVisible();
 }
@@ -100,12 +99,13 @@ test("an HTML/CSS site lists its pages, then its shared sections with C07's coun
   await expect(panel.getByTestId("screens-row")).toHaveCount(2);
   const group = panel.getByTestId("screens-sections");
   await expect(group).toBeVisible();
-  await expect(group.locator(".v-gh")).toHaveText("Shared sections");
-  const rows = group.getByTestId("screens-section");
+  await expect(group).toHaveText("Shared sections");
+  const rows = panel.getByTestId("screens-section");
   await expect(rows).toHaveCount(served.length);
-  await expect(rows.filter({ hasText: "site-header" })).toContainText("2 pages");
-  await expect(rows.filter({ hasText: "site-footer" })).toContainText("2 pages");
-  await expect(rows.filter({ hasText: "feature-card" })).toContainText(card!.label);
+  const item = (name: string) => panel.locator("li").filter({ hasText: name });
+  await expect(item("site-header")).toContainText("2 pages");
+  await expect(item("site-footer")).toContainText("2 pages");
+  await expect(item("feature-card")).toContainText(card!.label);
   // C07's order: on most pages first, a once-per-page section before a repeated part, then the page's own order.
   await expect(rows).toHaveText([/site-header/, /site-footer/, /feature-card/, /button/]);
   // Sections come after the pages, in the same list.
@@ -134,13 +134,13 @@ test("a section row selects the first page that has it", async ({ page }) => {
     .last();
   await other.click();
   await row.click();
-  await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${target}"]`)).toHaveAttribute("aria-selected", "true");
+  await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${target}"]`)).toHaveAttribute("aria-current", "true");
   // The section itself is selected on that page: the chip, the inspector and the row say so.
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("<site-footer>", { timeout: 20_000 });
   await expect(page.getByTestId("editor-inspector-name")).toHaveText("<site-footer>");
   await expect(page.getByTestId("editor-inspector-scope")).toHaveText("all pages");
-  await expect(row).toHaveAttribute("aria-selected", "true");
-  await expect(panel.getByTestId("screens-section").filter({ hasText: "site-header" })).toHaveAttribute("aria-selected", "false");
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(panel.getByTestId("screens-section").filter({ hasText: "site-header" })).not.toHaveAttribute("aria-current", "true");
   // The first page in Screens order that includes it: the footer is on every page, so it is the first screen row.
   expect(footerOnly.pages.length).toBe(2);
   expect(target).toBe(await panel.getByTestId("screens-row").first().getAttribute("data-frame-id"));
@@ -153,7 +153,7 @@ test("a section row selects the first page that has it", async ({ page }) => {
   await expect(panel.getByTestId("screens-section").last()).toBeFocused();
   const lastTarget = await panel.getByTestId("screens-section").last().getAttribute("data-frame-id");
   await page.keyboard.press("Enter");
-  await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${lastTarget}"]`)).toHaveAttribute("aria-selected", "true");
+  await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${lastTarget}"]`)).toHaveAttribute("aria-current", "true");
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("<button>", { timeout: 20_000 });
 });
 

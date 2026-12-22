@@ -32,7 +32,7 @@ describe("first-edit hint", () => {
   it("shows on first open, leaves after the first landed edit, and never returns for that project", () => {
     const { session } = mount();
     const hint = screen.getByTestId(HINT);
-    expect(hint.textContent).toContain("Click anything in your app, then change it in the inspector.");
+    expect(hint.textContent).toContain("Pick Edit, then click anything in your app to change it.");
     expect(hint.getAttribute("role")).toBe("status");
     act(() => session.getState().mirror({ steps: [{ n: 1, label: "Changed text", direct: true }], cur: 1 }));
     expect(screen.queryByTestId(HINT)).toBeNull();
@@ -64,7 +64,7 @@ describe("first-edit hint", () => {
     act(() => view.getState().focusFrame(FRAME.id));
     expect(screen.getByTestId(HINT)).toBe(hint);
     expect(hint.getAttribute("data-step")).toBe("edit");
-    expect(hint.textContent).toContain("Click anything in your app, then change it in the inspector.");
+    expect(hint.textContent).toContain("Pick Edit, then click anything in your app to change it.");
     // Leaving focus at a far zoom asks to go in again; it is still the one hint until an edit lands.
     act(() => view.getState().focusFrame(null));
     expect(hint.getAttribute("data-step")).toBe("step-in");

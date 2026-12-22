@@ -56,6 +56,7 @@ test("×3 with criteria, a pick with a vote reason, Send to dev: the summary lis
 }) => {
   test.setTimeout(300_000);
   await page.goto(inspaUrl);
+  await expect(page.getByTestId("editor-session")).toHaveText("Original app", { timeout: 30_000 });
   const context = { target: { file: "src/billing/InvoiceTable.tsx", line: 14, component: "InvoiceTable" } };
 
   const made = await test.step("×3 on the Customer header, judged on scannability and fewer clicks", async () => {

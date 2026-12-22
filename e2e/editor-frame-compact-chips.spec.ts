@@ -60,6 +60,8 @@ async function open(page: Page, scheme: "light" | "dark" = "light") {
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
   await page.keyboard.press("Shift+!");
+  // With Move, a picked page has a checkbox in the place of its chips.
+  await page.keyboard.press("e");
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   // The app has declared its fixture states (inspa:ready).
   await expect(stateChip(page, "d1")).toHaveAttribute("aria-label", /of [1-9]/, { timeout: 30_000 });
