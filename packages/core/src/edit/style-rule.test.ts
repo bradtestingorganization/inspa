@@ -216,6 +216,15 @@ describe("editStyleRule (#1373)", () => {
     expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain("  border-radius: var(--radius-md);\n}\n\n.card-body");
   });
 
+  it("adds a whole border where none is drawn, but a colour alone only where a rule has it", async () => {
+    const root = await project();
+    const colour = { prop: "border-color", value: "red", from: "rgb(0, 0, 0)" };
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [colour] }, TOKENS))).toBe("no-rule");
+    const changes = [{ prop: "border-width", value: "1px", from: "0px" }, { prop: "border-style", value: "solid", from: "none" }, colour];
+    expect(await reason(editStyleRule(root, { src: TITLE, changes }, TOKENS))).toBe("written");
+    expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain("  border-width: 1px;\n  border-style: solid;\n  border-color: red;\n}");
+  });
+
   it("refuses when the page doesn't render what the rule sets (something else styles it)", async () => {
     const root = await project();
     expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", from: "16px" }] }, TOKENS))).toBe("mismatch");

@@ -383,7 +383,7 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
   const [everyUse, setEveryUse] = useState<string | null>(null);
   const usage = one?.isComponent && !section && commands.writeStyle ? one.usage : undefined;
   const reach = everyUse === one?.src ? "all" : "here";
-  const uses = useUses(usage ? one!.name : null);
+  const uses = useUses(one?.isComponent && !section && commands.writeStyle ? one.name : null);
   const route = frame?.route ? { route: frame.route } : {};
   return (
     <>
@@ -416,6 +416,11 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
             value={reach}
             onChange={(next) => setEveryUse(next === "all" ? one!.src : null)}
           />
+        )}
+        {!usage && uses !== null && uses > 1 && (
+          <span className="w" data-testid="editor-applies-every">
+            Changes all {uses} uses
+          </span>
         )}
       </div>
       <div className="ed-insp-body" role="tabpanel" id={`${ids}-panel`} aria-label="Design">

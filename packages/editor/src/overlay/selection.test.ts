@@ -50,7 +50,7 @@ describe("the overlay store", () => {
 });
 
 describe("chipText and announceText", () => {
-  it("names a component with ◇, an element by its tag, several with the count", () => {
+  it("names a component, an element in plain words, several with the count", () => {
     expect(chipText([el("s2")])).toBe("StatusPill");
     // SR-4: a shell element reached by ⌘-click says it is drawn on every screen.
     expect(chipText([{ ...el("s2"), shared: true }])).toBe("StatusPill · on every screen");

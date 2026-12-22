@@ -100,9 +100,20 @@ const INHERITED = new Set(["color", "font-size", "font-weight", "font-family", "
 /** A Hug element's first size comes from layout, not a rule: its own rule takes the declaration (resize handles, Fixed size; #867). */
 const SIZING = /^(?:min-|max-)?(?:width|height)$/;
 
+/** What the browser shows when no rule sets the property. */
+const INITIAL: Readonly<Record<string, RegExp>> = {
+  "border-style": /^none$/,
+  "justify-content": /^normal$/,
+  "align-items": /^normal$/,
+  "flex-direction": /^row$/,
+  display: /^(?:block|inline)$/,
+  opacity: /^1$/,
+};
+
 /** A computed value that means "nothing sets this property". */
 function isInitial(prop: string, value: string): boolean {
   const v = value.trim().toLowerCase();
+  if (INITIAL[prop]) return INITIAL[prop].test(v);
   if (prop === "background-color") return v === "transparent" || /^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)$/.test(v);
   if (prop === "gap") return v === "normal" || v === "0px" || v === "normal normal";
   if (prop === "box-shadow") return v === "none";
@@ -743,6 +754,8 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
   const fits = (prop: string, declared: string, from: string) =>
     (light && rendersAs(prop, declared, from, tokens)) || (dark && rendersAs(prop, declared, from, darkTokens));
 
+  // A border that isn't drawn has a colour all the same (the text's), which no rule needs to have set.
+  const newBorder = req.changes.some((c) => /^border-(style|width)$/.test(c.prop) && isInitial(c.prop, c.from));
   /** The element's own rule that sets the property (or takes it), checked against the page. */
   const base = (change: StyleRuleChange): { target: Target; decl: Declaration | null } => {
     const names = namesFor(change.prop);
@@ -752,7 +765,14 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
         throw new StyleRuleError("ambiguous", `None of the rules of <${tag}> sets ${change.prop}, and it has several: which one should isn't certain.`);
       const sizing = SIZING.test(change.prop);
       const other = sizing && !candidates[0]!.wins ? otherSetter(plainSheets(root), classes, names) : null;
-      if (other || (!candidates[0]!.wins && !INHERITED.has(change.prop) && !sizing && !isInitial(change.prop, change.from))) {
+      if (
+        other ||
+        (!candidates[0]!.wins &&
+          !INHERITED.has(change.prop) &&
+          !sizing &&
+          !isInitial(change.prop, change.from) &&
+          !(newBorder && change.prop === "border-color"))
+      ) {
         const by = other ? ` (${other})` : "";
         throw new StyleRuleError("no-rule", `.${candidates[0]!.cls} doesn't set ${change.prop}; another rule does${by}, so the agent will make this change.`);
       }

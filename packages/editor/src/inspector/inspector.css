@@ -47,6 +47,7 @@
   > :is([aria-checked="true"], [aria-selected="true"]):focus-visible {
   box-shadow: var(--focus-ring-inset);
 }
+.ed-seg > .ed-seg-thumb[hidden] { display: none; }
 .ed-seg-thumb {
   position: absolute;
   top: 3px;
@@ -454,6 +455,7 @@
 .ed-id .d { flex: none; box-sizing: border-box; width: 9px; height: 9px; margin: 0 1px 0 2px; border: 1.5px solid var(--component); border-radius: 1.5px; transform: rotate(45deg); }
 .ed-id .n { min-width: 0; overflow: hidden; color: var(--ink); font: var(--fw-semibold) 14px / 18px var(--sans); text-overflow: ellipsis; white-space: nowrap; }
 .ed-insp .ed-id .src { display: block; align-self: flex-start; max-width: 100%; height: auto; min-height: 0; margin: -4px 0 0; padding: 0; overflow: hidden; border: 0; border-radius: var(--r-1); background: none; color: var(--muted); font: var(--fw-regular) 11.5px / 15px var(--mono); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.ed-id .w { color: var(--ink-2); font: var(--fw-regular) 12px / 16px var(--sans); }
 .ed-insp .ed-id button.src:hover { color: var(--ink); text-decoration: underline; }
 .ed-insp .ed-id button.src:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
