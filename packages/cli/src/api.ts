@@ -84,7 +84,7 @@
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, realpath, rm } from "node:fs/promises";
+import { mkdir, readFile, realpath } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, relative, sep } from "node:path";
 import * as core from "@inspa/core";
@@ -110,11 +110,14 @@ import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 import { handoffIdProblem } from "./handoff-body.js";
 import { readSessionHandoffBody, SessionHandoffBodyError, type SessionHandoffBody } from "./session-handoff-body.js";
-import { parseOpenTarget, parsePlanFiles, parseRoute, parseShotView, shotConditions, shotUrl, type OpenTarget } from "./edit-routes/request.js";
+import { parseChatId, parseOpenTarget, parsePlanFiles, parseRoute, parseShotView, shotConditions, shotUrl, type OpenTarget } from "./edit-routes/request.js";
 import { pickReasons } from "./proposals-api.js";
 import { refreshDesignSystemSite } from "./routes/design-system.js";
 import { readDesignSystemUrl } from "./share-snapshot-api.js";
+import { changedPages } from "./edit-api.js";
+import { CHAT_STATUS } from "./chats-api.js";
 import { publicSession, type SessionState } from "./session-state.js";
+import { ChatError, type Thread } from "./thread.js";
 import { inEditRequest } from "./source-rev.js";
 
 /** What POST /api/session/handoff passes to `handoffSession()` (tests pass a mock). */
@@ -186,6 +189,8 @@ export interface VariantsApiOptions {
   baseRef?: string;
   /** Chain-editing history (#207), shared with the edit API: a continued option becomes an earlier step for follow-ups. */
   history?: EditHistory;
+  /** The chats, shared with the edit API: a set of options is a message in one. Unset: options are in no chat. */
+  chats?: Thread;
   /** Usage close-ups for component previews (#260). Default: Playwright via the shared screenshot browser. */
   screenshot?: Screenshotter;
   /**
@@ -355,15 +360,10 @@ export function worktreePreview(start: DevServerStarter = frameworkDevServer()):
     const dir = join(root, ".inspa", "worktrees", `session-base-${commit.slice(0, 10)}-${process.pid}`);
     await core.ensureScratchDir(root);
     await mkdir(join(root, ".inspa", "worktrees"), { recursive: true });
-    if (existsSync(dir)) await gitOut(root, ["worktree", "remove", "--force", dir]);
+    if (existsSync(dir)) await core.removeWorktree(root, dir);
     const add = await gitOut(root, ["worktree", "add", "--detach", dir, commit]);
     if (add.code !== 0) throw new Error(`git worktree add failed for ${commit}`);
-    const remove = async () => {
-      // A successful remove unregisters the worktree itself; prune only after a failed one (#657).
-      if ((await gitOut(root, ["worktree", "remove", "--force", dir])).code === 0) return;
-      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-      await gitOut(root, ["worktree", "prune"]);
-    };
+    const remove = () => core.removeWorktree(root, dir).catch(() => undefined);
     try {
       const server = await start({ cwd: prefix ? join(dir, prefix) : dir, port: await core.getFreePort() });
       return {
@@ -424,6 +424,22 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
    */
   let lastOptionSet: string | undefined;
   let lastOptionSetError: string | undefined;
+  /** The chat message that offers the live set. */
+  let lastMessage: string | undefined;
+
+  /** The live set as its message shows it, after it was made, retried or combined. */
+  const offerInChat = (): void => {
+    if (!lastMessage) return;
+    opts.chats?.offer(
+      lastMessage,
+      variants.map((v) => ({
+        letter: v.letter,
+        ...((v.headline ?? v.direction?.name) ? { name: v.headline ?? v.direction?.name } : {}),
+        ...(v.summary ? { summary: v.summary } : {}),
+        files: v.changedFiles,
+      })),
+    );
+  };
 
   /**
    * Keep the live open options as explore draft sets (#1309), replacing the set's earlier drafts (after a Retry or a
@@ -652,7 +668,40 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     core.assertSourceAtCommit(opts.root, from, [context.target, ...(context.also ?? []).map((a) => a.target)]);
   }
 
+  /** `POST /api/variants`: a message in a chat, whatever becomes of its options. */
   async function postVariants(body: Record<string, unknown>) {
+    const { chats } = opts;
+    let chat: string | undefined;
+    let message: ReturnType<Thread["start"]> | undefined;
+    try {
+      const made = await makeVariants(body, async (prompt, context) => {
+        const session = chats && (await opts.session?.ensure().catch(() => undefined));
+        try {
+          chat = parseChatId(body["chat"]);
+          if (chat) chats?.assertIn(chat, session?.id);
+        } catch (e) {
+          throw new HttpError(e instanceof ChatError ? CHAT_STATUS[e.reason] : 400, (e as Error).message);
+        }
+        message = chats?.start({
+          prompt,
+          selection: { src: sourceSrc(context.target), ...(context.target.component ? { component: context.target.component } : {}) },
+          ...(session ? { session: session.id } : {}),
+          ...(chat ? { chat } : {}),
+        });
+      });
+      if (!chats || !message) return made;
+      lastMessage = message.id;
+      offerInChat();
+      chats.finish(message.id, { type: "done", files: [] });
+      return { ...made, chat: message.chat };
+    } catch (e) {
+      if (message) chats?.finish(message.id, { type: "error", message: (e as Error).message, reason: "agent-failed" });
+      throw e;
+    }
+  }
+
+  /** `begin` is told once the request is known to be good, before anything runs. */
+  async function makeVariants(body: Record<string, unknown>, begin: (prompt: string, context: EditContext) => Promise<void>) {
     let leash: core.RunLeash | undefined;
     try {
       leash = core.parseRunLeash(body["mode"]);
@@ -674,6 +723,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       const files = readPlanFiles(body);
       if (files.length) openRun = { ...openRun, plan: { items: files.map((file) => ({ file })) } };
     }
+    await begin(prompt, context);
     let plan: VariantPlan;
     if (openRun && !approved && body["directions"] === undefined) {
       // No element to plan directions for: each option is its own take, planned in its own sandbox.
@@ -787,6 +837,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       if (Object.keys(r.replaced).length) publishMeasured(mode === "retry" ? "retried" : "more");
       // OP-3 drafts (#1309): the open set's explore drafts follow the replaced options.
       if (Object.keys(r.replaced).length) await keepOpenSet();
+      offerInChat();
       return {
         variants: variants.map(publicVariant),
         replaced: r.replaced,
@@ -831,12 +882,20 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       });
       variants = r.variants;
       publishMeasured("combined");
+      offerInChat();
       await keepOpenSet();
       return { variants: variants.map(publicVariant), combined: r.combined, plan: publicPlan(lastPlan), ...(await optionSetField()) };
     } catch (e) {
       if (e instanceof core.CombineError) throw new HttpError(400, e.message);
       throw e;
     }
+  }
+
+  /** The pick, on the message that offered the set: it is that message's change now. */
+  function keepInChat(picked: Variant, route: string | undefined, how: { stepAt?: string; approval?: Parameters<Thread["keep"]>[2]["approval"] }): void {
+    if (lastMessage)
+      opts.chats?.keep(lastMessage, picked.letter, { files: picked.changedFiles, pages: changedPages(opts.root, picked.changedFiles, route), ...how });
+    lastMessage = undefined;
   }
 
   async function postContinue(body: Record<string, unknown>) {
@@ -886,6 +945,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         });
         variants = [];
         lastPlan = undefined;
+        keepInChat(picked, pickRoute, { approval: needsApproval });
         const note = await keepPickNote(session, picked, str(body, "notes"));
         return { ok: true, needsApproval, session: publicSession(session), ...(note ? { note } : {}) };
       }
@@ -941,6 +1001,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       variants = [];
       lastPlan = undefined;
       lastCriteria = undefined;
+      keepInChat(picked, pickRoute, { stepAt: step.at });
       if (openSet) {
         // OP-3 drafts (#1309): the pick landed as one step; its explore draft goes, the others stay Rejected with the
         // criteria and reasons, and the pick's record lists every take. Best effort: the pick already happened.

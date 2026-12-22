@@ -140,11 +140,21 @@ export function listenersFor(all: readonly Listener[], remoteAddress: string, re
   return tiers.find((t) => t.length > 0) ?? [];
 }
 
+/** The folder whose `node_modules` a Next server was started from, by its command line. */
+export function parseNextHome(commandLine: string): string | null {
+  return /([a-z]:[\\/][^"]*?)[\\/]node_modules[\\/](?:\.pnpm[\\/][^"]*?)?next[\\/]dist[\\/]/i.exec(commandLine)?.[1] ?? null;
+}
+
+/** {@link parseNextHome} for the Next server listening on `port`: Windows does not tell a process's working directory, but does tell its command line. */
+export async function nextHomeOnWindows(port: number, exec: Exec = defaultExec): Promise<string | null> {
+  const script = `Get-NetTCPConnection -State Listen -LocalPort ${Number(port)} | ForEach-Object { (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.OwningProcess)").CommandLine }`;
+  return parseNextHome((await exec("powershell", ["-NoProfile", "-NonInteractive", "-Command", script])) ?? "");
+}
+
 /** The lookup for a platform, or null where a process's working directory cannot be read (Windows). */
 export function platformOwnerLookup(platform: NodeJS.Platform = process.platform, exec: Exec = defaultExec): OwnerLookup | null {
   if (platform === "win32") return null;
-  const lsof = async (port: number) =>
-    parseLsofListeners((await exec("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fpnt"])) ?? "");
+  const lsof = async (port: number) => parseLsofListeners((await exec("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fpnt"])) ?? "");
   const lookup: OwnerLookup = {
     async allListeners() {
       if (platform === "linux") {

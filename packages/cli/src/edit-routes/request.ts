@@ -21,7 +21,7 @@ import {
   type ScreenRequest,
   type Selection,
 } from "@inspa/core";
-import { base64Bytes, isBase64, RunIdSchema, runEditCommand } from "@inspa/protocol";
+import { base64Bytes, ChatIdSchema, isBase64, RunIdSchema, runEditCommand } from "@inspa/protocol";
 import { BadRequest } from "./shared.js";
 
 /** A reference image as the request sent it (#269): the bytes, or a ref to an earlier entry's. */
@@ -314,6 +314,8 @@ export function parseEditRequest(raw: string): {
   /** RN-10 (#443): the agent tries one fix itself before the failure card. */
   oneFix?: boolean;
   replaces?: string;
+  /** The chat the message goes to. */
+  chat?: string;
   images?: RequestImage[];
   asset?: AssetUpload;
   route?: string;
@@ -341,6 +343,14 @@ export function parseEditRequest(raw: string): {
     throw new BadRequest(EDIT_BODY_NOT_JSON);
   }
   return parseEditBody(body);
+}
+
+/** The request's `chat`. Throws BadRequest for anything that is not a chat id. */
+export function parseChatId(v: unknown): string | undefined {
+  if (v === undefined) return undefined;
+  const id = ChatIdSchema.safeParse(v);
+  if (!id.success) throw new BadRequest("chat must be the id of a chat");
+  return id.data;
 }
 
 /** The route's refusal of a body that is not JSON (`POST /api/edit`). */
@@ -383,6 +393,7 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
     plan?: unknown;
     view?: unknown;
   };
+  const chat = parseChatId((body as { chat?: unknown }).chat);
   let leash: RunLeash | undefined;
   try {
     leash = parseRunLeash((body as { mode?: unknown }).mode);
@@ -413,6 +424,7 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
       ...(fresh === true ? { fresh: true } : {}),
       ...((body as { oneFix?: unknown }).oneFix === true ? { oneFix: true } : {}),
       ...(typeof replaces === "string" && replaces ? { replaces: replaces.slice(0, 64) } : {}),
+      ...(chat ? { chat } : {}),
       ...(route ? { route } : {}),
       ...(view ? { view } : {}),
       ...(viewStates ? { viewStates } : {}),
@@ -509,6 +521,7 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
     ...(fresh === true ? { fresh: true } : {}),
     ...((body as { oneFix?: unknown }).oneFix === true ? { oneFix: true } : {}),
     ...(typeof replaces === "string" && replaces ? { replaces: replaces.slice(0, 64) } : {}),
+    ...(chat ? { chat } : {}),
     ...(route ? { route } : screen ? { route: screen.route } : {}),
     ...(screen ? { screen } : {}),
     ...(view ? { view } : {}),

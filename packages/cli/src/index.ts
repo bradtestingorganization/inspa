@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { openNote, renderOpenNote } from "./support-note.js";
-import { acquireProjectLock, EditHistory, ProjectLockedError, type ProjectLock } from "@inspa/core";
+import { acquireProjectLock, EditHistory, getFreePort, ProjectLockedError, type DesignInfo, type ProjectLock } from "@inspa/core";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve as resolvePath } from "node:path";
@@ -20,7 +20,7 @@ import { ConnectError, planDevServer, type ConnectDeps, type ConnectedDevServer,
 import { findViteConfig, type DevServer } from "./devserver.js";
 import { listenToViteHmr } from "./vite-hmr-listener.js";
 import { createVariantsApi } from "./api.js";
-import { createSessionState } from "./session-state.js";
+import { createSessionState, type SessionState } from "./session-state.js";
 import { publishStepEvents } from "./session-events.js";
 import { createEventBus } from "./event-bus.js";
 import { configSignInRoutes, createFrameStatus, probeTcp } from "./frame-status.js";
@@ -31,6 +31,10 @@ import { createAppControlApi } from "./app-control-api.js";
 import { closeCheckRenderBrowser } from "./check-render.js";
 import { createSkillsApi } from "./skills-api.js";
 import { createAgentAsksApi } from "./agent-asks-api.js";
+import { createDesignsApi } from "./designs-api.js";
+import { httpProbe } from "./attach/probe.js";
+import { startDevServer } from "./attach/start.js";
+import { Thread } from "./thread.js";
 import { createBranchApi } from "./branch-api.js";
 import { createDataApi } from "./data-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
@@ -322,7 +326,27 @@ export interface StartOptions extends CliOptions {
   setup?: Omit<SetupOptions, "out">;
   /** Overrides for finding or starting the dev server (tests inject detection). See ./attach/connect.ts. */
   devServer?: ConnectDeps;
+  /** `cwd` is this design's worktree: its daemon runs inside the project's (./designs-api.ts). */
+  design?: DesignInfo;
+  /** A design's daemon shares the project's chats: they are saved under the user's folder, not in the worktree. */
+  chats?: Thread;
 }
+
+/** A design's dev server: always its own, on a free port. The project's may be running, and looks the same from outside. */
+const designDevServer: ConnectDeps = {
+  find: () => Promise.resolve({ server: null, reason: "a design has its own server", checked: [] }),
+  starting: () => Promise.resolve([]),
+  silent: () => Promise.resolve([]),
+  start: async (project, o) => {
+    const port = await getFreePort();
+    const cra = project.framework === "cra";
+    return startDevServer(
+      // npm finds the project's own tools in the folders above the worktree; pnpm and yarn look in the worktree only.
+      { ...project, packageManager: "npm" },
+      { ...o, probe: httpProbe, ports: [port], ...(cra ? { env: { PORT: String(port) } } : { args: ["--port", String(port)] }) },
+    );
+  },
+};
 
 export interface Session {
   url: string;
@@ -332,6 +356,8 @@ export interface Session {
   dev?: DevServer;
   /** How the dev server was reached. */
   devServer: ConnectedDevServer["how"];
+  /** The design session's History. */
+  session: SessionState;
   /** Stop the Inspa server and the dev server Inspa started. A server it attached to keeps running. */
   stop: () => Promise<void>;
 }
@@ -539,7 +565,9 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // History (#205): the previous run's session is picked up again, and every move through
   // it rebuilds the chain-editing history.
   const history = new EditHistory();
-  const session = createSessionState(opts.cwd, { history, events });
+  const session = createSessionState(opts.cwd, { history, events, ...(opts.design ? { baseRef: opts.design.baseRef } : {}) });
+  // The chats of the designs (./chats.ts), under the project's own folder: prompt edits and sets of options are messages in them.
+  const chats = opts.chats ?? new Thread(opts.cwd);
   const stopStepEvents = publishStepEvents(events, opts.cwd);
   // Visual compare (#214): screenshot the app before and after each prompt step.
   const shots = { url: appUrl };
@@ -551,8 +579,10 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     afterSessionHandoff: () => designSystemHook.republish?.(),
     session,
     history,
+    chats,
     optionShots: {},
     events,
+    ...(opts.design ? { baseRef: opts.design.baseRef } : {}),
     ...(app.startDevServer ? { startDevServer: app.startDevServer } : {}),
   });
   // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).
@@ -668,9 +698,32 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         }
       : {}),
   });
+  const designs = opts.design
+    ? undefined
+    : createDesignsApi({
+        root: opts.cwd,
+        originalUrl: () => appUrl,
+        removed: (s) => chats.deleteChatsOf(s.id),
+        start: (s) =>
+          start(
+            {
+              ...opts,
+              cwd: s.root,
+              url: undefined,
+              port: 0,
+              open: false,
+              design: s.design!,
+              chats,
+              // An Nx target starts from the workspace's root, not from the design's folder.
+              devServer: { ...designDevServer, cannotStart: "Designs need a dev script in the app's package.json, and this app has none." },
+            },
+            { ...io, out: () => {} },
+          ),
+      });
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({
+      ...(designs ? { designs } : { nested: true }),
       uiDir,
       appUrl,
       port: opts.port,
@@ -680,6 +733,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         root: opts.cwd,
         session,
         history,
+        chats,
         shots,
         events,
         // #444: the check pass runs after every run; INSPA_CHECK_PASS=0 turns it off.
@@ -745,7 +799,14 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   let stopping: Promise<void> | undefined;
   // Stopping (incl. Ctrl+C) also stops variant dev servers and removes unpicked worktrees/branches.
   const stop = () =>
-    (stopping ??= Promise.all([inspa.close(), stopDev(), variantsApi.close(), localFrame.close(), app.close(), closeCheckRenderBrowser()]).then(() => {
+    (stopping ??= Promise.all([
+      designs?.close().then(closeCheckRenderBrowser),
+      inspa.close(),
+      stopDev(),
+      variantsApi.close(),
+      localFrame.close(),
+      app.close(),
+    ]).then(() => {
       stopStepEvents();
       stopCrashClearing();
       stateThumbs.close();
@@ -755,7 +816,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       setup.close();
       unlock();
     }));
-  return { url: inspa.url, appUrl, inspa, dev, devServer: connected.how, stop };
+  return { url: inspa.url, appUrl, inspa, dev, devServer: connected.how, session, stop };
 }
 
 /**

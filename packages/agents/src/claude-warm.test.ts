@@ -372,6 +372,18 @@ describe("the warm Claude agent (#1371)", () => {
     expect(pool.ran(dir, "run-a")).toBe(false);
   });
 
+  it("keeps chats apart: a message in another chat does not go on in this chat's conversation", async () => {
+    const sdk = fakeSdk();
+    const pool = new WarmPool();
+    const agent = warmAgent(sdk, pool);
+    agent.prepare({ cwd: dir });
+    await agent.run(task({ prompt: "one", chat: "a" }), { cwd: dir });
+    await agent.run(task({ prompt: "two", chat: "a" }), { cwd: dir });
+    expect(sdk.sessions[0]!.prompts).toHaveLength(2);
+    expect(pool.take(dir, undefined, undefined, "b")).toBeUndefined();
+    expect(pool.size).toBe(0);
+  });
+
   it("a follow-up on a fresh warm session (the parent's one is gone) carries the parent's prompt and step summary (#197)", async () => {
     const sdk = fakeSdk();
     const pool = new WarmPool();

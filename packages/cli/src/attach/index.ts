@@ -53,7 +53,7 @@ import { startDevServer, type StartedDevServer, type StartOptions } from "./star
 
 export * from "./find.js";
 export * from "./start.js";
-export { platformOwnerLookup, type Listener, type OwnerLookup } from "./owner.js";
+export { parseNextHome, platformOwnerLookup, type Listener, type OwnerLookup } from "./owner.js";
 export { httpProbe, LOCAL_HOSTS, type Probe, type ProbeResponse } from "./probe.js";
 
 /** The project's dev server: one that was already running (`owned: false`) or one Inspa started. */

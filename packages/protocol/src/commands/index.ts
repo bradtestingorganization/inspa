@@ -21,6 +21,7 @@ import { presenceCommands } from "./presence.js";
 import { projectCommands } from "./project.js";
 import { clientWorkspacesCommands } from "./client-workspaces.js";
 import { runsCommands } from "./runs.js";
+import { chatsCommands } from "./chats.js";
 import { runQuestionsCommands } from "./run-questions.js";
 import { daemonRunQueueCommands } from "./run-queue.js";
 import { questionCommands } from "./questions.js";
@@ -44,6 +45,7 @@ import { fixturesCommands } from "./fixtures.js";
 import { dataCommands } from "./data.js";
 import { homeCommands } from "./home.js";
 import { connectorsCommands } from "./connectors.js";
+import { designsCommands } from "./designs.js";
 import { designSystemCommands } from "./design-system.js";
 import { blankDraftsCommands } from "./blank-drafts.js";
 import { exploreDraftsCommands } from "./explore-drafts.js";
@@ -73,6 +75,7 @@ export * from "./agent-edit.js";
 export * from "./inspector-assets.js";
 export * from "./intentional.js";
 export * from "./runs.js";
+export * from "./chats.js";
 export * from "./run-questions.js";
 export * from "./guests.js";
 export * from "./run-follow-up.js";
@@ -94,6 +97,7 @@ export * from "./explore-drafts.js";
 export * from "./draft-scene.js";
 export * from "./decisions.js";
 export * from "./connectors.js";
+export * from "./designs.js";
 export * from "./design-system.js";
 export * from "./fixtures.js";
 
@@ -112,12 +116,14 @@ export const COMMANDS: readonly Command[] = [
   ...projectCommands,
   ...clientWorkspacesCommands,
   ...compareMainCommands,
+  ...designsCommands,
   ...ticketsCommands,
   ...systemCommands,
   ...agentEditCommands,
   ...inspectorAssetCommands,
   ...intentionalCommands,
   ...runsCommands,
+  ...chatsCommands,
   ...runQuestionsCommands,
   ...daemonRunQueueCommands,
   ...questionCommands,

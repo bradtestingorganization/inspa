@@ -335,7 +335,7 @@ describe("RunScheduler lanes (#144)", () => {
     git(top, "worktree", "add", "--detach", "--quiet", dir, "HEAD");
     writeFileSync(`${dir}.lane`, "crashed-run\n");
     scheduler({ lanes: {} });
-    await until(() => !existsSync(dir), "the crashed lane removed");
+    await until(() => !existsSync(dir) && !extraWorktrees().length, "the crashed lane removed");
     expect(extraWorktrees()).toEqual([]);
   });
 

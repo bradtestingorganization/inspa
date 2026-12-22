@@ -51,7 +51,7 @@ import { JSON_HEADERS, type NodeEnv } from "./guard.js";
 import { GUEST_REFUSALS } from "./guest-runs.js";
 import { HANDOFF_REFUSALS } from "./handoff-body.js";
 import { HOME_FOLDER_REFUSALS } from "./home-api.js";
-import { stashBody, type StashedBody } from "./http.js";
+import { stashBody, takeStashedBody, type StashedBody } from "./http.js";
 import { PICK_TAKE_REFUSALS } from "./pick-take-body.js";
 import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
 import { REPLACE_IMAGE_BODY_MAX, REPLACE_IMAGE_REFUSALS } from "./replace-image-body.js";
@@ -590,6 +590,9 @@ export function checkedWrite(method: string, url: URL, checked: ReadonlySet<stri
 
 /** The whole body as bytes, or `{ over: true }` once more than `cap` bytes arrive (the rest is drained). */
 export function collectBody(req: IncomingMessage, cap: number): Promise<StashedBody> {
+  // Read already, by the daemon that passed the request on to a design (designs-api.ts).
+  const passed = takeStashedBody(req);
+  if (passed) return Promise.resolve(passed);
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
