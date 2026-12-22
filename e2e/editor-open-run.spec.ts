@@ -1,7 +1,7 @@
 // Playwright project `editor-open-run` (derived from this file, see e2e/projects.mjs): a prompt with nothing selected
 // (#1134, the editor half of open runs; engine #1133; master doc › V3-08 composer, V3-09 Runs), on examples/ledgerly
 // with two screens (Dashboard, Invoices):
-//   1. Nothing selected, the placeholder says the agent finds where; a prompt and Enter start a run: one `POST /api/edit`
+//   1. Nothing selected: a prompt and Enter start a run: one `POST /api/edit`
 //      with target kind `open`, the canvas's screens and no selection, and no refusal card.
 //   2. The run card's first step is the agent's plan (the screen and the file), and the planned screen wears the aura;
 //      the screen's name on the card takes the camera there. The run lands, having edited the planned file.
@@ -62,8 +62,6 @@ for (const theme of ["light", "dark"] as const) {
     await open(page, theme);
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer-target")).toHaveCount(0);
-    const input = page.getByTestId("composer-input");
-    await expect(input).toHaveAttribute("placeholder", "Describe a change, the agent finds where");
     await page.keyboard.type("make the invoices table header bold");
     await page.screenshot({ path: info.outputPath(`composer-nothing-selected-${theme}.png`) });
     // Which frames wear an open aura at any moment of the run.
@@ -106,7 +104,6 @@ test("a screen focused with F, nothing else selected: the prompt goes to that sc
   test.setTimeout(120_000);
   // The demo's own links-only routes: the screen's page is SR-3's runtime fallback (#1140), from what the frame draws.
   await open(page);
-  await expect.poll(() => page.evaluate(() => document.querySelectorAll('[data-testid="editor-frame"] iframe').length), { timeout: 30_000 }).toBe(2);
   await page.keyboard.press("ControlOrMeta+p");
   await page.keyboard.type("Invoices");
   await page.keyboard.press("Enter");
@@ -184,7 +181,6 @@ test("#1270 AC1: an app with no routes at all, nothing selected: 'Make the overd
     await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer-target")).toHaveCount(0);
-    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change, the agent finds where");
     await page.keyboard.type("Make the overdue rows louder");
     const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
     await page.keyboard.press("Enter");

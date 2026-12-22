@@ -180,7 +180,6 @@ for (const fx of FIXTURES) {
       await expect(page.getByTestId("editor-canvas-empty")).toHaveCount(0);
       await page.keyboard.press("ControlOrMeta+k");
       await expect(page.getByTestId("composer-target")).toHaveCount(0);
-      await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change, the agent finds where");
       await page.keyboard.type("Make the invoices table header bold");
       const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
       await page.keyboard.press("Enter");

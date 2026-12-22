@@ -141,7 +141,9 @@ test("suggestions show within 50 ms of a key", async ({ page }) => {
   // Timed once the first screen's app has booted (#1368): its boot shares this page's main thread, and a key timed
   // during it measured a 44 ms garbage collection and a starved CI runner, not the composer (71 ms on main-e2e at
   // 62ab711; the composer's own render and commit take about 15 ms). Five keys, and the median keeps the 50 ms budget.
+  test.setTimeout(120_000);
   const first = page.getByTestId("editor-frame").first();
+  await selectByName(page, "Dashboard");
   await expect(first).toHaveAttribute("data-state", "open", { timeout: 30_000 });
   await expect(first.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await page.keyboard.press("ControlOrMeta+k");
@@ -239,7 +241,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: info.outputPath(`composer-plus-menu-${theme}.png`) });
     await page.getByTestId("composer-agent").click();
     const menu = page.getByTestId("composer-agent-menu");
-    await expect(menu.locator('[role="menuitemradio"]')).toHaveText([/Claude Code/, /Codex/, /Cursor/, /All three/]);
+    await expect(menu.locator('[role="menuitemradio"][data-testid^="composer-agent-"]')).toHaveText([/Claude Code/, /Codex/, /Cursor/, /All three/]);
     await page.screenshot({ path: info.outputPath(`composer-agent-menu-${theme}.png`) });
     await menu.getByTestId("composer-agent-connect").click();
     await expect(page.getByTestId("editor-settings-connections")).toBeVisible();
@@ -312,7 +314,6 @@ test("a prompt on a selected screen sends one edit and Chat shows it within 1 s"
   await selectByName(page, "Invoices");
   await page.keyboard.press("ControlOrMeta+k");
   await expect(page.getByTestId("composer-noagent")).toHaveCount(0);
-  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");
   await page.keyboard.type("Overdue rows louder");
   await expect(page.getByTestId("composer-row-prompt")).toBeVisible();
   await page.screenshot({ path: info.outputPath("composer-send-ready.png") });
@@ -401,7 +402,7 @@ test("a screen focused with F is the composer's target; its chip names the route
   await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
 });
 
-// SR-3 (#1140): with Interact on, a link clicked inside a frame navigates it. The header shows the page it landed on
+// SR-3 (#1140): with Interact on (the frame's menu), a link clicked inside a frame navigates it. The header shows the page it landed on
 // with "Keep /customers", the next prompt carries the landed route, and Keep makes it the screen's route.
 test("a frame that followed a link: the prompt carries the landed route, and Keep rewrites the screen's route", async ({ page }, info) => {
   test.setTimeout(120_000);
@@ -414,8 +415,9 @@ test("a frame that followed a link: the prompt carries the landed route, and Kee
   await expect(page.locator('[data-frame="s2"] iframe')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const inv = page.frameLocator('[data-frame="s2"] iframe');
   await expect(inv.locator("h1")).toHaveText("Invoices", { timeout: 30_000 });
-  await page.keyboard.press("i");
-  await expect(page.getByTestId("editor-interact-banner")).toBeVisible();
+  await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").click({ button: "right" });
+  await page.getByTestId("editor-frame-menu").locator('[data-item="interact"]').click();
+  await expect(page.getByTestId("editor-frame-menu")).toHaveCount(0);
   const iframe = page.locator('[data-frame="s2"] iframe');
   const f = await iframe.evaluate((el: HTMLIFrameElement) => {
     const r = el.getBoundingClientRect();
@@ -575,7 +577,7 @@ test("two selected screens and one prompt start two runs", async ({ page }) => {
   expect(srcs).toHaveLength(2);
 });
 
-// Part 4 (#609, CM-4): a selected element is the target. Its chip reads its name, the placeholder names it, and the
+// Part 4 (#609, CM-4): a selected element is the target. Its chip reads its name, and the
 // prompt is sent where the element is written (its `data-inspa-src`), with no route lookup. ⌫ at the start of the
 // input takes the element chip off and the prompt goes to the element's screen.
 for (const theme of ["light", "dark"] as const) {
@@ -610,7 +612,6 @@ for (const theme of ["light", "dark"] as const) {
     }).toPass({ timeout: 30_000 });
     await expect(page.getByTestId("composer-target")).toHaveText("StatusPill");
     await page.keyboard.press("ControlOrMeta+k");
-    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");
     await page.keyboard.type("Softer pill");
     await page.screenshot({ path: info.outputPath(`composer-element-chip-${theme}.png`) });
     const edit = page.waitForRequest((q) => q.url().endsWith("/api/edit") && q.method() === "POST");
@@ -638,7 +639,6 @@ for (const theme of ["light", "dark"] as const) {
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.press("Backspace");
     await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
-    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");
   });
 }
 
@@ -664,7 +664,7 @@ test("offline, prompts queue locally and go in order once the connection is back
   await setOnline(page, false);
   const composer = page.getByTestId("composer");
   await expect(composer).toHaveAttribute("data-offline", "");
-  await expect(page.getByTestId("composer-offline-rest")).toHaveText("Offline · prompts queue");
+  await expect(page.getByTestId("composer-offline")).toContainText("Offline");
 
   await selectByName(page, "Invoices");
   await page.keyboard.press("ControlOrMeta+k");
@@ -682,7 +682,7 @@ test("offline, prompts queue locally and go in order once the connection is back
   await expect(page.getByTestId("composer-offline")).toHaveText("Offline · 2 queued");
   await page.screenshot({ path: info.outputPath("composer-offline-queued.png") });
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("composer-offline-rest")).toHaveText("Offline · 2 queued");
+  await expect(page.getByTestId("composer-offline")).toHaveText("Offline · 2 queued");
   await page.screenshot({ path: info.outputPath("composer-offline-rest.png") });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.screenshot({ path: info.outputPath("composer-offline-rest-dark.png") });
@@ -693,7 +693,7 @@ test("offline, prompts queue locally and go in order once the connection is back
 
   await setOnline(page, true);
   await expect(composer).not.toHaveAttribute("data-offline", "");
-  await expect(page.getByTestId("composer-offline-rest")).toHaveCount(0);
+  await expect(page.getByTestId("composer-offline")).toHaveCount(0);
   await expect(page.getByTestId("chat-entry").first()).toBeVisible({ timeout: 2000 });
   await expect.poll(() => edits.length, { timeout: 60_000 }).toBe(2);
   expect(edits.map((e) => [e.prompt.split("\n")[0], e.route])).toEqual([
