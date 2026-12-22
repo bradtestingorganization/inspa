@@ -26,20 +26,19 @@ function memory() {
 }
 
 describe("the rail's panels (PN-1)", () => {
-  it("T-LS-01: five, in rail order, on ⌘1 to ⌘5: screens, flows, layers, library, checks; no comments, no decisions (PN-10x)", () => {
+  it("T-LS-01: four, in rail order, on ⌘1 to ⌘4: screens, layers, library, checks; no flows, comments, or decisions", () => {
     expect(PANELS.map((p) => [p.id, p.key])).toEqual([
       ["screens", 1],
-      ["flows", 2],
-      ["layers", 3],
-      ["library", 4],
-      ["checks", 5],
+      ["layers", 2],
+      ["library", 3],
+      ["checks", 4],
     ]);
     // Comments is a Cloud extension: it lives in the extension's slot, never as a rail panel.
     expect(PANELS.some((p) => (p.id as string) === "comments")).toBe(false);
     // No Decisions panel (master doc › Decisions log, "Picks in History"): a pick is a History step with a Why view.
     expect(PANELS.some((p) => (p.id as string) === "decisions")).toBe(false);
-    expect(panelsFor("repo")).toHaveLength(5);
-    expect(panelsFor("draft").map((p) => panelLabel(p, "draft"))).toEqual(["Pages", "Flows", "Layers", "Library"]);
+    expect(panelsFor("repo")).toHaveLength(4);
+    expect(panelsFor("draft").map((p) => panelLabel(p, "draft"))).toEqual(["Pages", "Layers", "Library"]);
   });
 
   it("one open at a time: toggle opens, toggles shut, and switches", () => {
@@ -145,13 +144,14 @@ describe("the rail's keys (SY-1)", () => {
     ({ code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, target: null, ...init }) as KeyboardEvent;
   const field = { closest: () => null, tagName: "INPUT", type: "text", isContentEditable: false } as unknown as EventTarget;
 
-  it("⌘1 to ⌘5 (Ctrl on Windows and Linux) toggle each panel, also from a text field", () => {
-    const ids = ["screens", "flows", "layers", "library", "checks"];
+  it("⌘1 to ⌘4 (Ctrl on Windows and Linux) toggle each panel, also from a text field", () => {
+    const ids = ["screens", "layers", "library", "checks"];
     for (const [i, id] of ids.entries()) {
       expect(panelKeyAction(ev(`Digit${i + 1}`, { metaKey: true }), "repo", null)).toEqual({ toggle: id });
       expect(panelKeyAction(ev(`Numpad${i + 1}`, { ctrlKey: true }), "repo", null)).toEqual({ toggle: id });
     }
-    expect(panelKeyAction(ev("Digit4", { metaKey: true, target: field }), "repo", "screens")).toEqual({ toggle: "library" });
+    expect(panelKeyAction(ev("Digit3", { metaKey: true, target: field }), "repo", "screens")).toEqual({ toggle: "library" });
+    expect(panelKeyAction(ev("Digit5", { metaKey: true }), "repo", null)).toBeNull();
     expect(panelKeyAction(ev("Digit7", { metaKey: true }), "repo", null)).toBeNull();
     expect(panelKeyAction(ev("Digit1", { metaKey: true, shiftKey: true }), "repo", null)).toBeNull();
   });
@@ -166,11 +166,10 @@ describe("the rail's keys (SY-1)", () => {
     expect(panelKeyAction(ev("Digit1"), "repo", null)).toBeNull();
   });
 
-  it("Simple ignores ⌘5 and ⌘7 and keeps ⌘2 for Flows and ⌘3 for Layers", () => {
-    expect(panelKeyAction(ev("Digit3", { metaKey: true }), "draft", null)).toEqual({ toggle: "layers" });
-    expect(panelKeyAction(ev("Digit5", { metaKey: true }), "draft", null)).toBeNull();
+  it("Simple ignores ⌘4 and ⌘7 and keeps ⌘2 for Layers", () => {
+    expect(panelKeyAction(ev("Digit2", { metaKey: true }), "draft", null)).toEqual({ toggle: "layers" });
+    expect(panelKeyAction(ev("Digit4", { metaKey: true }), "draft", null)).toBeNull();
     expect(panelKeyAction(ev("Digit7", { metaKey: true }), "draft", null)).toBeNull();
-    expect(panelKeyAction(ev("Digit2", { metaKey: true }), "draft", null)).toEqual({ toggle: "flows" });
   });
 
   it("\\ closes whichever is open, never while typing, and leaves ⌘\\ to the shell", () => {

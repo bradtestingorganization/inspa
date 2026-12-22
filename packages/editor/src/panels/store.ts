@@ -16,7 +16,7 @@ import type { ScreenFilter } from "./screens.js";
  * (Decisions, 30 Nov): it lives in the extension's rail slot, never here. There is no Decisions panel (master doc ›
  * Decisions log, "Picks in History", which supersedes V3-06's PN-10 and ⌘6): a pick is a History step with a Why view.
  */
-export type PanelId = "screens" | "flows" | "layers" | "library" | "checks";
+export type PanelId = "screens" | "layers" | "library" | "checks";
 
 export interface PanelDef {
   id: PanelId;
@@ -24,26 +24,22 @@ export interface PanelDef {
   label: string;
   /** Its name in Simple, when it differs (SY-3: Screens are Pages). */
   simpleLabel?: string;
-  /** ⌘1 to ⌘5 (SY-1). */
-  key: 1 | 2 | 3 | 4 | 5;
+  /** ⌘1 to ⌘4 (SY-1). */
+  key: 1 | 2 | 3 | 4;
 }
 
 export const PANELS: readonly PanelDef[] = Object.freeze([
   { id: "screens", label: "Screens", simpleLabel: "Pages", key: 1 },
-  { id: "flows", label: "Flows", key: 2 },
-  { id: "layers", label: "Layers", key: 3 },
-  { id: "library", label: "Library", key: 4 },
-  { id: "checks", label: "Checks", key: 5 },
+  { id: "layers", label: "Layers", key: 2 },
+  { id: "library", label: "Library", key: 3 },
+  { id: "checks", label: "Checks", key: 4 },
 ]);
 
 /**
  * The panels a draft shows (E08, "Simple: Rail shows Screens (as Pages), Library and Comments"; Comments is the Cloud
- * slot's and there is no Decisions panel, so neither is here). Flows (#881) is in Simple too: before it had its own tab it was a section of Pages, which Simple shows,
- * and E08's Simple line predates the tab. Layers too (#722): Decisions › "Files, not modes" (29 Nov) says a draft
- * shows "frames, layers, the Library and the wireframe kit", and MODE-Drafts says "Layers: shown: designers expect
- * layers in every file", later than E08's line. One place to change.
+ * slot's and there is no Decisions panel, so neither is here).
  */
-export const SIMPLE_PANELS: ReadonlySet<PanelId> = new Set<PanelId>(["screens", "flows", "layers", "library"]);
+export const SIMPLE_PANELS: ReadonlySet<PanelId> = new Set<PanelId>(["screens", "layers", "library"]);
 
 /** The rail's buttons at `depth`, in rail order. */
 export function panelsFor(depth: Depth): readonly PanelDef[] {

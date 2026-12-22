@@ -58,7 +58,6 @@ import { checksTotal, railCounts } from "./counts.js";
 import { useBackgroundChecks } from "./backgroundChecks.js";
 import { useDismissed } from "./dismissed.js";
 import { ScreensPanel } from "./ScreensPanel.js";
-import { FlowsPanel } from "./FlowsPanel.js";
 import { ChecksPanel } from "./ChecksPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
 import { showsRejected } from "./screens.js";
@@ -462,8 +461,6 @@ function PanelFrame({
       <PanelBoundary key={id} title={title} onClose={close}>
         {id === "screens" ? (
           <ScreensPanel title={title} simple={depth === "draft"} width={width} camera={camera} onClose={close} panels={store} />
-        ) : id === "flows" ? (
-          <FlowsPanel title={title} simple={depth === "draft"} width={width} camera={camera} onClose={close} />
         ) : id === "layers" ? (
           <LayersPanel title={title} onClose={close} />
         ) : id === "library" ? (

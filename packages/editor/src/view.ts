@@ -75,14 +75,6 @@ export interface DrawnRef {
 
 export type SettingsSection = "general" | "appearance" | "agents" | "connections" | "shortcuts" | (string & {});
 
-/**
- * A tool sheet over the canvas (E12 SF-1): the Crit deck (P1-6) of these frames, Export as PNG of these frames (or the
- * selected elements), or a flow's report (E05). One at a time; `Tools` (present/Tools.tsx) draws it.
- */
-export type ToolRequest =
-  | { kind: "crit"; ids: readonly string[]; title?: string }
-  | { kind: "report"; flow: string };
-
 export interface ViewData {
   popover: Popover | null;
   /** The open sheet, or null. Opening one closes any popover. */
@@ -126,10 +118,6 @@ export interface ViewData {
   hiddenConnectors: readonly string[];
   /** The picked flow (E05 FR-14): other frames dim to 30%, its steps get ink numbers, the Screens list narrows to it. */
   flow: string | null;
-  /** A flow being played full-window (FR-14 › Play): which flow and the step on screen. */
-  playing: { flow: string; at: number } | null;
-  /** The open tool sheet (crit deck, export, flow report), or null. */
-  tool: ToolRequest | null;
   /** History and changes (C11): the step whose entry it opens on, or null for the latest. */
   historyAt: number | null;
   /** When History was last seen (ms): a step made after it puts the blue dot on the History button (SH-12). */
@@ -214,10 +202,6 @@ export interface ViewState extends ViewData {
   showHiddenConnectors: () => void;
   /** Picks a flow, or none. Picking the picked one again puts it down. */
   pickFlow: (id: string | null) => void;
-  /** Plays a flow from step `at`, moves to another step, or (null) stops playing. */
-  play: (p: { flow: string; at: number } | null) => void;
-  /** Opens a tool sheet (closing any popover), or closes it with null. */
-  openTool: (t: ToolRequest | null) => void;
   /** Opens History and changes (C11) on the entry of step `at` (the latest when left out), and marks it seen. */
   openHistory: (at?: number | null) => void;
   /** ⇧H: opens History on the latest entry, or closes it when it is open. */
@@ -305,8 +289,6 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     selectedConnector: null,
     hiddenConnectors: [],
     flow: null,
-    playing: null,
-    tool: null,
     historyAt: null,
     historySeenAt: Date.now(),
     historyHover: [],
@@ -376,7 +358,5 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
       })),
     showHiddenConnectors: () => set((s) => (s.hiddenConnectors.length ? { hiddenConnectors: [] } : s)),
     pickFlow: (id) => set((s) => ({ flow: id === s.flow ? null : id })),
-    openTool: (t) => set((s) => (t ? { tool: t, popover: null } : s.tool ? { tool: null } : s)),
-    play: (p) => set((s) => (p === null ? (s.playing ? { playing: null } : s) : { playing: { ...p }, flow: p.flow })),
   }));
 }

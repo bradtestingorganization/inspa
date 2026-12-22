@@ -39,8 +39,8 @@ describe("T-TH-03: the fold order at 1024 to 1279", () => {
   });
 
   it("narrowing to md with both open folds the rail panel", () => {
-    const both: FoldState = { ...CLEAR_FOLD, panel: "flows", inspector: true };
-    expect(foldStep("md", both, { type: "size" })).toEqual({ panel: null, folded: "flows", inspector: true, inspectorFolded: false });
+    const both: FoldState = { ...CLEAR_FOLD, panel: "layers", inspector: true };
+    expect(foldStep("md", both, { type: "size" })).toEqual({ panel: null, folded: "layers", inspector: true, inspectorFolded: false });
   });
 });
 

@@ -86,7 +86,6 @@ import { createConnectorZoom, type ConnectorZoom } from "./flow/connectorZoom.js
 import { addNote, stepNumbers } from "./flow/flows.js";
 import { removeStep } from "./flow/removeStep.js";
 import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
-import { FlowRecorder } from "./flow/FlowRecorder.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
 const CLICK_SLOP = 4;
@@ -307,7 +306,6 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       </div>
       <CanvasDraw root={root} world={world} />
       <OverlayLayer />
-      <FlowRecorder />
       <BuildBanner />
       <EmptyCanvas />
       <FirstEditHint />

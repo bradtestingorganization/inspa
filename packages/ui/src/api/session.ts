@@ -8,7 +8,6 @@ import { ApiError, readJson, strings, type Http } from "./http.js";
 import type { Infer } from "./infer.js";
 import { parseDiffs, parseFindings, type FileDiff, type Finding } from "./edit.js";
 import type { PrototypePromotion } from "./prototypes.js";
-import type { FlowReportPayload } from "../flowReportModel.js";
 
 export type SessionDiffQuery = { step: number } | { exclude: number[] };
 
@@ -140,8 +139,6 @@ export interface SessionHandoffRequest {
   push?: boolean;
   /** Prototype screens (#437) to promote to real pages; the others stay local. */
   prototypes?: PrototypePromotion[];
-  /** Flow reports (#1379) of the flows the session touched; the server adds them to the PR body. */
-  flowReports?: FlowReportPayload[];
 }
 
 /**

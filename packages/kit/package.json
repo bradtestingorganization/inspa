@@ -43,7 +43,6 @@
     },
     "./fidelity.css": "./fidelity.css",
     "./options.css": "./options.css",
-    "./flow-options.css": "./flow-options.css",
     "./fidelity": {
       "types": "./fidelity.d.ts",
       "default": "./fidelity.js"
@@ -95,7 +94,6 @@
     "reorder.d.ts",
     "fidelity.css",
     "options.css",
-    "flow-options.css",
     "fidelity.js",
     "fidelity.d.ts",
     "follow.js",

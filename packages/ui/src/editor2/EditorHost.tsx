@@ -59,7 +59,6 @@ import { useHostFrameMenu } from "./hostFrameMenu.js";
 import { useHostMeasure } from "./hostMeasure.js";
 import { useHostFrames, withBoxes } from "./hostFrames.js";
 import { createDaemonSnapshots } from "./hostSnapshots.js";
-import { flowsCommands, flowsOf } from "./hostFlows.js";
 import { usePagesHost } from "./hostPages.js";
 import { useHostEdits } from "./hostEdits.js";
 import { useHostConnectors } from "./hostConnectors.js";
@@ -212,7 +211,7 @@ export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string
   const arrows: Arrow[] = [];
   // Canvas notes (FR-16), each anchored to the frame its corner is on.
   // Flows (FR-14): the Screens panel lists them first; picking one dims the rest and numbers its steps.
-  return { frames, arrows, notes: notesOf(ws, frames), flows: flowsOf(ws) };
+  return { frames, arrows, notes: notesOf(ws, frames), flows: [] };
 }
 
 /** The client this project runs under (#278); the mapping lives in clientHost.ts. */
@@ -555,7 +554,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       ...notesCommands(api, doc),
       // SF-8: an image dropped on empty canvas is a layout picture, stored outside the repo.
       ...imageNoteCommand(api, doc, () => doc.getState().frames),
-      ...flowsCommands(api, doc),
       ...pages,
       ...composer,
       // Settings › Connections (C10) and History / the session menu (SH-11, SH-12) over the daemon.

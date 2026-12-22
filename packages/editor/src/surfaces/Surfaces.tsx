@@ -142,7 +142,6 @@ function BannerSlot() {
         viewing: s.historyViewing,
         sheet: s.sheet,
         popover: s.popover,
-        toolSheet: s.tool,
         surfaceOpen: surfaces.top() !== null,
       };
       if (e.defaultPrevented || !escEndsViewing(e.key, state, e.target)) return;
