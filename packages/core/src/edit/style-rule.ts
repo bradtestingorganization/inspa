@@ -74,6 +74,8 @@ export interface StyleRuleEditRequest {
    * `instanceEdit`), never the component's shared rule.
    */
   usage?: string;
+  /** With `usage`: refuse rather than change every instance, and let the instance's rule win over the component's. */
+  only?: boolean;
 }
 
 export interface StyleRuleEditResult {
@@ -369,6 +371,8 @@ export function rendersAs(prop: string, declared: string, computed: string, toke
 }
 
 interface Candidate {
+  /** An instance's own rule (`.btn.button-new-invoice`): it wins over the component's. */
+  wins: boolean;
   cls: string;
   file: string;
   abs: string;
@@ -422,7 +426,11 @@ function validate(req: StyleRuleEditRequest): void {
  * project's plain stylesheets. Throws the refusals that hold whatever property is asked for
  * (`not-found`, `no-class`, inline styles, `no-rule`, a nested or repeated rule).
  */
-async function ownRules(root: string, src: string): Promise<{ tag: string; classes: string[]; candidates: Candidate[]; lists: boolean }> {
+async function ownRules(
+  root: string,
+  src: string,
+  own: readonly string[] = [],
+): Promise<{ tag: string; classes: string[]; candidates: Candidate[]; lists: boolean }> {
   let loc;
   try {
     loc = resolveSource(root, src);
@@ -443,13 +451,14 @@ async function ownRules(root: string, src: string): Promise<{ tag: string; class
     if (!/\.css$/i.test(f.rel) || /\.module\.css$/i.test(f.rel)) continue;
     if (!classes.some((c) => f.text.includes(`.${c}`))) continue;
     for (const rule of topLevelRules(f.text)) {
-      const cls = classes.find((c) => rule.selector === `.${c}`);
+      const wins = own.length > 0 && classes.find((c) => own.some((o) => rule.selector === `.${o}.${c}`));
+      const cls = wins || classes.find((c) => rule.selector === `.${c}`);
       if (!cls) {
         if (rule.selector.split(",").some((p) => classes.some((c) => p.trim() === `.${c}`))) lists = true;
         continue;
       }
       if (rule.nested) throw new StyleRuleError("ambiguous", `The rule .${cls} in ${f.rel} nests other rules, so the agent will make this change.`);
-      candidates.push({ cls, file: f.rel, abs: f.abs, css: f.text, rule, decls: declarationsOf(f.text.slice(rule.bodyStart, rule.close)) });
+      candidates.push({ cls, wins: !!wins, file: f.rel, abs: f.abs, css: f.text, rule, decls: declarationsOf(f.text.slice(rule.bodyStart, rule.close)) });
     }
   }
   if (!candidates.length) {
@@ -708,14 +717,14 @@ function newScopedTarget(base: Target, scope: { media: string } | { prefix: stri
 }
 
 /** Write the changes into the element's own rule, or the scope's (`media`, `themes`). Throws {@link StyleRuleError}; nothing is written on a refusal. */
-export async function editStyleRule(root: string, req: StyleRuleEditRequest, tokens: TokenValues): Promise<StyleRuleEditResult> {
+export async function editStyleRule(root: string, req: StyleRuleEditRequest, tokens: TokenValues, own: readonly string[] = []): Promise<StyleRuleEditResult> {
   validate(req);
   const usage = req.usage?.trim();
   if (usage && usage !== req.src.trim()) {
     const done = await instanceEdit(root, req, usage, tokens);
     if (done) return done;
   }
-  const { tag, classes, candidates, lists } = await ownRules(root, req.src);
+  const { tag, classes, candidates, lists } = await ownRules(root, req.src, own);
   const media = req.media?.trim() || undefined;
   const dark = req.themes?.includes("dark") ?? false;
   const light = !req.themes?.length || req.themes.includes("light");
@@ -742,8 +751,8 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
       if (candidates.length > 1 || lists)
         throw new StyleRuleError("ambiguous", `None of the rules of <${tag}> sets ${change.prop}, and it has several: which one should isn't certain.`);
       const sizing = SIZING.test(change.prop);
-      const other = sizing ? otherSetter(plainSheets(root), classes, names) : null;
-      if (other || (!INHERITED.has(change.prop) && !sizing && !isInitial(change.prop, change.from))) {
+      const other = sizing && !candidates[0]!.wins ? otherSetter(plainSheets(root), classes, names) : null;
+      if (other || (!candidates[0]!.wins && !INHERITED.has(change.prop) && !sizing && !isInitial(change.prop, change.from))) {
         const by = other ? ` (${other})` : "";
         throw new StyleRuleError("no-rule", `.${candidates[0]!.cls} doesn't set ${change.prop}; another rule does${by}, so the agent will make this change.`);
       }
@@ -953,7 +962,7 @@ const CLASS_NAME = /^-?[_a-zA-Z][\w-]*$/;
  * given (`["btn", className].join(" ")`, directly or through a `const`), so a class on the call site reaches it.
  * Null when it doesn't, or when a later `{...rest}` that may hold `className` would replace it.
  */
-function forwardedClassName(code: string, file: string, line: number, column: number): Forwarded | null {
+export function forwardedClassName(code: string, file: string, line: number, column: number): Forwarded | null {
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
   const el = findJsxElement(sf, line, column);
   if (!el) return null;
@@ -1118,8 +1127,9 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
   const el = await readAt(root, req.src);
   let refusal: StyleRuleError;
   try {
-    staticClasses(el.code, el.file, el.line, el.column);
-    return null;
+    const { tag } = staticClasses(el.code, el.file, el.line, el.column);
+    if (!req.only) return null;
+    throw new StyleRuleError("shared", `<${tag}> has the same class everywhere it is used, so the agent will make this change.`);
   } catch (e) {
     if (!(e instanceof StyleRuleError) || e.reason !== "no-class") throw e;
     refusal = e;
@@ -1128,7 +1138,7 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
   if (!fwd) throw refusal;
   const site = await readAt(root, usage);
   const call = callSite(site.code, site.file, site.line, site.column);
-  if (call.className === "static") return editStyleRule(root, { ...req, src: usage, usage: undefined }, tokens);
+  if (call.className === "static") return editStyleRule(root, { ...req, src: usage, usage: undefined }, tokens, req.only ? fwd.classes : []);
   if (call.className === "dynamic")
     throw new StyleRuleError("no-class", `The className of <${call.name}> here isn't a plain string, so its rule can't be found for certain.`);
   if (req.media || req.themes?.includes("dark")) {
@@ -1139,9 +1149,12 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
   }
 
   const sheets = plainSheets(root);
+  // `.btn.button-new-invoice` wins over any rule with one class, wherever the two sheets load.
+  const over = req.only ? fwd.classes[0] : undefined;
   for (const change of req.changes) {
     const names = namesFor(change.prop);
     const setter = componentSetter(sheets, fwd, names);
+    if (setter && over && (setter.match(/\.[\w-]+/g)?.length ?? 0) < 2 && !/#/.test(setter)) continue;
     if (setter) {
       throw new StyleRuleError(
         "no-rule",
@@ -1173,7 +1186,8 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
   const ind = firstRule ? indentOf(sheet.text, firstRule) : "  ";
   const body = req.changes.map((c) => `${ind}${c.prop}: ${c.value.trim()};`).join("\n");
   const trimmed = sheet.text.replace(/\s*$/, "");
-  const cssAfter = `${trimmed}${trimmed ? "\n\n" : ""}.${cls} {\n${body}\n}\n`;
+  const selector = `${over ? `.${over}` : ""}.${cls}`;
+  const cssAfter = `${trimmed}${trimmed ? "\n\n" : ""}${selector} {\n${body}\n}\n`;
   const jsxAfter = `${site.code.slice(0, call.insertAt)} className="${cls}"${site.code.slice(call.insertAt)}`;
 
   const writes = [
@@ -1202,7 +1216,7 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
     files: writes.map((w) => w.file),
     diffs,
     tag: call.name,
-    changes: req.changes.map((c) => ({ prop: c.prop, file: sheet.rel, selector: `.${cls}`, before: null, after: c.value.trim() })),
+    changes: req.changes.map((c) => ({ prop: c.prop, file: sheet.rel, selector, before: null, after: c.value.trim() })),
   };
 }
 
@@ -1230,6 +1244,7 @@ export function parseStyleRuleEdit(raw: unknown): StyleRuleEditRequest {
   if (o.usage !== undefined && o.usage !== null) {
     if (typeof o.usage !== "string" || !o.usage.trim()) throw new StyleRuleError("invalid", "`usage` must be a source location.");
     req.usage = o.usage;
+    if (o.only === true) req.only = true;
   }
   validate(req);
   return req;

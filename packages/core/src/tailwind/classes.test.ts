@@ -123,7 +123,7 @@ describe("rewriteClassList", () => {
   });
 
   it("refuses what it can't write", () => {
-    const r = rewriteClassList("p-4", [{ prop: "box-shadow", value: "0 1px 2px black" }], theme);
+    const r = rewriteClassList("p-4", [{ prop: "box-sizing", value: "0 1px 2px black" }], theme);
     expect(r.ok).toBe(false);
   });
 });
@@ -132,5 +132,18 @@ describe("splitVariants", () => {
   it("splits variants outside brackets", () => {
     expect(splitVariants("md:hover:bg-[url(a:b)]")).toEqual({ variants: "md:hover:", base: "bg-[url(a:b)]" });
     expect(splitVariants("!p-4")).toEqual({ variants: "", base: "p-4" });
+  });
+
+  it("writes a border's width and style, and a shadow, without touching the border's colour", () => {
+    const r = rewriteClassList(
+      "border border-red-500 shadow-sm",
+      [
+        { prop: "border-width", value: "2px" },
+        { prop: "border-style", value: "dashed" },
+        { prop: "box-shadow", value: "0 1px 2px red", token: "--shadow-lg" },
+      ],
+      theme,
+    );
+    expect(r.ok && r.classes).toBe("border-2 border-red-500 shadow-lg border-dashed");
   });
 });

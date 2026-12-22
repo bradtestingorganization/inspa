@@ -88,6 +88,8 @@ export const styleEditCommand = defineCommand({
      * site's own class rule, or a new class on the call site with a rule of its own; never the component's shared rule.
      */
     usage: SourceLocationSchema.optional(),
+    /** With `usage`: only this instance may change; 422 when it can't be written apart from the others. */
+    only: z.boolean().optional(),
     direct: DirectTextSchema.optional(),
     route: PageRouteSchema.optional(),
   }),
@@ -147,7 +149,14 @@ export const tailwindEditCommand = defineCommand({
     "Write the Inspector's changes into each element's `className` as Tailwind utilities, all or nothing, as one `inspector` step. 422 `not-tailwind`, `expression`, `no-classname`, `unsupported`, `not-found` (with `agent: true`), `unchanged`.",
   request: z.object({
     items: z
-      .array(z.object({ src: SourceLocationSchema, changes: z.array(ClassChangeSchema).min(1) }))
+      .array(
+        z.object({
+          src: SourceLocationSchema,
+          /** For a call site (`<Button>`): the element inside the component, which must pass its `className` on. */
+          definition: SourceLocationSchema.optional(),
+          changes: z.array(ClassChangeSchema).min(1),
+        }),
+      )
       .min(1)
       .max(50),
     direct: DirectTextSchema.optional(),

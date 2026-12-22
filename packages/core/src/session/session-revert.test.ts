@@ -52,6 +52,21 @@ describe("revertSteps (Changes, Undo this change)", () => {
     expect(read("src/a.css")).toContain("blue");
   });
 
+  it("undoes one hand edit on a line a later one also changed, and all of them leave the file as it was", async () => {
+    const lines = (cls: string) => `one\n<Button${cls}>Go</Button>\nthree\n`;
+    const start = read("src/Page.tsx");
+    write("src/Page.tsx", lines(' className="bg-ink"'));
+    await checkpoint(s, { kind: "inspector", summary: "fill" });
+    write("src/Page.tsx", lines(' className="bg-ink rounded-full"'));
+    await checkpoint(s, { kind: "inspector", summary: "corners" });
+    write("src/Page.tsx", lines(' className="bg-ink rounded-full font-bold"'));
+    await checkpoint(s, { kind: "inspector", summary: "weight" });
+    await revertSteps(s, [2], { kind: "revert", summary: "Undid corners", reverts: [2] });
+    expect(read("src/Page.tsx")).toBe(lines(' className="bg-ink font-bold"'));
+    await revertSteps(s, [4, 3, 2, 1], { kind: "revert", summary: "Undid all" });
+    expect(read("src/Page.tsx")).toBe(start);
+  });
+
   it("undoes several steps at once, including one that added a file", async () => {
     write("src/Page.tsx", "ONE\ntwo\nthree\nfour\nfive\nsix\nseven\n");
     await checkpoint(s, { kind: "prompt", prompt: "1" });
