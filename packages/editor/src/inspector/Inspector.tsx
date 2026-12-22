@@ -123,20 +123,21 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: Inspe
   const content = shown.current;
   const active = tenant ?? shownTenant.current;
 
-  // E02 Geometry, MO-INS-1: opening the inspector over the selection eases the camera so the selection clears the sheet.
-  const wasInspectOpen = useRef(false);
+  // E02 Geometry, MO-INS-1: the inspector opening, or widening for Code, over the selection eases the camera so the selection clears the sheet.
+  const code = useInspector((s) => s.tab === "code");
+  const wasOpen = useRef(0);
   useEffect(() => {
-    const inspectOpen = active === "inspect" && open;
-    const opening = inspectOpen && !wasInspectOpen.current;
-    wasInspectOpen.current = inspectOpen;
-    if (!opening) return;
+    const now = active === "inspect" && open ? (code ? 2 : 1) : 0;
+    const grew = now > wasOpen.current;
+    wasOpen.current = now;
+    if (!grew) return;
     const canvas = document.querySelector<HTMLElement>(".ed .ed-canvas");
     const vw = canvas?.clientWidth ?? 0;
     const vh = canvas?.clientHeight ?? 0;
     if (!vw || !vh) return;
     const v = view.getState();
     const cam = v.camera;
-    const panel = panelRect(vw, vh, store.getState().width);
+    const panel = panelRect(vw, vh, code ? CODE_WIDTH : store.getState().width);
     // The open page, whole on screen but wider than the room both panels leave: fit it between them.
     const page = frames.find((f) => f.id === v.focusedFrame);
     if (page) {
@@ -160,7 +161,7 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: Inspe
       dx = r ? clearShift(r, panel, RAIL_EDGE) : 0;
     }
     if (dx) glide(view, { ...cam, x: cam.x + dx });
-  }, [active, open, what, view, store, frames]);
+  }, [active, open, code, what, view, store, frames]);
 
   if (!present) return null;
   return (

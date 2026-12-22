@@ -115,6 +115,8 @@ export interface PinNote {
   mentions?: string[];
   replies?: PinReply[];
   resolvedBy?: string;
+  /** It was put into the chat. */
+  sent?: boolean;
   at?: string;
 }
 

@@ -417,45 +417,29 @@
 .ed-insp :is(.ed-rh-t, .ed-cmts-p) .n { font: 11px / 1 var(--mono); opacity: 0.7; }
 .ed-insp .ed-insp-none { padding: 14px; }
 
-/* Comments: Open and Resolved, then one row per note. */
-.ed-cmts { flex: 1; min-height: 0; overflow-y: auto; }
-.ed-cmts-f { display: flex; gap: 4px; padding: 10px 14px 6px; }
-.ed-insp .ed-cmts-p {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  min-height: 0;
-  margin: 0;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font: var(--fw-medium) 12px / 1 var(--sans);
-  cursor: default;
-}
-.ed-insp .ed-cmts-p[aria-pressed="true"] { background: var(--fill); color: var(--ink); }
-.ed-insp .ed-cmts-r {
-  display: flex;
-  gap: 10px;
-  width: 100%;
-  margin: 0;
-  padding: 11px 14px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--ink);
-  font: var(--fw-regular) 12.5px / 18px var(--sans);
-  text-align: left;
-  cursor: default;
-}
+/* Comments: Open and Resolved, a row for each note and reply, and the ones the chat has not had yet. */
+.ed-cmts { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
+.ed-cmts-f { display: flex; gap: 2px; padding: 8px 8px 2px; }
+.ed-insp .ed-cmts-p { display: inline-flex; align-items: center; gap: 6px; height: 32px; min-height: 0; margin: 0; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font: var(--fw-medium) 13px / 1 var(--sans); cursor: default; }
+.ed-insp .ed-cmts-p:hover { background: var(--fill); }
+.ed-insp .ed-cmts-p[aria-pressed="true"] { background: var(--fill-on); color: var(--ink); font-weight: var(--fw-semibold); }
+.ed-insp .ed-cmts-r { display: flex; flex: none; gap: 10px; box-sizing: border-box; width: 100%; min-height: 0; margin: 0; padding: 11px 14px; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: var(--fw-regular) 12.5px / 18px var(--sans); text-align: left; cursor: default; }
 .ed-insp .ed-cmts-r:hover { background: var(--fill); }
 .ed-insp .ed-cmts-r[aria-pressed="true"] { background: var(--sel-soft); }
-.ed-cmts-n { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 50% 50% 50% 4px; background: var(--note); color: var(--on-note, var(--ink)); font: var(--fw-semibold) 11px / 1 var(--sans); }
+.ed-cmts-n { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 13px 13px 13px 3px; background: var(--note); color: var(--on-note); font: var(--fw-bold) 11px / 1 var(--sans); }
+.ed-cmts-r > .v-av { position: static; flex: none; width: 22px; height: 22px; font-size: 9px; box-shadow: none; }
 .ed-cmts-b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ed-cmts-b > b { font-weight: var(--fw-semibold); }
 .ed-cmts-b .t { display: block; }
-.ed-cmts-b .m { color: var(--muted); }
+.ed-cmts-b .m { color: var(--muted); font-size: 12px; }
+.ed-cmts-u { position: sticky; bottom: 0; flex: none; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--line); background: var(--float); }
+.ed-cmts-u .h { padding: 8px 14px 4px; color: var(--muted); font: var(--fw-semibold) 11px / 16px var(--sans); }
+.ed-cmts-u .l { max-height: 40vh; overflow-y: auto; }
+.ed-cmts-u .s { padding: 8px 12px 12px; }
+.ed-insp .ed-cmts-u .s > button { width: 100%; height: 34px; min-height: 0; border: 0; border-radius: 10px; background: var(--ink); color: var(--paper); font: var(--fw-semibold) 13px / 1 var(--sans); cursor: default; }
+.ed-insp .ed-cmts-u .s > button:hover { background: var(--ink-2); }
+.ed-insp .ed-cmts-u .s > button:disabled { opacity: 0.5; }
+.ed-insp .ed-cmts-u .s > button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
 /* Dark: the panel is a dark grey, so the picked choice is lighter than its track, not darker. */
 :root[data-theme="dark"] .ed-seg-thumb { background: var(--fill-on); }

@@ -1127,8 +1127,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       .filter((n) => n.box.src === first.src && (n.box.usage ?? "") === (first.usage ?? ""))
       .map((n) => refOf(first.frameId, firstTree, n.i));
   }, [first, multi, firstTree]);
-  // "Like this · n": the one count (every instance on the screen, the selection included), not just the rings drawn.
-  const likeCount = first && !multi ? likeCountOf(first) : 0;
   const showInLayers = useCallback(() => undefined, []);
   const canShow = false;
   const chipLocked = !!first && isLocked(locks, first.src, commands.lockKeyOf);
@@ -1214,7 +1212,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             <SelectionChip
               key={chipInside ? "inside" : "chip"}
               className={chipInside ? "k-selchip k-selchip--component ed-ov-at" : "k-selchip ed-ov-at"}
-              text={chipInside ? insideChip(inside) : chipText(activeSel, simple, likeAll?.count)}
+              text={chipInside ? insideChip(inside) : chipText(activeSel, likeAll?.count)}
               instant={reducedMotion}
               onShow={canShow ? showInLayers : null}
               state={ringState}
@@ -1241,7 +1239,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         typing={typing}
         root={barRoot}
         likeMatches={likeMatches}
-        likeCount={likeCount}
         ringState={ringState}
         onDoneText={doneTextEdit}
       />
