@@ -5,7 +5,7 @@
  * `inspa:discard-preview` drops them all (`dropAll`). The design check (#1376, ../check.ts)
  * borrows the same sheet to preview a mark's fix (`previewFix`).
  */
-import { OVERLAY_ATTRIBUTE, PREVIEW_ATTRIBUTE, SRC_ATTRIBUTE } from "../constants.js";
+import { OVERLAY_ATTRIBUTE, PREVIEW_ATTRIBUTE, SRC_ATTRIBUTE, USAGE_ATTRIBUTE } from "../constants.js";
 import type { OverlayContext } from "../context.js";
 import type { MessageHandlers } from "../features.js";
 import { CHECK_FIX_PROPERTIES, type StyleChange } from "../protocol.js";
@@ -22,7 +22,10 @@ export function installStylePreview(ctx: OverlayContext) {
   let previewStyle: HTMLStyleElement | null = null;
 
   function renderPreviews() {
-    const css = [...previews.values()].map((p) => p.css).filter(Boolean).join("\n");
+    const css = [...previews.values()]
+      .map((p) => p.css)
+      .filter(Boolean)
+      .join("\n");
     if (!css) {
       previewStyle?.remove();
       previewStyle = null;
@@ -50,11 +53,11 @@ export function installStylePreview(ctx: OverlayContext) {
     schedule(); // the box may have changed size
   }
 
-  /** Preview the inspector's changes for `src`, replacing its previous preview (`[]` drops it). */
-  function previewStyles(src: string, changes: readonly StyleChange[]) {
+  /** Preview the inspector's changes for `src` (one use of it with `usage`), replacing its previous preview (`[]` drops it). */
+  function previewStyles(src: string, changes: readonly StyleChange[], usage?: string) {
     const selected = ctx.selected;
     dropPreview(src);
-    const els = stampedElements(doc).filter((e) => e.getAttribute(SRC_ATTRIBUTE) === src);
+    const els = stampedElements(doc).filter((e) => e.getAttribute(SRC_ATTRIBUTE) === src && (!usage || e.getAttribute(USAGE_ATTRIBUTE) === usage));
     if (selected && selected.isConnected && selected.getAttribute(SRC_ATTRIBUTE) === src && !els.includes(selected)) els.push(selected);
     const id = `p${++previewSeq}`;
     const css = previewCss(id, changes);
@@ -119,7 +122,7 @@ export function installStylePreview(ctx: OverlayContext) {
 
   const onMessage: MessageHandlers = {
     "inspa:style-preview": (data) => {
-      if (typeof data.src === "string" && Array.isArray(data.changes)) previewStyles(data.src, data.changes);
+      if (typeof data.src === "string" && Array.isArray(data.changes)) previewStyles(data.src, data.changes, data.usage);
     },
   };
 

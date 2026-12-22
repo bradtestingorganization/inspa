@@ -47,22 +47,6 @@ export function asField(value: string | undefined, tokens: readonly Token[], kin
   return { raw: v };
 }
 
-/**
- * An element's padding as its Y and X (top and right): from the `padding` shorthand (CSS's one to four values), or
- * from the longhands the overlay's `inspa:styles` answer carries (`padding-top`, `padding-right`).
- */
-export function boxSides(s: Record<string, string | undefined>): { y: string; x: string } {
-  const parts = (s.padding ?? "").trim().split(/\s+/).filter(Boolean);
-  const t = parts[0] ?? s["padding-top"] ?? "0px";
-  const r = parts[1] ?? parts[0] ?? s["padding-right"] ?? t;
-  return { y: t, x: r };
-}
-
-/** The `from` a padding write checks: the shorthand, or the longhands as one. */
-export function paddingFrom(s: Record<string, string | undefined>): string {
-  return boxFrom(s, "padding");
-}
-
 /** A box shorthand IN-7 edits: padding, or margin (under its fold). */
 export type Box = "padding" | "margin";
 export const SIDES = ["top", "right", "bottom", "left"] as const;
@@ -91,19 +75,6 @@ export function boxFrom(s: Record<string, string | undefined>, box: Box): string
   return `${t} ${r} ${b} ${l}`;
 }
 
-/** Top and bottom, or left and right, differ: X and Y can't say it, so the four sides show (no silent flatten). */
-export function uneven(s: Record<string, string | undefined>, box: Box): boolean {
-  const f = boxFour(s, box);
-  const n = (x: string) => parseLength(x) ?? x.trim();
-  return n(f.top) !== n(f.bottom) || n(f.left) !== n(f.right);
-}
-
-/** Any side is not zero: the margin fold opens by itself. */
-export function boxUsed(s: Record<string, string | undefined>, box: Box): boolean {
-  const f = boxFour(s, box);
-  return SIDES.some((k) => (parseLength(f[k]) ?? 0) !== 0);
-}
-
 /**
  * One side's write: the shorthand with that side's new value and the other three as they are (a side that is a token
  * stays its token), what it previews (the declared values, no variables), and the `from` it checks.
@@ -128,91 +99,111 @@ export function cssOf(v: FieldValue): string {
   return "variable" in v ? `var(--${v.variable})` : v.raw;
 }
 
-/**
- * The Design tab's sections (master doc › V3-07 Inspector › Sections): each folds under a 44 px header. Applies to and
- * Props belong to a component instance; an element has neither.
- */
-export type SectionId =
-  | "applies"
-  | "props"
-  | "text"
-  | "layout"
-  | "spacing"
-  | "margin"
-  | "type"
-  | "colour"
-  | "border"
-  | "a11y"
-  | "image"
-  | "swap"
-  | "slots"
-  | "motion";
-export type SectionKind = "component" | "element";
-
-/**
- * T-INS-02: the sections open by default. A component: Applies to, Props, and the section that holds the last edited
- * field; the rest fold. An element has no Applies to or Props, so its Spacing opens in their place (an element with
- * every section folded would show nothing to edit; the board is silent here, so this is the smallest safe reading).
- */
-export function defaultOpen(kind: SectionKind, lastEdited?: SectionId | null): Set<SectionId> {
-  const open = new Set<SectionId>(kind === "component" ? ["applies", "props"] : ["spacing"]);
-  if (lastEdited) open.add(lastEdited);
-  return open;
+/** A size in px, through `var()` and one `calc(a ± b)` ("calc(var(--radius) - 4px)"); null when it isn't one. */
+export function sizeOf(value: string, tokens: readonly Token[], depth = 5): number | null {
+  const v = value.trim();
+  const plain = parseLength(v);
+  if (plain !== null || depth === 0) return plain;
+  const ref = /^var\(\s*(--[\w-]+)\s*\)$/.exec(v);
+  if (ref) {
+    const t = tokens.find((k) => k.name === ref[1]);
+    return t ? sizeOf(t.value, tokens, depth - 1) : null;
+  }
+  const sum = /^calc\(\s*(\S+)\s+([-+*])\s+(\S+)\s*\)$/.exec(v);
+  if (!sum) return null;
+  const a = sizeOf(sum[1]!, tokens, depth - 1);
+  const b = sum[2] === "*" ? Number(sum[3]) : sizeOf(sum[3]!, tokens, depth - 1);
+  if (a === null || b === null || !Number.isFinite(b)) return null;
+  return sum[2] === "*" ? a * b : sum[2] === "+" ? a + b : a - b;
 }
 
-/** How a folded summary joins its tokens; a token never contains it. */
-export const SUMMARY_SEP = " · ";
-
-/**
- * A folded summary that fits (AU-6, #1255): the first `keep` tokens, then "+n" for the ones left out, so it always
- * ends on a whole token or "+n", never mid-word. `keep` 0 is "+n" alone.
- */
-export function fitSummary(tokens: readonly string[], keep: number): string {
-  const k = Math.max(0, Math.min(keep, tokens.length));
-  const shown = tokens.slice(0, k);
-  if (k < tokens.length) shown.push(`+${tokens.length - k}`);
-  return shown.join(SUMMARY_SEP);
+/** The project's tokens with aliases followed, so `var(--primary)` reads as its colour and a `calc()` radius as its px. */
+export function resolveTokens(tokens: readonly Token[]): Token[] {
+  return tokens.map((t) => {
+    let value = t.value;
+    for (let i = 0; i < 5; i++) {
+      const ref = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value.trim());
+      const to = ref && tokens.find((k) => k.name === ref[1]);
+      if (!to) break;
+      value = to.value;
+    }
+    const px = t.px ?? (/calc\(/.test(value) ? sizeOf(value, tokens) : null);
+    return px !== null && px !== undefined ? { ...t, value: `${px}px`, px } : { ...t, value };
+  });
 }
 
-/** A folded header's summary of its values (V3-07 › Sections): up to three, joined with " · " ("space-2 · space-0"). */
-export function foldSummary(parts: readonly string[]): string {
-  return parts
-    .filter((p) => p.trim() !== "")
-    .slice(0, 3)
-    .join(" · ");
-}
+export type Corner = "small" | "medium" | "large" | "full";
 
-interface FoldStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
-
-const FOLD_KEY = "inspa.inspector.open.";
-
-/**
- * The open set, remembered per kind (T-INS-02) in the viewer's browser: a per-viewer convenience, so storage that is
- * missing or throws (a private window) only forgets.
- */
-export function createFoldMemory(storage: FoldStorage | null) {
-  return {
-    get(kind: SectionKind): Set<SectionId> | null {
-      try {
-        const raw = storage?.getItem(FOLD_KEY + kind);
-        if (!raw) return null;
-        const list = JSON.parse(raw) as unknown;
-        return Array.isArray(list) ? new Set(list.filter((x): x is SectionId => typeof x === "string")) : null;
-      } catch {
-        return null;
-      }
-    },
-    set(kind: SectionKind, open: ReadonlySet<SectionId>): void {
-      try {
-        storage?.setItem(FOLD_KEY + kind, JSON.stringify([...open]));
-      } catch {
-        // A private window: the fold is only forgotten.
-      }
-    },
+/** Small, Medium, Large and Full as the project's own radius tokens; 4, 8, 12 px and round where it has none. */
+export function cornerSteps(radius: readonly Token[]): Record<Corner, FieldValue> {
+  const pick = (re: RegExp, raw: string): FieldValue => {
+    const token = radius.find((t) => re.test(t.name));
+    return token ? { token } : { raw };
   };
+  return {
+    small: pick(/[-_](sm|small)$/i, "4px"),
+    medium: pick(/[-_](md|medium|base)$/i, "8px"),
+    large: pick(/[-_](lg|large)$/i, "12px"),
+    full: pick(/[-_](full|pill|round|circle)$/i, "9999px"),
+  };
+}
+
+/** Which step a computed radius is; null for a size between them. */
+export function cornerOf(value: string | undefined, steps: Record<Corner, FieldValue>): Corner | null {
+  const px = parseLength(value ?? "");
+  if (px === null) return null;
+  if (px >= 500) return "full";
+  return (["small", "medium", "large"] as const).find((k) => parseLength(previewOf(steps[k])) === px) ?? null;
+}
+
+/** How opaque a colour is, as the panel says it: "100%". Null for a value that isn't a colour. */
+export function opacityText(css: string): string | null {
+  const v = css.trim().toLowerCase();
+  if (v === "transparent") return "0%";
+  const hex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}([0-9a-f]{2})?)$/.exec(v);
+  if (hex) return `${hex[1] ? Math.round((parseInt(hex[1], 16) / 255) * 100) : 100}%`;
+  if (!/^(rgb|hsl|oklch|oklab|lab|lch|color)/.test(v)) return null;
+  const a = /\/\s*([\d.]+)(%?)\s*\)$/.exec(v) ?? /^(?:rgba|hsla)\([^,]+,[^,]+,[^,]+,\s*([\d.]+)(%?)\s*\)$/.exec(v);
+  return a ? `${Math.round(Number(a[1]) * (a[2] ? 1 : 100))}%` : "100%";
+}
+
+/** A shadow you can see: Tailwind leaves a list of transparent zero shadows on everything. */
+export const hasShadow = (v: string | undefined) => !!v && v !== "none" && v.split(/,(?![^(]*\))/).some((part) => !/rgba\(0, 0, 0, 0\)|transparent/.test(part));
+
+export const hasStroke = (s: Record<string, string | undefined>) =>
+  (parseLength(s["border-top-width"] ?? "") ?? 0) > 0 &&
+  !/^(none|hidden|)$/.test(s["border-top-style"] ?? "") &&
+  opacityText(s["border-top-color"] ?? "") !== "0%";
+
+export type SizeMode = "hug" | "fill" | "fixed";
+
+/** Whether a side hugs what is inside it, fills what it is in, or has a size of its own in the code. */
+export function sizeMode(s: Record<string, string | undefined>, side: "width" | "height"): SizeMode {
+  const own = (s[`authored-${side}`] ?? "").trim();
+  if (/^(100%|stretch|-webkit-fill-available)$/.test(own)) return "fill";
+  if (own && !/^(auto|fit-content|max-content|min-content|initial|unset)$/.test(own)) return "fixed";
+  const outer = parseLength(s[`outer-${side}`] ?? "");
+  const parent = parseLength(s[`parent-${side}`] ?? "");
+  return side === "width" && !/^inline/.test(s.display ?? "") && outer !== null && parent !== null && parent > 0 && Math.abs(outer - parent) < 1
+    ? "fill"
+    : "hug";
+}
+
+const PLACE: Readonly<Record<string, number>> = { "flex-start": 0, start: 0, left: 0, normal: 0, center: 1, "flex-end": 2, end: 2, right: 2 };
+const PLACES = ["flex-start", "center", "flex-end"] as const;
+
+/** Where a flex box puts what is in it: column 0 to 2 and row 0 to 2; null when it stretches or spreads them. */
+export function placeOf(s: Record<string, string | undefined>): { x: number; y: number } | null {
+  const main = PLACE[s["justify-content"] ?? ""];
+  const cross = s["align-items"] === "normal" ? undefined : PLACE[s["align-items"] ?? ""];
+  if (main === undefined || cross === undefined) return null;
+  return /^column/.test(s["flex-direction"] ?? "") ? { x: cross, y: main } : { x: main, y: cross };
+}
+
+/** The two properties that put things at `x`, `y` in a box laid out in `direction`. */
+export function placeCss(direction: string | undefined, x: number, y: number): { justify: string; align: string } {
+  const column = /^column/.test(direction ?? "");
+  return { justify: PLACES[column ? y : x]!, align: PLACES[column ? x : y]! };
 }
 
 /** IN-15: several elements' styles as one, a value only where they all agree. */
@@ -247,7 +238,7 @@ export interface DesignTarget {
 const SETTLE_MS = 600;
 
 /** The selected elements' frame: a bridge to it, their styles, and the preview. */
-export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[]): DesignTarget {
+export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[], everyUse = false): DesignTarget {
   const [styles, setStyles] = useState<Record<string, string>[] | null>(null);
   const [a11y, setA11y] = useState<A11yLite | null>(null);
   const bridge = useRef<Bridge | null>(null);
@@ -296,7 +287,8 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
       const b = bridge.current;
       if (!b) return;
       const uniq = [...new Map(targets.map((t) => [`${t.src}|${t.usage ?? ""}`, t])).values()];
-      for (const t of uniq) b.post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...t, changes });
+      for (const { usage, ...t } of uniq)
+        b.post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...t, ...(usage && !everyUse ? { usage } : {}), changes });
     };
     return {
       styles,
@@ -316,5 +308,5 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
         }, SETTLE_MS);
       },
     };
-  }, [styles, a11y, targets]);
+  }, [styles, a11y, targets, everyUse]);
 }

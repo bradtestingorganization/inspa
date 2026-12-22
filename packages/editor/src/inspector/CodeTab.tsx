@@ -1,100 +1,145 @@
 /**
- * IN-12 Code tab (master doc › E09 Inspector, #547): where the selection is written (file and line, a click opens it in
- * the editor app, and for an instance the call site too), and what this session changed in that file, as the diff's
- * hunks on the kit's `.v-code` block (each line keeps its "+" or "-", so colour is never the only sign). The diff is
- * the daemon's (`fileDiff`): a file nothing touched says so.
+ * The Code tab: the file behind what is picked (a component's use, an element, or a page), scrolled to its line, with
+ * the lines you changed in green. The file's name picks another changed file; Open in editor goes to the same line.
  */
-import { useEffect, useState } from "react";
-import { useOverlay, type ElementRef } from "../overlay/selection.js";
-import { useCommands } from "../stores.js";
-import { sourceLabel } from "./context.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { langFor, parseHunks, tokenize } from "../history/diff.js";
+import { useOverlay } from "../overlay/selection.js";
+import { useCommands, useSession } from "../stores.js";
 import { parseSrcLocation } from "../usedOn.js";
+import type { Inspected } from "./context.js";
+import { pageFile } from "./context.js";
 
-type Load = { kind: "loading" } | { kind: "ok"; diff: string } | { kind: "error" };
+/** shortcut: only this many lines each side of the picked one are drawn, draw on scroll if files that long matter. */
+const AROUND = 1500;
 
-/** The diff's lines, classed for the kit: added, removed, and the rest (hunk headers dimmed as comments). */
-export function diffLines(diff: string): Array<{ text: string; cls: "a" | "r" | "p" | "" }> {
-  return diff
-    .split("\n")
-    .filter((l, i, all) => l !== "" || i < all.length - 1)
-    .map((text) => ({ text, cls: text.startsWith("@@") || text.startsWith("# ") ? "p" : text.startsWith("+") ? "a" : text.startsWith("-") ? "r" : "" }));
-}
-
-export function CodeTab({ els }: { els: readonly ElementRef[] }) {
-  const { fileDiff, openSource } = useCommands();
-  const el = els[0]!;
-  const file = parseSrcLocation(el.src)?.file ?? null;
-  const [load, setLoad] = useState<Load>({ kind: "loading" });
+export function CodeTab({ what }: { what: Exclude<Inspected, { kind: "none" | "drawn" }> }) {
+  const { readSource, sourceDiffs, openSource } = useCommands();
+  const srcs = useOverlay((s) => s.srcs);
   const rev = useOverlay((s) => s.rev);
-  useEffect(() => setLoad({ kind: "loading" }), [file, fileDiff, el.src]);
+  const cur = useSession((s) => s.cur);
+  const el = what.kind === "frame" ? null : what.kind === "multi" ? what.els[0]! : what.el;
+  const page = what.kind === "frame" ? pageFile(what.frame, srcs) : null;
+  const at = el ? parseSrcLocation(el.usage ?? el.src) : page ? { file: page, line: 1 } : null;
+  const inside = el?.usage ? parseSrcLocation(el.src) : null;
+  const key = at ? `${at.file}:${at.line}` : "";
+  const [chosen, setChosen] = useState<{ key: string; file: string } | null>(null);
+  const file = chosen?.key === key ? chosen.file : (at?.file ?? null);
+  const line = file === at?.file ? at?.line : file === inside?.file ? inside?.line : undefined;
+  const [code, setCode] = useState<{ file: string; text: string } | { file: string; error: string } | null>(null);
+  const [diffs, setDiffs] = useState<ReadonlyArray<{ file: string; diff: string }>>([]);
   useEffect(() => {
-    if (!file || !fileDiff) return setLoad({ kind: "ok", diff: "" });
+    if (!file || !readSource) return;
     let live = true;
-    fileDiff(file).then(
-      (diff) => live && setLoad({ kind: "ok", diff }),
-      () => live && setLoad({ kind: "error" }),
+    readSource(file).then(
+      (text) => live && setCode({ file, text }),
+      (e: unknown) => live && setCode({ file, error: e instanceof Error ? e.message : "Couldn't read this file." }),
     );
     return () => {
       live = false;
     };
-  }, [file, fileDiff, el.src, rev]);
-  const lines = load.kind === "ok" ? diffLines(load.diff) : [];
-  const changed = lines.filter((l) => l.cls === "a" || l.cls === "r").length;
+  }, [file, readSource, rev, cur]);
+  useEffect(() => {
+    let live = true;
+    sourceDiffs?.().then(
+      (d) => live && setDiffs(d),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [sourceDiffs, rev, cur]);
+  const added = useMemo(() => {
+    const mine = diffs.find((d) => d.file === file);
+    return new Set(mine ? parseHunks(mine.diff).flatMap((h) => h.lines.flatMap((l) => (l.kind === "add" ? [l.newNo!] : []))) : []);
+  }, [diffs, file]);
+  const shown = code && code.file === file ? code : null;
+  const text = shown && "text" in shown ? shown.text : null;
+  const lines = useMemo(() => text?.replace(/\r?\n$/, "").split(/\r?\n/) ?? [], [text]);
+  // The picked line, or a file's first change, a third of the way down.
+  const box = useRef<HTMLDivElement>(null);
+  const goal = line ?? Math.min(...added);
+  useEffect(() => {
+    const b = box.current;
+    const row = b?.querySelector<HTMLElement>(`[data-line="${goal}"]`);
+    if (b && row) b.scrollTop = row.offsetTop - b.offsetTop - b.clientHeight / 3;
+  }, [file, goal, lines.length > 0]);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+
+  if (!file || !readSource) return <p className="ed-insp-note ed-insp-none">Click something on the page to see its code.</p>;
+  const files = [...new Set([at!.file, ...(inside ? [inside.file] : []), ...diffs.map((d) => d.file)])];
+  const name = (f: string) => f.replace(/^.*\//, "");
+  const lang = langFor(file);
+  const from = Math.max(0, (line ?? 1) - AROUND);
   return (
-    <div data-testid="editor-inspector-code">
-      <div className="v-sec">
-        <span className="v-sh">Source</span>
-        {els.map((e) => (
-          <div key={`${e.src}#${e.nth}`} className="v-f v-f--ro" aria-readonly="true" data-testid="editor-code-src">
-            <span className="k">{e.isComponent ? e.name : `<${e.name}>`}</span>
-            <button type="button" className="tk ed-insp-link" disabled={!openSource} onClick={() => openSource?.(e.src)}>
-              {sourceLabel(e.src)}
-            </button>
-          </div>
-        ))}
-        {el.usage && (
-          <div className="v-f v-f--ro" aria-readonly="true" data-testid="editor-code-usage">
-            <span className="k">Used</span>
-            <button type="button" className="tk ed-insp-link" disabled={!openSource} onClick={() => openSource?.(el.usage!)}>
-              {sourceLabel(el.usage)}
-            </button>
-          </div>
-        )}
-      </div>
-      <div className="v-sec">
-        <span className="v-sh">
-          This session
-          {file && <span className="n">{file.split("/").pop()}</span>}
-        </span>
-        {load.kind === "loading" && <p className="v-note">Reading the changes…</p>}
-        {load.kind === "error" && <p className="v-note">Couldn't read the changes.</p>}
-        {load.kind === "ok" && !lines.length && (
-          <p className="v-note">{fileDiff ? "Nothing in this file has changed yet." : "Changes aren't available here."}</p>
-        )}
-      </div>
-      {lines.length > 0 && (
-        <>
-          <pre className="v-code ed-insp-diff" data-testid="editor-code-diff" aria-label="Changes to this file this session">
-            {lines.map((l, i) => (
-              <span key={i} className={l.cls || undefined}>
-                {l.text}
-                {"\n"}
-              </span>
+    <div className="ed-code" role="tabpanel" aria-label="Code" data-testid="editor-inspector-code">
+      <div className="ed-code-h">
+        {files.length > 1 ? (
+          <select
+            className="f"
+            aria-label="File"
+            title={file}
+            value={file}
+            data-testid="editor-code-file"
+            onChange={(e) => setChosen({ key, file: e.target.value })}
+          >
+            {files.map((f) => (
+              <option key={f} value={f}>
+                {name(f)}
+              </option>
             ))}
-          </pre>
-          <p className="v-codefoot">
-            {changed === 1 ? "1 line changed this session" : `${changed} lines changed this session`}
-            {openSource && (
-              <>
-                {" · "}
-                <button type="button" onClick={() => openSource(el.src)}>
-                  open in your editor
-                </button>
-              </>
-            )}
-          </p>
-        </>
-      )}
+          </select>
+        ) : (
+          <span className="f" title={file} data-testid="editor-code-file">
+            {name(file)}
+          </span>
+        )}
+        <button
+          type="button"
+          className="v-tb v-tb--sm"
+          disabled={text === null}
+          data-testid="editor-code-copy"
+          onClick={() =>
+            void navigator.clipboard.writeText(text!).then(
+              () => setCopied(true),
+              () => undefined,
+            )
+          }
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+        {openSource && (
+          <button type="button" className="v-tb v-tb--sm" data-testid="editor-code-open" onClick={() => openSource(`${file}:${line ?? 1}`)}>
+            Open in editor
+          </button>
+        )}
+      </div>
+      <div ref={box} className="ed-code-b" tabIndex={0} role="region" aria-label={`The code of ${name(file)}`} data-testid="editor-code-lines">
+        {shown && "error" in shown && <p className="ed-code-e">{shown.error}</p>}
+        {lines.slice(from, (line ?? 1) + AROUND).map((l, i) => {
+          const n = from + i + 1;
+          return (
+            <div key={n} className="l" data-line={n} data-add={added.has(n) || undefined} data-at={n === line || undefined}>
+              <span className="no" aria-hidden="true">
+                {n}
+              </span>
+              <code>
+                {tokenize(l, lang).map((t, j) => (
+                  <span key={j} data-k={t.kind}>
+                    {t.text}
+                  </span>
+                ))}
+              </code>
+            </div>
+          );
+        })}
+      </div>
+      <p className="ed-code-f">{added.size ? "Green lines are changes you made and have not sent yet." : "Nothing in this file has changed yet."}</p>
     </div>
   );
 }

@@ -47,6 +47,7 @@ import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
 import { Sheets } from "./sheets/Sheets.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { ThumbsContext } from "./inspector/thumbs.js";
+import { YourEdits } from "./inspector/YourEdits.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { exposeCameraTrace } from "./cameraRequest.js";
@@ -144,6 +145,7 @@ export function Editor({
                 <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
                 <PeopleIsland />
                 <Rail {...(runs ? { runs } : {})} {...(snapshots ? { snapshots } : {})} />
+                <YourEdits />
                 <ToolBar />
                 <FrameDeleteKey />
                 <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} {...(runs ? { runs } : {})} />

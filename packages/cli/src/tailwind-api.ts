@@ -50,11 +50,13 @@ export function createTailwindApi(opts: EditApiOptions) {
     let items: TailwindEditItem[];
     let route: string | undefined;
     let direct: string | undefined;
+    let title: string | undefined;
     try {
       const raw = parseJsonText(await readBody(req, { maxBytes: MAX_BODY })) as Record<string, unknown>; // never a bare JSON.parse: its message quotes the body (#1572)
       items = parseTailwindItems(raw.items);
       route = parseRoute(raw.route);
       direct = parseDirect(raw.direct);
+      title = parseDirect(raw.title);
     } catch (e) {
       return sendJson(res, 400, { ok: false, error: (e as Error).message, reason: "invalid" });
     }
@@ -90,7 +92,7 @@ export function createTailwindApi(opts: EditApiOptions) {
       }
       const message = tailwindEditSummary(result);
       // Direct write (#1373): a typed request the UI recognised; its text is the step's headline.
-      const prompt = direct ?? message;
+      const prompt = direct ?? title ?? message;
       opts.history?.add(historyStep({ prompt, ...(direct ? { summary: message } : {}), files: result.files, diffs: result.diffs }));
       let step: number | undefined;
       if (session) {

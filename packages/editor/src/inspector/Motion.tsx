@@ -19,13 +19,11 @@ import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
 import type { MotionInfo, MotionPatch, MotionState } from "./commands.js";
 import type { DesignTarget } from "./designModel.js";
-import { Fold } from "./Fold.js";
 import {
   curvePath,
   EASING_PRESETS,
   easingLabel,
   MOTION_STATES,
-  motionSummary,
   parseMs,
   reducedNote,
   STATE_PROPS,
@@ -102,21 +100,7 @@ function TextRow({
   );
 }
 
-export function MotionSection({
-  el,
-  frame,
-  target,
-  open,
-  onToggle,
-  onEdited,
-}: {
-  el: ElementRef;
-  frame: Frame | null;
-  target: DesignTarget;
-  open: boolean;
-  onToggle: () => void;
-  onEdited: () => void;
-}) {
+export function MotionSection({ el, frame, target }: { el: ElementRef; frame: Frame | null; target: DesignTarget }) {
   const commands = useCommands();
   const [info, setInfo] = useState<MotionInfo | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -157,7 +141,6 @@ export function MotionSection({
 
   const write = async (patch: MotionPatch) => {
     if (!commands.writeMotion) return;
-    onEdited();
     setBusy(true);
     try {
       const next = await commands.writeMotion({
@@ -201,7 +184,8 @@ export function MotionSection({
   const reduced = info ? reducedNote(info) : null;
 
   return (
-    <Fold section="motion" title="Motion" summary={motionSummary(info)} open={open} onToggle={onToggle}>
+    <div className="v-sec">
+      <span className="v-sh">Motion</span>
       <div data-testid="editor-motion">
         {!info && !failed && (
           <p className="v-note" role="status" data-testid="editor-motion-loading">
@@ -387,6 +371,6 @@ export function MotionSection({
           </p>
         )}
       </div>
-    </Fold>
+    </div>
   );
 }

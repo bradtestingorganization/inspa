@@ -91,6 +91,8 @@ export const styleEditCommand = defineCommand({
     /** With `usage`: only this instance may change; 422 when it can't be written apart from the others. */
     only: z.boolean().optional(),
     direct: DirectTextSchema.optional(),
+    /** What the step is called ("Button · Fill · brand → ink"); left out, the rule and its declarations. */
+    title: DirectTextSchema.optional(),
     route: PageRouteSchema.optional(),
   }),
   response: z.object({
@@ -160,6 +162,8 @@ export const tailwindEditCommand = defineCommand({
       .min(1)
       .max(50),
     direct: DirectTextSchema.optional(),
+    /** What the step is called, as for a style edit. */
+    title: DirectTextSchema.optional(),
     route: PageRouteSchema.optional(),
   }),
   response: z.object({
