@@ -11,8 +11,11 @@ import path from "node:path";
 import ts from "typescript";
 import { writeFileAtomicSync } from "@inspa/agents";
 import { type CallSite, type CatalogComponent, type ComponentProp, componentScan } from "./components.js";
-import { type InspaConfig, loadConfig, resolveInsideRoot } from "./context.js";
+import { type CatalogueUse, usedOnRoutes } from "./component-catalogue.js";
+import { type InspaConfig, loadConfig, resolveInsideRoot, walkProjectFiles } from "./context.js";
 import { draftImportResolver } from "./draft-imports.js";
+import { FileCache } from "./file-cache.js";
+import { discoverRoutes } from "./routes.js";
 import { scriptKind } from "./edit/move.js";
 import { findJsxElement } from "./edit/text.js";
 
@@ -248,8 +251,10 @@ export interface LibraryPart {
   file: string;
   line: number;
   uses: number;
-  /** The pages and files it is used in, `file:line:column` each. */
+  /** Where it is used, `file:line:column` each. */
   places: string[];
+  /** The pages that show it, most used on first. */
+  pages: CatalogueUse[];
   props: ComponentProp[];
   description?: string;
   /** The other components its file exports (`CardHeader`, `CardTitle`). */
@@ -446,7 +451,14 @@ function standalone(
   let code = sf.text.slice(start, el.end);
   for (const a of [...drop].reverse()) code = code.slice(0, a.getStart(sf) - start) + code.slice(a.end - start);
   const inside = ts.isJsxElement(el) ? el.children : [];
-  const words = inside.length && inside.every((c) => ts.isJsxText(c)) ? inside.map((c) => c.getText(sf)).join("").replace(/\s+/g, " ").trim() : "";
+  const words =
+    inside.length && inside.every((c) => ts.isJsxText(c))
+      ? inside
+          .map((c) => c.getText(sf))
+          .join("")
+          .replace(/\s+/g, " ")
+          .trim()
+      : "";
   return { code, imports, src: site.src, size, text, ...(words ? { words } : {}) };
 }
 
@@ -491,6 +503,7 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
     return sf;
   };
   const resolve = draftImportResolver(root);
+  const used = usedOnRoutes(components, callSites, discoverRoutes(root));
   const parts: LibraryPart[] = [];
   for (const [file, all] of byFile) {
     const text = source(file).text;
@@ -528,6 +541,7 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
       line: main.line,
       uses: sites.length,
       places: sites.map((s) => s.src),
+      pages: used.get(main.name) ?? [],
       props: main.props,
       ...(main.description ? { description: main.description } : {}),
       with: exported.filter((c) => c !== main).map((c) => c.name),
@@ -540,4 +554,55 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
     });
   }
   return parts.sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name));
+}
+
+// ---- Where a color, a text style or a corner is used ----
+
+const STYLE_FILE = /\.(tsx|jsx|ts|js|css|scss|html|vue|svelte)$/;
+/** A Tailwind class that names one: `bg-primary`, `hover:text-muted-foreground/80`, `rounded-md`. */
+const STYLE_CLASS =
+  /(?<![\w-])(?:bg|text|border(?:-[xytrblse])?|ring(?:-offset)?|fill|stroke|from|via|to|outline|divide|accent|caret|decoration|shadow|placeholder|rounded(?:-[trblse]{1,2})?|font)-([a-z][\w-]*)(?![\w-]*[:([])/g;
+const styleCaches = new Map<string, FileCache<Map<string, number>>>();
+
+/** A token's name as classes and `var()` share it: `--color-primary` and `--primary` are both `primary`. */
+const styleKey = (name: string) => name.replace(/^--/, "").replace(/^(color|text|radius|font)-(?=.)/, "");
+
+function stylesIn(abs: string): Map<string, number> {
+  const out = new Map<string, number>();
+  let code: string;
+  try {
+    code = readFileSync(abs, "utf8");
+  } catch {
+    return out;
+  }
+  const add = (k: string) => void out.set(k, (out.get(k) ?? 0) + 1);
+  for (const line of code.split("\n")) {
+    // A token made from another is one place it is defined, not a use of it.
+    if (/^\s*--[\w-]+\s*:/.test(line)) continue;
+    for (const m of line.matchAll(/var\(\s*(--[\w-]+)/g)) add(styleKey(m[1]!));
+    for (const m of line.matchAll(STYLE_CLASS)) add(m[1]!);
+  }
+  return out;
+}
+
+/** How often each token is used and in which files, in classes and in `var()`; a token nothing uses is left out. */
+export function styleUses(root: string, names: readonly string[]): Record<string, { n: number; files: Array<{ file: string; n: number }> }> {
+  const top = path.resolve(root);
+  const cache = styleCaches.get(top) ?? new FileCache<Map<string, number>>();
+  styleCaches.set(top, cache);
+  const by = new Map<string, Array<{ file: string; n: number }>>();
+  const seen = new Set<string>();
+  for (const abs of walkProjectFiles(top)) {
+    if (!STYLE_FILE.test(abs)) continue;
+    seen.add(abs);
+    const file = path.relative(top, abs).split(path.sep).join("/");
+    for (const [k, n] of cache.get(abs, () => stylesIn(abs)) ?? []) by.set(k, [...(by.get(k) ?? []), { file, n }]);
+  }
+  cache.prune(seen);
+  const out: Record<string, { n: number; files: Array<{ file: string; n: number }> }> = {};
+  for (const name of names) {
+    const files = by.get(styleKey(name));
+    if (files) out[name] = { n: files.reduce((a, f) => a + f.n, 0), files: [...files].sort((a, b) => b.n - a.n) };
+  }
+  return out;
 }

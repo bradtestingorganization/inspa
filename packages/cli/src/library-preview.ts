@@ -82,7 +82,8 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
     if (!part) return null;
     const kinds = Object.fromEntries(part.kinds.map((k) => [k.prop, k.default]));
     if (part.example) return { code: part.example.code, imports: await urls(part.example.imports, part.example.src.replace(/(:\d+){2}$/, "")), kinds };
-    if (!part.props0) return null;
+    // A part made of parts (a dialog, a table) is nothing with only its name inside.
+    if (!part.props0 || part.with.length) return null;
     return {
       code: null,
       imports: [],
@@ -250,11 +251,15 @@ function cell(key) {
   let spec = null, on = false, said = "", n = 0;
   const say = (status, extra) => { const m = JSON.stringify([status, extra]); if (m !== said) { said = m; tell({ key, status, ...extra }); } };
   const measure = (last) => {
+    // A part that fills the space it is given has no width of its own: it gets a page column's.
+    const first = fit.firstElementChild;
+    if (!fit.style.width && first && (fit.offsetWidth < 48 || fit.offsetHeight > 3 * fit.offsetWidth) && !getComputedStyle(first).display.startsWith("inline")
+      && !(fit.offsetWidth > 2 && first.getBoundingClientRect().height && fit.offsetHeight <= 3 * fit.offsetWidth)) fit.style.width = "320px";
     const w = fit.offsetWidth, h = fit.offsetHeight;
     const target = fit.querySelector("[data-inspa-part]") ?? fit.firstElementChild;
     if (!on || !spec) return;
     fit.style.transform = "scale(" + Math.min(1, (box.clientWidth - 24) / (w || 1), (box.clientHeight - 20) / (h || 1)) + ")";
-    if (!target || w < 2 || h < 2) return void (last === true && say("empty"));
+    if (!target || w < 2 || h < 2) return void (last === true && say("alone"));
     if (spec.state && spec.state !== "disabled") target.setAttribute("data-inspa-force", spec.state);
     else target.removeAttribute("data-inspa-force");
     say("drawn", { look: look(target) });

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findRepeats, makeRepeat, repeatAt } from "./edit/repeats.js";
-import { libraryParts, libraryRules, libraryStatuses, readLibrarySettings, withNote, writeLibrarySettings } from "./library.js";
+import { styleUses, libraryParts, libraryRules, libraryStatuses, readLibrarySettings, withNote, writeLibrarySettings } from "./library.js";
 import { readHouseRules } from "./rules.js";
 
 let root: string;
@@ -87,6 +87,20 @@ describe("the project's own library", () => {
     expect(by.heroui?.blocked).toBe("HeroUI needs Tailwind 4. This project has 3.");
     expect(by.mui).toMatchObject({ inUse: false });
     expect(by.mui?.blocked).toBeUndefined();
+  });
+});
+
+it("counts a color in classes and in var(), and not where another is made from it", () => {
+  put("src/a.css", ":root {\n  --primary: #111;\n  --color-primary: var(--primary);\n}\n.x { color: var(--primary); }\n");
+  put("src/pages/P.tsx", 'export const P = () => <i className="hover:bg-primary/90 text-primary-foreground border-primary" />;\n');
+  expect(styleUses(root, ["--primary", "--ring"])).toEqual({
+    "--primary": {
+      n: 3,
+      files: [
+        { file: "src/pages/P.tsx", n: 2 },
+        { file: "src/a.css", n: 1 },
+      ],
+    },
   });
 });
 

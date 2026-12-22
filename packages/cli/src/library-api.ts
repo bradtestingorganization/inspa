@@ -1,7 +1,7 @@
 /**
  * The Library screens' routes.
  *
- *   GET  /api/library                         → { parts, preview, newScreens }
+ *   GET  /api/library                         → { parts, uses, preview, newScreens }
  *   GET  /api/library/repeats[?at=file:l:c]   → { repeats } (with `at`: that piece and the others like it)
  *   POST /api/library/component { sites, name, fields?, route? }  → { message, … }: makes it and swaps the uses
  *   POST /api/library/not-component { id }    → { ok }
@@ -15,6 +15,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   checkpoint,
+  discoverTokens,
   ExtractComponentError,
   findRepeats,
   handEditedFiles,
@@ -24,10 +25,12 @@ import {
   libraryById,
   libraryParts,
   libraryStatuses,
+  loadConfig,
   makeRepeat,
   readLibrarySettings,
   repeatAt,
   type SessionStep,
+  styleUses,
   withNote,
   writeLibrarySettings,
 } from "@inspa/core";
@@ -146,7 +149,15 @@ export function createLibraryApi(opts: EditApiOptions) {
     if (what === "") {
       const parts = libraryParts(root);
       return sendJson(res, 200, {
-        parts: parts.map(({ example, props0, ...p }) => ({ ...p, words: example ? (example.words ?? null) : p.takesChildren ? p.name : null, drawn: !!example || !!props0 })),
+        parts: parts.map(({ example, props0, ...p }) => ({
+          ...p,
+          words: example ? (example.words ?? null) : p.takesChildren && !p.with.length ? p.name : null,
+          drawn: !!example || (!!props0 && !p.with.length),
+        })),
+        uses: styleUses(
+          root,
+          discoverTokens(root, loadConfig(root)).tokens.map((t) => t.name),
+        ),
         preview: await preview.url(),
         newScreens: readLibrarySettings(root).newScreens ?? null,
       });

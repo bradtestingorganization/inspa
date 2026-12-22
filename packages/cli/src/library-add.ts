@@ -19,7 +19,9 @@ const SHADCN_PARTS = ["button", "card", "input", "label", "badge", "dialog", "se
 export class LibraryAddError extends Error {}
 
 /** Runs a package manager or a project's own command in `cwd`; resolves with why it failed, or null. */
-export type Runner = (cmd: { pm: DetectedPackageManager; packages: string[]; cwd: string } | { bin: string; args: string[]; cwd: string }) => Promise<string | null>;
+export type Runner = (
+  cmd: { pm: DetectedPackageManager; packages: string[]; cwd: string } | { bin: string; args: string[]; cwd: string },
+) => Promise<string | null>;
 
 const run: Runner = async (cmd) => {
   if ("bin" in cmd) {
