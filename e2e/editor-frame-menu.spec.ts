@@ -70,7 +70,7 @@ const items = (page: Page) =>
     .evaluateAll((els) => els.map((el) => el.getAttribute("data-item")));
 
 async function open(page: Page) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
     timeout: 30_000,
@@ -260,7 +260,7 @@ test("an explore draft: Explore badge, Screens › Drafts lists it, Make it real
   // An explore draft lives outside the files until Make it real (E15).
   expect(status(app)).toBe(before);
 
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   const draft = frame(page, "explore:plans");
   await expect(draft).toHaveCount(1, { timeout: 30_000 });

@@ -85,7 +85,7 @@ const menuRows = (page: Page, testId: string) =>
     );
 
 async function open(page: Page, baseUrl: string) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(frame(page, "s1")).toBeVisible({ timeout: 30_000 });
   await expect(frame(page, "s2")).toBeVisible({ timeout: 30_000 });

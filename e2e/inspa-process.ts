@@ -2,7 +2,7 @@
 // OS. helpers.ts re-exports all of it. It imports nothing from @playwright/test, so specs that run under another
 // Playwright install (Inspa Cloud's e2e, which lives outside product/) can import it without loading a second copy.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -34,6 +34,16 @@ export function makeDemoCopy(prefix: string, source: string = demo): string {
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "baseline", "--no-gpg-sign");
   return dir;
+}
+
+/** Where the editor's changes to `repo` are: the design opened last has its own folder. Before the first one, `repo`. */
+export function designDir(repo: string): string {
+  const designs = join(repo, ".inspa", "worktrees", "designs");
+  if (!existsSync(designs)) return repo;
+  const [last] = readdirSync(designs)
+    .map((d) => join(designs, d))
+    .sort((a, b) => statSync(b).ctimeMs - statSync(a).ctimeMs);
+  return last ?? repo;
 }
 
 /** The canvas every project had before the first run laid it out from routes (#1374): `/` at Desktop. */

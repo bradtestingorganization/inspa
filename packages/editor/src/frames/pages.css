@@ -19,8 +19,8 @@
 .ed-canvas[data-focused-any] .ed-fr:not([data-focused]) { pointer-events: none; }
 .ed-canvas[data-focused-any] .ed-fr[data-focused][data-selected] > .ed-frame { box-shadow: var(--sh-1); }
 .pg-open { position: absolute; top: 64px; left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2); z-index: 3; display: flex; transform: translateX(-50%); padding: 6px; border-radius: 14px; background: var(--float); box-shadow: var(--sh-isl); white-space: nowrap; }
-.pg-open .ds-seg { width: auto; min-width: 222px; }
-.pg-open .ds-seg > button { padding: 0 12px; }
+.pg-open .ds-seg { width: auto; }
+.pg-open .ds-seg > button { padding: 0 9px; }
 .pg-w { padding: 0 8px; color: var(--muted); font-size: 12px; }
 .pg-bar .pg-all { height: 32px; border-radius: 9px; background: var(--fill); }
 .pg-bar .pg-all:hover { background: var(--fill-hover); }

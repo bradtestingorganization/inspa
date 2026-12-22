@@ -242,8 +242,14 @@ export function clientModuleSource(info: { root?: string; client?: string; overl
   );
 }
 
-/** Inspa's scratch folder in the project, which the dev server must not watch (see the plugin's `config`). */
-const INSPA_SCRATCH_GLOB = "**/.inspa/**";
+/**
+ * Inspa's scratch folder in the project, which the dev server must not watch (see the plugin's `config`). The project's
+ * own only: a design runs from a folder inside another project's `.inspa/`, and its files are the app.
+ */
+const inScratch = (projectRoot: string) => {
+  const scratch = `${normalizePath(path.join(projectRoot, ".inspa"))}/`;
+  return (file: string) => `${normalizePath(file)}/`.startsWith(scratch);
+};
 
 export default function inspa(options: InspaPluginOptions = {}): Plugin {
   let enabled = options.enabled ?? false;
@@ -274,10 +280,10 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
     // the project set its own list (which Vite then adds ours to).
     config(config, env) {
       if (env.command !== "serve") return;
-      const server = { watch: { ignored: [INSPA_SCRATCH_GLOB] }, warmup: { clientFiles: warmupFiles() } };
+      const projectRoot = config.root ? path.resolve(config.root) : process.cwd();
+      const server = { watch: { ignored: [inScratch(projectRoot)] }, warmup: { clientFiles: warmupFiles() } };
       kitDir = options.enabled === false || options.componentHarness === false ? undefined : findKitDir(options.kitDir);
       if (!kitDir) return { server };
-      const projectRoot = config.root ? path.resolve(config.root) : process.cwd();
       const allow = config.server?.fs?.allow ? [kitDir] : [searchForWorkspaceRoot(projectRoot), kitDir];
       return { server: { ...server, fs: { allow } } };
     },
