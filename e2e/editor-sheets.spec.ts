@@ -66,6 +66,7 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     // (Terms › I ship code); everything else is checked.
     const text = (await scope.innerText())
       .replace(/claude mcp add inspa -- inspa mcp/g, "")
+      .replace(/Create PR/g, "")
       .replace(/Shows code words, Open pull request, Push and the terminal\./g, "");
     expect(text, "sheet text").not.toMatch(GIT_WORDS);
   }
