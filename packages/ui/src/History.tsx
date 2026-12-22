@@ -24,13 +24,25 @@ import { Icon } from "./Icon.js";
 import { useDepthFlags } from "./modes/index.js";
 import type { IconName } from "./icons.js";
 import { Menu } from "./shell/Menu.js";
-import { runLabel } from "./Settings.js";
 import { timingTotalMs } from "@inspa/core/timing";
 import { ChangeTiming, ChangeTotal, SessionTiming, StepTiming } from "./ChangeTiming.js";
 import type { SessionAction, SessionActionResult, SessionInfo, SessionStep, SessionSummary } from "./api.js";
 import { headlineOf, ViewMore } from "./ViewMore.js";
 import { plainName, requestHoldOf } from "./protocol.js";
 import { StarForm, StarMark } from "./StarChange.js"; // #1378: starred changes
+
+/** `48s`, `2m 05s`; under a second rounds up to `1s` (0 = `0s`). */
+export function formatElapsed(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}s`;
+  return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+}
+
+/** "B · sonnet · 48s" (any part missing is left out); null when there is neither model nor time. */
+export function runLabel(letter: string | undefined, model: string | undefined, elapsedMs: number | undefined): string | null {
+  if (!model && elapsedMs === undefined) return null;
+  return [letter, model, elapsedMs === undefined ? undefined : formatElapsed(elapsedMs)].filter(Boolean).join(" · ");
+}
 
 /** Forced request states (#307): `Loading state` / `Request error state` when the step's route carried one. */
 export function forcedStateOf(route: string | undefined): string | null {

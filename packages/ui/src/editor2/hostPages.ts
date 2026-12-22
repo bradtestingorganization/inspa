@@ -61,12 +61,14 @@ export function withPages(ws: WorkspaceDoc, paths: readonly string[], routes: re
   let screens = ws.screens;
   for (const raw of paths) {
     const route = routePath(raw);
-    if (!route.startsWith("/") || screens.some((s) => routePath(s.route) === route && !s.branch)) continue;
+    // An address with a query is a screen of its own.
+    const query = raw.includes("?");
+    if (!route.startsWith("/") || screens.some((s) => (query ? s.route === raw : routePath(s.route) === route) && !s.branch)) continue;
     const pattern = routeFor(routes, route)?.path;
     const waiting = screens.find((s) => needsExample(s.route) && routePath(s.route) === pattern);
     screens = waiting
       ? screens.map((s) => (s === waiting ? { ...s, route: raw } : s))
-      : [...screens, { id: newId(screens), route, viewport: "desktop", ...nextPlace(screens, [...screens, ...taken]), w: PAGE_W, h: PAGE_H }];
+      : [...screens, { id: newId(screens), route: query ? raw : route, viewport: "desktop", ...nextPlace(screens, [...screens, ...taken]), w: PAGE_W, h: PAGE_H }];
   }
   return screens === ws.screens ? ws : { ...ws, screens };
 }

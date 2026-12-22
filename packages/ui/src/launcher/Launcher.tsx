@@ -1,41 +1,25 @@
 /**
- * The launcher shell (#1465): what the desktop app shows before a project is open.
- *
- * The shell owns the frame (top bar, home column), the flow of opening a project (set-up steps, then the
- * editor: the order is open-project.ts, what it shows of it is OpenProgress.tsx) and the one place a failed open is reported. Everything else plugs in by adding a module, with no
- * list to edit: screens from `screens/`, set-up steps from `steps/` (each index.ts says how).
- * The guide is the Launcher UI docs page.
+ * Home's page: the projects, the dialogs over them, and opening a project (the set-up steps it needs, then its canvas).
+ * Set-up steps come from `steps/`; the order of an open is open-project.ts.
  */
+import { AgentsPage, createSetupApi, Dialog, SettingsDialog } from "@inspa/editor/settings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Wordmark } from "../Wordmark.js";
+import { nativeFolderPicker } from "../shell/launcherLink.js";
 import { createLauncherApi, type LauncherApi } from "./api.js";
-import { AskUrl } from "./AskUrl.js";
-import { FAILURE_ID, LauncherContext, type LauncherContextValue, type LauncherFailure } from "./context.js";
-import { COUNT_ID, OpenProgress } from "./OpenProgress.js";
-import { openProject, stepCount, type OpenProgress as Progress, type StepReport } from "./open-project.js";
-import { launcherIntent, nativeFolderPicker } from "../shell/launcherLink.js";
-import { withFirstDrafts } from "../modes/promptDrafts.js";
-import { screens as foundScreens, type LauncherScreen } from "./screens/index.js";
+import { LauncherContext, type LauncherContextValue } from "./context.js";
+import { canvasUrl, readHome, readPages, type HomeProject, type ProjectPages, type Target } from "./projects.js";
+import { Home } from "./Home.js";
+import { NewProject } from "./NewProject.js";
+import { openProject, type OpenProgress, type StepReport } from "./open-project.js";
+import { OpenRepo } from "./open-repo/index.js";
+import { Opening, type OpenFailure } from "./Opening.js";
+import { OpenPage } from "./OpenPage.js";
 import { steps as foundSteps, type LauncherStep } from "./steps/index.js";
 
-export { nativeFolderPicker };
+/** The longest another open waits for the steps that were left to stop what they started. */
+export const LEAVE_MS = 5000;
 
-/** The editor's address with `build=<prompt>` (Ink v8): the editor asks the agent for that first screen once. */
-export function withBuild(editorUrl: string, prompt: string): string {
-  const u = new URL(editorUrl);
-  u.searchParams.set("build", prompt);
-  return u.toString();
-}
-
-/** The folder's own name, for a heading: the last part of its path. */
-export function folderName(path: string): string {
-  return (
-    path
-      .split(/[\\/]+/)
-      .filter(Boolean)
-      .pop() ?? path
-  );
-}
+const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
 /** A step that is on screen: `done` and `report` are what its component is given. */
 interface Shown {
@@ -44,70 +28,62 @@ interface Shown {
   report: (state: StepReport) => void;
 }
 
-/** How long a line that only says "wait" stays unsaid: work that ends sooner shows nothing in between. */
-export const QUIET_MS = 300;
-/** The longest `stopping` lasts, and the longest another open waits, for the steps to stop what they started. */
-export const LEAVE_MS = 5000;
-
-const WAITING: Record<"checking" | "between" | "opening", string> = {
-  checking: "Checking what this project needs.",
-  between: "Checking the next step.",
-  opening: "Starting the project. This can take a minute the first time.",
-};
-
-const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
-
-/** A line that says "wait", said only once the wait has lasted {@link QUIET_MS}. */
-function Waiting({ text }: { text: string }) {
-  const [said, setSaid] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSaid(true), QUIET_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  return (
-    <p className="ipl-busy" role="status">
-      {said ? (
-        <>
-          <span className="ip-live" data-state="busy" aria-hidden="true" />
-          {text}
-        </>
-      ) : null}
-    </p>
-  );
-}
+/** A dialog or page over Home. Opening a project replaces it. */
+type Over = "clone" | "new" | "folder" | "settings" | "agents" | { page: HomeProject } | null;
 
 export interface LauncherProps {
-  /** Default: every screen in screens/. */
-  screens?: readonly LauncherScreen[];
   /** Default: every step in steps/. */
   steps?: readonly LauncherStep[];
   api?: LauncherApi;
-  /** Go to the project's editor. Default: load it in this window. */
+  /** Go to the project's canvas. Default: load it in this window. */
   navigate?: (url: string) => void;
   /** Default: the desktop app's dialog when there is one. */
   pickFolder?: (() => Promise<string | null>) | null;
 }
 
-export function Launcher({ screens = foundScreens, steps = foundSteps, api: givenApi, navigate, pickFolder }: LauncherProps) {
+export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFolder }: LauncherProps) {
   const api = useMemo(() => givenApi ?? createLauncherApi(), [givenApi]);
   const picker = useMemo(() => (pickFolder === undefined ? nativeFolderPicker() : pickFolder), [pickFolder]);
-  // The folder being opened, what the pipeline (open-project.ts) last said about it, and the step on screen.
+  const [projects, setProjects] = useState<HomeProject[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [over, setOver] = useState<Over>(null);
+  // The folder being opened, what the pipeline last said about it, and the step on screen.
   const [opening, setOpening] = useState<string | null>(null);
-  const [progress, setProgress] = useState<Progress | null>(null);
+  const [progress, setProgress] = useState<OpenProgress | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
-  // Cancel was pressed: the home is back, and what the step started is still being stopped.
-  const [stopping, setStopping] = useState(false);
-  const [failure, setFailure] = useState<LauncherFailure | null>(null);
-  // Each open() gets a number; an older one that is still waiting sees it has been replaced and stops.
+  const [pages, setPages] = useState<ProjectPages | null>(null);
+  const [failure, setFailure] = useState<OpenFailure | null>(null);
+  /** "Keep going in the background": the project gets ready, and Home stays. */
+  const [hidden, setHidden] = useState(false);
+  const hiding = useRef(false);
+  hiding.current = hidden;
+  const target = useRef<Target>({});
+  // Each open gets a number; an older one that is still waiting sees it has been replaced and stops.
   const run = useRef(0);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const home = useRef<HTMLDivElement>(null);
-  // What had focus when the open began: focus goes back there when the home returns.
-  const opener = useRef<HTMLElement | null>(null);
   const onScreen = useRef(false);
   onScreen.current = shown !== null;
   // What the steps that were left are still stopping (`settle`).
   const pendingStops = useRef(new Set<Promise<void>>());
+
+  const loads = useRef(0);
+  const load = useCallback(async () => {
+    const id = ++loads.current;
+    try {
+      const now = await readHome(api);
+      if (loads.current !== id) return;
+      setProjects((old) => {
+        // Until GitHub answers again, a pull request reads as it last did.
+        const known = new Map((old ?? []).flatMap((p) => p.designs.map((d) => [`${p.path}\n${d.slug}`, d] as const)));
+        return now.map((p) => ({ ...p, designs: p.designs.map((d) => (d.status === "handed-off" ? { ...d, status: known.get(`${p.path}\n${d.slug}`)?.status ?? d.status } : d)) }));
+      });
+      setError(null);
+      if (!now.some((p) => p.designs.some((d) => d.pr))) return;
+      const withPrs = await readHome(api, true);
+      if (loads.current === id) setProjects(withPrs);
+    } catch (e) {
+      if (loads.current === id) setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [api]);
 
   const settle = useCallback((work: Promise<unknown>) => {
     const quiet = Promise.resolve(work).then(
@@ -124,39 +100,50 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
     if (pendingStops.current.size) await Promise.race([Promise.all([...pendingStops.current]), sleep(LEAVE_MS)]);
   }, []);
 
-  const cancel = useCallback(() => {
-    const id = ++run.current;
-    const stepLeft = onScreen.current;
+  const close = useCallback(() => {
     setShown(null);
     setOpening(null);
     setProgress(null);
-    // The home is back at once; `stopping` says what the step started is not gone yet. The newest cancel or open
-    // is the one that clears it, so it is cleared here also when this cancel left no step itself.
-    if (stepLeft) setStopping(true);
-    void settled(stepLeft).then(() => run.current === id && setStopping(false));
-  }, [settled]);
+    setFailure(null);
+    setHidden(false);
+  }, []);
+  const cancel = useCallback(() => {
+    const id = ++run.current;
+    const stepLeft = onScreen.current;
+    close();
+    void settled(stepLeft).then(() => void (run.current === id && load()));
+  }, [close, settled, load]);
 
   const open = useCallback(
-    (path: string, opts?: { url?: string; app?: string; build?: string; drafts?: string }) => {
+    (path: string, opts?: { url?: string; app?: string }) => {
       const id = ++run.current;
       const live = () => run.current === id;
       const stepLeft = onScreen.current;
-      if (document.activeElement instanceof HTMLElement && home.current?.contains(document.activeElement)) opener.current = document.activeElement;
+      setOver(null);
       setFailure(null);
+      setHidden(false);
       setShown(null);
+      setPages(null);
       setProgress({ phase: "checking", items: [], current: null });
       setOpening(path);
       void (async () => {
         // An open that replaces one (a step asked for it): what that one started is stopped first.
         await settled(stepLeft);
         if (!live()) return;
-        setStopping(false);
+        // A folder Inspa can't read says why when it is opened, below.
+        const none: ProjectPages = { stack: [], pages: [] };
+        const reading = readPages(api, path).catch(() => none);
+        void reading.then((r) => live() && setPages(r));
         const result = await openProject(path, {
           // On an address (#1423) the app already runs: no step starts one.
           steps: opts?.url ? steps.filter((s) => s.id !== "devserver") : steps,
           api,
           live,
-          emit: setProgress,
+          emit: (p) => {
+            setProgress(p);
+            // What waits for the person can't wait out of sight.
+            if (p.items.some((i) => i.state === "needs-you" || i.state === "failed")) setHidden(false);
+          },
           show: (step, report) =>
             new Promise<void>((finished) => {
               const done = () => {
@@ -165,144 +152,157 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
               };
               setShown({ step, done, report });
             }),
-          // `app`: the app of a workspace that was chosen (#1608, steps/choose-app). Sent only when there is one.
-          open: () => (opts?.app ? api.open(path, opts.url, opts.app) : api.open(path, opts?.url)),
+          open: async () => {
+            const session = await api.open(path, opts?.url, opts?.app);
+            const { design } = target.current;
+            if (design !== undefined) await api.post("/api/launcher/home/design", { path: session.root ?? path, ...(design === null ? {} : { slug: design }) });
+            return session;
+          },
         });
-        if (result.kind === "opened")
-          (navigate ?? ((url: string) => window.location.assign(url)))(
-            opts?.drafts ? withFirstDrafts(result.editorUrl, opts.drafts) : opts?.build ? withBuild(result.editorUrl, opts.build) : result.editorUrl,
-          );
-        if (result.kind !== "failed") return;
-        // #1423: a folder Inspa can't place asks for the address its app runs on; an address that did not open asks again.
-        const askUrl = result.askUrl === true || !!opts?.url;
-        setFailure({ path, message: result.message, ...(askUrl ? { askUrl } : {}), ...(opts?.url ? { url: opts.url } : {}) });
-        setOpening(null);
-        setProgress(null);
+        if (result.kind === "cancelled") return;
+        if (result.kind === "failed") {
+          setHidden(false);
+          return setFailure({ message: result.message, ...(opts?.url ? { url: opts.url } : {}) });
+        }
+        if (hiding.current) {
+          close();
+          return void load();
+        }
+        (navigate ?? ((url: string) => window.location.assign(url)))(canvasUrl(result.editorUrl, target.current));
       })();
     },
-    [api, navigate, steps, settled],
+    [api, navigate, steps, settled, close, load],
+  );
+  /** An open the person asked for, unlike a step's. */
+  const start = useCallback(
+    (path: string, to: Target = {}) => {
+      target.current = to;
+      open(path);
+    },
+    [open],
   );
 
-  // Back from the editor (the page restored from the back/forward cache): show the home, not "Opening".
-  useEffect(() => {
-    const restored = (e: PageTransitionEvent) => {
-      if (e.persisted) cancel();
-    };
-    window.addEventListener("pageshow", restored);
-    return () => window.removeEventListener("pageshow", restored);
-  }, [cancel]);
-
-  // The editor's Open folder / Switch project / Start something new arrive here with an intent (shell/launcherLink.ts):
-  // a folder to open (resolved fresh, as any open), or the screen to land on.
+  // An address with ?open=<folder> opens that project. Only once: coming back to Home shows Home.
   const arrived = useRef(false);
   useEffect(() => {
     if (arrived.current) return;
     arrived.current = true;
-    const intent = launcherIntent(window.location.search);
-    if (!intent) return;
-    if ("open" in intent) return open(intent.open);
-    const section = { open: "launcher-open", new: "launcher-new", recent: "launcher-recents" }[intent.focus];
-    // After the screens' own autofocus has run.
-    setTimeout(() => {
-      const el = home.current?.querySelector<HTMLElement>(`[data-testid="${section}"] :is(input, textarea, button)`);
-      el?.focus();
-      el?.scrollIntoView?.({ block: "center" });
-    }, 0);
-  }, [open]);
+    void load();
+    const folder = new URLSearchParams(window.location.search).get("open")?.trim();
+    if (!folder) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    start(folder);
+  }, [load, start]);
 
-  const phase = progress?.phase ?? "checking";
-  const inSetup = opening !== null;
-  const titled = progress && (phase === "step" || phase === "between") ? progress.items.find((i) => i.id === progress.current) : undefined;
-  const title = titled?.title ?? (opening ? `Opening ${folderName(opening)}` : "");
-  // Move focus to the view's heading when what it names changes, so a keyboard or screen reader user lands in it.
-  // Between two steps the heading still names the step that was there: focus is not moved again.
-  const focusKey = !inSetup ? null : phase === "step" || phase === "between" ? `step:${progress?.current ?? ""}` : phase;
-  const lastKey = useRef<string | null>(null);
+  // Back from a canvas: Home as it is now, not the "Opening" it was left on.
   useEffect(() => {
-    if (focusKey === null) {
-      // Back on the home (Cancel, or a failure): focus returns to where the open began, unless a screen took it.
-      if (lastKey.current !== null && !home.current?.contains(document.activeElement) && opener.current?.isConnected) opener.current.focus();
-    } else if (phase !== "between") heading.current?.focus();
-    lastKey.current = focusKey;
-    // `phase` is read for the key it made: only a change of the key moves focus.
-  }, [focusKey]);
+    const restored = (e: PageTransitionEvent) => {
+      if (e.persisted) cancel();
+    };
+    const again = () => void load();
+    window.addEventListener("pageshow", restored);
+    window.addEventListener("focus", again);
+    return () => {
+      window.removeEventListener("pageshow", restored);
+      window.removeEventListener("focus", again);
+    };
+  }, [cancel, load]);
 
-  const count = progress ? stepCount(progress) : null;
-  const value = useMemo<LauncherContextValue>(
-    () => ({ api, open, opening, failure, cancel, settle, stopping, pickFolder: picker }),
-    [api, open, opening, failure, cancel, settle, stopping, picker],
-  );
-  const inHeader = screens.filter((s) => s.slot === "header");
-  const onHome = screens.filter((s) => (s.slot ?? "home") === "home");
+  const openFolder = async () => {
+    if (!picker) return setOver("folder");
+    const picked = await picker();
+    if (picked) start(picked);
+  };
+  const forget = async (p: HomeProject) => {
+    try {
+      await api.post("/api/launcher/recents/remove", { path: p.path });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const current = projects?.find((p) => !p.missing);
+  const setup = useMemo(() => createSetupApi(current?.path), [current?.path]);
+  const home = useCallback(() => setOver(null), []);
+  const value = useMemo<LauncherContextValue>(() => ({ api, open, settle }), [api, open, settle]);
 
   return (
     <LauncherContext.Provider value={value}>
-      <div className="ipl" data-testid="launcher">
-        <header className="ipl-bar">
-          <span className="ip-live" aria-hidden="true" />
-          <span className="ipl-crumb">Home</span>
-          <div className="ipl-bar-end">
-            {inHeader.map(({ id, Component }) => (
-              <Component key={id} />
-            ))}
-          </div>
-        </header>
-        <main className="ipl-main">
-          {/* The home stays mounted (hidden) while a project opens, so what was typed is still there after a failure. */}
-          <div className="ipl-home" hidden={inSetup} data-testid="launcher-home" ref={home}>
-            {/* The front door (Ink v8): the wordmark, then what this page is for, in one line. */}
-            <div className="ipl-hero">
-              <h1 className="ipl-brand">
-                <Wordmark className="ipl-wordmark" />
-              </h1>
-              <h2 className="ipl-hero-title">Open your app</h2>
-              <p className="ipl-hero-line">
-                inspa designs in the code you already have. Open a project and every route lands on the canvas, running, with your own components and tokens.
-              </p>
+      <div data-testid="launcher">
+        <Home
+          api={api}
+          projects={projects}
+          error={error}
+          opening={opening}
+          onOpen={(p, to) => start(p.path, to)}
+          onShowOpening={() => setHidden(false)}
+          onOpenPage={(page) => setOver({ page })}
+          onForget={(p) => void forget(p)}
+          onClone={() => setOver("clone")}
+          onNew={() => setOver("new")}
+          onOpenFolder={() => void openFolder()}
+          onSettings={() => setOver("settings")}
+        />
+        {over === "clone" ? (
+          <Dialog label="Clone from GitHub" top={120} width={600} testId="clone" onClose={home}>
+            <h2>Clone from GitHub</h2>
+            <OpenRepo />
+            <div className="st-line hm-foot">
+              <button type="button" className="st-btn" onClick={home}>
+                Close
+              </button>
             </div>
-            {failure ? (
-              <p className="ipl-failure" id={FAILURE_ID} role="alert" data-testid="launcher-error">
-                {failure.message}
-              </p>
-            ) : null}
-            {failure?.askUrl ? <AskUrl key={failure.path} failure={failure} onOpen={(url) => open(failure.path, { url })} /> : null}
-            {onHome.map(({ id, title, Component }) => (
-              <section key={id} className="ipl-section" aria-label={title} data-screen={id}>
-                {title ? <h2 className="ipl-section-title">{title}</h2> : null}
-                <Component />
-              </section>
-            ))}
-          </div>
-          {inSetup && opening !== null ? (
-            <section className="ipl-setup" aria-labelledby="ipl-setup-title" data-testid="launcher-setup" data-phase={phase}>
-              {/* A heading of its own per step (the key): focus that moves to a new element is read out, focus that stays on one whose words changed is not. */}
-              <h2
-                key={`title:${focusKey}`}
-                className="ipl-setup-title"
-                id="ipl-setup-title"
-                tabIndex={-1}
-                ref={heading}
-                aria-describedby={count ? COUNT_ID : undefined}
-              >
-                {title}
-              </h2>
-              <p className="ipl-setup-path">{opening}</p>
-              {progress ? <OpenProgress progress={progress} /> : null}
-              {shown && phase === "step" ? (
-                <div className="ipl-step" data-step={shown.step.id}>
-                  <shown.step.Component key={shown.step.id} path={opening} onDone={shown.done} report={shown.report} />
-                </div>
-              ) : (
-                <Waiting key={`wait:${phase}`} text={WAITING[phase === "step" ? "between" : phase]} />
-              )}
-              <div className="ipl-setup-actions">
-                <button type="button" className="ip-cancel" onClick={cancel}>
+          </Dialog>
+        ) : over === "new" ? (
+          <NewProject api={api} projects={projects ?? []} pickFolder={picker} onMade={start} onClose={home} />
+        ) : over === "folder" ? (
+          <Dialog label="Open a project" top={170} width={480} testId="open-folder" onClose={home}>
+            <h2>Open a project</h2>
+            <form
+              className="hm-folder"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const folder = String(new FormData(e.currentTarget).get("folder")).trim();
+                if (folder) start(folder);
+              }}
+            >
+              <label className="st-lab">
+                Its folder
+                <input className="st-in" name="folder" autoFocus required placeholder="The full path of the project's folder" autoComplete="off" spellCheck={false} />
+              </label>
+              <div className="st-line hm-foot">
+                <span className="grow" />
+                <button type="button" className="st-btn" onClick={home}>
                   Cancel
                 </button>
+                <button type="submit" className="st-btn st-btn--primary">
+                  Open
+                </button>
               </div>
-            </section>
-          ) : null}
-        </main>
+            </form>
+          </Dialog>
+        ) : over === "settings" ? (
+          <SettingsDialog api={setup} onClose={home} onAgents={() => setOver("agents")} />
+        ) : over === "agents" ? (
+          <AgentsPage api={setup} project={current?.name ?? null} doneLabel="Go to Home" onDone={home} />
+        ) : over ? (
+          <OpenPage api={api} project={over.page} onOpen={(to) => start(over.page.path, to)} onClose={home} />
+        ) : null}
+        {opening !== null && progress ? (
+          <Opening
+            path={opening}
+            name={projects?.find((p) => p.path === opening)?.name}
+            progress={progress}
+            pages={pages}
+            failure={failure}
+            hidden={hidden}
+            step={shown ? <shown.step.Component key={shown.step.id} path={opening} onDone={shown.done} report={shown.report} /> : null}
+            onCancel={cancel}
+            onHide={() => setHidden(true)}
+            onRetry={(url) => open(opening, url ? { url } : undefined)}
+          />
+        ) : null}
       </div>
     </LauncherContext.Provider>
   );

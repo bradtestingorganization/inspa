@@ -1,25 +1,26 @@
 /**
  * Set-up step: start the project's app (#1480). The desktop app runs the project's dev server itself
  * (packages/cli/src/launcher/routes/devserver.ts) and opens the editor attached to it, so the editor never
- * starts a second one. The step shows the dev server card while the app starts; once it runs, it opens the
- * project's Inspa session on that URL and hands back to the shell. A crash stays on the card, in words,
- * with Restart; the shell's Cancel goes back to the home.
+ * starts a second one. The step shows what the app prints while it starts; once it runs, it opens the
+ * project's Inspa session on that URL and hands back to the shell. A crash stays here, in words, with the ways
+ * forward (../Stopped.tsx); the shell's Cancel goes back to Home.
  *
  * Leaving the step before the editor is open (the shell's Cancel) stops what the step started (#1570): the dev
- * server and its whole process tree, so nothing keeps the port and the home shows no "Starting your app…" card.
- * It stops only a start it asked for itself (on opening, or Start / Restart on its card). An app that already
+ * server and its whole process tree, so nothing keeps the port.
+ * It stops only a start it asked for itself (on opening, or Try again). An app that already
  * ran or was already starting when the step opened is left alone, and so is one whose editor is open: the
  * launcher server refuses that (`POST /api/launcher/devserver/cancel`).
  *
- * A crash while settings are still missing (the env step was skipped) offers **Fill in the settings**: it opens
+ * A crash while settings are still missing (the env step was skipped) offers **Fill in .env.local**: it opens
  * the folder again, which runs only what is still needed, so the env step comes up and this one after it (#1484).
  * Cancel while the editor is being started stops that editor too (`cancel` with `session: true`).
  *
  * It runs last: installing and the env values come first (lower `order`).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DEVSERVER_API, DevServerCard, useDevServer, type DevServerAction, type DevServerState, type DevServerView } from "../DevServerCard.js";
-import { useLauncher } from "../context.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { folderName, useLauncher } from "../context.js";
+import { DEVSERVER_API, useDevServer, useDevServerLog, type DevServerAction, type DevServerView } from "../devserver.js";
+import { AppLog, Stopped } from "../Stopped.js";
 import type { LauncherStep, LauncherStepProps } from "./index.js";
 
 /** The env step's route (steps/env): which settings no env file has yet. */
@@ -51,7 +52,6 @@ function StartApp({ path, onDone, report }: LauncherStepProps) {
     },
     [polledAct],
   );
-  const state = useMemo<DevServerState>(() => ({ ...polled, act }), [polled, act]);
 
   // Leaving before the editor is open (the shell's Cancel): leave no app running that this step started.
   useEffect(
@@ -64,7 +64,7 @@ function StartApp({ path, onDone, report }: LauncherStepProps) {
       if (!mine && !session) return;
       started.current = false;
       const body = { path, ...(session ? { session: true } : {}), ...(mine ? {} : { app: false }) };
-      // The shell waits for the stop (`settle`): the home comes back with no card for this app.
+      // The shell waits for the stop (`settle`).
       settle(inFlight.current.then(() => api.post(`${DEVSERVER_API}/cancel`, body)));
     },
     [api, settle, path],
@@ -116,22 +116,19 @@ function StartApp({ path, onDone, report }: LauncherStepProps) {
     };
   }, [lacksSettings, api, path]);
 
+  const lines = useDevServerLog(path);
+  if (!stuck) return <AppLog lines={lines} count={3} />;
   return (
-    <>
-      <DevServerCard path={path} state={state} />
-      {lacksSettings && unset ? (
-        <div className="ipl-setup-actions">
-          <button type="button" className="ip-submit" data-testid="devserver-settings" onClick={() => open(path)}>
-            Fill in the settings
-          </button>
-        </div>
-      ) : null}
-      {failure ? (
-        <p className="ipl-dev-error" role="alert">
-          {failure}
-        </p>
-      ) : null}
-    </>
+    <Stopped
+      project={folderName(path)}
+      reason={failure ?? view?.reason ?? "Your app stopped by itself."}
+      fix={failure ? null : view?.fix}
+      lines={lines}
+      busy={polled.acting !== null}
+      onRetry={() => void act("restart")}
+      onUrl={(url) => open(path, { url })}
+      {...(lacksSettings && unset ? { onSettings: () => open(path) } : {})}
+    />
   );
 }
 

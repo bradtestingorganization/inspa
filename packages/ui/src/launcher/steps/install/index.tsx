@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLauncher } from "../../context.js";
-import { toolchainLine, type ToolchainView } from "../../DevServerCard.js";
+import { toolchainLine, type ToolchainView } from "../../devserver.js";
 import type { LauncherStep, LauncherStepProps } from "../index.js";
 import "./install.css";
 
@@ -210,15 +210,15 @@ export function InstallProgress({ path, onDone, report, pollMs = POLL_MS }: Laun
       <div className="ipl-install-actions">
         {hasFailed ? (
           <>
-            <button type="button" className="ip-submit" ref={retry} onClick={again}>
+            <button type="button" className="st-btn st-btn--primary" ref={retry} onClick={again}>
               Retry
             </button>
-            <button type="button" className="ip-toggle" onClick={() => void copy()}>
+            <button type="button" className="st-btn" onClick={() => void copy()}>
               Copy details for an engineer
             </button>
           </>
         ) : null}
-        <button type="button" className="ip-toggle" aria-expanded={details} aria-controls={logId} onClick={() => setDetails((open) => !open)}>
+        <button type="button" className="st-btn" aria-expanded={details} aria-controls={logId} onClick={() => setDetails((open) => !open)}>
           Details
         </button>
         <span className="ipl-install-copied" role="status">

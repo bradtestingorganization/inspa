@@ -8,7 +8,7 @@
  * the sentence the route sent, ready to show; `code` is the route's code, for the two cases the screen treats
  * differently (`not-configured`, `signed-out`). Nothing here stores anything, and no reply carries the token.
  */
-import { NO_ANSWER } from "../../api.js";
+import { NO_ANSWER } from "../api.js";
 
 export class RepoRequestError extends Error {
   constructor(

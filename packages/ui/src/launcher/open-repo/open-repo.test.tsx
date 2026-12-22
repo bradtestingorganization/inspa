@@ -2,10 +2,9 @@
 // keyboard, the download line with Cancel, and the sentences the routes send. The launcher's routes are a fake `fetch`.
 import { act, cleanup, fireEvent, render, screen as page, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LauncherApi } from "../../api.js";
-import { Launcher } from "../../Launcher.js";
-import { screens } from "../index.js";
-import { OpenRepo, screen } from "./index.js";
+import type { LauncherApi } from "../api.js";
+import { LauncherContext } from "../context.js";
+import { OpenRepo } from "./index.js";
 import type { Repo } from "./client.js";
 
 afterEach(() => {
@@ -61,10 +60,13 @@ function cloneRoute() {
   };
 }
 
-function draw(open = vi.fn(async () => ({ editorUrl: "http://127.0.0.1:4555/" }))) {
-  const api: LauncherApi = { get: vi.fn(), post: vi.fn(), open };
-  const Fast = () => <OpenRepo pollMs={5} searchDelayMs={5} />;
-  render(<Launcher screens={[{ ...screen, Component: Fast }]} steps={[]} api={api} navigate={vi.fn()} pickFolder={null} />);
+function draw() {
+  const open = vi.fn();
+  render(
+    <LauncherContext.Provider value={{ api: {} as LauncherApi, open, settle: vi.fn() }}>
+      <OpenRepo pollMs={5} searchDelayMs={5} />
+    </LauncherContext.Provider>,
+  );
   return { open };
 }
 
@@ -78,20 +80,14 @@ const options = () => page.queryAllByRole("option");
 const searchField = () => page.getByRole("combobox", { name: "Search your projects on GitHub" });
 
 describe("open a repo", () => {
-  it("is found in screens/, between open a folder and the recent projects", () => {
-    const at = (id: string) => screens.findIndex((s) => s.id === id);
-    expect(at("open-repo")).toBeGreaterThan(at("open-folder"));
-    expect(at("open-repo")).toBeLessThan(at("recents"));
-  });
-
   it("says plainly that GitHub sign-in is not set up, and offers no sign-in", async () => {
     launcherRoutes({ "GET /api/launcher/github/login": () => json({ error: "not-configured", message: "GitHub sign-in is not set up in this build of Inspa." }, 503) });
     draw();
     const line = await page.findByTestId("open-repo-unavailable");
     expect(line.textContent).toContain("GitHub sign-in is not set up in this build of Inspa.");
-    expect(line.textContent).toContain("open a folder");
+    expect(line.textContent).toContain("open a project");
     expect(line.textContent).not.toContain("not-configured");
-    expect(page.queryByRole("button", { name: "Open a repo" })).toBeNull();
+    expect(page.queryByRole("button", { name: "Sign in to GitHub" })).toBeNull();
     expect(page.queryByRole("alert")).toBeNull();
   });
 
@@ -114,7 +110,7 @@ describe("open a repo", () => {
     const copied = vi.fn(async () => {});
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: copied } });
     draw();
-    fireEvent.click(await page.findByRole("button", { name: "Open a repo" }));
+    fireEvent.click(await page.findByRole("button", { name: "Sign in to GitHub" }));
 
     expect((await page.findByTestId("open-repo-code")).textContent).toBe("WDJB-MJHT");
     await focused(() => page.getByRole("heading", { name: "Enter this code on GitHub" }));
@@ -148,11 +144,11 @@ describe("open a repo", () => {
       "POST /api/launcher/github/login": () => ((started = true), json(CODE)),
     });
     draw();
-    fireEvent.click(await page.findByRole("button", { name: "Open a repo" }));
+    fireEvent.click(await page.findByRole("button", { name: "Sign in to GitHub" }));
     await page.findByTestId("open-repo-code");
     expect((await page.findByRole("alert")).textContent).toBe(message);
     expect(document.body.textContent).not.toContain("WDJB-MJHT");
-    await focused(() => page.getByRole("button", { name: "Open a repo" }));
+    await focused(() => page.getByRole("button", { name: "Sign in to GitHub" }));
   });
 
   it("Cancel stops waiting, tells the launcher, and drops the code", async () => {
@@ -162,7 +158,7 @@ describe("open a repo", () => {
       "DELETE /api/launcher/github/login": () => json(SIGNED_OUT),
     });
     draw();
-    fireEvent.click(await page.findByRole("button", { name: "Open a repo" }));
+    fireEvent.click(await page.findByRole("button", { name: "Sign in to GitHub" }));
     await page.findByTestId("open-repo-code");
     fireEvent.click(page.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(calls).toContain("DELETE /api/launcher/github/login"));
@@ -177,7 +173,7 @@ describe("open a repo", () => {
       "POST /api/launcher/github/login": () => json({ error: "offline", message: "Can't reach GitHub. Check your internet connection and try again." }, 502),
     });
     draw();
-    fireEvent.click(await page.findByRole("button", { name: "Open a repo" }));
+    fireEvent.click(await page.findByRole("button", { name: "Sign in to GitHub" }));
     expect((await page.findByRole("alert")).textContent).toBe("Can't reach GitHub. Check your internet connection and try again.");
   });
 
@@ -185,7 +181,7 @@ describe("open a repo", () => {
     launcherRoutes({ "GET /api/launcher/github/login": () => json(SIGNED_IN), "GET /api/launcher/repos": listRoute });
     draw();
     await waitFor(() => expect(options().length).toBe(REPOS.length));
-    expect(page.queryByRole("button", { name: "Open a repo" })).toBeNull();
+    expect(page.queryByRole("button", { name: "Sign in to GitHub" })).toBeNull();
     const [shop, billing, blog] = options() as [HTMLElement, HTMLElement, HTMLElement];
     expect(shop.textContent).toContain("dana/shop");
     expect(shop.textContent).toContain("The shop");
@@ -225,7 +221,7 @@ describe("open a repo", () => {
     expect(page.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("42");
     await clone.line({ phase: "done", text: "Done", path: "/home/dana/Inspa/dana/shop", existing: false });
     await clone.end();
-    await waitFor(() => expect(open).toHaveBeenCalledWith("/home/dana/Inspa/dana/shop", undefined));
+    await waitFor(() => expect(open).toHaveBeenCalledWith("/home/dana/Inspa/dana/shop"));
   });
 
   it("Cancel mid-download asks the launcher to stop and returns to the list", async () => {
@@ -281,7 +277,7 @@ describe("open a repo", () => {
     });
     draw();
     expect((await page.findByRole("alert")).textContent).toMatch(/^Sign in with GitHub first/);
-    expect(page.getByRole("button", { name: "Open a repo" })).toBeTruthy();
+    expect(page.getByRole("button", { name: "Sign in to GitHub" })).toBeTruthy();
   });
 
   it("says when nothing matches, and Sign out returns to signing in", async () => {
@@ -295,7 +291,7 @@ describe("open a repo", () => {
     fireEvent.change(searchField(), { target: { value: "zzz" } });
     expect((await page.findByTestId("open-repo-empty")).textContent).toBe('No project of yours on GitHub matches "zzz".');
     fireEvent.click(page.getByRole("button", { name: "Sign out" }));
-    await page.findByRole("button", { name: "Open a repo" });
+    await page.findByRole("button", { name: "Sign in to GitHub" });
     expect(calls).toContain("POST /api/launcher/github/logout");
   });
 });

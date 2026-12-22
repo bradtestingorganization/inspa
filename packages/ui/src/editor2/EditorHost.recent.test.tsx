@@ -1,7 +1,7 @@
 // Recent projects in the new editor (#1087, master doc › E07 SH-9, C02 Home): the host fills the project popover's
 // Switch to from the launcher's recent projects (`GET /api/home/recents`), leaving out the open project and folders
 // that are gone. Picking one sends this tab to the launcher with `?open=<its folder>`, which opens it fresh; Open a
-// folder with no desktop dialog lands on the launcher's folder field. A daemon without the route lists none.
+// folder with no desktop dialog goes to Home. A daemon without the route lists none.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createSessionStore } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -77,12 +77,12 @@ describe("recent projects in the project popover (#1087)", () => {
     expect(to.searchParams.get("open")).toBe("/work/acme console");
   });
 
-  it("Open a folder in a browser (no desktop dialog) lands on the launcher's folder field", async () => {
+  it("Open a folder in a browser (no desktop dialog) goes to Home", async () => {
     stubDaemon(RECENTS);
     const { go } = mount();
     const pop = await openProject();
     fireEvent.click(within(pop).getByRole("button", { name: "Open a folder" }));
-    await waitFor(() => expect(go).toHaveBeenCalledWith(`${LAUNCHER}?focus=open`));
+    await waitFor(() => expect(go).toHaveBeenCalledWith(LAUNCHER));
   });
 
   it("a daemon without the route: No other projects yet", async () => {

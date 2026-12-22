@@ -4,10 +4,6 @@
  */
 export { Editor, type EditorProps } from "./Editor.js";
 export type {
-  AgentConnection,
-  ClientChoice,
-  ClientsInfo,
-  ConnectionsInfo,
   AddedContext,
   ContextInput,
   DecisionQuery,
@@ -19,19 +15,9 @@ export type {
   HandoffRequest,
   HandoffResult,
   HandoffStep,
-  HomeDraft,
-  ThrownAwayDraft,
-  HomeFolder,
-  HomeFolderListing,
-  HomeInfo,
   ContextItem,
-  HomeItem,
-  HomeProject,
-  SettingsPatch,
-  StartKind,
 } from "./stores.js";
-export { HomeSheet } from "./home/HomeSheet.js";
-export { MCP_COMMAND, type ExtraSettingsSection } from "./settings/SettingsSheet.js";
+export { type OpenAt } from "./home/openAt.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
 export { SHORTCUTS } from "./keys.js";
 export { type RunsHost } from "./runs/Runs.js";

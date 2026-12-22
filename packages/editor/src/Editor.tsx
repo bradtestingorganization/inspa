@@ -43,7 +43,7 @@ import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
 import { readShipCode } from "./settings/shipCode.js";
 import { watchOsThemeCrossfade } from "./settings/theme.js";
-import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
+import { useOpenAt, type OpenAt } from "./home/openAt.js";
 import { Sheets } from "./sheets/Sheets.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { ThumbsContext } from "./inspector/thumbs.js";
@@ -66,8 +66,8 @@ export interface EditorProps {
   frames?: FramesProp;
   /** Where the frames' snapshot tiles come from (SH-3); by default none, so frames out of the live budget are blocks. */
   snapshots?: SnapshotSource;
-  /** Sections the host adds to Settings after the editor's own (#278's Client). */
-  settingsSections?: ExtraSettingsSection[];
+  /** The page to show first (Home › Open a page). */
+  openAt?: OpenAt;
   /** The widths the project's CSS declares (`/api/breakpoints`), for the inspector's scope chip (IN-3). */
   breakpoints?: readonly number[];
   /** The runs the host feeds and the commands on them (E11 RN-1 to RN-3, #610); without it no pill or tray. */
@@ -87,7 +87,7 @@ export function Editor({
   depth = "repo",
   frames,
   snapshots,
-  settingsSections,
+  openAt,
   breakpoints,
   runs,
   overlay: hostOverlay,
@@ -105,8 +105,6 @@ export function Editor({
   // The empty canvas's "Point at a route" and "Add a preview URL" open their own small sheets unless the host brings its own.
   // SF-10: viewing a History step is read-only; the inspector's and the canvas's writes are left out until Back to now.
   const viewing = useStore(view, (s) => s.historyViewing !== null);
-  // Home is its own top level: while it shows, the project's chrome (composer, tools, panels, history) is hidden, not unloaded.
-  const home = useStore(view, (s) => s.sheet === "home");
   // ⌘\ (V3-04 MO-FO-5/6): the default chrome is hidden; each island runs its own exit, the wrapper only says so.
   const chromeHidden = useStore(view, (s) => s.chromeHidden);
   const withStarts = useMemo<EditorCommands>(
@@ -125,13 +123,14 @@ export function Editor({
   useWindowSize(view);
   useFirstRun();
   useFileDepth(session, view, depth);
+  useOpenAt(doc, view, openAt, commands.addPages);
   useEffect(() => watchOsThemeCrossfade(), []);
   return (
     <EditorContext.Provider value={value}>
       <FramesProvider value={frames}>
         <OverlayCommandsContext.Provider value={overlayNow}>
           <InspectorProvider>
-            <div className="ed" data-testid="editor" data-editor="2" data-home={home ? "" : undefined}>
+            <div className="ed" data-testid="editor" data-editor="2">
               {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
               <Canvas snapshots={snapshots} />
               {runs && <RunsCanvas host={runs} />}
@@ -149,7 +148,7 @@ export function Editor({
                 <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} {...(runs ? { runs } : {})} />
               </div>
               <Popovers />
-              <Sheets settingsSections={settingsSections} />
+              <Sheets />
               <Surfaces />
               <ChromeHint />
               {runs && (

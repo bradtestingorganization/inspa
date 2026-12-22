@@ -170,7 +170,7 @@ export function GitStep({ path, onDone, report, pollMs = POLL_MS }: LauncherStep
               {error}
             </p>
             <div className="ipl-git-actions">
-              <button type="button" className="ip-submit" onClick={() => void recheck()}>
+              <button type="button" className="st-btn st-btn--primary" onClick={() => void recheck()}>
                 Check again
               </button>
             </div>
@@ -187,7 +187,7 @@ export function GitStep({ path, onDone, report, pollMs = POLL_MS }: LauncherStep
 
   const { action } = problem;
   const again = (primary: boolean, label = "Check again") => (
-    <button type="button" className={primary ? "ip-submit" : "ip-toggle"} disabled={busy} onClick={() => void recheck()}>
+    <button type="button" className={primary ? "st-btn st-btn--primary" : "st-btn"} disabled={busy} onClick={() => void recheck()}>
       {label}
     </button>
   );
@@ -212,23 +212,23 @@ export function GitStep({ path, onDone, report, pollMs = POLL_MS }: LauncherStep
             <label className="ip-t-label" htmlFor="ipl-git-name">
               Your name
             </label>
-            <input ref={nameField} id="ipl-git-name" className="ip-input" type="text" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={(error !== null && !/email/i.test(error)) || undefined} aria-describedby={error ? errorId : undefined} autoFocus />
+            <input ref={nameField} id="ipl-git-name" className="st-in" type="text" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={(error !== null && !/email/i.test(error)) || undefined} aria-describedby={error ? errorId : undefined} autoFocus />
           </div>
           <div className="ipl-git-field">
             <label className="ip-t-label" htmlFor="ipl-git-email">
               Your email
             </label>
-            <input ref={emailField} id="ipl-git-email" className="ip-input" type="email" autoComplete="email" autoCapitalize="off" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={(error !== null && /email/i.test(error)) || undefined} aria-describedby={error ? errorId : undefined} />
+            <input ref={emailField} id="ipl-git-email" className="st-in" type="email" autoComplete="email" autoCapitalize="off" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={(error !== null && /email/i.test(error)) || undefined} aria-describedby={error ? errorId : undefined} />
           </div>
           <div className="ipl-git-actions">
-            <button type="submit" className="ip-submit" disabled={busy}>
+            <button type="submit" className="st-btn st-btn--primary" disabled={busy}>
               Save for this project
             </button>
-            <button type="button" className="ip-toggle" disabled={busy} onClick={() => void save("computer")}>
+            <button type="button" className="st-btn" disabled={busy} onClick={() => void save("computer")}>
               Use for every project on this computer
             </button>
             {problem.blocking ? null : (
-              <button type="button" className="ip-cancel" disabled={busy} onClick={() => done.current()}>
+              <button type="button" className="st-btn st-btn--ghost" disabled={busy} onClick={() => done.current()}>
                 Not now
               </button>
             )}
@@ -240,7 +240,7 @@ export function GitStep({ path, onDone, report, pollMs = POLL_MS }: LauncherStep
             installing ? (
               again(true, "I've finished installing")
             ) : (
-              <button type="button" className="ip-submit" disabled={busy} onClick={() => void install()}>
+              <button type="button" className="st-btn st-btn--primary" disabled={busy} onClick={() => void install()}>
                 {action.label}
               </button>
             )

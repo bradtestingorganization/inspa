@@ -19,9 +19,7 @@
  * GitHub lives in this component's state only while it is on screen and is dropped the moment the sign-in ends.
  */
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { useLauncher } from "../../context.js";
-import type { LauncherScreen } from "../index.js";
-import { timeAgo } from "../recents/index.js";
+import { useLauncher } from "../context.js";
 import { cloneStream, request, RepoRequestError, type DeviceCode, type GithubStatus, type Repo, type RepoPage } from "./client.js";
 import "./open-repo.css";
 
@@ -38,6 +36,25 @@ const SIGN_IN_STOPPED = "Sign-in was stopped. Nothing was saved.";
 const SIGN_IN_ENDED = "The sign-in ended before it finished. Start again to get a new code.";
 const INTERRUPTED = "The download was interrupted. Try again.";
 const STOPPED = "The download was stopped. Nothing was kept.";
+
+const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
+  ["year", 365 * 24 * 3600],
+  ["month", 30 * 24 * 3600],
+  ["week", 7 * 24 * 3600],
+  ["day", 24 * 3600],
+  ["hour", 3600],
+  ["minute", 60],
+];
+
+/** "2 days ago", "yesterday", "just now": how long ago `iso` was, in words. */
+export function timeAgo(iso: string, now: number = Date.now()): string {
+  const seconds = Math.max(0, (now - Date.parse(iso)) / 1000);
+  if (!Number.isFinite(seconds)) return "";
+  for (const [unit, size] of UNITS) {
+    if (seconds >= size) return new Intl.RelativeTimeFormat("en", { numeric: "auto" }).format(-Math.floor(seconds / size), unit);
+  }
+  return "just now";
+}
 
 type Phase =
   | { kind: "checking" }
@@ -321,11 +338,9 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
 
   return (
     <div className="ipl-open-repo" data-testid="open-repo" data-state={phase.kind}>
-      <h2 className="ipl-section-title">Open a repo from GitHub</h2>
-
       {phase.kind === "unavailable" ? (
         <p className="ipl-open-repo-line" data-testid="open-repo-unavailable">
-          {phase.message} You can still open a folder that is on this computer.
+          {phase.message} You can still open a project that is on this computer.
         </p>
       ) : null}
 
@@ -334,7 +349,7 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
           <p className="ipl-open-repo-line" role="status">
             {phase.message}
           </p>
-          <button type="button" className="ip-toggle" onClick={() => setAttempt((n) => n + 1)}>
+          <button type="button" className="st-btn" onClick={() => setAttempt((n) => n + 1)}>
             Try again
           </button>
         </div>
@@ -349,8 +364,8 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
             </p>
           ) : null}
           <div className="ipl-open-repo-actions">
-            <button type="button" className="ip-toggle" ref={start} disabled={phase.busy} onClick={() => void signIn()}>
-              Open a repo
+            <button type="button" className="st-btn" ref={start} disabled={phase.busy} onClick={() => void signIn()}>
+              Sign in to GitHub
             </button>
             {phase.busy ? (
               <span className="ipl-open-repo-note" role="status">
@@ -370,7 +385,7 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
             <code className="ipl-open-repo-code" data-testid="open-repo-code" aria-label={`Code: ${phase.userCode.split("").join(" ")}`}>
               {phase.userCode}
             </code>
-            <button type="button" className="ip-toggle" onClick={() => void copy(phase.userCode)}>
+            <button type="button" className="st-btn" onClick={() => void copy(phase.userCode)}>
               Copy code
             </button>
             <span className="ipl-open-repo-note" role="status">
@@ -388,10 +403,10 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
             <span>{phase.notice ?? WAITING}</span>
           </p>
           <div className="ipl-open-repo-actions">
-            <a className="ip-submit" href={phase.verificationUri} target="_blank" rel="noreferrer">
+            <a className="st-btn st-btn--primary" href={phase.verificationUri} target="_blank" rel="noreferrer">
               Open GitHub
             </a>
-            <button type="button" className="ip-cancel" onClick={() => void cancelSignIn()}>
+            <button type="button" className="st-btn st-btn--ghost" onClick={() => void cancelSignIn()}>
               Cancel
             </button>
           </div>
@@ -410,7 +425,7 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
           </div>
           <input
             ref={search}
-            className="ip-input"
+            className="st-in"
             type="text"
             role="combobox"
             aria-label="Search your projects on GitHub"
@@ -473,7 +488,7 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
           ) : null}
           {listing?.hasMore ? (
             <div className="ipl-open-repo-actions">
-              <button type="button" className="ip-toggle" disabled={loading} onClick={() => void more()}>
+              <button type="button" className="st-btn" disabled={loading} onClick={() => void more()}>
                 Show more
               </button>
             </div>
@@ -495,7 +510,7 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
             </div>
           ) : null}
           <div className="ipl-open-repo-actions">
-            <button type="button" className="ip-cancel" disabled={phase.stopping} onClick={() => void stopClone()}>
+            <button type="button" className="st-btn st-btn--ghost" disabled={phase.stopping} onClick={() => void stopClone()}>
               Cancel
             </button>
           </div>
@@ -504,5 +519,3 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
     </div>
   );
 }
-
-export const screen: LauncherScreen = { id: "open-repo", order: 15, Component: OpenRepo };

@@ -120,8 +120,8 @@ export function AppList({ choice, onChoose }: AppListProps) {
       e.preventDefault();
       to.focus();
     };
-    document.addEventListener("keydown", intoList);
-    return () => document.removeEventListener("keydown", intoList);
+    document.addEventListener("keydown", intoList, true);
+    return () => document.removeEventListener("keydown", intoList, true);
   }, []);
 
   const move = (e: KeyboardEvent<HTMLUListElement>) => {

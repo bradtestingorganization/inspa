@@ -224,7 +224,7 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
         )}
         {problem ? (
           <div className="ipl-env-actions">
-            <button type="button" className="ip-toggle" onClick={onDone}>
+            <button type="button" className="st-btn" onClick={onDone}>
               Skip for now
             </button>
           </div>
@@ -279,7 +279,7 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
               <div className="ipl-env-row">
                 <input
                   id={id}
-                  className="ip-input ipl-env-value"
+                  className="st-in ipl-env-value"
                   type={shown[key] ? "text" : "password"}
                   value={values[key] ?? ""}
                   onChange={(e) => setValues((old) => ({ ...old, [key]: e.target.value }))}
@@ -291,7 +291,7 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
                   data-lpignore="true"
                   aria-describedby={comment ? `${id}-about` : undefined}
                 />
-                <button type="button" className="ip-toggle" aria-pressed={Boolean(shown[key])} aria-label={`Show ${key}`} onClick={() => setShown((old) => ({ ...old, [key]: !old[key] }))}>
+                <button type="button" className="st-btn" aria-pressed={Boolean(shown[key])} aria-label={`Show ${key}`} onClick={() => setShown((old) => ({ ...old, [key]: !old[key] }))}>
                   {shown[key] ? "Hide" : "Show"}
                 </button>
               </div>
@@ -305,10 +305,10 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
               The file also has {count(unknown.length, "setting", "settings")} this project's example does not name: <span className="ipl-env-names">{unknown.join(", ")}</span>. They were not saved.
             </p>
             <div className="ipl-env-actions">
-              <button type="button" className="ip-toggle" disabled={busy} onClick={includeUnknown}>
+              <button type="button" className="st-btn" disabled={busy} onClick={includeUnknown}>
                 Save them too
               </button>
-              <button type="button" className="ip-cancel" disabled={busy} onClick={dropUnknown}>
+              <button type="button" className="st-btn st-btn--ghost" disabled={busy} onClick={dropUnknown}>
                 Leave them out
               </button>
             </div>
@@ -321,19 +321,19 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
 
         <div className="ipl-env-actions">
           {missing.length ? (
-            <button type="submit" className="ip-submit" disabled={busy}>
+            <button type="submit" className="st-btn st-btn--primary" disabled={busy}>
               Save
             </button>
           ) : null}
-          <button type="button" className="ip-toggle" disabled={busy} onClick={() => picker.current?.click()}>
+          <button type="button" className="st-btn" disabled={busy} onClick={() => picker.current?.click()}>
             Import a file
           </button>
           {missing.length ? (
-            <button type="button" className="ip-toggle" onClick={() => void ask()}>
+            <button type="button" className="st-btn" onClick={() => void ask()}>
               Ask an engineer
             </button>
           ) : null}
-          <button type="button" className="ip-cancel" onClick={onDone}>
+          <button type="button" className="st-btn st-btn--ghost" onClick={onDone}>
             {missing.length ? "Skip for now" : "Continue"}
           </button>
         </div>
@@ -344,7 +344,7 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
       {askText !== null ? (
         <label className="ipl-env-ask">
           <span className="ip-t-label">Copy this message and send it to an engineer</span>
-          <textarea className="ip-input ipl-env-ask-text" readOnly rows={Math.min(12, askText.split("\n").length)} value={askText} onFocus={(e) => e.target.select()} />
+          <textarea className="st-in ipl-env-ask-text" readOnly rows={Math.min(12, askText.split("\n").length)} value={askText} onFocus={(e) => e.target.select()} />
         </label>
       ) : null}
     </div>

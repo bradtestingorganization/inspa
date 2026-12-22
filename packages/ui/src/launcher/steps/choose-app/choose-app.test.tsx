@@ -4,9 +4,8 @@ import { StrictMode, useEffect } from "react";
 import { cleanup, fireEvent, render, screen as page, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChooseAppError, createLauncherApi, type AppChoice, type LauncherApi } from "../../api.js";
-import { useLauncher } from "../../context.js";
 import { Launcher } from "../../Launcher.js";
-import type { LauncherScreen } from "../../screens/index.js";
+import { withHome } from "../../test-home.js";
 import { steps, type LauncherStep } from "../index.js";
 import { appPlace, askAgain, forgetChoices, frameworkName, orderApps, step } from "./index.js";
 
@@ -42,15 +41,6 @@ function fakeServer(answer: AppChoice | null = choice(), root: string | null = n
   return { api, asked };
 }
 
-function Opener() {
-  const { open } = useLauncher();
-  return (
-    <button type="button" onClick={() => open(ROOT)}>
-      Open shop
-    </button>
-  );
-}
-const home: LauncherScreen = { id: "opener", title: "Projects", Component: Opener };
 
 /** A later step that is always needed: it records the folder it was run for, and finishes at once. */
 function recorder() {
@@ -74,10 +64,10 @@ function recorder() {
 function start(server: ReturnType<typeof fakeServer>, extra: LauncherStep[] = [], navigate = vi.fn()) {
   render(
     <StrictMode>
-      <Launcher screens={[home]} steps={[step, ...extra]} api={server.api} navigate={navigate} pickFolder={null} />
+      <Launcher steps={[step, ...extra]} api={withHome(server.api)} navigate={navigate} pickFolder={async () => ROOT} />
     </StrictMode>,
   );
-  fireEvent.click(page.getByRole("button", { name: "Open shop" }));
+  fireEvent.click(page.getByRole("button", { name: "Open a project" }));
   return navigate;
 }
 
@@ -92,7 +82,7 @@ describe("the Choose an app step (#1608)", () => {
   it("lists the apps with name, place and framework, says why, and opens nothing by itself", async () => {
     const server = fakeServer();
     const navigate = start(server);
-    expect(await page.findByRole("heading", { name: "Choose an app" })).toBeTruthy();
+    expect(await page.findByText("Choose an app")).toBeTruthy();
     expect(page.getByText(/This folder holds 3 apps\./)).toBeTruthy();
     const list = page.getByRole("list", { name: "Apps in this folder" });
     expect(within(list).getAllByRole("button")).toHaveLength(3);
@@ -110,7 +100,7 @@ describe("the Choose an app step (#1608)", () => {
 
   it("puts the app chosen last time first and marks it", async () => {
     start(fakeServer(choice({ remembered: "apps/web" })));
-    await page.findByRole("heading", { name: "Choose an app" });
+    await page.findByText("Choose an app");
     expect(rows()[0]!.textContent).toContain("@acme/web");
     expect(rows()[0]!.textContent).toContain("Last used");
     expect(rows()[0]!.getAttribute("data-last")).toBe("true");
@@ -122,7 +112,7 @@ describe("the Choose an app step (#1608)", () => {
     const server = fakeServer();
     const { later, folders } = recorder();
     const navigate = start(server, [later]);
-    await page.findByRole("heading", { name: "Choose an app" });
+    await page.findByText("Choose an app");
     expect(folders()).toEqual([]); // nothing ran for the workspace's folder
     fireEvent.click(within(rows()[1]!).getByRole("button"));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("http://127.0.0.1:4600/"));
@@ -134,12 +124,12 @@ describe("the Choose an app step (#1608)", () => {
   it("a workspace root that is an app opens with the app named and is not asked about twice", async () => {
     const server = fakeServer();
     const navigate = start(server);
-    await page.findByRole("heading", { name: "Choose an app" });
+    await page.findByText("Choose an app");
     fireEvent.click(within(rows()[2]!).getByRole("button"));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(server.api.open).toHaveBeenCalledWith(ROOT, undefined, ROOT);
     // An open of that folder that starts over on this page (a later step's "Fill in the settings") is still that choice.
-    fireEvent.click(page.getByRole("button", { name: "Open shop", hidden: true }));
+    fireEvent.click(page.getByRole("button", { name: "Open a project", hidden: true }));
     await waitFor(() => expect(server.api.open).toHaveBeenCalledTimes(2));
     expect(server.api.open).toHaveBeenLastCalledWith(ROOT, undefined, ROOT);
     expect(page.queryByTestId("launcher-app")).toBeNull();
@@ -147,7 +137,8 @@ describe("the Choose an app step (#1608)", () => {
 
   it("the arrow keys, Home and End move between the rows, from the heading too", async () => {
     start(fakeServer());
-    const heading = await page.findByRole("heading", { name: "Choose an app" });
+    await page.findByText("Choose an app");
+    const heading = page.getByRole("heading", { name: "Opening shop" });
     const buttons = within(page.getByRole("list", { name: "Apps in this folder" })).getAllByRole("button");
     await waitFor(() => expect(document.activeElement).toBe(heading));
     fireEvent.keyDown(heading, { key: "ArrowDown" });
@@ -169,10 +160,10 @@ describe("the Choose an app step (#1608)", () => {
   it("Cancel returns to the home with nothing opened", async () => {
     const server = fakeServer();
     start(server);
-    await page.findByRole("heading", { name: "Choose an app" });
+    await page.findByText("Choose an app");
     fireEvent.click(page.getByRole("button", { name: "Cancel" }));
-    expect(page.queryByRole("heading", { name: "Choose an app" })).toBeNull();
-    expect(page.getByRole("button", { name: "Open shop" })).toBeTruthy();
+    expect(page.queryByText("Choose an app")).toBeNull();
+    expect(page.getByRole("button", { name: "Open a project" })).toBeTruthy();
     expect(server.api.open).not.toHaveBeenCalled();
   });
 
@@ -180,8 +171,8 @@ describe("the Choose an app step (#1608)", () => {
     const one = fakeServer(null);
     const navigate = start(one);
     await waitFor(() => expect(navigate).toHaveBeenCalled());
-    expect(one.api.open).toHaveBeenCalledWith(ROOT, undefined);
-    expect(page.queryByRole("heading", { name: "Choose an app" })).toBeNull();
+    expect(one.api.open).toHaveBeenCalledWith(ROOT, undefined, undefined);
+    expect(page.queryByText("Choose an app")).toBeNull();
     cleanup();
 
     const broken = fakeServer();
@@ -205,7 +196,7 @@ describe("the Choose an app step (#1608)", () => {
     await waitFor(() => expect(navigate).toHaveBeenCalled());
     observer.disconnect();
     expect(server.api.open).toHaveBeenCalledTimes(1);
-    expect(server.api.open).toHaveBeenCalledWith(`${ROOT}/apps/web`, undefined);
+    expect(server.api.open).toHaveBeenCalledWith(`${ROOT}/apps/web`, undefined, undefined);
     expect(folders()).toEqual([`${ROOT}/apps/web`]);
     expect(page.queryByTestId("launcher-app")).toBeNull();
     expect(headings.filter((h) => h === "Choose an app")).toEqual([]);
@@ -220,13 +211,13 @@ describe("the Choose an app step (#1608)", () => {
     expect(page.queryByTestId("launcher-app")).toBeNull();
     // "Change app": the list, with the folder itself first and marked.
     askAgain(ROOT);
-    fireEvent.click(page.getByRole("button", { name: "Open shop", hidden: true }));
-    await page.findByRole("heading", { name: "Choose an app" });
+    fireEvent.click(page.getByRole("button", { name: "Open a project", hidden: true }));
+    await page.findByText("Choose an app");
     expect(rows()[0]!.textContent).toContain("the folder itself");
     expect(rows()[0]!.textContent).toContain("Last used");
     // Only for that one open.
     fireEvent.click(page.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(page.getByRole("button", { name: "Open shop" }));
+    fireEvent.click(page.getByRole("button", { name: "Open a project" }));
     await waitFor(() => expect(server.api.open).toHaveBeenCalledTimes(2));
     expect(page.queryByTestId("launcher-app")).toBeNull();
   });

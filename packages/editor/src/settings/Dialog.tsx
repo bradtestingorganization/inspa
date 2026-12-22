@@ -1,10 +1,12 @@
 /** A dialog of Home and Settings: the browser's own, so focus stays in it, Esc closes it and what is behind it waits. */
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
-export function Dialog({ label, top, width, onClose, testId, className, children }: {
+export function Dialog({ label, top, width, hidden = false, onClose, testId, className, children }: {
   label: string;
   top: number;
   width: number;
+  /** Out of sight, with what is in it still at work. */
+  hidden?: boolean;
   /** Esc. */
   onClose: () => void;
   testId: string;
@@ -14,10 +16,12 @@ export function Dialog({ label, top, width, onClose, testId, className, children
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const el = ref.current!;
+    if (hidden) return;
     // jsdom has no showModal.
-    if (el.showModal) el.showModal();
+    if (typeof el.showModal === "function") el.showModal();
     else el.setAttribute("open", "");
-  }, []);
+    return () => (typeof el.showModal === "function" ? el.close() : el.removeAttribute("open"));
+  }, [hidden]);
   return (
     <dialog
       ref={ref}

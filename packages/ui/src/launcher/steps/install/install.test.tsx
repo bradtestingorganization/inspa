@@ -4,9 +4,8 @@ import { StrictMode } from "react";
 import { cleanup, fireEvent, render, screen as page, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LauncherApiError, type LauncherApi } from "../../api.js";
-import { useLauncher } from "../../context.js";
 import { Launcher } from "../../Launcher.js";
-import type { LauncherScreen } from "../../screens/index.js";
+import { withHome } from "../../test-home.js";
 import { steps } from "../index.js";
 import type { LauncherStepProps } from "../index.js";
 import { detailsText, InstallProgress, step, type InstallView } from "./index.js";
@@ -42,25 +41,16 @@ function fakeServer(script: { needed?: boolean; start?: InstallView[]; status?: 
   return { api, calls, count: (start: string) => calls.filter((c) => c.startsWith(start)).length };
 }
 
-function Opener() {
-  const { open } = useLauncher();
-  return (
-    <button type="button" onClick={() => open(PATH)}>
-      Open shop
-    </button>
-  );
-}
-const home: LauncherScreen = { id: "opener", title: "Projects", Component: Opener };
 // The poll is fast here so a test does not wait on the real interval.
 const fast = { ...step, Component: (props: LauncherStepProps) => <InstallProgress {...props} pollMs={5} /> };
 
 function start(server: ReturnType<typeof fakeServer>, navigate = vi.fn()) {
   render(
     <StrictMode>
-      <Launcher screens={[home]} steps={[fast]} api={server.api} navigate={navigate} pickFolder={null} />
+      <Launcher steps={[fast]} api={withHome(server.api)} navigate={navigate} pickFolder={async () => PATH} />
     </StrictMode>,
   );
-  fireEvent.click(page.getByRole("button", { name: "Open shop" }));
+  fireEvent.click(page.getByRole("button", { name: "Open a project" }));
   return navigate;
 }
 
@@ -87,7 +77,7 @@ describe("launcher install step", () => {
       ],
     });
     const navigate = start(server);
-    await page.findByRole("heading", { name: "Installing what this project needs" });
+    await page.findByText("Installing what this project needs");
     await waitFor(() => expect(page.getByTestId("install-now").textContent).toBe("Getting 412 packages"));
     const bar = await waitFor(() => {
       const el = page.getByRole("progressbar", { name: "Packages" });
@@ -170,7 +160,7 @@ describe("launcher install step", () => {
     await waitFor(() => expect(page.getByTestId("install-now").textContent).toBe("Working out which packages are needed"));
     fireEvent.click(page.getByRole("button", { name: "Cancel" }));
     expect(page.queryByTestId("install-step")).toBeNull();
-    expect(page.getByRole("button", { name: "Open shop" })).toBeTruthy();
+    expect(page.getByRole("button", { name: "Open a project" })).toBeTruthy();
     await waitFor(() => expect(server.calls).toContain(`POST /api/launcher/install/cancel ${JSON.stringify({ path: PATH })}`));
     const polls = server.count("GET ");
     await new Promise((r) => setTimeout(r, 30));

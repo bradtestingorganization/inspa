@@ -2,18 +2,19 @@
  * Where the editor's sheets mount (SF-1): one at a time, from the view store's `sheet`. Closing gives focus back to
  * whatever opened it at once (Esc is never delayed) while the sheet fades out.
  */
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { HandoffSheet } from "./HandoffSheet.js";
 import { SystemSheet } from "../system/SystemSheet.js";
 import { SessionsSheet } from "../sessions/SessionsSheet.js";
 import { PreviewUrlSheet, RouteSheet } from "../import/StartSheets.js";
 import { ShortcutsSheet } from "./ShortcutsSheet.js";
-import { HomeSheet } from "../home/HomeSheet.js";
-import { SettingsSheet, type ExtraSettingsSection } from "../settings/SettingsSheet.js";
-import { useView, useViewApi } from "../stores.js";
+import { AgentsPage } from "../settings/AgentsPage.js";
+import { SettingsDialog } from "../settings/SettingsDialog.js";
+import { createSetupApi } from "../settings/setupApi.js";
+import { useCommands, useSession, useView, useViewApi } from "../stores.js";
 import { usePresence } from "./Sheet.js";
 
-export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsSection[] }) {
+export function Sheets() {
   // V3-10: History lives in the right slot (`Inspector`), never as a modal Sheet covering the canvas.
   const sheet = useView((s) => s.sheet);
   const view = useViewApi();
@@ -45,9 +46,25 @@ export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsS
     if (back && back.isConnected) back.focus();
   }, [sheet]);
 
-  const close = () => view.getState().openSheet(null);
-  if (shown === "home") return <HomeSheet onClose={close} closing={closing} />;
-  if (shown === "settings") return <SettingsSheet onClose={close} closing={closing} extra={settingsSections} />;
+  // Home is a page of its own (packages/ui/src/launcher), so asking for it leaves the canvas.
+  const { home } = useCommands();
+  useEffect(() => {
+    if (sheet !== "home") return;
+    view.getState().openSheet(null);
+    home?.();
+  }, [sheet, home, view]);
+
+  const section = useView((s) => s.settingsSection);
+  const project = useSession((s) => s.project);
+  const setup = useMemo(() => createSetupApi(), []);
+  const close = useCallback(() => {
+    view.getState().openSheet(null);
+    view.getState().setSettingsSection("general"); // the next Settings starts from the top
+  }, [view]);
+  // Both come and go at once: the browser's own dialog, and a page.
+  if (sheet === "settings" && (section === "agents" || section === "connections"))
+    return <AgentsPage api={setup} project={project} doneLabel="Go to the canvas" onDone={close} />;
+  if (sheet === "settings") return <SettingsDialog api={setup} onClose={close} onAgents={() => view.getState().setSettingsSection("agents")} />;
   if (shown === "shortcuts") return <ShortcutsSheet onClose={close} closing={closing} />;
   if (shown === "handoff") return <HandoffSheet onClose={close} closing={closing} />;
   if (shown === "sessions") return <SessionsSheet onClose={close} closing={closing} />;

@@ -105,47 +105,8 @@ export interface EditorCommands {
   addPages?: (paths: readonly string[]) => void;
   /** SH-6 (#1543): close the no-routes card over a first open's one screen, for good (the layout is saved). */
   dismissNoRoutes?: () => void;
-  /** Settings › Connections (C10): the agents, the cost caps, inspa's MCP server and the extensions. */
-  loadConnections?: () => Promise<ConnectionsInfo>;
-  /** Settings: save a change (a cost cap, the default agent). Resolves once it is saved. */
-  saveSettings?: (patch: SettingsPatch) => Promise<void>;
   /**
-   * Settings › Agents › Client (#278): the clients this person keeps, and which one this project runs under. Null when
-   * the daemon keeps no clients (404): the section is not drawn.
-   */
-  loadClients?: () => Promise<ClientsInfo | null>;
-  /** Put this project under a client, or none (null). Resolves with the clients after the change; rejects with a sentence. */
-  pickClient?: (id: string | null) => Promise<ClientsInfo | null>;
-  /** Settings › Connections › Extensions: open inspa/extensions/ in the file browser. */
-  openExtensions?: () => void;
-  /**
-   * Home (C02), a Full sheet. The folder calls mirror #595's `/api/home/folders` (protocol `commands/home.ts`) one to
-   * one; the host wires them once engine registers the route (#314). Each resolves to the folder listing after it.
-   */
-  loadHome?: () => Promise<HomeInfo>;
-  createFolder?: (name: string) => Promise<HomeFolderListing>;
-  renameFolder?: (id: string, name: string) => Promise<HomeFolderListing>;
-  /** Deletes the folder grouping only: its designs and drafts go back to Unfiled, nothing on disk is touched. */
-  deleteFolder?: (id: string) => Promise<HomeFolderListing>;
-  /** Files a design or draft into a folder, or back to Unfiled with null. Never changes code. */
-  fileItem?: (item: HomeItem, folder: string | null) => Promise<HomeFolderListing>;
-  /**
-   * Looking after drafts on Home (#1258, protocol `updateHomeDraft`, `duplicateHomeDraft`, `throwAwayHomeDraft` on
-   * `/api/home/drafts`). Each resolves once the change is saved (Home loads again after it) and rejects with the
-   * route's own sentence.
-   */
-  renameDraft?: (id: string, name: string) => Promise<void>;
-  /** A copy named "<name> copy" with its drawing, intent and context, filed in the same folder. */
-  duplicateDraft?: (id: string) => Promise<void>;
-  /** Into Recently thrown away for 30 days, restorable. */
-  throwAwayDraft?: (id: string) => Promise<void>;
-  restoreDraft?: (id: string) => Promise<void>;
-  /** Opens a design or draft from Home. */
-  openItem?: (item: HomeItem) => void;
-  /** Home › Start something new. */
-  startNew?: (kind: StartKind) => void;
-  /**
-   * Home › Add context (`/api/context` POST): saved to the project's inspa/context/ (or with a draft), readable by
+   * Add context (`/api/context` POST): saved to the project's inspa/context/ (or with a draft), readable by
    * every agent run. Resolves to the new Context · N and the saved entry (a link's fetched page title, or `note` when
    * its page couldn't be read, #1216).
    */
@@ -271,79 +232,6 @@ export interface DecisionQuery {
   component?: string;
 }
 
-/** A design or a draft on Home, as `/api/home/folders` names it: `project` is the folder that holds it. */
-export type HomeItem = { kind: "design"; project: string; design: string } | { kind: "draft"; project: string; draft: string };
-
-export interface HomeFolder {
-  id: string;
-  name: string;
-  createdAt: string;
-  count: number;
-}
-
-/** `GET /api/home/folders`: folders, and what each holds. Unfiled is everything Home shows that is in no folder. */
-export interface HomeFolderListing {
-  folders: HomeFolder[];
-  items: Record<string, HomeItem[]>;
-}
-
-/** One piece of a project's or draft's context, as Home's search reads it (#1242). */
-export interface HomeContextEntry {
-  name: string;
-  kind: "file" | "link" | "transcript" | "doc";
-  title: string;
-  /** A transcript's or doc's first 2 KB; none for a file or link. */
-  excerpt?: string;
-}
-
-/** One project on Home: one per repo, with its designs. */
-export interface HomeProject {
-  /** The folder that holds it, the key HomeItem.project uses. */
-  id: string;
-  name: string;
-  /** "localhost:5173 · Vite + React". */
-  detail?: string;
-  /** Context · N: what is in its inspa/context/. */
-  context: number;
-  /** Its context, for search (#1242). */
-  contextEntries?: HomeContextEntry[];
-  /** Add context can save to it (the open project; another one's context arrives with #314). */
-  canAddContext?: boolean;
-  designs: Array<{
-    id: string;
-    name: string;
-    detail?: string;
-    lastOpened?: string;
-  }>;
-}
-
-/** A draft: a canvas not linked to a repo. */
-export interface HomeDraft {
-  project: string;
-  id: string;
-  name: string;
-  detail?: string;
-  lastOpened?: string;
-  context?: number;
-  /** Its own context, for search (#1242). */
-  contextEntries?: HomeContextEntry[];
-}
-
-/** A draft in Recently thrown away (#1258): restorable until `expiresAt`. */
-export interface ThrownAwayDraft extends HomeDraft {
-  thrownAwayAt: string;
-  expiresAt: string;
-}
-
-export interface HomeInfo extends HomeFolderListing {
-  projects: HomeProject[];
-  drafts: HomeDraft[];
-  /** Recently thrown away (#1258); absent from a host that can't throw drafts away. */
-  thrownAway?: ThrownAwayDraft[];
-}
-
-export type StartKind = "blank" | "prompt" | "import" | "open";
-
 /** What Add context saved (protocol `addContextCommand` response `entry`). */
 export interface AddedContext {
   name: string;
@@ -363,55 +251,6 @@ export type ContextInput =
       draft?: string;
     }
   | { kind: "file"; name: string; contentBase64: string; draft?: string };
-
-/** One agent inspa can drive (C10): Claude Code, Codex, Cursor. */
-export interface AgentConnection {
-  id: string;
-  name: string;
-  connected: boolean;
-  /** What it does, one line ("Over MCP · runs your prompts by default"). */
-  detail?: string;
-  /** Today's spend in dollars, when known. */
-  spentToday?: number;
-}
-
-/** One client in Settings › Agents › Client (#278). Never a key: keys stay with the daemon. */
-export interface ClientChoice {
-  id: string;
-  name: string;
-  /** The agent its runs use ("claude · opus"), when the client sets one. */
-  agent?: string;
-  /** One line about its house rules, when it has any. */
-  rules?: string;
-}
-
-/** The clients, and which one this project runs under (null: the project's own settings). */
-export interface ClientsInfo {
-  current: string | null;
-  clients: ClientChoice[];
-}
-
-export interface ConnectionsInfo {
-  agents: AgentConnection[];
-  /** The agent that runs prompts by default. */
-  defaultAgent?: string;
-  /** The daily cost cap per agent, in dollars. */
-  costCaps: Record<string, number>;
-  /** DA-6: the Live URL a call with no fixture passes through to (Settings › Connections › Data). */
-  liveUrl?: string;
-  /** inspa as an MCP server: running, or not known yet (the engine gap on #314). */
-  mcp: "running" | "stopped" | "unknown";
-  /** From inspa/extensions/: critics, checks, house rules. */
-  extensions: Array<{ name: string; kind: string }>;
-}
-
-export interface SettingsPatch {
-  /** One agent's daily cost cap; `dollars: null` removes that agent's cap. */
-  costCap?: { agent: string; dollars: number | null };
-  defaultAgent?: string;
-  /** DA-6: the Live URL; `null` removes it. */
-  liveUrl?: string | null;
-}
 
 interface EditorContextValue {
   session: SessionStore;

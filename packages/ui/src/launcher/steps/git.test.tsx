@@ -4,9 +4,8 @@
 import { act, cleanup, fireEvent, render, screen as page, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LauncherApiError, type LauncherApi } from "../api.js";
-import { useLauncher } from "../context.js";
 import { Launcher } from "../Launcher.js";
-import type { LauncherScreen } from "../screens/index.js";
+import { withHome } from "../test-home.js";
 import { steps } from "./index.js";
 import { APPLE_TOOLS, CHECK, GitStep, IDENTITY, step, type GitCheck } from "./git.js";
 
@@ -47,21 +46,12 @@ function fakeServer(checks: GitCheck[], on: { identity?: () => GitCheck; apple?:
   return { api, calls, count: (path: string) => calls.filter((c) => c.startsWith(path)).length };
 }
 
-function Opener() {
-  const { open } = useLauncher();
-  return (
-    <button type="button" onClick={() => open(PATH)}>
-      Open shop
-    </button>
-  );
-}
-const opener: LauncherScreen = { id: "opener", Component: Opener };
 
 function openWith(server: ReturnType<typeof fakeServer>, pollMs?: number) {
   const navigate = vi.fn();
   const used = pollMs === undefined ? step : { ...step, Component: (p: { path: string; onDone(): void }) => <GitStep {...p} pollMs={pollMs} /> };
-  render(<Launcher screens={[opener]} steps={[used]} api={server.api} navigate={navigate} pickFolder={null} />);
-  fireEvent.click(page.getByRole("button", { name: "Open shop" }));
+  render(<Launcher steps={[used]} api={withHome(server.api)} navigate={navigate} pickFolder={async () => PATH} />);
+  fireEvent.click(page.getByRole("button", { name: "Open a project" }));
   return navigate;
 }
 
@@ -89,7 +79,7 @@ describe("the git step", () => {
   it("offers Install for Apple's developer tools, then checks by itself until git is there", async () => {
     const server = fakeServer([APPLE, APPLE, APPLE, OK]);
     const navigate = openWith(server, 20);
-    expect(await page.findByRole("heading", { name: "Inspa needs Apple's developer tools (about 1 GB)" })).toBeTruthy();
+    expect(await page.findByText("Inspa needs Apple's developer tools (about 1 GB)")).toBeTruthy();
     expect(server.count(APPLE_TOOLS)).toBe(0); // nothing is installed before the press
     fireEvent.click(page.getByRole("button", { name: "Install" }));
     expect((await page.findByRole("status")).textContent).toContain("Apple's installer is open");
@@ -124,7 +114,7 @@ describe("the git step", () => {
   it("links the installer when git is missing, and moves on after Check again finds it", async () => {
     const server = fakeServer([MISSING, MISSING, OK]);
     const navigate = openWith(server);
-    expect(await page.findByRole("heading", { name: "Inspa needs git, and it isn't on this computer" })).toBeTruthy();
+    expect(await page.findByText("Inspa needs git, and it isn't on this computer")).toBeTruthy();
     const link = page.getByRole("link", { name: "Get the Git for Windows installer" });
     expect(link.getAttribute("href")).toBe("https://git-scm.com/download/win");
     expect(link.getAttribute("target")).toBe("_blank");
@@ -198,7 +188,7 @@ describe("the git step", () => {
     const server = fakeServer([MISSING, IDENT]);
     openWith(server);
     fireEvent.click(await page.findByRole("button", { name: "Check again" }));
-    const heading = await page.findByRole("heading", { name: "Git needs your name and email" });
+    const heading = await page.findByText("Git needs your name and email");
     await waitFor(() => expect(document.activeElement === heading || document.activeElement === page.getByLabelText("Your name")).toBe(true));
     await act(async () => {});
   });

@@ -2,9 +2,8 @@
 import { cleanup, fireEvent, render, screen as page, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LauncherApi } from "../../api.js";
-import { useLauncher } from "../../context.js";
 import { Launcher } from "../../Launcher.js";
-import type { LauncherScreen } from "../../screens/index.js";
+import { withHome } from "../../test-home.js";
 import { steps } from "../index.js";
 import { askMessage, step } from "./index.js";
 import { fakeSecret } from "../../../../test-secrets.js";
@@ -31,19 +30,12 @@ function fakeApi(routes: Record<string, Handler>) {
   return { api: { get: vi.fn(), post, open } as unknown as LauncherApi, post, open };
 }
 
-const home: LauncherScreen = { id: "home", Component: () => null };
-
 /** Open PATH in a launcher that has only this step, and wait for what it shows first. */
 async function openWith(routes: Record<string, Handler>) {
   const fake = fakeApi(routes);
   const navigate = vi.fn();
-  let opener!: (path: string) => void;
-  const Home = () => {
-    opener = useLauncher().open;
-    return null;
-  };
-  render(<Launcher screens={[{ ...home, Component: Home }]} steps={[step]} api={fake.api} navigate={navigate} pickFolder={null} />);
-  opener(PATH);
+  render(<Launcher steps={[step]} api={withHome(fake.api)} navigate={navigate} pickFolder={async () => PATH} />);
+  fireEvent.click(page.getByRole("button", { name: "Open a project" }));
   return { ...fake, navigate };
 }
 
@@ -181,7 +173,7 @@ describe("env step", () => {
     const { navigate, open } = await openWith({ "/api/launcher/env/status": () => statusOf(["STRIPE_KEY"]), "/api/launcher/env/save": save });
     fireEvent.click(await page.findByRole("button", { name: "Skip for now" }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
-    expect(open).toHaveBeenCalledWith(PATH, undefined);
+    expect(open).toHaveBeenCalledWith(PATH, undefined, undefined);
     expect(save).not.toHaveBeenCalled();
   });
 });
