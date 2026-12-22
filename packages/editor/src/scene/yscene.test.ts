@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // DR-1: scene ops round-trip through canvas.json and Yjs, one op is one undo step, undo is per person.
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";

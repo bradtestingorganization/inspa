@@ -79,7 +79,6 @@ import { panelsCommands } from "./panelsHost.js";
 import { systemCommands } from "./hostSystem.js";
 import { homeCommands, loadRecent } from "./homeHost.js";
 import { cloudShareCommands, shareCommands } from "./shareHost.js";
-import { useCloudHost } from "./cloudHost.js";
 import { connectionsCommands } from "./connectionsHost.js";
 import { clientCommands, clientOf } from "./clientHost.js";
 import { sourceCommands } from "./hostSource.js";
@@ -654,8 +653,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
   const breakpoints = useBreakpoints(api);
   const overlay = useHostEdits(api, doc, useHostMeasure(api, useHostLocks(api)));
-  // Cloud UI slots (#953): the signed bundle on a paid sign-in; no prop at all while this build has no Cloud key.
-  const cloud = useCloudHost(api);
 
   return (
     <Editor
@@ -668,7 +665,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       breakpoints={breakpoints}
       runs={runs}
       overlay={overlay}
-      {...(cloud ? { cloud } : {})}
     />
   );
 }

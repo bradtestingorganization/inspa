@@ -19,7 +19,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { configDir, type Env } from "../cloud-auth.js";
+import { configDir, type Env } from "../config-dir.js";
 import { LIFELINE_IMPORT, withoutLifeline } from "./owned.js";
 
 export interface LauncherInfo {

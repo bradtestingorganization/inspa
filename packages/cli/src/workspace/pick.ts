@@ -32,7 +32,7 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PASS_URL_HINT, type ConnectDeps } from "../attach/connect.js";
-import { configDir, type Env } from "../cloud-auth.js";
+import { configDir, type Env } from "../config-dir.js";
 import { detectProject, type ProjectFramework } from "../detect/index.js";
 import { nodeWorkspaceFs } from "./node-fs.js";
 import { findWorkspace, listApps, NX_DEV_TARGETS, parseJsonc, type Workspace, type WorkspaceApp, type WorkspaceFs } from "./workspace.js";

@@ -19,7 +19,6 @@ import { shareIslandModel } from "./islands.js";
 import { RollingCount } from "./ProjectIsland.js";
 import { initials, isIdle, personColor, personLine, type Person } from "./session.js";
 import { useAgentMembers } from "./people/guests.js";
-import { AvatarSlot } from "./cloud/SlotHosts.js";
 import { useCommands, useFileDepth, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
 
 export function PeopleIsland() {
@@ -43,8 +42,6 @@ export function PeopleIsland() {
           <span className="ed-div" aria-hidden="true" />
         </>
       )}
-      {/* SY-8: the Cloud bundle's avatar spot (SH-14 presence), empty unless it is mounted (#953). */}
-      <AvatarSlot />
       <Presence />
       {tight ? <MoreButton /> : <ShareButton />}
       {draft ? <MakeReal /> : <SendToDev />}

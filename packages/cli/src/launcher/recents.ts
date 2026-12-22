@@ -23,7 +23,7 @@
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { configDir, type Env } from "../cloud-auth.js";
+import { configDir, type Env } from "../config-dir.js";
 import { checkProjectFolder, projectFramework, type OpenableFramework } from "./session.js";
 
 export interface RecentProject {

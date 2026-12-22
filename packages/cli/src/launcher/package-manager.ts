@@ -42,7 +42,7 @@
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { accessSync, constants, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
-import { configDir } from "../cloud-auth.js";
+import { configDir } from "../config-dir.js";
 import { detectProject, LOCKFILES, type DetectFs, type PackageManager } from "../detect/project.js";
 import { findWorkspace, nodeWorkspaceFs, type WorkspaceFs } from "../workspace/index.js";
 import { stripAnsi } from "./devserver-manager.js";

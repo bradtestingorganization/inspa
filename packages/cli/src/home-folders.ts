@@ -14,7 +14,7 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { configDir, type Env } from "./cloud-auth.js";
+import { configDir, type Env } from "./config-dir.js";
 
 /** `project` is the folder that holds the design or the draft (draft names are per project: two projects can each have `sketch`). */
 export type HomeItem = { kind: "design"; project: string; design: string } | { kind: "draft"; project: string; draft: string };

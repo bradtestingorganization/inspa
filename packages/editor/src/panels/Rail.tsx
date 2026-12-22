@@ -61,7 +61,6 @@ import { ScreensPanel } from "./ScreensPanel.js";
 import { ChecksPanel } from "./ChecksPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
 import { showsRejected } from "./screens.js";
-import { RailSlotButton, RailSlotPanel } from "../cloud/SlotHosts.js";
 import { RollingCount } from "../ProjectIsland.js";
 import { createPanelStore, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, panelDef, panelLabel, panelsFor, snapWidth, type PanelId, type PanelStore } from "./store.js";
 
@@ -147,11 +146,6 @@ export function Rail() {
   const depth = useView((s) => s.depth);
   const hidden = useView((s) => s.chromeHidden);
   const { shown, closing } = usePanelPresence(open);
-  // The Cloud bundle's panel (SY-8): one panel open at a time, so opening one of the editor's closes it.
-  const [cloudOpen, setCloudOpen] = useState(false);
-  useEffect(() => {
-    if (open) setCloudOpen(false);
-  }, [open]);
 
   // E02 Geometry: "Selection never under chrome. When a panel opens over it, the camera eases it clear."
   useEffect(
@@ -246,14 +240,6 @@ export function Rail() {
             </button>
           );
         })}
-        {/* SY-8: the Cloud bundle's rail button, after the editor's own so nothing moves when it comes or goes (#953). */}
-        <RailSlotButton
-          open={cloudOpen}
-          onToggle={() => {
-            if (!cloudOpen) store.getState().close();
-            setCloudOpen(!cloudOpen);
-          }}
-        />
       </div>
       {/* V3-12 DOM contract: the island's panel part, with data-folded-by while the fold order has put it away. It lays
           out as its panel alone (display: contents), so the panel still sits right after the rail. */}
@@ -270,7 +256,6 @@ export function Rail() {
       <span className="ed-sr" role="status" aria-live="polite" data-testid="rail-fold-note">
         {folded ? `${panelLabel(panelDef(folded), depth)} panel hidden to make room. Close the inspector to bring it back.` : ""}
       </span>
-      <RailSlotPanel open={cloudOpen && !open} />
     </nav>
   );
 }

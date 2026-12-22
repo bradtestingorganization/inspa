@@ -9,7 +9,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ComposerCommands } from "../composer/Composer.js";
 import { ShortcutList } from "../sheets/ShortcutsSheet.js";
-import { CloudConnection, useCloudEnabled } from "../cloud/SlotHosts.js";
 import { FilterThumb } from "../surfaces/GlideHover.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useSession, useView, useViewApi, type ClientsInfo, type ConnectionsInfo } from "../stores.js";
@@ -430,7 +429,6 @@ function ClientSection({ onPicked }: { onPicked: () => void }) {
 
 function Connections() {
   const c = useCommands();
-  const cloudEnabled = useCloudEnabled();
   const { info, failed } = useConnections();
   return (
     <>
@@ -465,16 +463,6 @@ function Connections() {
         </h3>
         {info ? <LiveUrl key={info.liveUrl ?? ""} liveUrl={info.liveUrl} save={c.saveSettings} /> : null}
       </section>
-
-      {/* SY-8: whether the signed Cloud bundle is mounted, and why not when it was refused (#953). Only once the host loads Cloud. */}
-      {cloudEnabled && (
-        <section className="ed-set-sec" data-testid="editor-conn-cloud">
-          <h3 className="ed-set-h">
-            Cloud <span className="ed-set-hd">Comments, presence and private links, on a paid account</span>
-          </h3>
-          <CloudConnection />
-        </section>
-      )}
 
       <section className="ed-set-sec" data-testid="editor-conn-mcp">
         <h3 className="ed-set-h">

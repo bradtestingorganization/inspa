@@ -39,7 +39,7 @@
  */
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { configDir, type Env } from "../cloud-auth.js";
+import { configDir, type Env } from "../config-dir.js";
 
 /** The narrowest scopes the app needs; see "Scopes" above. */
 export const GITHUB_SCOPES: readonly string[] = ["repo"];

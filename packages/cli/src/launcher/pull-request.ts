@@ -35,7 +35,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { configDir, type Env } from "../cloud-auth.js";
+import { configDir, type Env } from "../config-dir.js";
 import { askpassPath, cloneRepo, CloneError, parseFullName, resolveDestination, type CloneRun, type CloneStep } from "./clone.js";
 import { listRecents } from "./recents.js";
 

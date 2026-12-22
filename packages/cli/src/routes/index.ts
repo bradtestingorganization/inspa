@@ -2,7 +2,6 @@ import { createAppRoutesRoutes, createSharedSectionsRoutes } from "./app-routes.
 import { createAppViewportsRoutes } from "./app-viewports.js";
 import { createComponentsRoutes } from "./components.js";
 import { createConnectorsRoutes } from "./connectors.js";
-import { createCloudRoutes } from "./cloud.js";
 import { createClientWorkspacesRoutes } from "./client-workspaces.js";
 import { createDesignSystemRoutes } from "./design-system.js";
 import { createDirectSupportRoutes } from "./direct-support.js";
@@ -41,7 +40,6 @@ export const ROUTES: readonly RouteFactory[] = [
   createSharedSectionsRoutes, // GET /api/sections (#1413)
   createTicketsRoutes, // GET/POST /api/tickets, GET /api/tickets/open, POST /api/tickets/start (#1359)
   createDirectSupportRoutes, // GET /api/direct-support (#1493)
-  createCloudRoutes(), // GET /api/cloud (Ink v8: the Inspa Cloud sign-in for Share)
   createPresenceRoutes(), // GET/POST /api/presence (Ink v8: who else is in the editor, via Inspa Cloud)
   createScratchImageRoutes, // GET/POST /api/scratch/images (Ink v8: reference images on Scratch, in .inspa/)
   createLauncherRoutes(), // POST /api/launcher (Ink: the Inspa logo opens the launcher, the projects home)
