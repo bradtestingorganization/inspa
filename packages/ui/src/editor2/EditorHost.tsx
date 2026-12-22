@@ -67,7 +67,8 @@ import { useHostStates } from "./hostStates.js";
 import { draftCommands, useHostDrafts, useMadeRealUndo } from "./hostDrafts.js";
 import { FIRST_DRAFTS_PARAM, firstDraftsPrompt, placeFirstDraft, startFirstDrafts } from "../modes/promptDrafts.js";
 import { useHostViewports } from "./hostViewports.js";
-import { useHostRuns } from "./hostRuns.js";
+import type { PrototypeInfo } from "../api/prototypes.js";
+import { PROTOTYPE_MADE_EVENT, useHostRuns } from "./hostRuns.js";
 import { useHostLocks } from "./hostLocks.js";
 import { type AgentSetup, agentConnected, useHostComposer } from "./hostComposer.js";
 import { useHostFrameFix } from "./hostFrameFix.js";
@@ -577,6 +578,15 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     }
     void startFirstDrafts(api, runs.store, text, { refresh: refreshDrafts, place: (made) => placeFirstDraft(api, doc, base.store, appUrl, made) });
   }, [query]);
+  // A prototype made from Chat goes on the canvas beside the pages.
+  useEffect(() => {
+    const on = (e: Event) =>
+      void placeFirstDraft(api, doc, base.store, appUrl, (e as CustomEvent<PrototypeInfo>).detail)
+        .catch(() => undefined)
+        .then(refreshDrafts);
+    window.addEventListener(PROTOTYPE_MADE_EVENT, on);
+    return () => window.removeEventListener(PROTOTYPE_MADE_EVENT, on);
+  }, [api, doc, base.store, refreshDrafts]);
   const imports = useMemo(() => importCommands(refreshDrafts), [refreshDrafts]);
   const editorCommands = useMemo(
     () => ({

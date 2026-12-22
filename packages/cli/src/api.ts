@@ -683,6 +683,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
           selection: { src: sourceSrc(context.target), ...(context.target.component ? { component: context.target.component } : {}) },
           ...(session ? { session: session.id } : {}),
           ...(chat ? { chat } : {}),
+          ...(typeof body["route"] === "string" ? { route: body["route"] } : {}),
         });
       });
       if (!chats || !message) return made;

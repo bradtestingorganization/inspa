@@ -141,7 +141,9 @@ export function withDrafts(
   const bottom = frames.reduce((m, f) => Math.max(m, f.y + f.h), 0);
   const left = frames.reduce((m, f) => Math.min(m, f.x), 0);
   let x = left;
-  for (const r of shownDraftFrames(explore.map((e) => exploreDraftFrame(e, { showDrafts: showRejected, src: exploreSrc[e.id] ?? null })))) {
+  // The versions an open ×3 made are frames of their own while they wait (hostRuns); as drafts they show with Drafts on.
+  const shown = explore.filter((e) => showRejected || e.parent !== null || e.fidelity !== "real" || setOf(e) !== null);
+  for (const r of shownDraftFrames(shown.map((e) => exploreDraftFrame(e, { showDrafts: showRejected, src: exploreSrc[e.id] ?? null })))) {
     const id = r.id;
     const place = beside.get(id);
     // The render's page is root-relative to the app (the harness), not to inspa: resolve it like the take frames do.

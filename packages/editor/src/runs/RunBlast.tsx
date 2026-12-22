@@ -1,16 +1,15 @@
 /**
  * The blast radius of an agent's run, before it lands (#918; master doc › E09 Inspector IN-11 Used on, PANEL-Actions
  * P0-8, E11 RN-5 and the Run context): "Changes N screens", with a snapshot tile of every canvas screen that renders a
- * file the run would write, plus the screens of the page the prompt was made on (`runScreens`). It shows on the Plan first card (the plan's files, before anything is edited), on the
- * approval card (the held step's files, before it is allowed) and in the run inspector while either waits.
+ * file the run would write, plus the screens of the page the prompt was made on (`runScreens`). It shows on
+ * the approval card (the held step's files, before it is allowed).
  *
  * The same model as Used on (`affectedScreens` over each screen's `inspa:page-srcs`, `planTargets` for whole files) and
  * the same tiles (`useThumb`, the canvas's snapshot source, re-shot after a hot reload). It shows only when the run
  * changes more than one screen: one screen is the one the prompt was made on, and there is nothing to warn about.
  *
- * A tile click flies the camera to its screen and selects nothing, so the plan's edited steps and the card stay as they
- * are. Plain screen names only (title, aria-label), never a file path. It alone reads the frames and the page srcs, so
- * a page report re-renders this strip, never the stack or the card around it.
+ * A tile click flies the camera to its screen and selects nothing, so the card stays as it is. Plain screen names only (title, aria-label), never a file path. It alone reads the frames and the page srcs, so
+ * a page report re-renders this strip, never the card around it.
  */
 import { useContext, useMemo } from "react";
 import { useStore, type StoreApi } from "zustand";
@@ -70,14 +69,10 @@ export function runScreens(
 export function RunBlast({
   files,
   route,
-  testId = "run-blast",
-  section = false,
 }: {
   files: readonly string[] | undefined;
   /** The app route the prompt was made on (`Run.route`). */
   route?: string | undefined;
-  testId?: string;
-  section?: boolean;
 }) {
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
@@ -93,21 +88,8 @@ export function RunBlast({
     const canvas = el.closest('[data-testid="editor"]')?.querySelector<HTMLElement>(".ed-canvas");
     if (canvas?.clientWidth && canvas.clientHeight) flyTo(view, f, canvas.clientWidth, canvas.clientHeight, slotWidth(el));
   };
-  const Box = section ? "section" : "div";
   return (
-    <Box
-      className={section ? "v-sec ed-run-blast" : "ed-run-blast"}
-      data-testid={testId}
-      data-count={hit.length}
-      role={section ? undefined : "group"}
-      aria-label={words}
-    >
-      {section && (
-        <span className="v-sh">
-          Screens
-          <span className="n">{hit.length}</span>
-        </span>
-      )}
+    <div className="ed-run-blast" data-testid="run-blast" data-count={hit.length} role="group" aria-label={words}>
       <div className="v-blast">
         {shown.map((f) => (
           <RunBlastTile key={f.id} frame={f} onGo={go} />
@@ -118,10 +100,10 @@ export function RunBlast({
           </span>
         )}
       </div>
-      <p className="ed-run-blast-words" data-testid={`${testId}-changes`}>
+      <p className="ed-run-blast-words" data-testid="run-blast-changes">
         {words}
       </p>
-    </Box>
+    </div>
   );
 }
 

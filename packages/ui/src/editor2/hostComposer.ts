@@ -216,7 +216,7 @@ export function elementSelection(el: NonNullable<ComposerPrompt["target"]["eleme
   );
 }
 
-/** What rides with a prompt beside its target: the leash, the reference images, the drawn marks, ×3 and Plan first. */
+/** What rides with a prompt beside its target: the leash, the reference images, the drawn marks and ×3. */
 function promptExtras(p: ComposerPrompt): Partial<PromptDetail> {
   return {
     mode: p.mode,
@@ -224,7 +224,6 @@ function promptExtras(p: ComposerPrompt): Partial<PromptDetail> {
     // CM-6 (#1515): the marks drawn over the target's screen, or over the live screens with nothing selected.
     ...(p.marks?.length ? { marks: p.marks } : {}),
     ...(p.x3 ? { x3: true } : {}),
-    ...(p.plan ? { plan: true } : {}),
     // RN-11: the frame the check pass renders the step in (its size, states and the screens Used on names).
     ...(p.view ? { view: p.view } : {}),
   };
@@ -302,9 +301,19 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
         prompt: p.text,
         target: openTargetFor(doc.getState().frames),
         ...openContext(frame, p.mentions),
+        ...(p.prototype ? { prototype: true } : {}),
         ...promptExtras(p),
       });
     }
+    // A prototype changes no page: it is told which one it is about, and the agent writes a page of its own.
+    if (p.prototype)
+      return dispatch({
+        prompt: p.text,
+        target: openTargetFor(doc.getState().frames),
+        context: promptContext({ name: frame.name, route: frame.route }, p.mentions),
+        prototype: true,
+        ...promptExtras(p),
+      });
     // SR-3: the page the frame shows now (Interact followed a link): prompts are about it, until Keep makes it the route.
     const route = p.landed?.startsWith("/") ? p.landed : frame.route;
     const screen = { name: frame.name, route };

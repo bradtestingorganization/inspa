@@ -636,12 +636,12 @@ function FrameAura({ frame: f }: { frame: Frame }) {
       {aura.state === "open" && aura.tags.length > 0 && (
         <div className="ed-agenttags">
           {aura.tags.map((t) => {
-            // V3-09 agent tag: "Claude Code · step 2 of 4". A teammate's run names them; your own says nothing more.
+            // "Claude Code editing this page". A teammate's run names them; your own says nothing more.
             const parts: string[] = t.who && t.who !== "You" ? [t.who] : [];
             if (t.simple) {
               const label = t.target && !/\.\w+$/.test(t.target) ? t.target : "this screen";
               parts.push(`Working on ${label}`);
-            } else if (t.step && t.parts) parts.push(`step ${t.step} of ${t.parts}`);
+            } else parts.push(t.state === "waiting" ? "waiting for you" : "editing this page");
             const rest = parts.join(" · ");
             return (
               <button

@@ -1,6 +1,6 @@
 /**
  * Where the toast stack sits (master doc › V3-11 Surfaces, SF-4): centred on the composer, 8 px above whichever of
- * the composer capsule/card and the run stack sits highest. Resting fallback 72 px when no composer is present.
+ * the composer and its suggestions sits highest. Resting fallback 72 px when no composer is present.
  *
  * All numbers are viewport pixels except `bottom` (distance from host bottom) and `centerX` (host-local X center).
  */
@@ -22,10 +22,9 @@ export function toastsPlace(opts: {
   stackSize: { width: number; height: number };
   composer: Box | null;
   card: Box | null;
-  runStack: Box | null;
 }): { centerX: number; bottom: number } {
-  const { host, stackSize, composer, card, runStack } = opts;
-  const tops = [composer?.top, card?.top, runStack?.top].filter((v): v is number => v !== undefined && Number.isFinite(v));
+  const { host, stackSize, composer, card } = opts;
+  const tops = [composer?.top, card?.top].filter((v): v is number => v !== undefined && Number.isFinite(v));
   const highest = tops.length ? Math.min(...tops) : null;
   const bottom = highest !== null ? Math.max(TOASTS_GAP, Math.ceil(host.bottom - highest + TOASTS_GAP)) : TOASTS_BOTTOM;
 

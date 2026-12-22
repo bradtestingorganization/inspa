@@ -23,7 +23,7 @@ export function useComposerKeys(store: ComposerStore, focus: () => void, hidden:
   }, [store, focus, hidden]);
 }
 
-export type InputKey = "send" | "send-x3" | "newline" | "accept" | "mode" | "recall" | "up" | "down" | "leave" | "untarget" | null;
+export type InputKey = "send" | "send-x3" | "newline" | "accept" | "recall" | "up" | "down" | "leave" | "untarget" | null;
 
 /** What a key in the input does; null leaves it to the field. */
 export function inputKey(e: Pick<KeyboardEvent, "key" | "shiftKey" | "metaKey" | "ctrlKey" | "altKey">, text: string, caretAtStart: boolean): InputKey {
@@ -33,7 +33,7 @@ export function inputKey(e: Pick<KeyboardEvent, "key" | "shiftKey" | "metaKey" |
       if (e.shiftKey) return "newline";
       return cmd ? "send-x3" : "send";
     case "Tab":
-      return e.shiftKey ? "mode" : "accept";
+      return e.shiftKey ? null : "accept";
     case "ArrowUp":
       return text === "" ? "recall" : "up";
     case "ArrowDown":

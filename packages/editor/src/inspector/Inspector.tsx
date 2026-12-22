@@ -65,24 +65,16 @@ import { viewingNote } from "../history/readOnly.js";
 import { CommentsTab } from "../people/CommentsTab.js";
 import { panelLink } from "../panels/panelLink.js";
 import { useThreads } from "../people/threads.js";
-import { RunInspectorBody } from "../runs/RunInspector.js";
-import type { RunsHost } from "../runs/Runs.js";
 import { useLiquid } from "../useLiquid.js";
 import { useFoldOrder } from "../windowSize.js";
 import { liquid } from "@inspa/kit/motion";
-import { useStore } from "zustand";
 
 export interface InspectorProps {
   /** The widths the project's CSS declares (the host reads `/api/breakpoints`); none: Tailwind's default screens. */
   breakpoints?: readonly number[];
   /** Where Used on's thumbnails come from: the canvas's snapshot tiles (SH-3); none, empty tiles. */
   snapshots?: SnapshotSource;
-  /** Runs host so the shared right slot can switch to the Run tenant in place (`T-INS-12`). */
-  runs?: RunsHost;
 }
-
-/** What the right panel shows: the tabs, or a run's details. */
-type SlotTenant = "inspect" | "run";
 
 /** IN-11: six thumbnails, then "+n". */
 const THUMBS = 6;
@@ -102,12 +94,7 @@ function selectionRect(what: Inspected, cam: { x: number; y: number; zoom: numbe
   return el ? elementRect(what.frame, el.box, cam) : null;
 }
 
-const EMPTY_RUNS_STORE = {
-  getState: () => ({ inspecting: null as string | null }),
-  subscribe: () => () => {},
-} as unknown as RunsHost["store"];
-
-export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: InspectorProps) {
+export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorProps) {
   const view = useViewApi();
   const store = useInspectorApi();
   const selection = useOverlay((s) => s.selection);
@@ -117,16 +104,14 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: Inspe
   const chromeHidden = useView((s) => s.chromeHidden);
   const frames = useDoc((s) => s.frames);
   const drawn = useView((s) => s.drawSelection);
-  const runInspecting = useStore(runs?.store ?? EMPTY_RUNS_STORE, (s) => s.inspecting);
   const what = useMemo(() => inspected(selection, selected, frames, drawn), [selection, selected, frames, drawn]);
   // Edit and Comment open it before anything is picked; with Move or Draw a picked page alone doesn't.
   const hasSelection = what.kind !== "none" && what.kind !== "frame";
-  const tenant: SlotTenant | null = runInspecting ? "run" : (hasSelection || tool !== "move") && !hiddenByPerson ? "inspect" : null;
+  const showing = (hasSelection || tool !== "move") && !hiddenByPerson;
   // Comment shows the comments; leaving it for another tool goes back to Design. Another tool or pick undoes Hide panel.
   const whoKey = selection.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join() || selected;
   useEffect(() => store.getState().setHidden(false), [store, tool, whoKey]);
   // A narrow window has room for one side panel: this one opening closes the left one (surfaces.css is the other way).
-  const showing = tenant !== null;
   useEffect(() => {
     if (showing && document.querySelector<HTMLElement>(".ed")?.dataset.size === "md") panelLink(view)?.getState().close();
   }, [showing, view]);
@@ -136,26 +121,22 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: Inspe
     else if (wasComment.current && store.getState().tab === "comments") store.getState().setTab("design");
     wasComment.current = tool === "comment";
   }, [store, tool]);
-  const open = tenant !== null && !chromeHidden;
+  const open = showing && !chromeHidden;
   // V3-12 fold order: from 1024 to 1279 the right slot opening folds the rail panel, and closing brings it back.
-  useFoldOrder(view, tenant !== null);
+  useFoldOrder(view, showing);
   // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted.
-  const { shown: present, closing } = usePresence(tenant ? true : null);
+  const { shown: present, closing } = usePresence(showing ? true : null);
 
-  // Remember last selection and tenant so an exit fade never slides out blank.
+  // Remember last selection so an exit fade never slides out blank.
   const shown = useRef<Inspected>({ kind: "none" });
-  if (tenant === "inspect") shown.current = what;
-  const shownTenant = useRef<SlotTenant>("inspect");
-  if (tenant) shownTenant.current = tenant;
+  if (showing) shown.current = what;
   const content = shown.current;
-  const active = tenant ?? shownTenant.current;
 
   // E02 Geometry, MO-INS-1: opening the inspector over the selection eases the camera so the selection clears the sheet.
   const wasInspectOpen = useRef(false);
   useEffect(() => {
-    const inspectOpen = active === "inspect" && open;
-    const opening = inspectOpen && !wasInspectOpen.current;
-    wasInspectOpen.current = inspectOpen;
+    const opening = open && !wasInspectOpen.current;
+    wasInspectOpen.current = open;
     if (!opening) return;
     const canvas = document.querySelector<HTMLElement>(".ed .ed-canvas");
     const vw = canvas?.clientWidth ?? 0;
@@ -187,32 +168,26 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: Inspe
       dx = r ? clearShift(r, panel, RAIL_EDGE) : 0;
     }
     if (dx) glide(view, { ...cam, x: cam.x + dx });
-  }, [active, open, what, view, store, frames]);
+  }, [open, what, view, store, frames]);
 
   if (!present) return null;
-  return (
-    <RightSlotSheet tenant={active} content={content} closing={closing} hidden={chromeHidden} breakpoints={breakpoints} snapshots={snapshots} runs={runs} />
-  );
+  return <RightSlotSheet content={content} closing={closing} hidden={chromeHidden} breakpoints={breakpoints} snapshots={snapshots} />;
 }
 
 /** The right panel, mounted while it has something to show and for its exit fade. */
 function RightSlotSheet({
-  tenant,
   content,
   closing,
   hidden,
   breakpoints,
   snapshots,
-  runs,
 }: {
-  tenant: SlotTenant;
   content: Inspected;
   closing: boolean;
   /** ⌘\ hid the chrome: it fades out with the islands and takes no input, still mounted. */
   hidden: boolean;
   breakpoints: readonly number[] | undefined;
   snapshots: SnapshotSource;
-  runs?: RunsHost;
 }) {
   // SF-10: viewing a History step, the fields are read-only and a line says why.
   const viewingAt = useView((s) => s.historyViewing?.at ?? null);
@@ -235,24 +210,19 @@ function RightSlotSheet({
       ref={root}
       className="v-insp ed-insp"
       role="complementary"
-      aria-label={tenant === "run" ? "Run" : "Inspector"}
+      aria-label="Inspector"
       data-region="inspector"
       data-testid="editor-inspector"
-      data-tenant={tenant}
-      data-slot={tenant === "inspect" ? "inspector" : tenant}
-      data-context={tenant === "inspect" ? content.kind : tenant}
+      data-slot="inspector"
+      data-context={content.kind}
       aria-hidden={closing || hidden ? true : undefined}
       data-hidden={hidden ? "" : undefined}
       inert={closing || hidden}
       style={{ width }}
     >
-      {tenant === "inspect" && <WidthGrip />}
-      {tenant === "inspect" && <PanelTabs />}
-      {tenant === "run" && runs ? (
-        <ThumbsContext.Provider value={snapshots}>
-          <RunInspectorBody host={runs} />
-        </ThumbsContext.Provider>
-      ) : tab === "comments" ? (
+      <WidthGrip />
+      <PanelTabs />
+      {tab === "comments" ? (
         <CommentsTab />
       ) : content.kind === "none" ? (
         <p className="ed-insp-note ed-insp-none" data-testid="editor-inspector-none">

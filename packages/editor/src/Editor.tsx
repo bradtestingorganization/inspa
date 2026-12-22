@@ -29,24 +29,22 @@ import { Regions } from "./regions.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ChromeHint, ProjectIsland } from "./ProjectIsland.js";
-import { Runs, type RunsHost } from "./runs/Runs.js";
 import { PeopleLayer } from "./people/PeopleLayer.js";
 import { restrictCommands, restrictOverlay } from "./people/enforce.js";
 import { roleOf } from "./people/roles.js";
 import { useStore } from "zustand";
+import type { RunsHost } from "./runs/cards.js";
 import { RunsCanvas } from "./runs/RunsCanvas.js";
 import { FrameDeleteKey } from "./frames/FrameDeleteKey.js";
 import { EDITOR_WRITES, OVERLAY_WRITES, readOnlyWhile } from "./history/readOnly.js";
 import { RunNotifications } from "./surfaces/Overlays.js";
-import { RunsDecideBridge } from "./runs/DecideBridge.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
 import { readShipCode } from "./settings/shipCode.js";
 import { watchOsThemeCrossfade } from "./settings/theme.js";
 import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
 import { Sheets } from "./sheets/Sheets.js";
-import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
-import { ThumbsContext } from "./inspector/thumbs.js";
+import type { SnapshotSource } from "./snapshots.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { exposeCameraTrace } from "./cameraRequest.js";
@@ -70,7 +68,7 @@ export interface EditorProps {
   settingsSections?: ExtraSettingsSection[];
   /** The widths the project's CSS declares (`/api/breakpoints`), for the inspector's scope chip (IN-3). */
   breakpoints?: readonly number[];
-  /** The runs the host feeds and the commands on them (E11 RN-1 to RN-3, #610); without it no pill or tray. */
+  /** The runs the host feeds and the commands on them (E11 RN-1 to RN-3, #610); with its saved chats; without it Chat only says what a message will change. */
   runs?: RunsHost;
   /** The overlay's direct-edit commands and the host's locks (E06 OV-6 to OV-11); without it those edits are off. */
   overlay?: OverlayCommands;
@@ -135,7 +133,6 @@ export function Editor({
               {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
               <Canvas snapshots={snapshots} />
               {runs && <RunsCanvas host={runs} />}
-              {runs && <RunsDecideBridge host={runs} />}
               {runs && <RunNotifications store={runs.store} />}
               <PeopleLayer />
               {/* V3-04 › DOM contract: the default chrome (the islands ⌘\ hides), one element that gains data-hidden. It
@@ -146,17 +143,12 @@ export function Editor({
                 <Rail {...(runs ? { runs } : {})} {...(snapshots ? { snapshots } : {})} />
                 <ToolBar />
                 <FrameDeleteKey />
-                <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} {...(runs ? { runs } : {})} />
+                <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
               </div>
               <Popovers />
               <Sheets settingsSections={settingsSections} />
               <Surfaces />
               <ChromeHint />
-              {runs && (
-                <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
-                  <Runs host={runs} />
-                </ThumbsContext.Provider>
-              )}
               {/* V3-04: F6's region walk and glow, and the editor's live regions. */}
               <Regions />
             </div>

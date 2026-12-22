@@ -33,6 +33,8 @@ export interface NewScreenSketch {
 export interface NewPrototypeRequest {
   prompt: string;
   name?: string;
+  /** The chat it is a message of. */
+  chat?: string;
   sketch?: NewScreenSketch;
 }
 

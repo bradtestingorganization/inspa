@@ -1,7 +1,7 @@
 /**
  * System notifications (master doc › E12 Surfaces, SF-9): a native notification when a run lands or needs you while
  * inspa is in the background; clicking it returns to the exact place (the landed turn in History and changes, or the
- * run's card in the tray). It goes through the host's `notify` command, so the editor never touches the desktop shell;
+ * run's question in Chat). It goes through the host's `notify` command, so the editor never touches the desktop shell;
  * a browser host without one falls back to the web Notification API.
  *
  * Not here: mentions are Cloud (Decisions 30 Nov, Cloud code: comments live there), and the Cloud bundle can call the
@@ -35,8 +35,7 @@ function line(prompt: string): string {
 /** What the agent waits on, in a few words: its question, a pick, a plan, an approval or a clash. */
 function needsWhat(r: Run): string {
   if (r.question) return r.question.text;
-  if (r.options && !r.options.picked) return "Pick one of the options";
-  if (r.plan) return "Its plan is ready to run";
+  if (r.options && !r.options.picked) return "Pick one of the versions";
   if (r.state === "conflict") return "Two changes clashed on one element";
   return "Waiting for your approval";
 }

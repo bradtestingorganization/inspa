@@ -23,6 +23,8 @@ export interface EditRequest {
   /** An open run (#1134): no selection, and the agent states its plan (the `plan` event) before it edits. */
   target?: OpenEditTarget;
   prompt: string;
+  /** The chat it is a message of; left out, the design's most recent one. */
+  chat?: string;
   /** Chain editing (#207): forget the session's earlier steps before this edit. */
   fresh?: boolean;
   /** Prompt thread (#256): "Edit and rerun" of this thread entry. */

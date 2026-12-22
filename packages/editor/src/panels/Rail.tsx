@@ -43,11 +43,8 @@ import { linkPanels } from "./panelLink.js";
 import { ScreensPanel } from "./ScreensPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
 import { ChatPanel } from "./ChatPanel.js";
-import { Composer } from "../composer/Composer.js";
 import { HistoryPanel } from "../history/HistoryPanel.js";
-import { can } from "../people/roles.js";
-import { useRole } from "../people/useRole.js";
-import type { RunsHost } from "../runs/Runs.js";
+import type { RunsHost } from "../runs/cards.js";
 import type { SnapshotSource } from "../snapshots.js";
 import { showsRejected } from "./screens.js";
 import { createPanelStore, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, PANELS, panelDef, snapWidth, type PanelId, type PanelStore } from "./store.js";
@@ -86,7 +83,6 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
   const width = useStore(store, (s) => s.width);
   const depth = useView((s) => s.depth);
   const hidden = useView((s) => s.chromeHidden);
-  const role = useRole();
   const { shown, closing } = usePanelPresence(open);
 
   // E02 Geometry: "Selection never under chrome. When a panel opens over it, the camera eases it clear."
@@ -200,7 +196,7 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
         data-folded-by={folded ? "inspector" : undefined}
       >
         <PanelFrame id="chat" hidden={shown !== "chat"} closing={closing} width={width} store={store}>
-          <ChatPanel title="New chat" composer={(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />} />
+          <ChatPanel {...(runs ? { runs } : {})} {...(snapshots ? { snapshots } : {})} />
         </PanelFrame>
         {shown && shown !== "chat" && (
           <PanelFrame key={shown} id={shown} closing={closing} width={width} store={store}>

@@ -7,6 +7,7 @@
 import { flipTo, liquid, springs } from "@inspa/kit/motion";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { attachFilesToComposer, attachToComposer } from "../composer/attach.js";
+import { panelLink } from "../panels/panelLink.js";
 import type { RunsStore } from "../runs/store.js";
 import { useCommands, useDocApi, useSession, useSessionApi, useViewApi, type ContextInput } from "../stores.js";
 import { addContextFile } from "../context/ContextChips.js";
@@ -472,7 +473,7 @@ export function SystemNotifications() {
 /**
  * SF-9: a native notification when a run lands or needs you while inspa is in the background, through the host's
  * `notify` command (the web Notification API without one). Clicking it returns to the exact place: the landed turn in
- * History and changes, or the tray with the run's card.
+ * History and changes, or Chat, where the run asks.
  */
 export function RunNotifications({ store }: { store: RunsStore }) {
   const view = useViewApi();
@@ -486,7 +487,7 @@ export function RunNotifications({ store }: { store: RunsStore }) {
           const { to } = note;
           send({ title: note.title, body: note.body, tag: note.tag }, () => {
             if (to.kind === "landed") view.getState().openHistory(store.getState().runs.find((r) => r.id === to.runId)?.stepN ?? null);
-            else store.getState().setExpanded(true);
+            else panelLink(view)?.getState().setOpen("chat");
           });
         }
       }),

@@ -247,9 +247,8 @@ describe("asksOneFix", () => {
     expect(asksOneFix(false, p)).toBe(false);
     expect(asksOneFix(true, undefined)).toBe(false);
   });
-  it("not for a fix, ×3 or a plan", () => {
+  it("not for a fix or ×3", () => {
     expect(asksOneFix(true, { ...p, isFix: true })).toBe(false);
     expect(asksOneFix(true, { ...p, x3: true })).toBe(false);
-    expect(asksOneFix(true, { ...p, plan: true })).toBe(false);
   });
 });

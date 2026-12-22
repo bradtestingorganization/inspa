@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ERROR_LINE_MAX, errorLine, failureTitle, failureWhere, fixPrompt } from "./failure.js";
+import { ERROR_LINE_MAX, errorLine, FAILURE_TITLE, failureWhere, fixPrompt } from "./failure.js";
 
 describe("RN-10 failure words", () => {
-  it("never numbers the step: a run's step is its progress (plan, edit, check, land), not a History step", () => {
-    expect(failureTitle()).toBe("This step didn't land");
-  });
-
   it("draws the error's first non-empty line, cut to the max", () => {
     expect(errorLine("\n  TypeError: x is undefined\n    at InvoiceTable.tsx:42")).toBe("TypeError: x is undefined");
     expect(errorLine(undefined)).toBe("");
@@ -14,8 +10,8 @@ describe("RN-10 failure words", () => {
     expect(long.endsWith("…")).toBe(true);
   });
 
-  it("says the session is on the last good step when nothing changed, and names what did otherwise", () => {
-    expect(failureWhere({})).toBe("Nothing changed. You're still on the last good step.");
+  it("says nothing changed, and names what did otherwise", () => {
+    expect(failureWhere({})).toBe("Nothing changed.");
     expect(failureWhere({ left: ["src/billing/InvoiceTable.tsx"] })).toBe("It changed InvoiceTable.tsx before it stopped.");
     expect(failureWhere({ left: ["a/A.tsx", "b/B.tsx", "c/C.tsx", "d/D.tsx"] })).toBe("It changed A.tsx, B.tsx and 2 more before it stopped.");
   });
@@ -26,7 +22,7 @@ describe("RN-10 failure words", () => {
   });
 
   it("never uses git words", () => {
-    const words = [failureTitle(), failureWhere({}), failureWhere({ left: ["x.tsx"] }), fixPrompt({ prompt: "p", error: "e" })].join(" ");
+    const words = [FAILURE_TITLE, failureWhere({}), failureWhere({ left: ["x.tsx"] }), fixPrompt({ prompt: "p", error: "e" })].join(" ");
     expect(words).not.toMatch(/\b(merge|branch|commit|ref|pull|push|PR)\b/i);
   });
 });
