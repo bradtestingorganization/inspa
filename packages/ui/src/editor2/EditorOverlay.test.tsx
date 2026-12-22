@@ -136,4 +136,39 @@ describe("overlay layer (OV-1)", () => {
     await nextFrame();
     expect(hover().hidden).toBe(true);
   });
+
+  /** The page's boxes, sent because they changed (no request id). */
+  const pushBoxes = (win: Window, boxes: unknown[], extra: Record<string, unknown> = {}) =>
+    act(async () => {
+      const data = { type: "inspa:boxes", version: 1, requestId: "", scrollX: 0, scrollY: 0, width: 640, height: 400, boxes, ...extra };
+      window.dispatchEvent(new MessageEvent("message", { data, origin: ORIGIN, source: win }));
+    });
+  const tag = () => screen.queryByTestId("editor-selbar-tag")?.textContent;
+
+  it("a press made before the page's elements are known selects as soon as they are", async () => {
+    const { win } = mount();
+    vi.spyOn(win, "postMessage").mockImplementation(() => undefined);
+    act(() => pointer("pointerdown", 310, 48));
+    act(() => pointer("pointerup", 310, 48));
+    await pushBoxes(win, [], { pending: true });
+    await nextFrame();
+    expect(tag()).not.toBe("◇ StatusPill");
+    await pushBoxes(win, BOXES);
+    await nextFrame();
+    expect(tag()).toBe("◇ StatusPill");
+  });
+
+  it("the selection stays while the page's elements wait for their source again, and clears once it is really gone", async () => {
+    const { win } = mount();
+    await answerBoxes(win);
+    act(() => pointer("pointerdown", 310, 48));
+    act(() => pointer("pointerup", 310, 48));
+    const wait = () => act(() => new Promise<void>((r) => setTimeout(r, 700)));
+    await pushBoxes(win, [], { pending: true });
+    await wait();
+    expect(tag()).toBe("◇ StatusPill");
+    await pushBoxes(win, BOXES.slice(0, 1));
+    await wait();
+    expect(tag()).not.toBe("◇ StatusPill");
+  });
 });

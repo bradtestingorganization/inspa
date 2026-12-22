@@ -32,6 +32,8 @@ export interface OverlayContext {
   readonly pointer: { x: number; y: number } | null;
   /** Present mode (#331): every Inspa tool is off and the layer is out of the page. */
   readonly presenting: boolean;
+  /** True while elements on the page still wait for their source (the runtime lookup is loading a source map). */
+  readonly stampsPending: boolean;
 
   select(el: Element | null): void;
   /** Multi-select (#257): add `el` to the selection, or remove it if selected. */

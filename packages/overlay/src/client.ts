@@ -341,6 +341,9 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     get presenting() {
       return presenting;
     },
+    get stampsPending() {
+      return source.pending();
+    },
     select,
     toggle,
     selectAll,
@@ -604,8 +607,10 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     // wears no blue, neither the selection's box and chip nor the hover's, until the feature lets go.
     const blue = (el: Element | null | undefined): Element | null => (el && !installed.some((f) => f.holds?.(el)) ? el : null);
     const hoverEl = blue(fromTree ?? (active() && hovered !== selected ? hovered : null));
-    const selectEl = blue(selected);
-    const extraEls = extras.map((x) => blue(x.el));
+    // In the editor's frames (mode off) the canvas draws the selection: a second outline here would lag behind it.
+    const drawn = win.parent === win || current !== "off";
+    const selectEl = drawn ? blue(selected) : null;
+    const extraEls = extras.map((x) => (drawn ? blue(x.el) : null));
     // Reads first, then writes (perf): every outline's box is read before any outline moves.
     const rectOf = (el: Element | null | undefined) => (el && el.isConnected ? el.getBoundingClientRect() : null);
     const hoverRect = rectOf(hoverEl);

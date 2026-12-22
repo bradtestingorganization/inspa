@@ -412,6 +412,16 @@ describe("a token belongs to the selection it came with", () => {
     expect(tokenFor(THREE)).toBe(token(THREE, R2));
   });
 
+  it("is dropped by the load of the frame that replaced the selection's own on the canvas", () => {
+    const old = { closed: false };
+    noteFrameMessage(select(TWO, R1), old);
+    noteFrameMessage({ type: "inspa:ready", version: 1 }, {});
+    expect(tokenFor(TWO)).toBe(token(TWO, R1));
+    old.closed = true;
+    noteFrameMessage({ type: "inspa:ready", version: 1 }, {});
+    expect(tokenFor(TWO)).toBeUndefined();
+  });
+
   it("only the frame that gave the selection says it is gone; another frame's select replaces it (#1615)", () => {
     const a = {};
     const b = {};
@@ -835,5 +845,68 @@ describe("requests", () => {
     );
     expect(sent).toEqual([TWO, token(TWO, R1)]);
     expect(JSON.stringify(result)).toContain("Reload the preview");
+  });
+});
+
+describe("edits made straight on the files, one after the other (no build plugin)", () => {
+  const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+
+  it("the next one waits for the one before, and a refused or failed one does not stop it", async () => {
+    const answers: ((r: Response) => void)[] = [];
+    const paths: string[] = [];
+    const fetchImpl = withSelection(((input: RequestInfo | URL) => {
+      paths.push(String(input));
+      return new Promise<Response>((done) => answers.push(done));
+    }) as typeof fetch);
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const first = fetchImpl("/api/style-edit", post({}));
+    const undo = fetchImpl("/api/session/undo", post({}));
+    void fetchImpl("/api/notes", post({}));
+    await tick();
+    expect(paths).toEqual(["/api/style-edit", "/api/notes"]);
+    answers[0]!(json(422, { ok: false }));
+    expect((await first).status).toBe(422);
+    await tick();
+    expect(paths).toEqual(["/api/style-edit", "/api/notes", "/api/session/undo"]);
+    answers[2]!(json(200, { ok: true }));
+    expect((await undo).status).toBe(200);
+  });
+
+  it("after an undo of the element's file, a read for it waits for the page's new proof instead of being refused", async () => {
+    noteFrameMessage(select(TWO, R1));
+    const reads: (string | null)[] = [];
+    const fetchImpl = withSelection(async (input: RequestInfo | URL, i?: RequestInit) => {
+      if (String(input) === "/api/session/undo") return json(200, { ok: true, files: [FILE] });
+      reads.push(new Headers(i?.headers).get(SELECTION_TOKENS_HEADER));
+      return json(200, { ok: true });
+    });
+    await fetchImpl("/api/session/undo", post({}));
+    const read = fetchImpl(`/api/motion?sel=${encodeURIComponent(TWO)}`);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reads).toEqual([]);
+    noteFrameMessage({ type: "inspa:selection-proof", version: 1, element: describeElement(TWO, R2), extras: [] });
+    expect((await read).status).toBe(200);
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toContain(R2);
+  });
+
+  it("a page whose sources are found at run time: a location is proven before its first request, not after a refusal", async () => {
+    const win = {
+      postMessage: (m: { src: string }) => queueMicrotask(() => noteFrameMessage(select(m.src, R1))),
+    };
+    const real = document.querySelectorAll.bind(document);
+    (document as unknown as { querySelectorAll: unknown }).querySelectorAll = () => [{ contentWindow: win }];
+    const seen: (string | null)[] = [];
+    try {
+      noteFrameMessage({ type: "inspa:source", version: 1, source: "runtime" });
+      await withSelection(async (_input: RequestInfo | URL, i?: RequestInit) => {
+        seen.push(new Headers(i?.headers).get(SELECTION_TOKENS_HEADER));
+        return json(200, { ok: true });
+      })(`/api/text?src=${encodeURIComponent(THREE)}`);
+    } finally {
+      (document as unknown as { querySelectorAll: unknown }).querySelectorAll = real;
+    }
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain(R1);
   });
 });

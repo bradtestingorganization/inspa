@@ -6,7 +6,7 @@
  */
 import { useEffect, useState, type FormEvent } from "react";
 import type { Frame } from "../doc.js";
-import type { ElementRef } from "../overlay/selection.js";
+import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
 import type { AttrInfo } from "./commands.js";
 import { contrastOf, type A11yLite } from "./contrast.js";
@@ -132,10 +132,13 @@ export function ElementActions({ el, frame, onDone }: { el: ElementRef; frame: F
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const route = frame?.route ? { route: frame.route } : {};
+  const rev = useOverlay((s) => s.rev);
   useEffect(() => {
     setNaming(false);
     setNote(null);
     setChanged(null);
+  }, [c, el.src]);
+  useEffect(() => {
     if (!c.revertInfo) return;
     let live = true;
     c.revertInfo(el.src).then(
@@ -145,7 +148,7 @@ export function ElementActions({ el, frame, onDone }: { el: ElementRef; frame: F
     return () => {
       live = false;
     };
-  }, [c, el.src]);
+  }, [c, el.src, rev]);
   const run = async (what: () => Promise<{ message: string }>) => {
     setBusy(true);
     setNote(null);
