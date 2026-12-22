@@ -30,7 +30,6 @@ export type FrameMenuItemId =
   | "compareWithMain"
   | "critDeck"
   | "comment"
-  | "exportImage"
   | "fillSample"
   | "slowData"
   | "duplicateAsDraft"
@@ -94,8 +93,8 @@ export interface MenuContext {
   interact?: boolean;
   /** The person can comment and the host keeps comments (the Comment row shows). */
   comment?: boolean;
-  /** The host can shoot the app for Export as PNG (EditorCommands.tools.exportImage). */
-  exportImage?: boolean;
+  /** Unused placeholder until Area 3 removes critDeck. */
+  critDeck?: boolean;
   /** OV-11: the frame's root is locked from agents, so the row reads "Unlock from agents". */
   locked?: boolean;
   /** DA-7: Slow data is on for the frame, so the row reads "Normal speed". */
@@ -134,7 +133,6 @@ const ROWS: readonly Row[] = [
   { id: "critDeck", label: "Crit deck…", page: true },
   // Comments are made from the object: this opens the new-comment box on the frame.
   { id: "comment", label: "Comment" },
-  { id: "exportImage", label: "Export as PNG…", page: true },
   // Decisions > Sample data: a frame with no data gets synthetic fixtures with the app's own shapes, labelled Sample.
   { id: "fillSample", label: "Fill with sample data", page: true },
   // DA-7: every request the frame makes takes 1.5 s longer, to see loading states with real data.
@@ -172,7 +170,6 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
     if (r.id === "focus" || r.id === "shareLink" || r.id === "comment") live = true;
     else if (r.id === "interact") live = !!ctx.interact;
     else if (r.id === "critDeck") live = ctx.live;
-    else if (r.id === "exportImage") live = ctx.live && !!ctx.exportImage;
     else if (r.id === "makeRealOnto") live = !!commands.makeReal && !!ctx.origin?.page;
     else if (!SLOT[r.id]) live = false;
     else live = !!commands[SLOT[r.id]!] && (!r.page || ctx.live);
@@ -207,7 +204,7 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
             title:
               r.id === "makeRealOnto" && ctx.origin && !ctx.origin.page
                 ? (ctx.origin.why ?? `${ctx.origin.name} has no page of its own to replace`)
-                : r.id === "critDeck" || r.id === "exportImage"
+                : r.id === "critDeck"
                   ? ctx.live
                     ? "Needs the inspa CLI"
                     : "This frame has no page yet"

@@ -13,7 +13,7 @@ import { endGesture, enterDraw, leaveDraw, toggleLock } from "./scene/mode.js";
 import type { Depth } from "./session.js";
 
 /** A popover hung off an island (master doc › E07 Islands; V3-05: project/zoom; V3-12: more ⋯). One at a time. */
-export type Popover = "menu" | "project-menu" | "project" | "status" | "session" | "share" | "export" | "zoom" | "more";
+export type Popover = "menu" | "project-menu" | "project" | "status" | "session" | "share" | "zoom" | "more";
 
 /** A sheet (master doc › E12 SF-1): one at a time, over the canvas. */
 export type SheetId = "shortcuts" | "settings" | "home" | "handoff" | "system" | "sessions" | "import" | "route" | "preview" | "history" | "feedback";
@@ -81,7 +81,6 @@ export type SettingsSection = "general" | "appearance" | "agents" | "connections
  */
 export type ToolRequest =
   | { kind: "crit"; ids: readonly string[]; title?: string }
-  | { kind: "export"; ids: readonly string[] }
   | { kind: "report"; flow: string };
 
 export interface ViewData {

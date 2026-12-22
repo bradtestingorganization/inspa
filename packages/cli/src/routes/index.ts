@@ -14,7 +14,6 @@ import { createMetaRoutes } from "./meta.js";
 import { createAgentSignInRoutes } from "./agent-sign-in.js";
 import { createPresenceRoutes } from "./presence.js";
 import { createScratchImageRoutes } from "./scratch-images.js";
-import { createStaticExportRoutes } from "./static-export.js";
 import { createStaticHandoffRoutes } from "./static-handoff.js";
 import { createTicketsRoutes } from "./tickets.js";
 import { createBreakpointsRoutes } from "./tokens.js";
@@ -49,7 +48,6 @@ export const ROUTES: readonly RouteFactory[] = [
   createStaticHandoffRoutes(), // GET/POST /api/static/handoff (HTML/CSS projects: Send to engineers)
   createAppViewportsRoutes, // GET /api/app/viewports (#441: breakpoints and dark mode for the size and theme chips)
   createDraftsLocationRoutes, // GET/PUT /api/settings/drafts-location (#431: where drafts live, #393)
-  createStaticExportRoutes, // GET/POST /api/static/export (#381: HTML/CSS projects: Export → Zip and the other targets)
   createConnectorsRoutes, // GET /api/connectors (#314 FR-12: links and redirects in the code, for the editor's connectors)
   createMcpStatusRoutes, // GET /api/mcp/status (#314 C10: whether inspa's MCP server is running for this project)
   createClientWorkspacesRoutes, // GET /api/workspaces, POST /api/workspaces/current (#1014: client workspaces, per user)

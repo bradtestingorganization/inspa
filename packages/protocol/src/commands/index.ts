@@ -39,7 +39,6 @@ import { variantsCommands } from "./variants.js";
 import { appViewportsCommands } from "./app.js";
 import { shareCommands } from "./share.js";
 import { sketchDraftsCommands } from "./sketch-drafts.js";
-import { staticExportCommands } from "./static-export.js";
 import { decisionsCommands } from "./decisions.js";
 import { fixturesCommands } from "./fixtures.js";
 import { dataCommands } from "./data.js";
@@ -90,7 +89,6 @@ export * from "./frames.js";
 export * from "./app.js";
 export * from "./share.js";
 export * from "./sketch-drafts.js";
-export * from "./static-export.js";
 export * from "./home.js";
 export * from "./blank-drafts.js";
 export * from "./explore-drafts.js";
@@ -139,7 +137,6 @@ export const COMMANDS: readonly Command[] = [
   ...frameStateCommands,
   ...shareCommands,
   ...sketchDraftsCommands,
-  ...staticExportCommands,
   ...homeCommands,
   ...connectorsCommands,
   ...blankDraftsCommands,

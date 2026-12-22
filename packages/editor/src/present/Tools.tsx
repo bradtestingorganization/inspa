@@ -7,9 +7,8 @@
 import { useEffect, useRef } from "react";
 import { registerCommand } from "../composer/commands.js";
 import { CritSheet } from "../crit/CritSheet.js";
-import { ExportSheet } from "../export/ExportSheet.js";
 import { usePresence } from "../sheets/Sheet.js";
-import { useCommands, useDocApi, useView, useViewApi } from "../stores.js";
+import { useDocApi, useView, useViewApi } from "../stores.js";
 import { ChangedWatcher } from "./changed.js";
 import "./ChangedChip.js";
 import { Peek } from "./Peek.js";
@@ -22,9 +21,8 @@ export function Tools() {
   const { shown, closing } = usePresence(tool);
   const opener = useRef<HTMLElement | null>(null);
   const doc = useDocApi();
-  const canExport = !!useCommands().tools?.exportImage;
 
-  // The composer's /crit, /export and /present (E10 CM-3b): the same verbs as the menus, on the same targets.
+  // The composer's /crit and /present (E10 CM-3b): the same verbs as the menus, on the same targets.
   useEffect(() => {
     const offs = [
       registerCommand({
@@ -41,18 +39,9 @@ export function Tools() {
           if (flow) v.play({ flow, at: 0 });
         },
       }),
-      ...(canExport
-        ? [
-            registerCommand({
-              name: "export",
-              description: "the selected screens or element as a PNG",
-              run: () => view.getState().openTool({ kind: "export", ids: targetsNow(view, doc) }),
-            }),
-          ]
-        : []),
     ];
     return () => offs.forEach((off) => off());
-  }, [view, doc, canExport]);
+  }, [view, doc]);
 
   useEffect(() => {
     if (tool) {
@@ -72,7 +61,6 @@ export function Tools() {
       <ChangedWatcher />
       <Peek />
       {shown?.kind === "crit" && <CritSheet ids={shown.ids} title={shown.title} onClose={close} closing={closing} />}
-      {shown?.kind === "export" && <ExportSheet ids={shown.ids} onClose={close} closing={closing} />}
       {shown?.kind === "report" && <ReportSheet flow={shown.flow} onClose={close} closing={closing} />}
     </>
   );

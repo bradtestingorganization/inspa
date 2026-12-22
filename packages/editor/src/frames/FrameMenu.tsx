@@ -247,7 +247,7 @@ function FrameMenu({
     exploreDraft: facts?.kind === "explore" && !facts?.proposal,
     draft: facts?.kind === "draft" && !facts?.take,
     live: !!frame.src,
-    exportImage: !!hostCommands.tools?.exportImage,
+    critDeck: !!hostCommands.tools?.exportImage,
     comment: !!hostCommands.panels?.addNote && can(role, "comment"),
     locked,
     slow,
@@ -326,7 +326,6 @@ function FrameMenu({
       // The same: a frame in the selection takes the whole selection.
       comment: () => view.getState().openComment(commentTargetOf({ frame: { id, name: frame.name } })),
       critDeck: () => view.getState().openTool({ kind: "crit", ids: inSelection(id) }),
-      exportImage: () => view.getState().openTool({ kind: "export", ids: inSelection(id) }),
       duplicateAsDraft: () => commands.duplicateAsDraft?.(id),
       reload: () => commands.reload?.(id),
       makeReal: () => (facts?.kind === "explore" && !facts?.proposal ? commands.makeReal?.(id, "draft") : commands.makeReal?.(id)),

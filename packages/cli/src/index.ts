@@ -836,7 +836,6 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
   if (argv[0] === "pull") return runRemovedProjectHosting("pull", io);
   if (argv[0] === "desktop") return (await import("./launcher/index.js")).runDesktop(argv.slice(1), io); // the desktop launcher (#1464)
   if (argv[0] === "handoff") return (await import("./static/handoff-cli.js")).runHandoff(argv.slice(1), io, cwd); // HTML/CSS hand-off (the HTML/CSS workflow docs page)
-  if (argv[0] === "export") return (await import("./static/export-cli.js")).runExport(argv.slice(1), io, cwd); // HTML/CSS Export → Zip (#381)
   if (argv[0] === "open") return (await import("./launcher/open-pr.js")).runOpen(argv.slice(1), io); // Open in Inspa (#1670)
   if (argv[0] === "login") return runLogin(argv.slice(1), io, { openBrowser, ...runOptions.cloud });
   if (argv[0] === "logout") return runLogout(argv.slice(1), io, runOptions.cloud);

@@ -33,7 +33,6 @@ export type {
   HomeProject,
   SettingsPatch,
   ShareSupport,
-  ExportMenuView,
   SnapshotDraft,
   SnapshotFrame,
   SnapshotRequest,

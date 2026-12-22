@@ -12,7 +12,6 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useSizeClass } from "./windowSize.js";
-import { ExportButton } from "./export/ExportMenu.js";
 import { tip } from "./surfaces/tips.js";
 import { canHandOff, openHandoff } from "./keys.js";
 import { makeItReal } from "./drafts/makeItReal.js";
@@ -47,7 +46,6 @@ export function PeopleIsland() {
       {/* SY-8: the Cloud bundle's avatar spot (SH-14 presence), empty unless it is mounted (#953). */}
       <AvatarSlot />
       <Presence />
-      <ExportButton />
       {tight ? <MoreButton /> : <ShareButton />}
       {draft ? <MakeReal /> : <SendToDev />}
     </div>

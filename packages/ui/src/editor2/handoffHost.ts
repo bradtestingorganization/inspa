@@ -7,7 +7,6 @@ import { contrastFindingText } from "@inspa/core/contrast";
 import type { EditorCommands, HandoffPr, SessionStore } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
 import { stepTitle } from "../History.js";
-import { runExport } from "../modes/exportMenu.js";
 
 type Keys = "loadHandoff" | "loadHandoffCheck" | "sendHandoff" | "draftTicket";
 
@@ -61,9 +60,7 @@ export function handoffCommands(api: InspaApi, store: SessionStore): Pick<Editor
       : {}),
     sendHandoff: async ({ exclude, notes, kind }) => {
       if (kind === "zip") {
-        const out = await runExport("zip", fetch, { project: store.getState().project ?? "project" });
-        if (!out.ok) throw new Error("error" in out && out.error ? out.error : "The zip couldn't be made");
-        return { text: "Saved the zip" };
+        throw new Error("Zip export is no longer available.");
       }
       const r = await api.sessionHandoff!({ exclude, ...(notes ? { notes } : {}), ...(kind === "push" ? { push: true } : {}) });
       const h = r.handoff as typeof r.handoff & { compareUrl?: string; pushed?: true };

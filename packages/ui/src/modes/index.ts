@@ -31,17 +31,6 @@ export {
 export type { DraftFilter, DraftFilterStore, DraftFilterView } from "./draftFilter.js";
 export { EXPLORE_API_PATH, EXPLORE_DRAFTS_API_PATH, exploreApi } from "./explore-api.js";
 export type { ExploreApi, ExploreDesignSystemInfo } from "./explore-api.js";
-export {
-  EXPORT_API_PATH,
-  EXPORT_CLOUD_LINE,
-  EXPORT_MENU_TARGETS,
-  EXPORT_NOTE,
-  exportFilename,
-  exportMenu,
-  exportPending,
-  runExport,
-} from "./exportMenu.js";
-export type { ExportMenu, ExportMenuInput, ExportMenuItem, ExportMenuTarget, ExportOutcome, RunExportOptions } from "./exportMenu.js";
 export { LEAVING_OUTCOMES, leavingCopy } from "./leaving.js";
 export type { LeavingCopy, LeavingOutcome } from "./leaving.js";
 export {

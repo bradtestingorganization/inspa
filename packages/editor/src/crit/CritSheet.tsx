@@ -9,8 +9,31 @@
  */
 import { useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
-import { blobDataUri, downloadBlob, errorText } from "../export/files.js";
 import { NOTE_W, type CanvasNote } from "../flow/flows.js";
+
+function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+function blobDataUri(blob: Blob): Promise<string> {
+  const typed = blob.type.startsWith("image/") ? blob : new Blob([blob], { type: "image/png" });
+  return new Promise((ok, fail) => {
+    const r = new FileReader();
+    r.onerror = () => fail(r.error ?? new Error("Couldn't read the screenshot"));
+    r.onload = () => ok(String(r.result));
+    r.readAsDataURL(typed);
+  });
+}
+
+const errorText = (e: unknown): string => (e instanceof Error && e.message ? e.message : String(e));
 import { useCommands, useDoc } from "../stores.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { buildCritDeck, critCommentsMarkdown, parseCritComments, reviewPageHtml, type CritDeck, type CritNoteBack, type CritShots } from "./model.js";
