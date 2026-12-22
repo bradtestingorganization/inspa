@@ -53,7 +53,7 @@ describe("rewriteTailwindClassName", () => {
     expect(refusal(() => rewrite(`const a = <div className={cn(base)} />;`, 1, 11))).toBe("expression");
     expect(refusal(() => rewrite(`const a = <Card />;`, 1, 11))).toBe("no-classname");
     expect(refusal(() => rewrite(`const a = <div className="p-6" />;`, 1, 11))).toBe("unchanged");
-    expect(refusal(() => rewrite(`const a = <div className="p-4" />;`, 1, 11, [{ prop: "box-shadow", value: "0 0 1px red" }]))).toBe("unsupported");
+    expect(refusal(() => rewrite(`const a = <div className="p-4" />;`, 1, 11, [{ prop: "box-sizing", value: "border-box" }]))).toBe("unsupported");
     expect(refusal(() => rewrite(`const a = <div className="p-4" />;`, 3, 1))).toBe("not-found");
   });
 });
@@ -83,6 +83,23 @@ describe("editTailwindClasses", () => {
     expect(r.files).toEqual(["src/A.tsx"]);
     expect(r.diffs[0]!.added).toBe(2);
     expect(tailwindEditSummary(r)).toBe("<div> p-4 → p-6; <p> bg-blue-600 (Tailwind classes)");
+  });
+
+  it("adds a className to a component's call site only when the component passes it on", async () => {
+    dir = mkdtempSync(join(tmpdir(), "tw-edit-"));
+    mkdirSync(join(dir, "src"));
+    writeFileSync(
+      join(dir, "src", "B.tsx"),
+      `export const B = ({ className, ...p }) => <button className={cn("p-4", className)} {...p} />;\nexport const C = () => <i className="p-4" />;\n`,
+    );
+    const file = join(dir, "src", "A.tsx");
+    const code = "export const A = () => <B>x</B>;\n";
+    writeFileSync(file, code);
+    const at = { src: "src/A.tsx:1:24", changes: pad };
+    await expect(editTailwindClasses(dir, [{ ...at, definition: "src/B.tsx:2:24" }], theme)).rejects.toMatchObject({ reason: "no-classname" });
+    expect(readFileSync(file, "utf8")).toBe(code);
+    await editTailwindClasses(dir, [{ ...at, definition: "src/B.tsx:1:43" }], theme);
+    expect(readFileSync(file, "utf8")).toBe(`export const A = () => <B className="p-6">x</B>;\n`);
   });
 
   it("writes nothing when one item is refused", async () => {

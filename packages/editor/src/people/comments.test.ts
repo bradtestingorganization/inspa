@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { frameMenuItems } from "../frames/menuItems.js";
 import { createViewStore } from "../view.js";
+import { commentsPrompt } from "./CommentsTab.js";
 import { commentTargetOf } from "./target.js";
 
 const el = { frameId: "f", src: "src/a.tsx:3:5", nth: 2, name: "Pill", isComponent: true, box: { x: 0, y: 0, width: 1, height: 1 } };
@@ -43,5 +44,16 @@ describe("the frame menu's Comment", () => {
     expect(frameMenuItems({}, ctx).some((i) => i.id === "comment")).toBe(false);
     const row = frameMenuItems({}, { ...ctx, comment: true }).find((i) => i.id === "comment");
     expect(row?.disabled).toBe(false);
+  });
+});
+
+describe("comments sent to the chat", () => {
+  it("say what each is on, where it is in the code, and the replies", () => {
+    const a = { id: "1", n: 1, src: "src/a.tsx:3:5", component: "Button", text: "Too loud", replies: [{ id: "r", author: "Sam", text: "Agreed", at: "" }] };
+    const where = (n: { component?: string }) => `Invoices, ${n.component}`;
+    expect(commentsPrompt([a], where)).toBe("Comment on Invoices, Button (src/a.tsx:3:5): Too loud\n   Sam: Agreed");
+    expect(commentsPrompt([a, { ...a, id: "2", n: 2, text: "Smaller", replies: [] }], where)).toBe(
+      "Comments:\n1. Invoices, Button (src/a.tsx:3:5): Too loud\n   Sam: Agreed\n2. Invoices, Button (src/a.tsx:3:5): Smaller",
+    );
   });
 });

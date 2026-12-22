@@ -74,15 +74,17 @@ describe("placeBar", () => {
 });
 
 describe("controlsFor", () => {
-  it("starts with likeThis when there are matches, never repeats the element name, and ends Ask, Comment, Lock, more", () => {
+  it("gives what is on a page Ask, Comment, Lock and more: its style is the Design tab's", () => {
+    expect(controlsFor("text", { hasParent: true, live: true })).toEqual(["ask", "comment", "lock", "more"]);
+    expect(controlsFor("multi", { live: true })).toEqual(["count", "ask", "comment", "lock", "more"]);
+  });
+  it("gives a drawn layer its parent, never its own name, and ends Ask, Comment, Lock, more", () => {
     for (const k of ["text", "box", "component", "shape", "path"] as const) {
-      const c = controlsFor(k, { hasParent: true, matches: 3 });
-      expect(c[0]).toBe("likeThis");
+      const c = controlsFor(k, { hasParent: true });
       expect(c).toContain("parent");
       expect(c.slice(-4)).toEqual(["ask", "comment", "lock", "more"]);
       expect(c).not.toContain("name" as never);
     }
-    expect(controlsFor("box", { hasParent: false, matches: 1 })).not.toContain("likeThis");
   });
   it("gives only text a type-style picker so non-text kinds never repeat the element's name", () => {
     expect(controlsFor("text")).toEqual(["style", "textColor", "bold", "italic", "underline", "link", "list", "align", "ask", "comment", "lock", "more"]);

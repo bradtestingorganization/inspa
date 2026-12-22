@@ -1,9 +1,9 @@
 /**
- * Pins on the canvas and their thread (master doc › E13 People, PP-5 and PP-6). A pin is the 24 px Note teardrop,
- * numbered, on the top-left corner of the element it is about: it sticks to the element, so it follows the camera and
+ * Pins on the canvas and their thread (master doc › E13 People, PP-5 and PP-6). A pin is the 26 px Note teardrop,
+ * numbered, on the top-right corner of the element it is about: it sticks to the element, so it follows the camera and
  * the page. If the element goes the pin moves to its frame's header as detached. A click opens the 330 px thread:
- * the pin's note and its replies, @people and @agent, Resolve, and Ask the agent, which starts a run with the thread
- * as its context. A reviewer's @agent becomes a proposal for an editor (PP-7) instead.
+ * the pin's note and its replies, @people and @agent and Resolve. @agent starts a run with the thread as its
+ * context. A reviewer's @agent becomes a proposal for an editor (PP-7) instead.
  */
 import "@inspa/kit/people.css";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -76,7 +76,7 @@ export function CommentPins() {
       if (pop) pop.hidden = !spot;
       if (!spot) continue;
       node.toggleAttribute("data-detached", spot.detached);
-      node.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y - (spot.detached ? 20 : 24))}px)`;
+      node.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y - (spot.detached ? 20 : 26))}px)`;
       if (pop) {
         const left = Math.max(EDGE, Math.min(spot.x + 30, root.clientWidth - POP_W - EDGE));
         const top = Math.max(EDGE, Math.min(spot.y - 24, root.clientHeight - pop.offsetHeight - EDGE));
@@ -210,7 +210,6 @@ function Thread({ note: n, drag }: { note: PinNote; drag: { current: Pt } }) {
         openThread(null);
       }),
     );
-  const link = () => void navigator.clipboard?.writeText(`${location.origin}${location.pathname}#comment-${n.id}`).catch(() => undefined);
   const msgs = [{ id: n.id, author: n.author ?? "Someone", text: n.text, at: n.at }, ...(n.replies ?? [])];
 
   return (
@@ -260,14 +259,6 @@ function Thread({ note: n, drag }: { note: PinNote; drag: { current: Pt } }) {
         </div>
       )}
       <div className="v-thread-a">
-        {can(role, "prompt") && commands.prompt && (
-          <button type="button" className="v-tb v-tb--sm v-tb--fill" disabled={busy} data-testid="thread-ask" onClick={() => void runAgent(text)}>
-            Ask the agent
-          </button>
-        )}
-        <button type="button" className="v-tb v-tb--sm" data-testid="thread-link" onClick={link}>
-          Copy link
-        </button>
         {can(role, "edit") && (
           <button type="button" className="v-tb v-tb--sm" disabled={busy} data-testid="thread-delete" onClick={remove}>
             Delete

@@ -70,10 +70,8 @@ export interface SelectionBarProps {
   typing: boolean;
   /** The canvas root: the bar is placed inside it. */
   root: () => HTMLElement | null | undefined;
-  /** Visible matching elements for "Like this · n" and docking under the lowest like-ring. */
+  /** Visible matching elements, for docking under the lowest like-ring. */
   likeMatches?: readonly ElementRef[];
-  /** The one like-this count (#1191): every instance on the screen a Like this edit changes, the selection included. Defaults to `likeMatches.length`. */
-  likeCount?: number;
   /** Shared ring lifecycle state (entering | open | closing). */
   ringState?: "entering" | "open" | "closing";
   /** Commits live inline text editing when Done is pressed. */
@@ -146,7 +144,7 @@ function anchorOf(
 }
 
 export function SelectionBar(props: SelectionBarProps) {
-  const { store, frames, commands, locks, parentOf, structure, typing, root, likeMatches = [], likeCount, ringState, onDoneText } = props;
+  const { store, frames, commands, locks, parentOf, structure, typing, root, likeMatches = [], ringState, onDoneText } = props;
   const view = useViewApi();
   const editorCommands = useCommands();
   const drawSel = useView((s) => s.drawSelection);
@@ -542,12 +540,11 @@ export function SelectionBar(props: SelectionBarProps) {
   const t = activeTarget;
   const first = t.layers[0];
   const rect = first?.kind === "rect";
-  const liveMatches = t.source === "live" && t.els.length === 1 ? (likeCount ?? likeMatches.length) : 0;
   const allLike = !!likeAll && t.source === "live" && t.els.length === 1;
   const ids = controlsFor(t.kind, {
     hasParent: t.count === 1 && !!t.parentName,
     rectangle: rect,
-    matches: liveMatches,
+    live: t.source === "live",
     allLike,
     editingText: typing,
   });
@@ -572,32 +569,10 @@ export function SelectionBar(props: SelectionBarProps) {
     const live = t.source === "live";
     const can = live ? !!editorCommands.writeStyle : true;
     switch (id) {
-      case "likeThis":
-        return (
-          <button
-            type="button"
-            className="ed-sbar-btn ed-sbar-like"
-            data-ctl
-            data-testid="editor-selbar-like"
-            title="All like this  ⌘⇧A"
-            onClick={() => {
-              const e = t.els[0];
-              if (!e) return;
-              store.getState().setLikeAll({
-                frameId: e.frameId,
-                src: e.src,
-                ...(e.usage ? { usage: e.usage } : {}),
-                count: liveMatches,
-              });
-            }}
-          >
-            {`Like this · ${liveMatches > 40 ? "40+" : liveMatches}`}
-          </button>
-        );
       case "likeCount":
         return (
           <span className="ed-sbar-count" data-testid="editor-selbar-like-count">
-            {`${likeAll?.count ?? liveMatches} ${t.name}`}
+            {`${likeAll?.count} ${t.name}`}
           </span>
         );
       case "justThisOne":
@@ -1045,7 +1020,7 @@ export function SelectionBar(props: SelectionBarProps) {
         ref={bar}
         className="ed-sbar"
         role="toolbar"
-        aria-label={typing ? "Text" : allLike ? `Selection, ${likeAll?.count ?? liveMatches}` : `${t.name} styling`}
+        aria-label={typing ? "Text" : allLike ? `Selection, ${likeAll?.count}` : `${t.name} styling`}
         aria-orientation="horizontal"
         data-testid="editor-selbar"
         data-kind={t.kind}

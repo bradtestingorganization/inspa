@@ -27,10 +27,14 @@ export interface StyleEditRequest {
    * (`Button`), the change is written for this instance only, at that call site; a static className ignores it.
    */
   usage?: string;
+  /** With `usage`: only that use may change; a rule every use shares is refused (`shared`), never written. */
+  only?: boolean;
   /** `from`: the element's computed value before the change, which the server checks against the rule. */
   changes: Array<{ prop: string; value: string; token?: string; from: string }>;
   /** The text the designer typed: the step's headline, and what marks it "Direct write". */
   direct?: string;
+  /** What the step is called: "Button · Fill · brand → ink". */
+  title?: string;
   /** IN-3: write into `@media <media> { .class { … } }` (the scope chip's size). */
   media?: string;
   /** IN-3: the themes the write is for; `["dark"]` writes the project's dark rule. Left out: the element's own rule. */

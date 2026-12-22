@@ -4,19 +4,20 @@ import {
   asField,
   boxFour,
   boxFrom,
-  boxSides,
-  boxUsed,
-  createFoldMemory,
+  cornerOf,
+  cornerSteps,
   cssOf,
-  defaultOpen,
-  fitSummary,
-  foldSummary,
+  hasShadow,
+  hasStroke,
   normColour,
-  paddingFrom,
+  opacityText,
+  placeCss,
+  placeOf,
+  resolveTokens,
   sharedStyles,
   sideChange,
+  sizeMode,
   tokensOf,
-  uneven,
 } from "./designModel.js";
 import { MIXED, type Token } from "./fieldModel.js";
 
@@ -27,47 +28,67 @@ const TOKENS: Token[] = [
   { name: "--color-danger", value: "#dc2626" },
 ];
 
-// T-INS-02 (master doc › V3-07 Inspector › Sections): 44 px headers that fold; open by default are Applies to, Props
-// and the section holding the last edited field; a folded header sums its values; the open set is kept per kind.
-describe("T-INS-02 folds", () => {
-  it("opens Applies to, Props and the last edited section for a component; the rest fold", () => {
-    expect([...defaultOpen("component")].sort()).toEqual(["applies", "props"]);
-    expect([...defaultOpen("component", "colour")].sort()).toEqual(["applies", "colour", "props"]);
+describe("what the drawn sections read", () => {
+  const RADII: Token[] = [
+    { name: "--radius", value: "0.625rem" },
+    { name: "--radius-sm", value: "calc(var(--radius) - 4px)" },
+    { name: "--radius-lg", value: "var(--radius)" },
+  ];
+
+  it("follows aliases and calc() to a token's real value", () => {
+    expect(resolveTokens(RADII).map((t) => t.value)).toEqual(["0.625rem", "6px", "0.625rem"]);
+    expect(
+      resolveTokens([
+        { name: "--a", value: "var(--b)" },
+        { name: "--b", value: "oklch(1 0 0)" },
+      ])[0]!.value,
+    ).toBe("oklch(1 0 0)");
+    expect(resolveTokens([{ name: "--loop", value: "var(--loop)" }])[0]!.value).toBe("var(--loop)");
   });
 
-  it("an element has no Applies to or Props: its Spacing opens instead", () => {
-    expect([...defaultOpen("element")]).toEqual(["spacing"]);
-    expect([...defaultOpen("element", "type")].sort()).toEqual(["spacing", "type"]);
+  it("names the corners by the project's radii, 4, 8 and 12 where it has none", () => {
+    const steps = cornerSteps(resolveTokens(RADII));
+    expect(steps.medium).toEqual({ raw: "8px" });
+    expect(cornerOf("6px", steps)).toBe("small");
+    expect(cornerOf("8px", steps)).toBe("medium");
+    expect(cornerOf("10px", steps)).toBe("large");
+    expect(cornerOf("999px", steps)).toBe("full");
+    expect(cornerOf("5px", steps)).toBeNull();
   });
 
-  it("a folded header sums its values", () => {
-    expect(foldSummary(["space-2", "space-0"])).toBe("space-2 · space-0");
-    expect(foldSummary(["text-xs", "", "600"])).toBe("text-xs · 600");
-    expect(foldSummary(["a", "b", "c", "d"])).toBe("a · b · c");
-    expect(foldSummary([])).toBe("");
+  it("says how opaque a colour is", () => {
+    expect(["#fff", "#11223380", "rgba(0, 0, 0, 0)", "rgb(1, 2, 3)", "oklch(1 0 0 / 10%)", "oklch(1 0 0 / 0.5)", "transparent"].map(opacityText)).toEqual([
+      "100%",
+      "50%",
+      "0%",
+      "100%",
+      "10%",
+      "50%",
+      "0%",
+    ]);
+    expect(opacityText("url(a.png)")).toBeNull();
   });
 
-  it("keeps the open set per kind", () => {
-    const mem = new Map<string, string>();
-    const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
-    const folds = createFoldMemory(storage);
-    expect(folds.get("component")).toBeNull();
-    folds.set("component", new Set(["applies", "type"]));
-    expect([...(folds.get("component") ?? [])].sort()).toEqual(["applies", "type"]);
-    expect(folds.get("element")).toBeNull();
-    // A new memory over the same storage (a reload) reads it back.
-    expect([...(createFoldMemory(storage).get("component") ?? [])].sort()).toEqual(["applies", "type"]);
-    // Storage that throws (a private window) only forgets.
-    const broken = createFoldMemory({
-      getItem: () => {
-        throw new Error("denied");
-      },
-      setItem: () => {
-        throw new Error("denied");
-      },
-    });
-    expect(() => broken.set("component", new Set(["type"]))).not.toThrow();
-    expect(broken.get("component")).toBeNull();
+  it("knows a shadow and a stroke you can see", () => {
+    expect(hasShadow("none")).toBe(false);
+    expect(hasShadow("rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px")).toBe(false);
+    expect(hasShadow("rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.1) 0px 1px 2px 0px")).toBe(true);
+    expect(hasStroke({ "border-top-width": "1px", "border-top-style": "solid" })).toBe(true);
+    expect(hasStroke({ "border-top-width": "0px", "border-top-style": "solid" })).toBe(false);
+  });
+
+  it("tells hug, fill and fixed apart", () => {
+    expect(sizeMode({ "authored-width": "240px" }, "width")).toBe("fixed");
+    expect(sizeMode({ "authored-width": "100%" }, "width")).toBe("fill");
+    expect(sizeMode({ "authored-width": "", display: "block", "outer-width": "800px", "parent-width": "800px" }, "width")).toBe("fill");
+    expect(sizeMode({ "authored-width": "", display: "flex", "outer-width": "104px", "parent-width": "800px" }, "width")).toBe("hug");
+  });
+
+  it("places what is in a box, whichever way it runs", () => {
+    expect(placeOf({ "flex-direction": "row", "justify-content": "center", "align-items": "flex-end" })).toEqual({ x: 1, y: 2 });
+    expect(placeOf({ "flex-direction": "column", "justify-content": "center", "align-items": "flex-end" })).toEqual({ x: 2, y: 1 });
+    expect(placeOf({ "flex-direction": "row", "justify-content": "space-between", "align-items": "center" })).toBeNull();
+    expect(placeCss("column", 2, 1)).toEqual({ justify: "center", align: "flex-end" });
   });
 });
 
@@ -79,13 +100,9 @@ describe("IN-7 four sides and margin", () => {
     expect(boxFour(longhands, "margin")).toEqual({ top: "0px", right: "4px", bottom: "12px", left: "4px" });
     expect(boxFour({}, "margin")).toEqual({ top: "0px", right: "0px", bottom: "0px", left: "0px" });
   });
-  it("checks the shortest from, and knows when X and Y can't say the box", () => {
+  it("checks the shortest from", () => {
     expect(boxFrom(longhands, "margin")).toBe("0px 4px 12px 4px");
     expect(boxFrom({ "margin-top": "4px", "margin-right": "0px", "margin-bottom": "4px", "margin-left": "0px" }, "margin")).toBe("4px 0px");
-    expect(uneven(longhands, "margin")).toBe(true);
-    expect(uneven({ "padding-top": "4px", "padding-right": "12px", "padding-bottom": "4px", "padding-left": "12px" }, "padding")).toBe(false);
-    expect(boxUsed(longhands, "margin")).toBe(true);
-    expect(boxUsed({ "margin-top": "0px", "margin-right": "0px", "margin-bottom": "0px", "margin-left": "0px" }, "margin")).toBe(false);
   });
   it("writes one side as the shorthand, keeping the other sides' tokens, and previews the declared values", () => {
     const s = { "padding-top": "4px", "padding-right": "12px", "padding-bottom": "4px", "padding-left": "12px" };
@@ -117,31 +134,11 @@ describe("design data", () => {
     expect(normColour("#fff")).toBe("rgb(255, 255, 255)");
   });
 
-  it("reads padding from the shorthand or the longhands", () => {
-    expect(boxSides({ padding: "4px 12px" })).toEqual({ y: "4px", x: "12px" });
-    expect(boxSides({ "padding-top": "4px", "padding-right": "12px" })).toEqual({ y: "4px", x: "12px" });
-    expect(paddingFrom({ "padding-top": "4px", "padding-right": "12px", "padding-bottom": "4px", "padding-left": "12px" })).toBe("4px 12px");
-    expect(paddingFrom({ "padding-top": "4px", "padding-right": "4px", "padding-bottom": "4px", "padding-left": "4px" })).toBe("4px");
-  });
-
   it("writes a token as var(), and shares values across a selection", () => {
     expect(cssOf({ token: TOKENS[1]! })).toBe("var(--space-3)");
     expect(cssOf({ raw: "13px" })).toBe("13px");
     const read = (s: Record<string, string>) => asField(s.gap, tokensOf("space", TOKENS), "space");
     expect(sharedStyles([{ gap: "4px" }, { gap: "4px" }], read)).toEqual({ token: TOKENS[0] });
     expect(sharedStyles([{ gap: "4px" }, { gap: "12px" }], read)).toBe(MIXED);
-  });
-});
-
-describe("fitSummary (AU-6, #1255): a folded summary that doesn't fit drops whole tokens and ends on +n", () => {
-  const t = ["danger-soft", "danger", "text-xs"];
-  it("keeps every token when they fit", () => expect(fitSummary(t, 3)).toBe("danger-soft · danger · text-xs"));
-  it("drops whole tokens from the end and says how many", () => {
-    expect(fitSummary(t, 2)).toBe("danger-soft · danger · +1");
-    expect(fitSummary(t, 1)).toBe("danger-soft · +2");
-    expect(fitSummary(t, 0)).toBe("+3");
-  });
-  it("never cuts a token", () => {
-    for (let k = 0; k <= t.length; k++) for (const part of fitSummary(t, k).split(" · ")) expect([...t, "+1", "+2", "+3"]).toContain(part);
   });
 });

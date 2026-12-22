@@ -34,6 +34,8 @@ export interface DesignerNote {
   detached?: boolean;
   /** Resolved in Review (Ink v8): kept, greyed, and left out of the handoff's notes. */
   resolved?: boolean;
+  /** Handed to the chat ("Send comments to chat"). */
+  sent?: boolean;
   /** Who pinned it (E13 PP-5): a person's name; none on a note made before authors. */
   author?: string;
   /** The people the text @mentions (PP-6), by name. */
@@ -161,7 +163,7 @@ export async function replyNote(
 export async function updateNote(
   s: Pick<Session, "root" | "id">,
   id: string,
-  patch: { text?: string; src?: string; component?: string; resolved?: boolean; resolvedBy?: string },
+  patch: { text?: string; src?: string; component?: string; resolved?: boolean; resolvedBy?: string; sent?: boolean },
 ): Promise<DesignerNote> {
   const notes = await listNotes(s);
   const note = notes.find((x) => x.id === id);
@@ -172,6 +174,7 @@ export async function updateNote(
     delete note.detached;
   }
   if (patch.component !== undefined) note.component = patch.component.trim().slice(0, 120) || undefined;
+  if (patch.sent === true) note.sent = true;
   if (patch.resolved !== undefined) {
     if (typeof patch.resolved !== "boolean") throw new NoteError("resolved must be true or false.");
     if (patch.resolved) {

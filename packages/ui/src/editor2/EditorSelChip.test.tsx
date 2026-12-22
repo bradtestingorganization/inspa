@@ -83,16 +83,16 @@ describe("selection chip (OV-3)", () => {
     await answerBoxes(win);
     press(310, 48);
     await nextFrame();
-    expect(labels()).toEqual([["k-label", "◇ StatusPill"]]);
+    expect(labels()).toEqual([["k-label", "StatusPill"]]);
 
     press(310, 148, { shiftKey: true });
     await nextFrame();
     expect(labels()).toEqual([
-      ["k-label k-label-out", "◇ StatusPill"],
-      ["k-label", "2 layers"],
+      ["k-label k-label-out", "StatusPill"],
+      ["k-label", "2 elements"],
     ]);
     fireEvent.animationEnd(screen.getByTestId("editor-selbar-tag-out"));
-    expect(labels()).toEqual([["k-label", "2 layers"]]);
+    expect(labels()).toEqual([["k-label", "2 elements"]]);
   });
 
   it("swaps the words at once under reduced motion", async () => {
@@ -101,7 +101,7 @@ describe("selection chip (OV-3)", () => {
     press(310, 48);
     press(20, 15);
     await nextFrame();
-    expect(labels()).toEqual([["k-label", "◇ InvoiceTable"]]);
+    expect(labels()).toEqual([["k-label", "InvoiceTable"]]);
   });
 
   it("drops the old words after a short fallback when animationend never comes", async () => {
@@ -111,7 +111,7 @@ describe("selection chip (OV-3)", () => {
     press(20, 15);
     expect(labels()).toHaveLength(2);
     await act(() => new Promise((r) => setTimeout(r, 260)));
-    expect(labels()).toEqual([["k-label", "◇ InvoiceTable"]]);
+    expect(labels()).toEqual([["k-label", "InvoiceTable"]]);
   });
 
   it("a click on the chip opens nothing (the Layers panel is gone; the chip is a plain label)", async () => {
@@ -122,7 +122,7 @@ describe("selection chip (OV-3)", () => {
     expect(chip().tagName).toBe("DIV");
     expect(screen.queryByTestId("editor-panel")?.dataset.panel).toBe("chat");
     // The element stays selected.
-    expect(labels()).toEqual([["k-label", "◇ StatusPill"]]);
+    expect(labels()).toEqual([["k-label", "StatusPill"]]);
   });
 
   it("in Simple the chip is a plain label", async () => {

@@ -106,7 +106,7 @@ export function DrawContext({ ids }: { ids: readonly string[] }) {
   if (!layer) return null;
   return (
     <>
-      <div className="v-ih" data-testid="editor-inspector-header">
+      <div className="ed-id" data-testid="editor-inspector-header">
         <div className="t">
           <span className="n" data-testid="editor-inspector-name">
             {layer.name}
@@ -132,13 +132,6 @@ function DrawSection({ layer }: { layer: Layer }) {
   const anchors = useRef(new Map<string, HTMLElement>());
   const [picking, setPicking] = useState<string | null>(null);
   const pick = usePresence(picking);
-  // Under 760 px tall the inspector's sections fold to their headers (useShortFold): Draw is what a drawn layer is
-  // about, so it starts open, as the one open section.
-  const sec = useRef<HTMLDivElement>(null);
-  const hasRows = rows.length > 0;
-  useEffect(() => {
-    if (hasRows) sec.current?.setAttribute("data-open", "");
-  }, [layer.id, hasRows]);
   if (!rows.length) return null;
 
   // The tokens a field offers: the project's tokens of its kind (the drafts model's families), as the inspector has them.
@@ -154,7 +147,7 @@ function DrawSection({ layer }: { layer: Layer }) {
   const open = pick.shown ? rows.find((r) => r.field === pick.shown) : undefined;
 
   return (
-    <div className="v-sec" data-testid="editor-inspector-draw" ref={sec}>
+    <div className="v-sec" data-testid="editor-inspector-draw">
       <span className="v-sh">Draw</span>
       {rows.map((row) => {
         const list = listFor(row);

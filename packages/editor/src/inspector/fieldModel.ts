@@ -45,6 +45,9 @@ export function fieldText(v: FieldValue): string {
 /** A token's name as people read it (V3-07 › Value resolution): the design system's name, without the dashes. */
 export const tokenLabel = (name: string) => name.replace(/^--/, "");
 
+/** A colour token's name without its family: `--color-ink` is ink. */
+export const shortName = (name: string) => tokenLabel(name).replace(/^colou?r-/, "");
+
 /**
  * What the field shows (T-INS-01): the token's name without dashes (`space-2`), an unknown variable's name, the raw
  * value, or "Mixed". Never a `--` name and never `var(`.
@@ -54,6 +57,16 @@ export function displayValue(v: FieldValue): string {
   if ("token" in v) return tokenLabel(v.token.name);
   if ("variable" in v) return v.variable;
   return v.raw;
+}
+
+/** A value as the panel says it: a token without its family, a size without its px, a colour as hex, words for nothing set. */
+export function valueText(v: FieldValue): string {
+  if (!isMixed(v) && "token" in v) return shortName(v.token.name);
+  if (isMixed(v) || !("raw" in v)) return displayValue(v);
+  const raw = v.raw.trim();
+  if (/^(none|transparent|rgba\(0, 0, 0, 0\))$/.test(raw)) return "None";
+  if (raw === "normal") return "Auto";
+  return hexOf(raw) ?? raw.replace(/^(-?\d*\.?\d+)px$/, "$1");
 }
 
 /** A px size as the field's right-hand value: "8", "13.5". */
@@ -158,7 +171,7 @@ export function scrubValue(startPx: number, dx: number, shift = false): FieldVal
 export function completeToken(typed: string, tokens: readonly Token[]): Token | null {
   const q = typed.trim().toLowerCase();
   if (!q) return null;
-  const names = (t: Token) => [t.name.toLowerCase(), tokenLabel(t.name).toLowerCase()];
+  const names = (t: Token) => [t.name.toLowerCase(), tokenLabel(t.name).toLowerCase(), shortName(t.name).toLowerCase()];
   return tokens.find((t) => names(t).some((n) => n.startsWith(q))) ?? tokens.find((t) => names(t).some((n) => n.includes(q))) ?? null;
 }
 
@@ -166,7 +179,7 @@ export function completeToken(typed: string, tokens: readonly Token[]): Token | 
 export function parseTyped(text: string, tokens: readonly Token[]): FieldValue | null {
   const t = text.trim();
   if (!t) return null;
-  const token = tokens.find((k) => k.name.toLowerCase() === t.toLowerCase() || tokenLabel(k.name).toLowerCase() === t.toLowerCase());
+  const token = tokens.find((k) => [k.name, tokenLabel(k.name), shortName(k.name)].some((n) => n.toLowerCase() === t.toLowerCase()));
   if (token) return { token };
   if (/^-?\d*\.?\d+$/.test(t)) return { raw: `${t}px` };
   return { raw: t };

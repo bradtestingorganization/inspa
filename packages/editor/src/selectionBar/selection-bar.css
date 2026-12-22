@@ -30,18 +30,13 @@
 .ed-sbar-tag[data-suppressed] { opacity: 0; pointer-events: none; }
 .ed-sbar-slot { display: inline-flex; align-items: center; }
 /* Hairlines between the groups and Ask / Just this one / Done. */
-.ed-sbar-slot[data-control="ask"],
+.ed-sbar-slot[data-control="ask"]:not(:first-child),
 .ed-sbar-slot[data-control="justThisOne"],
 .ed-sbar-slot[data-control="done"],
 .ed-sbar-slot[data-control="parent"]:has(~ .ed-sbar-slot) {
   margin-left: 4px;
   padding-left: 4px;
   box-shadow: -1px 0 0 color-mix(in srgb, var(--on-ink) 22%, transparent);
-}
-.ed-sbar-slot[data-control="likeThis"] {
-  margin-right: 4px;
-  padding-right: 4px;
-  box-shadow: 1px 0 0 color-mix(in srgb, var(--on-ink) 22%, transparent);
 }
 .ed-sbar-kbd {
   display: inline-flex;

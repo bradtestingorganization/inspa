@@ -45,6 +45,7 @@ import { watchOsThemeCrossfade } from "./settings/theme.js";
 import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
 import { Sheets } from "./sheets/Sheets.js";
 import type { SnapshotSource } from "./snapshots.js";
+import { YourEdits } from "./inspector/YourEdits.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { exposeCameraTrace } from "./cameraRequest.js";
@@ -141,6 +142,7 @@ export function Editor({
                 <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
                 <PeopleIsland />
                 <Rail {...(runs ? { runs } : {})} {...(snapshots ? { snapshots } : {})} />
+                <YourEdits />
                 <ToolBar />
                 <FrameDeleteKey />
                 <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />

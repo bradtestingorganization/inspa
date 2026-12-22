@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Frame } from "../doc.js";
 import type { ElementRef } from "../overlay/selection.js";
-import { frameOf, inspected, multiSummary, multiTitle, plainName, sourceLabel } from "./context.js";
+import { frameOf, inspected, multiSummary, multiTitle, pageFile, plainName, sourceLabel } from "./context.js";
 
 const FRAME: Frame = { id: "inv", name: "Invoices", route: "/invoices", x: 0, y: 0, w: 1280, h: 800, src: "http://localhost:5173/invoices" };
 const OTHER: Frame = { ...FRAME, id: "cus", name: "Customers", route: "/customers" };
@@ -71,5 +71,14 @@ describe("header words (IN-2, IN-15)", () => {
     expect(sourceLabel("src/components/StatusPill.tsx:7:3")).toBe("src/components/StatusPill.tsx:7");
     expect(sourceLabel("src/App.tsx:12")).toBe("src/App.tsx:12");
     expect(sourceLabel("weird")).toBe("weird");
+  });
+
+  it("a page's file is the one only it draws from, named like its route", () => {
+    const srcs = {
+      inv: ["src/App.tsx:3:1", "src/InvoicesPage.tsx:9:3", "src/InvoiceTable.tsx:4:2"],
+      cus: ["src/App.tsx:3:1", "src/CustomersPage.tsx:7:3"],
+    };
+    expect(pageFile({ id: "inv", name: "Invoices", route: "/invoices" }, srcs)).toBe("src/InvoicesPage.tsx");
+    expect(pageFile({ id: "none", name: "Gone", route: "/gone" }, srcs)).toBeNull();
   });
 });

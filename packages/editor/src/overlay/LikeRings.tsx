@@ -12,7 +12,6 @@ import "./likeRings.css";
 import { useContext, useEffect, useRef } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { InspectorContext, type InspectorState } from "../inspector/store.js";
 import { useDoc, useViewApi } from "../stores.js";
 import type { BoxTree } from "./hit.js";
 import { elementKey, OverlayContext, type ElementRef, type OverlayState } from "./selection.js";
@@ -26,7 +25,6 @@ const WAIT_MS = 4000;
 /** Reverse exit bloom duration before clearing DOM nodes. */
 const EXIT_MS = 120;
 
-const NO_INSPECTOR = createStore<Pick<InspectorState, "like">>(() => ({ like: null }));
 const NO_OVERLAY = createStore<Pick<OverlayState, "likeAll" | "selection">>(() => ({ likeAll: null, selection: [] }));
 
 export interface MarqueePreview {
@@ -35,12 +33,9 @@ export interface MarqueePreview {
 }
 
 export function LikeRings({ treeOf, marquee }: { treeOf: (frameId: string) => BoxTree | undefined; marquee?: MarqueePreview | null }) {
-  const inspector = useContext(InspectorContext);
-  const inspLike = useStore((inspector ?? NO_INSPECTOR) as typeof NO_INSPECTOR, (s) => s.like);
   const overlay = useContext(OverlayContext);
-  const ovLike = useStore((overlay ?? NO_OVERLAY) as typeof NO_OVERLAY, (s) => s.likeAll);
+  const like = useStore((overlay ?? NO_OVERLAY) as typeof NO_OVERLAY, (s) => s.likeAll);
   const selLen = useStore((overlay ?? NO_OVERLAY) as typeof NO_OVERLAY, (s) => s.selection.length);
-  const like = ovLike ?? inspLike;
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
   const framesRef = useRef(frames);

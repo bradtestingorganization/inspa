@@ -9,8 +9,9 @@
 .ed-f input.tk { font-family: var(--mono); font-size: 11px; }
 .ed-f:not([data-typing]) input.tk { color: transparent; caret-color: transparent; }
 .ed-f:not([data-typing]) input.tk::selection { background: transparent; }
+.ed-f > .l:empty { display: none; }
 .ed-val { position: relative; display: flex; flex: 1 1 auto; align-items: center; min-width: 0; height: 100%; }
-.ed-val > input { flex: 1 1 auto; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; }
+.ed-val > input { flex: 1 1 auto; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; font: inherit; }
 .ed-tok {
   position: absolute;
   top: 50%;
@@ -48,14 +49,8 @@
 .ed-design-field { position: relative; min-width: 0; }
 .ed-design-field:has(> .ed-design-sw) .v-f { padding-left: 28px; }
 .ed-design-sw { position: absolute; left: 8px; top: 7px; z-index: 1; pointer-events: none; }
-/* IN-9: an off-token value's nearest token and Match, under the field. */
-.ed-f-match { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; margin: 4px 0 0; padding: 4px 6px; border-radius: 6px; background: var(--warn-soft, var(--fill)); color: var(--warn-text); font-size: var(--fs-label); animation: k-fade var(--dur-fade) linear; }
-.ed-f-match .ed-res { color: var(--muted); font-family: var(--mono); }
-.ed-f-match-n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ed-f-match .tk { font-family: var(--mono); }
 .ed-f-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ed-f-match .v-tb { margin-left: auto; color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
-  .ed-f-match, .ed-f > .u.ed-res { animation: none; }
+  .ed-f > .u.ed-res { animation: none; }
 }
 .ed-g1 { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

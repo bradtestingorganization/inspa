@@ -82,7 +82,7 @@
  *
  *   GET  /api/session/notes                                   → { notes: DesignerNote[] }
  *   POST /api/session/notes        { src, text, component?, route?, author?, mentions? } → { ok, note, notes }
- *   POST /api/session/notes/update { id, text?, src?, resolved? } → { ok, note, notes }
+ *   POST /api/session/notes/update { id, text?, src?, resolved?, sent? } → { ok, note, notes }
  *   POST /api/session/notes/reply  { id, text, author?, mentions? } → { ok, note, notes }  (E13 PP-6: a thread under the pin)
  *   POST /api/session/notes/delete { id }                     → { ok, notes }
  *   POST /api/session/notes/sync   { present: src[], route? } → { ok, notes }  (detached state)
@@ -1053,6 +1053,7 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
             ...(body.text !== undefined ? { text: body.text as string } : {}),
             ...(body.src !== undefined ? { src: body.src as string } : {}),
             ...(body.resolved !== undefined ? { resolved: body.resolved as boolean } : {}),
+            ...(body.sent === true ? { sent: true } : {}),
           });
           return { status: 200, body: { ok: true, note, notes: await core.listNotes(s) } };
         };

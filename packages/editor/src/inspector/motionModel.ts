@@ -171,13 +171,6 @@ export function parseMs(text: string): number | null {
   return Number.isFinite(n) && n <= 60_000 ? Math.round(n) : null;
 }
 
-/** The section's folded summary: "200 ms · Ease out", "No motion". */
-export function motionSummary(info: MotionInfo | null): string {
-  const t = info?.transition[0];
-  if (!t) return info && Object.keys(info.states).length ? "States" : "No motion";
-  return `${t.durationMs} ms · ${easingLabel(t.easing)}`;
-}
-
 /**
  * Reduced motion (PM-Specs-MO, POL-Motion "Reduced motion keeps the meaning and drops the movement"): what a visitor who
  * asks for less motion sees. Transform and scale changes are movement; colour and opacity keep the meaning.
