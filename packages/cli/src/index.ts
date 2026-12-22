@@ -653,6 +653,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         history,
         chats,
         shots,
+        devUrl,
         events,
         // #444: the check pass runs after every run; INSPA_CHECK_PASS=0 turns it off.
         ...(process.env.INSPA_CHECK_PASS !== "0" ? { checkPass: true as const } : {}),

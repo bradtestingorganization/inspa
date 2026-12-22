@@ -162,7 +162,7 @@ export * from "./variants-combine.js";
 export * from "./variants-keep.js";
 export * from "./variants-metrics.js";
 export * from "./variants.js";
-export * from "./worktree.js";
 export * from "./webpack-runtime-ast.js";
 export * from "./workspace.js";
+export * from "./worktree.js";
 export * from "./write-marks.js";

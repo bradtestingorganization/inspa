@@ -12,6 +12,7 @@ import path from "node:path";
 import ts from "typescript";
 import { componentCatalog } from "../components.js";
 import { loadConfig, resolveInsideRoot, walkProjectFiles } from "../context.js";
+import { FileCache } from "../file-cache.js";
 import { assertInDesignerScope } from "../designer-scope.js";
 import { importsOf, outsideNames, readLibrarySettings } from "../library.js";
 import { commitSource, resolveProjectFile } from "../source-resolve.js";
@@ -192,35 +193,53 @@ function shapeOf(
   };
 }
 
+type Piece = { sig: string; size: number; site: Site };
+
+/** One file's pieces that could be a component. */
+function piecesIn(abs: string, file: string): Piece[] {
+  let code: string;
+  try {
+    code = readFileSync(abs, "utf8");
+  } catch {
+    return [];
+  }
+  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const known = importsOf(sf);
+  const out: Piece[] = [];
+  const visit = (n: ts.Node): void => {
+    if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n)) {
+      const s = shapeOf(n, file, sf, known);
+      // One plain element is only worth a component when it is a control or a tag with a look of its own.
+      if (s && s.classes && !/class=sr-only>/.test(s.sig) && (s.size > 1 || SMALL.has(s.site.tags[0]!))) out.push(s);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/** Per project, so a file is read again only when it changed. */
+const caches = new Map<string, FileCache<Piece[]>>();
+
 /** Every piece of JSX in the project's pages (its component folders left out), grouped by shape. */
 function shapes(root: string): Map<string, Shape> {
+  const top = path.resolve(root);
+  const cache = caches.get(top) ?? new FileCache<Piece[]>();
+  caches.set(top, cache);
+  const seen = new Set<string>();
   const dirs = loadConfig(root).components ?? ["src/components"];
   const out = new Map<string, Shape>();
-  for (const abs of walkProjectFiles(path.resolve(root))) {
-    const file = path.relative(path.resolve(root), abs).split(path.sep).join("/");
+  for (const abs of walkProjectFiles(top)) {
+    const file = path.relative(top, abs).split(path.sep).join("/");
     if (!SOURCE.test(file) || SKIP.test(file) || dirs.some((d) => file.startsWith(`${d.replace(/\/+$/, "")}/`))) continue;
-    let code: string;
-    try {
-      code = readFileSync(abs, "utf8");
-    } catch {
-      continue;
+    seen.add(abs);
+    for (const { sig, size, site } of cache.get(abs, () => piecesIn(abs, file)) ?? []) {
+      const g = out.get(sig) ?? { sig, size, sites: [] };
+      g.sites.push(site);
+      out.set(sig, g);
     }
-    const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
-    const known = importsOf(sf);
-    const visit = (n: ts.Node): void => {
-      if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n)) {
-        const s = shapeOf(n, file, sf, known);
-        // One plain element is only worth a component when it is a control or a tag with a look of its own.
-        if (s && s.classes && !/class=sr-only>/.test(s.sig) && (s.size > 1 || SMALL.has(s.site.tags[0]!))) {
-          const g = out.get(s.sig) ?? { sig: s.sig, size: s.size, sites: [] };
-          g.sites.push(s.site);
-          out.set(s.sig, g);
-        }
-      }
-      ts.forEachChild(n, visit);
-    };
-    visit(sf);
   }
+  cache.prune(seen);
   return out;
 }
 

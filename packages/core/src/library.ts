@@ -11,8 +11,8 @@ import path from "node:path";
 import ts from "typescript";
 import { writeFileAtomicSync } from "@inspa/agents";
 import { type CallSite, type CatalogComponent, type ComponentProp, componentScan } from "./components.js";
-import { type InspaConfig, loadConfig } from "./context.js";
-import { resolveDraftImport } from "./draft-imports.js";
+import { type InspaConfig, loadConfig, resolveInsideRoot } from "./context.js";
+import { draftImportResolver } from "./draft-imports.js";
 import { scriptKind } from "./edit/move.js";
 import { findJsxElement } from "./edit/text.js";
 
@@ -97,7 +97,14 @@ export interface DesignLibrary {
 
 /** Install steps checked against each library's own documentation, December 2026. */
 export const DESIGN_LIBRARIES: readonly DesignLibrary[] = [
-  { id: "shadcn", name: "shadcn/ui", packages: [], marker: "", docs: "https://ui.shadcn.com/docs/cli", needs: { tailwind: 3 } },
+  {
+    id: "shadcn",
+    name: "shadcn/ui",
+    packages: [],
+    marker: "",
+    docs: "https://ui.shadcn.com/docs/installation/manual",
+    needs: { tailwind: 4 },
+  },
   {
     id: "mui",
     name: "Material UI",
@@ -230,6 +237,8 @@ export interface PartExample {
   imports: ExampleImport[];
   /** Where it is used: `file:line:column`. */
   src: string;
+  /** What it says, when all that is inside it is words. */
+  words?: string;
 }
 
 export interface LibraryPart {
@@ -335,8 +344,8 @@ export function importsOf(sf: ts.SourceFile): Map<string, { spec: string; import
 }
 
 /** A source file for what an import points at (`./Button.js` is `Button.tsx`), root-relative. */
-export function importedFile(root: string, spec: string, fromFile: string): string | undefined {
-  const target = resolveDraftImport(root, spec, path.dirname(path.join(root, fromFile)));
+function importedFile(root: string, resolve: ReturnType<typeof draftImportResolver>, spec: string, fromFile: string): string | undefined {
+  const target = resolve(spec, path.dirname(path.join(root, fromFile)));
   if (!target) return undefined;
   const base = target.replace(/\.[cm]?jsx?$/, "");
   for (const p of [
@@ -373,15 +382,40 @@ export function outsideNames(node: ts.Node, sf: ts.SourceFile, skip: (a: ts.JsxA
 /** Handlers do nothing in a preview, and `key` and `ref` belong to the page. */
 const dropped = (a: ts.JsxAttribute, sf: ts.SourceFile) => /^(on[A-Z].*|key|ref)$/.test(a.name.getText(sf));
 
+/** The JSX of an example as `h(…)` calls. */
+function compile(jsx: string): string {
+  const out = ts.transpileModule(`(${jsx})`, {
+    fileName: "example.tsx",
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "Fragment" },
+  });
+  return out.outputText.trim().replace(/;$/, "");
+}
+
+/** The piece at `file:line:column` as an example, or null when it can't stand on its own. */
+export function exampleAt(root: string, src: string): PartExample | null {
+  const m = /^(.+):(\d+):(\d+)$/.exec(src);
+  if (!m) return null;
+  let code: string;
+  try {
+    code = readFileSync(resolveInsideRoot(root, m[1]!), "utf8");
+  } catch {
+    return null;
+  }
+  const sf = ts.createSourceFile(m[1]!, code, ts.ScriptTarget.Latest, true, scriptKind(m[1]!));
+  const e = standalone(m[1]!, sf, { line: Number(m[2]), column: Number(m[3]), src }, root, draftImportResolver(root));
+  return e && { code: compile(e.code), imports: e.imports, src };
+}
+
 /**
- * The element at a use, when it needs nothing from the page round it: every name in it is imported, declared inside it
+ * The element at a use, as JSX, when it needs nothing from the page round it: every name in it is imported, declared inside it
  * or a browser global.
  */
-export function standaloneExample(
-  root: string,
+function standalone(
   file: string,
   sf: ts.SourceFile,
   site: Pick<CallSite, "line" | "column" | "src">,
+  root: string,
+  resolve: ReturnType<typeof draftImportResolver>,
 ): (PartExample & { size: number; text: boolean }) | null {
   const el = findJsxElement(sf, site.line, site.column);
   const names = el && outsideNames(el, sf, (a) => dropped(a, sf));
@@ -405,17 +439,15 @@ export function standaloneExample(
   for (const name of names) {
     const i = known.get(name);
     if (!i || i.typeOnly) return null;
-    const at = importedFile(root, i.spec, file);
+    const at = importedFile(root, resolve, i.spec, file);
     imports.push({ local: name, imported: i.imported, spec: i.spec, ...(at ? { file: at } : {}) });
   }
   const start = el.getStart(sf);
   let code = sf.text.slice(start, el.end);
   for (const a of [...drop].reverse()) code = code.slice(0, a.getStart(sf) - start) + code.slice(a.end - start);
-  const out = ts.transpileModule(`(${code})`, {
-    fileName: "example.tsx",
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "Fragment" },
-  }).outputText;
-  return { code: out.trim().replace(/;$/, ""), imports, src: site.src, size, text };
+  const inside = ts.isJsxElement(el) ? el.children : [];
+  const words = inside.length && inside.every((c) => ts.isJsxText(c)) ? inside.map((c) => c.getText(sf)).join("").replace(/\s+/g, " ").trim() : "";
+  return { code, imports, src: site.src, size, text, ...(words ? { words } : {}) };
 }
 
 const pascal = (s: string) => s.replace(/(^|[-_.])(\w)/g, (_, __, c: string) => c.toUpperCase());
@@ -458,6 +490,7 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
     }
     return sf;
   };
+  const resolve = draftImportResolver(root);
   const parts: LibraryPart[] = [];
   for (const [file, all] of byFile) {
     const text = source(file).text;
@@ -473,7 +506,7 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
     const sites = (callSites.get(main.name) ?? []).filter((s) => s.file !== file);
     let example: (PartExample & { size: number; text: boolean }) | null = null;
     for (const s of sites.slice(0, 40)) {
-      const e = standaloneExample(root, s.file, source(s.file), s);
+      const e = standalone(s.file, source(s.file), s, root, resolve);
       // A small one that says something reads best at a glance.
       if (e && (!example || Number(e.text) > Number(example.text) || (e.text === example.text && e.size < example.size))) example = e;
     }
@@ -501,7 +534,7 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
       kinds,
       exportName: new RegExp(`export\\s+default\\s+(?:(?:async\\s+)?function\\s+|class\\s+)?${main.name}\\b`).test(text) ? "default" : main.name,
       takesChildren,
-      example: example ? { code: example.code, imports: example.imports, src: example.src } : null,
+      example: example ? { code: compile(example.code), imports: example.imports, src: example.src, ...(example.words ? { words: example.words } : {}) } : null,
       props0: neededProps(main.props),
       ...(notes[id] ? { note: notes[id] } : {}),
     });
