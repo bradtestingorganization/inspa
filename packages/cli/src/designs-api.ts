@@ -29,7 +29,7 @@ import { type CommandReply, type CommandRoute, commandReadReply, commandRoute } 
 import { TOKEN_HEADER } from "./guard.js";
 import { sendJson } from "./http.js";
 import type { InspaServer } from "./server.js";
-import type { SessionState } from "./session-state.js";
+import { isDraftWork, stepFiles, type SessionState } from "./session-state.js";
 
 /** The most designs that run at once: the open one and the two in Compare. */
 const MAX_RUNNING = 3;
@@ -191,14 +191,15 @@ export function createDesignsApi(o: {
 
   async function publicDesign(s: Session) {
     const { slug, branch, baseRef, pages } = s.design!;
-    const [{ status, pr }, prototypes] = await Promise.all([core.sessionStatus(s, prReader), core.newPrototypes(s)]);
+    const [{ status, pr }, prototypes, files] = await Promise.all([core.sessionStatus(s, prReader), core.newPrototypes(s), stepFiles(s)]);
     const url = running.get(slug)?.appUrl;
     return {
       slug,
       name: s.name,
       branch,
       baseRef,
-      changes: s.cur,
+      // A prototype is no change to the app until it is added.
+      changes: files.slice(1, s.cur + 1).filter((f) => !isDraftWork(undefined, f)).length,
       changedPages: core.sessionScreens(s),
       ...(pages ? { pages } : {}),
       prototypes: prototypes.length,
@@ -370,6 +371,11 @@ export function createDesignsApi(o: {
       if (open !== ORIGINAL_APP) {
         if (ONE_SESSION.test(path)) refuse(res, new Refusal(409, "design", "A design is one session: use the designs commands."));
         else answerFrom(running.get(open)!, req, res);
+        return true;
+      }
+      // A chat belongs to a design: the first change makes both.
+      if (!reads && path === "/api/chats") {
+        refuse(res, new Refusal(409, "no-design", "The first change starts a design, and its first chat with it."));
         return true;
       }
       if (reads || KEEPS_FILES.test(path)) return false;

@@ -95,13 +95,19 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
   // A chat that made a prototype keeps changing it.
   const proto = usePrototypes((s) => prototypeOfChat(s.list, data.openId));
   const about = proto?.doc.title;
-  useEffect(() => composer.getState().setWhere(about ? "prototype" : "app"), [composer, data.openId, about]);
   useRunsKeys(runs, you);
   useEffect(() => {
     if (said.text) announce(said.text, /\bneeds you\b/i.test(said.text));
   }, [said.n, said.text]);
 
   const items = chatItems(data.messages, live, data.openId);
+  // The message box starts where this chat is working; a chat still being made keeps what you picked.
+  const lastSaved = items.flatMap((i) => i.message ?? []).pop();
+  const trying = !!about || lastSaved?.kind === "prototype";
+  const wait = !!data.openId && !lastSaved;
+  useEffect(() => {
+    if (!wait) composer.getState().setWhere(trying ? "prototype" : "app");
+  }, [composer, data.openId, trying, wait]);
   // Another chat opened from elsewhere (a frame's "Claude editing this page"): show it.
   useEffect(() => setListing(false), [data.openId]);
   // A message sent or an answer to give is never below the fold.

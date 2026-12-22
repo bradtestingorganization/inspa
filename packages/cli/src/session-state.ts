@@ -210,7 +210,7 @@ export async function historyOptions(s: Session): Promise<core.HistoryOptions> {
 }
 
 /** A step made in a draft (`inspa/drafts/<name>/…`, Decisions › Files, not modes): no file names in its entry. */
-function isDraftWork(src: string | undefined, files?: readonly string[]): boolean {
+export function isDraftWork(src: string | undefined, files?: readonly string[]): boolean {
   const inDrafts = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "").startsWith(`${core.DRAFTS_PATH}/`);
   if (src) return inDrafts(src);
   return !!files?.length && files.every(inDrafts);
@@ -405,7 +405,7 @@ export function publicSession(s: Session, files?: Array<string[] | undefined>) {
 
 /** Per-step changed files, cached by commit pair (checkpoints are immutable commits). */
 const filesCache = new Map<string, string[]>();
-async function stepFiles(s: Session): Promise<Array<string[] | undefined>> {
+export async function stepFiles(s: Session): Promise<Array<string[] | undefined>> {
   const out: Array<string[] | undefined> = [undefined];
   for (let n = 1; n < s.checkpoints.length; n++) {
     const key = `${s.root}\0${s.checkpoints[n - 1]!.sha}\0${s.checkpoints[n]!.sha}`;

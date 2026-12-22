@@ -152,7 +152,7 @@ const blank = (kind: FrameFacts["kind"], file: string): FrameFacts => ({
  * corner), and the explore drafts after them in a row under everything. `facts` is only what this adds.
  */
 export function withDrafts(
-  base: readonly Frame[],
+  layout: readonly Frame[],
   prototypes: readonly PrototypeInfo[],
   explore: readonly ExploreDraftRecord[],
   appUrl: string | null,
@@ -166,6 +166,23 @@ export function withDrafts(
 ): DraftsDoc {
   const facts: Record<string, FrameFacts> = {};
   const frames: Frame[] = [];
+  // A prototype is on the canvas whether or not the layout knows it.
+  const page = layout.find((f) => !prototypeSlugOf(f.route));
+  const base = [
+    ...layout,
+    ...prototypes
+      .filter((p) => p.doc && !layout.some((f) => prototypeSlugOf(f.route) === p.slug))
+      .map((p) => ({
+        id: `proto:${p.slug}`,
+        name: p.doc!.title,
+        route: p.route,
+        x: 0,
+        y: 0,
+        w: page?.w ?? 1280,
+        h: page?.h ?? 800,
+        src: abs(appUrl, p.route),
+      })),
+  ];
   /** Where the next prototype's steps go: under everything the layout has. */
   let below = base.reduce((m, f) => Math.max(m, prototypeSlugOf(f.route) ? 0 : f.y + f.h), 0) + 2 * TAKE_GAP;
   const start = base.reduce((m, f) => Math.min(m, f.x), base[0]?.x ?? 0);
@@ -191,6 +208,9 @@ export function withDrafts(
       continue;
     }
     const picked = proto.picked && letters.includes(proto.picked) ? proto.picked : undefined;
+    // Versions asked for from the chat wait side by side under the pages.
+    const at = proto.doc ? { x: start, y: below } : f;
+    if (proto.doc) below += f.h + STEP_GAP + TAKE_GAP;
     letters.forEach((letter, i) => {
       const id = takeId(f.id, letter);
       frames.push({
@@ -198,7 +218,8 @@ export function withDrafts(
         id,
         name: `${f.name} · ${letter}`,
         route: proto.file,
-        x: f.x + i * (f.w + TAKE_GAP),
+        x: at.x + i * (f.w + TAKE_GAP),
+        y: at.y,
         src: abs(appUrl, takeRoute(proto.slug, letter)),
       });
       facts[id] = { ...blank("draft", proto.file), viewport: f.w, take: { slug: proto.slug, letter, picked: picked === letter, decided: !!picked } };

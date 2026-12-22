@@ -185,9 +185,14 @@ export function AddedCard({ m }: { m: ChatMessage & { added: NonNullable<ChatMes
 export const appPages = (frames: readonly Frame[]): Frame[] =>
   frames.filter((f) => f.route.startsWith("/") && !f.route.startsWith("/__inspa") && !f.id.startsWith("proto:") && !f.id.startsWith("option-"));
 
+/** Signing in, errors and small print: nothing to try there while the app has other pages. */
+const SIDE_PAGE = /^\/(\d{3}|errors?|sign-?(in|up)|log-?(in|out)|register|otp|verify|(forgot|reset)-password|privacy|terms|help)([-/\d]|$)|\/:/i;
+
 /** What to try, made of the app's own pages. */
 export function prototypeIdeas(frames: readonly Frame[]): { text: string; page: Pick<Frame, "id" | "name"> }[] {
-  const [a, b = a, c = b] = appPages(frames);
+  const pages = appPages(frames);
+  const work = pages.filter((f) => !SIDE_PAGE.test(f.route));
+  const [a, b = a, c = b] = work.length ? work : pages;
   if (!a || !b || !c) return [];
   return [
     { text: `Let people do the main thing on ${a.name} without leaving it`, page: a },

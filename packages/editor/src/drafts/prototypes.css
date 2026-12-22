@@ -7,7 +7,7 @@
 
 /* The frames. */
 .pt-n-frame { order: -1; }
-.v-fh:has(> .pt-n-frame) .ed-fh-route { display: none; }
+[data-frame^="proto:"] .ed-fh-route { display: none; }
 .ed-fr[data-frame^="proto:"]:not([data-selected]):has(> .v-fh > .pt-tag) > .ed-frame { box-shadow: 0 0 0 calc(1.5 * var(--ed-px, 1px)) var(--component), var(--sh-frame); }
 
 /* The links. */
@@ -29,7 +29,7 @@ g[data-picked] > .pt-link { stroke-width: calc(3 * var(--ed-px, 1px)); }
 .pt-steps .t { flex: 1; min-width: 0; padding: 7px 0; overflow-wrap: anywhere; }
 .pt-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .pt-acts .ip-kit-btn { height: 26px; padding: 0 9px; border-radius: 7px; font-size: 12px; }
-.ed-rail .pt-idea { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.ed-rail .ed-chat-s.pt-idea { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 .pt-new { padding-right: 6px; color: var(--ok-text, var(--ok)); font-weight: var(--fw-medium); font-size: 12px; }
 
 /* In Pages. */

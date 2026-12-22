@@ -68,7 +68,6 @@ import { useHostStates } from "./hostStates.js";
 import { draftCommands, prototypeCommands, useHostDrafts, useMadeRealUndo } from "./hostDrafts.js";
 import { FIRST_DRAFTS_PARAM, firstDraftsPrompt, placeFirstDraft, startFirstDrafts } from "../modes/promptDrafts.js";
 import { useHostViewports } from "./hostViewports.js";
-import type { PrototypeInfo } from "../api/prototypes.js";
 import { PROTOTYPE_MADE_EVENT, useHostRuns } from "./hostRuns.js";
 import { useHostLocks } from "./hostLocks.js";
 import { type AgentSetup, agentConnected, useHostComposer } from "./hostComposer.js";
@@ -271,7 +270,9 @@ const onOriginal = (store: SessionStore) => store.getState().designs?.open === O
 export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
   if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
   const steps: Step[] = session.steps.filter((s) => s.n > 0).map(stepOf);
-  return { steps, cur: session.cur, session: session.name || null, handoff: { ready: session.cur, available: true } };
+  // A prototype stays out of the pull request until it is added.
+  const ready = steps.filter((s) => s.n <= session.cur && !s.files?.every((f) => f.startsWith("inspa/drafts/"))).length;
+  return { steps, cur: session.cur, session: session.name || null, handoff: { ready, available: true } };
 }
 
 /**
@@ -582,15 +583,11 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     }
     void startFirstDrafts(api, runs.store, text, { refresh: refreshDrafts, place: (made) => placeFirstDraft(api, doc, base.store, appUrl, made) });
   }, [query]);
-  // A prototype made from Chat goes on the canvas beside the pages.
+  // A prototype made from Chat goes on the canvas under the pages.
   useEffect(() => {
-    const on = (e: Event) =>
-      void placeFirstDraft(api, doc, base.store, appUrl, (e as CustomEvent<PrototypeInfo>).detail)
-        .catch(() => undefined)
-        .then(refreshDrafts);
-    window.addEventListener(PROTOTYPE_MADE_EVENT, on);
-    return () => window.removeEventListener(PROTOTYPE_MADE_EVENT, on);
-  }, [api, doc, base.store, refreshDrafts]);
+    window.addEventListener(PROTOTYPE_MADE_EVENT, refreshDrafts);
+    return () => window.removeEventListener(PROTOTYPE_MADE_EVENT, refreshDrafts);
+  }, [refreshDrafts]);
   const imports = useMemo(() => importCommands(refreshDrafts), [refreshDrafts]);
   const editorCommands = useMemo(
     () => ({
