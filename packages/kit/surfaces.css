@@ -55,7 +55,7 @@
  *                    (.v-avcard, shell.css), a Share row or a thread reply (PP-6) where the role helps.
  *
  * Roles are display copy here, never the authority: who may do what is enforced by the editor and the engine (#637).
- * Controls a role can't use (PP-10: Pick an option for Contributor, Reviewer and Viewer; Send to dev for everyone but
+ * Controls a role can't use (PP-10: Pick an option for Contributor, Reviewer and Viewer; Create PR for everyone but
  * Host and Editor) keep their place and take aria-disabled="true" (not :disabled, so hover still reaches the
  * tooltip): the kit's existing disabled treatment dims them to 0.45 (.v-act in options.css, .v-tb--primary in
  * shell.css goes to the fill and muted). The tooltip (.v-tip) says why, as a reason, not an error: "Reviewers can

@@ -22,7 +22,7 @@ export async function buildDesignSystemSite(root: string): Promise<string[]> {
 }
 
 /**
- * Send to dev (#1509 AC 2): when the designer has built the site before, rebuild it so it shows the tokens and
+ * Create PR (#1509 AC 2): when the designer has built the site before, rebuild it so it shows the tokens and
  * components being handed off. Null when it was never built (nothing to keep current) or the rebuild failed; a
  * failure never blocks a hand-off.
  */

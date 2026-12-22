@@ -9,7 +9,7 @@
 //     The step is rendered at every size the canvas shows its route in (RN-11 › Render): the run's own frame (1280×800)
 //     and a phone frame the canvas asked a snapshot of (390×844, dark), one screenshot each under .inspa/check/.
 //     A screen Used on (IN-11) names (`view.usedOn`, /customers) is rendered too, as its own page named by its route.
-//  3. Send to dev's summary sums the on-system score over the hand-off's steps (RN-12) and names the marked step.
+//  3. Create PR's summary sums the on-system score over the hand-off's steps (RN-12) and names the marked step.
 //  4. A multi-select across two files (one call per file, #1367): each call is sent back once with its own finding.
 //  5. States on a proxied app (`--proxy`, which answers a frame state from its fixtures): the step rendered in `broken`,
 //     a fixtures file whose invoices request fails, is not the step rendered in the app's own data.
@@ -153,7 +153,7 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   const prompts = session.steps.filter((s) => s.kind === "prompt");
   expect(prompts.map((s) => s.check?.marked)).toEqual([false, true]);
 
-  // RN-12 summed per hand-off: Send to dev's summary adds the steps' counts up (1 of 2 values) and names the marked step.
+  // RN-12 summed per hand-off: Create PR's summary adds the steps' counts up (1 of 2 values) and names the marked step.
   const handoff = await request.post(url("/api/session/handoff"), { headers, data: {}, timeout: 120_000 });
   expect(handoff.status(), await handoff.text()).toBe(200);
   const summary = ((await handoff.json()) as { handoff: { manualSteps?: string } }).handoff.manualSteps ?? "";

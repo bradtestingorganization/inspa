@@ -72,21 +72,12 @@
  *
  * `handleApiRequest` returns true when it handled the request, so the server
  * (#42) can mount it in front of its own routes. The board view UI calls these.
- *
- * Design check before handing off (#452): the same design-system check the session handoff
- * writes into the PR body, for the ticked steps (`exclude` = unticked), without handing off:
- *   GET /api/session/check?exclude=1,3 → { check: { findings: [{ file, line, kind, value, suggestion?, src? }],
- *                                                    contrast?: [{ file, line, foreground, background, ratio, required, large, suggestion?, src? }] } | { error } }
- * `file` is repo-relative (as in the PR body); `src` (`file:line`, app-root-relative) is the
- * JSX element the finding sits in, in the working tree, for selecting it on the canvas.
- * `explored` (DX-15, only when there is one): each explore pick the ticked steps make real, for the sheet:
- *   [{ name, picked, takes, by?, criteria, why?, notPicked: [{ option, reasons }], metric? }]
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, realpath } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { join, relative, sep } from "node:path";
+import { join } from "node:path";
 import * as core from "@inspa/core";
 import type {
   AgentAdapter,
@@ -108,6 +99,7 @@ import { frameworkDevServer } from "./devserver.js";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 import { handoffIdProblem } from "./handoff-body.js";
+import { createHandoffStatus } from "./handoff-status.js";
 import { readSessionHandoffBody, SessionHandoffBodyError, type SessionHandoffBody } from "./session-handoff-body.js";
 import { parseChatId, parseOpenTarget, parsePlanFiles, parseRoute, parseShotView, shotConditions, shotUrl, type OpenTarget } from "./edit-routes/request.js";
 import { pickReasons } from "./proposals-api.js";
@@ -181,6 +173,8 @@ export interface VariantsApiOptions {
   sessionHandoff?: SessionHandoffFn;
   /** Preview of the session's base for "before" screenshots (#221). Default: a dev server on a detached worktree. */
   basePreview?: BasePreviewFn;
+  /** Reads the state of a session's PR for Create PR. Default: `gh`; null never asks. */
+  prReader?: core.PrReader | null;
   /** Branch the session handoff PR targets. Default: the checked-out branch, else `main`. */
   baseRef?: string;
   /** Chain-editing history (#207), shared with the edit API: a continued option becomes an earlier step for follow-ups. */
@@ -550,6 +544,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     variants = [];
     lastPlan = undefined;
     if (old.length) await core.cleanupVariants({ root: opts.root, variants: old });
+    handoffStatus.close();
     await closePreview();
     compareState = "off";
     await compareBase.stop();
@@ -1172,23 +1167,23 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     // Pinned designer notes (#290): all ticked by default; `excludeNotes` lists unticked note ids.
     const skipNotes = new Set(read.excludeNotes);
     const pinnedNotes = (await core.listNotes(session)).filter((x) => !skipNotes.has(x.id));
-    // A session opened from a pull request (#1668, launcher/pull-request.ts) adds to that PR's branch.
-    const fromPr = await pullRequestOfBranch();
-    const baseRef = fromPr?.baseBranch && !fromPr.existingPr ? fromPr.baseBranch : await sessionBaseRef();
+    const { fromPr, baseRef } = await handoffTarget();
     const preview = opts.basePreview ?? worktreePreview(opts.startDevServer);
     let before: BasePreview | undefined;
-    try {
-      before = await preview(opts.root, session.base);
-    } catch {
-      before = undefined; // No "before" preview: the handoff goes ahead and the PR says screenshots were skipped.
-    }
+    // No "before" preview: the handoff goes ahead and the PR says screenshots were skipped.
+    const beforeUrl = async () => (before = await preview(opts.root, session.base).catch(() => undefined))?.url;
     const afterUrl = opts.beforeUrl; // the live app: the session's current state
     const handoff = opts.sessionHandoff ?? core.handoffSession;
     // Design-system site (#1509 AC 2): rebuilt from the tokens being handed off when it was built before.
     const designSystem = await refreshDesignSystemSite(opts.root);
+    const status = handoffStatus.begin(session, read);
     try {
       const result = await handoff(session, {
         baseRef,
+        onProgress: status.progress,
+        ...(read.title ? { title: read.title } : {}),
+        ...(read.draft ? {} : { draft: false }),
+        ...(read.pictures ? {} : { pictures: false }),
         ...(notes ? { notes } : {}),
         ...(pinnedNotes.length ? { pinnedNotes } : {}),
         ...(flowReports.length ? { flowReports } : {}),
@@ -1196,28 +1191,28 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         ...(read.commitPerStep ? { commitPerStep: true } : {}),
         ...(read.push ? { push: true } : {}),
         ...(prototypes.length ? { prototypes } : {}),
-        ...(before && afterUrl ? { beforeUrl: before.url, afterUrl } : {}),
+        ...(afterUrl ? { beforeUrl, afterUrl } : {}),
         ...(fromPr?.existingPr ? { existingPr: fromPr.existingPr } : {}),
       });
       if (fromPr && !fromPr.existingPr && !result.warning) {
         result.warning = "This pull request comes from a fork Inspa can't push to, so your changes went on a new branch of the repository instead.";
       }
-      if (read.push) {
+      if (read.push && result.pushed) {
         // Push (#1067): a branch handed off with a PR before was added to, so that PR has the changes now.
         const openPr = session.handoff?.branch === result.branch ? session.handoff.prUrl : undefined;
         if (result.pushed && openPr && !result.addedToPr) {
           delete result.compareUrl;
           Object.assign(result, { prUrl: openPr, addedToPr: openPr });
         }
-        // Only a push that happened is a hand-off: a failed one leaves the card as it was.
-        if (result.pushed) await core.recordHandoff(session, { branch: result.branch, prUrl: result.prUrl }).catch(() => undefined);
-        return { handoff: result, kept: result.branch, ...(designSystem ? { designSystem } : {}) };
       }
       // Sessions view (#1378): the session remembers its handoff (branch, PR, step), so its status
       // is read from that and the PR, never typed. A failed write only leaves the card on "Draft".
-      await core.recordHandoff(session, { branch: result.branch, prUrl: result.prUrl }).catch(() => undefined);
+      // Only a hand-off that reached the remote is one: a failed one leaves the card as it was.
+      if (core.reachedRemote(result)) await core.recordHandoff(session, { branch: result.branch, prUrl: result.prUrl }).catch(() => undefined);
+      await status.done(result);
       return { handoff: result, kept: result.branch, ...(designSystem ? { designSystem } : {}) };
     } catch (e) {
+      status.failed(e instanceof Error ? e.message : String(e));
       if (e instanceof core.SessionConflictError) throw new ConflictError(e.message, e.files);
       if (e instanceof core.HandoffError) throw new HttpError(400, e.message);
       throw e;
@@ -1248,70 +1243,24 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     return baseBranch ? { baseBranch } : {};
   }
 
+  /** Where a session handoff goes: a session opened from a pull request (#1668, launcher/pull-request.ts) adds to that PR's branch. */
+  async function handoffTarget() {
+    const fromPr = await pullRequestOfBranch();
+    return { fromPr, baseRef: fromPr?.baseBranch && !fromPr.existingPr ? fromPr.baseBranch : await sessionBaseRef() };
+  }
+
+  const handoffStatus = createHandoffStatus({
+    root: opts.root,
+    session: () => opts.session?.current() ?? undefined,
+    into: async () => (await handoffTarget()).baseRef,
+    prReader: opts.prReader === undefined ? core.ghPrReader() : opts.prReader,
+  });
+
   /** The base branch a session handoff targets: `opts.baseRef`, else the checked-out branch, else `main`. */
   async function sessionBaseRef(): Promise<string> {
     if (opts.baseRef) return opts.baseRef;
     const head = await gitOut(opts.root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
     return head.code === 0 && head.out ? head.out : "main";
-  }
-
-  /** GET /api/session/check?exclude=1,3 (#452): the PR body's design check for the ticked steps. */
-  async function getSessionCheck(query: URLSearchParams) {
-    const state = opts.session;
-    if (!state) throw new HttpError(501, "Design sessions aren't available on this server");
-    await state.ready();
-    const session = state.current();
-    if (!session || session.cur < 1) throw new HttpError(409, "This session has no steps yet; make an edit before handing off.");
-    const raw = (query.get("exclude") ?? "")
-      .split(",")
-      .map((x) => x.trim())
-      .filter(Boolean);
-    if (raw.some((x) => !/^\d+$/.test(x) || Number(x) < 1 || Number(x) > session.cur))
-      throw new HttpError(400, `exclude lists steps 1..${session.cur} (comma-separated).`);
-    let check: core.DesignCheck;
-    try {
-      check = await core.sessionDesignCheck(session, { baseRef: await sessionBaseRef(), exclude: raw.map(Number) });
-    } catch (e) {
-      if (e instanceof core.SessionConflictError) throw new ConflictError(e.message, e.files);
-      if (e instanceof core.HandoffError) throw new HttpError(400, e.message);
-      throw e;
-    }
-    const explored: { explored?: never[] } = {};
-    if ("error" in check) return { check, ...explored };
-    const top = await gitOut(opts.root, ["rev-parse", "--show-toplevel"]);
-    const findings = await Promise.all(
-      check.findings.map(async (f) => {
-        const src = top.code === 0 ? await findingSrc(join(top.out, f.file), f.line) : undefined;
-        return src ? { ...f, src } : f;
-      }),
-    );
-    const contrast = await Promise.all(
-      (check.contrast ?? []).map(async (f) => {
-        const src = top.code === 0 ? await findingSrc(join(top.out, f.file), f.line) : undefined;
-        return src ? { ...f, src } : f;
-      }),
-    );
-    return { check: { findings, ...(contrast.length ? { contrast } : {}) }, ...explored };
-  }
-
-  /**
-   * `file:line` (app-root-relative) of the JSX element a finding at `line` sits in: the nearest
-   * opening tag at or above it in the working tree (what the canvas renders). CSS files and
-   * files outside the app have none.
-   */
-  async function findingSrc(abs: string, line: number): Promise<string | undefined> {
-    if (!/\.[jt]sx$/.test(abs)) return undefined;
-    // `abs` is under git's resolved toplevel; resolve the app root too (macOS /var -> /private/var).
-    const root = await realpath(opts.root).catch(() => opts.root);
-    const rel = relative(root, abs);
-    if (!rel || rel.startsWith("..")) return undefined;
-    const text = await readFile(abs, "utf8").catch(() => undefined);
-    if (text === undefined) return undefined;
-    const lines = text.split("\n");
-    for (let n = Math.min(line, lines.length); n >= 1 && n > line - 30; n--) {
-      if (/<[A-Za-z]/.test(lines[n - 1]!)) return `${rel.split(sep).join("/")}:${n}`;
-    }
-    return undefined;
   }
 
   /** The public shape of the component preview: no absolute paths; close-ups as URLs. */
@@ -1474,16 +1423,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       await sendShot(path, res);
       return true;
     }
-    if (path === "/api/session/check") {
-      try {
-        if (req.method !== "GET") throw new HttpError(405, "Use GET");
-        send(res, 200, await getSessionCheck(new URL(req.url ?? "/", "http://x").searchParams));
-      } catch (e) {
-        if (e instanceof ConflictError) send(res, 409, { ok: false, reason: "conflict", error: e.message, files: e.files });
-        else send(res, e instanceof HttpError ? e.status : 500, { error: e instanceof Error ? e.message : String(e) });
-      }
-      return true;
-    }
+    if (await handoffStatus.handle(req, res, path)) return true;
     const handlers: Record<string, (body: Record<string, unknown>) => Promise<unknown>> = {
       "/api/session/handoff": postSessionHandoff,
       "/api/variants": postVariants,

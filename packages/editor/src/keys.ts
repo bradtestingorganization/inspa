@@ -27,13 +27,7 @@ export function isTextField(t: EventTarget | null): boolean {
 /** Whether Hand off can fire: wired, available and something ready. */
 export function canHandOff(session: SessionReader, commands: EditorCommands): boolean {
   const { handoff } = session.getState();
-  return (!!commands.handOff || !!commands.loadHandoff) && handoff.available && handoff.ready > 0;
-}
-
-/** Send to dev: the sheet when the host has one, else its own command. */
-export function openHandoff(view: ViewStore, commands: EditorCommands): void {
-  if (commands.loadHandoff) view.getState().openSheet("handoff");
-  else commands.handOff?.();
+  return !!commands.loadHandoff && handoff.available && handoff.ready > 0;
 }
 
 /** The keys this editor registers, as the Keyboard shortcuts section lists them (⌘ is Ctrl on Windows and Linux). */
@@ -47,7 +41,7 @@ export const SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> = [
   { keys: "⌘P", label: "Go to a screen" },
   { keys: "⌘\\", label: "Hide or show all chrome" },
   { keys: "⇧H", label: "History" },
-  { keys: "⌘⇧↵", label: "Send to dev" },
+  { keys: "⌘⇧↵", label: "Create PR" },
   { keys: "M", label: "Minimap" },
   { keys: "⇧C", label: "Show connectors" },
   { keys: "N", label: "Add a note" },
@@ -192,7 +186,7 @@ export function useEditorKeys(view: ViewStore, session: SessionReader, commands:
         // ⌘⇧↵ is the primary action: in a draft that is Make it real (link it to a repo), never the hand-off
         // (Decisions › Words). The picker drops from the primary button, so it shows with the draft off-screen.
         if (view.getState().depth === "draft") return makeItReal(document.querySelector('[data-testid="editor-handoff"]'));
-        if (canHandOff(session, commands)) openHandoff(view, commands);
+        if (canHandOff(session, commands)) view.getState().openSheet("handoff");
       }
     };
     document.addEventListener("keydown", onKey);

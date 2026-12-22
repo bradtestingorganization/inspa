@@ -271,7 +271,7 @@ export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" 
 
 /**
  * Calls `onLand` each time a run lands (a run seen as landed for the first time), so the session's steps are read then
- * and not on the next poll: a Landed card with History's count and Send to dev still at their old values reads as
+ * and not on the next poll: a Landed card with History's count and Create PR still at their old values reads as
  * if the change went nowhere. Returns the unsubscribe.
  */
 export function watchLandings(runs: Pick<RunsStore, "getState" | "subscribe">, onLand: () => void): () => void {
@@ -426,7 +426,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   depthRef.current = depth;
   const draftFile = useCallback(() => depthRef.current === "draft", []);
   const runs = useHostRuns(api, store, doc, draftFile);
-  // A run that lands is a new step: History's count and Send to dev take it as the card says Landed (E11, SH-17).
+  // A run that lands is a new step: History's count and Create PR take it as the card says Landed (E11, SH-17).
   useEffect(() => {
     if (!api.getSession) return;
     let live = true;

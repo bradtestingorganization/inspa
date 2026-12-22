@@ -166,7 +166,7 @@ async function shot(page: Page, scheme: "light" | "dark", state: string, testInf
   const name = `parity-${state}-${scheme}.png`;
   const hideApps = await page.addStyleTag({ content: ":is(iframe.ed-app, .ed-snap) { visibility: hidden !important; }" });
   try {
-    // Counts (History, Send to dev, the rail's checks badge) depend on how many runs this worker's app has seen.
+    // Counts (History, Create PR, the rail's checks badge) depend on how many runs this worker's app has seen.
     const counts = page.locator('.v-count, [data-testid="editor-steps-count"], [data-testid="editor-handoff-count"]');
     await expect(page).toHaveScreenshot(name, { mask: [counts], animations: "disabled", caret: "hide", maxDiffPixelRatio: 0.01 });
   } finally {
@@ -404,10 +404,10 @@ for (const scheme of ["light", "dark"] as const) {
       const landedCard = page.getByTestId("runs-stack").locator('[data-status="landed"]');
       await expect(landedCard).toHaveCount(1, { timeout: 30_000 });
       await expect(landedCard.first()).toHaveCSS("opacity", "1", { timeout: 5_000 });
-      // #1147: Send to dev counts the change as its card says Landed, not one session poll (3 s) later; the baseline
+      // #1147: Create PR counts the change as its card says Landed, not one session poll (3 s) later; the baseline
       // shows it ready, and a shot taken in that gap was CI's 2% diff. (The dark pass repeats the light pass's edit, which
       // changes nothing more, so this asks for a ready change, not one more than before.)
-      await expect(page.getByTestId("editor-handoff"), "Send to dev counts the landed change").toHaveAttribute("data-count", /^[1-9]/, {
+      await expect(page.getByTestId("editor-handoff"), "Create PR counts the landed change").toHaveAttribute("data-count", /^[1-9]/, {
         timeout: 1_000,
       });
       await auditState("landed", { checkChromeOverlap: true });

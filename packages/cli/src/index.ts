@@ -534,7 +534,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const stopStepEvents = publishStepEvents(events, opts.cwd);
   // Visual compare (#214): screenshot the app before and after each prompt step.
   const shots = { url: appUrl };
-  // Send to dev rebuilds the design-system site from the tokens (#1509).
+  // Create PR rebuilds the design-system site from the tokens (#1509).
   const variantsApi = createVariantsApi({
     root: opts.cwd,
     beforeUrl: appUrl,

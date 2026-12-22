@@ -19,7 +19,6 @@ import {
   prTitle,
   compareUrl,
   remoteWebUrl,
-  MAX_COMPARE_URL_CHARS,
   MAX_LISTED_FINDINGS,
   type CommandRunner,
   type Screenshotter,
@@ -696,32 +695,20 @@ describe("all-or-nothing handoff (#192)", () => {
     return { run, state };
   };
 
-  it("gh not signed in: pushed with git, the result carries the compare URL, the gh error goes in details", async () => {
+  it("gh missing or signed out on a GitHub project: nothing is pushed, and the result says GitHub isn't connected", async () => {
     githubRemote();
-    const { run, calls } = mockRunner("unauthed");
-    const res = await handoff({ ...base(), run });
-    expect(res.prUrl).toBeNull();
-    expect(calls.some((c) => c.cmd === "gh" && c.args[0] === "pr")).toBe(false);
-    expect(remoteRefs()).toBe("refs/heads/inspa/blue-header-a\nrefs/heads/main\nrefs/inspa/screenshots/blue-header-a");
-    expect(res.manualReason).toBe(
-      "gh isn't signed in, so Inspa pushed the branch with git and left the last click to you: open the draft PR on its page. " +
-        "Run `gh auth login` to get PRs opened for you.",
-    );
-    expect(res.manualDetails).toContain("You are not logged into any GitHub hosts");
-    const url = new URL(res.compareUrl!);
-    expect(url.origin + url.pathname).toBe("https://github.com/acme/app/compare/main...inspa/blue-header-a");
-    expect(url.searchParams.get("expand")).toBe("1");
-    expect(url.searchParams.get("title")).toBe("Make the header blue");
-    expect(res.prTitle).toBe("Make the header blue");
-    // The body is prefilled, and its screenshots load: the ref was pushed.
-    expect(url.searchParams.get("body")).toBe(res.prBody);
-    const sha = sh(root, "rev-parse", res.screenshotsRef!);
-    expect(res.prBody).toContain(`![before](https://github.com/acme/app/blob/${sha}/before.png?raw=true)`);
-    const steps = res.manualSteps!;
-    expect(steps.split("\n")[0]).toBe("1. Open a draft PR:  https://github.com/acme/app/compare/main...inspa/blue-header-a?expand=1");
-    expect(steps).toContain("   Title: Make the header blue");
-    expect(steps).toContain("2. Paste this as the PR body:");
-    expect(steps).not.toContain("not logged into");
+    for (const [state, needs, details] of [
+      ["unauthed", "sign-in", "You are not logged into any GitHub hosts"],
+      ["missing", "install", "spawn gh ENOENT"],
+    ] as const) {
+      const { run, calls } = mockRunner(state);
+      const res = await handoff({ ...base(), run });
+      expect(res).toMatchObject({ prUrl: null, needsGithub: needs, manualReason: "GitHub isn't connected, so nothing was pushed." });
+      expect(res.manualDetails).toContain(details);
+      expect(res.compareUrl).toBeUndefined();
+      expect(calls.some((c) => c.cmd === "gh" && c.args[0] === "pr")).toBe(false);
+      expect(remoteRefs()).toBe("refs/heads/main");
+    }
   });
 
   it("read-only access to the repo: no push", async () => {
@@ -818,36 +805,8 @@ describe("hand-off without gh (#1454)", () => {
     return async (cmd, args, opts) => (cmd === "git" && args[0] === "push" && failPush(args) ? { code: 128, stdout: "", stderr: err } : inner(cmd, args, opts));
   };
 
-  it("no gh: pushes the branch and the screenshots ref, and returns the prefilled GitHub compare URL", async () => {
-    remoteAt("https://github.com/acme/app.git");
-    const { run, calls } = mockRunner("missing");
-    const res = await handoff({ ...base(), run });
-    expect(remoteRefs()).toBe(upRefs);
-    expect(calls.filter((c) => c.cmd === "gh").map((c) => c.args[0])).toEqual(["--version"]);
-    expect(res.prUrl).toBeNull();
-    expect(res.warning).toBeUndefined();
-    expect(res.compareUrl).toMatch(
-      /^https:\/\/github\.com\/acme\/app\/compare\/main\.\.\.inspa\/blue-header-a\?expand=1&title=Make%20the%20header%20blue&body=/,
-    );
-    expect(new URL(res.compareUrl!).searchParams.get("body")).toBe(res.prBody);
-    expect(res.prBody).toContain("## Design handoff from Inspa");
-    expect(res.manualReason).toContain("The GitHub CLI (gh) isn't installed, so Inspa pushed the branch with git");
-    expect(res.manualDetails).toBe("spawn gh ENOENT");
-  });
-
-  it("no gh, a body too long for a URL: the compare URL keeps the title and the body comes back to copy", async () => {
-    remoteAt("git@github.com:acme/app.git");
-    const res = await handoff({ ...base(), notes: "Check the spacing. ".repeat(600), run: mockRunner("missing").run });
-    const url = new URL(res.compareUrl!);
-    expect(res.compareUrl!.length).toBeLessThanOrEqual(MAX_COMPARE_URL_CHARS);
-    expect(url.searchParams.get("title")).toBe("Make the header blue");
-    expect(url.searchParams.has("body")).toBe(false);
-    expect(res.prBody).toContain("Check the spacing.");
-    expect(remoteRefs()).toBe(upRefs);
-  });
-
   it("gh signed out, push rejected (no credentials): nothing is left on the remote and the manual steps come back with the reason", async () => {
-    remoteAt("https://github.com/acme/app.git");
+    remoteAt("https://gitlab.com/acme/app.git");
     const mock = mockRunner("unauthed");
     const run = failing(mock.run, (args) => args[1] === "-u", "fatal: could not read Username for 'https://github.com': terminal prompts disabled");
     const res = await handoff({ ...base(), run });
@@ -862,14 +821,14 @@ describe("hand-off without gh (#1454)", () => {
     const steps = res.manualSteps!;
     expect(steps.split("\n")[0]).toBe("1. Push the branch:  git push -u origin inspa/blue-header-a");
     expect(steps).toContain("   and its screenshots:  git push origin +refs/inspa/screenshots/blue-header-a:refs/inspa/screenshots/blue-header-a");
-    expect(steps).toContain("2. Open a draft PR:  https://github.com/acme/app/compare/main...inspa/blue-header-a?expand=1");
+    expect(steps).toContain("2. Open a draft PR:  https://gitlab.com/acme/app/-/merge_requests/new");
     expect(steps).not.toContain("could not read Username");
     // The screenshots ref went up first and was taken back.
     expect(remoteRefs()).toBe("refs/heads/main");
   });
 
   it("no gh, push rejected (no permission): manual steps, nothing pushed", async () => {
-    remoteAt("https://github.com/acme/app.git");
+    remoteAt("https://gitlab.com/acme/app.git");
     const run = failing(mockRunner("missing").run, () => true, "remote: Permission to acme/app.git denied to mallory.");
     const res = await handoff({ ...base(), run });
     expect(res.compareUrl).toBeUndefined();

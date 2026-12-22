@@ -331,7 +331,7 @@ test("T-SF-11: Drop box glides between frame and composer targets and updates it
   await fire("drop", comp.x + comp.width / 2, comp.y + comp.height / 2);
 });
 
-test("SF-2 / V3-11 DOM contract: ContextMenu has menu-hover pill; Popover has 12 px arrow; Home/Send use sheet-home & sheet-send", async ({ page }) => {
+test("SF-2 / V3-11 DOM contract: ContextMenu has menu-hover pill; Popover has 12 px arrow; Home uses sheet-home", async ({ page }) => {
   await open(page);
   await page.mouse.click(720, 450, { button: "right" });
   const ctx = page.getByTestId("editor-context-menu");

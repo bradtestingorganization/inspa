@@ -32,12 +32,11 @@ test.afterAll(async () => {
 
 // Acceptance 1, 3 and 4 (#722): one canvas at the three depths, driven by file facts (Decisions › "Files, not
 // modes"), never by a switch. Layers show at every depth. A draft has Make it real and no terminal; a repo file
-// has Send to dev and still no terminal; "I ship code" (Settings › General, per person) adds Open pull request and
-// the terminal.
+// has Create PR and still no terminal; "I ship code" (Settings › General, per person) adds the terminal.
 for (const at of [
   { name: "draft", repoLinked: false, ship: false, primary: "Make it real", terminal: false },
-  { name: "repo", repoLinked: true, ship: false, primary: "Send to dev", terminal: false },
-  { name: "repo-ship-code", repoLinked: true, ship: true, primary: "Open pull request", terminal: true },
+  { name: "repo", repoLinked: true, ship: false, primary: "Create PR", terminal: false },
+  { name: "repo-ship-code", repoLinked: true, ship: true, primary: "Create PR", terminal: true },
 ] as const) {
   test(`depth follows the file: ${at.name}`, async ({ page }, info) => {
     test.setTimeout(120_000);
@@ -49,7 +48,7 @@ for (const at of [
     await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('[data-frame="bd:d1"]')).toHaveCount(1, { timeout: 30_000 });
-    // V3-05: a repo file's primary is Send to dev (editor-handoff); a draft file's is Make it real (editor-make-real).
+    // V3-05: a repo file's primary is Create PR (editor-handoff); a draft file's is Make it real (editor-make-real).
     const primaryId = at.repoLinked ? "editor-handoff" : "editor-make-real";
     const primary = page.getByTestId(primaryId);
     // The count of changes ready follows the word in a repo file.
@@ -57,9 +56,7 @@ for (const at of [
     await expect(page.getByRole("button", { name: /^Depth|^Simple$|^Pro$/ })).toHaveCount(0);
     // Layers show in every file, a draft too (Decisions › "Files, not modes"; MODE-Drafts).
     await expect(page.getByTestId("rail-layers")).toBeVisible();
-    if (!at.ship) {
-      for (const island of [primaryId, "editor-rail"]) expect(await page.getByTestId(island).innerText()).not.toMatch(GIT_WORDS);
-    }
+    if (!at.ship) expect(await page.getByTestId("editor-rail").innerText()).not.toMatch(GIT_WORDS);
     await info.attach(`depth-${at.name}.png`, { body: await page.screenshot(), contentType: "image/png" });
 
     // V3-05 state 10: a draft file has no app, so no app status chip (and no terminal behind it).

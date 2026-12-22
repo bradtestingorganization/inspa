@@ -25,7 +25,7 @@ export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsS
   useEffect(() => {
     const onFocus = (e: FocusEvent) => {
       const t = e.target;
-      if (t instanceof HTMLElement && !t.closest(".e-sheet")) lastFocus.current = t;
+      if (t instanceof HTMLElement && !t.closest(".e-sheet, .v-pr")) lastFocus.current = t;
     };
     document.addEventListener("focusin", onFocus);
     return () => document.removeEventListener("focusin", onFocus);

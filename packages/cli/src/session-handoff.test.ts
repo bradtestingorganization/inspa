@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as core from "@inspa/core";
 import type { CommandRunner, SessionHandoffOptions } from "@inspa/core";
+import { HandoffStatusSchema } from "@inspa/protocol";
+import { createHandoffStatus } from "./handoff-status.js";
 import { createVariantsApi, type BasePreviewFn, type VariantsApi } from "./api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -45,6 +47,7 @@ async function start(basePreview?: BasePreviewFn) {
     root: repo,
     beforeUrl: "http://localhost:5173/",
     session: state,
+    prReader: null,
     basePreview:
       basePreview ??
       (async () => {
@@ -121,13 +124,12 @@ describe("POST /api/session/handoff (#221)", () => {
       baseRef: "main",
       notes: "Both read better",
       exclude: [],
-      beforeUrl: "http://localhost:6000/",
       afterUrl: "http://localhost:5173/",
     });
     expect(previews).toEqual({ started: 1, stopped: 1 });
   });
 
-  it("Send to dev rebuilds a design-system site built before (#1509)", async () => {
+  it("Create PR rebuilds a design-system site built before (#1509)", async () => {
     await start();
     const ds = path.join(repo, ".inspa", "design-system");
     await mkdir(ds, { recursive: true });
@@ -143,7 +145,7 @@ describe("POST /api/session/handoff (#221)", () => {
     expect(calls[0]!.notes).toBe("Reads better");
   });
 
-  it("Send to dev leaves a design-system site that was never built alone (#1509)", async () => {
+  it("Create PR leaves a design-system site that was never built alone (#1509)", async () => {
     await start();
     await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
     const res = await post("/api/session/handoff", {});
@@ -293,7 +295,6 @@ describe("POST /api/session/handoff (#221)", () => {
     await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "first");
     const res = await post("/api/session/handoff", {});
     expect(res.status).toBe(200);
-    expect(calls[0]!.beforeUrl).toBeUndefined();
     expect(((await res.json()) as { handoff: Record<string, unknown> }).handoff["screenshotsSkipped"]).toBeTruthy();
   });
 
@@ -306,7 +307,6 @@ describe("POST /api/session/handoff (#221)", () => {
     const all = await post("/api/session/handoff", { exclude: [1] });
     expect(all.status).toBe(400);
     expect(((await all.json()) as { error: string }).error).toMatch(/tick at least one/);
-    expect((await fetch(base + "/api/session/handoff")).status).toBe(405);
   });
 
   it("the default base preview makes a detached worktree at the base and removes it on stop", async () => {
@@ -364,79 +364,77 @@ describe("designer notes API → session handoff (#290)", () => {
   });
 });
 
-describe("GET /api/session/check (#452)", () => {
-  const check = async (q = "") => {
-    const res = await fetch(`${base}/api/session/check${q}`);
-    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
-  };
-  const multiLine = [
-    "export const App = () => (",
-    "  <section",
-    '    className="summary"',
-    '    style={{ color: "#4f46e6" }}',
-    "  >",
-    "    Hi",
-    "  </section>",
-    ");",
-    "",
-  ].join("\n");
+describe("GET /api/session/handoff", () => {
+  const status = async () => HandoffStatusSchema.parse(await (await fetch(base + "/api/session/handoff")).json());
 
-  it("returns the PR body's findings for the ticked steps, with the element to select; unticking re-checks", async () => {
+  it("says where it goes, then what came of it; a change to the session starts afresh", async () => {
+    gh = "ok";
+    const bare = path.join(dir, "remote.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+    git(repo, "remote", "add", "origin", bare);
+    git(repo, "push", "-q", "origin", "main");
     await start();
-    await step("src/App.tsx", multiLine, "raw hex colour");
-    await step("src/Button.tsx", "export const Button = () => <button>Pay</button>;\n", "relabel");
-    const status = git(repo, "status", "--porcelain");
-    const refs = git(repo, "for-each-ref");
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "first");
+    expect(await status()).toEqual({ into: "main", repo: null, progress: null, connect: null });
+    expect((await post("/api/session/handoff", { title: "Calmer title", draft: false, pictures: false })).status).toBe(200);
+    expect(calls[0]).toMatchObject({ title: "Calmer title", draft: false, pictures: false });
+    const url = "https://github.com/acme/app/pull/9";
+    const done = await status();
+    expect(done).toMatchObject({
+      pr: { number: 9, url, open: true, changed: false },
+      progress: { state: "done", step: "open", draft: false, branch: "inspa/design-session", result: { prUrl: url, pushed: true } },
+    });
+    expect(done.progress!.lines).toBeGreaterThan(0);
+    await step("src/Button.tsx", "export const Button = () => <button>Two</button>;\n", "second");
+    expect(await status()).toMatchObject({ pr: { changed: true }, progress: null });
+  });
 
-    const all = await check();
-    expect(all.status).toBe(200);
-    expect(all.body).toEqual({
-      check: {
-        findings: [{ file: "src/App.tsx", line: 4, kind: "color", value: "#4f46e6", suggestion: "--color-accent", src: "src/App.tsx:2" }],
+  it("GitHub not connected: nothing is sent or recorded, and the changes come as a patch that applies", async () => {
+    git(repo, "remote", "add", "origin", "https://github.com/acme/app.git");
+    await start();
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "first");
+    // The test's runner has no gh; `gh: false` (its default here) is another refusal.
+    const connected = calls;
+    api = createVariantsApi({
+      root: repo,
+      beforeUrl: "http://localhost:5173/",
+      session: state,
+      prReader: null,
+      basePreview: async () => ({ url: "http://localhost:6000/", stop: async () => undefined }),
+      sessionHandoff: (s, o) => core.handoffSession(s, { ...o, run, screenshot: async () => [] }),
+    });
+    expect((await post("/api/session/handoff", {})).status).toBe(200);
+    expect(connected).toEqual([]);
+    const { repo: name, pr, progress } = await status();
+    expect({ name, pr }).toEqual({ name: "acme/app", pr: undefined });
+    expect(progress).toMatchObject({ state: "done", step: "push", result: { prUrl: null, pushed: false, needsGithub: "install" } });
+    const file = path.join(dir, "changes.patch");
+    await writeFile(file, progress!.result!.patch!);
+    git(repo, "stash", "-q");
+    git(repo, "apply", file);
+    expect(await readFile(path.join(repo, "src/App.tsx"), "utf8")).toContain("One");
+    expect(state.current()!.handoff).toBeUndefined();
+  });
+
+  it("connect: the sign-in's code and address, then connected", async () => {
+    let finish = (_: { code: number | null }) => {};
+    const routes = createHandoffStatus({
+      root: repo,
+      session: () => undefined,
+      into: async () => "main",
+      prReader: null,
+      login: (_cmd, onLine) => {
+        onLine("! First copy your one-time code: AB12-CD34");
+        onLine("Open this URL to continue in your web browser: https://github.com/login/device");
+        return new Promise((r) => (finish = r));
       },
     });
-    expect((await check("?exclude=1")).body).toEqual({ check: { findings: [] } });
-    // Nothing changed: no branch, no working-tree edit.
-    expect(git(repo, "status", "--porcelain")).toBe(status);
-    expect(git(repo, "for-each-ref")).toBe(refs);
-
-    // The same findings the handoff writes into the PR body.
-    const res = await post("/api/session/handoff", {});
-    const body = (await res.json()) as { handoff: { designCheck: { findings: Array<Record<string, unknown>> } } };
-    expect(body.handoff.designCheck.findings).toEqual([{ file: "src/App.tsx", line: 4, kind: "color", value: "#4f46e6", suggestion: "--color-accent" }]);
-  });
-
-  it("returns contrast failures with the element to select (#466)", async () => {
-    await start();
-    const lowContrast = multiLine.replace('style={{ color: "#4f46e6" }}', 'style={{ color: "#aaaaaa", background: "#ffffff" }}');
-    await step("src/App.tsx", lowContrast, "faint text");
-    const res = await check();
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({
-      check: {
-        contrast: [{ file: "src/App.tsx", line: 4, foreground: "#aaaaaa", background: "#ffffff", ratio: 2.32, required: 4.5, src: "src/App.tsx:2" }],
-      },
-    });
-  });
-
-  it("400 for a bad exclude or every step unticked, 409 with no steps, 405 for POST", async () => {
-    await start();
-    expect((await check()).status).toBe(409);
-    await step("src/App.tsx", multiLine, "raw hex colour");
-    expect((await check("?exclude=2")).status).toBe(400);
-    expect((await check("?exclude=x")).status).toBe(400);
-    const none = await check("?exclude=1");
-    expect(none.status).toBe(400);
-    expect(none.body["error"]).toMatch(/tick at least one/);
-    expect((await post("/api/session/check", {})).status).toBe(405);
-  });
-
-  it("409 conflict when an unticked step is needed by a later one", async () => {
-    await start();
-    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "one");
-    await step("src/App.tsx", "export const App = () => <h1>One two</h1>;\n", "two");
-    const res = await check("?exclude=1");
-    expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({ reason: "conflict", files: ["src/App.tsx"] });
+    server = createServer((req, res) => void routes.handle(req, res, req.url!));
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    expect((await post("/api/session/handoff/connect", {})).status).toBe(200);
+    expect((await status()).connect).toEqual({ state: "waiting", code: "AB12-CD34", url: "https://github.com/login/device" });
+    finish({ code: 0 });
+    await expect.poll(async () => (await status()).connect).toEqual({ state: "connected" });
   });
 });

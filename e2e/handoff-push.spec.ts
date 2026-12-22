@@ -1,14 +1,13 @@
 // Playwright project `handoff-push` (derived from this file, see e2e/projects.mjs): the session hand-off's push-only
-// mode (#1067; master doc › Terms › "I ship code", Decisions › "Send to dev": Push beside Open pull request; classic
-// SH-17.push). On Ledgerly with the fake agent and a local bare remote: a step, Push (the branch is on the remote, no
+// mode (#1067; master doc › Terms › "I ship code", classic SH-17.push). On Ledgerly with the fake agent and a local bare remote: a step, Push (the branch is on the remote, no
 // PR, the PR's page one click away), another step, Push again (one new commit on top, so an open PR picks it up; the
 // session card has no changes left since the hand-off); starts `inspa` itself.
 //
-// The UI's Push button is the drafts lane's (PeopleIsland / HandoffSheet); this spec sends the requests from the
-// editor's own page, as it will.
+// The first test sends the requests itself; the second uses the Create PR pop-up.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, startInspa } from "./helpers";
 
@@ -26,7 +25,8 @@ test.beforeAll(async () => {
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
   git(tmp, "remote", "add", "origin", bare);
   git(tmp, "push", "-q", "-u", "origin", "main");
-  const started = await startInspa(tmp);
+  // No GitHub login, whatever this computer has.
+  const started = await startInspa(tmp, { GH_CONFIG_DIR: `${tmp}-remote.git/no-gh`, GH_TOKEN: "", GITHUB_TOKEN: "" });
   inspa = started.child;
   inspaUrl = started.url;
 });
@@ -111,42 +111,46 @@ test("Push puts the session's branch on the remote with no PR; a second Push add
   });
 });
 
-// #722 acceptance 3 (drafts lane): with "I ship code" on, the Send to dev sheet says Open pull request and has Push
-// beside it; Push puts the branch on the remote, opens no pull request and says "Branch pushed", the request one click
-// away. Without "I ship code" there is no Push and no git word on the sheet.
-test("the sheet's Push button (I ship code) pushes the branch and leaves the pull request one click away", async ({ page }) => {
+// The Create PR pop-up with GitHub not connected (`gh` is missing or, with an empty config folder, signed out): the form
+// says where it goes, nothing is pushed and the pop-up says so, the changes can be saved as a patch, and Only push the
+// branch pushes it. The remote reads as GitHub's and pushes to the local bare one.
+test("Create PR: what is in it, GitHub not connected, the patch, then only the branch", async ({ page }) => {
   test.setTimeout(300_000);
+  git(tmp, "remote", "set-url", "origin", "https://github.com/acme/ledgerly.git");
+  git(tmp, "remote", "set-url", "--push", "origin", bare);
   await page.goto(inspaUrl);
   await makeStep(page, "Louder header", 1);
+  const refs = () => git(bare, "for-each-ref", "--format=%(refname) %(objectname)");
+  const before = refs();
+  await page.reload();
+  await page.getByTestId("editor-handoff").click();
+  const pop = page.getByTestId("handoff");
+  await expect(pop.getByRole("heading")).toHaveText("Create a pull request", { timeout: 30_000 });
+  await expect(pop).toContainText("into main on acme/ledgerly");
+  await expect(pop.getByTestId("handoff-change").last()).toContainText("Louder header");
+  await pop.getByTestId("handoff-pictures").uncheck();
+  await pop.getByTestId("handoff-title").fill("A louder header");
+  await pop.getByTestId("handoff-title").press("Enter");
 
-  await test.step("without I ship code: Send to dev, no Push", async () => {
-    await page.reload();
-    await page.getByTestId("editor-handoff").click();
-    const sheet = page.getByTestId("sheet-send");
-    await expect(sheet.getByTestId("handoff-send")).toHaveText("Send to dev", { timeout: 30_000 });
-    await expect(sheet.getByTestId("handoff-push")).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(sheet).toHaveCount(0);
-  });
+  await expect(pop.getByRole("heading")).toHaveText("GitHub isn't connected", { timeout: 60_000 });
+  await expect(pop).toContainText("Nothing has been sent.");
+  expect(refs()).toBe(before);
+  // Closing and opening it again shows the same screen; focus goes back to the button in between.
+  await page.keyboard.press("Escape");
+  await expect(pop).toHaveCount(0);
+  await expect(page.getByTestId("editor-handoff")).toBeFocused();
+  await page.getByTestId("editor-handoff").click();
+  await expect(pop.getByRole("heading")).toHaveText("GitHub isn't connected", { timeout: 30_000 });
+  const axe = await new AxeBuilder({ page }).include('[data-testid="handoff"]').analyze();
+  expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
 
-  await test.step("with I ship code: Open pull request and Push; Push says Branch pushed", async () => {
-    await page.evaluate(() => localStorage.setItem("inspa.editor.shipCode", "1"));
-    await page.reload();
-    await page.getByTestId("editor-handoff").click();
-    const sheet = page.getByTestId("sheet-send");
-    await expect(sheet.getByTestId("handoff-send")).toHaveText("Open pull request", { timeout: 30_000 });
-    const push = sheet.getByTestId("handoff-push");
-    await expect(push).toHaveText("Push");
-    if (process.env.INSPA_SHOTS) await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/722-push-sheet.png` });
-    await push.click();
-    const result = sheet.getByTestId("handoff-result");
-    await expect(result).toContainText("Branch pushed", { timeout: 60_000 });
-    if (process.env.INSPA_SHOTS) await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/722-push-done.png` });
-    // The branch the sheet names is on the remote at the session's tip, and the session has nothing left to send.
-    const card = await currentCard(page);
-    expect(card).toMatchObject({ status: "handed-off", changesSinceHandoff: 0 });
-    await expect(result).toContainText(card.branch!);
-    expect(git(bare, "rev-parse", `refs/heads/${card.branch!}`)).toBe(git(tmp, "rev-parse", card.branch!));
-    await expect(sheet.getByText(/pull request opened/i)).toHaveCount(0);
-  });
+  const saved = page.waitForEvent("download");
+  await pop.getByTestId("handoff-save").click();
+  expect(readFileSync(await (await saved).path(), "utf8")).toContain("InvoiceTable.tsx");
+
+  await pop.getByTestId("handoff-push").click();
+  await expect(pop.getByRole("heading")).toHaveText("Your branch is pushed", { timeout: 60_000 });
+  const { branch } = await currentCard(page);
+  await expect(pop).toContainText(branch!);
+  expect(git(bare, "rev-parse", `refs/heads/${branch!}`)).toBe(git(tmp, "rev-parse", branch!));
 });

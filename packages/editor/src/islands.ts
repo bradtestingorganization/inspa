@@ -3,7 +3,7 @@ import { MAX_AVATARS, type AppState } from "./session.js";
 
 export type FileKind = "repo" | "draft";
 
-/** Send to dev's reason when nothing is ready (it is in its tooltip and its accessible description). */
+/** Create PR's reason when nothing is ready (it is in its tooltip and its accessible description). */
 export const NOTHING_TO_SEND = "Nothing to send yet: make a change first";
 
 export type SendModel = { enabled: false; reason: string } | { enabled: true; count: number } | { action: "make-real" };
