@@ -3,7 +3,6 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { commitSource, resolveSource } from "./source-resolve.js";
 
 const refusals = vi.hoisted(() => ({ left: 0 }));
 vi.mock("node:fs", async (original) => {
@@ -16,7 +15,11 @@ vi.mock("node:fs", async (original) => {
 });
 
 let root: string;
-beforeEach(() => {
+let source: typeof import("./source-resolve.js");
+beforeEach(async () => {
+  // Loaded afresh, on the file system above: the worker may already hold it from another test file.
+  vi.resetModules();
+  source = await import("./source-resolve.js");
   root = mkdtempSync(path.join(tmpdir(), "inspa-busy-"));
   writeFileSync(path.join(root, "A.tsx"), "export const A = () => <p>one</p>;\n");
 });
@@ -26,8 +29,8 @@ afterEach(() => {
 });
 const commit = (platform: string) => {
   vi.stubGlobal("process", Object.create(process, { platform: { value: platform } }));
-  const at = resolveSource(root, "A.tsx:1:24");
-  commitSource(at, at.code.replace("one", "two"));
+  const at = source.resolveSource(root, "A.tsx:1:24");
+  source.commitSource(at, at.code.replace("one", "two"));
 };
 
 it("is written once the other program lets go", () => {
