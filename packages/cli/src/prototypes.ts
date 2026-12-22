@@ -609,7 +609,7 @@ const EXPLORE_KIT_SOURCES: ReadonlyArray<readonly [from: string, to: string]> = 
 
 /** The kit's files, relative to an explore draft's folder (`kit/tokens.css`, ...), taken from the launcher's `kit` starter. */
 export function exploreStarterKitFiles(): Record<string, string> {
-  const kit = starterFiles("Explore", "explore", "*", "kit");
+  const kit = starterFiles("Explore", "explore");
   const out: Record<string, string> = {};
   for (const [from, to] of EXPLORE_KIT_SOURCES) {
     const text = kit[from];

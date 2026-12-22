@@ -43,7 +43,7 @@ function sketch(): SketchMark[] {
 
 describe("exploreStarterKitFiles (#448)", () => {
   it("is the launcher's kit starter, tokens and components, under kit/", () => {
-    const launcher = starterFiles("Anything", "anything", "*", "kit");
+    const launcher = starterFiles("Anything", "anything");
     expect(exploreStarterKitFiles()).toEqual({
       [`${EXPLORE_KIT_DIR}/tokens.css`]: launcher["src/tokens.css"],
       [`${EXPLORE_KIT_DIR}/Button.tsx`]: launcher["src/components/Button.tsx"],

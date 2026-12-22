@@ -1,4 +1,4 @@
-/** Start from zero (Ink v8): `POST /api/launcher/new` makes a committed project in the projects folder. */
+/** `POST /api/launcher/new` makes a committed project in the folder it is given. */
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -18,25 +18,23 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const call = (body: unknown) => routes[0]!.handle({ json: async () => body, launcher: { version: "0.2.0" } as LauncherContext } as unknown as LauncherCall);
+const post = routes.find((r) => r.method === "POST")!;
+const call = (body: unknown) => post.handle({ json: async () => body, launcher: {} as LauncherContext } as unknown as LauncherCall);
 
 describe("POST /api/launcher/new", () => {
-  it("names the project from the description when no name is sent, and answers its folder and the prompt", async () => {
-    const res = (await call({ prompt: "A habit tracker for small teams. Daily view and team streaks." })) as { body: { path: string; name: string; prompt: string } };
-    expect(res.body.name).toBe("A habit tracker for small teams");
-    expect(res.body.path).toBe(path.join(root, "a-habit-tracker-for-small-teams"));
-    expect(res.body.prompt).toContain("team streaks");
-    expect(existsSync(path.join(res.body.path, ".git"))).toBe(true);
+  it("makes the project in the folder that was asked for, and never over something else", async () => {
+    const folder = path.join(root, "client-portal");
+    expect(await call({ name: "Client portal", folder })).toEqual({ body: { path: folder } });
+    expect(existsSync(path.join(folder, ".git"))).toBe(true);
+    await expect(call({ name: "Client portal", folder })).rejects.toMatchObject({ status: 409 });
+    // A copy goes outside what it copies.
+    await expect(call({ name: "Copy", folder: path.join(folder, "copy"), copyOf: folder })).rejects.toMatchObject({ status: 400 });
+    expect(await call({ name: "Copy", folder: path.join(root, "copy"), copyOf: folder })).toEqual({ body: { path: path.join(root, "copy") } });
   });
 
-  it("writes an HTML/CSS project from the template for kit html", async () => {
-    const res = (await call({ prompt: "A landing page", kit: "html" })) as { body: { path: string; kind: string } };
-    expect(res.body.kind).toBe("html");
-    expect(existsSync(path.join(res.body.path, "styles", "tokens.css"))).toBe(true);
-    expect(existsSync(path.join(res.body.path, "package.json"))).toBe(false);
-  });
-
-  it("refuses an empty description with 400", async () => {
-    await expect(call({ prompt: "  " })).rejects.toMatchObject({ status: 400 });
+  it("refuses no name, a relative folder and an unknown library", async () => {
+    const folder = path.join(root, "x");
+    for (const body of [{ folder }, { name: "X", folder: "x" }, { name: "X", folder, library: "nope" }]) await expect(call(body)).rejects.toMatchObject({ status: 400 });
+    expect(existsSync(folder)).toBe(false);
   });
 });

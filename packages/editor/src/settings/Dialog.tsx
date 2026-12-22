@@ -1,0 +1,68 @@
+/** A dialog of Home and Settings: the browser's own, so focus stays in it, Esc closes it and what is behind it waits. */
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+
+export function Dialog({ label, top, width, onClose, testId, className, children }: {
+  label: string;
+  top: number;
+  width: number;
+  /** Esc. */
+  onClose: () => void;
+  testId: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    // jsdom has no showModal.
+    if (el.showModal) el.showModal();
+    else el.setAttribute("open", "");
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className={className ? `st-dlg ${className}` : "st-dlg"}
+      style={{ top, width }}
+      aria-label={label}
+      data-testid={testId}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      // The editor's shortcuts are not for what is typed here.
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {children}
+    </dialog>
+  );
+}
+
+export const CloseIcon = () => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+    <path d="M4 4l8 8M12 4l-8 8" />
+  </svg>
+);
+
+export const CheckIcon = () => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3.5 8.5l3 3 6-7" />
+  </svg>
+);
+
+/** One choice of a few, as a row of buttons. */
+export function Segments<T extends string>({ label, value, choices, onChange }: {
+  label: string;
+  value: T;
+  choices: ReadonlyArray<{ id: T; label: string }>;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="st-seg" role="group" aria-label={label}>
+      {choices.map((c) => (
+        <button key={c.id} type="button" aria-pressed={c.id === value} onClick={() => onChange(c.id)}>
+          {c.label}
+        </button>
+      ))}
+    </div>
+  );
+}

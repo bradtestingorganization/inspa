@@ -68,6 +68,9 @@ export async function originalApp(root: string): Promise<{ baseRef: string; comm
   return { commit, baseRef: branch.out.trim() || (await configuredBaseBranch(root)) || "main" };
 }
 
+/** The branch a new design's pull request goes into. */
+export const branchBase = async (root: string): Promise<string> => (await configuredBaseBranch(root)) ?? (await originalApp(root)).baseRef;
+
 /** Files in the user's folder with work no design has, because it is not committed: `git status` paths, relative to the root. */
 export async function uncommittedWork(root: string): Promise<string[]> {
   const { prefix } = await repoPaths(root);
@@ -108,7 +111,7 @@ export async function createDesign(root: string, opts: { name: string; from?: Se
   const name = opts.name.replace(/\s+/g, " ").trim().slice(0, 120);
   if (!name) throw new DesignError("failed", "Give the design a name.");
   const { prefix } = await repoPaths(root);
-  const { commit, baseRef } = await originalApp(root);
+  const [{ commit }, baseRef] = await Promise.all([originalApp(root), branchBase(root)]);
   const taken = lines(await must(root, ["for-each-ref", "--format=%(refname)", "refs/heads/inspa", "refs/remotes"])).map((r) => r.toLowerCase());
   const base = slugify(name);
   let slug = base;

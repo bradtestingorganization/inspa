@@ -59,13 +59,11 @@ describe("launcher project commands", () => {
   });
 
   it("check a new project", () => {
-    const { request, response } = cmd("POST", "/api/launcher/new");
-    expect(request.safeParse({ prompt: "A habit tracker for small teams. Daily view.", kit: "blank" }).success).toBe(true);
-    expect(request.safeParse({ name: "Landing", kit: "html" }).success).toBe(true);
-    expect(request.safeParse({ prompt: "   " }).success, "nothing to name it from").toBe(false);
-    expect(request.safeParse({ prompt: "A site", kit: "next" }).success).toBe(false);
-    expect(response.safeParse({ path: "/Users/dana/Inspa/landing", name: "Landing", slug: "landing", prompt: "", kind: "html" }).success).toBe(true);
-    expect(response.safeParse({ path: "/Users/dana/Inspa/habit", name: "Habit", slug: "habit", prompt: "Habit" }).success).toBe(true);
+    const { request } = cmd("POST", "/api/launcher/new");
+    expect(request.safeParse({ name: "Portal", folder, look: { color: "indigo", corners: "soft", lettering: "plain" } }).success).toBe(true);
+    expect(request.safeParse({ name: "Portal", folder, library: "mui" }).success).toBe(true);
+    expect(request.safeParse({ name: " ", folder }).success).toBe(false);
+    expect(request.safeParse({ name: "Portal", folder: "portal" }).success).toBe(false);
   });
 
   it("check repositories and a clone's stream, one line at a time", () => {

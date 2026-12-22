@@ -1,0 +1,177 @@
+/**
+ * Home: the projects with their designs, read from disk, so a project shows the same whether or not it runs.
+ *
+ * - `GET /api/launcher/home`: `{ projects: HomeProject[] }`, last opened first. `?prs=1` also asks `gh` how the
+ *   designs' pull requests stand, which takes longer.
+ * - `GET /api/launcher/home/picture?path=&slug=`: the last picture Inspa took of a design (`original`: of the project).
+ * - `GET /api/launcher/home/pages?path=`: the pages found in the project's code.
+ * - `POST /api/launcher/home/design {path, slug}`: in a project that is open, open that design; without `slug`, a new one.
+ */
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import path from "node:path";
+import { designsUnavailable, discoverRoutes, ghPrReader, listDesigns, newPrototypes, originalApp, sessionStatus, type Session } from "@inspa/core";
+import { ORIGINAL_APP } from "@inspa/protocol";
+import { SHOT_CACHE_DIR } from "../../canvas-shot-api.js";
+import { TOKEN_HEADER } from "../../guard.js";
+import { readServerInfo } from "../../selection-api.js";
+import { listRecents } from "../recents.js";
+import type { LauncherContext, LauncherRoute } from "../server.js";
+import { checkProjectFolder, OpenError, projectFramework } from "../session.js";
+import { recentsFile } from "./recents.js";
+
+/** Smaller than this is a picture of a part of a page. */
+const PAGE_WIDTH = 1000;
+
+/** The newest picture of a whole page in `root`, or null. */
+function pictureOf(root: string): { file: string; at: number } | null {
+  const dir = path.join(root, SHOT_CACHE_DIR);
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir).filter((f) => f.endsWith(".png"));
+  } catch {
+    // no pictures yet
+  }
+  const files = [path.join(root, ".inspa", "cache", "menu.png"), ...names.map((f) => path.join(dir, f))].flatMap((file) => {
+    const st = statSync(file, { throwIfNoEntry: false });
+    return st ? [{ file, at: Math.round(st.mtimeMs) }] : [];
+  });
+  return files.sort((a, b) => b.at - a.at).find((f) => wholePage(f.file)) ?? null;
+}
+
+function wholePage(file: string): boolean {
+  const head = Buffer.alloc(24);
+  const fd = openSync(file, "r");
+  try {
+    if (readSync(fd, head, 0, 24, 0) < 24) return false;
+  } finally {
+    closeSync(fd);
+  }
+  const [width, height] = [head.readUInt32BE(16), head.readUInt32BE(20)];
+  return width >= PAGE_WIDTH && height <= width;
+}
+
+async function designOf(s: Session, prs: boolean) {
+  const [{ status, pr }, prototypes] = await Promise.all([sessionStatus(s, prs ? ghPrReader() : null), newPrototypes(s)]);
+  return {
+    slug: s.design!.slug,
+    name: s.name,
+    changes: s.cur,
+    prototypes: prototypes.length,
+    status,
+    ...(pr ? { pr: { number: pr.number } } : {}),
+    picture: pictureOf(s.root)?.at ?? null,
+    lastUsed: [s.createdAt, s.activeAt ?? "", s.checkpoints.at(-1)!.at].sort().at(-1)!,
+  };
+}
+
+async function projectOf(launcher: LauncherContext, recent: ReturnType<typeof listRecents>[number], prs: boolean) {
+  const { path: root, name, repo, missing } = recent;
+  const project = { path: root, name, ...(repo ? { repo } : {}), missing, running: launcher.sessions.list().some((s) => s.root === root) };
+  if (missing) return { ...project, branch: null, picture: null, designs: [] };
+  const unavailable = await designsUnavailable(root);
+  const [original, designs] = unavailable
+    ? [null, []]
+    : await Promise.all([originalApp(root).catch(() => null), listDesigns(root).then((all) => Promise.all(all.map((s) => designOf(s, prs))))]);
+  return {
+    ...project,
+    branch: original?.baseRef ?? null,
+    /** Why there is no New design, in a sentence. */
+    ...(unavailable ? { noDesigns: unavailable.message } : {}),
+    picture: pictureOf(root)?.at ?? null,
+    designs: designs.sort((a, b) => b.lastUsed.localeCompare(a.lastUsed)),
+  };
+}
+
+const folder = (value: unknown): string => {
+  if (typeof value !== "string" || !path.isAbsolute(value)) throw new OpenError(400, 'Send the project folder as "path": "/full/path".');
+  return checkProjectFolder(value);
+};
+
+const FRAMEWORKS: Record<string, string> = {
+  vite: "Vite",
+  next: "Next.js",
+  "react-router": "React Router",
+  remix: "Remix",
+  astro: "Astro",
+  cra: "Create React App",
+  webpack: "webpack",
+  html: "HTML and CSS",
+};
+
+/** What the project is made with: `["Vite", "React", "Tailwind"]`. */
+function stackOf(root: string): string[] {
+  let pkg: { dependencies?: object; devDependencies?: object } = {};
+  try {
+    pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as typeof pkg;
+  } catch {
+    // an HTML project has none
+  }
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  return [FRAMEWORKS[projectFramework(root)], "react" in deps && "React", "tailwindcss" in deps && "Tailwind"].filter((x) => typeof x === "string");
+}
+
+/** Ask the project's own daemon, which runs in another process. */
+async function ask<T>(launcher: LauncherContext, root: string, route: string, body: unknown): Promise<T> {
+  const session = launcher.sessions.list().find((s) => s.root === root);
+  if (!session) throw new OpenError(409, "This project isn't open.");
+  const res = await fetch(new URL(route, session.editorUrl), {
+    method: "POST",
+    headers: { "content-type": "application/json", [TOKEN_HEADER]: readServerInfo(root)?.token ?? "" },
+    body: JSON.stringify(body),
+  });
+  const reply = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!res.ok || !reply) throw new OpenError(res.status, reply?.error ?? "The project didn't answer. Try again.");
+  return reply;
+}
+
+export const routes: LauncherRoute[] = [
+  {
+    method: "GET",
+    path: "/api/launcher/home",
+    async handle({ url, launcher }) {
+      const prs = url.searchParams.get("prs") === "1";
+      const projects = await Promise.all(
+        listRecents(recentsFile(launcher)).map((r) => projectOf(launcher, r, prs).catch(() => ({ ...r, running: false, branch: null, picture: null, designs: [] }))),
+      );
+      return { body: { projects } };
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/launcher/home/picture",
+    async handle({ url, res }) {
+      const root = folder(url.searchParams.get("path"));
+      const slug = url.searchParams.get("slug");
+      const at = slug === ORIGINAL_APP ? root : (await listDesigns(root)).find((s) => s.design!.slug === slug)?.root;
+      const picture = at ? pictureOf(at) : null;
+      if (!picture) throw new OpenError(404, "There is no picture of this yet.");
+      res.writeHead(200, { "content-type": "image/png", "cache-control": "private, max-age=31536000" });
+      res.end(readFileSync(picture.file));
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/launcher/home/pages",
+    handle({ url }) {
+      const root = folder(url.searchParams.get("path"));
+      return { body: { stack: stackOf(root), pages: discoverRoutes(root).routes.map(({ path, label, dynamic }) => ({ path, label, dynamic })) } };
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/launcher/home/design",
+    async handle({ json, launcher }) {
+      const body = (await json()) as { path?: unknown; slug?: unknown } | null;
+      const root = folder(body?.path);
+      let slug = body?.slug;
+      if (slug === undefined) {
+        const names = new Set((await listDesigns(root)).map((s) => s.name));
+        let name = "New design";
+        for (let n = 2; names.has(name); n++) name = `New design ${n}`;
+        slug = (await ask<{ design: { slug: string } }>(launcher, root, "/api/designs", { name })).design.slug;
+      }
+      await ask(launcher, root, "/api/designs/open", { slug });
+      return { body: { slug } };
+    },
+  },
+];

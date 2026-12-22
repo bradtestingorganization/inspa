@@ -16,6 +16,7 @@ import path from "node:path";
 import { getFreePort, npmDevServer, type DevServerStarter, type RunningDevServer } from "./devserver.js";
 import { repoPaths } from "./edit/git.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
+import { readSettings } from "./settings.js";
 import { excludeDevServerDirs } from "./variants.js";
 import { removeWorktree } from "./worktree.js";
 
@@ -89,8 +90,10 @@ export async function resolveBaseRef(root: string, ref?: string): Promise<{ reso
   throw new CompareBaseError(`No branch "${want}" to compare with (tried ${tried.join(", ")}).`);
 }
 
-/** `"baseBranch"` from `<root>/inspa.config.json`, if it names one. */
+/** The base branch chosen in Settings, else `"baseBranch"` from `<root>/inspa.config.json`, if it names one. */
 export async function configuredBaseBranch(root: string): Promise<string | undefined> {
+  const chosen = readSettings(root).baseBranch;
+  if (chosen) return chosen;
   try {
     const cfg = JSON.parse(await readFile(path.join(root, "inspa.config.json"), "utf8")) as unknown;
     const v = cfg && typeof cfg === "object" ? (cfg as Record<string, unknown>)["baseBranch"] : undefined;

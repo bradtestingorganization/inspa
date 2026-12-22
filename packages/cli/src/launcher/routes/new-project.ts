@@ -1,41 +1,39 @@
 /**
- * Start from zero (Ink v8, ui-revamp §12.13): `POST /api/launcher/new {name, prompt?, kit?}` (kit: `kit`, `shell` or `blank`) writes a new React + Vite
- * project from the built-in starter (../starter.ts) into the projects folder, commits it, and answers
- * `{ path, name, slug, prompt }`. The launcher page then opens it like any folder (the install step installs its
- * dependencies) and the editor asks the agent for the first screen from `prompt`.
- *
- * `kit: "html"` (the HTML/CSS workflow docs page) writes an HTML/CSS project instead: pages, `styles/tokens.css` and
- * `components/` partials from product/templates/html-css, with no build step. Inspa serves it itself.
+ * New project. `GET /api/launcher/new` → `{ folder }`, where new projects go. `POST /api/launcher/new {name, folder,
+ * look | library | copyOf}` writes a new React app into `folder` (../starter.ts), commits it, and answers `{ path }`:
+ * with its own parts in `look`, on `library`, or as a copy of the project at `copyOf`. The page then opens it like any other.
  */
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { projectsRoot } from "../clone.js";
 import type { LauncherRoute } from "../server.js";
-import { OpenError } from "../session.js";
-import { createProject, isStarterKit } from "../starter.js";
-import { createStaticProject } from "../../static/project.js";
+import { checkProjectFolder, OpenError } from "../session.js";
+import { copyProject, createProject, isFree, isLibrary, isLook } from "../starter.js";
 
 export const routes: LauncherRoute[] = [
+  { method: "GET", path: "/api/launcher/new", handle: () => ({ body: { folder: projectsRoot() } }) },
   {
     method: "POST",
     path: "/api/launcher/new",
-    async handle({ json, launcher }) {
-      const body = (await json()) as { name?: unknown; prompt?: unknown; kit?: unknown; location?: unknown } | null;
-      // Where to save it: a folder the person chose (absolute); none is the projects folder.
-      const location = typeof body?.location === "string" ? body.location.trim() : "";
-      if (location && !path.isAbsolute(location)) throw new OpenError(400, "Choose a full folder path to save the project in.");
-      const root = location ? path.resolve(location) : projectsRoot();
-      const prompt = typeof body?.prompt === "string" ? body.prompt.trim().slice(0, 4000) : "";
-      const name =
-        typeof body?.name === "string" && body.name.trim()
-          ? body.name.trim().slice(0, 80)
-          : prompt
-              .split(/[.,:;\n]/)[0]!
-              .trim()
-              .slice(0, 80);
-      if (!name) throw new OpenError(400, 'Send what you are making as {"name": "…", "prompt": "…"}.');
-      if (body?.kit === "html") return { body: { ...createStaticProject(root, name), prompt, kind: "html" } };
-      const made = createProject(root, name, `^${launcher.version}`, isStarterKit(body?.kit) ? body.kit : "kit");
-      return { body: { ...made, prompt } };
+    async handle({ json }) {
+      const body = ((await json()) ?? {}) as { name?: unknown; folder?: unknown; look?: unknown; library?: unknown; copyOf?: unknown };
+      const name = typeof body.name === "string" ? body.name.trim().slice(0, 80) : "";
+      if (!name) throw new OpenError(400, "Give the project a name.");
+      if (typeof body.folder !== "string" || !path.isAbsolute(body.folder.trim())) throw new OpenError(400, "Give the full path of the folder to make it in.");
+      const dir = path.resolve(body.folder.trim());
+      if (!isFree(dir)) throw new OpenError(409, `There is already something in ${dir}. Choose another folder.`);
+      if (body.copyOf !== undefined) {
+        const from = checkProjectFolder(String(body.copyOf));
+        const inside = path.relative(from, existsSync(dir) ? realpathSync(dir) : dir);
+        if (!inside.startsWith("..") && !path.isAbsolute(inside)) throw new OpenError(400, "Choose a folder outside the project you copy.");
+        const manifest = path.join(from, "package.json");
+        if (existsSync(manifest) && /"workspace:/.test(readFileSync(manifest, "utf8")))
+          throw new OpenError(409, "This project uses other packages of its workspace, so it can't be copied on its own.");
+        return { body: { path: copyProject(from, dir, name).path } };
+      }
+      if (body.library !== undefined && !isLibrary(body.library)) throw new OpenError(400, "Inspa can't start a project with that library.");
+      if (body.look !== undefined && !isLook(body.look)) throw new OpenError(400, "Inspa doesn't have that color, corner or lettering.");
+      return { body: { path: createProject(dir, name, { ...(isLook(body.look) ? { look: body.look } : {}), ...(isLibrary(body.library) ? { library: body.library } : {}) }).path } };
     },
   },
 ];

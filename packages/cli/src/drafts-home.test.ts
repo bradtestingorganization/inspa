@@ -74,7 +74,7 @@ describe("Home's drafts listing (#1182)", () => {
   });
 
   it("lists a Blank draft the launcher's Start something new made (committed locally, no remote) on the next Home open", () => {
-    const made = createProject(root, "Blank idea", "0.0.0", "blank");
+    const made = createProject(path.join(root, "blank-idea"), "Blank idea");
     expect(findDraft(path.basename(made.path), root)).toMatchObject({ name: path.basename(made.path), path: made.path });
   });
 });

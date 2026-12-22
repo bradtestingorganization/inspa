@@ -97,6 +97,10 @@ export interface AgentSettings {
   costCaps?: Partial<Record<Provider, number>>;
   /** DA-6: the API an unmatched request of a frame passes through to (opt-in; never recorded). An http(s) URL. */
   liveUrl?: string;
+  /** The package.json script that starts the app, when it is not the one Inspa finds. */
+  devScript?: string;
+  /** The branch pull requests go into, when it is not the one checked out. */
+  baseBranch?: string;
   /** #144: lanes on, at most this many at once. Left out: lanes off (an overlapping run queues). */
   lanes?: number;
   /** #14: the ceiling on all of a design session's runs together. Left out: none. */
@@ -195,6 +199,7 @@ export function parseSettings(v: unknown): AgentSettings {
   if (caps) out.costCaps = caps;
   const live = cleanLiveUrl(o.liveUrl);
   if (live) out.liveUrl = live;
+  for (const k of ["devScript", "baseBranch"] as const) if (typeof o[k] === "string" && o[k].trim()) out[k] = o[k].trim();
   const lanes = cleanLanes(o.lanes);
   if (lanes) out.lanes = lanes;
   const sessionBudget = cleanSessionBudget(o.sessionBudget);
