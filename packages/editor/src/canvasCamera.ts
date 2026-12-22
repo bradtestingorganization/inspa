@@ -13,6 +13,7 @@ import {
   createCameraSpring,
   createFlight,
   easeCamera,
+  HEADER_LANE,
   ISLANDS_BOTTOM,
   loadCamera,
   runFlight,
@@ -330,6 +331,14 @@ export function readChrome(canvas: HTMLElement): Chrome {
 /** The safe area over `canvas` now: camera.ts's safeArea of what readChrome sees. */
 export function canvasSafeArea(canvas: HTMLElement): Insets {
   return safeArea(readChrome(canvas));
+}
+
+/** The room the first open's fit has for the pages (fitFrames), before the canvas has any; null with no canvas laid out. */
+export function canvasFreeArea(): { w: number; h: number } | null {
+  const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
+  if (!canvas?.clientWidth) return null;
+  const s = canvasSafeArea(canvas);
+  return { w: canvas.clientWidth - s.left - s.right, h: canvas.clientHeight - s.top - s.bottom - HEADER_LANE };
 }
 
 /** The parts of WebKit's GestureEvent a pinch reads (not in lib.dom: only Safari and WKWebView send it). */

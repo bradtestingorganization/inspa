@@ -5,7 +5,7 @@
  * screen pixel in canvas px) and --k-zoom; each frame sets --ed-w, its width in canvas px. Tokens only, no hex.
  */
 /* V3-02 › Header lane: 24 px tall at screen size, 4 px above the frame (frame y − 28), as wide as the frame on screen
-   (the route truncates first, then the name). It counter-scales with zoom down to 15% (below that SH-3's block carries the name).
+   (the route truncates first, then the name). It counter-scales with zoom down to 15%, and shrinks with the canvas below that.
    header.ts's headerLane is the same geometry, for the layout tests and the selection bar. */
 .ed-fr > .v-fh {
   --fh-s: calc(1 / max(var(--k-zoom, 1), 0.15));
@@ -53,8 +53,6 @@
   line-height: 22px;
   outline: none;
 }
-/* Below 15% (SH-3, data-lod on the canvas) the frame's block carries its name at screen size, in place of the header. */
-.ed-canvas[data-lod="block"] .ed-fr > .v-fh { visibility: hidden; }
 .ed-fr[data-moving] > .v-fh { cursor: grabbing; }
 /* #1418: the rename field is the name's own width, never under 120 px on screen and never squeezed by the lane (the
    header is counter-scaled, so these px are screen px). It may run past a narrow frame's edge, over the next header, so

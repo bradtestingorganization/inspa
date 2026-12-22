@@ -30,7 +30,7 @@ export function frameForUrl(frames: readonly RecordFrame[], url: string): string
   const path = pathOf(url);
   if (path === null) return null;
   const screens = frames.filter((f) => !f.draft && !f.stateOf && f.route);
-  const refs = screens.map((f) => ({ id: f.id, path: f.route, dynamic: /[:*]/.test(f.route) }));
+  const refs = screens.map((f) => ({ id: f.id, path: f.route }));
   return routeFor(refs, path)?.id ?? null;
 }
 

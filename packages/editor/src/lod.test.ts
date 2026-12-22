@@ -1,10 +1,8 @@
-// Level of detail (master doc › E03 Canvas, SH-3): the pure policy. Blocks below 15%, snapshot tiles from 15 to 40%,
-// live frames from 40% for the frames inside the camera plus one screen of margin, 8 at most and the nearest the
+// Level of detail (master doc › E03 Canvas, SH-3): the pure policy. Snapshot tiles below 40%, live frames from 40% for the frames inside the camera plus one screen of margin, 8 at most and the nearest the
 // centre first; a focused screen live with up to 4 linked screens warm; 10 s keep-alive; a skeleton only after 300 ms.
 import { describe, expect, it } from "vitest";
 import type { Camera } from "./doc.js";
 import {
-  BLOCK_BELOW,
   cameraRect,
   inReach,
   KEEP_ALIVE_MS,
@@ -47,29 +45,20 @@ const live = (plan: ReturnType<typeof planDetail>) => [...plan.detail].filter(([
 const count = (plan: ReturnType<typeof planDetail>, d: string) => [...plan.detail.values()].filter((v) => v === d).length;
 
 describe("zoomTier", () => {
-  it("is a block below 15%, a snapshot from 15% to under 40%, live from 40%", () => {
-    expect(zoomTier(0.149)).toBe("block");
-    expect(zoomTier(0.15)).toBe("snapshot");
+  it("is a snapshot under 40%, live from 40%", () => {
+    expect(zoomTier(0.03)).toBe("snapshot");
     expect(zoomTier(0.399)).toBe("snapshot");
     expect(zoomTier(0.4)).toBe("live");
     expect(zoomTier(4)).toBe("live");
-    expect(BLOCK_BELOW).toBe(0.15);
     expect(LIVE_FROM).toBe(0.4);
   });
 });
 
 describe("planDetail: the tiers", () => {
   const frames = grid(6, 3);
-  const centre = at(1, 1100, 500);
 
-  it("at 14.9% every frame is a block, none live", () => {
-    const plan = planDetail({ frames, camera: { ...centre, zoom: 0.149 }, vw: VW, vh: VH });
-    expect(count(plan, "block")).toBe(6);
-    expect(live(plan)).toEqual([]);
-  });
-
-  it("at 15% and at 39.9% every frame is its snapshot tile, none live", () => {
-    for (const zoom of [0.15, 0.399]) {
+  it("at 4% and at 39.9% every frame is its snapshot tile, none live", () => {
+    for (const zoom of [0.04, 0.399]) {
       const plan = planDetail({ frames, camera: at(zoom, 1100, 500), vw: VW, vh: VH });
       expect(count(plan, "snapshot")).toBe(6);
       expect(live(plan)).toEqual([]);
@@ -84,8 +73,6 @@ describe("planDetail: the tiers", () => {
     const plan = planDetail({ frames: fs, camera: at(0.25, 700, 200), vw: VW, vh: VH });
     expect(plan.detail.get("a")).toBe("block");
     expect(plan.detail.get("d")).toBe("snapshot");
-    // Below 15% the draft is a block like any other.
-    expect(planDetail({ frames: fs, camera: at(0.1, 700, 200), vw: VW, vh: VH }).detail.get("d")).toBe("block");
   });
 
   it("at 40% the frames in reach are live; a frame with no app (a draft, no src) never is", () => {
@@ -190,7 +177,7 @@ describe("planDetail: focus (F)", () => {
     expect(warmFrames("f0", links, (id) => id !== "d")).toEqual(["f1", "f2"]);
     const plan = planDetail({ frames: fs, arrows: links, camera: at(0.1, 0, 0), vw: VW, vh: VH, focused: "f0" });
     expect(live(plan).sort()).toEqual(["f0", "f1", "f2"]);
-    expect(plan.detail.get("d")).toBe("block");
+    expect(plan.detail.get("d")).toBe("snapshot");
   });
 
   it("focus plus the frames in reach still never go over 8", () => {
@@ -279,8 +266,7 @@ describe("showSnapshotSkeleton", () => {
 
 // V3-02 T-CV-04: the tier edges stay; a tier change is an in-place 120 ms crossfade (MO-CV-6).
 describe("tier changes (V3-02 T-CV-04)", () => {
-  it("keeps the tier edges: blocks under 15%, snapshots to 40%, 8 live", () => {
-    expect(BLOCK_BELOW).toBe(0.15);
+  it("keeps the tier edges: snapshots to 40%, 8 live", () => {
     expect(LIVE_FROM).toBe(0.4);
     expect(MAX_LIVE).toBe(8);
   });

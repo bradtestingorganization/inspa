@@ -96,32 +96,63 @@ try {
   };
 
   const frames = page.locator('[data-testid="editor-frame"]');
-  /** Where every page sits on screen, and how many show a picture or the live app rather than a plain block. */
+  /**
+   * Where every page sits on screen, and how many show a picture with something on it (or the live app, or a line
+   * saying the page needs an example) rather than a plain block, a blank page or one with only a spinner.
+   */
   const overview = () =>
-    frames.evaluateAll((els) => ({
-      pages: els.length,
-      drawn: els.filter((el) => [...el.querySelectorAll("img, iframe.ed-app")].some((m) => (m.tagName === "IMG" ? m.complete && m.naturalWidth > 0 : true)))
-        .length,
-      boxes: JSON.stringify(els.map((el) => Object.values(el.getBoundingClientRect().toJSON()).slice(0, 4).map(Math.round))),
-    }));
+    frames.evaluateAll((els) => {
+      const real = (img) => {
+        if (!img.complete || !img.naturalWidth) return false;
+        const c = Object.assign(document.createElement("canvas"), { width: 320, height: 200 });
+        const ctx = c.getContext("2d");
+        ctx.drawImage(img, 0, 0, 320, 200);
+        const px = new Uint32Array(ctx.getImageData(0, 0, 320, 200).data.buffer);
+        return px.filter((p) => p !== px[0]).length >= 500;
+      };
+      const boxes = els.map((el) => Object.values(el.getBoundingClientRect().toJSON()).slice(0, 4).map(Math.round));
+      return {
+        pages: els.length,
+        asking: els.filter((el) => el.querySelector('[data-testid="editor-frame-needs-example"]')).length,
+        drawn: els.filter((el) => el.querySelector('iframe.ed-app, [data-testid="editor-frame-needs-example"]') || [...el.querySelectorAll("img")].some(real))
+          .length,
+        questions: document.querySelectorAll('[data-testid="editor-canvas"] form').length,
+        outside: boxes.filter(([x, y, w, h]) => x < 0 || y < 0 || x + w > innerWidth || y + h > innerHeight).length,
+        boxes: JSON.stringify(boxes),
+      };
+    });
   const zoom = () => page.locator('[data-testid="editor-zoom-pct"]').first().textContent();
   const frame = () => page.locator(`[data-testid="editor-frame"][aria-label$=", ${walk.route}"]`).first();
   const target = () => frame().locator("iframe.ed-app").contentFrame().locator(walk.selector).first();
 
+  let first;
+  let shownAt = 0;
   await step("open", async () => {
     await page.goto(inspa.url);
     await frames.first().waitFor({ timeout: 60_000 });
-    await sleep(2000);
-    const { pages, drawn } = await overview();
-    return { pages, drawn, zoom: await zoom() };
+    shownAt = Date.now();
+    await sleep(1000); // the pages rise a few px into place as they appear
+    first = await overview();
+    return { pages: first.pages, drawn: first.drawn, zoom: await zoom() };
   });
   await step("overview-15s", async () => {
-    const before = await overview();
-    await sleep(13_000);
-    const { pages, drawn, boxes } = await overview();
-    const row = { pages, drawn, moved: before.boxes !== boxes, zoom: await zoom() };
-    if (drawn < pages || row.moved)
-      throw Object.assign(new Error(`${drawn} of ${pages} pages drawn${row.moved ? ", and the layout moved" : ""}, zoom ${row.zoom}`));
+    let moved = false;
+    let drawnIn = null;
+    let now = first;
+    for (; Date.now() - shownAt < 15_000; await sleep(250)) {
+      now = await overview();
+      moved ||= now.boxes !== first.boxes;
+      if (now.drawn === now.pages) drawnIn ??= Number(((Date.now() - shownAt) / 1000).toFixed(1));
+    }
+    const { pages, asking, drawn, questions, outside } = now;
+    const row = { pages, asking, drawn, drawnIn, moved, zoom: await zoom() };
+    const wrong = [
+      drawn < pages && `${drawn} of ${pages} pages drawn`,
+      moved && "the layout moved",
+      outside && `${outside} pages reach outside the window`,
+      questions && "a question is on the canvas",
+    ].filter(Boolean);
+    if (wrong.length) throw new Error(`${wrong.join(", ")}, zoom ${row.zoom}`);
     return row;
   });
   await step("enter-page", async () => {

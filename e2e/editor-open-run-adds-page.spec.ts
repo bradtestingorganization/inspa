@@ -63,8 +63,7 @@ test("'Add a pricing page' with nothing selected adds a Pricing frame", async ({
   const pricing = page.locator("[data-frame]").filter({ has: page.getByTestId("editor-frame-route").filter({ hasText: /^\/pricing$/ }) });
   await expect(pricing).toHaveCount(1);
   await expect(pricing.getByTestId("editor-frame-header")).toContainText("Pricing");
-  const ws = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ route: string; label?: string }> };
+  const ws = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ route: string }> };
   expect(ws.screens.map((s) => s.route)).toEqual(["/dashboard", "/invoices", "/pricing"]);
-  expect(ws.screens.find((s) => s.route === "/pricing")?.label).toBe("Pricing");
   await page.screenshot({ path: info.outputPath("pricing-frame-added.png") });
 });

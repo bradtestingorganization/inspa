@@ -1,12 +1,11 @@
 /**
  * The doc store (docs/architecture.md, "The editor's three stores"): the canvas document as the editor draws it. In
  * this slice (#312, part 2) it is the frames and the flow arrows between them, and nothing else: **no screen groups**
- * (master doc › E00: "Frames are free on the infinite canvas, arranged by flow"; no sections, no Section tool).
+ * (master doc › E00: "Frames are free on the infinite canvas"; no sections, no Section tool).
  * Drafts are frames with a Draft badge.
  *
  * Like the session store it is a mirror the host feeds (`mirror`), from the workspace file until the canvas document
- * is a Yjs doc; the editor reads it in slices and never writes it. Moving a frame and Arrange by flow need the write
- * path, and come with it.
+ * is a Yjs doc; the editor reads it in slices and never writes it.
  *
  * Also here: the canvas geometry the editor needs and can test without a DOM, in canvas px (the world): the camera,
  * fit, zoom about a point, and where a flow arrow runs between two frames.
@@ -83,11 +82,9 @@ export interface DocData {
   loaded: boolean;
   /** "Pin this state" (FR-10): asking the app what is open in a frame, then for a name. Null when no dialog is open. */
   pin: null | { frameId: string; status: "capturing" | "ready" | "failed"; name: string; reason?: string };
-  /** Pages of the app with no frame yet ("Add N more"), and routes with parameters that need an example URL. */
+  /** Pages of the app with no frame yet ("Add N more"). */
   pages: {
     missing: readonly string[];
-    needExample: readonly string[] /** Bumped when the first run lays the frames out: the camera fits them again unless the person moved it. */;
-    fit?: number;
     /** SR-4: the layout files the app's routes share (`GET /api/routes` `layouts`), the shell until frames report theirs. */
     layouts?: readonly string[];
     /**
@@ -103,7 +100,7 @@ export interface DocState extends DocData {
   mirror: (next: Partial<DocData>) => void;
 }
 
-export const DOC_EMPTY: DocData = { frames: [], arrows: [], notes: [], flows: [], loaded: false, pin: null, pages: { missing: [], needExample: [] } };
+export const DOC_EMPTY: DocData = { frames: [], arrows: [], notes: [], flows: [], loaded: false, pin: null, pages: { missing: [] } };
 
 export type DocStore = StoreApi<DocState>;
 

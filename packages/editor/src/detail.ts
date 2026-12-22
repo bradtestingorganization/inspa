@@ -16,7 +16,7 @@
  * frame must not mount in between.
  */
 import type { DocStore, Frame } from "./doc.js";
-import { planDetail, zoomTier, type Detail, type LodFrame } from "./lod.js";
+import { planDetail, type Detail, type LodFrame } from "./lod.js";
 import type { SnapshotSource } from "./snapshots.js";
 import type { ViewStore } from "./view.js";
 
@@ -119,10 +119,9 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
     let held = false;
     if (now < stillAt) {
       const snapshot = new Set(lods.filter((f) => f.snapshot).map((f) => f.id));
-      const far = zoomTier(camera.zoom) === "block";
       for (const [id, d] of next.detail) {
         if (d !== "live" || before.get(id) === "live") continue;
-        next.detail.set(id, !far && snapshot.has(id) ? "snapshot" : "block");
+        next.detail.set(id, snapshot.has(id) ? "snapshot" : "block");
         held = true;
       }
     }

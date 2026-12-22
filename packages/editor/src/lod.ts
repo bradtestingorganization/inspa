@@ -4,8 +4,7 @@
  *
  * | Zoom          | A frame shows                                                         | Live frames |
  * | ------------- | --------------------------------------------------------------------- | ----------- |
- * | below 15%     | a white block with the screen's name                                  | 0           |
- * | 15 to 40%     | its snapshot tile from the last load (a block while it has none)      | 0           |
+ * | below 40%     | its picture from the last load (a skeleton until it has one)          | 0           |
  * | 40% and up    | the live app, for frames inside the camera plus one screen of margin  | 8 at most   |
  * | focused (F)   | the focused screen live, the screens it links to preloaded            | 1 + 4 warm  |
  *
@@ -19,11 +18,9 @@
  */
 import type { Camera } from "./doc.js";
 
-/** What a frame shows: a named white block, its snapshot tile, or the live app. */
+/** What a frame shows: a block (nothing to show yet), its snapshot tile, or the live app. */
 export type Detail = "block" | "snapshot" | "live";
 
-/** Below this zoom frames are blocks. */
-export const BLOCK_BELOW = 0.15;
 /** From this zoom up the frames in reach are live. */
 export const LIVE_FROM = 0.4;
 /** The live-frame budget (SY-6: 60 fps with 40 frames on the canvas and 8 live). */
@@ -51,9 +48,7 @@ export function tierChange(from: Detail, to: Detail): TierChange | null {
 
 /** The tier a zoom asks for, before the budget, the camera and the snapshots have their say. */
 export function zoomTier(zoom: number): Detail {
-  if (zoom < BLOCK_BELOW) return "block";
-  if (zoom < LIVE_FROM) return "snapshot";
-  return "live";
+  return zoom < LIVE_FROM ? "snapshot" : "live";
 }
 
 /** A frame as the policy sees it, in canvas px. */
@@ -161,7 +156,7 @@ export function planDetail(input: LodInput): LodPlan {
   const on = new Set([...live, ...kept]);
   for (const f of frames) {
     if (on.has(f.id)) detail.set(f.id, "live");
-    else if (tier !== "block" && (f.snapshot || f.draft)) detail.set(f.id, "snapshot");
+    else if (f.snapshot || f.draft) detail.set(f.id, "snapshot");
     else detail.set(f.id, "block");
   }
   let wakeAt: number | null = null;

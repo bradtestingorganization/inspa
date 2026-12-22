@@ -66,16 +66,12 @@ export function stepIndex(at: number, count: number, dir: 1 | -1): number {
 }
 
 /**
- * The empty canvas's menu, in the board's order: Paste, Add a draft (a drawn frame, E16), Add a note, then Arrange by flow (and
- * Rearrange everything, once a frame was moved by hand since the last arrange), Show all
- * connectors, Show hidden connectors, Fit all. Only the ones given a handler show.
+ * The empty canvas's menu, in the board's order: Paste, Add a draft (a drawn frame, E16), Add a note, then Show all connectors, Show hidden connectors, Fit all. Only the ones given a handler show.
  */
 export function emptyCanvasItems(h: {
   paste?: () => void;
   addDraft?: () => void;
   addNote?: () => void;
-  arrange?: () => void;
-  rearrange?: () => void;
   /** Crit deck… (P1-6): a review page of the selected screens, the picked flow's, or all. */
   critDeck?: () => void;
   showConnectors?: () => void;
@@ -86,9 +82,7 @@ export function emptyCanvasItems(h: {
     { id: "paste", label: "Paste", keys: "⌘V", run: h.paste },
     { id: "draft", label: "Add a draft", run: h.addDraft },
     { id: "note", label: "Add a note", keys: "N", run: h.addNote },
-    { id: "arrange", label: "Arrange by flow", group: true, run: h.arrange },
-    { id: "rearrange", label: "Rearrange everything", run: h.rearrange },
-    { id: "crit", label: "Crit deck…", run: h.critDeck },
+    { id: "crit", label: "Crit deck…", group: true, run: h.critDeck },
     { id: "connectors", label: "Show connectors", keys: "⇧C", run: h.showConnectors },
     { id: "hidden", label: "Show hidden connectors", run: h.showHidden },
     { id: "fit", label: "Fit all", keys: "⇧1", run: h.fitAll },

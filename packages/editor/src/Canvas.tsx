@@ -46,7 +46,6 @@ import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
 import { cameraNudge, frameBox, RAIL_BOTTOM, RAIL_TOP } from "./panels/geometry.js";
 import { BOTTOM as SHEET_BOTTOM, TOP as SHEET_TOP } from "./inspector/glide.js";
-import type { CameraRequest } from "./cameraRequest.js";
 import type { ViewStore } from "./view.js";
 import {
   boundCamera,
@@ -89,9 +88,6 @@ import { addNote, stepNumbers } from "./flow/flows.js";
 import { removeStep } from "./flow/removeStep.js";
 import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
 import { FlowRecorder } from "./flow/FlowRecorder.js";
-import { useArrange } from "./flow/useArrange.js";
-import { registerCommand } from "./composer/commands.js";
-import { useFrameCommands } from "./frames/facts.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
 const CLICK_SLOP = 4;
@@ -103,7 +99,6 @@ const FIRST_FIT_WAIT_MS = 600;
 export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const view = useViewApi();
   const docApi = useDocApi();
-  const frameCommands = useFrameCommands();
   const frames = useDoc((s) => s.frames);
   const arrows = useDoc((s) => s.arrows);
   const loaded = useDoc((s) => s.loaded);
@@ -152,28 +147,11 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const lod = useLevelOfDetail(root, snapshots);
   // The safe area (V3-02): the canvas between the open islands, plus 24 px. Fit, focus and first open aim at it.
   const safe = useCallback((): Insets => (root.current ? canvasSafeArea(root.current) : NO_INSETS), []);
-  const lastFit = useRef<CamState | null>(null);
-  // First open (and the pages' own fit): the camera starts at the fit, no motion (MO-CV-5).
-  // `kind` (CS-1): "open" for the first open and the pages' own fit while untouched, "fit" when the person asked (⇧1).
-  const fit = useCallback(
-    (kind: CameraRequest = "open") => {
-      const el = root.current;
-      if (!el) return;
-      const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
-      lastFit.current = next;
-      view.getState().setCamera(next, kind);
-    },
-    [frames, view, safe],
-  );
-  // CS-1: only the first open's own fit is fit again (by the pages' fit key). A camera put back on reload ("restore")
-  // was never a fit, so nothing refits it: reload never moves the camera. Chrome that arrives after the first open (the
-  // pages bar, seconds after a cold open) never refits it either: that is discovery moving the camera (product, #1526).
-  const stillOpenFit = useCallback(() => {
-    if (touched.current) return false;
-    const cur = view.getState().camera;
-    const prev = lastFit.current;
-    return !!prev && Math.abs(cur.x - prev.x) <= 0.5 && Math.abs(cur.y - prev.y) <= 0.5 && Math.abs(cur.zoom - prev.zoom) <= 1e-4;
-  }, [view]);
+  // First open: the camera starts at the fit, no motion (MO-CV-5).
+  const fit = useCallback(() => {
+    const el = root.current;
+    if (el) view.getState().setCamera(fitFrames(frames, el.clientWidth, el.clientHeight, safe()), "open");
+  }, [frames, view, safe]);
   useSafeAreaCamera(root, view, framesRef, motion, safe, useContext(OverlayContext));
   // The person's fit (⇧1, the navigator, the canvas menu): the camera spring (V3-02 MO-CV-1).
   const glideFit = useCallback(() => {
@@ -228,21 +206,9 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   }, [loaded, frames, fit, view, project, waited]);
 
   usePinKey();
-  const fitKey = useDoc((s) => s.pages.fit ?? 0);
-  // Only a new fit key fits (#1230): `fit` changes with every change to the frames, and re-running on that refitted an
-  // untouched camera whenever a screen was found after the first open (discovery never moves the camera, CS-1).
-  const fitted = useRef(0);
-  useEffect(() => {
-    if (!fitKey || fitKey === fitted.current) return;
-    fitted.current = fitKey;
-    if (stillOpenFit()) fit();
-  }, [fitKey, fit, stillOpenFit]);
-
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
   // from the menu is the person's input, like the navigator's (SH-2).
   // Show connectors is ⇧C; Show hidden connectors brings back the ones hidden from a connector's popover (E05).
-  // Arrange by flow (FR-15) moves the frames through the host's frame moves; it is one undo step (⌘Z or the toast).
-  const { arrange, rearrange } = useArrange(docApi, frameCommands, root);
   // Paste and Add a draft (SH-1) draw into the canvas scene where the menu opened, one undo step each, like F and T;
   // the new layer is picked, so Delete or the inspector acts on it next. A viewer's menu has neither.
   const editable = can(useRole(), "edit");
@@ -294,18 +260,14 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         emptyCanvasItems({
           ...drawVerbs,
           addNote: placeNote,
-          arrange,
-          rearrange,
           critDeck: () => view.getState().openTool({ kind: "crit", ids: targetsNow(view, docApi) }),
           showConnectors: () => view.getState().toggleConnectors(),
           showHidden: () => view.getState().showHiddenConnectors(),
           fitAll: personFit,
         }),
       ),
-    [arrange, rearrange, personFit, placeNote, view, docApi, drawVerbs],
+    [personFit, placeNote, view, docApi, drawVerbs],
   );
-  // /arrange in the composer (FR-15) does what the canvas menu's Arrange by flow does.
-  useEffect(() => (arrange ? registerCommand({ name: "arrange", description: "the screens by flow, left to right", run: arrange }) : undefined), [arrange]);
   useCheckInChromeCommand();
   useCanvasInput({ view, root, marquee, frames: framesRef, fit: glideFit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote, docApi, safe });
   useCanvasArrival(root);

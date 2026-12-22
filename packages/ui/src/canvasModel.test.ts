@@ -11,7 +11,6 @@ import {
   removeFlow,
   removeFromFlow,
   renameFlow,
-  addAllPages,
   addScreen,
   alignScreens,
   createSection,
@@ -80,24 +79,6 @@ import {
   stateRoute,
   statesFor,
 } from "./canvasModel.js";
-import {
-  addRoutesGrouped,
-  AUTO_LAYOUT_CAP,
-  examplesFromLinks,
-  flowsFromLinks,
-  layoutFromRoutes,
-  matchRoute,
-  missingPages,
-  type PageLinks,
-  removeSectionAndScreens,
-  routeFor,
-  routePath,
-  type RouteRef,
-  routesNeedingExample,
-  sectionNameFor,
-  tidyCanvas,
-  withoutEmptySections,
-} from "./canvasAutoLayout.js";
 
 const boxOf = (s: Screen): Bounds => ({ x: s.x, y: s.y - TITLE_BAR, w: s.w, h: s.h + TITLE_BAR });
 const hit = (a: Bounds, b: Bounds) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -190,13 +171,11 @@ describe("placement (#522): new boxes never overlap screens or sections", () => 
     expect(isFree({ ...p, w: 50, h: 50 }, obs)).toBe(true);
   });
 
-  it("an empty section drawn over screens moves to free space; Add all pages avoids sections", () => {
+  it("an empty section drawn over screens moves to free space", () => {
     const doc: WorkspaceDoc = { schemaVersion: 2, screens: [scr("a", 0, 0)] };
     const { doc: d1, id } = createSection(doc, [], "S", { x: 640, y: 400 });
     const sec = sectionsOf(d1).find((s) => s.id === id)!;
     expect(isFree(sec, doc.screens.map(boxOf))).toBe(true);
-    const d2 = addAllPages(d1, ["/x", "/y", "/z"], "desktop");
-    expectNoOverlap(d2.screens, sectionsOf(d2));
   });
 });
 
@@ -220,16 +199,6 @@ describe("canvas model (#327)", () => {
     const s = doc.screens.find((x) => x.id === id)!;
     expect(s).toMatchObject({ route: "/settings", viewport: "phone", w: 390, h: 844, y: 0 });
     expect(s.x).toBeGreaterThan(1280);
-  });
-
-  it("adds every missing page in a grid below", () => {
-    const doc = addAllPages(defaultDoc(), ["/", "/a", "/b", "/c", "/d"], "desktop");
-    const added = doc.screens.slice(1);
-    expect(added.map((s) => s.route)).toEqual(["/a", "/b", "/c", "/d"]);
-    expect(new Set(added.map((s) => s.x)).size).toBe(2);
-    expect(new Set(added.map((s) => s.y)).size).toBe(2);
-    expect(Math.min(...added.map((s) => s.y))).toBeGreaterThan(800);
-    expect(addAllPages(doc, ["/a"], "desktop")).toBe(doc);
   });
 
   it("moves, renames and removes", () => {
@@ -539,190 +508,6 @@ describe("titles keep one size on screen (#1366)", () => {
   });
 });
 
-describe("canvas auto layout (#1374)", () => {
-  const route = (path: string): RouteRef => ({ path, dynamic: /(^|\/)(:|\*)/.test(path) });
-  const APP = [
-    "/",
-    "/invoices",
-    "/invoices/new",
-    "/invoices/:id",
-    "/invoices/:id/edit",
-    "/customers",
-    "/customers/:id",
-    "/settings",
-    "/settings/billing",
-    "/settings/team",
-    "/docs/*",
-  ].map(route);
-
-  it("matches real URLs to route patterns and names sections from the first path segment", () => {
-    expect(matchRoute("/invoices/:id", "/invoices/1042")).toBe(true);
-    expect(matchRoute("/invoices/:id", "/invoices")).toBe(false);
-    expect(matchRoute("/invoices/:id", "/invoices/1042/edit")).toBe(false);
-    expect(matchRoute("/docs/*", "/docs/a/b")).toBe(true);
-    expect(routeFor(APP, "/invoices/new")?.path).toBe("/invoices/new");
-    expect(routeFor(APP, "/invoices/7?tab=1")?.path).toBe("/invoices/:id");
-    expect(routeFor(APP, "/nowhere")).toBeUndefined();
-    expect(routePath("/invoices/?x=1#top")).toBe("/invoices");
-    expect(["/", "/invoices/:id", "/user-settings", "/:org/home"].map(sectionNameFor)).toEqual(["Home", "Invoices", "User settings", "Pages"]);
-  });
-
-  it("first run: one screen per page, in route order, as free frames with no screen groups, nothing overlapping", () => {
-    const laid = layoutFromRoutes(APP)!;
-    // Routes with parameters are not guessed: 7 pages, in route order.
-    expect(laid.doc.screens.map((s) => s.route)).toEqual(["/", "/invoices", "/invoices/new", "/customers", "/settings", "/settings/billing", "/settings/team"]);
-    expect([laid.screens, laid.sections, laid.more]).toEqual([7, 0, []]);
-    expect(sectionsOf(laid.doc)).toEqual([]);
-    expect(laid.doc.screens.every((s) => s.viewport === "desktop" && s.w === 1280)).toBe(true);
-    expectNoOverlap(laid.doc.screens);
-    expect(parseDoc(JSON.parse(JSON.stringify(laid.doc)))).toEqual(laid.doc);
-  });
-
-  it("first run: at most 24 screens, the rest offered; no pages means no layout", () => {
-    const many = Array.from({ length: 36 }, (_, i) => route(`/area${i % 6}/page${i}`));
-    const laid = layoutFromRoutes(many)!;
-    expect(laid.doc.screens).toHaveLength(AUTO_LAYOUT_CAP);
-    expect(laid.more).toHaveLength(12);
-    expect(missingPages(laid.doc, many)).toEqual(laid.more);
-    expectNoOverlap(laid.doc.screens);
-    // "Add 12 more" puts them after the others.
-    const all = addRoutesGrouped(laid.doc, laid.more, many);
-    expect(all.screens).toHaveLength(36);
-    expect(missingPages(all, many)).toEqual([]);
-    expect(sectionsOf(all)).toEqual([]);
-    expectNoOverlap(all.screens);
-    expect(layoutFromRoutes([route("/invoices/:id")])).toBeNull();
-    expect(layoutFromRoutes([])).toBeNull();
-  });
-
-  it("routes with parameters need an example; a link found on another screen gives one", () => {
-    const laid = layoutFromRoutes(APP)!;
-    expect(routesNeedingExample(laid.doc, APP)).toEqual(["/invoices/:id", "/invoices/:id/edit", "/customers/:id", "/docs/*"]);
-    const pages: PageLinks = {
-      "/invoices": { links: ["/invoices/new", "/invoices/1042", "/invoices/1043"], nav: ["/", "/customers", "/settings"] },
-      "/customers": { links: [], nav: ["/", "/invoices", "/settings"] },
-    };
-    // /invoices/new is a page of its own, not an example of /invoices/:id.
-    expect(examplesFromLinks(laid.doc, APP, pages)).toEqual([{ pattern: "/invoices/:id", path: "/invoices/1042" }]);
-    const next = addRoutesGrouped(laid.doc, ["/invoices/1042"], APP);
-    expect(next.screens.some((s) => s.route === "/invoices/1042")).toBe(true);
-    expect(routesNeedingExample(next, APP)).toEqual(["/invoices/:id/edit", "/customers/:id", "/docs/*"]);
-    expect(examplesFromLinks(next, APP, pages)).toEqual([]);
-    expectNoOverlap(next.screens);
-    // Adding it again changes nothing.
-    expect(addRoutesGrouped(next, ["/invoices/1042/"], APP)).toBe(next);
-  });
-
-  it("links between screens become flows named for the first page's area; navigation is left out", () => {
-    const doc = addRoutesGrouped(layoutFromRoutes(APP)!.doc, ["/invoices/1042", "/invoices/1042/edit"], APP);
-    const id = (path: string) => doc.screens.find((s) => s.route === path)!.id;
-    const nav = ["/", "/invoices", "/customers", "/settings"];
-    const pages: PageLinks = {
-      "/": { links: [], nav },
-      "/invoices": { links: ["/invoices/1042", "/invoices/new"], nav },
-      "/invoices/1042": { links: ["/invoices/1042/edit", "/customers"], nav },
-      "/invoices/1042/edit": { links: ["/invoices/1042"], nav },
-      "/settings": { links: ["/settings/billing"], nav },
-    };
-    const linked = flowsFromLinks(doc, pages);
-    expect(flowsOf(linked.doc).map((f) => [f.name, f.screens])).toEqual([
-      ["Invoices", [id("/invoices"), id("/invoices/1042"), id("/invoices/1042/edit")]],
-      ["Invoices 2", [id("/invoices"), id("/invoices/new")]],
-      ["Settings", [id("/settings"), id("/settings/billing")]],
-      // /invoices/1042 → /customers is a link in the page's content, so it is an arrow even though the nav has /customers too.
-      // The edit page's link back to /invoices/1042 is not: that pair is joined already.
-      ["Invoices 3", [id("/invoices/1042"), id("/customers")]],
-    ]);
-    expect([linked.flows, linked.arrows]).toEqual([4, 5]);
-    // Every arrow is a real link.
-    for (const a of flowArrows(linked.doc)) {
-      const from = doc.screens.find((s) => s.id === a.from)!.route;
-      const to = doc.screens.find((s) => s.id === a.to)!.route;
-      expect(pages[from]!.links, `${from} → ${to}`).toContain(to);
-    }
-    // Running it again adds nothing.
-    expect(flowsFromLinks(linked.doc, pages)).toEqual({ doc: linked.doc, flows: 0, arrows: 0 });
-    expect(flowsFromLinks(doc, {})).toEqual({ doc, flows: 0, arrows: 0 });
-  });
-
-  it("an app that marks no navigation: a link nearly every page has is taken for navigation", () => {
-    const doc = layoutFromRoutes(["/a", "/b", "/c", "/d"].map(route))!.doc;
-    const id = (path: string) => doc.screens.find((s) => s.route === path)!.id;
-    const menu = ["/a", "/b", "/c", "/d"];
-    const pages: PageLinks = Object.fromEntries(menu.map((p) => [p, { links: menu, nav: [] }]));
-    expect(flowsFromLinks(doc, pages).flows).toBe(0);
-    const linked = flowsFromLinks(doc, {
-      ...pages,
-      "/a": { links: menu, nav: [] },
-      "/b": { links: menu, nav: [] },
-      "/c": { links: ["/a", "/b"], nav: [] },
-      "/d": { links: ["/a", "/b"], nav: [] },
-    });
-    // /c and /d are linked from /a and /b only: content links. /a and /b are on every page: navigation.
-    expect(flowsOf(linked.doc).map((f) => f.screens)).toEqual([
-      [id("/a"), id("/c")],
-      [id("/a"), id("/d")],
-      [id("/b"), id("/c")],
-      [id("/b"), id("/d")],
-    ]);
-  });
-
-  it("Tidy arranges the screens in route order without overlaps, and twice changes nothing more", () => {
-    let doc = layoutFromRoutes(APP)!.doc;
-    const settings = doc.screens.find((s) => s.route === "/settings")!;
-    const billing = doc.screens.find((s) => s.route === "/settings/billing")!;
-    // The designer moves a screen far away.
-    doc = moveScreens(doc, [billing.id], 9000, 5000);
-    const tidy = tidyCanvas(doc, APP);
-    expect(sectionsOf(tidy)).toEqual([]);
-    expectNoOverlap(tidy.screens);
-    expect(tidy.screens.map((s) => s.id)).toEqual(doc.screens.map((s) => s.id));
-    // The first run's layout, from the canvas's current top-left corner.
-    const at = (d: WorkspaceDoc, id: string) => d.screens.find((s) => s.id === id)!;
-    const first = layoutFromRoutes(APP)!.doc;
-    expect([at(tidy, settings.id).x - at(tidy, billing.id).x, at(tidy, settings.id).y - at(tidy, billing.id).y]).toEqual([
-      at(first, settings.id).x - at(first, billing.id).x,
-      at(first, settings.id).y - at(first, billing.id).y,
-    ]);
-    expect(tidyCanvas(tidy, APP)).toEqual(tidy);
-  });
-
-  it("Tidy lines loose screens up in route order, and leaves flows as they are", () => {
-    let doc: WorkspaceDoc = {
-      schemaVersion: 2,
-      screens: [
-        { id: "a", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
-        { id: "b", route: "/settings", viewport: "phone", x: 1500, y: 300, w: 390, h: 844 },
-        { id: "c", route: "/invoices", viewport: "desktop", x: 300, y: 200, w: 1280, h: 800 },
-      ],
-    };
-    doc = createFlow(doc, "F", ["a", "c"]).doc;
-    const tidy = tidyCanvas(doc, APP);
-    expectNoOverlap(tidy.screens);
-    expect(flowsOf(tidy)).toEqual(flowsOf(doc));
-    expect(tidyCanvas({ schemaVersion: 2, screens: [] }, APP)).toEqual({ schemaVersion: 2, screens: [] });
-  });
-
-  it("empty sections (#1137): a section whose screens all move to a new one goes away; deleting a section can take its screens", () => {
-    const base: WorkspaceDoc = {
-      schemaVersion: 2,
-      screens: [
-        { id: "a", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
-        { id: "b", route: "/customers", viewport: "desktop", x: 1500, y: 0, w: 1280, h: 800 },
-      ],
-    };
-    const one = createSection(base, ["b"], "Section");
-    const two = createSection(one.doc, ["a", "b"], "Both");
-    expect(sectionsOf(two.doc).map((s) => [s.name, s.screens])).toEqual([["Both", ["a", "b"]]]);
-    // An empty section the designer made on purpose stays until Tidy.
-    const withEmpty = createSection(two.doc, [], "Later", { x: 9000, y: 0 }).doc;
-    expect(sectionsOf(createSection(withEmpty, ["a"], "A").doc).map((s) => s.name)).toEqual(["Both", "Later", "A"]);
-    expect(sectionsOf(withoutEmptySections(withEmpty)).map((s) => s.name)).toEqual(["Both"]);
-    const gone = removeSectionAndScreens(createFlow(two.doc, "F", ["a", "b"]).doc, two.id);
-    expect([gone.screens, gone.sections, flowsOf(gone)[0]!.screens]).toEqual([[], undefined, []]);
-  });
-});
-
 describe("workspace schema version 2 (#1375, #1377)", () => {
   it("reads a version 1 document as it is and writes version 2", () => {
     const v1 = {
@@ -901,61 +686,6 @@ describe("component nodes (#1377)", () => {
   });
 });
 
-describe("Tidy and component nodes (#1377)", () => {
-  const routes = [
-    { path: "/a", dynamic: false },
-    { path: "/b", dynamic: false },
-  ];
-  const doc = (): WorkspaceDoc => ({
-    schemaVersion: 2,
-    screens: [
-      { id: "a", route: "/a", viewport: "desktop", x: 5000, y: 300, w: 1280, h: 800 },
-      { id: "b", route: "/b", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
-    ],
-    sections: [
-      { id: "secA", name: "A", x: 4920, y: 180, w: 2900, h: 1000, screens: ["a"], components: ["c1"] },
-      { id: "secB", name: "B", x: -80, y: -120, w: 1440, h: 1000, screens: ["b"] },
-      { id: "secS", name: "System", x: 9000, y: 0, w: 1000, h: 800, screens: [], components: ["c2"] },
-      { id: "secE", name: "Empty", x: 20000, y: 0, w: 500, h: 500, screens: [] },
-    ],
-    components: [
-      { id: "c1", name: "Button", file: "src/Button.tsx", x: 6400, y: 300, w: 700, h: 400 },
-      { id: "c2", name: "Card", file: "src/Card.tsx", x: 9100, y: 100, w: 500, h: 300 },
-      { id: "c3", name: "Pill", file: "src/Pill.tsx", x: -3000, y: 0, w: 500, h: 300 },
-    ],
-  });
-
-  it("a section's nodes move with it and count for its size; a section of nodes only is kept; loose nodes stay", () => {
-    const tidy = tidyCanvas(doc(), routes);
-    expect(sectionsOf(tidy).map((s) => s.name)).toEqual(["A", "B", "System"]);
-    const [secA, secB, secS] = sectionsOf(tidy) as unknown as [Bounds, Bounds, Bounds];
-    const a = tidy.screens.find((s) => s.id === "a")!;
-    const [c1, c2, c3] = componentsOf(tidy);
-    // The node kept its place beside its screen, inside the section's box.
-    expect([c1!.x - a.x, c1!.y - a.y]).toEqual([1400, 0]);
-    expect(c1!.x + c1!.w + SECTION_PAD).toBe(secA.x + secA.w);
-    expect(c2!.x).toBeGreaterThanOrEqual(secS.x + SECTION_PAD);
-    expect(c2!.x + c2!.w + SECTION_PAD).toBeLessThanOrEqual(secS.x + secS.w);
-    expect(c3).toEqual(doc().components![2]);
-    // No two sections overlap.
-    for (const [p, q] of [
-      [secA, secB],
-      [secA, secS],
-      [secB, secS],
-    ] as const)
-      expect(isFree(p, [q], 0)).toBe(true);
-    // Tidy twice is the same canvas.
-    expect(tidyCanvas(tidy, routes)).toEqual(tidy);
-  });
-
-  it("with reset the nodes go in a row under the section's screens", () => {
-    const tidy = tidyCanvas(doc(), routes, { reset: true });
-    const a = tidy.screens.find((s) => s.id === "a")!;
-    const c1 = componentsOf(tidy)[0]!;
-    expect([c1.x, c1.y]).toEqual([a.x, a.y + a.h + SCREEN_GAP + TITLE_BAR]);
-  });
-});
-
 /** The screens' boxes (title bars included), for overlap checks. */
 function obstaclesOfScreens(doc: WorkspaceDoc): Bounds[] {
   return doc.screens.map((s) => ({ x: s.x, y: s.y - TITLE_BAR, w: s.w, h: s.h + TITLE_BAR }));
@@ -1057,15 +787,10 @@ describe("resolution presets", () => {
   });
 
   it("adds screens at a preset; parseDoc still reads saved desktop / tablet / phone / custom screens", async () => {
-    const { addAllPages, addScreen, defaultDoc, parseDoc } = await import("./canvasModel.js");
+    const { addScreen, defaultDoc, parseDoc } = await import("./canvasModel.js");
     const one = addScreen(defaultDoc(), "/a", "pixel-8:landscape");
     expect(one.doc.screens.find((s) => s.id === one.id)).toMatchObject({ route: "/a", viewport: "phone", w: 915, h: 412 });
     expect(addScreen(defaultDoc(), "/b", "phone").doc.screens.at(-1)).toMatchObject({ viewport: "phone", w: 390, h: 844 });
-    const all = addAllPages(defaultDoc(), ["/x", "/y"], "laptop-1366");
-    expect(all.screens.filter((s) => s.route !== "/").map((s) => [s.viewport, s.w, s.h])).toEqual([
-      ["desktop", 1366, 768],
-      ["desktop", 1366, 768],
-    ]);
     const saved = {
       version: 2,
       screens: [

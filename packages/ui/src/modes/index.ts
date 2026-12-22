@@ -95,5 +95,5 @@ export {
   stampFile,
 } from "./sharedSections.js";
 export type { SharedSectionInfo } from "./sharedSections.js";
-export { MAKE_PAGE_PATH, addedRoutes, makeScreenPage, proposedScreenRoute, routeLabel, withAddedScreens } from "./screenPages.js";
+export { MAKE_PAGE_PATH, addedRoutes, makeScreenPage, proposedScreenRoute, routeLabel } from "./screenPages.js";
 export type { ListedRoute, MadePage } from "./screenPages.js";

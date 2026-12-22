@@ -16,7 +16,6 @@ export {
 } from "./camera.js";
 export { centreOn, clipToMap, fromMap, isMinimapKey, MAP_H, MAP_INNER, MAP_W, mapFit, panByMap, toMap, viewBoxOf, type MapFit } from "./map-geometry.js";
 export {
-  BLOCK_BELOW,
   CROSSFADE_MS,
   inReach,
   KEEP_ALIVE_MS,
@@ -30,4 +29,3 @@ export {
 } from "./lod.js";
 export { cameraRect, planDetail, type LodFrame, type LodInput, type LodPlan } from "./lod.js";
 export { FAINT, layoutConnectors, STRAIGHT_BELOW_ZOOM, type ConnectorInput, type ConnectorLayout } from "./flow/connectors.js";
-export { arrangeByFlow, COL_GAP, flowOrder, ROW_GAP, type ArrangeFrame, type ArrangeLink } from "./flow/arrange.js";
