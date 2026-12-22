@@ -520,6 +520,9 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
           () => undefined,
         );
 
+  /** Per-step diffs cached by commit pair (checkpoints are immutable commits). */
+  const diffCache = new Map<string, core.FileDiff[]>();
+
   /** Rebuild the chain-editing history from the steps up to the current one. */
   async function syncHistory(s: Session): Promise<void> {
     const h = o.history;
@@ -532,7 +535,13 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
       let diffs: core.FileDiff[] | undefined;
       try {
         if (s.cur - n < HISTORY_DIFF_STEPS) {
-          diffs = await core.stepDiff(s, n);
+          const key = `${s.root}\0${s.checkpoints[n - 1]!.sha}\0${c.sha}`;
+          diffs = diffCache.get(key);
+          if (!diffs) {
+            diffs = await core.stepDiff(s, n);
+            if (diffCache.size > 500) diffCache.clear();
+            diffCache.set(key, diffs);
+          }
           files = diffs.map((d) => d.file);
         } else files = await core.changedFiles(s, n - 1, n);
       } catch {
@@ -567,7 +576,7 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
   /** Move the working tree to step `to`, reporting which files changed on disk. */
   async function move(s: Session, to: number, what: string, run: () => Promise<unknown>): Promise<ActionResult> {
     const from = s.cur;
-    const changed: core.FileDiff[] = from === to ? [] : await core.diff(s, to, from).catch(() => []);
+    const changed = from === to ? [] : await core.changedStatuses(s, to, from).catch(() => [] as Array<{ file: string; status: string }>);
     try {
       await run();
     } catch (e) {
@@ -576,8 +585,8 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
     }
     await syncHistory(s);
     // Files present at `from` but not at `to` were removed; the rest were restored.
-    const removed = changed.filter((d) => d.status === "added").map((d) => d.file);
-    const restored = changed.filter((d) => d.status !== "added").map((d) => d.file);
+    const removed = changed.filter((d) => d.status === "A").map((d) => d.file);
+    const restored = changed.filter((d) => d.status !== "A").map((d) => d.file);
     return {
       status: 200,
       body: { ok: true, files: [...restored, ...removed].sort(), restored, removed, session: await publicSessionWithFiles(s) },

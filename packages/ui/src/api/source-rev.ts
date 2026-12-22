@@ -558,11 +558,11 @@ function sendOnce(fetchImpl: typeof fetch): typeof fetch {
   return async (rawInput, rawInit) => {
     const path = pathOf(rawInput);
     const unproven = runtimePages ? untokenedIn(rawInput, rawInit?.body, true) : new Set<string>();
-    if (unproven.size) await proveLocations(unproven);
+    const provedRuntime = unproven.size > 0 && (await proveLocations(unproven));
     // Nothing held on a path that took a proven token before (see `provenPaths`): the body's locations are proven first.
     const early = !tokens.size && !tokenPaths.has(path) && provenPaths.has(path) ? untokenedIn(rawInput, rawInit?.body, false) : new Set<string>();
     const provedEarly = early.size > 0 && (await proveLocations(early));
-    if (!provedEarly && !tokens.size && !tokenPaths.has(path)) {
+    if (!provedRuntime && !provedEarly && !tokens.size && !tokenPaths.has(path)) {
       // Nothing held (Editor 2 selects through the overlay's boxes, with no `inspa:select`) and the server has not
       // asked for tokens on this path: the request goes as it was given. If the server refuses its plain location
       // (a project without the build plugin, #1399, #1586), the page proves what the request names and it goes bound.
@@ -596,7 +596,7 @@ function sendOnce(fetchImpl: typeof fetch): typeof fetch {
       noteSelectionUpdate(res.headers?.get?.(SELECTION_UPDATE_HEADER) ?? null);
       return res;
     };
-    if (proved || provedEarly) {
+    if (provedRuntime || proved || provedEarly) {
       const res = await bound();
       // The server took the page's proof: from now on this path's locations are proven before they go (see `provenPaths`).
       if (res.ok) provenPaths.add(path);

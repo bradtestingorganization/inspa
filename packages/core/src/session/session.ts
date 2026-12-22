@@ -394,12 +394,21 @@ interface Change {
   sha: string;
 }
 
+const changesCache = new Map<string, Change[]>();
+const COMMIT_SHA_RE = /^[0-9a-f]{40}$/;
+
 /** Files under the repo prefix that differ between two commits/trees. */
 async function changes(repo: Repo, a: string, b: string): Promise<Change[]> {
   if (a === b) return [];
   // A checkpoint against the working tree's tree: equal trees (no hand edits) need no diff-tree (#657).
   const treeOf = (x: string) => treeByCommit.get(`${repo.top}\0${x}`) ?? x;
   if (treeOf(a) === treeOf(b)) return [];
+  const cacheable = COMMIT_SHA_RE.test(a) && COMMIT_SHA_RE.test(b);
+  const key = cacheable ? `${repo.top}\0${repo.prefix}\0${a}\0${b}` : "";
+  if (cacheable) {
+    const hit = changesCache.get(key);
+    if (hit) return hit;
+  }
   // Raw output (`:<mode a> <mode b> <sha a> <sha b> <status>\0<path>\0`) carries the new side's
   // mode and blob id, so writeFromCommit needs no `ls-tree` of the whole commit (#657).
   const raw = (await git(repo.top, ["diff-tree", "-r", "-z", "--no-renames", "--raw", "--no-abbrev", a, b])).out.toString();
@@ -410,6 +419,7 @@ async function changes(repo: Repo, a: string, b: string): Promise<Change[]> {
     const path = parts[i + 1];
     if (status && path && path.startsWith(repo.prefix)) out.push({ status: status.charAt(0), path, mode, sha });
   }
+  if (cacheable) remember(changesCache, key, out, COMMIT_CACHE_MAX);
   return out;
 }
 
@@ -430,8 +440,13 @@ async function writeFromCommit(repo: Repo, to: string, files: Change[]): Promise
       other.push(path);
       continue;
     }
-    const content = (await git(repo.top, ["cat-file", "--filters", `--path=${path}`, sha])).out;
     const abs = join(repo.top, path);
+    // Keep LF files as LF on Windows when system `core.autocrlf=true`: git's `--filters` would otherwise turn
+    // an LF file into CRLF on undo/redo/revert even though it was LF on disk before the edit.
+    const existing = await readFile(abs).catch(() => undefined);
+    const keepLf = existing !== undefined && existing.includes(0x0a) && !existing.includes(0x0d) && !existing.includes(0x00);
+    const catArgs = keepLf ? ["-c", "core.autocrlf=false", "cat-file", "--filters", `--path=${path}`, sha] : ["cat-file", "--filters", `--path=${path}`, sha];
+    const content = (await git(repo.top, catArgs)).out;
     await mkdir(dirname(abs), { recursive: true });
     // Keep the file's own permission bits; only the executable bit follows the tree.
     const had = await stat(abs).then(
@@ -538,16 +553,25 @@ async function save(s: Session): Promise<void> {
 /** The step each design's branch was last moved to. */
 const branchAt = new WeakMap<Session, string>();
 
+const hostPersonCache = new Map<string, { value: string | undefined; until: number }>();
+const HOST_PERSON_TTL_MS = 30_000;
+
 /**
  * The person a step is credited to (#141): the host's git `user.name` in `root` (repo, then global config), until
  * Cloud identities exist. Undefined when none is set.
  */
 export async function hostPerson(root: string): Promise<string | undefined> {
+  const key = resolve(root);
+  const hit = hostPersonCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.value;
+  let value: string | undefined;
   try {
-    return (await gitText(root, ["config", "user.name"])) || undefined;
+    value = (await gitText(root, ["config", "user.name"])) || undefined;
   } catch {
-    return undefined; // not set: git config exits 1
+    value = undefined; // not set: git config exits 1
   }
+  hostPersonCache.set(key, { value, until: Date.now() + HOST_PERSON_TTL_MS });
+  return value;
 }
 
 /** The credit of the steps recorded inside {@link creditStepsTo}. */
@@ -1135,6 +1159,14 @@ export async function changedFiles(s: Session, from: number, to: number): Promis
   checkIndex(s, to);
   const repo = await repoOf(s.root);
   return (await changes(repo, shaOf(s.checkpoints, from), shaOf(s.checkpoints, to))).map((c) => rel(repo, c.path));
+}
+
+/** Root-relative paths and git change status (`A`, `M`, `D`, ...) between checkpoints `from` and `to` (no blob reads). */
+export async function changedStatuses(s: Session, from: number, to: number): Promise<Array<{ file: string; status: string }>> {
+  checkIndex(s, from);
+  checkIndex(s, to);
+  const repo = await repoOf(s.root);
+  return (await changes(repo, shaOf(s.checkpoints, from), shaOf(s.checkpoints, to))).map((c) => ({ file: rel(repo, c.path), status: c.status }));
 }
 
 /** Tree id of checkpoint `n`. */

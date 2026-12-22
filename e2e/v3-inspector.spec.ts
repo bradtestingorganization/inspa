@@ -144,8 +144,9 @@ test("T-INS-05: selecting a StatusPill opens the sheet on it, its source line, a
   await expect(page.getByTestId("editor-inspector-name")).toHaveText("StatusPill");
   // The file name, not its path (V3-07 Header: "StatusPill.tsx:7 · on Invoices").
   await expect(page.getByTestId("editor-inspector-src")).toHaveText(/^StatusPill\.tsx:\d+ · on Invoices$/);
-  // Wait for the styles (the skeleton reads the component first), then open every section so folded values count too.
+  // Wait for the styles and props (the skeletons read the component first), then open every section so folded values count too.
   await expect(page.getByTestId("editor-design-colour-head")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("editor-props")).not.toContainText("Reading the props…", { timeout: 15_000 });
   for (const s of ["layout", "spacing", "type", "colour", "border"]) await unfold(page, s);
   const texts = await sheetTexts(insp);
   expect(texts.length).toBeGreaterThan(10);
