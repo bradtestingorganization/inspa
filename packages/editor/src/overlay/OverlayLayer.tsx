@@ -12,7 +12,7 @@ import "@inspa/kit/canvas.css";
 import "@inspa/kit/surfaces.css";
 import "./overlay.css";
 import { liquid } from "@inspa/kit/motion";
-import { PROTOCOL_VERSION, type LayerNode, type MarkBox } from "@inspa/protocol";
+import { PROTOCOL_VERSION, type BoxesMessage, type LayerNode, type MarkBox } from "@inspa/protocol";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { sectionHit, sectionRootIn } from "./sectionHit.js";
@@ -127,13 +127,21 @@ interface FrameBoxes {
   asked: number;
 }
 
-/** A plain press that selected `ref` on a frame whose boxes were being asked again: where, in the frame's px. */
+/** How long the selected element may be missing from its page (a hot update between two renders) before it is gone. */
+const GONE_MS = 500;
+
+/**
+ * A plain press on a live frame, in the frame's px, and what it selected (`ref`; null: no element was known there). The
+ * boxes it was hit-tested on can be older than the page the person sees, so it is hit-tested again on each newer tree
+ * until the page has `answered` boxes asked after the press, with no element still waiting for its source.
+ */
 interface PendingPress {
   frameId: string;
   x: number;
   y: number;
   deep: boolean;
-  ref: ElementRef;
+  ref: ElementRef | null;
+  answered: boolean;
 }
 
 const sameElement = (a: ElementRef, b: ElementRef) => a.frameId === b.frameId && a.src === b.src && a.nth === b.nth;
@@ -196,7 +204,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   // MO-SEL-10 "rings appear on release only": a press the marquee may grow from holds its select (`pendingSelect`) until
   // the marquee says it was a click; a drag drops it, so the element under the press never wears the ring mid-drag.
   const marqueeArmed = useRef(false);
-  const pendingSelect = useRef<{ hit: ElementRef; add: boolean } | null>(null);
+  const pendingSelect = useRef<{ hit: ElementRef | null; add: boolean; press: PendingPress | null } | null>(null);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const prev = prevSelCount.current;
@@ -687,40 +695,58 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const entry = trees.current.get(id) ?? { tree: EMPTY_TREE, asked: 0 };
       entry.asked = performance.now();
       trees.current.set(id, entry);
-      asking.current.set(id, (asking.current.get(id) ?? 0) + 1);
-      void b.bridge.request({ type: "inspa:get-boxes" }, "inspa:boxes").then((m) => {
-        asking.current.set(id, Math.max(0, (asking.current.get(id) ?? 1) - 1));
-        const press = pressed.current?.frameId === id ? pressed.current : null;
-        if (press) pressed.current = null;
-        if (!m) return;
-        const tree = buildTree(m.boxes as MarkBox[]);
-        trees.current.set(id, { tree, asked: entry.asked });
-        el.dataset.boxes = String([...trees.current.values()].reduce((n, t) => n + t.tree.nodes.length, 0));
-        // A press that landed while these boxes were being asked (the pointer had just come into the frame, whose page
-        // changed with no message: its data arrived) was hit-tested on the old tree. If it still holds, it is pressed
-        // again on the fresh one: the row the person sees, not the loading text that was there before.
-        if (press) {
-          const now = store.getState().selection;
-          if (now.length === 1 && sameElement(now[0]!, press.ref)) store.getState().select(pressAgain.current(press, tree));
+      void b.bridge.request({ type: "inspa:get-boxes" }, "inspa:boxes");
+    };
+    /** The boxes of frame `id` as its page has them now: an answer, or sent by the page because they changed. */
+    const onBoxes = (id: string, m: BoxesMessage) => {
+      const tree = buildTree(m.boxes);
+      trees.current.set(id, { tree, asked: trees.current.get(id)?.asked ?? 0 });
+      el.dataset.boxes = String([...trees.current.values()].reduce((n, t) => n + t.tree.nodes.length, 0));
+      const press = pressed.current?.frameId === id ? pressed.current : null;
+      if (press) {
+        // Pressed again if it still holds: the row the person sees, not the loading text (or nothing) that was known.
+        const now = store.getState().selection;
+        const holds = press.ref ? now.length === 1 && sameElement(now[0]!, press.ref) : !now.length;
+        const again = holds ? pressAgain.current(press, tree) : null;
+        if (holds && (again || !m.pending)) store.getState().select((press.ref = again));
+        if (!holds || (press.answered && !m.pending)) pressed.current = null;
+      }
+      const s = store.getState();
+      const want = restore.current;
+      if (want && want.frameId === id && !s.selection.length) {
+        const found = findAgain(tree, { ...want, box: { x: 0, y: 0, width: 0, height: 0 }, name: "", isComponent: false });
+        if (found) {
+          restore.current = null;
+          s.setSelection([found]);
         }
-        // OV-2: the selection survives a hot reload by source location; if the element is gone, it clears.
-        const s = store.getState();
-        const want = restore.current;
-        if (want && want.frameId === id && !s.selection.length) {
-          const found = findAgain(tree, { ...want, box: { x: 0, y: 0, width: 0, height: 0 }, name: "", isComponent: false });
-          if (found) {
-            restore.current = null;
-            s.setSelection([found]);
-          }
-        }
-        if (s.selection.length && s.selection[0]!.frameId === id) {
-          const again = s.selection.map((e) => findAgain(tree, e)).filter((e): e is ElementRef => !!e);
-          if (!again.length) lost.current = true;
-          store.setState({ selection: again });
-        }
-        schedule.current();
-        rehover.current();
-      });
+      }
+      // OV-2: the selection survives a hot reload by source location; if the element stays gone, it clears.
+      if (s.selection.length && s.selection[0]!.frameId === id) {
+        const again = s.selection.map((e) => findAgain(tree, e)).filter((e): e is ElementRef => !!e);
+        const found = again.length === s.selection.length;
+        // While the page's elements still wait for their source, one that is missing may only be waiting too.
+        if (found || m.pending) {
+          clearTimeout(gone.current);
+          gone.current = undefined;
+          if (found && JSON.stringify(again) !== JSON.stringify(s.selection)) store.setState({ selection: again });
+        } else
+          gone.current ??= setTimeout(() => {
+            gone.current = undefined;
+            const last = trees.current.get(id)?.tree;
+            const sel = store.getState().selection;
+            if (!last || sel[0]?.frameId !== id) return;
+            const left = sel.map((e) => findAgain(last, e)).filter((e): e is ElementRef => !!e);
+            if (!left.length) {
+              lost.current = true;
+              // The whole page may have loaded again and still be drawing: found then, unless the person pressed elsewhere.
+              const { frameId, src, nth } = sel[0]!;
+              restore.current = { frameId, src, nth };
+            }
+            store.setState({ selection: left });
+          }, GONE_MS);
+      }
+      schedule.current();
+      rehover.current();
     };
     const dropLanded = (id: string) => {
       if (id in store.getState().landed) store.setState((s) => ({ landed: forgetLanded(s.landed, id) }));
@@ -740,7 +766,20 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       // Used on (IN-11): the page's srcs, which the overlay posts from an `inspa:note-markers` on (none to draw here).
       const askSrcs = () => bridge.post({ type: "inspa:note-markers", version: PROTOCOL_VERSION, notes: [] });
       bridge.onMessage((m) => {
+        if (m.type === "inspa:boxes") return onBoxes(f.id, m);
         directRef.current.onFrameMessage(f.id, m);
+        // The page runs the changed code once it proves the same element with another token (before that, a read of the
+        // element's source would be refused as behind the file): what reads that source reads it again.
+        let ran = m.type === "inspa:hot-update";
+        if (m.type === "inspa:select" || m.type === "inspa:selection-proof") {
+          const { src, tokens } = m.type === "inspa:select" ? m : m.element;
+          const token = tokens?.[src];
+          if (token && token !== proof.current?.token) {
+            ran = proof.current?.src === src || (m.type === "inspa:select" && !!m.restored);
+            proof.current = { src, token };
+          }
+        }
+        if (ran && store.getState().selection[0]?.frameId === f.id) store.setState((s) => ({ rev: s.rev + 1 }));
         if (m.type === "inspa:page-srcs") store.setState((s) => ({ srcs: { ...s.srcs, [f.id]: m.srcs } }));
         // SR-3: the page the frame shows now (Interact followed a link, or the app redirected).
         if (m.type === "inspa:route" || m.type === "inspa:ready") {
@@ -798,10 +837,27 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     return () => root.removeEventListener("load", onLoad, true);
   }, [frames, store, boundary]);
   const retry = useRef<(id: string, entered: boolean) => void>(() => {});
-  /** Box requests in flight per frame: a press while one is out is pressed again on its answer. */
-  const asking = useRef(new Map<string, number>());
+  /** The page's last proof of its selection: where it is written, and the token bound to that text. */
+  const proof = useRef<{ src: string; token: string } | null>(null);
+  const gone = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pressed = useRef<PendingPress | null>(null);
   const pressAgain = useRef<(press: PendingPress, tree: BoxTree) => ElementRef | null>(() => null);
+  /** Selects what a press hit, and asks the page for its boxes as they are now, to press again on them. */
+  const press = useCallback(
+    (hit: ElementRef | null, add: boolean, p: PendingPress | null) => {
+      store.getState().select(hit, add);
+      pressed.current = p;
+      if (!p) return;
+      void bridges.current
+        .get(p.frameId)
+        ?.bridge.request({ type: "inspa:get-boxes" }, "inspa:boxes")
+        .then((m) => {
+          p.answered = true;
+          if (m && !m.pending && pressed.current === p) pressed.current = null;
+        });
+    },
+    [store],
+  );
   const paintListeners = useRef(new Set<(frameId: string) => void>());
 
   // The Layers panel (PN-4) selects and hovers through this store, and finds an element's box in these trees.
@@ -862,6 +918,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     () => () => {
       for (const b of bridges.current.values()) b.bridge.close();
       bridges.current.clear();
+      clearTimeout(gone.current);
     },
     [],
   );
@@ -963,7 +1020,18 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       inFrame = null;
       store.getState().setHover(null);
     };
+    /** The press `e` as one to press again on newer boxes; null on a frame that isn't drawn live. */
+    const pressAt = (e: PointerEvent, ref: ElementRef | null, deepAt: boolean): PendingPress | null => {
+      const id = (e.target as Element).closest<HTMLElement>("[data-frame]")?.dataset.frame;
+      const f = framesRef.current.find((x) => x.id === id);
+      if (!f?.src || f.draft || !frameDrawnLive(root, f.id)) return null;
+      const r = root.getBoundingClientRect();
+      const { x, y, zoom } = view.getState().camera;
+      return { frameId: f.id, x: (e.clientX - r.left - x) / zoom - f.x, y: (e.clientY - r.top - y) / zoom - f.y, deep: deepAt, ref, answered: false };
+    };
     const onDown = (e: PointerEvent) => {
+      pressed.current = null;
+      restore.current = null;
       // OV-14: a press on the canvas takes the keyboard back from an app frame (V works again).
       if (store.getState().interact && document.activeElement instanceof HTMLIFrameElement) document.activeElement.blur();
       if ((e.button ?? 0) !== 0 || (store.getState().interact && !(e.metaKey || e.ctrlKey))) return;
@@ -976,32 +1044,12 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         markHandled(e);
         return;
       }
-      if (!hit) {
-        // A press on a frame where no element is: the canvas selects the frame, and no element stays selected.
-        store.getState().select(null);
-        return;
-      }
-      markHandled(e);
-      if (marqueeArmed.current) {
-        pendingSelect.current = { hit, add: e.shiftKey };
-        return;
-      }
-      store.getState().select(hit, e.shiftKey);
-      // The frame's boxes are being asked again (the pointer just came into it): press again on the answer.
-      pressed.current = null;
-      if (!e.shiftKey && (asking.current.get(hit.frameId) ?? 0) > 0) {
-        const f = framesRef.current.find((x) => x.id === hit.frameId);
-        const r = root.getBoundingClientRect();
-        const { x, y, zoom } = view.getState().camera;
-        if (f)
-          pressed.current = {
-            frameId: f.id,
-            x: (e.clientX - r.left - x) / zoom - f.x,
-            y: (e.clientY - r.top - y) / zoom - f.y,
-            deep: e.metaKey || e.ctrlKey,
-            ref: hit,
-          };
-      }
+      const p = e.shiftKey ? null : pressAt(e, hit, e.metaKey || e.ctrlKey);
+      // A press on a frame where no element is: the canvas selects the frame, and no element stays selected.
+      if (!hit) store.getState().select(null);
+      else markHandled(e);
+      if (marqueeArmed.current) pendingSelect.current = { hit, add: e.shiftKey, press: p };
+      else press(hit, e.shiftKey, p);
     };
     root.addEventListener("pointermove", onMove, { passive: true });
     root.addEventListener("pointerleave", onLeave);
@@ -1053,7 +1101,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       window.removeEventListener("keydown", onModifier);
       window.removeEventListener("keyup", onModifier);
     };
-  }, [view, store, boundary, shellCache]);
+  }, [view, store, boundary, shellCache, press]);
 
   const activeSel = selection.length > 0 ? selection : ringState === "closing" ? closingSel : [];
   const multi = activeSel.length > 1;
@@ -1137,7 +1185,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             const p = pendingSelect.current;
             marqueeArmed.current = false;
             pendingSelect.current = null;
-            if (p && !moved) store.getState().select(p.hit, p.add);
+            if (p && !moved) press(p.hit, p.add, p.press);
           }}
         />
         {activeSel.length > 0 &&

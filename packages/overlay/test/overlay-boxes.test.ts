@@ -87,4 +87,53 @@ describe("inspa:get-boxes (#734)", () => {
     );
     expect(messages.some((m) => m.msg.type === "inspa:boxes")).toBe(false);
   });
+
+  it("once asked, sends the boxes again when the page changed them, and only then", async () => {
+    const wait = () => new Promise((r) => setTimeout(r, 150));
+    const sent = () => messages.filter((m) => m.msg.type === "inspa:boxes").map((m) => m.msg as BoxesMessage);
+    document.getElementById("btn")!.textContent = "Before anyone asked";
+    await wait();
+    expect(sent()).toEqual([]);
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: "inspa:get-boxes", version: PROTOCOL_VERSION, requestId: "r1" },
+        source: window.parent,
+        origin: "http://127.0.0.1:4400",
+      }),
+    );
+    document.getElementById("btn")!.setAttribute("title", "same box");
+    await wait();
+    expect(sent()).toHaveLength(1);
+    document.getElementById("btn")!.remove();
+    await wait();
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]!.requestId).toBe("");
+    expect(sent()[1]!.boxes.map((b) => b.tag)).toEqual(["main", "h2"]);
+    expect(messages.at(-1)!.origin).toBe("http://127.0.0.1:4400");
+  });
+
+  it("in an editor's frame (Select mode off) it draws no selection of its own: the editor draws it", async () => {
+    const parent = Object.getOwnPropertyDescriptor(window, "parent");
+    const editor = { postMessage: () => undefined };
+    Object.defineProperty(window, "parent", { configurable: true, value: editor });
+    try {
+      overlay.destroy();
+      overlay = installOverlay({ post: (msg, origin) => messages.push({ msg, origin }), storage: null });
+      const say = (data: object) =>
+        window.dispatchEvent(
+          new MessageEvent("message", { data: { version: PROTOCOL_VERSION, ...data }, source: editor as unknown as Window, origin: "http://127.0.0.1:4400" }),
+        );
+      const drawn = async () => {
+        await new Promise((r) => setTimeout(r, 50));
+        return [...document.querySelectorAll<HTMLElement>('[data-inspa-overlay="select"]')].filter((e) => e.style.display !== "none").length;
+      };
+      say({ type: "inspa:select-src", src: "src/ui/Button.tsx:5:3" });
+      expect(messages.some((m) => m.msg.type === "inspa:select")).toBe(true);
+      expect(await drawn()).toBe(0);
+      say({ type: "inspa:mode", on: true });
+      expect(await drawn()).toBe(1);
+    } finally {
+      if (parent) Object.defineProperty(window, "parent", parent);
+    }
+  });
 });

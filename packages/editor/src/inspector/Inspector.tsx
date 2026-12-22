@@ -682,7 +682,7 @@ function ComponentDesign({ el, frame, canvas }: { el: ElementRef; frame: Frame |
         {said}
       </p>
       <PropsSection el={el} {...(frame?.route ? { route: frame.route } : {})} />
-      {el.usage && <SlotsSection site={el.usage} {...(frame?.route ? { route: frame.route } : {})} version={0} onDone={() => undefined} />}
+      {el.usage && <SlotsSection site={el.usage} {...(frame?.route ? { route: frame.route } : {})} onDone={() => undefined} />}
       <DesignSections frame={frame} els={[el]} appliesTo={choice} kind="component" />
       <UsedOnSection el={el} edit={edit} canvas={canvas} say={{ choice, name: el.name, screen: frame?.name ?? null, ...counts }} />
     </>

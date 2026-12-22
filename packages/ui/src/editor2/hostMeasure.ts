@@ -34,8 +34,13 @@ export function createHostMeasure(api: Pick<TokensApi, "getTokens">): HostMeasur
 /** The editor's overlay commands with Measure added: `base` (the locks) plus `measure`. */
 export function useHostMeasure<T extends OverlayCommands>(api: Pick<TokensApi, "getTokens">, base: T): T & Pick<OverlayCommands, "measure"> {
   const [m] = useState(() => createHostMeasure(api));
+  const [loaded, setLoaded] = useState(0);
   useEffect(() => {
-    void m.load();
+    let live = true;
+    void m.load().then(() => live && setLoaded((n) => n + 1));
+    return () => {
+      live = false;
+    };
   }, [m]);
-  return useMemo(() => ({ ...base, measure: m.measure }), [base, m]);
+  return useMemo(() => ({ ...base, measure: (from, to) => m.measure(from, to) }), [base, m, loaded]);
 }

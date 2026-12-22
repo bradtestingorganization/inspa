@@ -125,7 +125,8 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
     };
   }, [commands]);
 
-  // The element's computed padding and gap, asked when it (or its size, after a hot update) changes.
+  // One bridge per selected element: a size change during a live preview (from our own drag, say) must never close
+  // the bridge or clear `styles` and unmount the handle before pointerup fires.
   useEffect(() => {
     setStyles(null);
     if (!sel || !frame?.src) return;
@@ -140,15 +141,23 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
     };
     const b = createBridge(window, iframe, origin);
     bridge.current = b;
+    return () => {
+      b.close();
+      if (bridge.current === b) bridge.current = null;
+    };
+  }, [key, frame?.src]);
+
+  // The element's computed padding and gap, asked when it (or its size, after a hot update) changes.
+  useEffect(() => {
+    const b = bridge.current;
+    if (!sel || !b || drag.current) return;
     let live = true;
     void b.request({ type: "inspa:inspect", ...targetOf(sel) } as never, "inspa:styles", 4000).then((m) => {
       const s = (m as { styles?: Record<string, string> } | null)?.styles;
-      if (live && s) setStyles(s);
+      if (live && s && !drag.current) setStyles(s);
     });
     return () => {
       live = false;
-      b.close();
-      if (bridge.current === b) bridge.current = null;
     };
   }, [key, frame?.src, tick, sel?.box.width, sel?.box.height]);
 

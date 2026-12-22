@@ -5,9 +5,9 @@
  * slots: add, replace, edit text, remove, reorder). Each is one History step the daemon writes, no agent; a refusal
  * shows the daemon's words and nothing changes. The Library's lists come from the Library panel's own commands.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
-import type { ElementRef } from "../overlay/selection.js";
+import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import type { LibAsset, LibComponent } from "../panels/commands.js";
 import { useCommands } from "../stores.js";
 import type { SlotDetail, SlotOpLite } from "./propsCommands.js";
@@ -39,23 +39,32 @@ export function TextSection({ el, frame, onDone }: { el: ElementRef; frame: Fram
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  const rev = useOverlay((s) => s.rev);
+  /** The text last read; the field differs from it only while it is being typed in. */
+  const read = useRef("");
   useEffect(() => {
     setInfo(null);
     setNote(null);
+    setText((read.current = ""));
+  }, [el.src, el.usage]);
+  useEffect(() => {
     if (!readText || !editText) return;
     let live = true;
     readText({ src: el.src, ...(el.usage ? { usage: el.usage } : {}) }).then(
       (t) => {
-        if (!live || !t.editable || t.text === undefined) return;
-        setInfo({ text: t.text, ...(t.at ? { at: t.at } : {}), ...(t.via ? { via: t.via } : {}) });
-        setText(t.text);
+        if (!live) return;
+        if (!t.editable || t.text === undefined) return setInfo(null);
+        const [was, now] = [read.current, t.text];
+        read.current = now;
+        setInfo({ text: now, ...(t.at ? { at: t.at } : {}), ...(t.via ? { via: t.via } : {}) });
+        setText((typed) => (typed === was ? now : typed));
       },
       () => undefined,
     );
     return () => {
       live = false;
     };
-  }, [readText, editText, el.src, el.usage, version]);
+  }, [readText, editText, el.src, el.usage, version, rev]);
   if (!info || !editText) return null;
   const commit = async () => {
     if (text === info.text) return;
@@ -68,6 +77,7 @@ export function TextSection({ el, frame, onDone }: { el: ElementRef; frame: Fram
         ...(info.at ? { at: info.at } : {}),
         ...(frame?.route ? { route: frame.route } : {}),
       });
+      read.current = text;
       setNote(null);
       setVersion((v) => v + 1);
       onDone();
@@ -252,13 +262,14 @@ export function SwapSection({ el, frame, onDone }: { el: ElementRef; frame: Fram
 }
 
 /** IN-5 Slots: what the instance puts in each slot of its component. */
-export function SlotsSection({ site, route, version, onDone }: { site: string; route?: string; version: number; onDone: () => void }) {
+export function SlotsSection({ site, route, onDone }: { site: string; route?: string; onDone: () => void }) {
   const { getSlots, editSlot } = useCommands();
   const [slots, setSlots] = useState<SlotDetail[] | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [texting, setTexting] = useState<{ slot: string; index?: number; text: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [rev, setRev] = useState(0);
+  const [version, setVersion] = useState(0);
+  const rev = useOverlay((s) => s.rev);
   const list = useLibrary(adding !== null);
   useEffect(() => {
     if (!getSlots) return;
@@ -278,7 +289,7 @@ export function SlotsSection({ site, route, version, onDone }: { site: string; r
       setNote(null);
       setAdding(null);
       setTexting(null);
-      setRev((n) => n + 1);
+      setVersion((n) => n + 1);
       onDone();
     } catch (e) {
       setNote(words(e));

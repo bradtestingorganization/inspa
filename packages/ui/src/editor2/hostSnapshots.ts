@@ -8,6 +8,10 @@
  * there instead of at BOOT_MS: every tile is asked once more, same s-0 key, without `cache=only` (the second chance the
  * old s-1 bump gave a tile that 404'd while the daemon was still warming it). The hidden page-scan frame's messages
  * (`ignoreFrameWindow`) are not a tile's frame at all: they bump nothing and do not end the boot window.
+ *
+ * A shot not taken yet is answered only once it is taken, and the browser opens six connections to the daemon: an <img>
+ * per screen held them all for up to a minute, with every other request of the editor behind them. So an <img> only gets
+ * the URL of a shot that is already taken; until then `take` asks for the ones on show, SHOTS_AT_ONCE at a time.
  */
 import type { DocStore, FramesStore, SnapshotSource } from "@inspa/editor";
 import { isIgnoredFrameWindow } from "../api/source-rev.js";
@@ -18,6 +22,11 @@ import { isReloadMessage } from "../reload-seen.js";
 export const RELOAD_TILE_DELAY_MS = 800;
 /** How long the canvas is booting its frames: shots are asked for kept-only until then. */
 export const BOOT_MS = 5000;
+/** How many shots may be waited for at once: what the daemon takes at a time (canvas-shot-api.ts `concurrency`). */
+export const SHOTS_AT_ONCE = 2;
+
+/** What a shot's URL is a picture of: all of it but its version. */
+const pictureOf = (url: string) => url.replace(/&(v|cache)=[^&]*/g, "");
 
 export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base = ""): SnapshotSource & { dispose(): void } {
   const listeners = new Set<(id: string) => void>();
@@ -27,6 +36,39 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
   const loaded = new WeakSet<object>();
   const NO_SOURCE = {};
   let firstLoad: ReturnType<typeof setTimeout> | undefined;
+  const tell = (id: string) => {
+    for (const l of [...listeners]) l(id);
+  };
+  /** Each frame's newest shot that was answered. */
+  const taken = new Map<string, string>();
+  const taking = new Set<string>();
+  /** Ask for the next shots of the frames whose tile is on show. */
+  function take() {
+    if (!booted || disposed) return;
+    const shown = new Set(Array.from(document.images, (img) => img.getAttribute("src")));
+    for (const { id } of doc.getState().frames) {
+      if (taking.size >= SHOTS_AT_ONCE) return;
+      const url = shot(id);
+      if (!url || taken.get(id) === url || taking.has(id) || !shown.has(get(id))) continue;
+      taking.add(id);
+      void fetch(url)
+        .then((res) => res.arrayBuffer())
+        .catch(() => undefined) // its <img> hides itself
+        .then(() => {
+          taking.delete(id);
+          taken.set(id, url);
+          if (!disposed) tell(id);
+          take();
+        });
+    }
+  }
+  // A tile coming on show loads or fails: either way its own shot may still be to take.
+  const onImage = (e: Event) => {
+    if (e.target instanceof HTMLImageElement && e.target.src.includes("/api/canvas/shot?")) take();
+  };
+  globalThis.document?.addEventListener("load", onImage, true);
+  globalThis.document?.addEventListener("error", onImage, true);
+  let disposed = false;
   const onMessage = (e: MessageEvent) => {
     // The hidden frame that scans the app's pages for links (hostPages.ts) says ready on every page it visits: none of
     // that is a tile's frame loading or reloading, so it bumps nothing (it re-asked every tile per scanned page).
@@ -45,7 +87,8 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
     clearTimeout(timer);
     timer = setTimeout(() => {
       n++;
-      for (const f of doc.getState().frames) for (const l of [...listeners]) l(f.id);
+      for (const f of doc.getState().frames) tell(f.id);
+      take();
     }, RELOAD_TILE_DELAY_MS);
   };
   globalThis.addEventListener?.("message", onMessage);
@@ -57,28 +100,40 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
     booted = true;
     clearTimeout(boot);
     clearTimeout(firstLoad);
-    for (const f of doc.getState().frames) for (const l of [...listeners]) l(f.id);
+    for (const f of doc.getState().frames) tell(f.id);
+    take();
   }
   const boot = setTimeout(endBoot, BOOT_MS);
+  /** The frame's shot as its app is now, or with `cachedOnly` only if the daemon has it. */
+  function shot(id: string, cachedOnly = false): string | null {
+    const f = doc.getState().frames.find((x) => x.id === id);
+    if (!f || f.draft || !f.src) return null;
+    let route = f.route || "/";
+    try {
+      const u = new URL(f.src);
+      route = u.pathname + u.search;
+    } catch {
+      /* keep the frame's route */
+    }
+    const t = frames?.getState().frames[id]?.theme;
+    return canvasShotPath(base, { route, w: f.w, h: f.h, theme: t === "light" || t === "dark" ? t : null, v: `${SHOT_BOOT}-${n}`, cachedOnly });
+  }
+  function get(id: string): string | null {
+    const kept = shot(id, true);
+    const last = taken.get(id);
+    // The last picture stays up while a newer one of the same page is taken, never one of another route, size or theme.
+    return kept && last && pictureOf(last) === pictureOf(kept) ? last : kept;
+  }
   return {
-    get(id) {
-      const f = doc.getState().frames.find((x) => x.id === id);
-      if (!f || f.draft || !f.src) return null;
-      let route = f.route || "/";
-      try {
-        const u = new URL(f.src);
-        route = u.pathname + u.search;
-      } catch {
-        /* keep the frame's route */
-      }
-      const t = frames?.getState().frames[id]?.theme;
-      return canvasShotPath(base, { route, w: f.w, h: f.h, theme: t === "light" || t === "dark" ? t : null, v: `${SHOT_BOOT}-${n}`, cachedOnly: !booted });
-    },
+    get,
     subscribe(l) {
       listeners.add(l);
       return () => void listeners.delete(l);
     },
     dispose() {
+      disposed = true;
+      globalThis.document?.removeEventListener("load", onImage, true);
+      globalThis.document?.removeEventListener("error", onImage, true);
       clearTimeout(timer);
       clearTimeout(boot);
       clearTimeout(firstLoad);

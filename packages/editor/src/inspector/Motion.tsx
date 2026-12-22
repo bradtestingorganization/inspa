@@ -15,7 +15,7 @@
  */
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Frame } from "../doc.js";
-import type { ElementRef } from "../overlay/selection.js";
+import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
 import type { MotionInfo, MotionPatch, MotionState } from "./commands.js";
 import type { DesignTarget } from "./designModel.js";
@@ -128,19 +128,22 @@ export function MotionSection({
   const forceRef = useRef(target.forceState);
   forceRef.current = target.forceState;
 
+  const rev = useOverlay((s) => s.rev);
+  useEffect(() => {
+    setInfo(null);
+    setFailed(null);
+  }, [commands, el.src]);
   useEffect(() => {
     if (!commands.readMotion) return;
     let live = true;
-    setInfo(null);
-    setFailed(null);
     commands.readMotion(el.src).then(
-      (i) => live && setInfo(i),
+      (i) => live && (setFailed(null), setInfo(i)),
       (e: unknown) => live && setFailed(e instanceof Error ? e.message : String(e)),
     );
     return () => {
       live = false;
     };
-  }, [commands, el.src]);
+  }, [commands, el.src, rev]);
 
   // A pin is for preview only: it lets go when the selection moves on or the inspector closes.
   useEffect(

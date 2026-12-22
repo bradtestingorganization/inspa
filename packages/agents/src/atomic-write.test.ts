@@ -1,7 +1,7 @@
 import { chmodSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { writeFileAtomic, writeFileAtomicSync } from "./atomic-write.js";
 
 let dir = "";
@@ -67,5 +67,79 @@ describe("writeFileAtomicSync (#239)", () => {
     dir = mkdtempSync(join(tmpdir(), "inspa-atomic-"));
     expect(() => writeFileAtomicSync(join(dir, "missing-dir", "x.txt"), "x")).toThrow();
     expect(readdirSync(dir)).toEqual([]);
+  });
+});
+
+describe("busy destination file on Windows", () => {
+  afterEach(() => {
+    vi.doUnmock("node:fs");
+    vi.doUnmock("node:fs/promises");
+    vi.unstubAllGlobals();
+  });
+
+  async function loadWithPlatform(platform: string, failures: { left: number; code?: string }) {
+    vi.resetModules();
+    vi.stubGlobal("process", Object.create(process, { platform: { value: platform } }));
+    vi.doMock("node:fs", async (original) => {
+      const fs = await original<typeof import("node:fs")>();
+      const renameSync: typeof fs.renameSync = (from, to) => {
+        if (failures.left-- > 0) {
+          throw Object.assign(new Error(`${failures.code ?? "EPERM"}: rename`), { code: failures.code ?? "EPERM" });
+        }
+        fs.renameSync(from, to);
+      };
+      return { ...fs, renameSync, default: { ...fs, renameSync } };
+    });
+    vi.doMock("node:fs/promises", async (original) => {
+      const fsp = await original<typeof import("node:fs/promises")>();
+      const rename: typeof fsp.rename = async (from, to) => {
+        if (failures.left-- > 0) {
+          throw Object.assign(new Error(`${failures.code ?? "EPERM"}: rename`), { code: failures.code ?? "EPERM" });
+        }
+        await fsp.rename(from, to);
+      };
+      return { ...fsp, rename, default: { ...fsp, rename } };
+    });
+    return import("./atomic-write.js");
+  }
+
+  it("retries sync rename on win32 for EPERM, EACCES, and EBUSY", async () => {
+    dir = mkdtempSync(join(tmpdir(), "inspa-atomic-busy-"));
+    const file = join(dir, "A.tsx");
+    writeFileSync(file, "one");
+    for (const code of ["EPERM", "EACCES", "EBUSY"]) {
+      const mod = await loadWithPlatform("win32", { left: 3, code });
+      mod.writeFileAtomicSync(file, `two-${code}`, "utf8");
+      expect(readFileSync(file, "utf8")).toBe(`two-${code}`);
+    }
+    expect(readdirSync(dir)).toEqual(["A.tsx"]);
+  });
+
+  it("retries async rename on win32 and fails immediately on linux", async () => {
+    dir = mkdtempSync(join(tmpdir(), "inspa-atomic-busy-"));
+    const file = join(dir, "A.tsx");
+    writeFileSync(file, "one");
+    const winMod = await loadWithPlatform("win32", { left: 3, code: "EBUSY" });
+    await winMod.writeFileAtomic(file, "two", "utf8");
+    expect(readFileSync(file, "utf8")).toBe("two");
+
+    const failures = { left: 1000, code: "EPERM" };
+    const linuxMod = await loadWithPlatform("linux", failures);
+    await expect(linuxMod.writeFileAtomic(file, "three", "utf8")).rejects.toThrow("EPERM");
+    expect(failures.left).toBe(999);
+    expect(readFileSync(file, "utf8")).toBe("two");
+    expect(readdirSync(dir)).toEqual(["A.tsx"]);
+  });
+
+  it("leaves the file untouched and removes temp file when sync rename stays refused", async () => {
+    dir = mkdtempSync(join(tmpdir(), "inspa-atomic-busy-"));
+    const file = join(dir, "A.tsx");
+    writeFileSync(file, "one");
+    const failures = { left: 1000, code: "EPERM" };
+    const linuxMod = await loadWithPlatform("linux", failures);
+    expect(() => linuxMod.writeFileAtomicSync(file, "two", "utf8")).toThrow("EPERM");
+    expect(failures.left).toBe(999);
+    expect(readFileSync(file, "utf8")).toBe("one");
+    expect(readdirSync(dir)).toEqual(["A.tsx"]);
   });
 });

@@ -37,6 +37,15 @@
 /* As the sheet's body (.e-sheet-b.v-sd): the columns carry their own padding and scroll */
 .e-sheet-b.v-sd { padding: 0; overflow: hidden; }
 
+/* The one-column body of the sheet the editor opens today: everything starts at the sheet's own padding */
+.v-sd-form.ed-col { gap: 16px; }
+.v-sd-form.ed-col,
+.v-sd-form .ed-col { margin: 0; padding: 0; list-style: none; }
+.v-sd-form .ed-col { gap: 6px; }
+.v-sd-form .ed-li { padding: 0; }
+.v-sd-form .ed-li input { margin: 0; }
+.v-sd-form textarea { height: auto; padding-block: 6px; }
+
 /* Changes list */
 .v-sd-list { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-right: 1px solid var(--line); }
 .v-sd-lh { padding: 4px 10px 8px; color: var(--muted); font: var(--fw-semibold) var(--fs-label) / var(--lh-label) var(--sans); }

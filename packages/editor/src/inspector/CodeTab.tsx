@@ -5,7 +5,7 @@
  * the daemon's (`fileDiff`): a file nothing touched says so.
  */
 import { useEffect, useState } from "react";
-import type { ElementRef } from "../overlay/selection.js";
+import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
 import { sourceLabel } from "./context.js";
 import { parseSrcLocation } from "../usedOn.js";
@@ -25,10 +25,11 @@ export function CodeTab({ els }: { els: readonly ElementRef[] }) {
   const el = els[0]!;
   const file = parseSrcLocation(el.src)?.file ?? null;
   const [load, setLoad] = useState<Load>({ kind: "loading" });
+  const rev = useOverlay((s) => s.rev);
+  useEffect(() => setLoad({ kind: "loading" }), [file, fileDiff, el.src]);
   useEffect(() => {
     if (!file || !fileDiff) return setLoad({ kind: "ok", diff: "" });
     let live = true;
-    setLoad({ kind: "loading" });
     fileDiff(file).then(
       (diff) => live && setLoad({ kind: "ok", diff }),
       () => live && setLoad({ kind: "error" }),
@@ -36,7 +37,7 @@ export function CodeTab({ els }: { els: readonly ElementRef[] }) {
     return () => {
       live = false;
     };
-  }, [file, fileDiff, el.src]);
+  }, [file, fileDiff, el.src, rev]);
   const lines = load.kind === "ok" ? diffLines(load.diff) : [];
   const changed = lines.filter((l) => l.cls === "a" || l.cls === "r").length;
   return (

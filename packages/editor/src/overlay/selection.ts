@@ -52,6 +52,8 @@ export interface OverlayData {
   landed: Readonly<Record<string, string>>;
   /** OV-2: the selected element whose size can't be set (inline, contents, none), as `elementKey`: no handles on it. */
   unsized: string | null;
+  /** Counts the code changes the selected frame's page has shown (an edit, an undo): what reads the selection's source reads it again. */
+  rev: number;
   /** V3-03 All like this: rings bloom across every match while the primary ring holds one element. */
   likeAll: LikeAll | null;
 }
@@ -88,6 +90,7 @@ export function createOverlayStore(view: ViewStore): OverlayStore {
     srcs: {},
     landed: {},
     unsized: null,
+    rev: 0,
     likeAll: null,
     setHover: (e) => set((s) => (s.hover === e || (s.hover && e && sameElement(s.hover, e) && s.hover.box === e.box) ? s : { hover: e })),
     select: (e, add = false) => {

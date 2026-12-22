@@ -14,6 +14,7 @@ import { useCommands, useSession, useView } from "../stores.js";
 import type { HandoffCheck, HandoffExplored, HandoffInfo, HandoffResult } from "../stores.js";
 import { browserNotify, inBackground, prNote, type NotifyCommand } from "../surfaces/notify.js";
 import { Sheet } from "./Sheet.js";
+import "@inspa/kit/handoff.css";
 
 type Load = { s: "loading" } | { s: "failed"; why: string } | { s: "ready"; info: HandoffInfo };
 
@@ -157,7 +158,7 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
       }
     >
       {result ? (
-        <div className="ed-col" data-testid="handoff-result" role="status">
+        <div className="ed-col v-sd-form" data-testid="handoff-result" role="status">
           <b>{result.text}</b>
           {result.url && (
             <a href={result.url} target="_blank" rel="noreferrer">
@@ -167,7 +168,7 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
           {result.manual && <pre className="ed-log">{result.manual}</pre>}
         </div>
       ) : (
-        <div className="ed-col">
+        <div className="ed-col v-sd-form">
           {info.pr && <PrCard pr={info.pr} ship={ship} />}
           <label className="ed-col">
             <b>Summary</b>
@@ -180,32 +181,34 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
               data-testid="handoff-notes"
             />
           </label>
-          <b>Changes</b>
-          <ul className="ed-col" aria-label="Changes">
-            {info.steps.map((s) => (
-              <li key={s.n}>
-                <label className="ed-li ed-li--static">
-                  <input type="checkbox" checked={!off.has(s.n)} onChange={() => toggle(s.n)} data-testid="handoff-step" />
-                  <span>{s.label}</span>
-                </label>
-                {s.files.length > 0 && ship && <span className="ed-quiet ed-mono">{s.files.join(", ")}</span>}
-              </li>
-            ))}
-          </ul>
-          {files.length > 0 && (
-            <span className="ed-quiet" data-testid="handoff-files">
-              {files.length === 1 ? "1 file changes" : `${files.length} files change`}
-              {ship ? `: ${files.join(", ")}` : ""}
-            </span>
-          )}
-          {score && (
-            <span className="ed-row" data-testid="handoff-onsystem">
-              <span className={`v-score${score.chip.miss ? " v-score--miss" : ""}`} data-testid="handoff-score" title={score.chip.title}>
-                {score.chip.text}
+          <div className="ed-col">
+            <b>Changes</b>
+            <ul className="ed-col" aria-label="Changes">
+              {info.steps.map((s) => (
+                <li key={s.n}>
+                  <label className="ed-li ed-li--static">
+                    <input type="checkbox" checked={!off.has(s.n)} onChange={() => toggle(s.n)} data-testid="handoff-step" />
+                    <span>{s.label}</span>
+                  </label>
+                  {s.files.length > 0 && ship && <span className="ed-quiet ed-mono">{s.files.join(", ")}</span>}
+                </li>
+              ))}
+            </ul>
+            {files.length > 0 && (
+              <span className="ed-quiet" data-testid="handoff-files">
+                {files.length === 1 ? "1 file changes" : `${files.length} files change`}
+                {ship ? `: ${files.join(", ")}` : ""}
               </span>
-              <span className="ed-quiet">{score.line}</span>
-            </span>
-          )}
+            )}
+            {score && (
+              <span className="ed-row" data-testid="handoff-onsystem">
+                <span className={`v-score${score.chip.miss ? " v-score--miss" : ""}`} data-testid="handoff-score" title={score.chip.title}>
+                  {score.chip.text}
+                </span>
+                <span className="ed-quiet">{score.line}</span>
+              </span>
+            )}
+          </div>
           {info.shots && (info.shots.before || info.shots.after) && (
             <div className="ed-row" data-testid="handoff-shots">
               {info.shots.before && <img src={info.shots.before} alt="Before" style={{ maxWidth: "48%", borderRadius: "var(--r-3)" }} />}

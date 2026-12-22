@@ -94,8 +94,10 @@ export function noteFrameMessage(data: unknown, source?: unknown): void {
   if (!isObject(data) || typeof data.type !== "string") return;
   const from = isObject(source) ? source : null;
   if (from && ignoredWindows.has(from)) return;
+  if (data.source === "runtime" && (data.type === "inspa:ready" || data.type === "inspa:source")) runtimePages = true;
   if (data.type === "inspa:ready" || data.type === "inspa:deselect" || data.type === "inspa:selection-lost") {
-    if (from && selectionSource && from !== selectionSource) return;
+    // A window that is closed is a frame the canvas has since replaced: nothing more comes from it.
+    if (from && selectionSource && from !== selectionSource && !(selectionSource as Partial<Window>).closed) return;
     tokens = new Map();
     selectionSource = null;
     tokensChanged();
@@ -232,6 +234,7 @@ function withTokensHeader(input: RequestInfo | URL, init: RequestInit | undefine
 /** Told whenever the held tokens may have changed. */
 const changeListeners = new Set<() => void>();
 function tokensChanged(): void {
+  for (const [location, token] of behind) if (tokens.get(location) !== token) behind.delete(location);
   for (const listener of [...changeListeners]) listener();
 }
 
@@ -293,6 +296,8 @@ function ownEditOf(location: string, token: string): boolean {
 
 /** Tests: forget everything. */
 export function resetSelection(): void {
+  runtimePages = false;
+  behind.clear();
   tokens = new Map();
   selectionSource = null;
   tokenPaths.clear();
@@ -300,6 +305,12 @@ export function resetSelection(): void {
   ownEdits.clear();
   typingSince = undefined;
 }
+
+/**
+ * The app's pages have no build plugin (they said so): the server refuses every plain location, so each one a request
+ * names is proven before it goes, on every path, rather than after a first refusal.
+ */
+let runtimePages = false;
 
 /** The paths the server has said need tokens (it refused a plain location there). */
 const tokenPaths = new Set<string>();
@@ -340,7 +351,48 @@ const pathOf = (input: RequestInfo | URL): string => {
  */
 export function withSelection(fetchImpl: typeof fetch, catchUpMs = CATCH_UP_MS, ownEditMs = OWN_EDIT_CATCH_UP_MS): typeof fetch {
   const once = sendOnce(fetchImpl);
-  return async (input, init) => {
+  let edit: Promise<unknown> | null = null;
+  return (input, init) => {
+    if (DIRECT_EDITS.test(pathOf(input)) && init?.method?.toUpperCase() === "POST") {
+      // A designer can make the next change (or undo) before the last one is saved: it waits its turn, where the
+      // server would refuse it as `busy`.
+      const answer = edit ? edit.then(() => sendEdit(input, init)) : sendEdit(input, init);
+      const done = answer.then(
+        () => undefined,
+        () => undefined,
+      );
+      edit = done;
+      void done.then(() => edit === done && (edit = null));
+      return answer;
+    }
+    // What is written at a location is read once the edit under way is saved, not in the middle of it.
+    return edit && namesLocation(input) ? edit.then(() => send(input, init)) : send(input, init);
+  };
+  /** A direct edit: the tokens it leaves behind are of the text before it, for the locations in the files it wrote. */
+  async function sendEdit(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const before = new Map(tokens);
+    const res = await send(input, init);
+    if (!res.ok || typeof res.clone !== "function") return res;
+    const answer: unknown = await res
+      .clone()
+      .json()
+      .catch(() => null);
+    const files = isObject(answer) ? [answer.file, ...(Array.isArray(answer.files) ? answer.files : [])] : [];
+    const wrote = new Set(files.filter((f): f is string => typeof f === "string").map(plainFile));
+    for (const [location, token] of before) if (wrote.has(fileOf(location)) && tokens.get(location) === token) behind.set(location, token);
+    return res;
+  }
+  async function send(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    // Known to be behind a direct edit: the request waits for the page to prove the element again, and is never refused.
+    if (behind.size) {
+      const text = `${typeof input === "string" ? decodeUrl(input) : ""}\n${typeof init?.body === "string" ? init.body : ""}`;
+      for (const [location, token] of [...behind]) {
+        if (!text.includes(location) || (await newTokenFor(location, token, ownEditMs))) continue;
+        // The page never proved it (nothing is selected there now): an old token would only be refused.
+        behind.delete(location);
+        tokens.delete(location);
+      }
+    }
     const sent = new Map(tokens);
     const res = await once(input, init);
     // Refused because the preview is behind the file (a selected element's file changed since the
@@ -376,8 +428,23 @@ export function withSelection(fetchImpl: typeof fetch, catchUpMs = CATCH_UP_MS, 
     // works on next, the one a request made a moment later would have been bound to.
     if (write && markOf(now) !== markOf(sent.get(answer.at)!) && !own) return res;
     return once(input, init);
-  };
+  }
 }
+
+/** Tokens held for a location in a file a direct edit has just written, until the page proves the location again. */
+const behind = new Map<string, string>();
+
+const decodeUrl = (url: string): string => {
+  try {
+    return decodeURIComponent(url);
+  } catch {
+    return url;
+  }
+};
+const namesLocation = (input: RequestInfo | URL): boolean => typeof input === "string" && /[?&][^#]*:\d+:\d+(&|$|#)/.test(decodeUrl(input));
+
+/** The changes made straight on the files, with no agent: the server takes one at a time. */
+const DIRECT_EDITS = /^\/api\/(text-edit|style-edit|tailwind-edit|prop-edit|motion|structure|move|undo|session\/(undo|redo))$/;
 
 /** The mark part of a token: what is written at its location. */
 const markOf = (token: string): string => token.slice(token.lastIndexOf(".") + 1);
@@ -490,10 +557,12 @@ async function proveLocations(locations: Set<string>): Promise<boolean> {
 function sendOnce(fetchImpl: typeof fetch): typeof fetch {
   return async (rawInput, rawInit) => {
     const path = pathOf(rawInput);
+    const unproven = runtimePages ? untokenedIn(rawInput, rawInit?.body, true) : new Set<string>();
+    const provedRuntime = unproven.size > 0 && (await proveLocations(unproven));
     // Nothing held on a path that took a proven token before (see `provenPaths`): the body's locations are proven first.
     const early = !tokens.size && !tokenPaths.has(path) && provenPaths.has(path) ? untokenedIn(rawInput, rawInit?.body, false) : new Set<string>();
     const provedEarly = early.size > 0 && (await proveLocations(early));
-    if (!provedEarly && !tokens.size && !tokenPaths.has(path)) {
+    if (!provedRuntime && !provedEarly && !tokens.size && !tokenPaths.has(path)) {
       // Nothing held (Editor 2 selects through the overlay's boxes, with no `inspa:select`) and the server has not
       // asked for tokens on this path: the request goes as it was given. If the server refuses its plain location
       // (a project without the build plugin, #1399, #1586), the page proves what the request names and it goes bound.
@@ -527,7 +596,7 @@ function sendOnce(fetchImpl: typeof fetch): typeof fetch {
       noteSelectionUpdate(res.headers?.get?.(SELECTION_UPDATE_HEADER) ?? null);
       return res;
     };
-    if (proved || provedEarly) {
+    if (provedRuntime || proved || provedEarly) {
       const res = await bound();
       // The server took the page's proof: from now on this path's locations are proven before they go (see `provenPaths`).
       if (res.ok) provenPaths.add(path);

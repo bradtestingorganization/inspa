@@ -8,7 +8,7 @@ import { PROTOCOL_VERSION } from "@inspa/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
-import type { ElementRef } from "../overlay/selection.js";
+import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import type { A11yLite } from "./contrast.js";
 import { cssValue, fieldValueFrom, isMixed, normColour, parseLength, sharedValue, type FieldValue, type Token } from "./fieldModel.js";
 
@@ -253,6 +253,9 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
   const bridge = useRef<Bridge | null>(null);
   const seq = useRef(0);
   const [tick, setTick] = useState(0);
+  const rev = useOverlay((s) => s.rev);
+  // An edit made elsewhere, or an undo, shows as new code on the page or as a box of another size.
+  const size = els.map((e) => `${e.box.width}x${e.box.height}`).join("|");
   const key = els.map((e) => `${e.src}#${e.nth}`).join("|");
   const src = frame?.src ?? null;
   const id = frame?.id ?? null;
@@ -285,7 +288,7 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
     return () => {
       live = false;
     };
-  }, [targets, tick, id, src]);
+  }, [targets, tick, rev, size, id, src]);
   useEffect(() => setStyles(null), [key]);
   return useMemo(() => {
     const preview = (changes: Array<{ prop: string; value: string }>) => {
