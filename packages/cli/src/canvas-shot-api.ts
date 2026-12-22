@@ -810,11 +810,16 @@ export async function prune(dir: string, max = MAX_DISK_SHOTS): Promise<void> {
 
 /**
  * Whether the page shows something and is done loading, as a script (this package has no DOM types): it has words or a
- * picture or a control, and nothing on screen says it is still busy (a spinner, a skeleton).
+ * picture or a control, nothing on screen says it is still busy (a spinner, a skeleton), and it has not changed for
+ * 300 ms (a chart drawing itself in). The first call starts watching for changes.
  */
 const PAGE_READY = `(() => {
+  if (!window.__inspaChanged) {
+    window.__inspaChanged = performance.now();
+    new MutationObserver(() => (window.__inspaChanged = performance.now())).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  }
   const b = document.body;
-  if (!b || !(b.innerText.trim() || b.querySelector("img, svg, canvas, video, input, button"))) return false;
+  if (performance.now() - window.__inspaChanged < 300 || !b || !(b.innerText.trim() || b.querySelector("img, svg, canvas, video, input, button"))) return false;
   return ![...b.querySelectorAll('[aria-busy="true"], .animate-spin, .animate-pulse')].some((e) => e.checkVisibility());
 })()`;
 /** How long a page may stay blank or busy once its network is quiet: past this it is drawn as it is. */
@@ -868,6 +873,7 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
       if (answer?.status() === 502 && (await answer.text()).startsWith("Inspa proxy:")) throw new Error("The app's dev server did not answer");
       // A page whose requests are held loading (#307, the Loading state) never goes idle: wait only a moment for it.
       const holdsLoading = new URL(url).searchParams.get("__inspa_requests") === "loading";
+      await page.evaluate(PAGE_READY).catch(() => undefined);
       await page.waitForLoadState("networkidle", { timeout: holdsLoading ? 800 : 5_000 }).catch(() => undefined);
       // A quiet network is not a drawn page: a cold dev server may still be about to reload it, or its data to arrive.
       if (!holdsLoading && !recipe) await page.waitForFunction(PAGE_READY, undefined, { timeout: READY_TIMEOUT_MS }).catch(() => undefined);
