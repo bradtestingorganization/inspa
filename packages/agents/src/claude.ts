@@ -28,7 +28,7 @@ import { splitHeadline } from "./headline.js";
 import { buildPlanPrompt } from "./plan.js";
 import type { EditPlanRequest, PlanRequest } from "./plan-requests.js";
 import { buildEditPlanPrompt } from "./edit-plan.js";
-import { buildEditPrompt, withoutFigmaMcp, type EditPromptOptions } from "./prompt.js";
+import { buildEditPrompt, type EditPromptOptions } from "./prompt.js";
 import { AgentError, withAgentErrors } from "./errors.js";
 import { providerEnv, providerFor, providerKey, type AgentProviderConfig, type ProviderConfigError } from "./provider.js";
 import { throwIfAborted } from "./adapter.js";
@@ -209,10 +209,8 @@ export class ClaudeAgent implements AgentAdapter {
       this.childEnv(); // #241: a provider that can't be used fails here, before any warm or cold start
       // #240 + #241: a guest's run gets `guestEnv`, which has no cloud keys, so it can't go through Bedrock or Vertex.
       if (task.sandbox === "guest" && this.provider.kind !== "anthropic") throw new SandboxUnavailable("Claude", "guest", CLAUDE_GUEST_PROVIDER_UNAVAILABLE);
-      // #240: a guest's run loads no MCP server, the Figma one included (it reaches the network): it works from the image.
-      const t = task.sandbox === "guest" ? withoutFigmaMcp(task) : task;
       // #1370: scoped for a one-element edit, retried once as the open task when it cannot finish.
-      return runWithModes(t, opts, (attempt) => this.attempt(t, attempt, opts));
+      return runWithModes(task, opts, (attempt) => this.attempt(task, attempt, opts));
     });
   }
 
@@ -250,9 +248,9 @@ export class ClaudeAgent implements AgentAdapter {
   private async attempt(task: EditTask, attempt: ModeAttempt, opts: RunOptions): Promise<EditResult> {
     const maxTurns =
       attempt.mode === "scoped" ? Math.min(SCOPED_MAX_TURNS, this.options.maxTurns ?? SCOPED_MAX_TURNS) : (this.options.maxTurns ?? OPEN_MAX_TURNS);
-    // Options run cold in their own worktrees; a Figma MCP server is loaded per run, which a warm process cannot do.
+    // Options run cold in their own worktrees.
     // A guest's run (#240) runs cold too: its process gets the guest env, which a kept-alive process does not have.
-    const warmable = this.warmEnabled && task.variant === undefined && !task.figma?.mcp && task.sandbox === undefined;
+    const warmable = this.warmEnabled && task.variant === undefined && task.sandbox === undefined;
     const session = warmable ? this.pool.take(opts.cwd, this.options.model, this.warmProviderKey, task.chat) : undefined;
     if (session) {
       try {
@@ -286,7 +284,6 @@ export class ClaudeAgent implements AgentAdapter {
       cwd,
       emit,
       stopped: () => abortController.signal.aborted,
-      figmaServer: task.figma?.mcp?.server,
       scope,
       sandbox: task.sandbox,
       beforeWrite: opts.beforeWrite,
@@ -311,8 +308,6 @@ export class ClaudeAgent implements AgentAdapter {
     // #241: Bedrock / Vertex. Never for a guest's run (#240), whose env is `guestEnv` (run() refuses one with a provider).
     const env = this.childEnv();
     if (env && task.sandbox === undefined) options.env = env;
-    // Build from a Figma frame (#738): load the project's Figma MCP server for this run (never a guest's: #240).
-    if (task.figma?.mcp && task.sandbox === undefined) options.mcpServers = { [task.figma.mcp.server]: task.figma.mcp.config };
     // RN-6: a run that can ask the designer (an editor run) gets the in-process ask_designer tool.
     if (opts.ask && task.sandbox === undefined && !this.options.query) {
       const sdk = await loadSdk();

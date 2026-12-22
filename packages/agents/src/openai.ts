@@ -36,7 +36,7 @@ import { formatSourceLabel } from "@inspa/protocol";
 import { buildPlanPrompt } from "./plan.js";
 import type { PlanRequest } from "./plan-requests.js";
 import { buildClaudePrompt } from "./claude.js";
-import { withoutFigmaMcp, type EditPromptOptions } from "./prompt.js";
+import { type EditPromptOptions } from "./prompt.js";
 import { splitHeadline } from "./headline.js";
 import { isInside, resolveInside } from "./paths.js";
 import { AgentError, withAgentErrors } from "./errors.js";
@@ -387,8 +387,7 @@ async function runTurn(
  * fresh temp folder outside the project (removed after the run) and passed before the text.
  */
 async function withCodexInput<T>(task: EditTask, prompt: EditPromptOptions, fn: (input: CodexInput) => Promise<T>): Promise<T> {
-  // #738: Codex does not load the project's Claude Code MCP servers, so it works from the image.
-  const text = buildClaudePrompt(withoutFigmaMcp(task), prompt);
+  const text = buildClaudePrompt(task, prompt);
   if (!task.images?.length) return fn(text);
   const dir = await mkdtemp(join(tmpdir(), "inspa-codex-img-"));
   try {

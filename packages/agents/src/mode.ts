@@ -99,8 +99,7 @@ export function withStylesheets(files: readonly string[], cwd?: string): string[
  * Scoped: a single edit whose elements are all in one file. Its files are that file, the
  * component's definition file for a component-scope edit (#118), the files Inspa's own
  * prompt lines name, and (with `cwd`) the stylesheets those source files import directly.
- * Open: `task.mode === "open"`, an option (`variant`), a build from a Figma frame or a
- * reference image, a run with a component inventory, an approved plan, drawn marks, or
+ * Open: `task.mode === "open"`, an option (`variant`), a reference image, a run with a component inventory, an approved plan, drawn marks, or
  * elements in more than one file.
  *
  * One part of a parallel multi-select (`task.part`, #1367) is scoped to the files of all its
@@ -111,7 +110,7 @@ export function scopedFiles(task: EditTask, cwd?: string): string[] | undefined 
   if (task.openRun?.plan?.items.length && task.mode !== "open") return openPlanScope(task.openRun.plan, cwd);
   if (task.openRun) return undefined;
   if (task.mode === "open") return undefined;
-  if (task.variant !== undefined || task.figma || task.components?.length || task.plan || task.images?.length || task.context.marks?.length) {
+  if (task.variant !== undefined || task.components?.length || task.plan || task.images?.length || task.context.marks?.length) {
     return undefined;
   }
   // A screen run (#1138): the page, its exclusive imports and their stylesheets; never the router or a layout.

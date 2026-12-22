@@ -30,7 +30,7 @@ import type { CheckFinding, CheckResult, StepCheck } from "@inspa/protocol";
 import { checkLine, checkStep, retryNote, stepCheck, type CheckPassOptions, type CheckStepInput } from "./check-pass.js";
 import { writeAsset } from "../assets.js";
 import type { ApprovedPlan } from "../edit-plan.js";
-import { designReference } from "../figma.js";
+import { sessionPrimer } from "../agent/primer.js";
 import { tokenAgentNote, writeToken, type NewToken } from "../tokens-write.js";
 import { buildContext as buildElementContext, loadConfig, toEditContext } from "../context.js";
 import { buildFileDiff, captureBaseline, fileContents, fileDiffs, headBaseline, type DiffBaseline, type FileDiff } from "./diff.js";
@@ -857,8 +857,8 @@ async function execute(
     }
     const agentPrompt = scope ? `${prompt}\n\n${scopeInstructions(scope)}` : prompt;
 
-    // Build from a Figma frame (#738): the link in the prompt and the component inventory.
-    const design = designReference(root, prompt, !!opts.images?.length);
+    // Build from a reference image: the project's component inventory.
+    const design = opts.images?.length ? sessionPrimer(root) : {};
     // Parallel multi-select (#1367): elements in several files run as one agent call per file, at the
     // same time. Only a plain request is split: anything that needs the whole project (an option, a
     // plan, a drawing, reference images, a design to build from, a file Inspa adds first) stays one call.

@@ -30,11 +30,11 @@ function secret(label: string): string {
   return [label, "made", "up", randomUUID()].join("-");
 }
 
-const deny = (tool: string, input: Record<string, unknown>) => checkToolUse(tool, input, dir, undefined, undefined, "guest").behavior;
+const deny = (tool: string, input: Record<string, unknown>) => checkToolUse(tool, input, dir, undefined, "guest").behavior;
 
 describe("checkToolUse in a guest's run (#240)", () => {
   it("refuses env files and anything outside the project, with a plain message", () => {
-    const read = checkToolUse("Read", { file_path: ".env" }, dir, undefined, undefined, "guest");
+    const read = checkToolUse("Read", { file_path: ".env" }, dir, undefined, "guest");
     expect(read).toEqual({ behavior: "deny", message: expect.stringMatching(/guest's run can't read or change \.env: env files, keys/) });
     expect(deny("Read", { file_path: ".env.local" })).toBe("deny");
     expect(deny("Read", { file_path: join(dir, ".env") })).toBe("deny");
@@ -44,7 +44,7 @@ describe("checkToolUse in a guest's run (#240)", () => {
   });
 
   it("allows reading and editing the project's own files", () => {
-    expect(checkToolUse("Edit", { file_path: "src/App.tsx", old_string: "a", new_string: "b" }, dir, undefined, undefined, "guest")).toEqual({
+    expect(checkToolUse("Edit", { file_path: "src/App.tsx", old_string: "a", new_string: "b" }, dir, undefined, "guest")).toEqual({
       behavior: "allow",
       updatedInput: { file_path: "src/App.tsx", old_string: "a", new_string: "b" },
     });
@@ -57,18 +57,15 @@ describe("checkToolUse in a guest's run (#240)", () => {
     for (const tool of ["Bash", "BashOutput", "WebFetch", "WebSearch", "Task", "NotebookEdit", "Glob", "Grep", "LS", "TodoWrite"]) {
       expect(deny(tool, { command: "cat .env", url: "https://example.com", pattern: "*", path: "src" }), tool).toBe("deny");
     }
-    expect(checkToolUse("Bash", { command: "ls" }, dir, undefined, undefined, "guest")).toMatchObject({
+    expect(checkToolUse("Bash", { command: "ls" }, dir, undefined, "guest")).toMatchObject({
       message: expect.stringMatching(/only read and edit files .*Bash is not allowed/),
     });
   });
 
-  it("allows only inspa's MCP read tools, and no Figma server", () => {
+  it("allows only inspa's MCP read tools", () => {
     expect(deny("mcp__inspa__list_tokens", {})).toBe("allow");
     expect(deny("mcp__inspa__handoff", {})).toBe("deny");
     expect(deny("mcp__github__create_issue", {})).toBe("deny");
-    // The host's own run may read the Figma frame; a guest's never reaches the network.
-    expect(checkToolUse("mcp__figma__get_design_context", {}, dir, "figma").behavior).toBe("allow");
-    expect(checkToolUse("mcp__figma__get_design_context", {}, dir, "figma", undefined, "guest").behavior).toBe("deny");
   });
 
   it("refuses git internals, keys, auth files and the agents' own config", () => {
@@ -117,7 +114,7 @@ describe("checkToolUse in a guest's run (#240)", () => {
     await symlink(join(dir, ".git", "hooks"), join(dir, "hooks"));
     await symlink(join(dir, ".github"), join(dir, "ci"));
     // A read of the link is a read of .env; a write through `hooks/` lands in .git/hooks, a host shell on the next commit.
-    expect(checkToolUse("Read", { file_path: "src/config.txt" }, dir, undefined, undefined, "guest")).toEqual({
+    expect(checkToolUse("Read", { file_path: "src/config.txt" }, dir, undefined, "guest")).toEqual({
       behavior: "deny",
       message: expect.stringMatching(/can't read or change src\/config\.txt/),
     });
@@ -199,7 +196,7 @@ describe("checkToolUse in a guest's run (#240)", () => {
     ];
     for (const file of reads) {
       expect(isSecretPath(file, dir), JSON.stringify(file)).toBe(true);
-      const read = checkToolUse("Read", { file_path: file }, dir, undefined, undefined, "guest");
+      const read = checkToolUse("Read", { file_path: file }, dir, undefined, "guest");
       expect(read, JSON.stringify(file)).toEqual({ behavior: "deny", message: expect.stringMatching(/guest's run can't read or change "/) });
     }
     for (const file of [".mcp.json\n", " .mcp.json", ".envrc\n", ".env\t", " id_rsa", `.npmrc${nbsp}`]) {

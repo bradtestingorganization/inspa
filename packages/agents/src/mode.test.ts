@@ -87,7 +87,6 @@ describe("scopedFiles (#1370)", () => {
     const open: Array<[string, EditTask]> = [
       ["mode: open", task({ mode: "open" })],
       ["an option", task({ variant: 0, variantCount: 3 })],
-      ["a Figma frame", task({ figma: { url: "https://figma.com/design/k/x", fileKey: "k" } })],
       ["a component inventory", task({ components: [{ name: "Button", file: "src/components/Button.tsx" }] })],
       ["a reference image", task({ images: [{ mediaType: "image/png", data: "AA==" }] })],
       ["an approved plan", task({ plan: { steps: ["a"] } })],

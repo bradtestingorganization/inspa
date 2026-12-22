@@ -39,7 +39,6 @@ import { createBranchApi } from "./branch-api.js";
 import { createDataApi } from "./data-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
 import { handleHomeApi } from "./home-api.js";
-import { createFigmaApi } from "./figma-api.js";
 import { createImportProjectApi } from "./import-project-api.js";
 import { createDataFixtureApi } from "./data-fixture-api.js";
 import { createDataStateApi } from "./data-state-api.js";
@@ -678,7 +677,6 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     },
   });
   designSystemHook.republish = () => void shareSnapshotApi.republishDesignSystem();
-  const figmaApi = createFigmaApi({ root: opts.cwd, session });
   const importProjectApi = createImportProjectApi();
   const dataFixtureApi = createDataFixtureApi({ root: opts.cwd });
   const dataStateApi = createDataStateApi({ root: opts.cwd });
@@ -754,7 +752,6 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         (await fixturesApi(req, res)) ||
         (await shareSnapshotApi(req, res)) ||
         (await handleHomeApi(req, res, { root: opts.cwd })) ||
-        (await figmaApi(req, res)) ||
         (await importProjectApi(req, res)) ||
         (await localFrame.handle(req, res)) ||
         (await setup.handle(req, res)) ||

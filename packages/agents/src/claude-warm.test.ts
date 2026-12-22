@@ -215,7 +215,7 @@ describe("ClaudeAgent scoped mode on the cold path (#1370)", () => {
 
   it("checkToolUse with a scope: its tools on its files, still never outside the project", () => {
     const scope = { tools: SCOPED_TOOLS, files: ["src/App.tsx", "src/App.css"] };
-    const check = (tool: string, input: Record<string, unknown>) => checkToolUse(tool, input, dir, undefined, scope);
+    const check = (tool: string, input: Record<string, unknown>) => checkToolUse(tool, input, dir, scope);
     expect(check("Read", { file_path: "src/App.tsx" }).behavior).toBe("allow");
     expect(check("MultiEdit", { file_path: join(dir, "src/App.css") }).behavior).toBe("allow");
     const other = check("Edit", { file_path: "src/Button.tsx" });
@@ -573,7 +573,7 @@ describe("the warm Claude agent (#1371)", () => {
     pool.closeAll();
   });
 
-  it("options and Figma MCP builds still run cold, and another folder (an option's worktree) never uses the session", async () => {
+  it("options still run cold, and another folder (an option's worktree) never uses the session", async () => {
     const sdk = fakeSdk();
     const pool = new WarmPool();
     const cold = coldQuery();
@@ -581,12 +581,6 @@ describe("the warm Claude agent (#1371)", () => {
     agent.prepare({ cwd: dir });
     await settle();
     const option = await agent.run(task({ variant: 0, variantCount: 3 }), { cwd: dir });
-    const figma = await agent.run(
-      task({
-        figma: { url: "https://www.figma.com/design/k/x", fileKey: "k", mcp: { server: "figma", config: { type: "http", url: "http://127.0.0.1:3845/mcp" } } },
-      }),
-      { cwd: dir },
-    );
     const other = await mkdtemp(join(tmpdir(), "inspa-claude-worktree-"));
     try {
       await cp(FIXTURE, other, { recursive: true });
@@ -596,8 +590,7 @@ describe("the warm Claude agent (#1371)", () => {
       await rm(other, { recursive: true, force: true });
     }
     expect(option.warm).toBeUndefined();
-    expect(figma.warm).toBeUndefined();
-    expect(cold.calls).toHaveLength(2);
+    expect(cold.calls).toHaveLength(1);
     expect(sdk.sessions[0]!.queried).toBe(false);
     expect(sdk.startups()).toBe(1);
     pool.closeAll();
