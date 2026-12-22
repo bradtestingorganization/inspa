@@ -41,11 +41,11 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { writeFileAtomicSync } from "./atomic-write.js";
 import { resolveInsideRoot } from "./context.js";
 import { parseSourceLocation, type SourceLocation } from "./source.js";
-import { markInspaWrite } from "./write-marks.js";
 
 /** How much of the source, from the `<` of the element on, a mark covers (the overlay's `MARK_LENGTH`). */
 export const MARK_LENGTH = 64;
@@ -411,8 +411,6 @@ export function assertSourceAtCommit(root: string, commit: string, targets: read
   }
 }
 
-let counter = 0;
-
 /**
  * Write `data` as the new text of the file `at` was resolved in. Refused (`StaleSourceError`,
  * `changed`) when the file is no longer the text that was resolved: the comparison and the write
@@ -439,17 +437,7 @@ export function commitSource(at: ResolvedSource, data: string, elementsKept = fa
   }
   if (now !== before) refuse("changed", at.input);
   context?.beforeCommit?.({ file: at.file, abs: at.abs, before, after: data });
-  const tmp = `${at.abs}.inspa-${process.pid}-c${++counter}.tmp`;
-  try {
-    const mode = existsSync(at.abs) ? statSync(at.abs).mode & 0o7777 : undefined;
-    writeFileSync(tmp, data, "utf8");
-    if (mode !== undefined) chmodSync(tmp, mode);
-    markInspaWrite(at.abs);
-    replaceFile(tmp, at.abs);
-  } catch (error) {
-    rmSync(tmp, { force: true });
-    throw error;
-  }
+  writeFileAtomicSync(at.abs, data, "utf8");
   const commit: SourceCommit = { file: at.file, abs: at.abs, before, after: data, elementsKept };
   editRequests.getStore()?.commits.push(commit);
   for (const listener of [...commitListeners]) {
@@ -457,18 +445,6 @@ export function commitSource(at: ResolvedSource, data: string, elementsKept = fa
       listener(commit);
     } catch {
       // a listener's failure is not the edit's
-    }
-  }
-}
-
-/** `rename` over a file: Windows refuses it while another program (the dev server, a virus scan) is reading that file, so it is tried again for up to half a second. */
-function replaceFile(from: string, to: string): void {
-  for (let left = 25; ; left--) {
-    try {
-      return renameSync(from, to);
-    } catch (error) {
-      if (!left || process.platform !== "win32" || !/^(EPERM|EACCES|EBUSY)$/.test((error as NodeJS.ErrnoException).code ?? "")) throw error;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
 }
