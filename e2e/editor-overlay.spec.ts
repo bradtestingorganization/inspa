@@ -209,6 +209,7 @@ test("SY-6: hovering across 20 elements runs no main-thread task over 50 ms", as
 
 /** Selects the first StatusPill with a click, and waits for the camera to settle (the inspector may ease it clear). */
 async function selectPill(page: Page) {
+  await bringToMiddle(page, ".pill");
   const a = await pillRect(page, 0);
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
@@ -366,7 +367,7 @@ async function bringToMiddle(page: Page, selector: string) {
   await expect
     .poll(async () => {
       const r = await appRect(page, selector);
-      return Math.abs(r.y + r.height / 2 - 450);
+      return Math.abs(r.x + r.width / 2 - 720) + Math.abs(r.y + r.height / 2 - 450);
     })
     .toBeLessThan(2);
 }

@@ -98,10 +98,15 @@ const meets = (a: Rect, b: Rect) => a.x < b.x + b.width - 0.5 && a.x + a.width >
 /** Hover `selector`'s match until the overlay names it, then click; waits for the camera to settle. */
 async function select(page: Page, selector: string, name: string, n = 0) {
   // The side panels cover the ends of the page at 75%: bring it to the middle.
-  const at = await inApp(page, selector, n);
-  await page.mouse.move(720, 450);
-  await page.mouse.wheel(at.x + at.width / 2 - 720, at.y + at.height / 2 - 450);
-  await expect.poll(async () => Math.abs((await inApp(page, selector, n)).x + at.width / 2 - 720)).toBeLessThan(2);
+  await expect(async () => {
+    const at = await inApp(page, selector, n);
+    const [dx, dy] = [at.x + at.width / 2 - 720, at.y + at.height / 2 - 450];
+    await page.mouse.move(720, 450);
+    await page.mouse.wheel(dx, dy);
+    await page.waitForTimeout(150);
+    const now = await inApp(page, selector, n);
+    expect(Math.hypot(now.x + now.width / 2 - 720, now.y + now.height / 2 - 450)).toBeLessThan(2);
+  }).toPass({ timeout: 15_000 });
   const r = await inApp(page, selector, n);
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", name);
@@ -291,7 +296,7 @@ test.describe("reduced motion", () => {
     await page.mouse.up();
     await page.keyboard.up("Shift");
     await expect(page.locator('[data-testid="editor-sel-bounds"][data-member]')).toHaveCount(3);
-    await expect(page.getByTestId("editor-selbar-tag")).toContainText("3 layers");
+    await expect(page.getByTestId("editor-selbar-tag")).toContainText("3 elements");
     await page.screenshot({ path: test.info().outputPath("marquee-shift-added.png") });
   });
 
@@ -325,8 +330,9 @@ test.describe("reduced motion", () => {
       const tab = (await page.getByTestId("editor-selbar-tag").boundingBox())!;
       return !(lock.x < tab.x + tab.width && tab.x < lock.x + lock.width && lock.y < tab.y + tab.height && tab.y < lock.y + lock.height);
     };
-    // The inspector is open over the pill's right: the chip's right side would run under it, so it sits outside the
-    // ring's left edge instead.
+    // Panned to the inspector's edge, the chip's right side would run under it: it sits outside the ring's left edge.
+    await page.mouse.move(700, 120);
+    await page.mouse.wheel(-400, 0);
     await expect(page.getByTestId("editor-lockchip")).toHaveAttribute("data-outside", "left");
     await expect
       .poll(async () => {
@@ -483,12 +489,7 @@ test.describe("motion on", () => {
 
   test("MO-SEL-2/4/5/12: enter grow, staggered 24ms like-ring bloom, exit closing, and lock chip toggle", async ({ page }) => {
     await open(page);
-    const p0 = await inApp(page, ".pill", 0);
-    await page.mouse.move(p0.x + p0.width / 2, p0.y + p0.height / 2);
-    await expect(page.getByTestId("editor-hover")).toBeVisible();
-    await page.mouse.down();
-    await page.mouse.up();
-    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-state", /^(entering|open)$/);
+    await select(page, ".pill", "StatusPill");
     await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-state", "open", { timeout: 2000 });
     await page.keyboard.press("l");
     await expect(page.getByTestId("editor-lockchip")).toHaveText("Locked");

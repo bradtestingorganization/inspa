@@ -135,7 +135,7 @@ test("a click on the blank area of Invoices selects the screen, not the app's <m
   await settle(page);
   await clickAt(page, await blankOf(page, "main.app__main"), true);
   await expect(page.getByTestId("editor-sel")).toHaveCount(1);
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("main · on every screen");
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Main area · on every screen");
 });
 
 test("a click on a table row still selects the row's element", async ({ page }, info) => {

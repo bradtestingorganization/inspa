@@ -58,6 +58,8 @@ async function open(page: Page, scheme: "light" | "dark") {
   await page.addInitScript((s) => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");
+      // The first-edit hint (#1393) would sit over the canvas top: these pictures are of a project already used.
+      localStorage.setItem("inspa.hint.first-edit.Ledgerly", "1");
       localStorage.setItem("inspa:chrome-theme", s);
     } catch {
       /* private window */
@@ -277,8 +279,11 @@ for (const scheme of ["light", "dark"] as const) {
       test.setTimeout(90_000);
       await open(page, scheme);
       await selectPill(page);
-      await expect(page.getByTestId("editor-field-fill")).toBeVisible({ timeout: 15_000 });
-      await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
+      await expect(page.getByTestId("editor-design-colour-head")).toBeVisible({ timeout: 15_000 });
+      for (const s of ["layout", "spacing", "type", "colour", "border"]) {
+        const head = page.getByTestId(`editor-design-${s}-head`);
+        if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+      }
 
       const texts = await page.getByTestId("editor-inspector").evaluate((root) => {
         const out: string[] = [];

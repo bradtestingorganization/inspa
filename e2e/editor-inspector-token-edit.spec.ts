@@ -101,7 +101,7 @@ test("TK-2: Edit token changes the token everywhere; Just this one keeps the ele
   await expect(page.getByTestId("editor-tokpick-edit")).toHaveAttribute("title", `Edit token color-${label}`);
   const form = page.getByTestId("editor-tokpick-editform");
   await expect(form).toBeVisible();
-  await expect(page.getByTestId("editor-tokpick-edit-says")).toHaveText(`Changes ${label} on every screen that uses it.`);
+  await expect(page.getByTestId("editor-tokpick-edit-says")).toHaveText(`Changes color-${label} on every screen that uses it.`);
   const valueInput = page.getByTestId("editor-tokpick-edit-value");
   await expect(valueInput).toBeFocused();
   // An unchanged or unusable value can't be written.

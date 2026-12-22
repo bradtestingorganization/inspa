@@ -182,6 +182,7 @@ test("TK-5: Make a token from the inspector's colour field writes it in its oklc
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
   const before = readFileSync(tokensFile(), "utf8");
 
+  await page.keyboard.press("e");
   await select(page, "s1", ".invoice-table .pill", "StatusPill");
   const fill = page.getByTestId("editor-field-fill");
   await expect(fill).toBeVisible({ timeout: 15_000 });

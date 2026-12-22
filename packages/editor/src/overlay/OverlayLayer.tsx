@@ -151,7 +151,8 @@ function findAgain(tree: BoxTree, e: ElementRef): ElementRef | null {
   let nth = 0;
   for (const n of tree.nodes) {
     if (n.box.src !== e.src) continue;
-    if (nth === e.nth) return refOf(e.frameId, tree, n.i);
+    // What the press knew and the tree doesn't: the shell ("on every screen") and the shared section it is in.
+    if (nth === e.nth) return { ...refOf(e.frameId, tree, n.i), ...(e.shared && { shared: true }), ...(e.section && { section: e.section }) };
     nth++;
   }
   return null;
