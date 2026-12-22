@@ -203,7 +203,10 @@ function AppStatus() {
 
 /** The design you are on, or "Original app". It opens the designs. */
 function DesignCrumb() {
-  const name = useSession((s) => s.designs?.designs.find((d) => d.slug === s.designs?.open)?.name ?? "Original app");
+  const name = useSession((s) => s.designs?.designs.find((d) => d.slug === s.designs?.open)?.name ?? (s.designs && "Original app"));
+  const button = usePopoverButton("designs");
+  // Until the daemon says which design is open, it names none.
+  if (!name) return null;
   return (
     <button
       type="button"
@@ -211,7 +214,7 @@ function DesignCrumb() {
       aria-haspopup="dialog"
       {...tip("The design you're on")}
       data-testid="editor-session"
-      {...usePopoverButton("designs")}
+      {...button}
     >
       <b>{name}</b>
       <Chevron />
