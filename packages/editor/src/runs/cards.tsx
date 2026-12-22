@@ -240,7 +240,8 @@ export function VersionsCard({ run, commands }: { run: Run; commands: RunsComman
   return (
     <div className="ed-versions" data-testid="run-options" data-run={run.id} role="group" aria-label="Versions">
       <p className="ed-said">
-        Here {done.length === 1 ? "is one" : `are ${COUNT[done.length] ?? done.length}`}. Each one is real code, so you can click around in it.
+        Here {done.length === 1 ? "is one" : `are ${COUNT[done.length] ?? done.length}`}. {done.length < ASKED && "The rest didn't finish. "}Each one is real
+        code, so you can click around in it.
       </p>
       <div className="ed-versions-list">
         {o.items.map((i) => (
@@ -296,6 +297,8 @@ export function VersionsCard({ run, commands }: { run: Run; commands: RunsComman
     </div>
   );
 }
+/** How many versions a message asks for (the host sends `n: 3`). */
+const ASKED = 3;
 const COUNT: Readonly<Record<number, string>> = { 2: "two", 3: "three", 4: "four", 5: "five" };
 
 /** The check pass of a step (Edited → Check → Retry 1 → Check), in History. */
