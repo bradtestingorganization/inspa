@@ -639,7 +639,10 @@ export function createRunsController(
     // An open run about one page is that page's versions; one over several pages shows each version on all of them.
     const planned = [...new Set(set.flatMap((v) => v.openPlan?.screens ?? []))];
     const at = route ?? (planned.length === 1 && planned[0] !== "*" ? planned[0] : undefined);
-    const orig = frames.find((f) => isAppScreen(f) && f.route === at);
+    // A page with no screen of its own (a link or a redirect led to it) is drawn at the first screen's size.
+    const own = frames.filter(isAppScreen).find((f) => f.route === at);
+    const first = frames.find(isAppScreen);
+    const orig = own ?? (at && first ? { ...first, route: at, src: null } : undefined);
     if (orig) patch(runId, { route: orig.route });
     const placed = orig ? versionFrames(frames, orig, set, items) : open ? openOptionFrames(frames, set, items) : [];
     const had = new Set(frames.map((f) => f.id));
@@ -1119,14 +1122,17 @@ ${p.context}`
    */
   const sync = async (chat: string, messages: readonly ChatMessage[]) => {
     const runs = () => store.getState().runs;
+    const asking = (m: ChatMessage): Pick<Run, "question" | "state"> => {
+      const q = m.questions?.find((x) => x.answer === undefined);
+      return q ? { question: { ...q, id: q.questionId }, state: "waiting" } : { question: undefined, state: "running" };
+    };
     for (const m of messages) {
       const run = runs().find((r) => r.message === m.id);
       if (run) {
         if (!adopted.has(run.id) || run.options) continue;
         if (m.status === "running") {
-          const q = m.questions?.find((x) => x.answer === undefined);
-          if (q?.questionId !== run.question?.id)
-            patch(run.id, q ? { question: { ...q, id: q.questionId }, state: "waiting" } : { question: undefined, state: "running" });
+          const now = asking(m);
+          if (now.question?.id !== run.question?.id) patch(run.id, now);
           continue;
         }
         adopted.delete(run.id);
@@ -1167,7 +1173,7 @@ ${p.context}`
         adopted.add(card.id);
         going.add(card.id);
         serverIds.set(card.id, m.runId);
-        store.getState().add({ ...card, src: m.selection.src });
+        store.getState().add({ ...card, src: m.selection.src, ...asking(m) });
       }
       if (m.options && !m.kept && m.id !== closed() && m === messages.filter((x) => x.options).at(-1)) {
         const set = await variants.list().catch(() => []);

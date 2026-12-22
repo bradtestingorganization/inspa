@@ -40,7 +40,9 @@ export function Versions({ host }: { host: RunsHost }) {
     const all = doc.getState().frames;
     const versions = all.filter((f) => f.id.startsWith("option-"));
     // One was kept, or none: back to the pages they were versions of.
-    const frames = ids ? versions : all.filter((f) => !f.draft && routes.current.includes(f.route));
+    const pages = all.filter((f) => !f.draft);
+    const theirs = pages.filter((f) => routes.current.includes(f.route));
+    const frames = ids ? versions : theirs.length ? theirs : pages;
     routes.current = versions.map((f) => f.route);
     if (!canvas?.clientWidth || !frames.length) return;
     glide(view, fitFrames(frames, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)));

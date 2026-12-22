@@ -270,9 +270,9 @@ test("no repo: From a prompt → first draft → ×3 → pick → Make it real, 
   await shot("6-made-real");
 
   machine.push(await readMachine());
-  // Out of the timed window: the run cards read in drafts words.
-  const runWords = await runs.innerText().catch(() => "");
-  expect(runWords, "the run cards' words (C02)").not.toMatch(NOT_ON_THIS_PATH);
+  // Out of the timed window: Chat reads in drafts words.
+  const chatWords = await page.getByTestId("chat-body").innerText();
+  expect(chatWords, "Chat's words (C02)").not.toMatch(NOT_ON_THIS_PATH);
 
   const ms = {} as Record<Phase, number>;
   let prev = t0;

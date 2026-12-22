@@ -702,4 +702,3 @@ test("offline, prompts queue locally and go in order once the connection is back
   ]);
   await expect(page.locator('[data-testid="chat-entry"][data-status="landed"]')).toHaveCount(2, { timeout: 90_000 });
 });
-
