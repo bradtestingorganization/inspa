@@ -40,12 +40,6 @@ const GLYPHS: Record<PanelId, ReactNode> = {
       <path d="M11 7.8l3.2 3.2L11 14.2 7.8 11z" />
     </Svg>
   ),
-  checks: (
-    <Svg round>
-      <circle cx="8" cy="8" r="6" />
-      <path d="M5.5 8.2l1.8 1.8 3.4-3.6" />
-    </Svg>
-  ),
 };
 
 export function PanelGlyph({ id }: { id: PanelId }) {

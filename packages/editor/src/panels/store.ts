@@ -16,7 +16,7 @@ import type { ScreenFilter } from "./screens.js";
  * (Decisions, 30 Nov): it lives in the extension's rail slot, never here. There is no Decisions panel (master doc ›
  * Decisions log, "Picks in History", which supersedes V3-06's PN-10 and ⌘6): a pick is a History step with a Why view.
  */
-export type PanelId = "screens" | "layers" | "library" | "checks";
+export type PanelId = "screens" | "layers" | "library";
 
 export interface PanelDef {
   id: PanelId;
@@ -24,15 +24,14 @@ export interface PanelDef {
   label: string;
   /** Its name in Simple, when it differs (SY-3: Screens are Pages). */
   simpleLabel?: string;
-  /** ⌘1 to ⌘4 (SY-1). */
-  key: 1 | 2 | 3 | 4;
+  /** ⌘1 to ⌘3 (SY-1). */
+  key: 1 | 2 | 3;
 }
 
 export const PANELS: readonly PanelDef[] = Object.freeze([
   { id: "screens", label: "Screens", simpleLabel: "Pages", key: 1 },
   { id: "layers", label: "Layers", key: 2 },
   { id: "library", label: "Library", key: 3 },
-  { id: "checks", label: "Checks", key: 4 },
 ]);
 
 /**

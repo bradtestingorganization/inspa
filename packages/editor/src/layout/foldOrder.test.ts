@@ -26,8 +26,8 @@ describe("T-TH-03: the fold order at 1024 to 1279", () => {
 
   it("a panel the person opens while one is folded replaces the memory (nothing else comes back later)", () => {
     const folded = foldStep("md", panelOpen, { type: "inspector", open: true });
-    const s = foldStep("md", folded, { type: "panel", open: "checks" });
-    expect(s).toMatchObject({ panel: "checks", folded: null, inspectorFolded: true });
+    const s = foldStep("md", folded, { type: "panel", open: "library" });
+    expect(s).toMatchObject({ panel: "library", folded: null, inspectorFolded: true });
     // Closing that panel (\) leaves nothing to restore.
     const closed = foldStep("md", s, { type: "panel", open: null });
     expect(foldStep("md", closed, { type: "inspector", open: false })).toEqual(CLEAR_FOLD);

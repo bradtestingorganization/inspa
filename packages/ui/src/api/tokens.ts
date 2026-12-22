@@ -1,6 +1,6 @@
 // Design tokens: list, where used, make, new, edit value, rename (`/api/tokens*`, `/api/make-token`).
 import type { Token } from "../tokens.js";
-import { parseFixPlan, parseSystemAudit, type SystemAudit, type SystemFix, type SystemFixPlan } from "../systemHealthModel.js";
+import { parseFixPlan, parseSystemAudit, type SystemAudit, type SystemFix, type SystemFixPlan } from "../systemAudit.js";
 import { parseTokenRefs, type TokenRef } from "../tokenUsage.js";
 import { ApiError, type Http } from "./http.js";
 

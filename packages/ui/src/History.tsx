@@ -18,7 +18,6 @@ import { Fragment, isValidElement, useContext, useState, type ReactNode } from "
 import { groupChanges, type ChangeGroup } from "./changeScope.js";
 import { ChangeGroupHead, ChangeUndoToast, ScreenTitlesContext, undoableSteps, UndoChangeButton, useChangeUndo } from "./ChangeUndo.js";
 import { parseFindings, type Finding } from "./api.js";
-import { showScreenCheck, useLiveCheck } from "./designCheckBus.js";
 import { designHeadline } from "./design.js";
 import { findingText, isClientBoundary } from "./diff.js";
 import { Icon } from "./Icon.js";
@@ -236,8 +235,6 @@ export function HistoryPanel({ session, busy, note, onGoto, onDrop, onViewDiff: 
   // Simple hides diffs (#53): no Diff / View diff on a step; and file paths (#31): no file:line, no changed-file list.
   const { diff, filePaths } = useDepthFlags();
   const onViewDiff = diff ? viewDiff : undefined;
-  // #1495: the screen's check, for a row's "Show on page".
-  const liveCheck = useLiveCheck();
   // Older changes are one line each; a row opens to show its details. The current one is always open.
   const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
   // #1378: the change whose one-line star reason is being typed.
@@ -620,16 +617,6 @@ export function HistoryPanel({ session, busy, note, onGoto, onDrop, onViewDiff: 
                         </li>
                       ))}
                     </ul>
-                    {off > 0 && !undone && liveCheck && !elsewhere && (
-                      <button
-                        type="button"
-                        data-testid={`history-show-${step.n}`}
-                        title="Open the design check of the screen on the canvas: each off-system value that is there now is outlined on the page, with its token to use"
-                        onClick={() => showScreenCheck(liveCheck)}
-                      >
-                        Show on page
-                      </button>
-                    )}
                   </div>
                 )}
                 {/* #334: the technical part (full summary, files) behind View more. */}

@@ -54,11 +54,8 @@ import { usePanelKeys } from "./panelKeys.js";
 import { isTextField } from "../keys.js";
 import { LayersPanel } from "../layers/LayersPanel.js";
 import { linkPanels } from "./panelLink.js";
-import { checksTotal, railCounts } from "./counts.js";
-import { useBackgroundChecks } from "./backgroundChecks.js";
-import { useDismissed } from "./dismissed.js";
+import { railCounts } from "./counts.js";
 import { ScreensPanel } from "./ScreensPanel.js";
-import { ChecksPanel } from "./ChecksPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
 import { showsRejected } from "./screens.js";
 import { RollingCount } from "../ProjectIsland.js";
@@ -130,8 +127,6 @@ export function Rail() {
       }),
     [store],
   );
-  const counts = useStore(railCounts, (s) => s);
-  const dismissed = useDismissed();
   // The comments badge is known before the panel is first opened.
   useEffect(() => {
     commands.panels?.loadNotes?.().then(
@@ -141,7 +136,6 @@ export function Rail() {
   }, [commands]);
   const open = useStore(store, (s) => s.open);
   const folded = useStore(store, (s) => (s.open ? null : s.folded));
-  useBackgroundChecks(open);
   const width = useStore(store, (s) => s.width);
   const depth = useView((s) => s.depth);
   const hidden = useView((s) => s.chromeHidden);
@@ -215,7 +209,7 @@ export function Rail() {
         {panelsFor(depth).map((p) => {
           const label = panelLabel(p, depth);
           const on = open === p.id;
-          const n = p.id === "checks" ? checksTotal(counts.checksBy, dismissed) : null;
+          const n = null;
           return (
             <button
               key={p.id}
@@ -448,10 +442,8 @@ function PanelFrame({
           <ScreensPanel title={title} simple={depth === "draft"} width={width} camera={camera} onClose={close} panels={store} />
         ) : id === "layers" ? (
           <LayersPanel title={title} onClose={close} />
-        ) : id === "library" ? (
-          <LibraryPanel title={title} onClose={close} />
         ) : (
-          <ChecksPanel title={title} onClose={close} />
+          <LibraryPanel title={title} onClose={close} />
         )}
       </PanelBoundary>
       <PanelEdge store={store} width={width} />
