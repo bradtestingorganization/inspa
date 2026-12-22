@@ -14,6 +14,9 @@ const WORKSPACE = {
   flows: [],
 };
 
+// Each hand edit is a git checkpoint: a loaded machine takes seconds over one.
+test.setTimeout(120_000);
+
 let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
@@ -111,8 +114,7 @@ test("edits land on this button only, are listed, and undo one at a time or all 
 test("a comment is pinned, answered, sent to the chat once, and resolved", async ({ page }) => {
   await open(page);
   await page.getByTestId("composer-input").fill("Before that:");
-  await page.locator('[data-testid="editor-canvas"]').focus();
-  await page.keyboard.press("c");
+  await page.getByTestId("composer-tool-comment").click();
   await pickButton(page, "New invoice");
   await expect(page.getByTestId("comment-inline")).toContainText("On Button");
   await page.keyboard.type("Too loud");

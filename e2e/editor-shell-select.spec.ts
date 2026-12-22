@@ -44,7 +44,9 @@ test.afterAll(async () => {
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"] iframe.ed-app`);
 
 async function open(page: Page) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  test.setTimeout(120_000);
+  // Wide enough that every page fits beside the panels at 40% or more, so all are live (lod.ts LIVE_FROM).
+  await page.setViewportSize({ width: 2200, height: 1000 });
   await page.addInitScript(() => {
     localStorage.setItem("inspa.editor.welcomed", "1");
     localStorage.removeItem("inspa:last-selection");

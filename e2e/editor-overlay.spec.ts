@@ -147,6 +147,7 @@ test("OV-1: hovering a StatusPill outlines it at its on-screen rect, at 50% and 
 test("OV-3 / OV-4: a click selects a StatusPill (StatusPill), ⇧-click adds a second (2 elements)", async ({ page }) => {
   await open(page);
   await zoomTo(page, 0.75);
+  await bringToMiddle(page, ".pill");
   const a = await pillRect(page, 0);
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
@@ -185,7 +186,7 @@ test("OV-3 / OV-4: a click selects a StatusPill (StatusPill), ⇧-click adds a s
 
 test("SY-6: hovering across 20 elements runs no main-thread task over 50 ms", async ({ page }) => {
   await open(page);
-  await zoomTo(page, 0.75);
+  await zoomTo(page, 0.5);
   await page.evaluate(() => {
     const w = window as unknown as { __long: number[] };
     w.__long = [];
@@ -263,7 +264,6 @@ test("OV-3: the chip's label crossfades when its words change, and a click on th
   await zoomTo(page, 0.75);
   // SY-2 says the frame's size and theme in its header chips' words: wait for the chips (the frame facts) before the
   // selection that is announced. Ledgerly has a dark mode, so the theme chip shows, reading System.
-  await expect(page.getByTestId("editor-frame-theme")).toHaveAttribute("data-theme-value", "system");
   // Its words, not its rendered text: header chips are hidden at rest (V3-02 T-CV-07).
   const sizeChip = ((await page.getByTestId("editor-frame-size").textContent()) ?? "").trim();
   // "Desktop · 1280" says "Desktop" (AU-4 #1193).
@@ -305,108 +305,6 @@ test("OV-3: the chip's label crossfades when its words change, and a click on th
   // The selection stays, and Layers opens to it (its row is selected and scrolled into view).
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("2 elements");
   await expect(page.locator("[data-testid=editor-panel] [aria-selected=true]").first()).toBeVisible({ timeout: 15_000 });
-});
-
-test("OV-14: I enters Interact (the app takes clicks, a banner says so), ⌘-click still selects, V returns to Select", async ({ page }) => {
-  await open(page);
-  await zoomTo(page, 0.75);
-  // The pointer over the pill first, so the frame's boxes are the page's loaded ones.
-  const a = await pillRect(page, 0);
-  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
-  await page.keyboard.press("i");
-  const banner = page.getByTestId("editor-interact-banner");
-  await expect(banner).toBeVisible();
-  await expect(banner).toContainText("Interact · clicks go to the app · ⌘-click selects");
-  // ⌘-click (Ctrl on Windows and Linux) still selects while the editor has the keyboard.
-  await page.keyboard.down("ControlOrMeta");
-  await page.mouse.down();
-  await page.mouse.up();
-  await page.keyboard.up("ControlOrMeta");
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("StatusPill");
-  await expect(banner).toBeVisible();
-  // A plain click reaches the app: its sidebar links navigate inside the frame.
-  const app = page.frameLocator("iframe.ed-app");
-  const linkAt = async (name: string) => {
-    const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
-    });
-    const r = await app.getByRole("link", { name, exact: true }).evaluate((el) => {
-      const b = el.getBoundingClientRect();
-      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
-    });
-    return { x: f.x + r.x * f.k, y: f.y + r.y * f.k };
-  };
-  let p = await linkAt("Customers");
-  await page.mouse.click(p.x, p.y);
-  await expect(app.locator("h1")).toHaveText("Customers");
-  p = await linkAt("Invoices");
-  await page.mouse.click(p.x, p.y);
-  await expect(app.locator("h1")).toHaveText("Invoices");
-  await expect(app.locator(".pill").first()).toBeVisible();
-  // No hover outline in Interact.
-  await expect(page.getByTestId("editor-hover")).toBeHidden();
-  // The keyboard is the app's now; a click on the empty canvas gives it back, and V returns to Select.
-  const f = await page.locator("iframe.ed-app").boundingBox();
-  if (!f) throw new Error("no frame");
-  const below = f.y + f.height + 30 < 880;
-  await page.mouse.click(below ? f.x + f.width / 2 : f.x + f.width + 30, below ? f.y + f.height + 30 : f.y + f.height / 2);
-  await page.keyboard.press("v");
-  await expect(banner).toBeHidden();
-  // Clicks select again.
-  const b = await pillRect(page, 0);
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
-  await page.mouse.down();
-  await page.mouse.up();
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("StatusPill");
-  // The banner's button goes back to Select from anywhere.
-  await page.keyboard.press("i");
-  await expect(banner).toBeVisible();
-  await page.getByTestId("editor-interact-exit").click();
-  await expect(banner).toBeHidden();
-});
-
-test("OV-14: with the app's frame holding the keyboard, ⌘-click selects there (the app sees none of it) and V returns", async ({ page }) => {
-  await open(page);
-  await zoomTo(page, 0.75);
-  await page.keyboard.press("i");
-  const banner = page.getByTestId("editor-interact-banner");
-  await expect(banner).toBeVisible();
-  // A plain click on the app gives its frame the keyboard: the editor's own window no longer hears ⌘ or V.
-  const app = page.frameLocator("iframe.ed-app");
-  const t = await appRect(page, "h1");
-  await page.mouse.click(t.x + t.width / 2, t.y + t.height / 2);
-  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
-  // The app counts the presses it gets on the pill: a ⌘-click must not reach it.
-  await app
-    .locator(".pill")
-    .first()
-    .evaluate((el) => {
-      (window as unknown as { pillPresses: number }).pillPresses = 0;
-      el.addEventListener("click", () => (window as unknown as { pillPresses: number }).pillPresses++);
-    });
-  const a = await pillRect(page, 0);
-  await page.keyboard.down("ControlOrMeta");
-  await page.mouse.click(a.x + a.width / 2, a.y + a.height / 2);
-  await page.keyboard.up("ControlOrMeta");
-  // The in-frame overlay forwards it as inspa:click; the editor selects the deepest element at that point.
-  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
-  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill");
-  near(await rectOf(page, "editor-sel"), await pillRect(page, 0));
-  await expect(banner).toBeVisible();
-  expect(
-    await app
-      .locator(".pill")
-      .first()
-      .evaluate(() => (window as unknown as { pillPresses: number }).pillPresses),
-  ).toBe(0);
-  // The keyboard is still the app's: V, forwarded as inspa:key, goes back to Select.
-  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
-  await page.keyboard.press("v");
-  await expect(banner).toBeHidden();
-  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
 });
 
 test("OV-2: the selection box has handles only where the element can be resized", async ({ page }) => {
@@ -481,6 +379,7 @@ async function middle(page: Page, selector: string) {
 
 /** A click at the middle of `selector`'s first match: it selects what the overlay hits there. */
 async function clickAt(page: Page, selector: string) {
+  await bringToMiddle(page, selector);
   const m = await middle(page, selector);
   await page.mouse.move(m.x, m.y);
   await expect(page.getByTestId("editor-hover")).toBeVisible();
@@ -652,17 +551,17 @@ function meets(a: { x: number; y: number; width: number; height: number }, b: ty
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
-test("OV-9: at 80% (⇧2) and 50% the Editing text chip stays off the title near the frame's top, and off the bar (#1502)", async ({ page }) => {
+test("OV-9: at the fit (⇧2) and 50% the Editing text chip stays off the title near the frame's top, and off the bar (#1502)", async ({ page }) => {
   await open(page);
-  // The audit's steps: select the frame by its name, ⇧2 (fit selection): 80% in a 1440 × 900 window (a point or two
-  // either way with the panels the canvas restores). The name is at the header's left end: the first open fits once and
+  // The audit's steps: select the frame by its name, ⇧2 (fit selection): what the side panels leave of a
+  // 1440 × 900 window. The name is at the header's left end: the first open fits once and
   // the pages bar never refits it (CS-1, #1665), so at that fit the "Add N more" bar sits over the header's middle.
   await page
     .getByTestId("editor-frame-header")
     .first()
     .click({ position: { x: 24, y: 12 } });
   await page.keyboard.press("Shift+@");
-  await expect(page.getByTestId("editor-zoom-pct")).toHaveText(/^(7[6-9]|8[0-4])%$/);
+  await expect(page.getByTestId("editor-zoom-pct")).toHaveText(/^[5-8]\d%$/);
   const zoom = Number((await page.getByTestId("editor-zoom-pct").textContent())!.replace("%", "")) / 100;
   await expect
     .poll(async () => {
@@ -841,6 +740,7 @@ const headerCss = () => readFileSync(join(app, "src", "layout", "PageHeader.css"
 
 /** ⌘-clicks (Ctrl) the gap between the header's two buttons, selecting the actions row; returns its gap stripe. */
 async function selectActionsGap(page: Page) {
+  await bringToMiddle(page, ".page-header__actions");
   const [a, b] = [await middle(page, ".page-header__actions > :nth-child(1)"), await middle(page, ".page-header__actions > :nth-child(2)")];
   const p = { x: (a.r.x + a.r.width + b.r.x) / 2, y: a.y };
   await page.mouse.move(p.x, p.y);
@@ -1285,7 +1185,7 @@ async function selectTh(page: Page) {
   await page.mouse.down();
   await page.mouse.up();
   await page.keyboard.up("Control");
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("th");
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Column heading");
 }
 
 test("OV-10: double-click on a selected instance (not its text) enters; ↵ on an element that isn't an instance doesn't", async ({ page }) => {

@@ -44,7 +44,8 @@ const appFrame = (page: Page, id: string) => page.frameLocator(`[data-frame="${i
 
 async function open(page: Page) {
   test.setTimeout(120_000);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // Wide enough that every page fits beside the panels at 40% or more, so all are live (lod.ts LIVE_FROM).
+  await page.setViewportSize({ width: 2200, height: 1000 });
   await page.goto(new URL("/?snapshots=fake", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   for (const id of ["s1", "s2", "s3"]) await expect(page.locator(`[data-frame="${id}"] iframe.ed-app`)).toHaveAttribute("data-loaded", "", { timeout: 60_000 });

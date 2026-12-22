@@ -98,7 +98,7 @@ test("TK-2: Edit token changes the token everywhere; Just this one keeps the ele
   // Edit token: the form names the token and what it will change.
   await page.getByTestId("editor-tokpick-edit").click();
   await expect(page.getByTestId("editor-tokpick-edit")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("editor-tokpick-edit")).toHaveAttribute("title", `Edit token ${label}`);
+  await expect(page.getByTestId("editor-tokpick-edit")).toHaveAttribute("title", `Edit token color-${label}`);
   const form = page.getByTestId("editor-tokpick-editform");
   await expect(form).toBeVisible();
   await expect(page.getByTestId("editor-tokpick-edit-says")).toHaveText(`Changes ${label} on every screen that uses it.`);

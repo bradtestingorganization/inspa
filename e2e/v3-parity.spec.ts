@@ -277,11 +277,8 @@ for (const scheme of ["light", "dark"] as const) {
       test.setTimeout(90_000);
       await open(page, scheme);
       await selectPill(page);
-      await expect(page.getByTestId("editor-design-colour-head")).toBeVisible({ timeout: 15_000 });
-      for (const s of ["layout", "spacing", "type", "colour", "border"]) {
-        const head = page.getByTestId(`editor-design-${s}-head`);
-        if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
-      }
+      await expect(page.getByTestId("editor-field-fill")).toBeVisible({ timeout: 15_000 });
+      await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
 
       const texts = await page.getByTestId("editor-inspector").evaluate((root) => {
         const out: string[] = [];

@@ -125,9 +125,7 @@ test("MO-1: a hover transition and a pressed scale set in the inspector land in 
     });
   await selectToggle(page);
 
-  const head = page.getByTestId("editor-design-motion-head");
-  await expect(head).toBeVisible({ timeout: 15_000 });
-  if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+  await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
   const add = page.getByTestId("editor-motion-add");
   await expect(add).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: info.outputPath("motion-empty.png") });
@@ -242,9 +240,7 @@ test("polish: Motion section, light and dark, 1x and 2x, reduced motion, keyboar
     }, run.theme);
     await open(page);
     await selectToggle(page);
-    const head = page.getByTestId("editor-design-motion-head");
-    await expect(head).toBeVisible({ timeout: 15_000 });
-    if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+    await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
     const section = page.getByTestId("editor-motion");
     // The click can land on the help toggle's <button> instead of the Sidebar: give whichever it is a transition.
     const add = page.getByTestId("editor-motion-add");

@@ -183,9 +183,6 @@ test("TK-5: Make a token from the inspector's colour field writes it in its oklc
   const before = readFileSync(tokensFile(), "utf8");
 
   await select(page, "s1", ".invoice-table .pill", "StatusPill");
-  const colour = page.getByTestId("editor-design-colour-head");
-  await expect(colour).toBeVisible({ timeout: 15_000 });
-  if ((await colour.getAttribute("aria-expanded")) !== "true") await colour.click();
   const fill = page.getByTestId("editor-field-fill");
   await expect(fill).toBeVisible({ timeout: 15_000 });
   await expect(fill).not.toHaveAttribute("data-state", "token");
