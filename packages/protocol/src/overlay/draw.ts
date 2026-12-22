@@ -24,7 +24,10 @@ export const GetBoxesMessageSchema = z.object({
 });
 export type GetBoxesMessage = z.infer<typeof GetBoxesMessageSchema>;
 
-/** App → UI (#734): the page's visible stamped elements, document order (outer before inner). */
+/**
+ * App → UI (#734): the page's visible stamped elements, document order (outer before inner). After the first ask the
+ * page also sends them unasked (`requestId` "") whenever they changed.
+ */
 export const BoxesMessageSchema = z.object({
   type: z.literal("inspa:boxes"),
   version: VersionSchema,
@@ -37,6 +40,8 @@ export const BoxesMessageSchema = z.object({
   boxes: z.array(MarkBoxSchema),
   /** True when the page had more visible stamped elements than the overlay sends. */
   truncated: z.boolean().optional(),
+  /** True while elements on the page still wait for their source (a source map is loading): more boxes follow. */
+  pending: z.boolean().optional(),
 });
 export type BoxesMessage = z.infer<typeof BoxesMessageSchema>;
 
