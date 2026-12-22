@@ -117,7 +117,7 @@ function startInspa(cwd, devUrl) {
   let log = "";
   const t0 = Date.now();
   // Port 0: a free port, never the founder's. stdin stays an open pipe: the CLI stops when its stdin closes.
-  const child = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", "--url", devUrl], {
+  const child = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0", "--url", devUrl], {
     cwd,
     env: { ...process.env, INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_UI_DIR: uiDir },
     stdio: ["pipe", "pipe", "pipe"],

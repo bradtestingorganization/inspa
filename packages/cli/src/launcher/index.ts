@@ -12,6 +12,7 @@
 import { getVersion, openBrowser, type CliIO } from "../index.js";
 import { launcherInfoPath, writeLauncherInfo } from "./reach.js";
 import { describeDropped, prepareRuntimeEnv } from "./runtime.js";
+import type { LaunchProject } from "./session.js";
 import { startLauncherServer, type LauncherServer } from "./server.js";
 
 export { startLauncherServer, type LauncherCall, type LauncherContext, type LauncherReply, type LauncherRoute, type LauncherServer, type LauncherServerOptions } from "./server.js";
@@ -76,6 +77,14 @@ export function parseDesktopArgs(argv: readonly string[]): DesktopOptions {
  */
 const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
+export interface HomeOptions {
+  port: number;
+  open: boolean;
+  json: boolean;
+  /** The project `inspa` was run in: first in the list, opened with what was typed after `inspa`. */
+  project?: LaunchProject;
+}
+
 export interface DesktopDeps {
   openBrowser?: (url: string) => void;
   /** Called once the launcher is up (tests stop it through this). */
@@ -95,13 +104,18 @@ export async function runDesktop(argv: readonly string[], io: CliIO, deps: Deskt
     io.out(DESKTOP_HELP);
     return 0;
   }
+  return serveHome(opts, io, deps);
+}
+
+/** Serve Home until Ctrl+C. */
+export async function serveHome(opts: HomeOptions, io: CliIO, deps: DesktopDeps = {}): Promise<number> {
   // In the desktop app: the login shell's PATH, read while the server starts, before anything is spawned (runtime.ts).
   const runtime = prepareRuntimeEnv();
   let launcher: LauncherServer;
   try {
-    launcher = await startLauncherServer({ port: opts.port, version: getVersion() });
+    launcher = await startLauncherServer({ port: opts.port, version: getVersion(), ...(opts.project ? { project: opts.project } : {}) });
   } catch (e) {
-    io.err(`inspa: could not start the launcher: ${(e as Error).message}\n`);
+    io.err(`inspa: could not start: ${(e as Error).message}\n`);
     return 1;
   }
   const { dropped, warning } = await runtime;
@@ -109,7 +123,10 @@ export async function runDesktop(argv: readonly string[], io: CliIO, deps: Deskt
   if (warning) io.err(`inspa: ${warning}\n`);
   if (dropped.length) io.err(`inspa: left ${describeDropped(dropped)} out of PATH: not full folder paths\n`);
   if (opts.json) io.out(JSON.stringify({ url: launcher.url, token: launcher.token, pid: launcher.pid }) + "\n");
-  else io.out(`Inspa launcher is running at ${launcher.url}\nPress Ctrl+C to stop.\n`);
+  else {
+    if (opts.port !== 0 && launcher.port !== opts.port) io.out(`Port ${opts.port} is busy, using ${launcher.port}.\n`);
+    io.out(`\nInspa is running at ${launcher.url}\nPress Ctrl+C to stop.\n`);
+  }
   if (opts.open) (deps.openBrowser ?? openBrowser)(launcher.url);
   // Where this launcher is, for a project's editor whose Inspa logo goes home to it (reach.ts). Best effort: without
   // the record, the editor starts a launcher of its own.

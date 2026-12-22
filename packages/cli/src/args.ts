@@ -1,8 +1,8 @@
 import { AGENTS, isAgentName, type AgentName } from "./init-agent.js";
 
 export interface CliOptions {
-  /** Subcommand, if any (`inspa init` / `inspa doctor` / `inspa mcp`). Undefined runs the default attach/start flow. */
-  command?: "init" | "doctor" | "mcp";
+  /** Subcommand, if any. Undefined opens Home, with the project in this folder first; `canvas` serves that project's canvas alone. */
+  command?: "init" | "doctor" | "mcp" | "canvas";
   /** Project root for `inspa mcp` (default: the current folder). */
   root?: string;
   help: boolean;
@@ -178,13 +178,15 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       }
       default:
         if (name.startsWith("-")) throw new UsageError(`Unknown option: ${name}`);
-        if ((name === "init" || name === "doctor" || name === "mcp") && i === 0) {
+        if ((name === "init" || name === "doctor" || name === "mcp" || name === "canvas") && i === 0) {
           opts.command = name;
           break;
         }
         throw new UsageError(`Unexpected argument: ${name}`);
     }
   }
+  /** A command that opens no project, so what says how to open one does not apply. */
+  const other = opts.command === "canvas" ? undefined : opts.command;
   if (opts.root !== undefined && opts.command !== "mcp") throw new UsageError("--root only applies to `inspa mcp`");
   if ((opts.agent || opts.writeAgentsMd) && opts.command !== "init") {
     throw new UsageError(`${opts.agent ? "--agent" : "--write-agents-md"} only works with \`inspa init\``);
@@ -200,23 +202,23 @@ export function parseArgs(argv: readonly string[]): CliOptions {
   if (opts.dryRun && opts.agent) throw new UsageError("--dry-run doesn't apply to `inspa init --agent` (it shows its diff and asks before writing anyway)");
   if (opts.dryRun && opts.yes) throw new UsageError("--dry-run writes nothing and --yes writes without asking: pass one or the other");
   if (opts.remove && opts.writeAgentsMd) throw new UsageError("--remove already takes the AGENTS.md guidance out; drop --write-agents-md");
-  if (opts.proxy !== undefined && opts.command) throw new UsageError(`${opts.proxy ? "--proxy" : "--no-proxy"} doesn't apply to \`inspa ${opts.command}\``);
-  if (opts.keepHeaders && opts.command) throw new UsageError(`--keep-headers doesn't apply to \`inspa ${opts.command}\``);
+  if (opts.proxy !== undefined && other) throw new UsageError(`${opts.proxy ? "--proxy" : "--no-proxy"} doesn't apply to \`inspa ${other}\``);
+  if (opts.keepHeaders && other) throw new UsageError(`--keep-headers doesn't apply to \`inspa ${other}\``);
   if (opts.keepHeaders && opts.proxy === false) throw new UsageError("--keep-headers only applies to the proxy; drop it or --no-proxy");
   for (const [on, flag] of [
     [opts.fixtures, "--fixtures"],
     [opts.fixturesName, "--fixtures-name"],
   ] as const) {
-    if (on !== undefined && opts.command) throw new UsageError(`${flag} doesn't apply to \`inspa ${opts.command}\``);
+    if (on !== undefined && other) throw new UsageError(`${flag} doesn't apply to \`inspa ${other}\``);
     if (on !== undefined && opts.proxy === false) throw new UsageError(`${flag} only applies to the proxy; drop it or --no-proxy`);
   }
   if (opts.ca !== undefined) {
-    if (opts.command) throw new UsageError(`--ca doesn't apply to \`inspa ${opts.command}\``);
+    if (other) throw new UsageError(`--ca doesn't apply to \`inspa ${other}\``);
     if (opts.proxy === false) throw new UsageError("--ca only applies to the proxy; drop it or --no-proxy");
     if (!opts.url || !/^https:/i.test(opts.url))
       throw new UsageError("--ca only applies to an https: --url, like --url https://staging.example.com --ca company-ca.pem");
   }
-  if (opts.app !== undefined && opts.command && opts.command !== "doctor") throw new UsageError(`--app doesn't apply to \`inspa ${opts.command}\``);
+  if (opts.app !== undefined && other && other !== "doctor") throw new UsageError(`--app doesn't apply to \`inspa ${other}\``);
   if (opts.timings && opts.command !== "doctor") throw new UsageError("--timings only works with `inspa doctor`");
   for (const [on, flag] of [
     [opts.json, "--json"],

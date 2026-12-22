@@ -45,6 +45,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ENV_TARGET } from "../env.js";
+import { findRunningDevServer } from "../../attach/find.js";
 import { detectProject, nodeDetectFs } from "../../detect/index.js";
 import { openNote } from "../../support-note.js";
 import { createRedactor, diagnoseStartFailure, nodeProjectFiles } from "../../diagnose/index.js";
@@ -81,6 +82,8 @@ export interface DevServerView {
 interface Entry {
   root: string;
   manager: DevServerManager;
+  /** The address of a dev server the person already had running for this folder: used, never stopped. */
+  found: string | null;
   /** Lines ever printed: the cursor of the logs route (the manager keeps only the last ones). */
   total: number;
   crash: { reason: string; fix: string | null; needsSettings?: boolean } | null;
@@ -171,6 +174,7 @@ function entryFor(launcher: LauncherContext, root: string): Entry {
     const made: Entry = {
       root,
       manager,
+      found: null,
       total: 0,
       crash: null,
       opening: 0,
@@ -203,8 +207,16 @@ async function withToolchain(launcher: LauncherContext, root: string): Promise<E
   return entry;
 }
 
+/** Use the dev server that already runs for this folder, when there is one. */
+async function look(entry: Entry): Promise<void> {
+  if (entry.manager.status().state === "running" || entry.manager.status().state === "starting") return;
+  entry.found = (await findRunningDevServer(detectProject(entry.root, nodeDetectFs))).server?.url ?? null;
+}
+
+const statusOf = (entry: Entry): DevServerStatus => (entry.found ? { state: "running", url: entry.found } : entry.manager.status());
+
 function view(launcher: LauncherContext, root: string, entry: Entry | undefined): DevServerView {
-  const status: DevServerStatus = entry?.manager.status() ?? { state: "stopped" };
+  const status: DevServerStatus = entry ? statusOf(entry) : { state: "stopped" };
   const port = entry?.manager.port();
   return {
     path: root,
@@ -240,8 +252,11 @@ export const routes: LauncherRoute[] = [
       const asked = url.searchParams.get("path");
       if (asked === null) return { body: { servers: [...entries.values()].filter((e) => !e.leaving).map((e) => view(launcher, e.root, e)) } };
       const root = folderOf(asked);
+      if (root === launcher.project?.root && launcher.project.url) throw new OpenError(409, "Inspa was told where this app runs.");
       // An HTML/CSS project has no dev server: its session serves it (../../static). The set-up step is then skipped.
       if (isStaticProject(root)) throw new OpenError(409, "This HTML/CSS project needs no dev server: Inspa serves its files itself.");
+      // Nor does a workspace target with no script of its own (Nx): its session knows how to start it, or says why not.
+      if (!entries.has(root) && !detectProject(root, nodeDetectFs).devScript) throw new OpenError(409, "This project has no dev script of its own.");
       return { body: view(launcher, root, entries.get(root)) };
     },
   },
@@ -251,7 +266,8 @@ export const routes: LauncherRoute[] = [
     async handle({ json, launcher }) {
       const root = await bodyFolder(json);
       const entry = await withToolchain(launcher, root);
-      void entry.manager.start();
+      await look(entry);
+      if (!entry.found) void entry.manager.start();
       return { body: view(launcher, root, entry) };
     },
   },
@@ -261,6 +277,7 @@ export const routes: LauncherRoute[] = [
     async handle({ json, launcher }) {
       const root = await bodyFolder(json);
       const entry = entriesOf(launcher).get(root);
+      if (entry) entry.found = null;
       await entry?.manager.stop();
       return { body: view(launcher, root, entry) };
     },
@@ -271,6 +288,7 @@ export const routes: LauncherRoute[] = [
     async handle({ json, launcher }) {
       const root = await bodyFolder(json);
       const entry = await withToolchain(launcher, root);
+      entry.found = null;
       await entry.manager.stop();
       void entry.manager.start();
       return { body: view(launcher, root, entry) };
@@ -300,7 +318,8 @@ export const routes: LauncherRoute[] = [
     async handle({ json, launcher }) {
       const root = await bodyFolder(json);
       const entry = await withToolchain(launcher, root);
-      const status = await entry.manager.start();
+      await look(entry);
+      const status = entry.found ? statusOf(entry) : await entry.manager.start();
       if (status.state !== "running") {
         const now = view(launcher, root, entry);
         throw new OpenError(409, now.reason ?? "Your app is not running yet. Press Start, then try again.");

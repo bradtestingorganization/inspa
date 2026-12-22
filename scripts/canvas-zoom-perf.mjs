@@ -65,7 +65,7 @@ function makeCopy() {
 function startInspa(cwd) {
   let log = "";
   // stdin stays an open pipe: the CLI stops when its stdin closes.
-  const child = spawn(process.execPath, [cliBin, "--no-open", "--port", "0"], {
+  const child = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0"], {
     cwd,
     env: { ...process.env, INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_UI_DIR: uiDir },
     stdio: ["pipe", "pipe", "pipe"],

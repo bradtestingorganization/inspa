@@ -63,7 +63,7 @@ async function staging(): Promise<string> {
 describe("defaultSessionCommand with a CA", () => {
   it("passes --ca right after --url, before --app, and never without a --url", () => {
     const args = defaultSessionCommand("/x", "https://staging.example.test", "/etc/company-ca.pem").args.slice(3);
-    expect(args).toEqual(["--port", "0", "--no-open", "--url", "https://staging.example.test", "--ca", "/etc/company-ca.pem"]);
+    expect(args).toEqual(["canvas", "--port", "0", "--no-open", "--url", "https://staging.example.test", "--ca", "/etc/company-ca.pem"]);
     expect(defaultSessionCommand("/x", undefined, "/etc/company-ca.pem").args).not.toContain("--ca");
     expect(defaultSessionCommand("/x", "https://staging.example.test").args).not.toContain("--ca");
   });

@@ -133,8 +133,8 @@ export function repoOf(root: string): string | undefined {
   return found ? `${found[1]}/${found[2]}` : undefined;
 }
 
-export function recordRecent(file: string, folder: string, opts: { replaces?: string; now?: Date } = {}): RecentProject[] {
-  const root = checkProjectFolder(path.resolve(folder));
+export function recordRecent(file: string, folder: string, opts: { replaces?: string; now?: Date; url?: string } = {}): RecentProject[] {
+  const root = checkProjectFolder(path.resolve(folder), opts.url ? { url: opts.url } : {});
   const repo = repoOf(root);
   const entry: RecentProject = {
     path: root,

@@ -21,7 +21,7 @@ test.beforeAll(async () => {
   app = makeDemoCopy(".e2e-event-socket-hmr-");
   seedWorkspace(app);
   // The demo has the Vite plugin, so it opens directly by default; `--proxy` puts the app proxy in front.
-  inspa = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", "--proxy"], {
+  inspa = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0", "--proxy"], {
     cwd: app,
     env: { ...process.env, INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1" },
     stdio: ["ignore", "pipe", "pipe"],

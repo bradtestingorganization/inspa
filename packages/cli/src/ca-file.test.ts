@@ -134,7 +134,7 @@ describe("inspa --url https://… --ca <file> (#851)", () => {
     cleanups.push(() => void delete process.env.INSPA_UI_DIR);
     const { log, sink } = io();
     // Past the CA, it stops at the (deliberately) missing UI build: nothing is started.
-    expect(await run(["--no-open", "--url", "https://127.0.0.1:9", "--ca", "company-ca.pem"], sink, dir)).toBe(1);
+    expect(await run(["canvas", "--no-open", "--url", "https://127.0.0.1:9", "--ca", "company-ca.pem"], sink, dir)).toBe(1);
     expect(log.out).toContain("Trusting the CA CN=127.0.0.1 (--ca) for https://127.0.0.1:9");
     expect(log.err).toContain("Run `npm run build` in the Inspa folder first.");
   });
@@ -142,11 +142,11 @@ describe("inspa --url https://… --ca <file> (#851)", () => {
   it("stops before anything starts when the file is missing or not a certificate", async () => {
     const dir = tempDir();
     const missing = io();
-    expect(await run(["--no-open", "--url", "https://127.0.0.1:9", "--ca", "nope.pem"], missing.sink, dir)).toBe(1);
+    expect(await run(["canvas", "--no-open", "--url", "https://127.0.0.1:9", "--ca", "nope.pem"], missing.sink, dir)).toBe(1);
     expect(missing.log.err).toContain(`inspa: Can't read the --ca file ${join(dir, "nope.pem")}: no such file`);
     writeFileSync(join(dir, "notes.txt"), "ask IT for the CA\n");
     const wrong = io();
-    expect(await run(["--no-open", "--url", "https://127.0.0.1:9", "--ca", "notes.txt"], wrong.sink, dir)).toBe(1);
+    expect(await run(["canvas", "--no-open", "--url", "https://127.0.0.1:9", "--ca", "notes.txt"], wrong.sink, dir)).toBe(1);
     expect(wrong.log.err).toContain("is not a certificate");
   });
 });

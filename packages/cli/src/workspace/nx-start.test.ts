@@ -77,7 +77,7 @@ describe.skipIf(process.platform === "win32")("starting an Nx app never download
     expect(spawned).toEqual([]);
 
     // And the CLI itself, for real, by name and from the app's folder: exit 1, the same words, an untouched cache.
-    for (const [argv, cwd] of [[["--no-open", "--app", "shop"], root], [["--no-open"], path.join(root, "apps", "portal")]] as const) {
+    for (const [argv, cwd] of [[["canvas", "--no-open", "--app", "shop"], root], [["canvas", "--no-open"], path.join(root, "apps", "portal")]] as const) {
       const { said, io: cli } = io();
       expect(await run(argv, cli, cwd)).toBe(1);
       expect(said.err).toMatch(/^inspa: Nx is not installed in this workspace/);
@@ -148,7 +148,7 @@ require("node:http").createServer((_q, r) => r.end("ok")).listen(0, "127.0.0.1",
     expect(start.cannotStart).toContain("pass its address with --url: inspa --url http://localhost:5871");
 
     const { said, io: cli } = io();
-    expect(await run(["--no-open"], cli, dir)).toBe(1);
+    expect(await run(["canvas", "--no-open"], cli, dir)).toBe(1);
     expect(said.err).toMatch(/^inspa: The Nx project docs \(libs\/docs\) has the targets build, lint/);
     expect(said.err).not.toContain("package.json");
     expect(readdirSync(cache)).toEqual([]);

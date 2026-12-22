@@ -79,7 +79,7 @@ export interface StartOptions {
 /** Start `inspa --no-open --port 0` in `cwd` and wait for its URL. */
 export function startInspa(cwd: string, env: NodeJS.ProcessEnv = {}, opts: StartOptions = {}): Promise<Inspa> {
   let log = "";
-  const child = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", ...(opts.args ?? [])], {
+  const child = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0", ...(opts.args ?? [])], {
     cwd,
     env: {
       ...process.env,

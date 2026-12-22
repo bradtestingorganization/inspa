@@ -24,7 +24,7 @@ const CRASH_ON_USR2 = `data:text/javascript,${encodeURIComponent(
 /** Start `inspa` in the copy; resolve with the process, its output and the dev server's address once it runs. */
 function startInspa(): Promise<{ child: ChildProcess; log: () => string; devUrl: string; how: "started" | "attached" }> {
   let log = "";
-  const child = spawn(process.execPath, ["--import", CRASH_ON_USR2, cliBin, "--no-open", "--port", "0"], {
+  const child = spawn(process.execPath, ["--import", CRASH_ON_USR2, cliBin, "canvas", "--no-open", "--port", "0"], {
     cwd: tmp,
     env: { ...process.env, INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1" },
     stdio: ["ignore", "pipe", "pipe"],
