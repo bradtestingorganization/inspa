@@ -4,7 +4,7 @@ import type { AssetUploadRequest } from "../assets.js";
 import type { MultiEditSelection } from "../protocol.js";
 import type { DrawnMark } from "@inspa/editor";
 import type { DesignFinding, FileDiff as ProtocolFileDiff } from "@inspa/protocol";
-import { ApiError, readJson, STALE_SOURCE, type Http } from "./http.js";
+import { ApiError, readJson, type Http } from "./http.js";
 import { noteOwnEdit } from "./source-rev.js";
 
 /**
@@ -266,8 +266,7 @@ export function editApi({ base, fetchImpl, call }: Http): EditApi {
         if (!res.ok || body.ok === false) {
           const msg = typeof body.error === "string" ? body.error : `${res.status} ${res.statusText}`.trim();
           // RN-10 (#443): a fix refused its held step says why (`not-fixed`, `invalid-request`).
-          const reason = body.reason === STALE_SOURCE || body.reason === "not-fixed" || body.reason === "invalid-request" ? body.reason : undefined;
-          throw new ApiError(msg, res.ok ? 500 : res.status, reason);
+          throw new ApiError(msg, res.ok ? 500 : res.status, typeof body.reason === "string" ? body.reason : undefined);
         }
         // #1754: the selection's tokens for the files it changed are of the text before it until the page's hot update.
         if (Array.isArray(body.files)) noteOwnEdit(body.files.filter((f): f is string => typeof f === "string"));

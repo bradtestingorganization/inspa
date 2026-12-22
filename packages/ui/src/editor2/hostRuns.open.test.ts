@@ -188,6 +188,21 @@ describe("open runs from the editor (#1134)", () => {
     expect(Math.min(...out.map((f) => f.y))).toBe(1980 + 120);
   });
 
+  it("a message the server is too busy for (an undo is going) waits its turn and goes then", async () => {
+    let asked = 0;
+    const api = {
+      edit: async () => {
+        if (++asked === 1) throw Object.assign(new Error("Another edit is still running."), { reason: "busy" });
+        return {};
+      },
+    } as unknown as InspaApi;
+    const c = createRunsController(api, createSessionStore(), undefined, held);
+    c.send({ prompt: "Quieter", target: { kind: "open" } });
+    await until(c.store, () => asked === 1 && c.store.getState().runs[0]?.state === "queued");
+    await vi.waitFor(() => expect(c.store.getState().runs[0]?.state).toBe("landed"), 3000);
+    expect(asked).toBe(2);
+  });
+
   it("a page whose place in the code can't be proven goes again as an open run about that page", async () => {
     const reqs: EditRequest[] = [];
     const api = {

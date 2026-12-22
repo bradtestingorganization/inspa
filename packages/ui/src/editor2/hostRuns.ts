@@ -346,8 +346,10 @@ export function createRunsController(
   const you = () => session.getState().you;
   const patch = (id: string, p: Partial<Run>) => store.getState().patch(id, p);
 
+  /** The server is busy with something this window didn't send (an undo, another window): asked again in a second. */
+  let busy = false;
   const pump = () => {
-    if (disposed || !idle()) return;
+    if (disposed || !idle() || busy) return;
     const next = store.getState().runs.find((r) => r.state === "queued");
     if (next) void start(next);
   };
@@ -581,6 +583,15 @@ export function createRunsController(
           question: undefined,
           needsError: undefined,
         });
+      } else if (reason === "busy") {
+        // It waits its turn, as behind a message of this window.
+        pending.set(run.id, p);
+        patch(run.id, { state: "queued", activity: undefined });
+        busy = true;
+        setTimeout(() => {
+          busy = false;
+          pump();
+        }, 1000);
       } else if (reason === STALE_SOURCE && p.screen && p.route) {
         // A page that isn't running yet has no element to prove (an app without the build plugin): the agent is told
         // the page and finds the place itself.
