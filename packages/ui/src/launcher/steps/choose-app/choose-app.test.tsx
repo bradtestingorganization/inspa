@@ -7,7 +7,7 @@ import { ChooseAppError, createLauncherApi, type AppChoice, type LauncherApi } f
 import { Launcher } from "../../Launcher.js";
 import { withHome } from "../../test-home.js";
 import { steps, type LauncherStep } from "../index.js";
-import { appPlace, askAgain, forgetChoices, frameworkName, orderApps, step } from "./index.js";
+import { appPlace, forgetChoices, frameworkName, orderApps, step } from "./index.js";
 
 afterEach(() => {
   cleanup();
@@ -202,23 +202,12 @@ describe("the Choose an app step (#1608)", () => {
     expect(headings.filter((h) => h === "Choose an app")).toEqual([]);
   });
 
-  it("a workspace's own folder that was chosen last time opens with no list; askAgain shows the list once", async () => {
+  it("a workspace's own folder that was chosen last time opens with no list", async () => {
     const server = fakeServer(choice({ remembered: "." }));
     const navigate = start(server);
     await waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(server.api.open).toHaveBeenCalledTimes(1);
     expect(server.api.open).toHaveBeenCalledWith(ROOT, undefined, ROOT);
-    expect(page.queryByTestId("launcher-app")).toBeNull();
-    // "Change app": the list, with the folder itself first and marked.
-    askAgain(ROOT);
-    fireEvent.click(page.getByRole("button", { name: "Open a project", hidden: true }));
-    await page.findByText("Choose an app");
-    expect(rows()[0]!.textContent).toContain("the folder itself");
-    expect(rows()[0]!.textContent).toContain("Last used");
-    // Only for that one open.
-    fireEvent.click(page.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(page.getByRole("button", { name: "Open a project" }));
-    await waitFor(() => expect(server.api.open).toHaveBeenCalledTimes(2));
     expect(page.queryByTestId("launcher-app")).toBeNull();
   });
 

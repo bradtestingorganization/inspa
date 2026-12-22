@@ -1141,7 +1141,7 @@
   .ed .k-agent::before,
   .ed .k-agent::after { animation: none; }
   .ed :is(.ed-isl, .ed-side, .ed-insp, .ed-comp, .e-sheet, [data-surface="menu"], [data-surface="popover"], [data-surface="toast"]) { border: 1px solid CanvasText; }
-  .ed :is([aria-expanded="true"], [aria-pressed="true"], [aria-checked="true"]):is(.v-ib, .v-tb, .v-filter, .v-set-theme) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .ed :is([aria-expanded="true"], [aria-pressed="true"], [aria-checked="true"]):is(.v-ib, .v-tb, .v-filter) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .ed .ed-rail-hl,
   .ed .ed-filter-hl { display: none; }
   .ed iframe.ed-app { forced-color-adjust: none; }
