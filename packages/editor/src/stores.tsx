@@ -89,20 +89,6 @@ export interface EditorCommands {
   follow?: (id: string) => void;
   /** Presence (PP-4): stop following (Esc, a wheel or press on the canvas, a click that flies to someone). */
   unfollow?: () => void;
-  /** Share (SH-16). */
-  invite?: (email: string) => void;
-  sessionRules?: () => void;
-  /** Share › Live link (FR-17): the running frames through the relay, while inspa is open. Resolves to the link. */
-  liveLink?: () => Promise<string>;
-  /** Share › Private link (FR-17): the snapshot kept by inspa Cloud behind sign-in. Cloud only. */
-  privateLink?: () => void | Promise<void>;
-  /** Share › Snapshot link (FR-17): can this project publish one, and was the one-time public notice accepted. */
-  shareSupport?: () => Promise<ShareSupport>;
-  /** Share › Snapshot link: build a static copy of the frames and publish it on the project's GitHub Pages. */
-  publishSnapshot?: (req: SnapshotRequest) => Promise<SnapshotResult>;
-  copyPreviewUrl?: () => void;
-  /** The people island: Share, when the host has its own surface for it (else the Share popover opens). */
-  share?: () => void;
   /**
    * Send to dev (E12 C09, ⌘⇧↵). With `loadHandoff` the button opens the sheet: the session's changes with their files,
    * the design check, before and after, the PR's state; `sendHandoff` sends the ticked ones; `draftTicket` files one.
@@ -441,53 +427,6 @@ export interface ConnectionsInfo {
   /** From inspa/extensions/: critics, checks, house rules. */
   extensions: Array<{ name: string; kind: string }>;
 }
-
-/** Share › Snapshot link (FR-17, `GET /api/share/snapshot`), in the editor's words. */
-export interface ShareSupport {
-  /** A snapshot can be published here (or will work once Pages is turned on). */
-  snapshot: boolean;
-  /** Why not, as a plain sentence to show, when `snapshot` is false. Live and Private links still work. */
-  reason?: string;
-  /** The one-time notice ("Pages sites are public by URL") was accepted for this project. Remembered by the host. */
-  noticeAccepted: boolean;
-  /** The notice to ask once per project. */
-  notice: string;
-}
-
-/** One screen of a snapshot: its name, route (root-absolute), state query and size. */
-export interface SnapshotFrame {
-  name: string;
-  route: string;
-  search?: string;
-  width?: number;
-  height?: number;
-}
-
-/**
- * One draft frame of a snapshot (DX-3, #1197): a screen draft or an explore draft has no route in the built app, so
- * the host takes a picture of its harness page (`route`, on the app) and the link shows it at a lo-fi look.
- */
-export interface SnapshotDraft {
-  /** Letters, digits, `-` and `_`: the picture's file name. */
-  id: string;
-  name: string;
-  /** The harness page, root-absolute: `/__inspa/component?name=...` or `/__inspa/proto/<slug>`. */
-  route: string;
-  width?: number;
-  height?: number;
-}
-
-export interface SnapshotRequest {
-  title: string;
-  frames: SnapshotFrame[];
-  /** Draft frames, shown side by side as lo-fi pictures. */
-  drafts?: SnapshotDraft[];
-  /** The designer accepted the public notice just now. */
-  acceptNotice?: boolean;
-}
-
-/** A published snapshot's link (null until Pages is on, with `note` saying what's left), or why it didn't publish. */
-export type SnapshotResult = { ok: true; url: string | null; note?: string } | { ok: false; message: string; needsNotice?: boolean; notice?: string };
 
 export interface SettingsPatch {
   /** One agent's daily cost cap; `dollars: null` removes that agent's cap. */

@@ -11,7 +11,6 @@
  * (MO-ISL-6) and, when it becomes ready, its fill crossfades to ink with one soft pulse (MO-ISL-7).
  */
 import { useEffect, useRef, useState } from "react";
-import { useSizeClass } from "./windowSize.js";
 import { tip } from "./surfaces/tips.js";
 import { canHandOff, openHandoff } from "./keys.js";
 import { makeItReal } from "./drafts/makeItReal.js";
@@ -22,8 +21,6 @@ import { useCommands, useFileDepth, useSession, useSessionApi, useView, useViewA
 export function PeopleIsland() {
   const hidden = useView((s) => s.chromeHidden);
   const draft = useView((s) => s.depth === "draft");
-  // V3-12 (SY-5 MO-TH-4): at md (1024–1279), Share and zoom collapse into the overflow ⋯ menu.
-  const tight = useSizeClass() === "md";
   return (
     <div
       className="e-isl e-tr ed-isl ed-isl--top"
@@ -34,13 +31,7 @@ export function PeopleIsland() {
       data-hidden={hidden ? "" : undefined}
       inert={hidden}
     >
-      {!tight && (
-        <>
-          <ZoomButton />
-          <span className="ed-div" aria-hidden="true" />
-        </>
-      )}
-      {tight ? <MoreButton /> : <ShareButton />}
+      <ZoomButton />
       {draft ? <MakeReal /> : <SendToDev />}
     </div>
   );
@@ -80,45 +71,6 @@ function ZoomButton() {
         Zoom {spoken}%
       </span>
     </>
-  );
-}
-
-function MoreButton() {
-  const open = useView((s) => s.popover === "more");
-  const view = useViewApi();
-  return (
-    <button
-      type="button"
-      className="ed-tb ed-press ed-more"
-      aria-haspopup="menu"
-      aria-expanded={open}
-      aria-label="More: zoom and share"
-      data-motion="snap"
-      {...tip("Zoom and share")}
-      data-testid="editor-more"
-      onClick={() => view.getState().toggle("more")}
-    >
-      ⋯
-    </button>
-  );
-}
-
-function ShareButton() {
-  const popover = useView((s) => s.popover);
-  const view = useViewApi();
-  const { share } = useCommands();
-  return (
-    <button
-      type="button"
-      className="ed-tb ed-press ed-fillbtn"
-      aria-haspopup="dialog"
-      aria-expanded={popover === "share"}
-      {...tip("Share this project")}
-      data-testid="editor-share"
-      onClick={() => (share ? share() : view.getState().toggle("share"))}
-    >
-      Share
-    </button>
   );
 }
 

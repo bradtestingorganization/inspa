@@ -21,7 +21,7 @@ import { isMinimapKey } from "./map-geometry.js";
 import type { ViewStore } from "./view.js";
 import { usePresence } from "./sheets/Sheet.js";
 import { Popover } from "./surfaces/Popover.js";
-import { useCommands, useDoc, useView, useViewApi } from "./stores.js";
+import { useDoc, useView, useViewApi } from "./stores.js";
 
 /**
  * − and + from the zoom the readout shows (rounded to 1%), so a step always changes the readout: a fit that lands at
@@ -221,7 +221,6 @@ function ZoomMenu({
   canvas: RefObject<HTMLDivElement | null>;
 }) {
   const view = useViewApi();
-  const { share } = useCommands();
   const selected = useView((s) => s.selected);
   const minimap = useView((s) => s.minimap);
   const pct = useView((s) => Math.round(s.camera.zoom * 100));
@@ -278,12 +277,6 @@ function ZoomMenu({
           view.getState().toggleMinimap();
         }}
       />
-      {more && (
-        <>
-          <span className="ed-sep" role="separator" />
-          <Row icon="share" label="Share" keys="" testId="editor-more-share" run={() => (share ? share() : view.getState().open("share"))} keepOpen={!share} />
-        </>
-      )}
     </Popover>
   );
 }

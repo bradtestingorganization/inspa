@@ -76,7 +76,6 @@ import { decisionsCommands } from "./decisionsHost.js";
 import { panelsCommands } from "./panelsHost.js";
 import { systemCommands } from "./hostSystem.js";
 import { homeCommands, loadRecent } from "./homeHost.js";
-import { cloudShareCommands, shareCommands } from "./shareHost.js";
 import { connectionsCommands } from "./connectionsHost.js";
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
@@ -490,13 +489,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
         // Another project's design: a recent project's id is its folder, which the launcher opens.
         else if (item.project !== store.getState().project) void toLauncher(isFolderPath(item.project) ? { open: item.project } : { focus: "recent" });
       },
-      copyPreviewUrl: () => {
-        const url = store.getState().app.url;
-        if (url) void navigator.clipboard?.writeText(url).catch(() => undefined);
-      },
-      // Share › Snapshot link (FR-17) over /api/share/snapshot.
-      ...shareCommands(),
-      ...cloudShareCommands(api),
       // Home (C02): folders and context over #595's routes.
       ...homeCommands(store),
       // The Decisions panel (PN-10, #687): every pick over #657's /api/decisions.

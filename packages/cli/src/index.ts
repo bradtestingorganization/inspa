@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { openNote, renderOpenNote } from "./support-note.js";
 import { acquireProjectLock, EditHistory, getFreePort, ProjectLockedError, type DesignInfo, type ProjectLock } from "@inspa/core";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,6 @@ import { askYesNo, runInit } from "./init.js";
 import { runCheck } from "./check.js";
 import { runLogin, runLogout, runWhoami, type CloudDeps } from "./cloud-auth.js";
 import { runRemovedProjectHosting } from "./no-project-hosting.js";
-import { runShare } from "./share.js";
 import { clearsCrashOnFileChange, openApp, readCaFile, type OpenedApp } from "./app-proxy.js";
 import { parseArgs, UsageError, type CliOptions } from "./args.js";
 import { onExitSignal } from "./attach/cleanup.js";
@@ -44,7 +43,6 @@ import { createDataFixtureApi } from "./data-fixture-api.js";
 import { createDataStateApi } from "./data-state-api.js";
 import { createSampleDataApi } from "./sample-data-api.js";
 import { createHmrEvents } from "./hmr-events.js";
-import { createShareSnapshotApi } from "./share-snapshot-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 import { writeServerInfo } from "./selection-api.js";
 import type { EditApiOptions } from "./edit-api.js";
@@ -57,13 +55,6 @@ import { feedbackRedactor, installCrashCapture } from "./feedback.js";
 import { doctorRedactor } from "./doctor-project.js";
 import { nodeWorkspaceFs } from "./workspace/index.js";
 
-const isFolder = (p: string) => {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-};
 
 // Re-exports: one line per module, sorted by path. Insert new ones in sorted position.
 export {
@@ -141,20 +132,6 @@ export {
   type SetupInfo,
   type SetupOptions,
 } from "./setup.js";
-export {
-  parseShareArgs,
-  runShare,
-  SHARE_HELP,
-  type ShareOptions,
-} from "./share.js";
-export {
-  buildPacketUpload,
-  packetUploadFromReviewData,
-  PACKET_LIMITS,
-  writePacketUpload,
-  type PacketUpload,
-  type PacketUploadBody,
-} from "./share-packet.js";
 
 export const HELP = `Usage: inspa [options]
        inspa init [--dry-run] [--yes] [--agent [claude|cursor|codex]] [--write-agents-md] [--remove]
@@ -162,7 +139,6 @@ export const HELP = `Usage: inspa [options]
        inspa mcp [--root <dir>]
        inspa where [--json]
        inspa check [--base <ref>] [--format text|json|markdown] [--fail-on error|warn|never]
-       inspa share [--session <id>] [--out <file>] [--dry-run]
        inspa login [--cloud <url>] | logout | whoami
        inspa desktop [--port <port>] [--no-open] [--json]
        inspa open <github pull request url> [--port <port>] [--no-open]
@@ -206,8 +182,6 @@ Commands:
                  (this project only) or none, with the line that runs it (--json for scripts)
   check          Design Check: flag hard-coded colours/spacing on added lines that bypass your
                  design tokens (inspa check --help for options)
-  share          Write one self-contained, read-only HTML review file of a design session
-                 (screenshots inlined, no code) to send to a reviewer (inspa share --help)
   login          Sign this computer in to Inspa Cloud in your browser (inspa login --help)
   logout         Revoke this computer's Inspa Cloud token and delete it
   whoami         Show the Inspa Cloud account and workspaces you are signed in as
@@ -570,12 +544,10 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const stopStepEvents = publishStepEvents(events, opts.cwd);
   // Visual compare (#214): screenshot the app before and after each prompt step.
   const shots = { url: appUrl };
-  // Send to dev republishes a published design-system site (#1509); the share API is made below.
-  const designSystemHook: { republish?: () => void } = {};
+  // Send to dev rebuilds the design-system site from the tokens (#1509).
   const variantsApi = createVariantsApi({
     root: opts.cwd,
     beforeUrl: appUrl,
-    afterSessionHandoff: () => designSystemHook.republish?.(),
     session,
     history,
     chats,
@@ -636,47 +608,6 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     root: opts.cwd,
     control: () => app.fixtures,
   });
-  // Share-link snapshots (FR-17, #445): build, scan and push to the repo's inspa-pages branch (./share-snapshot-api.ts).
-  // Options (#633): a picture of each option of the open set, from the option shot endpoint below (current set only).
-  const shareSnapshotApi = createShareSnapshotApi({
-    root: opts.cwd,
-    options: () =>
-      variantsApi.current().map((v) => ({
-        id: v.id,
-        name: `Option ${v.letter.toUpperCase()}${v.headline ? ` · ${v.headline}` : ""}`,
-      })),
-    shootOption: async (id, shot) => {
-      if (!late.inspa) throw new Error("Inspa isn't running yet.");
-      const q = new URLSearchParams({
-        option: id,
-        route: shot.route,
-        w: String(shot.width),
-        h: String(shot.height),
-      });
-      const res = await fetch(new URL(`/api/canvas/shot?${q}`, late.inspa.url), {
-        headers: { "x-inspa-token": late.inspa.token },
-        signal: AbortSignal.timeout(90_000),
-      });
-      if (!res.ok) throw new Error(`The option shot answered ${res.status}.`);
-      return Buffer.from(await res.arrayBuffer());
-    },
-    // Draft frames (DX-3, #1197): a picture of the draft's harness page on the app, from the same shot endpoint.
-    shootDraft: async (shot) => {
-      if (!late.inspa) throw new Error("Inspa isn't running yet.");
-      const q = new URLSearchParams({
-        route: shot.route,
-        w: String(shot.width),
-        h: String(shot.height),
-      });
-      const res = await fetch(new URL(`/api/canvas/shot?${q}`, late.inspa.url), {
-        headers: { "x-inspa-token": late.inspa.token },
-        signal: AbortSignal.timeout(90_000),
-      });
-      if (!res.ok) throw new Error(`The draft shot answered ${res.status}.`);
-      return Buffer.from(await res.arrayBuffer());
-    },
-  });
-  designSystemHook.republish = () => void shareSnapshotApi.republishDesignSystem();
   const importProjectApi = createImportProjectApi();
   const dataFixtureApi = createDataFixtureApi({ root: opts.cwd });
   const dataStateApi = createDataStateApi({ root: opts.cwd });
@@ -750,7 +681,6 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         (await dataStateApi(req, res)) ||
         (await sampleDataApi(req, res)) ||
         (await fixturesApi(req, res)) ||
-        (await shareSnapshotApi(req, res)) ||
         (await handleHomeApi(req, res, { root: opts.cwd })) ||
         (await importProjectApi(req, res)) ||
         (await localFrame.handle(req, res)) ||
@@ -831,8 +761,7 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
   // The agent hooks `init --agent` installs (#1380). Lazy: only a hook run loads the module.
   if (argv[0] === "hook") return (await import("./agent-hooks.js")).runHook(argv.slice(1), io, cwd);
   // Inspa no longer hosts whole projects (https://inspa.app/docs/no-project-hosting.html): `inspa share <folder>` and `inspa pull` say so.
-  if (argv[0] === "share" && argv[1] && !argv[1].startsWith("-") && isFolder(resolvePath(cwd, argv[1]))) return runRemovedProjectHosting("share <folder>", io);
-  if (argv[0] === "share") return runShare(argv.slice(1), io, cwd);
+  if (argv[0] === "share") return runRemovedProjectHosting("share", io);
   if (argv[0] === "pull") return runRemovedProjectHosting("pull", io);
   if (argv[0] === "desktop") return (await import("./launcher/index.js")).runDesktop(argv.slice(1), io); // the desktop launcher (#1464)
   if (argv[0] === "handoff") return (await import("./static/handoff-cli.js")).runHandoff(argv.slice(1), io, cwd); // HTML/CSS hand-off (the HTML/CSS workflow docs page)

@@ -112,7 +112,6 @@ import { readSessionHandoffBody, SessionHandoffBodyError, type SessionHandoffBod
 import { parseChatId, parseOpenTarget, parsePlanFiles, parseRoute, parseShotView, shotConditions, shotUrl, type OpenTarget } from "./edit-routes/request.js";
 import { pickReasons } from "./proposals-api.js";
 import { refreshDesignSystemSite } from "./routes/design-system.js";
-import { readDesignSystemUrl } from "./share-snapshot-api.js";
 import { changedPages } from "./edit-api.js";
 import { CHAT_STATUS } from "./chats-api.js";
 import { publicSession, type SessionState } from "./session-state.js";
@@ -1188,16 +1187,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     const afterUrl = opts.beforeUrl; // the live app: the session's current state
     const handoff = opts.sessionHandoff ?? core.handoffSession;
     const closes = core.closesIssue(await core.readTickets(opts.root), session.id);
-    // Design-system site (#1509 AC 2): rebuilt from the tokens being handed off when it was built before, and the
-    // hand-off links to its published snapshot when it has one.
+    // Design-system site (#1509 AC 2): rebuilt from the tokens being handed off when it was built before.
     const designSystem = await refreshDesignSystemSite(opts.root);
-    const designSystemUrl = readDesignSystemUrl(opts.root);
-    const withLink = designSystemUrl ? `${notes ? `${notes}\n\n` : ""}Design system: ${designSystemUrl}` : notes;
     try {
       const result = await handoff(session, {
         baseRef,
-        ...(withLink ? { notes: withLink } : {}),
-        ...(pinnedNotes.length ? { pinnedNotes } : {}),
+        ...(notes ? { notes } : {}),        ...(pinnedNotes.length ? { pinnedNotes } : {}),
         ...(flowReports.length ? { flowReports } : {}),
         exclude,
         ...(read.commitPerStep ? { commitPerStep: true } : {}),
@@ -1212,7 +1207,6 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         result.warning = "This pull request comes from a fork Inspa can't push to, so your changes went on a new branch of the repository instead.";
       }
       // Design-system site (#1509 AC 2): a published one is published again at its link, in the background.
-      if (designSystemUrl) opts.afterSessionHandoff?.();
       if (read.push) {
         // Push (#1067): a branch handed off with a PR before was added to, so that PR has the changes now.
         const openPr = session.handoff?.branch === result.branch ? session.handoff.prUrl : undefined;
@@ -1222,12 +1216,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         }
         // Only a push that happened is a hand-off: a failed one leaves the card as it was.
         if (result.pushed) await core.recordHandoff(session, { branch: result.branch, prUrl: result.prUrl }).catch(() => undefined);
-        return { handoff: result, kept: result.branch, ...(designSystem ? { designSystem: { ...designSystem, url: designSystemUrl } } : {}) };
+        return { handoff: result, kept: result.branch, ...(designSystem ? { designSystem } : {}) };
       }
       // Sessions view (#1378): the session remembers its handoff (branch, PR, step), so its status
       // is read from that and the PR, never typed. A failed write only leaves the card on "Draft".
       await core.recordHandoff(session, { branch: result.branch, prUrl: result.prUrl }).catch(() => undefined);
-      return { handoff: result, kept: result.branch, ...(designSystem ? { designSystem: { ...designSystem, url: designSystemUrl } } : {}) };
+      return { handoff: result, kept: result.branch, ...(designSystem ? { designSystem } : {}) };
     } catch (e) {
       if (e instanceof core.SessionConflictError) throw new ConflictError(e.message, e.files);
       if (e instanceof core.HandoffError) throw new HttpError(400, e.message);

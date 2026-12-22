@@ -27,8 +27,7 @@ import { toast } from "./surfaces/toasts.js";
 import { confirm } from "./surfaces/Overlays.js";
 import { resetAsk } from "./sessions/resetAsk.js";
 import { usePresence } from "./sheets/Sheet.js";
-import { ShareLinks, shareWords } from "./share/ShareLinks.js";
-import { appStatus, initials, personColor, type ProjectFacts } from "./session.js";
+import { appStatus, type ProjectFacts } from "./session.js";
 import { useCommands, useFileDepth, useSession, useView, useViewApi } from "./stores.js";
 import type { Popover as PopoverName } from "./view.js";
 
@@ -39,14 +38,12 @@ const TRIGGER: Record<PopoverName, string> = {
   project: "editor-project",
   status: "editor-app-state",
   session: "editor-session",
-  share: "editor-share",
   zoom: "editor-zoom-pct",
   more: "editor-more",
 };
 
 /** The tooltip on a command the host doesn't have yet. */
 const NOT_YET = "Not wired in this editor yet (#312)";
-const CLOUD = "Needs inspa Cloud";
 
 export function Popovers() {
   const open = useView((s) => s.popover);
@@ -78,8 +75,6 @@ function which(popover: PopoverName | null, animate: boolean) {
       return <StatusPop animate={animate} />;
     case "session":
       return <SessionPop animate={animate} />;
-    case "share":
-      return <SharePop animate={animate} />;
     default:
       return null;
   }
@@ -110,10 +105,7 @@ function Pop({
   const view = useViewApi();
   const anchor = useCallback(
     () =>
-      popover
-        ? (document.querySelector<HTMLElement>(`[data-testid="${TRIGGER[popover]}"]`) ??
-          (popover === "share" ? document.querySelector<HTMLElement>('[data-testid="editor-more"]') : null))
-        : null,
+      popover ? document.querySelector<HTMLElement>(`[data-testid="${TRIGGER[popover]}"]`) : null,
     [popover],
   );
   const onClose = useCallback(() => view.getState().open(null), [view]);
@@ -515,68 +507,5 @@ function SessionList() {
         ))
       )}
     </div>
-  );
-}
-
-function SharePop({ animate }: { animate: boolean }) {
-  const project = useSession((s) => s.project);
-  const you = useSession((s) => s.you);
-  const people = useSession((s) => s.people);
-  const c = useCommands();
-  // A draft file's Share is a link only (SY-3): no Session rules row (shareWords).
-  const words = shareWords(useView((v) => v.depth === "draft"));
-  const [email, setEmail] = useState("");
-  const everyone = [...(you ? [you] : []), ...people.filter((p) => !p.agent)];
-  const invite = c.invite && email.includes("@") ? () => c.invite!(email) : undefined;
-  return (
-    <Pop label={`Share ${project ?? "this project"}`} role="dialog" animate={animate} testId="editor-share-pop" className="ed-pop-w" side="r">
-      <span className="ed-t">Share {project ?? "this project"}</span>
-      <div className="ed-row">
-        <input
-          type="email"
-          className="ip-kit-input ip-kit-input--sm ed-grow"
-          placeholder="Add people by email"
-          aria-label="Add people by email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          data-testid="editor-share-email"
-        />
-        <button
-          type="button"
-          className="ip-kit-btn ip-kit-btn--sm"
-          aria-disabled={!invite || undefined}
-          title={c.invite ? (invite ? undefined : "Type an email first") : CLOUD}
-          onClick={() => invite?.()}
-        >
-          Invite
-        </button>
-      </div>
-      {everyone.length > 0 && (
-        <div className="ed-col">
-          {everyone.map((p, i) => (
-            <span key={p.id} className="ed-li ed-li--static">
-              <span className="ed-av ed-av--sm" data-person={personColor(p, i)} aria-hidden="true">
-                {initials(p.name)}
-              </span>
-              <span className="ed-li-t">{p === you ? `${p.name} (you)` : p.name}</span>
-              {p.role ? <span className="ed-li-r">{p.role}</span> : null}
-            </span>
-          ))}
-        </div>
-      )}
-      <span className="ed-hr" />
-      <ShareLinks />
-      <span className="ed-hr" />
-      <div className="ed-share-group">
-        {words.sessionRules && (
-          <Item role={null} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>} testId="editor-share-rules">
-            Session rules
-          </Item>
-        )}
-        <Item role={null} cmd={c.copyPreviewUrl} testId="editor-share-copy">
-          Copy local preview URL
-        </Item>
-      </div>
-    </Pop>
   );
 }

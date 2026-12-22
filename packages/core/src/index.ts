@@ -138,7 +138,6 @@ export * from "./session/step-shooter.js";
 export * from "./session/timings.js";
 export * from "./session/turns.js";
 export * from "./settings.js";
-export * from "./share/packet.js";
 export * from "./snapshot.js";
 export * from "./source-resolve.js";
 export * from "./source.js";

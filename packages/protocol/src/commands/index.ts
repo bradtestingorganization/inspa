@@ -35,7 +35,6 @@ import { ticketsCommands } from "./tickets.js";
 import { tokensCommands } from "./tokens.js";
 import { variantsCommands } from "./variants.js";
 import { appViewportsCommands } from "./app.js";
-import { shareCommands } from "./share.js";
 import { sketchDraftsCommands } from "./sketch-drafts.js";
 import { decisionsCommands } from "./decisions.js";
 import { fixturesCommands } from "./fixtures.js";
@@ -83,7 +82,6 @@ export * from "./scratch-images.js";
 export * from "./events.js";
 export * from "./frames.js";
 export * from "./app.js";
-export * from "./share.js";
 export * from "./sketch-drafts.js";
 export * from "./home.js";
 export * from "./blank-drafts.js";
@@ -129,7 +127,6 @@ export const COMMANDS: readonly Command[] = [
   ...appViewportsCommands,
   ...frameStatusCommands,
   ...frameStateCommands,
-  ...shareCommands,
   ...sketchDraftsCommands,
   ...homeCommands,
   ...connectorsCommands,

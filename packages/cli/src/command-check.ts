@@ -159,10 +159,6 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // used to ignore are refused now: a non-string `name` on new and fork, `id` on rename and fork, and `component` on
   // a note. No client sends one. A range the schema can't know (a step past the last one) is still the handler's.
   ...SESSION_WRITES,
-  // Publishing a share-link snapshot (share-snapshot-api.ts reads with http.ts `readJsonBody`, 256 KiB, then parses
-  // with this same schema), so only the words change, from `share.snapshot.publish: …` to the check's (#12).
-  "share.snapshot.publish",
-  // Sharing the selected element (selection-api.ts reads with http.ts `readJsonBody`, 64 KiB; an empty body is its
   // Sharing the selected element (selection-api.ts reads with http.ts `readJsonBody`, 64 KiB; an empty body is its
   // BAD_JSON_MESSAGE, so it is not on EMPTY_AS_OBJECT) (#12). Its schema's `revs` is keyed by the file names sent, so a
   // refusal is the route's own, through ROUTE_REFUSALS (`SELECTION_REFUSALS`): the same bodies get the same 400

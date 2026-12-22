@@ -2,7 +2,6 @@
   "packages/cli/src/launcher/starter.ts": 8,
   "packages/core/src/agent/fake.ts": 5,
   "packages/core/src/guardrails/config-rules.ts": 2,
-  "packages/core/src/share/packet.ts": 19,
   "packages/core/src/tailwind/theme.ts": 33,
   "packages/overlay/src/check.ts": 2,
   "packages/overlay/src/client.ts": 4,

@@ -4,7 +4,6 @@
  *
  * `project.designSystem`: whether the site is built locally, and its files.
  * `project.buildDesignSystem`: (re)build it into `.inspa/design-system/`.
- * `project.publishDesignSystem`: "Publish design system": rebuild it and publish it as a snapshot link.
  */
 
 import { z } from "zod";
@@ -41,4 +40,4 @@ export const projectPublishDesignSystemCommand = defineCommand({
   response: z.looseObject({ ok: z.boolean() }),
 });
 
-export const designSystemCommands = [projectDesignSystemCommand, projectBuildDesignSystemCommand, projectPublishDesignSystemCommand] as const;
+export const designSystemCommands = [projectDesignSystemCommand, projectBuildDesignSystemCommand] as const;
