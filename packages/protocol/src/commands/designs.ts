@@ -169,6 +169,11 @@ export const compareDesignsCommand = defineCommand({
   }),
 });
 
+export type Design = z.infer<typeof DesignSchema>;
+export type DesignsList = z.infer<typeof listDesignsCommand.response>;
+export type DesignUpdates = z.infer<typeof designUpdatesCommand.response>;
+export type DesignComparison = z.infer<typeof compareDesignsCommand.response>;
+
 /** The designs commands, for `COMMANDS`. */
 export const designsCommands = [
   listDesignsCommand,

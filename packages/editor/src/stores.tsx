@@ -5,7 +5,7 @@
  */
 import { createContext, useContext } from "react";
 import { useStore } from "zustand";
-import type { Decision } from "@inspa/protocol";
+import type { Decision, DesignComparison, DesignUpdates } from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
 import { fileDepth, type FileDepth, type SessionData, type SessionReader, type SessionStore } from "./session.js";
@@ -46,24 +46,14 @@ export interface EditorCommands {
   startApp?: () => void;
   restartApp?: () => void;
   openTerminal?: () => void;
-  /** The session popover (SH-11). Reset asks first. */
-  catchUp?: () => void;
-  forkSession?: () => void;
-  renameSession?: () => void;
-  switchSession?: () => void;
-  /** The session menu's Switch session list, and the switch (`POST /api/session/switch`). */
-  listSessions?: () => Promise<Array<{ id: string; name: string; steps: number; current: boolean }>>;
-  switchSessionTo?: (id: string) => void;
+  /** The designs menu, New design and Compare. Each rejects with a sentence. */
+  designs?: DesignCommands;
   /** History › compare: a step's picture before and after it (the screen, the element close-up pair, what it was shot in). */
   loadStepShots?: (n: number) => Promise<StepShotsView>;
   /** History › one change opened, Code view (repo files only): what step `n` changed, as unified hunks per file (`# file` then the hunks). */
   stepDiff?: (n: number) => Promise<string>;
   /** History and changes (C11, #879): the behaviour changes the designer skipped, oldest first (`GET /api/session/history`). */
   loadSkipped?: () => Promise<readonly SkippedRun[]>;
-  resetToMain?: () => void;
-  /** Sessions overview (E12 SF-10): every session of the repo as a card, and Open / Rename / Fork / Discard on one. */
-  sessionCards?: () => Promise<SessionCardView[]>;
-  sessionAct?: (action: "switch" | "rename" | "fork" | "discard", id: string, name?: string) => Promise<void>;
   /** History (SH-12, SF-10): scrub to a step, Undo and Redo (⌘Z, ⌘⇧Z). Steps after the current one stay and redo brings them back. */
   gotoStep?: (n: number) => void;
   /**
@@ -189,20 +179,20 @@ export interface HandoffStep {
   files: string[];
 }
 
-/** One card of the Sessions overview (mirrors the daemon's `GET /api/session/overview`). */
-export interface SessionCardView {
-  id: string;
-  name: string;
-  current: boolean;
-  changes: number;
-  screens: string[];
-  /** In words: "Draft", "In review", "Shipped"... */
-  label: string;
-  status: string;
-  openable: boolean;
-  check?: { findings: number; contrast: number } | { error: string };
-  pr?: { number: number; title?: string };
-  changedSinceHandoff: boolean;
+/** What can be done with designs (`/api/designs`). A `slug` is a design's, or "original". */
+export interface DesignCommands {
+  /** Makes a design and opens it. `pages` are the addresses of the only pages in it. */
+  create: (d: { name: string; from?: string; pages?: string[] }) => Promise<void>;
+  /** Opens it: the canvas loads again on its app. */
+  open: (slug: string) => Promise<void>;
+  rename: (slug: string, name: string) => Promise<void>;
+  remove: (slug: string) => Promise<void>;
+  /** New commits on the branch it started from. */
+  updates: (slug: string) => Promise<DesignUpdates>;
+  update: (slug: string) => Promise<void>;
+  /** Its app's address, started next to the open one. */
+  start: (slug: string) => Promise<string>;
+  compare: (a: string, b: string) => Promise<DesignComparison>;
 }
 
 /** The state of a session's pull request (PrStatusCard). `checks` is passing, failing or running. */

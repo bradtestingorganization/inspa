@@ -213,7 +213,7 @@ describe("History and changes: the conversation (C11)", () => {
 describe("History and changes: the ways in (SH-12)", () => {
   it("openHistory opens the sheet on a step and marks History seen; ⇧H toggles it", () => {
     const view = createViewStore({ reducedMotion: true, historySeenAt: 0 });
-    view.getState().open("session");
+    view.getState().open("designs");
     view.getState().openHistory(3);
     expect(view.getState()).toMatchObject({ historyOpen: true, historyAt: 3, popover: null });
     expect(view.getState().historySeenAt).toBeGreaterThan(0);

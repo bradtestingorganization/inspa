@@ -1,5 +1,5 @@
 /**
- * The top-right bar: the zoom (its menu has fit, 100% and the map), your agents, and the one primary button: Create PR
+ * The top-right bar: the zoom (its menu has fit, 100% and the map), Compare, your agents, and the one primary button: Create PR
  * with how many changes are ready, or Make it real on a draft. Create PR stays in the Tab order when it can't act, and
  * its tooltip says why. Its count rolls and its fill crossfades to ink with one soft pulse when it becomes ready.
  */
@@ -26,6 +26,7 @@ export function PeopleIsland() {
     >
       <ZoomButton />
       <span className="ed-div" aria-hidden="true" />
+      <CompareButton />
       <AgentsButton />
       {draft ? <MakeReal /> : <SendToDev />}
     </div>
@@ -66,6 +67,28 @@ function ZoomButton() {
         Zoom {spoken}%
       </span>
     </>
+  );
+}
+
+/** Compare, once there is a design to hold against the original app. */
+function CompareButton() {
+  const view = useViewApi();
+  const some = useSession((s) => !!s.designs?.designs.length);
+  if (!some) return null;
+  return (
+    <button
+      type="button"
+      className="ed-tb ed-press ed-agents"
+      aria-label="Compare"
+      {...tip("Compare")}
+      data-testid="editor-compare"
+      onClick={() => view.getState().openSheet("compare")}
+    >
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
+        <rect x="2" y="3" width="12" height="10" rx="1.5" />
+        <path d="M8 3v10" />
+      </svg>
+    </button>
   );
 }
 

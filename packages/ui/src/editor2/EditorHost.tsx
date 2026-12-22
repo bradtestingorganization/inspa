@@ -39,6 +39,7 @@ import {
   type SnapshotSource,
   type Step,
 } from "@inspa/editor";
+import { ORIGINAL_APP } from "@inspa/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inspectorCommands, writeDesign } from "./hostInspector.js";
 import "../tokens.css";
@@ -79,7 +80,8 @@ import { connectionsCommands } from "./connectionsHost.js";
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { useAppStatusFeed } from "./hostAppStatus.js";
-import { leftoverCommands, useBranchFacts } from "./leftoversHost.js";
+import { designCommands, useHostDesigns } from "./designsHost.js";
+import { leftoverCommands } from "./leftoversHost.js";
 import { handoffCommands } from "./handoffHost.js";
 import { watchUpdateReady } from "./hostUpdate.js";
 import { propsCommands } from "./hostProps.js";
@@ -262,6 +264,9 @@ export async function readRepoLinked(fetchImpl: typeof fetch = fetch): Promise<b
   }
 }
 
+/** The original app has no changes of its own: what an earlier Inspa did in the user's folder is not a design's history. */
+const onOriginal = (store: SessionStore) => store.getState().designs?.open === ORIGINAL_APP;
+
 /** The session's steps as the editor's History shows them (step 0, the session's start, is not a step). */
 export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
   if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
@@ -380,7 +385,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     const read = () => {
       if (document.visibilityState === "hidden") return;
       api.getSession!().then(
-        (s) => live && store.getState().mirror(stepsOf(s)),
+        (s) => live && store.getState().mirror(stepsOf(onOriginal(store) ? null : s)),
         () => undefined,
       );
     };
@@ -432,7 +437,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     let live = true;
     const stop = watchLandings(runs.store, () =>
       api.getSession!().then(
-        (s) => live && store.getState().mirror(stepsOf(s)),
+        (s) => live && store.getState().mirror(stepsOf(onOriginal(store) ? null : s)),
         () => undefined,
       ),
     );
@@ -455,7 +460,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
 
   const pages = usePagesHost(api, doc, query);
   useHostConnectors(doc);
-  useBranchFacts(store);
+  useHostDesigns(api, store, doc);
   const toLauncher = (intent: LauncherIntent) =>
     requestLauncher().then(
       (url) => go(launcherLink(url, intent)),
@@ -506,7 +511,8 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ...connectionsCommands(api),
       ...sessionCommands(api, store),
       ...sessionViewCommands(api, store),
-      ...leftoverCommands(api, store),
+      ...leftoverCommands(),
+      designs: designCommands(api, store),
       ...handoffCommands(api),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),

@@ -77,10 +77,12 @@ function StepSlider({ w, h, stepN, before, after }: { w: number; h: number; step
   return <Slider w={w} h={h} src={null} beforeImg={shots?.before} afterImg={shots?.after} before={before} after={after} />;
 }
 
-function Slider({
+/** `afterSrc`: the after side is an app too (Compare), and the slider has no Close of its own. */
+export function Slider({
   w,
   h,
   src,
+  afterSrc,
   beforeImg,
   afterImg,
   before,
@@ -89,6 +91,7 @@ function Slider({
   w: number;
   h: number;
   src: string | null;
+  afterSrc?: string;
   beforeImg?: string;
   afterImg?: string;
   before: string;
@@ -105,6 +108,7 @@ function Slider({
   };
   return (
     <div ref={box} className="ed-cmp" data-testid="compare-slider" data-dragging={dragging ? "" : undefined} onPointerDown={(e) => e.stopPropagation()}>
+      {afterSrc && <iframe className="ed-cmp-app" src={afterSrc} title={`${after} (after)`} tabIndex={-1} width={w} height={h} />}
       {afterImg && <img className="ed-cmp-img" src={afterImg} alt={`${after} screen`} draggable={false} />}
       <div className="ed-cmp-pane" style={{ clipPath: `inset(0 ${(1 - at) * 100}% 0 0)` }}>
         {src ? (
@@ -157,9 +161,11 @@ function Slider({
           </svg>
         </span>
       </div>
-      <button type="button" className="ip-kit-btn ip-kit-btn--sm ed-cmp-x" onClick={closeCompare} data-testid="compare-close">
-        Close compare
-      </button>
+      {afterSrc ? null : (
+        <button type="button" className="ip-kit-btn ip-kit-btn--sm ed-cmp-x" onClick={closeCompare} data-testid="compare-close">
+          Close compare
+        </button>
+      )}
     </div>
   );
 }

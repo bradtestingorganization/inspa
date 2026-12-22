@@ -463,8 +463,6 @@ export interface SessionApi {
     action: SessionAction,
     body?: { n?: number; steps?: number[]; name?: string; id?: string; reason?: string | null; discard?: boolean },
   ): Promise<SessionActionResult>;
-  /** Fork session (#493): the repo's sessions to switch between (`GET /api/session/list`). */
-  listSessions?(): Promise<SessionSummary[]>;
   /** Sessions view (#1378): every session with its status read from the handoff and the PR (`GET /api/session/overview`). */
   sessionCards?(): Promise<SessionCard[]>;
   /**
@@ -510,10 +508,6 @@ export function sessionApi({ base, fetchImpl, call }: Http): SessionApi {
     async getSession() {
       const body = await call<{ session?: unknown }>("/api/session");
       return parseSession(body.session);
-    },
-    async listSessions() {
-      const body = await call<{ sessions?: unknown }>("/api/session/list");
-      return parseSessionList(body.sessions);
     },
     async sessionCards() {
       const body = await call<{ sessions?: unknown }>("/api/session/overview");

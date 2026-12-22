@@ -5,7 +5,7 @@
  * from the daemon (`mirror`), and a change reaches it only as the daemon's next state. Until the protocol client lands
  * (#18) the host in @inspa/ui feeds it from the local API; then the events on the socket do.
  */
-import type { StepCheck } from "@inspa/protocol";
+import type { DesignsList, StepCheck } from "@inspa/protocol";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { BannerSignals } from "./surfaces/banners.js";
 
@@ -104,18 +104,6 @@ export interface ProjectFacts {
   screens: string | null;
 }
 
-/** The session chip's git facts (SH-11). */
-export interface Branch {
-  /** The git branch the session's files are on ("invoices-polish"), what the branch chip reads (V3-05). */
-  name?: string | null;
-  /** Where the session started ("main @ a1c3f9e"). */
-  from: string | null;
-  /** How many commits main is ahead of the session. */
-  behind: number;
-  /** The session conflicts with main (the chip turns amber). */
-  conflict: boolean;
-}
-
 /**
  * The client this project runs under (#278, master doc › PANEL-Actions P2-4): a freelancer's or agency's client whose
  * agent settings and house rules take the place of the project's own. Never a key: keys stay with the daemon.
@@ -153,8 +141,9 @@ export interface SessionData {
   facts: ProjectFacts;
   /** The client this project runs under, in front of its name on the island and in its popover; null when none. */
   client: ClientInfo | null;
-  branch: Branch;
   recent: readonly RecentProject[];
+  /** The designs, the original app and which one is open. Null until the daemon says. */
+  designs: DesignsList | null;
   /** The session's steps, oldest first. */
   steps: readonly Step[];
   /** The step the files are at: steps after it are undone (redo brings them back). */
@@ -185,8 +174,8 @@ export const SESSION_EMPTY: SessionData = {
   app: { state: "starting", url: null },
   facts: { framework: null, styling: null, tokens: null, agent: null, devServer: null, screens: null },
   client: null,
-  branch: { from: null, behind: 0, conflict: false },
   recent: [],
+  designs: null,
   steps: [],
   cur: 0,
   you: null,

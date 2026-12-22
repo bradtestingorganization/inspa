@@ -96,9 +96,9 @@ describe("view store", () => {
     expect(view.getState().popover).toBeNull();
     view.getState().toggle("menu");
     expect(view.getState().popover).toBe("menu");
-    view.getState().toggle("session");
-    expect(view.getState().popover).toBe("session");
-    view.getState().toggle("session");
+    view.getState().toggle("designs");
+    expect(view.getState().popover).toBe("designs");
+    view.getState().toggle("designs");
     expect(view.getState().popover).toBeNull();
     view.getState().open("menu");
     view.getState().open(null);
