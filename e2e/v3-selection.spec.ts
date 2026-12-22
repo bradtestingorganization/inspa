@@ -95,9 +95,8 @@ async function rectOf(page: Page, testId: string): Promise<Rect> {
 
 const meets = (a: Rect, b: Rect) => a.x < b.x + b.width - 0.5 && a.x + a.width > b.x + 0.5 && a.y < b.y + b.height - 0.5 && a.y + a.height > b.y + 0.5;
 
-/** Hover `selector`'s match until the overlay names it, then click; waits for the camera to settle. */
-async function select(page: Page, selector: string, name: string, n = 0) {
-  // The side panels cover the ends of the page at 75%: bring it to the middle.
+/** Pans `selector`'s match to the middle: the side panels cover the ends of the page at 75%. */
+async function toMiddle(page: Page, selector: string, n = 0) {
   await expect(async () => {
     const at = await inApp(page, selector, n);
     const [dx, dy] = [at.x + at.width / 2 - 720, at.y + at.height / 2 - 450];
@@ -107,6 +106,11 @@ async function select(page: Page, selector: string, name: string, n = 0) {
     const now = await inApp(page, selector, n);
     expect(Math.hypot(now.x + now.width / 2 - 720, now.y + now.height / 2 - 450)).toBeLessThan(2);
   }).toPass({ timeout: 15_000 });
+}
+
+/** Hover `selector`'s match until the overlay names it, then click; waits for the camera to settle. */
+async function select(page: Page, selector: string, name: string, n = 0) {
+  await toMiddle(page, selector, n);
   const r = await inApp(page, selector, n);
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", name);
@@ -526,6 +530,7 @@ test.describe("motion on", () => {
       await page.emulateMedia({ colorScheme: theme });
       await open(page);
       // 1. hover
+      await toMiddle(page, ".pill");
       const p0 = await inApp(page, ".pill", 0);
       await expect
         .poll(async () => {
@@ -573,16 +578,20 @@ test.describe("motion on", () => {
       await page.screenshot({ path: info.outputPath(`sel-${theme}-6-root.png`) });
       // 7. marquee
       await page.keyboard.press("Escape");
+      await select(page, ".pill", "StatusPill");
+      await page.keyboard.press("Escape");
+      const [m0, m1] = [await inApp(page, ".pill", 0), await inApp(page, ".pill", 1)];
       await page.keyboard.down("Shift");
-      await page.mouse.move(p0.x - 16, p0.y - 12);
+      await page.mouse.move(m0.x - 16, m0.y - 12);
       await page.mouse.down();
-      await page.mouse.move(p1.x + p1.width + 16, p1.y + p1.height + 12, { steps: 4 });
+      await page.mouse.move(m1.x + m1.width + 16, m1.y + m1.height + 12, { steps: 4 });
       await expect(page.getByTestId("editor-element-marquee")).toBeVisible();
       await page.screenshot({ path: info.outputPath(`sel-${theme}-7-marquee.png`) });
       await page.mouse.up();
       await page.keyboard.up("Shift");
       // 8. text edit
       await page.keyboard.press("Escape");
+      await toMiddle(page, "h1");
       const h = await inApp(page, "h1");
       await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
       await page.mouse.dblclick(h.x + h.width / 2, h.y + h.height / 2);

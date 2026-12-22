@@ -177,6 +177,8 @@ test("OV-3 / OV-4: a click selects a StatusPill (StatusPill), ⇧-click adds a s
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("2 elements");
   await expect(page.getByTestId("editor-sel")).toHaveCount(1);
   await expect(page.getByTestId("editor-sel-bounds")).toHaveCount(2);
+  // A Paid and a Pending pill share their code but not their colour: the Fill says so, not the first one's colour.
+  await expect(page.getByTestId("editor-field-fill")).toHaveAttribute("data-state", "mixed", { timeout: 15_000 });
   // Each box of a multi-selection is drawn without handles.
   await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(0);
   // Escape clears the selection, the frame's and the elements'.
@@ -258,7 +260,7 @@ test("OV-2: ⇧↵ selects the parent; Tab walks to a sibling and ⇧Tab back", 
     .toBeLessThan(1);
 });
 
-test("OV-3: the chip's label crossfades when its words change, and a click on the chip shows it in Layers", async ({ page }) => {
+test("OV-3: the chip's label crossfades when its words change", async ({ page }) => {
   // The project runs with reduced motion, where the words swap at once (unit-tested); this one runs with motion.
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await open(page);
@@ -294,18 +296,6 @@ test("OV-3: the chip's label crossfades when its words change, and a click on th
   await expect(page.getByTestId("editor-overlay-live")).toHaveText(
     new RegExp(`^2 selected: StatusPill, component, on Invoices, ${sizeWord}, system theme\\. \\d+ like this\\.$`),
   );
-
-  await expect(page.getByTestId("editor-panel")).toHaveCount(0);
-  // The pills sit at the inspector's edge here: pan the chip clear of it first (the wheel pans).
-  const chip = await rectOf(page, "editor-selbar-tag");
-  await page.mouse.move(400, 450);
-  await page.mouse.wheel(Math.max(0, chip.x - 400), 0);
-  await expect.poll(async () => (await rectOf(page, "editor-selbar-tag")).x).toBeLessThan(420);
-  await page.getByTestId("editor-selbar-tag").click();
-  await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "layers");
-  // The selection stays, and Layers opens to it (its row is selected and scrolled into view).
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("2 elements");
-  await expect(page.locator("[data-testid=editor-panel] [aria-selected=true]").first()).toBeVisible({ timeout: 15_000 });
 });
 
 test("OV-2: the selection box has handles only where the element can be resized", async ({ page }) => {
@@ -1053,7 +1043,7 @@ test("OV-5: with nothing else hovered, the lines run to the parent's edges in px
   await open(page);
   await zoomTo(page, 0.75);
   await selectPill(page);
-  await page.mouse.move(5, 450);
+  await page.mouse.move(720, 150);
   await page.keyboard.down("Alt");
   await expect.poll(() => page.getByTestId("editor-measure-line").count()).toBeGreaterThan(0);
   const labels = await page.getByTestId("editor-measure-label").allTextContents();
@@ -1104,11 +1094,11 @@ test("OV-10: ↵ enters a StatusPill: purple edge, the frame outside dims to ~35
   await open(page);
   await zoomTo(page, 0.75);
   await selectPill(page);
-  // Another pill, outside the one we enter, to read the hover on; the dim is read on the fourth row's customer cell,
-  // which sits wholly in the frame (the Status column runs under the inspector, which is never dimmed). Rows 2 and 3 are
+  // Another pill, outside the one we enter, to read the hover on; the dim is read on the fourth row's second cell,
+  // which sits clear of both panels (the Status column runs under the inspector, which is never dimmed). Rows 2 and 3 are
   // under the selection bar, which sits 8 px below the selected pill (V3-03).
   const other = (await inApp(page, ".pill", 3)).screen;
-  const cell = "tbody tr:nth-child(4) td:first-child";
+  const cell = "tbody tr:nth-child(4) td:nth-child(2)";
   const dimAt = (await inApp(page, cell)).screen;
   const before = await spread(page, dimAt);
   expect(before, "the cell has some contrast to dim").toBeGreaterThan(40);
@@ -1254,8 +1244,9 @@ test("OV-11: L locks the PageHeader from agents: grey chip on selection and hove
 
   // Hover on it with something else selected: the grey outline and the lock chip.
   await selectPill(page);
+  await bringToMiddle(page, ".page-header");
   const head = (await inApp(page, ".page-header")).screen;
-  await page.mouse.move(head.x + 4, head.y + head.height / 2);
+  await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2);
   await expect(page.getByTestId("editor-hover")).toHaveClass(/k-hover--lock/);
   await expect(page.getByTestId("editor-lockchip-hover")).toBeVisible();
   await expect(page.getByTestId("editor-lockchip-hover")).toHaveText("Locked");

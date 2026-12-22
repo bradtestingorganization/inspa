@@ -188,6 +188,7 @@ test("TK-5: Make a token from the inspector's colour field writes it in its oklc
   await expect(fill).toBeVisible({ timeout: 15_000 });
   await expect(fill).not.toHaveAttribute("data-state", "token");
 
+  await expect(page.getByTestId("editor-design-swatches")).toBeVisible({ timeout: 15_000 });
   // ⌥-click Fill: the token picker, then "Make a token from this colour" and a name.
   await fill.locator("input").click({ modifiers: ["Alt"] });
   const picker = page.getByTestId("editor-tokpick");

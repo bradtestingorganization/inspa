@@ -269,11 +269,11 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
     const b = bridge.current;
     if (!b || !targets.length) return;
     let live = true;
-    const uniq = [...new Map(targets.map((t) => [`${t.src}|${t.usage ?? ""}`, t])).values()];
-    void Promise.all(uniq.map((t) => b.request({ type: "inspa:inspect", ...t } as never, "inspa:styles", 4000))).then((answers) => {
+    // Each by its own row: a list's items share a source and can look different.
+    const ask = targets.map((t, i) => b.request({ type: "inspa:inspect", ...t, nth: els[i]!.nth } as never, "inspa:styles", 4000));
+    void Promise.all(ask).then((answers) => {
       if (!live) return;
-      const bySrc = new Map(uniq.map((t, i) => [`${t.src}|${t.usage ?? ""}`, answers[i]?.found ? (answers[i]?.styles ?? {}) : {}]));
-      setStyles(targets.map((t) => bySrc.get(`${t.src}|${t.usage ?? ""}`) ?? {}));
+      setStyles(answers.map((a) => (a?.found ? (a.styles ?? {}) : {})));
       setA11y((answers[0]?.a11y as A11yLite | undefined) ?? null);
     });
     return () => {
