@@ -58,6 +58,9 @@ export const RunLeashSchema = z.union([
 /** A run id: the edit's `jobId` (`refs/inspa/runs/<id>`). The one run id schema; the run record (`../run.ts`) uses it too. */
 export const RunIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/);
 
+/** A chat of a design (`./chats.ts`). It is also its file name, so nothing else is let through. */
+export const ChatIdSchema = z.string().regex(/^c[0-9a-f]{12}$/);
+
 /** The run record's `needsApproval` (core `NeedsApproval`), on the edit's `done` event and JSON answer. */
 export const NeedsApprovalSchema = z.object({
   id: RunIdSchema,

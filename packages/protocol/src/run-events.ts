@@ -36,7 +36,7 @@
 
 import { z } from "zod";
 import { AgentUsageSchema } from "./commands/agent-edit.js";
-import { NeedsApprovalSchema, RunFailureSchema, RunIdSchema } from "./commands/runs.js";
+import { ChatIdSchema, NeedsApprovalSchema, RunFailureSchema, RunIdSchema } from "./commands/runs.js";
 import { RunAuthorSchema, RunLineSchema as LineSchema, RunMergeSchema, RunQuestionSchema, RunSandboxSchema, RunStateSchema, RunWaitSchema } from "./run.js";
 import { CheckResultSchema, MAX_CHECK_ATTEMPTS, OnSystemScoreSchema } from "./check.js";
 
@@ -96,6 +96,8 @@ const RunEventBase = {
   at: z.string().min(1),
   /** A follow-up (#197): the run it follows. */
   parentRunId: RunIdSchema.optional(),
+  /** The chat whose message the run answers. */
+  chatId: ChatIdSchema.optional(),
 };
 
 export const RunCreatedEventSchema = z.object({

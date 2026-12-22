@@ -21,7 +21,7 @@ import {
 } from "./shapes.js";
 import { AddedStepSchema, SessionNoteSchema, SessionSnapshotSchema } from "./session.js";
 import { BehaviourChangeSchema } from "../history.js";
-import { NeedsApprovalSchema, RunLeashSchema } from "./runs.js";
+import { ChatIdSchema, NeedsApprovalSchema, RunLeashSchema } from "./runs.js";
 import { OptionMetricsSchema } from "../explore.js";
 
 /** One planned option: a short name and the concrete changes it makes (core `VariantDirection`). */
@@ -175,6 +175,8 @@ export const createOptionsCommand = defineCommand({
       plan: ApprovedEditPlanSchema.optional(),
       /** What the pick will be judged on (E15 › RN-13, set in the composer before ×3): kept with the set for the pick. */
       criteria: PickCriteriaSchema.optional(),
+      /** The chat this message goes to, as for `POST /api/edit`. */
+      chat: ChatIdSchema.optional(),
       /**
        * CM-3e (#1009): the run's leash, kept with the set: the options' prompts follow its Visual only, and the pick
        * (`variants.continue`) is held by its rules, not the project's. Never saved to `.inspa/controls.json`.
@@ -182,7 +184,7 @@ export const createOptionsCommand = defineCommand({
       mode: RunLeashSchema.optional(),
     })
     .refine(hasTarget, "a selection, a context, or target kind open"),
-  response: z.object({ variants: z.array(OptionSchema), plan: SetPlanSchema, ...UncommittedShape, ...OptionSetShape }),
+  response: z.object({ variants: z.array(OptionSchema), plan: SetPlanSchema, chat: ChatIdSchema.optional(), ...UncommittedShape, ...OptionSetShape }),
 });
 
 export const regenerateOptionCommand = defineCommand({
