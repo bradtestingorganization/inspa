@@ -9,6 +9,11 @@ import { markInspaWrite } from "./write-marks.js";
 
 let counter = 0;
 
+/** Windows refuses to rename over a file that is open: the dev server reading it, say. It is for a moment, so try again for up to a second. */
+const RETRIES = process.platform === "win32" ? 50 : 0;
+const RETRY_MS = 20;
+const isHeld = (e: unknown) => ["EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "");
+
 /**
  * `mode` sets the file's permission bits (e.g. 0o755 from a git tree); without it an existing
  * file keeps its own mode and a new one gets the default.
@@ -25,7 +30,15 @@ export async function writeFileAtomic(file: string, data: string | Uint8Array, e
     await writeFile(tmp, data, encoding);
     if (mode !== undefined) await chmod(tmp, mode);
     markInspaWrite(file);
-    await rename(tmp, file);
+    for (let left = RETRIES; ; left--) {
+      try {
+        await rename(tmp, file);
+        break;
+      } catch (e) {
+        if (left <= 0 || !isHeld(e)) throw e;
+        await new Promise((done) => setTimeout(done, RETRY_MS));
+      }
+    }
   } catch (e) {
     await rm(tmp, { force: true });
     throw e;
@@ -53,7 +66,15 @@ export function writeFileAtomicSync(file: string, data: string | Uint8Array, enc
     writeFileSync(tmp, data, encoding);
     if (mode !== undefined) chmodSync(tmp, mode);
     markInspaWrite(file);
-    renameSync(tmp, file);
+    for (let left = RETRIES; ; left--) {
+      try {
+        renameSync(tmp, file);
+        break;
+      } catch (e) {
+        if (left <= 0 || !isHeld(e)) throw e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RETRY_MS);
+      }
+    }
   } catch (e) {
     rmSync(tmp, { force: true });
     throw e;
