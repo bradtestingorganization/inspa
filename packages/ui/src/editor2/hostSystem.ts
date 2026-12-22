@@ -1,39 +1,27 @@
-/**
- * The Design system sheet, host side (master doc, DS boards; classic SystemView, SystemCanvas, CanvasComponentNode):
- * what the sheet needs beyond the Library's `panels` commands. A component cell is the app's harness render
- * (`library.ts` `libraryUrl`); Add to canvas saves a component node in the layout (`canvasModel.ts` `addComponent`),
- * which `docOf` draws as a frame; a fix goes through `POST /api/system/fix`.
- */
-import type { DocStore, EditorCommands, SessionStore } from "@inspa/editor";
+/** The Library screens, host side: the daemon's `/api/library*`, and asking the agent for a new component. */
+import type { EditorCommands, SessionStore } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
-import { addComponent, componentsOf } from "../canvasModel.js";
 import { libraryUrl } from "../library.js";
-import { docOf } from "./EditorHost.js";
+import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
-/** The size of a placed component's frame: one render of it. */
-export const PLACED_SIZE = { w: 360, h: 240 };
+/** What a run that makes a component is told besides the person's words. */
+export const NEW_COMPONENT =
+  "Make one new reusable component for this project's library, in the folder its other components are in. Build it from the project's own components, colors and text styles. Give it a prop for each kind it comes in, with a default. Don't use it on any page yet, and don't change any other file.";
 
-export function systemCommands(api: InspaApi, doc: DocStore, store: SessionStore): Pick<EditorCommands, "system"> {
-  const appUrl = () => store.getState().app.url ?? null;
+export function libraryCommands(api: InspaApi, store: SessionStore): Pick<EditorCommands, "library" | "libraryEdits" | "system"> {
   return {
-    system: {
-      cellUrl: (c, props, state) => libraryUrl(appUrl(), c, props, state),
-      ...(api.getWorkspace && api.saveWorkspace
-        ? {
-            placeComponent: async (c: { name: string; file: string }) => {
-              const { workspace } = await api.getWorkspace!();
-              const { doc: next } = addComponent(workspace, c, PLACED_SIZE);
-              if (next === workspace) return;
-              const saved = await api.saveWorkspace!(next);
-              doc.getState().mirror(docOf(saved, appUrl()));
+    system: { cellUrl: (c, props, state) => libraryUrl(store.getState().app.url ?? null, c, props, state) },
+    ...(api.library && api.libraryEdits
+      ? {
+          library: api.library,
+          libraryEdits: {
+            ...api.libraryEdits,
+            askForComponent: (prompt) => {
+              const detail: PromptDetail = { prompt, target: { kind: "open" }, context: NEW_COMPONENT };
+              window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
             },
-            onCanvas: async () => {
-              const { workspace } = await api.getWorkspace!();
-              return componentsOf(workspace).map((n) => `${n.file}#${n.name}`);
-            },
-          }
-        : {}),
-      ...(api.systemFix ? { fix: (fix, dryRun) => api.systemFix!(fix, dryRun) } : {}),
-    },
+          },
+        }
+      : {}),
   };
 }

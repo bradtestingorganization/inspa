@@ -17,6 +17,7 @@ import { recipesApi, type RecipesApi } from "./recipes.js";
 import { tailwindApi, type TailwindApi } from "./tailwind.js";
 import { settingsApi, type SettingsApi } from "./settings.js";
 import { cloudApi, controlsApi, type CloudApi, type ControlsApi } from "./controls.js";
+import { libraryApi, type LibraryApi } from "./library.js";
 import { iconsApi, type IconsApi } from "./icons.js";
 import { labelsApi, type LabelsApi } from "./labels.js";
 import { motionApi, type MotionApi } from "./motion.js";
@@ -48,6 +49,7 @@ export interface InspaApi
     CloudApi,
     IconsApi,
     LabelsApi,
+    LibraryApi,
     MotionApi,
     IntentionalApi,
     ProposalsApi,
@@ -78,6 +80,7 @@ export function createApi(base = "", fetchImpl: typeof fetch = (...a) => fetch(.
     ...cloudApi(http),
     ...iconsApi(http),
     ...labelsApi(http),
+    ...libraryApi(http),
     ...motionApi(http),
     ...intentionalApi(http),
     ...proposalsApi(http),

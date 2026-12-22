@@ -152,6 +152,8 @@ export interface PanelsApi {
     where: "before" | "after" | "inside";
     component: { name: string; file: string };
     props?: Record<string, string | number | boolean>;
+    /** The words inside it. */
+    children?: string;
     route?: string;
   }) => Promise<{ message: string; src: string }>;
   /** Library › Components › Add variant: asks the agent to add `value` to a union prop, starting from `base` (`GET /api/add-variant`, then the run). */

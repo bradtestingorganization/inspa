@@ -209,7 +209,7 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
             ) : shown === "history" ? (
               <HistoryPanel onClose={() => view.getState().closeHistory()} {...(runs ? { runs } : {})} />
             ) : (
-              <LibraryPanel title="Your library" />
+              <LibraryPanel />
             )}
           </PanelFrame>
         )}

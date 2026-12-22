@@ -21,6 +21,7 @@
  * the 120 ms fade toward the button, inert, before it unmounts; a second popover while one is open takes its place at
  * once. Escape and a press anywhere outside close it; Escape gives focus back to the button that opened it.
  */
+import { panelLink } from "./panels/panelLink.js";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Popover } from "./surfaces/Popover.js";
 import { toast } from "./surfaces/toasts.js";
@@ -243,8 +244,8 @@ function MainMenu({ animate }: { animate: boolean }) {
       <Item cmd={() => view.getState().openSheet("home")} kbd="⌘⇧H" testId="editor-menu-home">
         Home
       </Item>
-      <Item cmd={() => view.getState().openSheet("system")} testId="editor-menu-system">
-        Design system
+      <Item cmd={() => panelLink(view)?.getState().setOpen("library")} testId="editor-menu-library">
+        Your library
       </Item>
       <Item cmd={sheet("connections")} testId="editor-menu-connections">
         Connections

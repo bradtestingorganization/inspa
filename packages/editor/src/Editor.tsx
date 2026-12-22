@@ -23,6 +23,7 @@ import { type OverlayCommands, OverlayCommandsContext } from "./overlay/commands
 import { useEditorKeys } from "./keys.js";
 import { useFirstRun, useShellCommands } from "./shellCommands.js";
 import { useWindowSize } from "./windowSize.js";
+import { LibraryStage } from "./system/LibraryStage.js";
 import { Rail } from "./panels/Rail.js";
 import { ToolBar } from "./ToolBar.js";
 import { Regions } from "./regions.js";
@@ -148,6 +149,9 @@ export function Editor({
                 <FrameDeleteKey />
                 <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} {...(runs ? { runs } : {})} />
               </div>
+              <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
+                <LibraryStage />
+              </ThumbsContext.Provider>
               <Popovers />
               <Sheets settingsSections={settingsSections} />
               <Surfaces />

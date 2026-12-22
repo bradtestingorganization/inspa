@@ -4,7 +4,6 @@
  */
 import { useEffect, useRef } from "react";
 import { HandoffSheet } from "./HandoffSheet.js";
-import { SystemSheet } from "../system/SystemSheet.js";
 import { SessionsSheet } from "../sessions/SessionsSheet.js";
 import { PreviewUrlSheet, RouteSheet } from "../import/StartSheets.js";
 import { ShortcutsSheet } from "./ShortcutsSheet.js";
@@ -53,6 +52,5 @@ export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsS
   if (shown === "sessions") return <SessionsSheet onClose={close} closing={closing} />;
   if (shown === "route") return <RouteSheet onClose={close} closing={closing} />;
   if (shown === "preview") return <PreviewUrlSheet onClose={close} closing={closing} />;
-  if (shown === "system") return <SystemSheet onClose={close} closing={closing} />;
   return null;
 }

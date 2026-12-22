@@ -6,12 +6,14 @@
  *   POST /api/library/component { sites, name, fields?, route? }  → { message, … }: makes it and swaps the uses
  *   POST /api/library/not-component { id }    → { ok }
  *   POST /api/library/note { id, text }       → { ok }
+ *   GET  /api/library/code?id=file#Name       → { code }: the file it is written in
  *   GET  /api/library/libraries               → { libraries, newScreens }: each with what adding it does here
  *   POST /api/library/add { id }              → { message }
  *   POST /api/library/new-screens { id|null } → { ok }
  *
  * Every write is one step in History, undone like any other. Writes answer 409 while another edit runs.
  */
+import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   checkpoint,
@@ -29,6 +31,7 @@ import {
   makeRepeat,
   readLibrarySettings,
   repeatAt,
+  resolveInsideRoot,
   type SessionStep,
   styleUses,
   withNote,
@@ -166,6 +169,12 @@ export function createLibraryApi(opts: EditApiOptions) {
       const at = new URL(req.url ?? "/", "http://x").searchParams.get("at");
       const one = at ? repeatAt(root, at) : undefined;
       return sendJson(res, 200, { repeats: at ? (one ? [one] : []) : findRepeats(root) });
+    }
+    if (what === "code") {
+      const id = new URL(req.url ?? "/", "http://x").searchParams.get("id");
+      const part = libraryParts(root).find((p) => p.id === id);
+      if (!part) return sendJson(res, 404, { error: "That component isn't in the project any more." });
+      return sendJson(res, 200, { code: readFileSync(resolveInsideRoot(root, part.file), "utf8") });
     }
     if (what === "libraries") {
       const libraries = libraryStatuses(root).map((l) => ({ ...l, plan: l.inUse || l.blocked ? [] : addPlan(root, libraryById(l.id)!) }));
