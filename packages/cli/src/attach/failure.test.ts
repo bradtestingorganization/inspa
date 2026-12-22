@@ -58,7 +58,11 @@ function fakeSpawn(script: string): SpawnFn {
 const nothing: FindResult = { server: null, reason: "no dev server is running", checked: [] };
 
 /** `inspa`'s own path (planDevServer), with the package manager replaced by a node script. */
-async function connectError(script: string, files: Record<string, string>, opts: { timeoutMs?: number } = {}): Promise<{ error: ConnectError; lines: string[] }> {
+async function connectError(
+  script: string,
+  files: Record<string, string>,
+  opts: { timeoutMs?: number } = {},
+): Promise<{ error: ConnectError; lines: string[] }> {
   const lines: string[] = [];
   const plan = planDevServer({
     cwd: DIR,
@@ -79,7 +83,11 @@ async function connectError(script: string, files: Record<string, string>, opts:
   return { error: error as ConnectError, lines };
 }
 
-const INSTALLED = { "package.json": JSON.stringify({ name: "shop", dependencies: { vite: "^7" } }), "node_modules/vite/package.json": "{}", "package-lock.json": "{}" };
+const INSTALLED = {
+  "package.json": JSON.stringify({ name: "shop", dependencies: { vite: "^7" } }),
+  "node_modules/vite/package.json": "{}",
+  "package-lock.json": "{}",
+};
 
 describe("a dev server that does not start", () => {
   it("missing env file: what, why and the fix come first, the output lines after, and no more than those", async () => {
@@ -186,7 +194,9 @@ describe("a dev server that does not start", () => {
   });
 
   it("a timeout with nothing listening says the server did not become ready, and still names --url", async () => {
-    const { error } = await connectError(`console.log("waiting for the database..."); setTimeout(() => process.exit(0), 30000);`, INSTALLED, { timeoutMs: 2500 });
+    const { error } = await connectError(`console.log("waiting for the database..."); setTimeout(() => process.exit(0), 30000);`, INSTALLED, {
+      timeoutMs: 2500,
+    });
     expect(error.failure?.kind).toBe("timeout");
     expect(error.message).toContain("What happened: Your dev server did not become ready in time.");
     expect(error.message).toContain("inspa --url http://localhost:5173");
@@ -198,7 +208,14 @@ describe("explainStartFailure", () => {
   const files = memoryProjectFiles(INSTALLED);
 
   it("a timeout uses the address the server printed for the listening port", () => {
-    const error = new DevServerStartError("Timed out after 60s waiting for `npm run dev` to start its dev server.", "timeout", "npm run dev", "Server at http://0.0.0.0:4000 (admin on http://localhost:4001)\n", null, [4000, 4001]);
+    const error = new DevServerStartError(
+      "Timed out after 60s waiting for `npm run dev` to start its dev server.",
+      "timeout",
+      "npm run dev",
+      "Server at http://0.0.0.0:4000 (admin on http://localhost:4001)\n",
+      null,
+      [4000, 4001],
+    );
     const report = explainStartFailure(error, project({ packageManager: "npm" }), files);
     expect(report.what).toContain("listening on port 4000 (and on 4001)");
     expect(report.fixCommand).toBe("inspa --url http://localhost:4000");

@@ -140,6 +140,8 @@ export interface RunEditOptions {
    * plan's. A warm Claude session that ran the parent continues its conversation instead of resending it.
    */
   followsRun?: string;
+  /** The chat the request is in (`EditTask.chat`). */
+  chat?: string;
   /** Reference images (#269), passed to the agent with the prompt. */
   images?: EditImage[];
   /** Plan first (#736): the plan the designer approved, carried out by this one edit. */
@@ -1134,6 +1136,7 @@ async function execute(
             visualOnly: controls.visualOnly,
             ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
             ...(opts.history?.length ? { history: opts.history } : {}),
+            ...(opts.chat ? { chat: opts.chat } : {}),
             part: { index: r.index, of: groups.length, otherFiles: otherFiles(part.group) },
             check: { attempt: 2, findings: r.own.findings.filter((f) => f.blocking), ...(shots ? { shots } : {}) },
           };
@@ -1247,6 +1250,7 @@ async function execute(
             visualOnly: controls.visualOnly,
             ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
             ...(opts.history?.length ? { history: opts.history } : {}),
+            ...(opts.chat ? { chat: opts.chat } : {}),
             part: { index, of: parts.length, otherFiles: otherFiles(part.group) },
           };
         },
@@ -1332,6 +1336,7 @@ async function execute(
         ...(opts.variantCount === undefined ? {} : { variantCount: opts.variantCount }),
         ...(opts.history?.length ? { history: opts.history } : {}),
         ...(opts.followsRun ? { followsRun: opts.followsRun } : {}),
+        ...(opts.chat ? { chat: opts.chat } : {}),
         ...(opts.images?.length ? { images: opts.images } : {}),
         ...(opts.plan ? { plan: opts.plan } : {}),
         ...(opts.asset ? { asset: { path: opts.asset.path, importHint: opts.asset.importHint } } : {}),

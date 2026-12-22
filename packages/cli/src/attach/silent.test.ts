@@ -139,7 +139,9 @@ describe("findSilentListeners: the usual ports worth waiting on (#1617)", () => 
       cwdOf: async () => null,
     };
     for (const lookup of [null, broken, owners([], {}), owners([{ port: 3000, pid: 9 }], { 9: null })]) {
-      expect(await findSilentListeners(project(), found, { owners: lookup }), String(lookup)).toEqual([{ port: 3000, pid: null, urls: ["http://127.0.0.1:3000"] }]);
+      expect(await findSilentListeners(project(), found, { owners: lookup }), String(lookup)).toEqual([
+        { port: 3000, pid: null, urls: ["http://127.0.0.1:3000"] },
+      ]);
     }
     expect(await findSilentListeners(project(), found, { platform: "win32" })).toHaveLength(1);
   });
@@ -228,7 +230,17 @@ describe("planDevServer: a dev server that has not answered its first request ye
   }
 
   const startedAt = (url: string) => ({
-    start: async () => ({ kind: "started" as const, owned: true as const, url, pid: 77, readyBy: "banner" as const, command: "npm run dev", child: null as never, output: () => "", stop: async () => {} }),
+    start: async () => ({
+      kind: "started" as const,
+      owned: true as const,
+      url,
+      pid: 77,
+      readyBy: "banner" as const,
+      command: "npm run dev",
+      child: null as never,
+      output: () => "",
+      stop: async () => {},
+    }),
   });
 
   it("waits for the first answer of the process that listens in the project folder and attaches to it: no second server", async () => {
@@ -240,7 +252,9 @@ describe("planDevServer: a dev server that has not answered its first request ye
     expect(dev).toMatchObject({ how: "attached", url: `http://127.0.0.1:${port}/` });
     expect(dev.started).toBeUndefined();
     const text = lines.join("");
-    expect(text).toContain(`Waiting for the dev server in this folder to answer at http://127.0.0.1:${port}/ (process 4242 listens there and has not answered yet`);
+    expect(text).toContain(
+      `Waiting for the dev server in this folder to answer at http://127.0.0.1:${port}/ (process 4242 listens there and has not answered yet`,
+    );
     expect(lines.at(-1)).toContain(`Attaching to your dev server at http://127.0.0.1:${port}/ (process 4242,`);
     expect(text).not.toContain("Starting your dev server");
   });
@@ -271,7 +285,11 @@ describe("planDevServer: a dev server that has not answered its first request ye
     const port = await listen(slow);
     const { lines, out } = sink();
     const started = Date.now();
-    const dev = await planDevServer({ cwd: DIR, out, ...real(port, owners([{ port, pid: 5 }], { 5: ELSEWHERE }), startedAt("http://localhost:3001")) }).connect();
+    const dev = await planDevServer({
+      cwd: DIR,
+      out,
+      ...real(port, owners([{ port, pid: 5 }], { 5: ELSEWHERE }), startedAt("http://localhost:3001")),
+    }).connect();
     expect(dev.how).toBe("started");
     expect(Date.now() - started).toBeLessThan(2000);
     expect(lines.join("")).not.toContain("Waiting for");

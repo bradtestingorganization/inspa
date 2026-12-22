@@ -124,7 +124,12 @@ async function serveAs(cwd: string, bin: "next" | "vite", page: string): Promise
 
 describe.skipIf(!posix)("a server of this folder that cannot be confirmed: Inspa says so when it starts its own (#1569)", () => {
   const cases: [string, Partial<DetectedProject>, "next" | "vite", string][] = [
-    ["Next (nothing proves which copy it runs)", { framework: "next", port: 3000, vite: null, next: { router: "app", turbopack: false } }, "next", '<!doctype html><script src="/_next/static/chunks/main.js"></script>'],
+    [
+      "Next (nothing proves which copy it runs)",
+      { framework: "next", port: 3000, vite: null, next: { router: "app", turbopack: false } },
+      "next",
+      '<!doctype html><script src="/_next/static/chunks/main.js"></script>',
+    ],
     ["Vite with server.fs.deny (the /@fs proof is refused)", {}, "vite", "<!doctype html><title>x</title><script type=module src=/@vite/client></script>"],
   ];
   for (const [name, over, bin, html] of cases) {
@@ -179,7 +184,17 @@ describe.skipIf(!posix)("a server of this folder that cannot be confirmed: Inspa
       detect: () => project(dir, { framework: "next", port: 3000 }),
       repo: () => null,
       starting: async () => [],
-      start: async () => ({ kind: "started", owned: true, url: "http://localhost:3999", pid: 1, readyBy: "banner", command: "x", child: undefined as never, output: () => "", stop: async () => {} }),
+      start: async () => ({
+        kind: "started",
+        owned: true,
+        url: "http://localhost:3999",
+        pid: 1,
+        readyBy: "banner",
+        command: "x",
+        child: undefined as never,
+        output: () => "",
+        stop: async () => {},
+      }),
     });
     await plan.connect();
     expect(lines.join("")).not.toContain("Note:");
@@ -222,11 +237,15 @@ describe.skipIf(!posix)("findRunningDevServer: a server of this folder on a port
 
   /** Another copy or app below or beside this one, running a server that looks the same, off the usual ports. */
   const others: [string, (root: string) => string, (root: string) => string][] = [
-    ["a nested git worktree of the same app (.claude/worktrees/feat)", (r) => app(r), (r) => {
-      const wt = app(path.join(r, ".claude", "worktrees", "feat"));
-      writeFileSync(path.join(wt, ".git"), "gitdir: ../../../.git/worktrees/feat\n");
-      return wt;
-    }],
+    [
+      "a nested git worktree of the same app (.claude/worktrees/feat)",
+      (r) => app(r),
+      (r) => {
+        const wt = app(path.join(r, ".claude", "worktrees", "feat"));
+        writeFileSync(path.join(wt, ".git"), "gitdir: ../../../.git/worktrees/feat\n");
+        return wt;
+      },
+    ],
     ["a sibling copy of the same app", (r) => app(path.join(r, "shop")), (r) => app(path.join(r, "shop-copy"))],
     ["the other app of a monorepo", (r) => app(path.join(r, "apps", "a"), "a"), (r) => app(path.join(r, "apps", "b"), "b")],
     ["an app below the folder Inspa runs in (a monorepo root)", (r) => app(r, "root"), (r) => app(path.join(r, "apps", "b"), "b")],
@@ -292,7 +311,12 @@ describe("projectPorts and the all-ports lookup", () => {
         { pid: 2, address: "*", family: 4, port: 6002 },
         { pid: 1, address: "*", family: 6, port: 24678 },
       ],
-      cwdsOf: async () => new Map([[1, dir], [2, path.resolve("/work/shop-admin")], [3, path.join(dir, "web")]]),
+      cwdsOf: async () =>
+        new Map([
+          [1, dir],
+          [2, path.resolve("/work/shop-admin")],
+          [3, path.join(dir, "web")],
+        ]),
     };
     expect(await projectPorts(project(dir), owners)).toEqual([6001, 24678]);
   });
@@ -319,7 +343,12 @@ describe("projectPorts and the all-ports lookup", () => {
     expect(parseSsPortListeners('LISTEN 0 511 0.0.0.0:5180 0.0.0.0:* users:(("node",pid=9,fd=20))\nLISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:*')).toEqual([
       { pid: 9, address: "*", family: 4, port: 5180 },
     ]);
-    expect(parseLsofCwds("p1\nfcwd\nn/a/b\np2\nfcwd\nn/c d\n")).toEqual(new Map([[1, "/a/b"], [2, "/c d"]]));
+    expect(parseLsofCwds("p1\nfcwd\nn/a/b\np2\nfcwd\nn/c d\n")).toEqual(
+      new Map([
+        [1, "/a/b"],
+        [2, "/c d"],
+      ]),
+    );
   });
 });
 
@@ -356,7 +385,15 @@ describe("findStartingDevServer", () => {
     ]) {
       expect(looksLikeDevServer(cmd, p), cmd).toBe(true);
     }
-    for (const cmd of ["npm run build", "node node_modules/.bin/vitest", "node node_modules/.bin/vite build", "node node_modules/.bin/vite preview --port 4173", "npm run devtools", "/bin/zsh", "node node_modules/.bin/next build"]) {
+    for (const cmd of [
+      "npm run build",
+      "node node_modules/.bin/vitest",
+      "node node_modules/.bin/vite build",
+      "node node_modules/.bin/vite preview --port 4173",
+      "npm run devtools",
+      "/bin/zsh",
+      "node node_modules/.bin/next build",
+    ]) {
       expect(looksLikeDevServer(cmd, p), cmd).toBe(false);
     }
   });
@@ -367,7 +404,13 @@ describe("findStartingDevServer", () => {
     const owners: OwnerLookup = {
       listeners: async () => [],
       cwdOf: async () => null,
-      cwdsOf: async () => new Map([[21, dir], [22, dir], [23, path.resolve("/work/other")], [25, path.join(dir, ".claude", "worktrees", "feat")]]),
+      cwdsOf: async () =>
+        new Map([
+          [21, dir],
+          [22, dir],
+          [23, path.resolve("/work/other")],
+          [25, path.join(dir, ".claude", "worktrees", "feat")],
+        ]),
     };
     expect(await findStartingDevServer(project(dir), { platform: "darwin", exec, owners })).toEqual([{ pid: 21, ageS: 3, command: "pnpm dev" }]);
     expect(await findStartingDevServer(project(dir), { platform: "win32", exec, owners })).toEqual([]);

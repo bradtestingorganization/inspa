@@ -33,6 +33,7 @@ import { buildFileDiff, MAX_DIFF_FILE_BYTES, MAX_DIFF_FILES, type FileDiff } fro
 import { writeFileAtomic } from "../atomic-write.js";
 import { ensureScratchDir } from "../scratch.js";
 import { repoPaths } from "../edit/git.js";
+import { threeWay } from "../agent/scheduler.js";
 import { isEditRunning } from "../edit/run.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
 import type { AgentUsage } from "@inspa/agents";
@@ -190,6 +191,20 @@ export interface Session {
    * so this is what History still knows of them: the change shows "skipped", with "Run it now".
    */
   skipped?: SkippedRun[];
+  /** A design (designs.ts): the session has its own git worktree, detached at `base`, and `root` is the app inside it. */
+  design?: DesignInfo;
+}
+
+/** What makes a session a design. */
+export interface DesignInfo {
+  /** Names its worktree and its branch; kept when the design is renamed. */
+  slug: string;
+  /** `inspa/<slug>`: holds the design's current step until it is handed off, then what was handed off. */
+  branch: string;
+  /** The user's branch it started from, which its pull request targets and it updates from. */
+  baseRef: string;
+  /** The pages picked for it; none: all of them. */
+  pages?: string[];
 }
 
 /** A held run the designer skipped (#879), as History lists it. */
@@ -511,7 +526,17 @@ async function save(s: Session): Promise<void> {
   } finally {
     if (saving.get(file) === next) saving.delete(file);
   }
+  if (s.design && !s.handoff) {
+    const sha = shaOf(s.checkpoints, s.cur);
+    if (branchAt.get(s) === sha) return;
+    // `git branch -f` refuses (128) a branch that is checked out somewhere, so it never moves under the user's files.
+    await git(s.root, ["branch", "--no-track", "-f", s.design.branch, sha], { ok: [0, 128] });
+    branchAt.set(s, sha);
+  }
 }
+
+/** The step each design's branch was last moved to. */
+const branchAt = new WeakMap<Session, string>();
 
 /**
  * The person a step is credited to (#141): the host's git `user.name` in `root` (repo, then global config), until
@@ -571,7 +596,7 @@ function newId(name: string): string {
 }
 
 /** Start a session in `root`. Checkpoint 0 records the current working tree. */
-export async function createSession(root: string, opts: { name: string }): Promise<Session> {
+export async function createSession(root: string, opts: { name: string; design?: DesignInfo }): Promise<Session> {
   const abs = resolve(root);
   let base: string;
   try {
@@ -593,9 +618,68 @@ export async function createSession(root: string, opts: { name: string }): Promi
     createdAt: new Date().toISOString(),
     cur: 0,
     checkpoints: [{ ...start, sha, at: new Date().toISOString() }],
+    ...(opts.design ? { design: opts.design } : {}),
   };
   await save(s);
   return s;
+}
+
+/**
+ * A copy of a design in `root`, a clean worktree at its base: the same steps up to the current one, and the same files,
+ * edits that are not a step yet included. The source is only read.
+ */
+export async function copyDesign(src: Session, root: string, opts: { name: string; design: DesignInfo }): Promise<Session> {
+  const id = newId(opts.name);
+  const checkpoints = structuredClone(src.checkpoints.slice(0, src.cur + 1));
+  const s: Session = {
+    id,
+    name: opts.name,
+    root: resolve(root),
+    base: src.base,
+    ref: SESSION_REF_PREFIX + id,
+    createdAt: new Date().toISOString(),
+    cur: src.cur,
+    checkpoints,
+    forkedFrom: { id: src.id, step: src.cur },
+    design: opts.design,
+  };
+  const now = shaOf(checkpoints, s.cur);
+  await moveWorktree(s, await repoOf(s.root), s.base, await worktreeTree(src.root, now));
+  await git(s.root, ["update-ref", s.ref, now]);
+  await save(s);
+  return s;
+}
+
+/**
+ * Put a design's steps on `tip`, a newer commit of its base branch: every step is merged with it, and the design's files
+ * and HEAD follow. Returns the files that changed. When a step and the new commits changed the same lines it throws
+ * {@link SessionConflictError} naming the files, and nothing changes.
+ */
+export async function rebaseDesign(s: Session, tip: string): Promise<string[]> {
+  if (isEditRunning(s.root)) throw new SessionBusyError();
+  const { top, prefix } = await repoOf(s.root);
+  const rebuilt: Checkpoint[] = [];
+  for (const [n, c] of s.checkpoints.entries()) {
+    const merged = await threeWay(top, s.base, c.sha, tip);
+    if ("conflict" in merged) {
+      if (n > s.cur) break; // an undone step: it is not in the design, and a new edit would drop it too
+      const files = [...new Set(merged.conflict)].map((p) => (p.startsWith(prefix) ? p.slice(prefix.length) : p)).sort();
+      throw new SessionConflictError(files, `The new commits and this design both changed ${files.join(", ")} in the same place. Nothing was changed.`);
+    }
+    rebuilt.push({ ...c, sha: await commitTree(top, merged.tree, rebuilt[n - 1]?.sha ?? tip, message(n, c)) });
+  }
+  // The whole repository, not only the app's folder: the new commits may change a package next to it.
+  const whole = { top, prefix: "" };
+  const [from, to] = [shaOf(s.checkpoints, s.cur), shaOf(rebuilt, s.cur)];
+  const files = (await changes(whole, from, to)).map((c) => (c.path.startsWith(prefix) ? c.path.slice(prefix.length) : c.path));
+  await moveWorktree(s, whole, from, to);
+  await git(top, ["update-ref", "--no-deref", "HEAD", tip]);
+  await git(top, ["read-tree", tip]); // the worktree's own index
+  await git(top, ["update-ref", s.ref, shaOf(rebuilt, rebuilt.length - 1)]);
+  s.base = tip;
+  s.checkpoints = rebuilt;
+  await save(s);
+  return files.sort();
 }
 
 /** Load a session saved by {@link createSession}. Throws when it's missing or its ref is gone. */
@@ -1270,8 +1354,13 @@ export async function switchSession(from: Session, to: Session): Promise<void> {
   if (resolve(from.root) !== resolve(to.root)) throw new Error("Can't switch between sessions of different projects.");
   const repo = await repoOf(from.root);
   await moveWorktree(from, repo, shaOf(from.checkpoints, from.cur), shaOf(to.checkpoints, to.cur));
-  to.activeAt = new Date().toISOString();
-  await save(to);
+  await touchSession(to);
+}
+
+/** Note that the session is the one in use now. */
+export async function touchSession(s: Session): Promise<void> {
+  s.activeAt = new Date().toISOString();
+  await save(s);
 }
 
 /** What {@link switchSession} from `from` to `to` changes on disk (root-relative): files rewritten, files removed. */

@@ -253,7 +253,7 @@ export class ClaudeAgent implements AgentAdapter {
     // Options run cold in their own worktrees; a Figma MCP server is loaded per run, which a warm process cannot do.
     // A guest's run (#240) runs cold too: its process gets the guest env, which a kept-alive process does not have.
     const warmable = this.warmEnabled && task.variant === undefined && !task.figma?.mcp && task.sandbox === undefined;
-    const session = warmable ? this.pool.take(opts.cwd, this.options.model, this.warmProviderKey) : undefined;
+    const session = warmable ? this.pool.take(opts.cwd, this.options.model, this.warmProviderKey, task.chat) : undefined;
     if (session) {
       try {
         return await session.run(task, attempt, opts, { maxTurns });

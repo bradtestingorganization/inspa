@@ -176,6 +176,8 @@ export interface EditTask {
    * in its conversation, so it leaves `history` out; every other adapter (and a fresh warm session) sends it.
    */
   followsRun?: string;
+  /** The chat this request is in. A kept-alive conversation serves one chat, so another chat's messages never reach it. */
+  chat?: string;
   /**
    * Reference images (#269): screenshots or mocks the designer attached to this prompt,
    * as visual context for this one edit. Never written to the project.
