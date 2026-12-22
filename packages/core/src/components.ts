@@ -433,13 +433,21 @@ export function extractComponents(text: string, file = "Component.tsx", readImpo
   const types = localTypes(sf);
   if (readImport) addImportedAliases(sf, types, readImport);
   const out: ExtractedComponent[] = [];
+  // Exported on a line of their own: `export { Button, buttonVariants }` (how shadcn/ui writes its parts), `export default Button`.
+  const listed = new Set<string>();
   for (const s of sf.statements) {
-    if (!hasModifier(s, ts.SyntaxKind.ExportKeyword)) continue;
+    if (ts.isExportDeclaration(s) && !s.moduleSpecifier && s.exportClause && ts.isNamedExports(s.exportClause)) {
+      for (const e of s.exportClause.elements) if (!e.propertyName) listed.add(e.name.text);
+    } else if (ts.isExportAssignment(s) && ts.isIdentifier(s.expression)) listed.add(s.expression.text);
+  }
+  const exported = (s: ts.Statement, name: string) => hasModifier(s, ts.SyntaxKind.ExportKeyword) || listed.has(name);
+  for (const s of sf.statements) {
+    if (ts.isFunctionDeclaration(s) && s.name && !exported(s, s.name.text)) continue;
     if (ts.isFunctionDeclaration(s) && s.name && PASCAL.test(s.name.text) && s.body && rendersJsx(s.body)) {
       out.push(buildComponent(s.name.text, s, s, undefined, sf, types));
     } else if (ts.isVariableStatement(s)) {
       for (const d of s.declarationList.declarations) {
-        if (!ts.isIdentifier(d.name) || !PASCAL.test(d.name.text) || !d.initializer) continue;
+        if (!ts.isIdentifier(d.name) || !PASCAL.test(d.name.text) || !d.initializer || !exported(s, d.name.text)) continue;
         const u = unwrap(d.initializer, sf);
         if (!u || (!u.wrapped && (!u.fn.body || !rendersJsx(u.fn.body)))) continue;
         // `const X: FC<Props> = …`
