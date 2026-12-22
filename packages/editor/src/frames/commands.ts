@@ -6,8 +6,10 @@
  */
 import type { BlankCommands } from "../drafts/blank.js";
 import type { SketchDraftMark } from "../drafts/sketchDraft.js";
-import type { DataResult } from "./dataGaps.js";
 import type { FrameTheme } from "./facts.js";
+
+/** The result of a data command: what the chip shows when it isn't a plain success. */
+export type DataResult = { ok: true } | { ok: false; reason: "no-agent" | "unavailable" | "error"; message?: string };
 
 /** The tooltip on a frame control whose command the host does not offer yet. */
 /** What Make this ×3 knows of the screens it may be drawn over (#1366): each live frame's page srcs, by frame id. */

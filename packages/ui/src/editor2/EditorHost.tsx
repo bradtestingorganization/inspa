@@ -62,14 +62,13 @@ import { useHostEdits } from "./hostEdits.js";
 import { useHostConnectors } from "./hostConnectors.js";
 import { useHostFrameOps } from "./hostFrameOps.js";
 import { imageNoteCommand, notesCommands, notesOf } from "./hostNotes.js";
-import { useHostDataGaps } from "./hostDataGaps.js";
 import { useHostBuildState, useHostFrameStatus, useHostFrameUpdates } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
 import { draftCommands, useHostDrafts, useMadeRealUndo } from "./hostDrafts.js";
 import { FIRST_DRAFTS_PARAM, firstDraftsPrompt, placeFirstDraft, startFirstDrafts } from "../modes/promptDrafts.js";
 import { useHostViewports } from "./hostViewports.js";
-import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
+import { useHostLocks } from "./hostLocks.js";
 import { type AgentSetup, agentConnected, useHostComposer } from "./hostComposer.js";
 import { useHostFrameFix } from "./hostFrameFix.js";
 import { decisionsCommands } from "./decisionsHost.js";
@@ -590,7 +589,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   );
   useHostFrameStatus(frames.store);
   useHostBuildState(frames.store, store);
-  useHostDataGaps();
   useHostFrameUpdates(frames.store);
   // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
   useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "draft", agentConnected(agentSetup));

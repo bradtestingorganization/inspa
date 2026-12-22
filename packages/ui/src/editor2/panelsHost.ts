@@ -7,7 +7,7 @@ import type { EditorCommands } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
 import { screenSelection } from "./hostComposer.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
-import type { FontCategory } from "../FontLibrary.js";
+import type { FontCategory } from "@inspa/core";
 import { ASSET_TYPES, MAX_ASSET_BYTES, type AssetType } from "../assets.js";
 
 /** The file's bytes as base64 with no prefix. */

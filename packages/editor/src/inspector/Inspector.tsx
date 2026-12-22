@@ -41,11 +41,10 @@ import {
 } from "react";
 import type { Frame } from "../doc.js";
 import { useFrameCommands } from "../frames/facts.js";
-import { checkInChrome, chromeTargets, openFailureText, openInDefaultBrowser, type OpenResult } from "../frames/checkInChrome.js";
 import { OverlayContext, useOverlay, type ElementRef } from "../overlay/selection.js";
 import { usePresence } from "../sheets/Sheet.js";
 import { SegThumb, useSegThumb } from "./segThumb.js";
-import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
+import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { parseSrcLocation, usedOn, type BlastTarget } from "../usedOn.js";
 import { frameOf, inspected, isOpen, multiSummary, multiTitle, sourceLabel, type Inspected } from "./context.js";
 import { AppliesTo } from "./AppliesTo.js";
@@ -823,18 +822,10 @@ function UsedOnThumb({ frame: f, hit, onGo }: { frame: Frame; hit: boolean; onGo
 
 /** IN-15 Frame: its name, route and source; Check in Chrome; Compare with main (not yet). */
 function FrameContext({ frame }: { frame: Frame }) {
-  const appUrl = useSession((s) => s.app.url);
   const simple = useView((s) => s.depth === "draft");
   const shipCode = useView((s) => s.shipCode);
   const frameCommands = useFrameCommands();
   const compare = frame.src ? frameCommands.compareWithMain : undefined;
-  const [failed, setFailed] = useState<OpenResult | null>(null);
-  useEffect(() => setFailed(null), [frame.id]);
-  const targets = chromeTargets([frame], [frame.id], appUrl);
-  // In the click's own task: an await before it loses the gesture and the pop-up blocker stops the window.
-  const check = () => void checkInChrome(targets).then((r) => setFailed(r === "opened" ? null : r));
-  const fallback = () => void openInDefaultBrowser(targets).then((r) => setFailed(r === "opened" ? null : r));
-  const note = failed ? openFailureText(failed) : null;
   return (
     <>
       <div className="v-ih" data-testid="editor-inspector-header">
@@ -855,16 +846,6 @@ function FrameContext({ frame }: { frame: Frame }) {
       <div className="ed-insp-body">
         <FrameRows frame={frame} />
         <div className="v-sec ed-insp-actions">
-          <button
-            type="button"
-            className="ip-kit-btn ip-kit-btn--sm"
-            aria-disabled={targets.length ? undefined : true}
-            title={targets.length ? "Open this screen in Chrome at its size" : "Nothing to open: no app is running for this screen"}
-            data-testid="editor-inspector-chrome"
-            onClick={targets.length ? check : undefined}
-          >
-            Check in Chrome
-          </button>
           {!simple && (
             <button
               type="button"
@@ -876,19 +857,6 @@ function FrameContext({ frame }: { frame: Frame }) {
             >
               {shipCode ? "Compare with main" : "Compare with the original"}
             </button>
-          )}
-          {note && (
-            <p className="ed-insp-note" role="status" data-testid="editor-inspector-chrome-note">
-              {note}
-              {failed === "chrome-failed" && (
-                <>
-                  {" "}
-                  <button type="button" className="ed-insp-link" onClick={fallback}>
-                    Open in default browser
-                  </button>
-                </>
-              )}
-            </p>
           )}
         </div>
       </div>

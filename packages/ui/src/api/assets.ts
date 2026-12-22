@@ -1,5 +1,5 @@
 // Assets folder and the font library (`/api/assets`, `/api/fonts`).
-import type { AddFontRequest, AddFontResult, LibraryFont } from "../FontLibrary.js";
+import type { AddFontRequest, AddFontResult, LibraryFont } from "@inspa/core";
 import { parseAssetsFolder, type AssetsFolderInfo, type AssetUploadRequest } from "../assets.js";
 import { ApiError, type Http } from "./http.js";
 
@@ -50,6 +50,7 @@ export function assetsApi({ call }: Http): AssetsApi {
       return {
         family: typeof body.family === "string" ? body.family : req.family,
         token: body.token,
+        value: typeof body.value === "string" ? body.value : "",
         tokensFile: body.tokensFile,
         files: Array.isArray(body.files) ? body.files.filter((f): f is string => typeof f === "string") : [body.tokensFile],
       };

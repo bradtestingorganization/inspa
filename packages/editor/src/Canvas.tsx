@@ -27,7 +27,6 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { liquid } from "@inspa/kit/motion";
 import { chromeScale, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
-import { ChromeNotice, useCheckInChromeCommand } from "./frames/ChromeNotice.js";
 import { PinDialog, usePinKey } from "./frames/PinDialog.js";
 import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
@@ -263,7 +262,6 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       ),
     [personFit, placeNote, view, docApi, drawVerbs],
   );
-  useCheckInChromeCommand();
   useCanvasInput({ view, root, marquee, frames: framesRef, fit: glideFit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote, docApi, safe });
   useCanvasArrival(root);
 
@@ -306,7 +304,6 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       <FirstEditHint />
       <PagesBar />
       <PinDialog />
-      <ChromeNotice />
       <Navigator onFit={personFit} onInput={personInput} onSettle={settle} canvas={root} />
       <SafeAreaDebug root={root} safe={safe} debug={debugSafe} />
     </div>

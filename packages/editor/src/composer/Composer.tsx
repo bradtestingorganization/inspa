@@ -57,7 +57,6 @@ import { onComposerAttach, onComposerFiles, withAttached } from "./attach.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
 import { AgentMenu, MentionChip, MentionMenu, ModeMenu, PlusMenu, type PlusItem } from "./menus.js";
 import { ComposerTools } from "./tools.js";
-import { useDictation } from "./dictation.js";
 import { can } from "../people/roles.js";
 import { peopleApi } from "../people/api.js";
 import { useThreads } from "../people/threads.js";
@@ -937,15 +936,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const hasText = s.text.trim().length > 0;
   const runsWith = promptAgent(s);
   const agent = runsWith === "claude" && commands.agentName ? commands.agentName : agentName(runsWith);
-  const dictation = useDictation(
-    useCallback(
-      (words: string) => {
-        const t = store.getState().text;
-        store.getState().setText(t && !/\s$/.test(t) ? `${t} ${words}` : t + words);
-      },
-      [store],
-    ),
-  );
   const toggleMenu = (m: "plus" | "agent") => store.getState().setMenu(menu === m ? null : m);
   // No agent connected: the picker lists every agent as not connected; each opens Connections (CM-8, "none").
   const connected = canPrompt ? (commands.connectedAgents ?? null) : [];
@@ -1335,28 +1325,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 >
                   Plan
                 </button>
-                {dictation.supported && (
-                  <button
-                    type="button"
-                    className={`v-cib${dictation.on ? " v-cib--on" : ""}`}
-                    aria-label={dictation.on ? "Stop dictation" : "Dictate"}
-                    aria-pressed={dictation.on}
-                    data-testid="composer-mic"
-                    {...tip(dictation.on ? "Stop dictation" : "Dictate, it never sends")}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={dictation.toggle}
-                  >
-                    <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-                      <rect x="6" y="2" width="4" height="7" rx="2" />
-                      <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2" />
-                    </svg>
-                  </button>
-                )}
-                {dictation.heard && (
-                  <span className="ed-heard" data-testid="composer-heard" aria-live="polite">
-                    {dictation.heard}
-                  </span>
-                )}
                 <span className="v-csp" />
                 {(commands.offline || s.queued.length > 0) && (
                   <span className="v-cnote" data-testid="composer-offline">

@@ -10,8 +10,8 @@
  * Focus calls the canvas's own F flight (#405, Canvas.tsx): it selects the frame and hands the canvas an F, so F is
  * bound in one place only. Every other row calls its `FrameCommands` slot.
  *
- * While the header has no room for the size and theme chips (under 440 px of frame on screen), the menu leads with
- * Size and Theme (#1412): each opens that chip's own menu (SizeRows, ThemeRows) where the frame menu was.
+ * While the header has no room for the size chip (under 440 px of frame on screen), the menu leads with Size (#1412):
+ * it opens the size chip's own menu (SizeRows) where the frame menu was.
  *
  * It joins every header through `registerFrameChip` when this module loads, at order 90 (the last chip).
  */
@@ -23,13 +23,12 @@ import type { Frame } from "../doc.js";
 import { useFrameLock } from "../overlay/frame-lock.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
-import { useFrameSlow } from "./dataWrites.js";
-import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
+import { useFrameSlow } from "./slow.js";
+import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
 import { headerMode, sizeThemeInMenu } from "./header.js";
 import { ChipMenu, SizeRows } from "./SizeChip.js";
-import { hasThemeChip, sizeChipLine, themeLabel } from "./sizes.js";
-import { ThemeRows } from "./ThemeChip.js";
+import { sizeChipLine } from "./sizes.js";
 import { isTextField } from "../keys.js";
 import { tip } from "../surfaces/tips.js";
 import { can } from "../people/roles.js";
@@ -113,8 +112,8 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
   // motion included (M8).
   const { shown: at, closing } = usePresence(open);
   const id = frame.id;
-  // #1412: Size or Theme picked from this menu opens that chip's own menu where this one was.
-  const [sub, setSub] = useState<{ kind: "size" | "theme"; at: { x: number; y: number } } | null>(null);
+  // #1412: Size picked from this menu opens the size chip's own menu where this one was.
+  const [sub, setSub] = useState<{ kind: "size"; at: { x: number; y: number } } | null>(null);
   const simple = useView((s) => s.depth === "draft");
   const width = useFrameFacts(id)?.viewport ?? frame.w;
 
@@ -170,7 +169,7 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
     },
     [close],
   );
-  const openSub = useCallback((kind: "size" | "theme", where: { x: number; y: number }) => {
+  const openSub = useCallback((kind: "size", where: { x: number; y: number }) => {
     setOpen(null);
     setSub({ kind, at: where });
   }, []);
@@ -195,9 +194,9 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
           at={sub.at}
           opener={chip() ?? anchor.current}
           onClose={closeSub}
-          testId={sub.kind === "size" ? "editor-frame-size-menu" : "editor-frame-theme-menu"}
+          testId="editor-frame-size-menu"
         >
-          {sub.kind === "size" ? <SizeRows frame={frame} width={width} simple={simple} close={closeSub} /> : <ThemeRows frame={frame} close={closeSub} />}
+          <SizeRows frame={frame} width={width} simple={simple} close={closeSub} />
         </ChipMenu>
       )}
     </>
@@ -218,8 +217,8 @@ function FrameMenu({
   /** Playing its exit fade: it takes no input and no keys. */
   closing: boolean;
   onClose: (refocus: boolean) => void;
-  /** Size or Theme was picked: open that chip's menu at `where` (this menu's place) in place of this one. */
-  onSub: (kind: "size" | "theme", where: { x: number; y: number }) => void;
+  /** Size was picked: open the size chip's menu at `where` (this menu's place) in place of this one. */
+  onSub: (kind: "size", where: { x: number; y: number }) => void;
   /** The chip that opened it: a press on it toggles the menu itself. Any other press, another frame's chip too, closes it. */
   opener: HTMLElement | null;
   host: HTMLElement;
@@ -239,7 +238,6 @@ function FrameMenu({
   const overlay = useContext(OverlayContext);
   // #1412: the header's own rule says whether its size and theme chips are showing; when not, the menu carries them.
   const inMenu = useView((s) => sizeThemeInMenu(headerMode(frame.w * s.camera.zoom, s.camera.zoom, s.depth === "draft").chips));
-  const viewports = useAppViewports();
   const items = frameMenuItems(commands, {
     simple,
     ship: shipCode,
@@ -253,9 +251,8 @@ function FrameMenu({
     interact: !!overlay,
     ...(facts?.exploreSet ? { exploreSet: facts.exploreSet } : {}),
     ...(facts?.origin ? { origin: facts.origin } : {}),
-    // The chips' own words; Theme only where the theme chip would show (a dark mode, not a draft: ThemeChip.tsx).
+    // The chips' own words; Theme only where the theme chip would show (a dark mode, not a draft).
     ...(inMenu ? { size: sizeChipLine(facts?.viewport ?? frame.w, simple) } : {}),
-    ...(inMenu && hasThemeChip(viewports) && !frame.draft ? { theme: themeLabel(facts?.theme ?? "system") } : {}),
   });
 
   // Keep the menu on screen: flip it left or up when it would run off the window.
@@ -302,7 +299,7 @@ function FrameMenu({
   const run = (item: FrameMenuItem) => {
     if (item.disabled) return;
     const id = frame.id;
-    if (item.id === "size" || item.id === "theme") return onSub(item.id, pos);
+    if (item.id === "size") return onSub(item.id, pos);
     const act: Partial<Record<FrameMenuItemId, () => void>> = {
       focus: () => {
         view.getState().select(id);

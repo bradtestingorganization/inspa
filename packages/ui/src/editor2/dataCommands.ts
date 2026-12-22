@@ -1,33 +1,22 @@
 /**
- * The Missing data chip's host half (DA-6; master doc › Architecture 3 · Data without a backend): what the overlay
- * says about calls no fixture answers goes into the editor's per-frame list, and the chip's two actions call the daemon.
- *
- * - `inspa:data-gaps` (the page's whole list) -> `setFrameGaps`; `inspa:ready` (a page load) -> `clearFrameGaps`.
- * - `generateData`: `POST /api/data/generate { endpoints: keys }` (DA-4). `{ error: "no-agent" }` is the chip's
- *   "Connect an agent in Settings"; a 404 (a daemon without the route) is "not available", never a crash.
- * - DA-7: `inspa:data-dirty` (the page's edits, in memory) -> `setFrameDirty`. `resetData` tells the overlay (`inspa:data-reset`)
- *   and loads the frame again; `saveDataState` is `POST /api/data/save-state` (then the state list is read again, `STATES_CHANGED`);
- *   `setDataSlow` is `inspa:data-slow` to the frame and the chip's flag.
- * - `saveFixture`: `POST /api/data/fixture { key, body, status? }` (writes `data/<key>.json` by hand). Both then load
- *   the frame again, so it asks for its data on the new fixtures (the worker re-reads them within a second).
+ * The data commands the frame menu offers (DA-4, DA-7): the designer's agent makes fixtures for the frame's calls as a
+ * normal run (the runs tray follows it), a body is written as one fixture by hand, Reset drops the frame's in-memory
+ * edits and loads it again, "Save as state" writes the edited collections into a new state folder, and Slow adds
+ * 1.5 s to every request the frame makes (`inspa:data-slow`, per frame, for this editor session only).
  */
-import { clearFrameDirty, clearFrameGaps, setFrameDirty, setFrameGaps, setFrameSlow, type DataGap, type DataResult, type FrameCommands } from "@inspa/editor";
-import { DataDirtyMessageSchema, DataGapsMessageSchema } from "@inspa/protocol";
-import { useEffect } from "react";
-import { PROTOCOL_VERSION } from "../protocol.js";
-import { frameIdOfWindow } from "./hostFrameStatus.js";
+import { setFrameSlow, type DataResult, type FrameCommands } from "@inspa/editor";
+import { PROTOCOL_VERSION } from "@inspa/protocol";
+import { createHttp } from "../api/http.js";
 
-type Post = (path: string, body: unknown) => Promise<{ status: number; ok: boolean; json: unknown }>;
-
-const post: Post = async (path, body) => {
-  const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  return { status: r.status, ok: r.ok, json: await r.json().catch(() => ({})) };
-};
+/** Fired on `window` when a state was saved: the state list (hostStates.ts) reads the daemon's again. */
+export const STATES_CHANGED = "inspa:data-states-changed";
 
 const field = (v: unknown, k: string): unknown => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined);
 
-/** One daemon answer as the chip's result. */
-export function dataResult(r: { status: number; ok: boolean; json: unknown }): DataResult {
+type Post = (path: string, body: unknown) => Promise<{ status: number; ok: boolean; json: unknown }>;
+
+/** One daemon answer as a data command's result. */
+function dataResult(r: { status: number; ok: boolean; json: unknown }): DataResult {
   if (r.ok && field(r.json, "error") === undefined) return { ok: true };
   const error = field(r.json, "error");
   if (error === "no-agent") return { ok: false, reason: "no-agent" };
@@ -77,8 +66,15 @@ export function dataRunDetail(run: unknown): DataRunDetail | null {
   };
 }
 
-type Get = (path: string) => Promise<unknown>;
-const get: Get = async (path) => (await fetch(path)).json().catch(() => ({}));
+type Get = (path: string) => Promise<{ status: number; ok: boolean; json: unknown }>;
+const post: Post = async (path, body) => {
+  const http = createHttp("", (...a) => fetch(...a));
+  return http.postJson(path, body);
+};
+const get: Get = async (path) => {
+  const res = await fetch(path);
+  return { status: res.status, ok: res.ok, json: await res.json().catch(() => ({})) };
+};
 const emitRun = (d: DataRunDetail) => {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(DATA_RUN_EVENT, { detail: d }));
 };
@@ -110,9 +106,6 @@ export async function generateAsRun(
   return { ok: false, reason: "error", message: "Generating is taking too long." };
 }
 
-/** Fired on `window` when a state was saved: the state list (hostStates.ts) reads the daemon's again. */
-export const STATES_CHANGED = "inspa:data-states-changed";
-
 export function dataCommands(
   reload: (id: string) => unknown,
   send: Post = post,
@@ -143,7 +136,6 @@ export function dataCommands(
     saveFixture: (id, key, body, status) => run("/api/data/fixture", { key, body, ...(status ? { status } : {}) }, id),
     resetData: (id) => {
       frameWindow(id)?.postMessage({ type: "inspa:data-reset", version: PROTOCOL_VERSION }, "*");
-      clearFrameDirty(id);
       reload(id);
     },
     // No reload: the frame already shows the edits, and the new state is only a name in the list.
@@ -161,34 +153,4 @@ export function dataCommands(
       frameWindow(id)?.postMessage({ type: "inspa:data-slow", version: PROTOCOL_VERSION, on }, "*");
     },
   };
-}
-
-/** The gaps and page loads the overlays report, per frame. */
-export function useHostDataGaps(): void {
-  useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      const type = field(e.data, "type");
-      if (type !== "inspa:data-gaps" && type !== "inspa:data-dirty" && type !== "inspa:ready") return;
-      const id = e.source ? frameIdOfWindow(document, e.source) : null;
-      if (!id) return;
-      if (type === "inspa:ready") {
-        clearFrameDirty(id);
-        return clearFrameGaps(id);
-      }
-      if (type === "inspa:data-dirty") {
-        const d = DataDirtyMessageSchema.safeParse(e.data);
-        if (d.success)
-          setFrameDirty(
-            id,
-            d.data.count,
-            d.data.files.map((f) => ({ key: f.key, body: f.body })),
-          );
-        return;
-      }
-      const m = DataGapsMessageSchema.safeParse(e.data);
-      if (m.success) setFrameGaps(id, m.data.gaps as DataGap[]);
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, []);
 }

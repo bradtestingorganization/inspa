@@ -25,7 +25,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
 import { isPinId, screenRoute, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { type DataStates, parseDataStates } from "../protocol.js";
-import { STATES_CHANGED } from "./hostDataGaps.js";
+import { STATES_CHANGED } from "./dataCommands.js";
 import { reloadFrame } from "./hostFrameMenu.js";
 
 /** The layout with screen `id` in data state `state` ("" for the live data). Null when there is no such screen. */

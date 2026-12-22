@@ -131,7 +131,6 @@ export {
   type RouteRef,
 } from "./flow/routes.js";
 export { PagesBar } from "./flow/PagesBar.js";
-export { chromeCheckFor } from "./frames/chromeCheck.js";
 export { canvasFreeArea } from "./canvasCamera.js";
 export { createDetailStore, type DetailClock, type DetailStore } from "./detail.js";
 export {
@@ -152,22 +151,7 @@ export { createFakeSnapshotSource, fakeTile, NO_SNAPSHOTS, type FakeSnapshotSour
 export { createViewStore, type Popover, type ViewData, type ViewState, type ViewStore } from "./view.js";
 export { affectedScreens, parseSrcLocation, planTargets, rendersTarget, usedOn, type BlastTarget, type UsedOn } from "./usedOn.js";
 export {
-  CHROME_FAILED,
-  checkInChrome,
-  chromeTarget,
-  chromeTargets,
-  DEFAULT_FAILED,
-  openExternal,
-  openFailureText,
-  openInDefaultBrowser,
-  POPUP_BLOCKED,
-  THEME_QUERY,
-  type ChromeFrame,
-  type ChromeTarget,
-  type OpenExternalOptions,
-  type OpenResult,
-} from "./frames/checkInChrome.js";
-export {
+
   createFramesStore,
   DEFAULT_VIEWPORTS,
   FRAMES_EMPTY,
@@ -181,18 +165,16 @@ export {
   type FramesStore,
 } from "./frames/facts.js";
 export type { SketchPage } from "./frames/commands.js";
+export type { DataResult } from "./frames/commands.js";
 export { TakeChip } from "./drafts/TakeChip.js";
 export { ProposalChip } from "./drafts/ProposalChip.js";
 export { drawnOver, hasBox, sketchDraftName, toSketchDraftMarks, type SketchDraftMark } from "./drafts/sketchDraft.js";
 export { type BlankCommands } from "./drafts/blank.js";
 export { COMPONENT_DRAG_TYPE } from "./scene/draw.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
-export { SizeChip, ThemeChip } from "./frames/ThemeChip.js";
+export { SizeChip } from "./frames/SizeChip.js";
 export { setSampleData, SampleChip } from "./frames/SampleChip.js";
-export { DataGapChip } from "./frames/DataGapChip.js";
-export { DataEditChip } from "./frames/DataEditChip.js";
-export { clearFrameDirty, setFrameDirty, setFrameSlow, type DirtyFile } from "./frames/dataWrites.js";
-export { clearFrameGaps, setFrameGaps, type DataGap, type DataResult } from "./frames/dataGaps.js";
+export { setFrameSlow, useFrameSlow } from "./frames/slow.js";
 export { StateChip, fixtureStates } from "./frames/StateChip.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export {

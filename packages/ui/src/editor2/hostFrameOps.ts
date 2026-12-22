@@ -8,7 +8,6 @@
  * or the removed frame shows as the file says it. A failed read or save leaves everything as it was.
  */
 import {
-  chromeCheckFor,
   gridStates,
   openCompare,
   toast,
@@ -148,11 +147,17 @@ export function useHostFrameOps(
           return { ...ws, scratch: items.map((d) => (d === added ? { ...d, w: f.w, h: f.h } : d)) };
         }),
       openInChrome: (ids) => {
-        const chrome = chromeCheckFor(window);
+        // The frame menu's "Open in Chrome": the browser's own window at the frame's size.
         const facts = store.getState().frames;
-        const list = doc.getState().frames.map((f) => ({ ...f, theme: facts[f.id]?.theme === "system" ? null : (facts[f.id]?.theme ?? null) }));
-        // No await before this call: Check in Chrome needs the click's own task.
-        void chrome.getState().run(list, ids, session.getState().app.url);
+        const url = session.getState().app.url;
+        for (const id of ids) {
+          const f = doc.getState().frames.find((x) => x.id === id);
+          const src = f && url ? new URL(frameSrc(url, f.route) ?? url) : null;
+          if (!f || !src) continue;
+          const theme = facts[f.id]?.theme === "system" ? null : (facts[f.id]?.theme ?? null);
+          if (theme) src.searchParams.set("theme", theme);
+          void window.open(src.toString(), "_blank", `popup,width=${f.w ?? 1280},height=${f.h ?? 800}`);
+        }
       },
       // FR-11: a before and after slider inside the frame; main's copy of the page is the "before" side.
       compareWithMain: (id) => {

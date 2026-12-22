@@ -41,7 +41,6 @@ import {
   type ElementRef,
   type OverlayStore,
 } from "./selection.js";
-import { HoverLockChip, LockGlyph } from "./LockMark.js";
 import { LikeRings, type MarqueePreview } from "./LikeRings.js";
 import { Measure } from "./Measure.js";
 import { ElementMarquee } from "./ElementMarquee.js";
@@ -1157,7 +1156,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             <div key={elementKey(e)} className="k-sel k-sel--multi ed-ov-at ed-sel-member" data-testid="editor-sel-bounds" data-member={i} />
           ))}
         <BoundaryMark inside={simple ? null : inside} />
-        <HoverLockChip />
         <Measure treeOf={treeOf} />
         <LikeRings treeOf={treeOf} marquee={marqueePreview} />
         {!typing && (
@@ -1214,8 +1212,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             data-locked=""
             data-state={ringState === "closing" ? "closing" : undefined}
           >
-            <LockGlyph />
-            <span className="k-label">{lockChip()}</span>
+            {lockChip()}
           </span>
         )}
       </div>
