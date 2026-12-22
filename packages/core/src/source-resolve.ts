@@ -445,7 +445,7 @@ export function commitSource(at: ResolvedSource, data: string, elementsKept = fa
     writeFileSync(tmp, data, "utf8");
     if (mode !== undefined) chmodSync(tmp, mode);
     markInspaWrite(at.abs);
-    renameSync(tmp, at.abs);
+    replaceFile(tmp, at.abs);
   } catch (error) {
     rmSync(tmp, { force: true });
     throw error;
@@ -457,6 +457,18 @@ export function commitSource(at: ResolvedSource, data: string, elementsKept = fa
       listener(commit);
     } catch {
       // a listener's failure is not the edit's
+    }
+  }
+}
+
+/** `rename` over a file: Windows refuses it while another program (the dev server, a virus scan) is reading that file, so it is tried again for up to half a second. */
+function replaceFile(from: string, to: string): void {
+  for (let left = 25; ; left--) {
+    try {
+      return renameSync(from, to);
+    } catch (error) {
+      if (!left || process.platform !== "win32" || !/^(EPERM|EACCES|EBUSY)$/.test((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
 }
