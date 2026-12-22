@@ -114,21 +114,18 @@ describe("selection chip (OV-3)", () => {
     expect(labels()).toEqual([["k-label", "◇ InvoiceTable"]]);
   });
 
-  it("a click on the chip opens Layers", async () => {
+  it("a click on the chip opens nothing (the Layers panel is gone; the chip is a plain label)", async () => {
     const { win } = mount(true);
     await answerBoxes(win);
     press(310, 48);
     await nextFrame();
-    expect(chip().tagName).toBe("BUTTON");
-    expect(chip().getAttribute("title")).toBe("Show in Layers");
+    expect(chip().tagName).toBe("DIV");
     expect(screen.queryByTestId("editor-panel")).toBeNull();
-    act(() => void fireEvent.click(chip()));
-    expect(screen.getByTestId("editor-panel").dataset.panel).toBe("layers");
     // The element stays selected.
     expect(labels()).toEqual([["k-label", "◇ StatusPill"]]);
   });
 
-  it("in Simple the chip is a plain label (Simple has no Layers)", async () => {
+  it("in Simple the chip is a plain label", async () => {
     const { win, view } = mount(true);
     act(() => view.getState().setDepth("draft"));
     await answerBoxes(win);

@@ -38,7 +38,6 @@ import { createBranchApi } from "./branch-api.js";
 import { createDataApi } from "./data-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
 import { handleHomeApi } from "./home-api.js";
-import { createImportProjectApi } from "./import-project-api.js";
 import { createDataFixtureApi } from "./data-fixture-api.js";
 import { createDataStateApi } from "./data-state-api.js";
 import { createSampleDataApi } from "./sample-data-api.js";
@@ -608,7 +607,6 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     root: opts.cwd,
     control: () => app.fixtures,
   });
-  const importProjectApi = createImportProjectApi();
   const dataFixtureApi = createDataFixtureApi({ root: opts.cwd });
   const dataStateApi = createDataStateApi({ root: opts.cwd });
   const sampleDataApi = createSampleDataApi({
@@ -682,7 +680,6 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         (await sampleDataApi(req, res)) ||
         (await fixturesApi(req, res)) ||
         (await handleHomeApi(req, res, { root: opts.cwd })) ||
-        (await importProjectApi(req, res)) ||
         (await localFrame.handle(req, res)) ||
         (await setup.handle(req, res)) ||
         variantsApi.handle(req, res),

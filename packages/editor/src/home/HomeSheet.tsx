@@ -69,11 +69,6 @@ const START: Array<{ kind: StartCard; title: string; detail: string }> = [
     detail: "Your agent writes the first screens as drafts, not routes",
   },
   {
-    kind: "import",
-    title: "Import an AI-built app",
-    detail: "v0, Lovable, Bolt, Replit or Figma Make, into a real project",
-  },
-  {
     kind: "open",
     title: "Open your app",
     detail: "Running on localhost, a folder, or a preview URL",
@@ -269,7 +264,6 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     });
   };
   const begin = (kind: StartCard) => {
-    if (kind === "import") return view.getState().openSheet("import");
     // A blank draft in an open project lands on this canvas, beside the screens, on the project's own components and
     // tokens (#1932, PF-Explore › P0-7); no new project, no second server.
     if (kind === "blank" && openProject && canAddDraft()) {

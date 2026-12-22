@@ -33,11 +33,8 @@ export function RouteSheet({ onClose, closing }: { onClose: () => void; closing:
 }
 
 export function PreviewUrlSheet({ onClose, closing }: { onClose: () => void; closing: boolean }) {
-  const { addPreviewUrlTo } = useCommands();
   const [url, setUrl] = useState("");
   const [repo, setRepo] = useState("");
-  const [note, setNote] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const ok = /^https?:\/\/[^\s/]+/i.test(url.trim()) && repo.trim() !== "";
   const command = ok ? `npx inspa --url ${url.trim()}` : "npx inspa --url <preview url>";
   return (
@@ -53,10 +50,6 @@ export function PreviewUrlSheet({ onClose, closing }: { onClose: () => void; clo
         className="ed-home-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!ok) return;
-          setError(null);
-          if (!addPreviewUrlTo) return setNote(`Open it from a terminal in this repo: ${command}`);
-          addPreviewUrlTo(url.trim(), repo.trim()).then(setNote, (err) => setError(err instanceof Error ? err.message : "That URL couldn't be added"));
         }}
       >
         <input
@@ -78,21 +71,13 @@ export function PreviewUrlSheet({ onClose, closing }: { onClose: () => void; clo
           Add
         </button>
       </form>
-      {note ? (
-        <p className="v-imp-never" data-testid="preview-note">
-          {note}
-        </p>
-      ) : (
-        <p className="v-imp-never">
-          inspa fronts the URL, puts the overlay on it and maps what it shows to the sources in the repo clone. Edits go to the clone; the page shows them once
-          the preview is redeployed.
-        </p>
-      )}
-      {error ? (
-        <p className="ed-home-err" role="alert">
-          {error}
-        </p>
-      ) : null}
+      <p className="v-imp-never" data-testid="preview-note">
+        {`Open it from a terminal in this repo: ${command}`}
+      </p>
+      <p className="v-imp-never">
+        inspa fronts the URL, puts the overlay on it and maps what it shows to the sources in the repo clone. Edits go to the clone; the page shows them once
+        the preview is redeployed.
+      </p>
     </Sheet>
   );
 }

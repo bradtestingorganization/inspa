@@ -578,7 +578,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     }
     void startFirstDrafts(api, runs.store, text, { refresh: refreshDrafts, place: (made) => placeFirstDraft(api, doc, base.store, appUrl, made) });
   }, [query]);
-  const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
+  const imports = useMemo(() => importCommands(refreshDrafts), [refreshDrafts]);
   const editorCommands = useMemo(
     () => ({
       ...commands,
