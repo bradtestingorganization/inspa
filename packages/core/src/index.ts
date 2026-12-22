@@ -116,6 +116,7 @@ export * from "./plan.js";
 export * from "./pr-body.js";
 export * from "./proposals.js";
 export * from "./prototypes.js";
+export * from "./draft-prototype.js";
 export * from "./recipes.js";
 export * from "./route-wire.js";
 export * from "./routes.js";

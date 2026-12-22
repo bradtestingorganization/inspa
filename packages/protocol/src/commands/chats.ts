@@ -57,6 +57,8 @@ export const ChatMessageSchema = SessionThreadEntrySchema.extend({
   kept: z.string().optional(),
   /** The pages it changed. */
   pages: z.array(ChatPageSchema).optional(),
+  /** It added a prototype to the app: which one, its files, and what is left for a developer. */
+  added: z.object({ name: z.string(), files: z.array(z.object({ file: z.string(), isNew: z.boolean() })), developer: z.array(z.string()) }).optional(),
 });
 
 /** A chat as the list shows it, newest first. */

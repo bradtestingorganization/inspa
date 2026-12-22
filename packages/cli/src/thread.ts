@@ -82,6 +82,7 @@ export interface ThreadEntry {
   reason?: string;
   files: string[];
   pages?: ChatPage[];
+  added?: ChatMessage["added"];
   findings?: Finding[];
   durationMs?: number;
   /** Checkpoint time of the step this edit made, used to find it again after drops. */
@@ -475,6 +476,13 @@ export class Thread {
         e.files = end.files ?? [];
       }
     });
+  }
+
+  /** The message that added a prototype to the app, already done: nobody ran for it. */
+  added(input: { prompt: string; session?: string; chat?: string; summary: string; pages: ChatPage[]; added: NonNullable<ChatMessage["added"]>; stepAt?: string }): void {
+    const { id } = this.start({ prompt: input.prompt, selection: { src: input.added.files[0]?.file ?? "" }, ...(input.session ? { session: input.session } : {}), ...(input.chat ? { chat: input.chat } : {}) });
+    this.finish(id, { type: "done", summary: input.summary, files: input.added.files.map((f) => f.file) }, input.pages);
+    this.update(this.get(id), (e) => Object.assign(e, { added: input.added, ...(input.stepAt ? { stepAt: input.stepAt } : {}) }));
   }
 
   setStep(id: string, at: string): void {
