@@ -76,6 +76,7 @@ import { RUN_REF_PREFIX } from "../edit/held-runs.js";
 import { ensureScratchDir, SCRATCH_DIR } from "../scratch.js";
 import { recordCheckpoint, SessionMovedError, type CheckpointInput, type Session } from "../session/session.js";
 import { ACTIVE_RUN_STATES, type RunState } from "@inspa/agents";
+import { removeWorktree } from "../worktree.js";
 import { mergeSnippets, whose, type RunMerge } from "./merge-card.js";
 import type { AgentUsage, DrawnMark, MentionRefs } from "@inspa/agents";
 
@@ -1248,7 +1249,7 @@ export class RunScheduler {
  *   keep two runs off the same file, so a tree-level merge is enough for runs; a file both sides changed differently
  *   (a hand edit under a run's lease) is a conflict there, where merge-tree would try a content merge.
  */
-async function threeWay(top: string, base: string, ours: string, theirs: string): Promise<{ tree: string } | { conflict: string[] }> {
+export async function threeWay(top: string, base: string, ours: string, theirs: string): Promise<{ tree: string } | { conflict: string[] }> {
   const ancestor = await git(top, ["merge-base", "--is-ancestor", base, ours], { ok: [0, 1] });
   if (ancestor.code === 0) {
     const r = await git(top, ["merge-tree", "--write-tree", "--name-only", "--no-messages", ours, theirs], { ok: [0, 1, 129] });
@@ -1278,11 +1279,7 @@ async function threeWay(top: string, base: string, ours: string, theirs: string)
 /** Remove a lane's worktree (and its mark). Its commits stay on its ref. */
 async function removeLane(root: string, dir: string): Promise<void> {
   const { top } = await repoPaths(root);
-  const removed = existsSync(dir) && (await git(top, ["worktree", "remove", "--force", dir], { ok: [0, 128] })).code === 0;
-  if (!removed) {
-    await rm(dir, { recursive: true, force: true });
-    await git(top, ["worktree", "prune"], { ok: [0, 128] });
-  }
+  await removeWorktree(top, dir);
   await rm(dir + LANE_MARK, { force: true });
 }
 

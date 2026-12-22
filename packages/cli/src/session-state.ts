@@ -139,7 +139,7 @@ export interface SessionStateOptions {
 }
 
 /** The History actions that leave the files at another step, or in another session (#12, `step.moved`). */
-const MOVES = new Set(["undo", "redo", "goto", "drop", "fork", "switch", "new", "discard"]);
+const MOVES = new Set(["undo", "redo", "goto", "drop", "fork", "switch", "new", "discard", "update"]);
 /** `step.moved.files` is at most this long; a client that needs more reads `GET /api/session`. */
 const MAX_EVENT_FILES = 1000;
 
@@ -486,10 +486,13 @@ async function resumable(root: string): Promise<Session | undefined> {
   const list = await core.listSessions(root).catch(() => [] as Session[]);
   // The session the canvas was last switched to (#493), else the newest.
   const when = (x: Session) => (x.activeAt && x.activeAt > x.createdAt ? x.activeAt : x.createdAt);
-  return list
-    .filter((x) => x.base === head)
-    .sort((a, b) => when(a).localeCompare(when(b)))
-    .pop();
+  return (
+    list
+      // A design's folder is its own: nothing else moves its HEAD.
+      .filter((x) => x.design || x.base === head)
+      .sort((a, b) => when(a).localeCompare(when(b)))
+      .pop()
+  );
 }
 
 export function createSessionState(root: string, nameOrOpts: string | SessionStateOptions = {}): SessionState {
@@ -881,6 +884,18 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
       };
     }
     if (action === "revert") return revert(s, body);
+    // Only for the designs API: SESSION_ACTIONS leaves it out, so no session route reaches it.
+    if (action === "update") {
+      try {
+        const files = await core.updateDesign(s);
+        await syncHistory(s);
+        return { status: 200, body: { ok: true, files, session: await publicSessionWithFiles(s) } };
+      } catch (e) {
+        if (e instanceof core.SessionConflictError) throw new ActionError(409, "conflict", e.message, e.files);
+        if (e instanceof core.DesignError) throw new ActionError(409, e.reason, e.message);
+        throw e;
+      }
+    }
     throw new ActionError(404, "invalid-request", `Unknown history action: ${action}`);
   }
 

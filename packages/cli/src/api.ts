@@ -84,7 +84,7 @@
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, realpath, rm } from "node:fs/promises";
+import { mkdir, readFile, realpath } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, relative, sep } from "node:path";
 import * as core from "@inspa/core";
@@ -355,15 +355,10 @@ export function worktreePreview(start: DevServerStarter = frameworkDevServer()):
     const dir = join(root, ".inspa", "worktrees", `session-base-${commit.slice(0, 10)}-${process.pid}`);
     await core.ensureScratchDir(root);
     await mkdir(join(root, ".inspa", "worktrees"), { recursive: true });
-    if (existsSync(dir)) await gitOut(root, ["worktree", "remove", "--force", dir]);
+    if (existsSync(dir)) await core.removeWorktree(root, dir);
     const add = await gitOut(root, ["worktree", "add", "--detach", dir, commit]);
     if (add.code !== 0) throw new Error(`git worktree add failed for ${commit}`);
-    const remove = async () => {
-      // A successful remove unregisters the worktree itself; prune only after a failed one (#657).
-      if ((await gitOut(root, ["worktree", "remove", "--force", dir])).code === 0) return;
-      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-      await gitOut(root, ["worktree", "prune"]);
-    };
+    const remove = () => core.removeWorktree(root, dir).catch(() => undefined);
     try {
       const server = await start({ cwd: prefix ? join(dir, prefix) : dir, port: await core.getFreePort() });
       return {

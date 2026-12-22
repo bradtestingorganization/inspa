@@ -15,7 +15,7 @@ import { NOT_YET_DESCRIBED } from "./not-yet-described.js";
  * command-routes.ts, #12) name their command: `commandRoute(putRulesCommand, …)`, `commandRead(getRulesCommand, …)`,
  * so a call to one of those with a command of this package as its first argument serves that command's path.
  */
-const SERVES_COMMAND = new Set(["commandRoute", "commandRead", "commandReadReply", "otherMethods"]);
+const SERVES_COMMAND = new Set(["commandRoute", "commandRead", "commandReadReply", "designRoute", "otherMethods"]);
 const commandNamed = (name: string): Command | undefined => {
   const c = (protocol as Record<string, unknown>)[name];
   return COMMANDS.includes(c as Command) ? (c as Command) : undefined;

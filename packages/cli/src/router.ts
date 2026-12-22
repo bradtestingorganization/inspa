@@ -29,6 +29,8 @@ export interface DaemonRouterOptions {
   port: () => number;
   /** The existing routes, in today's order: the registries, the API fallback and the built UI's files. */
   handle: NodeHandler;
+  /** Answers a request ahead of every route here (true), when it is an open design's (designs-api.ts). */
+  take?: (req: IncomingMessage, res: ServerResponse) => boolean;
   /**
    * The commands the router serves itself, as Hono handlers given the request body (command-routes.ts, #12). Each
    * answers its command's path and methods ahead of `handle`; everything else still falls through to `handle`.
@@ -59,6 +61,7 @@ export function createDaemonRouter(opts: DaemonRouterOptions): Hono<NodeEnv> {
     return c.body(JSON.stringify(body), status as ContentfulStatusCode, JSON_HEADERS);
   };
   app.all("*", (c) => {
+    if (opts.take?.(c.env.incoming, c.env.outgoing)) return RESPONSE_ALREADY_SENT;
     const route = commands.length ? commandFor(commands, c.req.method, c.req.path) : undefined;
     if (route) return serve(route, c);
     opts.handle(c.env.incoming, c.env.outgoing);

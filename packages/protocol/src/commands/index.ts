@@ -44,6 +44,7 @@ import { fixturesCommands } from "./fixtures.js";
 import { dataCommands } from "./data.js";
 import { homeCommands } from "./home.js";
 import { connectorsCommands } from "./connectors.js";
+import { designsCommands } from "./designs.js";
 import { designSystemCommands } from "./design-system.js";
 import { blankDraftsCommands } from "./blank-drafts.js";
 import { exploreDraftsCommands } from "./explore-drafts.js";
@@ -94,6 +95,7 @@ export * from "./explore-drafts.js";
 export * from "./draft-scene.js";
 export * from "./decisions.js";
 export * from "./connectors.js";
+export * from "./designs.js";
 export * from "./design-system.js";
 export * from "./fixtures.js";
 
@@ -112,6 +114,7 @@ export const COMMANDS: readonly Command[] = [
   ...projectCommands,
   ...clientWorkspacesCommands,
   ...compareMainCommands,
+  ...designsCommands,
   ...ticketsCommands,
   ...systemCommands,
   ...agentEditCommands,
