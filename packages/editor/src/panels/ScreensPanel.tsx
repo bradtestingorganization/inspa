@@ -15,7 +15,6 @@
  * with Add a preview URL when there are none, and a line saying so when the filter or search keeps none.
  */
 import { FilterThumb, GlideHover } from "../surfaces/GlideHover.js";
-import { useChangedIds } from "../present/changed.js";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Frame } from "../doc.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
@@ -101,7 +100,6 @@ export function ScreensPanel({
   const uid = useId();
 
   const facts = useFramesStore();
-  const changedIds = useChangedIds();
   const [factsAt, setFactsAt] = useState(0);
   useEffect(() => facts.subscribe((s, p) => s.frames !== p.frames && setFactsAt((n) => n + 1)), [facts]);
   // Each frame's state count and whether it is an explore draft come from the host's frame facts. Flow order (PN-3):
@@ -110,9 +108,9 @@ export function ScreensPanel({
     () =>
       screenRows(frames, [...flowLinks(flows), ...arrows], simple, (id) => {
         const f = facts.getState().frames[id];
-        return f ? { states: f.states.length, explore: f.kind === "explore", changed: changedIds.has(id) } : null;
+        return f ? { states: f.states.length, explore: f.kind === "explore", changed: false } : null;
       }),
-    [frames, flows, arrows, simple, facts, factsAt, changedIds],
+    [frames, flows, arrows, simple, facts, factsAt],
   );
   const counts = useMemo(() => filterCounts(rows), [rows]);
   // A picked flow (FR-14) narrows the list to its steps, in step order, each with its number.

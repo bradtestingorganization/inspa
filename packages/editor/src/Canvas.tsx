@@ -24,7 +24,6 @@
  *
  * The camera is this person's, saved per project in this browser (canvasCamera.ts), never in the canvas document.
  */
-import { targetsNow } from "./present/targets.js";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { liquid } from "@inspa/kit/motion";
 import { chromeScale, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
@@ -260,7 +259,6 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         emptyCanvasItems({
           ...drawVerbs,
           addNote: placeNote,
-          critDeck: () => view.getState().openTool({ kind: "crit", ids: targetsNow(view, docApi) }),
           showConnectors: () => view.getState().toggleConnectors(),
           showHidden: () => view.getState().showHiddenConnectors(),
           fitAll: personFit,

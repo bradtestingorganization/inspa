@@ -8,7 +8,6 @@ import { useStore } from "zustand";
 import type { Decision } from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
-import type { ToolsHost } from "./present/host.js";
 import { fileDepth, type FileDepth, type SessionData, type SessionReader, type SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
 import type { SkippedRun, StepShotsView } from "./history/turns.js";
@@ -222,7 +221,7 @@ export interface EditorCommands {
   /** Takes one screen out of a flow (the flow and the screen stay). Saving the whole flow again with `newFlow` puts the step back at its place. */
   removeFlowStep?: (flowId: string, frameId: string) => void;
   /** Export as PNG, and the session's before shots (Changed, hold \): see present/host.ts. */
-  tools?: ToolsHost;
+    /** The host's tools (removed with Area 3). */
 }
 
 /** Send to dev: one change with the files it touched. */

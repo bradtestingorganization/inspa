@@ -3,7 +3,6 @@
  * host mounts `<Editor session={store} commands={...} />` and feeds `store` from the daemon.
  */
 export { Editor, type EditorProps } from "./Editor.js";
-export type { BeforeShot, ExportImageRequest, ToolsHost } from "./present/host.js";
 export type {
   AgentConnection,
   ClientChoice,

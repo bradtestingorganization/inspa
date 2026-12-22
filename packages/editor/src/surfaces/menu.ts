@@ -72,8 +72,6 @@ export function emptyCanvasItems(h: {
   paste?: () => void;
   addDraft?: () => void;
   addNote?: () => void;
-  /** Crit deck… (P1-6): a review page of the selected screens, the picked flow's, or all. */
-  critDeck?: () => void;
   showConnectors?: () => void;
   showHidden?: () => void;
   fitAll?: () => void;
@@ -82,7 +80,6 @@ export function emptyCanvasItems(h: {
     { id: "paste", label: "Paste", keys: "⌘V", run: h.paste },
     { id: "draft", label: "Add a draft", run: h.addDraft },
     { id: "note", label: "Add a note", keys: "N", run: h.addNote },
-    { id: "crit", label: "Crit deck…", group: true, run: h.critDeck },
     { id: "connectors", label: "Show connectors", keys: "⇧C", run: h.showConnectors },
     { id: "hidden", label: "Show hidden connectors", run: h.showHidden },
     { id: "fit", label: "Fit all", keys: "⇧1", run: h.fitAll },

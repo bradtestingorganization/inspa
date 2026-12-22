@@ -89,7 +89,6 @@ import { useAppStatusFeed } from "./hostAppStatus.js";
 import { leftoverCommands, useBranchFacts } from "./leftoversHost.js";
 import { handoffCommands } from "./handoffHost.js";
 import { watchUpdateReady } from "./hostUpdate.js";
-import { toolsCommands } from "./hostPresent.js";
 import { propsCommands } from "./hostProps.js";
 import { axisFrames, readAxes, withSpread } from "./hostSpread.js";
 
@@ -567,8 +566,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       ...sessionViewCommands(api, store),
       ...leftoverCommands(api, store),
       ...handoffCommands(api, store),
-      // Export as PNG and the Changed chip's before shots (E12, E04).
-      ...toolsCommands(api, store),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       // IN-5 Props: the instance's props from its types and its call site, each edit a direct prop edit.

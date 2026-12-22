@@ -29,7 +29,6 @@ import { resetAsk } from "./sessions/resetAsk.js";
 import { usePresence } from "./sheets/Sheet.js";
 import { ShareLinks, shareWords } from "./share/ShareLinks.js";
 import { appStatus, initials, personColor, type ProjectFacts } from "./session.js";
-import { toolTargets } from "./present/targets.js";
 import { useCommands, useDoc, useFileDepth, useSession, useView, useViewApi } from "./stores.js";
 import type { Popover as PopoverName } from "./view.js";
 import { guarded, MenuSlotItems, useSlot } from "./cloud/SlotHosts.js";
@@ -580,21 +579,6 @@ function SharePop({ animate }: { animate: boolean }) {
       )}
       <span className="ed-hr" />
       <ShareLinks />
-      <span className="ed-hr" />
-      <div className="ed-share-group">
-        <Item
-          role={null}
-          cmd={() =>
-            view.getState().openTool({
-              kind: "crit",
-              ids: toolTargets(view.getState().selection, frames),
-            })
-          }
-          testId="editor-share-crit"
-        >
-          Crit deck…
-        </Item>
-      </div>
       <span className="ed-hr" />
       <div className="ed-share-group">
         {words.sessionRules && (

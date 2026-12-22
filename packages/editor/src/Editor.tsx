@@ -10,7 +10,6 @@
  * view store, and asks the host for every change through `commands`. Styles: the inspa tokens, the kit's islands
  * (@inspa/kit/islands.css) and its controls, then this package's own layout (editor.css).
  */
-import { FlowPlay } from "./flow/FlowPlay.js";
 import { useEffect, useMemo, useState } from "react";
 import "@inspa/kit/tokens.css";
 import "@inspa/kit/islands.css";
@@ -46,7 +45,6 @@ import { readShipCode } from "./settings/shipCode.js";
 import { watchOsThemeCrossfade } from "./settings/theme.js";
 import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
 import { Sheets } from "./sheets/Sheets.js";
-import { Tools } from "./present/Tools.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { ThumbsContext } from "./inspector/thumbs.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
@@ -164,8 +162,6 @@ export function Editor({
                 <CrashOffer />
                 <Surfaces />
                 <ChromeHint />
-                <Tools />
-                <FlowPlay />
                 {runs && (
                   <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
                     <Runs host={runs} />
