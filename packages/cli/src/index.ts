@@ -34,6 +34,7 @@ import { createAgentAsksApi } from "./agent-asks-api.js";
 import { createDesignsApi } from "./designs-api.js";
 import { httpProbe } from "./attach/probe.js";
 import { startDevServer } from "./attach/start.js";
+import { Thread } from "./thread.js";
 import { createBranchApi } from "./branch-api.js";
 import { createDataApi } from "./data-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
@@ -327,6 +328,8 @@ export interface StartOptions extends CliOptions {
   devServer?: ConnectDeps;
   /** `cwd` is this design's worktree: its daemon runs inside the project's (./designs-api.ts). */
   design?: DesignInfo;
+  /** A design's daemon shares the project's chats: they are saved under the user's folder, not in the worktree. */
+  chats?: Thread;
 }
 
 /** A design's dev server: always its own, on a free port. The project's may be running, and looks the same from outside. */
@@ -563,6 +566,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // it rebuilds the chain-editing history.
   const history = new EditHistory();
   const session = createSessionState(opts.cwd, { history, events, ...(opts.design ? { baseRef: opts.design.baseRef } : {}) });
+  // The chats of the designs (./chats.ts), under the project's own folder: prompt edits and sets of options are messages in them.
+  const chats = opts.chats ?? new Thread(opts.cwd);
   const stopStepEvents = publishStepEvents(events, opts.cwd);
   // Visual compare (#214): screenshot the app before and after each prompt step.
   const shots = { url: appUrl };
@@ -574,6 +579,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     afterSessionHandoff: () => designSystemHook.republish?.(),
     session,
     history,
+    chats,
     optionShots: {},
     events,
     ...(opts.design ? { baseRef: opts.design.baseRef } : {}),
@@ -697,6 +703,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     : createDesignsApi({
         root: opts.cwd,
         originalUrl: () => appUrl,
+        removed: (s) => chats.deleteChatsOf(s.id),
         start: (s) =>
           start(
             {
@@ -706,6 +713,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
               port: 0,
               open: false,
               design: s.design!,
+              chats,
               // An Nx target starts from the workspace's root, not from the design's folder.
               devServer: { ...designDevServer, cannotStart: "Designs need a dev script in the app's package.json, and this app has none." },
             },
@@ -725,6 +733,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         root: opts.cwd,
         session,
         history,
+        chats,
         shots,
         events,
         // #444: the check pass runs after every run; INSPA_CHECK_PASS=0 turns it off.

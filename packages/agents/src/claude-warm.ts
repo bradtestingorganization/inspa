@@ -151,6 +151,8 @@ export class WarmClaudeSession {
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private startError: unknown;
   private edits = 0;
+  /** The chat of the edits it has served (`EditTask.chat`). */
+  private chat: string | undefined;
   /** The design tokens the first message listed, as a comparison key. */
   private primedTokens: string | undefined;
   private primer: SessionPrimer = {};
@@ -228,6 +230,11 @@ export class WarmClaudeSession {
   /** Follow up on a run (#197): this conversation carried out run `runId`, so a follow-up to it can continue here. */
   ran(runId: string): boolean {
     return this.runIds.has(runId);
+  }
+
+  /** Its conversation is another chat's: an edit in `chat` can't go on in it. */
+  otherChat(chat: string | undefined): boolean {
+    return this.edits > 0 && this.chat !== chat;
   }
 
   /** The designer is still here (a new selection): push the idle shutdown back. */
@@ -318,6 +325,7 @@ export class WarmClaudeSession {
         this.messages = this.stream[Symbol.asyncIterator]();
       }
       const first = this.edits === 0;
+      this.chat = task.chat;
       const tokensKey = JSON.stringify(task.context.tokens ?? []);
       const prompt: EditPromptOptions = {
         ...(scope ? { scopedFiles: scope.files } : {}),
@@ -480,12 +488,12 @@ export class WarmPool {
 
   /**
    * The session that can serve an edit in `cwd` on `model` through `provider` (#241), if any. One on
-   * another model or provider is closed.
+   * another model or provider, or that holds another chat's conversation, is closed.
    */
-  take(cwd: string, model: string | undefined, provider?: string): WarmClaudeSession | undefined {
+  take(cwd: string, model: string | undefined, provider?: string, chat?: string): WarmClaudeSession | undefined {
     const session = this.sessions.get(resolve(cwd));
     if (!session || session.busy) return undefined;
-    if (!session.usable || session.model !== model || session.provider !== provider) {
+    if (!session.usable || session.model !== model || session.provider !== provider || session.otherChat(chat)) {
       session.close();
       return undefined;
     }

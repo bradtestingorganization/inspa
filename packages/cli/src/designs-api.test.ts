@@ -1,6 +1,6 @@
 // Designs over HTTP, with real daemons: a plain HTML project in a subfolder of a repo, so no packages are needed.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -174,4 +174,29 @@ it("says why there are no designs without git, and leaves everything else workin
   expect(await api("POST", "/api/designs", { name: "x" })).toMatchObject({ status: 409, body: { reason: "no-git" } });
   expect(await api("POST", "/api/designs/open", { slug: "original" })).toMatchObject({ status: 409 });
   expect(await shown(inspa!.appUrl)).toBe("Hello");
+});
+
+it("keeps a design's chats in the user's folder, apart from the other designs', until the design is deleted", { timeout: 120_000 }, async () => {
+  type Chats = { chats: { id: string; title: string }[] };
+  const chats = async () => (await api<Chats>("GET", "/api/chats")).body.chats.map((c) => c.title);
+  await launch();
+  for (const name of ["One", "Two"]) {
+    await api("POST", "/api/designs", { name });
+    await api("POST", "/api/designs/open", { slug: name.toLowerCase() });
+    expect((await api("POST", "/api/chats", { title: `Chat of ${name}` })).status).toBe(200);
+    expect(await chats()).toEqual([`Chat of ${name}`]);
+  }
+  // On the original app a chat is not a change: no design is made for it.
+  await api("POST", "/api/designs/open", { slug: "original" });
+  expect((await api("POST", "/api/chats", { title: "Nowhere" })).status).toBe(409);
+  expect((await list()).designs).toHaveLength(2);
+
+  await inspa!.stop();
+  await launch();
+  await api("POST", "/api/designs/open", { slug: "one" });
+  expect(await chats()).toEqual(["Chat of One"]);
+  const files = () => readdirSync(join(root, ".inspa", "sessions"), { recursive: true }).filter((f) => String(f).endsWith(".json"));
+  expect(files()).toHaveLength(2);
+  await api("POST", "/api/designs/delete", { slug: "one" });
+  expect(files()).toHaveLength(1);
 });

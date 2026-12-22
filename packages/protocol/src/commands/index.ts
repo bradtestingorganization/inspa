@@ -21,6 +21,7 @@ import { presenceCommands } from "./presence.js";
 import { projectCommands } from "./project.js";
 import { clientWorkspacesCommands } from "./client-workspaces.js";
 import { runsCommands } from "./runs.js";
+import { chatsCommands } from "./chats.js";
 import { runQuestionsCommands } from "./run-questions.js";
 import { daemonRunQueueCommands } from "./run-queue.js";
 import { questionCommands } from "./questions.js";
@@ -74,6 +75,7 @@ export * from "./agent-edit.js";
 export * from "./inspector-assets.js";
 export * from "./intentional.js";
 export * from "./runs.js";
+export * from "./chats.js";
 export * from "./run-questions.js";
 export * from "./guests.js";
 export * from "./run-follow-up.js";
@@ -121,6 +123,7 @@ export const COMMANDS: readonly Command[] = [
   ...inspectorAssetCommands,
   ...intentionalCommands,
   ...runsCommands,
+  ...chatsCommands,
   ...runQuestionsCommands,
   ...daemonRunQueueCommands,
   ...questionCommands,

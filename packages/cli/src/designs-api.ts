@@ -34,7 +34,7 @@ const MAX_RUNNING = 3;
 
 /** On the original app: writes that leave the project's files alone. Any other write makes a design, so a new route is safe by default. */
 const KEEPS_FILES =
-  /^\/api\/(agents|agent-provider|app|cloud|compare-main|coordination|design-system\/publish|edit-plan|export-image|feedback|fixtures\/mode|frame-updates|frames|guest\/host-left|presence|questions|selection|setup|share|static\/export|tickets$|timing|workspace|workspaces|edit\/cancel|intentional\/list|session\/(notes|shots)|variants\/plan|runs\/(answer|ask|cancel|edit|pause|reject|reorder|resolve|resume|stop-all))(\/|$)/;
+  /^\/api\/(agents|agent-provider|app|chats|cloud|compare-main|coordination|design-system\/publish|edit-plan|export-image|feedback|fixtures\/mode|frame-updates|frames|guest\/host-left|presence|questions|selection|setup|share|static\/export|tickets$|timing|workspace|workspaces|edit\/cancel|intentional\/list|session\/(notes|shots)|variants\/plan|runs\/(answer|ask|cancel|edit|pause|reject|reorder|resolve|resume|stop-all))(\/|$)/;
 /** On the original app: actions on changes, and it has none. */
 const NEEDS_CHANGES = /^\/api\/(undo|handoff|static\/handoff|runs\/approve|session\/[^/]+)$/;
 /** In a design: a design is one session, so these have a designs command instead. */
@@ -90,6 +90,8 @@ export function createDesignsApi(o: {
   originalUrl: () => string;
   /** Start a daemon on a design's folder. */
   start: (design: Session) => Promise<DesignDaemon>;
+  /** A design was deleted. */
+  removed?: (design: Session) => void;
   /** Reads a pull request's state; default `gh`, null never asks. */
   prReader?: core.PrReader | null;
 }): DesignsApi {
@@ -278,7 +280,10 @@ export function createDesignsApi(o: {
       return { ok: true, design: await publicDesign(s) };
     }),
     designRoute(openDesignCommand, async ({ slug }: { slug: string }) => ({ ok: true, url: await openDesign(slug), open: slug })),
-    designRoute(startDesignCommand, async ({ slug }: { slug: string }) => ({ ok: true, url: slug === ORIGINAL_APP ? o.originalUrl() : (await run(slug)).appUrl })),
+    designRoute(startDesignCommand, async ({ slug }: { slug: string }) => ({
+      ok: true,
+      url: slug === ORIGINAL_APP ? o.originalUrl() : (await run(slug)).appUrl,
+    })),
     designRoute(renameDesignCommand, async ({ slug, name }: { slug: string; name: string }) => {
       const s = await find(slug);
       await core.renameSession(s, name);
@@ -292,6 +297,7 @@ export function createDesignsApi(o: {
         if (open === slug) await openDesign(ORIGINAL_APP);
         await stop(slug);
         await core.removeDesign(root, s);
+        o.removed?.(s);
         return { ok: true, open };
       }),
     ),

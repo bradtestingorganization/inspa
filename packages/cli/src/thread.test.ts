@@ -78,7 +78,9 @@ describe("Thread (#256)", () => {
     expect(progressLine({ type: "group", file: "src/ui/Button.tsx", state: "queued" })).toBeNull();
     expect(progressLine({ type: "group", file: "src/ui/Button.tsx", state: "running" })).toBe("Button.tsx: started");
     expect(progressLine({ type: "group", file: "src/ui/Button.tsx", state: "done", message: "FakeAgent set …" })).toBe("Button.tsx: done");
-    expect(progressLine({ type: "group", file: "src/ui/Button.tsx", state: "failed", message: "It needs Card.tsx." })).toBe("Button.tsx: failed. It needs Card.tsx.");
+    expect(progressLine({ type: "group", file: "src/ui/Button.tsx", state: "failed", message: "It needs Card.tsx." })).toBe(
+      "Button.tsx: failed. It needs Card.tsx.",
+    );
   });
 });
 
@@ -88,8 +90,8 @@ describe("Thread reference images (#269)", () => {
     const t = new Thread();
     const a = t.start({ prompt: "like this", selection: { src: "a.tsx:1:1" }, images: [{ ...png("AAAA"), name: "mock.png" }, png("BBBB")] });
     expect(a.images).toEqual([
-      { mediaType: "image/png", name: "mock.png", ref: "t1/0" },
-      { mediaType: "image/png", ref: "t1/1" },
+      { mediaType: "image/png", name: "mock.png", ref: "t1/0", size: 4 },
+      { mediaType: "image/png", ref: "t1/1", size: 4 },
     ]);
     const [e] = t.list(undefined);
     expect(e!.images![0]).toEqual({ mediaType: "image/png", name: "mock.png", ref: "t1/0", url: "/api/session/thread/image?entry=t1&i=0" });
@@ -100,7 +102,7 @@ describe("Thread reference images (#269)", () => {
   });
 
   it("drops the oldest entries' image bytes past the memory cap (the entry keeps its metadata)", () => {
-    const t = new Thread(10);
+    const t = new Thread(undefined, 10);
     t.start({ prompt: "one", selection: { src: "a.tsx:1:1" }, images: [png("AAAAAAAA")] });
     t.start({ prompt: "two", selection: { src: "a.tsx:1:1" }, images: [png("BBBBBBBB")] });
     expect(t.image("t1/0")).toBeUndefined();

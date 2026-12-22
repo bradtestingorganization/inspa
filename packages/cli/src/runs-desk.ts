@@ -25,8 +25,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type EditEvent, elementSnippet } from "@inspa/core";
-import type { RunFailureChoiceSchema, RunMergeChoiceSchema } from "@inspa/protocol";
+import type { RunEvent, RunFailureChoiceSchema, RunMergeChoiceSchema } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
+import type { Thread } from "./thread.js";
 
 type MergeChoice = (typeof RunMergeChoiceSchema)["options"][number];
 type FailureChoice = (typeof RunFailureChoiceSchema)["options"][number];
@@ -79,6 +80,8 @@ export class RunDesk {
   constructor(
     private readonly root: string,
     private readonly events?: EventBus,
+    /** The chats: each question and its answer is kept with its message, and every event names its chat. */
+    private readonly thread?: Thread,
   ) {}
 
   private read(src: string): string | undefined {
@@ -89,9 +92,10 @@ export class RunDesk {
     }
   }
 
-  private publish(e: Parameters<EventBus["publish"]>[0]) {
+  private publish(e: RunEvent) {
+    const chatId = this.thread?.chatOf(e.runId);
     try {
-      this.events?.publish(e);
+      this.events?.publish(chatId ? { ...e, chatId } : e);
     } catch (err) {
       console.error("inspa: a run event was not sent:", err instanceof Error ? err.message : err);
     }
@@ -127,6 +131,7 @@ export class RunDesk {
     };
     const answer = await new Promise<string>((ok) => {
       run.question = { ...question, answer: ok };
+      this.thread?.asked(runId, question);
       this.publish({ type: "run.question", runId, at, ...question });
       this.emit(runId, { type: "question", runId, ...question });
     });
@@ -159,6 +164,7 @@ export class RunDesk {
     if (!run) return "not-found";
     if (run.question?.questionId !== questionId) return "not-asked";
     run.question.answer(answer);
+    this.thread?.answered(runId, questionId, answer);
     this.publish({ type: "run.state", runId, at: new Date().toISOString(), state: "running" });
     return "ok";
   }
