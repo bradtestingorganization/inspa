@@ -147,8 +147,6 @@ export * from "./system-audit.js";
 export * from "./tailwind-tokens.js";
 export * from "./tailwind/classes.js";
 export * from "./tailwind/theme.js";
-export * from "./tickets-store.js";
-export * from "./tickets.js";
 export * from "./token-generated.js";
 export * from "./token-model.js";
 export * from "./token-refs.js";

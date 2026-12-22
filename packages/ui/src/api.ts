@@ -26,6 +26,5 @@ export * from "./api/tailwind.js";
 export * from "./api/settings.js";
 export * from "./api/controls.js";
 export * from "./api/icons.js";
-export * from "./api/tickets.js";
 export * from "./api/proposals.js";
 export * from "./api/static-handoff.js";

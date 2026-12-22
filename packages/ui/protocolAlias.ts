@@ -15,6 +15,4 @@ export const protocolAlias = {
   "@inspa/core/naming": fileURLToPath(new URL("../core/src/naming.ts", import.meta.url)),
   // The edit timing parts (`@inspa/core/timing`, pure) for the Changes rows (#1372).
   "@inspa/core/timing": fileURLToPath(new URL("../core/src/edit/timing.ts", import.meta.url)),
-  // The ticket draft and its Markdown (`@inspa/core/tickets`, pure) for Copy as Markdown (#1359).
-  "@inspa/core/tickets": fileURLToPath(new URL("../core/src/tickets.ts", import.meta.url)),
 };

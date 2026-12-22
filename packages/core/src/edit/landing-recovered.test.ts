@@ -1,7 +1,7 @@
 /**
  * #1761: the copies a refused edit keeps in `.inspa/recovered/` never leave the person's machine
  * through Inspa: not in a session checkpoint, not on a handoff branch, not in an option's
- * worktree or branch, not in a share packet. `.inspa/` ignores itself (`*`), and the project here
+ * worktree or branch. `.inspa/` ignores itself (`*`), and the project here
  * has no `.gitignore` of its own, so nothing else keeps them out.
  */
 import { execFileSync } from "node:child_process";
@@ -15,7 +15,6 @@ import type { AgentAdapter, EditTask, RunOptions } from "@inspa/agents";
 import { defaultRunner, type CommandRunner } from "../handoff.js";
 import { handoffSession } from "../session/handoff.js";
 import { checkpoint, createSession } from "../session/session.js";
-import { collectReviewData, renderReviewHtml } from "../share/packet.js";
 import { cleanupVariants, createVariants, type Variant } from "../variants.js";
 import { runEdit } from "./run.js";
 
@@ -74,7 +73,7 @@ async function filesUnder(rel: string): Promise<string[]> {
   return out;
 }
 
-it("copies a refused edit kept are in no checkpoint, handoff branch, option or share packet", async () => {
+it("copies a refused edit kept are in no checkpoint, handoff branch or option", async () => {
   const s = await createSession(root, { name: "Recovered" });
 
   // A refused edit: someone adds a line above while the agent runs, and the agent, which says what it
@@ -106,11 +105,6 @@ it("copies a refused edit kept are in no checkpoint, handoff branch, option or s
   const run: CommandRunner = async (cmd, args, opts) => (cmd === "gh" ? { code: 127, stdout: "", stderr: "spawn gh ENOENT" } : defaultRunner(cmd, args, opts));
   const handed = await handoffSession(s, { baseRef: "main", run, gh: false });
   expect(git(root, "ls-tree", "-r", "--name-only", handed.branch)).not.toContain(".inspa");
-
-  // Share: the review page and what a packet is built from.
-  const data = await collectReviewData(s);
-  expect(JSON.stringify(data)).not.toContain(`.inspa/${MARK}`);
-  expect(renderReviewHtml(data)).not.toContain(`.inspa/${MARK}`);
 
   // Options: their worktrees and branches.
   const variants = await createVariants({

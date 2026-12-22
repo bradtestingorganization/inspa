@@ -276,7 +276,6 @@ function metricsOf(raw: unknown): {
   const metrics = {
     ...n("onSystem"),
     ...n("contrastIssues"),
-    ...n("a11yFindings"),
     ...n("bundleDeltaBytes"),
   };
   return Object.keys(metrics).length ? { metrics } : {};

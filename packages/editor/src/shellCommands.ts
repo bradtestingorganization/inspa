@@ -28,7 +28,6 @@ export function useShellCommands(view: ViewStore, session: SessionStore, command
       ...(commands.forkSession ? [{ name: "fork", description: "a new session from here", run: () => commands.forkSession!() }] : []),
       ...(commands.renameSession ? [{ name: "rename-session", description: "give this session a name", run: () => commands.renameSession!() }] : []),
       ...(commands.whatsNew ? [{ name: "whats-new", description: "what changed in inspa", run: () => commands.whatsNew!() }] : []),
-      ...(commands.feedback ? [{ name: "feedback", description: "tell the inspa team", run: () => commands.feedback!() }] : []),
       ...(commands.undo ? [{ name: "undo", description: "the last step", key: "⌘Z", run: () => commands.undo!() }] : []),
       ...(commands.redo ? [{ name: "redo", description: "the step you undid", key: "⌘⇧Z", run: () => commands.redo!() }] : []),
       ...(commands.handOff || commands.loadHandoff

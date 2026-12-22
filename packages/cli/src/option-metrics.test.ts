@@ -72,7 +72,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-it("a fake ×3 run: three options, each with onSystem, contrastIssues and a11yFindings; no bundleDeltaBytes when the app can't be built", async () => {
+it("a fake ×3 run: three options, each with onSystem and contrastIssues; no bundleDeltaBytes when the app can't be built", async () => {
   // The default measurer (Vite) on an app with no Vite: it can't be built, so the size change is left out.
   await start(core.viteBundleMeasurer());
   const made = await post("/api/variants", { prompt: "Make the summary pop", context, n: 3 });
@@ -85,7 +85,6 @@ it("a fake ×3 run: three options, each with onSystem, contrastIssues and a11yFi
     expect(m.onSystem).toBeGreaterThanOrEqual(0);
     expect(m.onSystem).toBeLessThanOrEqual(1);
     expect(m.contrastIssues).toBe(0);
-    expect(m.a11yFindings).toBe(0);
     expect("bundleDeltaBytes" in m).toBe(false);
     expect("lcpDeltaMs" in m).toBe(false);
   }

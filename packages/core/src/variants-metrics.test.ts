@@ -36,23 +36,21 @@ describe("optionMetrics", () => {
     const m = OptionMetricsSchema.parse(
       await optionMetrics({ root: "/x", files: ["src/Card.tsx"], before, after, findings: checkDiff({ before, after, tokens }), tokens }),
     );
-    expect(m).toMatchObject({ onSystem: 1, a11yFindings: 0, contrastIssues: 0, blocking: 0 });
+    expect(m).toMatchObject({ onSystem: 1, contrastIssues: 0, blocking: 0 });
     expect(m.score).toEqual({ tokens: 1, components: 0, raw: 0, share: 1 });
     expect("bundleDeltaBytes" in m).toBe(false);
   });
 
-  it("counts raw values, a contrast pair below AA and an image without alt, each once", async () => {
+  it("counts raw values, a contrast pair below AA, each once", async () => {
     const after = {
-      "src/Card.tsx":
-        'export const Card = () => <div className="card" style={{ padding: "13px", color: "#aaaaaa", background: "#ffffff" }}><img src="/a.png" />Hi</div>;\n',
+      "src/Card.tsx": 'export const Card = () => <div className="card" style={{ padding: "13px", color: "#aaaaaa", background: "#ffffff" }}>Hi</div>;\n',
     };
     const findings = checkDiff({ before, after, tokens });
     const m = await optionMetrics({ root: "/x", files: ["src/Card.tsx"], before, after, findings, tokens });
     expect(m.contrastIssues).toBe(1);
-    expect(m.a11yFindings).toBe(1);
     expect(m.onSystem).toBe(0);
     expect(m.score?.raw).toBeGreaterThan(0);
-    expect(m.blocking).toBeGreaterThanOrEqual(3);
+    expect(m.blocking).toBeGreaterThanOrEqual(2);
   });
 
   it("leaves onSystem out when the option changed no values", async () => {

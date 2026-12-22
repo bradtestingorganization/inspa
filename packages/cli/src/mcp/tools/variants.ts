@@ -81,7 +81,6 @@ export function metricsLine(m: OptionMetrics | undefined): string {
   const parts = [
     ...(m.onSystem !== undefined ? [`on-system ${Math.round(m.onSystem * 100)}%`] : []),
     ...(m.contrastIssues !== undefined ? [`contrast ${plural(m.contrastIssues, "issue")}`] : []),
-    ...(m.a11yFindings !== undefined ? [`a11y ${plural(m.a11yFindings, "finding")}`] : []),
     ...(m.bundleDeltaBytes !== undefined ? [`bundle ${signedSize(m.bundleDeltaBytes)}`] : []),
     ...(m.lcpDeltaMs !== undefined ? [`LCP ${m.lcpDeltaMs >= 0 ? "+" : ""}${Math.round(m.lcpDeltaMs)} ms`] : []),
   ];

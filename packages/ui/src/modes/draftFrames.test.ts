@@ -32,7 +32,7 @@ const loser = explore({
     option: "A",
     won: "B",
     reasons: ["too busy", " weak on phone "],
-    metrics: { onSystem: 0.916, contrastIssues: 2, a11yFindings: 1 },
+    metrics: { onSystem: 0.916, contrastIssues: 2 },
   },
 });
 
@@ -61,7 +61,7 @@ describe("rejected options (RN-8, Decisions › Losing options)", () => {
     expect(REJECTED_OPACITY).toBe(0.6);
     expect(chip.reasons).toEqual(["too busy", "weak on phone"]);
     expect(chip.title).toBe("Lost to B: too busy; weak on phone");
-    expect(chip.metrics).toEqual(["92% on-system", "2 contrast issues", "1 accessibility finding"]);
+    expect(chip.metrics).toEqual(["92% on-system", "2 contrast issues"]);
   });
 
   it("say they lost even with no reasons or winner recorded", () => {

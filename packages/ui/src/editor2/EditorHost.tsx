@@ -507,7 +507,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ...sessionCommands(api, store),
       ...sessionViewCommands(api, store),
       ...leftoverCommands(api, store),
-      ...handoffCommands(api, store),
+      ...handoffCommands(api),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       // IN-5 Props: the instance's props from its types and its call site, each edit a direct prop edit.

@@ -163,7 +163,6 @@ export interface RunOption {
   metrics?: {
     onSystem?: number;
     contrastIssues?: number;
-    a11yFindings?: number;
     bundleDeltaBytes?: number;
   };
 }

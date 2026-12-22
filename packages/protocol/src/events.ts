@@ -14,8 +14,6 @@
  * - `hmr.applied`: the app frames picked up a change: the dev server sent the page a hot update (or a full reload),
  *   read through the app's proxy, once per update however many frames hear it (the daemon's `hmr-events.ts`). Only
  *   sent when the app is proxied; with the Vite or Next build plugin the page talks to the dev server directly.
- * - `presence.join` / `presence.update` / `presence.leave`: who else is in the editor (the members of `GET
- *   /api/presence`, Inspa Cloud's room).
  * - `frames.snapshot.updated`: a frame has a newer snapshot tile (its first, or a re-shot after a hot reload; SH-3,
  *   `./frame-snapshots.ts`).
  * - `frames.status.changed` / `project.build.changed` (FR-8, ./frame-status.ts): a frame can't show its screen and why
@@ -39,11 +37,7 @@
  * last N events. A client that reconnects passes the `boot` and the last `seq` it saw (`?boot=…&after=…`) and gets
  * the events it missed, then the live ones, with none twice. The first frame is always `hello`:
  * - `replay: "none"`: no `after` was sent; live events follow.
- * - `replay: "complete"`: every event after `after` follows (`replayed` of them), then the live ones. Presence is
- *   state, so its replay is coalesced: of a member's `presence.update`s only the newest is kept (none once it left), and
- *   joins and leaves are all kept. Fold presence as upsert on join or update, delete on leave; an update can come for a
- *   member whose join was before `after`. Live frames are never coalesced. So the `seq`s of a replay can skip: a
- *   skipped `seq` is a superseded presence update, not a lost event; only `gap` means something was lost.
+ * - `replay: "complete"`: every event after `after` follows (`replayed` of them), then the live ones.
  * - `replay: "gap"`: some events after `after` are no longer kept; nothing is replayed. Read the state again with
  *   commands and go on from `latest`.
  * - `replay: "reset"`: `boot` is another daemon process (it restarted), so its `seq` started over; as for `gap`.

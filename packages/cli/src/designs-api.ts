@@ -34,7 +34,7 @@ const MAX_RUNNING = 3;
 
 /** On the original app: writes that leave the project's files alone. Any other write makes a design, so a new route is safe by default. */
 const KEEPS_FILES =
-  /^\/api\/(agents|agent-provider|app|chats|cloud|compare-main|coordination|design-system\/publish|edit-plan|export-image|feedback|fixtures\/mode|frame-updates|frames|guest\/host-left|presence|questions|selection|setup|share|static\/export|tickets$|timing|workspace|workspaces|edit\/cancel|intentional\/list|session\/(notes|shots)|variants\/plan|runs\/(answer|ask|cancel|edit|pause|reject|reorder|resolve|resume|stop-all))(\/|$)/;
+  /^\/api\/(agents|agent-provider|app|chats|cloud|compare-main|coordination|design-system\/publish|edit-plan|export-image|fixtures\/mode|frame-updates|frames|guest\/host-left|presence|questions|selection|setup|share|static\/export|timing|workspace|workspaces|edit\/cancel|intentional\/list|session\/(notes|shots)|variants\/plan|runs\/(answer|ask|cancel|edit|pause|reject|reorder|resolve|resume|stop-all))(\/|$)/;
 /** On the original app: actions on changes, and it has none. */
 const NEEDS_CHANGES = /^\/api\/(undo|handoff|static\/handoff|runs\/approve|session\/[^/]+)$/;
 /** In a design: a design is one session, so these have a designs command instead. */

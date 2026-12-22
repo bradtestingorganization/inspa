@@ -21,7 +21,6 @@ import { iconsApi, type IconsApi } from "./icons.js";
 import { labelsApi, type LabelsApi } from "./labels.js";
 import { motionApi, type MotionApi } from "./motion.js";
 import { intentionalApi, type IntentionalApi } from "./intentional.js";
-import { ticketsApi, type TicketsApi } from "./tickets.js";
 import { proposalsApi, type ProposalsApi } from "./proposals.js";
 import { staticHandoffApi, type StaticHandoffApi } from "./static-handoff.js";
 import { createHttp } from "./http.js";
@@ -51,7 +50,6 @@ export interface InspaApi
     LabelsApi,
     MotionApi,
     IntentionalApi,
-    TicketsApi,
     ProposalsApi,
     StaticHandoffApi {}
 
@@ -82,7 +80,6 @@ export function createApi(base = "", fetchImpl: typeof fetch = (...a) => fetch(.
     ...labelsApi(http),
     ...motionApi(http),
     ...intentionalApi(http),
-    ...ticketsApi(http),
     ...proposalsApi(http),
     ...staticHandoffApi(http),
   };

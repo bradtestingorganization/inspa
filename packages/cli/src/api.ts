@@ -179,8 +179,6 @@ export interface VariantsApiOptions {
   session?: SessionState;
   /** Session handoff implementation (#221). Default: `handoffSession` from @inspa/core. */
   sessionHandoff?: SessionHandoffFn;
-  /** After a hand-off succeeds (#1509): republish the design-system site, not awaited. Default: nothing. */
-  afterSessionHandoff?: () => void;
   /** Preview of the session's base for "before" screenshots (#221). Default: a dev server on a detached worktree. */
   basePreview?: BasePreviewFn;
   /** Branch the session handoff PR targets. Default: the checked-out branch, else `main`. */
@@ -1186,7 +1184,6 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     }
     const afterUrl = opts.beforeUrl; // the live app: the session's current state
     const handoff = opts.sessionHandoff ?? core.handoffSession;
-    const closes = core.closesIssue(await core.readTickets(opts.root), session.id);
     // Design-system site (#1509 AC 2): rebuilt from the tokens being handed off when it was built before.
     const designSystem = await refreshDesignSystemSite(opts.root);
     try {
@@ -1200,14 +1197,11 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         ...(read.push ? { push: true } : {}),
         ...(prototypes.length ? { prototypes } : {}),
         ...(before && afterUrl ? { beforeUrl: before.url, afterUrl } : {}),
-        // Tickets (#1359): a session started from an issue says `Closes #n` in its PR.
-        ...(closes !== undefined ? { closes } : {}),
         ...(fromPr?.existingPr ? { existingPr: fromPr.existingPr } : {}),
       });
       if (fromPr && !fromPr.existingPr && !result.warning) {
         result.warning = "This pull request comes from a fork Inspa can't push to, so your changes went on a new branch of the repository instead.";
       }
-      // Design-system site (#1509 AC 2): a published one is published again at its link, in the background.
       if (read.push) {
         // Push (#1067): a branch handed off with a PR before was added to, so that PR has the changes now.
         const openPr = session.handoff?.branch === result.branch ? session.handoff.prUrl : undefined;

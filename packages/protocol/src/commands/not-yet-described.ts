@@ -14,7 +14,6 @@ export const NOT_YET_DESCRIBED: readonly string[] = [
   "/api/data/save-state",
   "/api/data/states",
   "/api/fixtures/sample",
-  "/api/import/project",
   "/api/session/asks",
   "/api/session/asks/decide",
   "/api/session/branch",

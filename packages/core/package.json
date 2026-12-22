@@ -35,10 +35,6 @@
       "types": "./dist/edit/timing.d.ts",
       "import": "./dist/edit/timing.js"
     },
-    "./tickets": {
-      "types": "./dist/tickets.d.ts",
-      "import": "./dist/tickets.js"
-    },
     "./draft-tokens": {
       "types": "./dist/draft-scene-tokens.d.ts",
       "import": "./dist/draft-scene-tokens.js"

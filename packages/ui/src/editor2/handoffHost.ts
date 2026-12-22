@@ -1,16 +1,16 @@
 /**
  * Send to dev in the new editor (E12 C09): the host side of the sheet's commands over the daemon's session routes
- * (`/api/session`, `/handoff`, `/check`, `/shots`, `/overview`), `/api/tickets` and, for a draft, `/api/static/export`.
+ * (`/api/session`, `/handoff`, `/check`, `/shots`, `/overview`) and, for a draft, `/api/static/export`.
  * Nothing here writes the project's files: a hand-off only reads the session and pushes a branch.
  */
 import { contrastFindingText } from "@inspa/core/contrast";
-import type { EditorCommands, HandoffPr, SessionStore } from "@inspa/editor";
+import type { EditorCommands, HandoffPr } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
 import { stepTitle } from "../History.js";
 
-type Keys = "loadHandoff" | "loadHandoffCheck" | "sendHandoff" | "draftTicket";
+type Keys = "loadHandoff" | "loadHandoffCheck" | "sendHandoff";
 
-export function handoffCommands(api: InspaApi, store: SessionStore): Pick<EditorCommands, Keys> {
+export function handoffCommands(api: InspaApi): Pick<EditorCommands, Keys> {
   if (!api.getSession || !api.sessionHandoff) return {};
   const isDraft = async () => !!(await api.getStaticHandoff?.().catch(() => undefined))?.static;
   return {
@@ -74,17 +74,5 @@ export function handoffCommands(api: InspaApi, store: SessionStore): Pick<Editor
       if (h.compareUrl) return { text: "Sent to dev: one more click opens the request", url: h.compareUrl, urlLabel: "Open the request" };
       return { text: h.manualReason ?? `Saved on ${h.branch}`, ...(h.manualSteps ? { manual: h.manualSteps } : {}) };
     },
-    ...(api.createTicket
-      ? {
-          draftTicket: async (title: string, note: string) => {
-            const session = store.getState().session ?? undefined;
-            const r = await api.createTicket!({
-              draft: { title, ...(note ? { note } : {}), ...(session ? { session } : {}) },
-              ...(session ? { session } : {}),
-            });
-            return { number: r.ticket.number, url: r.ticket.url };
-          },
-        }
-      : {}),
   };
 }

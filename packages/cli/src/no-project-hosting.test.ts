@@ -35,11 +35,4 @@ describe("removed whole-project hosting commands", () => {
       expect(f).not.toHaveBeenCalled();
     });
   }
-
-  it("inspa share without a folder still writes a session's review file (not removed)", async () => {
-    let out = "";
-    const code = await run(["share", "--help"], { out: (t) => (out += t), err: () => {} }, root);
-    expect(code).toBe(0);
-    expect(out).toContain("Usage: inspa share");
-  });
 });

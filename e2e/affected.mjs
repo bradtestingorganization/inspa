@@ -99,7 +99,7 @@ const DEFAULTS = {
  * real inspa, so a module that throws when the daemon loads it still fails the PR), not the whole suite. Any other
  * cli/core file in the same change still runs everything. Add a module only when grep shows every importer of it:
  *   cli/src/mcp       the daemon imports mcp/presence.ts (routes/mcp-status.ts, `/api/mcp/status`, which only
- *                     the Connections sheet calls: editor-sheets, editor-composer-core and data-gaps open it) and
+ *                     the Connections sheet calls: editor-sheets and editor-composer-core open it) and
  *                     mcp/coordination.ts, which is NOT carved out: scheduler-routes.ts builds a ScopeCoordinator on
  *                     every daemon start (#1273), and V8 coverage of check-pass shows it run (e2e/core-map.mjs);
  *                     mcp/server.ts loads only for `inspa mcp` (a dynamic import in index.ts), which no spec starts:
@@ -128,7 +128,6 @@ const MCP_DAEMON = [
 export const SHARED_CARVE_OUTS = {
   "editor-sheets": MCP_DAEMON,
   "editor-composer-core": MCP_DAEMON,
-  "data-gaps": MCP_DAEMON,
 };
 export const SHARED_UNIT_TESTS = [
   "packages/cli/**/*.test.*",

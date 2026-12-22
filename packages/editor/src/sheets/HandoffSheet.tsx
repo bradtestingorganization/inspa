@@ -5,8 +5,7 @@
  * open, and (DX-15) what was explored when a change made an explore pick real: the takes, the pick, its criteria, reasons
  * and metric, as the PR body says them. The primary action sends the ticked changes: a branch and pull request, or a zip
  * for a draft. Git words (branch, PR, commit) show only with "I ship code" (Decisions, 29 Nov), which also adds Push beside
- * Open pull request: the branch pushed with no pull request, the request one click away (#722, #1067). A change can also
- * be filed as a ticket.
+ * Open pull request: the branch pushed with no pull request, the request one click away (#722, #1067).
  */
 import { useEffect, useState } from "react";
 import { handoffScore } from "../runs/check.js";
@@ -29,7 +28,6 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
   const [busy, setBusy] = useState<false | "pr" | "zip" | "push">(false);
   const [result, setResult] = useState<HandoffResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [ticket, setTicket] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -95,15 +93,6 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
       setBusy(false);
     }
   };
-  const fileTicket = async () => {
-    if (!c.draftTicket) return;
-    try {
-      const t = await c.draftTicket(ticked[0]?.label ?? "Design changes", notes.trim());
-      setTicket(`Filed #${t.number}`);
-    } catch (e) {
-      setTicket(e instanceof Error && e.message ? e.message : "The ticket wasn't filed");
-    }
-  };
   // RN-12: the ticked steps' on-system score, summed (the check pass's result lives on the session's steps).
   const checkOf = new Map(sessionSteps.map((s) => [s.n, s.check]));
   const score = handoffScore(
@@ -127,11 +116,6 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
           </button>
         ) : (
           <>
-            {c.draftTicket && n > 0 && (
-              <button type="button" className="ip-kit-btn ip-kit-btn--ghost" onClick={() => void fileTicket()} data-testid="handoff-ticket">
-                Write a ticket
-              </button>
-            )}
             {canPush && (
               <button
                 type="button"
@@ -234,11 +218,6 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
               )}
               <span className="ed-quiet">The check never blocks sending.</span>
             </div>
-          )}
-          {ticket && (
-            <span className="ed-quiet" role="status">
-              {ticket}
-            </span>
           )}
           {error && (
             <p className="ip-tile-error" role="alert" data-testid="handoff-error">

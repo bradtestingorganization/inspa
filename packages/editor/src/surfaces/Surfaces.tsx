@@ -26,7 +26,6 @@ import { useLiquid } from "../useLiquid.js";
 import { useGlidePill } from "./useGlidePill.js";
 import { useLeaving } from "./useLeaving.js";
 import { escEndsViewing } from "../history/viewingKeys.js";
-import { openFeedbackSheet } from "../feedback/FeedbackSheet.js";
 import { BUILD_SIMPLE_TEXT, buildLine, fixBuildText, pickBanner, sessionSignals } from "./banners.js";
 import { useBuildFact } from "../frames/facts.js";
 import { attachToComposer, useComposerListening } from "../composer/attach.js";
@@ -220,15 +219,6 @@ function BannerSlot() {
               data-testid={closing ? undefined : "editor-banner-restart"}
             >
               {restarting ? "Restarting" : "Restart app"}
-            </button>
-          )}
-          {b.kind === "disconnected" && commands.loadFeedback && !closing && (
-            <button
-              type="button"
-              onClick={() => openFeedbackSheet(view, { doing: "inspa stopped answering (the editor lost its connection)." })}
-              data-testid="editor-banner-report"
-            >
-              Send report
             </button>
           )}
           {b.kind === "viewing" && (

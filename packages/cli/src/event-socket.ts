@@ -11,7 +11,7 @@
  *   between the replay and the live ones.
  * - A client more than `maxBufferedBytes` behind is closed with `EVENT_SOCKET_TOO_SLOW`; it resumes with `after`.
  * - Dead clients are found by ping every `pingMs` and dropped.
- * - The existing SSE and polling routes (`/api/presence`, `/api/session`, …) are unchanged; moving the editor onto
+ * - The existing SSE and polling routes (`/api/session`, …) are unchanged; moving the editor onto
  *   this socket is the editor lane's.
  */
 import type { IncomingMessage } from "node:http";

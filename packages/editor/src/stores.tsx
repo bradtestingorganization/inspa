@@ -30,21 +30,11 @@ export interface EditorCommands {
   notify?: (note: { title: string; body: string; tag: string }, onClick: () => void) => void;
   /** The mark's menu: back to your projects (the launcher). */
   home?: () => void;
-  /** The mark's menu (SH-8): Connections, Settings, Keyboard shortcuts, What's new, Send feedback, Quit. */
+  /** The mark's menu (SH-8): Connections, Settings, Keyboard shortcuts, What's new, Quit. */
   connections?: () => void;
   settings?: () => void;
   shortcuts?: () => void;
   whatsNew?: () => void;
-  feedback?: () => void;
-  /**
-   * Send feedback (FB-2, #1535): the redacted report the daemon builds (`GET /api/feedback`, FB-1). With it the menu's
-   * Send feedback opens the editor's sheet instead of `feedback`.
-   */
-  loadFeedback?: () => Promise<import("./feedback/feedback.js").FeedbackReportView>;
-  /** The daemon's last crash, offered once (`GET /api/feedback/crash`); null when there is none to offer. */
-  loadCrash?: () => Promise<import("./feedback/feedback.js").FeedbackReportView | null>;
-  /** Open in GitHub: redact again, build the issue link (`POST /api/feedback/url`) and open it in the browser. Sends nothing else. */
-  openFeedback?: (title: string, body: string) => Promise<void>;
   quit?: () => void;
   /**
    * The project popover (SH-9): switch to a recent project, open a folder. A folder dropped on the window (E12 SF-8)
@@ -91,12 +81,11 @@ export interface EditorCommands {
   unfollow?: () => void;
   /**
    * Send to dev (E12 C09, ⌘⇧↵). With `loadHandoff` the button opens the sheet: the session's changes with their files,
-   * the design check, before and after, the PR's state; `sendHandoff` sends the ticked ones; `draftTicket` files one.
+   * the design check, before and after, the PR's state; `sendHandoff` sends the ticked ones.
    */
   loadHandoff?: () => Promise<HandoffInfo>;
   loadHandoffCheck?: (exclude: number[]) => Promise<HandoffCheck>;
   sendHandoff?: (req: HandoffRequest) => Promise<HandoffResult>;
-  draftTicket?: (title: string, note: string) => Promise<{ number: number; url: string }>;
   /** The people island: Send to dev (⌘⇧↵), when there is no sheet. */
   handOff?: () => void;
   /** The empty canvas (SH-6): Add a preview URL, Point at a route. */

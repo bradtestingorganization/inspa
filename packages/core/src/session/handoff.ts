@@ -108,8 +108,6 @@ export interface SessionHandoffOptions {
   shots?: SessionShot[];
   /** `false` never uses `gh`; `true` / undefined uses it when it's on PATH. */
   gh?: boolean;
-  /** The issue this session was started from (#1359): the PR body says `Closes #n`. */
-  closes?: number;
   /** Git remote to push to. Default `origin`. */
   remote?: string;
   /** Add to this pull request's branch instead of opening a new PR (#1668, a session opened from a PR). */
@@ -354,8 +352,6 @@ export interface SessionPrBodyInput extends PrBodyParts {
   promoted?: Pick<PromotedPrototype, "slug" | "from" | "file" | "route" | "unresolvedLinks">[];
   /** Designer scope (#737) from inspa.config.json: adds a section listing it and checking `steps`' files against it. */
   designerScope?: DesignerScope;
-  /** The issue the session was started from (#1359, ui-revamp §11.5): adds `Closes #n`, so merging the PR closes it. */
-  closes?: number;
   /** The picks the hand-off contains (#686, PN-10): adds a "## Decisions" section. */
   decisions?: Decision[];
   /**
@@ -419,8 +415,6 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
     "",
     `**Session:** ${safeText(clipText(oneLine(input.name), 200))} · ${plural(n, "step")}` + (left ? ` (${plural(left, "step")} left out by the designer)` : ""),
     "",
-    // Tickets (#1359): a session started from an issue closes it when its PR merges.
-    ...(input.closes !== undefined && Number.isInteger(input.closes) && input.closes > 0 ? [`Closes #${input.closes}`, ""] : []),
     // Visual only (#239): said first, so the reviewer reads those steps as code.
     ...(flagged
       ? [
@@ -788,7 +782,6 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
         promoted,
         ...(scope ? { designerScope: scope } : {}),
         ...(opts.flowReports?.length ? { flowReports: opts.flowReports } : {}),
-        ...(opts.closes !== undefined ? { closes: opts.closes } : {}),
         ...(decisions.length ? { decisions } : {}),
         ...(intentSection.length ? { intentSection } : {}),
         ...(explored.trails.length

@@ -102,7 +102,6 @@ export function metricWords(m: OptionMetrics | undefined): string[] {
   const out: string[] = [];
   if (m.onSystem !== undefined) out.push(`${Math.round(m.onSystem * 100)}% on-system`);
   if (m.contrastIssues) out.push(plural(m.contrastIssues, "contrast issue"));
-  if (m.a11yFindings) out.push(plural(m.a11yFindings, "accessibility finding"));
   if (m.blocking) out.push(plural(m.blocking, "blocking finding"));
   return out;
 }

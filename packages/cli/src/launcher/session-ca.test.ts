@@ -1,16 +1,14 @@
 // #851 part 2: a preview or staging URL signed by a company CA, opened from the launcher (Home) rather than the
-// terminal. `ca` on `POST /api/launcher/open` and `POST /api/import/project` reaches the session as `inspa --ca`.
+// terminal. `ca` on `POST /api/launcher/open` reaches the session as `inspa --ca`.
 // The staging server is a local https fake with a self-signed certificate made at test time (../../test/self-signed.ts);
 // nothing here calls a real backend.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import http from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { selfSigned, type SelfSigned } from "../../test/self-signed.js";
-import { createImportProjectApi } from "../import-project-api.js";
 import { startLauncherServer, type LauncherServer } from "./server.js";
 import { checkSessionCa, createProjectSessions, defaultSessionCommand, OpenError, type ProjectSessions } from "./session.js";
 
@@ -205,50 +203,5 @@ describe("POST /api/launcher/open with ca", () => {
     expect(page.status).toBe(200);
     expect(await page.text()).toContain("Staging invoices");
     await expect(fetch(new URL("/api/health", String(first.body.editorUrl)))).rejects.toThrow();
-  });
-});
-
-describe("POST /api/import/project with ca", () => {
-  async function importApi(sessions: ProjectSessions): Promise<string> {
-    const api = createImportProjectApi({ sessions, root: path.join(tmp, "projects") });
-    const server = http.createServer((req, res) => {
-      void api(req, res).then((handled) => {
-        if (!handled) res.writeHead(404).end();
-      });
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
-    return `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/import/project`;
-  }
-
-  it("forwards the CA with the preview URL, and refuses a bad one before anything is brought in", async () => {
-    const opened: unknown[][] = [];
-    const endpoint = await importApi({
-      async open(folder, url, ca) {
-        opened.push([folder, url, ca]);
-        return { root: folder, editorUrl: "http://127.0.0.1:4500/", pid: 1 };
-      },
-      list: () => [],
-      stop: async () => false,
-      closeAll: async () => {},
-    });
-    const post = async (body: unknown) => {
-      const res = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      return { status: res.status, body: (await res.json()) as Record<string, unknown> };
-    };
-    const dir = clone("imported");
-
-    const ok = await post({ source: "folder", location: dir, url: "https://staging.example.test", ca: tls.certFile });
-    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
-    expect(opened).toEqual([[dir, "https://staging.example.test", tls.certFile]]);
-
-    const relative = await post({ source: "folder", location: dir, url: "https://staging.example.test", ca: "ca.pem" });
-    expect(relative.status).toBe(400);
-    const noPreview = await post({ source: "folder", location: dir, ca: tls.certFile });
-    expect(noPreview.status).toBe(400);
-    const bad = await post({ source: "folder", location: dir, url: "https://staging.example.test", ca: junk() });
-    expect(bad.status).toBe(422);
-    expect(bad.body.error).toMatch(/is not a certificate/);
-    expect(opened).toHaveLength(1);
   });
 });

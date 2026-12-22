@@ -39,7 +39,7 @@ export interface OptionMetricsInput {
   components?: readonly ScoreComponent[];
 }
 
-/** The check pass on one option's change: its score, contrast issues and accessibility findings. No bundle size. */
+/** The check pass on one option's change: its score and contrast issues. No bundle size. */
 export async function optionMetrics(input: OptionMetricsInput): Promise<OptionMetrics> {
   const result = await checkStep({
     root: input.root,
@@ -52,11 +52,9 @@ export async function optionMetrics(input: OptionMetricsInput): Promise<OptionMe
     ...(input.components ? { components: input.components } : {}),
     options: { retry: false },
   });
-  const a11yFindings = 0;
   return {
     ...(result.score.share !== undefined ? { onSystem: result.score.share } : {}),
     score: result.score,
-    a11yFindings,
     contrastIssues: result.findings.filter((f) => f.kind === "contrast").length,
     blocking: result.findings.filter((f) => f.blocking).length + (result.more ?? 0),
   };

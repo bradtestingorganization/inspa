@@ -384,7 +384,7 @@ group("e2e/affected.mjs", () => {
     for (const f of ["packages/core/src/figma-import.ts", "packages/core/src/figma-tokens.ts"]) expect(select([f]).all, f).toBe(true);
     const mcp = select(["packages/cli/src/mcp/server.ts", "packages/cli/src/mcp/tools/check.ts", "packages/cli/src/routes/mcp-status.ts"]);
     expect(mcp.all).toBe(false);
-    expect(mcp.projects.sort()).toEqual([...new Set([...smoke, "data-gaps", "editor-composer-core", "editor-sheets"])].sort());
+    expect(mcp.projects.sort()).toEqual([...new Set([...smoke, "editor-composer-core", "editor-sheets"])].sort());
     // mcp/coordination.ts runs in every daemon (scheduler-routes.ts, #1273; seen in check-pass's V8 coverage), so it
     // is not carved out, and neither is an mcp file nobody has checked yet.
     for (const daemon of ["packages/cli/src/mcp/coordination.ts", "packages/cli/src/mcp/new-file.ts"]) {
@@ -438,13 +438,13 @@ group("e2e/affected.mjs", () => {
     it("a cli/core file selects the projects whose `loaded` set holds it, plus smoke, not the whole suite", () => {
       const map = withCoreMap({
         "editor-sheets": [CHECK],
-        "data-gaps": [CHECK, AGENT],
+        "editor-frames": [CHECK, AGENT],
       });
       const sel = select([CHECK], map, SHARED_CARVE_OUTS, NOW);
       expect(sel.all).toBe(false);
       expect(sel.measured).toEqual([CHECK]);
       // perf and draw-perf are not in the map (CI_SKIP): they count as reaching everything, and ciPlan drops them.
-      expect(sel.projects.sort()).toEqual([...new Set([...smoke(), "data-gaps", "editor-sheets", ...CI_SKIP])].sort());
+      expect(sel.projects.sort()).toEqual([...new Set([...smoke(), "editor-frames", "editor-sheets", ...CI_SKIP])].sort());
       expect(sel.reasons["editor-sheets"]).toEqual([CHECK]);
       expect(sel.unmapped).toEqual([]);
       // ciPlan checks the map's age against the clock: a map generated now.
@@ -453,14 +453,14 @@ group("e2e/affected.mjs", () => {
         coreMap: { ...map.coreMap, generated: new Date().toISOString() },
       });
       expect(plan.all).toBe(false);
-      expect(plan.projects.sort()).toEqual([...new Set([...smoke(), "data-gaps", "editor-sheets"])].sort());
+      expect(plan.projects.sort()).toEqual([...new Set([...smoke(), "editor-frames", "editor-sheets"])].sort());
       expect(plan.shards).toBe(1);
       expect(plan.summary).toContain(`affected by ${CHECK}`);
-      expect(coreMapReach(CHECK, map.coreMap, Object.keys(map.projects), NOW).sort()).toEqual(["data-gaps", "editor-sheets", ...CI_SKIP].sort());
+      expect(coreMapReach(CHECK, map.coreMap, Object.keys(map.projects), NOW).sort()).toEqual(["editor-frames", "editor-sheets", ...CI_SKIP].sort());
       // Two placed files: the union of their projects.
-      const two = select([CHECK, AGENT], withCoreMap({ "editor-sheets": [CHECK], "data-gaps": [AGENT] }), SHARED_CARVE_OUTS, NOW);
+      const two = select([CHECK, AGENT], withCoreMap({ "editor-sheets": [CHECK], "editor-frames": [AGENT] }), SHARED_CARVE_OUTS, NOW);
       expect(two.all).toBe(false);
-      expect(two.projects).toEqual(expect.arrayContaining(["editor-sheets", "data-gaps", ...smoke()]));
+      expect(two.projects).toEqual(expect.arrayContaining(["editor-sheets", "editor-frames", ...smoke()]));
     });
 
     it("perf still runs for a placed cli/core file", () => {
@@ -490,9 +490,9 @@ group("e2e/affected.mjs", () => {
       const names = Object.keys(loadMap().projects);
       const base = withCoreMap({ "editor-sheets": [CHECK] });
       for (const [extra, p] of [
-        [{ unmapped: ["data-gaps"] }, "data-gaps"],
-        [{ red: ["data-gaps"] }, "data-gaps"],
-        [{ lost: { "data-gaps": { started: 2, lost: 1 } } }, "data-gaps"],
+        [{ unmapped: ["editor-frames"] }, "editor-frames"],
+        [{ red: ["editor-frames"] }, "editor-frames"],
+        [{ lost: { "editor-frames": { started: 2, lost: 1 } } }, "editor-frames"],
       ]) {
         const map = withCoreMap({ "editor-sheets": [CHECK] }, extra);
         expect(select([CHECK], map, SHARED_CARVE_OUTS, NOW).projects, JSON.stringify(extra)).toContain(p);

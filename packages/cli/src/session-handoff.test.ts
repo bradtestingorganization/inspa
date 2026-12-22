@@ -26,7 +26,6 @@ let state: SessionState;
 let calls: SessionHandoffOptions[];
 let previews: { started: number; stopped: number };
 let gh: "missing" | "ok";
-let republishes = 0;
 
 /** Real git; `gh` is missing (→ manual steps) or opens PR #9. */
 const run: CommandRunner = async (cmd, args, o) => {
@@ -46,7 +45,6 @@ async function start(basePreview?: BasePreviewFn) {
     root: repo,
     beforeUrl: "http://localhost:5173/",
     session: state,
-    afterSessionHandoff: () => void republishes++,
     basePreview:
       basePreview ??
       (async () => {
@@ -87,7 +85,6 @@ beforeEach(async () => {
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "init");
   calls = [];
-  republishes = 0;
   previews = { started: 0, stopped: 0 };
   gh = "missing";
 });
@@ -130,23 +127,20 @@ describe("POST /api/session/handoff (#221)", () => {
     expect(previews).toEqual({ started: 1, stopped: 1 });
   });
 
-  it("Send to dev rebuilds a design-system site built before and links its snapshot in the hand-off (#1509)", async () => {
+  it("Send to dev rebuilds a design-system site built before (#1509)", async () => {
     await start();
     const ds = path.join(repo, ".inspa", "design-system");
     await mkdir(ds, { recursive: true });
     await writeFile(path.join(ds, "index.html"), "stale");
-    await writeFile(path.join(repo, ".inspa", "share.json"), JSON.stringify({ designSystemUrl: "https://acme.github.io/app/s/abcdefghijklmnopqrst/" }));
     await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
 
     const res = await post("/api/session/handoff", { notes: "Reads better" });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { designSystem?: { dir: string; files: string[]; url: string | null } };
-    expect(body.designSystem).toMatchObject({ dir: ".inspa/design-system", url: "https://acme.github.io/app/s/abcdefghijklmnopqrst/" });
+    expect(body.designSystem).toMatchObject({ dir: ".inspa/design-system" });
     expect(body.designSystem!.files).toContain("index.html");
     expect(await readFile(path.join(ds, "index.html"), "utf8")).not.toBe("stale");
-    expect(calls[0]!.notes).toBe("Reads better\n\nDesign system: https://acme.github.io/app/s/abcdefghijklmnopqrst/");
-    // The published snapshot is republished at the same link (index.ts wires the share API's republish).
-    expect(republishes).toBe(1);
+    expect(calls[0]!.notes).toBe("Reads better");
   });
 
   it("Send to dev leaves a design-system site that was never built alone (#1509)", async () => {
@@ -157,7 +151,6 @@ describe("POST /api/session/handoff (#221)", () => {
     expect(((await res.json()) as Record<string, unknown>).designSystem).toBeUndefined();
     expect(existsSync(path.join(repo, ".inspa", "design-system"))).toBe(false);
     expect(calls[0]!.notes).toBeUndefined();
-    expect(republishes).toBe(0);
   });
 
   it("passes the canvas's flow reports on for the PR body, and refuses anything that isn't one (#1379)", async () => {

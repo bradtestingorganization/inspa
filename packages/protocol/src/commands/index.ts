@@ -31,7 +31,6 @@ import { scratchImageCommands } from "./scratch-images.js";
 import { sessionCommands } from "./session.js";
 import { setupCommands } from "./setup.js";
 import { systemCommands } from "./system.js";
-import { ticketsCommands } from "./tickets.js";
 import { tokensCommands } from "./tokens.js";
 import { variantsCommands } from "./variants.js";
 import { appViewportsCommands } from "./app.js";
@@ -64,7 +63,6 @@ export * from "./inspector-writes.js";
 export * from "./selection.js";
 export * from "./project.js";
 export * from "./compare-main.js";
-export * from "./tickets.js";
 export * from "./system.js";
 export * from "./agent-edit.js";
 export * from "./inspector-assets.js";
@@ -108,7 +106,6 @@ export const COMMANDS: readonly Command[] = [
   ...projectCommands,
   ...compareMainCommands,
   ...designsCommands,
-  ...ticketsCommands,
   ...systemCommands,
   ...agentEditCommands,
   ...inspectorAssetCommands,

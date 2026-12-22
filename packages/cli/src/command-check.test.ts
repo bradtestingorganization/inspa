@@ -219,9 +219,9 @@ describe("checkBody (#11 part 3): a write's body against its command schema", ()
   it("checks only the writes on the list", () => {
     expect(checkedWrite("POST", url("/api/tokens/rename"))?.name).toBe("tokens.rename");
     expect(checkedWrite("GET", url("/api/tokens/rename"))).toBeUndefined();
-    expect(checkedWrite("POST", url("/api/tickets"))).toBeUndefined();
+    expect(checkedWrite("POST", url("/api/proposals"))).toBeUndefined();
     expect(checkedWrite("POST", url("/api/elsewhere"))).toBeUndefined();
-    expect(checkedWrite("POST", url("/api/tickets"), new Set(["handoff.fileTicket"]))?.name).toBe("handoff.fileTicket");
+    expect(checkedWrite("POST", url("/api/proposals"), new Set(["components.propose"]))?.name).toBe("components.propose");
   });
 
   it("never quotes a sent key or value back, for every checked write (#1572)", () => {
@@ -376,9 +376,9 @@ describe("the router checks a listed write's body and hands it on (#11 part 3)",
 
   it("leaves a write that is not on the list to read its own stream", async () => {
     const { port, seen } = await startStrict(1_000);
-    const r = await send(port, "/api/tickets", { method: "POST", body: JSON.stringify({ title: 7 }) });
+    const r = await send(port, "/api/proposals", { method: "POST", body: JSON.stringify({ title: 7 }) });
     expect(r.status).toBe(200);
     expect(JSON.parse(r.body)).toEqual({ body: { title: 7 } });
-    expect(seen).toEqual(["POST /api/tickets"]);
+    expect(seen).toEqual(["POST /api/proposals"]);
   });
 });

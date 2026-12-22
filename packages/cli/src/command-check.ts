@@ -86,8 +86,7 @@ const SESSION_WRITES = [
  * `guardEditRoutes` takes the stash and feeds it on). Each has a limit at or under {@link MAX_CHECKED_BODY}, and
  * its schema accepts every body its tests send. A write whose route reads more than the cap is read up to that route's
  * own limit ({@link CHECKED_BODY_LIMITS}). Not yet here: areas whose schema is stricter than the route's own reply, which need a decision per
- * area (`handoff.fileTicket`, whose draft schema is stricter than core on purpose: core cuts a long field and keeps the
- * first 30 findings, so the check would refuse a ticket that files today; the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
+ * area (the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
  * keyed by what was sent, where a refusal would name a sent key (#1572): a blank draft's `props` and a new explore
  * draft's `files` (also up to 100 MB, over the cap). An explore pick's `reasons`, a shared selection's `revs`
@@ -139,10 +138,6 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // the stash). An empty body is still the handler's `{ to: "draft" }`; a JSON `null`, which the handler read the
   // same way, is now refused. No client sends one (#12).
   "canvas.makeExploreDraftReal",
-  // Starting a session from an issue (#12): its schema holds the same rules as routes/tickets.ts `start`, so the same
-  // bodies are refused with the same 400 `invalid-request`. Only the words change, to the check's
-  // `handoff.startFromTicket: invalid request: …`. The editor sends the issue's own number, title and url.
-  "handoff.startFromTicket",
   // Home folders (#12): make one, rename one or file an item (home-api.ts reads with edit-routes/shared.ts `readBody`,
   // which takes the stash). A refusal is the route's own, through ROUTE_REFUSALS. The DELETE takes its `id` from the
   // query, so it is not here.
@@ -418,7 +413,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
 
 /**
  * The checked writes whose handlers read an empty (or whitespace-only) body as `{}` (http.ts `readJsonBody` with
- * `empty: {}`: command-routes.ts's project writes, routes/tickets.ts, routes/presence.ts;
+ * `empty: {}`: command-routes.ts's project writes,
  * session-state.ts `readJson` for the session writes). The check judges their
  * empty body as `{}`, so an empty `PUT /api/workspace` is refused like any body without `screens`. A command whose
  * handler starts or stops reading an empty body as `{}` joins or leaves this list in the same change.
@@ -427,7 +422,6 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "project.saveSettings",
   "project.saveControls",
   "project.saveWorkspace",
-  "handoff.startFromTicket",
   // home-api.ts `jsonBody` reads an empty body as `{}`.
   "project.createHomeFolder",
   "project.updateHomeFolder",

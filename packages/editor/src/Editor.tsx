@@ -51,7 +51,6 @@ import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { exposeCameraTrace } from "./cameraRequest.js";
 import { createViewStore, type ViewStore } from "./view.js";
-import { CrashOffer } from "./feedback/FeedbackSheet.js";
 
 export interface EditorProps {
   /** The session mirror the host feeds. */
@@ -151,7 +150,6 @@ export function Editor({
               </div>
               <Popovers />
               <Sheets settingsSections={settingsSections} />
-              <CrashOffer />
               <Surfaces />
               <ChromeHint />
               {runs && (

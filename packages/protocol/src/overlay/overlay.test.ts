@@ -16,7 +16,6 @@ import {
   EditsToOverlayMessageSchema,
   EditsToUiMessageSchema,
   FrameErrorToUiMessageSchema,
-  DataGapsToUiMessageSchema,
   DataWritesToOverlayMessageSchema,
   DataWritesToUiMessageSchema,
   HotUpdateMessageSchema,
@@ -24,8 +23,6 @@ import {
   LayersToOverlayMessageSchema,
   LayersToUiMessageSchema,
   OverlayToUiMessageSchema,
-  PresenceToOverlayMessageSchema,
-  PresenceToUiMessageSchema,
   PROTOCOL_VERSION,
   RequestsToOverlayMessageSchema,
   RequestsToUiMessageSchema,
@@ -241,12 +238,6 @@ const toUi: Family[] = [
     invalid: { type: "inspa:anchors-result", version, url: "http://localhost:5173/", found: [{ id: "t1", by: "guess", confidence: 1 }], missing: [] },
   },
   {
-    name: "presence",
-    schema: PresenceToUiMessageSchema,
-    valid: { type: "inspa:pointer", version, cursor: { x: 10, y: 20, anchor: { src: "src/A.tsx:1:1", n: 0, fx: 0.5, fy: 0.5 } } },
-    invalid: { type: "inspa:pointer", version, cursor: { x: "10", y: 20 } },
-  },
-  {
     name: "draw",
     schema: DrawToUiMessageSchema,
     valid: {
@@ -260,12 +251,6 @@ const toUi: Family[] = [
       boxes: [{ src: "src/A.tsx:1:1", tag: "div", x: 0, y: 0, width: 10, height: 10 }],
     },
     invalid: { type: "inspa:boxes", version, requestId: "r1", scrollX: 0, scrollY: 0, width: 1280, height: 800 },
-  },
-  {
-    name: "data-gaps",
-    schema: DataGapsToUiMessageSchema,
-    valid: { type: "inspa:data-gaps", version, gaps: [{ key: "GET api.invoices", method: "GET", path: "/api/invoices", list: true }] },
-    invalid: { type: "inspa:data-gaps", version, gaps: [{ key: "", method: "GET", path: "/", list: true }] },
   },
   {
     name: "data-writes",
@@ -433,12 +418,6 @@ const toOverlay: Family[] = [
     invalid: { type: "inspa:anchors", version, anchors: [{ id: "t1", n: 1 }] },
   },
   {
-    name: "presence",
-    schema: PresenceToOverlayMessageSchema,
-    valid: { type: "inspa:peer-cursors", version, cursors: [{ id: "u1", name: "Ada", color: "#2448d8", x: 1, y: 2 }] },
-    invalid: { type: "inspa:peer-cursors", version, cursors: [{ id: "u1", x: 1, y: 2 }] },
-  },
-  {
     name: "draw",
     schema: DrawToOverlayMessageSchema,
     valid: { type: "inspa:get-boxes", version, requestId: "r1" },
@@ -505,23 +484,6 @@ describe("every message", () => {
 
   it("covers the hot-update message the plugin's client module posts", () => {
     expect(HotUpdateMessageSchema.parse({ type: "inspa:hot-update", version })).toEqual({ type: "inspa:hot-update", version });
-  });
-
-  it("carries a teammate's selection (#63): src, which element with it, and the chip's name", () => {
-    const msg = {
-      type: "inspa:peer-selections",
-      version,
-      selections: [
-        { id: "u1", name: "Maya", color: "#0e9f6e", src: "src/StatCard.tsx:4:5", n: 1, label: "StatCard" },
-        { id: "u2", name: "Dev", color: "#0e7490", src: "src/App.tsx:9:3" },
-      ],
-    };
-    expect(PresenceToOverlayMessageSchema.parse(JSON.parse(JSON.stringify(msg)))).toEqual(msg);
-    expect(UiToOverlayMessageSchema.parse(msg)).toEqual(msg);
-    const ok = (sel: Record<string, unknown>) => UiToOverlayMessageSchema.safeParse({ ...msg, selections: [sel] }).success;
-    expect(ok({ id: "u1", name: "Maya", color: "#0e9f6e" })).toBe(false);
-    expect(ok({ id: "u1", name: "Maya", color: "#0e9f6e", src: "src/A.tsx:1:1", n: -1 })).toBe(false);
-    expect(ok({ id: "u1", name: "Maya", color: "#0e9f6e", src: "src/A.tsx:1:1", n: 0.5 })).toBe(false);
   });
 
   it("carries an Interact ⌘-click (OV-14): the point, the modifiers and the element under it, or null", () => {

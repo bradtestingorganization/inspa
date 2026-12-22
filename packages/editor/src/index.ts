@@ -286,17 +286,3 @@ export type { SystemApi, SystemFix, SystemFixPlan } from "./system/commands.js";
 export { confirm, type ConfirmOptions } from "./surfaces/Overlays.js";
 export { inBackground, runNotes, type NoteTarget, type NotifyCommand, type SystemNote } from "./surfaces/notify.js";
 export { gridStates } from "./frames/spread.js";
-// Send feedback and crash reports (FB-2, #1535).
-export {
-  composeFeedback,
-  diagnosticsOf,
-  doingOf,
-  offerCrash,
-  readCrashReports,
-  writeCrashReports,
-  CRASH_TOAST,
-  CRASH_TOAST_ACTION,
-  type CrashReportsChoice,
-  type FeedbackReportView,
-  type FeedbackStart,
-} from "./feedback/feedback.js";

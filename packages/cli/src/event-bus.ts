@@ -5,13 +5,6 @@
  * it to every subscriber (the event socket, event-socket.ts). The last `capacity` events are kept so a client that
  * reconnects gets what it missed ({@link EventBus.replay}).
  *
- * Presence is state, not history (docs/architecture.md › Where state lives: "Presence … Never stored"). Every cursor
- * move is one `presence.update`, so kept as history they would push `run.*` and `step.*` out of the replay ring within
- * seconds. Only the newest `presence.update` of each member is kept: a newer one, or that member's `presence.leave`,
- * takes the older one out. Joins and leaves are always kept. Every subscriber still gets every frame live; only the
- * replay is coalesced, and folding it (upsert on join or update, delete on leave) ends in the same room. A frame taken
- * out because a newer one supersedes it never makes a replay a `gap`: only frames pushed out by `capacity` do.
- *
  * An event the schema refuses is a daemon bug: `publish` throws, so tests catch it where it is made.
  */
 import { randomBytes } from "node:crypto";
@@ -33,7 +26,7 @@ export interface EventBus {
   /**
    * What a client that saw everything up to `after` of `boot` missed: `none` with no resume point, `reset` for
    * another boot (or an `after` this process never reached), `gap` when some of them are no longer kept, else
-   * `complete` with the frames (presence coalesced to the newest `presence.update` of each member, see above).
+   * `complete` with the frames.
    */
   replay(resume?: { boot: string; after: number }): EventReplayResult;
   /** Every frame published from now on, in order. Returns the unsubscribe. */

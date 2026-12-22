@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // #1763: every overlay tool that picks the element under the pointer takes it from overlay/pointed.ts, so the
-// quote mark of a <q> is that <q> for the eyedropper, insert, presence and the design-mode drag, as it is for
+// quote mark of a <q> is that <q> for the eyedropper, insert and the design-mode drag, as it is for
 // hover and click (#1585). happy-dom does no layout: each element's box fragments and the styles that matter
 // are given here, and `elementsFromPoint` lists the deepest element whose box holds the point first, as
 // Chromium's list hit test does. The events are dispatched on the block, which is what Chromium's event target
@@ -17,7 +17,9 @@ const pseudoContent = new Map<Element, string>();
 function lay(el: Element, rects: Rect[], style: Record<string, string> = {}) {
   const list = rects.map(([x, y, w, h]) => ({ left: x, top: y, right: x + w, bottom: y + h, width: w, height: h, x, y }) as DOMRect);
   el.getClientRects = () => Object.assign([...list], { item: (i: number) => list[i] ?? null }) as unknown as DOMRectList;
-  const [x, y, w, h] = rects.length ? [Math.min(...rects.map((r) => r[0])), rects[0]![1], Math.max(...rects.map((r) => r[0] + r[2])) - Math.min(...rects.map((r) => r[0])), rects[0]![3]] : [0, 0, 0, 0];
+  const [x, y, w, h] = rects.length
+    ? [Math.min(...rects.map((r) => r[0])), rects[0]![1], Math.max(...rects.map((r) => r[0] + r[2])) - Math.min(...rects.map((r) => r[0])), rects[0]![3]]
+    : [0, 0, 0, 0];
   el.getBoundingClientRect = () => ({ x, y, left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, toJSON: () => ({}) }) as DOMRect;
   styles.set(el, { visibility: "visible", pointerEvents: "auto", ...style });
   boxes.set(el, rects);
@@ -38,7 +40,15 @@ function elementsFromPoint(x: number, y: number): Element[] {
 
 /** A <q> as a browser lays it out: opening quote 4..10, text, closing quote. */
 function layQuote(q: Element, left: number, textWidth: number) {
-  lay(q, [[left, 0, 6, 20], [left + 6, 0, textWidth, 20], [left + 6 + textWidth, 0, 6, 20]], { display: "inline" });
+  lay(
+    q,
+    [
+      [left, 0, 6, 20],
+      [left + 6, 0, textWidth, 20],
+      [left + 6 + textWidth, 0, 6, 20],
+    ],
+    { display: "inline" },
+  );
   pseudoContent.set(q, "open-quote");
 }
 
@@ -47,7 +57,11 @@ beforeEach(() => {
   const real = window.getComputedStyle.bind(window);
   vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element, pseudo?: string | null) => {
     const cs = real(el);
-    const own = pseudo ? (pseudoContent.has(el) ? { content: pseudoContent.get(el)!, position: "static" } : { content: "none", position: "static" }) : styles.get(el);
+    const own = pseudo
+      ? pseudoContent.has(el)
+        ? { content: pseudoContent.get(el)!, position: "static" }
+        : { content: "none", position: "static" }
+      : styles.get(el);
     if (!own) return cs;
     return new Proxy(cs, {
       get(target, prop) {
@@ -72,7 +86,6 @@ const mouse = (target: Element, type: string, init: MouseEventInit = {}) => {
   const Ctor = type.startsWith("pointer") && typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
   target.dispatchEvent(new Ctor(type, { bubbles: true, cancelable: true, button: 0, ...init }));
 };
-const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
 
 const Q_SRC = "src/P.tsx:4:7";
 
@@ -99,7 +112,11 @@ describe("a <q>'s quote mark is the <q> in every tool (#1763)", () => {
 
   it("hover and click (#1585)", () => {
     mouse($("d"), "mousemove", { clientX: 7, clientY: 10 });
-    expect(msgs().filter((m) => m.type === "inspa:hover").at(-1)).toMatchObject({ element: { src: Q_SRC } });
+    expect(
+      msgs()
+        .filter((m) => m.type === "inspa:hover")
+        .at(-1),
+    ).toMatchObject({ element: { src: Q_SRC } });
     mouse($("d"), "click", { clientX: 7, clientY: 10 });
     expect(overlay.selected).toBe($("q"));
   });
@@ -121,14 +138,6 @@ describe("a <q>'s quote mark is the <q> in every tool (#1763)", () => {
     mouse($("d"), "click", { clientX: 7, clientY: 10 });
     const drop = msgs().find((m): m is InsertDropMessage => m.type === "inspa:insert-drop");
     expect(drop?.target.src).toBe(Q_SRC);
-  });
-
-  it("presence anchors the pointer to the <q>", async () => {
-    send({ type: "inspa:watch-pointer", on: true }, "http://localhost:4500");
-    mouse($("d"), "pointermove", { clientX: 7, clientY: 10 });
-    await frame();
-    const pointer = msgs().filter((m) => m.type === "inspa:pointer").at(-1) as { cursor?: { anchor?: { src: string } } } | undefined;
-    expect(pointer?.cursor?.anchor?.src).toBe(Q_SRC);
   });
 });
 
