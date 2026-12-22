@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { coordinationCallCommand, coordinationCommands, coordinationTouchCommand } from "./coordination.js";
-import { GUEST_COMMAND_NAMES } from "./guests.js";
 import { COMMANDS } from "./index.js";
 
 describe("coordination commands (#556: inspa mcp's bridge to the daemon's coordinator)", () => {
-  it("are in COMMANDS, in the coordination group, and never a guest's", () => {
+  it("are in COMMANDS, in the coordination group", () => {
     for (const c of coordinationCommands) {
       expect(COMMANDS).toContain(c);
       expect(c.group).toBe("coordination");
-      expect(GUEST_COMMAND_NAMES).not.toContain(c.name);
     }
   });
 

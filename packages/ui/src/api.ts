@@ -29,4 +29,3 @@ export * from "./api/icons.js";
 export * from "./api/tickets.js";
 export * from "./api/proposals.js";
 export * from "./api/static-handoff.js";
-export * from "./api/workspaces.js";

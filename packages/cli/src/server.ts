@@ -28,9 +28,6 @@ import { laneDevServer } from "./lane-devserver.js";
 
 export { readTokens } from "./routes/index.js";
 
-/** #198: how long closing waits for stopped guest runs to keep their work on their refs. */
-const GUESTS_LEAVE_MS = 5000;
-
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -342,14 +339,6 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     }
   }
   const close = async () => {
-    // #198 Host leaves: the host quitting inspa stops every guest run, which keeps its work on its ref. Capped, so a
-    // stuck run never holds up the close.
-    const guestsLeave = editOpts ? editState(editOpts).guestsLeave : undefined;
-    if (guestsLeave) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([guestsLeave().catch(() => undefined), new Promise((ok) => (timer = setTimeout(ok, GUESTS_LEAVE_MS)))]);
-      clearTimeout(timer);
-    }
     await daemonRuns?.close(); // #556: every scheduler run stops (its steps stay on its ref), its lane goes (capped)
     if (!opts.nested) closeWarmAgents(); // #1371: the agent kept warm for the design session goes with the server
     // Upgraded sockets are not the server's connections any more (closeAllConnections misses them), so the event

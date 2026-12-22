@@ -19,14 +19,12 @@ import { intentionalCommands } from "./intentional.js";
 import { launcherCommands } from "./launcher.js";
 import { selectionCommands } from "./selection.js";
 import { projectCommands } from "./project.js";
-import { clientWorkspacesCommands } from "./client-workspaces.js";
 import { runsCommands } from "./runs.js";
 import { chatsCommands } from "./chats.js";
 import { runQuestionsCommands } from "./run-questions.js";
 import { daemonRunQueueCommands } from "./run-queue.js";
 import { questionCommands } from "./questions.js";
 import { coordinationCommands } from "./coordination.js";
-import { guestCommands } from "./guests.js";
 import { proposalsCommands } from "./proposals.js";
 import { exploreCommands } from "./explore.js";
 import { scratchImageCommands } from "./scratch-images.js";
@@ -66,7 +64,6 @@ export * from "./direct-edits.js";
 export * from "./inspector-writes.js";
 export * from "./selection.js";
 export * from "./project.js";
-export * from "./client-workspaces.js";
 export * from "./compare-main.js";
 export * from "./tickets.js";
 export * from "./system.js";
@@ -76,7 +73,6 @@ export * from "./intentional.js";
 export * from "./runs.js";
 export * from "./chats.js";
 export * from "./run-questions.js";
-export * from "./guests.js";
 export * from "./run-follow-up.js";
 export * from "./run-queue.js";
 export * from "./questions.js";
@@ -112,7 +108,6 @@ export const COMMANDS: readonly Command[] = [
   ...inspectorWriteCommands,
   ...selectionCommands,
   ...projectCommands,
-  ...clientWorkspacesCommands,
   ...compareMainCommands,
   ...designsCommands,
   ...ticketsCommands,
@@ -126,7 +121,6 @@ export const COMMANDS: readonly Command[] = [
   ...daemonRunQueueCommands,
   ...questionCommands,
   ...coordinationCommands,
-  ...guestCommands,
   ...proposalsCommands,
   ...exploreCommands,
   ...scratchImageCommands,

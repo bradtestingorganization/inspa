@@ -34,8 +34,7 @@
  *
  *   `mode?: "ask" | "visual" | "auto" | { visualOnly?, approval?: { maxFiles? } }` (#1009, E10 › CM-3e): the run's
  *   leash. It is over `.inspa/controls.json` for this run only (the prompt's Visual only rule and the Ask first hold
- *   below follow it) and is never written to disk; left out, the project's controls apply. A guest's run ignores it:
- *   the host's controls always hold a guest.
+ *   below follow it) and is never written to disk; left out, the project's controls apply.
  *
  * `route` (here and on /api/text-edit and /api/prop-edit, #264) is the app path the
  * designer was on; the session step records it so History can reopen that page.
@@ -168,7 +167,6 @@ import {
   splitSelectionToken,
   isRuntimeSession,
   type ScreenScope,
-  getGuestAgent,
   DEFAULT_MODEL,
   historyStep,
   isEditRunning,
@@ -209,7 +207,6 @@ import {
 } from "./edit-routes/request.js";
 import { BadRequest, editState, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { failure } from "./scope-refusal.js";
-import { createGuestRuns, guestDirectEditRoutes, type GuestStart } from "./guest-runs.js";
 
 // Moved in #957; re-exported so existing imports keep working.
 export { BadRequest } from "./edit-routes/shared.js";
@@ -236,12 +233,6 @@ export interface EditApiOptions {
   root: string;
   /** The agent, or a factory called per edit. Defaults to `getAgentFor(root, "edit")` (#524: `.inspa/settings.json` + env). */
   agent?: AgentAdapter | (() => AgentAdapter);
-  /**
-   * #198: the adapter for a guest's run, from the agent the guest chose (`command.agent`). Default: core
-   * `getGuestAgent` (that agent on the host's machine; `INSPA_AGENT` pins it), or `agent` when one was given here
-   * (an injected agent runs every edit, guests' too). A guest run that names no agent runs the host's.
-   */
-  guestAgent?: (name: string) => AgentAdapter;
   /** Passed to `runEdit` (default 5 minutes). */
   timeoutMs?: number;
   /**
@@ -390,24 +381,7 @@ export function createEditApi(opts: EditApiOptions) {
     if (status === "done" && opts.shots?.url) queuePrototypeShot(opts.root, slug, opts.shots.url, opts.shots.screenshot, [take]);
   };
 
-  /** Guest runs on host files (#198): a guest's admitted `runs.enqueue` runs through `handleEdit` below. */
-  const guests = createGuestRuns({
-    root: opts.root,
-    ...(opts.session ? { session: opts.session } : {}),
-    busy: () => st.busy || isEditRunning(opts.root) || !!opts.session?.isBusy(),
-    start: (req, res, g) => handleEdit(req, res, g),
-    routes: () => guestDirectEditRoutes(opts),
-  });
-  st.guestsLeave = guests.hostLeaves;
-
   const resolveAgent = (): AgentAdapter => (typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"))); // #524: settings, read per edit
-  /** #198: a guest run's adapter: the agent the guest chose (see `EditApiOptions.guestAgent`), else the host's. */
-  const resolveGuestAgent = (guest: GuestStart): AgentAdapter => {
-    const name = guest.author.agent;
-    if (!name) return resolveAgent();
-    if (opts.guestAgent) return opts.guestAgent(name);
-    return opts.agent ? resolveAgent() : getGuestAgent(opts.root, name);
-  };
 
   /** Answers for a message to a chat that can't take it: no such chat, a damaged file, another design's. True when it did. */
   async function refusedChat(res: ServerResponse, chat: string | undefined): Promise<boolean> {
@@ -423,11 +397,8 @@ export function createEditApi(opts: EditApiOptions) {
     }
   }
 
-  /**
-   * `POST /api/edit`, and a guest's admitted `runs.enqueue` (#198, guest-runs.ts): `guest` then gives the request body
-   * (the command's input) and the run's credit and sandbox, and the run goes through this same path.
-   */
-  async function handleEdit(req: IncomingMessage, res: ServerResponse, guest?: GuestStart): Promise<void> {
+  /** `POST /api/edit`. */
+  async function handleEdit(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const queuedAt = Date.now(); // #1372: the edit's time is counted from here
     let input: ReturnType<typeof parseEditRequest>;
     let agent: AgentAdapter;
@@ -435,7 +406,7 @@ export function createEditApi(opts: EditApiOptions) {
     let asset: PreparedAsset | undefined;
     let screenScoped: ScreenScope | undefined;
     try {
-      input = parseEditRequest(guest ? guest.body : await readBody(req, MAX_EDIT_BODY));
+      input = parseEditRequest(await readBody(req, MAX_EDIT_BODY));
       // Open run (#1133): nothing selected; the run is anchored on the app's entry (runJob gives it the screens). The
       // anchor is a selection token the server makes itself, as a screen run's is (#1387), so a zero-config app takes it.
       if (input.target) {
@@ -486,8 +457,6 @@ export function createEditApi(opts: EditApiOptions) {
       return sendJson(res, 400, { ok: false, error: (e as Error).message, reason: "invalid-request" });
     }
     if (await refusedChat(res, input.chat)) return;
-    // RN-10 `fix`: a guest never starts from the host's held step.
-    if (guest && input.fromHeldStep) return sendJson(res, 400, { ok: false, error: "A guest run can't start from a held step.", reason: "invalid-request" });
     // Make token (#409): refuse a duplicate name or a missing tokens file before a job starts.
     if (input.token) {
       try {
@@ -512,7 +481,7 @@ export function createEditApi(opts: EditApiOptions) {
       });
     }
     try {
-      agent = guest ? resolveGuestAgent(guest) : resolveAgent();
+      agent = resolveAgent();
     } catch (e) {
       return sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "agent-failed" }));
     }
@@ -557,10 +526,9 @@ export function createEditApi(opts: EditApiOptions) {
         ...(input.replaces ? { replaces: input.replaces } : {}),
         ...(images.length ? { images } : {}),
       });
-      // CM-3e (#1009): a guest's run is always held by the host's controls; its `mode` is not the guest's to loosen.
       const { asset: _upload, fromHeldStep: _held, leash: asked, ...rest } = input;
-      const leash = guest ? undefined : asked;
-      const as = guest ? { author: guest.author, sandbox: guest.sandbox, onJob: guest.onJob } : {};
+      const leash = asked;
+      const as = {};
       const landed = await runJob(
         req,
         res,
@@ -716,10 +684,6 @@ export function createEditApi(opts: EditApiOptions) {
       prototype?: PrototypeInfo;
       /** #564: the new screen's ask, written to its intent.md before its step is recorded. */
       ask?: PrototypeAsk;
-      /** A guest's run (#198): its credit (never the host's), its sandbox, and who wants to know the job once it exists. */
-      author?: GuestStart["author"];
-      sandbox?: GuestStart["sandbox"];
-      onJob?: GuestStart["onJob"];
       /** RN-10 `fix` (#443): start from this failed run's held step (the desk had a fix pick for it). */
       fix?: { runId: string; error?: string };
       /** Screen run (#1138): the screen the prompt is aimed at, as `screenScope` resolved it. */
@@ -830,8 +794,6 @@ export function createEditApi(opts: EditApiOptions) {
       ...(input.selection.count ? { count: input.selection.count } : {}),
       ...(input.route ? { route: input.route } : {}),
       model: agent.model ?? DEFAULT_MODEL,
-      // #198: a guest's held run keeps the guest's credit when the host approves it.
-      ...(input.author ? { author: { ...input.author, agent: agent.name } } : {}),
     };
     const job = runEdit({
       root: opts.root,
@@ -873,7 +835,6 @@ export function createEditApi(opts: EditApiOptions) {
       ...(input.seed ? { seed: input.seed } : {}),
       ...(input.fix ? { fromHeldStep: input.fix } : {}),
       queuedAt,
-      ...(input.sandbox ? { sandbox: input.sandbox } : {}),
       onSplit: (x) => (split = x),
       ...(checkPass ? { checkPass } : {}),
       // Ask first (#142): what the session step records if the run is held and then approved.
@@ -887,7 +848,6 @@ export function createEditApi(opts: EditApiOptions) {
     live.add(job);
     thread.run(threadId, job.id);
     const held = desk.begin(job.id, input.selection.src, (reason) => job.cancel(reason));
-    input.onJob?.(job);
     void job.result.finally(() => {
       if (current === job) current = undefined;
       live.delete(job);
@@ -988,8 +948,7 @@ export function createEditApi(opts: EditApiOptions) {
           ...(stepRoute ? { route: stepRoute } : {}),
           model: agent.model ?? DEFAULT_MODEL,
           // #141: the adapter that ran; the session adds the person.
-          // #198: a guest's run is credited to the guest (and the adapter that ran), never the host.
-          author: input.author ? { ...input.author, agent: agent.name } : (last.author ?? { agent: agent.name }),
+          author: last.author ?? { agent: agent.name },
           elapsedMs: Date.now() - started,
           ...(last.usage ? { usage: last.usage } : {}),
           ...(last.timing ? { timing: last.timing } : {}),
@@ -1023,11 +982,9 @@ export function createEditApi(opts: EditApiOptions) {
     };
 
     // #12: the run on the event socket. A run event the bus refuses is a daemon bug, but it never fails the edit.
-    // RN-5: a guest's run is the guest's on its card, and its approval card names the guest and the sandbox.
     const toRunEvents = opts.events
       ? editRunEvents({
           ...(input.plan?.steps.length ? { plan: input.plan.steps } : {}),
-          ...(input.author && input.sandbox ? { person: input.author.person, guest: { person: input.author.person, sandbox: input.sandbox } } : {}),
         })
       : undefined;
     const publishRun = (event: EditEvent) => {
@@ -1138,8 +1095,6 @@ export function createEditApi(opts: EditApiOptions) {
     } catch (e) {
       return sendJson(res, 400, { ok: false, error: e instanceof BadRequest ? e.message : "Body must be JSON: { id }", reason: "invalid-request" });
     }
-    // #198: a guest run waiting for the host before it starts.
-    if (await guests.hostDecides(req, res, id, action)) return;
     const refused = (e: unknown) => {
       if (e instanceof HeldRunError) {
         const status = e.reason === "not-found" ? 404 : e.reason === "conflict" ? 409 : 400;
@@ -1287,7 +1242,7 @@ export function createEditApi(opts: EditApiOptions) {
   }
 
   const handle = function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
-    if (guests.handle(req, res, path) || chatsApi(req, res, path)) return true;
+    if (chatsApi(req, res, path)) return true;
     if (path === "/api/runs/held") {
       if (req.method !== "GET") {
         res.writeHead(405, { allow: "GET", "content-type": "application/json" });
@@ -1448,6 +1403,5 @@ export function createEditApi(opts: EditApiOptions) {
     }
     return false;
   };
-  /** #198: the host left the shared session; every guest run stops. */
-  return Object.assign(handle, { hostLeftGuests: guests.hostLeft });
+  return handle;
 }

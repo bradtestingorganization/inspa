@@ -66,7 +66,7 @@ import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 import {
-  guestLocationKey,
+  locationKey,
   plainLocation,
   readAgentControls,
   resolveInsideRoot,
@@ -197,16 +197,16 @@ export function agentRunWork(task: EnqueuedRunTask): RunWork {
   };
 }
 
-/** The file part of a {@link guestLocationKey}: resolved inside the root, real path, case-folded. */
+/** The file part of a resolved location key (core `controls.ts` `locationKey`): resolved inside the root, real path, case-folded. */
 function fileKeyOf(root: string, location: string): string | null | undefined {
-  const key = guestLocationKey(root, location);
+  const key = locationKey(root, location);
   return key ? key.slice(0, key.lastIndexOf(":")) : key;
 }
 
 /**
  * The first lock (`file:line`, as saved by `lockKey`) in `file` (root-relative), or undefined. Locks are the daemon's
- * own data, not a client's location: they are compared by file the way a guest's command is admitted (resolved inside
- * the root, real path, case-folded). A lock that does not resolve counts (fail closed).
+ * own data: they are compared by file, resolved inside the root (real path, case-folded). A lock that does not
+ * resolve counts (fail closed).
  */
 function lockIn(root: string, locks: readonly string[], file: string): string | undefined {
   const target = fileKeyOf(root, `${file}:1`);

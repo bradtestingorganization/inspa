@@ -78,7 +78,6 @@ import { systemCommands } from "./hostSystem.js";
 import { homeCommands, loadRecent } from "./homeHost.js";
 import { cloudShareCommands, shareCommands } from "./shareHost.js";
 import { connectionsCommands } from "./connectionsHost.js";
-import { clientCommands, clientOf } from "./clientHost.js";
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { useAppStatusFeed } from "./hostAppStatus.js";
@@ -208,9 +207,6 @@ export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string
   // Flows (FR-14): the Screens panel lists them first; picking one dims the rest and numbers its steps.
   return { frames, arrows, notes: notesOf(ws, frames), flows: [] };
 }
-
-/** The client this project runs under (#278); the mapping lives in clientHost.ts. */
-export { clientOf };
 
 /** The window event that tells the host an agent started or stopped working here (until run events, #18). */
 export const AGENT_EVENT = "inspa:agent";
@@ -355,10 +351,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
         // Setup notices (SF-6): the screenshot browser downloading or missing.
         store.getState().mirror({ banners: { ...store.getState().banners, setup: setupNotices(s)[0]?.text ?? null } });
       },
-      () => undefined,
-    );
-    api.getWorkspaces?.().then(
-      (w) => live && store.getState().mirror({ client: clientOf(w) }),
       () => undefined,
     );
     void resolveAppUrl(api, query).then(
@@ -521,8 +513,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ...composer,
       // Settings › Connections (C10) and History / the session menu (SH-11, SH-12) over the daemon.
       ...connectionsCommands(api),
-      // Settings › Agents › Client (#278): the island, its popover and the Agents rows follow the pick.
-      ...clientCommands(api, (patch) => store.getState().mirror(patch)),
       ...sessionCommands(api, store),
       ...sessionViewCommands(api, store),
       ...leftoverCommands(api, store),

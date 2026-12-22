@@ -7,7 +7,6 @@ import type { AgentAdapter } from "./types.js";
 import { agentDataDir, findAgentExecutable, nodeFindAgentDeps, type AgentBinary, type AgentProviderConfig, type ProviderConfigError } from "@inspa/agents";
 import { DEFAULT_MODEL, resolveAgentSettings, type ModelRole } from "../settings.js";
 import { readAgentProvider, userConfigDir } from "../user-settings.js";
-import { currentClientWorkspace } from "../client-workspaces.js";
 
 /**
  * The agent executable a run starts (#1390): the user's own install, else the copy "Get Claude Code" fetched into
@@ -104,12 +103,9 @@ export function getAgentFor(root: string, role: ModelRole, env: NodeJS.ProcessEn
 }
 
 /**
- * The cloud provider (#241) for runs in `root`: the client workspace's own account when the project is under one that
- * has it (#1014), so a client's key only ever runs on that client's projects; else the user's saved provider.
+ * The cloud provider (#241) for runs in `root`: the user's saved provider.
  */
 function cloudProviderFor(root: string, env: NodeJS.ProcessEnv): Pick<GetAgentOptions, "provider" | "providerError"> {
-  const ws = currentClientWorkspace(root, { env });
-  if (ws?.agentProvider) return { provider: ws.agentProvider };
   const p = readAgentProvider({ env });
   return p.ok ? { provider: p.provider } : { providerError: p.error };
 }

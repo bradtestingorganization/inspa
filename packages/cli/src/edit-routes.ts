@@ -33,7 +33,6 @@ import { createTokensEditApi } from "./edit-routes/tokens.js";
 import { createUsagesApi } from "./edit-routes/usages.js";
 import { createUndoApi } from "./edit-routes/undo.js";
 import { guardEditRoutes } from "./source-rev.js";
-import { serveGuestDirectEdits } from "./guest-runs.js";
 
 /** A route handler: returns true when it handled (answered) the request. */
 export type EditRoute = (req: IncomingMessage, res: ServerResponse, path: string) => boolean;
@@ -99,8 +98,5 @@ export const EDIT_ROUTES: readonly EditRouteFactory[] = [
  * added to the registry is inside it without doing anything.
  */
 export function createEditRoutes(opts: EditApiOptions, factories: readonly EditRouteFactory[] = EDIT_ROUTES): EditRoute {
-  const all = guardEditRoutes(factories.map((make) => make(opts)));
-  // #198: a guest's direct edit, relayed to /api/guest/command, goes to these same routes (guest-runs.ts).
-  serveGuestDirectEdits(opts, all);
-  return all;
+  return guardEditRoutes(factories.map((make) => make(opts)));
 }
