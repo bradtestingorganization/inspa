@@ -82,8 +82,8 @@ export function shotsKey(store: SessionStore): string {
   return `${session ?? ""}|${steps.length}|${last?.n ?? 0}|${last?.at ?? ""}|${cur}`;
 }
 
-/** History › compare, one change's Code view and skipped changes over `/api/session/shots`, `/diff?step` and `/history`. */
-export function sessionViewCommands(api: InspaApi, store: SessionStore): Pick<EditorCommands, "loadStepShots" | "stepDiff" | "loadSkipped"> {
+/** The pictures of the pages as they were after a step, over `/api/session/shots`. */
+export function sessionViewCommands(api: InspaApi, store: SessionStore): Pick<EditorCommands, "loadStepShots"> {
   return {
     ...(api.sessionShots
       ? {
@@ -92,17 +92,5 @@ export function sessionViewCommands(api: InspaApi, store: SessionStore): Pick<Ed
           loadStepShots: (n: number) => shotsOf(api)(shotsKey(store), n),
         }
       : {}),
-    ...(api.sessionDiff
-      ? {
-          // History › one change opened › Code: what that one step changed (`GET /api/session/diff?step=n`).
-          stepDiff: async (n: number) =>
-            (await api.sessionDiff!({ step: n }))
-              .filter((d) => d.diff)
-              .map((d) => `# ${d.file}\n${d.diff}`)
-              .join("\n"),
-        }
-      : {}),
-    // History › a skipped behaviour change, "not made" with Run it now (#879's `GET /api/session/history`).
-    ...(api.sessionSkipped ? { loadSkipped: () => api.sessionSkipped!() } : {}),
   };
 }

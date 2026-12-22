@@ -45,11 +45,6 @@ export { frameMenuItems, type FrameMenuItem };
 import "@inspa/kit/menu.css";
 import "./frame-menu.css";
 
-/** Hand the canvas an F for the selected frame: the flight stays bound in Canvas.tsx only. */
-function fly() {
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true }));
-}
-
 /** The ⋯ glyph, drawn (not typed) so the header's text stays the name and route. 16-unit grid, in currentColor. */
 function More() {
   return (
@@ -295,10 +290,7 @@ function FrameMenu({
     const id = frame.id;
     if (item.id === "size") return onSub(item.id, pos);
     const act: Partial<Record<FrameMenuItemId, () => void>> = {
-      focus: () => {
-        view.getState().select(id);
-        fly();
-      },
+      focus: () => view.getState().focusFrame(id),
       // Use this page like the real app.
       interact: () => {
         view.getState().setTool("move");

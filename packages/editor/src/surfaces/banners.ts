@@ -58,7 +58,7 @@ export function banners(s: BannerSignals): Banner[] {
   if (s.build) out.push({ kind: "build", text: s.build === true ? "Build broken" : `Build broken · ${s.build}`, tone: "err" });
   if (s.relayLost) out.push({ kind: "relay", text: "Reconnecting to the session · your edits are saved here", tone: "quiet" });
   if (s.following) out.push({ kind: "following", text: `Following ${s.following}`, tone: "live" });
-  if (s.viewing) out.push({ kind: "viewing", text: `Viewing ${s.viewing}`, tone: "quiet" });
+  if (s.viewing) out.push({ kind: "viewing", text: `You're looking at ${s.viewing}`, tone: "quiet" });
   if (s.updateReady) out.push({ kind: "update", text: "An update is ready", tone: "quiet" });
   if (s.setup) out.push({ kind: "setup", text: s.setup, tone: "quiet" });
   return out;

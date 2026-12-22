@@ -5,7 +5,6 @@
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ViewStore } from "../view.js";
-import type { ScreenFilter } from "./screens.js";
 
 export type PanelId = "chat" | "screens" | "history" | "library";
 
@@ -104,8 +103,6 @@ export interface PanelData {
   open: PanelId | null;
   /** The panel frame's width in px. */
   width: number;
-  /** The Screens panel's filter (PN-3), kept while the panel is closed: Drafts also decides what the canvas shows. */
-  screensFilter: ScreenFilter;
   /**
    * The panel the fold order put away (V3-12, 1024 to 1279: the inspector opened), brought back when the inspector
    * closes. Null when nothing is folded; `open` is null while it is.
@@ -122,7 +119,6 @@ export interface PanelState extends PanelData {
   close: () => void;
   /** Sets the width (clamped) and remembers it. */
   setWidth: (w: number) => void;
-  setScreensFilter: (f: ScreenFilter) => void;
   /** The fold order (layout/foldOrder.ts) sets what shows and what it folded; the person's own toggles clear the fold. */
   setFold: (open: PanelId | null, folded: PanelId | null) => void;
 }
@@ -139,7 +135,6 @@ export function createPanelStore(view: ViewStore, opts: PanelStoreOptions = {}):
   const store = createStore<PanelState>((set) => ({
     open: loadOpen(opts.storage),
     width: loadWidth(opts.storage),
-    screensFilter: "all",
     folded: null,
     toggle: (id) => set((s) => ({ open: s.open === id ? null : id, folded: null })),
     setOpen: (id) => set((s) => (s.open === id ? s : { open: id, folded: null })),
@@ -150,7 +145,6 @@ export function createPanelStore(view: ViewStore, opts: PanelStoreOptions = {}):
       set((s) => (s.width === width ? s : { width }));
       saveWidth(width, opts.storage);
     },
-    setScreensFilter: (f) => set((s) => (s.screensFilter === f ? s : { screensFilter: f })),
   }));
   // Closing History (Esc) goes back to the part it covered.
   let before: PanelId | null = "chat";

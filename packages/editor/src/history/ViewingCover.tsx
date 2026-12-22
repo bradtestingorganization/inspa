@@ -47,7 +47,7 @@ function Cover({ frame, n, at }: { frame: Frame; n: number; at: string }) {
       {how.kind === "shot" && pic === undefined && <span className="ed-hist-viewing-why">Finding the picture…</span>}
       {noPic && (
         <span className="ed-hist-viewing-note" data-testid="history-viewing-note">
-          {how.kind === "none" ? "History doesn't keep pictures of this frame" : `No picture from ${at}`}
+          {how.kind === "none" ? "History doesn't keep pictures of this frame" : `No picture from ${at}: this is the page now`}
         </span>
       )}
     </div>

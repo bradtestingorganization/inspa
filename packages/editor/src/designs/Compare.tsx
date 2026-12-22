@@ -9,11 +9,9 @@ import { panelLink } from "../panels/panelLink.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { Slider } from "../surfaces/compare.js";
 import { toast } from "../surfaces/toasts.js";
-import { pagesOf, plural, saidOf, whatOf, why } from "./model.js";
+import { bare, pagesOf, plural, saidOf, whatOf, why } from "./model.js";
 import { Seg } from "./Seg.js";
 import "./designs.css";
-
-const bare = (route: string) => route.split("?")[0]!;
 
 export function Compare({ onClose }: { onClose: () => void }) {
   const list = useSession((s) => s.designs);

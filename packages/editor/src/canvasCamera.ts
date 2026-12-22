@@ -13,6 +13,7 @@ import {
   createCameraSpring,
   createFlight,
   easeCamera,
+  fitBox,
   HEADER_LANE,
   ISLANDS_BOTTOM,
   loadCamera,
@@ -51,8 +52,6 @@ export interface CameraMotion {
   glideTo: (to: Camera, spring?: "camera" | "glide", opts?: { afterFrame?: boolean; kind?: CameraRequest }) => void;
   /** Pans by (dx, dy) screen px on `spring`: from the running spring's target if one runs (MO-CV-3), else from here. */
   panBy: (dx: number, dy: number, spring?: "camera" | "glide", kind?: CameraRequest) => void;
-  /** Esc mid-flight (MO-CV-2): back to the camera the flight left, on the camera spring. False when nothing was flying. */
-  flyBack: () => boolean;
   /** Where the running camera spring is going, or null when none runs. */
   target: () => Camera | null;
   /**
@@ -90,7 +89,6 @@ export function createCameraMotion(
 ): CameraMotion {
   const set = (c: Camera, kind: CameraRequest) => view.getState().setCamera(c, kind);
   let stopFlight: (() => void) | null = null;
-  let flightFrom: Camera | null = null;
   let ease = 0;
   let idle: ReturnType<typeof setTimeout> | null = null;
   // The camera spring (MO-CV-1, MO-CV-3): one at a time, retargeted in place.
@@ -113,7 +111,6 @@ export function createCameraMotion(
     stopSpring();
     const s = stopFlight;
     stopFlight = null;
-    flightFrom = null;
     s?.();
   };
 
@@ -128,7 +125,6 @@ export function createCameraMotion(
     if (stopFlight) {
       const s = stopFlight;
       stopFlight = null;
-      flightFrom = null;
       s();
     }
     const { w, h } = size();
@@ -208,7 +204,6 @@ export function createCameraMotion(
         done = true;
         if (halt && stopFlight === halt) {
           stopFlight = null;
-          flightFrom = null;
         }
         onFlying?.(false);
       };
@@ -216,19 +211,12 @@ export function createCameraMotion(
       // A jump (reduced motion) has already ended inside runFlight.
       if (!done) {
         stopFlight = halt;
-        flightFrom = from;
       }
     },
     glideTo,
     panBy: (dx, dy, kind = "camera", request) => {
       const base = spring && spring.kind === kind ? spring.s.target() : view.getState().camera;
       glideTo({ ...base, x: base.x + dx, y: base.y + dy }, kind, request ? { kind: request } : undefined);
-    },
-    flyBack: () => {
-      const from = flightFrom;
-      if (!stopFlight || !from) return false;
-      glideTo(from, "camera", { kind: "user" });
-      return true;
     },
     target: () => spring?.s.target() ?? null,
     coast: (vx, vy) => {
@@ -329,6 +317,16 @@ export function readChrome(canvas: HTMLElement): Chrome {
 /** The safe area over `canvas` now: camera.ts's safeArea of what readChrome sees. */
 export function canvasSafeArea(canvas: HTMLElement): Insets {
   return safeArea(readChrome(canvas));
+}
+
+/** The bar of the open page ends here (64 + 44), and the page starts 32 px under it. */
+const OPEN_PAGE_TOP = 140;
+
+/** The camera for a page open alone: as wide as the free canvas allows, at most 100%, its top right under its bar. */
+export function openPageCamera(canvas: HTMLElement, page: Box): Camera {
+  const safe = canvasSafeArea(canvas);
+  const cam = fitBox(page, canvas.clientWidth, canvas.clientHeight, { ...safe, top: OPEN_PAGE_TOP });
+  return { ...cam, y: OPEN_PAGE_TOP - page.y * cam.zoom };
 }
 
 /** The room the first open's fit has for the pages (fitFrames), before the canvas has any; null with no canvas laid out. */

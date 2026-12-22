@@ -5,23 +5,18 @@
  */
 import { createContext, useContext } from "react";
 import { useStore } from "zustand";
-import type { Decision, DesignComparison, DesignUpdates } from "@inspa/protocol";
+import type { DesignComparison, DesignUpdates } from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
 import { fileDepth, type FileDepth, type SessionData, type SessionReader, type SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
-import type { SkippedRun, StepShotsView } from "./history/turns.js";
+import type { StepShotsView } from "./history/turns.js";
 
 /**
  * What the editor asks the host to do. The editor holds no project state, so every change goes out as a command;
  * a command the host leaves out is shown but disabled (the slice that wires it is named on #312).
  */
 export interface EditorCommands {
-  /**
-   * Screens › Drafts (or Explore) turned on or off (E04 FR-9, E11 RN-8): the host adds or takes away the options that
-   * lost a pick, which are off the canvas unless it is on.
-   */
-  showRejected?: (on: boolean) => void;
   /**
    * E12 SF-9: a native notification while inspa is in the background (a run landed or needs you). The host shows it
    * through its shell and calls `onClick` when it is clicked, after bringing the window forward. Without it a browser
@@ -50,10 +45,6 @@ export interface EditorCommands {
   designs?: DesignCommands;
   /** History › compare: a step's picture before and after it (the screen, the element close-up pair, what it was shot in). */
   loadStepShots?: (n: number) => Promise<StepShotsView>;
-  /** History › one change opened, Code view (repo files only): what step `n` changed, as unified hunks per file (`# file` then the hunks). */
-  stepDiff?: (n: number) => Promise<string>;
-  /** History and changes (C11, #879): the behaviour changes the designer skipped, oldest first (`GET /api/session/history`). */
-  loadSkipped?: () => Promise<readonly SkippedRun[]>;
   /** History (SH-12, SF-10): scrub to a step, Undo and Redo (⌘Z, ⌘⇧Z). Steps after the current one stay and redo brings them back. */
   gotoStep?: (n: number) => void;
   /**
@@ -140,12 +131,6 @@ export interface EditorCommands {
    * its page couldn't be read, #1216).
    */
   addContext?: (project: string, input: ContextInput) => Promise<{ count: number; entry?: AddedContext }>;
-  /**
-   * The picks History reads for its "Picked <option>" steps and their Why view (DX-2, DX-9; master doc › Decisions
-   * log, "Picks in History": there is no Decisions panel): `GET /api/decisions?q=&screen=&component=` (protocol
-   * `listDecisionsCommand`), newest first. The daemon searches its cached index.
-   */
-  loadDecisions?: (query: DecisionQuery) => Promise<Decision[]>;
   /**
    * Canvas notes (E05 FR-16), saved in the shared doc and never in the code. The editor draws the change at once;
    * without `addNote` there is no Add a note and N does nothing.
@@ -252,13 +237,6 @@ export interface HandoffResult {
   urlLabel?: string;
   /** Manual steps when no PR could be opened. */
   manual?: string;
-}
-
-/** What a decisions search sends: a word from a reason, and the screen or component filter. */
-export interface DecisionQuery {
-  q?: string;
-  screen?: string;
-  component?: string;
 }
 
 /** A design or a draft on Home, as `/api/home/folders` names it: `project` is the folder that holds it. */

@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from "react";
 import { LIVE_FROM } from "./lod.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
+import { picking } from "./frames/picking.js";
 import { useDoc, useSession, useView } from "./stores.js";
 import { useLiquid } from "./useLiquid.js";
 
@@ -59,6 +60,8 @@ export function FirstEditHint() {
   const loaded = useDoc((s) => s.loaded);
   const frames = useDoc((s) => s.frames.length);
   const canEdit = can(useRole(), "edit");
+  // One page open alone has its own bar here, and picking has its own below.
+  const busy = useView((s) => s.focusedFrame !== null || picking(s));
   // The project this hint is showing for, and the step count when it appeared: one more step is the first landed edit.
   const [shown, setShown] = useState<{ project: string; base: number } | null>(null);
   const stepsNow = useRef(steps);
@@ -79,7 +82,7 @@ export function FirstEditHint() {
     }
   }, [shown, steps]);
 
-  if (!shown || shown.project !== project || !canEdit) return null;
+  if (!shown || shown.project !== project || !canEdit || busy) return null;
   return (
     <HintCard
       onDismiss={() => {

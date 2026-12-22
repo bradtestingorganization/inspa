@@ -12,6 +12,7 @@ const design = (d: Partial<Design>): Design => ({
   changedPages: [],
   prototypes: 0,
   status: "draft",
+  created: "2026-12-01T00:00:00Z",
   lastUsed: "2026-12-01T00:00:00Z",
   ...d,
 });

@@ -3,6 +3,9 @@ import type { Frame } from "../doc.js";
 import { relativeTime } from "../history/turns.js";
 import { plainName } from "../inspector/context.js";
 
+/** A page's address without its query. */
+export const bare = (route: string) => route.split("?")[0]!;
+
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** The app's pages on the canvas: not a drawing, a prototype, or another size or state of a page. */

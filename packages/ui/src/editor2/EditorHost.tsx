@@ -72,7 +72,6 @@ import { useHostRuns } from "./hostRuns.js";
 import { useHostLocks } from "./hostLocks.js";
 import { type AgentSetup, agentConnected, useHostComposer } from "./hostComposer.js";
 import { useHostFrameFix } from "./hostFrameFix.js";
-import { decisionsCommands } from "./decisionsHost.js";
 import { panelsCommands } from "./panelsHost.js";
 import { systemCommands } from "./hostSystem.js";
 import { homeCommands, loadRecent } from "./homeHost.js";
@@ -495,8 +494,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       },
       // Home (C02): folders and context over #595's routes.
       ...homeCommands(store),
-      // The Decisions panel (PN-10, #687): every pick over #657's /api/decisions.
-      ...decisionsCommands(),
       // The Library, Checks and Comments panels, and Layers' reorder (#741, #548).
       ...panelsCommands(api),
       // The Design system sheet: live variant grids, Add to canvas, one-click fixes.
@@ -537,8 +534,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   // Drafts (#838, #446): screen drafts' takes with Pick, and the explore drafts as frames with Make it real.
   const appUrl = useCallback(() => resolveAppUrl(api, query), [api, query]);
   // RN-8: the options that lost a pick are on the canvas only while Screens › Drafts (or Explore) is on.
-  const [showRejected, setShowRejected] = useState(false);
-  const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl, showRejected);
+  const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl);
   // SR-6 (#1517): Undo of a Make it real puts the draft back where the live screen was; Redo makes it live again.
   useMadeRealUndo(api, doc, base.store, store, appUrl, refreshDrafts);
   const drafted = useMemo(
@@ -589,7 +585,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ...commands,
       ...imports,
       ...ops.commands,
-      showRejected: setShowRejected,
     }),
     [commands, imports, ops.commands, refreshDrafts],
   );

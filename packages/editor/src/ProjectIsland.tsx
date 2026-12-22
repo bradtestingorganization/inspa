@@ -6,6 +6,7 @@
 import { liquid } from "@inspa/kit/motion";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
+import { PageCrumb } from "./frames/OpenPage.js";
 import { Chevron, External, HomeGrid } from "./icons.js";
 import { statusKind } from "./islands.js";
 import { Mark } from "./Mark.js";
@@ -140,6 +141,7 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
             /
           </span>
           <DesignCrumb />
+          <PageCrumb />
           {running ? null : <AppStatus />}
         </>
       )}

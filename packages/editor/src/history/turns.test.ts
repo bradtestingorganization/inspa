@@ -2,52 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { Step } from "../session.js";
 import { createViewStore } from "../view.js";
 import { landedText } from "./LandedToast.js";
-import {
-  changeViews,
-  checkLabel,
-  dayLabel,
-  entriesOf,
-  entryAt,
-  fileLine,
-  stepFile,
-  filterEntries,
-  followUpTarget,
-  frameAtStep,
-  framesChanged,
-  groupByDay,
-  hereIndex,
-  historySummary,
-  revertLine,
-  revertedSteps,
-  shotInText,
-  shotPair,
-  skippedLabel,
-  withSkipped,
-  withoutFiles,
-  type SkippedRun,
-} from "./turns.js";
-
-describe("History and changes: drafts read in plain words (Decisions › Files, not modes)", () => {
-  it("takes file paths, with their line and the word leading in, out of a reply or a label", () => {
-    expect(withoutFiles("FakeAgent set style fontWeight 700 on <p> at src/components/StateMessage.tsx:16 (with 1 earlier step)")).toBe(
-      "FakeAgent set style fontWeight 700 on <p> (with 1 earlier step)",
-    );
-    expect(withoutFiles("Tinted overdue rows in InvoiceTable.tsx:42:7.")).toBe("Tinted overdue rows.");
-    expect(withoutFiles("Bolder title (src/App.tsx:3)")).toBe("Bolder title");
-    expect(withoutFiles("Letter spacing on the empty state's title")).toBe("Letter spacing on the empty state's title");
-    expect(withoutFiles("Padding 1.5 → 2, v0.2 kept")).toBe("Padding 1.5 → 2, v0.2 kept");
-  });
-});
+import { entriesOf, frameAtStep, framesChanged, relativeTime, revertedSteps, revertLine, shortTime } from "./turns.js";
 
 const result = { attempt: 1, passed: true, findings: [], rendered: true, score: { tokens: 3, components: 0, raw: 0, share: 1 }, durationMs: 400 };
 const passedCheck: NonNullable<Step["check"]> = { result, retried: false, marked: false };
-const markedCheck: NonNullable<Step["check"]> = {
-  result: { ...result, passed: false, findings: [{ kind: "off-token", message: "#d92d20 is not a token", blocking: true }] },
-  retried: false,
-  marked: true,
-};
 
-const NOW = new Date(2026, 10, 30, 14, 10).getTime();
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, 30 - d, h, m).getTime();
 
 const STEPS: Step[] = [
@@ -93,7 +52,6 @@ describe("History and changes: the conversation (C11)", () => {
       prompt: "Make overdue rows impossible to miss",
       target: "InvoiceTable",
       line: "Tinted overdue rows and bolded their amount",
-      cost: 0.05,
     });
     expect(e[1]).toMatchObject({ who: "Maya", mine: false, agent: "Codex" });
   });
@@ -127,17 +85,9 @@ describe("History and changes: the conversation (C11)", () => {
       prompt: "Overdue rows stand out",
       line: "Tinted and bolded overdue rows",
       target: "InvoiceTable",
-      check: "passed",
       at: at(0, 14, 0),
       undone: false,
     });
-    expect(e[2]!.cost).toBeCloseTo(0.05);
-    expect(entryAt(e, 1)?.id).toBe(3);
-    expect(checkLabel(e[2]!.check)).toBe("Check passed");
-    expect(checkLabel("needs-look")).toBe("Needs a look");
-    // A run that landed still failing (marked, RN-11) is "Needs a look".
-    expect(entriesOf([{ ...run[2]!, check: markedCheck }], 3)[0]!.check).toBe("needs-look");
-    expect(checkLabel(undefined)).toBeNull();
   });
 
   it("a run is undone only when every one of its steps is", () => {
@@ -149,61 +99,6 @@ describe("History and changes: the conversation (C11)", () => {
     expect(entriesOf(run, 0)[0]!.undone).toBe(true);
   });
 
-  it("filters by Mine, Agents and Direct edits, and search finds a prompt or an element", () => {
-    const e = entriesOf(STEPS, 4);
-    expect(filterEntries(e, "mine").map((x) => x.id)).toEqual([4, 2, 1]);
-    expect(filterEntries(e, "agents").map((x) => x.id)).toEqual([4, 3]);
-    expect(filterEntries(e, "direct").map((x) => x.id)).toEqual([2]);
-    expect(filterEntries(e, "all", "overdue").map((x) => x.id)).toEqual([4]);
-    expect(filterEntries(e, "all", "statcard").map((x) => x.id)).toEqual([3]);
-    expect(filterEntries(e, "agents", "statuspill")).toEqual([]);
-  });
-
-  it("groups by day, Today then Yesterday", () => {
-    const g = groupByDay(entriesOf(STEPS, 4), NOW);
-    expect(g.map((x) => [x.day, x.entries.map((e) => e.id)])).toEqual([
-      ["Today", [4, 3, 2]],
-      ["Yesterday", [1]],
-    ]);
-    expect(dayLabel(undefined, NOW)).toBe("Earlier");
-  });
-
-  it("You are here goes under the newest entry the files are at; undone entries are over it", () => {
-    expect(hereIndex(entriesOf(STEPS, 4))).toBe(0);
-    const undone = entriesOf(STEPS, 2);
-    expect(undone.filter((e) => e.undone).map((e) => e.id)).toEqual([4, 3]);
-    expect(hereIndex(undone)).toBe(2);
-  });
-
-  it("opens on the entry that holds a step, or the newest", () => {
-    const e = entriesOf(STEPS, 4);
-    expect(entryAt(e, 2)?.id).toBe(2);
-    expect(entryAt(e, null)?.id).toBe(4);
-    expect(entryAt(e, 99)?.id).toBe(4);
-    expect(entryAt([], null)).toBeNull();
-  });
-
-  it("the header's one line counts the steps since the session started and what is not sent to dev", () => {
-    expect(historySummary(STEPS, 3, NOW)).toBe("4 steps since yesterday · 3 changes not sent to dev");
-    expect(historySummary([], 0, NOW)).toBe("No steps yet");
-  });
-
-  it("the File line drops the column", () => {
-    expect(fileLine("src/InvoiceTable.tsx:42:7")).toBe("src/InvoiceTable.tsx:42");
-    expect(fileLine(undefined)).toBeNull();
-  });
-
-  it("a change's File line is a file it changed, never an open run's entry anchor (#1300)", () => {
-    // An open run: anchored on the app's entry with a selection token, but it changed another file.
-    expect(stepFile({ src: "src/main.tsx:9:3#ce9134f1.b7c78ff2", files: ["src/customers/CustomersPage.tsx"] })).toBe("src/customers/CustomersPage.tsx");
-    expect(stepFile({ src: "src/main.tsx:1", files: ["src/a/A.tsx", "src/b/B.tsx"] })).toBe("src/a/A.tsx +1");
-    // An element edit: where it is written, line kept, column and token dropped.
-    expect(stepFile({ src: "src/billing/InvoiceTable.tsx:42:7#tok", files: ["src/billing/InvoiceTable.tsx"] })).toBe("src/billing/InvoiceTable.tsx:42");
-    expect(stepFile({ src: "src/App.tsx:12:5" })).toBe("src/App.tsx:12");
-    expect(stepFile({ files: ["src/App.tsx"] })).toBe("src/App.tsx");
-    expect(stepFile({})).toBeNull();
-  });
-
   it("the landed toast names the prompt in a line", () => {
     expect(landedText("Overdue rows louder")).toBe("Overdue rows louder landed");
     expect(landedText("x".repeat(80))).toMatch(/^x{47}… landed$/);
@@ -211,52 +106,15 @@ describe("History and changes: the conversation (C11)", () => {
 });
 
 describe("History and changes: the ways in (SH-12)", () => {
-  it("openHistory opens the sheet on a step and marks History seen; ⇧H toggles it", () => {
-    const view = createViewStore({ reducedMotion: true, historySeenAt: 0 });
+  it("openHistory opens the sheet on a step ; ⇧H toggles it", () => {
+    const view = createViewStore({ reducedMotion: true });
     view.getState().open("designs");
     view.getState().openHistory(3);
     expect(view.getState()).toMatchObject({ historyOpen: true, historyAt: 3, popover: null });
-    expect(view.getState().historySeenAt).toBeGreaterThan(0);
     view.getState().toggleHistory();
     expect(view.getState().historyOpen).toBe(false);
     view.getState().toggleHistory();
     expect(view.getState()).toMatchObject({ historyOpen: true, historyAt: null });
-  });
-});
-
-describe("followUpTarget", () => {
-  const frames = [
-    { id: "d", name: "Draft", draft: true, route: null },
-    { id: "a", name: "Invoices", route: "/invoices" },
-    { id: "b", name: "Dashboard", route: "/" },
-  ];
-  const entry = (s: Partial<Step>) => entriesOf([{ n: 1, label: "x", kind: "prompt", prompt: "p", ...s }], 1)[0]!;
-
-  it("continues on the turn's screen and element", () => {
-    const t = followUpTarget(entry({ route: "/", component: "StatCard", src: "src/StatCard.tsx:4:3" }), frames);
-    expect(t.frameId).toBe("b");
-    expect(t.name).toBe("StatCard");
-    expect(t.element).toMatchObject({ src: "src/StatCard.tsx:4:3", name: "StatCard", isComponent: true });
-  });
-
-  it("falls back to the selected frame, then the first frame in the app", () => {
-    expect(followUpTarget(entry({ route: "/gone" }), frames, "b").frameId).toBe("b");
-    expect(followUpTarget(entry({}), frames).frameId).toBe("a");
-    expect(followUpTarget(entry({}), []).frameId).toBeNull();
-  });
-
-  it("is the whole screen when the turn was made on no element", () => {
-    const t = followUpTarget(entry({ route: "/invoices" }), frames);
-    expect(t).toEqual({ frameId: "a", name: "Invoices" });
-  });
-});
-
-describe("one change opened's views (C11)", () => {
-  it("repo files: Side by side, Slider and Code", () => {
-    expect(changeViews(true).map((v) => v.label)).toEqual(["Side by side", "Slider", "Code"]);
-  });
-  it("a draft: no Code view (Decisions › Files, not modes)", () => {
-    expect(changeViews(false).map((v) => v.id)).toEqual(["side", "slider"]);
   });
 });
 
@@ -280,65 +138,6 @@ describe("hovering an entry outlines the frames it changed (C11)", () => {
   it("a step with no screen outlines nothing", () => {
     const [e] = entriesOf([{ n: 1, label: "a" }], 1);
     expect(framesChanged(e!, frames)).toEqual([]);
-  });
-});
-
-describe("History and changes: skipped behaviour changes (C11, #879)", () => {
-  const step = (n: number, at: number, extra: Partial<Step> = {}): Step =>
-    ({ n, label: `step ${n}`, kind: "prompt", prompt: `ask ${n}`, at, ...extra }) as Step;
-  const sort: SkippedRun = {
-    id: "kjob-9",
-    entry: "rjob-9",
-    at: 2_500,
-    title: "overdue rows first",
-    agent: "FakeAgent",
-    component: "InvoiceTable",
-    files: ["src/billing/InvoiceTable.tsx"],
-    rerun: { prompt: "overdue rows first", src: "src/billing/InvoiceTable.tsx:30:9", component: "InvoiceTable", route: "/invoices" },
-  };
-
-  it("a skipped run that landed nothing is its own prompt turn, placed by its time, with only its skipped pill", () => {
-    const entries = withSkipped(entriesOf([step(1, 1_000), step(2, 3_000)], 2), [sort]);
-    expect(entries.map((e) => e.id)).toEqual([2, -2_500, 1]);
-    const own = entries[1]!;
-    expect(own).toMatchObject({
-      kind: "prompt",
-      steps: [],
-      who: "You",
-      agent: "FakeAgent",
-      prompt: "overdue rows first",
-      target: "InvoiceTable",
-      undone: false,
-    });
-    expect(skippedLabel(own)).toBe("1 skipped");
-    expect(skippedLabel(entries[0]!)).toBe("");
-    // "You are here" stays above the newest landed entry; a skipped run changed no file.
-    expect(hereIndex(entries)).toBe(0);
-    // ↵ and the way in by step find landed entries only.
-    expect(entryAt(entries, 1)!.id).toBe(1);
-  });
-
-  it("a skipped run whose run also landed steps joins that turn", () => {
-    const entries = withSkipped(entriesOf([step(1, 1_000, { runId: "job-9" }), step(2, 1_200, { runId: "job-9" })], 2), [sort]);
-    expect(entries).toHaveLength(1);
-    expect(entries[0]!.skipped).toEqual([sort]);
-    expect(skippedLabel(entries[0]!)).toBe("1 skipped");
-  });
-
-  it("search finds a skipped change, the filters treat its turn as an agent's, and Run it now targets its element and screen", () => {
-    const entries = withSkipped(entriesOf([step(1, 1_000)], 1), [{ ...sort, person: "Maya" }], "Ben");
-    expect(filterEntries(entries, "all", "overdue").map((e) => e.id)).toEqual([-2_500]);
-    expect(filterEntries(entries, "agents").map((e) => e.id)).toEqual([-2_500, 1]);
-    expect(filterEntries(entries, "mine").map((e) => e.id)).toEqual([1]);
-    const frames = [
-      { id: "home", name: "Home", route: "/" },
-      { id: "inv", name: "Invoices", route: "/invoices" },
-    ];
-    expect(followUpTarget(entries[0]!, frames)).toEqual({
-      frameId: "inv",
-      name: "InvoiceTable",
-      element: { src: sort.rerun.src, name: "InvoiceTable", isComponent: true, box: { x: 0, y: 0, width: 0, height: 0 } },
-    });
   });
 });
 
@@ -377,90 +176,11 @@ describe("History: the app as it was at a step (SF-10, the Viewing banner)", () 
   it("viewing a step keeps History open in the right slot, and Back to now clears viewing", () => {
     const v = createViewStore();
     v.getState().openHistory(3);
-    v.getState().setHistoryHover(["f1"]);
-    v.getState().viewStep({ n: 3, at: "13:30" });
-    expect(v.getState().historyViewing).toEqual({ n: 3, at: "13:30" });
+    v.getState().viewStep({ n: 3, at: "8 min ago", frames: [] });
+    expect(v.getState().historyViewing).toEqual({ n: 3, at: "8 min ago", frames: [] });
     expect(v.getState().historyOpen).toBe(true);
-    expect(v.getState().historyHover).toEqual([]);
     v.getState().viewStep(null);
     expect(v.getState().historyViewing).toBeNull();
-  });
-
-  it("the Viewing banner's Restore to here asks History for the viewed step only when it is restorable", () => {
-    const v = createViewStore();
-    v.getState().openHistory();
-    // Not viewing: nothing to ask.
-    v.getState().restoreViewing();
-    expect(v.getState().historyRestoreAsk).toBeNull();
-    // Viewing a turn that restoring would not change (or an undone one): no ask.
-    v.getState().viewStep({ n: 3, at: "13:30", turnsAgo: 1, restorable: false });
-    v.getState().restoreViewing();
-    expect(v.getState().historyRestoreAsk).toBeNull();
-    // A restorable turn: History is asked for that step; taking the ask clears it.
-    v.getState().viewStep({ n: 3, at: "13:30", turnsAgo: 1, restorable: true });
-    v.getState().restoreViewing();
-    expect(v.getState().historyRestoreAsk).toBe(3);
-    v.getState().takeRestoreAsk();
-    expect(v.getState().historyRestoreAsk).toBeNull();
-  });
-});
-
-describe("T-HI-01: pending running run at top & restore turns", () => {
-  it("prepends live running runs as pending turns at the top, above landed steps", async () => {
-    const mod = await import("./turns.js");
-    const steps: Step[] = [
-      { n: 1, kind: "prompt", label: "Tighter header", prompt: "Tighter header", runId: "r1", agent: "Claude", at: at(0, 14, 1) },
-      { n: 2, kind: "revert", label: 'Restored to "Start"', at: at(0, 14, 2) },
-    ];
-    const base = mod.entriesOf(steps, 2, "You");
-    const withRun = mod.withPendingRun(base, [
-      { id: "r2", prompt: "Overdue rows louder", state: "running", by: "you", agent: "Claude Code", at: at(0, 14, 5) },
-      { id: "r1", prompt: "Tighter header", state: "landed", by: "you", agent: "Claude", at: at(0, 14, 1) },
-    ]);
-    expect(withRun[0]).toMatchObject({ pending: true, prompt: "Overdue rows louder", agent: "Claude Code" });
-    expect(withRun[1]).toMatchObject({ kind: "revert", line: 'Restored to "Start"' });
-    expect(withRun[2]).toMatchObject({ kind: "prompt", prompt: "Tighter header" });
-  });
-
-  it("#1732: a ×3 run settled by Keep all is a settled turn in time order, never Working", async () => {
-    const mod = await import("./turns.js");
-    const steps: Step[] = [
-      { n: 1, kind: "prompt", label: "Tighter header", prompt: "Tighter header", runId: "r1", agent: "Claude", at: at(0, 14, 1) },
-      { n: 2, kind: "prompt", label: "Bigger total", prompt: "Bigger total", runId: "r3", agent: "Claude", at: at(0, 14, 9) },
-    ];
-    const base = mod.entriesOf(steps, 2, "You");
-    const items = [{}, {}, { failed: "timed out" }, {}];
-    const all = mod.withPendingRun(base, [
-      { id: "r2", prompt: "Three takes", state: "stopped", by: "you", agent: "fake", at: at(0, 14, 3), endedAt: at(0, 14, 5), options: { kept: true, items } },
-    ]);
-    expect(all.map((e) => e.prompt)).toEqual(["Bigger total", "Three takes", "Tighter header"]);
-    expect(all[1]).toMatchObject({ settled: "kept as explore drafts", line: "Kept 3 as explore drafts", agent: "fake", runId: "r2", steps: [] });
-    expect(all[1]!.pending).toBeUndefined();
-    // Still running with its options waiting: the usual pending turn.
-    const waiting = mod.withPendingRun(base, [{ id: "r2", prompt: "Three takes", state: "running", by: "you", at: at(0, 14, 3), options: { items } }]);
-    expect(waiting[0]).toMatchObject({ pending: true, line: "Working…" });
-  });
-});
-
-describe("shotPair and shotInText (C11 › before and after, editor 1's ChangeShots #1369)", () => {
-  it("compares the element close-up when both sides have one, else the screen", () => {
-    expect(shotPair({ before: "b.png", after: "a.png", element: { before: "be.png", after: "ae.png" } })).toEqual({
-      before: "be.png",
-      after: "ae.png",
-      of: "element",
-    });
-    expect(shotPair({ before: "b.png" })).toEqual({ before: "b.png", of: "screen" });
-    // While the after picture is taken, the before close-up already shows: no jump from screen to element.
-    expect(shotPair({ before: "b.png", element: { before: "be.png" }, pending: true })).toEqual({ before: "be.png", of: "element" });
-    expect(shotPair(null)).toEqual({ of: "screen" });
-  });
-
-  it("names the screen by its frame, and shows a raw route in repo files only", () => {
-    const c = { width: 1280, height: 800, theme: "dark", route: "/__inspa/drafts/d-1" };
-    expect(shotInText(c, "Invoices", false)).toBe("1280 × 800 · dark theme · Invoices");
-    expect(shotInText(c, undefined, false)).toBe("1280 × 800 · dark theme");
-    expect(shotInText({ width: 390, height: 844, route: "/invoices" }, undefined, true)).toBe("390 × 844 · the app's own theme · /invoices");
-    expect(shotInText(undefined, "Invoices", true)).toBe("");
   });
 });
 
@@ -524,8 +244,7 @@ describe("AU-11: History speaks the designer's words", () => {
     expect(entriesOf([{ ...steps[0]!, agent: "default" }], 1)[0]!.agent).not.toBe("default");
   });
 
-  it("says when as a designer would, seconds to weeks, with the absolute time for hover", async () => {
-    const { relativeTime, absoluteTime } = await import("./turns.js");
+  it("says when as a designer would, seconds to weeks, and short at the end of a row", () => {
     const now = Date.UTC(2026, 11, 11, 18, 0, 0);
     const ago = (ms: number) => relativeTime(now - ms, now);
     const s = 1000;
@@ -545,13 +264,6 @@ describe("AU-11: History speaks the designer's words", () => {
     expect(ago(20 * d)).toBe("2 weeks ago");
     expect(ago(60 * d)).toMatch(/2026/);
     expect(relativeTime(undefined, now)).toBe("");
-    expect(absoluteTime(now)).toMatch(/2026, \d\d:\d\d$/);
-  });
-
-  it("the way in counts turns", async () => {
-    const { turnsLabel } = await import("./turns.js");
-    expect(turnsLabel(0)).toBe("no turns");
-    expect(turnsLabel(1)).toBe("1 turn");
-    expect(turnsLabel(12)).toBe("12 turns");
+    expect([shortTime(now - 8 * m, now), shortTime(now - 30 * h, now)]).toEqual(["8 min", "Yesterday"]);
   });
 });

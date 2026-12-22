@@ -204,6 +204,7 @@ export function createDesignsApi(o: {
       prototypes: prototypes.length,
       status,
       ...(pr ? { pr } : {}),
+      created: s.createdAt,
       lastUsed: lastUsed(s),
       ...(url ? { url } : {}),
     };
