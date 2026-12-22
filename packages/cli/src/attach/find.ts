@@ -620,6 +620,11 @@ async function checkServer(
 
   // 2. Otherwise (Windows, another user's process, no lsof/ss): judge by what it serves.
   const print = await fingerprint(project, url, res.body, deps.probe, deps.fs, deps.timeoutMs);
+  // Any Vite app answers like this one, so it must also prove it serves this folder. On Windows this is the only check.
+  if (print.ok && VITE_FAMILY.includes(project.framework)) {
+    const proof = await servesThisRoot(project, url, deps.probe, deps.fs, deps.timeoutMs, res.body);
+    if (!proof.ok) return check("unconfirmed", `${url}: ${print.reason}, but ${proof.reason}`, { verifiedBy: "fingerprint" });
+  }
   // Every Next dev server answers /_next/, so that alone cannot tell this app's server from another Next app's (#1381:
   // two Next projects side by side, where the listener lookup sees no process, attached each to the other's server).
   // Where a lookup ran and could not name the process, it is not taken; on a platform without one, it stays the only proof.

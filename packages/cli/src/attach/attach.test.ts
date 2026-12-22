@@ -293,7 +293,10 @@ describe("findRunningDevServer: the fingerprint, where the directory cannot be r
     expect(found.reason).toContain("/src/main.tsx");
 
     const same = await listen(viteLike());
-    expect((await findRunningDevServer(project({ port: same }), { ...windows, ports: [same], fs })).server).not.toBeNull();
+    // The same entry script is not proof: every Vite and React app names /src/main.tsx. It must hand out this folder's files.
+    const twin = await findRunningDevServer(project({ port: same }), { ...windows, ports: [same], fs });
+    expect(twin.server).toBeNull();
+    expect(twin.checked[0]?.verdict).toBe("unconfirmed");
   });
 
   it("knows Next by its page and has nothing to go on for an unknown framework", async () => {

@@ -81,8 +81,8 @@ Most other browser tests in `e2e/` (190 files, 51,213 lines) drive today's scree
 | Feedback form and Write a ticket * | 1,583 | 1,363 |
 | Open a PR from Home, data-gap chips, Check in Chrome, per-page theme, dictation, element locks * | 2,441 | 1,667 |
 | **Total** | **26,640** | **22,943** |
-| QUESTION 1: plain HTML and CSS projects | 1,603 | 1,608 |
-| QUESTION 2: the unattended-agent setup | 9,670 | 7,283 |
+| Kept: plain HTML and CSS projects | 1,603 | 1,608 |
+| The unattended-agent setup | 9,670 | 7,283 |
 
 \* Not on the founder's list; no screen in the design needs it. Of the total, 12,778 lines are interface code (`packages/editor`, `packages/ui`).
 
@@ -441,7 +441,7 @@ Most other browser tests in `e2e/` (190 files, 51,213 lines) drive today's scree
 - `packages/ui/src/launcher/screens/open-pull/open-pull.css` 24
 - `packages/ui/src/launcher/screens/open-pull/open-pull.test.tsx` 252
 
-**QUESTION 1: plain HTML and CSS projects**
+**Kept: plain HTML and CSS projects** (founder, 22 December)
 
 - `e2e/draft-make-page-html.spec.ts` 177
 - `e2e/editor-html-make-real.spec.ts` 184
@@ -472,7 +472,7 @@ Most other browser tests in `e2e/` (190 files, 51,213 lines) drive today's scree
 - `templates/html-css/styles/components.css` 67
 - `templates/html-css/styles/tokens.css` 29
 
-**QUESTION 2: the unattended-agent setup**
+**The unattended-agent setup**
 
 - `.claude/agents/architect.md` 14
 - `.claude/agents/engineer.md` 10

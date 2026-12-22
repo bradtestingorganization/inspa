@@ -5,8 +5,7 @@
 //   node scripts/look.mjs [ledgerly | <app in compat/real-world.json>] [--out <dir>] [--headed]
 //
 // Pictures and report.json go to --out (default test-results/look/<app>). A step that fails is reported and the walk
-// goes on; the exit code is 1 when any step failed or the page logged an error. One app at a time on Windows: Inspa can
-// attach to the other run's dev server there (attach/find.ts tells servers apart by framework only).
+// goes on; the exit code is 1 when any step failed or the page logged an error.
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
