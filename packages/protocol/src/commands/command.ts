@@ -22,6 +22,7 @@ export const CommandGroupSchema = z.enum([
   "launcher",
   "edit",
   "session",
+  "designs",
   "components",
   "canvas",
   "variants",
