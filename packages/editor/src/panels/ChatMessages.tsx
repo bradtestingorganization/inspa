@@ -2,6 +2,7 @@
 import { ApprovalCard, ClashCard, FailureCard, QuestionCard, useFlyTo, VersionsCard } from "../runs/cards.js";
 import { saidText, versionName, type ChatItem, type ChatMessage } from "../runs/chats.js";
 import { canResend, isLive, needsYou, optionsDecided, type RunsCommands } from "../runs/store.js";
+import { AddedCard, PrototypeCard } from "../drafts/PrototypeCard.js";
 import { useCommands, useDoc, useSession } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
 
@@ -120,7 +121,7 @@ function Outcome({ m }: { m: ChatMessage }) {
   return <p className="ed-said">{m.kept ? `Kept ${versionName(m.kept).toLowerCase()}.` : (m.summary ?? m.headline ?? "Done.")}</p>;
 }
 
-export function ChatEntry({ item, commands }: { item: ChatItem; commands: RunsCommands }) {
+export function ChatEntry({ item, commands, last = false }: { item: ChatItem; commands: RunsCommands; last?: boolean }) {
   const { message: m, run } = item;
   const waits = !!run && needsYou(run);
   const working = run ? isLive(run) && !waits && !(run.options && optionsDecided(run)) : m?.status === "running";
@@ -158,7 +159,7 @@ export function ChatEntry({ item, commands }: { item: ChatItem; commands: RunsCo
       {failed && <FailureCard run={run} commands={commands} />}
       {settled && <Outcome m={m} />}
       {!m && run?.state === "landed" && <p className="ed-said">Done.</p>}
-      {changed && <Changes m={m} />}
+      {changed && (m.added ? <AddedCard m={{ ...m, added: m.added }} /> : m.kind === "prototype" ? <PrototypeCard m={m} last={last} /> : <Changes m={m} />)}
       {run?.state === "stopped" && !run.options && canResend(commands, run.id) && (
         <div className="ed-wait">
           {!settled && <span>Stopped</span>}

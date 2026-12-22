@@ -269,3 +269,11 @@ export type { SystemApi, SystemFix, SystemFixPlan } from "./system/commands.js";
 export { confirm, type ConfirmOptions } from "./surfaces/Overlays.js";
 export { inBackground, runNotes, type NoteTarget, type NotifyCommand, type SystemNote } from "./surfaces/notify.js";
 export { gridStates } from "./frames/spread.js";
+export {
+  prototypes,
+  prototypeOfChat,
+  stepFrameId,
+  stepOfFrame,
+  type Prototype,
+  type PrototypeCommands,
+} from "./drafts/prototypes.js";

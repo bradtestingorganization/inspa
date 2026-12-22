@@ -522,6 +522,9 @@ export const newPrototypeCommand = defineCommand({
     change: z.string().optional(),
     /** The page it is about: a new prototype starts there. */
     over: z.string().optional(),
+    /** What was attached to the message, and drawn over the pages. */
+    images: z.array(EditImageBytesSchema).max(MAX_EDIT_IMAGES).optional(),
+    marks: z.array(DrawnMarkSchema).max(MAX_DRAWN_MARKS).optional(),
     /** The chat this message goes to, as for `POST /api/edit`. */
     chat: ChatIdSchema.optional(),
     /** Build from a sketch: the drawing, checked as a reference image, and its numbered boxes. */

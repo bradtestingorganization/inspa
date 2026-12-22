@@ -65,7 +65,7 @@ import { useHostFrameOps } from "./hostFrameOps.js";
 import { imageNoteCommand, notesCommands, notesOf } from "./hostNotes.js";
 import { useHostBuildState, useHostFrameStatus, useHostFrameUpdates } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
-import { draftCommands, useHostDrafts, useMadeRealUndo } from "./hostDrafts.js";
+import { draftCommands, prototypeCommands, useHostDrafts, useMadeRealUndo } from "./hostDrafts.js";
 import { FIRST_DRAFTS_PARAM, firstDraftsPrompt, placeFirstDraft, startFirstDrafts } from "../modes/promptDrafts.js";
 import { useHostViewports } from "./hostViewports.js";
 import type { PrototypeInfo } from "../api/prototypes.js";
@@ -538,6 +538,8 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl);
   // SR-6 (#1517): Undo of a Make it real puts the draft back where the live screen was; Redo makes it live again.
   useMadeRealUndo(api, doc, base.store, store, appUrl, refreshDrafts);
+  // A step taken, undone or redone can change the prototypes.
+  useEffect(() => store.subscribe((s, prev) => void ((s.cur !== prev.cur || s.steps.length !== prev.steps.length) && refreshDrafts())), [store, refreshDrafts]);
   const drafted = useMemo(
     () => ({ ...base, commands: { ...base.commands, ...draftCommands(base.store, refreshDrafts, api, base.commands, { doc, appUrl }) } }),
     [base, refreshDrafts, api, doc, appUrl],
@@ -595,8 +597,9 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ...commands,
       ...imports,
       ...ops.commands,
+      prototypes: prototypeCommands(api, refreshDrafts, commands.addPages),
     }),
-    [commands, imports, ops.commands, refreshDrafts],
+    [api, commands, imports, ops.commands, refreshDrafts],
   );
   useHostFrameStatus(frames.store);
   useHostBuildState(frames.store, store);

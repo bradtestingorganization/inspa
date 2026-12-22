@@ -46,6 +46,7 @@ import { watchOsThemeCrossfade } from "./settings/theme.js";
 import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
 import { Sheets } from "./sheets/Sheets.js";
 import type { SnapshotSource } from "./snapshots.js";
+import { PrototypeSurfaces } from "./drafts/PrototypeSurfaces.js";
 import { YourEdits } from "./inspector/YourEdits.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
@@ -151,6 +152,7 @@ export function Editor({
               </div>
               <Popovers />
               <Sheets settingsSections={settingsSections} />
+              <PrototypeSurfaces />
               <Surfaces />
               <ChromeHint />
               {/* V3-04: F6's region walk and glow, and the editor's live regions. */}

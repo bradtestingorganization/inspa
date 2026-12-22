@@ -715,23 +715,27 @@ async function execute(
     });
 
     if (!opts.prompt.trim()) throw new EditFailure("invalid-request", "The prompt is empty");
-    let target: SourceLocation;
-    let selected: ResolvedSelection<Selection>;
-    try {
-      // Every location of the selection is resolved before anything is started (#1422).
-      selected = resolveSelection(root, opts.selection);
-      target = plainLocation(selected.at);
-      resolveInside(root, target.file);
-      for (const a of opts.selection.also ?? []) resolveInside(root, resolveSource(root, a.src).file);
-    } catch (err) {
-      throw new EditFailure("invalid-request", `Bad selection: ${errMessage(err)}`);
-    }
-    if (opts.selection.component) target.component = opts.selection.component;
+    let target!: SourceLocation;
+    let selected!: ResolvedSelection<Selection>;
+    const resolveTarget = () => {
+      try {
+        // Every location of the selection is resolved before anything is started (#1422).
+        selected = resolveSelection(root, opts.selection);
+        target = plainLocation(selected.at);
+        resolveInside(root, target.file);
+        for (const a of opts.selection.also ?? []) resolveInside(root, resolveSource(root, a.src).file);
+      } catch (err) {
+        throw new EditFailure("invalid-request", `Bad selection: ${errMessage(err)}`);
+      }
+      if (opts.selection.component) target.component = opts.selection.component;
+    };
+    // A seeded run's selection is in the file it is about to create: resolved once that is there.
+    if (!opts.seed) resolveTarget();
     // Designer controls (Ink v8): a locked element is never edited; the agent is told about the others and the scope.
     // CM-3e (#1009): the run's own leash, when it came with one, is over the project's controls for this run only.
     const controls = applyLeash(readAgentControls(root), opts.leash);
     // #198: locations are compared resolved (`./src/App.tsx:7` meets the lock on `src/App.tsx:7`), as guest admission does.
-    const locked = lockedAmong(controls, [opts.selection.src, ...(opts.selection.also ?? []).map((a) => a.src)], root);
+    const locked = !opts.seed && lockedAmong(controls, [opts.selection.src, ...(opts.selection.also ?? []).map((a) => a.src)], root);
     if (locked)
       throw new EditFailure("invalid-request", `${locked} is locked from the agent. Unlock it in Inspa (L, or the agent menu in the dock) to change it.`);
 
@@ -757,6 +761,7 @@ async function execute(
         throw new EditFailure("invalid-request", `Could not create ${opts.seed.path}: ${errMessage(err)}`);
       }
       emit({ type: "agent-output", jobId, event: { type: "file-changed", message: `Created ${opts.seed.path}`, file: opts.seed.path } });
+      resolveTarget();
     }
 
     let prompt = opts.prompt;

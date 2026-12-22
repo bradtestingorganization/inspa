@@ -5,11 +5,13 @@
  */
 import type { Mention } from "./mentions.js";
 import type { PromptTarget } from "./Composer.js";
+import type { Where } from "./store.js";
 
 export interface ComposeRequest {
   text: string;
   mentions?: readonly Mention[];
   target?: PromptTarget;
+  where?: Where;
 }
 
 const subs = new Set<(r: ComposeRequest) => void>();

@@ -249,12 +249,15 @@ export function Composer({
   store: storeProp,
   snapshots = NO_SNAPSHOTS,
   talking = false,
+  about,
   onStop,
 }: {
   store?: ComposerStore;
   snapshots?: SnapshotSource;
   /** The open chat has messages. */
   talking?: boolean;
+  /** The prototype the open chat keeps changing, by name. */
+  about?: string;
   /** Something is going in the open chat: with nothing typed, Send is Stop. */
   onStop?: () => void;
 } = {}) {
@@ -420,6 +423,7 @@ export function Composer({
         st.setText(r.text);
         for (const m of r.mentions ?? []) if (!st.mentions.some((x) => x.kind === m.kind && x.id === m.id)) st.addMention(m);
         setComposeTarget(r.target ?? null);
+        if (r.where) st.setWhere(r.where);
         panelLink(view)?.getState().setOpen("chat");
         st.setOpen(true);
         requestAnimationFrame(() => inputRef.current?.focus());
@@ -1087,6 +1091,11 @@ export function Composer({
                       </button>
                     </span>
                   ))}
+              {!s.goTo && about && s.where === "prototype" && !targets.length && (
+                <span className="v-chip2 v-chip2--sel ed-tchip" data-testid="composer-prototype">
+                  {about}
+                </span>
+              )}
               {!s.goTo &&
                 drawn.map((d) => (
                   <span key={d.id} className="v-chip2 v-chip2--sel" data-testid="composer-draw-chip" title={d.name}>
@@ -1157,7 +1166,13 @@ export function Composer({
                 aria-controls={rows.length ? "composer-sugg" : undefined}
                 aria-activedescendant={rows.length && active >= 0 ? `composer-row-${active}` : undefined}
                 placeholder={
-                  s.goTo ? "A screen" : viewingAt && !reviewer ? viewingPlaceholder(viewingAt) : placeholderFor(targets, canPrompt, reviewer, talking)
+                  s.goTo
+                    ? "A screen"
+                    : viewingAt && !reviewer
+                      ? viewingPlaceholder(viewingAt)
+                      : about && s.where === "prototype" && canPrompt
+                        ? "Ask for a change"
+                        : placeholderFor(targets, canPrompt, reviewer, talking)
                 }
                 data-testid="composer-input"
                 onFocus={() => store.getState().setOpen(true)}

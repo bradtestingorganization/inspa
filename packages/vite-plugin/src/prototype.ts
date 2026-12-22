@@ -168,7 +168,7 @@ export function prototypeModuleSource(info: PrototypeModuleInfo): string {
       document.body.prepend(page);
       root.style.position = "relative";
     }
-    createRoot(root).render(body);
+    (root.inspaRoot ??= createRoot(root)).render(body);
     const from = { fade: {}, rise: { transform: "translateY(24px)" }, slide: { transform: "translateX(48px)" } }[q.get("motion")];
     if (from && !matchMedia("(prefers-reduced-motion: reduce)").matches)
       root.animate([{ opacity: 0, ...from }, { opacity: 1, transform: "none" }], { duration: Number(q.get("ms")) || 220, easing: { quick: "cubic-bezier(.2,0,0,1)", even: "linear" }[q.get("feel")] || "cubic-bezier(.22,1,.36,1)" });

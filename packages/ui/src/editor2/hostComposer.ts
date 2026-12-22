@@ -20,7 +20,17 @@
  * (`POST /api/edit` or `/api/variants { mode }`), never touching `.inspa/controls.json`; ×3 goes to `/api/variants` and
  * draws the options as frames.
  */
-import { SOLO, toast, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
+import {
+  prototypeOfChat,
+  prototypes,
+  SOLO,
+  toast,
+  type ComposerCommands,
+  type ComposerPrompt,
+  type DocStore,
+  type Mention,
+  type RunsHost,
+} from "@inspa/editor";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
@@ -229,6 +239,10 @@ function promptExtras(p: ComposerPrompt): Partial<PromptDetail> {
   };
 }
 
+/** The words ask for the prototype to go into the app, and nothing else. */
+export const asksToAdd = (text: string): boolean =>
+  /^\s*(ok(ay)?|yes|great|perfect)?[,. ]*(please )?(add|put) (it|this|the prototype)( (in|into|to) (the|my) app)?( now)?( please)?[.!]?\s*$/i.test(text);
+
 let failSeq = 0;
 /** The prompts the composer itself refused, by their failed card's id, so Retry can send them again (the host's retry event). */
 const composerFailed = new Map<string, ComposerPrompt>();
@@ -239,7 +253,7 @@ export const MAKE_PAGE_EVENT = "inspa:make-page";
 export interface ComposerHostDeps {
   api: Pick<InspaApi, "getRoutes" | "getTokens" | "getComponents">;
   doc: Pick<DocStore, "getState">;
-  runs: Pick<RunsHost, "store">;
+  runs: Pick<RunsHost, "store" | "chats">;
   /** Where a prompt goes; the window event hostRuns listens to unless a test says otherwise. */
   dispatch?: (d: PromptDetail) => void;
 }
@@ -292,6 +306,9 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
   };
 
   const send = async (p: ComposerPrompt): Promise<void> => {
+    // "Add it to my app", said in a prototype's chat, is the button.
+    const about = p.prototype && prototypeOfChat(prototypes.getState().list, runs.chats?.store.getState().openId ?? null);
+    if (about && asksToAdd(p.text)) return prototypes.setState({ adding: about.slug });
     const frame = p.target.frameId ? doc.getState().frames.find((f) => f.id === p.target.frameId) : undefined;
     if (!frame || frame.draft || !frame.route) {
       // #1134: no screen to change (nothing selected, or a draft with no route) is an open run: the agent gets the
@@ -310,7 +327,11 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
       return dispatch({
         prompt: p.text,
         target: openTargetFor(doc.getState().frames),
-        context: promptContext({ name: frame.name, route: frame.route }, p.mentions),
+        context: [
+          promptContext({ name: frame.name, route: frame.route }, p.mentions),
+          ...(p.target.element ? [`Element: ${p.target.element.name} (${p.target.element.src.split("#")[0]})`] : []),
+        ].join("\n"),
+        route: frame.route,
         prototype: true,
         ...promptExtras(p),
       });

@@ -15,7 +15,7 @@ import type { ViewStore } from "../view.js";
 import type { FieldValue } from "./fieldModel.js";
 import type { Scope } from "./scope.js";
 
-export type InspectorTab = "design" | "comments" | "code";
+export type InspectorTab = "design" | "link" | "comments" | "code";
 
 /** IN-1: 296 px, 280 to 420 by dragging. */
 export const INSPECTOR_WIDTH = 296;

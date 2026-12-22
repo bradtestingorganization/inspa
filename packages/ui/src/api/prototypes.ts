@@ -1,4 +1,6 @@
 // Prototype screens (`/api/prototypes`).
+import type { PrototypeDoc, PrototypePart } from "@inspa/protocol";
+import type { EditRequest } from "./edit.js";
 import { ApiError, readJson, type Http } from "./http.js";
 
 export interface PrototypeInfo {
@@ -10,6 +12,8 @@ export interface PrototypeInfo {
   /** Its takes' letters, A first (#138); `picked` is the one `intent.md` says was picked (#838). */
   takes?: string[];
   picked?: string;
+  /** Its steps and links (`prototype.json`). */
+  doc?: PrototypeDoc;
 }
 
 /** Handoff (#437): a prototype screen to promote to a real page file in the branch. */
@@ -35,6 +39,15 @@ export interface NewPrototypeRequest {
   name?: string;
   /** The chat it is a message of. */
   chat?: string;
+  /** The prototype (its slug) the message keeps changing. */
+  change?: string;
+  /** One more version of this prototype (its slug). */
+  slug?: string;
+  /** The page it starts from. */
+  over?: string;
+  /** What was attached, and drawn over the pages. */
+  images?: EditRequest["images"];
+  marks?: EditRequest["marks"];
   sketch?: NewScreenSketch;
 }
 
@@ -49,6 +62,12 @@ export interface PrototypesApi {
   listPrototypes?(): Promise<PrototypeInfo[]>;
   /** Pick a take of a screen draft (`POST /api/prototypes/pick`, #838); never removes the others. */
   pickPrototypeTake?(req: { slug: string; take: string }): Promise<void>;
+  /** Save its steps and links. */
+  savePrototype?(slug: string, doc: PrototypeDoc): Promise<void>;
+  /** Where each part would go in the app. */
+  planPrototype?(slug: string): Promise<{ parts: PrototypePart[]; pretend: PrototypeDoc["pretend"] }>;
+  /** Turn it into the app's own code. */
+  addPrototype?(slug: string, chat?: string): Promise<{ parts: PrototypePart[]; files: string[]; pages: { route: string; name: string }[] }>;
 }
 
 export function prototypesApi({ base, fetchImpl, call }: Http): PrototypesApi {
@@ -72,5 +91,11 @@ export function prototypesApi({ base, fetchImpl, call }: Http): PrototypesApi {
     async pickPrototypeTake(req) {
       await call("/api/prototypes/pick", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req) });
     },
+    async savePrototype(slug, doc) {
+      await call(`/api/drafts/${slug}/prototype`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(doc) });
+    },
+    planPrototype: (slug) => call(`/api/drafts/${slug}/add`),
+    addPrototype: (slug, chat) =>
+      call(`/api/drafts/${slug}/add`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(chat ? { chat } : {}) }),
   };
 }

@@ -17,14 +17,18 @@ import {
   type FramesStore,
   sketchDraftName,
   type SketchDraftMark,
+  type PrototypeCommands,
+  prototypes,
   type SessionStore,
+  stepFrameId,
+  stepOfFrame,
   type SketchPage,
   type Step,
   toast,
 } from "@inspa/editor";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InspaApi } from "../api.js";
-import type { ExploreDraftRecord } from "@inspa/protocol";
+import type { ExploreDraftRecord, PrototypeDoc } from "@inspa/protocol";
 import type { ProposalInfo } from "../api/proposals.js";
 import type { PrototypeInfo } from "../api/prototypes.js";
 import { addBlankDraft, blankDraftsOf, removeDraft, withBlankDrafts, type BlankDraft } from "../blankDraftModel.js";
@@ -39,6 +43,70 @@ import { makeScreenPage, proposedScreenRoute, routeLabel, type MadePage } from "
 
 /** SR-6's no-router run lives with Make it a page's in hostComposer; still reachable from here. */
 export { askAgentForPage };
+
+/** The room between a prototype's steps: a link and its pill fit in it. */
+const STEP_GAP = 140;
+
+/** A prototype's steps as frames, two in a row and back again, so each link goes to its neighbour. */
+export function stepFrames(
+  { slug, doc, picked }: { slug: string; doc: PrototypeDoc; picked?: string },
+  at: Pick<Frame, "x" | "y" | "w" | "h">,
+  appUrl: string | null,
+): { frame: Frame; file?: string }[] {
+  return doc.steps.map((s, i) => {
+    const row = Math.floor(i / 2);
+    const col = row % 2 ? 1 - (i % 2) : i % 2;
+    const take = s.screen === slug && picked ? picked : "A";
+    const page = s.screen ? takeRoute(s.screen, take) : s.route!;
+    const over = s.over ? `${page.includes("?") ? "&" : "?"}over=${encodeURIComponent(s.over)}` : "";
+    return {
+      frame: {
+        id: stepFrameId(slug, s.id),
+        name: s.name,
+        route: page.split("?")[0]!,
+        x: at.x + col * (at.w + STEP_GAP),
+        y: at.y + row * (at.h + STEP_GAP),
+        w: at.w,
+        h: at.h,
+        src: abs(appUrl, page + over),
+      },
+      ...(s.screen ? { file: `inspa/drafts/${s.screen}/${take}.tsx` } : {}),
+    };
+  });
+}
+
+/** Save, more versions and Add to app, over the daemon (`/api/drafts/:name`). Each rejects with the daemon's sentence. */
+export function prototypeCommands(api: InspaApi, refresh: () => void, addPages?: (routes: readonly string[]) => void): PrototypeCommands {
+  const docOfSlug = (slug: string) => prototypes.getState().list.find((p) => p.slug === slug)?.doc;
+  return {
+    save: async (slug, doc) => {
+      // At once, and put right by the read after it.
+      prototypes.setState((s) => ({ list: s.list.map((p) => (p.slug === slug ? { ...p, doc } : p)) }));
+      try {
+        await api.savePrototype!(slug, doc);
+      } finally {
+        refresh();
+      }
+    },
+    plan: (slug) => api.planPrototype!(slug),
+    add: async (slug) => {
+      const added = await api.addPrototype!(slug, docOfSlug(slug)?.chat);
+      addPages?.(added.pages.map((p) => p.route));
+      refresh();
+      return added;
+    },
+    versions: async (slug) => {
+      const doc = docOfSlug(slug);
+      if (!doc) return;
+      try {
+        for (const how of ["Another version that is arranged differently", "Another version, simpler than the others"])
+          await api.newPrototype!({ slug, prompt: `${how}: ${doc.title}`, ...(doc.chat ? { chat: doc.chat } : {}) });
+      } finally {
+        refresh();
+      }
+    },
+  };
+}
 
 /** The hidden dev route prototypes (one-take screen drafts) are served at (core's `PROTO_ROUTE`). */
 const PROTO_ROUTE = "/__inspa/proto";
@@ -98,10 +166,22 @@ export function withDrafts(
 ): DraftsDoc {
   const facts: Record<string, FrameFacts> = {};
   const frames: Frame[] = [];
+  /** Where the next prototype's steps go: under everything the layout has. */
+  let below = base.reduce((m, f) => Math.max(m, prototypeSlugOf(f.route) ? 0 : f.y + f.h), 0) + 2 * TAKE_GAP;
+  const start = base.reduce((m, f) => Math.min(m, f.x), base[0]?.x ?? 0);
   for (const f of base) {
     const slug = prototypeSlugOf(f.route);
     const proto = slug ? prototypes.find((p) => p.slug === slug) : undefined;
     const letters = (proto?.takes ?? []).filter((l) => /^[A-Z]$/.test(l));
+    if (proto?.doc && (letters.length < 2 || proto.picked)) {
+      const steps = stepFrames({ ...proto, doc: proto.doc }, { x: start, y: below, w: f.w, h: f.h }, appUrl);
+      for (const s of steps) {
+        frames.push(s.frame);
+        facts[s.frame.id] = { ...blank(s.file ? "draft" : "route", s.file ?? ""), viewport: f.w };
+      }
+      below += Math.ceil(steps.length / 2) * (f.h + STEP_GAP) + TAKE_GAP;
+      continue;
+    }
     if (!proto || letters.length < 2) {
       frames.push(f);
       // A one-take screen draft (`inspa/drafts/<slug>/A.tsx`, served at /__inspa/proto/<slug>) is a Draft frame (FR-9):
@@ -635,7 +715,7 @@ export function draftCommands(
   api?: InspaApi,
   prev?: FrameCommands,
   place?: MadeRealPlace,
-): Pick<FrameCommands, "pickTake" | "pickExplore" | "bringBack" | "makeReal" | "proposeRoute" | "blank" | "remove" | "makeSketch" | "throwAwaySet"> {
+): Pick<FrameCommands, "pickTake" | "pickExplore" | "bringBack" | "makeReal" | "proposeRoute" | "blank" | "remove" | "rename" | "makeSketch" | "throwAwaySet"> {
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
@@ -658,7 +738,27 @@ export function draftCommands(
       );
     },
     // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.
+    // A step of a prototype is named, and leaves, in the prototype.
+    rename: (id, name) => {
+      const on = api && stepOfFrame(prototypes.getState().list, id);
+      if (!on) return prev?.rename?.(id, name);
+      const steps = on.proto.doc.steps.map((s) => (s === on.step ? { ...s, name } : s));
+      prototypeCommands(api, refresh)
+        .save(on.proto.slug, { ...on.proto.doc, steps })
+        .catch((e: unknown) => toast(sentence(e)));
+    },
     remove: (id: string) => {
+      const on = api && stepOfFrame(prototypes.getState().list, id);
+      if (on) {
+        const { slug, doc } = on.proto;
+        if (doc.steps.length < 2) return void toast("A prototype has at least one step. Undo it in its chat to take it away.");
+        const steps = doc.steps.filter((s) => s !== on.step);
+        const links = doc.links.filter((l) => l.from !== on.step.id && l.to !== on.step.id);
+        prototypeCommands(api, refresh)
+          .save(slug, { ...doc, steps, links })
+          .catch((e: unknown) => toast(sentence(e)));
+        return;
+      }
       if (id.startsWith("bd:") && blank) blank.removeDraft(id);
       else if (id.startsWith("proposal:") && api?.discardProposal) void api.discardProposal(id.slice("proposal:".length)).then(refresh, refresh);
       else if (id.startsWith("explore:")) void removeExploreDraft(id.slice("explore:".length), refresh);
@@ -722,7 +822,7 @@ export function draftCommands(
 }
 
 /** A frame the drafts add (not one of the layout's screens or their takes). */
-const isDraftsFrame = (id: string) => id.startsWith("explore:") || id.startsWith("bd:") || id.startsWith("proposal:");
+const isDraftsFrame = (id: string) => id.startsWith("explore:") || id.startsWith("bd:") || id.startsWith("proposal:") || id.startsWith("proto:");
 
 /**
  * `frames` without frame `gone`, with layout frame `next` after the layout's own frames and before the drafts' (the
@@ -1131,7 +1231,7 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
       const base: Frame[] = [];
       for (const f of doc.getState().frames) {
         const m = takeOf(f.id);
-        if (f.id.startsWith("explore:") || f.id.startsWith("bd:") || f.id.startsWith("proposal:")) continue;
+        if (f.id.startsWith("explore:") || f.id.startsWith("bd:") || f.id.startsWith("proposal:") || f.id.startsWith("proto:")) continue;
         if (!m) base.push(f);
         else if (!base.some((b) => b.id === m[1])) {
           const was = swapped.current.get(m[1]!);
@@ -1139,7 +1239,9 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
         }
       }
       for (const f of hidden.current.values()) if (!base.some((b) => b.id === f.id)) base.push(f);
+      for (const f of swapped.current.values()) if (!base.some((b) => b.id === f.id) && prototypeSlugOf(f.route)) base.push(f);
       for (const f of base) swapped.current.set(f.id, f);
+      if (read.listed) prototypes.setState({ loaded: true, list: read.prototypes.flatMap((p) => (p.doc ? [{ ...p, doc: p.doc }] : [])) });
       // A screen draft whose folder is gone (its Make it real undone) waits off the canvas; a redo brings it back.
       const gone = read.listed ? goneDrafts(base, read.prototypes) : [];
       hidden.current = new Map(gone.map((f) => [f.id, f]));

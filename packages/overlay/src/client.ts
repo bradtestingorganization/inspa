@@ -215,7 +215,14 @@ function touchesStyles(r: MutationRecord): boolean {
 }
 
 /** The UI messages a presenting overlay (#331) still answers: theme, navigation and the view. */
-const PRESENT_MESSAGES: ReadonlySet<string> = new Set(["inspa:force-theme", "inspa:route-go", "inspa:get-view", "inspa:request-hold"]);
+const PRESENT_MESSAGES: ReadonlySet<string> = new Set([
+  "inspa:force-theme",
+  "inspa:route-go",
+  "inspa:get-view",
+  "inspa:request-hold",
+  "inspa:get-boxes",
+  "inspa:get-tree",
+]);
 
 const BLOCKED_EVENTS = ["click", "dblclick", "mousedown", "mouseup", "pointerdown", "pointerup", "auxclick", "contextmenu"] as const;
 

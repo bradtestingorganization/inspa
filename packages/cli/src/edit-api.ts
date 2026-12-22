@@ -151,6 +151,7 @@ import {
   type CheckpointInput,
   promotionTarget,
   makeSelectionToken,
+  MAX_EDIT_IMAGES,
   readPrototypeDoc,
   settlePrototypeDoc,
   validPromotionRoute,
@@ -203,6 +204,7 @@ import {
   checkpointAlso,
   parseChatId,
   parseEditRequest,
+  parseDrawnMarks,
   parseRequestImages,
   parseRoute,
   parseShotView,
@@ -583,6 +585,9 @@ export function createEditApi(opts: EditApiOptions) {
     let change: string | undefined;
     let over: string | undefined;
     let chat: string | undefined;
+    /** What was attached to the message, and drawn over the pages. */
+    let attached: EditImage[] = [];
+    let marks: ReturnType<typeof parseDrawnMarks> = [];
     try {
       const raw = JSON.parse(await readBody(req, MAX_EDIT_BODY)) as Record<string, unknown>;
       if (!raw || typeof raw !== "object") throw new BadRequest("Body must be a JSON object");
@@ -591,7 +596,8 @@ export function createEditApi(opts: EditApiOptions) {
         moreOf = raw.slug;
       }
       if (raw.change !== undefined) {
-        if (typeof raw.change !== "string" || !listPrototypes(opts.root).some((p) => p.slug === raw.change)) throw new BadRequest("That prototype isn't here any more");
+        if (typeof raw.change !== "string" || !listPrototypes(opts.root).some((p) => p.slug === raw.change))
+          throw new BadRequest("That prototype isn't here any more");
         change = raw.change;
       }
       if (typeof raw.over === "string" && validPromotionRoute(raw.over)) over = raw.over;
@@ -599,6 +605,8 @@ export function createEditApi(opts: EditApiOptions) {
       if (typeof raw.prompt !== "string" || !raw.prompt.trim()) throw new BadRequest("Describe the screen (prompt is required)");
       description = raw.prompt;
       name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, MAX_PROTOTYPE_NAME) : nameFromPrompt(description);
+      attached = parseRequestImages(raw.images).filter((i): i is EditImage => !("ref" in i));
+      marks = parseDrawnMarks(raw.marks);
       if (raw.sketch !== undefined) {
         const s = (raw.sketch && typeof raw.sketch === "object" ? raw.sketch : {}) as Record<string, unknown>;
         if ("ref" in s) throw new BadRequest("sketch must carry its image's bytes");
@@ -652,17 +660,22 @@ export function createEditApi(opts: EditApiOptions) {
       change !== undefined
         ? prototypeChangePrompt(slug, description, before)
         : moreOf === undefined
-        ? prototypePrompt(file, description, sketchInfo, draftPromptLibrary(opts.root), { slug, over })
-        : prototypeTakePrompt(file, description, take, target.others, sketchInfo, draftPromptLibrary(opts.root));
+          ? prototypePrompt(file, description, sketchInfo, draftPromptLibrary(opts.root), { slug, over })
+          : prototypeTakePrompt(file, description, take, target.others, sketchInfo, draftPromptLibrary(opts.root));
     const route = target.route;
     st.lastEdit = undefined;
     st.busy = true;
     const controller = new AbortController();
     setup = controller;
     const session = await opts.session?.ensure().catch(() => undefined);
-    const images = sketch ? [sketch.image] : [];
+    const images = [...(sketch ? [sketch.image] : []), ...attached].slice(0, MAX_EDIT_IMAGES);
     const entry = thread.start({
-      prompt: change !== undefined ? description.trim() : moreOf === undefined ? `New screen: ${description.trim()}` : `Take ${take} of ${slug}: ${description.trim()}`,
+      prompt:
+        change !== undefined
+          ? description.trim()
+          : moreOf === undefined
+            ? `New screen: ${description.trim()}`
+            : `Take ${take} of ${slug}: ${description.trim()}`,
       selection,
       kind: "prototype",
       ...(session ? { session: session.id } : {}),
@@ -675,7 +688,17 @@ export function createEditApi(opts: EditApiOptions) {
       const landed = await runJob(
         req,
         res,
-        { selection, prompt, route, images, ...(chat ? { chat } : {}), ...(change === undefined ? { seed: { path: file, content: seed.content } } : {}), prototype: { slug, file, route }, ask: { ...ask, doc: { title: name, over, before } } },
+        {
+          selection,
+          prompt,
+          route,
+          images,
+          ...(marks.length ? { marks } : {}),
+          ...(chat ? { chat } : {}),
+          ...(change === undefined ? { seed: { path: file, content: seed.content } } : {}),
+          prototype: { slug, file, route },
+          ask: { ...ask, doc: { title: name, over, before } },
+        },
         agent,
         controller,
         session,
@@ -893,7 +916,12 @@ export function createEditApi(opts: EditApiOptions) {
         // #564: the intent record is part of the new screen's step, so Undo of the create takes it too.
         if (input.prototype && input.ask) {
           recordPrototypeAsk(opts.root, input.prototype.slug, input.ask);
-          settlePrototypeDoc(opts.root, input.prototype.slug, { title: input.ask.doc.title, over: input.ask.doc.over, chat: thread.get(threadId)?.chat }, input.ask.doc.before);
+          settlePrototypeDoc(
+            opts.root,
+            input.prototype.slug,
+            { title: input.ask.doc.title, over: input.ask.doc.over, chat: thread.get(threadId)?.chat },
+            input.ask.doc.before,
+          );
         }
         const draft = input.prototype ? undefined : selectionDraft(opts.root, input.selection.src);
         draftImports = input.prototype

@@ -56,7 +56,7 @@ if (over && /^\\/(?!\\/|__inspa)/.test(over)) {
   document.body.prepend(page);
   root.style.position = "relative";
 }
-createRoot(root).render(h(Boundary, null, Mod.default ? h(Mod.default) : h("p", { role: "alert" }, "This prototype screen has no default export.")));
+(root.inspaRoot ??= createRoot(root)).render(h(Boundary, null, Mod.default ? h(Mod.default) : h("p", { role: "alert" }, "This prototype screen has no default export.")));
 const from = { fade: {}, rise: { transform: "translateY(24px)" }, slide: { transform: "translateX(48px)" } }[q.get("motion")];
 if (from && !matchMedia("(prefers-reduced-motion: reduce)").matches)
   root.animate([{ opacity: 0, ...from }, { opacity: 1, transform: "none" }], { duration: Number(q.get("ms")) || 220, easing: { quick: "cubic-bezier(.2,0,0,1)", even: "linear" }[q.get("feel")] || "cubic-bezier(.22,1,.36,1)" });
