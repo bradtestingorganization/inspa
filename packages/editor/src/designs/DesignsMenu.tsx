@@ -240,7 +240,7 @@ function Update({ slug, busy }: { slug: string; busy: boolean }) {
     <div className="ds-update" data-testid="designs-update">
       <span>
         <b>{`${capital(news.baseRef)} has ${plural(news.commits, "new commit")}`}</b>
-        <span>{names.length ? `They touch ${names.join(", ")}.` : "They don't touch your pages."}</span>
+        <span>{names.length ? `They touch ${names.join(", ")}.` : `${news.commits === 1 ? "It doesn't" : "They don't"} touch your pages.`}</span>
       </span>
       <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={busy || updating} onClick={() => void update()}>
         {updating ? "Updating…" : "Update"}

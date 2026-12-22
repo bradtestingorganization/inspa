@@ -24,6 +24,7 @@
  *
  * The camera is this person's, saved per project in this browser (canvasCamera.ts), never in the canvas document.
  */
+import { ORIGINAL_APP } from "@inspa/protocol";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { liquid } from "@inspa/kit/motion";
 import { chromeScale, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
@@ -102,7 +103,12 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const flows = useDoc((s) => s.flows);
   const pickedId = useView((s) => s.flow);
   const nums = useMemo(() => stepNumbers(flows.find((f) => f.id === pickedId) ?? null), [flows, pickedId]);
-  const project = useSession((s) => s.project);
+  // Each design keeps its own camera, so its key waits for which one is open.
+  const commands = useCommands();
+  const place = useSession((s) => {
+    const open = s.designs?.open ?? ORIGINAL_APP;
+    return commands.designs && !s.designs ? null : s.project && open !== ORIGINAL_APP ? `${s.project}/${open}` : s.project;
+  });
   const root = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const marquee = useRef<HTMLDivElement>(null);
@@ -115,7 +121,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
 
   const connectorZoom = useMemo(() => createConnectorZoom(view.getState().camera.zoom), [view]);
   useCameraWriter(view, root, world, connectorZoom);
-  useCameraMemory(view, project, wasTouched);
+  useCameraMemory(view, place, wasTouched);
   const motion = useMemo(
     () =>
       createCameraMotion(
@@ -170,7 +176,6 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const openCanvasMenu = useCallback((at: { x: number; y: number }) => openSurfaceMenu("canvas", at.x, at.y), []);
   // Where the pointer last was over the canvas, in canvas px: N and the menu's Add a note put a note there (FR-16).
   const pointer = useRef<{ x: number; y: number } | null>(null);
-  const commands = useCommands();
   const placeNote = useMemo(() => {
     const add = commands.addNote;
     if (!add) return undefined;
@@ -192,14 +197,14 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const hasFrames = frames.length > 0;
   // One wait from the frames' first arrival (not restarted by each later batch of frames).
   useEffect(() => {
-    if (!loaded || !hasFrames || project || waited) return;
+    if (!loaded || !hasFrames || place || waited) return;
     const t = setTimeout(() => setWaited(true), FIRST_FIT_WAIT_MS);
     return () => clearTimeout(t);
-  }, [loaded, hasFrames, project, waited]);
+  }, [loaded, hasFrames, place, waited]);
   useEffect(() => {
     if (!loaded || !frames.length || view.getState().placed) return;
-    if (project || waited) fit();
-  }, [loaded, frames, fit, view, project, waited]);
+    if (place || waited) fit();
+  }, [loaded, frames, fit, view, place, waited]);
 
   usePinKey();
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all

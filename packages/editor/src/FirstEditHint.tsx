@@ -60,8 +60,8 @@ export function FirstEditHint() {
   const loaded = useDoc((s) => s.loaded);
   const frames = useDoc((s) => s.frames.length);
   const canEdit = can(useRole(), "edit");
-  // One page open alone has its own bar here, and picking has its own below.
-  const busy = useView((s) => s.focusedFrame !== null || picking(s));
+  // Never over a menu, a sheet, or the bar of the page open alone; picking has its own bar.
+  const busy = useView((s) => s.focusedFrame !== null || s.popover !== null || s.sheet !== null || picking(s));
   // The project this hint is showing for, and the step count when it appeared: one more step is the first landed edit.
   const [shown, setShown] = useState<{ project: string; base: number } | null>(null);
   const stepsNow = useRef(steps);

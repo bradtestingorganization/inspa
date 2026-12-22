@@ -173,7 +173,9 @@ export function Regions() {
       // Inner inputs whose parent box draws the focus ring (.v-cbox, search bars) suppress their own outline. The
       // frame rename field draws its own and moves with the canvas and grows as you type: a ring placed once would
       // stay behind at its first size and place (#1418).
-      const suppressed = !!active?.closest(".ed-comp .v-ctext, .ed-comp .ed-cline, .ed-keys-filter, .ed-rail .v-search, .v-fh-rename");
+      const suppressed = !!active?.closest(
+        ".ed-comp .v-ctext, .ed-comp .ed-cline, .ed-keys-filter, .ed-rail .v-search, .v-fh-rename, [role='dialog'], .ds-bar, .pg-bar",
+      );
       const visible = !!active && !!active.closest(".ed") && !active.classList.contains("ed-canvas") && !suppressed && active.matches(":focus-visible");
       if (visible && active) {
         if (active !== lastShown) showRing(active);
