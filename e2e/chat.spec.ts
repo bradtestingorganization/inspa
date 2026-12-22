@@ -193,7 +193,8 @@ test("a question waits in the chat, also after a reload; the answer lets it go o
   await q.getByTestId("run-quick-answer").filter({ hasText: "Yes" }).click();
   await expect(q).toHaveCount(0, { timeout: 15_000 });
   const e = entry(page, "Bolder header ask: Bold or caps?");
-  await expect(e.getByTestId("chat-changes")).toBeVisible({ timeout: 90_000 });
+  // The fake agent makes the same edit each time, so it may change nothing after the tests above.
+  await expect(e).toHaveAttribute("data-status", /landed|done/, { timeout: 90_000 });
   await expect(e).toContainText("Bold or caps? Yes");
 });
 
