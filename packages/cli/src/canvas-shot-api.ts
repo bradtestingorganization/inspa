@@ -863,7 +863,9 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
       await page.setViewportSize({ width, height });
       // The page is reused: set the colour scheme every time (light unless the viewer's is dark).
       await page.emulateMedia({ colorScheme: scheme ?? "light" });
-      await page.goto(url, { waitUntil: "load", timeout: 30_000 });
+      const answer = await page.goto(url, { waitUntil: "load", timeout: 30_000 });
+      // The proxy's own page saying the dev server is not there (yet) is not a picture of the app, nor one to keep.
+      if (answer?.status() === 502 && (await answer.text()).startsWith("Inspa proxy:")) throw new Error("The app's dev server did not answer");
       // A page whose requests are held loading (#307, the Loading state) never goes idle: wait only a moment for it.
       const holdsLoading = new URL(url).searchParams.get("__inspa_requests") === "loading";
       await page.waitForLoadState("networkidle", { timeout: holdsLoading ? 800 : 5_000 }).catch(() => undefined);

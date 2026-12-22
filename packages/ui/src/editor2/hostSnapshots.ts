@@ -17,7 +17,7 @@ export const RELOAD_TILE_DELAY_MS = 800;
 export const MAX_ASKED = 3;
 /** A picture that failed is asked for again after this long, MAX_TRIES times in all (the app may still be starting). */
 export const RETRY_MS = 2000;
-export const MAX_TRIES = 3;
+export const MAX_TRIES = 5;
 
 export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base = ""): SnapshotSource & { dispose(): void } {
   const listeners = new Set<(id: string) => void>();

@@ -156,7 +156,7 @@ test("the header lane is 24 px tall, 4 px above its frame (V3-02), at 20%, 25%, 
   await settle(page);
   expect(at).toBeLessThan(15);
   await expect(frame(page, "s1").getByTestId("editor-frame-header")).toBeVisible();
-  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toHaveAttribute("data-mode", "route-none");
+  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toHaveAttribute("data-mode", "rnone");
   await expect(frame(page, "s1").getByTestId("editor-frame-header")).toContainText("Dashboard");
 });
 
