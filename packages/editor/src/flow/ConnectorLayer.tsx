@@ -154,13 +154,7 @@ export const ConnectorLayer = memo(function ConnectorLayer({
             </span>
           ) : null,
         )}
-      {picked && !straightLines && (
-        <ConnectorPopover
-          c={picked}
-          frames={frames}
-          onHide={() => view.getState().hideConnector(picked.id)}
-        />
-      )}
+      {picked && !straightLines && <ConnectorPopover c={picked} frames={frames} onHide={() => view.getState().hideConnector(picked.id)} />}
     </>
   );
 });

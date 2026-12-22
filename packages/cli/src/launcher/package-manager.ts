@@ -118,9 +118,7 @@ export function detectPackageManager(dir: string, fs: WorkspaceFs = nodeWorkspac
   const lockfile = lockDir !== null && own ? join(lockDir, own[0]) : null;
   const managers = [...new Set(found.map(([, pm]) => pm))];
   const ambiguous =
-    source === "lockfile" && lockDir !== null && managers.length > 1
-      ? { lockfiles: found.map(([file]) => join(lockDir, file)), managers, chosen: name }
-      : null;
+    source === "lockfile" && lockDir !== null && managers.length > 1 ? { lockfiles: found.map(([file]) => join(lockDir, file)), managers, chosen: name } : null;
 
   const workspace = findWorkspace(dir, fs);
   // Not a monorepo: the lockfile may still sit above the app (a repo with the app in a subfolder).
@@ -413,7 +411,8 @@ export type EnsureResult =
       log: string[];
     };
 
-const OFFLINE = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET_TIMEOUT|getaddrinfo|socket hang up|network (?:connection|request)/i;
+const OFFLINE =
+  /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET_TIMEOUT|getaddrinfo|socket hang up|network (?:connection|request)/i;
 
 /** The registry package that holds a manager: Yarn 2+ is published as `@yarnpkg/cli-dist`. */
 function registrySpec(name: PackageManager, version: string | null): string {
@@ -493,7 +492,13 @@ export async function ensurePackageManager(name: PackageManager, options: Ensure
     if (name !== "yarn" || wanted === null) return true;
     return Number.parseInt(wanted, 10) >= 2 === Number.parseInt(version, 10) >= 2;
   };
-  const found = (bin: string, version: string | null, source: "path" | "node" | "private", via: "corepack" | "npm" | null, installed: boolean): EnsureResult => ({
+  const found = (
+    bin: string,
+    version: string | null,
+    source: "path" | "node" | "private",
+    via: "corepack" | "npm" | null,
+    installed: boolean,
+  ): EnsureResult => ({
     ok: true,
     name,
     bin,

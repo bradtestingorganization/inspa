@@ -103,11 +103,7 @@ function Pop({
   // While it leaves, the view has no popover: it keeps its own anchor (the button it grew from).
   const [popover] = useState(open);
   const view = useViewApi();
-  const anchor = useCallback(
-    () =>
-      popover ? document.querySelector<HTMLElement>(`[data-testid="${TRIGGER[popover]}"]`) : null,
-    [popover],
-  );
+  const anchor = useCallback(() => (popover ? document.querySelector<HTMLElement>(`[data-testid="${TRIGGER[popover]}"]`) : null), [popover]);
   const onClose = useCallback(() => view.getState().open(null), [view]);
   // V3-05 › Menus: island menus open 6 px below their button (dialogs keep the kit's 8 px).
   return (

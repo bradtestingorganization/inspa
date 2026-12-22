@@ -190,7 +190,7 @@ export interface EditorCommands {
   /** Takes one screen out of a flow (the flow and the screen stay). Saving the whole flow again with `newFlow` puts the step back at its place. */
   removeFlowStep?: (flowId: string, frameId: string) => void;
   /** Export as PNG, and the session's before shots (Changed, hold \): see present/host.ts. */
-    /** The host's tools (removed with Area 3). */
+  /** The host's tools (removed with Area 3). */
 }
 
 /** Send to dev: one change with the files it touched. */

@@ -54,7 +54,6 @@ import { feedbackRedactor, installCrashCapture } from "./feedback.js";
 import { doctorRedactor } from "./doctor-project.js";
 import { nodeWorkspaceFs } from "./workspace/index.js";
 
-
 // Re-exports: one line per module, sorted by path. Insert new ones in sorted position.
 export {
   ConnectError,

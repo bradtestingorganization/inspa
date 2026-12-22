@@ -35,7 +35,19 @@ const BOUNDARY_ALLOW = [
 
 export default tseslint.config(
   {
-    ignores: ["**/node_modules/**", "**/dist/**", "**/.inspa/**", "**/.worktrees/**", "**/.claude/worktrees/**", "**/src-tauri/target/**", "**/test-results/**", "**/playwright-report/**", "**/test/fixtures/**"],
+    ignores: [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/.inspa/**",
+      "**/.worktrees/**",
+      "**/.claude/worktrees/**",
+      "**/src-tauri/target/**",
+      "**/examples/.e2e-*/**",
+      "**/examples/local-*/**",
+      "**/test-results/**",
+      "**/playwright-report/**",
+      "**/test/fixtures/**",
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

@@ -189,13 +189,7 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
         />
       )}
       {sub && (
-        <ChipMenu
-          label={`${frame.name} ${sub.kind}`}
-          at={sub.at}
-          opener={chip() ?? anchor.current}
-          onClose={closeSub}
-          testId="editor-frame-size-menu"
-        >
+        <ChipMenu label={`${frame.name} ${sub.kind}`} at={sub.at} opener={chip() ?? anchor.current} onClose={closeSub} testId="editor-frame-size-menu">
           <SizeRows frame={frame} width={width} simple={simple} close={closeSub} />
         </ChipMenu>
       )}

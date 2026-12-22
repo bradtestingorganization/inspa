@@ -130,40 +130,40 @@ export function Editor({
   return (
     <EditorContext.Provider value={value}>
       <FramesProvider value={frames}>
-          <OverlayCommandsContext.Provider value={overlayNow}>
-            <InspectorProvider>
-              <div className="ed" data-testid="editor" data-editor="2" data-home={home ? "" : undefined}>
-                {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
-                <Canvas snapshots={snapshots} />
-                {runs && <RunsCanvas host={runs} />}
-                {runs && <RunsDecideBridge host={runs} />}
-                {runs && <RunNotifications store={runs.store} />}
-                <PeopleLayer />
-                {/* V3-04 › DOM contract: the default chrome (the islands ⌘\ hides), one element that gains data-hidden. It
+        <OverlayCommandsContext.Provider value={overlayNow}>
+          <InspectorProvider>
+            <div className="ed" data-testid="editor" data-editor="2" data-home={home ? "" : undefined}>
+              {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
+              <Canvas snapshots={snapshots} />
+              {runs && <RunsCanvas host={runs} />}
+              {runs && <RunsDecideBridge host={runs} />}
+              {runs && <RunNotifications store={runs.store} />}
+              <PeopleLayer />
+              {/* V3-04 › DOM contract: the default chrome (the islands ⌘\ hides), one element that gains data-hidden. It
                     lays nothing out (display: contents), so each island keeps its own place and motion. */}
-                <div className="ed-chrome" data-testid="editor-chrome-default" data-hidden={chromeHidden ? "" : undefined} style={{ display: "contents" }}>
-                  <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
-                  <PeopleIsland />
-                  <Rail />
-                  <FrameDeleteKey />
-                  <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} {...(runs ? { runs } : {})} />
-                  {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
-                </div>
-                <Popovers />
-                <Sheets settingsSections={settingsSections} />
-                <CrashOffer />
-                <Surfaces />
-                <ChromeHint />
-                {runs && (
-                  <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
-                    <Runs host={runs} />
-                  </ThumbsContext.Provider>
-                )}
-                {/* V3-04: F6's region walk and glow, and the editor's live regions. */}
-                <Regions />
+              <div className="ed-chrome" data-testid="editor-chrome-default" data-hidden={chromeHidden ? "" : undefined} style={{ display: "contents" }}>
+                <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
+                <PeopleIsland />
+                <Rail />
+                <FrameDeleteKey />
+                <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} {...(runs ? { runs } : {})} />
+                {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
               </div>
-            </InspectorProvider>
-          </OverlayCommandsContext.Provider>
+              <Popovers />
+              <Sheets settingsSections={settingsSections} />
+              <CrashOffer />
+              <Surfaces />
+              <ChromeHint />
+              {runs && (
+                <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
+                  <Runs host={runs} />
+                </ThumbsContext.Provider>
+              )}
+              {/* V3-04: F6's region walk and glow, and the editor's live regions. */}
+              <Regions />
+            </div>
+          </InspectorProvider>
+        </OverlayCommandsContext.Provider>
       </FramesProvider>
     </EditorContext.Provider>
   );

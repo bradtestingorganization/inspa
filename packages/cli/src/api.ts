@@ -1192,7 +1192,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     try {
       const result = await handoff(session, {
         baseRef,
-        ...(notes ? { notes } : {}),        ...(pinnedNotes.length ? { pinnedNotes } : {}),
+        ...(notes ? { notes } : {}),
+        ...(pinnedNotes.length ? { pinnedNotes } : {}),
         ...(flowReports.length ? { flowReports } : {}),
         exclude,
         ...(read.commitPerStep ? { commitPerStep: true } : {}),

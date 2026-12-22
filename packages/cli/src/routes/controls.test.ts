@@ -45,7 +45,13 @@ describe("GET/PUT /api/rules and /api/controls", () => {
   it("reads empty rules and default controls, then saves both", async () => {
     expect(JSON.parse((await send("GET", "/api/rules", json())).body)).toMatchObject({ file: ".inspa/rules.md", text: "" });
     const approval = { maxFiles: 5, newDependencies: true, lockedElements: true };
-    expect(JSON.parse((await send("GET", "/api/controls", json())).body)).toEqual({ scope: "component", locks: [], askFirst: false, visualOnly: true, approval });
+    expect(JSON.parse((await send("GET", "/api/controls", json())).body)).toEqual({
+      scope: "component",
+      locks: [],
+      askFirst: false,
+      visualOnly: true,
+      approval,
+    });
 
     const put = await send("PUT", "/api/rules", json(), JSON.stringify({ text: "- Use tokens.\n- Allow `2px`" }));
     expect(put.status).toBe(200);
@@ -63,7 +69,11 @@ describe("GET/PUT /api/rules and /api/controls", () => {
     const a = await send("PUT", "/api/controls", json(), JSON.stringify({ approval: { maxFiles: 3, newDependencies: false } }));
     expect(a.status).toBe(200);
     expect(JSON.parse(a.body).approval).toEqual({ maxFiles: 3, newDependencies: false, lockedElements: true });
-    expect(JSON.parse(readFileSync(join(dir, ".inspa", "controls.json"), "utf8")).approval).toEqual({ maxFiles: 3, newDependencies: false, lockedElements: true });
+    expect(JSON.parse(readFileSync(join(dir, ".inspa", "controls.json"), "utf8")).approval).toEqual({
+      maxFiles: 3,
+      newDependencies: false,
+      lockedElements: true,
+    });
     expect((await send("PUT", "/api/controls", json(), JSON.stringify({ approval: { maxFiles: "lots" } }))).status).toBe(400);
 
     writeFileSync(join(dir, ".inspa", "controls.json"), JSON.stringify({ scope: "screen", locks: [], askFirst: true }));

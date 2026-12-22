@@ -49,13 +49,7 @@ export interface ToolScope {
  * guest tools and never a secret file (`guestToolRefusal`).
  * Pure apart from following symlinks, so it is unit-tested without calling any AI.
  */
-export function checkToolUse(
-  toolName: string,
-  input: Record<string, unknown>,
-  cwd: string,
-  scope?: ToolScope,
-  sandbox?: RunSandbox,
-): ToolDecision {
+export function checkToolUse(toolName: string, input: Record<string, unknown>, cwd: string, scope?: ToolScope, sandbox?: RunSandbox): ToolDecision {
   // RN-6: the designer question is not a file tool; it never edits anything.
   if (toolName === "mcp__inspa__ask_designer" && sandbox !== "guest") return { behavior: "allow", updatedInput: input };
   if (sandbox === "guest") {

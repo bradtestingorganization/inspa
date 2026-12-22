@@ -17,11 +17,7 @@ export function readSampleData(fetchImpl: typeof fetch = (...a) => fetch(...a)):
   );
 }
 
-export function importCommands(
-  refresh: () => void,
-  base = "",
-  fetchImpl: typeof fetch = (...a) => fetch(...a),
-): Partial<EditorCommands> {
+export function importCommands(refresh: () => void, base = "", fetchImpl: typeof fetch = (...a) => fetch(...a)): Partial<EditorCommands> {
   const http = createHttp(base, fetchImpl);
   return {
     startFromPrompt: async (prompt) => {

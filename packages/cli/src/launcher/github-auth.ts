@@ -321,7 +321,15 @@ export function createGithubAuth(deps: GithubAuthDeps = {}): GithubAuth {
         // not a link: refused below
       }
       // The UI opens this link, so it must be a web page and nothing else.
-      if (r.status !== 200 || typeof deviceCode !== "string" || !deviceCode || typeof userCode !== "string" || !userCode || !link || !/^https?:$/.test(link.protocol)) {
+      if (
+        r.status !== 200 ||
+        typeof deviceCode !== "string" ||
+        !deviceCode ||
+        typeof userCode !== "string" ||
+        !userCode ||
+        !link ||
+        !/^https?:$/.test(link.protocol)
+      ) {
         throw new GithubAuthError(502, "failed", "GitHub could not start a sign-in. Try again, and if it keeps happening, update Inspa.");
       }
       const expiresIn = seconds(r.body.expires_in, 900, 3600);

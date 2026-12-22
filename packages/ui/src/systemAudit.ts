@@ -45,11 +45,18 @@ export function parseSystemAudit(raw: unknown): SystemAudit {
   const uses: SystemAudit["uses"] = {};
   if (isObj(o.uses)) {
     for (const [k, v] of Object.entries(o.uses)) {
-      if (isObj(v) && typeof v.n === "number") uses[k] = { n: v.n, files: Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string") : [] };
+      if (isObj(v) && typeof v.n === "number")
+        uses[k] = { n: v.n, files: Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string") : [] };
     }
   }
   const rawList = (Array.isArray(o.raw) ? o.raw : []).filter(
-    (r): r is RawValue => isObj(r) && KINDS.includes(r.kind as RawKind) && typeof r.value === "string" && typeof r.prop === "string" && typeof r.file === "string" && typeof r.line === "number",
+    (r): r is RawValue =>
+      isObj(r) &&
+      KINDS.includes(r.kind as RawKind) &&
+      typeof r.value === "string" &&
+      typeof r.prop === "string" &&
+      typeof r.file === "string" &&
+      typeof r.line === "number",
   );
   const imports: SystemAudit["imports"] = {};
   if (isObj(o.imports)) for (const [k, v] of Object.entries(o.imports)) if (Array.isArray(v)) imports[k] = v.filter((f): f is string => typeof f === "string");
@@ -65,7 +72,8 @@ export function parseSystemAudit(raw: unknown): SystemAudit {
 export function parseFixPlan(raw: unknown): SystemFixPlan {
   const o = isObj(raw) ? raw : {};
   const changes = (Array.isArray(o.changes) ? o.changes : []).filter(
-    (c): c is SystemFixPlan["changes"][number] => isObj(c) && typeof c.file === "string" && typeof c.line === "number" && typeof c.before === "string" && (typeof c.after === "string" || c.after === null),
+    (c): c is SystemFixPlan["changes"][number] =>
+      isObj(c) && typeof c.file === "string" && typeof c.line === "number" && typeof c.before === "string" && (typeof c.after === "string" || c.after === null),
   );
   return {
     kind: (typeof o.kind === "string" ? o.kind : "snap") as SystemFix["kind"],

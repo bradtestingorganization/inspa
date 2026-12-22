@@ -199,8 +199,8 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
               r.id === "makeRealOnto" && ctx.origin && !ctx.origin.page
                 ? (ctx.origin.why ?? `${ctx.origin.name} has no page of its own to replace`)
                 : r.page && !ctx.live && commands[SLOT[r.id]!]
-                    ? "This frame has no page yet"
-                    : COMING_SOON,
+                  ? "This frame has no page yet"
+                  : COMING_SOON,
           }),
       ...(r.sep || (lead && r.id === "focus") ? { sep: true } : {}),
       ...(r.danger ? { danger: true } : {}),
