@@ -1,10 +1,11 @@
 /**
- * First run and "Add N more", host side (master doc > E03 Canvas SH-6; classic canvasAutoLayout.ts, CanvasFirstRun.tsx).
+ * The app's pages on the canvas, host side.
  *
- * A project with no saved layout (`fresh`) gets one desktop frame per page of the app (its routes without parameters,
- * at most AUTO_LAYOUT_CAP), laid out on a grid, saved to `.inspa/workspace.json` through `/api/workspace`. Then every
- * screen is asked for its links in one hidden frame: a real URL found for a route with parameters becomes a frame, and
- * links between screens become flows (arrows). Pages left out are offered as "Add N more" (doc.pages.missing).
+ * A project with no saved layout (`fresh`) gets one desktop frame per route of the app, at most AUTO_LAYOUT_CAP, on a
+ * grid shaped to the canvas's free area, saved to `.inspa/workspace.json` through `/api/workspace`. Nothing moves them
+ * again: a page found later goes at the end of the grid. A route with parameters has its frame with no page in it; the
+ * app's screens are then asked for their links in one hidden frame, and a real URL found for it fills that frame.
+ * Pages left out are offered as "Add N more" (doc.pages.missing).
  *
  * A first run that finds no pages (an app with no router, #1543) keeps the default layout's one `/` screen and says so:
  * doc.pages.noRoutes puts the no-routes card over it. Closing the card (dismissNoRoutes) saves the layout, so the
@@ -12,90 +13,76 @@
  */
 import {
   AUTO_LAYOUT_CAP,
-  chainsFromLinks,
+  canvasFreeArea,
   examplesFromLinks,
   gridAt,
+  gridColumns,
   missingPages,
-  nameForRoute,
+  needsExample,
+  nextPlace,
+  PAGE_H,
+  PAGE_W,
   pagesOf,
+  routeFor,
   routePath,
-  routesNeedingExample,
   type DocStore,
   type EditorCommands,
   type PageLinks,
   type RouteRef,
 } from "@inspa/editor";
-import { arrangeByFlow } from "@inspa/editor/pure";
 import { useEffect, useMemo } from "react";
 import { resolveAppUrl, type InspaApi } from "../api.js";
 import { ignoreFrameWindow } from "../api/source-rev.js";
-import { newId, SCREEN_VIEWPORTS, type Screen, type WorkspaceDoc } from "../canvasModel.js";
+import { newId, type WorkspaceDoc } from "../canvasModel.js";
 import { parsePageLinks, PROTOCOL_VERSION } from "../protocol.js";
 import { docOf } from "./EditorHost.js";
-import { withAddedScreens } from "../modes/screenPages.js";
 import { ROUTES_ADDED_EVENT } from "./hostRuns.js";
 
 export const SCAN_PAGE_TIMEOUT_MS = 6000;
 export const SCAN_SETTLE_MS = 300;
+/** Loading page after page for their links would slow the pages' own pictures down: the scan waits this long per page. */
+export const SCAN_WAIT_PER_PAGE_MS = 700;
 
-/** The layout with a desktop screen per path (skipping paths already shown), on a grid (`reset`: from the origin, else below what is there). */
-export function withPages(ws: WorkspaceDoc, paths: readonly string[], reset = false): WorkspaceDoc {
-  const { w, h } = SCREEN_VIEWPORTS[0]!;
-  const have = new Set(ws.screens.map((s) => routePath(s.route)));
-  let screens = [...ws.screens];
-  const below = screens.length ? Math.max(...screens.map((s) => s.y + s.h)) + 120 : 0;
-  let n = 0;
+type Box = { x: number; y: number; w: number; h: number };
+
+/** The first open's layout: every page on a grid with `cols` columns. */
+export function pageGrid(ws: WorkspaceDoc, paths: readonly string[], cols: number): WorkspaceDoc {
+  return {
+    ...ws,
+    screens: paths.map((route, i) => ({ id: `s${i + 1}`, route, viewport: "desktop", ...gridAt(i, cols), w: PAGE_W, h: PAGE_H })),
+  };
+}
+
+/**
+ * The layout with these pages on it: one that is an example of a route waiting for one fills its screen, the rest go
+ * after the last page, clear of `taken` (what else is on the canvas). Paths already shown are skipped.
+ */
+export function withPages(ws: WorkspaceDoc, paths: readonly string[], routes: readonly RouteRef[], taken: readonly Box[] = []): WorkspaceDoc {
+  let screens = ws.screens;
   for (const raw of paths) {
-    const path = routePath(raw);
-    if (!path.startsWith("/") || have.has(path)) continue;
-    have.add(path);
-    const at = gridAt(n++, { x: 0, y: reset ? 0 : below });
-    screens = [...screens, { id: newId(screens), route: path, viewport: "desktop", ...at, w, h } as Screen];
+    const route = routePath(raw);
+    if (!route.startsWith("/") || screens.some((s) => routePath(s.route) === route && !s.branch)) continue;
+    const pattern = routeFor(routes, route)?.path;
+    const waiting = screens.find((s) => needsExample(s.route) && routePath(s.route) === pattern);
+    screens = waiting
+      ? screens.map((s) => (s === waiting ? { ...s, route: raw } : s))
+      : [...screens, { id: newId(screens), route, viewport: "desktop", ...nextPlace(screens, [...screens, ...taken]), w: PAGE_W, h: PAGE_H }];
   }
-  return screens.length === ws.screens.length ? ws : { ...ws, screens };
+  return screens === ws.screens ? ws : { ...ws, screens };
 }
 
-/** The layout with flows added: one per chain of real links, named for the page it starts at. */
-export function withChains(ws: WorkspaceDoc, chains: string[][]): WorkspaceDoc {
-  if (!chains.length) return ws;
-  const flows = [...(ws.flows ?? [])];
-  for (const screens of chains) {
-    const first = ws.screens.find((s) => s.id === screens[0]);
-    const base = first ? nameForRoute(first.route) : "Flow";
-    let name = base;
-    for (let n = 2; flows.some((f) => f.name === name); n++) name = `${base} ${n}`;
-    let n = flows.length + 1;
-    while (flows.some((f) => f.id === `flow${n}`)) n++;
-    flows.push({ id: `flow${n}`, name, screens });
-  }
-  return { ...ws, flows };
-}
-
-/** First open (FR-15): the screens left to right in navigation order, one column per depth, so the arrows read left to right. */
-export function arrangedByChains(ws: WorkspaceDoc, chains: string[][]): WorkspaceDoc {
-  if (!chains.length) return ws;
-  const links = chains.flatMap((c) => c.slice(1).map((to, i) => ({ from: c[i]!, to })));
-  const place = arrangeByFlow(
-    ws.screens.map((s) => ({ id: s.id, route: s.route, x: s.x, y: s.y, w: s.w, h: s.h })),
-    links,
-    { everything: true },
-  );
-  return { ...ws, screens: ws.screens.map((s) => ({ ...s, ...(place.get(s.id) ?? {}) })) };
-}
-
-/** Asks each page for its links, one at a time, in one hidden frame. A page that does not answer is skipped. */
-export function scanLinks(appUrl: string, paths: string[], follow: (pages: PageLinks) => string[], max = 48): Promise<PageLinks> {
+/** Asks each page for its links, one at a time, in one hidden frame, until `enough`. A page that does not answer is skipped. */
+export function scanLinks(appUrl: string, paths: readonly string[], enough: (pages: PageLinks) => boolean): Promise<PageLinks> {
   return new Promise((done) => {
     const pages: PageLinks = {};
-    const queue = [...new Set(paths)].slice(0, max);
     let at = 0;
     const frame = document.createElement("iframe");
     frame.setAttribute("aria-hidden", "true");
     frame.tabIndex = -1;
     frame.style.cssText = "position:fixed;left:-9999px;top:0;width:1280px;height:800px;border:0;visibility:hidden";
     const run = () => {
-      const path = queue[at];
-      if (path === undefined) {
+      const path = paths[at];
+      if (path === undefined || enough(pages)) {
         frame.remove();
         return done(pages);
       }
@@ -106,7 +93,6 @@ export function scanLinks(appUrl: string, paths: string[], follow: (pages: PageL
         clearTimeout(giveUp);
         clearTimeout(again);
         window.removeEventListener("message", onMessage);
-        for (const p of follow(pages)) if (!queue.includes(p) && queue.length < max) queue.push(p);
         at++;
         run();
       };
@@ -158,33 +144,28 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
   const save = useMemo(() => {
     let queue: Promise<unknown> = Promise.resolve();
     // Each write reads the layout fresh and saves; the doc store follows the saved layout.
-    return (
-      change: (ws: WorkspaceDoc) => WorkspaceDoc,
-      appUrl: string | null,
-      routes: Array<RouteRef & { layouts?: string[] }>,
-      refit = false,
-      opts: SaveOptions = {},
-    ) => {
-      queue = queue.then(async () => {
-        const { workspace } = await api.getWorkspace!();
-        const next = change(workspace);
-        // Nothing to save (any open but the first): only the pages facts. The layout read here may already be stale,
-        // a move or an arrange saving meanwhile, and mirroring its frames would put them back where they were.
-        const changed = next !== workspace;
-        const saved = changed || opts.keep ? await api.saveWorkspace!(next) : workspace;
-        const noRoutes = opts.noRoutes ?? doc.getState().pages.noRoutes;
-        doc.getState().mirror({
-          ...(changed ? docOf(saved, appUrl) : {}),
-          pages: {
-            missing: missingPages(saved.screens, routes),
-            needExample: routesNeedingExample(saved.screens, routes),
-            fit: (doc.getState().pages.fit ?? 0) + (refit ? 1 : 0),
-            // SR-4: the routes' shared layout files, the editor's shell until two frames report their page's sources.
-            layouts: [...new Set(routes.flatMap((r) => r.layouts ?? []))],
-            ...(noRoutes ? { noRoutes: true } : {}),
-          },
+    return (change: (ws: WorkspaceDoc) => WorkspaceDoc, appUrl: string | null, routes: Array<RouteRef & { layouts?: string[] }>, opts: SaveOptions = {}) => {
+      queue = queue
+        .catch(() => undefined)
+        .then(async () => {
+          const { workspace } = await api.getWorkspace!();
+          const next = change(workspace);
+          // Nothing to save (any open but the first): only the pages facts. The layout read here may already be stale,
+          // a move or an arrange saving meanwhile, and mirroring its frames would put them back where they were.
+          const changed = next !== workspace;
+          const saved = changed || opts.keep ? await api.saveWorkspace!(next) : workspace;
+          const noRoutes = opts.noRoutes ?? doc.getState().pages.noRoutes;
+          doc.getState().mirror({
+            ...(changed || !doc.getState().loaded ? docOf(saved, appUrl) : {}),
+            loaded: true,
+            pages: {
+              missing: missingPages(saved.screens, routes),
+              // SR-4: the routes' shared layout files, the editor's shell until two frames report their page's sources.
+              layouts: [...new Set(routes.flatMap((r) => r.layouts ?? []))],
+              ...(noRoutes ? { noRoutes: true } : {}),
+            },
+          });
         });
-      });
       return queue;
     };
   }, [api, doc]);
@@ -207,42 +188,43 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
     if (!api.getWorkspace || !api.saveWorkspace || !api.getRoutes) return;
     let live = true;
     void (async () => {
-      const [{ fresh }, list, appUrl] = await Promise.all([api.getWorkspace!(), api.getRoutes!(), resolveAppUrl(api, query)]);
+      const [{ fresh, workspace }, list, appUrl] = await Promise.all([api.getWorkspace!(), api.getRoutes!().catch(() => null), resolveAppUrl(api, query)]);
       if (!live) return;
-      const routes = list.routes;
-      const pages = pagesOf(routes);
-      const first = fresh === true && pages.length > 0;
+      const routes = list?.routes ?? [];
+      const pages = fresh ? pagesOf(routes) : [];
+      // An app whose routes all take parameters keeps the default layout's `/`: it may have a page there all the same.
+      const shown = (pages.every(needsExample) && pages.length ? ["/", ...pages] : pages).slice(0, AUTO_LAYOUT_CAP);
       // #1543: a first run of an app with no routes keeps the default layout's `/` screen, with the no-routes card over
-      // it. (Routes that all take parameters are routes: those ask for an example URL instead.)
-      const noRoutes = fresh === true && routes.length === 0;
-      const cap = pages.slice(0, AUTO_LAYOUT_CAP);
-      // The default layout's lone screen gives way to the app's pages.
-      await save((ws) => (first ? withPages({ ...ws, screens: [] }, cap, true) : ws), appUrl, routes, first, { noRoutes });
-      if (!first || !appUrl || !live) return;
-      // The scan's screens are discovery: they land seconds after the person first sees the canvas, so they never
-      // move the camera (#1230, CS-1). Only the first save above, the layout the first open shows, asks for the fit.
-      const scanned = await scanLinks(appUrl, cap, (p) => examplesFromLinks(doc.getState().frames, routes, p).map((e) => e.path));
+      // it.
+      const noRoutes = fresh === true && list?.routes.length === 0;
+      try {
+        await save((ws) => (shown.length ? pageGrid(ws, shown, gridColumns(shown.length, canvasFreeArea() ?? { w: 16, h: 10 })) : ws), appUrl, routes, {
+          noRoutes,
+        });
+      } catch {
+        // The layout could not be saved: the canvas still opens, on the one it read.
+        if (live && fresh) doc.getState().mirror({ ...docOf(workspace, appUrl), loaded: true });
+        return;
+      }
+      const waiting = shown.filter(needsExample).length;
+      if (!waiting || !appUrl || !live) return;
+      await new Promise((r) => setTimeout(r, SCAN_WAIT_PER_PAGE_MS * shown.length));
       if (!live) return;
-      await save(
-        (ws) => {
-          const withEx = withPages(
-            ws,
-            examplesFromLinks(ws.screens, routes, scanned).map((e) => e.path),
-          );
-          const joined = new Set((withEx.flows ?? []).flatMap((f) => f.screens.slice(1).map((s, i) => `${f.screens[i]}>${s}`)));
-          const chains = chainsFromLinks(withEx.screens, scanned, joined);
-          return arrangedByChains(withChains(withEx, chains), chains);
-        },
+      const found = (links: PageLinks) => examplesFromLinks(doc.getState().frames, routes, links);
+      const links = await scanLinks(
         appUrl,
-        routes,
+        shown.filter((p) => !needsExample(p)),
+        (l) => found(l).length >= waiting,
       );
+      const examples = found(links);
+      if (live && examples.length) await save((ws) => withPages(ws, examples, routes), appUrl, routes);
     })().catch(() => undefined);
     return () => {
       live = false;
     };
   }, [api, doc, query, save]);
 
-  // SR-6 (#1386): a run that added pages (an open or project-level prompt) gets a screen per new page, below the others.
+  // SR-6 (#1386): a run that added pages (an open or project-level prompt) gets a screen per new page, after the others.
   // No refit (CS-1, #1230): a screen found mid-session never moves the camera.
   useEffect(() => {
     if (!api.getWorkspace || !api.saveWorkspace || !api.getRoutes) return;
@@ -251,26 +233,28 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       const routes = Array.isArray(added) ? added.filter((r): r is string => typeof r === "string" && r.startsWith("/")) : [];
       if (!routes.length) return;
       void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)])
-        .then(([list, url]) => save((ws) => withAddedScreens(ws, routes), url, list.routes))
+        .then(([list, url]) => save((ws) => withPages(ws, routes, list.routes, doc.getState().frames), url, list.routes))
         .catch(() => undefined);
     };
     window.addEventListener(ROUTES_ADDED_EVENT, on);
     return () => window.removeEventListener(ROUTES_ADDED_EVENT, on);
-  }, [api, query, save]);
+  }, [api, doc, query, save]);
 
   return useMemo(
     () =>
       api.getRoutes && api.getWorkspace && api.saveWorkspace
         ? {
             addPages: (paths: readonly string[]) => {
-              void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)]).then(([list, url]) => save((ws) => withPages(ws, paths), url, list.routes));
+              void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)]).then(([list, url]) =>
+                save((ws) => withPages(ws, paths, list.routes, doc.getState().frames), url, list.routes),
+              );
             },
             // #1543: the card goes at once; the layout is saved as it is, so the next open is not a first run.
             dismissNoRoutes: () => {
               const { pages } = doc.getState();
               if (pages.noRoutes) doc.getState().mirror({ pages: { ...pages, noRoutes: false } });
               void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)])
-                .then(([list, url]) => save((ws) => ws, url, list.routes, false, { noRoutes: false, keep: true }))
+                .then(([list, url]) => save((ws) => ws, url, list.routes, { noRoutes: false, keep: true }))
                 .catch(() => undefined);
             },
           }

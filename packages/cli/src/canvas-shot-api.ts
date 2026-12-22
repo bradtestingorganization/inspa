@@ -2,7 +2,7 @@
  * Canvas screenshots (#415, rest of #386): what a screen shows until its live frame has loaded (and where a screen has
  * no live frame), so the canvas is never a wall of white while its frames load.
  *
- *   GET /api/canvas/shot?route=/invoices&w=1280&h=800&theme=dark&scheme=dark&branch=main&v=<key>[&cache=only]  → image/png
+ *   GET /api/canvas/shot?route=/invoices&w=1280&h=800&theme=dark&scheme=dark&branch=main&v=<key>  → image/png
  * - `scheme` is the viewer's colour scheme (light or dark), so a screen on the System theme looks the same in its
  *   shot as in its live frame
  *
@@ -17,23 +17,16 @@
  * - `v` is the UI's cache key (its reload count): a hot reload bumps it, so the next request misses the cache and
  *   shoots again. With a project root the source fingerprint is in the key too, so a new `v` of an unchanged source
  *   (#1631: the editor's count also moves as its frames first load) is answered with the shot already taken of that
- *   source (read afresh first for a full request), and a `cache=only` one with it while its own is taken later. With
- *   no root, `v` alone tells an edit apart, and every new `v` shoots again.
+ *   source (read afresh first). With no root, `v` alone tells an edit apart, and every new `v` shoots again.
  * - `state=<state id>` (FR-3 thumbnails, #440): shoots the frame in one of its states. A pinned state (`pin-…`, kept in
  *   the canvas workspace's `screens[].pinned`) is shot on its recipe's route over its base state, and the headless
  *   page replays its recipe (`inspa:restore-state` to the overlay, which answers its own window when not framed)
  *   before the shot; a replay that fails answers 409 `{ error, reason, step? }` (the editor shows "Couldn't reach this
  *   state"). Any other state id goes on the URL as `__inspa_state` (`FRAME_STATE_PARAM`), which the proxy serves once
  *   #243 lands. Not with `branch` or `option`.
- * - `cache=only` (load perf): answer from the cache or not at all (404), and take the shot later, when no shot has
- *   been asked for a while (`backgroundIdleMs`): the canvas asks this way as it opens, so the headless browser never
- *   competes with the screens' own frames loading, and the next start finds the shots on disk. A cold first open
- *   (#1631) has no shot kept, so the first `eagerMisses` misses of this project's app (default 4) are shot at once and
- *   answered when the shot is done (a 404 if it fails): a new user's first tiles do not wait for the canvas's boot
- *   window. At most `concurrency` requests are held at a time, so they never take the editor's connections.
- * - `warm` (#1631): as the API starts, the screenshot browser opens and shoots the app's `/` once, so the dev server's
- *   first-load work (a cold Vite's dependency bundling and transforms) is done before the first tile is asked for, and
- *   the editor's first tile of `/` is already in the cache (or being taken) when it is asked for.
+ * - `warm` (#1631): as the API starts, the screenshot browser opens and shoots the pages the canvas will open on, so a
+ *   cold dev server's first-load work is done early and the editor's first tiles are in the cache (or being taken)
+ *   when they are asked for.
  *
  * Load perf: shots are kept on disk (`<root>/.inspa/cache/shots/`, when the API has a project root), keyed by the
  * request and a fingerprint of the project's source files (`sourceFingerprint`: every file's path, size and mtime), so
@@ -129,14 +122,10 @@ export interface CanvasShotApiOptions {
   root?: string;
   /** The project's source fingerprint (tests); default {@link sourceFingerprint} of `root`, re-read at most every second. */
   fingerprint?: () => Promise<string>;
-  /** How many shots run at once (default 2). */
+  /** How many shots run at once (default 8: a page mostly waits for its network, and a cold dev server answers the first ones together). */
   concurrency?: number;
-  /** `cache=only` misses are shot once no shot was asked for this long, in ms (default 3000). */
-  backgroundIdleMs?: number;
-  /** How many `cache=only` misses of this project's app are shot at once and held until done (default 4, #1631). */
-  eagerMisses?: number;
-  /** Shoot the app's `/` as the API starts, under the key of the editor's first tile of it (#1631); off by default. */
-  warm?: boolean;
+  /** The pages to shoot as the API starts, under the keys of the editor's first tiles of them (#1631); off by default. */
+  warm?: () => Promise<readonly string[]>;
 }
 
 /** An option (variant) to shoot: where its dev server runs and the folder its source is in. */
@@ -152,7 +141,7 @@ export interface CanvasShotApi {
   frames: FrameShots;
   /** When the newest shot served for `route` (its path) was taken, ISO; undefined before one (FR-8 snapshot). */
   takenAt(route: string): string | undefined;
-  /** Stops background shots and waits for the shots being written to disk, so the folder can be removed after. */
+  /** Waits for the shots being written to disk, so the folder can be removed after. */
   close(): Promise<void>;
 }
 
@@ -226,9 +215,9 @@ export function thumbViewport(width: number): { width: number; height: number } 
 
 export const MIN_SHOT_SIDE = 100;
 /**
- * The tile the warm-up takes (#1631): the editor's first tile of `/` on a first open is `w=1280&h=800&v=s-0` (a new
+ * The tiles the warm-up takes (#1631): the editor's first tile of a page on a first open is `w=1280&h=800&v=s-0` (a new
  * canvas's frame size; the editor's `SHOT_BOOT` "s" and reload count 0, packages/ui/src/CanvasShot.tsx), with no theme
- * or scheme for a light viewer. Another size or a dark viewer just misses, as before.
+ * or scheme for a light viewer. A tile of another size just misses; one of another theme ends the warm-up.
  */
 const WARM_SIZE = { width: 1280, height: 800 };
 const WARM_V = "s-0";
@@ -253,8 +242,6 @@ export interface ParsedShot {
   /** `state=<state id>` (#440): shoot the frame in that state (a pin replays its recipe). */
   state?: string;
   v: string;
-  /** `cache=only`: from the cache or 404 (the shot is taken in the background). */
-  cachedOnly?: true;
 }
 
 /** Validate the query string. Returns an error message for a bad request. */
@@ -274,8 +261,6 @@ export function parseShotQuery(params: URLSearchParams): ParsedShot | { error: s
   if (b !== null && b !== "main") return { error: `"branch" must be "main" or omitted` };
   const scheme = params.get("scheme") || null;
   if (scheme !== null && scheme !== "light" && scheme !== "dark") return { error: `"scheme" must be "light" or "dark"` };
-  const cache = params.get("cache") || null;
-  if (cache !== null && cache !== "only") return { error: `"cache" must be "only" or omitted` };
   const option = params.get("option") || null;
   if (option !== null && !OPTION_RE.test(option)) return { error: `"option" is not an option id` };
   if (option !== null && b !== null) return { error: `"option" and "branch" can't both be given` };
@@ -292,7 +277,6 @@ export function parseShotQuery(params: URLSearchParams): ParsedShot | { error: s
     branch: b,
     option,
     v: (params.get("v") ?? "").slice(0, 64),
-    ...(cache === "only" ? { cachedOnly: true as const } : {}),
   };
 }
 
@@ -351,24 +335,25 @@ export async function sourceFingerprint(root: string, max = MAX_FINGERPRINT_FILE
   return createHash("sha1").update(entries.join("\n")).digest("hex").slice(0, 16);
 }
 
-/** Runs at most `n` at a time, in the order asked. */
+/** Runs at most `n` at a time, in the order asked; `later` ones only when nothing else waits. */
 function limiter(n: number) {
   let running = 0;
   const waiting: (() => void)[] = [];
-  return async <T>(fn: () => Promise<T>): Promise<T> => {
-    if (running >= n) await new Promise<void>((r) => waiting.push(r));
+  const waitingLater: (() => void)[] = [];
+  return async <T>(fn: () => Promise<T>, later = false): Promise<T> => {
+    if (running >= n) await new Promise<void>((r) => (later ? waitingLater : waiting).push(r));
     running++;
     try {
       return await fn();
     } finally {
       running--;
-      waiting.shift()?.();
+      (waiting.shift() ?? waitingLater.shift())?.();
     }
   };
 }
 
 export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
-  const concurrency = Math.max(1, opts.concurrency ?? 2);
+  const concurrency = Math.max(1, opts.concurrency ?? 8);
   // The app's declared data states (#1873), read from each page of this project's app the shooter loads.
   let declared: DataStates | null | undefined;
   const declaredListeners = new Set<() => void>();
@@ -406,9 +391,6 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   const inflight = new Map<string, Promise<Buffer>>();
   const limit = limiter(concurrency);
   const diskDir = opts.root ? path.join(opts.root, SHOT_CACHE_DIR) : null;
-  const idleMs = opts.backgroundIdleMs ?? 3000;
-  let eager = Math.max(0, opts.eagerMisses ?? 4);
-  let held = 0;
   const pinnedState =
     opts.pinnedState ??
     (async (id: string) => {
@@ -489,7 +471,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
 
   /**
    * The newest shot asked for of each picture (`keyOf`'s `same`: a route, size, theme and source, any `v`), so a
-   * `cache=only` request under another `v` of the same source can be answered with it (#1631).
+   * request under another `v` of the same source can be answered with it (#1631).
    */
   const newest = new Map<string, { key: string; etag: string }>();
   const noteNewest = (same: string, key: string, etag: string) => {
@@ -507,7 +489,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     return png ? { png, etag: near.etag } : null;
   };
 
-  const get = (key: string, etag: string | null, req: CanvasShotRequest): Promise<Buffer> => {
+  const get = (key: string, etag: string | null, req: CanvasShotRequest, later = false): Promise<Buffer> => {
     const hit = cache.get(key);
     if (hit) return Promise.resolve(hit);
     const pending = inflight.get(key);
@@ -515,7 +497,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     const p = (async () => {
       const kept = await readKept(key, diskFile(etag));
       if (kept) return kept;
-      const png = await limit(() => shoot(req));
+      const png = await limit(() => shoot(req), later);
       noteTaken(key, Date.now());
       track(toDisk(etag, png));
       return png;
@@ -545,24 +527,6 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     return kept;
   };
 
-  // `cache=only` misses: shot in the background once the canvas has stopped asking for a while.
-  const later = new Map<string, { etag: string | null; req: CanvasShotRequest }>();
-  let idleTimer: ReturnType<typeof setTimeout> | undefined;
-  const touch = () => {
-    if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = undefined;
-    if (!later.size || closed) return;
-    idleTimer = setTimeout(() => void drain(), idleMs);
-    idleTimer.unref?.();
-  };
-  const drain = async () => {
-    for (const [key, { etag, req }] of later) {
-      if (closed) return;
-      later.delete(key);
-      await get(key, etag, req).catch(() => undefined);
-    }
-  };
-
   /** The cache key and ETag of a shot of this project's app (not the main app's). */
   const keyOf = (
     url: string,
@@ -579,7 +543,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     return {
       key,
       etag: createHash("sha1").update(key).digest("hex").slice(0, 24),
-      // The same picture of the same source under any `v` (#1631): what a `cache=only` miss may answer with.
+      // The same picture of the same source under any `v` (#1631): what a request under a new one may answer with.
       same: JSON.stringify([url, width, height, theme, scheme, source, ...(recipe ? [recipe] : [])]),
     };
   };
@@ -612,8 +576,8 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   const frames: FrameShots = {
     fingerprint: (fresh) => fingerprint(fresh),
     dataStates() {
-      // Unknown (every shot so far came from the caches): load the app's `/` once to read it.
-      if (declared === undefined && !probed && !closed && !opts.shoot) {
+      // Unknown, and no shot on its way will tell (every one so far came from the caches): load the app's `/` once to read it.
+      if (declared === undefined && !probed && !inflight.size && !closed && !opts.shoot) {
         probed = true;
         const req = frameRequest({ route: "/", width: WARM_SIZE.width, height: WARM_SIZE.height, theme: null, scheme: null });
         void limit(() => (closed ? Promise.resolve(null) : shoot(req))).catch(() => undefined);
@@ -632,8 +596,9 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       if (closed) throw new Error("the canvas shots are closed");
       // A pin's replay here never changes its reachability: that is the live frame's and the canvas shot's to say, and
       // a background render must not race the frame the designer is looking at. A failed one just has no picture.
+      await warmed; // the pages on the canvas first
       const { req, key, etag } = await thumbRequest(spec, build);
-      return get(key, etag, req);
+      return get(key, etag, req, true);
     },
     async peek(spec, source) {
       const req = frameRequest(spec);
@@ -652,21 +617,26 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     },
   };
 
-  // Warm-up (#1631): shoot the app's `/` once in the screenshot browser as the API starts, so a cold dev server's first
-  // load is done early. It is taken under the key of the editor's first tile of `/` (the canvas's default frame size,
-  // no theme or scheme, `v=s-0`), so that tile's first request (under any `v` of the same source) finds it in the cache
-  // or joins the shot still being taken, instead of shooting it again. close() closes the browser, which ends a
-  // warm-up still loading.
-  if (opts.warm) {
-    const req = frameRequest({ route: "/", width: WARM_SIZE.width, height: WARM_SIZE.height, theme: null, scheme: null });
-    void (async () => {
-      const source = await fingerprint();
-      if (closed) return;
-      const { key, etag, same } = keyOf(req.url, req.width, req.height, null, null, WARM_V, source);
-      noteNewest(same, key, etag);
-      await get(key, etag, req);
-    })().catch(() => undefined);
-  }
+  // Warm-up (#1631): each shot is taken under the key of the editor's first tile of that page, so that tile's first
+  // request (under any `v` of the same source) finds it in the cache or joins the shot still being taken. The source is
+  // read before each one: a cold dev server may write files (a generated route tree). close() closes the browser,
+  // which ends a warm-up still loading.
+  let warming = true;
+  const warmed = opts
+    .warm?.()
+    .then((routes) => {
+      const left = [...routes];
+      const work = async () => {
+        for (let route = left.shift(); route !== undefined && warming && !closed; route = left.shift()) {
+          const req = frameRequest({ route, ...WARM_SIZE, theme: null, scheme: null });
+          const { key, etag, same } = keyOf(req.url, req.width, req.height, null, null, WARM_V, await fingerprint());
+          noteNewest(same, key, etag);
+          await get(key, etag, req, true).catch(() => undefined);
+        }
+      };
+      return Promise.all(Array.from({ length: concurrency }, work));
+    })
+    .catch(() => undefined);
 
   const send = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, {
@@ -700,7 +670,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         });
         return true;
       }
-      touch();
+      if (q.theme || q.scheme) warming = false; // these pictures are not the ones it takes
       void (async () => {
         // A state (#440): a pin is shot on its recipe's route over its base state, then replayed; any other state id
         // is a fixture state, on the URL.
@@ -730,43 +700,13 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         }
         const kept = q.branch === "main" || (option && !option.root) ? null : etag;
         let png: Buffer | null = null;
-        if (q.cachedOnly) {
-          png = await cached(key, kept);
-          if (png && !option && q.branch !== "main") noteNewest(same, key, etag);
-          // A cold first open (#1631): the first misses of this project's app are shot now, the request held until done.
-          if (!png && eager > 0 && held < concurrency && !q.state && !option && q.branch !== "main") {
-            eager--;
-            held++;
-            noteNewest(same, key, etag);
-            png = await get(key, kept, shot)
-              .catch(() => null)
-              .finally(() => held--);
-          }
-          // Not shot under this `v`, but under another of the same source (#1631: on a first open the editor's frames
-          // loading bump `v` before the first tiles are back): that picture, while this one is taken later.
-          if (!png && !option && q.branch !== "main") {
-            const near = await sameSource(same, key);
-            if (near) {
-              png = near.png;
-              quoted = `"${near.etag}"`;
-              if (!cache.get(key)) later.set(key, { etag: kept, req: shot });
-              touch();
-            }
-          }
-          if (!png) {
-            if (!cache.get(key)) later.set(key, { etag: kept, req: shot });
-            touch();
-            return send(res, 404, { error: "not shot yet" });
-          }
-        } else {
-          // Asked under a new `v` with the source unchanged (#1631: the editor's reload count also moves when its frames
-          // first load): the picture already taken of it, as a shot of the same source looks the same. The source is
-          // read again first, so a hot reload after an edit is never answered with the picture from before it.
-          const near = !option && q.branch !== "main" && !cache.get(key) && newest.has(same) ? await sameSource(same, key) : null;
-          if (near && (await fingerprint(true)) === source) {
-            png = near.png;
-            quoted = `"${near.etag}"`;
-          }
+        // Asked under a new `v` with the source unchanged (#1631: the editor's reload count also moves when its frames
+        // first load): the picture already taken of it, as a shot of the same source looks the same. The source is
+        // read again first, so a hot reload after an edit is never answered with the picture from before it.
+        const near = !option && q.branch !== "main" && !cache.get(key) && newest.has(same) ? await sameSource(same, key) : null;
+        if (near && (await fingerprint(true)) === source) {
+          png = near.png;
+          quoted = `"${near.etag}"`;
         }
         if (!png) {
           if (!option && q.branch !== "main") noteNewest(same, key, etag);
@@ -813,8 +753,6 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     },
     async close() {
       closed = true;
-      if (idleTimer) clearTimeout(idleTimer);
-      later.clear();
       // A disk write still running would write into a folder its caller may remove next.
       while (pending.size) await Promise.all([...pending]);
       await owned?.close();
@@ -871,13 +809,27 @@ export async function prune(dir: string, max = MAX_DISK_SHOTS): Promise<void> {
 }
 
 /**
+ * Whether the page shows something and is done loading, as a script (this package has no DOM types): it has words or a
+ * picture or a control, and nothing on screen says it is still busy (a spinner, a skeleton).
+ */
+const PAGE_READY = `(() => {
+  const b = document.body;
+  if (!b || !(b.innerText.trim() || b.querySelector("img, svg, canvas, video, input, button"))) return false;
+  return ![...b.querySelectorAll('[aria-busy="true"], .animate-spin, .animate-pulse')].some((e) => e.checkVisibility());
+})()`;
+/** How long a page may stay blank or busy once its network is quiet: past this it is drawn as it is. */
+const READY_TIMEOUT_MS = 4_000;
+
+/**
  * The default shooter: the handoff's screenshot browser (Edge → Chrome → Playwright's Chromium,
  * #184), up to `pages` pages reused for every shot, closed after `idleMs` without a request.
  */
 export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { shoot: CanvasShooter; close(): Promise<void> } {
   type Browser = Awaited<ReturnType<ReturnType<typeof sharedScreenshotBrowser>["launch"]>>;
-  type Page = Awaited<ReturnType<Browser["newPage"]>>;
-  let browser: Promise<Browser> | undefined;
+  type Context = Awaited<ReturnType<Browser["newContext"]>>;
+  type Page = Awaited<ReturnType<Context["newPage"]>>;
+  /** One context for every page: they share the HTTP cache, so only the first page loads the app's modules. */
+  let context: Promise<Context> | undefined;
   /** Open pages not in use (at most `pages` are kept). */
   const free: Page[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -886,10 +838,13 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
   const close = async () => {
     if (timer) clearTimeout(timer);
     timer = undefined;
-    const b = browser;
-    browser = undefined;
+    const c = context;
+    context = undefined;
     free.length = 0;
-    if (b) await (await b.catch(() => undefined))?.close().catch(() => undefined);
+    await (await c?.catch(() => undefined))
+      ?.browser()
+      ?.close()
+      .catch(() => undefined);
   };
 
   const shoot: CanvasShooter = async ({ url, width, height, theme, scheme, recipe, scaleTo }, onPage) => {
@@ -897,12 +852,14 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
     busy++;
     let page: Page | undefined;
     try {
-      browser ??= sharedScreenshotBrowser().launch();
-      const b = await browser.catch((e: unknown) => {
-        browser = undefined;
+      context ??= sharedScreenshotBrowser()
+        .launch()
+        .then((b) => b.newContext());
+      const c = await context.catch((e: unknown) => {
+        context = undefined;
         throw e;
       });
-      page = free.pop() ?? (await b.newPage());
+      page = free.pop() ?? (await c.newPage());
       await page.setViewportSize({ width, height });
       // The page is reused: set the colour scheme every time (light unless the viewer's is dark).
       await page.emulateMedia({ colorScheme: scheme ?? "light" });
@@ -910,6 +867,8 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
       // A page whose requests are held loading (#307, the Loading state) never goes idle: wait only a moment for it.
       const holdsLoading = new URL(url).searchParams.get("__inspa_requests") === "loading";
       await page.waitForLoadState("networkidle", { timeout: holdsLoading ? 800 : 5_000 }).catch(() => undefined);
+      // A quiet network is not a drawn page: a cold dev server may still be about to reload it, or its data to arrive.
+      if (!holdsLoading && !recipe) await page.waitForFunction(PAGE_READY, undefined, { timeout: READY_TIMEOUT_MS }).catch(() => undefined);
       if (onPage) {
         // What the overlay sends in `inspa:ready` (#291): the app's declared data states (string script: no DOM types).
         const dataStates = await page.evaluate("(window.__INSPA__ && window.__INSPA__.dataStates) || null").catch(() => null);
@@ -951,7 +910,7 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
         }
         await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
       }
-      const png = scaleTo ? await scaledShot(page, width, height, scaleTo) : await page.screenshot({ type: "png" });
+      const png = scaleTo ? await scaledShot(page, width, height, scaleTo) : await page.screenshot({ type: "png", animations: "disabled" });
       if (free.length < pages) free.push(page);
       else await page.close().catch(() => undefined);
       return png;
@@ -962,8 +921,9 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
         else await page.close().catch(() => undefined);
         throw e;
       }
-      // A crashed page or browser: start over on the next shot.
-      await close();
+      // A page that failed is not used again; a browser that is gone starts over on the next shot. The others go on.
+      await page?.close().catch(() => undefined);
+      if (!(await context?.catch(() => undefined))?.browser()?.isConnected()) await close();
       throw e;
     } finally {
       busy--;

@@ -1,6 +1,5 @@
 /** The section model (canvasModel.ts, the Canvas grouping docs page): drop to join, drag out to leave, hug or grow, resize, move. */
 import { describe, expect, it } from "vitest";
-import { removeSectionAndScreens } from "./canvasAutoLayout.js";
 import {
   createSection,
   drawSection,
@@ -28,7 +27,10 @@ import type { ScratchItem } from "./scratchModel.js";
 
 const scr = (id: string, x: number, y = 0): Screen => ({ id, route: `/${id}`, viewport: "desktop", x, y, w: 1000, h: 600 });
 const note = (id: string, x: number, y: number): ScratchItem => ({ id, kind: "note", x, y, w: 300, h: 200, text: "" });
-const sec = (id: string): ((d: WorkspaceDoc) => Section) => (d) => sectionsOf(d).find((s) => s.id === id)!;
+const sec =
+  (id: string): ((d: WorkspaceDoc) => Section) =>
+  (d) =>
+    sectionsOf(d).find((s) => s.id === id)!;
 /** a and b side by side, c far to the right. */
 const base = (): WorkspaceDoc => ({ schemaVersion: 2, screens: [scr("a", 0), scr("b", 1200), scr("c", 6000)] });
 
@@ -130,7 +132,12 @@ describe("sections: wrap, hug and the drop rule", () => {
   });
 
   it("notes follow the same rule: dropped in they join (any kind of section), dragged out they leave, the box hugs them live", () => {
-    const d: WorkspaceDoc = { schemaVersion: 2, screens: [], scratch: [note("n1", 0, 0), note("n2", 400, 0), note("n3", 3000, 0)], sections: [{ id: "S", name: "Scratch", kind: "scratch", hug: true, x: 0, y: 0, w: 1, h: 1, screens: [], scratch: ["n1", "n2"] }] };
+    const d: WorkspaceDoc = {
+      schemaVersion: 2,
+      screens: [],
+      scratch: [note("n1", 0, 0), note("n2", 400, 0), note("n3", 3000, 0)],
+      sections: [{ id: "S", name: "Scratch", kind: "scratch", hug: true, x: 0, y: 0, w: 1, h: 1, screens: [], scratch: ["n1", "n2"] }],
+    };
     const laid = layoutSections(d);
     expect(sec("S")(laid)).toMatchObject({ x: -SECTION_PAD, y: -SECTION_PAD, w: 700 + SECTION_PAD * 2, h: 200 + SECTION_PAD * 2 });
     // n2 dragged well to the right, its centre past the box's edge: it leaves, and the box hugs n1 alone.
@@ -164,16 +171,12 @@ describe("sections: wrap, hug and the drop rule", () => {
     expect(putInSection(out, ["c"], null)).toBe(out);
   });
 
-  it("Ungroup keeps what a section held; Delete removes it all", () => {
+  it("Ungroup keeps what a section held", () => {
     const d: WorkspaceDoc = { ...base(), scratch: [note("n1", 300, 200)] };
     const { doc, id } = createSection(d, ["a", "b"]);
     const un = removeSection(doc, id);
     expect(un.screens).toHaveLength(3);
     expect(un.scratch).toHaveLength(1);
-    const del = removeSectionAndScreens(doc, id);
-    expect(del.screens.map((s) => s.id)).toEqual(["c"]);
-    expect(del.scratch).toBeUndefined();
-    expect(del.sections).toBeUndefined();
   });
 
   it("saved sections read back with their notes and hug, and stale or doubled ids are dropped", () => {

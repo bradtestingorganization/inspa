@@ -1,7 +1,8 @@
 // Playwright project `editor-lod` (derived from this file, see e2e/projects.mjs): the new editor's level of detail
 // (#407, master doc › E03 Canvas, SH-3) on examples/ledgerly, with the fake snapshot source (`?snapshots=fake`):
-//   1. Below 15% every frame is a white block with its screen's name (the header is hidden), and nothing is live.
-//   2. From 15 to 40% every frame is its snapshot tile, and nothing is live.
+//   1. Below 40%, however far out, every frame is its snapshot tile under its header (name and route), and nothing is
+//      live: a real app's overview opens under 15%.
+//   2. With the daemon's shots, a picture is asked for a few at a time and shown once it is here.
 //   3. From 40% the frames in the camera plus one screen of margin are live iframes, never more than 8.
 //   4. Snapshot to live is a 120 ms opacity crossfade over the snapshot, never a white flash. The guard is a watcher
 //      in the page that checks every animation frame that no live frame shows its iframe below full opacity without a
@@ -9,9 +10,7 @@
 //      between two of them): no sample may be mostly #fff.
 //   5. With reduced motion the crossfade stays (opacity only; master doc › E14, SY-2: "crossfades only"), still with
 //      no white.
-//   6. Without `?snapshots=fake` the host's default source is the daemon's shots (`/api/canvas/shot`): from 15% a frame
-//      off the live budget shows its shot (plain white while none has loaded) under its header, which stays; only
-//      below 15% does the name move into the block. Whether a real shot loads is not checked here.
+//   6. Without `?snapshots=fake` the host's default source is the daemon's shots (`/api/canvas/shot`).
 // The zoom is read from the world layer's transform and reached by ⌘/Ctrl + wheel about the window's centre, so the
 // spec does not depend on the zoom readout or the zoom steps.
 import type { ChildProcess } from "node:child_process";
@@ -187,31 +186,18 @@ async function checkCrossfade(page: Page) {
   expect(style).toEqual({ property: "opacity", duration: "0.12s", timing: "linear" });
 }
 
-test("below 15%: every frame is a white block with its screen's name, no header, nothing live", async ({ page }) => {
-  await open(page);
-  await zoomInto(page, 0.08, 0.13);
-  await expect.poll(async () => (await details(page)).every((d) => d === "block")).toBe(true);
-  await expect(liveFrames(page)).toHaveCount(0);
-  await expect(page.getByTestId("editor-snapshot")).toHaveCount(0);
-  const names = await page.getByTestId("editor-frame-block").allTextContents();
-  expect(names).toEqual(WORKSPACE.screens.map((s) => s.label));
-  // The name in the block replaces the header, which would be too small to read here.
-  await expect(page.getByTestId("editor-frame-header").first()).toBeHidden();
-  // White blocks: the frame's own white.
-  const bg = await bodies(page)
-    .first()
-    .evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(bg).toBe("rgb(255, 255, 255)");
-});
-
-test("15 to 40%: every frame is its snapshot tile, nothing live", async ({ page }) => {
-  await open(page);
-  await zoomInto(page, 0.2, 0.3);
-  await expect.poll(async () => (await details(page)).every((d) => d === "snapshot")).toBe(true);
-  await expect(page.getByTestId("editor-snapshot")).toHaveCount(COLS * ROWS);
-  await expect(liveFrames(page)).toHaveCount(0);
-  await expect(page.getByTestId("editor-frame-header").first()).toBeVisible();
-});
+for (const [lo, hi] of [
+  [0.05, 0.13],
+  [0.2, 0.3],
+] as const)
+  test(`at ${lo * 100} to ${hi * 100}%: every frame is its snapshot tile under its header, nothing live`, async ({ page }) => {
+    await open(page);
+    await zoomInto(page, lo, hi);
+    await expect.poll(async () => (await details(page)).every((d) => d === "snapshot")).toBe(true);
+    await expect(page.getByTestId("editor-snapshot")).toHaveCount(COLS * ROWS);
+    await expect(liveFrames(page)).toHaveCount(0);
+    await expect(page.getByTestId("editor-frame-header").first()).toBeVisible();
+  });
 
 test("from 40%: the frames in reach are live iframes, never more than 8", async ({ page }) => {
   await open(page);
@@ -252,31 +238,10 @@ test("reduced motion keeps the crossfade (opacity only), still with no white", a
   await checkCrossfade(page);
 });
 
-test("with the daemon's shots (the default source): from 15% a frame off the budget is its shot under its header", async ({ page }) => {
-  await open(page, "");
-  await zoomInto(page, 0.2, 0.3);
-  await expect.poll(async () => (await details(page)).every((d) => d === "snapshot")).toBe(true);
-  // Every frame asks the daemon for its shot (the tile itself may or may not have loaded yet).
-  const srcs = await page.getByTestId("editor-snapshot").evaluateAll((els) => els.map((el) => new URL((el as HTMLImageElement).src).pathname));
-  expect(srcs).toEqual(Array(COLS * ROWS).fill("/api/canvas/shot"));
-  await expect(page.getByTestId("editor-frame-header").first()).toBeVisible();
-  await expect(page.getByTestId("editor-frame-block")).toHaveCount(0);
-  await zoomInto(page, 0.45, 0.6);
-  await expect.poll(() => liveFrames(page).count()).toBe(8);
-  // The frames off the budget keep their headers too.
-  const hidden = await page.getByTestId("editor-frame-header").evaluateAll((els) => els.filter((el) => getComputedStyle(el).visibility !== "visible").length);
-  expect(hidden).toBe(0);
-  // Below 15% the name moves into the block.
-  await zoomInto(page, 0.08, 0.13);
-  await expect(page.getByTestId("editor-frame-block").first()).toBeVisible();
-  await expect(page.getByTestId("editor-frame-header").first()).toBeHidden();
-});
-
-// #1419 (E03 SH-3, SH-6): on a cold first open the daemon is still rendering the shots: while the frames boot it
-// answers a kept-only ask with a 404, then the real shot takes seconds. A frame waiting on its first tile shows nothing
-// for 300 ms, then the kit's skeleton, never a bare white box for seconds; when the tile loads it crossfades in over
-// the skeleton, which then goes. The shots are held here (kept-only asks get the 404 a cold daemon gives), so the
-// timing does not depend on how fast the daemon's browser is.
+// #1419 (E03 SH-3, SH-6): on a cold first open the daemon takes seconds to render the shots. A frame waiting for its
+// first picture shows nothing for 300 ms, then the kit's skeleton, never a bare white box for seconds; when the picture is
+// here it crossfades in over the skeleton, which then goes. The shots are held here, so the timing does not depend on how
+// fast the daemon's browser is.
 test("a tile still being rendered: nothing for 300 ms, then a skeleton, then the tile crossfades in over it", async ({ page }) => {
   test.setTimeout(90_000);
   // 8 × 8 flat blue PNG, built at run time.
@@ -291,38 +256,37 @@ test("a tile still being rendered: nothing for 300 ms, then a skeleton, then the
   let release = false;
   const held: import("@playwright/test").Route[] = [];
   await page.route("**/api/canvas/shot**", (route) => {
-    if (new URL(route.request().url()).searchParams.get("cache") === "only") return route.fulfill({ status: 404, body: "" });
     if (release) return route.fulfill({ contentType: "image/png", body: Buffer.from(png) });
     held.push(route);
   });
-  // When the first snapshot <img> and the first skeleton enter the page.
+  // When the first frame and the first skeleton enter the page.
   await page.addInitScript(() => {
-    const w = window as unknown as { __snapAt?: number; __skelAt?: number };
+    const w = window as unknown as { __frameAt?: number; __skelAt?: number };
     new MutationObserver(() => {
-      if (w.__snapAt === undefined && document.querySelector('[data-testid="editor-snapshot"]')) w.__snapAt = performance.now();
+      if (w.__frameAt === undefined && document.querySelector('[data-testid="editor-frame-body"]')) w.__frameAt = performance.now();
       if (w.__skelAt === undefined && document.querySelector('[data-testid="editor-frame-skeleton"]')) w.__skelAt = performance.now();
     }).observe(document, { childList: true, subtree: true });
   });
   await open(page, "");
   await zoomInto(page, 0.2, 0.3);
-  await expect.poll(async () => (await details(page)).every((d) => d === "snapshot")).toBe(true);
-  // Every frame body holds a skeleton while its tile is on its way, and the tile waits under it.
+  // Every frame body holds a skeleton while its picture is on its way.
   await expect(page.getByTestId("editor-frame-skeleton")).toHaveCount(COLS * ROWS);
   const bodies = await page.getByTestId("editor-frame-body").evaluateAll((els) =>
     els.map((el) => ({
       skel: !!el.querySelector(".ed-skel .k-skel"),
       bg: getComputedStyle(el).backgroundColor,
-      img: !!el.querySelector('img[data-testid="editor-snapshot"][data-pending]'),
     })),
   );
-  expect(bodies.every((b) => b.skel && b.img)).toBe(true);
+  expect(bodies.every((b) => b.skel)).toBe(true);
   expect(bodies.every((b) => b.bg !== "rgb(255, 255, 255)")).toBe(true);
   // Not before 300 ms: a quick tile shows no skeleton.
-  const { snapAt, skelAt } = await page.evaluate(() => {
-    const w = window as unknown as { __snapAt?: number; __skelAt?: number };
-    return { snapAt: w.__snapAt ?? NaN, skelAt: w.__skelAt ?? NaN };
+  const { frameAt, skelAt } = await page.evaluate(() => {
+    const w = window as unknown as { __frameAt?: number; __skelAt?: number };
+    return { frameAt: w.__frameAt ?? NaN, skelAt: w.__skelAt ?? NaN };
   });
-  expect(skelAt - snapAt).toBeGreaterThanOrEqual(280);
+  expect(skelAt - frameAt).toBeGreaterThanOrEqual(280);
+  // A few are asked for at a time: the rest of the daemon's API keeps its connections.
+  expect(held.length).toBeLessThanOrEqual(3);
   // The shots arrive: each tile loads and crossfades in (120 ms, opacity), and the skeletons go.
   release = true;
   for (const r of held.splice(0)) await r.fulfill({ contentType: "image/png", body: Buffer.from(png) });

@@ -105,7 +105,7 @@ describe("GET /api/canvas/shot (#415)", () => {
     expect(calls).toHaveLength(2);
   });
 
-  it("runs at most two shots at a time and shares a shot between identical requests", async () => {
+  it("runs at most eight shots at a time and shares a shot between identical requests", async () => {
     let running = 0;
     let most = 0;
     let count = 0;
@@ -116,11 +116,11 @@ describe("GET /api/canvas/shot (#415)", () => {
       running--;
       return PNG;
     });
-    const qs = (i: number) => `route=/p${i % 4}&w=200&h=200&v=1`;
-    const all = await Promise.all(Array.from({ length: 12 }, (_, i) => get(s, qs(i))));
+    const qs = (i: number) => `route=/p${i % 10}&w=200&h=200&v=1`;
+    const all = await Promise.all(Array.from({ length: 20 }, (_, i) => get(s, qs(i))));
     expect(all.every((r) => r.status === 200)).toBe(true);
-    expect(most).toBe(2);
-    expect(count).toBe(4);
+    expect(most).toBe(8);
+    expect(count).toBe(10);
   });
 
   it("shoots the main app for branch=main, and says so (409) while it isn't running", async () => {
@@ -262,7 +262,7 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
     utimesSync(path.join(dir, kept()[0]!), old, old);
     await s.close();
     s = await startIn(root, async () => PNG);
-    expect((await get(s, "route=/a&w=200&h=200&v=0&cache=only")).status).toBe(200);
+    expect((await get(s, "route=/a&w=200&h=200&v=0")).status).toBe(200);
     expect(s.shotTakenAt("/a")).toBe(old.toISOString());
   });
 
@@ -279,70 +279,7 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
     expect(other.status).toBe(200);
   });
 
-  it("cache=only shoots a cold first open's first misses at once (#1631), then answers 404 at once on a miss and takes the shot later", async () => {
-    let shots = 0;
-    const s = await startIn(project(), async () => (shots++, PNG));
-    // No shot is kept on a first open: its first four misses are shot now and answered when done.
-    for (const r of ["/e1", "/e2", "/e3", "/e4"]) {
-      const first = await get(s, `route=${r}&w=200&h=200&v=0&cache=only`);
-      expect(first.status).toBe(200);
-      expect(Buffer.from(await first.arrayBuffer())).toEqual(PNG);
-    }
-    expect(shots).toBe(4);
-    const miss = await get(s, "route=/b&w=200&h=200&v=0&cache=only");
-    expect(miss.status).toBe(404);
-    expect(miss.headers.get("cache-control")).toBe("no-store");
-    expect(shots).toBe(4);
-    // The default background wait is 3 s.
-    for (let i = 0; i < 100 && shots === 4; i++) await new Promise((r) => setTimeout(r, 50));
-    expect(shots).toBe(5);
-    const hit = await get(s, "route=/b&w=200&h=200&v=0&cache=only");
-    expect(hit.status).toBe(200);
-    expect(shots).toBe(5);
-  }, 10_000);
-
-  it("holds at most `concurrency` cache=only misses at a time (#1631), and answers 404 when a held shot fails", async () => {
-    const release: (() => void)[] = [];
-    let fail = false;
-    const shoot = () =>
-      new Promise<Buffer>((resolve, reject) => {
-        if (fail) return reject(new Error("no browser"));
-        release.push(() => resolve(PNG));
-      });
-    const s = await startIn(project(), shoot);
-    const a = get(s, "route=/a&w=200&h=200&v=0&cache=only");
-    const b = get(s, "route=/b&w=200&h=200&v=0&cache=only");
-    for (let i = 0; i < 100 && release.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
-    expect(release.length).toBe(2);
-    // Two are held (the default concurrency): a third miss is not held.
-    expect((await get(s, "route=/c&w=200&h=200&v=0&cache=only")).status).toBe(404);
-    for (const r of release.splice(0)) r();
-    expect((await a).status).toBe(200);
-    expect((await b).status).toBe(200);
-    // A held shot that fails answers like any miss.
-    fail = true;
-    expect((await get(s, "route=/d&w=200&h=200&v=0&cache=only")).status).toBe(404);
-  });
-
-  it("never holds a cache=only miss with eagerMisses 0", async () => {
-    let shots = 0;
-    const api = createCanvasShotApi({ appUrl: "http://127.0.0.1:5173/", shoot: async () => (shots++, PNG), eagerMisses: 0 });
-    const http = createServer((req, res) => {
-      if (!api.handle(req, res, new URL(req.url ?? "/", "http://x").pathname)) res.writeHead(404).end();
-    });
-    await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
-    try {
-      const { port } = http.address() as AddressInfo;
-      const res = await fetch(`http://127.0.0.1:${port}/api/canvas/shot?route=/a&w=200&h=200&v=0&cache=only`);
-      expect(res.status).toBe(404);
-      expect(shots).toBe(0);
-    } finally {
-      await api.close();
-      await new Promise((r) => http.close(r));
-    }
-  });
-
-  it("warms up with the editor's first tile of /: its cache=only request is answered from that one shot (#1631)", async () => {
+  it("warms up with the editor's first tiles: their requests are answered from those shots (#1631)", async () => {
     const urls: string[] = [];
     let release!: () => void;
     const slow = new Promise<void>((r) => (release = r));
@@ -350,8 +287,7 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
       appUrl: "http://127.0.0.1:5173/",
       shoot: async (req) => (urls.push(`${req.url} ${req.width}x${req.height}`), await slow, PNG),
       fingerprint: async () => "fp",
-      eagerMisses: 0,
-      warm: true,
+      warm: async () => ["/", "/a"],
     });
     const http = createServer((req, res) => {
       if (!api.handle(req, res, new URL(req.url ?? "/", "http://x").pathname)) res.writeHead(404).end();
@@ -360,18 +296,17 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
     try {
       const { port } = http.address() as AddressInfo;
       const at = (q: string) => fetch(`http://127.0.0.1:${port}/api/canvas/shot?${q}`);
-      // Asked while the warm-up is still shooting: the request joins that shot (no eager miss is left to take it).
-      await vi.waitFor(() => expect(urls).toHaveLength(1));
-      const first = at("route=%2F&w=1280&h=800&v=s-0&cache=only");
+      // Asked while the warm-up is still shooting: the request joins that shot.
+      await vi.waitFor(() => expect(urls).toHaveLength(2));
+      const first = at("route=%2F&w=1280&h=800&v=s-0");
       release();
       const res = await first;
       expect(res.status).toBe(200);
       expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true);
       // Asked again: from the cache.
-      expect((await at("route=%2F&w=1280&h=800&v=s-0&cache=only")).status).toBe(200);
-      // Another tile is not warmed: a miss, as before.
-      expect((await at("route=%2Fa&w=1280&h=800&v=s-0&cache=only")).status).toBe(404);
-      expect(urls).toEqual(["http://127.0.0.1:5173/ 1280x800"]);
+      expect((await at("route=%2F&w=1280&h=800&v=s-0")).status).toBe(200);
+      expect((await at("route=%2Fa&w=1280&h=800&v=s-0")).status).toBe(200);
+      expect(urls).toEqual(["http://127.0.0.1:5173/ 1280x800", "http://127.0.0.1:5173/a 1280x800"]);
     } finally {
       await api.close();
       await new Promise((r) => http.close(r));
@@ -387,8 +322,6 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
       appUrl: "http://127.0.0.1:5173/",
       shoot: async (req) => (urls.push(new URL(req.url).pathname), await slow, PNG),
       fingerprint: async () => source,
-      eagerMisses: 0,
-      backgroundIdleMs: 60_000,
     });
     const http = createServer((req, res) => {
       if (!api.handle(req, res, new URL(req.url ?? "/", "http://x").pathname)) res.writeHead(404).end();
@@ -399,18 +332,15 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
       const at = (q: string) => fetch(`http://127.0.0.1:${port}/api/canvas/shot?${q}`);
       // Shot under v=s-0; the editor's reload count then moves on to s-1: the same picture, with no new shot.
       expect((await at("route=%2Fa&w=1280&h=800&v=s-0")).status).toBe(200);
-      const again = await at("route=%2Fa&w=1280&h=800&v=s-1&cache=only");
+      const again = await at("route=%2Fa&w=1280&h=800&v=s-1");
       expect(again.status).toBe(200);
       expect(Buffer.from(await again.arrayBuffer()).equals(PNG)).toBe(true);
       expect(urls).toEqual(["/a"]);
-      // Another size, or a route never shot: a miss, as before.
-      expect((await at("route=%2Fa&w=800&h=800&v=s-1&cache=only")).status).toBe(404);
-      expect((await at("route=%2Fb&w=1280&h=800&v=s-1&cache=only")).status).toBe(404);
       // A shot still being taken under s-0 is joined.
       slow = new Promise<void>((r) => (release = r));
       const first = at("route=%2Fc&w=1280&h=800&v=s-0");
       await vi.waitFor(() => expect(urls).toContain("/c"));
-      const joined = at("route=%2Fc&w=1280&h=800&v=s-1&cache=only");
+      const joined = at("route=%2Fc&w=1280&h=800&v=s-1");
       release();
       expect((await first).status).toBe(200);
       expect((await joined).status).toBe(200);
@@ -420,19 +350,12 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
       expect(urls.filter((u) => u === "/a")).toHaveLength(1);
       // The source changed (an edit, then its hot reload): the old picture is never shown for it.
       source = "fp-2";
-      expect((await at("route=%2Fa&w=1280&h=800&v=s-3&cache=only")).status).toBe(404);
       expect((await at("route=%2Fa&w=1280&h=800&v=s-3")).status).toBe(200);
       expect(urls.filter((u) => u === "/a")).toHaveLength(2);
     } finally {
       await api.close();
       await new Promise((r) => http.close(r));
     }
-  });
-
-  it("parses cache=only, and nothing else", () => {
-    expect(parseShotQuery(new URLSearchParams("route=/&w=200&h=200&cache=only"))).toMatchObject({ cachedOnly: true });
-    expect(parseShotQuery(new URLSearchParams("route=/&w=200&h=200"))).not.toHaveProperty("cachedOnly");
-    expect(parseShotQuery(new URLSearchParams("route=/&w=200&h=200&cache=all"))).toEqual({ error: '"cache" must be "only" or omitted' });
   });
 });
 

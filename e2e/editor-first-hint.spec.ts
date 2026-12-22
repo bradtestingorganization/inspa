@@ -161,13 +161,13 @@ test("zoomed out to pictures, the hint first says how to go in; click the screen
   await open(page);
   const hint = page.getByTestId("editor-first-edit-hint");
   await expect(hint).toHaveAttribute("data-step", "edit");
-  // Zoom out (⌘−) until the frame is a picture: the snapshot or block tier, where a click on the app does nothing.
-  const canvas = page.locator(".ed-canvas");
+  // Zoom out (⌘−) until the frame is a picture: where a click on the app does nothing.
+  const body = page.locator('[data-frame="s2"] .ed-frame');
   // The camera keys are the canvas's only when no text field has the keys.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await expect(async () => {
     await page.keyboard.press("ControlOrMeta+Minus");
-    await expect(canvas).toHaveAttribute("data-lod", /^(snapshot|block)$/, { timeout: 500 });
+    await expect(body).toHaveAttribute("data-detail", /^(snapshot|block)$/, { timeout: 500 });
   }).toPass({ timeout: 15_000 });
   await expect(hint).toHaveAttribute("data-step", "step-in");
   await expect(hint).toContainText(STEP_IN);
@@ -193,7 +193,7 @@ test("zoomed out to pictures, the hint first says how to go in; click the screen
   await expect(hint).toHaveAttribute("data-step", "edit", { timeout: 10_000 });
   await expect(hint).toContainText(HINT);
   await expect(page.getByTestId("editor-first-edit-hint")).toHaveCount(1);
-  await expect(canvas).toHaveAttribute("data-lod", "live", { timeout: 10_000 });
+  await expect(body).toHaveAttribute("data-detail", "live", { timeout: 10_000 });
   await page.screenshot({ path: test.info().outputPath("hint-edit.png") });
 
   // And the hint is right: in the screen, a click on the app selects what is under it.
@@ -214,15 +214,13 @@ test("zoomed out to pictures, the hint first says how to go in; click the screen
 test("zoomed out to pictures, a double-click on the screen focuses it and flies in, as F does (E04 FR-1, #1770)", async ({ page }) => {
   await open(page);
   const hint = page.getByTestId("editor-first-edit-hint");
-  const canvas = page.locator(".ed-canvas");
+  const body = page.locator('[data-frame="s2"] .ed-frame');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  // ⌘− until the frame is its snapshot tile (15 to 40%), not yet a block.
+  // ⌘− until the frame is its snapshot tile.
   await expect(async () => {
     await page.keyboard.press("ControlOrMeta+Minus");
-    await expect(canvas).toHaveAttribute("data-lod", "snapshot", { timeout: 500 });
+    await expect(body).toHaveAttribute("data-detail", "snapshot", { timeout: 500 });
   }).toPass({ timeout: 15_000 });
-  const body = page.locator('[data-frame="s2"] .ed-frame');
-  await expect(body).toHaveAttribute("data-detail", "snapshot");
   await expect(hint).toHaveAttribute("data-step", "step-in");
   await expect(hint).toContainText(STEP_IN);
 
@@ -254,8 +252,7 @@ test("zoomed out to pictures, a double-click on the screen focuses it and flies 
   // The double-click focuses the screen and the camera flies to it; nothing is entered.
   await page.mouse.dblclick(cx, cy);
   await expect(frame).toHaveAttribute("data-focused", "", { timeout: 10_000 });
-  await expect(canvas).toHaveAttribute("data-lod", "live", { timeout: 10_000 });
-  await expect(body).toHaveAttribute("data-detail", "live");
+  await expect(body).toHaveAttribute("data-detail", "live", { timeout: 10_000 });
   await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
   await expect(page.getByTestId("editor-sel")).toHaveCount(0);
   await expect(hint).toHaveAttribute("data-step", "edit", { timeout: 10_000 });

@@ -579,28 +579,6 @@ export function addScreen(doc: WorkspaceDoc, route: string, size: ScreenSizeId):
   return { doc: { ...doc, screens: [...doc.screens, screen] }, id };
 }
 
-/**
- * "Add all pages": one screen per route not on the canvas yet (at this viewport), laid out
- * in a grid below what's already there (each one in free space, #522).
- */
-export function addAllPages(doc: WorkspaceDoc, routes: string[], size: ScreenSizeId): WorkspaceDoc {
-  const { viewport, w, h } = chosen(size);
-  const have = new Set(doc.screens.filter((s) => s.viewport === viewport).map((s) => s.route));
-  const todo = [...new Set(routes)].filter((r) => r.startsWith("/") && !have.has(r));
-  if (!todo.length) return doc;
-  const cols = Math.max(1, Math.ceil(Math.sqrt(todo.length)));
-  const b = boundsOf(doc.screens);
-  const x0 = b ? b.x : 0;
-  const y0 = b ? b.y + b.h + SCREEN_GAP + TITLE_BAR : 0;
-  let cur: WorkspaceDoc = doc;
-  todo.forEach((route, i) => {
-    const want = { x: x0 + (i % cols) * (w + SCREEN_GAP), y: y0 + Math.floor(i / cols) * (h + TITLE_BAR + SCREEN_GAP) };
-    const at = placeScreen(cur, { w, h }, { ...want, w, h }, [], want);
-    cur = { ...cur, screens: [...cur.screens, { id: newId(cur.screens), route, viewport, ...at, w, h }] };
-  });
-  return cur;
-}
-
 export const moveScreen = (doc: WorkspaceDoc, id: string, x: number, y: number): WorkspaceDoc => ({
   ...doc,
   screens: doc.screens.map((s) => (s.id === id ? { ...s, x: Math.round(x), y: Math.round(y) } : s)),

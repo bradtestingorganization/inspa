@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { HEADER_ROOM } from "../doc.js";
-import { arrangeByFlow, COL_GAP, flowOrder, ROW_GAP } from "./arrange.js";
 import {
   BUNDLE_GAP,
   bends,
@@ -147,71 +146,6 @@ describe("kind, strength and label (FR-12, FR-13)", () => {
     expect(labelShown(link(), { zoom: 1, hoveredConnector: "c1" })).toBe(true);
     expect(labelShown(link(), { zoom: 1, showAll: true })).toBe(true);
     expect(labelShown(link(), { zoom: 0.1, showAll: true })).toBe(false);
-  });
-});
-
-describe("arrange by flow (FR-15)", () => {
-  const f = (id: string, route: string, extra = {}) => ({ id, route, x: 999, y: 999, w: 400, h: 300, ...extra });
-  const frames = [
-    f("d", "/invoices/:id"),
-    f("home", "/"),
-    f("inv", "/invoices"),
-    f("new", "/invoices/new"),
-    f("pin", "/invoices/:id", { pinnedOf: "d" }),
-    f("x", "/about"),
-    f("draft", "", { draft: true }),
-  ];
-  const links = [
-    { from: "home", to: "inv" },
-    { from: "inv", to: "d" },
-    { from: "inv", to: "new" },
-  ];
-  it("orders breadth first from /", () => {
-    const { order, depth } = flowOrder(frames, links);
-    expect(order).toEqual(["home", "inv", "d", "new"]);
-    expect(depth.get("d")).toBe(2);
-  });
-  it("lays out one column per depth, 80 px and 120 px apart, pinned right, unlinked last, drafts below", () => {
-    const p = arrangeByFlow(frames, links);
-    expect(p.get("home")).toEqual({ x: 0, y: 0 });
-    expect(p.get("inv")).toEqual({ x: 400 + COL_GAP, y: 0 });
-    expect(p.get("d")).toEqual({ x: 2 * (400 + COL_GAP), y: 0 });
-    expect(p.get("new")).toEqual({ x: 2 * (400 + COL_GAP), y: 300 + ROW_GAP });
-    expect(p.get("pin")).toEqual({ x: 3 * (400 + COL_GAP), y: 0 });
-    expect(p.get("x")?.x).toBe(4 * (400 + COL_GAP));
-    expect(p.get("draft")).toEqual({ x: 0, y: 2 * 300 + 2 * ROW_GAP });
-  });
-  it("leaves hand-moved frames unless Rearrange everything", () => {
-    const moved = frames.map((fr) => (fr.id === "inv" ? { ...fr, moved: true } : fr));
-    expect(arrangeByFlow(moved, links).has("inv")).toBe(false);
-    expect(arrangeByFlow(moved, links, { everything: true }).has("inv")).toBe(true);
-  });
-  it("follows the flow's steps first: a nav found in the code (every screen to every other) folds no step into one column", () => {
-    const screens = [f("a", "/dashboard"), f("b", "/invoices"), f("c", "/customers")];
-    const nav = screens.flatMap((s) => screens.filter((t) => t.id !== s.id).map((t) => ({ from: s.id, to: t.id, found: true })));
-    const { order, depth } = flowOrder(screens, [...nav, { from: "a", to: "b" }, { from: "b", to: "c" }]);
-    expect(order).toEqual(["a", "b", "c"]);
-    expect([depth.get("b"), depth.get("c")]).toEqual([1, 2]);
-    const p = arrangeByFlow(screens, [...nav, { from: "a", to: "b" }, { from: "b", to: "c" }]);
-    expect([p.get("b"), p.get("c")]).toEqual([
-      { x: 400 + COL_GAP, y: 0 },
-      { x: 2 * (400 + COL_GAP), y: 0 },
-    ]);
-  });
-  it("places a screen only a found link reaches after the steps, before the unlinked ones", () => {
-    const screens = [f("a", "/"), f("b", "/invoices"), f("s", "/settings"), f("x", "/about")];
-    const { order, depth } = flowOrder(screens, [
-      { from: "a", to: "b" },
-      { from: "b", to: "s", found: true },
-    ]);
-    expect(order).toEqual(["a", "b", "s"]);
-    expect(depth.get("s")).toBe(2);
-    const p = arrangeByFlow(screens, [
-      { from: "a", to: "b" },
-      { from: "b", to: "s", found: true },
-    ]);
-    expect(p.get("s")).toEqual({ x: 2 * (400 + COL_GAP), y: 0 });
-    expect(p.get("x")).toEqual({ x: 3 * (400 + COL_GAP), y: 0 });
   });
 });
 

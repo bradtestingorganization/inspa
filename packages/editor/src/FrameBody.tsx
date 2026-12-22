@@ -1,8 +1,8 @@
 /**
  * What a frame shows inside its edge (master doc › E03 Canvas, SH-3), at the detail lod.ts gives it:
  *
- * - block: the app's white; below 15% with the screen's name in it, the same size on screen at any zoom, in place of
- *   the header (from 15% a frame with nothing to show yet is plain white under its header);
+ * - block: nothing to show yet: a skeleton while its first tile is on its way, or a line saying why there is none (the
+ *   page needs an example URL, or its picture could not be made);
  * - snapshot: the tile from the frame's last load (SnapshotSource), refreshed when the source says so; a draft keeps
  *   its own dashed sheet;
  * - live: the app in an iframe. The snapshot stays under it until the app has loaded, then the app crossfades in over
@@ -17,9 +17,10 @@ import "./runs/editing.css";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createDetailStore, type DetailStore } from "./detail.js";
 import type { Frame } from "./doc.js";
-import { CROSSFADE_MS, showSkeleton, showSnapshotSkeleton, SKELETON_MS, tierChange, zoomTier, type Detail, type TierChange } from "./lod.js";
+import { CROSSFADE_MS, showSkeleton, showSnapshotSkeleton, SKELETON_MS, tierChange, type Detail, type TierChange } from "./lod.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
-import { EditorContext, useView } from "./stores.js";
+import { matchRoute, needsExample } from "./flow/routes.js";
+import { EditorContext, useCommands, useView } from "./stores.js";
 import { FrameStatus, useFrameStatusClass, useShowsSnapshot } from "./frames/FrameStatus.js";
 import { COMING_SOON } from "./frames/commands.js";
 import { useFrameCommands } from "./frames/facts.js";
@@ -52,22 +53,11 @@ export function useLevelOfDetail(root: React.RefObject<HTMLElement | null>, snap
     const stop = d.connect();
     const ro = typeof ResizeObserver === "undefined" || !el ? null : new ResizeObserver(() => d.resize(el.clientWidth, el.clientHeight));
     if (el) ro?.observe(el);
-    // The zoom's tier on the canvas element (`data-lod`), written outside React like the camera: below 15% the CSS
-    // hides the frame headers (the name is in the block); from 15% a frame with nothing to show is a plain white block
-    // under its header.
-    let tier = "";
-    const writeTier = () => {
-      const next = zoomTier(view.getState().camera.zoom);
-      if (el && next !== tier) el.dataset.lod = tier = next;
-    };
-    writeTier();
-    const offTier = view.subscribe(writeTier);
     return () => {
       ro?.disconnect();
-      offTier();
       stop();
     };
-  }, [value, root, view]);
+  }, [value, root]);
   return value;
 }
 
@@ -93,12 +83,22 @@ export function useSnapshot(frameId: string): string | null {
   return useSyncExternalStore(subscribe, read, read);
 }
 
+/** Whether this frame has no tile because it could not be made. */
+function useSnapshotFailed(frameId: string): boolean {
+  const { snapshots } = useLod();
+  const subscribe = useCallback((cb: () => void) => snapshots.subscribe((id) => id === frameId && cb()), [snapshots, frameId]);
+  const read = () => snapshots.failed?.(frameId) ?? false;
+  return useSyncExternalStore(subscribe, read, read);
+}
+
 /** The frame's inside: the .ed-frame box, at its detail. */
 export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame }) {
   const detail = useFrameDetail(f.id);
   const tile = useSnapshot(f.id);
   const snap = !f.draft && detail !== "block" ? tile : null;
   const draft = !!f.draft && detail !== "block";
+  const asks = !f.draft && needsExample(f.route);
+  const failed = useSnapshotFailed(f.id);
   // FR-8: a snapshot or a broken build fades the frame; a snapshot shows its last picture, not the app.
   const status = useFrameStatusClass(f.id);
   const stopped = useShowsSnapshot(f.id);
@@ -132,10 +132,10 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
     if (fr && !fr.hasAttribute("data-painted")) fr.dataset.painted = "";
   }, []);
   const live = detail === "live" && !!f.src && !stopped;
-  // SH-3, SH-6: a tile asked for but not yet loaded (still rendering, or a 404 while the frames boot) is pending: the
+  // SH-3, SH-6: a tile not made or not loaded yet is pending: the
   // frame shows nothing for 300 ms, then the skeleton, and the tile crossfades in over it when it loads. Once any tile
   // has loaded, a refresh keeps the last picture until the new one is in, so only the first tile is ever pending.
-  const pending = !!snap && settledSnap === null;
+  const pending = settledSnap === null && (!!snap || (detail === "block" && !!f.src && !failed));
   const snapImg = useRef<HTMLImageElement>(null);
   const snapLate = useLateFlag(pending);
   // Live, the same skeleton holds the frame (the 300 ms count from when the tile was first asked for, not from the tier
@@ -167,11 +167,8 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   }, [detail, snap, f.draft]);
   return (
     <div ref={box} className={`${draft ? "ed-frame ed-draft" : "ed-frame"}${status ? ` ${status}` : ""}`} data-detail={detail} data-testid="editor-frame-body">
-      {detail === "block" && (
-        <span className="ed-block-name" data-testid="editor-frame-block">
-          {f.name}
-        </span>
-      )}
+      {asks && <ExampleAsk frame={f} />}
+      {detail === "block" && failed && <div className="ed-frame-note">No picture of this page. Open it to see it</div>}
       {snapSkeleton && <FrameSkeleton />}
       {snap && (
         <img
@@ -237,7 +234,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           style={{ left: r.x, top: r.y, width: r.width, height: r.height, animationDelay: `${r.delayMs ?? 0}ms` }}
         />
       ))}
-      {out && (out.change.from === "block" || out.tile) && (
+      {out?.tile && (
         <div
           key={out.key}
           className="ed-tier-out"
@@ -246,13 +243,59 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           data-testid="editor-frame-tier-out"
           onAnimationEnd={() => setOut((o) => (o?.key === out.key ? null : o))}
         >
-          {out.change.from === "block" ? <span className="ed-block-name">{f.name}</span> : <img className="ed-snap" src={out.tile!} alt="" draggable={false} />}
+          <img className="ed-snap" src={out.tile} alt="" draggable={false} />
         </div>
       )}
       {detail !== "block" && <FrameStatus frame={f} />}
     </div>
   );
 });
+
+/** A route with parameters (`/invoices/:id`) has no page to load until it has an example: a quiet line, and the question once it is opened. */
+function ExampleAsk({ frame: f }: { frame: Frame }) {
+  const opened = useView((s) => s.focusedFrame === f.id);
+  const { addPages } = useCommands();
+  const [path, setPath] = useState("");
+  const [wrong, setWrong] = useState(false);
+  if (!opened || !addPages)
+    return (
+      <div className="ed-frame-note" data-testid="editor-frame-needs-example">
+        Needs an example
+      </div>
+    );
+  const hint = f.route
+    .split("/")
+    .map((s) => (/^[:*]/.test(s) ? "1" : s))
+    .join("/");
+  return (
+    <form
+      className="ed-frame-note"
+      data-testid="editor-frame-needs-example"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const ok = path.startsWith("/") && !needsExample(path) && matchRoute(f.route, path);
+        setWrong(!ok);
+        if (ok) addPages([path]);
+      }}
+    >
+      <label>
+        Which page should <code>{f.route}</code> show?
+        <input
+          className="ip-kit-input"
+          value={path}
+          placeholder={hint}
+          aria-invalid={wrong || undefined}
+          onChange={(e) => setPath(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
+        />
+      </label>
+      <button type="submit" className="ip-kit-btn ip-kit-btn--sm">
+        Show
+      </button>
+      {wrong && <span role="alert">Type an address like {hint}</span>}
+    </form>
+  );
+}
 
 /** The skeleton of a frame with nothing to show yet: the page's rough layout in the kit's skeleton bars, on paper. */
 function FrameSkeleton() {

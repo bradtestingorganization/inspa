@@ -28,7 +28,7 @@ describe("page-scan frames and the canvas selection's tokens (#1615)", () => {
     post(select, canvas.contentWindow);
     expect(tokenFor(SRC)).toBe(TOKEN);
 
-    const scanned = scanLinks("http://127.0.0.1:5173/", ["/docs/useform/reset", "/advanced-usage"], () => []);
+    const scanned = scanLinks("http://127.0.0.1:5173/", ["/docs/useform/reset", "/advanced-usage"], () => false);
     const scan = [...document.querySelectorAll("iframe")].find((f) => f !== canvas)!;
     expect(scan.getAttribute("aria-hidden")).toBe("true");
     // Each page it loads: the overlay is ready, and finds a saved selection of another path.

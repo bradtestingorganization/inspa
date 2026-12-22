@@ -137,13 +137,13 @@ async function wheelTo(page: Page, lo: number, hi: number): Promise<number> {
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 
-test("the header lane is 24 px tall, 4 px above its frame (V3-02), at 20%, 25%, 100% and 200%; under 15% the block carries the name", async ({ page }) => {
+test("the header lane is 24 px tall, 4 px above its frame (V3-02), at 20%, 25%, 100% and 200%; under 15% it keeps the name and route", async ({ page }) => {
   await open(page);
   for (const want of [100, 200, 25, 20]) {
-    // The zoom keys step 25 → 10, so 20% (between --ed-chrome's 25% floor and SH-3's 15%) is a ⌃-wheel zoom.
+    // The zoom keys step 25 → 10, so 20% (between --ed-chrome's 25% floor and 15%) is a ⌃-wheel zoom.
     const at = want === 20 ? await wheelTo(page, 0.17, 0.22) : await zoomTo(page, want);
     await settle(page);
-    // On the step nearest the zoom asked for, and never under 15%, where SH-3's block takes over from the header.
+    // On the step nearest the zoom asked for, and never under 15%, where the header starts to shrink with the canvas.
     expect(Math.abs(at - want) / want).toBeLessThan(0.15);
     expect(at).toBeGreaterThanOrEqual(15);
     const f = await box(frame(page, "s1").locator(".ed-frame"));
@@ -151,14 +151,13 @@ test("the header lane is 24 px tall, 4 px above its frame (V3-02), at 20%, 25%, 
     expect(Math.abs(h.height - 24), `header height at ${at}%`).toBeLessThan(0.6);
     expect(Math.abs(f.y - (h.y + h.height) - 4), `header gap at ${at}%`).toBeLessThan(0.6);
   }
-  // Under 15% only the name shows: in the frame's block at screen size (SH-3, #454), in place of the header.
+  // Under 15% the chips go; the name and route stay.
   const at = await zoomTo(page, 10);
   await settle(page);
   expect(at).toBeLessThan(15);
-  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toBeHidden();
-  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toHaveAttribute("data-mode", "-none");
-  await expect(frame(page, "s1").getByTestId("editor-frame-block")).toBeVisible();
-  await expect(frame(page, "s1").getByTestId("editor-frame-block")).toHaveText("Dashboard");
+  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toBeVisible();
+  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toHaveAttribute("data-mode", "route-none");
+  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toContainText("Dashboard");
 });
 
 test("dragging a header moves the frame, and it is saved", async ({ page }) => {
