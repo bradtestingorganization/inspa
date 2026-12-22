@@ -16,7 +16,7 @@ import { peopleApi } from "./api.js";
 import { clampOffset, useDragHandle, type Pt } from "./dragPop.js";
 import { MentionField } from "./MentionField.js";
 import { age, asksAgent, mentionsIn } from "./mentions.js";
-import { frameOfNote, spotOfNote, useFrameLoop } from "./place.js";
+import { besidePin, frameOfNote, spotOfNote, useFrameLoop } from "./place.js";
 import { can } from "./roles.js";
 import { useRole, useYou } from "./useRole.js";
 import { authorsOf, useThreads } from "./threads.js";
@@ -78,8 +78,7 @@ export function CommentPins() {
       node.toggleAttribute("data-detached", spot.detached);
       node.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y - (spot.detached ? 20 : 26))}px)`;
       if (pop) {
-        const left = Math.max(EDGE, Math.min(spot.x + 30, root.clientWidth - POP_W - EDGE));
-        const top = Math.max(EDGE, Math.min(spot.y - 24, root.clientHeight - pop.offsetHeight - EDGE));
+        const { x: left, y: top } = besidePin(root, spot, POP_W, pop.offsetHeight);
         const d = clampOffset({ x: left, y: top }, drag.current, { w: POP_W, h: pop.offsetHeight }, { w: root.clientWidth, h: root.clientHeight }, EDGE);
         pop.style.transform = `translate(${Math.round(left + d.x)}px, ${Math.round(top + d.y)}px)`;
       }

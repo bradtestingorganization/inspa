@@ -58,6 +58,7 @@ async function open(page: Page) {
   // Both frames fit the window (about 50%); let the camera settle.
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   await page.waitForTimeout(400);
+  await page.keyboard.press("e");
 }
 
 /**

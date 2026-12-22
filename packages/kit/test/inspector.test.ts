@@ -14,7 +14,6 @@ const raw = readFileSync(join(kit, "inspector.css"), "utf8");
 const css = strip(raw);
 const tokens = strip(readFileSync(join(kit, "tokens.css"), "utf8"));
 const tokensDark = strip(readFileSync(join(kit, "tokens-dark.css"), "utf8"));
-const islands = readFileSync(join(kit, "islands.css"), "utf8");
 
 /** The body of the first block that opens right after `head`, matched by brace depth. */
 function block(src: string, head: string): string {
@@ -95,7 +94,6 @@ const ratio = (text: string, ground: string, theme: "light" | "dark", under = "-
 
 const ring = "var(--focus-ring)";
 const ringInset = "var(--focus-ring-inset)";
-const on = (s: string) => `${s}:is(.on, [aria-selected="true"], [data-active])`;
 const segOn = '.v-iseg > :is(.on, [aria-pressed="true"], [aria-checked="true"], [data-pressed], [data-checked])';
 const pickOn = '.v-tokpick .o:is(.on, [aria-selected="true"], [data-selected])';
 

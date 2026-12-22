@@ -64,6 +64,13 @@ export function spotOfNote(
   return f ? noteSpot(view, f, n.src, srcs?.[f.id], slot, n.nth ?? 0) : null;
 }
 
+/** Where a box about a pin goes in `host`: right of the pin, or under it when the right panel is in the way. */
+export function besidePin(host: HTMLElement, spot: Pick<Spot, "x" | "y">, w: number, h: number): { x: number; y: number } {
+  const right = host.clientWidth - (parseFloat(getComputedStyle(host).getPropertyValue("--ed-insp-cur")) || 0) - w - 20;
+  const fits = spot.x + 30 <= right;
+  return { x: Math.max(8, Math.min(spot.x + 30, right)), y: Math.max(8, Math.min(spot.y + (fits ? -24 : 8), host.clientHeight - h - 8)) };
+}
+
 /** Runs `fn` every animation frame while mounted (the camera and the elements move without React knowing). */
 export function useFrameLoop(fn: () => void, on = true): void {
   const ref = useRef(fn);

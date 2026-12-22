@@ -12,7 +12,7 @@ import { useDoc, useView, useViewApi } from "../stores.js";
 import { isTextField } from "../keys.js";
 import { clampOffset, useDragHandle } from "./dragPop.js";
 import { peopleApi } from "./api.js";
-import { spotOfNote, useFrameLoop } from "./place.js";
+import { besidePin, spotOfNote, useFrameLoop } from "./place.js";
 import { mentionsIn } from "./mentions.js";
 import { authorsOf, useThreads } from "./threads.js";
 import { useYou } from "./useRole.js";
@@ -58,9 +58,9 @@ export function InlineComment() {
     el.hidden = !spot;
     if (!spot) return;
     const host = el.parentElement;
-    const left = Math.max(8, Math.min(spot.x + 30, (host?.clientWidth ?? 1200) - WIDTH - 8));
-    const top = Math.max(8, Math.min(spot.y - 24, (host?.clientHeight ?? 800) - el.offsetHeight - 8));
-    const d = clampOffset({ x: left, y: top }, off.current, { w: WIDTH, h: el.offsetHeight }, { w: host?.clientWidth ?? 1200, h: host?.clientHeight ?? 800 });
+    if (!host) return;
+    const { x: left, y: top } = besidePin(host, spot, WIDTH, el.offsetHeight);
+    const d = clampOffset({ x: left, y: top }, off.current, { w: WIDTH, h: el.offsetHeight }, { w: host.clientWidth, h: host.clientHeight });
     el.style.transform = `translate(${Math.round(left + d.x)}px, ${Math.round(top + d.y)}px)`;
   }, !!target);
 

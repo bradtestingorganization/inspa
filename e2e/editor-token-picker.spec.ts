@@ -44,6 +44,7 @@ async function open(page: Page) {
   await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await expect(page.frameLocator(`[data-frame="s1"] iframe.ed-app`).locator(".invoice-table .pill").first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await page.keyboard.press("e");
 }
 
 /** Hovers the first `sel` of frame `id` until the overlay names it `name` (its boxes may still be the loading
@@ -77,15 +78,11 @@ test("IN-14: picking the current token closes the picker, writes nothing and sta
   const css = join(app, "src/components/StatusPill.css");
   const before = readFileSync(css, "utf8");
   await select(page, "s1", ".invoice-table .pill", "StatusPill");
-  // V3-07 Sections: Colour folds by default (Applies to, Props and the last edited section start open); open it.
-  const colour = page.getByTestId("editor-design-colour-head");
-  await expect(colour).toBeVisible({ timeout: 15_000 });
-  if ((await colour.getAttribute("aria-expanded")) !== "true") await colour.click();
   const fill = page.getByTestId("editor-field-fill");
   await expect(fill).toBeVisible({ timeout: 15_000 });
   await expect(fill).toHaveAttribute("data-state", "token");
   const token = await fill.locator("input").inputValue();
-  expect(token).toMatch(/color-.*bg/);
+  expect(token).toMatch(/-bg$/);
 
   // ⌥-click the field: the picker opens with the current token checked and highlighted.
   await fill.locator("input").click({ modifiers: ["Alt"] });

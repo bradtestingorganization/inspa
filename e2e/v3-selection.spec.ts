@@ -63,6 +63,7 @@ async function open(page: Page) {
       return Math.abs((await inApp(page, ".pill", 0)).x - a);
     })
     .toBeLessThan(0.5);
+  await page.keyboard.press("e");
 }
 
 /** The on-screen rect of `selector`'s `n`th match in the app frame. */
@@ -309,7 +310,7 @@ test.describe("reduced motion", () => {
     await expect(page.getByTestId("editor-sel")).toHaveCount(1);
     await expect(page.locator('[data-testid="editor-sel-bounds"][data-member]')).toHaveCount(2);
     await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-count", "2");
-    await expect(page.getByTestId("editor-selbar-tag")).toContainText("2 layers");
+    await expect(page.getByTestId("editor-selbar-tag")).toContainText("2 elements");
     // ⇧-drag over a pill further down adds it (clear of the selection bar, which sits under the first two).
     const p2 = await inApp(page, ".pill", 4);
     await page.keyboard.down("Shift");
@@ -522,7 +523,7 @@ test.describe("motion on", () => {
     await expect(page.getByTestId("editor-lockchip")).toHaveText("Locked");
     // OV-13: the tab keeps the name. The first pill at 75% is narrower than the chip, so the chip sits just outside the
     // ring's right edge (#1191; the inside placement is the OV-13 narrow-pill test's second half).
-    await expect(page.getByTestId("editor-selbar-tag")).toHaveText("◇ StatusPill");
+    await expect(page.getByTestId("editor-selbar-tag")).toHaveText("StatusPill");
     await expect(page.getByTestId("editor-lockchip")).toHaveAttribute("data-outside", /^(right|left)$/);
     // Polled: the chip enters on scale(.9) → 1 (MO-SEL-12). Outside the ring, 4 px off its right or left edge.
     await expect

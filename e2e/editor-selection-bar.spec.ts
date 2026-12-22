@@ -71,8 +71,9 @@ test.beforeEach(async ({ page, request }) => {
 test.afterEach(async ({ page }) => {
   // A save still waiting on its 400 ms timer is refused here, so it never reaches the server; one already sent is
   // waited for until its response is back (the server has written it), so the next test's clear comes after it.
-  await page.route((url) => url.pathname === "/api/draft-scene", (route) =>
-    route.request().method() === "PUT" ? route.abort() : route.continue(),
+  await page.route(
+    (url) => url.pathname === "/api/draft-scene",
+    (route) => (route.request().method() === "PUT" ? route.abort() : route.continue()),
   );
   const inFlight = savesInFlight.get(page);
   if (inFlight) await expect.poll(() => inFlight.size, { message: "draft-scene saves still in flight" }).toBe(0);
@@ -93,6 +94,7 @@ async function open(page: Page) {
   await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await expect(page.frameLocator("iframe.ed-app").locator(".pill").first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await page.keyboard.press("e");
 }
 
 /** The on-screen centre of the `n`th element matching `css` inside the app frame. */

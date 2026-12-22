@@ -195,6 +195,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const interact = useOverlay((s) => s.interact);
   // The page in use: Move in hand and one page open. Putting Edit down lets go of what it had picked.
   const editing = useView((s) => toolOf(s) === "edit");
+  const commenting = useView((s) => s.tool === "comment");
   const inUse = useView((s) => s.tool === "move" && s.draw === null && s.focusedFrame !== null);
   useEffect(() => store.getState().setInteract(inUse), [store, inUse]);
   useEffect(() => {
@@ -1229,19 +1230,21 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           </span>
         )}
       </div>
-      <SelectionBar
-        store={store}
-        frames={frames}
-        commands={commands}
-        locks={locks}
-        parentOf={barParentOf}
-        structure={directEdit.structure}
-        typing={typing}
-        root={barRoot}
-        likeMatches={likeMatches}
-        ringState={ringState}
-        onDoneText={doneTextEdit}
-      />
+      {!commenting && (
+        <SelectionBar
+          store={store}
+          frames={frames}
+          commands={commands}
+          locks={locks}
+          parentOf={barParentOf}
+          structure={directEdit.structure}
+          typing={typing}
+          root={barRoot}
+          likeMatches={likeMatches}
+          ringState={ringState}
+          onDoneText={doneTextEdit}
+        />
+      )}
       {!interact && <SectionNote store={store} />}
       {notice && (
         <div

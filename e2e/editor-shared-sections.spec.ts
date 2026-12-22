@@ -138,7 +138,6 @@ test("a section row selects the first page that has it", async ({ page }) => {
   // The section itself is selected on that page: the chip, the inspector and the row say so.
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("<site-footer>", { timeout: 20_000 });
   await expect(page.getByTestId("editor-inspector-name")).toHaveText("<site-footer>");
-  await expect(page.getByTestId("editor-inspector-scope")).toHaveText("all pages");
   await expect(row).toHaveAttribute("aria-selected", "true");
   await expect(panel.getByTestId("screens-section").filter({ hasText: "site-header" })).toHaveAttribute("aria-selected", "false");
   // The first page in Screens order that includes it: the footer is on every page, so it is the first screen row.
@@ -154,7 +153,7 @@ test("a section row selects the first page that has it", async ({ page }) => {
   const lastTarget = await panel.getByTestId("screens-section").last().getAttribute("data-frame-id");
   await page.keyboard.press("Enter");
   await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${lastTarget}"]`)).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("<button>", { timeout: 20_000 });
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Button", { timeout: 20_000 });
 });
 
 /** A link in the site header of the frame `frameId`, in page px. */
@@ -204,11 +203,9 @@ test("a press inside the header on pricing.html selects the section: the chip re
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("<site-header>");
   // C07's canvas note, the first time a section is selected in this project.
   await expect(page.getByTestId("editor-section-note")).toContainText("<site-header> is a shared section. Edit it once, it changes on all 2 pages.");
-  // The inspector: `<site-header>`, the scope "all pages", the partial's path, and Used on lists both pages.
+  // The inspector: `<site-header>`, the scope "all pages" and the partial's path.
   await expect(page.getByTestId("editor-inspector-name")).toHaveText("<site-header>");
-  await expect(page.getByTestId("editor-inspector-scope")).toHaveText("all pages");
-  await expect(page.getByTestId("editor-inspector-src")).toHaveText("components/site-header.html");
-  await expect(page.getByTestId("editor-inspector-usedon")).toContainText("2 pages");
+  await expect(page.getByTestId("editor-inspector-src")).toHaveText("components/site-header.html · all pages");
   // The composer: the target chip is the section and the placeholder asks for a change to every page.
   await expect(page.getByTestId("composer-target")).toContainText("site-header");
   await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to every page");
@@ -322,9 +319,6 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   const before = siteFiles();
 
   // AC3: a spacing token on the section, in the inspector.
-  const head = page.getByTestId("editor-design-spacing-head");
-  await expect(head).toBeVisible({ timeout: 15_000 });
-  if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
   const padX = page.getByTestId("editor-field-pad-x").locator("input");
   await padX.focus();
   // The inspector's change is an edit job (POST /api/edit, NDJSON to `done`): the file is written early, then the

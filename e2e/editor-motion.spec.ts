@@ -56,6 +56,7 @@ async function open(page: Page) {
   });
   await expect(page.frameLocator(IFRAME).locator(".sidebar__toggle")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await page.keyboard.press("e");
 }
 
 /** Hovers the help toggle until the overlay names what is under it (the Sidebar component), then clicks it. */

@@ -49,6 +49,7 @@ async function open(page: Page) {
   await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await expect(page.frameLocator(`[data-frame="s1"] iframe.ed-app`).locator(".pill").first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await page.keyboard.press("e");
 }
 
 /** The on-screen centre of the first element matching `sel` in frame `id`. */

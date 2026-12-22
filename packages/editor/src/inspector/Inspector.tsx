@@ -23,7 +23,7 @@ import {
 } from "react";
 import type { Frame } from "../doc.js";
 import { useFrameCommands } from "../frames/facts.js";
-import { useOverlay, type ElementRef } from "../overlay/selection.js";
+import { useOverlay } from "../overlay/selection.js";
 import { usePresence } from "../sheets/Sheet.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { frameOf, inspected, multiSummary, multiTitle, plainName, sourceLabel, type Inspected } from "./context.js";
@@ -47,7 +47,6 @@ import { RunInspectorBody } from "../runs/RunInspector.js";
 import type { RunsHost } from "../runs/Runs.js";
 import { useLiquid } from "../useLiquid.js";
 import { useFoldOrder } from "../windowSize.js";
-import { liquid } from "@inspa/kit/motion";
 import { useStore } from "zustand";
 
 export interface InspectorProps {

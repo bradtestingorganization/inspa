@@ -67,6 +67,7 @@ async function open(page: Page) {
   // Keep the real pointer off the frame, so only a forced state can match :hover or :active.
   await page.mouse.move(1430, 890);
   return frame;
+  await page.keyboard.press("e");
 }
 
 /** The Sidebar's stamp, as the editor's selection names it. */
