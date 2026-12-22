@@ -52,7 +52,6 @@ import { PanelGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { usePanelKeys } from "./panelKeys.js";
 import { isTextField } from "../keys.js";
-import { LayersPanel } from "../layers/LayersPanel.js";
 import { linkPanels } from "./panelLink.js";
 import { railCounts } from "./counts.js";
 import { ScreensPanel } from "./ScreensPanel.js";
@@ -440,8 +439,6 @@ function PanelFrame({
       <PanelBoundary key={id} title={title} onClose={close}>
         {id === "screens" ? (
           <ScreensPanel title={title} simple={depth === "draft"} width={width} camera={camera} onClose={close} panels={store} />
-        ) : id === "layers" ? (
-          <LayersPanel title={title} onClose={close} />
         ) : (
           <LibraryPanel title={title} onClose={close} />
         )}

@@ -8,7 +8,7 @@
 import type { MarkBox } from "@inspa/protocol";
 import { springs } from "@inspa/kit/motion";
 import type { Frame } from "../doc.js";
-import { iframeOf } from "../layers/LayersPanel.js";
+import { iframeOf } from "../layers/frameTree.js";
 import { createBridge, frameOrigin } from "../overlay/bridge.js";
 import { buildTree, hitTest, type BoxTree } from "../overlay/hit.js";
 

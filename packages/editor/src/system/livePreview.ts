@@ -6,7 +6,7 @@
  */
 import { PROTOCOL_VERSION } from "@inspa/protocol";
 import { useCallback, useEffect, useRef } from "react";
-import { iframeOf } from "../layers/LayersPanel.js";
+import { iframeOf } from "../layers/frameTree.js";
 import { createBridge, frameOrigin } from "../overlay/bridge.js";
 import { isLiveFrame } from "../panels/frameBridge.js";
 import { useDoc } from "../stores.js";

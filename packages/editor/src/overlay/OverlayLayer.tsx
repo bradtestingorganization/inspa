@@ -18,7 +18,7 @@ import type { Frame } from "../doc.js";
 import { sectionHit, sectionRootIn } from "./sectionHit.js";
 import { SectionNote } from "./SectionNote.js";
 import { linkOverlay } from "../layers/overlayLink.js";
-import { useFrameTree } from "../layers/LayersPanel.js";
+import { useFrameTree } from "../layers/frameTree.js";
 import { likeThisCount } from "../layers/matchingCount.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { BoundaryMark } from "./Boundary.js";
@@ -1116,9 +1116,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   }, [first, multi, firstTree]);
   // "Like this · n": the one count (every instance on the screen, the selection included), not just the rings drawn.
   const likeCount = first && !multi ? likeCountOf(first) : 0;
-  // OV-3 "Click: shows it in Layers": the rail's Layers panel opens to the selection. Not in Simple, which has no Layers.
-  const showInLayers = useCallback(() => panelLink(view)?.getState().setOpen("layers"), [view]);
-  const canShow = !simple && !!panelLink(view);
+  const showInLayers = useCallback(() => undefined, []);
+  const canShow = false;
   const chipLocked = !!first && isLocked(locks, first.src, commands.lockKeyOf);
   const chipInside = !!inside && !simple && !!first && !multi && first.frameId === inside.frameId && first.src === inside.src && first.nth === inside.nth;
   const doneTextEdit = useCallback(() => {

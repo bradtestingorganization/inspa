@@ -28,7 +28,7 @@ import { sceneDrop } from "../scene/sceneDrop.js";
 import { boxTreeOf, CARD_MIME, frameAt, landingPoint, slotsIn, spotIn, toScreen, type DropSpot } from "./libraryDrag.js";
 import { hideNativeDragImage, pulseInserted, startGhost, type Ghost, type GhostHost } from "./libraryGhost.js";
 import { createBridge, frameOrigin } from "../overlay/bridge.js";
-import { iframeOf } from "../layers/LayersPanel.js";
+import { iframeOf } from "../layers/frameTree.js";
 import type { Frame } from "../doc.js";
 import {
   filterComponents,

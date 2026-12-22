@@ -18,7 +18,7 @@ import { PROTOCOL_VERSION, type MarkBox, type TreeMessage } from "@inspa/protoco
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { chromeScale, HEADER_ROOM, type Arrow, type Frame } from "../doc.js";
 import { sourceLabel } from "../frames/status.js";
-import { iframeOf } from "../layers/LayersPanel.js";
+import { iframeOf } from "../layers/frameTree.js";
 import { createBridge, frameOrigin } from "../overlay/bridge.js";
 import { elementBoxFor, elementOnCanvas, leadOf } from "./lead.js";
 import { useCommands, useView, useViewApi } from "../stores.js";

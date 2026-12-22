@@ -1,6 +1,6 @@
 /** The overlay bridge to the selected live frame, for the panels that talk to its page (insert, token uses). */
 import { useEffect, useState } from "react";
-import { iframeOf } from "../layers/LayersPanel.js";
+import { iframeOf } from "../layers/frameTree.js";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
 import { useDoc, useView } from "../stores.js";
 import type { Frame } from "../doc.js";

@@ -13,7 +13,7 @@ import { addContextFile } from "../context/ContextChips.js";
 import { hitTest, refOf, type BoxTree } from "../overlay/hit.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { boxTreeOf, frameAt } from "../panels/libraryDrag.js";
-import { iframeOf } from "../layers/LayersPanel.js";
+import { iframeOf } from "../layers/frameTree.js";
 import { toCanvas } from "../camera.js";
 import {
   allImages,

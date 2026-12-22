@@ -8,7 +8,7 @@
  * file is the DOM, so it is checked in a browser.
  */
 import type { Frame } from "../doc.js";
-import { iframeOf } from "../layers/LayersPanel.js";
+import { iframeOf } from "../layers/frameTree.js";
 import type { BoxTree } from "../overlay/hit.js";
 import { dur, springLinear, springs } from "@inspa/kit/motion";
 

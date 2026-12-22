@@ -49,7 +49,7 @@ import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.
 import { parseSrcLocation, usedOn, type BlastTarget } from "../usedOn.js";
 import { frameOf, inspected, isOpen, multiSummary, multiTitle, sourceLabel, type Inspected } from "./context.js";
 import { AppliesTo } from "./AppliesTo.js";
-import { useFrameTree } from "../layers/LayersPanel.js";
+import { useFrameTree } from "../layers/frameTree.js";
 import { usedOnSentence, type UsedOnFacts } from "./usedOnSentence.js";
 import { appliesCounts, appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
 import { DesignSections } from "./Design.js";

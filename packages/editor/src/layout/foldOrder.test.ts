@@ -19,8 +19,8 @@ describe("T-TH-03: the fold order at 1024 to 1279", () => {
 
   it("opening a rail panel folds the inspector; closing the panel brings it back", () => {
     const insp: FoldState = { ...CLEAR_FOLD, inspector: true };
-    const s = foldStep("md", insp, { type: "panel", open: "layers" });
-    expect(s).toEqual({ panel: "layers", folded: null, inspector: true, inspectorFolded: true });
+    const s = foldStep("md", insp, { type: "panel", open: "library" });
+    expect(s).toEqual({ panel: "library", folded: null, inspector: true, inspectorFolded: true });
     expect(foldStep("md", s, { type: "panel", open: null })).toEqual(insp);
   });
 
@@ -39,8 +39,8 @@ describe("T-TH-03: the fold order at 1024 to 1279", () => {
   });
 
   it("narrowing to md with both open folds the rail panel", () => {
-    const both: FoldState = { ...CLEAR_FOLD, panel: "layers", inspector: true };
-    expect(foldStep("md", both, { type: "size" })).toEqual({ panel: null, folded: "layers", inspector: true, inspectorFolded: false });
+    const both: FoldState = { ...CLEAR_FOLD, panel: "library", inspector: true };
+    expect(foldStep("md", both, { type: "size" })).toEqual({ panel: null, folded: "library", inspector: true, inspectorFolded: false });
   });
 });
 
@@ -49,7 +49,7 @@ describe("T-TH-03: wider windows never fold", () => {
     for (const size of ["lg", "xl"] as const) {
       const s = foldStep(size, panelOpen, { type: "inspector", open: true });
       expect(s, size).toEqual({ panel: "screens", folded: null, inspector: true, inspectorFolded: false });
-      expect(foldStep(size, { ...CLEAR_FOLD, inspector: true }, { type: "panel", open: "layers" }).inspectorFolded, size).toBe(false);
+      expect(foldStep(size, { ...CLEAR_FOLD, inspector: true }, { type: "panel", open: "library" }).inspectorFolded, size).toBe(false);
     }
   });
 });
