@@ -128,9 +128,9 @@ describe("overlay layer (OV-1)", () => {
 
   it("asks nothing of a frame whose window cannot be found, and still raises nothing", async () => {
     const { iframe } = mount();
-    // The frame goes away under the bridge: its load and its messages find no window.
+    // The frame's window goes away under the bridge: its load and its messages find none.
     await act(async () => {
-      iframe.remove();
+      Object.defineProperty(iframe, "contentWindow", { value: null });
       window.dispatchEvent(new MessageEvent("message", { data: { type: "inspa:ready", version: 1, url: FRAME.src }, origin: ORIGIN }));
     });
     await nextFrame();
