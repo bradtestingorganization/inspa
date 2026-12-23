@@ -151,6 +151,9 @@ it("puts the first change on the original app in a new design", { timeout: 60_00
   expect(await shown(now.designs[0]!.url!)).toBe("Changed");
   expect(await shown(inspa!.appUrl)).toBe("Hello");
   expect(users()).toEqual(before);
+  // Changed back: nothing differs from the start, so there is nothing to send.
+  await retitle("Hello");
+  expect((await list()).designs[0]!.changes).toBe(0);
 });
 
 it("keeps at most three designs running and stops the one used longest ago", { timeout: 120_000 }, async () => {

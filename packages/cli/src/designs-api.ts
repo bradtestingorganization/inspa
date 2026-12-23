@@ -191,15 +191,20 @@ export function createDesignsApi(o: {
 
   async function publicDesign(s: Session) {
     const { slug, branch, baseRef, pages } = s.design!;
-    const [{ status, pr }, prototypes, files] = await Promise.all([core.sessionStatus(s, prReader), core.newPrototypes(s), stepFiles(s)]);
+    const [{ status, pr }, prototypes, files, net] = await Promise.all([
+      core.sessionStatus(s, prReader),
+      core.newPrototypes(s),
+      stepFiles(s),
+      core.changedFiles(s, 0, s.cur),
+    ]);
     const url = running.get(slug)?.appUrl;
     return {
       slug,
       name: s.name,
       branch,
       baseRef,
-      // A prototype is no change to the app until it is added.
-      changes: files.slice(1, s.cur + 1).filter((f) => !isDraftWork(undefined, f)).length,
+      // A prototype is no change to the app until it is added, and steps that were all undone leave none.
+      changes: net.every((f) => isDraftWork(undefined, [f])) ? 0 : files.slice(1, s.cur + 1).filter((f) => !isDraftWork(undefined, f)).length,
       changedPages: core.sessionScreens(s),
       ...(pages ? { pages } : {}),
       prototypes: prototypes.length,
