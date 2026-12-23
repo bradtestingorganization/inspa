@@ -3,11 +3,9 @@
  * Save writes the one line in the code, as a step that can be undone. Until then nothing is written.
  */
 import { useEffect, useRef, useState } from "react";
-import { zoomCameraTo } from "../camera.js";
-import { LIVE_FROM } from "../lod.js";
-import { useCommands, useViewApi } from "../stores.js";
+import { useCommands } from "../stores.js";
 import type { LibTokenDefinition, LibTokenRef } from "../panels/commands.js";
-import { bytesOf, hexOf, useLibrary, useLibraryApi, useStyles } from "./libraryView.js";
+import { bytesOf, hexOf, useLibrary, useLibraryApi, useLivePages, useStyles } from "./libraryView.js";
 import { useLiveTokenPreview } from "./livePreview.js";
 import { contrast, editTarget, modesOf, pxOf, words } from "./model.js";
 import { Aside, Seg } from "./LibraryStage.js";
@@ -30,13 +28,7 @@ export function StylePanel({ name }: { name: string }) {
   const [defs, setDefs] = useState<readonly LibTokenDefinition[] | undefined>();
   const [refs, setRefs] = useState<LibTokenRef[] | null>(null);
   const was = useRef<Record<string, string>>({});
-  // Further out than this the pages are pictures, which can't show a color that isn't saved: come close enough.
-  const view = useViewApi();
-  useEffect(() => {
-    const { camera: c, setCamera } = view.getState();
-    if (c.zoom >= LIVE_FROM) return;
-    setCamera(zoomCameraTo(c, LIVE_FROM, (410 + innerWidth - 320) / 2, innerHeight / 2), "fit");
-  }, [view]);
+  useLivePages();
   useEffect(() => {
     panels?.loadTokenModel?.().then(
       (m) => setDefs(m[name]),

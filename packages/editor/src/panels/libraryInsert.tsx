@@ -14,7 +14,7 @@ import type { ElementRef } from "../overlay/selection.js";
 import { sceneDrop } from "../scene/sceneDrop.js";
 import { useCommands, useDocApi, useViewApi } from "../stores.js";
 import type { LibraryPart } from "../system/commands.js";
-import { useLibrary } from "../system/libraryView.js";
+import { useLibrary, useLivePages } from "../system/libraryView.js";
 import { usual } from "../system/model.js";
 import { Previews, Tile } from "../system/Previews.js";
 import type { LibComponent } from "./commands.js";
@@ -40,6 +40,7 @@ export function cardProps(c: Pick<LibComponent, "props">): Record<string, string
 export function InsertView({ query }: { query: string }) {
   const panels = useCommands().panels;
   const view = useViewApi();
+  useLivePages();
   const { bridge } = useFrameBridge();
   const parts = useLibrary((s) => s.data?.parts ?? null);
   const at = useLibrary((s) => (s.at.at === "insert" ? s.at.id : undefined));

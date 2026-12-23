@@ -3,10 +3,12 @@
  * repeats, read once and again after every change to the code. The panel (panels/LibraryPanel.tsx) and the screens
  * over the canvas (LibraryStage.tsx) both read it.
  */
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
+import { zoomCameraTo } from "../camera.js";
 import { overlayLink } from "../layers/overlayLink.js";
+import { LIVE_FROM } from "../lod.js";
 import type { LibToken } from "../panels/commands.js";
 import { panelLink } from "../panels/panelLink.js";
 import { useViewApi } from "../stores.js";
@@ -107,4 +109,16 @@ export function hexOf(css: string): string {
         .slice(0, 3)
         .map((n) => n.toString(16).padStart(2, "0"))
         .join("")}`;
+}
+
+/**
+ * Comes close enough for the pages to be live. Further out they are pictures, which can't show a color that isn't
+ * saved or say what is where a component is dropped.
+ */
+export function useLivePages(): void {
+  const view = useViewApi();
+  useEffect(() => {
+    const { camera: c, setCamera } = view.getState();
+    if (c.zoom < LIVE_FROM) setCamera(zoomCameraTo(c, LIVE_FROM, (410 + innerWidth - 320) / 2, innerHeight / 2), "fit");
+  }, [view]);
 }

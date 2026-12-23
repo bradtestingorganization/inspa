@@ -359,7 +359,7 @@ async function swapOnDisk(root: string, opts: { target: string; component: { nam
     });
     imp = {
       name: comp.name,
-      from: importSpecifier(code, loc.file, compFile),
+      from: importSpecifier(code, loc.file, compFile, root),
       ...(isDefaultExport(compCode, compFile, comp.name) ? { default: true } : {}),
     };
   }

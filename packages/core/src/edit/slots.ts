@@ -755,7 +755,7 @@ export async function editSlot(root: string, opts: { src: string; op: SlotReques
       const compCode = await readFile(compAbs, "utf8").catch(() => {
         throw new SlotEditError("invalid", `${compFile} doesn't exist.`);
       });
-      imp = { name: comp.name, from: importSpecifier(code, loc.file, compFile), ...(isDefaultExport(compCode, compFile, comp.name) ? { default: true } : {}) };
+      imp = { name: comp.name, from: importSpecifier(code, loc.file, compFile, root), ...(isDefaultExport(compCode, compFile, comp.name) ? { default: true } : {}) };
     }
     op = req.op === "replace" ? { op: "replace", slot: req.slot, index: req.index, jsx: built.jsx } : { op: req.op, slot: req.slot, jsx: built.jsx };
   } else op = req as Extract<SlotOp, { op: "text" | "clear" | "move" }>;

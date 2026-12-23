@@ -33,6 +33,7 @@ import ts from "typescript";
 import { resolveInsideRoot } from "../context.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { findJsxElement } from "./text.js";
+import { draftImportResolver } from "../draft-imports.js";
 import { assertInDesignerScope } from "../designer-scope.js";
 import { commitSource, readResolved, resolveSource } from "../source-resolve.js";
 
@@ -196,7 +197,7 @@ export const bareSpecifier = (spec: string) => spec.replace(/\.(?:[cm]?[jt]sx?)$
 export function importStatementEdit(code: string, sf: ts.SourceFile, imp: InsertImport): { at: number; text: string } {
   const imports = sf.statements.filter(ts.isImportDeclaration);
   const first = imports[0];
-  const q = first ? code[first.moduleSpecifier.getStart(sf)] ?? '"' : '"';
+  const q = first ? (code[first.moduleSpecifier.getStart(sf)] ?? '"') : '"';
   const last = imports[imports.length - 1];
   const semi = last ? code.slice(last.getStart(sf), last.end).trimEnd().endsWith(";") : true;
   const eol = eolOf(code);
@@ -227,7 +228,10 @@ export function rewriteJsxInsert(
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
   const el = findJsxElement(sf, target.line, target.column);
   if (!el) {
-    throw new InsertEditError("not-found", `No JSX element starts at ${file}:${target.line}:${target.column}; the file may have changed. Reload the app and try again.`);
+    throw new InsertEditError(
+      "not-found",
+      `No JSX element starts at ${file}:${target.line}:${target.column}; the file may have changed. Reload the app and try again.`,
+    );
   }
   const targetTag = tagOf(el, sf);
   const start = el.getStart(sf);
@@ -275,7 +279,10 @@ export function rewriteJsxInsert(
     const p = el.parent;
     const plainChild = !!p && (ts.isJsxElement(p) || ts.isJsxFragment(p));
     if (!plainChild && inList(el)) {
-      throw new InsertEditError("list", `<${targetTag}> is rendered from a list (\`.map\`), so a new element next to it would repeat for every item; that needs your agent.`);
+      throw new InsertEditError(
+        "list",
+        `<${targetTag}> is rendered from a list (\`.map\`), so a new element next to it would repeat for every item; that needs your agent.`,
+      );
     }
     if (plainChild && own) {
       const indent = indentOf(code, start);
@@ -322,7 +329,10 @@ export function rewriteJsxInsert(
       // The same module, or a barrel folder that re-exports it (`../components` for `../components/Button.js`).
       const same = bareSpecifier(has.from) === bareSpecifier(imp.from) || bareSpecifier(imp.from).startsWith(`${bareSpecifier(has.from)}/`);
       if (!same) {
-        throw new InsertEditError("name-clash", `${file} already imports a different \`${imp.name}\` (from "${has.from}"); inserting this one needs your agent.`);
+        throw new InsertEditError(
+          "name-clash",
+          `${file} already imports a different \`${imp.name}\` (from "${has.from}"); inserting this one needs your agent.`,
+        );
       }
     } else if (has?.kind === "declared") {
       throw new InsertEditError("name-clash", `${file} already declares its own \`${imp.name}\`; inserting the library's needs your agent.`);
@@ -370,10 +380,21 @@ export function isDefaultExport(code: string, file: string, name: string): boole
 /**
  * The module specifier `fromFile` uses for `componentFile` (both root-relative, POSIX):
  * `../components/Button.js`, `../components/Button` or `../components/Button.tsx`,
- * following the extension style of `fromFile`'s other relative imports (none by default).
+ * following the extension style of `fromFile`'s other relative imports (none by default). With `root`, a path alias
+ * the file already imports it by (`@/components/ui/button`) is kept: it is the same component.
  */
-export function importSpecifier(fromCode: string, fromFile: string, componentFile: string): string {
+export function importSpecifier(fromCode: string, fromFile: string, componentFile: string, root?: string): string {
   const sf = ts.createSourceFile(fromFile, fromCode, ts.ScriptTarget.Latest, true, scriptKind(fromFile));
+  if (root) {
+    const resolve = draftImportResolver(root);
+    const stemOf = (f: string) => path.resolve(f).replace(/\.[cm]?[jt]sx?$/, "");
+    const dir = path.dirname(path.join(root, fromFile));
+    for (const st of sf.statements) {
+      if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || st.moduleSpecifier.text.startsWith(".")) continue;
+      const at = resolve(st.moduleSpecifier.text, dir);
+      if (at && stemOf(at) === stemOf(path.join(root, componentFile))) return st.moduleSpecifier.text;
+    }
+  }
   let style: "js" | "ts" | "none" = "none";
   for (const st of sf.statements) {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue;
@@ -441,7 +462,7 @@ export async function insertJsxElement(
     });
     imp = {
       name: opts.component.name,
-      from: importSpecifier(code, loc.file, compFile),
+      from: importSpecifier(code, loc.file, compFile, root),
       ...(isDefaultExport(compCode, compFile, opts.component.name) ? { default: true } : {}),
     };
   }
