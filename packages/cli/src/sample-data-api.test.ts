@@ -51,6 +51,7 @@ describe("sample data", () => {
     await fetch(`${url}/__inspa/sample/saw?p=%2Fcustomers`, { method: "POST", body: '{"on":true,"used":["/v1/customers"]}' });
     expect(((await (await fetch(url + SAMPLE_PATH)).json()) as any).pages).toEqual({ "/customers": { on: true, used: ["/v1/customers"] } });
     expect(readFileSync(path.join(root, ".inspa/sample-data/model.json"), "utf8")).toContain("v1.customers");
+    expect(readFileSync(path.join(root, ".inspa/.gitignore"), "utf8")).toContain("*");
     const list = (await (await ask("GET", "/v1/customers")).json()) as { id: string; name: string }[];
     expect(list.length).toBeGreaterThan(5);
     expect(savedDataStates(root).map((s) => s.label)).toEqual(["Empty", "Lots of data"]);

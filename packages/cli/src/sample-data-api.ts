@@ -11,6 +11,8 @@
  *        each answers what GET does, with `ok: true`.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import path from "node:path";
+import { ensureScratchDir } from "@inspa/core";
 import {
   createSampleReader,
   readAppForSample,
@@ -64,6 +66,8 @@ export function createSampleDataApi(opts: { root: string }) {
     if (body.action === "off") setSampleOn(dir, false);
     else if (body.action === undefined || body.action === "fill") {
       try {
+        // Its own ignore file, so what is made here is in no pull request.
+        await ensureScratchDir(path.dirname(path.dirname(dir)));
         await (filling ??= readAppForSample(opts.root, model)
           .then((m) => writeSampleModel(dir, m))
           .finally(() => {

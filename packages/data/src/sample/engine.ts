@@ -550,6 +550,7 @@ export function createSample(model: SampleModel) {
     if (/timezone/.test(k)) return "Europe/Lisbon";
     if (/currency/.test(k)) return "USD";
     if (/locale|language|lang$/.test(k)) return "en";
+    // allow-raw-hex: made-up data, not a style
     if (/color|colour/.test(k)) return ["#2563eb", "#16a34a", "#d97706", "#dc2626", "#7c3aed", "#0891b2"][i % 6];
     if (/company|organi[sz]ation|employer|vendor|merchant|supplier|brand|client|customer/.test(k)) return pickFrom(COMPANIES, i);
     if (/(?:author|owner|assignee|manager|contact|by|user|person|member|sender|recipient|rep)(?:name)?$/.test(k)) return person;
