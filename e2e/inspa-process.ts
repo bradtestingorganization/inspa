@@ -50,7 +50,7 @@ export function designDir(repo: string): string {
   return last ?? repo;
 }
 
-/** Makes a design and opens it: its address. For specs that call the API, where the original app has nothing to undo or hand off. */
+/** Makes a design and opens it: Inspa's address, which now answers for that design. For specs that call the API, where the original app has nothing to undo or hand off. */
 export async function openDesign(url: string, name = "E2e design"): Promise<string> {
   const post = async (path: string, body: object) => {
     const r = await fetch(new URL(path, url), {
@@ -59,10 +59,11 @@ export async function openDesign(url: string, name = "E2e design"): Promise<stri
       body: JSON.stringify(body),
     });
     if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
-    return (await r.json()) as { url: string; design: { slug: string } };
+    return (await r.json()) as { design: { slug: string } };
   };
   const { design } = await post("/api/designs", { name });
-  return new URL((await post("/api/designs/open", { slug: design.slug })).url, url).toString();
+  await post("/api/designs/open", { slug: design.slug });
+  return url;
 }
 
 /** The canvas every project had before the first run laid it out from routes (#1374): `/` at Desktop. */

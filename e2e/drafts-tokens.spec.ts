@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type APIRequestContext, type Page, test } from "@playwright/test";
 import { checkBranch, defaultRunner, type Finding } from "@inspa/core";
-import { designDir, git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, git, killTree, makeDemoCopy, openDesign, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = { schemaVersion: 2, screens: [], flows: [] };
 const OFF_TOKEN = new Set<Finding["kind"]>(["color", "spacing", "font-size", "radius"]);
@@ -42,7 +42,7 @@ test.beforeAll(async () => {
   seedWorkspace(app, WORKSPACE);
   const started = await startInspa(app);
   inspa = started.child;
-  baseUrl = started.url;
+  baseUrl = await openDesign(started.url);
 });
 
 test.afterAll(async () => {

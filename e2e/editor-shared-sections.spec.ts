@@ -273,7 +273,7 @@ function siteFiles(): Map<string, string> {
       if (entry === "node_modules" || entry === ".inspa" || entry === ".git") continue;
       const abs = path.join(d, entry);
       if (statSync(abs).isDirectory()) walk(abs);
-      else out.set(path.relative(root, abs).replaceAll("\\", "/"), readFileSync(abs, "utf8"));
+      else out.set(path.relative(root, abs).replaceAll("\\", "/"), readFileSync(abs, "utf8").replaceAll("\r\n", "\n")); // a design is a checkout: CRLF on Windows
     }
   };
   walk(root);

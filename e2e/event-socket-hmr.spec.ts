@@ -6,7 +6,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { designDir, cliBin, isWindows, killTree, makeDemoCopy, removeDir, seedWorkspace } from "./helpers";
+import { designDir, cliBin, isWindows, killTree, makeDemoCopy, openDesign, removeDir, seedWorkspace } from "./helpers";
 
 const REL = "src/billing/InvoiceTable.tsx";
 let app = "";
@@ -31,7 +31,8 @@ test.beforeAll(async () => {
   inspa.stdout!.on("data", (b: Buffer) => (log += b.toString()));
   inspa.stderr!.on("data", (b: Buffer) => (log += b.toString()));
   await expect.poll(() => /Inspa is running at (http:\/\/\S+)/.exec(log)?.[1] ?? "", { timeout: 90_000, message: log }).not.toBe("");
-  baseUrl = /Inspa is running at (http:\/\/\S+)/.exec(log)![1]!;
+  // In a design: opening one ends every socket, so the specs' own must come after it.
+  baseUrl = await openDesign(/Inspa is running at (http:\/\/\S+)/.exec(log)![1]!);
 });
 
 test.afterAll(async () => {
@@ -114,7 +115,7 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   await fence();
   expect(await hmrEvents()).toEqual([]);
 
-  const file = join(app, REL);
+  const file = join(designDir(app), REL);
   // Saved as editors (and Inspa) do: a temp file renamed over it, which the dev server hears as one change (a plain
   // write is a truncate and then a write, which a busy dev server can hear as two). The project watcher must keep
   // hearing the file after it is replaced that way, for this save, the next one and the next test's (#1741). The temp
