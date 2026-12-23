@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
 import { useOverlay, type ElementRef } from "../overlay/selection.js";
+import { useSessionApi } from "../stores.js";
 import type { A11yLite } from "./contrast.js";
 import { cssValue, fieldValueFrom, isMixed, normColour, parseLength, sharedValue, type FieldValue, type Token } from "./fieldModel.js";
 
@@ -262,6 +263,13 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
   const key = els.map((e) => `${e.src}#${e.nth}`).join("|");
   const src = frame?.src ?? null;
   const id = frame?.id ?? null;
+  // A first change is written in a new design, never in the original app: that page keeps the preview until it is swapped.
+  const session = useSessionApi();
+  const original = useRef(false);
+  useEffect(() => {
+    const d = session.getState().designs;
+    original.current = !!d && !d.open;
+  }, [session, src]);
   useEffect(() => {
     if (!id || !src) return;
     const origin = frameOrigin(src, location.href);
@@ -314,6 +322,7 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
         // The file has the value now and the frame's hot update follows: once it has (--dur-settle), the preview steps
         // aside, so the frame shows the code again (an undo that follows is seen), with nothing moving. A newer
         // preview in the meantime keeps it.
+        if (original.current) return;
         const at = seq.current;
         setTimeout(() => {
           if (seq.current === at) preview([]);
