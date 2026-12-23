@@ -229,7 +229,8 @@ test("T-TH-07: a theme switch is one 220 ms crossfade of the window, and nothing
   });
   expect(timing).not.toBeNull();
   expect(timing!.animation).toContain("var(--dur-3) linear");
-  expect(timing!.duration).toBe("220ms");
+  // The built stylesheet writes 220ms as ".22s".
+  expect(["220ms", ".22s"]).toContain(timing!.duration);
 });
 
 test.describe("forced colours", () => {
