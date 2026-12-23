@@ -1155,7 +1155,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         <BoundaryMark inside={simple ? null : inside} />
         <Measure treeOf={treeOf} />
         <LikeRings treeOf={treeOf} marquee={marqueePreview} />
-        {!typing && (
+        {!typing && !commenting && (
           <>
             <SpacingHandles treeOf={treeOf} />
             <ResizeHandles />

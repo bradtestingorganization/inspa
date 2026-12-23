@@ -53,6 +53,8 @@ describe("what the drawn sections read", () => {
     expect(cornerOf("8px", steps)).toBe("medium");
     expect(cornerOf("10px", steps)).toBe("large");
     expect(cornerOf("999px", steps)).toBe("full");
+    // Tailwind's rounded-full, calc(infinity * 1px), as the browser says it.
+    expect(cornerOf("3.35544e+07px", steps)).toBe("full");
     expect(cornerOf("5px", steps)).toBeNull();
   });
 

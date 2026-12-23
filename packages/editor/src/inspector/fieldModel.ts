@@ -93,7 +93,7 @@ export function cssValue(v: FieldValue): string | null {
 
 /** One CSS length in px: "13px" 13, "0.5rem" 8 (16 px to the rem), "0" 0; anything else null. */
 export function parseLength(text: string, rem = 16): number | null {
-  const m = /^\s*(-?\d*\.?\d+)\s*(px|rem|em)?\s*$/i.exec(text);
+  const m = /^\s*(-?\d*\.?\d+(?:e[-+]?\d+)?)\s*(px|rem|em)?\s*$/i.exec(text);
   if (!m) return null;
   const n = Number(m[1]);
   if (!Number.isFinite(n)) return null;
