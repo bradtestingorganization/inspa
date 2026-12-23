@@ -14,6 +14,7 @@ import { createComposerStore } from "../composer/store.js";
 import { NewPrototype } from "../drafts/PrototypeCard.js";
 import { prototypeOfChat, usePrototypes } from "../drafts/prototypes.js";
 import type { Frame } from "../doc.js";
+import { useDeletes } from "../deletes/deletes.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
 import { announce } from "../regions.js";
@@ -23,6 +24,7 @@ import { createRunsStore, needsYou, SOLO } from "../runs/store.js";
 import { useRunsKeys } from "../runs/useRunsKeys.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { useDoc, useSession, useView } from "../stores.js";
+import { RowMenu } from "../surfaces/RowMenu.js";
 import { ChatEntry } from "./ChatMessages.js";
 import { firstAsks, type FirstAsk } from "./suggest.js";
 import "./chat.css";
@@ -226,6 +228,7 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
 /** Every chat of the open design, newest first, with search. */
 function ChatList({ chats, data, onOpen }: { chats: ChatsHost; data: ChatsData; onOpen: () => void }) {
   const design = useSession((s) => s.session);
+  const deletes = useDeletes();
   const [q, setQ] = useState("");
   // Leaving the list puts every chat back in it.
   useEffect(() => () => chats.search(""), [chats]);
@@ -276,20 +279,29 @@ function ChatList({ chats, data, onOpen }: { chats: ChatsHost; data: ChatsData; 
           <p className="ed-muted">{q.trim() ? "No chat has those words." : "No chats yet. Your first message starts one."}</p>
         )}
         {data.list.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className="ed-chat-row"
-            data-testid="chat-row"
-            aria-current={c.id === data.openId ? "true" : undefined}
-            onClick={() => open(c.id)}
-          >
-            <span className="t">
-              <b>{c.title}</b>
-              <time dateTime={c.activeAt}>{agoText(c.activeAt)}</time>
-            </span>
-            <span className="s">{chatLine(c)}</span>
-          </button>
+          <div key={c.id} className="ed-chat-item">
+            <button
+              type="button"
+              className="ed-chat-row"
+              data-testid="chat-row"
+              aria-current={c.id === data.openId ? "true" : undefined}
+              onClick={() => open(c.id)}
+            >
+              <span className="t">
+                <b>{c.title}</b>
+                <time dateTime={c.activeAt}>{agoText(c.activeAt)}</time>
+              </span>
+              <span className="s">{chatLine(c)}</span>
+            </button>
+            {deletes && (
+              <RowMenu
+                label={`More for ${c.title}`}
+                testId="chat-more"
+                className="ed-more--quiet"
+                items={[{ id: "delete", label: "Delete chat", danger: true, run: (opener) => void deletes.chat(c, opener) }]}
+              />
+            )}
+          </div>
         ))}
       </div>
     </>

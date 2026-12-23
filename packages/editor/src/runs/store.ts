@@ -171,6 +171,8 @@ export interface RunsCommands {
   combine?: (id: string, optionIds: readonly string[]) => void;
   /** Keep the page as it is: the versions leave the canvas and the run settles ({@link keepOptions}). */
   keep?: (id: string) => void;
+  /** Delete one version, with an Undo; without the last one the page stays as it is ({@link keep}). */
+  drop?: (id: string, optionId: string) => void;
   /** RN-8: pick option `optionId` of run `id`; the others stay as rejected drafts. */
   pick?: (id: string, optionId: string) => void;
   /** RN-5: land the held step (`/api/runs/approve`) or drop it (`/api/runs/reject`). */

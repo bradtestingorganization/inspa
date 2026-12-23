@@ -119,8 +119,8 @@ export const deleteDesignCommand = defineCommand({
   method: "POST",
   path: "/api/designs/delete",
   summary:
-    "Stop a design and delete its files, branch and history, not its pull request. 409 `busy` while an edit runs. The original app opens if it was open.",
-  request: OneDesign,
+    "Stop a design and delete its files, branch and history, not its pull request. 409 `busy` while an edit runs, unless `stop`: that is stopped first. The original app opens if it was open.",
+  request: OneDesign.extend({ stop: z.boolean().optional() }),
   response: z.object({ ok: z.literal(true), open: z.string().nullable() }),
 });
 

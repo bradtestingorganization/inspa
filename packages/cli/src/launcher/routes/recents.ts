@@ -42,7 +42,10 @@ export const routes: LauncherRoute[] = [
       const folder = folderIn(body, "path");
       const replaces = (body as { replaces?: unknown }).replaces === undefined ? undefined : folderIn(body, "replaces");
       const file = recentsFile(launcher);
-      recordRecent(file, folder, { replaces });
+      // Undo of a removal: back where it stood.
+      const { lastOpened } = body as { lastOpened?: unknown };
+      const now = typeof lastOpened === "string" && !Number.isNaN(Date.parse(lastOpened)) ? new Date(lastOpened) : undefined;
+      recordRecent(file, folder, { replaces, ...(now ? { now } : {}) });
       return { body: { projects: listRecents(file) } };
     },
   },
@@ -51,8 +54,11 @@ export const routes: LauncherRoute[] = [
     path: "/api/launcher/recents/remove",
     async handle({ json, launcher }) {
       const file = recentsFile(launcher);
-      removeRecent(file, folderIn(await json(), "path"));
-      return { body: { projects: listRecents(file) } };
+      const folder = folderIn(await json(), "path");
+      const removed = listRecents(file);
+      removeRecent(file, folder);
+      const projects = listRecents(file);
+      return { body: { projects, removed: removed.find((r) => !projects.some((p) => p.path === r.path)) ?? null } };
     },
   },
 ];

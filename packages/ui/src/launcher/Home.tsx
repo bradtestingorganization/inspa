@@ -1,7 +1,8 @@
 /** Home: the projects with their designs, and the ways to get another one. Everything shown is what is on disk. */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ConfirmDialog, RowMenu, toasts, type RowMenuItem } from "@inspa/editor/settings";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { LauncherApi } from "./api.js";
-import { designLine, ORIGINAL, pictureUrl, readPages, type HomePage, type HomeProject, type Target } from "./projects.js";
+import { designLine, ORIGINAL, pictureUrl, readPages, type HomeDesign, type HomePage, type HomeProject, type Target } from "./projects.js";
 
 const mac = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
 
@@ -19,6 +20,25 @@ const Path = ({ path }: { path: string }) => (
   </span>
 );
 
+/** What just happened, with its Undo. */
+function Toasts() {
+  const list = useSyncExternalStore(toasts.subscribe, toasts.list);
+  return (
+    <div className="v-toasts hm-toasts" onPointerEnter={toasts.pause} onPointerLeave={toasts.resume}>
+      {list.map((t) => (
+        <div key={t.id} className="v-toast" role="status">
+          {t.text}
+          {t.undo ? (
+            <button type="button" onClick={() => toasts.undo(t.id)}>
+              Undo
+            </button>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Card({
   name,
   picture,
@@ -26,6 +46,7 @@ function Card({
   tone,
   testId,
   onOpen,
+  menu = [],
 }: {
   name: string;
   picture: string | null;
@@ -33,16 +54,20 @@ function Card({
   tone?: string;
   testId: string;
   onOpen: () => void;
+  menu?: RowMenuItem[];
 }) {
   return (
-    <button type="button" className="hm-card" data-testid={testId} onClick={onOpen}>
-      <span className="hm-pic">{picture ? <img src={picture} alt="" loading="lazy" /> : <span className="st-muted st-small">No picture yet</span>}</span>
-      <span className="hm-name">{name}</span>
-      <span className="hm-line">
-        {tone ? <i className="hm-dot" data-tone={tone} /> : null}
-        {line}
-      </span>
-    </button>
+    <div className="hm-item">
+      <button type="button" className="hm-card" data-testid={testId} onClick={onOpen}>
+        <span className="hm-pic">{picture ? <img src={picture} alt="" loading="lazy" /> : <span className="st-muted st-small">No picture yet</span>}</span>
+        <span className="hm-name">{name}</span>
+        <span className="hm-line">
+          {tone ? <i className="hm-dot" data-tone={tone} /> : null}
+          {line}
+        </span>
+      </button>
+      <RowMenu label={`More for ${name}`} testId="home-design-more" className="ed-more--quiet" items={menu} />
+    </div>
   );
 }
 
@@ -53,10 +78,15 @@ export interface HomeProps {
   error: string | null;
   /** The project that is being opened out of sight. */
   opening: string | null;
+  /** The project whose folder or design is being deleted. */
+  deleting: string | null;
   onOpen: (project: HomeProject, target: Target) => void;
   onShowOpening: () => void;
   onOpenPage: (project: HomeProject) => void;
   onForget: (project: HomeProject) => void;
+  onTrash: (project: HomeProject, opener: HTMLElement | null) => void;
+  onDeleteDesign: (project: HomeProject, design: HomeDesign, opener: HTMLElement | null) => void;
+  onRetry: () => void;
   onClone: () => void;
   onNew: () => void;
   onOpenFolder: () => void;
@@ -70,10 +100,14 @@ export function Home({
   projects,
   error,
   opening,
+  deleting,
   onOpen,
   onShowOpening,
   onOpenPage,
   onForget,
+  onTrash,
+  onDeleteDesign,
+  onRetry,
   onClone,
   onNew,
   onOpenFolder,
@@ -122,6 +156,21 @@ export function Home({
     });
   }, [projects, pages, q]);
 
+  const ways = (
+    <>
+      <button type="button" className="st-btn" onClick={onClone}>
+        Clone from GitHub
+      </button>
+      <button type="button" className="st-btn" onClick={onNew}>
+        New project
+      </button>
+      <button type="button" className="st-btn st-btn--primary" onClick={onOpenFolder}>
+        Open a project
+      </button>
+    </>
+  );
+  const empty = projects?.length === 0;
+
   return (
     <div className="st-home" data-testid="launcher-home">
       <header>
@@ -153,34 +202,35 @@ export function Home({
       <main>
         <div className="hm-top">
           <h1>Projects</h1>
-          <label className="hm-search">
-            <SearchIcon />
-            <input
-              ref={search}
-              type="search"
-              value={typed}
-              placeholder="Find a design or page"
-              aria-label="Find a design or page"
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(e) => setTyped(e.target.value)}
-            />
-            <kbd className="st-mono st-muted">{mac ? "⌘P" : "Ctrl P"}</kbd>
-          </label>
-          <button type="button" className="st-btn" onClick={onClone}>
-            Clone from GitHub
-          </button>
-          <button type="button" className="st-btn" onClick={onNew}>
-            New project
-          </button>
-          <button type="button" className="st-btn st-btn--primary" onClick={onOpenFolder}>
-            Open a project
-          </button>
+          {empty ? null : (
+            <>
+              <label className="hm-search">
+                <SearchIcon />
+                <input
+                  ref={search}
+                  type="search"
+                  value={typed}
+                  placeholder="Find a design or page"
+                  aria-label="Find a design or page"
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => setTyped(e.target.value)}
+                />
+                <kbd className="st-mono st-muted">{mac ? "⌘P" : "Ctrl P"}</kbd>
+              </label>
+              {ways}
+            </>
+          )}
         </div>
         {error ? (
-          <p className="st-bad" role="alert">
-            {error}
-          </p>
+          <div className="st-line hm-error">
+            <p className="st-bad" role="alert">
+              {error}
+            </p>
+            <button type="button" className="st-btn st-btn--sm" onClick={onRetry}>
+              Try again
+            </button>
+          </div>
         ) : null}
         {onSignIn ? (
           <div className="hm-signin" data-testid="home-sign-in">
@@ -193,10 +243,11 @@ export function Home({
             </button>
           </div>
         ) : null}
-        {projects?.length === 0 ? (
+        {empty ? (
           <div className="hm-empty" data-testid="home-empty">
             <h2>No projects yet</h2>
-            <p className="st-muted">Open the folder of an app you have, clone one from GitHub, or start a new one.</p>
+            <p className="st-muted">Open the folder of an app you have on this computer, and it shows here with its designs.</p>
+            <div className="st-line">{ways}</div>
           </div>
         ) : null}
         {searching && projects?.length && !shown.length ? (
@@ -205,7 +256,7 @@ export function Home({
           </p>
         ) : null}
         {shown.map(({ project: p, designs, original, pages: found }) => (
-          <section key={p.path} aria-label={p.name} data-testid="home-project">
+          <section key={p.path} aria-label={p.name} data-testid="home-project" aria-busy={deleting === p.path}>
             <div className="hm-head">
               <h2>{p.name}</h2>
               <Path path={p.path} />
@@ -222,7 +273,7 @@ export function Home({
               <span className="grow" />
               {p.missing ? (
                 <button type="button" className="st-btn st-btn--sm" onClick={() => onForget(p)}>
-                  Remove from the list
+                  Remove from Home
                 </button>
               ) : (
                 <>
@@ -234,10 +285,20 @@ export function Home({
                       New design
                     </button>
                   )}
+                  {opening === p.path ? null : (
+                    <RowMenu
+                      label={`More for ${p.name}`}
+                      testId="home-project-more"
+                      items={[
+                        { id: "remove", label: "Remove from Home", run: () => onForget(p) },
+                        { id: "trash", label: "Delete the folder…", danger: true, run: (opener) => onTrash(p, opener) },
+                      ]}
+                    />
+                  )}
                 </>
               )}
             </div>
-            {p.missing ? <p className="st-muted">This folder is no longer here.</p> : null}
+            {p.missing ? <p className="st-muted">This folder was moved or deleted. If you moved it, open it from where it is now.</p> : null}
             {designs.length || original ? (
               <div className="hm-grid">
                 {designs.map((d) => {
@@ -251,6 +312,7 @@ export function Home({
                       line={line.text}
                       tone={line.tone}
                       onOpen={() => onOpen(p, { design: d.slug })}
+                      menu={[{ id: "delete", label: "Delete design", danger: true, run: (opener) => onDeleteDesign(p, d, opener) }]}
                     />
                   );
                 })}
@@ -280,6 +342,8 @@ export function Home({
           </section>
         ))}
       </main>
+      <Toasts />
+      <ConfirmDialog />
     </div>
   );
 }

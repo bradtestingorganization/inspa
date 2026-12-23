@@ -11,6 +11,7 @@ export type {
   EditorCommands,
   ContextItem,
 } from "./stores.js";
+export type { DeleteCommands } from "./deletes/deletes.js";
 export { type OpenAt } from "./home/openAt.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
 export { keyText } from "./keyText.js";

@@ -598,3 +598,92 @@ export function repointRouteDeclaration(root: string, route: string, file: strin
   if (!plan.changed || !plan.file || plan.after === undefined) return { router: plan.router, changed: false };
   return writeAndReadBack(root, { ...plan, file: plan.file, after: plan.after }, route, file);
 }
+
+/**
+ * Takes `route`'s declaration out of the router file, with the imports only it used. `lazy`: the page that was loaded
+ * by a `const X = lazy(() => import("./X"))` which went too. Throws
+ * {@link RouteWireError} with nothing written: a route that holds others, one declared twice, or a router it can't read.
+ */
+export function removeRouteDeclaration(root: string, route: string): { file: string; lazy?: string } {
+  const abs = path.resolve(root);
+  const at = (r: string) => discoverRoutes(abs).routes.filter((x) => x.source === "router" && pattern(x.path) === pattern(r));
+  const file = at(route)[0]?.file;
+  if (!file) throw new RouteWireError(`${route} isn't a route of this app`, "not-found");
+  const before = readFileSync(path.join(abs, file), "utf8");
+  if (/from\s+["']@tanstack\//.test(before)) throw new RouteWireError("TanStack Router code routes aren't supported yet", "unsupported");
+  const sf = parse(file, before);
+  const hits: Array<{ node: ts.Node; kids: boolean }> = /from\s+["']@react-router\/dev\/routes["']/.test(before)
+    ? configContainers(sf).flatMap((c) =>
+        c.kids.flatMap((node, i) => {
+          const own = c.paths[i] ? joinRoute(c.base, c.paths[i]!.text) : c.base;
+          return pattern(own) === pattern(route) ? [{ node, kids: (node as ts.CallExpression).arguments.some(ts.isArrayLiteralExpression) }] : [];
+        }),
+      )
+    : findDeclaration(sf, route);
+  if (hits.length !== 1) throw new RouteWireError(`${route} is declared ${hits.length} times in ${file}`, "unsupported");
+  const { node, kids } = hits[0]!;
+  if (kids) throw new RouteWireError(`${route} also holds the routes inside it`, "unsupported");
+  let start: number;
+  let end = node.getEnd();
+  if (ts.isArrayLiteralExpression(node.parent)) {
+    start = ts.getTrailingCommentRanges(before, node.getFullStart())?.at(-1)?.end ?? node.getFullStart();
+    end += /^\s*,/.exec(before.slice(end))?.[0].length ?? 0;
+  } else if (isRouteTag(node) && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
+    start = node.getStart(sf);
+    while (/\s/.test(before[start - 1] ?? "")) start--;
+  } else throw new RouteWireError(`Couldn't tell what is around ${route} in ${file}`, "unsupported");
+  const names = new Set<string>();
+  const collect = (n: ts.Node): void => {
+    if (ts.isIdentifier(n)) names.add(n.text);
+    n.forEachChild(collect);
+  };
+  collect(node);
+  const { text: after, lazy } = withoutUnused(file, before.slice(0, start) + before.slice(end), names);
+  const raw = readFileSync(path.join(abs, file));
+  writeFileSync(path.join(abs, file), after);
+  if (at(route).length) {
+    writeFileSync(path.join(abs, file), raw);
+    throw new RouteWireError("the route was still there, so the router file was put back as it was", "unsupported");
+  }
+  return { file, ...(lazy ? { lazy } : {}) };
+}
+
+/** `text` without the imports, and the `const X = lazy(...)`, of those `names` nothing uses any more. */
+function withoutUnused(file: string, text: string, names: ReadonlySet<string>): { text: string; lazy?: string } {
+  const sf = parse(file, text);
+  let lazy: string | undefined;
+  const uses = new Map<string, number>();
+  const count = (n: ts.Node): void => {
+    if (ts.isIdentifier(n)) uses.set(n.text, (uses.get(n.text) ?? 0) + 1);
+    n.forEachChild(count);
+  };
+  count(sf);
+  const unused = (id: ts.Identifier) => names.has(id.text) && uses.get(id.text) === 1;
+  const edits: Edit[] = [];
+  const line = (n: ts.Node) => {
+    const end = n.getEnd();
+    edits.push({ at: n.getStart(sf), end: end + (/^[ \t]*\r?\n/.exec(text.slice(end))?.[0].length ?? 0), insert: "" });
+  };
+  for (const st of sf.statements) {
+    if (ts.isVariableStatement(st)) {
+      const d = st.declarationList.declarations;
+      if (d.length === 1 && ts.isIdentifier(d[0]!.name) && unused(d[0]!.name)) {
+        const spec = /\bimport\(\s*["']([^"']+)["']/.exec(d[0]!.getText(sf))?.[1];
+        if (spec) line(st);
+        lazy ??= spec;
+      }
+      continue;
+    }
+    if (!ts.isImportDeclaration(st) || !st.importClause) continue;
+    const { name, namedBindings: b } = st.importClause;
+    if (!b && name && unused(name)) line(st);
+    if (!b || !ts.isNamedImports(b)) continue;
+    const left = b.elements.filter((e) => !unused(e.name) || (e.propertyName && uses.get(e.propertyName.text) !== 1));
+    if (left.length === b.elements.length) continue;
+    if (!left.length && !name) line(st);
+    else if (left.length) edits.push({ at: b.getStart(sf), end: b.getEnd(), insert: `{ ${left.map((e) => e.getText(sf)).join(", ")} }` });
+  }
+  const after = edits.length ? apply(text, edits) : text;
+  // With the last `lazy(...)` gone, its own import is unused too.
+  return lazy ? { text: names.has("lazy") ? after : withoutUnused(file, after, new Set(["lazy"])).text, lazy } : { text: after };
+}

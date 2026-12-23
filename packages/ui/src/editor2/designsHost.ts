@@ -16,6 +16,9 @@ export const EVENTS_CLOSED = "inspa:events-closed";
 /** This page asked for another design, and loads again once it is open. */
 let leaving = false;
 
+/** What to say once the page has loaded again. */
+const SAID_KEY = "inspa.said";
+
 const http = createHttp("", (...a) => fetch(...a));
 
 const read = () => http.call<DesignsList>("/api/designs");
@@ -32,6 +35,12 @@ export function movedSrc(src: string | null | undefined, from: string, to: strin
 
 /** Keeps the session's `designs`, and follows the daemon when another design opens. */
 export function useHostDesigns(api: InspaApi, store: SessionStore, doc: DocStore): void {
+  useEffect(() => {
+    const said = sessionStorage.getItem(SAID_KEY);
+    if (!said) return;
+    sessionStorage.removeItem(SAID_KEY);
+    toast(said);
+  }, []);
   useEffect(() => {
     let live = true;
     const refresh = async () => {
@@ -106,11 +115,18 @@ export function designCommands(api: InspaApi, store: SessionStore): DesignComman
       await post("/rename", { slug, name });
       await refresh();
     },
-    remove: async (slug) => {
-      const was = store.getState().designs?.open;
-      const { open } = await post<{ open: string | null }>("/delete", { slug });
-      if (open !== was) window.location.reload();
-      else await refresh();
+    remove: async (slug, stop) => {
+      const { open: was, designs } = store.getState().designs ?? {};
+      // The daemon closes the page's socket while it deletes the open one: this loads the page, not that.
+      leaving = slug === was;
+      const { open } = await post<{ open: string | null }>("/delete", { slug, ...(stop ? { stop } : {}) }).catch((e: unknown) => {
+        leaving = false;
+        throw e;
+      });
+      if (open === was) return refresh();
+      leaving = true;
+      sessionStorage.setItem(SAID_KEY, `Deleted ${designs?.find((d) => d.slug === slug)?.name ?? "the design"}`);
+      window.location.reload();
     },
     updates: (slug) => http.call<DesignUpdates>(`/api/designs/updates?slug=${encodeURIComponent(slug)}`),
     update: async (slug) => {

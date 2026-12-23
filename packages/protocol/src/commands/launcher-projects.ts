@@ -225,6 +225,26 @@ export const homeDesignCommand = defineCommand({
   response: z.object({ slug: z.string() }),
 });
 
+export const homeDeleteDesignCommand = defineCommand({
+  name: "launcher.homeDeleteDesign",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/home/design/delete",
+  summary: "Delete a design with its branch and chats, not its pull request. 409 while the agent works in it, unless `stop`.",
+  request: z.object({ path: LauncherFolderSchema, slug: z.string(), stop: z.boolean().optional() }),
+  response: z.object({ ok: z.literal(true) }),
+});
+
+export const homeTrashCommand = defineCommand({
+  name: "launcher.homeTrash",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/home/trash",
+  summary: "Move a project's folder to the computer's Trash and take it off Home. Only for a project Home lists.",
+  request: z.object({ path: LauncherFolderSchema }),
+  response: z.object({ ok: z.literal(true) }),
+});
+
 // ── Settings and Agents ──
 
 const SetupRequest = z.object({ path: LauncherFolderSchema.optional() });
@@ -514,6 +534,8 @@ export const launcherProjectCommands = [
   homePictureCommand,
   homePagesCommand,
   homeDesignCommand,
+  homeDeleteDesignCommand,
+  homeTrashCommand,
   setupProjectCommand,
   saveSetupCommand,
   agentsSetupCommand,

@@ -6,6 +6,7 @@ import type { ChatMessage } from "../runs/chats.js";
 import { useCommands, useDoc, useSession } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
 import { useLookAt, useShow } from "./lookAt.js";
+import { PrototypeMenu } from "./PrototypePanel.js";
 import { prototypeOfFiles, prototypes, usePrototypes, type Prototype } from "./prototypes.js";
 import "./prototypes.css";
 
@@ -93,6 +94,7 @@ export function PrototypeCard({ m, last }: { m: ChatMessage; last: boolean }) {
             )}
           </>
         )}
+        <PrototypeMenu proto={proto} />
       </div>
       {last && takes.length > 1 && !picked && (
         <p className="ed-muted">Its {takes.length} versions are side by side on the canvas. Press Pick on the one you want.</p>

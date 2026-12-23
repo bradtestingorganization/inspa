@@ -1,0 +1,14 @@
+/* SF-7: the confirm dialog (the kit's .v-confirm), centred over a 20% ink scrim. */
+.ed-confirm-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--ink) 20%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ed-confirm-scrim {
+    animation: k-fade var(--dur-fade) linear;
+  }
+}

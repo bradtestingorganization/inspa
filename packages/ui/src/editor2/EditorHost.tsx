@@ -77,6 +77,7 @@ import { homeCommands, loadRecent } from "./homeHost.js";
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { useAppStatusFeed } from "./hostAppStatus.js";
+import { deleteCommands } from "./deletesHost.js";
 import { designCommands, EVENTS_CLOSED, useHostDesigns } from "./designsHost.js";
 import { leftoverCommands } from "./leftoversHost.js";
 import { exportCommands } from "./exportHost.js";
@@ -507,6 +508,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ...sessionViewCommands(api, store),
       ...leftoverCommands(),
       designs: designCommands(api, store),
+      deletes: deleteCommands(api, runs),
       ...handoffCommands(api),
       ...exportCommands(api),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
@@ -526,7 +528,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
         : {}),
       ...(api.partAt ? { partAt: (src: string) => api.partAt!(src) } : {}),
     }),
-    [go, store, api, composer, doc, pages],
+    [go, store, api, composer, doc, pages, runs],
   );
 
   const base = useHostStates(useHostViewports(useHostFrameMenu(useHostFrames(api, doc), doc), api, doc), api, doc);

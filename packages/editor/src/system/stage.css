@@ -192,3 +192,4 @@ button.ed-lc-style:hover code { color: var(--ink); }
 .ed-add footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: auto; padding-top: 18px; }
 .ed-add footer > p { flex: 1; margin: 0; }
 .ed-add footer > p.ed-lib-err { color: var(--danger); }
+.ed-la-delete:not(:disabled) { color: var(--danger); }

@@ -35,7 +35,10 @@ describe("recents store", () => {
   it("records path, name, repo, lastOpened and framework, newest first, and nothing else", () => {
     const file = store();
     const PAT = fakeSecret("github-pat", "secret");
-    const shop = project("shop", { ".git/config": `[core]\n\tbare = false\n[remote "origin"]\n\turl = ${fakeCredentialUrl("https", "dana", PAT, "github.com/acme/shop.git")}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`, ".env": "API_KEY=sk-live-123\n" });
+    const shop = project("shop", {
+      ".git/config": `[core]\n\tbare = false\n[remote "origin"]\n\turl = ${fakeCredentialUrl("https", "dana", PAT, "github.com/acme/shop.git")}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`,
+      ".env": "API_KEY=sk-live-123\n",
+    });
     const blog = project("blog", { "next.config.mjs": "export default {};\n" });
     rmSync(path.join(blog, "vite.config.ts"));
     recordRecent(file, shop, { now: at(1) });
@@ -102,7 +105,10 @@ describe("recents store", () => {
     recordRecent(file, shop, { now: at(1) });
     recordRecent(file, blog, { now: at(2) });
     rmSync(shop, { recursive: true });
-    expect(listRecents(file).map((e) => [e.name, e.missing])).toEqual([["blog", false], ["shop", true]]);
+    expect(listRecents(file).map((e) => [e.name, e.missing])).toEqual([
+      ["blog", false],
+      ["shop", true],
+    ]);
     expect(listRecents(file)).toHaveLength(2); // listing twice does not drop it
     expect(removeRecent(file, shop).map((e) => e.name)).toEqual(["blog"]);
     expect(readRecents(file).map((e) => e.name)).toEqual(["blog"]);
@@ -146,7 +152,8 @@ describe("recents store", () => {
   });
 
   it("reads owner/name from the origin remote and never the rest of its URL", () => {
-    const git = (url: string) => project("p", { ".git/config": `[remote "upstream"]\n\turl = https://github.com/other/thing.git\n[remote "origin"]\n\turl = ${url}\n` });
+    const git = (url: string) =>
+      project("p", { ".git/config": `[remote "upstream"]\n\turl = https://github.com/other/thing.git\n[remote "origin"]\n\turl = ${url}\n` });
     expect(repoOf(git("git@github.com:acme/shop.git"))).toBe("acme/shop");
     expect(repoOf(git(fakeCredentialUrl("https", "x-access-token", fakeSecret("github-app", "abc"), "github.com/acme/shop")))).toBe("acme/shop");
     expect(repoOf(git("ssh://git@gitlab.example.com:2222/team/site.web.git/"))).toBe("team/site.web");
@@ -178,7 +185,8 @@ describe("recents routes", () => {
   }
   const post = (s: LauncherServer, route: string, body: unknown) =>
     fetch(new URL(route, s.url), { method: "POST", headers: { "content-type": "application/json", "x-inspa-token": s.token }, body: JSON.stringify(body) });
-  const names = async (res: Response) => ((await res.json()) as { projects: Array<{ name: string; missing: boolean }> }).projects.map((p) => `${p.name}${p.missing ? " (missing)" : ""}`);
+  const names = async (res: Response) =>
+    ((await res.json()) as { projects: Array<{ name: string; missing: boolean }> }).projects.map((p) => `${p.name}${p.missing ? " (missing)" : ""}`);
 
   it("the launcher finds the routes in its folder", async () => {
     const found = (await discoverRoutes()).map((r) => `${r.method} ${r.path}`);
@@ -199,6 +207,17 @@ describe("recents routes", () => {
     expect(await names(await fetch(new URL("/api/launcher/recents", s.url)))).toEqual(["blog", "shop (missing)"]);
     expect(await names(await post(s, "/api/launcher/recents/remove", { path: shop }))).toEqual(["blog"]);
     expect(existsSync(blog)).toBe(true);
+  });
+
+  it("puts a removed project back where it stood", async () => {
+    const s = await start(store());
+    const old = project("old");
+    const recent = project("recent");
+    await post(s, "/api/launcher/recents", { path: old });
+    await new Promise((ok) => setTimeout(ok, 5));
+    await post(s, "/api/launcher/recents", { path: recent });
+    const { removed } = (await (await post(s, "/api/launcher/recents/remove", { path: old })).json()) as { removed: { lastOpened: string } };
+    expect(await names(await post(s, "/api/launcher/recents", { path: old, lastOpened: removed.lastOpened }))).toEqual(["recent", "old"]);
   });
 
   it("answers 422 with the reason for a folder that is not a project, and 400 for a malformed request", async () => {

@@ -36,3 +36,10 @@ export const why = (e: unknown, otherwise: string) => (e instanceof Error && e.m
 /** What a difference is about, in words: "Heading", "Status pill". */
 export const whatOf = ({ what }: DesignComparison["pages"][number]["differences"][number]): string =>
   /^[\w.]+$/.test(what) ? plainName(what, /^[A-Z]/.test(what)) : what;
+
+/** What deleting a design takes, and what stays. */
+export function deleteWords(d: Pick<Design, "changes" | "prototypes" | "pr">, open: boolean): string {
+  const parts = [...(d.changes ? [plural(d.changes, "change")] : []), ...(d.prototypes ? [plural(d.prototypes, "prototype")] : []), "chats"];
+  const what = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]!;
+  return `Its ${what} go with it and can't be brought back. Your original app stays as it is.${d.pr ? ` Pull request ${d.pr.number} stays on GitHub.` : ""}${open ? " The original app opens." : ""}`;
+}

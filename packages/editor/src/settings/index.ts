@@ -4,3 +4,8 @@ export { CheckIcon, CloseIcon, Dialog, Segments } from "./Dialog.js";
 export { SettingsDialog } from "./SettingsDialog.js";
 export { createSetupApi, type SetupApi } from "./setupApi.js";
 export type { AgentAccount } from "./setupApi.js";
+// Home's too, though they are not of Settings: the one ⋯ menu, question and toasts.
+export { confirm, ConfirmDialog } from "../surfaces/Confirm.js";
+export { deleteWords } from "../designs/model.js";
+export { RowMenu, type RowMenuItem } from "../surfaces/RowMenu.js";
+export { toast, toasts } from "../surfaces/toasts.js";

@@ -107,3 +107,5 @@ form.ds-foot { gap: 8px; padding: 6px; }
 .ds-hid { position: absolute; clip-path: inset(50%); }
 .ds-diff [data-same] { color: var(--muted); }
 .ds-diff > .ds-quiet { padding: 14px 16px; }
+.ds-item { position: relative; display: flex; flex-direction: column; flex: none; }
+.ds-item > .ed-more { position: absolute; top: 12px; right: 12px; }
