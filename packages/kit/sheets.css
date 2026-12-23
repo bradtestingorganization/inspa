@@ -80,7 +80,7 @@
   height: 26px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: var(--fw-medium) 12px / 1 var(--sans);
   white-space: nowrap; cursor: pointer;
 }
-.st-seg button[aria-pressed="true"] { background: var(--float); color: var(--ink); font-weight: var(--fw-semibold); box-shadow: var(--sh-1); }
+.st-seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--ink); font-weight: var(--fw-semibold); box-shadow: var(--sh-1); }
 .st-kbd {
   display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box;
   border-radius: 4px; background: var(--fill); color: var(--muted); font: var(--fw-medium) 10.5px / 1 var(--mono);

@@ -295,7 +295,7 @@ describe("@inspa/kit shell v2 (#417)", () => {
     // 28 + 2 x 2 = 32: the switch is a button's height.
     expect(px(decl(item, "height")) + 2 * px(decl(seg, "padding"))).toBe(32);
     const on = rule('.v-seg > :is(.on, [aria-pressed="true"], [aria-checked="true"])');
-    expect(decl(on, "background")).toBe("var(--paper)");
+    expect(decl(on, "background")).toBe("var(--seg-on)");
     expect(decl(on, "box-shadow")).toBe("var(--sh-1)");
     expect(decl(on, "color")).toBe("var(--ink)");
     for (const theme of ["light", "dark"] as const) expect(ruleContrast(".v-seg > *", theme, ".v-seg")).toBeGreaterThanOrEqual(4.5);

@@ -196,7 +196,7 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(decl(item, "border-radius")).toBe("4px");
       expect(decl(item, "flex")).toBe("1 1 0");
       const cur = rule(segOn);
-      expect(decl(cur, "background")).toBe("var(--paper)");
+      expect(decl(cur, "background")).toBe("var(--seg-on)");
       expect(decl(cur, "box-shadow")).toBe("var(--sh-1)");
       expect(decl(cur, "color")).toBe("var(--ink)");
       expect(decl(cur, "font-weight")).toBe("var(--fw-semibold)");

@@ -1,4 +1,6 @@
-/** One choice of a few, in a row. */
+import { Seg as Choice } from "../inspector/Seg.js";
+
+/** One choice of a few, in a row, as wide as what it is in. */
 export function Seg<T extends string>({
   label,
   value,
@@ -13,13 +15,6 @@ export function Seg<T extends string>({
   testId?: string;
 }) {
   return (
-    <div className="ed-seg ds-seg" role="radiogroup" aria-label={label} data-testid={testId}>
-      {options.map(([v, text]) => (
-        // biome-ignore lint/a11y/useSemanticElements: the editor's segments are buttons
-        <button key={v} type="button" role="radio" aria-checked={v === value} onClick={() => onPick(v)}>
-          {text}
-        </button>
-      ))}
-    </div>
+    <Choice label={label} value={value} options={options.map(([id, text]) => ({ id, label: text }))} onChange={onPick} className="ds-seg" testId={testId} />
   );
 }
