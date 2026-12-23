@@ -173,7 +173,7 @@
   font-size: var(--fs-small);
   line-height: var(--lh-small);
 }
-.ed-insp-body > .ed-insp-note {
+:is(.ed-insp-body, .ed-cmts) > .ed-insp-note {
   padding: 12px var(--pad-panel);
 }
 

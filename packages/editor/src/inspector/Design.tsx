@@ -51,16 +51,16 @@ import { editTitle } from "./edits.js";
 
 const NO_TOKENS: readonly Token[] = [];
 
-/** The project's tokens, once per inspector (the host reads `/api/tokens`). */
-function useTokens(): [readonly Token[], () => void] {
+/** The project's tokens, once per inspector (the host reads `/api/tokens`); null until they are read. */
+function useTokens(): [readonly Token[] | null, () => void] {
   const commands = useCommands();
-  const [tokens, setTokens] = useState<readonly Token[]>(NO_TOKENS);
+  const [tokens, setTokens] = useState<readonly Token[] | null>(commands.getTokens ? null : NO_TOKENS);
   const [rev, setRev] = useState(0);
   useEffect(() => {
     let live = true;
     commands.getTokens?.().then(
       (t) => live && setTokens(t),
-      () => undefined,
+      () => live && setTokens((t) => t ?? NO_TOKENS),
     );
     return () => {
       live = false;
@@ -264,7 +264,7 @@ export function DesignSections({
 }) {
   const commands = useCommands();
   const [listed, reloadTokens] = useTokens();
-  const tokens = useMemo(() => resolveTokens(listed), [listed]);
+  const tokens = useMemo(() => resolveTokens(listed ?? NO_TOKENS), [listed]);
   const tokenPreview = useLiveTokenPreview();
   const clip = useInspector((s) => s.clip);
   const more = useInspector((s) => s.more);
@@ -291,8 +291,9 @@ export function DesignSections({
   const shadow = ownShadows.length || !scope.tailwind ? ownShadows : TAILWIND_SHADOWS.slice(tokens.some((t) => t.name === "--radius-xs") ? 0 : 1);
   const weights = named(tokens, /weight/i, false);
   const all = target.styles;
-  // While the page is asked for its values, rows breathe where the sections will be.
-  if (!all)
+  // While the values and the tokens are read, rows breathe where the sections will be: a press before the tokens are in
+  // would write a raw value where the project has a name for it.
+  if (!all || !listed)
     return (
       <div className="ed-insp-skel" data-testid="editor-design-loading" role="status" aria-label={`Reading ${els[0]?.name ?? "the styles"}`}>
         {[0, 1, 2, 3].map((i) => (

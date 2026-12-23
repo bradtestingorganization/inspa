@@ -43,8 +43,8 @@ async function open(page: Page) {
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
 }
 
-/** Points at `text`'s button on the page until the overlay has it, then clicks. */
-async function pickButton(page: Page, text: string) {
+/** Points at the page's `role` named `text` until the overlay has it as `name`, then clicks. */
+async function pick(page: Page, text: string, role: "button" | "heading" = "button", name = "Button") {
   await expect(async () => {
     const k = await page.locator(`[data-frame="s1"] iframe.ed-app`).evaluate((el: HTMLIFrameElement) => {
       const r = el.getBoundingClientRect();
@@ -52,14 +52,14 @@ async function pickButton(page: Page, text: string) {
     });
     const b = await page
       .frameLocator(`[data-frame="s1"] iframe.ed-app`)
-      .getByRole("button", { name: text })
+      .getByRole(role, { name: text })
       .evaluate((el) => {
         const r = el.getBoundingClientRect();
         return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       });
     await page.mouse.move(700, 800);
     await page.mouse.move(k.x + b.x * k.k, k.y + b.y * k.k);
-    await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "Button", { timeout: 1000 });
+    await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", name, { timeout: 1000 });
   }).toPass({ timeout: 20_000 });
   await page.mouse.down();
   await page.mouse.up();
@@ -74,7 +74,7 @@ test("edits land on this button only, are listed, and undo one at a time or all 
   await page.keyboard.press("e");
   const bar = page.getByTestId("editor-your-edits");
   await expect(bar).toContainText("No changes yet");
-  await pickButton(page, "New invoice");
+  await pick(page, "New invoice");
   await expect(page.getByTestId("editor-inspector-name")).toHaveText("Button");
   await expect(page.getByTestId("editor-applies-here")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("editor-applies-all")).toHaveText(/^All \d+ uses$/, { timeout: 15_000 });
@@ -115,7 +115,7 @@ test("a comment is pinned, answered, sent to the chat once, and resolved", async
   await open(page);
   await page.getByTestId("composer-input").fill("Before that:");
   await page.getByTestId("composer-tool-comment").click();
-  await pickButton(page, "New invoice");
+  await pick(page, "New invoice");
   await expect(page.getByTestId("comment-inline")).toContainText("On Button");
   await page.keyboard.type("Too loud");
   await page.getByTestId("comment-inline-post").click();
@@ -133,4 +133,24 @@ test("a comment is pinned, answered, sent to the chat once, and resolved", async
   await page.getByTestId("thread-resolve").click();
   await expect(page.getByTestId("comments-resolved")).toHaveText(/1/);
   await expect(page.getByTestId("comment-pin")).toHaveCount(0);
+});
+
+test("a comment that saves slowly leaves the next one's words alone", async ({ page }) => {
+  await open(page);
+  let save = () => {};
+  const held = new Promise<void>((r) => (save = r));
+  await page.route("**/api/session/notes", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await page.getByTestId("composer-tool-comment").click();
+  await pick(page, "New invoice");
+  await page.getByTestId("comment-inline").getByRole("textbox").fill("First");
+  await page.getByTestId("comment-inline-post").click();
+  await pick(page, "Invoices", "heading", "PageHeader");
+  const field = page.getByTestId("comment-inline").getByRole("textbox");
+  await field.fill("Second");
+  save();
+  await expect(page.getByTestId("comment-pin")).toHaveCount(1);
+  await expect(field).toHaveValue("Second");
 });

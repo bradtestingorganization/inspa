@@ -39,6 +39,7 @@ export function InlineComment() {
     off.current = { x: 0, y: 0 }; // a new pin, a fresh window
     setText("");
     setError(null);
+    setBusy(false);
     if (!target) return;
     const a = document.activeElement;
     came.current = a instanceof HTMLElement && a !== document.body && !box.current?.contains(a) ? a : null;
@@ -106,11 +107,12 @@ export function InlineComment() {
       .then(
         (next) => {
           useThreads.getState().set(next);
-          leave();
+          // The box may be on another element by now, with words of its own.
+          if (targetRef.current === target) leave();
         },
         (e: unknown) => setError(e instanceof Error ? e.message : "Could not add the comment"),
       )
-      .finally(() => setBusy(false));
+      .finally(() => targetRef.current === target && setBusy(false));
   };
   return (
     <div
