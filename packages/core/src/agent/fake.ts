@@ -777,7 +777,7 @@ export class FakeAgent implements AgentAdapter {
         }
         // OP-5 (#1448): held (and delayed) like any other edit, after its plan and before it writes.
         await this.wait(opts);
-        return fakeOpenEdit(task, opts, { ...FAKE_USAGE });
+        return (await this.failing(opts)) ?? fakeOpenEdit(task, opts, { ...FAKE_USAGE });
       }
       const stuck = fakeStuckFiles(task.prompt).includes(task.context.target.file);
       if (attempt.mode === "scoped" && (stuck || task.prompt.includes(FAKE_WIDER_HINT))) {
@@ -811,6 +811,21 @@ export class FakeAgent implements AgentAdapter {
       await waitForHoldFile(this.options.holdFile, this.options.holdTimeoutMs ?? FAKE_HOLD_TIMEOUT_MS, opts.signal);
       throwIfAborted(opts.signal);
     }
+  }
+
+  /** Fails the way the fail file says, or answers that nothing changed. Undefined when it says nothing. */
+  private async failing(opts: RunOptions): Promise<EditResult | undefined> {
+    const mode = this.options.failFile ? await readFailMode(this.options.failFile) : undefined;
+    throwIfAborted(opts.signal);
+    if (!mode) return undefined;
+    if (mode === "no-change") {
+      const summary = "FakeAgent changed nothing (no-change in INSPA_FAKE_FAIL_FILE)";
+      (opts.onEvent ?? (() => {}))({ type: "status", message: summary });
+      return { changedFiles: [], summary, usage: { ...FAKE_USAGE } };
+    }
+    if (mode === "timeout") throw new Error("FakeAgent edit timed out after 0s; stopped it.");
+    if (mode === "crash") throw new Error("FakeAgent exited with code 1");
+    throw toAgentError("claude", new Error(FAKE_FAIL_TEXT[mode]));
   }
 
   private async edit(task: EditTask, opts: RunOptions): Promise<EditResult> {
@@ -859,18 +874,8 @@ export class FakeAgent implements AgentAdapter {
     }
     await this.wait(opts);
     sendMark(opts, { type: "first-output" }); // after the delay and the hold: they stand in for the model's first answer
-    if (this.options.failFile) {
-      const mode = await readFailMode(this.options.failFile);
-      throwIfAborted(opts.signal);
-      if (mode === "no-change") {
-        const summary = "FakeAgent changed nothing (no-change in INSPA_FAKE_FAIL_FILE)";
-        emit({ type: "status", message: summary });
-        return { changedFiles: [], summary, usage: { ...FAKE_USAGE } };
-      }
-      if (mode === "timeout") throw new Error("FakeAgent edit timed out after 0s; stopped it.");
-      if (mode === "crash") throw new Error("FakeAgent exited with code 1");
-      if (mode) throw toAgentError("claude", new Error(FAKE_FAIL_TEXT[mode]));
-    }
+    const unchanged = await this.failing(opts);
+    if (unchanged) return unchanged;
     // #240: tool calls the prompt asks it to try, decided by the same guard as a Claude run (a guest's sandbox included).
     const tried: string[] = [];
     for (const { tool, path } of fakeToolTries(task.prompt)) {
