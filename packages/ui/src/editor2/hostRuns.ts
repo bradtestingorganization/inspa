@@ -22,7 +22,6 @@ import {
   parseApproval,
   prototypeOfChat,
   prototypes,
-  saidText,
   SOLO,
   type Approval,
   type ChatMessage,
@@ -34,7 +33,7 @@ import {
   type RunsStore,
   type SessionStore,
 } from "@inspa/editor";
-import { StepCheckSchema } from "@inspa/protocol";
+import { saidAbout, saidWords, StepCheckSchema, withNotes } from "@inspa/protocol";
 import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi, OpenEditTarget } from "../api.js";
 import { optionHunks } from "../combine.js";
@@ -99,6 +98,8 @@ type Pending = Omit<PromptDetail, "prompt"> & {
    * started again from the element as it is now; a later Resume or Retry sends the plain prompt.
    */
   clash?: string;
+  /** The saved message it runs again, which it takes the place of in the chat. */
+  replaces?: string;
 };
 
 /** A run's clash (RN-7): the element as the run found it (`ours`) and as it is now, after the other change (`theirs`). */
@@ -312,6 +313,29 @@ export function agentProduct(id: string): string {
   return PRODUCTS[id.toLowerCase()] ?? id;
 }
 
+/** What a prompt is about, in words, before its message is saved with the same. */
+function aboutOf(p: Pending): Pick<Run, "about"> {
+  const { page, element } = saidAbout(`\n\n${p.context ?? ""}`);
+  const about = page && element ? `${element} on ${page}` : page;
+  return about ? { about } : {};
+}
+
+/** A saved message, to run again: on the component it was about, else on its page, found afresh. */
+function againOf(m: ChatMessage): Pending {
+  const { selection: s, route, images, marks } = m;
+  const picked = typeof s.component === "string" && !!s.component && m.kind === "app" && !m.options;
+  return {
+    ...(picked
+      ? { selection: { ...s, source: null, label: s.component, tag: "", text: "", props: {}, rect: { x: 0, y: 0, width: 0, height: 0 } } as unknown as PromptDetail["selection"] }
+      : { target: { kind: "open" as const, ...(route?.startsWith("/") ? { visible: [route], focus: route } : {}) } }),
+    ...(route ? { route } : {}),
+    ...(m.kind === "prototype" ? { prototype: true } : {}),
+    ...(m.options ? { x3: true } : {}),
+    ...(images?.length ? { images: images.filter((i) => i.url).map((i) => ({ ref: i.ref })) } : {}),
+    ...(marks?.length ? { marks } : {}),
+  };
+}
+
 /** A progress event as the card's activity line, or null. */
 function activityOf(e: EditStreamEvent): string | null {
   if (e.type === "agent-output" && typeof e.event?.message === "string") return e.event.message.split("\n")[0]!.slice(0, 120);
@@ -385,6 +409,9 @@ export function createRunsController(
       endedAt: undefined,
       triedFix: undefined,
       held: undefined,
+      failKind: undefined,
+      failReason: undefined,
+      stopping: undefined,
       // V3-09 RN-3: the run's four steps (plan, edit, check, land); it starts planning.
       step: 1,
       parts: RUN_STEPS,
@@ -421,7 +448,7 @@ export function createRunsController(
         if (!api.newPrototype) throw new Error("Prototypes can't be made here.");
         const proto = prototypeOfChat(prototypes.getState().list, chat ?? null);
         const made = await api.newPrototype({
-          prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt,
+          prompt: withNotes(run.prompt, p.context),
           ...(chat ? { chat } : {}),
           // A chat that made a prototype keeps changing it.
           ...(proto ? { change: proto.slug } : {}),
@@ -431,13 +458,14 @@ export function createRunsController(
         });
         window.dispatchEvent(new CustomEvent(PROTOTYPE_MADE_EVENT, { detail: made satisfies PrototypeInfo }));
         patch(run.id, { state: "landed", endedAt: Date.now(), activity: undefined });
-        store.getState().say(`${run.prompt} landed`);
+        store.getState().say(`${saidWords(run.prompt)} landed`);
         return;
       }
       await api.edit(
         {
           ...(chat ? { chat } : {}),
-          prompt: [run.prompt, p.clash, p.context].filter(Boolean).join("\n\n"),
+          prompt: withNotes(run.prompt, [p.clash, p.context].filter(Boolean).join("\n\n")),
+          ...(p.replaces ? { replaces: p.replaces } : {}),
           ...(p.selection ? { selection: p.selection } : {}),
           // #1134: an open run is sent open every time (Retry and Resume too): the agent plans afresh.
           ...(p.target ? { target: p.target } : {}),
@@ -469,6 +497,8 @@ export function createRunsController(
             if (step !== cur) patch(run.id, { step });
             // RN-10: the failure the step was held back with; `triedFix` says the agent already tried its one fix.
             if (e.type === "error") {
+              const { agentErrorKind, reason } = e as { agentErrorKind?: string; reason?: string };
+              patch(run.id, { ...(agentErrorKind ? { failKind: agentErrorKind } : {}), ...(reason ? { failReason: reason } : {}) });
               const f = (e as { failure?: { triedFix?: unknown; choices?: unknown } }).failure;
               if (f && typeof f === "object" && f.triedFix === true) triedFix = true;
               // The step was held back (its files are back as they were); Fix it can start from it.
@@ -526,12 +556,12 @@ export function createRunsController(
                   ...(e.target ? { target: e.target } : {}),
                 },
               });
-              store.getState().say(`${run.prompt} needs you`);
+              store.getState().say(`${saidWords(run.prompt)} needs you`);
             }
             if (e.type === "merge" && e.runId && e.merge) {
               serverIds.set(run.id, e.runId);
               patch(run.id, { state: "conflict", merge: e.merge });
-              store.getState().say(`${run.prompt} needs you`);
+              store.getState().say(`${saidWords(run.prompt)} needs you`);
             }
             if (e.type === "files-changed" && e.files?.length)
               patch(run.id, {
@@ -562,7 +592,7 @@ export function createRunsController(
           needsError: undefined,
           activity: undefined,
         });
-        store.getState().say(`${run.prompt} needs you`);
+        store.getState().say(`${saidWords(run.prompt)} needs you`);
       } else {
         patch(run.id, {
           state: "landed",
@@ -571,7 +601,7 @@ export function createRunsController(
           // RN-6: a run that lands went on past its question, so the question was answered.
           question: undefined,
         });
-        store.getState().say(`${run.prompt} landed`);
+        store.getState().say(`${saidWords(run.prompt)} landed`);
         if (routesBefore) void announceAddedRoutes(api, routesBefore, plannedOf(run.id));
         // The run's History step: the first step the session has beyond what it had when the run began (runs go one at a time).
         void api.getSession?.().then(
@@ -594,6 +624,7 @@ export function createRunsController(
         patch(run.id, {
           state: "stopped",
           endedAt: Date.now(),
+          stopping: undefined,
           activity: undefined,
           question: undefined,
           needsError: undefined,
@@ -638,7 +669,7 @@ export function createRunsController(
           held: heldJob ? true : undefined,
           ...(triedFix ? { triedFix: true } : {}),
         });
-        store.getState().say(`${run.prompt} failed`);
+        store.getState().say(`${saidWords(run.prompt)} failed`);
       }
     } finally {
       stopping.delete(run.id);
@@ -697,14 +728,10 @@ export function createRunsController(
           .filter(Boolean)
           .slice(0, 8)
       : [];
-    patch(run.id, { activity: "Making three versions at once. This takes a few minutes" });
+    patch(run.id, { activity: "Making three versions at once. This takes a few minutes", asksVersions: true });
     const set = await variants.create({
       ...(criteria.length ? { criteria } : {}),
-      prompt: p.context
-        ? `${run.prompt}
-
-${p.context}`
-        : run.prompt,
+      prompt: withNotes(run.prompt, p.context),
       ...(p.selection ? { selection: p.selection } : { target: p.target! }),
       n: 3,
       ...(run.chat ? { chat: run.chat } : {}),
@@ -721,7 +748,7 @@ ${p.context}`
       state: "running",
       endedAt: undefined,
     });
-    store.getState().say(`${run.prompt} needs you: ${items.length} versions ready`);
+    store.getState().say(`${saidWords(run.prompt)} needs you: ${items.length} versions ready`);
   };
 
   const queue = ({ prompt, ...rest }: PromptDetail & Pick<Pending, "isFix" | "fromHeldStep">): string => {
@@ -740,6 +767,7 @@ ${p.context}`
       ...where,
       ...(chats?.store.getState().openId ? { chat: chats.store.getState().openId! } : {}),
       ...(rest.route ? { route: rest.route } : {}),
+      ...aboutOf(rest),
       at: Date.now(),
     });
     pump();
@@ -755,12 +783,18 @@ ${p.context}`
 
   const requeue = (id: string) => {
     const r = store.getState().runs.find((x) => x.id === id);
-    if (!r || !pending.has(id)) return;
+    const p = pending.get(id);
+    if (!r || !p) return;
+    // It takes the place of the message it runs again (versions and prototypes are asked for anew beside it).
+    const replaces = p.x3 || p.prototype ? undefined : (r.message ?? p.replaces);
+    pending.set(id, { ...p, replaces });
     // Back of the queue, as a fresh card in the same place in the list.
     store.getState().remove(id);
     store.getState().add({
       ...r,
       state: "queued",
+      replaces,
+      stopping: undefined,
       message: undefined,
       error: undefined,
       hint: undefined,
@@ -782,11 +816,13 @@ ${p.context}`
           continue;
         }
         stopping.add(id);
+        patch(id, { stopping: true });
         // Only by the run's own name. `/api/edit/cancel` without one stops the server's newest edit, which with many
         // runs (lanes, #556) can be someone else's. A run not named yet is cancelled when its edit is named; ×3 and
         // planning have no edit to cancel and end Stopped when their answer comes.
         const named = serverIds.get(id);
         if (named) void api.cancelEdit?.(named).catch(() => undefined);
+        else if (store.getState().runs.find((x) => x.id === id)?.asksVersions) void variants.cancel?.().catch(() => undefined);
       }
     },
     // RN-6 / RN-7: the answers go to the documented routes (protocol runs.answer, runs.resolve) for a run the scheduler
@@ -854,7 +890,7 @@ ${p.context}`
       const r = store.getState().runs.find((x) => x.id === id);
       const p = pending.get(id);
       if (r?.state !== "failed" || !p) return;
-      const { fromHeldStep: _h, ...rest } = p;
+      const { fromHeldStep: _h, replaces: _r, ...rest } = p;
       const job = heldSteps.get(id);
       if (!job) {
         queue({ ...rest, prompt: fixPrompt(r), isFix: true });
@@ -891,7 +927,7 @@ ${p.context}`
               ...(o.criteria ? { criteria: o.criteria } : {}),
             },
           });
-          store.getState().say(`${r.prompt}: mixed version ready`);
+          store.getState().say(`${saidWords(r.prompt)}: mixed version ready`);
         },
         (err) =>
           patch(id, {
@@ -916,7 +952,7 @@ ${p.context}`
       } catch {
         // Blocked storage: a reload offers them again.
       }
-      store.getState().say(`${r.prompt}: kept as it is`);
+      store.getState().say(`${saidWords(r.prompt)}: kept as it is`);
     },
     // RN-8: Pick makes the option the session's step; the other frames stay as drafts, marked Rejected.
     pick: (id, optionId) => {
@@ -979,7 +1015,7 @@ ${p.context}`
                 needsError: undefined,
                 options: { ...o, picked: optionId, busy: false },
               });
-              store.getState().say(`${r.prompt} needs you`);
+              store.getState().say(`${saidWords(r.prompt)} needs you`);
               return;
             }
             patch(id, {
@@ -987,7 +1023,7 @@ ${p.context}`
               endedAt: Date.now(),
               options: { ...o, picked: optionId, busy: false },
             });
-            store.getState().say(`${r.prompt} landed`);
+            store.getState().say(`${saidWords(r.prompt)} landed`);
           },
           (err) =>
             patch(id, {
@@ -1012,7 +1048,7 @@ ${p.context}`
         .then(
           () => {
             void routes.then((before) => before && announceAddedRoutes(api, before, plannedOf(id)));
-            store.getState().say(`${prompt} landed`);
+            store.getState().say(`${saidWords(prompt)} landed`);
             // A step held before this window opened: its chat's saved message says how it went.
             if (!r.message && id.startsWith("held-")) return store.getState().remove(id);
             patch(id, {
@@ -1042,7 +1078,7 @@ ${p.context}`
         () => {
           store.getState().remove(id);
           pending.delete(id);
-          store.getState().say(`${prompt} skipped`);
+          store.getState().say(`${saidWords(prompt)} skipped`);
         },
         (err) => patch(id, { needsError: heldErrorText(err) }),
       );
@@ -1081,7 +1117,7 @@ ${p.context}`
           () => {
             store.getState().remove(id);
             pending.delete(id);
-            store.getState().say(`${r.prompt}: step undone`);
+            store.getState().say(`${saidWords(r.prompt)}: step undone`);
           },
           (err) => patch(id, { needsError: (err as Error).message || "Couldn't undo the step." }),
         );
@@ -1093,7 +1129,7 @@ ${p.context}`
           () => {
             store.getState().remove(id);
             pending.delete(id);
-            store.getState().say(`${r.prompt} undone`);
+            store.getState().say(`${saidWords(r.prompt)} undone`);
           },
           (err) =>
             patch(id, {
@@ -1117,7 +1153,7 @@ ${p.context}`
         () => {
           store.getState().remove(id);
           pending.delete(id);
-          store.getState().say(`${r.prompt} undone`);
+          store.getState().say(`${saidWords(r.prompt)} undone`);
         },
         (err) =>
           patch(id, {
@@ -1170,6 +1206,8 @@ ${p.context}`
     };
     for (const m of messages) {
       const run = runs().find((r) => r.message === m.id);
+      // Stopped, or didn't work, before this window opened: it can still be run again.
+      const ended = m === messages.at(-1) && (m.status === "error" || m.status === "stopped") && !m.approval && !m.added;
       if (run) {
         if (!adopted.has(run.id) || run.options) continue;
         if (m.status === "running") {
@@ -1183,20 +1221,24 @@ ${p.context}`
         store.getState().remove(run.id);
         if (m.approval && !m.approval.decision) loadHeld();
         pump();
-        continue;
+        if (!ended && !m.options?.length) continue;
       }
       const held = m.approval && runs().find((r) => r.needs?.id === m.approval!.id);
       if (held) {
         patch(held.id, { message: m.id, chat, ...(m.route ? { route: m.route } : {}) });
         continue;
       }
-      const said = saidText(m);
+      const said = saidWords(m.prompt);
       const started = Date.parse(m.startedAt);
       const mine = runs().find(
-        (r) => !r.message && r.state !== "queued" && !r.needs && r.at <= started + 1000 && saidText({ prompt: r.prompt, kind: m.kind }) === said,
+        (r) => !r.message && r.state !== "queued" && !r.needs && r.at <= started + 1000 && saidWords(r.prompt) === said,
       );
       if (mine) {
-        if (m.runId && going.has(mine.id)) serverIds.set(mine.id, m.runId);
+        if (m.runId && going.has(mine.id) && !serverIds.has(mine.id)) {
+          serverIds.set(mine.id, m.runId);
+          // Stop was pressed before it had a name.
+          if (stopping.has(mine.id)) void api.cancelEdit?.(m.runId).catch(() => undefined);
+        }
         patch(mine.id, { message: m.id, chat });
         continue;
       }
@@ -1211,13 +1253,32 @@ ${p.context}`
         ...(m.route ? { route: m.route } : {}),
       };
       // A run of this window that isn't named yet could be this message: wait for the next read.
-      if (m.status === "running" && m.runId && ![...going].some((id) => !runs().find((r) => r.id === id)?.message)) {
+      if (m.status === "running" && (m.runId || m.options) && ![...going].some((id) => !runs().find((r) => r.id === id)?.message)) {
         adopted.add(card.id);
         going.add(card.id);
-        serverIds.set(card.id, m.runId);
-        store.getState().add({ ...card, src: m.selection.src, ...asking(m) });
+        if (m.runId) serverIds.set(card.id, m.runId);
+        store.getState().add({
+          ...card,
+          src: m.selection.src,
+          ...(m.runId ? {} : { asksVersions: true, activity: "Making three versions at once. This takes a few minutes" }),
+          ...asking(m),
+        });
       }
-      if (m.options && !m.kept && m.id !== closed() && m === messages.filter((x) => x.options).at(-1)) {
+      if (ended) {
+        // An instruction Inspa wrote goes again whole; what you wrote, with its notes after it.
+        const sent = m.prompt.replace(/^New screen: /, "");
+        const own = sent.startsWith(said);
+        const notes = own ? sent.slice(said.length).trim() : "";
+        pending.set(card.id, { ...againOf(m), ...(notes ? { context: notes } : {}) });
+        store.getState().add({
+          ...card,
+          ...(own ? {} : { prompt: m.prompt }),
+          state: m.status === "error" ? "failed" : "stopped",
+          ...(m.error ? { error: m.error } : {}),
+          ...(m.files.length ? { left: m.files } : {}),
+        });
+      }
+      if (m.options?.length && !m.kept && m.id !== closed() && m === messages.filter((x) => x.options).at(-1)) {
         const set = await variants.list().catch(() => []);
         const same =
           set.length >= m.options.length &&

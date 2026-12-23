@@ -463,17 +463,19 @@ function waitForHoldFile(file: string, timeoutMs: number, signal?: AbortSignal):
 
 /**
  * The ways a FakeAgent run can be made to fail (#1509), named in its fail file (`INSPA_FAKE_FAIL_FILE`).
- * The first four throw what a real adapter reports, classified by `toAgentError` like a real one
+ * The first six throw what a real adapter reports, classified by `toAgentError` like a real one
  * (`AgentErrorKind` plus the fix); `timeout` and `crash` throw an unclassified error; `no-change`
  * finishes without touching a file.
  */
-export const FAKE_FAIL_MODES = ["auth", "not-installed", "rate-limited", "model-unavailable", "timeout", "crash", "no-change"] as const;
+export const FAKE_FAIL_MODES = ["auth", "not-installed", "no-credit", "rate-limited", "model-unavailable", "offline", "timeout", "crash", "no-change"] as const;
 export type FakeFailMode = (typeof FAKE_FAIL_MODES)[number];
 
 /** What a real adapter says for each classified failure: the text `classifyAgentError` reads. */
 const FAKE_FAIL_TEXT: Record<Exclude<FakeFailMode, "timeout" | "crash" | "no-change">, string> = {
   auth: "Not logged in. Please run /login",
   "not-installed": "Claude Code executable not found",
+  "no-credit": "Credit balance is too low",
+  offline: "API Error: Unable to connect to API (ENOTFOUND)",
   "rate-limited": "429 Too Many Requests: rate limit reached",
   "model-unavailable": "There's an issue with the selected model (fake-model). It may not exist or you may not have access to it.",
 };

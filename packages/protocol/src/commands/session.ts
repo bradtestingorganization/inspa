@@ -341,6 +341,8 @@ export const SessionThreadEntrySchema = z.looseObject({
   headline: z.string().optional(),
   error: z.string().optional(),
   reason: z.string().optional(),
+  /** What kind of failure, when the agent could tell (`agentErrorKind`). */
+  errorKind: z.string().optional(),
   files: z.array(z.string()),
   durationMs: z.number().optional(),
   replaces: z.string().optional(),

@@ -32,7 +32,7 @@ import {
   type Selection,
   type Session,
 } from "@inspa/core";
-import type { ChatMessageSchema, ChatSchema, ChatSummarySchema } from "@inspa/protocol";
+import { saidWords, type ChatMessageSchema, type ChatSchema, type ChatSummarySchema } from "@inspa/protocol";
 import type { z } from "zod";
 import { readChatImage, readChats, removeChat, removeChatImage, writeChat, writeChatImage, type Chat, type UnreadableChat } from "./chats.js";
 
@@ -80,6 +80,8 @@ export interface ThreadEntry {
   headline?: string;
   error?: string;
   reason?: string;
+  /** What kind of failure, when the agent could tell. */
+  errorKind?: string;
   files: string[];
   pages?: ChatPage[];
   added?: ChatMessage["added"];
@@ -138,6 +140,13 @@ function titleOf(prompt: string): string {
   if (line.length <= MAX_TITLE) return line;
   const cut = line.slice(0, MAX_TITLE);
   return `${cut.replace(/\s+\S*$/, "") || cut}…`;
+}
+
+/** A chat's title. One saved before titles left Inspa's own instructions out is named again from its first message. */
+function shownTitle(chat: Chat): string {
+  const first = chat.entries[0]?.prompt;
+  if (chat.title && first && chat.title === titleOf(first.replace(/^New screen: /, ""))) return titleOf(saidWords(first));
+  return chat.title ?? "New chat";
 }
 
 /**
@@ -342,7 +351,7 @@ export class Thread {
       this.update(old, (e) => (e.replacedBy = entry.id));
     }
     chat.entries.push(entry);
-    chat.title ??= titleOf(input.prompt.replace(/^New screen: /, ""));
+    chat.title ??= titleOf(saidWords(input.prompt));
     chat.activeAt = entry.startedAt;
     this.trimImages(chat);
     this.save(chat);
@@ -454,7 +463,7 @@ export class Thread {
           durationMs?: number;
           needsApproval?: Approval;
         }
-      | { type: "error"; message: string; reason: string; files?: string[] },
+      | { type: "error"; message: string; reason: string; files?: string[]; agentErrorKind?: string },
     pages: ChatPage[] = [],
   ): void {
     const entry = this.get(id);
@@ -473,6 +482,7 @@ export class Thread {
         e.status = end.reason === "cancelled" ? "stopped" : "error";
         e.error = end.message;
         e.reason = end.reason;
+        if (end.agentErrorKind) e.errorKind = end.agentErrorKind;
         e.files = end.files ?? [];
       }
     });
@@ -611,7 +621,7 @@ export class Thread {
     const waits = last && ((last.status === "running" && last.questions?.some((q) => q.answer === undefined)) || (last.approval && !last.approval.decision));
     return {
       id: chat.id,
-      title: chat.title ?? "New chat",
+      title: shownTitle(chat),
       createdAt: chat.createdAt,
       activeAt: chat.activeAt,
       messages: chat.entries.length,
@@ -626,9 +636,9 @@ export class Thread {
     const want = q.trim().toLowerCase();
     const text = (c: Chat) =>
       [
-        c.title,
+        shownTitle(c),
         ...c.entries.flatMap((e) => [
-          e.prompt,
+          saidWords(e.prompt),
           e.headline,
           e.summary,
           ...e.files,

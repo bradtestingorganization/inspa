@@ -6,6 +6,7 @@
  * A turn is one agent run (#879): the steps that share a `runId` (your prompt, the agent's reply, its changes). A pick
  * is its own entry, and every other step is a direct edit. A prompt step with no run (saved before #879) is a turn alone.
  */
+import { saidWords } from "@inspa/protocol";
 import type { Step } from "../session.js";
 
 export type EntryKind = "prompt" | "pick" | "edit" | "revert";
@@ -168,7 +169,7 @@ function entryOf(g: readonly Step[], cur: number, you: string | null): HistoryEn
     who: mine ? "You" : first.author!,
     mine,
     ...(kind === "prompt" ? { agent: agentName(first.agent) } : {}),
-    ...(prompt ? { prompt } : {}),
+    ...(prompt ? { prompt: saidWords(prompt) } : {}),
     ...(target ? { target } : {}),
     line: summary ?? last.label,
     ...(first.at !== undefined ? { at: first.at } : {}),

@@ -95,6 +95,7 @@ import type {
   Variant,
   VariantPlan,
 } from "@inspa/core";
+import { saidWords } from "@inspa/protocol";
 import { frameworkDevServer } from "./devserver.js";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
@@ -655,6 +656,9 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     core.assertSourceAtCommit(opts.root, from, [context.target, ...(context.also ?? []).map((a) => a.target)]);
   }
 
+  /** The set being made now, for `POST /api/variants/cancel`. */
+  let making: AbortController | undefined;
+
   /** `POST /api/variants`: a message in a chat, whatever becomes of its options. */
   async function postVariants(body: Record<string, unknown>) {
     const { chats } = opts;
@@ -676,6 +680,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
           ...(chat ? { chat } : {}),
           ...(typeof body["route"] === "string" ? { route: body["route"] } : {}),
         });
+        // Still none: what it is making is versions.
+        if (message) chats?.offer(message.id, []);
       });
       if (!chats || !message) return made;
       lastMessage = message.id;
@@ -683,8 +689,17 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       chats.finish(message.id, { type: "done", files: [] });
       return { ...made, chat: message.chat };
     } catch (e) {
-      if (message) chats?.finish(message.id, { type: "error", message: (e as Error).message, reason: "agent-failed" });
+      const stopped = making?.signal.aborted;
+      if (message)
+        chats?.finish(message.id, {
+          type: "error",
+          message: (e as Error).message,
+          reason: stopped ? "cancelled" : "agent-failed",
+          ...(stopped ? {} : { agentErrorKind: core.classifyAgentError("claude", e).kind }),
+        });
       throw e;
+    } finally {
+      making = undefined;
     }
   }
 
@@ -711,6 +726,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       const files = readPlanFiles(body);
       if (files.length) openRun = { ...openRun, plan: { items: files.map((file) => ({ file })) } };
     }
+    making = new AbortController();
+    const { signal } = making;
     await begin(prompt, context);
     let plan: VariantPlan;
     if (openRun && !approved && body["directions"] === undefined) {
@@ -746,11 +763,13 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     const from = s && s.cur > 0 ? s.checkpoints[s.cur]!.sha : undefined;
     lastFrom = from ? "session" : "head";
     lastUncommitted = s && from ? (await core.handEditedFiles(s)).length : await core.countUncommittedFiles(opts.root);
+    if (signal.aborted) throw new HttpError(499, "Stopped");
     // A new request replaces the previous (unpicked) set.
     await close();
     variants = await core.createVariants({
       root: opts.root,
       n,
+      signal,
       slug,
       task: {
         prompt,
@@ -941,7 +960,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         session,
         variant: picked,
         variants,
-        prompt: lastPrompt,
+        prompt: saidWords(lastPrompt),
         ...(keepName
           ? {
               keepRejected: {
@@ -1424,6 +1443,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       "/api/session/handoff": postSessionHandoff,
       "/api/variants": postVariants,
       "/api/variants/plan": postPlan,
+      "/api/variants/cancel": async () => undefined, // Answered in `handle`: it never waits for the board lock.
       "/api/edit-plan": postEditPlan,
       "/api/variants/continue": postContinue,
       "/api/variants/regenerate": postRegenerate,
@@ -1451,6 +1471,11 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         return true;
       }
       if (req.method !== "POST") throw new HttpError(405, "Method not allowed");
+      if (path === "/api/variants/cancel") {
+        making?.abort();
+        send(res, 200, { ok: true, cancelled: !!making });
+        return true;
+      }
       if (path === "/api/variants/regenerate") {
         send(res, 200, await postRegenerate(await readJson(req)));
         return true;

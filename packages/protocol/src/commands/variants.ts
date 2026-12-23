@@ -206,6 +206,16 @@ export const regenerateOptionCommand = defineCommand({
   }),
 });
 
+export const cancelOptionsCommand = defineCommand({
+  name: "variants.cancel",
+  group: "variants",
+  method: "POST",
+  path: "/api/variants/cancel",
+  summary: "Stop the options being made now. Their `POST /api/variants` then fails and none is kept; `cancelled` is false when none was being made.",
+  request: z.object({}),
+  response: z.object({ ok: z.literal(true), cancelled: z.boolean() }),
+});
+
 export const combineOptionsCommand = defineCommand({
   name: "variants.combine",
   group: "variants",
@@ -297,6 +307,7 @@ export const variantsCommands = [
   planOptionsCommand,
   listOptionsCommand,
   createOptionsCommand,
+  cancelOptionsCommand,
   regenerateOptionCommand,
   combineOptionsCommand,
   continueWithOptionCommand,

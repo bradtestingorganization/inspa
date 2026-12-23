@@ -312,7 +312,7 @@ const ErrorEventSchema = z.object({
   reason: EditErrorReasonSchema,
   message: z.string(),
   /** With `agent-failed`: what kind of failure, when the adapter could tell (core `AgentErrorKind`). */
-  agentErrorKind: z.enum(["not-installed", "auth", "rate-limited", "model-unavailable", "other"]).optional(),
+  agentErrorKind: z.enum(["not-installed", "auth", "no-credit", "rate-limited", "model-unavailable", "offline", "other"]).optional(),
   /** A one-line fix the UI shows. */
   hint: z.string().optional(),
   /** Files changed before it failed. */

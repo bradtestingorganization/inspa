@@ -582,7 +582,7 @@ export function Composer({
       // MO-CM-10: where the words are on screen when they leave (the drop starts there).
       const words = inputRef.current?.getBoundingClientRect() ?? null;
       setComposeTarget(null);
-      st.sent(text);
+      st.sent(typed);
       if (with_.length) {
         drawingsSent(with_);
         view.getState().leaveDraw();

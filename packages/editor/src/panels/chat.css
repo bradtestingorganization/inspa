@@ -107,6 +107,11 @@
   white-space: pre-wrap;
 }
 .ed-you img { display: block; max-width: 100%; max-height: 120px; margin-bottom: 6px; border-radius: 8px; }
+.ed-about { display: flex; flex-wrap: wrap; gap: 6px; }
+.ed-words--cut { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 8; }
+.ed-rail .ed-more { display: block; margin: 4px 0 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: var(--fw-medium) 12px / 18px var(--sans); cursor: default; }
+.ed-rail .ed-more:hover { color: var(--ink); }
+.ed-rail .ed-more:focus-visible { outline: none; border-radius: var(--r-1); box-shadow: var(--focus-ring); }
 .ed-said { color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
 .ed-said code { padding: 1px 4px; border-radius: 4px; background: var(--fill); font: var(--fw-regular) 11px / 16px var(--mono); }
 .ed-muted { color: var(--muted); font-size: 12px; line-height: 17px; }
@@ -115,6 +120,7 @@
 .ed-steps li { display: flex; gap: 7px; min-width: 0; }
 .ed-steps svg { flex: none; width: 13px; height: 13px; margin-top: 2px; }
 .ed-steps span { min-width: 0; overflow-wrap: anywhere; }
+.ed-steps li[data-now] { color: var(--ink-2); }
 .ed-steps code, .ed-changes code { font: var(--fw-regular) 11.5px / 17px var(--mono); }
 .ed-did { color: var(--muted); font-size: 12px; line-height: 17px; }
 .ed-did .ed-steps { margin-top: 8px; }
