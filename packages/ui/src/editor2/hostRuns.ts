@@ -963,6 +963,7 @@ ${p.context}`
           id: optionId,
           holdForApproval: true, // #848: a pick over the ask-first rules waits for Allow, as an edit does
           ...(r.route ? { route: r.route } : {}),
+          ...(p?.reach === "all" ? { reach: "all" } : {}),
           // RN-11 / RN-8: the step's before / after are shot at the run frame's size (and forced theme), as an edit's are.
           ...pickView(p?.view),
           keepRejected: true,
