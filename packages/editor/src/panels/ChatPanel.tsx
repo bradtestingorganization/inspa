@@ -124,10 +124,10 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
     if (!wait) composer.getState().setWhere(trying ? "prototype" : "app");
   }, [composer, data.openId, trying, wait]);
   // Another chat opened from elsewhere (a frame's "Claude editing this page"): show it. A new chat that is saved with
-  // its first message is still the same chat: the list stays.
+  // its first message is still the same chat, and an open chat deleted from the list opens no other: the list stays.
   const shown = useRef(data.openId);
   useEffect(() => {
-    if (shown.current !== null) setListing(false);
+    if (shown.current !== null && data.openId !== null) setListing(false);
     shown.current = data.openId;
   }, [data.openId]);
   // What is new is never below the fold, unless you scrolled up to read; a message you sent, or another chat, always is.

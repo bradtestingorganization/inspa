@@ -77,6 +77,9 @@ test("server and client components are edited one change after another", async (
     await writtenIn(doc(page).locator("section > p"), /^app\/page\.tsx:8:/);
     await writtenIn(button, /^components\/Counter\.tsx:6:/);
   }
+  // The heading's own bar sits over the line below it: Esc lets the heading go.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-sel")).toHaveCount(0);
   await retype(page, doc(page).locator("section > p"), "Overdue: two");
   await expect.poll(() => source("app/page.tsx"), { timeout: 30_000 }).toContain("<p>Overdue: two</p>");
   expect(git(app, "status", "--short")).toBe("");

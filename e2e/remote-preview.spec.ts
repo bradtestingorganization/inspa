@@ -10,9 +10,9 @@
 //   server, puts its proxy (TLS to the upstream) in front of the https URL, and the clone is the overlay's root.
 // - A page of the Inspa UI's origin (the only origin the proxy lets frame the app once the UI is up) frames the app
 //   and selects an element: the selection names a file:line in the clone, and that line holds the element.
-// - Then an edit (the fake agent, through POST /api/edit): it is written to the clone, /api/config says the frame shows
-//   it after the preview is deployed again (`frameUpdates.via: "redeploy"`: the clone is not an app that could run here), the frame
-//   keeps the deployed page until then, and once "the preview is deployed again" (it now serves the clone) a reload
+// - Then an edit (the fake agent, through POST /api/edit): it is written to a design; /api/config says the frame shows
+//   edits after the preview is deployed again (`frameUpdates.via: "redeploy"`: the clone is not an app that could run here), the frame
+//   keeps the deployed page when the change is in the clone, and once "the preview is deployed again" (it now serves the clone) a reload
 //   shows the edit with its locations back.
 import { type ChildProcess, spawn } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -24,7 +24,7 @@ import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { transformWithOxc } from "vite";
 import { selfSigned, type SelfSigned } from "./self-signed";
-import { cliBin, isWindows, killTree, product, removeDir, seedWorkspace } from "./helpers";
+import { cliBin, designDir, isWindows, killTree, product, removeDir, seedWorkspace } from "./helpers";
 
 const appRoot = join(product, "e2e", "fixtures", "react18-app");
 const react18 = join(product, "packages", "overlay", "src", "runtime-source", "test", "fixtures", "react-18.3.1");
@@ -268,7 +268,9 @@ test("inspa --url https://… in a clone: no dev server, the proxy fronts the pr
   expect(await received(page, "inspa:select")).toHaveLength(selects);
 });
 
-test("an edit through the preview is written to the clone; the frame shows it after the preview is deployed again", async ({ page }) => {
+test("an edit through the preview is written to a design; once it is in the clone, the frame shows it after the preview is deployed again", async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   // Which way the frame updates is said once at start and in /api/config: this clone has no node_modules, so no
   // local dev server can start, and the frame waits for the preview to be deployed again.
@@ -296,13 +298,27 @@ test("an edit through the preview is written to the clone; the frame shows it af
   expect(res.status(), await res.text()).toBe(200);
   expect(((await res.json()) as { files: string[] }).files).toContain("src/App.tsx");
 
-  // Written to the clone.
-  const after = readFileSync(join(clone, "src/App.tsx"), "utf8");
+  // Written to a design, made for it.
+  const after = readFileSync(join(designDir(clone), "src/App.tsx"), "utf8");
   expect(after).not.toBe(before);
   expect(after).toMatch(/<h1 data-inspa-edit="a"/);
 
-  // The frame still shows the deployed build: no edit in it, and the heading has lost its location (the clone is
+  // Only there: the clone, and so the deployed build's locations, are as they were.
+  expect(readFileSync(join(clone, "src/App.tsx"), "utf8")).toBe(before);
+  await expect(heading).toHaveAttribute("data-inspa-src", `src/App.tsx:${h1.line}:${h1.column}`);
+
+  // The design's change reaches the clone (its pull request merged and pulled), and the original app is open again. Its
+  // frame still shows the deployed build: no edit in it, and the heading has lost its location (the clone is
   // ahead of what the preview was built from), so nothing else can be edited on lines that moved.
+  writeFileSync(join(clone, "src/App.tsx"), after);
+  const opened = await page.request.post(new URL("/api/designs/open", baseUrl).toString(), {
+    headers: { origin: new URL(baseUrl).origin },
+    data: { slug: "original" },
+  });
+  expect(opened.status(), await opened.text()).toBe(200);
+  await page.goto(`${baseUrl}/api/health`);
+  await frameApp(page);
+  await expect(heading).toBeVisible();
   await expect(heading).not.toHaveAttribute("data-inspa-src");
   await expect(heading).not.toHaveAttribute("data-inspa-edit");
 

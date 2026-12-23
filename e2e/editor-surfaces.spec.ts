@@ -98,7 +98,7 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
     return (w.__shown ?? 0) - (w.__over ?? 0);
   });
   expect(waited).toBeGreaterThanOrEqual(290);
-  await expect(tip).toHaveText(/^Library(⌘|Ctrl\+)4$/);
+  await expect(tip).toHaveText(/^Your library(⌘|Ctrl\+)4$/);
   await expect(tip.locator("kbd")).toHaveText(/^(⌘|Ctrl\+)4$/);
   // To the right of the vertical rail.
   const t = await box(tip);
@@ -582,7 +582,7 @@ test("SF-9: a run that lands while inspa is in the background notifies once; the
     ({ src }) =>
       window.dispatchEvent(
         new CustomEvent("inspa:prompt", {
-          detail: { prompt: "make the empty title red\n- color: var(--color-danger)", selection: { src, component: "StateMessage", tag: "p" } },
+          detail: { prompt: "make the empty title red everywhere\n- color: var(--color-danger)", selection: { src, component: "StateMessage", tag: "p" } },
         }),
       ),
     { src: `${rel}:${line}:7` },

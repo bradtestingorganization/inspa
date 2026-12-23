@@ -1,6 +1,7 @@
 /** A row of choices where one is picked: a radio group with the panel's gliding thumb. ← → move and pick. */
 import { useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { SegThumb, useSegThumb } from "./segThumb.js";
+import { tip } from "../surfaces/tips.js";
 
 export interface SegOption<T extends string> {
   id: T;
@@ -55,7 +56,7 @@ export function Seg<T extends string>({
           role="radio"
           aria-checked={o.id === value}
           aria-label={o.icon ? o.label : undefined}
-          title={o.icon ? o.label : undefined}
+          {...(o.icon ? tip(o.label) : {})}
           disabled={disabled}
           tabIndex={o.id === value || (value === null && i === 0) ? 0 : -1}
           data-id={o.id}

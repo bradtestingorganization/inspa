@@ -14,7 +14,7 @@ import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, openDesign, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 interface Fixture {
   name: string;
@@ -137,7 +137,7 @@ for (const fx of FIXTURES) {
       seedWorkspace(app, WORKSPACE);
       const started = await startInspa(app);
       inspa = started.child;
-      baseUrl = started.url;
+      baseUrl = await openDesign(started.url);
     });
 
     test.afterAll(async () => {
@@ -145,7 +145,7 @@ for (const fx of FIXTURES) {
       if (app) await removeDir(app);
     });
 
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: designDir(app), stdio: "pipe" }).toString();
     /** The files the run changed since the baseline, from git (tracked and untracked, whole project). */
     const changed = () =>
       git("status", "--porcelain", "--untracked-files=all")

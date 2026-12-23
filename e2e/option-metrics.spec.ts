@@ -5,7 +5,7 @@
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, startInspa } from "./helpers";
+import { killTree, makeDemoCopy, openDesign, removeDir, startInspa } from "./helpers";
 
 let tmp = "";
 let inspa: ChildProcess | undefined;
@@ -16,7 +16,7 @@ test.beforeAll(async () => {
   tmp = makeDemoCopy(".e2e-option-metrics-");
   const started = await startInspa(tmp);
   inspa = started.child;
-  inspaUrl = started.url;
+  inspaUrl = await openDesign(started.url);
 });
 
 test.afterAll(async () => {

@@ -10,7 +10,7 @@
 //   5. through the proxy, with a dev server inspa attached to: stopping it turns a live frame into a snapshot ("Snapshot"
 //      chip, said in the live region), and a frame waiting for a sign-in keeps its sign-in card.
 // Not here yet (#560 is landing in parts): the no-white-frame pixel check at 100 ms.
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { type AddressInfo, createServer } from "node:net";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -63,6 +63,8 @@ test.beforeAll(async () => {
   lines.splice(at + 1, 0, '  throw new TypeError("items is undefined");');
   line = at + 2;
   writeFileSync(join(designDir(app), FILE), lines.join("\n"));
+  // Committed, so the design the agent's fix makes (Simple) has it too.
+  execFileSync("git", ["commit", "-qam", "a table that throws", "--no-gpg-sign"], { cwd: app });
   const started = await startInspa(app);
   inspa = started.child;
   baseUrl = started.url;

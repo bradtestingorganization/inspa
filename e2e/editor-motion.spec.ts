@@ -58,34 +58,22 @@ async function open(page: Page) {
   await page.keyboard.press("e");
 }
 
-/** Hovers the help toggle until the overlay names what is under it (the Sidebar component), then clicks it. */
-async function selectToggle(page: Page) {
+/** ⌘-clicks the sidebar's own padding: a plain click on what every page shares picks the page. */
+async function selectSidebar(page: Page) {
   await expect(async () => {
     const f = await page.locator(IFRAME).evaluate((el: HTMLIFrameElement) => {
       const r = el.getBoundingClientRect();
       return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
     });
-    const r = await page
-      .frameLocator(IFRAME)
-      .locator(".sidebar__toggle")
-      .evaluate((el) => {
-        const b = el.getBoundingClientRect();
-        // In the button's own padding, so the deepest element there is the button itself.
-        return { x: b.left + 4, y: b.top + 4 };
-      });
+    const r = await sidebar(page).evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + 10 };
+    });
+    await page.keyboard.up("Control");
     await page.mouse.move(5, 5);
-    const at = { x: f.x + r.x * f.k, y: f.y + r.y * f.k };
-    if (at.y > 840) {
-      // The help toggle sits at the bottom of the sidebar (y 943 of Ledgerly's 1000 px page, so the frame is 1040
-      // tall): ⌃-wheel out a step about the window's top until it is on screen, keeping the frame live.
-      await page.mouse.move(720, 120);
-      await page.keyboard.down("Control");
-      await page.mouse.wheel(0, 15);
-      await page.keyboard.up("Control");
-      throw new Error(`toggle below the window (${Math.round(at.y)})`);
-    }
-    await page.mouse.move(at.x, at.y);
-    await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", /^(Sidebar|button)$/, { timeout: 1000 });
+    await page.keyboard.down("Control");
+    await page.mouse.move(f.x + r.x * f.k, f.y + r.y * f.k);
+    await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "Sidebar", { timeout: 1000 });
   }).toPass({ timeout: 60_000 });
   await page.mouse.down();
   await page.mouse.up();
@@ -99,7 +87,7 @@ test("an entrance and a hover effect: added, timed, replayed, listed, undone one
   test.setTimeout(300_000);
   await open(page);
   const start = read();
-  await selectToggle(page);
+  await selectSidebar(page);
 
   // Only the + until it is asked for.
   await expect(page.getByTestId("editor-motion-add")).toBeVisible({ timeout: 60_000 });

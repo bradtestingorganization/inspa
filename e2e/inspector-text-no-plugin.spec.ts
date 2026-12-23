@@ -80,10 +80,14 @@ test("a project without the build plugin: selecting a heading shows Replace text
   await onEditor;
 
   // Every answer of the inspector's text read, to show what went.
-  const reads: { status: number; src: string | null }[] = [];
+  const reads: { status: number; src: string | null; token: string | undefined }[] = [];
   page.on("response", (r) => {
     const url = new URL(r.url());
-    if (url.pathname === "/api/text" && r.request().method() === "GET") reads.push({ status: r.status(), src: url.searchParams.get("src") });
+    if (url.pathname !== "/api/text" || r.request().method() !== "GET") return;
+    const src = url.searchParams.get("src");
+    // The selection's tokens go in a header, by location; a location the page proved for this read is its own token.
+    const held = JSON.parse(decodeURIComponent(r.request().headers()["x-inspa-selection-tokens"] ?? "%7B%7D")) as Record<string, string>;
+    reads.push({ status: r.status(), src, token: held[src ?? ""] ?? src ?? undefined });
   });
 
   const doc = page.locator("[data-frame] iframe").first().contentFrame();
@@ -120,7 +124,7 @@ test("a project without the build plugin: selecting a heading shows Replace text
   const answered = reads.filter((r) => r.status === 200);
   expect(answered.length, JSON.stringify(reads)).toBeGreaterThan(0);
   expect(
-    answered.every((r) => /:\d+:\d+#[0-9a-f]{16}\.[0-9a-f]{16}$/.test(r.src ?? "")),
+    answered.every((r) => /:\d+:\d+#[0-9a-f]{16}\.[0-9a-f]{16}$/.test(r.token ?? "")),
     JSON.stringify(reads),
   ).toBe(true);
 
