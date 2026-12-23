@@ -31,6 +31,7 @@ import { isDraft } from "./drafts-home.js";
 import { MAX_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { projectsRoot } from "./launcher/clone.js";
 import { listRecents, recentsPath } from "./launcher/recents.js";
+import { projectName } from "./routes/meta.js";
 
 export const CONTEXT_API_PATH = "/api/context";
 export const HOME_RECENTS_PATH = "/api/home/recents";
@@ -91,7 +92,8 @@ function homeRecents(res: ServerResponse, method: string, opts: HomeApiOptions):
   if (method !== "GET" && method !== "HEAD") return refuse(res, 405, "method-not-allowed", "Recent projects are only read here; opening a project records it.");
   const projects = listRecents(opts.recentsFile ?? recentsPath()).map(({ path, name, framework, lastOpened, missing }) => ({
     path,
-    name,
+    // The name its own canvas shows.
+    name: projectName(path) ?? name,
     framework,
     lastOpened,
     missing,

@@ -14,7 +14,7 @@ const Icon = ({ d }: { d: string }) => (
 );
 
 export function YourEdits() {
-  const editing = useView((s) => toolOf(s) === "edit" && s.historyViewing === null);
+  const editing = useView((s) => toolOf(s) === "edit" && s.historyViewing === null && s.sheet !== "compare");
   return can(useRole(), "edit") && editing ? <Bar /> : null;
 }
 

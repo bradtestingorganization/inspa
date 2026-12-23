@@ -648,7 +648,7 @@ async function execute(
    * reported writing outside them go back to how they were before the edit. The card only when it all went back.
    */
   const holdBack = async (f: EditFailure): Promise<{ failure?: EditFailureCard; note?: string }> => {
-    if (f.reason === "cancelled" || f.reason === "busy" || !guards.length || !before) {
+    if (f.reason === "busy" || !guards.length || !before) {
       // A run from a held step stopped before it could be held again: the held files still go back.
       const left = await putBackResumed();
       return left.length ? { note: `${left.join(", ")} changed while it ran, so Inspa kept that change.` } : {};
@@ -673,6 +673,8 @@ async function execute(
     }
     const left = await putBackResumed();
     if (left.length) kept.push({ restored: [], failed: left, kept: left.map((file) => ({ file })), backups: [], saves: [] });
+    // Stopped by the person: what it had changed is taken back too, and nothing is kept to fix.
+    if (f.reason === "cancelled") return kept.length ? { note: kept.map((k) => refusedMessage(k)).join(" ") } : {};
     const held = new Map<string, string | null>();
     for (const [file, text] of was) {
       const now = await readFile(resolve(root, file), "utf8").catch(() => null);

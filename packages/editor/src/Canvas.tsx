@@ -29,7 +29,7 @@ import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import { liquid } from "@inspa/kit/motion";
 import { chromeScale, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
 import { PinDialog, usePinKey } from "./frames/PinDialog.js";
-import { picking } from "./frames/picking.js";
+import { picking, showsVersions } from "./frames/picking.js";
 import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
 import { CompareSlider } from "./surfaces/compare.js";
@@ -65,7 +65,7 @@ import {
 import { canvasSafeArea, createCameraMotion, listenPinch, openPageCamera, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
 import { CanvasDraw, refOf } from "./scene/CanvasDraw.js";
-import { addDraftAt, draftBeside, draftSize, pasteTextAt, registerDraftAdder, topLevelBoxes } from "./scene/canvasMenu.js";
+import { addDraftAt, draftBeside, draftSize, pasteTextAt, registerDraftAdder, topLevelBoxes, withDrawings } from "./scene/canvasMenu.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
 import { layersIn } from "./scene/draw.js";
@@ -129,7 +129,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       createCameraMotion(
         view,
         () => ({ w: root.current?.clientWidth ?? 0, h: root.current?.clientHeight ?? 0 }),
-        () => frameBounds(framesRef.current),
+        () => frameBounds(withDrawings(framesRef.current)),
         (flying) => {
           const el = root.current;
           // The world layer says it moves while the camera spring or a flight runs (V3-02 › DOM contract).
@@ -161,7 +161,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const glideFit = useCallback(() => {
     const el = root.current;
     if (!el) return;
-    motion.glideTo(fitFrames(framesRef.current, el.clientWidth, el.clientHeight, safe()));
+    motion.glideTo(fitFrames(withDrawings(framesRef.current), el.clientWidth, el.clientHeight, safe()));
   }, [motion, safe]);
   // The person moved the camera from an island (the navigator, its zoom menu, the minimap) or the canvas menu: that
   // is input, so it stops a flight or an ease where it is (SH-2), and a saved camera is no longer restored over it.
@@ -275,7 +275,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   useOpenPage(view, framesRef, root, motion, touched);
 
   const focusedAny = useView((s) => s.focusedFrame !== null);
-  const picks = useView(picking);
+  const picks = useView(picking) && !showsVersions(frames);
   const placed = useView((s) => s.placed);
   const debugSafe = useMemo(() => typeof location !== "undefined" && new URLSearchParams(location.search).get("debug") === "safe", []);
   return (
@@ -340,7 +340,7 @@ function useOpenPage(
   const back = useRef<Camera | null>(null);
   useEffect(() => {
     if (!id) {
-      if (back.current) motion.glideTo(back.current, "camera", { kind: "user" });
+      if (back.current) motion.fly(back.current, "user");
       back.current = null;
       return;
     }
@@ -1124,7 +1124,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       const base = () => motion.target() ?? cam();
       const glide = (c: Camera) => {
         touched.current = true;
-        motion.glideTo(boundCamera(c, frameBounds(frames.current), w, h));
+        motion.glideTo(boundCamera(c, frameBounds(withDrawings(frames.current)), w, h));
       };
       if (e.shiftKey && !mod && !e.altKey && (e.code === "Digit1" || e.key === "!")) {
         e.preventDefault();

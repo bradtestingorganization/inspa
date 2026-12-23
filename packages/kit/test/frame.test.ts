@@ -320,7 +320,7 @@ describe("@inspa/kit frame (#518)", () => {
   it("motion: only opacity moves, a 120 ms linear crossfade on the frame, and only without reduced motion", () => {
     const moving = rules(block(css, NO_PREF));
     expect([...moving.keys()]).toEqual([".v-frame"]);
-    expect(decl(moving.get(".v-frame")!, "transition")).toBe("opacity 120ms linear");
+    expect(decl(moving.get(".v-frame")!, "transition")).toBe("opacity var(--dur-fade) linear");
     // Outside that block nothing transitions or animates: hover, selection, the grip and the readout are instant.
     const rest = css.replace(NO_PREF + block(css, NO_PREF) + "}", "");
     expect(rest).not.toMatch(/\b(?:transition|animation)\s*:/);

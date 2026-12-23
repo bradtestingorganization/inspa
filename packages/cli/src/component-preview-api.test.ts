@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EditHistory, FakeAgent, landHeldRun, listHeldRuns, type DevServerStarter, type ScreenshotRequest } from "@inspa/core";
+import { EditHistory, FakeAgent, landHeldRun, listHeldRuns, type DevServerStarter, type ScreenshotRequest, writeAgentControls } from "@inspa/core";
 import { createVariantsApi, type VariantsApi } from "./api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -237,6 +237,7 @@ describe("Keep with Visual only on (#239)", () => {
   it("holds a preview whose edit changes behaviour for approval: no step, the files untouched, the preview removed", async () => {
     const file = path.join(repo, "src/Button.tsx");
     const original = await readFile(file, "utf8");
+    writeAgentControls(repo, { visualOnly: true });
     expect((await post("/api/component-preview", { prompt: "Rounder buttons fake:sort", selection })).status).toBe(200);
     const res = await post("/api/component-preview/keep", HOLD);
     expect(res.status).toBe(200);

@@ -46,6 +46,8 @@ const packagesExclude = ["**/node_modules/**", "**/dist/**", "packages/ui/**"];
 // A file belongs here when it vi.mock()s a module, or when it only passes with fresh copies of the modules it
 // imports. Everything else runs in `packages` with `isolate: false`.
 const ISOLATED = [
+  // vi.doMock of fs, with a rename that fails: left in a shared worker, other files' writes fail too.
+  "packages/agents/src/atomic-write.test.ts",
   // vi.mock("node:fs"): in a shared worker the session module is already loaded with the real fs, so the mock
   // silently doesn't apply.
   "packages/core/src/session/session-atomic.test.ts",

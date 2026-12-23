@@ -29,6 +29,33 @@ const rw = (classes: string, ...changes: Array<{ prop: string; value: string; to
   return r;
 };
 
+describe("one side of the padding", () => {
+  const theme = themeFrom([], 4);
+  const run = (classes: string, prop: string, value: string) => {
+    const r = rewriteClassList(classes, [{ prop, value }], theme);
+    return r.ok ? r.classes : r.error;
+  };
+  it("changes only that side's class", () => {
+    expect(run("flex h-9 px-4 py-2", "padding-inline", "var(--spacing-10)")).toBe("flex h-9 px-10 py-2");
+    expect(run("pl-2 pr-4 py-2", "padding-inline", "var(--spacing-10)")).toBe("px-10 py-2");
+    expect(run("p-4", "padding-inline", "40px")).toBe("p-4 px-10");
+  });
+  it("changes the size's class that shows at the page's width", () => {
+    const at = (classes: string, width: number, prop = "padding-inline") => {
+      const r = rewriteClassList(classes, [{ prop, value: "40px" }], theme, width);
+      return r.ok ? r.classes : r.error;
+    };
+    expect(at("px-4 sm:px-6 lg:px-8", 1280)).toBe("px-4 sm:px-6 lg:px-10");
+    expect(at("px-4 sm:px-6 lg:px-8", 390)).toBe("px-10 sm:px-6 lg:px-8");
+    expect(at("p-4 md:p-8", 1280)).toBe("p-4 md:p-8 md:px-10");
+    expect(at("px-4 md:py-6 hover:px-2", 1280)).toBe("px-10 md:py-6 hover:px-2");
+  });
+  it("never writes a scale step as a variable Tailwind doesn't declare", () => {
+    expect(run("p-4", "padding", "var(--spacing-2) var(--spacing-10)")).toBe("py-2 px-10");
+    expect(run("gap-4", "gap", "var(--spacing-2) var(--spacing-0_5)")).toBe("gap-y-2 gap-x-0.5");
+  });
+});
+
 describe("themeFrom", () => {
   it("reads the scale and skips per-utility sub-variables", () => {
     expect(theme.spacingPx).toBe(4);
@@ -120,6 +147,17 @@ describe("rewriteClassList", () => {
 
   it("does not touch utilities behind other variants", () => {
     expect(rw("p-4 md:p-8", { prop: "padding", value: "8px" }).classes).toBe("p-2 md:p-8");
+  });
+
+  it("changes the value a condition in the component sets, which would win over the plain class", () => {
+    const button = `cva("h-9", { variants: { size: { default: 'px-4 py-2 has-[>svg]:px-3', sm: "px-3 has-[>svg]:px-2.5" } } })`;
+    const put = (list: string, value: string, from: string) => {
+      const r = rewriteClassList(list, [{ prop: "padding-inline", value, from }], theme, 1280, button);
+      return r.ok && r.classes;
+    };
+    expect(put("space-x-1", "40px", "12px")).toBe("space-x-1 px-10 has-[>svg]:px-10");
+    expect(put("space-x-1 px-10 has-[>svg]:px-10", "8px", "40px")).toBe("space-x-1 px-2 has-[>svg]:px-2");
+    expect(put("space-x-1", "40px", "16px")).toBe("space-x-1 px-10");
   });
 
   it("refuses what it can't write", () => {

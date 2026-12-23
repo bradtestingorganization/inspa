@@ -127,7 +127,7 @@ describe("camera geometry (E02: the selection never under chrome)", () => {
   });
 
   it("the inspector's clear-shift runs on springs.camera over --dur-camera, not --ease-in-out (V3-01)", () => {
-    expect(GLIDE_MS).toBe(360);
+    expect(GLIDE_MS).toBe(280);
     expect(cameraShiftProgress(0)).toBe(0);
     expect(cameraShiftProgress(GLIDE_MS)).toBe(1);
     // A spring from rest: fast out, slow in, so past three quarters at the half (an in-out S is at one half).

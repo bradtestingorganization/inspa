@@ -6,10 +6,13 @@
  *   entry) for `*`. Otherwise the screen the prompt names (a word of its route or name, singular or plural), else the
  *   screen in focus, else the first on the canvas, else the first with a page file. An app with no router plans the
  *   entry's file the prompt names by its base name, else the first component the entry imports, else the entry.
+ * - A new project with no pages yet: its first page, `src/pages/Home.tsx` at `/`, and its route. The edit writes both,
+ *   with the prompt as the page's heading.
  * - **Edit** (`fakeOpenEdit`): appends one line, `// FakeAgent open run: <prompt>`, to each file of the plan (never
  *   its stylesheets), and says which files and screens it changed.
  */
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { describeOpenPlan, planScreens, type OpenPlan, type OpenScreen } from "./open-run.js";
 import { resolveInside } from "./paths.js";
 import { writeFileAtomic } from "./atomic-write.js";
@@ -31,10 +34,28 @@ function screenWords(s: OpenScreen): string[] {
 const baseName = (file: string) => (file.split("/").pop() ?? file).replace(/\.[^.]+$/, "").toLowerCase();
 const isComponent = (file: string) => /\.(?:tsx|jsx)$/.test(file);
 
+const FIRST_PAGE = "src/pages/Home.tsx";
+
+/** What the fake writes in a project with no pages yet: the page, or the router file with its route. */
+function firstPageText(file: string, source: string, prompt: string): string {
+  if (file === FIRST_PAGE) return `export function Home() {\n  return (\n    <main>\n      <h1>{${JSON.stringify(prompt)}}</h1>\n    </main>\n  );\n}\n`;
+  return source
+    .replace("Routes }", "Route, Routes }")
+    .replace(/(import [^\n]*react-router";\n)/, '$1import { Home } from "./pages/Home";\n')
+    .replace(/\n(\s*)<\/Routes>/, '\n$1  <Route path="/" element={<Home />} />\n$1</Routes>');
+}
+
 /** The fake's plan for an open run (see the module comment), or undefined when there is nothing to plan. */
 export function fakeOpenPlan(task: Pick<EditTask, "prompt" | "openRun">): OpenPlan | undefined {
   const ctx = task.openRun;
   if (!ctx) return undefined;
+  if (ctx.emptyRouter)
+    return {
+      items: [
+        { file: FIRST_PAGE, screen: "/", why: "the first page" },
+        { file: ctx.emptyRouter, screen: "/", why: "its route" },
+      ],
+    };
   const prompt = task.prompt.toLowerCase();
   const entry = ctx.entry ?? [];
   if (EVERY_SCREEN.test(prompt)) {
@@ -63,8 +84,10 @@ export async function fakeOpenEdit(task: EditTask, opts: RunOptions, usage: Edit
   const changed: string[] = [];
   for (const { file } of plan.items) {
     const { abs, rel } = resolveInside(opts.cwd, file);
-    const source = await readFile(abs, "utf8");
-    const next = `${source}${source.endsWith("\n") ? "" : "\n"}${line}\n`;
+    const first = task.openRun?.emptyRouter;
+    const source = first && file === FIRST_PAGE ? "" : await readFile(abs, "utf8");
+    if (first) await mkdir(dirname(abs), { recursive: true });
+    const next = first ? firstPageText(file, source, task.prompt.trim()) : `${source}${source.endsWith("\n") ? "" : "\n"}${line}\n`;
     opts.beforeWrite?.(abs, { text: next });
     await writeFileAtomic(abs, next, "utf8");
     opts.afterWrite?.(abs);

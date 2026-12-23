@@ -3,7 +3,7 @@
  * `.v-tokpick`, 272 px wide, opened from a field (a click on its token chip, ⌥-click, ⌘⇧T, or a double-click on its
  * token). Its logic is ./tokenPickerModel.ts.
  *
- * - It grows out of the field (liquid.morph from the field's rect, glide) and sits under it with a 6 px gap, or above
+ * - It comes from the field (liquid.enter about the field's middle, glide) and sits under it with a 6 px gap, or above
  *   it when there is no room below. It leaves on the 120 ms fade (liquid.exit).
  * - A colour field shows its tokens as swatches, 8 to a row: ← → move by one, ↑ ↓ by a row, and one 2-tone focus ring
  *   glides between them (snap); the focused token's name and value read under the grid. Other fields list their
@@ -19,12 +19,12 @@
  *   value for a length), in the scope chip's mode, so every place that uses it changes; ./tokenEdit.ts.
  */
 import "./tokenPicker.css";
-import { liquid, prefersReducedMotion } from "@inspa/kit/motion";
+import { liquid, originAt, prefersReducedMotion } from "@inspa/kit/motion";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isMixed, resolvedText, sameValue, tokenLabel, type FieldValue, type Token } from "./fieldModel.js";
 import { placeThumb } from "./segThumb.js";
 import { hexForInput, tokenEditValue, type TokenChange, type TokenEditTarget } from "./tokenEdit.js";
-import { canLand, moveRow, moveSwatch, pickerModel, rowValue, startRow, swatchAt, swatchGrid, type PickerRow } from "./tokenPickerModel.js";
+import { canLand, isOwnValue, moveRow, moveSwatch, pickerModel, rowValue, startRow, swatchAt, swatchGrid, type PickerRow } from "./tokenPickerModel.js";
 
 export interface TokenPickerProps {
   /** The field it opened from: the picker grows out of it and focus goes back to it. */
@@ -111,7 +111,10 @@ export function TokenPicker({
     }
     if (started.current === key) return;
     started.current = key;
-    if (sw) setAt(query ? 0 : startSwatch(sw));
+    const own = isOwnValue(tokens, query);
+    // -1: no swatch, the typed value below them.
+    if (sw) setAt(own ? -1 : query ? 0 : startSwatch(sw));
+    else if (own) setAt(model.rows.findIndex((r) => r.kind === "raw"));
     else setAt(startRow(model.rows, query ? { raw: "" } : value));
   }, [query, listKey]);
 
@@ -125,7 +128,7 @@ export function TokenPicker({
     setPos({ left, top: above ? r.top - GAP - h : Math.max(EDGE, Math.min(r.bottom + GAP, window.innerHeight - EDGE - h)), above });
   }, [anchor]);
 
-  // MO-INS-11: it grows out of the field (the field's rect FLIPs into the picker's), on glide; it leaves on the fade.
+  // MO-INS-11: it comes from the field, on glide; it leaves on the fade.
   const placed = pos !== null;
   const grown = useRef(false);
   useLayoutEffect(() => {
@@ -133,8 +136,7 @@ export function TokenPicker({
     if (!el || !placed || grown.current) return;
     grown.current = true;
     const r = anchor?.getBoundingClientRect();
-    if (r && r.width && r.height) void liquid.morph(el, { left: r.left, top: r.top, width: r.width, height: r.height }, { spring: "glide", radius: 14 });
-    else void liquid.enter(el, { spring: "glide" });
+    void liquid.enter(el, { spring: "glide", ...(r && r.width && r.height ? { origin: originAt(el, r) } : {}) });
   }, [placed, anchor]);
   useLayoutEffect(() => {
     const el = box.current;
@@ -159,6 +161,7 @@ export function TokenPicker({
     const g = grid.current;
     const ring = g?.querySelector<HTMLElement>('[data-glide="swatch-ring"]');
     const on = g?.querySelectorAll<HTMLElement>('[role="option"]')[at];
+    if (ring && at < 0) ring.hidden = true;
     if (!ring || !on) return;
     ring.hidden = false;
     placeThumb(ring, on, ringAt.current !== null && ringAt.current !== at && !reduced, reduced);
@@ -199,7 +202,7 @@ export function TokenPicker({
       e.preventDefault();
       if (sw) {
         const t = swatchAt(sw, at);
-        apply(t ? { token: t } : null);
+        apply(t ? { token: t } : at < 0 && model.raw ? { raw: model.raw } : null);
       } else applyRow(model.rows[at]);
     } else if (e.key === "Escape") {
       e.preventDefault();
@@ -211,6 +214,7 @@ export function TokenPicker({
   let i = 0;
   const option = (r: PickerRow, label: React.ReactNode, right: React.ReactNode, extra: { swatch?: string; dim?: boolean; testId: string }) => {
     const n = i++;
+    const on = sw ? at < 0 && r.kind === "raw" : n === at;
     const disabled = !canLand(r) && !(r.kind === "propose" && makeValue !== null);
     return (
       <div
@@ -218,13 +222,13 @@ export function TokenPicker({
         id={`${id}-o${n}`}
         role="option"
         className={["o", extra.dim && "dim", r.kind === "token" && r.token.name === current && !r.suggested && "on"].filter(Boolean).join(" ")}
-        aria-selected={!sw && n === at}
+        aria-selected={on}
         aria-disabled={disabled || undefined}
-        data-highlighted={!sw && n === at ? "" : undefined}
+        data-highlighted={on ? "" : undefined}
         data-token={r.kind === "token" ? r.token.name : undefined}
         data-testid={extra.testId}
-        onPointerEnter={() => {
-          if (disabled || sw) return;
+        onPointerMove={() => {
+          if (disabled || sw || n === at) return;
           setAt(n);
           const v = rowValue(r);
           if (v) onPreview?.(v);
@@ -372,7 +376,7 @@ export function TokenPicker({
             role="combobox"
             aria-expanded="true"
             aria-controls={`${id}-list`}
-            aria-activedescendant={sw ? `${id}-s${at}` : `${id}-o${at}`}
+            aria-activedescendant={sw && at >= 0 ? `${id}-s${at}` : `${id}-o${Math.max(at, 0)}`}
             aria-label="Search tokens"
             placeholder="Search tokens"
             spellCheck={false}
@@ -397,7 +401,8 @@ export function TokenPicker({
                   data-token={t.name}
                   data-testid="editor-tokpick-token"
                   style={{ background: t.value }}
-                  onPointerEnter={() => focusSwatch(n)}
+                  // A move, not an enter: the list shifting under a still pointer as you type is not a choice.
+                  onPointerMove={() => n !== at && focusSwatch(n)}
                   onPointerDown={(e) => e.preventDefault()}
                   onClick={() => apply({ token: t })}
                 >

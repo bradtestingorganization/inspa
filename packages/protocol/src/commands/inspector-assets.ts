@@ -348,8 +348,10 @@ export const exportImageCommand = defineCommand({
     /** The viewport (the canvas size); 1280×800 when left out. */
     width: ExportSideSchema.nullable().optional(),
     height: ExportSideSchema.nullable().optional(),
+    /** Save it to the Downloads folder under this name, and answer where, instead of sending it. */
+    saveAs: z.string().min(1).max(200).optional(),
   }),
-  response: PngImageSchema,
+  response: z.union([PngImageSchema, z.object({ path: z.string().min(1) })]),
 });
 
 export const inspectorAssetCommands = [

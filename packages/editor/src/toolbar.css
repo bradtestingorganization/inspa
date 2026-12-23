@@ -1,14 +1,15 @@
-/* The bottom tool bar: centred between the left panel's edge (--ed-side) and the right panel's (--ed-insp-cur). */
+/* The bottom tool bar: centred between the left panel's edge (--ed-side) and the right panel's (--ed-insp-cur). It moves there by transform, so it glides
+   beside a panel that opens instead of jumping. */
 .ed-tools {
   position: absolute;
-  left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2);
+  left: 50%;
   bottom: 16px;
   z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  transform: translateX(-50%);
+  transform: translateX(calc(-50% + (var(--ed-side, 56px) - var(--ed-insp-cur, 0px)) / 2));
 }
 .ed-tools-row {
   display: flex;
@@ -51,9 +52,9 @@
 .ed-inks .v-ib[aria-checked="true"] { background: var(--fill); box-shadow: inset 0 0 0 1.5px var(--ink); }
 /* A locked tool: a small dot in the corner of its key. */
 .ed-tools-draw .v-ib[data-locked]::after { content: ""; position: absolute; right: 4px; top: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--on-ink); }
-.ed-tools[data-hidden] { opacity: 0; transform: translate(-50%, 12px); visibility: hidden; }
+.ed-tools[data-hidden] { opacity: 0; transform: translate(calc(-50% + (var(--ed-side, 56px) - var(--ed-insp-cur, 0px)) / 2), 12px); visibility: hidden; }
 .ed:has(> .ed-chrome > .ed-tools[data-tool="comment"]) .ed-canvas { cursor: crosshair; }
 @media (prefers-reduced-motion: no-preference) {
-  .ed-tools { transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s; }
+  .ed-tools { transition: transform var(--dur-glide) var(--spring-glide), opacity var(--dur-2) var(--ease-out), visibility 0s; }
   .ed-tools[data-hidden] { transition: transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit), visibility 0s var(--dur-1); }
 }

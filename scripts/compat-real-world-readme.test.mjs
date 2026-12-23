@@ -16,6 +16,7 @@ const FRAMEWORK_LABELS = {
   "tanstack-start": "TanStack Start",
   "astro-react": "Astro with React islands",
   "html-css": "HTML and CSS",
+  "webpack-react": "webpack + React",
 };
 
 /** The README row for one app. Copy it from a failing run's expected value. */

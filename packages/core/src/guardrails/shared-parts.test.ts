@@ -48,6 +48,12 @@ describe("changedParts", () => {
     expect(names("src/ui/Button.css", 5)[0]![2]).toEqual(["/sign-in", "/tasks", "/users"]);
     expect(names("src/layout/nav-links.ts", 1)).toEqual([["Nav links", 1, ["/tasks", "/users"]]]);
   });
+  it("leaves out a token that was not there before, and keeps one that is redefined", () => {
+    const added = (line: number) => changedParts(root, [{ file: "src/ui/Button.css", diff: `@@ -${line - 1},0 +${line} @@\n+x` }]);
+    expect(added(5)).toEqual([]);
+    expect(added(2)).toHaveLength(1);
+    expect(names("src/ui/Button.css", 5)).toHaveLength(1);
+  });
   it("leaves out new files and another kind added to a component", () => {
     expect(changedParts(root, [{ file: "src/ui/Button.tsx", diff: "@@ -0,0 +1,5 @@\n+a" }])).toEqual([]);
     expect(changedParts(root, [{ file: "src/ui/Button.tsx", diff: "@@ -3,0 +4 @@\n+x" }])).toEqual([]);

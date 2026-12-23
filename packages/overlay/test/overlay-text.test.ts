@@ -92,6 +92,34 @@ describe("inline text editing (#236)", () => {
     expect($("title").textContent).toBe("Billing history"); // until hot reload brings the real change
   });
 
+  it("goes on in the new element, with the words typed so far, when a hot update replaces it", async () => {
+    const swap = () => {
+      const next = $("title").cloneNode(false) as HTMLElement;
+      for (const a of ["contenteditable", "data-inspa-editing"]) next.removeAttribute(a);
+      next.textContent = "Invoices";
+      $("title").dispatchEvent(new FocusEvent("focusout", { bubbles: true })); // Chrome sends it before the removal
+      $("title").replaceWith(next);
+    };
+    startEditing("title", false);
+    swap(); // while the words are looked up
+    fromParent({ type: "inspa:text-begin", src: "src/App.tsx:4:7" });
+    expect($("title").hasAttribute("contenteditable")).toBe(true);
+    $("title").textContent = "Billing hist";
+    swap(); // while typing
+    await expect.poll(() => $("title").hasAttribute("contenteditable")).toBe(true);
+    expect($("title").textContent).toBe("Billing hist");
+    expect(sent("inspa:text-commit")).toHaveLength(0);
+    key($("title"), "Enter");
+    expect(sent("inspa:text-commit")).toMatchObject([{ text: "Billing hist", before: "Invoices" }]);
+  });
+
+  it("says typing is over when its element is gone, so the editor isn't left waiting", () => {
+    startEditing("title", false);
+    $("title").remove();
+    fromParent({ type: "inspa:text-begin", src: "src/App.tsx:4:7" });
+    expect(sent("inspa:text-cancel")).toMatchObject([{ src: "src/App.tsx:4:7" }]);
+  });
+
   it("puts React's own nodes back even when typing replaced them, and revert restores the old text", () => {
     const node = $("title").firstChild as Text;
     startEditing();

@@ -95,7 +95,7 @@
  * plain 400 JSON response, and a busy root is always 409, in both modes.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { AnswerRunRequestSchema, AskRunRequestSchema, MAX_QUICK_ANSWERS, ResolveRunRequestSchema, type EditStreamItem } from "@inspa/protocol";
+import { AnswerRunRequestSchema, AskRunRequestSchema, MAX_QUICK_ANSWERS, ResolveRunRequestSchema, saidWords, type EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 import { checkViews, pageRenderer } from "./check-render.js";
 import { pinnedRecipes } from "./pinned-state.js";
@@ -1024,7 +1024,7 @@ export function createEditApi(opts: EditApiOptions) {
           outside?.after.size ? checkpointAs(session, input, outside.after).then((cp) => cp ?? checkpoint(session, input)) : checkpoint(session, input);
         await record({
           kind: "prompt",
-          prompt: input.prompt,
+          prompt: saidWords(input.prompt),
           src: input.selection.src,
           ...(input.selection.component ? { component: input.selection.component } : {}),
           ...(input.selection.also?.length ? { also: checkpointAlso(input.selection.also) } : {}),
@@ -1162,7 +1162,7 @@ export function createEditApi(opts: EditApiOptions) {
     const author = step.author && typeof step.author === "object" ? step.author : undefined;
     await recordSkippedRun(session, {
       runId: info.id,
-      prompt: info.prompt,
+      prompt: saidWords(info.prompt),
       ...(info.summary ? { summary: info.summary } : {}),
       reasons: info.reasons.map(String),
       ...(step.behaviourChange?.reasons?.length ? { behaviour: step.behaviourChange.reasons } : {}),
@@ -1237,7 +1237,12 @@ export function createEditApi(opts: EditApiOptions) {
         return refused(e);
       }
       // A held option pick (#239) lands as the `variant` step it would have been; every other held run as a prompt step.
-      const step = { ...landed.info.step, kind: landed.info.step?.["kind"] === "variant" ? "variant" : "prompt", runId: id } as CheckpointInput;
+      const step = {
+        ...landed.info.step,
+        prompt: saidWords(landed.info.prompt),
+        kind: landed.info.step?.["kind"] === "variant" ? "variant" : "prompt",
+        runId: id,
+      } as CheckpointInput;
       history.add(
         historyStep({
           prompt: landed.info.prompt,

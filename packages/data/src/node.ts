@@ -8,6 +8,7 @@ import { type MigrationPlan, type OldFixturesFile, planMigration } from "./migra
 
 export * from "./shapes/index.js";
 export * from "./generate/index.js";
+export * from "./sample/index.js";
 export { planMigration, type MigrationPlan, type OldFixturesFile } from "./migrate.js";
 
 /** `<root>/inspa/fixtures`. */

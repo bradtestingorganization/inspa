@@ -13,8 +13,7 @@
 // renders, src/App.tsx) and changes only it. Next App, Next Pages and TanStack get the same two cases in
 // screen-routers.spec.ts, on the servers that spec already starts (two `next dev` side by side cross-wire, #1381).
 // The no-router app in the editor: the first open is never blank (one frame, the app), a prompt with nothing selected
-// from the composer runs and lands, editing only src/Invoices.tsx; and with no screen on the canvas, the canvas shows
-// E03 SH-6's no-routes card, "No screens found in …" with its three ways in (audit #1417 had no app to check it on).
+// from the composer runs and lands, editing only src/Invoices.tsx; and a canvas left with no page opens with it again.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -193,23 +192,15 @@ for (const fx of FIXTURES) {
       git("checkout", "--", ".");
     });
 
-    test("in the editor: with no screen on the canvas, the no-routes card (E03 SH-6)", async ({ page }, info) => {
+    test("in the editor: a canvas left with no page opens with the app's page again", async ({ page }, info) => {
       test.setTimeout(120_000);
-      // The saved canvas holds no screen (the frame was removed): the canvas says so and offers its ways in.
       seedWorkspace(app, { schemaVersion: 2, screens: [] });
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
       await page.goto(baseUrl);
-      const card = page.getByTestId("editor-canvas-empty");
-      await expect(card).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId("editor-frame")).toHaveCount(0);
-      await expect(card).toContainText(/No screens found in /);
-      // Its three ways in (the words V3-02 design 8 gives them).
-      for (const name of ["Add a preview URL", "Draw on the canvas", "Point at a route"]) await expect(card.getByRole("button", { name })).toBeVisible();
-      // Centred on the canvas, never a blank window.
-      const box = (await card.boundingBox())!;
-      expect(Math.abs(box.x + box.width / 2 - 720)).toBeLessThan(80);
-      await page.screenshot({ path: info.outputPath("no-router-2-no-routes-card.png") });
+      await expect(page.getByTestId("editor-frame")).toHaveCount(1, { timeout: 30_000 });
+      await expect(page.getByTestId("editor-canvas-empty")).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath("no-router-2-page-back.png") });
     });
   });
 }

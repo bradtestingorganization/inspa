@@ -55,7 +55,7 @@
   width: 40px;
   height: 26px;
   border-radius: 7px;
-  background: var(--float);
+  background: var(--seg-on);
   box-shadow: var(--sh-1);
   pointer-events: none;
 }
@@ -326,72 +326,17 @@
   line-height: var(--lh-small);
 }
 
-/* MO-1 Motion (#1507): the transition's rows, the easing with its curve beside it, and the state pins. */
-[data-testid="editor-motion"] {
-  display: flex;
-  flex-flow: column;
-  gap: 6px;
-}
-.ed-motion-t {
-  display: flex;
-  flex-flow: column;
-  gap: 6px;
-}
-.ed-motion-t .v-f > input,
-.ed-motion-t .v-f > select,
-[data-testid="editor-motion-state"] .v-f > input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.ed-motion-ease {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ed-motion-ease > .v-f {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.ed-motion-ease > .v-f > select {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.ed-motion-curve {
-  flex: none;
-  border-radius: var(--r-2);
-  background: var(--fill);
-}
-.ed-motion-curve .g {
-  fill: none;
-  stroke: var(--line);
-  stroke-width: 2;
-}
-.ed-motion-curve .c {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 3;
-  stroke-linecap: round;
-}
-.ed-motion-states {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ed-motion-states > .v-iseg {
-  flex: 1 1 auto;
-}
-.ed-motion-play {
-  flex: none;
-}
-[data-testid="editor-motion-state"] {
-  display: flex;
-  flex-flow: column;
-  gap: 6px;
-}
-.ed-motion-cls {
-  font-family: var(--mono);
-  overflow-wrap: anywhere;
-}
+/* Motion: a row for each way it moves, its timing under it. */
+.ed-motion-row { display: flex; flex-flow: column; gap: 6px; }
+.ed-motion-row:has(.v-g2, .v-note) + .ed-motion-row { margin-top: 6px; }
+.ed-motion-top { display: flex; align-items: center; gap: 6px; }
+.ed-motion-top > .ed-motion-pick { flex: 1 1 auto; }
+.ed-motion-pick > select.val { flex: 1 1 auto; appearance: none; }
+/* The field draws the focus ring. */
+.ed-insp .ed-motion-row .v-f > :is(input, select):focus-visible { outline: none; box-shadow: none; }
+.ed-motion-pick > select option { background: var(--float); color: var(--ink); }
+.ed-motion-pick > svg { width: 10px; height: 10px; color: var(--muted); pointer-events: none; }
+.ed-motion-row .v-note { margin: 0; }
 
 /* The right panel's header: Design, Comments, Code, and Hide panel. */
 .ed-rh { display: flex; flex: none; align-items: center; height: 44px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); }
@@ -444,12 +389,6 @@
 .ed-insp .ed-cmts-u .s > button:hover { background: var(--ink-2); }
 .ed-insp .ed-cmts-u .s > button:disabled { opacity: 0.5; }
 .ed-insp .ed-cmts-u .s > button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-
-/* Dark: the panel is a dark grey, so the picked choice is lighter than its track, not darker. */
-:root[data-theme="dark"] .ed-seg-thumb { background: var(--fill-on); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .ed-seg-thumb { background: var(--fill-on); }
-}
 
 /* What is picked: its name, where it is written, and how far a change reaches. */
 .ed-id { display: flex; flex: none; flex-direction: column; gap: 9px; min-width: 0; padding: 12px var(--pad-panel); border-bottom: 1px solid var(--line); }
@@ -516,7 +455,7 @@
 .ed-code-f { flex: none; margin: 0; padding: 12px 14px; color: var(--muted); font: var(--fw-regular) 11.5px / 16px var(--sans); }
 
 /* Your edits: a bar over the page, and the list under it. */
-.ed-edits { position: absolute; left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2); top: 12px; z-index: 3; transform: translateX(-50%); color: var(--ink); font: var(--fw-regular) 13px / 18px var(--sans); }
+.ed-edits { position: absolute; left: calc(max(var(--ed-side, 56px), var(--ed-proj, 0px)) + 12px); right: calc(max(var(--ed-insp-cur, 0px), 210px) + 12px); top: 12px; z-index: 3; animation: k-fade var(--dur-fade) linear; width: fit-content; margin: 0 auto; color: var(--ink); font: var(--fw-regular) 13px / 18px var(--sans); }
 .ed-edits:has(> .ed-edits-list) { z-index: 4; }
 .ed-edits-bar { display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 44px; padding: 6px 6px 6px 14px; border-radius: 14px; background: var(--float); box-shadow: var(--sh-isl); white-space: nowrap; }
 .ed-edits svg { flex: none; width: 14px; height: 14px; }

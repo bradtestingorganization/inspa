@@ -32,7 +32,7 @@ describe("drawings in the message", () => {
     expect(said).toContain(': "Remind Stark"');
     expect(drawnIn(said)).toBe(2);
     expect(drawnIn("Like this")).toBe(0);
-    expect(saidText({ prompt: said, kind: "app" })).toBe("Like this");
+    expect(saidText({ prompt: said })).toBe("Like this");
   });
 
   it("sending empties the message and marks a drawn screen as used", () => {

@@ -11,6 +11,7 @@ import pathlib
 import re
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -1190,6 +1191,12 @@ class FakeRepo:
         self.test.assertNotIn("SENT_BACK", out)
         self.rerun_ends("failure")
 
+    def sleep(self, seconds, _real=time.sleep):
+        """Keeps board.py's own waits. `subprocess` sleeps through the same function while a slow git call ends."""
+        if sys._getframe(1).f_globals.get("__name__") == "subprocess":
+            return _real(seconds)
+        self.sleeps.append(seconds)
+
     def pr_merge(self, env=None):
         """One pr-merge call; its output. Notes, calls, merges and sleeps accumulate on the repo."""
         log = "src/edit/run-events.ts(3,10): error TS2305: Module has no exported member 'RunRecordSchema'."
@@ -1200,7 +1207,7 @@ class FakeRepo:
                 mock.patch.object(board, "workspace_graph", lambda root=None: GRAPH), \
                 mock.patch.object(board, "job_log", lambda job_id: f"noise\n{log}\n"), \
                 mock.patch.object(board, "comment", self.comment), \
-                mock.patch.object(board.time, "sleep", self.sleeps.append), contextlib.redirect_stdout(out):
+                mock.patch.object(board.time, "sleep", self.sleep), contextlib.redirect_stdout(out):
             board.cmd_pr_merge(argparse.Namespace(number=40, minutes=30))
         return out.getvalue()
 

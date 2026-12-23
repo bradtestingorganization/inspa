@@ -1,10 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import dns from "node:dns";
 import http, { type IncomingHttpHeaders, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { SCRIPT_TAG, startProxy, type ProxyHandle } from "./index.js";
-import { isEventStream, upgradeHead } from "./upgrade.js";
+import { isEventStream, quietDesignReloads, upgradeHead } from "./upgrade.js";
 
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -102,7 +106,16 @@ class DevServer {
       const accept = createHash("sha1").update(`${req.headers["sec-websocket-key"]}${WS_GUID}`).digest("base64");
       const protocol = (req.headers["sec-websocket-protocol"] ?? "").split(",")[0]!.trim();
       socket.write(
-        ["HTTP/1.1 101 Switching Protocols", "Upgrade: websocket", "Connection: Upgrade", `Sec-WebSocket-Accept: ${accept}`, ...(protocol ? [`Sec-WebSocket-Protocol: ${protocol}`] : []), "X-Dev-Server: fixture", "", ""].join("\r\n"),
+        [
+          "HTTP/1.1 101 Switching Protocols",
+          "Upgrade: websocket",
+          "Connection: Upgrade",
+          `Sec-WebSocket-Accept: ${accept}`,
+          ...(protocol ? [`Sec-WebSocket-Protocol: ${protocol}`] : []),
+          "X-Dev-Server: fixture",
+          "",
+          "",
+        ].join("\r\n"),
       );
       if (url === "/raw") {
         socket.on("data", (chunk: Buffer) => socket.write(chunk));
@@ -148,7 +161,13 @@ function upgrade(base: string, pathname: string, headers: Record<string, string>
   return new Promise((resolve, reject) => {
     const req = http.request(base + pathname, {
       agent: false,
-      headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": randomBytes(16).toString("base64"), ...headers },
+      headers: {
+        Connection: "Upgrade",
+        Upgrade: "websocket",
+        "Sec-WebSocket-Version": "13",
+        "Sec-WebSocket-Key": randomBytes(16).toString("base64"),
+        ...headers,
+      },
     });
     req.on("upgrade", (res, socket) => resolve({ status: res.statusCode ?? 0, headers: res.headers, socket, body: "" }));
     req.on("response", (res) => {
@@ -299,6 +318,30 @@ describe("WebSocket upgrades through the proxy", () => {
     expect(dev.upgrades[before]!.headers.origin).toBe(dev.origin);
   });
 
+  it("connects to a dev server at `localhost` while the process is too busy to notice for a moment", async () => {
+    const local = await startProxy({ target: `http://localhost:${dev.port}` });
+    // `localhost` has two addresses and the dev server is on the first; the process is busy right after connecting.
+    const lookup = vi.spyOn(dns, "lookup").mockImplementation(((_host: string, _options: unknown, done: (e: null, all: dns.LookupAddress[]) => void) => {
+      setImmediate(() => {
+        done(null, [
+          { address: "127.0.0.1", family: 4 },
+          { address: "::1", family: 6 },
+        ]);
+        const until = Date.now() + 500;
+        while (Date.now() < until);
+      });
+    }) as unknown as typeof dns.lookup);
+    try {
+      const reply = await upgrade(local.url, "/raw");
+      toClose.push(reply.socket!);
+      expect(lookup).toHaveBeenCalled();
+      expect(reply.status).toBe(101);
+    } finally {
+      lookup.mockRestore();
+      await local.close();
+    }
+  });
+
   it("does not vouch for another site's WebSocket: its Origin and Host reach the dev server as sent", async () => {
     let before = dev.upgrades.length;
     const cross = await upgrade(proxy.url, "/raw", { Origin: "http://evil.example" });
@@ -406,16 +449,20 @@ describe("event streams through the proxy", () => {
   /** Open `/events` like an EventSource; `chunks` fills as the proxy delivers them. */
   function openStream(base: string): Promise<{ res: IncomingMessage; req: http.ClientRequest; chunks: string[]; ended: Promise<void> }> {
     return new Promise((resolve, reject) => {
-      const req = http.request(`${base}/events`, { agent: false, headers: { Accept: "text/event-stream", "Sec-Fetch-Dest": "empty", "Accept-Encoding": "gzip, br" } }, (res) => {
-        const chunks: string[] = [];
-        res.on("data", (c: Buffer) => chunks.push(c.toString()));
-        const ended = new Promise<void>((done) => {
-          res.on("end", () => done());
-          res.on("error", () => done());
-          res.on("close", () => done());
-        });
-        resolve({ res, req, chunks, ended });
-      });
+      const req = http.request(
+        `${base}/events`,
+        { agent: false, headers: { Accept: "text/event-stream", "Sec-Fetch-Dest": "empty", "Accept-Encoding": "gzip, br" } },
+        (res) => {
+          const chunks: string[] = [];
+          res.on("data", (c: Buffer) => chunks.push(c.toString()));
+          const ended = new Promise<void>((done) => {
+            res.on("end", () => done());
+            res.on("error", () => done());
+            res.on("close", () => done());
+          });
+          resolve({ res, req, chunks, ended });
+        },
+      );
       req.on("error", reject);
       req.end();
     });
@@ -479,5 +526,23 @@ describe("event streams through the proxy", () => {
     expect(isEventStream("text/event-streams")).toBe(false);
     expect(isEventStream("text/html")).toBe(false);
     expect(isEventStream(undefined)).toBe(false);
+  });
+});
+
+describe("quietDesignReloads", () => {
+  const reload = (path: string) => textFrame(JSON.stringify({ type: "full-reload", path }));
+  it("a new design's files don't reload the app they were copied from; its own changes still do", () => {
+    const root = mkdtempSync(join(tmpdir(), "inspa-quiet-"));
+    try {
+      const quiet = (path: string) => !quietDesignReloads(reload(path), root).includes("full-reload");
+      expect(quiet("/.inspa/worktrees/designs/new-design/index.html")).toBe(true);
+      expect(quiet("/index.html")).toBe(false);
+      expect(quiet("*")).toBe(false);
+      mkdirSync(join(root, ".inspa/worktrees/designs/new-design"), { recursive: true });
+      expect(quiet("*")).toBe(true);
+      expect(quietDesignReloads(reload("*"), root)).toHaveLength(reload("*").length);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

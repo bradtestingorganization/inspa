@@ -50,6 +50,15 @@ export function Versions({ host }: { host: RunsHost }) {
   return null;
 }
 
+/** Deletes the version a canvas frame shows. */
+export function deleteVersion(frameId: string): void {
+  const host = link.getState().host;
+  const holds = (i: { frameId: string; frameIds?: readonly string[] }) => (i.frameIds ?? [i.frameId]).includes(frameId);
+  const run = host?.store.getState().runs.find((r) => r.options && !optionsDecided(r) && r.options.items.some(holds));
+  const option = run?.options?.items.find(holds);
+  if (run && option) host!.commands.drop?.(run.id, option.id);
+}
+
 function KeepChip({ frame }: { frame: Frame }) {
   const host = useStore(link, (s) => s.host);
   return frame.id.startsWith("option-") && host ? <Keep frame={frame} host={host} /> : null;

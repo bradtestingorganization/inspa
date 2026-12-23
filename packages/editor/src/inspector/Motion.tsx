@@ -1,376 +1,480 @@
 /**
- * MO-1, the inspector's Motion section (#1507, master doc › Product plan › PM-Specs-MO; writes through MO-2's
- * `/api/motion`, #1533). For one selected element:
+ * The inspector's Motion section: how the picked element appears, leaves, reacts to the pointer and changes, each a row
+ * with a preset, its timing and Replay. With nothing set it is only its +, like Stroke and Shadow.
  *
- * - Transition: property, duration, easing (POL-Motion's curves and springs as presets, the curve drawn beside them)
- *   and delay. No motion: "Add transition" writes POL-Motion's 140 ms ease-out on everything.
- * - States: pin Hover, Press or Focus to force it on the element in the frame (`inspa:force-state`, nothing written),
- *   then edit that state's fill, text colour, scale and opacity. A pinned state never writes until a value changes.
- * - Play: runs the hover state's transition once on the frame (pin, then let go after the transition's time).
- * - A JS animation library (Framer Motion, GSAP): read-only, with the daemon's plain why.
- * - Reduced motion: a state that moves (scale, transform) says to offer a fade to people who reduce motion.
- *
- * Every write is one History step (one ⌘Z). A refusal the agent can take goes to it as a run (the host does that);
- * other refusals spring the field back with a note.
+ * Every change is one step in Your edits and one undo (`POST /api/motion`, through the host's `writeMotion`). Replay
+ * writes nothing: it plays the motion again on the page.
  */
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Frame } from "../doc.js";
-import { useOverlay, type ElementRef } from "../overlay/selection.js";
+import { OverlayContext, useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
-import type { MotionInfo, MotionPatch, MotionState } from "./commands.js";
+import type { HoverPreset, MotionAnim, MotionInfo, MotionPatch, MotionPreset, MotionTarget } from "./commands.js";
 import type { DesignTarget } from "./designModel.js";
+import { editTitle } from "./edits.js";
 import {
-  curvePath,
-  EASING_PRESETS,
-  easingLabel,
-  MOTION_STATES,
+  type Choice,
+  clearPatch,
+  FEELS,
+  feelOf,
+  hasMotion,
+  hoverChoices,
+  labelOf,
+  LOOKS,
+  lookPatch,
+  OWN,
   parseMs,
-  reducedNote,
-  STATE_PROPS,
-  stateClasses,
-  statePatch,
-  stateValue,
-  transitionPatch,
-  transitionProperties,
+  SMOOTH,
+  smoothOf,
+  smoothPatch,
+  smoothTiming,
+  timingPatch,
 } from "./motionModel.js";
 
 const NOTE = "Couldn't save that. It's back as it was.";
+const REDUCED = "Your computer is set to show less motion, so nothing plays here.";
+/** How long the page takes to show new code, before a changed motion plays on it. */
+const SHOWN_MS = 700;
 
-/** A text row that commits on Enter or blur and puts the value back on Esc. */
-function TextRow({
+const Glyph = ({ d }: { d: string }) => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={d} />
+  </svg>
+);
+
+const lessMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function Pick<T extends string>({
   label,
-  name,
+  name = label,
   value,
-  placeholder,
-  unit,
-  disabled,
+  choices,
   testId,
-  onPreview,
-  onCommit,
+  onPick,
 }: {
   label: string;
-  name: string;
+  name?: string;
   value: string;
-  placeholder?: string;
-  unit?: string;
-  disabled?: boolean;
+  choices: ReadonlyArray<Choice<T>>;
   testId: string;
-  onPreview?: (v: string) => void;
-  onCommit: (v: string) => void;
+  onPick: (next: T) => void;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const done = useRef(false);
-  const commit = () => {
-    if (draft === null) return;
-    const v = draft;
-    setDraft(null);
-    if (v.trim() !== value.trim()) onCommit(v);
-  };
-  const onKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      done.current = true;
-      commit();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      setDraft(null);
-      onPreview?.(value);
-    }
-  };
   return (
-    <label className="v-f" data-testid={testId}>
+    <label className="v-f ed-motion-pick">
       <span className="k">{label}</span>
-      <input
+      <select
         className="val"
         aria-label={name}
-        value={draft ?? value}
-        placeholder={placeholder}
-        disabled={disabled}
-        spellCheck={false}
+        data-testid={testId}
+        value={value}
         onChange={(e) => {
-          setDraft(e.target.value);
-          onPreview?.(e.target.value);
+          // A list that keeps the focus keeps Undo's keys too.
+          e.currentTarget.blur();
+          onPick(e.currentTarget.value as T);
         }}
-        onKeyDown={onKey}
-        onBlur={commit}
-      />
-      {unit && <span className="u">{unit}</span>}
+      >
+        {value === OWN && <option value={OWN}>Its own</option>}
+        {choices.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+      <Glyph d="M4 6l4 4 4-4" />
     </label>
   );
 }
 
-export function MotionSection({ el, frame, target }: { el: ElementRef; frame: Frame | null; target: DesignTarget }) {
-  const commands = useCommands();
-  const [info, setInfo] = useState<MotionInfo | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const [pinned, setPinned] = useState<MotionState | null>(null);
-  const [busy, setBusy] = useState(false);
-  const pinnedRef = useRef<MotionState | null>(null);
-  pinnedRef.current = pinned;
-  const forceRef = useRef(target.forceState);
-  forceRef.current = target.forceState;
+/** A time in ms: Enter or leaving it saves, Esc puts it back. */
+function Time({ label, name, value, testId, onCommit }: { label: string; name: string; value: number; testId: string; onCommit: (ms: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    const ms = draft === null ? null : parseMs(draft);
+    setDraft(null);
+    if (ms !== null && ms !== value) onCommit(ms);
+  };
+  return (
+    <label className="v-f">
+      <span className="k">{label}</span>
+      <input
+        className="val"
+        aria-label={name}
+        data-testid={testId}
+        value={draft ?? String(value)}
+        spellCheck={false}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            // Leaving it saves, and gives Undo back to the canvas.
+            e.currentTarget.blur();
+          } else if (e.key === "Escape" && draft !== null) {
+            e.preventDefault();
+            e.stopPropagation();
+            setDraft(null);
+          }
+        }}
+      />
+      <span className="u">ms</span>
+    </label>
+  );
+}
 
+interface Timing {
+  duration: number;
+  delay: number;
+  easing: string;
+}
+
+function TimingFields({
+  of,
+  id,
+  value,
+  onEdit,
+}: {
+  of: string;
+  id: string;
+  value: Timing;
+  onEdit: (edit: Partial<Timing>, label: string, before: string, after: string) => void;
+}) {
+  return (
+    <>
+      <div className="v-g2">
+        <Time
+          label="Time"
+          name={`${of} time`}
+          value={value.duration}
+          testId={`editor-motion-${id}-time`}
+          onCommit={(duration) => onEdit({ duration }, "time", `${value.duration} ms`, `${duration} ms`)}
+        />
+        <Time
+          label="Wait"
+          name={`${of} wait`}
+          value={value.delay}
+          testId={`editor-motion-${id}-delay`}
+          onCommit={(delay) => onEdit({ delay }, "wait", `${value.delay} ms`, `${delay} ms`)}
+        />
+      </div>
+      <Pick
+        label="Feel"
+        name={`${of} feel`}
+        value={feelOf(value.easing)}
+        choices={FEELS}
+        testId={`editor-motion-${id}-feel`}
+        onPick={(easing) => onEdit({ easing }, "feel", labelOf(FEELS, feelOf(value.easing)), labelOf(FEELS, easing))}
+      />
+    </>
+  );
+}
+
+function Replay({ of, id, onClick }: { of: string; id: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="ip-kit-btn ip-kit-btn--sm"
+      aria-label={`Replay: ${of.toLowerCase()}`}
+      data-testid={`editor-motion-${id}-replay`}
+      onClick={onClick}
+    >
+      Replay
+    </button>
+  );
+}
+
+export function MotionSection({
+  el,
+  frame,
+  target,
+  onlyHere,
+  what,
+}: {
+  el: ElementRef;
+  frame: Frame | null;
+  target: DesignTarget;
+  /** A component's change is for this use of it, not for every one. */
+  onlyHere: boolean;
+  /** What Your edits calls the element. */
+  what: string;
+}) {
+  const commands = useCommands();
+  const overlay = useContext(OverlayContext);
+  const [info, setInfo] = useState<MotionInfo | null>(null);
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const rev = useOverlay((s) => s.rev);
+  const here = onlyHere && el.isComponent && el.usage;
+  const at: MotionTarget = here ? { src: el.usage!, definition: el.src } : { src: el.src, ...(el.isComponent ? { all: true } : {}) };
+  const key = `${at.src}|${at.definition ?? ""}|${at.all ?? ""}`;
+  const root = useRef<HTMLDivElement>(null);
+  // Asked for at the bottom of the panel, its rows would open out of sight.
+  useEffect(() => {
+    if (open) root.current?.scrollIntoView({ block: "nearest" });
+  }, [open]);
+  const latest = useRef({ key, target });
+  latest.current = { key, target };
+  /** Changes begun and changes saved. */
+  const writes = useRef(0);
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+
   useEffect(() => {
     setInfo(null);
-    setFailed(null);
-  }, [commands, el.src]);
+    setOpen(false);
+    setNote(null);
+    const running = timers.current;
+    return () => {
+      for (const t of running) clearTimeout(t);
+      running.clear();
+      latest.current.target.forceState(null);
+    };
+  }, [key]);
   useEffect(() => {
     if (!commands.readMotion) return;
+    const { readMotion } = commands;
     let live = true;
-    commands.readMotion(el.src).then(
-      (i) => live && (setFailed(null), setInfo(i)),
-      (e: unknown) => live && setFailed(e instanceof Error ? e.message : String(e)),
-    );
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const read = (tries: number) => {
+      const since = writes.current;
+      readMotion(at).then(
+        // Read before a change was saved, it would put the rows back.
+        (i) => live && writes.current === since && setInfo(i),
+        // It moved in the code under us, or the design is still starting.
+        () => {
+          if (live && tries > 0) again = setTimeout(() => read(tries - 1), 1500);
+        },
+      );
+    };
+    read(5);
     return () => {
       live = false;
+      clearTimeout(again);
     };
-  }, [commands, el.src, rev]);
+  }, [commands, key, rev]);
 
-  // A pin is for preview only: it lets go when the selection moves on or the inspector closes.
-  useEffect(
-    () => () => {
-      if (pinnedRef.current) forceRef.current(null);
-    },
-    [el.src],
-  );
+  if (!commands.readMotion || !info) return null;
 
-  if (!commands.readMotion) return null;
+  const later = (fn: () => void, ms: number) => {
+    const t = setTimeout(() => {
+      timers.current.delete(t);
+      fn();
+    }, ms);
+    timers.current.add(t);
+  };
+  const say = (text: string) => {
+    setNote(text);
+    later(() => setNote(null), 4000);
+  };
+  const play = (part: "enter" | "exit" | "hover", now: MotionInfo) => {
+    if (lessMotion()) return say(REDUCED);
+    const { target } = latest.current;
+    if (part === "hover") {
+      const t = now.transition[0];
+      target.forceState("hover");
+      return later(() => latest.current.target.forceState(null), (t ? t.durationMs + t.delayMs : 0) + 500);
+    }
+    const a = now[part];
+    target.replay(part, a.duration + a.delay, part === "exit" ? now.exit.hiddenClass : undefined);
+  };
 
-  const write = async (patch: MotionPatch) => {
+  /** Saves `patch`. `shown` is what the row says at once; `replays`, what to play when the page has it. */
+  const write = async (patch: MotionPatch, label: string, before: string, after: string, shown: MotionInfo, replays?: "enter" | "exit" | "hover") => {
     if (!commands.writeMotion) return;
-    setBusy(true);
-    try {
-      const next = await commands.writeMotion({
-        src: el.src,
+    setNote(null);
+    setInfo(shown);
+    writes.current++;
+    const { writeMotion } = commands;
+    // One at a time: a second pick waits for the first to be saved.
+    const saved = saving.current.then(() =>
+      writeMotion({
+        ...at,
         patch,
+        title: editTitle(what, label, before, after),
         name: el.name,
         isComponent: el.isComponent,
         ...(frame?.route ? { route: frame.route } : {}),
-      });
-      if (next) setInfo(next);
+      }),
+    );
+    saving.current = saved.catch(() => undefined);
+    try {
+      const next = await saved;
+      if (latest.current.key !== key) return;
+      writes.current++;
+      setInfo(next ?? info);
+      if (!next) return say("Sent to chat.");
+      // The same element, further down its page: it stays picked.
+      if (next.movedTo && overlay)
+        overlay.setState((s) => ({ selection: s.selection.map((e) => (e.src === el.src && e.frameId === el.frameId ? { ...e, src: next.movedTo! } : e)) }));
       target.refresh();
-      target.settle();
+      if (replays && !lessMotion()) later(() => play(replays, next), SHOWN_MS);
     } catch (e) {
-      target.preview([]);
-      setNote(`${NOTE} ${e instanceof Error ? e.message : ""}`.trim());
-      setTimeout(() => setNote(null), 4000);
-    } finally {
-      setBusy(false);
+      if (latest.current.key !== key) return;
+      writes.current++;
+      setInfo(info);
+      say(e instanceof Error && /[.!]$/.test(e.message) ? e.message : NOTE);
     }
   };
 
-  const pin = (s: MotionState | null) => {
-    const next = s === pinned ? null : s;
-    setPinned(next);
-    target.preview([]);
-    target.forceState(next ? MOTION_STATES.find((m) => m.id === next)!.forced : null);
+  const editable = !!commands.writeMotion;
+  const moving = hasMotion(info);
+  const shown = open || moving;
+  const toggle = editable && (moving ? info.writable && Object.keys(clearPatch(info)).length > 0 : true);
+  const remove = () => {
+    setOpen(false);
+    const gone: MotionInfo = {
+      ...info,
+      enter: info.enter.writable ? { ...info.enter, preset: "none" } : info.enter,
+      exit: info.exit.writable ? { ...info.exit, preset: "none" } : info.exit,
+      hover: { ...info.hover, preset: "none" },
+      transition: [],
+    };
+    void write(clearPatch(info), "Motion", "on", "none", gone);
   };
 
-  const play = () => {
-    if (!info) return;
-    const t = info.transition[0];
-    const ms = (t?.durationMs ?? 0) + (t?.delayMs ?? 0);
-    target.forceState("hover");
-    setTimeout(() => target.forceState(pinned ? MOTION_STATES.find((m) => m.id === pinned)!.forced : null), Math.max(ms * 2, 300) + 200);
-  };
-
-  const t = info?.transition[0] ?? null;
-  const editable = !!info?.writable && !!commands.writeMotion && !busy;
-  const props = transitionProperties(info?.system ?? "css");
-  const presetHit = t ? EASING_PRESETS.find((p) => easingLabel(p.value) === easingLabel(t.easing)) : undefined;
-  const reduced = info ? reducedNote(info) : null;
-
-  return (
-    <div className="v-sec">
-      <span className="v-sh">Motion</span>
-      <div data-testid="editor-motion">
-        {!info && !failed && (
-          <p className="v-note" role="status" data-testid="editor-motion-loading">
-            Reading motion…
-          </p>
-        )}
-        {failed && (
-          <p className="v-note" role="status" data-testid="editor-motion-failed">
-            Couldn't read this element's motion. {failed}
-          </p>
-        )}
-        {info && !info.writable && info.why && (
-          <p className="v-note" data-testid="editor-motion-why">
-            {info.why}
-          </p>
-        )}
-        {info && !t && info.writable && (
-          <div className="v-acts">
-            <button
-              type="button"
-              className="ip-kit-btn ip-kit-btn--sm"
-              data-testid="editor-motion-add"
-              disabled={!editable}
-              onClick={() => void write(transitionPatch([], {}))}
-            >
-              Add transition
-            </button>
+  const anim = (kind: "enter" | "exit", label: string, now: MotionAnim): ReactNode => {
+    const word = labelOf(LOOKS, now.preset);
+    return (
+      <div className="ed-motion-row" data-testid={`editor-motion-${kind}`}>
+        {now.writable ? (
+          <div className="ed-motion-top">
+            <Pick<MotionPreset | "none">
+              label={label}
+              value={now.preset}
+              choices={LOOKS}
+              testId={`editor-motion-${kind}-look`}
+              onPick={(look) => {
+                const patch = lookPatch(kind, now, look);
+                void write(
+                  patch,
+                  label,
+                  word,
+                  labelOf(LOOKS, look),
+                  { ...info, [kind]: { ...now, preset: look, delay: now.delay, ...patch[kind] } } as MotionInfo,
+                  look === "none" ? undefined : kind,
+                );
+              }}
+            />
+            {now.preset !== "none" && <Replay of={label} id={kind} onClick={() => play(kind, info)} />}
           </div>
-        )}
-        {info && t && (
-          <div className="ed-motion-t" data-testid="editor-motion-transition">
-            <div className="ed-g1">
-              <label className="v-f" data-testid="editor-motion-property">
-                <span className="k">Prop</span>
-                <select
-                  className="val"
-                  aria-label="Transition property"
-                  value={t.property}
-                  disabled={!editable}
-                  onChange={(e) =>
-                    void write(
-                      transitionPatch(info.transition, {
-                        property: e.target.value,
-                      }),
-                    )
-                  }
-                >
-                  {!props.includes(t.property) && <option value={t.property}>{t.property}</option>}
-                  {props.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </label>
+        ) : (
+          <>
+            <div className="ed-motion-top">
+              <span className="v-f v-f--ro ed-motion-pick">
+                <span className="k">{label}</span>
+                <span className="val">{now.preset === "none" ? "Not possible" : word}</span>
+              </span>
+              {now.preset !== "none" && now.duration > 0 && <Replay of={label} id={kind} onClick={() => play(kind, info)} />}
             </div>
-            <div className="v-g2">
-              <TextRow
-                label="Dur"
-                name="Duration"
-                unit="ms"
-                value={String(t.durationMs)}
-                disabled={!editable}
-                testId="editor-motion-duration"
-                onCommit={(v) => {
-                  const ms = parseMs(v);
-                  if (ms === null) return setNote("Type a time, like 200 or 0.2s.");
-                  void write(transitionPatch(info.transition, { durationMs: ms }));
-                }}
-              />
-              <TextRow
-                label="Delay"
-                name="Delay"
-                unit="ms"
-                value={String(t.delayMs)}
-                disabled={!editable}
-                testId="editor-motion-delay"
-                onCommit={(v) => {
-                  const ms = parseMs(v);
-                  if (ms === null) return setNote("Type a time, like 0 or 50.");
-                  void write(transitionPatch(info.transition, { delayMs: ms }));
-                }}
-              />
-            </div>
-            <div className="ed-motion-ease">
-              <label className="v-f" data-testid="editor-motion-easing">
-                <span className="k">Ease</span>
-                <select
-                  className="val"
-                  aria-label="Easing"
-                  value={presetHit?.value ?? t.easing}
-                  disabled={!editable}
-                  onChange={(e) =>
-                    void write(
-                      transitionPatch(info.transition, {
-                        easing: e.target.value,
-                      }),
-                    )
-                  }
-                >
-                  {!presetHit && <option value={t.easing}>{easingLabel(t.easing)}</option>}
-                  {EASING_PRESETS.map((p) => (
-                    <option key={p.id} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <svg className="ed-motion-curve" viewBox="-4 -12 128 88" width="64" height="44" aria-hidden="true" data-testid="editor-motion-curve">
-                <path className="g" d="M0 64 L120 64 M0 0 L120 0" />
-                <path className="c" d={curvePath(presetHit?.value ?? t.easing)} />
-              </svg>
-            </div>
-            {info.transition.length > 1 && (
-              <p className="v-note" data-testid="editor-motion-more">
-                And {info.transition.length - 1} more:{" "}
-                {info.transition
-                  .slice(1)
-                  .map((x) => x.property)
-                  .join(", ")}
-              </p>
-            )}
-          </div>
-        )}
-        {info && info.system !== "inline" && (
-          <div className="ed-motion-states" data-testid="editor-motion-states">
-            <div className="v-iseg" role="group" aria-label="Pin a state on the frame">
-              {MOTION_STATES.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  aria-pressed={pinned === s.id}
-                  data-testid={`editor-motion-pin-${s.id}`}
-                  title={`Show ${s.label.toLowerCase()} on the frame`}
-                  onClick={() => pin(s.id)}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-            {t && (info.states.hover?.length ?? 0) > 0 && (
-              <button type="button" className="ip-kit-btn ip-kit-btn--sm ed-motion-play" data-testid="editor-motion-play" onClick={play}>
-                Play
-              </button>
-            )}
-          </div>
-        )}
-        {info && pinned && (
-          <div data-testid="editor-motion-state" data-state={pinned}>
-            <p className="v-note" role="status" data-testid="editor-motion-pinned">
-              Showing {MOTION_STATES.find((m) => m.id === pinned)!.label.toLowerCase()} on the frame
+            <p className="v-note" data-testid={`editor-motion-${kind}-why`}>
+              {now.reason}
             </p>
-            {stateClasses(info, pinned).length > 0 && (
-              <p className="v-note ed-motion-cls" data-testid="editor-motion-classes">
-                {stateClasses(info, pinned).join(" ")}
-              </p>
-            )}
-            <div className="v-g2">
-              {STATE_PROPS.map((p) => (
-                <TextRow
-                  key={`${pinned}-${p.prop}`}
-                  label={p.label}
-                  name={`${MOTION_STATES.find((m) => m.id === pinned)!.label} ${p.name.toLowerCase()}`}
-                  value={stateValue(info, pinned, p.prop)}
-                  placeholder={p.placeholder}
-                  disabled={!editable}
-                  testId={`editor-motion-${pinned}-${p.prop}`}
-                  onPreview={(v) => target.preview(v.trim() ? [{ prop: p.prop, value: v.trim() }] : [])}
-                  onCommit={(v) => void write(statePatch(pinned, p.prop, v))}
-                />
-              ))}
-            </div>
-          </div>
+          </>
         )}
-        {reduced && (
-          <p className="v-note" data-testid="editor-motion-reduced">
-            {reduced}
-          </p>
-        )}
-        {note && (
-          <p className="ed-f-note" role="status" data-testid="editor-motion-note">
-            {note}
-          </p>
+        {now.writable && now.preset !== "none" && now.duration > 0 && (
+          <TimingFields
+            of={label}
+            id={kind}
+            value={now}
+            onEdit={(edit, part, before, after) =>
+              void write(timingPatch(kind, now, edit), `${label} ${part}`, before, after, { ...info, [kind]: { ...now, ...edit } } as MotionInfo, kind)
+            }
+          />
         )}
       </div>
+    );
+  };
+
+  const hovers = hoverChoices(info);
+  const first = info.transition[0];
+  const smooth = smoothOf(info.transition);
+  return (
+    <div ref={root} className="v-sec" data-testid="editor-motion">
+      <span className="v-sh">
+        Motion
+        {toggle && (
+          <button
+            type="button"
+            className="n ed-plus"
+            aria-label={shown ? "Remove motion" : "Add motion"}
+            title={shown ? "Remove motion" : "Add motion"}
+            data-testid={`editor-motion-${shown ? "remove" : "add"}`}
+            onClick={() => (moving ? remove() : setOpen(!open))}
+          >
+            <Glyph d={shown ? "M3 8h10" : "M8 3v10M3 8h10"} />
+          </button>
+        )}
+      </span>
+      {shown && !info.writable && (
+        <p className="v-note" data-testid="editor-motion-why">
+          {info.why}
+        </p>
+      )}
+      {shown && info.writable && (
+        <>
+          {anim("enter", "Appears", info.enter)}
+          {anim("exit", "Leaves", info.exit)}
+          <div className="ed-motion-row" data-testid="editor-motion-hover">
+            <div className="ed-motion-top">
+              <Pick<HoverPreset | "none">
+                label="On hover"
+                value={info.hover.preset}
+                choices={hovers}
+                testId="editor-motion-hover-look"
+                onPick={(look) =>
+                  void write(
+                    { hover: look === "none" ? null : look },
+                    "On hover",
+                    labelOf(hovers, info.hover.preset),
+                    labelOf(hovers, look),
+                    { ...info, hover: { ...info.hover, preset: look } },
+                    look === "none" ? undefined : "hover",
+                  )
+                }
+              />
+              {(info.hover.preset !== "none" || info.hover.others) && <Replay of="On hover" id="hover" onClick={() => play("hover", info)} />}
+            </div>
+          </div>
+          <div className="ed-motion-row" data-testid="editor-motion-smooth">
+            <Pick<"none" | "all" | "colors">
+              label="Changes smoothly"
+              value={smooth}
+              choices={SMOOTH}
+              testId="editor-motion-smooth-what"
+              onPick={(next) => {
+                const patch = smoothPatch(info, next);
+                void write(patch, "Changes smoothly", labelOf(SMOOTH, smooth), labelOf(SMOOTH, next), { ...info, transition: patch.transition! });
+              }}
+            />
+            {first && (
+              <TimingFields
+                of="Changes smoothly"
+                id="smooth"
+                value={{ duration: first.durationMs, delay: first.delayMs, easing: first.easing }}
+                onEdit={(edit, part, before, after) => {
+                  const patch = smoothTiming(info.transition, {
+                    ...(edit.duration !== undefined ? { durationMs: edit.duration } : {}),
+                    ...(edit.delay !== undefined ? { delayMs: edit.delay } : {}),
+                    ...(edit.easing ? { easing: edit.easing } : {}),
+                  });
+                  void write(
+                    patch,
+                    `Changes smoothly ${part}`,
+                    before,
+                    after,
+                    { ...info, transition: patch.transition! },
+                    info.hover.preset !== "none" ? "hover" : undefined,
+                  );
+                }}
+              />
+            )}
+          </div>
+        </>
+      )}
+      {note && (
+        <p className="ed-f-note" role="status" data-testid="editor-motion-note">
+          {note}
+        </p>
+      )}
     </div>
   );
 }

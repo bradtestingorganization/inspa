@@ -10,7 +10,7 @@
 import type { Frame } from "../doc.js";
 import { iframeOf } from "../layers/frameTree.js";
 import type { BoxTree } from "../overlay/hit.js";
-import { dur, springLinear, springs } from "@inspa/kit/motion";
+import { dur, ease, springLinear, springs } from "@inspa/kit/motion";
 
 import { autoPanVelocity, boxTreeOf, followStep, frameAt, landingPoint, LIFT, spotFrom, toScreen, type DropSpot } from "./libraryDrag.js";
 
@@ -40,9 +40,9 @@ export interface Ghost {
   end: () => void;
 }
 
-const OUT = "cubic-bezier(.2,.8,.2,1)";
+const OUT = ease.out;
 /** The 120 ms exit fade (V3-01 › fade). */
-const EXIT = "cubic-bezier(.4,0,1,1)";
+const EXIT = ease.exit;
 
 const div = (cls: string, parent: HTMLElement) => {
   const e = document.createElement("div");

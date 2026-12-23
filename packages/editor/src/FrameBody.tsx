@@ -90,6 +90,14 @@ function useSnapshotFailed(frameId: string): boolean {
   return useSyncExternalStore(subscribe, read, read);
 }
 
+/** Whether the app has no such page: what the frame shows is the app's own "not found". */
+function useMissing(frameId: string): boolean {
+  const { snapshots } = useLod();
+  const subscribe = useCallback((cb: () => void) => snapshots.subscribe((id) => id === frameId && cb()), [snapshots, frameId]);
+  const read = () => snapshots.missing?.(frameId) ?? false;
+  return useSyncExternalStore(subscribe, read, read);
+}
+
 /** The frame's inside: the .ed-frame box, at its detail. */
 export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame }) {
   const detail = useFrameDetail(f.id);
@@ -98,6 +106,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   const draft = !!f.draft && detail !== "block";
   const asks = !f.draft && needsExample(f.route);
   const failed = useSnapshotFailed(f.id);
+  const missing = useMissing(f.id) && !f.draft && detail !== "block";
   // FR-8: a snapshot or a broken build fades the frame; a snapshot shows its last picture, not the app.
   const status = useFrameStatusClass(f.id);
   const stopped = useShowsSnapshot(f.id);
@@ -143,6 +152,8 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   useEffect(() => {
     if (!live) setAppIn(null);
   }, [live]);
+  // A first change moves the page to a new design's app: the page it was made on stays on top until that one has loaded.
+  const held = live && appIn && f.src && movedApp(appIn, f.src) ? appIn : null;
   const snapSkeleton = showSnapshotSkeleton(snapLate.elapsed, pending, snapLate.fading) && !(live && appIn === f.src);
   useLayoutEffect(() => {
     // A tile the browser already had can be decoded before React listens for its load.
@@ -167,7 +178,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   return (
     <div ref={box} className={`${draft ? "ed-frame ed-draft" : "ed-frame"}${status ? ` ${status}` : ""}`} data-detail={detail} data-testid="editor-frame-body">
       {asks && <ExampleAsk frame={f} />}
-      {detail === "block" && failed && <div className="ed-frame-note">No picture of this page. Open it to see it</div>}
+      {detail === "block" && failed && <div className="ed-frame-note">This page came up empty. Open it to check</div>}
       {snapSkeleton && <FrameSkeleton />}
       {snap && (
         <img
@@ -200,6 +211,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           }}
         />
       )}
+      {held && <LiveApp key={held} frame={f} src={held} snapshot held onPaint={() => undefined} />}
       {holdBanner && (
         <img
           className="ed-snap ed-snap--hold"
@@ -246,6 +258,12 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
         </div>
       )}
       {detail !== "block" && <FrameStatus frame={f} />}
+      {missing && (
+        <div className="v-fstat ed-foot" role="note" data-testid="editor-frame-missing">
+          <b>Page not found</b>
+          <span>Your app has nothing at {f.route}</span>
+        </div>
+      )}
     </div>
   );
 });
@@ -332,8 +350,34 @@ function useLateFlag(waiting: boolean): { elapsed: number; fading: boolean } {
   return { elapsed: waiting && late ? SKELETON_MS : 0, fading };
 }
 
+/** The same page on another app. */
+function movedApp(from: string, to: string): boolean {
+  const [a, b] = [new URL(from, location.href), new URL(to, location.href)];
+  return a.origin !== b.origin && a.pathname + a.search === b.pathname + b.search;
+}
+
+/** How long a page has to ask for its data before it counts as one that asks for none. */
+const REQUESTS_WAIT_MS = 1500;
+/** The request state the page's address forces (`__inspa_requests`, the overlay's requests.ts), if any. */
+function forcedRequests(src: string): string | null {
+  return /[?&]__inspa_requests=([a-z]+)/.exec(src)?.[1] ?? null;
+}
+
 /** The live app over the snapshot: hidden until it loads, then a 120 ms crossfade. A skeleton only after 300 ms. */
-function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: string; snapshot: boolean; onPaint: () => void }) {
+function LiveApp({
+  frame: f,
+  src,
+  snapshot,
+  held,
+  onPaint,
+}: {
+  frame: Frame;
+  src: string;
+  snapshot: boolean;
+  /** The app the page was in before: only looked at. */
+  held?: boolean;
+  onPaint: () => void;
+}) {
   const [loaded, setLoaded] = useState(false);
   const [late, setLate] = useState(false);
   // The app has finished fading in: what was under it can go.
@@ -360,6 +404,24 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
   }, [f.id, f.recipe]);
+  // A forced Loading or Error shows only where the page made a request it could hold or fail.
+  const forced = forcedRequests(src);
+  const [caught, setCaught] = useState(false);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!forced) return;
+    const on = (e: MessageEvent) => {
+      const m = e.data as { type?: unknown; caught?: unknown } | null;
+      if (e.source === ref.current?.contentWindow && m?.type === "inspa:requests" && typeof m.caught === "number" && m.caught > 0) setCaught(true);
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, [forced]);
+  useEffect(() => {
+    if (!forced || !loaded) return;
+    const t = setTimeout(() => setWaited(true), REQUESTS_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [forced, loaded]);
   const skeleton = !shown && showSkeleton(late ? SKELETON_MS : 0, false, snapshot);
   // Re-record: select this frame and open it, so the designer opens the state again in it; the host's next
   // ⌘⇧S on this frame then replaces the pin's recipe (FR-10), never adding a pin.
@@ -377,7 +439,8 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
       {skeleton && <FrameSkeleton />}
       <iframe
         ref={ref}
-        className="ed-app"
+        className={held ? "ed-held" : "ed-app"}
+        aria-hidden={held || undefined}
         src={src}
         title={`Screen ${f.name}`}
         tabIndex={-1}
@@ -389,6 +452,12 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
           onPaint();
         }}
       />
+      {forced && !held && waited && !caught && (
+        <div className="v-fstat ed-foot" role="note" data-testid="editor-frame-same">
+          <b>Looks the same as normal</b>
+          <span>Nothing this page loads could be {forced === "loading" ? "held back" : "made to fail"}</span>
+        </div>
+      )}
       {lost && f.recipe !== undefined && (
         <div className="v-fstat" role="alert" data-testid="editor-frame-unreachable">
           <b>Couldn't reach this state</b>

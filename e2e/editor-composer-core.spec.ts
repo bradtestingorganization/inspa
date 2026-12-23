@@ -6,7 +6,6 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { signInHint } from "@inspa/agents";
 import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -45,14 +44,11 @@ async function box(target: Locator) {
   return b;
 }
 
-// The agent's own hint, as the daemon sends it (packages/cli/src/setup.ts), not a copy of it.
-const SIGN_IN = signInHint("claude");
-
 async function open(page: Page, theme: "light" | "dark" = "light", opts: { noAgent?: boolean } = {}) {
   // No agent: the default agent, signed out (the fake agent the server runs is always connected).
   if (opts.noAgent)
     await page.route("**/api/setup", (route) =>
-      route.fulfill({ json: { agent: "claude", signIn: { signedIn: false, message: "Not signed in", fix: SIGN_IN }, browser: { state: "unknown" } } }),
+      route.fulfill({ json: { agent: "claude", signIn: { signedIn: false, message: "Not signed in" }, browser: { state: "unknown" } } }),
     );
   await page.emulateMedia({ colorScheme: theme });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -83,57 +79,14 @@ test("a screen's name offers Go to and ↵ selects it; ⌘P opens Go to mode", a
   await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
 });
 
-for (const theme of ["light", "dark"] as const) {
-  test(`with no agent, commands work and prompting says how to connect, no git words (${theme})`, async ({ page }, info) => {
-    await open(page, theme, { noAgent: true });
-    await page.keyboard.press("ControlOrMeta+k");
-    // In place, the way to connect: the agent's own fix and "Sign in to Claude" (E10 "No agent yet").
-    const noAgent = page.getByTestId("composer-noagent");
-    // ON-4: the hint verbatim, said once, with no "Run … then try again." around it.
-    await expect(page.getByTestId("composer-signin-fix")).toHaveText(SIGN_IN);
-    const said = (await noAgent.textContent()) ?? "";
-    expect(said.split("then try again").length - 1).toBe(1);
-    expect(said).not.toContain("Not signed in. Run");
-    await expect(noAgent).toContainText("Sign in to Claude");
-    await page.keyboard.type("/");
-    await expect(page.getByTestId("composer-row-command-compare")).toContainText("with the live version");
-    await page.screenshot({ path: info.outputPath(`composer-commands-${theme}.png`) });
-    const words = (await page.getByTestId("composer-wrap").textContent()) ?? "";
-    expect(words).not.toMatch(/\b(PR|branch|commit|main|push|pull|merge|diff)\b/i);
-    await page.keyboard.type("calmer header");
-    await expect(page.getByTestId("composer-row-prompt")).toContainText("Connect an agent");
-    await page.screenshot({ path: info.outputPath(`composer-noagent-${theme}.png`) });
-  });
-}
-
-test("ON-4: Sign in to Claude lands on Settings › Agents at the Sign in row; Check again connects with no reload", async ({ page }, info) => {
+test("signed out, commands and Go to still work, in plain words; sending is what asks to sign in (agent-sign-in.spec.ts)", async ({ page }) => {
   await open(page, "light", { noAgent: true });
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByTestId("composer-signin").click();
-  await expect(page.getByTestId("sheet-settings")).toBeVisible();
-  await expect(page.getByTestId("editor-settings-tab-agents")).toHaveAttribute("aria-current", "page");
-  const row = page.getByTestId("editor-settings-agents").getByTestId("editor-settings-signin");
-  await expect(row).toBeVisible();
-  await expect(row.getByTestId("editor-settings-signin-hint")).toHaveText(SIGN_IN);
-  // The row holds the focus (its Check again), not the sheet's first control.
-  await expect(row.getByTestId("editor-settings-signin-check")).toBeFocused();
-  await page.screenshot({ path: info.outputPath("settings-agents-signin-light.png") });
-
-  // The person signs in outside inspa; Check again reads the setup afresh (no reload) and the composer connects.
-  await page.unroute("**/api/setup");
-  await page.route("**/api/setup", (route) =>
-    route.fulfill({ json: { agent: "claude", signIn: { signedIn: true, message: "Signed in" }, browser: { state: "unknown" } } }),
-  );
-  let loads = 0;
-  page.on("load", () => loads++);
-  await row.getByTestId("editor-settings-signin-check").click();
-  await expect(row.getByTestId("editor-settings-signin-hint")).not.toHaveText(SIGN_IN);
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("sheet-settings")).toHaveCount(0);
-  await page.keyboard.press("ControlOrMeta+k");
-  await expect(page.getByTestId("composer-controls")).toBeVisible();
-  await expect(page.getByTestId("composer-noagent")).toHaveCount(0);
-  expect(loads).toBe(0);
+  await page.keyboard.type("/");
+  await expect(page.getByTestId("composer-row-command-compare")).toContainText("with the live version");
+  const words = (await page.getByTestId("composer-wrap").textContent()) ?? "";
+  expect(words).not.toMatch(/\b(PR|branch|commit|main|push|pull|merge|diff)\b/i);
+  await expect(page.getByTestId("sign-in")).toHaveCount(0);
 });
 
 test("suggestions show within 50 ms of a key", async ({ page }) => {
@@ -231,7 +184,7 @@ test("@ typed before the host's tokens and components land lists them once they 
 });
 
 for (const theme of ["light", "dark"] as const) {
-  test(`the agent picker and the + menu; Connect another agent opens Settings › Connections (${theme})`, async ({ page }, info) => {
+  test(`the agent picker and the + menu (${theme})`, async ({ page }, info) => {
     await open(page, theme);
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByTestId("composer-plus").click();
@@ -241,10 +194,8 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: info.outputPath(`composer-plus-menu-${theme}.png`) });
     await page.getByTestId("composer-agent").click();
     const menu = page.getByTestId("composer-agent-menu");
-    await expect(menu.locator('[role="menuitemradio"][data-testid^="composer-agent-"]')).toHaveText([/Claude Code/, /Codex/, /Cursor/, /All three/]);
+    await expect(menu.locator('[role="menuitemradio"][data-testid^="composer-agent-"]')).toHaveText([/Fake agent.*In use/]);
     await page.screenshot({ path: info.outputPath(`composer-agent-menu-${theme}.png`) });
-    await menu.getByTestId("composer-agent-connect").click();
-    await expect(page.getByTestId("editor-settings-connections")).toBeVisible();
   });
 }
 
@@ -313,7 +264,6 @@ test("a prompt on a selected screen sends one edit and Chat shows it within 1 s"
   await open(page);
   await selectByName(page, "Invoices");
   await page.keyboard.press("ControlOrMeta+k");
-  await expect(page.getByTestId("composer-noagent")).toHaveCount(0);
   await page.keyboard.type("Overdue rows louder");
   await expect(page.getByTestId("composer-row-prompt")).toBeVisible();
   await page.screenshot({ path: info.outputPath("composer-send-ready.png") });
@@ -331,8 +281,8 @@ test("a prompt on a selected screen sends one edit and Chat shows it within 1 s"
   expect(body.selection.src.startsWith("src/App.tsx")).toBe(false);
   expect(body.screen).toEqual({ route: "/invoices", page: src.pageFile });
   expect(body.route).toBe("/invoices");
-  // Only the look changes unless the person says yes: the default holds changes to how the app works.
-  expect(body.mode).toBe("visual");
+  // A new chat may change how the app works, not only its look.
+  expect(body.mode).toBe("auto");
   await expect(page.getByTestId("chat-said").last()).not.toContainText("Screen:");
   await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
   // The run changed the Invoices page and left the shell every screen shares alone.
@@ -671,7 +621,7 @@ test("offline, prompts queue locally and go in order once the connection is back
   await page.keyboard.type("Overdue rows louder");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("composer-input")).toHaveValue("");
-  await expect(page.getByTestId("composer-offline")).toHaveText("Offline · 1 queued");
+  await expect(page.getByTestId("composer-offline")).toHaveText("Offline. 1 message waits");
   await page.keyboard.press("Escape");
 
   // The second one is for another screen: each queued prompt keeps the target it was sent with.
@@ -679,10 +629,10 @@ test("offline, prompts queue locally and go in order once the connection is back
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("Calmer header");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("composer-offline")).toHaveText("Offline · 2 queued");
+  await expect(page.getByTestId("composer-offline")).toHaveText("Offline. 2 messages wait");
   await page.screenshot({ path: info.outputPath("composer-offline-queued.png") });
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("composer-offline")).toHaveText("Offline · 2 queued");
+  await expect(page.getByTestId("composer-offline")).toHaveText("Offline. 2 messages wait");
   await page.screenshot({ path: info.outputPath("composer-offline-rest.png") });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.screenshot({ path: info.outputPath("composer-offline-rest-dark.png") });

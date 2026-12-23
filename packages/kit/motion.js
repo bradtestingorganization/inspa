@@ -16,10 +16,10 @@ export const dur = Object.freeze({
   3: 220,
   4: 320,
   settle: 600,
-  snap: 320,
-  glide: 450,
-  soft: 580,
-  camera: 360,
+  snap: 160,
+  glide: 220,
+  soft: 260,
+  camera: 280,
   fade: 120,
 });
 
@@ -250,13 +250,13 @@ export function motionTiming(curve, fallbackMs = dur.settle) {
 
 /**
  * The V3 springs: snap (close to the pointer), glide (surfaces that change shape), soft (things that arrive on their
- * own) and camera (no overshoot; the same spring as `spring.camera`).
+ * own) and camera (no overshoot). `spring` above is what a person picks for their own app; these are Inspa's.
  */
 export const springs = Object.freeze({
-  snap: Object.freeze({ stiffness: 520, damping: 36 }),
-  glide: Object.freeze({ stiffness: 300, damping: 26 }),
-  soft: Object.freeze({ stiffness: 180, damping: 20 }),
-  camera: spring.camera,
+  snap: Object.freeze({ stiffness: 1600, damping: 72 }),
+  glide: Object.freeze({ stiffness: 860, damping: 53 }),
+  soft: Object.freeze({ stiffness: 620, damping: 45 }),
+  camera: Object.freeze({ stiffness: 450, damping: 42 }),
 });
 
 /** A spring has settled once its envelope is under 0.3% of the move (V3-01's settle column, within 10 ms). */
@@ -264,7 +264,7 @@ const SETTLE = 0.003;
 
 /**
  * The time in ms a spring released from rest takes to settle: its decay envelope e^(-c/2m · t) falls under 0.3%.
- * snap 323, glide 447, soft 581, camera 363 (tokens.css rounds them to 320, 450, 580, 360).
+ * snap 161, glide 219, soft 258, camera 277 (tokens.css rounds them to 160, 220, 260, 280).
  * @param {{ stiffness: number, damping: number, mass?: number }} s
  * @returns {number}
  */
@@ -468,6 +468,16 @@ function enterLook(from, p) {
 function paintLook(el, look) {
   el.style.opacity = String(r4(look.o));
   el.style.transform = `translate(0px, ${r4(look.y)}px) scale(${r4(look.s)}, ${r4(look.s)})`;
+}
+/**
+ * An `enter` origin: the middle of `from` (the button that opened it) in the surface's own px, so the surface comes from
+ * there without its content being stretched to the button's shape.
+ * @param {HTMLElement} el
+ * @param {{ left: number, top: number, width: number, height: number }} from
+ */
+export function originAt(el, from) {
+  const r = el.getBoundingClientRect();
+  return { x: from.left + from.width / 2 - r.left, y: from.top + from.height / 2 - r.top };
 }
 /** @param {HTMLElement} el */
 function clearPaint(el) {

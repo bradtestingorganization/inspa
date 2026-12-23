@@ -6,9 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claudePlatform, type FindAgentDeps } from "@inspa/agents";
-import { agentInstallInfo, GET_CLAUDE_CODE, startSetup, type Setup } from "./setup.js";
+import { agentInstallInfo, GET_CLAUDE_CODE } from "./agent-sign-in.js";
+import { startSetup, type Setup } from "./setup.js";
 
-const noFiles = { readFile: () => undefined, homeDir: "/home/d" };
+const noFiles = { readFile: () => undefined, homeDir: tmpdir(), platform: "linux" };
 
 function fakeFind(files: string[], dataDir?: string): FindAgentDeps {
   const set = new Set(files);
@@ -17,21 +18,21 @@ function fakeFind(files: string[], dataDir?: string): FindAgentDeps {
 
 describe("agentInstallInfo (#1390)", () => {
   it("says where the user's own Claude Code is", () => {
-    expect(agentInstallInfo("claude", fakeFind(["/usr/bin/claude"]), () => false)).toEqual({ state: "installed", source: "path", path: "/usr/bin/claude" });
+    expect(agentInstallInfo("claude", fakeFind(["/usr/bin/claude"]), () => undefined)).toEqual({ state: "installed", source: "path", path: "/usr/bin/claude" });
   });
 
   it("is installed with the SDK's own executable (a dev install), not-installed with Get Claude Code without one", () => {
-    expect(agentInstallInfo("claude", fakeFind([]), () => true)).toEqual({ state: "installed", source: "bundled" });
-    const none = agentInstallInfo("claude", fakeFind([]), () => false);
+    expect(agentInstallInfo("claude", fakeFind([]), () => "/sdk/claude")).toEqual({ state: "installed", source: "bundled" });
+    const none = agentInstallInfo("claude", fakeFind([]), () => undefined);
     expect(none).toMatchObject({ state: "not-installed", action: GET_CLAUDE_CODE });
     expect(JSON.stringify(none)).not.toMatch(/npm ci/);
   });
 
   it("finds Codex the same way, with no download action; nothing for fake or cursor", () => {
-    expect(agentInstallInfo("openai", fakeFind(["/usr/bin/codex"]), () => false)).toMatchObject({ state: "installed", path: "/usr/bin/codex" });
-    expect(agentInstallInfo("openai", fakeFind([]), () => false)).toEqual({ state: "not-installed", message: expect.stringContaining("Codex") });
-    expect(agentInstallInfo("fake", fakeFind([]), () => false)).toBeNull();
-    expect(agentInstallInfo("cursor", fakeFind([]), () => false)).toBeNull();
+    expect(agentInstallInfo("openai", fakeFind(["/usr/bin/codex"]), () => undefined)).toMatchObject({ state: "installed", path: "/usr/bin/codex" });
+    expect(agentInstallInfo("openai", fakeFind([]), () => undefined)).toEqual({ state: "not-installed", message: expect.stringContaining("Codex") });
+    expect(agentInstallInfo("fake", fakeFind([]), () => undefined)).toBeNull();
+    expect(agentInstallInfo("cursor", fakeFind([]), () => undefined)).toBeNull();
   });
 });
 
@@ -67,11 +68,11 @@ describe("POST /api/setup/agent/get and /cancel (#1390), against a local release
       browser: false,
       out: () => {},
       findDeps: { ...fakeFind([], dataDir), isFile: (p) => existsSync(p) && p.startsWith(dataDir), readDir: (d) => (existsSync(d) ? readdirSync(d) : []) },
-      bundled: () => false,
+      bundled: () => undefined,
     });
     api = createServer((req, res) => {
-      void setup.handle(req, res).then((handled) => {
-        if (!handled) res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(setup.info()));
+      void setup.handle(req, res).then(async (handled) => {
+        if (!handled) res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(await setup.info()));
       });
     });
     await new Promise<void>((r) => api.listen(0, "127.0.0.1", r));

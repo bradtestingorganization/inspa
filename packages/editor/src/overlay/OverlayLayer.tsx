@@ -11,7 +11,7 @@
 import "@inspa/kit/canvas.css";
 import "@inspa/kit/surfaces.css";
 import "./overlay.css";
-import { liquid } from "@inspa/kit/motion";
+import { dur, liquid } from "@inspa/kit/motion";
 import { PROTOCOL_VERSION, type BoxesMessage, type LayerNode, type MarkBox } from "@inspa/protocol";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
@@ -70,6 +70,8 @@ import { frameDrawnLive } from "./drawnLive.js";
 const ENTER_MS = 100;
 /** And while the pointer is over it, at most this often. */
 const STALE_MS = 1000;
+/** No words to type into. */
+const SHAPES = /^(svg|path|g|circle|rect|line|polyline|polygon|ellipse|use|img|video|canvas|iframe|input|select|hr)$/;
 /** The selection bar's height before it has measured (selection-bar.css › .ed-sbar). */
 const BAR_HEIGHT = 36;
 type ScreenRect = { x: number; y: number; width: number; height: number };
@@ -222,7 +224,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       setClosingSel([]);
       if (prev === 0) {
         setRingState("entering");
-        timer = setTimeout(() => setRingState("open"), reducedMotion ? 0 : 220);
+        timer = setTimeout(() => setRingState("open"), reducedMotion ? 0 : dur.snap + 60);
       } else {
         setRingState("open");
       }
@@ -233,7 +235,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       timer = setTimeout(() => {
         setClosingSel([]);
         setRingState("open");
-      }, 120);
+      }, dur.fade);
       return () => clearTimeout(timer);
     }
     setClosingSel([]);
@@ -408,7 +410,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const shown = !!b && !b.hidden;
       return { barBelow: shown && b.dataset.side !== "above", barHeight: (shown && b.offsetHeight) || BAR_HEIGHT };
     };
-    // #1793: what the selected element's tab must keep off: the text and icons inside it (the leaves of its box tree),
+    // #1793: what the selected element's tab must keep off: the text and icons inside it (the leaves of its box tree,
+    // itself when it is only words),
     // the selection bar when it is drawn, and the canvas's safe bottom; a frame's root keeps its tab inside (T-SEL-06).
     const chipAvoid = (e: ElementRef, r: ScreenRect, chipWidth: number): ChipAvoid | undefined => {
       const tree = trees.current.get(e.frameId)?.tree;
@@ -417,7 +420,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const text: Rect[] = [];
       const walk = (i: number) => {
         const n = tree.nodes[i]!;
-        if (!n.children.length && i !== idx) {
+        if (!n.children.length && (i !== idx || !/^(img|video|canvas)$/.test(n.box.tag))) {
           const sr = toScreen(e.frameId, n.box);
           if (sr && sr.width > 0 && sr.height > 0) text.push({ x: sr.x, y: sr.y, w: sr.width, h: sr.height });
         }
@@ -924,7 +927,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       // Move picks pages, not what is on them (⌘ still reaches in).
       if (view.getState().tool === "move" && !deep) return null;
       const t = e.target as Element | null;
-      if (!t?.closest?.(".ed-frame") || root.dataset.space !== undefined || root.dataset.panning !== undefined) return null;
+      // A resize edge lies half over the element: what is under it is still what was pointed at.
+      if (!t?.closest?.(".ed-frame, .ed-resize, .ed-spacing") || root.dataset.space !== undefined || root.dataset.panning !== undefined) return null;
       const r = root.getBoundingClientRect();
       const { x, y, zoom } = view.getState().camera;
       const wx = (e.clientX - r.left - x) / zoom;
@@ -1057,7 +1061,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       if (view.getState().tool !== "edit") return;
       const sel = store.getState().selection;
       const t = e.target as Element | null;
-      if (!t?.closest?.(".ed-frame") || sel.length !== 1) return;
+      if (!t?.closest?.(".ed-frame, .ed-resize, .ed-spacing") || sel.length !== 1) return;
       const isSel = (h: ElementRef | null): h is ElementRef => !!h && h.frameId === sel[0]!.frameId && h.src === sel[0]!.src && h.nth === sel[0]!.nth;
       const hit = at(e, false);
       // OV-9 wins the double-click on text (#561's precedence): the text under the pointer is edited in place even when
@@ -1068,7 +1072,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const tree = text ? trees.current.get(text.frameId)?.tree : undefined;
       const node =
         text && tree?.nodes.find((n) => n.box.src === text.src && n.box.x === text.box.x && n.box.y === text.box.y && n.box.width === text.box.width);
-      if (text && tree && node && !node.children.length && (isSel(hit) || isSel(text))) {
+      if (text && tree && node && !node.children.length && !SHAPES.test(node.box.tag) && (isSel(hit) || isSel(text))) {
         markHandled(e);
         if (!isSel(text)) store.getState().select(text);
         // Words passed in as a prop (`<h1>{title}</h1>`) are written where the instance is used: the call site of the

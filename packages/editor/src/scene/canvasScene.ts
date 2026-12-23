@@ -6,7 +6,9 @@
  * saved there, and then removed from localStorage, so nobody loses a drawing on upgrade.
  */
 import * as Y from "yjs";
-import { loadScene, saveScene, sceneUndo } from "./yscene.js";
+import type { Box } from "../doc.js";
+import { canvasBox } from "./arrange.js";
+import { loadScene, readScene, saveScene, sceneUndo } from "./yscene.js";
 
 /** Who made the ops on this machine: the undo stack tracks only these. */
 export const CANVAS_ORIGIN = "draw-local";
@@ -41,6 +43,12 @@ export function createCanvasScene(): CanvasScene {
 let shared: CanvasScene | null = null;
 /** The editor window's scene, made on first use. */
 export const canvasScene = (): CanvasScene => (shared ??= createCanvasScene());
+
+/** Where the drawings on the canvas are. */
+export function drawnBoxes(): Box[] {
+  const scene = readScene(canvasScene().doc);
+  return Object.keys(scene.layers).map((id) => canvasBox(scene, id));
+}
 
 /**
  * Loads the stored scene into `scene` (once, before the first save, so an empty doc never overwrites it) and saves each

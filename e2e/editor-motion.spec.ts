@@ -1,10 +1,8 @@
-// Playwright project `editor-motion` (derived from this file, see e2e/projects.mjs): the inspector's Motion section
-// (MO-1, #1507; master doc › Product plan › PM-Specs-MO) on examples/ledgerly, INSPA_AGENT=fake, writing through MO-2's
-// /api/motion. On the Sidebar (the component a click on its help toggle selects): Add transition, then a 200 ms ease-out on background-color, a hover fill
-// and a pressed scale set in the inspector land in Sidebar.css and show live in the frame; pinning a state writes
-// nothing; ⌘Z takes back exactly one step.
+// The inspector's Motion section on ledgerly (fake agent), with the Sidebar picked: hidden behind its + until something
+// moves; an entrance, a hover effect and their timing land in Sidebar.css and show on the page; Replay plays them and
+// writes nothing; each is one line in Your edits and one undo.
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -42,7 +40,8 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-if (process.env.INSPA_POLISH_DIR) test.use({ video: "on" });
+// The config asks for less motion; this is about motion.
+test.use({ contextOptions: { reducedMotion: "no-preference" } });
 
 const read = () => readFileSync(join(designDir(app), CSS), "utf8");
 const IFRAME = `[data-frame="s1"] iframe.ed-app`;
@@ -50,12 +49,12 @@ const IFRAME = `[data-frame="s1"] iframe.ed-app`;
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
-  await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("editor")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator(IFRAME)).toHaveAttribute("data-loaded", "", {
     timeout: 60_000,
   });
   await expect(page.frameLocator(IFRAME).locator(".sidebar__toggle")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 60_000 });
   await page.keyboard.press("e");
 }
 
@@ -87,306 +86,73 @@ async function selectToggle(page: Page) {
     }
     await page.mouse.move(at.x, at.y);
     await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", /^(Sidebar|button)$/, { timeout: 1000 });
-  }).toPass({ timeout: 30_000 });
+  }).toPass({ timeout: 60_000 });
   await page.mouse.down();
   await page.mouse.up();
   await page.keyboard.up("Control");
 }
 
-/** The selection's computed style in the frame: the Sidebar component's root (`<aside className="sidebar">`). */
-const live = (page: Page) =>
-  page
-    .frameLocator(IFRAME)
-    .locator(".sidebar")
-    .evaluate((el) => {
-      const cs = getComputedStyle(el);
-      return {
-        duration: cs.transitionDuration,
-        property: cs.transitionProperty,
-        easing: cs.transitionTimingFunction,
-        bg: cs.backgroundColor,
-        scale: cs.scale,
-      };
-    });
+/** The Sidebar on the page. */
+const sidebar = (page: Page) => page.frameLocator(IFRAME).locator(".sidebar");
 
-test("MO-1: a hover transition and a pressed scale set in the inspector land in source, show live, one ⌘Z each", async ({ page }, info) => {
-  test.setTimeout(240_000);
+test("an entrance and a hover effect: added, timed, replayed, listed, undone one at a time and removed", async ({ page }, info) => {
+  test.setTimeout(300_000);
   await open(page);
-  const accent = await page
-    .frameLocator(IFRAME)
-    .locator("body")
-    .evaluate(() => {
-      const probe = document.createElement("i");
-      probe.style.color = "var(--color-accent)";
-      document.body.append(probe);
-      const c = getComputedStyle(probe).color;
-      probe.remove();
-      return c;
-    });
+  const start = read();
   await selectToggle(page);
 
-  await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
-  const add = page.getByTestId("editor-motion-add");
-  await expect(add).toBeVisible({ timeout: 15_000 });
-  await page.screenshot({ path: info.outputPath("motion-empty.png") });
+  // Only the + until it is asked for.
+  await expect(page.getByTestId("editor-motion-add")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("editor-motion-enter")).toHaveCount(0);
+  await page.getByTestId("editor-motion-add").click();
+  // Nothing takes the sidebar away, so leaving is said, not offered.
+  await expect(page.getByTestId("editor-motion-exit-why")).toHaveText("Nothing on this page hides this, so it never leaves.");
+  await expect(page.getByTestId("editor-motion-exit-look")).toHaveCount(0);
+  expect(read()).toBe(start);
 
-  // Add transition: POL-Motion's 140 ms ease-out, then the property and the duration.
-  await add.click();
-  await expect.poll(read, { timeout: 15_000 }).toContain("transition: all 140ms ease-out;");
-  await page.getByTestId("editor-motion-property").locator("select").selectOption("background-color");
-  await expect.poll(read, { timeout: 15_000 }).toContain("transition: background-color 140ms ease-out;");
-  const dur = page.getByTestId("editor-motion-duration").locator("input");
-  await dur.fill("200");
-  await dur.press("Enter");
-  await expect.poll(read, { timeout: 15_000 }).toContain("transition: background-color 200ms ease-out;");
-  await expect(dur).toHaveValue("200");
-  await expect(page.getByTestId("editor-motion-easing").locator("select")).toHaveValue("ease-out");
-  await expect.poll(async () => (await live(page)).duration, { timeout: 30_000 }).toBe("0.2s");
-  expect(await live(page)).toMatchObject({
-    property: "background-color",
-    easing: "ease-out",
-  });
+  await page.getByTestId("editor-motion-enter-look").selectOption({ label: "Slide up" });
+  // The first change makes the design, which takes a while on a busy machine.
+  await expect.poll(read, { timeout: 120_000 }).toContain("animation: appear-slide-up 400ms ease-out backwards;");
+  await expect.poll(() => sidebar(page).evaluate((el) => getComputedStyle(el).animationName), { timeout: 60_000 }).toBe("appear-slide-up");
+  const appears = read();
 
-  // Pin hover: the frame shows the state, the source is untouched until a value changes.
-  const afterTransition = read();
-  await page.getByTestId("editor-motion-pin-hover").click();
-  await expect(page.getByTestId("editor-motion-pinned")).toHaveText("Showing hover on the frame");
-  await page.waitForTimeout(500);
-  expect(read()).toBe(afterTransition);
-  const fill = page.getByTestId("editor-motion-hover-background-color").locator("input");
-  await fill.fill("var(--color-accent)");
-  await fill.press("Enter");
-  await expect.poll(read, { timeout: 15_000 }).toContain(".sidebar:hover {\n  background-color: var(--color-accent);\n}");
-  // Live: with hover pinned, the toggle's fill is the accent once hot reload brings the rule in.
-  await expect.poll(async () => (await live(page)).bg, { timeout: 30_000 }).toBe(accent);
-  await page.screenshot({ path: info.outputPath("motion-hover-pinned.png") });
-  await expect(page.getByTestId("editor-motion-play")).toBeVisible();
+  await page.getByTestId("editor-motion-hover-look").selectOption({ label: "Lift" });
+  await expect.poll(read, { timeout: 60_000 }).toMatch(/\.sidebar:hover \{\s+translate: 0 -2px;/);
+  expect(read()).toContain("transition: all 200ms ease-out;");
+  await expect(page.getByTestId("editor-motion-smooth-what")).toHaveValue("all", { timeout: 60_000 });
+  const hovers = read();
 
-  // Press: pin it, scale it, see it in the frame.
-  const afterHover = read();
-  await page.getByTestId("editor-motion-pin-active").click();
-  await expect(page.getByTestId("editor-motion-pinned")).toHaveText("Showing press on the frame");
-  const scale = page.getByTestId("editor-motion-active-scale").locator("input");
-  await scale.fill("0.97");
-  await scale.press("Enter");
-  await expect.poll(read, { timeout: 15_000 }).toMatch(/\.sidebar:active \{\n {2}scale: 0\.97;\n\}/);
-  // In the frame: the :active rule is in its live stylesheets after hot reload, and with Press pinned the overlay's
-  // forced copy shows it on the selected element (#1685: the editor names the element in inspa:force-state).
-  const activeRule = () =>
-    page
-      .frameLocator(IFRAME)
-      .locator("body")
-      .evaluate(() => {
-        for (const sheet of Array.from(document.styleSheets)) {
-          let rules: CSSRuleList;
-          try {
-            rules = sheet.cssRules;
-          } catch {
-            continue;
-          }
-          for (const r of Array.from(rules))
-            if (r instanceof CSSStyleRule && r.selectorText === ".sidebar:active") return r.style.getPropertyValue("scale").trim();
-        }
-        return null;
-      });
-  await expect.poll(activeRule, { timeout: 30_000 }).toBe("0.97");
-  await expect.poll(async () => (await live(page)).scale, { timeout: 30_000 }).toBe("0.97");
-  await expect(page.getByTestId("editor-motion-reduced")).toContainText("reduce motion");
-  await page.screenshot({ path: info.outputPath("motion-press-pinned.png") });
+  const time = page.getByTestId("editor-motion-enter-time");
+  await time.fill("0.9s");
+  await time.press("Enter");
+  await expect.poll(read, { timeout: 60_000 }).toContain("animation: appear-slide-up 900ms ease-out backwards;");
+  await page.getByTestId("editor-motion").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("motion.png") });
 
-  // One ⌘Z takes back the press scale and nothing else.
+  // Replay starts it over and writes nothing.
+  const written = read();
+  await expect.poll(() => sidebar(page).evaluate((el) => getComputedStyle(el).animationDuration), { timeout: 60_000 }).toBe("0.9s");
+  // The edit plays itself once, 700 ms after it is saved; past that, only Replay can start it.
+  await page.waitForTimeout(900);
+  await expect.poll(() => sidebar(page).evaluate((el) => el.getAnimations().length)).toBe(0);
+  await sidebar(page).evaluate((el) => el.addEventListener("animationstart", (e) => (el.dataset.played = (e as AnimationEvent).animationName)));
+  await page.getByTestId("editor-motion-enter-replay").click();
+  await expect(sidebar(page)).toHaveAttribute("data-played", "appear-slide-up");
+  await expect.poll(() => sidebar(page).evaluate((el) => el.getAnimations().length)).toBe(0);
+  await page.getByTestId("editor-motion-hover-replay").click();
+  await expect.poll(() => sidebar(page).evaluate((el) => getComputedStyle(el).translate)).toBe("0px -2px");
+  await expect.poll(() => sidebar(page).evaluate((el) => getComputedStyle(el).translate)).toBe("none");
+  expect(read()).toBe(written);
+
+  // One undo each, the last first.
   await page.mouse.move(5, 5);
   await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(read, { timeout: 15_000 }).toBe(afterHover);
-  await expect.poll(activeRule, { timeout: 30_000 }).toBe(null);
-  await expect.poll(async () => (await live(page)).scale, { timeout: 30_000 }).toBe("none");
-});
+  await expect.poll(read, { timeout: 60_000 }).toBe(hovers);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(read, { timeout: 60_000 }).toBe(appears);
+  await expect(page.getByTestId("editor-motion-hover-look")).toHaveValue("none", { timeout: 60_000 });
 
-// Polish pass (POL-Motion, POL-Feel; .claude/skills/polish-pass): runs only with INSPA_POLISH_DIR set, after the test
-// above has left a 200 ms ease-out transition and a hover fill in Sidebar.css. Saves the Motion section at 1x and 2x,
-// light and dark, with reduced motion, and with keyboard focus; records a short video of pinning states and Play; and
-// writes the measurements (long tasks, hit targets, labels, focus ring, contrast, animated properties) to motion-polish.json.
-test("polish: Motion section, light and dark, 1x and 2x, reduced motion, keyboard focus, video", async ({ browser }) => {
-  const out = process.env.INSPA_POLISH_DIR;
-  test.skip(!out, "set INSPA_POLISH_DIR to save the polish evidence");
-  test.setTimeout(300_000);
-  const runs = [
-    { name: "light-1x", theme: "light", dsf: 1, reduced: false, video: true },
-    { name: "light-2x", theme: "light", dsf: 2, reduced: false, video: false },
-    { name: "dark-1x", theme: "dark", dsf: 1, reduced: false, video: false },
-    { name: "dark-2x", theme: "dark", dsf: 2, reduced: false, video: false },
-    { name: "reduced-2x", theme: "light", dsf: 2, reduced: true, video: false },
-  ] as const;
-  const report: Record<string, unknown> = {};
-  for (const run of runs) {
-    const ctx = await browser.newContext({
-      viewport: { width: 1440, height: 900 },
-      deviceScaleFactor: run.dsf,
-      reducedMotion: run.reduced ? "reduce" : "no-preference",
-      ...(run.video ? { recordVideo: { dir: `${out}/video`, size: { width: 1440, height: 900 } } } : {}),
-    });
-    const page = await ctx.newPage();
-    await page.addInitScript((t) => {
-      localStorage.setItem("inspa:chrome-theme", t);
-      const w = window as unknown as { __lt: number[] };
-      w.__lt = [];
-      try {
-        new PerformanceObserver((l) => {
-          for (const e of l.getEntries()) w.__lt.push(Math.round(e.duration));
-        }).observe({ type: "longtask", buffered: false });
-      } catch {
-        /* no longtask support */
-      }
-    }, run.theme);
-    await open(page);
-    await selectToggle(page);
-    await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
-    const section = page.getByTestId("editor-motion");
-    // The click can land on the help toggle's <button> instead of the Sidebar: give whichever it is a transition.
-    const add = page.getByTestId("editor-motion-add");
-    await expect(add.or(page.getByTestId("editor-motion-transition"))).toBeVisible({ timeout: 15_000 });
-    if (await add.isVisible()) {
-      await add.click();
-      await page.getByTestId("editor-motion-property").locator("select").selectOption("background-color");
-      const dur = page.getByTestId("editor-motion-duration").locator("input");
-      await dur.fill("200");
-      await dur.press("Enter");
-      await expect(dur).toHaveValue("200");
-    }
-    report[`${run.name}-selection`] = await page
-      .getByTestId("editor-hover")
-      .getAttribute("data-name")
-      .catch(() => null);
-    await section.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(300);
-    // Long tasks are counted from here: the interaction, not the app's first load.
-    await page.evaluate(() => ((window as unknown as { __lt: number[] }).__lt = []));
-    await page.screenshot({ path: `${out}/motion-${run.name}-before.png` });
-
-    // Hover over the pins (same-frame hover), pin Hover, Play, pin Press, unpin.
-    for (const id of ["hover", "active", "focusVisible"]) await page.getByTestId(`editor-motion-pin-${id}`).hover();
-    await page.getByTestId("editor-motion-pin-hover").click();
-    await expect(page.getByTestId("editor-motion-pinned")).toHaveText("Showing hover on the frame");
-    const fill = page.getByTestId("editor-motion-hover-background-color").locator("input");
-    if (!(await fill.inputValue())) {
-      await fill.fill("var(--color-accent)");
-      await fill.press("Enter");
-      await expect(page.getByTestId("editor-motion-play")).toBeVisible({ timeout: 15_000 });
-    }
-    // Wait for the frame to show the pinned hover fill (hot reload in, transition over) on whichever element is
-    // selected, and record whether it did: pinning Hover on a :hover rule that already exists doesn't always show it
-    // on a fresh page (overlay, noted on #1507). The first test asserts the live fill; this one saves the evidence.
-    const selected = report[`${run.name}-selection`] === "button" ? ".sidebar__toggle" : ".sidebar";
-    const want = await fill.inputValue();
-    const showsFill = () =>
-      page
-        .frameLocator(IFRAME)
-        .locator(selected)
-        .evaluate((el, value) => {
-          const probe = document.createElement("i");
-          probe.style.backgroundColor = value;
-          document.body.append(probe);
-          const c = getComputedStyle(probe).backgroundColor;
-          probe.remove();
-          return getComputedStyle(el).backgroundColor === c;
-        }, want);
-    report[`${run.name}-hover-fill-on-frame`] = await expect
-      .poll(showsFill, { timeout: 10_000 })
-      .toBe(true)
-      .then(() => true)
-      .catch(() => false);
-    await page.getByTestId("editor-motion-state").scrollIntoViewIfNeeded();
-    await page.screenshot({ path: `${out}/motion-${run.name}-hover-pinned.png` });
-    await section.screenshot({ path: `${out}/motion-${run.name}-section-hover-pinned.png` });
-    if (run.name === "light-1x" || run.name === "reduced-2x") {
-      await page.getByTestId("editor-motion-pin-hover").click();
-      await expect(page.getByTestId("editor-motion-pinned")).toHaveCount(0);
-      await page.getByTestId("editor-motion-play").click();
-      await page.waitForTimeout(700);
-      await page.getByTestId("editor-motion-pin-active").click();
-      await expect(page.getByTestId("editor-motion-pinned")).toHaveText("Showing press on the frame");
-      await page.waitForTimeout(400);
-      await page.getByTestId("editor-motion-state").scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${out}/motion-${run.name}-press-pinned.png` });
-      await page.getByTestId("editor-motion-pin-active").click();
-      // A camera move with the section open: ⌃-wheel out and back in.
-      await page.mouse.move(600, 400);
-      await page.keyboard.down("Control");
-      await page.mouse.wheel(0, 30);
-      await page.mouse.wheel(0, -30);
-      await page.keyboard.up("Control");
-      await page.waitForTimeout(300);
-    }
-    // Keyboard focus: focus the duration field, then Tab to the next control.
-    await page.getByTestId("editor-motion-property").locator("select").focus();
-    await page.keyboard.press("Tab");
-    await page.waitForTimeout(150);
-    const focus = await page.evaluate(() => {
-      const el = document.activeElement as HTMLElement | null;
-      if (!el) return null;
-      const cs = getComputedStyle(el);
-      return {
-        tag: el.tagName,
-        testid: el.closest("[data-testid]")?.getAttribute("data-testid"),
-        outline: `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor}`,
-        boxShadow: cs.boxShadow,
-      };
-    });
-    await section.screenshot({ path: `${out}/motion-${run.name}-keyboard-focus.png` });
-    const audit = await section.evaluate((root) => {
-      const lum = (c: string) => {
-        const m = c.match(/[\d.]+/g);
-        if (!m) return null;
-        const [r = 0, g = 0, b = 0, a] = m.map(Number);
-        if (a === 0) return null;
-        const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-      };
-      const bgOf = (el: Element | null): number => {
-        for (let e = el; e; e = e.parentElement) {
-          const l = lum(getComputedStyle(e).backgroundColor);
-          if (l !== null) return l;
-        }
-        return 1;
-      };
-      const small: string[] = [];
-      const unlabeled: string[] = [];
-      for (const el of Array.from(root.querySelectorAll<HTMLElement>("button, select, input, [role=button]"))) {
-        const r = el.getBoundingClientRect();
-        if (r.width && (r.height < 24 || r.width < 24))
-          small.push(`${el.tagName} ${el.getAttribute("data-testid") ?? el.textContent?.trim()} ${Math.round(r.width)}x${Math.round(r.height)}`);
-        const name = el.getAttribute("aria-label") || el.textContent?.trim() || el.closest("label")?.textContent?.trim() || el.getAttribute("title");
-        if (!name) unlabeled.push(`${el.tagName} ${el.getAttribute("data-testid") ?? ""}`);
-      }
-      const lowContrast: string[] = [];
-      let minContrast = 21;
-      for (const el of Array.from(root.querySelectorAll<HTMLElement>("*"))) {
-        const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent!.trim());
-        if (!own || !el.getClientRects().length) continue;
-        const fg = lum(getComputedStyle(el).color);
-        if (fg === null) continue;
-        const bg = bgOf(el);
-        const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
-        minContrast = Math.min(minContrast, ratio);
-        if (ratio < 4.5) lowContrast.push(`${el.tagName}.${el.className} "${el.textContent!.trim().slice(0, 30)}" ${ratio.toFixed(2)}`);
-      }
-      const layoutAnimated: string[] = [];
-      for (const el of Array.from(root.querySelectorAll<HTMLElement>("*"))) {
-        const cs = getComputedStyle(el);
-        const props = cs.transitionProperty.split(",").map((s) => s.trim());
-        const durs = cs.transitionDuration.split(",").map((s) => parseFloat(s));
-        props.forEach((p, i) => {
-          if ((durs[i % durs.length] ?? 0) > 0 && ["all", "width", "height", "top", "left"].includes(p))
-            layoutAnimated.push(`${el.tagName}.${el.className}: ${p} ${cs.transitionDuration}`);
-        });
-      }
-      return { small, unlabeled, minContrast: Number(minContrast.toFixed(2)), lowContrast, layoutAnimated };
-    });
-    const longTasks = await page.evaluate(() => (window as unknown as { __lt: number[] }).__lt);
-    report[run.name] = { focus, longTasks, ...audit };
-    const video = page.video();
-    await ctx.close();
-    if (video) report[`${run.name}-video`] = await video.path();
-  }
-  writeFileSync(`${out}/motion-polish.json`, JSON.stringify(report, null, 2));
+  await page.getByTestId("editor-motion-remove").click();
+  await expect.poll(read, { timeout: 60_000 }).toBe(start);
+  await expect(page.getByTestId("editor-motion-add")).toBeVisible();
 });

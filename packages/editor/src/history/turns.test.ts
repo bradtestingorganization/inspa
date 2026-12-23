@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Step } from "../session.js";
 import { createViewStore } from "../view.js";
 import { landedText } from "./LandedToast.js";
-import { entriesOf, frameAtStep, framesChanged, relativeTime, revertedSteps, revertLine, shortTime } from "./turns.js";
+import { entriesOf, frameAtStep, framesChanged, plainLine, relativeTime, revertedSteps, revertLine, shortTime } from "./turns.js";
 
 const result = { attempt: 1, passed: true, findings: [], rendered: true, score: { tokens: 3, components: 0, raw: 0, share: 1 }, durationMs: 400 };
 const passedCheck: NonNullable<Step["check"]> = { result, retried: false, marked: false };
@@ -35,6 +35,19 @@ const STEPS: Step[] = [
     at: at(0, 14, 2),
   },
 ];
+
+describe("a change made by hand, in plain words", () => {
+  it.each([
+    ["Design system: --color-accent (base) #2b59ff → #0f766e", "Changed the accent color"],
+    ["Design system: --primary (dark) oklch(0.9 0 0) → oklch(0.5 0 0)", "Changed the primary color in dark"],
+    ["Design system: --space-2 8px → 10px", "Changed the space 2"],
+    ["Design system: new token --color-brand-2: #7c3aed", "Added the brand 2 color"],
+    ["Button · Fill · brand → ink", "Button fill"],
+    [".card border-radius: 4px → 8px (Card.css)", "Corner radius"],
+    ["Deleted <StatusPill> (InvoiceTable.tsx:42)", "Deleted status pill"],
+    ["Edits made outside Inspa", "Edits made outside Inspa"],
+  ])("%s", (line, said) => expect(plainLine(line)).toBe(said));
+});
 
 describe("History and changes: the conversation (C11)", () => {
   it("lays the steps out newest first: prompts as turns, picks and direct edits as their own entries", () => {

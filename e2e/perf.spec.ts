@@ -635,18 +635,20 @@ async function visibleClickMs(page: Page, what: string): Promise<number> {
 async function takeTool(page: Page, id: "move" | "edit") {
   await page.keyboard.press(id === "edit" ? "e" : "v");
   await expect(page.getByTestId("editor-tools")).toHaveAttribute("data-tool", id);
+  // The page moves over once the inspector is in, which can be some frames after the tool is taken: still for three looks.
   let last = "";
+  let looks = 0;
   await expect
     .poll(
       async () => {
         const now = await worldTransform(page);
-        const still = now === last;
+        looks = now === last ? looks + 1 : 0;
         last = now;
-        return still;
+        return looks;
       },
       { intervals: [150] },
     )
-    .toBe(true);
+    .toBeGreaterThanOrEqual(3);
 }
 
 async function centre(l: Locator) {
@@ -1307,9 +1309,9 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         timeout: 30_000,
       });
       const zoom = await zoomInto(tab, 0.66, 0.76);
-      // Down two rows, so there are pages on every side.
+      // Down two rows and right one column, so there are pages on every side.
       const at = await worldTransform(tab);
-      await tab.mouse.wheel(0, 2000 * zoom);
+      await tab.mouse.wheel(1400 * zoom, 2000 * zoom);
       await expect.poll(() => worldTransform(tab)).not.toBe(at);
       // More than 8 frames are in the camera plus a screen of margin: the budget, not the layout, keeps it to 8.
       const inReach = await tab.getByTestId("editor-frame-body").evaluateAll(

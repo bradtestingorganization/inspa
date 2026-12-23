@@ -14,7 +14,7 @@ const layout = (...routes: string[]) =>
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
 /** The daemon, answering each shot only when told to. */
-let asked: { q: URLSearchParams; answer: (status?: number) => void }[] = [];
+let asked: { q: URLSearchParams; answer: (status?: number, note?: string) => void; signal?: AbortSignal }[] = [];
 const routes = () => asked.map((a) => a.q.get("route"));
 
 /** An app frame's window: what `MessageEvent.source` is for a message from it. */
@@ -35,8 +35,14 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(
-      (url: string) =>
-        new Promise((resolve) => asked.push({ q: new URL(url, "http://x").searchParams, answer: (status = 200) => resolve(new Response("png", { status })) })),
+      (url: string, init?: RequestInit) =>
+        new Promise((resolve) =>
+          asked.push({
+            q: new URL(url, "http://x").searchParams,
+            answer: (status = 200, note) => resolve(new Response("png", { status, headers: note ? { "x-inspa-picture": note } : {} })),
+            ...(init?.signal ? { signal: init.signal } : {}),
+          }),
+        ),
     ),
   );
   URL.createObjectURL = vi.fn(() => `blob:${++n}`);
@@ -75,6 +81,33 @@ describe("the frames' pictures", () => {
     }
     expect(routes()).toHaveLength(6); // never the route with no example
     snaps.dispose();
+  });
+
+  it("asks again for a page that was empty or still loading, and says when the app has no such page", async () => {
+    const snaps = createDaemonSnapshots(createDocStore(layout("/empty", "/slow", "/gone")));
+    snaps.subscribe(() => undefined);
+    asked[0]!.answer(200, "blank");
+    asked[1]!.answer(200, "busy");
+    asked[2]!.answer(200, "missing");
+    await flush();
+    expect(["f0", "f1", "f2"].map((id) => snaps.get(id) !== null)).toEqual([false, true, true]);
+    expect(["f0", "f1", "f2"].map((id) => snaps.missing?.(id))).toEqual([false, false, true]);
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    expect(routes().slice(3)).toEqual(["/empty", "/slow"]);
+    asked[3]!.answer();
+    asked[4]!.answer();
+    await flush();
+    expect(["f0", "f1", "f2"].map((id) => snaps.sound?.(id))).toEqual([true, true, false]);
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    expect(asked).toHaveLength(5);
+    snaps.dispose();
+  });
+
+  it("stops asking for a page that left the canvas", () => {
+    const doc = createDocStore(layout("/a", "/b"));
+    createDaemonSnapshots(doc).subscribe(() => undefined);
+    doc.getState().mirror({ frames: doc.getState().frames.slice(0, 1) });
+    expect(asked.map((a) => a.signal?.aborted)).toEqual([false, true]);
   });
 
   it("tries a failed picture again, then says it has none", async () => {

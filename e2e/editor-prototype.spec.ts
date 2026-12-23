@@ -68,7 +68,7 @@ test("draw, ask for a prototype, play it, add it to the app, undo", async ({ pag
   const slug = readdirSync(drafts).find((d) => existsSync(join(drafts, d, "prototype.json")))!;
   expect(existsSync(join(app, "inspa", "drafts", slug))).toBe(false);
   expect(git(design, "status", "--porcelain", "--", "src")).toBe("");
-  await expect(page.getByRole("button", { name: /^Create PR/ })).toBeDisabled();
+  await expect(t("editor-handoff-count")).toHaveCount(0);
 
   // The steps and the link an agent writes: Invite on the real page opens the new screen.
   const before = readFileSync(join(design, PROJECTS), "utf8");
@@ -104,18 +104,23 @@ test("draw, ask for a prototype, play it, add it to the app, undo", async ({ pag
   await expect(t("add-to-app-part")).toHaveCount(2);
   await t("add-to-app-go").click();
   await expect(t("prototype-added")).toBeVisible({ timeout: 60_000 });
+  const newPage = page.locator('[data-testid="editor-frame"][aria-label$=", /write-an-invite"]');
+  await expect(newPage).toHaveCount(1, { timeout: 30_000 });
   const made = join(design, "src/pages/WriteAnInvite.tsx");
   expect(readFileSync(made, "utf8")).toContain("// For a developer: Sending the email");
   expect(readFileSync(join(design, "src/App.tsx"), "utf8")).toContain("write-an-invite");
-  expect(readFileSync(join(design, PROJECTS), "utf8")).toContain("/write-an-invite");
+  // The button became the link: a link round a button is two things to click.
+  expect(readFileSync(join(design, PROJECTS), "utf8")).toContain('<Link to="/write-an-invite">Invite</Link>');
   expect(existsSync(join(drafts, slug))).toBe(false);
   expect(git(app, "status", "--porcelain", "--", "src")).toBe("");
-  await expect(page.getByRole("button", { name: /^Create PR/ })).toBeEnabled();
+  await expect(t("editor-handoff-count")).toBeVisible();
 
   // Undo: the app is as it was, and the prototype is back.
   await t("chat-undo").last().click();
   await expect.poll(() => existsSync(made), { timeout: 30_000 }).toBe(false);
   expect(readFileSync(join(design, PROJECTS), "utf8")).toBe(before);
   expect(existsSync(file)).toBe(true);
-  await expect(page.getByRole("button", { name: /^Create PR/ })).toBeDisabled({ timeout: 15_000 });
+  await expect(newPage).toHaveCount(0, { timeout: 15_000 });
+  await expect(t("prototype-developer")).toHaveCount(0);
+  await expect(t("editor-handoff-count")).toHaveCount(0, { timeout: 15_000 });
 });

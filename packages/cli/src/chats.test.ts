@@ -220,3 +220,19 @@ describe("chats of a design", () => {
     expect(existsSync(join(root, "secret.json"))).toBe(true);
   });
 });
+
+it("a chat is named, and found, by your words and never by an instruction of Inspa's, also one saved before", () => {
+  const written = 'Fix this error from "Louder": exit 1';
+  const t = new Thread(root);
+  const chat = t.createChat("s1");
+  const m = t.start({ prompt: `Calmer table\n\nNotes from Inspa:\nKeep it short`, selection: at, session: "s1", chat: chat.id });
+  t.finish(m.id, { type: "error", message: "Not logged in", reason: "agent-failed", agentErrorKind: "auth" });
+  const old = t.start({ prompt: written, selection: at, session: "s1", chat: t.createChat("s1").id });
+  t.finish(old.id, { type: "done", files: [] });
+  const file = join(dir(), `${old.chat}.json`);
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), title: written }));
+  const after = new Thread(root);
+  expect(after.publicChat(chat.id, undefined)).toMatchObject({ title: "Calmer table", messages: [{ errorKind: "auth" }] });
+  expect(after.publicChat(old.chat, undefined).title).toBe("Fix what went wrong");
+  expect(after.chatsOf("s1", undefined, "keep it short").chats).toEqual([]);
+});

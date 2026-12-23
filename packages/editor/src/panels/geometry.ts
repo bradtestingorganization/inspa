@@ -10,7 +10,7 @@
  * - "Selection never under chrome. When a panel opens over it, the camera eases it clear by the overlap plus 24 px."
  *
  * The camera moves use camera.ts (fitBox, createFlight, runFlight); the ease clear of the panel is a straight shift
- * on springs.camera over --dur-camera, 360 ms (V3-01 Motion: the camera moves on that spring only).
+ * on springs.camera over --dur-camera (V3-01 Motion: the camera moves on that spring only).
  */
 import { CAMERA_SHIFT_MS, cameraShiftProgress, fitBox, type Box, type Camera, type Flight, type Insets } from "../camera.js";
 import { HEADER_ROOM } from "../doc.js";

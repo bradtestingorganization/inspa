@@ -555,7 +555,7 @@ describe("failFile (INSPA_FAKE_FAIL_FILE, #1509): the test decides how a run fai
   };
 
   it.each([
-    ["auth", /claude.*\/login/i],
+    ["auth", /signed out of Claude Code/],
     ["not-installed", /Get Claude Code/],
     ["rate-limited", /limit/i],
     ["model-unavailable", /model/i],
@@ -595,6 +595,12 @@ describe("failFile (INSPA_FAKE_FAIL_FILE, #1509): the test decides how a run fai
     await writeFile(join(dir, "src/App.tsx"), APP, "utf8");
     await rm(failFile());
     expect((await run(task(), agent)).result.changedFiles).toEqual(["src/App.tsx"]);
+  });
+
+  it("fails a message with nothing picked too", async () => {
+    const open = { ...task(), openRun: {} };
+    await expect(run(open, await failing("crash"))).rejects.toThrow(/exited with code 1/);
+    expect(await read("src/App.tsx")).toBe(APP);
   });
 
   it("an unknown word fails the run with a message that names the file and the known failures", async () => {

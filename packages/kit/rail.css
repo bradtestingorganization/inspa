@@ -532,5 +532,5 @@ button.v-lock:hover { color: var(--ink); }
 
 /* A skeleton waits 300 ms, then crossfades in over 120 ms (docs/polish.md: no spinner under 400 ms, a skeleton only
    after 300). Waiting is not movement, so reduced motion keeps it. */
-.v-list[aria-busy="true"] > .v-li--skel { animation: v-skel-in 120ms linear 300ms backwards; }
+.v-list[aria-busy="true"] > .v-li--skel { animation: v-skel-in var(--dur-fade) linear 300ms backwards; }
 @keyframes v-skel-in { from { opacity: 0; } }

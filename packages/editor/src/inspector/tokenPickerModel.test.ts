@@ -2,7 +2,19 @@
 // value, the raw and Propose rows, and the keyboard's moves.
 import { describe, expect, it } from "vitest";
 import { MIXED, type Token } from "./fieldModel.js";
-import { colourDistance, moveRow, moveSwatch, pickerModel, rowValue, searchTokens, startRow, suggestFor, swatchAt, swatchGrid } from "./tokenPickerModel.js";
+import {
+  colourDistance,
+  isOwnValue,
+  moveRow,
+  moveSwatch,
+  pickerModel,
+  rowValue,
+  searchTokens,
+  startRow,
+  suggestFor,
+  swatchAt,
+  swatchGrid,
+} from "./tokenPickerModel.js";
 
 const COLOUR: Token[] = [
   { name: "--color-danger", value: "#b42318", group: "Colour", uses: 3 },
@@ -67,6 +79,13 @@ describe("pickerModel", () => {
   it("a typed value is the raw value (a bare number in px)", () => {
     expect(pickerModel(SPACE, { token: SPACE[0]! }, "10", "Space").raw).toBe("10px");
     expect(pickerModel(COLOUR, { token: COLOUR[0]! }, "#123456", "Colour").raw).toBe("#123456");
+  });
+  it("a typed value is taken as typed, unless a token has it", () => {
+    expect(isOwnValue(COLOUR, "#cc0000")).toBe(true);
+    expect(isOwnValue(COLOUR, COLOUR[0]!.value)).toBe(false);
+    expect(isOwnValue(SPACE, "9")).toBe(true);
+    expect(isOwnValue(SPACE, "8")).toBe(false);
+    expect(isOwnValue(COLOUR, "dang")).toBe(false);
   });
 });
 

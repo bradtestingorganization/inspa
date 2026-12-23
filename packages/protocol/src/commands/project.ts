@@ -599,6 +599,8 @@ export const appRoutesCommand = defineCommand({
   response: z.object({
     router: z.enum(["react-router", "file-routes", "links", "none"]),
     routes: z.array(AppRouteSchema),
+    /** A new project with no pages yet: the file its routes go in. */
+    emptyRouter: z.string().optional(),
   }),
 });
 
@@ -623,6 +625,26 @@ export const addRouteCommand = defineCommand({
     message: z.string(),
     step: z.number().optional(),
   }),
+});
+
+export const firstPagesCommand = defineCommand({
+  name: "project.firstPages",
+  group: "project",
+  method: "GET",
+  path: "/api/routes/first",
+  summary: "The ready-made pages a new project can start with; none once it has a page.",
+  request: NoRequestSchema,
+  response: z.object({ pages: z.array(z.object({ id: z.string(), name: z.string() })) }),
+});
+
+export const addFirstPageCommand = defineCommand({
+  name: "project.addFirstPage",
+  group: "project",
+  method: "POST",
+  path: "/api/routes/first",
+  summary: "Give a new project its first page, one of `project.firstPages`, at `/`: the page's file and its route, as one session step.",
+  request: z.object({ page: z.string() }),
+  response: z.object({ ok: z.literal(true), route: z.string(), file: z.string(), message: z.string(), step: z.number().optional() }),
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -675,5 +697,7 @@ export const projectCommands = [
   putWorkspaceCommand,
   appRoutesCommand,
   addRouteCommand,
+  firstPagesCommand,
+  addFirstPageCommand,
   sharedSectionsCommand,
 ] as const;

@@ -12,7 +12,10 @@ import {
   PASTE_MAX,
   registerDraftAdder,
   topLevelBoxes,
+  withDrawings,
 } from "./canvasMenu.js";
+import { boundCamera, fitBox } from "../camera.js";
+import { frameBounds } from "../doc.js";
 
 const empty: Scene = { layers: {}, children: { "": [] } } as unknown as Scene;
 
@@ -24,6 +27,16 @@ describe("canvas menu drawing verbs (SH-1)", () => {
     expect(op.op).toBe("create");
     if (op.op !== "create") return;
     expect(op.layer).toMatchObject({ id: "d1", kind: "frame", name: "Draft", parent: null, box: { x: 100, y: 51, w: 390, h: 300 } });
+  });
+
+  it("the camera counts a drawing far from the pages as on the canvas", () => {
+    const far = draftOps({ x: 0, y: 9000 }, "far")[0]!;
+    if (far.op !== "create") throw new Error("not a create");
+    const page = { x: 0, y: 0, w: 1280, h: 800 };
+    const all = frameBounds(withDrawings([page], { ...empty, layers: { far: far.layer } } as Scene))!;
+    const over = fitBox({ x: 0, y: 9000, w: 390, h: 300 }, 1440, 900);
+    expect(boundCamera(over, all, 1440, 900)).toBe(over);
+    expect(boundCamera(over, frameBounds([page]), 1440, 900)).not.toBe(over);
   });
 
   it("Paste makes one text layer with the clipboard's text, sized to it", () => {

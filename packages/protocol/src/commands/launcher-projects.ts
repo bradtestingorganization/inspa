@@ -225,6 +225,26 @@ export const homeDesignCommand = defineCommand({
   response: z.object({ slug: z.string() }),
 });
 
+export const homeDeleteDesignCommand = defineCommand({
+  name: "launcher.homeDeleteDesign",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/home/design/delete",
+  summary: "Delete a design with its branch and chats, not its pull request. 409 while the agent works in it, unless `stop`.",
+  request: z.object({ path: LauncherFolderSchema, slug: z.string(), stop: z.boolean().optional() }),
+  response: z.object({ ok: z.literal(true) }),
+});
+
+export const homeTrashCommand = defineCommand({
+  name: "launcher.homeTrash",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/home/trash",
+  summary: "Move a project's folder to the computer's Trash and take it off Home. Only for a project Home lists.",
+  request: z.object({ path: LauncherFolderSchema }),
+  response: z.object({ ok: z.literal(true) }),
+});
+
 // ── Settings and Agents ──
 
 const SetupRequest = z.object({ path: LauncherFolderSchema.optional() });
@@ -281,6 +301,41 @@ export const addAgentCommand = defineCommand({
   summary: "Connect an agent to the project, as `inspa init --agent` does. `paste` is what is left for the person, whose home folder Inspa does not write to.",
   request: z.object({ agent: z.enum(["claude", "codex", "cursor"]) }),
   response: AgentsSetupSchema,
+});
+
+/** Claude Code or Codex as Settings shows it. Never holds a token: each agent's own sign-in keeps those. */
+const AgentAccountSchema = z.object({
+  id: z.enum(["claude", "codex"]),
+  name: z.string(),
+  inUse: z.boolean(),
+  state: z.enum(["missing", "getting", "signed-out", "waiting", "ready", "unknown"]),
+  detail: z.string(),
+  problem: z.string().optional(),
+  url: z.string().optional(),
+  takesCode: z.boolean().optional(),
+  canGet: z.boolean().optional(),
+  link: z.string().optional(),
+  canSignOut: z.boolean().optional(),
+});
+
+export const agentAccountsCommand = defineCommand({
+  name: "launcher.accounts",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/setup/accounts",
+  summary: "Claude Code and Codex: which is here, which is signed in and which one Inspa uses.",
+  request: NoRequestSchema,
+  response: z.object({ accounts: z.array(AgentAccountSchema) }),
+});
+
+export const agentAccountActionCommand = defineCommand({
+  name: "launcher.accountAction",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/setup/accounts/*",
+  summary: "`sign-in`, `code` (what the sign-in page showed), `cancel`, `sign-out`, `use` or `get` an agent, with the agent's own command.",
+  request: z.object({ agent: z.enum(["claude", "codex"]), code: z.string().optional() }),
+  response: z.object({ accounts: z.array(AgentAccountSchema) }),
 });
 
 export const licensesCommand = defineCommand({
@@ -514,10 +569,14 @@ export const launcherProjectCommands = [
   homePictureCommand,
   homePagesCommand,
   homeDesignCommand,
+  homeDeleteDesignCommand,
+  homeTrashCommand,
   setupProjectCommand,
   saveSetupCommand,
   agentsSetupCommand,
   addAgentCommand,
+  agentAccountsCommand,
+  agentAccountActionCommand,
   licensesCommand,
   reposCommand,
   cloneCommand,

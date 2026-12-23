@@ -11,10 +11,10 @@ export declare const dur: {
   readonly 3: 220;
   readonly 4: 320;
   readonly settle: 600;
-  readonly snap: 320;
-  readonly glide: 450;
-  readonly soft: 580;
-  readonly camera: 360;
+  readonly snap: 160;
+  readonly glide: 220;
+  readonly soft: 260;
+  readonly camera: 280;
   readonly fade: 120;
 };
 
@@ -107,17 +107,17 @@ export declare function motionCurvePath(curve: string | SpringOptions, w?: numbe
 /** A CSS easing and duration for a curve: a CSS curve as it is (with `fallbackMs`), a spring as `linear(...)`. */
 export declare function motionTiming(curve: string | SpringOptions, fallbackMs?: number): { easing: string; ms: number };
 
-/** The V3 springs (V3-01 Motion, mass 1): snap, glide, soft and camera (the same as `spring.camera`). */
+/** The V3 springs (V3-01 Motion, mass 1): snap, glide, soft and camera. */
 export declare const springs: {
-  readonly snap: { readonly stiffness: 520; readonly damping: 36 };
-  readonly glide: { readonly stiffness: 300; readonly damping: 26 };
-  readonly soft: { readonly stiffness: 180; readonly damping: 20 };
-  readonly camera: { readonly stiffness: 260; readonly damping: 32 };
+  readonly snap: { readonly stiffness: 1600; readonly damping: 72 };
+  readonly glide: { readonly stiffness: 860; readonly damping: 53 };
+  readonly soft: { readonly stiffness: 620; readonly damping: 45 };
+  readonly camera: { readonly stiffness: 450; readonly damping: 42 };
 };
 /** A V3 spring's name, as data-motion spells it. */
 export type SpringName = keyof typeof springs;
 
-/** The ms a spring released from rest takes to settle (envelope under 0.3%): snap 323, glide 447, soft 581, camera 363. */
+/** The ms a spring released from rest takes to settle (envelope under 0.3%): snap 161, glide 219, soft 258, camera 277. */
 export declare function settleMs(spring: SpringOptions): number;
 /** The spring's position at `ms`, from rest at 0 towards 1, overshoot included. */
 export declare function springAt(spring: SpringOptions, ms: number): number;
@@ -133,6 +133,9 @@ export interface LiquidOptions {
   readonly reduce?: boolean;
   readonly spring?: SpringName | SpringOptions;
 }
+
+/** The middle of `from` (the button that opened `el`) in the surface's own px: an `enter` origin. */
+export declare function originAt(el: HTMLElement, from: RectLike): { x: number; y: number };
 
 /**
  * The V3 recipes (V3-01 › Five recipes). Each sets the DOM contract: data-state (opening | open | closing | closed)

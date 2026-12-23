@@ -9,11 +9,12 @@ import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
 import { useDocApi, useView, useViewApi } from "../stores.js";
 import { approvalSummary, approvalTitle, sharedWords } from "./approval.js";
-import type { ChatsHost } from "./chats.js";
+import type { ChatMessage, ChatsHost } from "./chats.js";
+import { RowMenu } from "../surfaces/RowMenu.js";
 import { versionName, versionNumber } from "./chats.js";
 import type { CheckRow } from "./check.js";
 import { clashLabels } from "./clash.js";
-import { errorLine, FAILURE_TITLE, failureWhere, triedFixLine } from "./failure.js";
+import { failedOf, failureKind, failureWhere, failureWords, triedFixLine } from "./failure.js";
 import { RunBlast } from "./RunBlast.js";
 import { canResend, optionsDecided, type Run, type RunsCommands, type RunsStore } from "./store.js";
 
@@ -101,47 +102,61 @@ export function ApprovalCard({ run, commands }: { run: Run; commands: RunsComman
   );
 }
 
-/** What didn't work, where that leaves the page, and what to do about it. */
-export function FailureCard({ run, commands }: { run: Run; commands: RunsCommands }) {
-  const simple = useView((s) => s.depth === "draft");
-  const line = errorLine(run.error);
-  const whole = (run.error ?? "").trim();
-  const again = canResend(commands, run.id);
+/** What didn't work, where that leaves the page, and the one thing to do about it. */
+export function FailureCard({ run, message, commands }: { run?: Run | undefined; message?: ChatMessage | undefined; commands: RunsCommands }) {
+  const view = useViewApi();
+  const f = failedOf(run, message);
+  const w = failureWords(failureKind(f), agentShort(run?.agent));
+  const whole = (f.error ?? "").trim();
+  const again = !!run && canResend(commands, run.id);
+  const retry = again && commands.retry && (
+    <button type="button" className={`v-act${w.next === "retry" ? " v-act--primary" : ""}`} data-testid="run-retry" onClick={() => commands.retry?.(run.id)}>
+      Try again
+    </button>
+  );
   return (
-    <div className="ed-ask ed-ask--fail" data-testid="run-failure" data-run={run.id} role="group" aria-label={FAILURE_TITLE}>
+    <div className="ed-ask ed-ask--fail" data-testid="run-failure" data-run={run?.id} role="group" aria-label={w.title}>
       <p>
-        <b>{FAILURE_TITLE}</b> {!simple && line && <span data-testid="run-failure-error">{line}</span>}
+        <b>{w.title}</b> <span data-testid="run-failure-where">{failureWhere(run ?? { left: message?.files })}</span> {w.todo}
       </p>
-      {run.hint && <p data-testid="run-failure-hint">{run.hint}</p>}
-      {triedFixLine(run) && <p data-testid="run-failure-tried">{triedFixLine(run)}</p>}
-      <p data-testid="run-failure-where">{failureWhere(run, simple)}</p>
-      {whole && (simple || whole !== line) && (
+      {run && triedFixLine(run) && <p data-testid="run-failure-tried">{triedFixLine(run)}</p>}
+      {w.details && whole && (
         <details className="ed-ask-more">
-          <summary data-testid="run-see-error">See the error</summary>
+          <summary data-testid="run-see-error">Details</summary>
           <pre data-testid="run-failure-whole">{whole}</pre>
         </details>
       )}
-      <Refused run={run} />
+      {run && <Refused run={run} />}
       <div className="a">
-        {again && (
-          <button type="button" className="v-act v-act--primary" data-testid="run-fix" disabled={!commands.fix} onClick={() => commands.fix?.(run.id)}>
-            Fix it
+        {w.next === "retry" && retry}
+        {w.next === "agents" && (
+          <button
+            type="button"
+            className="v-act v-act--primary"
+            data-testid="run-agents"
+            onClick={() => view.getState().openSheet("settings", "agents", w.label === "Sign in" ? "signin" : undefined)}
+          >
+            {w.label}
           </button>
         )}
-        {again && (
-          <button type="button" className="v-act" data-testid="run-retry" disabled={!commands.retry} onClick={() => commands.retry?.(run.id)}>
-            Try again
+        {w.next === "fix" && again && commands.fix && (
+          <button type="button" className="v-act v-act--primary" data-testid="run-fix" onClick={() => commands.fix?.(run.id)}>
+            {w.label}
           </button>
         )}
-        {(run.held || !!run.left?.length) && (
-          <button type="button" className="v-act" data-testid="run-undo-step" disabled={!commands.undo} onClick={() => commands.undo?.(run.id)}>
-            Undo it
+        {w.next !== "retry" && retry}
+        {run?.held && commands.undo && (
+          <button type="button" className="v-act" data-testid="run-undo-step" onClick={() => commands.undo?.(run.id)}>
+            Leave it
           </button>
         )}
       </div>
     </div>
   );
 }
+
+/** "Claude" for Claude Code; the made-up agent of tests has no name of its own. */
+const agentShort = (agent: string | undefined) => (!agent || agent === "Fake agent" ? "Claude" : agent.replace(/ Code$/, ""));
 
 /** What the agent asks, its own suggestions as buttons, and a field for any other answer. The run waits. */
 export function QuestionCard({ run, commands }: { run: Run; commands: RunsCommands }) {
@@ -153,7 +168,7 @@ export function QuestionCard({ run, commands }: { run: Run; commands: RunsComman
       className="ed-ask"
       data-testid="run-question"
       data-run={run.id}
-      aria-label={`${run.agent ?? "Claude"} asks`}
+      aria-label={`${agentShort(run.agent)} asks`}
       onSubmit={(e) => {
         e.preventDefault();
         send(text);
@@ -246,18 +261,27 @@ export function VersionsCard({ run, commands }: { run: Run; commands: RunsComman
       </p>
       <div className="ed-versions-list">
         {o.items.map((i) => (
-          <button
-            key={i.id}
-            type="button"
-            className="ed-version"
-            data-testid="run-option"
-            data-option={i.id}
-            aria-pressed={i === shown}
-            disabled={!!i.failed}
-            onClick={() => fly(i.frameId)}
-          >
-            <b>{versionNumber(i.letter)}</b> <span>{i.failed ? "Didn't finish" : (i.headline ?? "Ready")}</span>
-          </button>
+          <div key={i.id} className="ed-version-row">
+            <button
+              type="button"
+              className="ed-version"
+              data-testid="run-option"
+              data-option={i.id}
+              aria-pressed={i === shown}
+              disabled={!!i.failed}
+              onClick={() => fly(i.frameId)}
+            >
+              <b>{versionNumber(i.letter)}</b> <span>{i.failed ? "Didn't finish" : (i.headline ?? "Ready")}</span>
+            </button>
+            {commands.drop && !o.busy && (
+              <RowMenu
+                label={`More for ${versionName(i.letter).toLowerCase()}`}
+                testId="run-option-more"
+                className="ed-more--quiet"
+                items={[{ id: "delete", label: "Delete version", danger: true, run: () => commands.drop!(run.id, i.id) }]}
+              />
+            )}
+          </div>
         ))}
       </div>
       <div className="a">

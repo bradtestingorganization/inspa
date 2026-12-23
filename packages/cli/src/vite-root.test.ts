@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, expect, it } from "vitest";
+import { sampleEnv } from "./data-env.js";
 import { viteRootEnv } from "./vite-root.js";
 
 const top = realpathSync(mkdtempSync(path.join(tmpdir(), "inspa vite-root-")));
@@ -26,4 +27,12 @@ it("a design's Vite may serve the packages of the project it was made from, and 
   const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: design, env, encoding: "utf8" });
   expect(JSON.parse(out)).toEqual([top, true, false]);
   expect(viteRootEnv(design, { NODE_OPTIONS: "--no-warnings" }).NODE_OPTIONS).toMatch(/^--no-warnings --require "/);
+});
+
+it("a design of a Next app gets one --require, which is all Next can hand on to its server", () => {
+  const design = path.join(top, "site", ".inspa", "worktrees", "designs", "one");
+  mkdirSync(path.join(design, "node_modules"), { recursive: true });
+  writeFileSync(path.join(design, "package.json"), JSON.stringify({ dependencies: { next: "16.0.0" } }));
+  const env = { ...viteRootEnv(design, {}), ...sampleEnv(design, viteRootEnv(design, {})) };
+  expect(env.NODE_OPTIONS?.match(/--require/g)).toHaveLength(1);
 });

@@ -49,6 +49,21 @@ export function safeText(text: string): string {
     .replace(/@(?=[A-Za-z0-9_-])/g, `@${ZWJ}`);
 }
 
+/** What the prototypes added to the app only look as if they do: left for a developer, so the pull request says it. */
+export function pretendSection(steps: readonly { pretend?: ReadonlyArray<{ what: string; why?: string }> }[]): string[] {
+  const all = new Map(steps.flatMap((s) => s.pretend ?? []).map((p) => [p.what, p.why]));
+  if (!all.size) return [];
+  const say = (t: string) => safeText(clipText(t.replace(/\s+/g, " ").trim(), 300));
+  return [
+    "## Still pretend",
+    "",
+    "These look finished but do nothing yet:",
+    "",
+    ...[...all].map(([what, why]) => `- ${say(what)}${why ? ` (${say(why)})` : ""}`),
+    "",
+  ];
+}
+
 /**
  * Join the body's parts, cutting lists so the result is at most `max` characters.
  * Lists share the room left by the fixed parts fairly: a list smaller than its share is

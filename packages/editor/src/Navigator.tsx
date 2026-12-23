@@ -77,7 +77,8 @@ export function Navigator({
   const pop = useView((s) => s.popover);
   const hidden = useView((s) => s.chromeHidden);
   const menu = usePresence<"zoom" | "more">(pop === "zoom" ? "zoom" : pop === "more" ? "more" : null);
-  const map = usePresence(minimap ? true : null);
+  const pages = useDoc((s) => s.frames.length > 0);
+  const map = usePresence(minimap && pages ? true : null);
 
   /** The camera at `zoom`, about the middle of the window. */
   const zoomTo = useCallback(

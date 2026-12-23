@@ -25,8 +25,9 @@ import type { Frame } from "../doc.js";
 import { useFrameCommands } from "../frames/facts.js";
 import { useOverlay } from "../overlay/selection.js";
 import { usePresence } from "../sheets/Sheet.js";
+import { panelLink } from "../panels/panelLink.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
-import { frameOf, inspected, multiSummary, multiTitle, plainName, sourceLabel, type Inspected } from "./context.js";
+import { calledOf, frameOf, inspected, multiSummary, multiTitle, sourceLabel, type Inspected } from "./context.js";
 import { Seg } from "./Seg.js";
 import { answer, everywhereWords, isShared, reachWords, setPick, useReach, type PartUse } from "./reach.js";
 import { DesignSections } from "./Design.js";
@@ -111,6 +112,18 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   }, [store, tool]);
   // V3-12 fold order: from 1024 to 1279 the right slot opening folds the rail panel, and closing brings it back.
   useFoldOrder(view, showing);
+  // Code is wide: the left panel steps back into its rail while it shows, and comes back after.
+  const reading = useInspector((s) => s.tab === "code") && showing;
+  useEffect(() => {
+    const panels = panelLink(view);
+    const was = panels?.getState().open;
+    if (!reading || !panels || !was || window.innerWidth >= 1680) return;
+    panels.getState().setFold(null, was);
+    return () => {
+      const { open, folded, setFold } = panels.getState();
+      if (!open && folded) setFold(folded, null);
+    };
+  }, [view, reading]);
   // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted.
   const { shown: present, closing } = usePresence(showing ? true : null);
 
@@ -147,16 +160,18 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
         return;
       }
     }
+    // Never under what is open on the left either: the start of what was picked stays in sight.
+    const edge = Math.max(RAIL_EDGE, canvasSafeArea(canvas!).left - CLEAR / 2);
     let dx: number;
     if (what.kind === "frame") {
       // Every selected frame, not only the first (#1157): the canvas yields when any of them is covered.
       const ids = new Set(v.selection);
       ids.add(what.frame.id);
       const rects = frames.filter((f) => ids.has(f.id)).map((f) => frameRect(f, cam));
-      dx = clearShiftAll(rects.length ? rects : [frameRect(what.frame, cam)], panel, RAIL_EDGE);
+      dx = clearShiftAll(rects.length ? rects : [frameRect(what.frame, cam)], panel, edge);
     } else {
       const r = selectionRect(what, cam);
-      dx = r ? clearShift(r, panel, RAIL_EDGE) : 0;
+      dx = r ? clearShift(r, panel, edge) : 0;
     }
     if (dx) glide(view, { ...cam, x: cam.x + dx });
   }, [showing, chromeHidden, code, what, view, store, frames]);
@@ -371,7 +386,7 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
   // An HTML site's shared section: every page that has it changes.
   const sections = useDoc((s) => s.sections);
   const section = one?.section ? (sections?.find((x) => x.name === one.section) ?? null) : null;
-  const name = !one ? multiTitle(els.length) : section ? `<${section.name}>` : one.isComponent ? one.name : plainName(one.name, false);
+  const name = !one ? multiTitle(els.length) : section ? `<${section.name}>` : calledOf(one);
   // Another selection keeps the panel's shape; its name and source crossfade in place.
   const who = one ? `${one.frameId}|${one.src}|${one.nth}` : `multi:${els.length}`;
   const usage = one?.isComponent && !section && commands.writeStyle ? one.usage : undefined;

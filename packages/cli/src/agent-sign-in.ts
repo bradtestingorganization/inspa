@@ -1,21 +1,44 @@
 /**
- * Sign the agent in from the editor (#1442, PM-Specs-ON › ON-4; research onboarding.md §5): inspa drives the user's
- * own agent with its own login, or hands the agent the user's API key to store. inspa never mints, stores or proxies
- * tokens, and never writes the key anywhere:
- *  - a browser login runs the agent's own command (`claude auth login`, `codex login`); the agent writes its own
- *    credentials, and `GET /api/setup` (setup.ts, read from the agent's files on every request) then reports signed in.
- *  - an API key goes to the agent on its stdin only (`codex login --with-api-key`), never in argv or the environment,
- *    so it can't show in a process list; anything the agent prints is scrubbed of it before it reaches an event or a
- *    reply. Claude Code has no command that stores a key it is given, so for it a key is refused (400) with the fix.
- *  - the fake agent's "login" is the stub tests use: it clears the fake's signed-out fail file (setup.ts `signInInfo`).
- * Progress goes out as `agent.signin` events (`@inspa/protocol`); one login at a time.
+ * The coding agents the chat can run, Claude Code and Codex: is each one here, is it signed in, and which is in use.
+ * Everything about an account is done by the agent's own program, started here and never through a shell:
+ *
+ *   status    `claude auth status` (JSON)    `codex login status`
+ *   sign in   `claude auth login`            `codex login`
+ *   sign out  `claude auth logout`           `codex logout`
+ *
+ * The login opens the browser itself and prints the page's address; Claude Code may also ask for a code the page
+ * shows, which goes to its stdin and nowhere else. Inspa never reads the agents' credential files, and nothing they
+ * print is logged. A failed login's last line is shown with addresses, the code and anything like a key taken out.
  */
-import { spawn as nodeSpawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { rmSync } from "node:fs";
-import { selectedAgent } from "@inspa/core";
-import type { AgentSignInEvent, AgentSignInResult } from "@inspa/protocol";
+import {
+  agentDataDir,
+  bundledAgentPath,
+  CLAUDE_INSTALL_HINT,
+  CODEX_INSTALL_HINT,
+  fetchClaudeCode,
+  fetchCodexInstaller,
+  findAgentExecutable,
+  nodeFindAgentDeps,
+  signInHint,
+  type FindAgentDeps,
+} from "@inspa/agents";
+import {
+  agentInUse,
+  claudeSignInStatus,
+  nodeDoctorDeps,
+  openaiSignInStatus,
+  readAgentChoice,
+  userConfigDir,
+  userSettingsPath,
+  writeAgentChoice,
+  type DoctorDeps,
+} from "@inspa/core";
+import type { AgentInstall, AgentSignInEvent } from "@inspa/protocol";
+import { createRedactor } from "./diagnose/redact.js";
 
-/** Why a sign-in was refused before anything ran: the HTTP status and one line. */
+/** Why something was refused: the HTTP status and one line for the person. */
 export class SignInRefused extends Error {
   constructor(
     readonly status: number,
@@ -25,161 +48,479 @@ export class SignInRefused extends Error {
   }
 }
 
-/** One run of the agent's login command: its exit code and what it printed. Tests pass a stub. */
-export type LoginRunner = (
-  cmd: { bin: string; args: string[]; stdin?: string },
-  onLine: (line: string) => void,
-  /** Aborted when the login took too long: the login is stopped. */
-  signal?: AbortSignal,
-) => Promise<{ code: number | null }>;
+export type AccountId = "claude" | "codex" | "fake";
 
-export interface AgentSignInOptions {
-  env: NodeJS.ProcessEnv;
-  /** The sign-in status now (setup.ts `signInInfo`), read after the login ends. */
-  status: () => { signedIn: boolean; message: string; fix?: string } | null;
-  /** Where progress goes (the event bus). */
-  publish: (event: AgentSignInEvent) => void;
-  /** Runs the login command (default: spawn it, no shell). */
-  run?: LoginRunner;
-  /** How long a login may take before it is stopped (default 10 minutes: a person is signing in in a browser). */
+/** One agent, as Home, Agents and the message box show it. */
+export interface AgentAccount {
+  id: AccountId;
+  name: string;
+  /** The chat runs this one. */
+  inUse: boolean;
+  state: "missing" | "getting" | "signed-out" | "waiting" | "ready" | "unknown";
+  /** One line: who is signed in, what is going on, or what is wrong. */
+  detail: string;
+  /** The last sign-in or download didn't work, or was cancelled. */
+  problem?: string;
+  /** `waiting`: the sign-in page, for when the browser didn't open. */
+  url?: string;
+  /** `waiting`: the agent takes a code the page may show. */
+  takesCode?: boolean;
+  /** `missing`: Inspa can get it. Otherwise `link` is where to. */
+  canGet?: boolean;
+  link?: string;
+  canSignOut?: boolean;
+}
+
+export interface AgentAccountsOptions {
+  deps?: Pick<DoctorDeps, "env" | "readFile" | "platform" | "homeDir">;
+  findDeps?: FindAgentDeps;
+  /** Where the copy an SDK ships with is. */
+  bundled?: (bin: "claude" | "codex") => string | undefined;
+  fetch?: typeof fetch;
+  /** How long a sign-in may take: a person is signing in in a browser. Default 10 minutes. */
   timeoutMs?: number;
 }
 
-/** The selected agent's login command, or why there is none. */
-export function loginCommand(
-  agent: string,
-  apiKey: string | undefined,
-  env: NodeJS.ProcessEnv,
-): { bin: string; args: string[]; stdin?: string } | { fake: true } {
-  // INSPA_AGENT_LOGIN_BIN: the agent's command to log in with (a bundled or stub agent); default the one on PATH.
-  const override = env.INSPA_AGENT_LOGIN_BIN?.trim();
-  if (agent === "claude") {
-    if (apiKey !== undefined) {
+export interface AgentAccounts {
+  list(): Promise<AgentAccount[]>;
+  /** The agent in use, in the words of `GET /api/setup`. */
+  current(): Promise<{ agent: string; signIn: { signedIn: boolean; message: string; fix?: string } | null; install: AgentInstall | null }>;
+  install(id: AccountId): AgentInstall | null;
+  /** Start the agent's own login. `done` settles when it ended; how it went is in `list`. */
+  signIn(id: AccountId, opts?: { apiKey?: string; publish?: (event: AgentSignInEvent) => void }): { done: Promise<void> };
+  /** The code the sign-in page showed. */
+  code(id: AccountId, code: string): void;
+  /** Stop a sign-in or a download. */
+  cancel(id: AccountId): void;
+  signOut(id: AccountId): Promise<void>;
+  /** Run the chat with this one from now on. */
+  use(id: AccountId): Promise<void>;
+  get(id: AccountId): void;
+  close(): void;
+}
+
+const TOOLS = {
+  claude: {
+    name: "Claude Code",
+    agent: "claude",
+    status: ["auth", "status"],
+    login: ["auth", "login"],
+    logout: ["auth", "logout"],
+    link: "https://code.claude.com/docs/en/setup",
+    missing: CLAUDE_INSTALL_HINT,
+    settings: claudeSignInStatus,
+  },
+  codex: {
+    name: "Codex",
+    agent: "openai",
+    status: ["login", "status"],
+    login: ["login"],
+    logout: ["logout"],
+    link: "https://learn.chatgpt.com/docs/codex/cli",
+    missing: CODEX_INSTALL_HINT,
+    settings: openaiSignInStatus,
+  },
+} as const;
+type ToolId = keyof typeof TOOLS;
+const IDS: ToolId[] = ["claude", "codex"];
+
+export const accountOf = (agent: string): AccountId | undefined =>
+  agent === "openai" || agent === "codex" ? "codex" : agent === "claude" || agent === "fake" ? agent : undefined;
+
+export const isAccountId = (id: unknown): id is AccountId => id === "claude" || id === "codex" || id === "fake";
+
+export const GET_CLAUDE_CODE = { id: "get-claude-code", label: "Get Claude Code" } as const;
+
+/** Is the agent's program on this computer: the person's own, Inspa's copy, or the one its SDK ships with. */
+export function agentInstallInfo(agent: string, find: FindAgentDeps, bundled: (bin: ToolId) => string | undefined): AgentInstall | null {
+  const id = accountOf(agent);
+  if (!id || id === "fake") return null;
+  const found = findAgentExecutable(id, find);
+  if (found) return { state: "installed", source: found.source, path: found.path };
+  if (bundled(id)) return { state: "installed", source: "bundled" };
+  return { state: "not-installed", message: TOOLS[id].missing, ...(id === "claude" ? { action: GET_CLAUDE_CODE } : {}) };
+}
+
+// eslint-disable-next-line no-control-regex
+const plain = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+
+interface Started {
+  child: ChildProcess;
+  /** Everything printed, and how it ended (null: it was stopped or never started). */
+  done: Promise<{ code: number | null; out: string }>;
+  stop(): void;
+}
+
+/** Start `bin` with no shell; `stop` ends it and what it started. */
+function start(bin: string, args: string[], opts: { env: NodeJS.ProcessEnv; cwd?: string; onOutput?: (all: string) => void }): Started {
+  const group = process.platform !== "win32";
+  const child = spawn(bin, args, {
+    env: opts.env,
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+    detached: group,
+    ...(opts.cwd ? { cwd: opts.cwd } : {}),
+  });
+  let out = "";
+  const read = (chunk: Buffer) => {
+    out = (out + plain(chunk.toString("utf8"))).slice(-20_000);
+    opts.onOutput?.(out);
+  };
+  child.stdout.on("data", read);
+  child.stderr.on("data", read);
+  child.stdin.on("error", () => {});
+  const kill = (signal: NodeJS.Signals) => {
+    try {
+      if (group && child.pid) process.kill(-child.pid, signal);
+      else child.kill(signal);
+    } catch {
+      // It has ended.
+    }
+  };
+  let last: NodeJS.Timeout | undefined;
+  const stop = () => {
+    kill("SIGTERM");
+    // One that won't stop would leave the sign-in waiting for good.
+    last ??= setTimeout(() => kill("SIGKILL"), 3000).unref();
+  };
+  process.once("exit", stop);
+  const done = new Promise<{ code: number | null; out: string }>((resolve) => {
+    child.once("error", () => resolve({ code: null, out }));
+    child.once("close", (code) => resolve({ code, out }));
+  }).finally(() => {
+    clearTimeout(last);
+    process.off("exit", stop);
+  });
+  return { child, done, stop };
+}
+
+type Status = { state: "ready" | "signed-out" | "unknown"; detail: string; canSignOut?: boolean };
+
+/** `claude auth status`: the account is shown only when it names one. */
+function claudeStatus(out: string): Status | null {
+  let said: { loggedIn?: unknown; authMethod?: unknown; email?: unknown };
+  try {
+    said = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1)) as typeof said;
+  } catch {
+    return null;
+  }
+  if (said.loggedIn === false) return { state: "signed-out", detail: "Not signed in" };
+  if (said.loggedIn !== true) return null;
+  const who = typeof said.email === "string" && said.email ? `Signed in as ${said.email}` : "Signed in";
+  return { state: "ready", detail: said.authMethod === "claude.ai" ? `${who}, on your own plan` : who, canSignOut: true };
+}
+
+/** `codex login status` names how, never who, and prints part of a key: only the "how" is taken from it. */
+function codexStatus(out: string): Status | null {
+  if (/not logged in/i.test(out)) return { state: "signed-out", detail: "Not signed in" };
+  if (!/logged in/i.test(out)) return null;
+  return { state: "ready", detail: /chatgpt/i.test(out) ? "Signed in with ChatGPT, on your own plan" : "Signed in with a key", canSignOut: true };
+}
+
+const mb = (n: number) => `${(n / 1048576).toFixed(0)} MB`;
+
+interface Login {
+  run: Started;
+  stopped?: "cancelled" | "timed-out";
+  url?: string;
+  takesCode: boolean;
+  sent?: string;
+}
+interface Download {
+  abort: AbortController;
+  received: number;
+  total?: number;
+  version?: string;
+}
+
+export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccounts {
+  const deps = opts.deps ?? nodeDoctorDeps();
+  const env = deps.env as NodeJS.ProcessEnv;
+  const find = opts.findDeps ?? nodeFindAgentDeps(agentDataDir(userConfigDir(deps.env, deps.platform, deps.homeDir)));
+  // INSPA_NO_BUNDLED_AGENT=1 acts like the desktop build, which has none (e2e).
+  const bundled = opts.bundled ?? ((bin: ToolId) => (env.INSPA_NO_BUNDLED_AGENT === "1" ? undefined : bundledAgentPath(bin)));
+  const where = { env: deps.env, ...(deps.platform ? { platform: deps.platform } : {}), ...(deps.homeDir ? { home: deps.homeDir } : {}) };
+  const settingsFile = userSettingsPath(deps.env, deps.platform, deps.homeDir);
+  const redact = createRedactor({ env });
+
+  const logins = new Map<ToolId, Login>();
+  const downloads = new Map<ToolId, Download>();
+  const problems = new Map<ToolId, string>();
+  const known = new Map<ToolId, { at: number; status: Promise<Status> }>();
+
+  const inUse = () => agentInUse(deps);
+  const tool = (id: AccountId): ToolId => {
+    if (id === "fake") throw new SignInRefused(409, "The fake agent has nothing to set up.");
+    return id;
+  };
+  const binOf = (id: ToolId) => findAgentExecutable(id, find)?.path ?? bundled(id);
+  const mustHave = (id: ToolId) => {
+    const bin = binOf(id);
+    if (!bin) throw new SignInRefused(409, `${TOOLS[id].name} isn't on this computer yet.`);
+    return bin;
+  };
+
+  const askTool = async (id: ToolId): Promise<Status> => {
+    const { name, status, settings } = TOOLS[id];
+    // A company's cloud account, or a key set for this computer: only Inspa's own settings file is read for it.
+    const set = settings({ ...deps, readFile: (file: string) => (file === settingsFile ? deps.readFile(file) : undefined) } as DoctorDeps);
+    if (set.signedIn) return { state: "ready", detail: set.provider ? `Signed in through ${set.provider}` : "Uses the key set up on this computer" };
+    if (set.message) return { state: "unknown", detail: `${set.message} ${set.fix ?? ""}`.trim() };
+    const bin = binOf(id);
+    const failed: Status = { state: "unknown", detail: `Couldn't ask ${name} if you are signed in. It may need an update.` };
+    if (!bin) return failed;
+    const run = start(bin, [...status], { env, ...(deps.homeDir ? { cwd: deps.homeDir } : {}) });
+    run.child.stdin?.end();
+    const timer = setTimeout(run.stop, 15_000);
+    const { out } = await run.done;
+    clearTimeout(timer);
+    return (id === "claude" ? claudeStatus(out) : codexStatus(out)) ?? failed;
+  };
+  /** Asked again after 2 s, so several places that ask at once start the program once. */
+  const statusOf = (id: ToolId, fresh = false): Promise<Status> => {
+    const now = known.get(id);
+    if (!fresh && now && Date.now() - now.at < 2000) return now.status;
+    const status = askTool(id);
+    known.set(id, { at: Date.now(), status });
+    return status;
+  };
+
+  const canGet = (id: ToolId) => id === "claude" || process.platform !== "win32";
+
+  const account = async (id: ToolId): Promise<AgentAccount> => {
+    const { name, agent, link } = TOOLS[id];
+    const base = { id, name, inUse: inUse() === agent };
+    const problem = problems.get(id);
+    const down = downloads.get(id);
+    if (down) {
+      const how = down.total ? `: ${mb(down.received)} of ${mb(down.total)}` : "";
+      return { ...base, state: "getting", detail: `Getting ${name}${how}` };
+    }
+    const login = logins.get(id);
+    if (login) {
+      return {
+        ...base,
+        state: "waiting",
+        detail: login.sent ? "Checking the code" : login.url ? "Finish signing in in your browser" : "Opening your browser",
+        ...(login.url ? { url: login.url } : {}),
+        ...(login.takesCode && !login.sent ? { takesCode: true } : {}),
+      };
+    }
+    if (!binOf(id)) return { ...base, state: "missing", detail: "Not on this computer yet", canGet: canGet(id), link, ...(problem ? { problem } : {}) };
+    const s = await statusOf(id);
+    if (s.state === "ready") problems.delete(id);
+    return { ...base, ...s, ...(problem && s.state !== "ready" ? { problem } : {}) };
+  };
+
+  /** The fake agent (tests) is signed out while its fail file says so. */
+  const fakeAccount = (): AgentAccount => {
+    const file = env.INSPA_FAKE_FAIL_FILE?.trim();
+    const out = !!file && deps.readFile(file)?.trim() === "auth";
+    return { id: "fake", name: "Fake agent", inUse: true, state: out ? "signed-out" : "ready", detail: out ? "Not signed in" : "Runs without signing in" };
+  };
+
+  const list = async (): Promise<AgentAccount[]> => {
+    if (inUse() === "fake") return [fakeAccount()];
+    const all = await Promise.all(IDS.map(account));
+    // Nobody chose yet, and only the other one is ready: that is the one to run.
+    const other = all.find((a) => !a.inUse && a.state === "ready");
+    const now = all.find((a) => a.inUse);
+    if (!env.INSPA_AGENT?.trim() && readAgentChoice(where) === undefined && other && (now?.state === "missing" || now?.state === "signed-out")) {
+      await writeAgentChoice(TOOLS[other.id as ToolId].agent, where);
+      return all.map((a) => ({ ...a, inUse: a === other }));
+    }
+    return all;
+  };
+
+  const install = (id: AccountId): AgentInstall | null => {
+    if (id === "fake") return null;
+    const down = downloads.get(id);
+    const action = id === "claude" ? { action: GET_CLAUDE_CODE } : {};
+    if (down) {
+      const { received, total, version } = down;
+      const message = `Getting ${TOOLS[id].name}${total ? `: ${mb(received)} of ${mb(total)}` : ""}.`;
+      return { state: "downloading", message, received, ...(total ? { total } : {}), ...(version ? { version } : {}) };
+    }
+    const now = agentInstallInfo(TOOLS[id].agent, find, bundled);
+    const problem = problems.get(id);
+    return problem && now?.state === "not-installed" ? { state: "failed", message: problem, ...action } : now;
+  };
+
+  /** What went wrong, from the last thing the agent said. */
+  const reason = (id: ToolId, out: string, login: Login): string => {
+    const { name } = TOOLS[id];
+    const line = out
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^.*paste code[^>]*>\s*/i, "").trim())
+      .filter((l) => l && !/https?:\/\//.test(l) && !/^(warning:|opening browser|if (the|your) browser)/i.test(l))
+      .at(-1);
+    if (!line) return `${name} didn't finish signing you in. Try again.`;
+    const said = login.sent ? line.split(login.sent).join("…") : line;
+    return `${name} says: ${redact(said).slice(0, 240)}`;
+  };
+
+  const signIn: AgentAccounts["signIn"] = (account, { apiKey, publish } = {}) => {
+    const tell = (state: AgentSignInEvent["state"], more: { url?: string; message?: string } = {}) =>
+      publish?.({ type: "agent.signin", agent: account === "codex" ? "openai" : account, state, ...more });
+    if (account === "fake") {
+      const file = env.INSPA_FAKE_FAIL_FILE?.trim();
+      if (file) rmSync(file, { force: true });
+      tell("signed-in", { message: "Signed in." });
+      return { done: Promise.resolve() };
+    }
+    const id = account;
+    if (logins.has(id)) throw new SignInRefused(409, `You are already signing in to ${TOOLS[id].name}.`);
+    if (apiKey && id === "claude") {
       throw new SignInRefused(400, "Claude Code takes a key only from ANTHROPIC_API_KEY. Use Sign in to sign in with your Claude account.");
     }
-    return { bin: override || "claude", args: ["auth", "login"] };
-  }
-  if (agent === "openai") {
-    return apiKey !== undefined
-      ? { bin: override || "codex", args: ["login", "--with-api-key"], stdin: `${apiKey}\n` }
-      : { bin: override || "codex", args: ["login"] };
-  }
-  if (agent === "fake") return { fake: true };
-  throw new SignInRefused(409, `${agent} has no sign-in inspa can run.`);
-}
-
-/** Spawn the login with no shell; stdout and stderr line by line; stdin closed after the key (if any). */
-export const spawnLogin: LoginRunner = (cmd, onLine, signal) =>
-  new Promise((resolve) => {
-    let child;
-    try {
-      child = nodeSpawn(cmd.bin, cmd.args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, ...(signal ? { signal } : {}) });
-    } catch (e) {
-      onLine((e as Error).message);
-      resolve({ code: null });
-      return;
-    }
-    let buf = "";
-    const feed = (chunk: Buffer) => {
-      buf += chunk.toString("utf8");
-      let at;
-      while ((at = buf.indexOf("\n")) >= 0) {
-        onLine(buf.slice(0, at));
-        buf = buf.slice(at + 1);
-      }
+    const bin = mustHave(id);
+    problems.delete(id);
+    tell("started");
+    const login: Login = {
+      takesCode: false,
+      run: start(bin, apiKey ? ["login", "--with-api-key"] : [...TOOLS[id].login], {
+        env,
+        ...(deps.homeDir ? { cwd: deps.homeDir } : {}),
+        onOutput: (all) => {
+          const url = /https:\/\/[^\s"'<>]+(?=\s)/.exec(all)?.[0];
+          if (url && !login.url && !apiKey) {
+            login.url = url;
+            tell("waiting", { url });
+          }
+          if (/paste (the )?code/i.test(all)) login.takesCode = true;
+        },
+      }),
     };
-    child.stdout.on("data", feed);
-    child.stderr.on("data", feed);
-    child.on("error", (e) => {
-      onLine(e.message);
-      resolve({ code: null });
-    });
-    child.on("close", (code) => {
-      if (buf) onLine(buf);
-      resolve({ code });
-    });
-    child.stdin.on("error", () => {});
-    child.stdin.end(cmd.stdin ?? "");
-  });
-
-/** `text` with every occurrence of the key replaced, so nothing the agent prints can carry it on. */
-export function scrub(text: string, apiKey: string | undefined): string {
-  if (!apiKey) return text;
-  return text.split(apiKey).join("[key]");
-}
-
-const URL_RE = /https:\/\/[^\s"'<>]+/;
-
-export interface AgentSignIn {
-  /** Run the agent's login (or hand it the key) and resolve with the sign-in status afterwards. */
-  signIn(agent: string, input: { apiKey?: string }): Promise<AgentSignInResult>;
-}
-
-export function createAgentSignIn(opts: AgentSignInOptions): AgentSignIn {
-  const run = opts.run ?? spawnLogin;
-  const timeoutMs = opts.timeoutMs ?? 10 * 60_000;
-  let busy = false;
-
-  const result = (): AgentSignInResult => {
-    const s = opts.status();
-    // An agent that needs no sign-in is signed in.
-    return s ? { signedIn: s.signedIn, message: s.message, ...(s.fix ? { fix: s.fix } : {}) } : { signedIn: true, message: "Signed in." };
+    // Only on stdin, so the key is in no process list.
+    if (apiKey) login.run.child.stdin?.end(`${apiKey}\n`);
+    logins.set(id, login);
+    const timer = setTimeout(
+      () => {
+        login.stopped = "timed-out";
+        login.run.stop();
+      },
+      opts.timeoutMs ?? 10 * 60_000,
+    );
+    const finish = async () => {
+      const { code, out } = await login.run.done;
+      clearTimeout(timer);
+      // Ask the agent itself: it is signed in when it says so.
+      const now = await statusOf(id, true);
+      if (now.state === "ready") {
+        const used = accountOf(inUse());
+        // They chose this one by signing in to it, unless the one in use works.
+        if (!env.INSPA_AGENT?.trim() && used !== id && (!used || used === "fake" || !binOf(used) || (await statusOf(used)).state !== "ready")) await use(id);
+      } else if (login.stopped === "cancelled") problems.set(id, "You cancelled signing in.");
+      else if (login.stopped === "timed-out") problems.set(id, "Signing in took too long. Try again.");
+      else if (code === null) problems.set(id, `Couldn't start ${TOOLS[id].name}. Check again, or get it again.`);
+      else problems.set(id, reason(id, apiKey ? out.split(apiKey).join("…") : out, login));
+      logins.delete(id);
+      if (now.state === "ready") tell("signed-in", { message: now.detail });
+      else tell("failed", { message: problems.get(id)! });
+    };
+    return {
+      done: finish().catch(() => {
+        logins.delete(id);
+        problems.set(id, `${TOOLS[id].name} didn't finish signing you in. Try again.`);
+      }),
+    };
   };
 
-  return {
-    async signIn(agent, input) {
-      const selected = selectedAgent(opts.env);
-      if (agent !== selected) throw new SignInRefused(409, `The agent in use is ${selected}, not ${agent}.`);
-      const apiKey = input.apiKey?.trim() || undefined;
-      const cmd = loginCommand(agent, apiKey, opts.env);
-      if (busy) throw new SignInRefused(409, "A sign-in is already running.");
-      busy = true;
-      opts.publish({ type: "agent.signin", agent, state: "started" });
-      let last = "";
-      try {
-        if ("fake" in cmd) {
-          // The fake agent's own login (tests): clear its signed-out fail file.
-          const file = opts.env.INSPA_FAKE_FAIL_FILE?.trim();
-          if (file) rmSync(file, { force: true });
-        } else {
-          let waiting = false;
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          const stop = new AbortController();
-          const outcome = await Promise.race([
-            run(
-              cmd,
-              (raw) => {
-                const line = scrub(raw, apiKey).trim();
-                if (!line) return;
-                last = line;
-                const url = URL_RE.exec(line)?.[0];
-                if (!waiting || url) {
-                  waiting = true;
-                  opts.publish({ type: "agent.signin", agent, state: "waiting", ...(url ? { url } : {}) });
-                }
-              },
-              stop.signal,
-            ),
-            new Promise<{ code: null; timedOut: true }>((resolve) => {
-              timer = setTimeout(() => resolve({ code: null, timedOut: true }), timeoutMs);
-            }),
-          ]);
-          clearTimeout(timer);
-          if ("timedOut" in outcome) {
-            stop.abort();
-            last = "The sign-in took too long. Try again.";
-          } else if (outcome.code !== 0 && !last) last = `The sign-in ended with code ${String(outcome.code)}.`;
-        }
-        const after = result();
-        opts.publish(
-          after.signedIn
-            ? { type: "agent.signin", agent, state: "signed-in", message: after.message }
-            : { type: "agent.signin", agent, state: "failed", message: (last || after.message).slice(0, 2000) },
-        );
-        return after;
-      } finally {
-        busy = false;
+  const use = async (id: AccountId): Promise<void> => {
+    const { agent, name } = TOOLS[tool(id)];
+    const pinned = env.INSPA_AGENT?.trim();
+    if (pinned && inUse() !== agent)
+      throw new SignInRefused(409, `Inspa was started to use another agent, so it can't switch to ${name}. Start it again without INSPA_AGENT.`);
+    await writeAgentChoice(agent, where);
+  };
+
+  const get = (account: AccountId): void => {
+    const id = tool(account);
+    if (downloads.has(id) || binOf(id)) return;
+    if (!canGet(id)) throw new SignInRefused(409, `Get ${TOOLS[id].name} from its own site, then check again.`);
+    problems.delete(id);
+    const down: Download = { abort: new AbortController(), received: 0 };
+    downloads.set(id, down);
+    const common = { env, signal: down.abort.signal, ...(opts.fetch ? { fetch: opts.fetch } : {}) };
+    const work =
+      id === "claude"
+        ? fetchClaudeCode({
+            ...common,
+            dataDir: find.dataDir ?? agentDataDir(userConfigDir(deps.env, deps.platform, deps.homeDir)),
+            onProgress: (p) => Object.assign(down, p),
+          })
+        : fetchCodexInstaller(common).then(async ({ file, remove }) => {
+            // OpenAI's own installer: it checks what it downloads and puts Codex in ~/.local/bin.
+            const run = start("/bin/sh", [file], { env: { ...env, CODEX_NON_INTERACTIVE: "1" } });
+            run.child.stdin?.end();
+            down.abort.signal.addEventListener("abort", run.stop, { once: true });
+            const { code } = await run.done;
+            remove();
+            if (code !== 0 || !binOf(id)) throw new Error("Codex didn't install. Check your connection and try again, or get it from OpenAI's site.");
+          });
+    void work
+      .then(
+        () => undefined,
+        (e: Error) => void (down.abort.signal.aborted || problems.set(id, e.message)),
+      )
+      .finally(() => {
+        if (downloads.get(id) === down) downloads.delete(id);
+        known.delete(id);
+      });
+  };
+
+  const accounts: AgentAccounts = {
+    list,
+    install,
+    signIn,
+    use,
+    get,
+    async current() {
+      const agent = inUse();
+      const id = accountOf(agent);
+      if (!id) return { agent, signIn: null, install: null };
+      const now = (await list()).find((a) => a.inUse);
+      const used = now?.id === "codex" ? "openai" : (now?.id ?? agent);
+      if (now?.id === "fake" && now.state === "ready") return { agent: used, signIn: null, install: null };
+      const signedIn = now?.state === "ready";
+      const fix = used === "fake" ? "Sign in to go on." : signInHint(used as "claude" | "openai");
+      return { agent: used, signIn: { signedIn, message: now?.detail ?? "", ...(signedIn ? {} : { fix }) }, install: install(now?.id ?? id) };
+    },
+    code(account, code) {
+      const login = logins.get(tool(account));
+      const text = code.trim();
+      if (!login?.takesCode || login.sent) throw new SignInRefused(409, "No code is needed now. Sign in again if the page still shows one.");
+      if (!text || /\s/.test(text) || text.length > 2000) throw new SignInRefused(400, "That doesn't look like the code. Copy all of it from the page.");
+      login.sent = text;
+      login.run.child.stdin?.write(`${text}\n`);
+    },
+    cancel(account) {
+      const id = tool(account);
+      const login = logins.get(id);
+      if (login && !login.stopped) {
+        login.stopped = "cancelled";
+        login.run.stop();
       }
+      downloads.get(id)?.abort.abort();
+      downloads.delete(id);
+    },
+    async signOut(account) {
+      const id = tool(account);
+      const run = start(mustHave(id), [...TOOLS[id].logout], { env, ...(deps.homeDir ? { cwd: deps.homeDir } : {}) });
+      run.child.stdin?.end();
+      const timer = setTimeout(run.stop, 30_000);
+      await run.done;
+      clearTimeout(timer);
+      problems.delete(id);
+      if ((await statusOf(id, true)).state === "ready") throw new SignInRefused(502, `${TOOLS[id].name} is still signed in. Try again.`);
+    },
+    close() {
+      for (const id of IDS) accounts.cancel(id);
     },
   };
+  return accounts;
 }
+
+let shared: AgentAccounts | undefined;
+/** This process's: a sign-in started in Settings is the one the message box shows. */
+export const agentAccounts = (): AgentAccounts => (shared ??= createAgentAccounts());

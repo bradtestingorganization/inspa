@@ -95,7 +95,14 @@ describe("prototype screens API (#436)", () => {
     expect(tasks[0]!.prompt).toMatch(/app's own components/);
     // #437: each one carries where a handoff would promote it by default; #138: and its takes (one ask, take A, no pick).
     expect(await (await get("/api/prototypes")).json()).toEqual({
-      prototypes: [{ ...body.prototype, takes: ["A"], promote: { file: "src/pages/EmptyStateForInvoicesWith.tsx", route: "/empty-state-for-invoices-with" } }],
+      prototypes: [
+        {
+          ...body.prototype,
+          takes: ["A"],
+          promote: { file: "src/pages/EmptyStateForInvoicesWith.tsx", route: "/empty-state-for-invoices-with" },
+          doc: expect.objectContaining({ title: "Empty state for invoices with", chat: expect.any(String) }),
+        },
+      ],
     });
     // Nothing in the app's tracked source changed: the only new files are the draft's (#28).
     expect(git("status", "--porcelain")).toBe("?? inspa/\n");
@@ -128,7 +135,7 @@ describe("prototype screens API (#436)", () => {
     res = await post("/api/undo");
     body = (await res.json()) as typeof body;
     // The create's step holds the whole draft: its take, its intent record (#564, #361) and the workspace README.
-    expect(body.removed).toEqual(["inspa/README.md", file, "inspa/drafts/settings/intent.md"]);
+    expect(body.removed).toEqual(["inspa/README.md", file, "inspa/drafts/settings/intent.md", "inspa/drafts/settings/prototype.json"]);
     expect(existsSync(join(dir, file))).toBe(false);
     expect(await (await get("/api/prototypes")).json()).toEqual({ prototypes: [] });
 

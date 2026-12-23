@@ -56,7 +56,7 @@ export function multiTitle(n: number): string {
 export function multiSummary(els: readonly ElementRef[], simple = false): string {
   const counts = new Map<string, number>();
   for (const e of els) {
-    const name = simple ? plainName(e.name, e.isComponent) : e.name;
+    const name = simple ? (e.label ?? plainName(e.name, e.isComponent)) : e.name;
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   return [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(" · ");
@@ -119,6 +119,9 @@ export function plainName(name: string, isComponent: boolean): string {
   if (!words.length) return name;
   return words.map((w, i) => (i === 0 ? w[0]!.toUpperCase() + w.slice(1) : /^[A-Z0-9]+$/.test(w) && w.length > 1 ? w : w.toLowerCase())).join(" ");
 }
+
+/** What the panel, the tab on the page and the edits list call an element: "Button", "Heading", "Link". */
+export const calledOf = (e: Pick<ElementRef, "name" | "isComponent" | "label">): string => e.label ?? (e.isComponent ? e.name : plainName(e.name, false));
 
 /** IN-2: the source as the header shows it, the path and line ("src/components/StatusPill.tsx:7"); the column is dropped. */
 export function sourceLabel(src: string): string {

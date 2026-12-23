@@ -119,9 +119,12 @@ export function startStaticServer(opts: StaticServerOptions): Promise<StaticServ
     if (!pending) return;
     const line = `data: ${JSON.stringify(pending)}\n\n`;
     pending = null;
+    // On Linux a file saved by replacing it is watched once: Node goes on watching the one it replaced.
+    if (process.platform === "linux") listen();
     for (const res of clients) res.write(line);
   };
-  if (live) {
+  const listen = () => {
+    const last = watcher;
     try {
       watcher = watch(root, { recursive: true }, (_event, name) => {
         const file = String(name ?? "");
@@ -134,7 +137,9 @@ export function startStaticServer(opts: StaticServerOptions): Promise<StaticServ
     } catch {
       watcher = null; // no recursive watch here: the page is still served, without live reload
     }
-  }
+    last?.close();
+  };
+  if (live) listen();
 
   const handle = (req: IncomingMessage, res: ServerResponse) => {
     if (req.method !== "GET" && req.method !== "HEAD") {

@@ -117,7 +117,7 @@ import { viteRuntimeRequest, wrapperModule } from "./react19/vite-runtime.js";
 import { fileRev } from "../source-rev.js";
 import { BUILD_ROOT_PATH, buildRootOf } from "./build-root.js";
 import { socketRewriteSource } from "./socket.js";
-import { forwardUpgrades, isEventStream } from "./upgrade.js";
+import { DEV_SERVER_CONNECT, forwardUpgrades, isEventStream } from "./upgrade.js";
 import { createIntegrityWatch, createWebpackRuntimeTransform, warmUpRuntimeParser } from "./webpack-runtime.js";
 import { createSourceTextService, fetchFromTarget, serveSourceText, SOURCE_TEXT_PATH } from "./source-text.js";
 import { adjustFramingHeaders, createMetaCspRewriter, frameAncestorsFor, isLoopbackTarget, withNonce, type HeaderMap } from "./headers.js";
@@ -132,6 +132,7 @@ import {
   type FixtureStore,
   type ProxyFixturesOptions,
 } from "./fixtures.js";
+import { createSampleHandler } from "./sample-data.js";
 import { createDataWorker } from "./data-worker.js";
 import { createStateServer, STATE_HEADER, stateIdOf, stripStateParam } from "./states.js";
 import { type AppSignalListener, createSseTap, isWebpackHotMiddleware, offsiteRedirect, redirectRoute, safeSignal } from "./app-signals.js";
@@ -543,7 +544,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   const target = targetUrl.origin;
   const overlayDir = options.overlayDir ?? defaultOverlayDir();
   const ca = secure && options.ca ? { ca: [...tls.rootCertificates, options.ca] } : {};
-  const agent: http.Agent = secure ? new https.Agent({ keepAlive: true, ...ca }) : new http.Agent({ keepAlive: true });
+  const agent: http.Agent = secure ? new https.Agent({ keepAlive: true, ...ca }) : new http.Agent({ keepAlive: true, ...DEV_SERVER_CONNECT });
   /** #1704: the parses of `GET /__inspa/jsx-uses`, off this event loop. */
   const uses = createUsesPool();
   /** The early script (#1422), read once before the proxy listens; null when this overlay build has none. */
@@ -588,6 +589,8 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     : null;
 
   const dataWorker = createDataWorker(typeof options.root === "string" && path.isAbsolute(options.root) ? options.root : undefined, options.dataWorkerFile);
+
+  const sample = createSampleHandler(typeof options.root === "string" && path.isAbsolute(options.root) ? options.root : undefined);
 
   const requestTimeout = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const server = http.createServer(
@@ -655,8 +658,8 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     }
     if (url.startsWith(RESERVED_PREFIX)) {
       // DA-1: the data worker and its fixtures (./data-worker.ts); `client.js` tells the overlay about it when there are some.
-      if (dataWorker.serve(req, res)) return;
-      serveReserved(req, res, options.root, overlayDir, early, dataWorker.meta());
+      if (dataWorker.serve(req, res) || sample.serve(req, res)) return;
+      serveReserved(req, res, options.root, overlayDir, early === null ? null : early + sample.script(), dataWorker.meta());
       return;
     }
     // Vite's pre-bundled `react/jsx-dev-runtime`: answered with a module that wraps the real one (./react19/vite-runtime.ts).
@@ -671,6 +674,9 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     const stateId = states ? stateIdOf(req, url) : null;
     url = stripStateParam(url);
     if (stateId !== null && states!.answer(req, res, url, stateId)) return;
+
+    // Sample data is on: a write never reaches a real backend (./sample-data.ts).
+    if (sample.hold(req, res, url)) return;
 
     // Fixtures (#242): in replay, a request a fixture matches never reaches the target.
     const fixtureMode = fixtures?.mode() ?? "off";
@@ -809,7 +815,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   };
 
   // Hot reload over WebSocket (#1425): upgrades go to the dev server as raw sockets.
-  const upgrades = forwardUpgrades(server, targetUrl, log, options.onAppSignal, secure ? options.ca : undefined);
+  const upgrades = forwardUpgrades(server, targetUrl, log, options.onAppSignal, secure ? options.ca : undefined, options.root);
 
   const close = (): Promise<void> =>
     new Promise((resolve) => {

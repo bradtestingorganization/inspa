@@ -30,7 +30,7 @@ export const CLEAR = 24;
  * header never parks under the rail (#1089: a wide frame used to end at x 12).
  */
 export const RAIL_EDGE = RAIL_LEFT + RAIL_WIDTH + EDGE;
-/** V3-01 Motion: the camera shifts on springs.camera over --dur-camera (360 ms), never --ease-in-out. */
+/** V3-01 Motion: the camera shifts on springs.camera over --dur-camera, never --ease-in-out. */
 export const GLIDE_MS = CAMERA_SHIFT_MS;
 
 /** Where the inspector sits in a `vw` × `vh` canvas, `width` wide. */

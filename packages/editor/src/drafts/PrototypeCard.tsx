@@ -6,6 +6,7 @@ import type { ChatMessage } from "../runs/chats.js";
 import { useCommands, useDoc, useSession } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
 import { useLookAt, useShow } from "./lookAt.js";
+import { PrototypeMenu } from "./PrototypePanel.js";
 import { prototypeOfFiles, prototypes, usePrototypes, type Prototype } from "./prototypes.js";
 import "./prototypes.css";
 
@@ -93,6 +94,7 @@ export function PrototypeCard({ m, last }: { m: ChatMessage; last: boolean }) {
             )}
           </>
         )}
+        <PrototypeMenu proto={proto} />
       </div>
       {last && takes.length > 1 && !picked && (
         <p className="ed-muted">Its {takes.length} versions are side by side on the canvas. Press Pick on the one you want.</p>
@@ -116,8 +118,12 @@ export function AddedCard({ m }: { m: ChatMessage & { added: NonNullable<ChatMes
   const frames = useDoc((d) => d.frames);
   const show = useShow();
   const { openSource, revertSteps } = useCommands();
+  // A step that was undone and then replaced by a new change is gone, and its message has none.
   const undone = useSession(
-    (s) => m.undone || s.steps.some((x) => m.step !== undefined && x.reverts?.includes(m.step) && !s.steps.some((y) => y.reverts?.includes(x.n))),
+    (s) =>
+      m.undone ||
+      m.step === undefined ||
+      s.steps.some((x) => m.step !== undefined && x.reverts?.includes(m.step) && !s.steps.some((y) => y.reverts?.includes(x.n))),
   );
   const step = m.step;
   const pageAt = (route?: string) => route && frames.find((f) => f.route === route && !f.id.startsWith("proto:"));
@@ -161,12 +167,14 @@ export function AddedCard({ m }: { m: ChatMessage & { added: NonNullable<ChatMes
           );
         })}
       </section>
-      {developer.length > 0 && (
+      {!undone && developer.length > 0 && (
         <div className="ed-ask" data-testid="prototype-developer">
           <b>
             {developer.length} {developer.length === 1 ? "thing" : "things"} for a developer
           </b>
-          <p>{developer.join(". ")}. Noted at the top of the new page, so it goes with your pull request.</p>
+          <p>
+            {developer.join(". ")}. Your pull request lists {developer.length === 1 ? "it" : "them"}.
+          </p>
         </div>
       )}
       {!undone && <p className="ed-muted">{name} left the canvas. Undo here or in History brings the prototype back.</p>}

@@ -11,12 +11,12 @@
  * Focus is trapped inside while it is open.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { liquid as liquidRecipes } from "@inspa/kit/motion";
+import { dur, liquid as liquidRecipes, originAt } from "@inspa/kit/motion";
 
 export type SheetSize = "md" | "lg" | "full";
 
-/** How long the closing fade lasts (--dur-2). */
-export const SHEET_CLOSE_MS = 140;
+/** How long a closing surface stays: its fade, and a frame more. */
+export const SHEET_CLOSE_MS = dur.fade + 20;
 
 export interface SheetProps {
   size: SheetSize;
@@ -44,9 +44,9 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
 
 export function Sheet({ size, title, subtitle, onClose, footer, children, testId, closing, tools, onEscape, liquid = true }: SheetProps) {
   const ref = useRef<HTMLDivElement>(null);
-  // V3-11 MO-SF-11: a sheet grows from the button that opened it (the control focused when it mounts, if it is on
-  // screen and outside the sheet): liquid.morph from that button's rect, its 20 px corners kept by the clip. Opened by
-  // a key, it enters on glide. It leaves on the 120 ms fade either way.
+  // V3-11 MO-SF-11: a sheet comes from the button that opened it (the control focused when it mounts, if it is on
+  // screen and outside the sheet): it scales up a little about that button's middle. Opened by
+  // a key, it scales about its own. It leaves on the 120 ms fade either way.
   const [opener] = useState(() => {
     const a = typeof document === "undefined" ? null : document.activeElement;
     if (!(a instanceof HTMLElement) || a === document.body) return null;
@@ -62,8 +62,7 @@ export function Sheet({ size, title, subtitle, onClose, footer, children, testId
       return;
     }
     entered.current = true;
-    if (opener) void liquidRecipes.morph(el, opener, { spring: "glide", radius: 20 });
-    else void liquidRecipes.enter(el, { spring: "glide" });
+    void liquidRecipes.enter(el, { spring: "glide", ...(opener ? { origin: originAt(el, opener) } : {}) });
   }, [liquid, closing, opener]);
   const [starting, setStarting] = useState(true);
   const titleId = `${testId ?? "sheet"}-title`;

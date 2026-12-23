@@ -16,7 +16,7 @@ import { peopleApi } from "./api.js";
 import { clampOffset, useDragHandle, type Pt } from "./dragPop.js";
 import { MentionField } from "./MentionField.js";
 import { age, asksAgent, mentionsIn } from "./mentions.js";
-import { besidePin, frameOfNote, spotOfNote, useFrameLoop } from "./place.js";
+import { besidePin, frameOfNote, onCanvas, spotOfNote, useFrameLoop } from "./place.js";
 import { can } from "./roles.js";
 import { useRole, useYou } from "./useRole.js";
 import { authorsOf, useThreads } from "./threads.js";
@@ -65,6 +65,10 @@ export function CommentPins() {
     const root = layer.current;
     if (!root) return;
     const slots = new Map<string, number>();
+    const ed = root.closest<HTMLElement>(".ed");
+    const edge = (name: string) => parseFloat(ed?.style.getPropertyValue(name) ?? "") || 0;
+    const left = edge("--ed-side");
+    const right = root.clientWidth - edge("--ed-insp-cur");
     for (const n of shownRef.current) {
       const f = frameOfNote(framesRef.current, n);
       const node = root.querySelector<HTMLElement>(`[data-pin="${n.id}"]`);
@@ -75,12 +79,14 @@ export function CommentPins() {
       const pop = root.querySelector<HTMLElement>(`[data-thread="${n.id}"]`);
       if (pop) pop.hidden = !spot;
       if (!spot) continue;
+      // A pin goes under the side panels with its page.
+      node.style.visibility = n.id !== open && (spot.x < left || spot.x + 13 > right) ? "hidden" : "";
       node.toggleAttribute("data-detached", spot.detached);
       node.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y - (spot.detached ? 20 : 26))}px)`;
       if (pop) {
-        const { x: left, y: top } = besidePin(root, spot, POP_W, pop.offsetHeight);
-        const d = clampOffset({ x: left, y: top }, drag.current, { w: POP_W, h: pop.offsetHeight }, { w: root.clientWidth, h: root.clientHeight }, EDGE);
-        pop.style.transform = `translate(${Math.round(left + d.x)}px, ${Math.round(top + d.y)}px)`;
+        const at = besidePin(root, spot, POP_W, pop.offsetHeight);
+        const d = clampOffset(at, drag.current, { w: POP_W, h: pop.offsetHeight }, { w: root.clientWidth, h: root.clientHeight }, EDGE);
+        pop.style.transform = `translate(${Math.round(at.x + d.x)}px, ${Math.round(at.y + d.y)}px)`;
       }
     }
   }, shown.length > 0);
@@ -151,7 +157,7 @@ function Thread({ note: n, drag }: { note: PinNote; drag: { current: Pt } }) {
   /** The thread, as the agent reads it. */
   const context = (extra: string) =>
     [
-      `Comment ${n.n} on ${n.component || "an element"} (${n.src}):`,
+      `Comment ${n.n} on ${n.component || "an element"}${onCanvas(n) ? (n.route ? ` (${n.route})` : "") : ` (${n.src})`}:`,
       `${n.author ?? "Someone"}: ${n.text}`,
       ...(n.replies ?? []).map((r) => `${r.author}: ${r.text}`),
       ...(extra ? [`${you}: ${extra}`] : []),
@@ -162,7 +168,10 @@ function Thread({ note: n, drag }: { note: PinNote; drag: { current: Pt } }) {
       target: {
         frameId: frame?.id ?? null,
         name: n.component || "Element",
-        element: { src: n.src, name: n.component || "Element", isComponent: !!n.component, box: { x: 0, y: 0, width: 0, height: 0 } },
+        // A comment on a whole page or a drawing has no element behind it.
+        ...(onCanvas(n)
+          ? {}
+          : { element: { src: n.src, name: n.component || "Element", isComponent: !!n.component, box: { x: 0, y: 0, width: 0, height: 0 } } }),
       },
       mode: "ask",
       x3: false,
