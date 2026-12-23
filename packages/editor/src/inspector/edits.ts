@@ -1,6 +1,7 @@
 /** Your edits: the changes made by hand, read from the session's steps, and which steps each undo takes back. */
 import { propWords, valueWords } from "../history/styleWords.js";
 import { revertedSteps } from "../history/restore.js";
+import { plainLine } from "../history/turns.js";
 import type { Step } from "../session.js";
 
 export interface HandEdit {
@@ -32,7 +33,7 @@ function parse(s: Step): { what: string; label: string; before: string | null; a
   // A write with no name of its own: one declaration, as the daemon sums it up (".card width: 10px → 12px (Card.css)").
   const css = s.kind === "inspector" ? /^\S+ ([a-z-]+): (?:([^;]+?) → )?([^;]+?) \([^()]+\)$/.exec(text) : null;
   if (css) return { what, label: propWords(css[1]!), before: css[2] ? valueWords(css[2]) : null, after: valueWords(css[3]!) };
-  return { what, label: text, before: null, after: null };
+  return { what: s.kind === "tokens" ? "Library" : what, label: plainLine(text), before: null, after: null };
 }
 
 /** The hand edits that are in the files now, grouped by the thing and page they were made on. */

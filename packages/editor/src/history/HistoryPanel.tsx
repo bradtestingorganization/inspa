@@ -56,8 +56,11 @@ export function HistoryPanel() {
   }, [at]);
 
   const latest = entries.find((e) => !e.undone)?.id ?? 0;
+  const since = viewing === null ? 0 : entries.filter((e) => !e.undone && e.id > viewing).length;
   const look = (n: number, time: number | undefined, changed: readonly string[]) =>
-    view.getState().viewStep(n === latest ? null : { n, at: relativeTime(time, now) || "an earlier point", frames: changed });
+    view
+      .getState()
+      .viewStep(n === latest ? null : { n, at: relativeTime(time, now).replace("just now", "a moment ago") || "an earlier point", frames: changed });
 
   return (
     <>
@@ -99,7 +102,11 @@ export function HistoryPanel() {
           )}
         </ul>
       )}
-      <p className="pl-foot">Go back to any point. Nothing is lost: the steps after it stay in this list.</p>
+      <p className="pl-foot" data-testid="history-foot">
+        {since
+          ? `Going back takes back ${since === 1 ? "the 1 change" : `the ${since} changes`} made after this. Nothing is lost: it's one new step here, and you can undo it.`
+          : "Go back to any point. Nothing is lost: the steps after it stay in this list."}
+      </p>
     </>
   );
 }

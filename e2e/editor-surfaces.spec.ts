@@ -111,7 +111,7 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
   // Along the toolbar: the next control's tooltip shows at once, with no fade.
   const m = await box(mark);
   await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2, { steps: 4 });
-  await expect(tip).toHaveText("inspa menu", { timeout: 150 });
+  await expect(tip).toHaveText("Inspa menu", { timeout: 150 });
   await expect(tip).toHaveAttribute("data-instant", "");
 
   // A key hides it, and the next rest waits again.

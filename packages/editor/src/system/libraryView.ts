@@ -3,15 +3,15 @@
  * repeats, read once and again after every change to the code. The panel (panels/LibraryPanel.tsx) and the screens
  * over the canvas (LibraryStage.tsx) both read it.
  */
-import { useEffect, useMemo } from "react";
+import { useContext, useEffect, useMemo } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { zoomCameraTo } from "../camera.js";
+import { unionBox } from "../camera.js";
 import { overlayLink } from "../layers/overlayLink.js";
 import { LIVE_FROM } from "../lod.js";
 import type { LibToken } from "../panels/commands.js";
 import { panelLink } from "../panels/panelLink.js";
-import { useViewApi } from "../stores.js";
+import { EditorContext, useViewApi } from "../stores.js";
 import type { ViewStore } from "../view.js";
 import type { LibraryData, LibraryPart, Repeat } from "./commands.js";
 import { libraryStyles, type LibraryStyles } from "./model.js";
@@ -117,8 +117,13 @@ export function hexOf(css: string): string {
  */
 export function useLivePages(): void {
   const view = useViewApi();
+  const doc = useContext(EditorContext)!.doc;
   useEffect(() => {
     const { camera: c, setCamera } = view.getState();
-    if (c.zoom < LIVE_FROM) setCamera(zoomCameraTo(c, LIVE_FROM, (410 + innerWidth - 320) / 2, innerHeight / 2), "fit");
-  }, [view]);
+    const all = unionBox(doc.getState().frames.filter((f) => !f.draft));
+    if (c.zoom >= LIVE_FROM || !all) return;
+    // The first pages, whole, beside the panel.
+    const side = panelLink(view)?.getState().width ?? 340;
+    setCamera({ x: side + (innerWidth < 1280 ? 80 : 126) - all.x * LIVE_FROM, y: 132 - all.y * LIVE_FROM, zoom: LIVE_FROM }, "fit");
+  }, [view, doc]);
 }

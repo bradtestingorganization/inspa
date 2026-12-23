@@ -89,10 +89,6 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   // Comment shows the comments; leaving it for another tool goes back to Design. Another tool or pick undoes Hide panel.
   const whoKey = selection.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join() || selected;
   useEffect(() => store.getState().setHidden(false), [store, tool, whoKey]);
-  // A narrow window has room for one side panel: this one opening closes the left one (surfaces.css is the other way).
-  useEffect(() => {
-    if (showing && document.querySelector<HTMLElement>(".ed")?.dataset.size === "md") panelLink(view)?.getState().close();
-  }, [showing, view]);
   const wasComment = useRef(false);
   useEffect(() => {
     if (tool === "comment") store.getState().setTab("comments");
@@ -102,6 +98,18 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   const open = showing && !chromeHidden;
   // V3-12 fold order: from 1024 to 1279 the right slot opening folds the rail panel, and closing brings it back.
   useFoldOrder(view, showing);
+  // Code is wide: the left panel steps back into its rail while it shows, and comes back after.
+  const reading = useInspector((s) => s.tab === "code") && showing;
+  useEffect(() => {
+    const panels = panelLink(view);
+    const was = panels?.getState().open;
+    if (!reading || !panels || !was || window.innerWidth >= 1680) return;
+    panels.getState().setFold(null, was);
+    return () => {
+      const { open, folded, setFold } = panels.getState();
+      if (!open && folded) setFold(folded, null);
+    };
+  }, [view, reading]);
   // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted.
   const { shown: present, closing } = usePresence(showing ? true : null);
 

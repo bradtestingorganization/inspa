@@ -16,7 +16,7 @@ import { peopleApi } from "./api.js";
 import { clampOffset, useDragHandle, type Pt } from "./dragPop.js";
 import { MentionField } from "./MentionField.js";
 import { age, asksAgent, mentionsIn } from "./mentions.js";
-import { besidePin, frameOfNote, spotOfNote, useFrameLoop } from "./place.js";
+import { besidePin, frameOfNote, onCanvas, spotOfNote, useFrameLoop } from "./place.js";
 import { can } from "./roles.js";
 import { useRole, useYou } from "./useRole.js";
 import { authorsOf, useThreads } from "./threads.js";
@@ -151,7 +151,7 @@ function Thread({ note: n, drag }: { note: PinNote; drag: { current: Pt } }) {
   /** The thread, as the agent reads it. */
   const context = (extra: string) =>
     [
-      `Comment ${n.n} on ${n.component || "an element"} (${n.src}):`,
+      `Comment ${n.n} on ${n.component || "an element"}${onCanvas(n) ? (n.route ? ` (${n.route})` : "") : ` (${n.src})`}:`,
       `${n.author ?? "Someone"}: ${n.text}`,
       ...(n.replies ?? []).map((r) => `${r.author}: ${r.text}`),
       ...(extra ? [`${you}: ${extra}`] : []),
@@ -162,7 +162,8 @@ function Thread({ note: n, drag }: { note: PinNote; drag: { current: Pt } }) {
       target: {
         frameId: frame?.id ?? null,
         name: n.component || "Element",
-        element: { src: n.src, name: n.component || "Element", isComponent: !!n.component, box: { x: 0, y: 0, width: 0, height: 0 } },
+        // A comment on a whole page or a drawing has no element behind it.
+        ...(onCanvas(n) ? {} : { element: { src: n.src, name: n.component || "Element", isComponent: !!n.component, box: { x: 0, y: 0, width: 0, height: 0 } } }),
       },
       mode: "ask",
       x3: false,

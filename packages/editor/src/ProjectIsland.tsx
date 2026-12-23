@@ -89,8 +89,8 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
       <button
         type="button"
         className="ed-tb ed-press ed-mark-btn"
-        aria-label={winding ? "inspa menu, an agent is working" : "inspa menu"}
-        {...tip("inspa menu")}
+        aria-label={winding ? "Inspa menu, an agent is working" : "Inspa menu"}
+        {...tip("Inspa menu")}
         aria-haspopup="menu"
         data-testid="editor-mark"
         data-working={winding ? "" : undefined}

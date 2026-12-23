@@ -17,7 +17,7 @@ import { AddLibrary } from "./AddLibrary.js";
 import type { LibraryPart } from "./commands.js";
 import { bytesOf, hexOf, useLibrary, useLibraryApi, usePart, useStyles } from "./libraryView.js";
 import { MakeComponent } from "./MakeComponent.js";
-import { kindTitle, textName, usual, words, type LibraryStyle } from "./model.js";
+import { kindTitle, kindWord, textName, usual, words, type LibraryStyle } from "./model.js";
 import { Previews, Tile, type PreviewCell, type PreviewLook } from "./Previews.js";
 import { RepeatScreen } from "./RepeatScreen.js";
 import { StylePanel } from "./StylePanel.js";
@@ -186,7 +186,7 @@ function Glance({ section }: { section?: string }) {
               <button key={p.id} type="button" onClick={() => go({ at: "component", id: p.id })} data-testid="library-part" data-name={p.name}>
                 <Tile cell={{ key: p.id, id: p.id, props: usual(p) }} />
                 <span>
-                  <b>{p.name}</b>
+                  <b>{words(p.name)}</b>
                   <small>{usesLine(p.uses)}</small>
                 </span>
               </button>
@@ -311,7 +311,7 @@ function Component({ id }: { id: string }) {
                 <div style={{ gridTemplateColumns: `58px repeat(${main?.values.length ?? 1}, minmax(76px, 1fr))` }}>
                   <span />
                   {(main?.values ?? [""]).map((v) => (
-                    <small key={v}>{v ? words(v) : ""}</small>
+                    <small key={v}>{v ? kindWord(v) : ""}</small>
                   ))}
                   {STATES.map((s) => [
                     <small key={s.label}>{s.label}</small>,
@@ -388,7 +388,7 @@ function WhenToUse({ part }: { part: LibraryPart }) {
             autoFocus
             rows={5}
             aria-label="When to use it, a line each"
-            placeholder={`One ${part.name} per page.`}
+            placeholder={`One ${words(part.name).toLowerCase()} per page.`}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
           />
@@ -471,8 +471,15 @@ export function Aside({
   children: ReactNode;
   testId?: string;
 }) {
+  const root = useRef<HTMLElement>(null);
+  // The tool bar and the map keep clear of it, as they do of the inspector.
+  useEffect(() => {
+    const ed = root.current?.closest<HTMLElement>(".ed");
+    ed?.style.setProperty("--ed-insp-cur", "296px");
+    return () => void ed?.style.removeProperty("--ed-insp-cur");
+  }, []);
   return (
-    <aside className="ed-la" aria-label={label} data-testid={testId}>
+    <aside ref={root} className="ed-la" aria-label={label} data-testid={testId}>
       <div className="ed-la-tabs" role="tablist" aria-label={label}>
         {tabs.map((t) => (
           <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => onTab(t)}>
@@ -555,17 +562,19 @@ function PartAside({
       <div className="ed-la-sec ed-la-name">
         <h3>
           <Diamond />
-          {part.name}
+          {words(part.name)}
         </h3>
-        <button
-          type="button"
-          className="ed-la-src"
-          disabled={!openSource}
-          title="Open it in your code editor"
-          onClick={() => openSource?.(`${part.file}:${part.line}`)}
-        >
-          {part.file}
-        </button>
+        {tab === "Code" && (
+          <button
+            type="button"
+            className="ed-la-src"
+            disabled={!openSource}
+            title="Open it in your code editor"
+            onClick={() => openSource?.(`${part.file}:${part.line}`)}
+          >
+            {part.file}
+          </button>
+        )}
       </div>
       {tab === "Code" ? (
         <CodeOf id={part.id} />
@@ -577,7 +586,7 @@ function PartAside({
                 <h4>{kindTitle(k.prop)}</h4>
                 <Seg
                   label={kindTitle(k.prop)}
-                  options={k.values.map((v) => ({ id: v, label: words(v) }))}
+                  options={k.values.map((v) => ({ id: v, label: kindWord(v) }))}
                   value={picked[k.prop] ?? k.default}
                   onPick={(v) => onPick(k.prop, v)}
                 />
@@ -688,7 +697,7 @@ function NewComponent({ ask, before, since }: { ask: string; before: readonly st
   return (
     <div className="ed-stage-in" data-testid="library-new-screen">
       <header className="ed-lc-top">
-        <h2>{part.name}</h2>
+        <h2>{words(part.name)}</h2>
         <span>{part.uses ? usesLine(part.uses) : "New, not used yet"}</span>
         {revertSteps && !!mine.length && (
           <button
@@ -716,7 +725,7 @@ function NewComponent({ ask, before, since }: { ask: string; before: readonly st
       <Previews className="ed-lc-kinds">
         {(kind?.values ?? [""]).map((v) => (
           <figure key={v}>
-            <figcaption>{v ? words(v) : part.name}</figcaption>
+            <figcaption>{v ? kindWord(v) : words(part.name)}</figcaption>
             <Tile cell={{ key: v || "one", id: part.id, ...(kind ? { props: { [kind.prop]: v } } : {}) }} />
           </figure>
         ))}

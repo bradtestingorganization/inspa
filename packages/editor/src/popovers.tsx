@@ -243,7 +243,7 @@ function MainMenu({ animate }: { animate: boolean }) {
   const sheet = (section: "general" | "connections" | "shortcuts") => () =>
     section === "shortcuts" ? view.getState().openSheet("shortcuts") : view.getState().openSheet("settings", section);
   return (
-    <Pop label="inspa menu" role="menu" animate={animate} testId="editor-menu" className="ed-menu">
+    <Pop label="Inspa menu" role="menu" animate={animate} testId="editor-menu" className="ed-menu">
       <Item cmd={() => view.getState().openSheet("home")} kbd="⌘⇧H" testId="editor-menu-home">
         Home
       </Item>

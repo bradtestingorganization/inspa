@@ -21,6 +21,7 @@
 .ed-lc button { font-family: inherit; }
 :is(.ed-lc, .ed-la, .ed-add) :is(button, a):focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .ed :is(.ed-la-field, .v-search) > input:focus-visible { outline: none; box-shadow: none; }
+.ed-la-field:focus-within:has(:focus-visible) { box-shadow: var(--focus-ring); }
 
 .ed-lc-colors { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
 .ed-lc-colors > button { display: block; min-width: 0; padding: 0; border: 0; border-radius: 9px; background: none; color: inherit; font-size: 12.5px; line-height: 18px; text-align: left; cursor: pointer; }

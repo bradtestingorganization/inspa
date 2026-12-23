@@ -7,6 +7,8 @@
  * is its own entry, and every other step is a direct edit. A prompt step with no run (saved before #879) is a turn alone.
  */
 import type { Step } from "../session.js";
+import { words } from "../system/model.js";
+import { propWords } from "./styleWords.js";
 
 export type EntryKind = "prompt" | "pick" | "edit" | "revert";
 
@@ -123,6 +125,33 @@ export function quoteTitle(text: string): string {
   const first = text.split("\n")[0]!.trim();
   return first.length > 60 ? `${first.slice(0, 59)}…` : first;
 }
+/** What a style's name or a tag says: `--color-accent` is "accent", `<StatusPill>` "status pill". */
+const nameWords = (n: string) => words(n.replace(/^--/, "").replace(/^color-(?=.)/, "")).toLowerCase();
+const isColor = (name: string, value: string) => /^--color-/.test(name) || /^(#|rgb|hsl|oklch|oklab|lab|lch|color)/.test(value);
+
+/**
+ * A change made by hand, as History says it: never a file, a tag or a style's name in the code. The daemon's own line
+ * stays on the step, for the pull request.
+ */
+export function plainLine(line: string): string {
+  const own = /^(.+?) · (.+?) · .* → .*$/s.exec(line);
+  if (own) return `${own[1]} ${own[2]!.toLowerCase()}`;
+  const color = /^Design system: (new token )?(--[\w-]+):?(?: \(([\w -]+)\))? (.+)$/.exec(line);
+  if (color) {
+    const value = color[4]!.split(" → ").pop()!;
+    const what = `the ${nameWords(color[2]!)}${isColor(color[2]!, value) ? " color" : ""}`;
+    if (color[1]) return `Added ${what}`;
+    return `Changed ${what}${color[3] && color[3] !== "base" && color[3] !== "all modes" ? ` in ${color[3]}` : ""}`;
+  }
+  const css = /^\S+ ([a-z-]+): .+ \([^()]+\)$/.exec(line);
+  if (css) return propWords(css[1]!);
+  return line
+    .replace(/^Design system: (.)/, (_, c: string) => c.toUpperCase())
+    .replace(/ \([^()]*\.\w+:\d+(:\d+)?\)/g, "")
+    .replace(/<([\w.]+)>/g, (_, tag: string) => nameWords(tag))
+    .replace(/(^|\s)(--[\w-]+)/g, (_, gap: string, n: string) => gap + nameWords(n))
+    .replace(/^./, (c) => c.toUpperCase());
+}
 const titleOf = (e: HistoryEntry): string => quoteTitle(e.prompt ?? e.line);
 const changes = (n: number): string => (n === 1 ? "1 change" : `${n} changes`);
 
@@ -168,9 +197,9 @@ function entryOf(g: readonly Step[], cur: number, you: string | null): HistoryEn
     who: mine ? "You" : first.author!,
     mine,
     ...(kind === "prompt" ? { agent: agentName(first.agent) } : {}),
-    ...(prompt ? { prompt } : {}),
+    ...(prompt && kind !== "edit" ? { prompt } : {}),
     ...(target ? { target } : {}),
-    line: summary ?? last.label,
+    line: kind === "edit" ? plainLine(prompt ?? summary ?? last.label) : (summary ?? last.label),
     ...(first.at !== undefined ? { at: first.at } : {}),
     undone: g.every((s) => s.n > cur),
   };
