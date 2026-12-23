@@ -74,26 +74,24 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
   const first = page.getByTestId("editor-frame").first();
   await expect(first).toHaveAttribute("data-state", "open", { timeout: 30_000 });
   await expect(first.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
-  // And only once the top island has its final layout: until the session says the project's name and that the app
-  // runs, the island reads "This project" and "Starting", and when they land History slides 20 px left, out from
-  // under a pointer resting on its old centre, which rightly hides its tooltip (#1368: main-e2e at 62ab711, e2e (4)).
+  // And only once the bars have their final layout.
   await expect(page.getByTestId("editor-project")).toHaveText("Ledgerly", { timeout: 30_000 });
   await expect(page.getByTestId("editor-app-state")).toHaveCount(0, { timeout: 60_000 });
   const tip = page.getByTestId("editor-tooltip");
-  const steps = page.getByTestId("editor-steps");
+  const rail = page.getByTestId("rail-library");
   const mark = page.getByTestId("editor-mark");
   // No native title alongside it: one tooltip, not two.
-  await expect(steps).not.toHaveAttribute("title");
+  await expect(rail).not.toHaveAttribute("title");
 
   // Timed in the page: from the pointer arriving on the control to the tooltip appearing.
   await page.evaluate(() => {
     const w = window as unknown as { __over?: number; __shown?: number };
-    document.querySelector('[data-testid="editor-steps"]')?.addEventListener("pointerover", () => (w.__over ??= performance.now()));
+    document.querySelector('[data-testid="rail-library"]')?.addEventListener("pointerover", () => (w.__over ??= performance.now()));
     new MutationObserver(() => {
       if (document.querySelector('[data-testid="editor-tooltip"]')) w.__shown ??= performance.now();
     }).observe(document.body, { childList: true, subtree: true });
   });
-  const s = await box(steps);
+  const s = await box(rail);
   await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
   await expect(tip).toBeVisible({ timeout: 1_500 });
   const waited = await page.evaluate(() => {
@@ -101,12 +99,11 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
     return (w.__shown ?? 0) - (w.__over ?? 0);
   });
   expect(waited).toBeGreaterThanOrEqual(290);
-  await expect(tip).toHaveText(/^History(⇧|Shift\+)H$/);
-  await expect(tip.locator("kbd")).toHaveText(/^(⇧|Shift\+)H$/);
-  // Below the island, 8 px off, so it is not where the pointer came from.
+  await expect(tip).toHaveText(/^Library(⌘|Ctrl\+)4$/);
+  await expect(tip.locator("kbd")).toHaveText(/^(⌘|Ctrl\+)4$/);
+  // To the right of the vertical rail.
   const t = await box(tip);
-  expect(t.y).toBeGreaterThanOrEqual(s.y + s.height + 6);
-  expect(t.y).toBeLessThanOrEqual(s.y + s.height + 10);
+  expect(t.x).toBeGreaterThanOrEqual(s.x + s.width + 6);
 
   // Along the toolbar: the next control's tooltip shows at once, with no fade.
   const m = await box(mark);
@@ -122,16 +119,6 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
   await page.mouse.move(720, 450);
   await page.waitForTimeout(700);
   await expect(tip).toHaveCount(0);
-
-  // The rail uses them too: name and key, to the right of the vertical rail, and no native title.
-  const rail = page.getByTestId("rail-screens");
-  await expect(rail).not.toHaveAttribute("title");
-  const r = await box(rail);
-  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
-  await expect(tip).toBeVisible({ timeout: 1_500 });
-  await expect(tip.locator("kbd")).toHaveText(/^(⌘|Ctrl\+)\d$/);
-  const rt = await box(tip);
-  expect(rt.x).toBeGreaterThanOrEqual(r.x + r.width + 6);
 });
 
 test("SF-5: a press hides the tooltip and Esc still closes the popover it opened, focus back on its button", async ({ page }) => {

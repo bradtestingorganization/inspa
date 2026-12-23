@@ -32,7 +32,7 @@ export function CommentsTab() {
   const canSend = can(role, "prompt");
   const waiting = canSend && !resolved ? notes.filter((n) => !n.resolved && !n.sent) : [];
   const shown = notes.filter((n) => !!n.resolved === resolved && !waiting.includes(n));
-  const where = (n: PinNote) => [frameOfNote(frames, n)?.name, n.component].filter(Boolean).join(", ");
+  const where = (n: PinNote) => [...new Set([frameOfNote(frames, n)?.name, n.component])].filter(Boolean).join(", ");
   const name = (author?: string) => (!author || author === you ? "You" : author);
   const show = (n: PinNote) => {
     const frame = frameOfNote(frames, n);
