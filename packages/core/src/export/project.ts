@@ -11,9 +11,9 @@ import path from "node:path";
 import { isSecretPath } from "@inspa/agents";
 import { DESIGN_DIR } from "../design-workspace.js";
 import { isGeneratedOutput, repoPaths } from "../edit/git.js";
-import { promotePrototypesInTree } from "../prototypes.js";
 import { SCRATCH_DIR } from "../scratch.js";
-import { checkpointTree, listSessions, type Session } from "../session/session.js";
+import { designContents, withoutNextBlocks } from "../session/contents.js";
+import { listSessions, type Session } from "../session/session.js";
 import { ExportError, filesUnder, zipFolder } from "./zip.js";
 
 export { ExportError };
@@ -27,8 +27,6 @@ const ENV_EXAMPLE = /^\.env(\.[\w-]+)*\.(example|sample|template|dist)$/i;
 const PACKAGE_SETTINGS = new Set([".npmrc", ".pnpmrc", ".yarnrc", ".yarnrc.yml"]);
 const SIGN_IN = /(_auth|_password|npmAuth(Token|Ident))\w*["']?\s*[:=]\s*["']?(?!\$\{)[^\s"']/i;
 const KEY_FILE = /^(credentials|client_secret.*|service[-_]?account.*|.*-adminsdk-.*)\.json$/i;
-/** Next's dev server writes AGENTS.md with this in it, and a CLAUDE.md that only points there. */
-const NEXT_WROTE = /<!-- BEGIN:nextjs-agent-rules -->|^@AGENTS\.md\s*$/;
 
 interface GitOptions {
   env?: Record<string, string>;
@@ -83,22 +81,15 @@ async function clean(dir: string, committed: ReadonlySet<string>): Promise<void>
     if ((await lstat(abs)).isSymbolicLink()) {
       const to = await realpath(abs).catch(() => null);
       if (!to || path.relative(real, to).startsWith("..") || path.isAbsolute(path.relative(real, to))) await unlink(abs);
-    } else if (PACKAGE_SETTINGS.has(name) ? SIGN_IN.test(await readText(abs)) : wroteByNext(name) && !committed.has(file) && NEXT_WROTE.test(await readText(abs))) {
+    } else if (PACKAGE_SETTINGS.has(name) ? SIGN_IN.test(await readText(abs)) : /^(AGENTS|CLAUDE)\.md$/.test(name) && !committed.has(file) && !withoutNextBlocks(await readText(abs))) {
       await unlink(abs);
     }
   }
 }
 
-const wroteByNext = (name: string) => name === "AGENTS.md" || name === "CLAUDE.md";
-
 /** The design whose folder `root` is, as last saved. */
 async function designAt(root: string): Promise<Session | undefined> {
   return (await listSessions(root).catch(() => [])).find((s) => s.design);
-}
-
-/** The tree of the design's current step, without its prototypes. */
-async function designTree(s: Session): Promise<string> {
-  return (await promotePrototypesInTree(s.root, await checkpointTree(s, s.cur), s.base, [])).tree;
 }
 
 /** A name for the export: the project's folder, and the design's name when it is one. */
@@ -119,30 +110,30 @@ export async function exportInfo(root: string): Promise<ExportInfo> {
   return { name: await exportName(root, design), changed: design ? (await changedPaths(design)).files.length : 0 };
 }
 
-async function changedPaths(design: Session): Promise<{ top: string; tree: string; files: string[] }> {
-  const [{ top, prefix }, tree] = await Promise.all([repoPaths(design.root), designTree(design)]);
-  const files = await paths(top, ["diff-tree", "-r", "-z", "--no-renames", "--name-only", design.base, tree]);
-  const had = new Set(await paths(top, ["ls-tree", "-r", "-z", "--full-tree", "--name-only", design.base]));
+/** The design's changed files that may leave the computer, from the top of the repo. */
+async function changedPaths(design: Session): Promise<{ top: string; base: string; tree: string; files: string[] }> {
+  const [{ top, prefix }, { base, tree, files }] = await Promise.all([repoPaths(design.root), designContents(design)]);
   const keep: string[] = [];
-  for (const f of files) {
-    if (!mayExport(f, prefix, had.has(f))) continue;
-    if (wroteByNext(path.basename(f)) && !had.has(f) && NEXT_WROTE.test(await text(top, ["cat-file", "blob", `${tree}:${f}`]))) continue;
-    if (PACKAGE_SETTINGS.has(path.basename(f)) && SIGN_IN.test(await text(top, ["cat-file", "blob", `${tree}:${f}`]).catch(() => ""))) continue;
-    keep.push(f);
+  for (const { file, status } of files) {
+    const at = `${prefix}${file}`;
+    if (!mayExport(at, prefix, status !== "added")) continue;
+    if (PACKAGE_SETTINGS.has(path.basename(file)) && status !== "deleted" && SIGN_IN.test(await text(top, ["cat-file", "blob", `${tree}:${at}`]))) continue;
+    keep.push(at);
   }
-  return { top, tree, files: keep };
+  return { top, base, tree, files: keep };
 }
 
 /** The open design's changes, for `git apply` in the user's own folder. */
 export async function exportPatch(root: string): Promise<{ name: string; patch: Buffer }> {
   const design = await designAt(root);
-  const { top, tree, files } = design ? await changedPaths(design) : { top: "", tree: "", files: [] };
-  if (!design || !files.length) throw new ExportError("There are no changes to save yet.");
+  const changes = design && (await changedPaths(design));
+  if (!changes?.files.length) throw new ExportError("There are no changes to save yet.");
+  const { top, base, tree, files } = changes;
   // Spelled out, as the user's git settings can change each of these. `--` and literal: a route file may be called `[id].tsx`.
   const patch = await git(top, [
     "--literal-pathspecs",
     ...["diff", "--binary", "--full-index", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"],
-    ...[design.base, tree, "--", ...files],
+    ...[base, tree, "--", ...files],
   ]);
   return { name: `${await exportName(root, design)}.patch`, patch };
 }
@@ -192,7 +183,7 @@ async function copyFiles(from: string, app: string, dest: string, env?: Record<s
 async function writeTree(design: Session, dest: string): Promise<void> {
   const { top, prefix } = await repoPaths(design.root);
   const from = projectIn(top, prefix);
-  const tree = await designTree(design);
+  const { tree } = await designContents(design);
   await inTemp(async (dir) => {
     const env = { GIT_INDEX_FILE: path.join(dir, "index") };
     await git(top, ["read-tree", from ? `${tree}:${from.slice(0, -1)}` : tree], { env });

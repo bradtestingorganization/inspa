@@ -49,7 +49,8 @@ function git(cwd: string, args: string[], env?: Record<string, string>, input?: 
 /** Files a dev server writes by itself. `next dev` keeps its own block in AGENTS.md and settings in tsconfig.json; anything else in those is someone's work. */
 const DEV_SERVER_FILE = /(^|\/)(next-env\.d\.ts|AGENTS\.md|CLAUDE\.md|tsconfig\.json|routeTree\.gen\.ts)$/;
 
-const withoutNextBlocks = (text: string) =>
+/** AGENTS.md or CLAUDE.md without what `next dev` put there; empty when it wrote all of it. */
+export const withoutNextBlocks = (text: string) =>
   text
     .replace(/<!-- (BEGIN:nextjs-[\w-]+|NEXT-AGENTS-MD-START) -->[\s\S]*?<!-- (END:nextjs-[\w-]+|NEXT-AGENTS-MD-END) -->/g, "")
     .replace(/^@AGENTS\.md[ \t]*$/m, "")
