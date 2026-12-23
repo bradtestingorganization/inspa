@@ -31,7 +31,11 @@ const json = (file: string): Record<string, unknown> | null => {
 };
 
 /** The scripts of the project's package.json. */
-const scriptsOf = (root: string) => Object.keys((json(path.join(root, "package.json"))?.scripts as Record<string, unknown> | undefined) ?? {});
+/** The scripts to choose from, without the hooks npm runs around another one (`predev`, `postbuild`). */
+function scriptsOf(root: string): string[] {
+  const names = Object.keys((json(path.join(root, "package.json"))?.scripts as Record<string, unknown> | undefined) ?? {});
+  return names.filter((n) => !/^(pre|post)/.test(n) || !names.includes(n.replace(/^(pre|post)/, "")));
+}
 
 async function branches(root: string): Promise<string[]> {
   const out = await run(root, "git", ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"]);
