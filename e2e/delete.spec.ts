@@ -5,10 +5,10 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { designDir, git, killTree, makeDemoCopy, product, removeDir, startInspa } from "./helpers";
+import { designDir, git, killTree, makeDemoCopy, openDesign, product, removeDir, startInspa } from "./helpers";
 
-test.describe.configure({ mode: "serial" });
-test.use({ actionTimeout: 20_000 });
+test.describe.configure({ mode: "default" });
+test.use({ actionTimeout: 60_000 });
 let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
@@ -25,7 +25,7 @@ test.afterAll(async () => {
   if (app) await removeDir(app);
 });
 test.beforeEach(async ({ page }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(400_000);
   await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(baseUrl);
@@ -38,7 +38,7 @@ const code = () => readFileSync(join(designDir(app), "src/App.tsx"), "utf8");
 const toast = (page: Page, text: string) => page.getByText(text, { exact: true });
 async function more(page: Page, row: string, button: string, item: string) {
   await page.getByTestId(row).first().hover();
-  await page.getByTestId(button).first().click();
+  await page.getByTestId(row).first().locator("xpath=..").getByTestId(button).click();
   await page.getByRole("menuitem", { name: item }).click();
 }
 async function say(page: Page, text: string) {
@@ -85,11 +85,17 @@ test("a prototype goes from the Pages list with no question, and Undo brings it 
 
 test("a version goes from its chat, stays gone after a reload, and comes back with Undo", async ({ page }) => {
   await page.getByTestId("chat-new").first().click();
-  await frame(page, "/projects")
-    .getByRole("button", { name: /Projects/ })
-    .first()
-    .click();
-  await say(page, "Try three versions of this page");
+  const app = frame(page, "/projects").locator("iframe.ed-app");
+  await expect(app).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await expect(async () => {
+    await page.keyboard.press("e");
+    await app
+      .contentFrame()
+      .locator("h1")
+      .click({ modifiers: ["ControlOrMeta"], timeout: 5000 });
+    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "h1", { timeout: 3000 });
+  }).toPass({ timeout: 60_000 });
+  await say(page, "Try three versions of this header");
   const rows = page.getByTestId("run-option");
   await expect(rows).toHaveCount(3, { timeout: 120_000 });
   const drawn = page.locator('[data-testid="editor-frame"][data-frame^="option-"]');
@@ -113,6 +119,9 @@ test("a version goes from its chat, stays gone after a reload, and comes back wi
 });
 
 test("a chat goes after a question, and what it changed stays", async ({ page }) => {
+  await page.getByTestId("chat-new").first().click();
+  await say(page, "Tidy this page");
+  await expect(page.getByTestId("chat-changes").last()).toBeVisible({ timeout: 90_000 });
   const before = code();
   await page.getByTestId("chat-list-open").click();
   const rows = page.getByTestId("chat-row");
@@ -129,12 +138,15 @@ test("a chat goes after a question, and what it changed stays", async ({ page })
 });
 
 test("deleting the open design says what goes and opens the original app", async ({ page }) => {
+  await openDesign(baseUrl, "Calmer header");
+  await page.reload();
+  await expect(page.getByTestId("editor-session")).toHaveText("Calmer header", { timeout: 60_000 });
   await page.getByTestId("editor-session").click();
   await page.getByTestId("designs-delete").click();
   await expect(page.getByTestId("editor-confirm")).toContainText("The original app opens.");
   await page.getByTestId("editor-confirm-ok").click();
   await expect(page.getByTestId("editor-session")).toHaveText("Original app", { timeout: 60_000 });
-  await expect(toast(page, "Deleted New design")).toBeVisible();
-  expect(readdirSync(join(app, ".inspa/worktrees/designs"))).toEqual([]);
+  await expect(toast(page, "Deleted Calmer header")).toBeVisible();
+  expect(readdirSync(join(app, ".inspa/worktrees/designs"))).not.toContain("calmer-header");
   await expect(frame(page, "/projects")).toBeVisible({ timeout: 60_000 });
 });

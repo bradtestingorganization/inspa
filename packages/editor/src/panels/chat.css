@@ -154,5 +154,5 @@
 .ed-rail .ed-version[aria-pressed="true"] { background: var(--sel-soft); }
 .ed-rail .ed-version:disabled { color: var(--muted); }
 .ed-chat-item, .ed-version-row { position: relative; }
-.ed-chat-item > .ed-more { position: absolute; right: 8px; bottom: 7px; }
-.ed-version-row > .ed-more { position: absolute; top: 50%; right: 5px; translate: 0 -50%; }
+.ed-rail .ed-chat-item > .ed-more { position: absolute; right: 8px; bottom: 7px; }
+.ed-rail .ed-version-row > .ed-more { position: absolute; top: 50%; right: 5px; translate: 0 -50%; }

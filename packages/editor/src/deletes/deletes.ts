@@ -68,7 +68,10 @@ export function useDeletes() {
     if (!deletes) return null;
     const go = async (what: Parameters<DeleteCommands["remove"]>[0], name: string): Promise<boolean> => {
       try {
+        const from = session.getState().designs?.open;
         const { step } = await deletes.remove(what, name);
+        // On the original app this made a design, which says so itself: that first, so the Undo stays in front.
+        for (let i = 0; i < 20 && from === ORIGINAL_APP && session.getState().designs?.open === from; i++) await new Promise((r) => setTimeout(r, 100));
         toast(`Deleted ${name}`, undoStep(session, cmd, step));
         return true;
       } catch (e) {

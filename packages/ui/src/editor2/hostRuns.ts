@@ -696,9 +696,12 @@ export function createRunsController(
     if (orig) patch(runId, { route: orig.route });
     const placed = orig ? versionFrames(frames, orig, set, items) : open ? openOptionFrames(frames, set, items) : [];
     const had = new Set(frames.map((f) => f.id));
-    doc.getState().mirror({ frames: [...frames.filter((f) => !f.id.startsWith("option-")), ...placed] });
+    // A version that was deleted stays gone when the set is drawn again (a reload, a mix).
+    const deleted = dropped(store.getState().runs.find((r) => r.id === runId)?.message);
+    const gone = items.filter((i) => deleted.includes(i.letter)).flatMap((i) => i.frameIds ?? [i.frameId]);
+    doc.getState().mirror({ frames: [...frames.filter((f) => !f.id.startsWith("option-")), ...placed.filter((f) => !gone.includes(f.id))] });
     arriveOptions(placed.filter((f) => !had.has(f.id)).map((f) => f.id));
-    return items;
+    return items.filter((i) => !deleted.includes(i.letter));
   };
 
   const clearOptions = () => {
@@ -1285,15 +1288,7 @@ ${p.context}`
           m.options.every((o, i) => o.letter.toUpperCase() === set[i]!.letter?.toUpperCase() && o.files.join() === (set[i]!.changedFiles ?? []).join());
         if (!same || runs().some((r) => r.message === m.id || r.options)) continue;
         store.getState().add(card);
-        const items = showOptions(card.id, set, m.route, !m.route);
-        patch(card.id, { options: { items } });
-        const gone = items.filter((i) => dropped(m.id).includes(i.letter));
-        if (gone.length) {
-          const ids = gone.flatMap((i) => i.frameIds ?? [i.frameId]);
-          const d = doc?.getState();
-          d?.mirror({ frames: d.frames.filter((f) => !ids.includes(f.id)) });
-          patch(card.id, { options: { items: items.filter((i) => !gone.includes(i)) } });
-        }
+        patch(card.id, { options: { items: showOptions(card.id, set, m.route, !m.route) } });
       }
     }
   };
