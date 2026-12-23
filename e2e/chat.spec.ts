@@ -59,14 +59,17 @@ const entry = (page: Page, said: string) => page.getByTestId("chat-entry").filte
 
 /** Picks the Invoices table's Status header, so the message is about it. */
 async function pickHeader(page: Page) {
-  // The tests before may have put more pages on the canvas: with every page in view they are only pictures under 40%.
-  await page
-    .getByTestId("editor-frame-header")
-    .first()
-    .click({ position: { x: 24, y: 10 } });
-  await page.keyboard.press("Shift+@");
   const frame = page.locator("iframe.ed-app").first();
-  await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  const live = (timeout: number) => expect(frame).toHaveAttribute("data-loaded", "", { timeout });
+  // The tests before put more pages on the canvas: with all of them in view they are only pictures (under 40%).
+  await live(4000).catch(async () => {
+    await page
+      .getByTestId("editor-frame-header")
+      .first()
+      .click({ position: { x: 24, y: 10 } });
+    await page.keyboard.press("Shift+Digit2");
+    await live(60_000);
+  });
   const th = frame.contentFrame().locator("th", { hasText: "Status" }).first();
   await expect(th).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
