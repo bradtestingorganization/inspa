@@ -35,7 +35,7 @@ export function Dialog({
     <dialog
       ref={ref}
       className={className ? `st-dlg ${className}` : "st-dlg"}
-      style={{ top, width }}
+      style={{ top, width, maxHeight: `calc(100vh - ${top + 24}px)` }}
       aria-label={label}
       data-testid={testId}
       onCancel={(e) => {

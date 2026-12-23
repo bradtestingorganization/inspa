@@ -118,7 +118,7 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
   }, [close, settled, load]);
 
   const open = useCallback(
-    (path: string, opts?: { url?: string; app?: string }) => {
+    (path: string, opts?: { url?: string; app?: string; settings?: boolean }) => {
       const id = ++run.current;
       const live = () => run.current === id;
       const stepLeft = onScreen.current;
@@ -141,8 +141,9 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
         const reading = readPages(api, path).catch(() => none);
         void reading.then((r) => live() && setPages(r));
         const result = await openProject(path, {
-          // On an address (#1423) the app already runs: no step starts one.
-          steps: opts?.url ? steps.filter((s) => s.id !== "devserver") : steps,
+          // On an address (#1423) the app already runs: no step starts one. Most apps run without all their settings:
+          // those are asked for only once the app has stopped for want of one.
+          steps: steps.filter((s) => (s.id !== "devserver" || !opts?.url) && (s.id !== "env" || opts?.settings)),
           api,
           live,
           emit: (p) => {
