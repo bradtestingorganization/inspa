@@ -170,7 +170,8 @@ export async function setupReply(root: string | null, method: string, action: st
   if (asked === "GET /agents") return { body: await agents(root) };
   if (asked === "GET /accounts") return { body: { accounts: await agentAccounts().list() } };
   if (asked === "GET ") return { body: { project: root ? await projectSettings(root) : null } };
-  if (method === "POST" && action.startsWith("/accounts/")) return onAccount(action.slice("/accounts/".length), ((await body()) ?? {}) as Record<string, unknown>);
+  if (method === "POST" && action.startsWith("/accounts/"))
+    return onAccount(action.slice("/accounts/".length), ((await body()) ?? {}) as Record<string, unknown>);
   if (method !== "POST" || !["", "/agents"].includes(action)) return null;
   if (!root || projectFramework(root) === "unknown") throw new OpenError(400, "Open a project first.");
   const sent = ((await body()) ?? {}) as Record<string, unknown>;

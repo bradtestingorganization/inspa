@@ -38,10 +38,13 @@ export function useAccounts(api: SetupApi): Accounts {
       if (asked.current === id) setFailed(e instanceof Error ? e.message : String(e));
     }
   }, []);
-  const check = useCallback((afresh = false) => {
-    if (afresh) setAll(null);
-    void take(api.accounts());
-  }, [api, take]);
+  const check = useCallback(
+    (afresh = false) => {
+      if (afresh) setAll(null);
+      void take(api.accounts());
+    },
+    [api, take],
+  );
   useEffect(() => {
     void take(api.accounts());
     const again = () => void take(api.accounts());
@@ -168,7 +171,14 @@ function Account({ a, refused, accounts: { act, check, pressed } }: { a: AgentAc
                 if (code) void act("code", a.id, code);
               }}
             >
-              <input className="st-in grow" name="code" aria-label="Code from the page" placeholder="If the page shows a code, paste it here" autoComplete="off" spellCheck={false} />
+              <input
+                className="st-in grow"
+                name="code"
+                aria-label="Code from the page"
+                placeholder="If the page shows a code, paste it here"
+                autoComplete="off"
+                spellCheck={false}
+              />
               <button type="submit" className="st-btn" disabled={off}>
                 Continue
               </button>

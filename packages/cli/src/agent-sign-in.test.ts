@@ -122,7 +122,9 @@ describe.skipIf(process.platform === "win32")("agent accounts", () => {
     expect(() => accounts.signIn("codex")).toThrow("Codex isn't on this computer yet.");
     accounts.get("codex");
     expect(await now("codex")).toMatchObject({ state: "getting" });
-    expect(await until("codex", (a) => a.state === "missing")).toMatchObject({ problem: "Couldn't get Codex from OpenAI. Check your connection, then try again." });
+    expect(await until("codex", (a) => a.state === "missing")).toMatchObject({
+      problem: "Couldn't get Codex from OpenAI. Check your connection, then try again.",
+    });
     script = fakes.codexInstaller;
     accounts.get("codex");
     expect(await until("codex", (a) => a.state !== "getting")).toMatchObject({ state: "signed-out" });

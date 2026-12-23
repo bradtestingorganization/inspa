@@ -5,7 +5,15 @@ import { AccountRows, SignIn, useAccounts } from "@inspa/editor/settings";
 import type { AgentAccount, SetupApi } from "@inspa/editor/settings";
 
 const CLAUDE: AgentAccount = { id: "claude", name: "Claude Code", inUse: true, state: "signed-out", detail: "Not signed in" };
-const CODEX: AgentAccount = { id: "codex", name: "Codex", inUse: false, state: "missing", detail: "Not on this computer yet", canGet: false, link: "https://get.example.test" };
+const CODEX: AgentAccount = {
+  id: "codex",
+  name: "Codex",
+  inUse: false,
+  state: "missing",
+  detail: "Not on this computer yet",
+  canGet: false,
+  link: "https://get.example.test",
+};
 
 function fakeApi(first: AgentAccount[]) {
   let now = first;
@@ -32,7 +40,9 @@ describe("the agents the chat can run", () => {
   });
 
   it("waiting: the page's link, the code, and Cancel", async () => {
-    const { api, onAccount } = fakeApi([claude({ state: "waiting", detail: "Finish signing in in your browser", url: "https://page.example.test", takesCode: true })]);
+    const { api, onAccount } = fakeApi([
+      claude({ state: "waiting", detail: "Finish signing in in your browser", url: "https://page.example.test", takesCode: true }),
+    ]);
     render(<Rows api={api} />);
     expect((await page.findByRole<HTMLAnchorElement>("link", { name: "Open the sign-in page" })).href).toBe("https://page.example.test/");
     fireEvent.change(page.getByLabelText("Code from the page"), { target: { value: " abc " } });

@@ -37,7 +37,8 @@ test.beforeAll(async () => {
       INSPA_NO_BUNDLED_AGENT: "1",
       INSPA_CODEX_INSTALL_URL: `http://127.0.0.1:${(site.address() as AddressInfo).port}/install.sh`,
       HOME: dir,
-      PATH: `${fakes.bin}${delimiter}${process.env.PATH}`,
+      // npx puts the workspace's own copy of Codex on PATH.
+      PATH: [fakes.bin, ...process.env.PATH!.split(delimiter).filter((d) => !existsSync(join(d, "codex")))].join(delimiter),
     },
   });
 });
@@ -61,7 +62,7 @@ test("Home: neither is ready, so it offers to sign in; get Codex, cancel, a wron
   await page.screenshot({ path: info.outputPath("home.png") });
   await offer.getByRole("button", { name: "Sign in" }).click();
   await expect(row(page, "claude")).toHaveAttribute("data-state", "signed-out");
-  test.skip((await row(page, "codex").getAttribute("data-state")) !== "missing", "this machine has its own Codex");
+  await expect(row(page, "codex")).toHaveAttribute("data-state", "missing");
 
   await press(page, "Get it: Codex");
   await expect(row(page, "codex")).toHaveAttribute("data-state", "signed-out", { timeout: 20_000 });

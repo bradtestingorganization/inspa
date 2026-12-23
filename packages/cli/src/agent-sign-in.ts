@@ -154,7 +154,13 @@ interface Started {
 /** Start `bin` with no shell; `stop` ends it and what it started. */
 function start(bin: string, args: string[], opts: { env: NodeJS.ProcessEnv; cwd?: string; onOutput?: (all: string) => void }): Started {
   const group = process.platform !== "win32";
-  const child = spawn(bin, args, { env: opts.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: group, ...(opts.cwd ? { cwd: opts.cwd } : {}) });
+  const child = spawn(bin, args, {
+    env: opts.env,
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+    detached: group,
+    ...(opts.cwd ? { cwd: opts.cwd } : {}),
+  });
   let out = "";
   const read = (chunk: Buffer) => {
     out = (out + plain(chunk.toString("utf8"))).slice(-20_000);
@@ -163,19 +169,28 @@ function start(bin: string, args: string[], opts: { env: NodeJS.ProcessEnv; cwd?
   child.stdout.on("data", read);
   child.stderr.on("data", read);
   child.stdin.on("error", () => {});
-  const stop = () => {
+  const kill = (signal: NodeJS.Signals) => {
     try {
-      if (group && child.pid) process.kill(-child.pid, "SIGTERM");
-      else child.kill();
+      if (group && child.pid) process.kill(-child.pid, signal);
+      else child.kill(signal);
     } catch {
       // It has ended.
     }
+  };
+  let last: NodeJS.Timeout | undefined;
+  const stop = () => {
+    kill("SIGTERM");
+    // One that won't stop would leave the sign-in waiting for good.
+    last ??= setTimeout(() => kill("SIGKILL"), 3000).unref();
   };
   process.once("exit", stop);
   const done = new Promise<{ code: number | null; out: string }>((resolve) => {
     child.once("error", () => resolve({ code: null, out }));
     child.once("close", (code) => resolve({ code, out }));
-  }).finally(() => process.off("exit", stop));
+  }).finally(() => {
+    clearTimeout(last);
+    process.off("exit", stop);
+  });
   return { child, done, stop };
 }
 
@@ -379,10 +394,13 @@ export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccou
     // Only on stdin, so the key is in no process list.
     if (apiKey) login.run.child.stdin?.end(`${apiKey}\n`);
     logins.set(id, login);
-    const timer = setTimeout(() => {
-      login.stopped = "timed-out";
-      login.run.stop();
-    }, opts.timeoutMs ?? 10 * 60_000);
+    const timer = setTimeout(
+      () => {
+        login.stopped = "timed-out";
+        login.run.stop();
+      },
+      opts.timeoutMs ?? 10 * 60_000,
+    );
     const finish = async () => {
       const { code, out } = await login.run.done;
       clearTimeout(timer);
@@ -411,7 +429,8 @@ export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccou
   const use = async (id: AccountId): Promise<void> => {
     const { agent, name } = TOOLS[tool(id)];
     const pinned = env.INSPA_AGENT?.trim();
-    if (pinned && inUse() !== agent) throw new SignInRefused(409, `Inspa was started to use another agent, so it can't switch to ${name}. Start it again without INSPA_AGENT.`);
+    if (pinned && inUse() !== agent)
+      throw new SignInRefused(409, `Inspa was started to use another agent, so it can't switch to ${name}. Start it again without INSPA_AGENT.`);
     await writeAgentChoice(agent, where);
   };
 
@@ -439,13 +458,15 @@ export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccou
             remove();
             if (code !== 0 || !binOf(id)) throw new Error("Codex didn't install. Check your connection and try again, or get it from OpenAI's site.");
           });
-    void work.then(
-      () => undefined,
-      (e: Error) => void (down.abort.signal.aborted || problems.set(id, e.message)),
-    ).finally(() => {
-      if (downloads.get(id) === down) downloads.delete(id);
-      known.delete(id);
-    });
+    void work
+      .then(
+        () => undefined,
+        (e: Error) => void (down.abort.signal.aborted || problems.set(id, e.message)),
+      )
+      .finally(() => {
+        if (downloads.get(id) === down) downloads.delete(id);
+        known.delete(id);
+      });
   };
 
   const accounts: AgentAccounts = {

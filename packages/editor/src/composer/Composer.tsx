@@ -1012,7 +1012,13 @@ export function Composer({
             <SignIn
               api={setup}
               refused={!!signingIn.refused}
-              line={signingIn.refused ? "You were signed out. Sign in, then try your message again." : signingIn.send ? "Your message goes as soon as you are signed in." : "Inspa's chat runs on Claude Code or Codex, on your own plan."}
+              line={
+                signingIn.refused
+                  ? "You were signed out. Sign in, then try your message again."
+                  : signingIn.send
+                    ? "Your message goes as soon as you are signed in."
+                    : "Inspa's chat runs on Claude Code or Codex, on your own plan."
+              }
               onReady={() => {
                 signedIn.current = true;
                 if (!commands.recheckAgent) return setSigningIn(null);

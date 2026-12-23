@@ -71,7 +71,10 @@ export function readAgentProvider(opts: ReadProviderOptions = {}): ProviderSetti
     return {
       ok: false,
       file,
-      error: new ProviderConfigError(`Your inspa settings file (${file}) isn't valid JSON.`, `Fix or delete ${file}, then pick the agent provider again in Settings.`),
+      error: new ProviderConfigError(
+        `Your inspa settings file (${file}) isn't valid JSON.`,
+        `Fix or delete ${file}, then pick the agent provider again in Settings.`,
+      ),
     };
   }
   const saved = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>).agentProvider : undefined;

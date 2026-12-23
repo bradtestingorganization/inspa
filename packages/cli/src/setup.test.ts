@@ -36,7 +36,11 @@ describe("startSetup (#184)", () => {
     let out = "";
     const none = { findDeps: { env: {}, platform: "linux", homeDir: "/home/d", isFile: () => false, readDir: () => [] }, bundled: () => undefined };
     const s = startSetup({ deps: { env: { INSPA_AGENT: "claude" }, ...noFiles }, ...none, browser: false, out: (t) => (out += t) });
-    expect(await s.info()).toMatchObject({ agent: "claude", signIn: { signedIn: false, fix: expect.stringContaining("claude") }, install: { state: "not-installed" } });
+    expect(await s.info()).toMatchObject({
+      agent: "claude",
+      signIn: { signedIn: false, fix: expect.stringContaining("claude") },
+      install: { state: "not-installed" },
+    });
     const fake = startSetup({ deps: { env: { INSPA_AGENT: "fake" }, ...noFiles }, browser: false, out: (t) => (out += t) });
     expect(await fake.info()).toMatchObject({ agent: "fake", signIn: null });
     expect(out).toBe("");
