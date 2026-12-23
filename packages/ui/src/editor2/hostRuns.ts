@@ -1454,6 +1454,9 @@ export function createRunsController(
             at: Number.isFinite(at) ? at : Date.now(),
           });
         }
+        // The chat may have been read first: its message takes the card now.
+        const open = chats?.store.getState();
+        if (open?.openId) void sync(open.openId, open.messages);
       })
       .catch(() => undefined);
   loadHeld();

@@ -67,6 +67,8 @@ async function pickHeader(page: Page) {
       .getByTestId("editor-frame-header")
       .first()
       .click({ position: { x: 24, y: 10 } });
+    await page.keyboard.press("e"); // opens the panel at the right, which the zoom then keeps clear of
+    await expect(page.getByTestId("editor-inspector")).toBeVisible();
     await page.keyboard.press("Shift+Digit2");
     await live(60_000);
   });
@@ -203,7 +205,13 @@ test("a failure says what to do, in plain words; Try again takes its place, also
 
 test("a change to how the app works asks first, also after a reload: No drops it, Yes makes it", async ({ page }) => {
   const line = "const fakeOverdueFirst = ";
+  // Auto, the default, makes it without asking.
+  const looksOnly = async () => {
+    await page.getByTestId("composer-agent").click();
+    await page.getByTestId("composer-mode-visual").click();
+  };
   await pickHeader(page);
+  await looksOnly();
   await say(page, "Sort overdue first fake:sort");
   const card = page.getByTestId("run-approval");
   await expect(card).toContainText("This changes how it works, not only how it looks.", { timeout: 60_000 });
@@ -215,6 +223,7 @@ test("a change to how the app works asks first, also after a reload: No drops it
   expect(readFileSync(join(designDir(app), REL), "utf8")).not.toContain(line);
 
   await pickHeader(page);
+  await looksOnly();
   await say(page, "Sort them again fake:sort");
   await expect(card).toHaveCount(1, { timeout: 60_000 });
   await card.getByTestId("run-allow").click();
