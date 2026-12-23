@@ -17,7 +17,8 @@ import "./designs.css";
 export function Compare({ onClose }: { onClose: () => void }) {
   const list = useSession((s) => s.designs);
   const { designs: cmd } = useCommands();
-  const shown = pagesOf(useDoc((s) => s.frames));
+  const frames = useDoc((s) => s.frames);
+  const shown = pagesOf(frames);
   const selected = useView((s) => s.focusedFrame ?? s.selected);
   const view = useViewApi();
   const [[a, b], setPair] = useState<[string, string]>(() => {
@@ -86,7 +87,7 @@ export function Compare({ onClose }: { onClose: () => void }) {
   // A page only the other one has (the first page of a new project, say) is not on this canvas.
   const others = changed.flatMap(({ page: route }) =>
     route && !shown.some((p) => bare(p.route) === route)
-      ? [{ id: route, route, name: route === "/" ? "Home" : route, x: 0, y: 0, w: PAGE_W, h: PAGE_H, src: null }]
+      ? [{ id: route, route, name: route === "/" ? "Home" : (frames.find((f) => bare(f.route) === route)?.name ?? route), x: 0, y: 0, w: PAGE_W, h: PAGE_H, src: null }]
       : [],
   );
   const pages: readonly Frame[] = [...shown, ...others];

@@ -16,12 +16,23 @@ const attrs = () => [html().getAttribute("data-theme"), html().getAttribute("dat
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
+  document.cookie = "inspa-theme=; path=/; max-age=0";
   html().removeAttribute("data-theme");
   html().removeAttribute("data-canvas");
 });
 
 describe("appearance-boot.js (#218)", () => {
   const stored = () => [localStorage.getItem("inspa:chrome-theme"), localStorage.getItem("inspa:canvas-tone")];
+
+  it("takes the choice made last on Home or another project, each on a port with storage of its own", () => {
+    localStorage.setItem("inspa:chrome-theme", "light");
+    document.cookie = "inspa-theme=dark; path=/";
+    runBoot();
+    expect([...attrs(), ...stored()]).toEqual(["dark", null, "dark", null]);
+    document.cookie = "inspa-theme=system; path=/";
+    runBoot();
+    expect([...attrs(), ...stored()]).toEqual([null, null, null, null]);
+  });
 
   // Every stored state, including the old canvas tone (#216) that #463 folds into the theme: the script and the module
   // put the same attributes on <html> and leave storage the same (the tone migrated, its key gone).

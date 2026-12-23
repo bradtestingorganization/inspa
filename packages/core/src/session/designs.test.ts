@@ -254,3 +254,18 @@ it("says what differs in words, and copies a change into another design as one s
   expect(read(b.root, "page.tsx")).toBe(page("Hey", "z"));
   for (const s of [a, b]) await removeDesign(root, s);
 });
+
+it("a prototype's picture, which Inspa keeps by itself, is no one's edit and no difference", async () => {
+  const a = await createDesign(root, { name: "A" });
+  const b = await createDesign(root, { name: "B" });
+  const saved = () => checkpoint(a, { kind: "manual", summary: "Edits made outside Inspa" });
+  write(a.root, "inspa/drafts/remind/shots/A.png", "png");
+  write(a.root, "inspa/drafts/remind/intent.md", "# Remind\n");
+  await saved();
+  expect((await compareDesigns(a, b)).pages).toEqual([]);
+  write(a.root, "inspa/drafts/remind/shots/A.png", "png 2");
+  write(a.root, "app.txt", list(20, { 3: "by hand" }));
+  await saved();
+  const [page] = (await compareDesigns(a, b)).pages;
+  expect(page!.differences.map((d) => [d.what, d.a?.steps])).toEqual([["Edits made outside Inspa", [2]]]);
+});

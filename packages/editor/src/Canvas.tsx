@@ -274,6 +274,15 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   useCanvasArrival(root);
   useOpenPage(view, framesRef, root, motion, touched);
 
+  // A picked page that left the canvas (a version, once one is kept) is no longer picked: the rest would stay dimmed for it.
+  const were = useRef(frames);
+  useEffect(() => {
+    const gone = were.current.filter((f) => !frames.some((x) => x.id === f.id)).map((f) => f.id);
+    were.current = frames;
+    const { selection, selectMany } = view.getState();
+    if (frames.length && selection.some((id) => gone.includes(id))) selectMany(selection.filter((id) => !gone.includes(id)));
+  }, [frames, view]);
+
   const focusedAny = useView((s) => s.focusedFrame !== null);
   const picks = useView(picking) && !showsVersions(frames);
   const placed = useView((s) => s.placed);
