@@ -305,7 +305,7 @@ const PAGE_LOAD_TIMEOUT_MS = 120_000;
 /** An app that polls or streams is never idle. */
 const PAGE_IDLE_TIMEOUT_MS = 5000;
 /** On an app without the build plugin, the overlay names the elements only after the page has loaded. */
-const ELEMENTS_NAMED_MS = 5000;
+const ELEMENTS_NAMED_MS = 10_000;
 
 /** How long a picture run waits, all pages together, for pages that answer with an error. */
 const ERROR_PATIENCE_MS = 60_000;

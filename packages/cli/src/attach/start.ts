@@ -179,7 +179,10 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
   const before = await Promise.all(watched.map(answers));
   const urls = watched.filter((_, i) => !before[i]);
 
+  // Each adds to the NODE_OPTIONS of the one before.
   const vite = viteRootEnv(project.dir);
+  const data = dataEnv(project.dir, { ...process.env, ...vite });
+  const next = nextEnv(project.dir, { ...process.env, ...vite, ...data });
   let child: ChildProcess;
   const spawnedAfter = Date.now();
   try {
@@ -195,9 +198,9 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
       env: {
         ...process.env,
         ...kitEnv(),
-        ...nextEnv(project.dir),
         ...vite,
-        ...dataEnv(project.dir, { ...process.env, ...vite }),
+        ...data,
+        ...next,
         ...FOREGROUND,
         BROWSER: "none",
         FORCE_COLOR: "0",
