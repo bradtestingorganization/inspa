@@ -492,7 +492,7 @@ const SPRING_SETTLE_S = settleSeconds();
 const SPRING_SETTLE_P = springProgress(SPRING_SETTLE_S);
 
 /** --dur-camera (V3-01 › The springs): how long a short camera shift (clearing a panel or the inspector) lasts. */
-export const CAMERA_SHIFT_MS = dur.camera;
+export const CAMERA_SHIFT_MS: number = dur.camera;
 
 /**
  * springs.camera's progress (0 to 1) `ms` into a camera shift `duration` long: the spring's settle rescaled to

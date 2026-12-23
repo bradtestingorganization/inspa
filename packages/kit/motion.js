@@ -469,6 +469,16 @@ function paintLook(el, look) {
   el.style.opacity = String(r4(look.o));
   el.style.transform = `translate(0px, ${r4(look.y)}px) scale(${r4(look.s)}, ${r4(look.s)})`;
 }
+/**
+ * An `enter` origin: the middle of `from` (the button that opened it) in the surface's own px, so the surface comes from
+ * there without its content being stretched to the button's shape.
+ * @param {HTMLElement} el
+ * @param {{ left: number, top: number, width: number, height: number }} from
+ */
+export function originAt(el, from) {
+  const r = el.getBoundingClientRect();
+  return { x: from.left + from.width / 2 - r.left, y: from.top + from.height / 2 - r.top };
+}
 /** @param {HTMLElement} el */
 function clearPaint(el) {
   el.style.opacity = "";

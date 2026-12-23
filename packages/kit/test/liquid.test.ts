@@ -4,7 +4,7 @@
 // interrupted by enter ends open with no snap back to scale .96; morph applies the inverse transform on frame 0 and
 // identity on the last; [data-counter] scale × box scale = 1 on every frame (±0.001); glide keeps one marker.
 import { describe, expect, it } from "vitest";
-import { liquid } from "../motion.js";
+import { liquid, originAt } from "../motion.js";
 
 const FRAME = 1000 / 60;
 
@@ -365,5 +365,13 @@ describe("liquid.glide (T-MO-04)", () => {
     marker.getBoundingClientRect = () => rect(0, 0, 100, 20) as DOMRect;
     void liquid.glide(marker, rect(0, 40, 100, 20), { raf, reduce: true });
     expect(parse(marker.style.transform).ty).toBe(40);
+  });
+});
+
+describe("originAt", () => {
+  it("is the middle of the button, measured from the surface's corner", () => {
+    const el = document.createElement("div");
+    el.getBoundingClientRect = () => ({ left: 100, top: 50, width: 400, height: 300 }) as DOMRect;
+    expect(originAt(el, { left: 20, top: 10, width: 40, height: 20 })).toEqual({ x: -60, y: -30 });
   });
 });

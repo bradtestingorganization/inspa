@@ -3,7 +3,7 @@
  * `.v-tokpick`, 272 px wide, opened from a field (a click on its token chip, ⌥-click, ⌘⇧T, or a double-click on its
  * token). Its logic is ./tokenPickerModel.ts.
  *
- * - It grows out of the field (liquid.morph from the field's rect, glide) and sits under it with a 6 px gap, or above
+ * - It comes from the field (liquid.enter about the field's middle, glide) and sits under it with a 6 px gap, or above
  *   it when there is no room below. It leaves on the 120 ms fade (liquid.exit).
  * - A colour field shows its tokens as swatches, 8 to a row: ← → move by one, ↑ ↓ by a row, and one 2-tone focus ring
  *   glides between them (snap); the focused token's name and value read under the grid. Other fields list their
@@ -19,7 +19,7 @@
  *   value for a length), in the scope chip's mode, so every place that uses it changes; ./tokenEdit.ts.
  */
 import "./tokenPicker.css";
-import { liquid, prefersReducedMotion } from "@inspa/kit/motion";
+import { liquid, originAt, prefersReducedMotion } from "@inspa/kit/motion";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isMixed, resolvedText, sameValue, tokenLabel, type FieldValue, type Token } from "./fieldModel.js";
 import { placeThumb } from "./segThumb.js";
@@ -125,7 +125,7 @@ export function TokenPicker({
     setPos({ left, top: above ? r.top - GAP - h : Math.max(EDGE, Math.min(r.bottom + GAP, window.innerHeight - EDGE - h)), above });
   }, [anchor]);
 
-  // MO-INS-11: it grows out of the field (the field's rect FLIPs into the picker's), on glide; it leaves on the fade.
+  // MO-INS-11: it comes from the field, on glide; it leaves on the fade.
   const placed = pos !== null;
   const grown = useRef(false);
   useLayoutEffect(() => {
@@ -133,8 +133,7 @@ export function TokenPicker({
     if (!el || !placed || grown.current) return;
     grown.current = true;
     const r = anchor?.getBoundingClientRect();
-    if (r && r.width && r.height) void liquid.morph(el, { left: r.left, top: r.top, width: r.width, height: r.height }, { spring: "glide", radius: 14 });
-    else void liquid.enter(el, { spring: "glide" });
+    void liquid.enter(el, { spring: "glide", ...(r && r.width && r.height ? { origin: originAt(el, r) } : {}) });
   }, [placed, anchor]);
   useLayoutEffect(() => {
     const el = box.current;

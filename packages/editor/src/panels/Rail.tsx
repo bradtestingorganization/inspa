@@ -370,7 +370,7 @@ function PanelFrame({
   children: ReactNode;
 }) {
   // The island's clip reveals it (useSideMorph); its content rises in on each open and each switch (MO-LS-1, 3: the
-  // shape leads, the content follows 40 ms later). A switch keeps the shape, so its content comes at once.
+  // shape leads, the content follows 40 ms later). A switch keeps the shape, so its content comes at once and the panel is never blank.
   const title = panelDef(id).label;
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -381,7 +381,7 @@ function PanelFrame({
       if (!(c instanceof HTMLElement) || c.classList.contains("v-pan-edge")) continue;
       c.animate(
         [
-          { opacity: 0, transform: "translateY(6px)" },
+          switched ? { opacity: 0.4, transform: "none" } : { opacity: 0, transform: "translateY(6px)" },
           { opacity: 1, transform: "none" },
         ],
         {

@@ -4,7 +4,7 @@
  * to the composer, and a folder opens as a project) and system notifications (SF-9: when a run lands or needs you while
  * inspa is in the background, the host's `notify` says so; clicking it returns to the place, notify.ts).
  */
-import { flipTo, liquid, springs } from "@inspa/kit/motion";
+import { flipTo, liquid, originAt, springs } from "@inspa/kit/motion";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { attachFilesToComposer, attachToComposer } from "../composer/attach.js";
 import { panelLink } from "../panels/panelLink.js";
@@ -94,8 +94,8 @@ function useEnter(ref: RefObject<HTMLElement | null>, key: unknown) {
 }
 
 /**
- * V3-11 MO-SF-10: the confirm rises out of the button that asked (liquid.morph from its rect, the dialog's 20 px
- * corners kept by the clip); with no opener on screen it enters on glide. Reduced motion: liquid's fade.
+ * V3-11 MO-SF-10: the confirm comes from the button that asked (it scales up a little about that button's middle);
+ * with no opener on screen it scales about its own. Reduced motion: liquid's fade.
  */
 function useConfirmMotion(ref: RefObject<HTMLElement | null>, p: unknown) {
   useLayoutEffect(() => {
@@ -103,9 +103,7 @@ function useConfirmMotion(ref: RefObject<HTMLElement | null>, p: unknown) {
     if (!el || !p) return;
     const opener = (p as { opener?: HTMLElement | null }).opener;
     const r = opener?.isConnected ? opener.getBoundingClientRect() : null;
-    if (r && r.width > 0 && r.height > 0)
-      void liquid.morph(el, { left: r.left, top: r.top, width: r.width, height: r.height }, { spring: "glide", radius: 20 });
-    else void liquid.enter(el, { spring: "glide" });
+    void liquid.enter(el, { spring: "glide", ...(r && r.width > 0 && r.height > 0 ? { origin: originAt(el, r) } : {}) });
   }, [ref, p]);
 }
 

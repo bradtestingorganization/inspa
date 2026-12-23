@@ -11,10 +11,10 @@ export declare const dur: {
   readonly 3: 220;
   readonly 4: 320;
   readonly settle: 600;
-  readonly snap: 320;
-  readonly glide: 450;
-  readonly soft: 580;
-  readonly camera: 360;
+  readonly snap: 160;
+  readonly glide: 220;
+  readonly soft: 260;
+  readonly camera: 280;
   readonly fade: 120;
 };
 
@@ -133,6 +133,9 @@ export interface LiquidOptions {
   readonly reduce?: boolean;
   readonly spring?: SpringName | SpringOptions;
 }
+
+/** The middle of `from` (the button that opened `el`) in the surface's own px: an `enter` origin. */
+export declare function originAt(el: HTMLElement, from: RectLike): { x: number; y: number };
 
 /**
  * The V3 recipes (V3-01 › Five recipes). Each sets the DOM contract: data-state (opening | open | closing | closed)
