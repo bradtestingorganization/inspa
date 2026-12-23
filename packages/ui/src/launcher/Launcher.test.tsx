@@ -1,6 +1,7 @@
 // Home's page: the projects as they are on disk, opening one (its steps, then its canvas), and the ways forward when it stops.
 import { act, cleanup, fireEvent, render, screen as page, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
+import { toasts } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLauncherApi, LauncherApiError, NO_ANSWER, type LauncherApi } from "./api.js";
 import { folderName, useLauncher } from "./context.js";
@@ -13,6 +14,8 @@ import { withHome } from "./test-home.js";
 
 afterEach(() => {
   cleanup();
+  // The next file in this worker shares the queue.
+  for (const t of toasts.list()) toasts.dismiss(t.id);
   window.history.replaceState(null, "", "/");
 });
 
