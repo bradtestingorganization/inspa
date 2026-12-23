@@ -230,7 +230,8 @@ export function ChatEntry({ item, commands, last = false }: { item: ChatItem; co
       {changed && (m.added ? <AddedCard m={{ ...m, added: m.added }} /> : m.kind === "prototype" ? <PrototypeCard m={m} last={last} /> : <Changes m={m} />)}
       {run?.state === "stopped" && !run.options && canResend(commands, run.id) && (
         <div className="ed-wait">
-          {!settled && <span>Stopped.</span>}
+          {/* With no saved message, the agent never started. */}
+          {!settled && <span>{!m && !run.message ? "Stopped. Nothing changed." : "Stopped."}</span>}
           <button type="button" className="v-act" data-testid="run-resume" onClick={() => commands.resume?.(run.id)}>
             Resume
           </button>
