@@ -25,9 +25,11 @@ const send = (win: Window, data: unknown) => window.dispatchEvent(new MessageEve
 
 /** The previews the frame was sent. */
 let previews: unknown[][] = [];
+let padding = "4px 12px";
 
 async function mount(styling: string | null, breakpoints: readonly number[] | undefined = [768, 1024], open?: string | null) {
   previews = [];
+  padding = "4px 12px";
   const writes: DesignWrite[] = [];
   const commands: EditorCommands = {
     writeStyle: async (req) => {
@@ -50,7 +52,7 @@ async function mount(styling: string | null, breakpoints: readonly number[] | un
         send(win, { type: "inspa:boxes", version: 1, requestId: m.requestId, scrollX: 0, scrollY: 0, width: 900, height: 400, boxes: BOXES }),
       );
     if (m.type === "inspa:inspect")
-      queueMicrotask(() => send(win, { type: "inspa:styles", version: 1, requestId: m.requestId, found: true, styles: { padding: "4px 12px" } }));
+      queueMicrotask(() => send(win, { type: "inspa:styles", version: 1, requestId: m.requestId, found: true, styles: { padding } }));
   });
   await act(async () => send(win, { type: "inspa:ready", version: 1, url: "x" }));
   await act(async () => new Promise((r) => setTimeout(r, 0)));
@@ -130,6 +132,17 @@ describe("Design writes follow the scope chip (IN-3)", () => {
       expect(previews.at(-1)).toHaveLength(last);
       cleanup();
     }
+  });
+
+  it("reads the element again once a page that took over is up", async () => {
+    await mount("Tailwind v4");
+    const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Padding X" });
+    expect(field.value).toBe("12");
+    padding = "4px 20px";
+    const win = document.querySelector<HTMLIFrameElement>(`[data-frame="inv"] iframe`)!.contentWindow!;
+    await act(async () => send(win, { type: "inspa:ready", version: 1, url: "x" }));
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Padding X" }).value).toBe("20");
   });
 
   it("Light and dark writes the class and its dark: twin", async () => {
