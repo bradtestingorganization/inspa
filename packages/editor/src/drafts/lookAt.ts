@@ -15,7 +15,7 @@ export function useShow(): (frames: readonly Frame[]) => boolean {
     if (!frames.length || !canvas) return false;
     // Any other camera change ends a move: this ends the panel's own shift, which would end ours.
     view.getState().setCamera({ ...view.getState().camera }, "panel");
-    glide(view, fitFrames(frames, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)));
+    glide(view, fitFrames(frames, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)), undefined, "focus");
     return true;
   };
 }

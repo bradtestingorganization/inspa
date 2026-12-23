@@ -45,7 +45,7 @@ export function Versions({ host }: { host: RunsHost }) {
     const frames = ids ? versions : theirs.length ? theirs : pages;
     routes.current = versions.map((f) => f.route);
     if (!canvas?.clientWidth || !frames.length) return;
-    glide(view, fitFrames(frames, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)));
+    glide(view, fitFrames(frames, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)), undefined, "focus");
   }, [ids, doc, view]);
   return null;
 }

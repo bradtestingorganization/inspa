@@ -132,7 +132,7 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
       const right = Math.max(safe.right, vw - panel.left + CLEAR);
       const r = frameRect(page, cam);
       if (r.x >= safe.left - CLEAR - 1 && r.x + r.width <= vw && r.width > vw - safe.left - right) {
-        glide(view, fitFrames([page], vw, vh, { ...safe, right }));
+        glide(view, fitFrames([page], vw, vh, { ...safe, right }), undefined, "fit");
         return;
       }
     }

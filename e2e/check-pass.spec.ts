@@ -19,8 +19,8 @@
 //     starts, wider status pills make the table's other columns give way (advice over 2% of the frame); a colour
 //     change on the same pills is no shift.
 //  8. A step that breaks the types (QH-1, #1143; `fake:type-error` adds a string where a number is declared) is sent back
-//     once with the compiler's message, and lands type-checked; `fake:stubborn` keeps the error and lands marked (held
-//     for approval, as logic is under Visual only), its finding by TypeScript.
+//     once with the compiler's message, and lands type-checked; `fake:stubborn` keeps the error and lands marked,
+//     its finding by TypeScript.
 // The unit-level cases (on-system step not sent back, off by default, the streamed done line, run.check events) are in
 // packages/cli/src/edit-check-pass.test.ts and packages/core/src/edit/run-check.test.ts.
 import { type ChildProcess, spawn } from "node:child_process";
@@ -440,10 +440,7 @@ test("a step that breaks the types is sent back once with the compiler's message
     const stubborn = await edit("make the title darker fake:type-error fake:stubborn\n- color: var(--color-ink)");
     expect(stubborn.check).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false } });
     expect(typeFindings(stubborn.check!.result)).toEqual([expect.objectContaining({ blocking: true, file: REL })]);
-    // A type error is logic, so with Visual only on the step is held for approval (as `fake:sort`'s is), carrying it.
-    const held = stubborn as Reply & { diffs?: Array<{ diff: string }>; needsApproval?: { reasons: string[] } };
-    expect(held.diffs?.[0]?.diff).toContain(`+${TYPE_ERROR}`);
-    expect(held.needsApproval?.reasons).toEqual(["behaviour"]);
+    expect(read()).toContain(TYPE_ERROR);
     expect(stubborn.message).toContain("Check: 1 critic finding · on-system 100%. Landed marked: needs a look.");
 
     // The landed step in history (what the run card reads) keeps the first look's finding it was sent back with.
