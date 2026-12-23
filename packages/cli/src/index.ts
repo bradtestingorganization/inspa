@@ -11,6 +11,7 @@ import { runCheck } from "./check.js";
 import { runLogin, runLogout, runWhoami, type CloudDeps } from "./cloud-auth.js";
 import { runRemovedProjectHosting } from "./no-project-hosting.js";
 import { clearsCrashOnFileChange, openApp, readCaFile, type OpenedApp } from "./app-proxy.js";
+import { nodeDetectFs, portArgs } from "./detect/index.js";
 import { parseArgs, UsageError, type CliOptions } from "./args.js";
 import { onExitSignal } from "./attach/cleanup.js";
 import { frameUpdatesFor, hasNodeModules } from "./attach/frame-updates.js";
@@ -308,11 +309,10 @@ const designDevServer: ConnectDeps = {
   silent: () => Promise.resolve([]),
   start: async (project, o) => {
     const port = await getFreePort();
-    const cra = project.framework === "cra";
     return startDevServer(
       // npm finds the project's own tools in the folders above the worktree; pnpm and yarn look in the worktree only.
       { ...project, packageManager: "npm" },
-      { ...o, probe: httpProbe, ports: [port], ...(cra ? { env: { PORT: String(port) } } : { args: ["--port", String(port)] }) },
+      { ...o, probe: httpProbe, ports: [port], env: { PORT: String(port) }, args: portArgs(project, String(port), nodeDetectFs) },
     );
   },
 };

@@ -90,6 +90,10 @@ describe("the HTML/CSS template", () => {
     expect(isStaticProject(dir)).toBe(true);
     writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts: { dev: "vite" } }));
     expect(isStaticProject(dir)).toBe(false);
+    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts: { start: "webpack serve" } }));
+    expect(isStaticProject(dir)).toBe(false);
+    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts: { start: "gulp watch" } }));
+    expect(isStaticProject(dir)).toBe(true);
     rmSync(path.join(dir, "package.json"));
     writeFileSync(path.join(dir, "vite.config.ts"), "export default {}");
     expect(isStaticProject(dir)).toBe(false);

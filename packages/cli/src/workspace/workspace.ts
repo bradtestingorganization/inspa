@@ -15,7 +15,8 @@
  * - "nx.json" (Nx). Every folder with a `project.json` under the root is a package too.
  * The result (`Workspace`):
  * - `root`, `markers` (the ones above that were found, in that order), `tools` (`turbo`, `nx`).
- * - `single`: true when no marker was found. Then `root` is the nearest folder with a package.json (or
+ * - With no marker, a repo that is no app itself but has apps in its folders (`frontend/`, `apps/web`) is a workspace of those.
+ * - `single`: true when none of this was found. Then `root` is the nearest folder with a package.json (or
  *   `dir` when there is none) and `packages` holds just that folder: a single-app repo.
  * - `patterns`: the workspace globs as written. `*` and `?` match inside one folder name, `**` any depth,
  *   `{a,b}` alternatives, `!pattern` removes matches. node_modules and dot-folders never match a wildcard.
@@ -178,7 +179,11 @@ export function pnpmWorkspacePatterns(yaml: string): string[] | null {
     if (!head) continue;
     const rest = (head[1] ?? "").replace(/^#.*$/, "").trim();
     if (rest.startsWith("[")) {
-      return rest.replace(/^\[|\].*$/g, "").split(",").map(unquote).filter(Boolean);
+      return rest
+        .replace(/^\[|\].*$/g, "")
+        .split(",")
+        .map(unquote)
+        .filter(Boolean);
     }
     const out: string[] = [];
     for (let j = i + 1; j < lines.length; j++) {
@@ -209,7 +214,10 @@ function segmentsOf(pattern: string): string[] {
 }
 
 function segmentRegExp(segment: string): RegExp {
-  const source = segment.replace(/[.+^$()|[\]\\{}]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]");
+  const source = segment
+    .replace(/[.+^$()|[\]\\{}]/g, "\\$&")
+    .replace(/\*/g, "[^/]*")
+    .replace(/\?/g, "[^/]");
   return new RegExp(`^${source}$`);
 }
 
@@ -362,6 +370,16 @@ function nameOf(dir: string, io: Io, nx: boolean): string {
   return basename(dir);
 }
 
+/** The folders of a repo that is no app itself where its apps usually are: directly inside it, or in `apps/` or `packages/`. */
+function appFolders(dir: string, fs: WorkspaceFs, io: Io): string[] {
+  if (io.exists(join(dir, "index.html")) || detectProject(dir, fs).framework !== "unknown") return [];
+  const budget = { left: MAX_FOLDERS };
+  return ["*", "apps/*", "packages/*"]
+    .flatMap((pattern) => expandPattern(dir, pattern, io, budget))
+    .filter((d) => io.exists(join(d, "package.json")) && detectProject(d, fs).framework !== "unknown")
+    .map((d) => posixPath(dir, d));
+}
+
 /** Find the workspace `dir` belongs to. Pure over `fs`; never throws. See the file header. */
 export function findWorkspace(dir: string, fs: WorkspaceFs): Workspace {
   const io = guarded(fs);
@@ -378,11 +396,14 @@ export function findWorkspace(dir: string, fs: WorkspaceFs): Workspace {
     if (nearestManifest === null && io.exists(join(d, "package.json"))) nearestManifest = d;
     if (io.exists(join(d, ".git")) || dirname(d) === d) break;
   }
+  // Apps side by side in folders nothing declares: `frontend/` beside a Python server, `apps/web` with its own lockfile.
+  const undeclared = root === null && (nearestManifest ?? dir) === dir ? appFolders(dir, fs, io) : [];
+  if (undeclared.length) root = dir;
   const single = root === null;
   const top = root ?? nearestManifest ?? dir;
   const tools = { turbo: markers.includes("turbo.json"), nx: markers.includes("nx.json") };
 
-  let patterns: string[] = [];
+  let patterns = undeclared;
   if (markers.includes("pnpm-workspace.yaml")) {
     patterns = pnpmWorkspacePatterns(io.read(join(top, "pnpm-workspace.yaml")) ?? "") ?? ["**"];
   } else if (markers.includes("workspaces")) {
@@ -453,7 +474,9 @@ function nxExplicitTarget(projectJson: Json | null): NxDev | null {
     const executor = typeof target.executor === "string" ? target.executor : null;
     const options = isObject(target.options) ? target.options : {};
     const first: unknown = Array.isArray(options.commands) ? options.commands[0] : undefined;
-    const command = [target.command, options.command, isObject(first) ? first.command : first].find((c): c is string => typeof c === "string" && c.trim() !== "");
+    const command = [target.command, options.command, isObject(first) ? first.command : first].find(
+      (c): c is string => typeof c === "string" && c.trim() !== "",
+    );
     const framework = NX_DEV_EXECUTORS.find(([re]) => executor !== null && re.test(executor))?.[1] ?? null;
     return { source: "nx-target", name, command: command ?? executor ?? name, framework };
   }

@@ -3,7 +3,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { detectFramework } from "../devserver.js";
-import { detectProject, nodeDetectFs, portInConfig, splitScript, type DetectFs, type DetectedProject } from "./index.js";
+import { detectProject, nodeDetectFs, portInConfig, scriptTakesPort, splitScript, type DetectFs, type DetectedProject } from "./index.js";
 
 const FIXTURES = fileURLToPath(new URL("./test/fixtures", import.meta.url));
 
@@ -39,80 +39,243 @@ const bun = { packageManager: "bun", packageManagerSource: "lockfile" } as const
 const TABLE: Array<[string, Expected]> = [
   [
     "vite-babel-npm",
-    { ...base, ...npm, framework: "vite", configFile: "vite.config.js", vite: { reactPlugin: "babel" }, reactMajor: 18, devScript: { name: "dev", command: "vite" }, port: 5173, portSource: "default" },
+    {
+      ...base,
+      ...npm,
+      framework: "vite",
+      configFile: "vite.config.js",
+      vite: { reactPlugin: "babel" },
+      reactMajor: 18,
+      devScript: { name: "dev", command: "vite" },
+      port: 5173,
+      portSource: "default",
+    },
   ],
   [
     "vite-swc-pnpm",
-    { ...base, ...pnpm, framework: "vite", configFile: "vite.config.mjs", vite: { reactPlugin: "swc" }, reactMajor: 19, devScript: { name: "dev", command: "vite --host --port 4000" }, port: 4000, portSource: "script" },
+    {
+      ...base,
+      ...pnpm,
+      framework: "vite",
+      configFile: "vite.config.mjs",
+      vite: { reactPlugin: "swc" },
+      reactMajor: 19,
+      devScript: { name: "dev", command: "vite --host --port 4000" },
+      port: 4000,
+      portSource: "script",
+    },
   ],
   [
     // `start` runs Vite; `serve` is `vite preview`, not a dev server. The port is server.port, not preview's.
     "vite-config-port-yarn",
-    { ...base, ...yarn, framework: "vite", configFile: "vite.config.js", vite: { reactPlugin: "babel" }, reactMajor: 18, devScript: { name: "start", command: "vite" }, port: 5180, portSource: "config" },
+    {
+      ...base,
+      ...yarn,
+      framework: "vite",
+      configFile: "vite.config.js",
+      vite: { reactPlugin: "babel" },
+      reactMajor: 18,
+      devScript: { name: "start", command: "vite" },
+      port: 5180,
+      portSource: "config",
+    },
   ],
   [
     // packageManager says pnpm; the stray yarn.lock loses.
     "vite-packagemanager-field",
-    { ...base, framework: "vite", configFile: "vite.config.js", vite: { reactPlugin: "babel" }, reactMajor: 18, packageManager: "pnpm", packageManagerSource: "packageManager", devScript: { name: "dev", command: "vite" }, port: 5173, portSource: "default" },
+    {
+      ...base,
+      framework: "vite",
+      configFile: "vite.config.js",
+      vite: { reactPlugin: "babel" },
+      reactMajor: 18,
+      packageManager: "pnpm",
+      packageManagerSource: "packageManager",
+      devScript: { name: "dev", command: "vite" },
+      port: 5173,
+      portSource: "default",
+    },
   ],
   [
     "next-app-npm",
-    { ...base, ...npm, framework: "next", configFile: "next.config.mjs", next: { router: "app", turbopack: true }, reactMajor: 19, devScript: { name: "dev", command: "next dev --turbopack" }, port: 3000, portSource: "default" },
+    {
+      ...base,
+      ...npm,
+      framework: "next",
+      configFile: "next.config.mjs",
+      next: { router: "app", turbopack: true },
+      reactMajor: 19,
+      devScript: { name: "dev", command: "next dev --turbopack" },
+      port: 3000,
+      portSource: "default",
+    },
   ],
   [
     // No next.config: the `next` dependency is enough. `start` is `next start`, so `dev` it is.
     "next-pages-yarn",
-    { ...base, ...yarn, framework: "next", configFile: null, next: { router: "pages", turbopack: false }, reactMajor: 18, devScript: { name: "dev", command: "next dev -p 3005" }, port: 3005, portSource: "script" },
+    {
+      ...base,
+      ...yarn,
+      framework: "next",
+      configFile: null,
+      next: { router: "pages", turbopack: false },
+      reactMajor: 18,
+      devScript: { name: "dev", command: "next dev -p 3005" },
+      port: 3005,
+      portSource: "script",
+    },
   ],
   [
     // src/app + src/pages; Next 16 runs Turbopack without a flag.
     "next-both-bun",
-    { ...base, ...bun, framework: "next", configFile: "next.config.js", next: { router: "both", turbopack: true }, reactMajor: 19, devScript: { name: "dev", command: "next dev" }, port: 3000, portSource: "default" },
+    {
+      ...base,
+      ...bun,
+      framework: "next",
+      configFile: "next.config.js",
+      next: { router: "both", turbopack: true },
+      reactMajor: 19,
+      devScript: { name: "dev", command: "next dev" },
+      port: 3000,
+      portSource: "default",
+    },
   ],
   [
     "react-router-pnpm",
-    { ...base, ...pnpm, framework: "react-router", configFile: "vite.config.js", reactMajor: 19, devScript: { name: "dev", command: "react-router dev" }, port: 5173, portSource: "default" },
+    {
+      ...base,
+      ...pnpm,
+      framework: "react-router",
+      configFile: "vite.config.js",
+      reactMajor: 19,
+      devScript: { name: "dev", command: "react-router dev" },
+      port: 5173,
+      portSource: "default",
+    },
   ],
   [
     "remix-vite-npm",
-    { ...base, ...npm, framework: "remix", configFile: "vite.config.js", reactMajor: 18, devScript: { name: "dev", command: "remix vite:dev" }, port: 3333, portSource: "config" },
+    {
+      ...base,
+      ...npm,
+      framework: "remix",
+      configFile: "vite.config.js",
+      reactMajor: 18,
+      devScript: { name: "dev", command: "remix vite:dev" },
+      port: 3333,
+      portSource: "config",
+    },
   ],
   [
     // Classic Remix (no vite.config) serves on 3000.
     "remix-classic-yarn",
-    { ...base, ...yarn, framework: "remix", configFile: null, reactMajor: 18, devScript: { name: "dev", command: "remix dev" }, port: 3000, portSource: "default" },
+    {
+      ...base,
+      ...yarn,
+      framework: "remix",
+      configFile: null,
+      reactMajor: 18,
+      devScript: { name: "dev", command: "remix dev" },
+      port: 3000,
+      portSource: "default",
+    },
   ],
   [
     "astro-react-pnpm",
-    { ...base, ...pnpm, framework: "astro", configFile: "astro.config.mjs", reactMajor: 19, devScript: { name: "dev", command: "astro dev" }, port: 4321, portSource: "default" },
+    {
+      ...base,
+      ...pnpm,
+      framework: "astro",
+      configFile: "astro.config.mjs",
+      reactMajor: 19,
+      devScript: { name: "dev", command: "astro dev" },
+      port: 4321,
+      portSource: "default",
+    },
   ],
   [
     "cra-env-yarn",
-    { ...base, ...yarn, framework: "cra", configFile: null, reactMajor: 18, devScript: { name: "start", command: "react-scripts start" }, port: 3100, portSource: "env" },
+    {
+      ...base,
+      ...yarn,
+      framework: "cra",
+      configFile: null,
+      reactMajor: 18,
+      devScript: { name: "start", command: "react-scripts start" },
+      port: 3100,
+      portSource: "env",
+    },
   ],
   [
     // PORT on the script beats PORT in .env.development.
     "cra-script-port-npm",
-    { ...base, ...npm, framework: "cra", configFile: null, reactMajor: 17, devScript: { name: "start", command: "cross-env PORT=3006 react-scripts start" }, port: 3006, portSource: "script" },
+    {
+      ...base,
+      ...npm,
+      framework: "cra",
+      configFile: null,
+      reactMajor: 17,
+      devScript: { name: "start", command: "cross-env PORT=3006 react-scripts start" },
+      port: 3006,
+      portSource: "script",
+    },
   ],
   [
     "webpack-npm",
-    { ...base, ...npm, framework: "webpack", configFile: "webpack.config.js", reactMajor: 18, devScript: { name: "start", command: "webpack serve --mode development" }, port: 9000, portSource: "config" },
+    {
+      ...base,
+      ...npm,
+      framework: "webpack",
+      configFile: "webpack.config.js",
+      reactMajor: 18,
+      devScript: { name: "start", command: "webpack serve --mode development" },
+      port: 9000,
+      portSource: "config",
+    },
   ],
   [
     // `start` is `node server.js`; `serve` runs the dev server.
     "webpack-bun",
-    { ...base, ...bun, framework: "webpack", configFile: "webpack.config.js", reactMajor: 18, devScript: { name: "serve", command: "webpack-dev-server --mode development" }, port: 8080, portSource: "default" },
+    {
+      ...base,
+      ...bun,
+      framework: "webpack",
+      configFile: "webpack.config.js",
+      reactMajor: 18,
+      devScript: { name: "serve", command: "webpack-dev-server --mode development" },
+      port: 8080,
+      portSource: "default",
+    },
   ],
   [
     // The lockfile is two folders up, at the workspace root.
     "monorepo-pnpm/apps/web",
-    { ...base, ...pnpm, framework: "vite", configFile: "vite.config.js", vite: { reactPlugin: "babel" }, reactMajor: 18, devScript: { name: "dev", command: "vite" }, port: 5173, portSource: "default" },
+    {
+      ...base,
+      ...pnpm,
+      framework: "vite",
+      configFile: "vite.config.js",
+      vite: { reactPlugin: "babel" },
+      reactMajor: 18,
+      devScript: { name: "dev", command: "vite" },
+      port: 5173,
+      portSource: "default",
+    },
   ],
   [
     // No React: the framework is still reported, reactMajor is null.
     "no-react-vue-npm",
-    { ...base, ...npm, framework: "vite", configFile: "vite.config.js", vite: { reactPlugin: null }, reactMajor: null, devScript: { name: "dev", command: "vite" }, port: 5173, portSource: "default" },
+    {
+      ...base,
+      ...npm,
+      framework: "vite",
+      configFile: "vite.config.js",
+      vite: { reactPlugin: null },
+      reactMajor: null,
+      devScript: { name: "dev", command: "vite" },
+      port: 5173,
+      portSource: "default",
+    },
   ],
   [
     "node-server-npm",
@@ -120,7 +283,18 @@ const TABLE: Array<[string, Expected]> = [
   ],
   [
     "no-package-json",
-    { ...base, framework: "unknown", reason: /no package\.json/, configFile: null, reactMajor: null, packageManager: "npm", packageManagerSource: "default", devScript: null, port: null, portSource: null },
+    {
+      ...base,
+      framework: "unknown",
+      reason: /no package\.json/,
+      configFile: null,
+      reactMajor: null,
+      packageManager: "npm",
+      packageManagerSource: "default",
+      devScript: null,
+      port: null,
+      portSource: null,
+    },
   ],
 ];
 
@@ -192,7 +366,12 @@ describe("detectProject: package manager", () => {
     ["pnpm-workspace.yaml", { "/home/repo/pnpm-workspace.yaml": "" }],
     [".git", { "/home/repo/.git/HEAD": "" }],
   ])("stops walking up at the workspace root (%s)", (_marker, rootFiles) => {
-    const files = { ...rootFiles, "/home/repo/apps/web/package.json": pkgJson(), "/home/pnpm-lock.yaml": "", "/home/package.json": pkgJson({ packageManager: "bun@1.2.0" }) };
+    const files = {
+      ...rootFiles,
+      "/home/repo/apps/web/package.json": pkgJson(),
+      "/home/pnpm-lock.yaml": "",
+      "/home/package.json": pkgJson({ packageManager: "bun@1.2.0" }),
+    };
     expect(detect(files, "/home/repo/apps/web")).toEqual(["npm", "default"]);
   });
 
@@ -267,9 +446,15 @@ describe("detectProject: dev script and port", () => {
   });
 
   it("reads the port from astro.config and webpack.config", () => {
-    const astro = detect({ dependencies: { astro: "^5.0.0" }, scripts: { dev: "astro dev" } }, { "astro.config.ts": "export default defineConfig({ server: { port: 4400 } })" });
+    const astro = detect(
+      { dependencies: { astro: "^5.0.0" }, scripts: { dev: "astro dev" } },
+      { "astro.config.ts": "export default defineConfig({ server: { port: 4400 } })" },
+    );
     expect([astro.framework, astro.port, astro.portSource]).toEqual(["astro", 4400, "config"]);
-    const webpack = detect({ devDependencies: { webpack: "^5.0.0" }, scripts: { start: "webpack serve" } }, { "webpack.config.ts": "export default { devServer: { port: 9001 } }" });
+    const webpack = detect(
+      { devDependencies: { webpack: "^5.0.0" }, scripts: { start: "webpack serve" } },
+      { "webpack.config.ts": "export default { devServer: { port: 9001 } }" },
+    );
     expect([webpack.framework, webpack.port, webpack.portSource]).toEqual(["webpack", 9001, "config"]);
   });
 });
@@ -357,7 +542,20 @@ describe("detectProject never throws", () => {
       throw new Error("EACCES");
     };
     const r = detectProject("/app", { readFile: boom, exists: boom });
-    expect(r).toEqual({ dir: "/app", framework: "unknown", reason: "no package.json in /app", configFile: null, next: null, vite: null, reactMajor: null, packageManager: "npm", packageManagerSource: "default", devScript: null, port: null, portSource: null });
+    expect(r).toEqual({
+      dir: "/app",
+      framework: "unknown",
+      reason: "no package.json in /app",
+      configFile: null,
+      next: null,
+      vite: null,
+      reactMajor: null,
+      packageManager: "npm",
+      packageManagerSource: "default",
+      devScript: null,
+      port: null,
+      portSource: null,
+    });
   });
 
   it("nodeDetectFs reads this repo: the CLI package itself is not an app", () => {
@@ -380,7 +578,10 @@ describe("helpers", () => {
       ["z"],
     ]);
     // A quoted string with a space is a command of its own; one without stays an argument.
-    expect(splitScript(`concurrently "vite" 'tsc -w'`)).toEqual([["tsc", "-w"], ["concurrently", "vite"]]);
+    expect(splitScript(`concurrently "vite" 'tsc -w'`)).toEqual([
+      ["tsc", "-w"],
+      ["concurrently", "vite"],
+    ]);
   });
 
   it("portInConfig only reads a literal directly inside the block", () => {
@@ -391,4 +592,35 @@ describe("helpers", () => {
     expect(portInConfig("module.exports = { devServer: { port: 9000 } }", "devServer")).toBe(9000);
     expect(portInConfig("export default { server: { port: 3000 } }", "devServer")).toBeNull();
   });
+});
+
+describe("dev scripts that are not called dev", () => {
+  const find = (scripts: Record<string, string>, devDependencies: Record<string, string>, files: Record<string, string> = {}) => {
+    const { framework, devScript } = detectProject("/app", memFs({ "/app/package.json": pkgJson({ scripts, devDependencies }), ...files }));
+    return [framework, devScript?.name];
+  };
+
+  it("a webpack app that has vite for its tests, whose dev server is `start:dev`", () => {
+    const scripts = { start: "sirv dist", "start:dev": "webpack serve --config webpack.dev.js", test: "vitest run" };
+    expect(find(scripts, { vite: "^6", vitest: "^4", webpack: "^5" }, { "/app/webpack.dev.js": "" })).toEqual(["webpack", "start:dev"]);
+  });
+
+  it("a script that calls the one that runs the dev server, by name or by pattern", () => {
+    expect(find({ start: "npm run webapp:dev --", "webapp:dev": "vite" }, { vite: "^6" })).toEqual(["vite", "start"]);
+    expect(find({ dev: 'node build.mjs && pnpm run --parallel "/^dev:/"', "dev:next": "next dev" }, { next: "^16" })).toEqual(["next", "dev"]);
+    expect(find({ start: "npm run start" }, { vite: "^6" })).toEqual(["vite", undefined]);
+  });
+});
+
+describe("scriptTakesPort", () => {
+  it.each([
+    [{ dev: "vite" }, true],
+    [{ dev: "prisma generate && next dev" }, true],
+    [{ dev: "node server.ts" }, true],
+    [{ dev: "npm run web --", web: "vite" }, true],
+    [{ dev: "npm run web", web: "vite" }, false],
+    [{ dev: "yarn web", web: "vite" }, true],
+    [{ dev: 'concurrently "vite" "tsc -w"' }, false],
+    [{ dev: 'build && pnpm run --parallel "/^dev:/"', "dev:next": "next dev" }, false],
+  ])("%j", (scripts, takes) => expect(scriptTakesPort("dev", scripts)).toBe(takes));
 });

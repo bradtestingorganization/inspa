@@ -13,7 +13,7 @@ import { validateCanvas } from "./real-world-canvas.mjs";
 export const REAL_WORLD_FILE = join(PRODUCT, "scripts", "compat", "real-world.json");
 export const REAL_WORLD_SCHEMA_VERSION = 1;
 /** The frameworks the master doc supports (Product features › MCP, agents and frameworks): every one needs an app. */
-export const FRAMEWORKS = ["next-app", "next-pages", "vite-react", "react-router7", "tanstack-start", "astro-react", "html-css"];
+export const FRAMEWORKS = ["next-app", "next-pages", "vite-react", "react-router7", "tanstack-start", "astro-react", "webpack-react", "html-css"];
 /** Licences we may clone and run (SPDX ids). */
 export const LICENCES = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD"];
 export const PACKAGE_MANAGERS = ["npm", "yarn", "pnpm"];

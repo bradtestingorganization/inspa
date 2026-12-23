@@ -23,8 +23,8 @@
  * - `packageManager` + `packageManagerSource`: the `packageManager` field of the nearest package.json that
  *   has one, then the nearest lockfile, both looked up from `dir` to the workspace root (the first folder
  *   with `workspaces`, pnpm-workspace.yaml or `.git`). With neither: npm, source "default".
- * - `devScript`: `{ name, command }` picked from `dev`, `start`, `develop`, `serve` by what the command
- *   runs: first the script that runs this framework's dev server, then one that runs any known dev
+ * - `devScript`: `{ name, command }` picked from `dev`, `start`, `develop`, `serve`, then `start:dev` and its like, by what
+ *   the command runs (a script it calls counts too): first the script that runs this framework's dev server, then one that runs any known dev
  *   server, then `dev` or `develop` whatever they run (a custom server). `start`/`serve` that run
  *   something else (`next start`, `node server.js`, `serve -s build`) are not dev scripts. null if none.
  * - `port` + `portSource`: `--port`/`-p`/`PORT=` on the dev script ("script"), then `PORT` in
@@ -90,7 +90,7 @@ export const DEFAULT_PORTS: Readonly<Record<Exclude<ProjectFramework, "unknown">
 
 const CONFIG_EXTS = ["ts", "mts", "mjs", "js", "cjs", "cts"];
 const ASTRO_CONFIGS = CONFIG_EXTS.map((ext) => `astro.config.${ext}`);
-const WEBPACK_CONFIGS = ["js", "cjs", "mjs", "ts"].flatMap((ext) => [`webpack.config.${ext}`, `webpack.dev.${ext}`]);
+const WEBPACK_CONFIGS = ["js", "cjs", "mjs", "ts"].flatMap((ext) => [`webpack.config.${ext}`, `webpack.dev.${ext}`, `webpack.config.dev.${ext}`]);
 const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
 const ENV_FILES = [".env.development.local", ".env.local", ".env.development", ".env"];
 
@@ -158,15 +158,54 @@ interface DevCommand {
   argv: string[];
 }
 
-/** The first command of `script` that starts a known dev server, or null. */
-function findDevCommand(script: string): DevCommand | null {
+/** The first command of `script` that starts a known dev server, also through another script (`npm run webapp:dev`), or null. */
+function findDevCommand(script: string, scripts: Json, seen: readonly string[] = []): DevCommand | null {
   for (const argv of splitScript(script)) {
+    const run = argv.findIndex((w) => /^(npm|pnpm|yarn|bun)$/.test(w));
+    const rest = run < 0 ? [] : argv.slice(run + 1).filter((w) => w !== "run" && w !== "run-script" && !w.startsWith("-"));
+    const called = rest[0] === undefined || argv.includes("exec") ? [] : [rest[0]];
+    // pnpm runs every script a pattern names: `pnpm run --parallel "/^dev:/"`.
+    const pattern = /^\/\^?([\w:-]+)\$?\/$/.exec(called[0] ?? "")?.[1];
+    for (const name of pattern ? Object.keys(scripts).filter((n) => n.startsWith(pattern)) : called) {
+      const next = seen.includes(name) ? undefined : scripts[name];
+      const through = typeof next === "string" ? findDevCommand(next, scripts, [...seen, name]) : null;
+      if (through) return through;
+    }
     for (let i = 0; i < argv.length; i++) {
       const bin = DEV_BINARIES[basename(argv[i] ?? "")];
       if (bin?.dev(argv[i + 1])) return { family: bin.family, argv };
     }
   }
   return null;
+}
+
+/** The arguments that give this project's dev script its port. None where they would not reach it: it has `PORT`, and says where it runs. */
+export function portArgs(project: Pick<DetectedProject, "dir" | "framework" | "devScript">, port: string, fs: DetectFs): string[] {
+  if (project.framework === "cra") return [];
+  try {
+    const { scripts } = JSON.parse(fs.readFile(join(project.dir, "package.json")) ?? "{}") as { scripts?: Record<string, unknown> };
+    if (project.devScript && !scriptTakesPort(project.devScript.name, scripts ?? {})) return [];
+  } catch {
+    /* as any other script */
+  }
+  return ["--port", port];
+}
+
+/**
+ * Whether arguments added to a script reach its dev server: they go to its last command, which may be another script. In
+ * `build && pnpm run "/^dev:/"` or `concurrently "vite" "tsc -w"` they would go to something that stops at a `--port`.
+ */
+export function scriptTakesPort(name: string, scripts: Readonly<Record<string, unknown>>, seen: readonly string[] = []): boolean {
+  const script = scripts[name];
+  if (typeof script !== "string" || seen.includes(name)) return true;
+  const last = script.split(/&&|\|\||[;|&]/).pop()!;
+  const argv = splitScript(last)[0] ?? [];
+  if (/["']\s*$/.test(last) || argv.some((w) => /^(concurrently|run-p|run-s|npm-run-all|turbo)$/.test(basename(w)))) return false;
+  const run = argv.findIndex((w) => /^(npm|pnpm|yarn|bun)$/.test(w));
+  const next = run < 0 ? undefined : argv.slice(run + 1).find((w) => w !== "run" && !w.startsWith("-"));
+  if (next === undefined || typeof scripts[next] !== "string") return true;
+  // npm keeps a `--port` for itself unless a `--` stands before it.
+  return (argv[run] !== "npm" || argv.includes("--")) && scriptTakesPort(next, scripts, [...seen, name]);
 }
 
 /** `--port 3001`, `--port=3001`, `-p 3001` or `PORT=3001` in one command. */
@@ -278,6 +317,15 @@ export function detectProject(dir: string, fs: DetectFs): DetectedProject {
   const astroConfig = firstExisting(ASTRO_CONFIGS);
   const webpackConfig = firstExisting(WEBPACK_CONFIGS);
 
+  // `start:dev`, `web:dev`: only when one of them runs a dev server itself.
+  const others = Object.keys(scripts).filter(
+    (n) => /(^|:)(dev|start|serve|develop)(:|$)/.test(n) && !/^(pre|post)/.test(n) && !(DEV_SCRIPT_NAMES as readonly string[]).includes(n),
+  );
+  const candidates = [...DEV_SCRIPT_NAMES, ...others].flatMap((name) => {
+    const command = scripts[name];
+    return typeof command === "string" && command.trim() ? [{ name, command, dev: findDevCommand(command, scripts) }] : [];
+  });
+
   let framework: ProjectFramework = "unknown";
   let configFile: string | null = null;
   if ("@react-router/dev" in deps) [framework, configFile] = ["react-router", viteConfig];
@@ -286,7 +334,8 @@ export function detectProject(dir: string, fs: DetectFs): DetectedProject {
   else if (viteConfig) [framework, configFile] = ["vite", viteConfig];
   else if (nextConfig || "next" in deps) [framework, configFile] = ["next", nextConfig];
   else if ("react-scripts" in deps) framework = "cra";
-  else if ("vite" in deps) framework = "vite";
+  // Vitest brings `vite` into a webpack app: with no vite.config, the scripts say which one serves the app.
+  else if ("vite" in deps && !(webpackConfig && !candidates.some((c) => c.dev?.family === "vite"))) framework = "vite";
   else if (webpackConfig || "webpack" in deps) [framework, configFile] = ["webpack", webpackConfig];
 
   let reason: string | null = null;
@@ -297,15 +346,11 @@ export function detectProject(dir: string, fs: DetectFs): DetectedProject {
   }
 
   // Dev script: the one chosen in Settings, then this framework's dev server, then any known dev server, then `dev`/`develop` as written.
-  const candidates = DEV_SCRIPT_NAMES.flatMap((name) => {
-    const command = scripts[name];
-    return typeof command === "string" && command.trim() ? [{ name, command, dev: findDevCommand(command) }] : [];
-  });
   const families: ProjectFramework[] = framework === "react-router" || framework === "remix" ? [framework, "vite"] : [framework];
   const own = readJson(join(dir, ".inspa", "settings.json"))?.devScript;
   const ownCommand = typeof own === "string" ? scripts[own] : undefined;
   const chosen =
-    (typeof own === "string" && typeof ownCommand === "string" ? { name: own, command: ownCommand, dev: findDevCommand(ownCommand) } : undefined) ??
+    (typeof own === "string" && typeof ownCommand === "string" ? { name: own, command: ownCommand, dev: findDevCommand(ownCommand, scripts) } : undefined) ??
     candidates.find((c) => c.dev && families.includes(c.dev.family)) ??
     candidates.find((c) => c.dev) ??
     candidates.find((c) => c.name === "dev" || c.name === "develop") ??

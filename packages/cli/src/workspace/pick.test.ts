@@ -13,7 +13,9 @@ function memFs(files: Record<string, string>): WorkspaceFs {
   return {
     readFile: (p) => files[p] ?? null,
     exists: (p) => paths.some((f) => f === p || f.startsWith(p + "/")),
-    listDirs: (p) => [...new Set(paths.filter((f) => f.startsWith(p + "/") && f.slice(p.length + 1).includes("/")).map((f) => f.slice(p.length + 1).split("/")[0] ?? ""))],
+    listDirs: (p) => [
+      ...new Set(paths.filter((f) => f.startsWith(p + "/") && f.slice(p.length + 1).includes("/")).map((f) => f.slice(p.length + 1).split("/")[0] ?? "")),
+    ],
   };
 }
 const json = (value: unknown) => JSON.stringify(value);
@@ -204,7 +206,17 @@ describe("picking the app in a monorepo (#1440)", () => {
     const withRoot = (manifest: Record<string, unknown>, extra: Record<string, string> = {}): WorkspaceFs => {
       const files: Record<string, string> = { ...extra };
       const base = workspace(["web", "admin"]);
-      for (const f of [".git/HEAD", "pnpm-workspace.yaml", "pnpm-lock.yaml", "turbo.json", "packages/ui/package.json", "apps/web/package.json", "apps/web/vite.config.ts", "apps/admin/package.json", "apps/admin/vite.config.ts"]) {
+      for (const f of [
+        ".git/HEAD",
+        "pnpm-workspace.yaml",
+        "pnpm-lock.yaml",
+        "turbo.json",
+        "packages/ui/package.json",
+        "apps/web/package.json",
+        "apps/web/vite.config.ts",
+        "apps/admin/package.json",
+        "apps/admin/vite.config.ts",
+      ]) {
         files[`${R}/${f}`] = base.readFile(`${R}/${f}`) ?? "";
       }
       files[`${R}/package.json`] = json(manifest);
@@ -223,10 +235,28 @@ describe("picking the app in a monorepo (#1440)", () => {
     });
 
     it("a root with React, a framework and a script that starts the others is not an app", () => {
-      for (const dev of ["turbo dev", "turbo run dev --parallel", "nx run-many -t serve", "pnpm -r dev", "pnpm --filter web dev", "npm run dev --workspaces", "concurrently \"npm:dev:*\"", "run-p dev:*", "lerna run dev", "yarn workspaces foreach run dev"]) {
-        const fs = withRoot({ name: "acme", scripts: { dev }, dependencies: { react: "^19.0.0" }, devDependencies: viteDeps }, { [`${R}/index.html`]: "", [`${R}/vite.config.ts`]: "" });
+      for (const dev of [
+        "turbo dev",
+        "turbo run dev --parallel",
+        "nx run-many -t serve",
+        "pnpm -r dev",
+        "pnpm --filter web dev",
+        "npm run dev --workspaces",
+        'concurrently "npm:dev:*"',
+        "run-p dev:*",
+        "lerna run dev",
+        "yarn workspaces foreach run dev",
+      ]) {
+        const fs = withRoot(
+          { name: "acme", scripts: { dev }, dependencies: { react: "^19.0.0" }, devDependencies: viteDeps },
+          { [`${R}/index.html`]: "", [`${R}/vite.config.ts`]: "" },
+        );
         const resolved = resolveApp({ cwd: R, fs, file });
-        expect([dev, resolved.kind, resolved.kind === "choose" && resolved.apps.map((a) => a.path).sort()]).toEqual([dev, "choose", ["apps/admin", "apps/web"]]);
+        expect([dev, resolved.kind, resolved.kind === "choose" && resolved.apps.map((a) => a.path).sort()]).toEqual([
+          dev,
+          "choose",
+          ["apps/admin", "apps/web"],
+        ]);
       }
       // A direct dev server but no page or routes of its own: not an app either.
       const bare = withRoot({ name: "acme", scripts: { dev: "vite" }, dependencies: { react: "^19.0.0" }, devDependencies: viteDeps });
@@ -235,7 +265,10 @@ describe("picking the app in a monorepo (#1440)", () => {
     });
 
     it("a root that is a real app is listed alongside the others, not chosen silently", async () => {
-      const fs = withRoot({ name: "acme-site", scripts: { dev: "vite" }, dependencies: { react: "^19.0.0" }, devDependencies: viteDeps }, { [`${R}/index.html`]: "", [`${R}/vite.config.ts`]: "", [`${R}/src/main.tsx`]: "" });
+      const fs = withRoot(
+        { name: "acme-site", scripts: { dev: "vite" }, dependencies: { react: "^19.0.0" }, devDependencies: viteDeps },
+        { [`${R}/index.html`]: "", [`${R}/vite.config.ts`]: "", [`${R}/src/main.tsx`]: "" },
+      );
       for (const cwd of [R, `${R}/src`]) {
         const resolved = resolveApp({ cwd, fs, file });
         expect(resolved.kind).toBe("choose");
@@ -250,7 +283,13 @@ describe("picking the app in a monorepo (#1440)", () => {
 
     it("a root that is the workspace's only app opens without a question", async () => {
       const fs = memFs({
-        [`${R}/package.json`]: json({ name: "site", workspaces: ["packages/*"], scripts: { dev: "vite" }, dependencies: { react: "^19.0.0" }, devDependencies: { vite: "^8.0.0" } }),
+        [`${R}/package.json`]: json({
+          name: "site",
+          workspaces: ["packages/*"],
+          scripts: { dev: "vite" },
+          dependencies: { react: "^19.0.0" },
+          devDependencies: { vite: "^8.0.0" },
+        }),
         [`${R}/index.html`]: "",
         [`${R}/vite.config.ts`]: "",
         [`${R}/packages/ui/package.json`]: lib("@acme/ui"),
@@ -259,12 +298,39 @@ describe("picking the app in a monorepo (#1440)", () => {
       expect(await pickApp({ cwd: `${R}/packages/ui`, fs, file, out })).toMatchObject({ dir: R, how: "only" });
     });
 
+    it("apps in folders no workspace names: the list, or the only one", () => {
+      const fs = memFs({
+        [`${R}/.git/HEAD`]: "",
+        [`${R}/package.json`]: json({ name: "monorepo", scripts: { prepare: "husky" } }),
+        [`${R}/apps/web/package.json`]: reactApp("web"),
+        [`${R}/apps/admin/package.json`]: reactApp("admin"),
+      });
+      const resolved = resolveApp({ cwd: R, fs, file });
+      expect(resolved.kind === "choose" && resolved.apps.map((a) => a.path)).toEqual(["apps/admin", "apps/web"]);
+      const beside = memFs({ [`${R}/.git/HEAD`]: "", [`${R}/backend/main.py`]: "", [`${R}/frontend/package.json`]: reactApp("frontend") });
+      expect(resolveApp({ cwd: R, fs: beside, file })).toMatchObject({ kind: "dir", dir: `${R}/frontend`, how: "only" });
+    });
+
+    it("a package Inspa can't place is not offered beside an app it can open", () => {
+      const fs = memFs({
+        [`${R}/.git/HEAD`]: "",
+        [`${R}/package.json`]: json({ workspaces: ["frontend", "packages/*"] }),
+        [`${R}/frontend/package.json`]: reactApp("frontend"),
+        [`${R}/packages/emails/package.json`]: json({ name: "emails", scripts: { dev: "email dev" }, dependencies: { react: "^19" } }),
+      });
+      expect(resolveApp({ cwd: R, fs, file })).toMatchObject({ kind: "dir", dir: `${R}/frontend` });
+    });
+
     it("an Nx integrated root (react and vite in the root package.json, apps with project.json): the list", async () => {
       const project = (name: string) => json({ name, projectType: "application", targets: { serve: { executor: "@nx/vite:dev-server" } } });
       const fs = memFs({
         [`${R}/.git/HEAD`]: "",
         [`${R}/nx.json`]: "{}",
-        [`${R}/package.json`]: json({ name: "org", dependencies: { react: "^19.0.0" }, devDependencies: { vite: "^6.0.0", nx: "^20.0.0", "@nx/vite": "^20.0.0" } }),
+        [`${R}/package.json`]: json({
+          name: "org",
+          dependencies: { react: "^19.0.0" },
+          devDependencies: { vite: "^6.0.0", nx: "^20.0.0", "@nx/vite": "^20.0.0" },
+        }),
         [`${R}/apps/shop/project.json`]: project("shop"),
         [`${R}/apps/shop/vite.config.ts`]: "",
         [`${R}/apps/shop/index.html`]: "",
