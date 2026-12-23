@@ -116,8 +116,12 @@ export function AddedCard({ m }: { m: ChatMessage & { added: NonNullable<ChatMes
   const frames = useDoc((d) => d.frames);
   const show = useShow();
   const { openSource, revertSteps } = useCommands();
+  // A step that was undone and then replaced by a new change is gone, and its message has none.
   const undone = useSession(
-    (s) => m.undone || s.steps.some((x) => m.step !== undefined && x.reverts?.includes(m.step) && !s.steps.some((y) => y.reverts?.includes(x.n))),
+    (s) =>
+      m.undone ||
+      m.step === undefined ||
+      s.steps.some((x) => m.step !== undefined && x.reverts?.includes(m.step) && !s.steps.some((y) => y.reverts?.includes(x.n))),
   );
   const step = m.step;
   const pageAt = (route?: string) => route && frames.find((f) => f.route === route && !f.id.startsWith("proto:"));
