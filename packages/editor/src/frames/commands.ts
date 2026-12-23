@@ -6,6 +6,7 @@
  */
 import type { BlankCommands } from "../drafts/blank.js";
 import type { FrameTheme } from "./facts.js";
+import type { SampleCommands } from "./SampleChip.js";
 
 /** The result of a data command: what the chip shows when it isn't a plain success. */
 export type DataResult = { ok: true } | { ok: false; reason: "no-agent" | "unavailable" | "error"; message?: string };
@@ -64,7 +65,9 @@ export interface FrameCommands {
   pickTake?: (id: string) => void;
   /** #236: a new blank draft frame, and what the explore project starts from. */
   blank?: BlankCommands;
-  /** Decisions > Sample data: make synthetic fixtures with the app's API shapes and show this frame with them. */
+  /** Sample data for the whole project: fill, turn off, make new, change a record, and the records. */
+  sample?: SampleCommands;
+  /** The frame menu's "Fill with sample data". */
   fillSampleData?: (id: string) => void;
   /** DA-6: the Missing data chip's Generate: the designer's agent makes fixtures for these calls (`POST /api/data/generate`). */
   generateData?: (id: string, keys: string[]) => Promise<DataResult>;

@@ -43,6 +43,7 @@
  * was taken (a kept shot: its file's time), so a frame on a snapshot can say how old its picture is.
  */
 import { createHash } from "node:crypto";
+import { sampleDirOf, sampleVersion } from "@inspa/data/node";
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -432,14 +433,17 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
 
   // The fingerprint, re-read at most once a second (a canvas asks for all its shots at once).
   let fp: { at: number; value: Promise<string> } | null = null;
-  const fingerprint = (fresh = false): Promise<string> => {
+  const fingerprint = async (fresh = false): Promise<string> => {
     if (opts.fingerprint) return opts.fingerprint();
-    if (!opts.root) return Promise.resolve("");
+    if (!opts.root) return "";
+    return (await codeFingerprint(opts.root, fresh)) + sampleVersion(sampleDirOf(opts.root));
+  };
+  const codeFingerprint = (root: string, fresh: boolean): Promise<string> => {
     const now = Date.now();
     if (fresh || !fp || now - fp.at > 1000)
       fp = {
         at: now,
-        value: sourceFingerprint(opts.root).catch(() => String(now)),
+        value: sourceFingerprint(root).catch(() => String(now)),
       };
     return fp.value;
   };

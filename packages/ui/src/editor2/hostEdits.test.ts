@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { sampleData, setSampleData, takeSampleReport } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixtureOffer, fromData, localeWhere, textRefusal } from "./hostEdits.js";
 
@@ -35,70 +36,41 @@ describe("translated text names its string (OV-9, #1005)", () => {
   });
 });
 
-describe("text from data offers the fixture (OV-9)", () => {
-  const routes = (answers: Record<string, unknown>) => {
-    const calls: string[] = [];
-    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push(`${init?.method ?? "GET"} ${url}`);
-      const key = `${init?.method ?? "GET"} ${url}`;
-      if (!(key in answers)) return new Response("{}", { status: 404 });
-      return new Response(JSON.stringify(answers[key]), { status: 200 });
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const open = vi.fn();
-    vi.stubGlobal("open", open);
-    return { calls, open };
+describe("text from data offers its data (OV-9)", () => {
+  const page = (report: object) => {
+    document.body.innerHTML = '<div data-frame="s1"><iframe></iframe></div>';
+    takeSampleReport({ type: "inspa:sample", on: false, failed: [], used: [], ok: 0, ...report }, document.querySelector("iframe")!.contentWindow);
   };
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("opens the sample the frame answers from", async () => {
-    const { open } = routes({
-      "GET /api/fixtures/sample": { active: true, exists: true },
-      "GET /api/config": { root: "/p" },
-    });
-    const offer = await fixtureOffer("s1", document);
-    expect(offer?.label).toBe("Open the fixture");
-    expect(await offer!.run()).toBe("Opened inspa/fixtures/sample.json in your code editor");
-    expect(open).toHaveBeenCalledWith("vscode://file//p/inspa/fixtures/sample.json", "_self");
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setSampleData({ on: false, editing: null });
   });
 
-  it("never offers to open a file the frame isn't answered from", async () => {
-    routes({ "GET /api/fixtures/sample": { active: false, exists: true }, "GET /api/fixtures": { name: "default", fixtures: [{}] } });
-    expect((await fixtureOffer("s1", document))?.label).toBe("Fill with sample data");
+  it("offers nothing on a page whose data works", () => {
+    page({ ok: 3 });
+    expect(fixtureOffer("s1", document)).toBeNull();
+    page({ ok: 5, failed: ["/v1/flags"] });
+    expect(fixtureOffer("s1", document)).toBeNull();
   });
 
-  it("Fill with sample data makes the sample and the frame shows it, through the proxy", async () => {
-    const { calls } = routes({
-      "GET /api/fixtures/sample": { active: false, exists: false },
-      "POST /api/fixtures/sample": { ok: true, active: true },
-    });
-    const offer = await fixtureOffer("s1", document);
-    expect(offer?.label).toBe("Fill with sample data");
-    expect(await offer!.run()).toBe("This frame now shows sample data from inspa/fixtures/sample.json");
-    expect(calls).toContain("POST /api/fixtures/sample");
+  it("fills a page that is missing its data, or gives the daemon's words", async () => {
+    page({ failed: ["/v1/customers"] });
+    const answer = vi.fn(async () => new Response(JSON.stringify({ ok: true, on: true }), { status: 200 }));
+    vi.stubGlobal("fetch", answer);
+    const offer = fixtureOffer("s1", document)!;
+    expect(offer.label).toBe("Fill with sample data");
+    await offer.run();
+    expect(answer).toHaveBeenCalledWith("/api/fixtures/sample", expect.objectContaining({ method: "POST" }));
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ok: false, error: "Couldn't read it" }), { status: 500 }));
+    await expect(offer.run()).rejects.toThrow("Couldn't read it");
   });
 
-  it("without the proxy, Fill says plainly that the frame still shows the app's own data", async () => {
-    routes({ "GET /api/fixtures/sample": { active: false, exists: false }, "POST /api/fixtures/sample": { ok: true, active: false } });
-    const offer = await fixtureOffer("s1", document);
-    expect(await offer!.run()).toMatch(/^Sample data saved in inspa\/fixtures\/sample\.json, but this frame still shows your app's own data/);
-  });
-
-  it("Fill's refusal is the daemon's words", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_url: string, init?: RequestInit) =>
-        init?.method === "POST"
-          ? new Response(JSON.stringify({ ok: false, error: "Nothing recorded" }), { status: 422 })
-          : new Response(JSON.stringify({ active: false }), { status: 200 }),
-      ),
-    );
-    const offer = await fixtureOffer("s1", document);
-    await expect(offer!.run()).rejects.toThrow("Nothing recorded");
-  });
-
-  it("offers nothing when the daemon has no fixtures routes", async () => {
-    routes({});
-    expect(await fixtureOffer("s1", document)).toBeNull();
+  it("opens sample data to change it", async () => {
+    setSampleData({ on: true });
+    page({ on: true, used: ["/v1/customers"] });
+    const offer = fixtureOffer("s1", document)!;
+    expect(offer.label).toBe("Change sample data");
+    await offer.run();
+    expect(sampleData().editing).toEqual(["/v1/customers"]);
   });
 });

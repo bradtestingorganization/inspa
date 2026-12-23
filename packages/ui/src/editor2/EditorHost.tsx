@@ -52,6 +52,7 @@ import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { claimProjectState } from "./projectState.js";
 import { launcherLink, nativeFolderPicker } from "../shell/launcherLink.js";
+import { SAMPLE_CHANGED } from "./dataCommands.js";
 import { importCommands, readSampleData } from "./importHost.js";
 import { designTokens } from "./designTokens.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
@@ -546,7 +547,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   );
   const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
   const frames = ops.frames;
-  useEffect(() => void readSampleData(), []);
   // Home › Open a page: `?page=<path>[&alone=1]`. The address loses it, so a reload shows the canvas as it was left.
   const [openAt] = useState(() => openAtOf(query));
   useEffect(() => {
@@ -581,6 +581,26 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     () => store.subscribe((s, prev) => void ((s.cur !== prev.cur || s.steps.length !== prev.steps.length) && snapshots.refresh?.())),
     [store, snapshots],
   );
+  // Sample data changed: new pictures. A new picture: its page has just said whether it has its data.
+  useEffect(() => {
+    void readSampleData(doc);
+    const changed = () => snapshots.refresh?.();
+    window.addEventListener(SAMPLE_CHANGED, changed);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = snapshots.subscribe(() => {
+      clearTimeout(timer);
+      // Again a while later: a page that was slow to fail says so after its picture.
+      timer = setTimeout(() => {
+        void readSampleData(doc);
+        timer = setTimeout(() => void readSampleData(doc), 5000);
+      }, 300);
+    });
+    return () => {
+      window.removeEventListener(SAMPLE_CHANGED, changed);
+      clearTimeout(timer);
+      off();
+    };
+  }, [doc, snapshots]);
   // The agent's change to a canvas with no page on it (the last one was removed) brings its page back, or it can't be seen.
   useEffect(
     () =>

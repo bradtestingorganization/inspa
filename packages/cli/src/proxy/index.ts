@@ -132,6 +132,7 @@ import {
   type FixtureStore,
   type ProxyFixturesOptions,
 } from "./fixtures.js";
+import { createSampleHandler } from "./sample-data.js";
 import { createDataWorker } from "./data-worker.js";
 import { createStateServer, STATE_HEADER, stateIdOf, stripStateParam } from "./states.js";
 import { type AppSignalListener, createSseTap, isWebpackHotMiddleware, offsiteRedirect, redirectRoute, safeSignal } from "./app-signals.js";
@@ -589,6 +590,8 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
 
   const dataWorker = createDataWorker(typeof options.root === "string" && path.isAbsolute(options.root) ? options.root : undefined, options.dataWorkerFile);
 
+  const sample = createSampleHandler(typeof options.root === "string" && path.isAbsolute(options.root) ? options.root : undefined);
+
   const requestTimeout = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const server = http.createServer(
     {
@@ -655,8 +658,8 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     }
     if (url.startsWith(RESERVED_PREFIX)) {
       // DA-1: the data worker and its fixtures (./data-worker.ts); `client.js` tells the overlay about it when there are some.
-      if (dataWorker.serve(req, res)) return;
-      serveReserved(req, res, options.root, overlayDir, early, dataWorker.meta());
+      if (dataWorker.serve(req, res) || sample.serve(req, res)) return;
+      serveReserved(req, res, options.root, overlayDir, early === null ? null : early + sample.script(), dataWorker.meta());
       return;
     }
     // Vite's pre-bundled `react/jsx-dev-runtime`: answered with a module that wraps the real one (./react19/vite-runtime.ts).
@@ -671,6 +674,9 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     const stateId = states ? stateIdOf(req, url) : null;
     url = stripStateParam(url);
     if (stateId !== null && states!.answer(req, res, url, stateId)) return;
+
+    // Sample data is on: a write never reaches a real backend (./sample-data.ts).
+    if (sample.hold(req, res, url)) return;
 
     // Fixtures (#242): in replay, a request a fixture matches never reaches the target.
     const fixtureMode = fixtures?.mode() ?? "off";

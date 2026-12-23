@@ -597,11 +597,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   });
   const dataFixtureApi = createDataFixtureApi({ root: opts.cwd });
   const dataStateApi = createDataStateApi({ root: opts.cwd });
-  const sampleDataApi = createSampleDataApi({
-    root: opts.cwd,
-    control: () => app.fixtures,
-    appUrl: () => app.url,
-  });
+  const sampleDataApi = createSampleDataApi({ root: opts.cwd });
   // DA-4: sample data for the fixtures, from the repo's mocks or one run of the designer's agent (./data-api.ts).
   const dataApi = createDataApi({
     root: opts.cwd,

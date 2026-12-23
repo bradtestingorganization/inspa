@@ -41,6 +41,22 @@ describe("TypeScript at the call site", () => {
     expect(shapeOf(root, "GET api.invoice")!.shape.type).toBe("object"); // by name: /api/invoice -> Invoice
     expect(shapeOf(root, "GET api.wrapped")!.shape.type).toBe("array");
   });
+  it("reads calls through a base address, a path alias, a project's own client and a state's type, and not a mock's", () => {
+    const root = repo({
+      "tsconfig.json": `{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }`,
+      "src/types.ts": types,
+      "src/lib/http.ts": `const API = import.meta.env.VITE_API ?? "http://localhost:4000/v1"; export async function http<T>(path: string): Promise<T> { const r = await fetch(\`\${API}\${path}\`); return r.json(); }`,
+      "src/a.tsx": `import { http } from "@/lib/http"; import type { Invoice } from "@/types"; export const a = () => http<Invoice[]>("/invoices");`,
+      "src/b.tsx": `import type { Invoice } from "@/types"; declare function useState<T>(v: T | null): [T, (v: T) => void]; const API = "http://localhost:4000/v1";
+        export function B({ id }: { id: string }) { const [one, setOne] = useState<Invoice>(null); fetch(\`\${API}/bills/\${id}\`).then((r) => r.json()).then(setOne); return one; }`,
+      "src/mocks.ts": `import { http, HttpResponse } from "msw"; export const h = [http.get("/v1/ghosts", () => HttpResponse.json([]))];`,
+    });
+    const report = findShapes(root);
+    const find = (end: string) => report.shapes.find((s) => s.key.endsWith(end));
+    expect(find("invoices")?.shape).toMatchObject({ type: "array", items: { type: "object" } });
+    expect(find("bills.[id]")?.shape).toMatchObject({ type: "object" });
+    expect([...report.unresolved, ...report.shapes.map((s) => s.key)].some((k) => k.includes("ghosts"))).toBe(false);
+  });
   it("lists a call with no type anywhere as unresolved", () => {
     const root = repo({ "src/a.ts": `export const a = () => fetch("/api/mystery");` });
     const r = findShapes(root);

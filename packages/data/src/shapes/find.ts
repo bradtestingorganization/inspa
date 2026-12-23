@@ -11,7 +11,7 @@ import ts from "typescript";
 import { fixtureStem } from "../codec.js";
 import { type Shape } from "../shape.js";
 import { shapeHash } from "../shape-hash.js";
-import { type Candidate, findCalls, readFields } from "./calls.js";
+import { type Candidate, comparedWords, findCalls, readFields } from "./calls.js";
 import { operationShape, parseGraphql } from "./graphql.js";
 import { isOpenApi, openApiShapes } from "./openapi.js";
 
@@ -27,6 +27,8 @@ export interface ShapeReport {
   shapes: FoundShape[];
   /** Calls found with no shape from any source (the agent can write the fixture, but nothing checks it). */
   unresolved: string[];
+  /** What the app compares its fields to (`status` → `paid`, `due`), for values that fit. */
+  words: Record<string, string[]>;
 }
 
 const RANK: Record<ShapeSource["kind"], number> = { openapi: 0, graphql: 1, zod: 2, typescript: 3, usage: 4 };
@@ -117,12 +119,12 @@ export function findShapes(root: string): ShapeReport {
   const shapes: FoundShape[] = [];
   const unresolved: string[] = [];
   for (const e of [...byKey.values()].sort((a, b) => (a.key < b.key ? -1 : 1))) {
-    const best = [...e.candidates].sort((a, b) => RANK[a.kind]! - RANK[b.kind]!)[0];
+    const best = [...e.candidates].sort((a, b) => RANK[a.kind]! - RANK[b.kind]! || Number(!!a.byName) - Number(!!b.byName))[0];
     if (!best) {
       if (e.called) unresolved.push(e.key);
       continue;
     }
     shapes.push({ key: e.key, shape: best.shape, source: { kind: best.kind, ref: best.ref }, hash: shapeHash(best.shape) });
   }
-  return { shapes, unresolved };
+  return { shapes, unresolved, words: comparedWords(files) };
 }
