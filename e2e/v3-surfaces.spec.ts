@@ -103,11 +103,11 @@ test("T-SF-05 (e2e): type-ahead in an island menu jumps to the row that starts w
   await page.keyboard.press("Escape");
 });
 
-test("T-SF-08: hovering the rail's Screens then Flows: one tooltip element; the second shows without the 300 ms wait and glides", async ({ page }) => {
+test("T-SF-08: hovering the rail's Pages then History: one tooltip element; the second shows without the 300 ms wait and glides", async ({ page }) => {
   await open(page);
   const tip = page.getByTestId("editor-tooltip");
   const screens = await box(page.getByTestId("rail-screens"));
-  const flows = await box(page.getByTestId("rail-flows"));
+  const history = await box(page.getByTestId("rail-history"));
   await page.evaluate(() => {
     const w = window as unknown as { __tipAt?: number; __overAt?: number };
     document.querySelector('[data-testid="rail-screens"]')?.addEventListener("pointerover", () => (w.__overAt ??= performance.now()));
@@ -116,7 +116,7 @@ test("T-SF-08: hovering the rail's Screens then Flows: one tooltip element; the 
     }).observe(document.body, { childList: true, subtree: true });
   });
   await page.mouse.move(screens.x + screens.width / 2, screens.y + screens.height / 2);
-  await expect(tip).toHaveText(/^Screens/);
+  await expect(tip).toHaveText(/^Pages/);
   await expect(tip).toHaveAttribute("data-surface", "tooltip");
   const waited = await page.evaluate(() => {
     const w = window as unknown as { __tipAt?: number; __overAt?: number };
@@ -124,10 +124,10 @@ test("T-SF-08: hovering the rail's Screens then Flows: one tooltip element; the 
   });
   expect(waited).toBeGreaterThanOrEqual(290);
   expect(waited).toBeLessThan(500);
-  // The same element: mark it, move to Flows, and it is still the one there.
+  // The same element: mark it, move to History, and it is still the one there.
   await tip.evaluate((el) => (el.dataset.mark = "first"));
-  await page.mouse.move(flows.x + flows.width / 2, flows.y + flows.height / 2, { steps: 3 });
-  await expect(tip).toHaveText(/^Flows/, { timeout: 150 });
+  await page.mouse.move(history.x + history.width / 2, history.y + history.height / 2, { steps: 3 });
+  await expect(tip).toHaveText(/^History/, { timeout: 150 });
   await expect(tip).toHaveCount(1);
   await expect(tip).toHaveAttribute("data-mark", "first");
   await expect(tip).toHaveAttribute("data-instant", "");
@@ -200,7 +200,7 @@ test("T-SF-11: Drop box glides between frame and composer targets and updates it
 
 test("SF-2 / V3-11 DOM contract: ContextMenu has menu-hover pill", async ({ page }) => {
   await open(page);
-  await page.mouse.click(720, 450, { button: "right" });
+  await page.mouse.click(430, 860, { button: "right" }); // bare canvas
   const ctx = page.getByTestId("editor-context-menu");
   await expect(ctx).toBeVisible();
   await expect(ctx).toHaveAttribute("data-surface", "menu");

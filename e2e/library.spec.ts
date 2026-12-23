@@ -130,7 +130,8 @@ test("a component asked for shows beside the chat once it is written", async ({ 
   await page.getByRole("textbox", { name: "What should it do?" }).fill("A card for a number that went up or down");
   await page.getByRole("button", { name: "Ask Claude" }).click();
   await expect(page.getByTestId("library-new-screen")).toContainText("Claude is on it");
-  // The fake agent makes no component, so this writes what one would.
+  // The fake agent makes no component, so this writes what one would, in the design the message starts.
+  await expect.poll(() => designDir(app), { timeout: 60_000, intervals: [50] }).not.toBe(app);
   mkdirSync(join(designDir(app), "src/components"), { recursive: true });
   writeFileSync(
     join(designDir(app), "src/components/Trend.tsx"),

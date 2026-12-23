@@ -384,8 +384,7 @@ async function runAndLand(page: Page) {
   hold!.hold();
   try {
     await open(page);
-    // A fresh project: History shows the clock only (no "0"); Create PR is muted and says why.
-    await expect(page.getByTestId("editor-steps-count")).toHaveCount(0);
+    // A fresh project: Create PR is muted and says why.
     const send = page.getByTestId("editor-handoff");
     await expect(send).toHaveAttribute("aria-disabled", "true");
     await expect(send).toHaveAttribute("data-tip", /Nothing to send yet/);
@@ -407,10 +406,6 @@ async function runAndLand(page: Page) {
   await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
   // It stops at the end of its current turn (at most 2.4 s), never mid-turn.
   await expect(page.getByTestId("editor-mark")).not.toHaveAttribute("data-working", "", { timeout: 4000 });
-  const count = page.getByTestId("editor-steps-count");
-  await expect(count).toHaveText("1", { timeout: 15_000 });
-  await expect(count).toHaveAttribute("data-tick", "");
-
   const send = page.getByTestId("editor-handoff");
   await expect(send).toHaveAttribute("aria-disabled", "false", { timeout: 15_000 });
   await expect(send).toHaveAttribute("data-count", "1");
@@ -478,7 +473,7 @@ test("T-ISL-12: axe finds nothing on both islands and both menus; every icon-onl
 
 test.describe("motion on", () => {
   test.use({ reducedMotion: "no-preference" });
-  test("T-ISL-07, T-ISL-08: the mark winds while a run works; it lands, History counts 1 and Create PR turns ink with 1", async ({ page }) => {
+  test("T-ISL-07, T-ISL-08: the mark winds while a run works; it lands and Create PR turns ink with 1", async ({ page }) => {
     await runAndLand(page);
   });
 });

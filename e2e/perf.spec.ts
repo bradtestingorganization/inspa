@@ -27,7 +27,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Frame, type Locator, type Page, test } from "@playwright/test";
 import { canvasWorkspace } from "./canvas-screens.mjs";
-import { designDir, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, isWindows, killTree, makeDemoCopy, openDesign, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { attributed, attributionLine, type LongTaskEntry, owned } from "./long-task-attribution.mjs";
 import { coldLine, coldOpen } from "./perf-cold-start";
 import { conclude, config as rules, measureMetric, type Result } from "./perf-fitness";
@@ -1755,7 +1755,7 @@ test("T-MO-08: opening and closing History on a long History (130 turns) five ti
   try {
     const started = await startInspa(historyApp);
     historyInspa = started.child;
-    const historyUrl = started.url;
+    const historyUrl = await openDesign(started.url);
     const api = (path: string) => new URL(path, historyUrl).toString();
     const headers = { origin: new URL(historyUrl).origin };
     const file = "src/billing/InvoiceTable.tsx";
@@ -1781,9 +1781,12 @@ test("T-MO-08: opening and closing History on a long History (130 turns) five ti
     // Keys go to the canvas, not a field: one click on bare canvas first.
     await page.mouse.click(430, 860);
     await expect(page.getByTestId("composer-input")).not.toBeFocused();
-    // ⇧H opens History with every turn listed, and ⇧H again goes back to Chat.
+    // ⇧H opens History with every turn listed (over the row that says the design was made), and ⇧H again goes back to Chat.
     const listed = (n: number) =>
-      page.waitForFunction((want) => document.querySelectorAll('[data-testid="history-entry"]').length === want, n, { polling: 100, timeout: 10_000 });
+      page.waitForFunction((want) => document.querySelectorAll('[data-testid="history-entry"]:not([data-entry="0"])').length === want, n, {
+        polling: 100,
+        timeout: 10_000,
+      });
     const count = HISTORY_TURNS;
     await page.keyboard.press("Shift+H");
     await listed(count);
