@@ -32,9 +32,7 @@ describe("resize (OV-7)", () => {
   });
 
   it("only ever produces size props", () => {
-    const all = [
-      ...resizeChanges(resizeSize("se", start, 7, 9, true), start),
-    ];
+    const all = [...resizeChanges(resizeSize("se", start, 7, 9, true), start)];
     expect(all.length).toBeGreaterThan(0);
     for (const c of all) expect(SIZE_PROPS).toContain(c.prop);
   });

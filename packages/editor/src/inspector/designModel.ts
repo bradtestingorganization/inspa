@@ -93,7 +93,12 @@ export function sideChange(
 }
 
 /** The same write in Tailwind: only the sides that change have a class to write (`px-10`, `pt-2`). */
-export function tailwindSides(s: Record<string, string | undefined>, box: Box, sides: "inline" | "block" | Side, v: FieldValue): { prop: string; value: string; from: string } {
+export function tailwindSides(
+  s: Record<string, string | undefined>,
+  box: Box,
+  sides: "inline" | "block" | Side,
+  v: FieldValue,
+): { prop: string; value: string; from: string } {
   const f = boxFour(s, box);
   const [a, b] = sides === "inline" ? [f.left, f.right] : sides === "block" ? [f.top, f.bottom] : [f[sides], f[sides]];
   return { prop: `${box}-${sides}`, value: cssOf(v), from: a === b ? a : `${a} ${b}` };

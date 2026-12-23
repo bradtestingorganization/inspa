@@ -911,9 +911,7 @@ test("OV-7: dragging the actions row's right edge writes a fixed width (W Hug �
 
 // OV-7 on a component instance (#995): the New invoice button's element builds its className at run time, so its
 // resize is written at its call site (a class of its own on `<Button>New invoice</Button>`), never on the shared `.btn`.
-test("OV-7: dragging the New invoice button's right edge writes a fixed width at its call site (W Hug → N), ⌘Z restores it", async ({
-  page,
-}) => {
+test("OV-7: dragging the New invoice button's right edge writes a fixed width at its call site (W Hug → N), ⌘Z restores it", async ({ page }) => {
   await open(page);
   await zoomTo(page, 0.75);
   await bringToMiddle(page, "h1");

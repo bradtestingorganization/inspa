@@ -357,9 +357,7 @@ export function DesignSections({
         ...(scope.css.themes.length === 1 && scope.css.themes[0] === "light" ? {} : { themes: scope.css.themes }),
       };
   const what =
-    els.length > 1
-      ? `${els.length} elements`
-      : `${els[0] ? calledOf(els[0]) : ""}${els[0]?.isComponent && els[0].usage && !onlyHere ? ", all uses" : ""}`;
+    els.length > 1 ? `${els.length} elements` : `${els[0] ? calledOf(els[0]) : ""}${els[0]?.isComponent && els[0].usage && !onlyHere ? ", all uses" : ""}`;
   /** Writes what `build` says for each picked element, once per place in the code. `said` is how Your edits lists it. */
   const write = async (build: (s: Styles) => readonly Edit[], said: Said) => {
     if (!commands.writeStyle) return false;

@@ -102,7 +102,8 @@ function meant(tree: BoxTree, at: BoxNode): BoxNode {
   for (let p = up(tree, to); p && INLINE.test(to.box.tag); p = up(tree, to)) {
     const same = p.box.width - to.box.width < 1 && p.box.height - to.box.height < 1;
     if (isInstance(tree, to) && !same) break;
-    if (!INLINE.test(p.box.tag) && !TEXT_BLOCK.test(p.box.tag) && !(p.box.height <= PILL_PX && isInstance(tree, p) && p.box.component === to.box.component)) break;
+    if (!INLINE.test(p.box.tag) && !TEXT_BLOCK.test(p.box.tag) && !(p.box.height <= PILL_PX && isInstance(tree, p) && p.box.component === to.box.component))
+      break;
     to = p;
   }
   return to;

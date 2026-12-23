@@ -259,8 +259,7 @@ export async function editTailwindClasses(root: string, items: readonly Tailwind
     list.sort((a, b) => b.line - a.line || b.column - a.column);
     for (const { item, line, column } of list) {
       const inside = item.definition ? await passesClassOn(root, item.definition) : undefined;
-      if (inside === null)
-        throw new TailwindEditError("no-classname", "This component doesn't pass a className on, so the agent will make this change.");
+      if (inside === null) throw new TailwindEditError("no-classname", "This component doesn't pass a className on, so the agent will make this change.");
       const r = rewriteTailwindClassName(code, file, line, column, item.changes, theme, !!item.definition, item.width, inside);
       code = r.code;
       out.unshift({ src: item.src, file, tag: r.tag, before: r.before, after: r.after, added: r.added, removed: r.removed, offSystem: r.offSystem });

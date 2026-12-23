@@ -124,7 +124,9 @@ function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base
         })
       ).message;
   }
-  if (api.structureEdit) out.structure = async (frameId, op, srcs) => (await inTurn(() => api.structureEdit!({ op, srcs: [...srcs], ...route(frameId) }))).message;
-  if (api.moveElement) out.reorder = async (frameId, src, target, where) => (await inTurn(() => api.moveElement!({ src, target, where, ...route(frameId) }))).message;
+  if (api.structureEdit)
+    out.structure = async (frameId, op, srcs) => (await inTurn(() => api.structureEdit!({ op, srcs: [...srcs], ...route(frameId) }))).message;
+  if (api.moveElement)
+    out.reorder = async (frameId, src, target, where) => (await inTurn(() => api.moveElement!({ src, target, where, ...route(frameId) }))).message;
   return { ...base, ...out };
 }

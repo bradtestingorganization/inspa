@@ -393,7 +393,10 @@ const SIZES: Record<string, number> = { sm: 640, md: 768, lg: 1024, xl: 1280, "2
 function conditionsOver(code: string, c: ClassChange, theme: TailwindTheme): string[] {
   const now = c.from ? planChange({ prop: c.prop, value: c.from }, theme)?.add : undefined;
   if (now?.length !== 1) return [];
-  const found = code.split(/[\s'"`]+/).map(splitVariants).filter((k) => k.base === now[0] && /^(has|data|group-data|in-data)-[^\s]*:$/.test(k.variants));
+  const found = code
+    .split(/[\s'"`]+/)
+    .map(splitVariants)
+    .filter((k) => k.base === now[0] && /^(has|data|group-data|in-data)-[^\s]*:$/.test(k.variants));
   return [...new Set(found.map((k) => k.variants))];
 }
 
