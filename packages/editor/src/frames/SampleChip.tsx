@@ -171,7 +171,6 @@ export function SampleBar() {
   const act = useActions();
   const [closed, setClosed] = useState(false);
   const hidden = useView((v) => v.chromeHidden || v.historyViewing !== null || v.sheet === "compare");
-  const alone = useView((v) => v.focusedFrame !== null);
   useEffect(() => {
     const on = (e: MessageEvent) => takeSampleReport(e.data, e.source);
     window.addEventListener("message", on);
@@ -182,7 +181,7 @@ export function SampleBar() {
   return (
     <>
       {(s.on || offer) && (
-        <div className="ed-isl pg-bar ed-samplebar" data-alone={alone ? "" : undefined} role="status" data-testid="sample-bar">
+        <div className="ed-isl pg-bar ed-samplebar" role="status" data-testid="sample-bar">
           <b>{s.on ? "Sample data is on" : "This app can't reach its data"}</b>
           {s.on ? (
             <>

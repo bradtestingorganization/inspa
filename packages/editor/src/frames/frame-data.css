@@ -103,8 +103,7 @@
   color: var(--sel-text);
 }
 .ed-sample-note { max-width: 240px; padding: 6px 8px; }
-.ed-samplebar { position: absolute; top: 64px; left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2); display: flex; transform: translateX(-50%); padding: 6px; }
-.ed-samplebar[data-alone] { top: 116px; }
+.ed-samplebar { position: absolute; top: 12px; left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2); display: flex; transform: translateX(-50%); padding: 6px; }
 .ed-samplebar > b { max-width: none; }
 .ed-sampletable {
   position: fixed;
