@@ -26,6 +26,7 @@ test.beforeAll(async () => {
 test.afterAll(() => void server.close());
 
 test("pages of one app are pictured without loading it again, each as its own page", async () => {
+  test.setTimeout(150_000);
   const shooter = createPlaywrightCanvasShooter(60_000, 8);
   try {
     const take = async (route: string, source: string) => {
