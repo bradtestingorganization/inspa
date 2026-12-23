@@ -58,12 +58,15 @@ export function inspectorCommands(api: InspectorHostApi): Partial<EditorCommands
   // MO-1 (#1507): the Motion section over MO-2's /api/motion. A refusal the agent can do (no rule it can find for
   // certain, an ambiguous one, a className it can't edit) goes to the agent as a motion instruction, as a style edit does.
   if (a.motionRead && a.motionWrite) {
-    out.readMotion = (src) => a.motionRead!(src);
+    out.readMotion = (target) => a.motionRead!(target);
     out.writeMotion = async (req) => {
       try {
         return (
           await a.motionWrite!({
             sel: req.src,
+            ...(req.definition ? { definition: req.definition } : {}),
+            ...(req.all ? { all: true } : {}),
+            ...(req.title ? { title: req.title } : {}),
             patch: req.patch,
             ...(req.route ? { route: req.route } : {}),
           })
@@ -94,6 +97,18 @@ export function motionPrompt(name: string, patch: MotionPatch): string {
     for (const d of decls ?? [])
       parts.push(d.value ? `${d.prop}: ${d.value} ${words[state as keyof typeof words]}` : `no ${d.prop} ${words[state as keyof typeof words]}`);
   }
+  for (const [kind, says] of [
+    ["enter", "appears"],
+    ["exit", "leaves"],
+  ] as const) {
+    const anim = patch[kind];
+    if (anim === null) parts.push(`no animation when it ${says}`);
+    else if (anim)
+      parts.push(
+        `${anim.preset ? `a ${anim.preset} animation` : "the same animation"} when it ${says}, ${anim.duration} ms, easing ${anim.easing}${anim.delay ? `, delay ${anim.delay} ms` : ""}`,
+      );
+  }
+  if (patch.hover !== undefined) parts.push(patch.hover ? `a small ${patch.hover} effect on hover` : "no movement on hover");
   return `Give <${name || "this element"}> ${parts.join("; ")}. Write it in the styling this element already uses (its CSS rule, CSS module or Tailwind classes), and respect prefers-reduced-motion.`;
 }
 

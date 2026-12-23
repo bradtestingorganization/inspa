@@ -9,6 +9,17 @@ import { inspectorCommands, motionPrompt, writeDesign } from "./hostInspector.js
 import { PROMPT_EVENT } from "./hostRuns.js";
 
 const read: MotionReadResponse = {
+  enter: { preset: "fade", duration: 400, easing: "ease-out", delay: 0, writable: true },
+  exit: {
+    preset: "none",
+    duration: 0,
+    easing: "ease",
+    delay: 0,
+    writable: false,
+    supported: false,
+    reason: "Nothing on this page hides this, so it never leaves.",
+  },
+  hover: { preset: "none", others: true },
   transition: [
     {
       property: "background-color",
@@ -49,7 +60,7 @@ describe("MO-1 host: the Motion section over /api/motion", () => {
     }) as typeof fetch;
     const api = motionApi({ base: "", fetchImpl } as never);
     const out = inspectorCommands(api as never);
-    expect(await out.readMotion!("src/layout/Sidebar.tsx:53:9")).toEqual(read);
+    expect(await out.readMotion!({ src: "src/layout/Sidebar.tsx:53:9" })).toEqual(read);
     expect(calls[0]!.url).toBe("/api/motion?sel=src%2Flayout%2FSidebar.tsx%3A53%3A9");
     const patch = { states: { active: [{ prop: "scale", value: "0.97" }] } };
     expect(
