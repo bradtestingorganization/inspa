@@ -18,7 +18,18 @@ import { toast } from "../surfaces/toasts.js";
 import { COMING_SOON } from "./commands.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
-import { canvasSizes, currentRow, parseCustomWidth, sizeChipLine, sizeChipText, sizeRows, sizeText, spreadSizeWidths, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
+import {
+  canvasSizes,
+  currentRow,
+  parseCustomWidth,
+  sizeChipLine,
+  sizeChipText,
+  sizeRows,
+  sizeText,
+  spreadSizeWidths,
+  CUSTOM_MAX,
+  CUSTOM_MIN,
+} from "./sizes.js";
 import { gridFrameCount, gridNeedsConfirm, gridStates } from "./spread.js";
 import "@inspa/kit/menu.css";
 import "./frame-chips.css";

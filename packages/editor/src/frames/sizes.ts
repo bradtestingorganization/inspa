@@ -45,7 +45,9 @@ export function canvasSizes(page: Box, frames: readonly Box[]): { desktop: { w: 
   const others = frames.filter((f) => f.id !== page.id && !f.draft && deviceName(f.w) === "Desktop");
   const count = (f: Box) => others.filter((o) => o.w === f.w && o.h === f.h).length;
   const usual = others.reduce<Box | null>((best, f) => (best && count(best) >= count(f) ? best : f), null);
-  const below = frames.filter((f) => f.id !== page.id && f.y >= page.y + page.h && f.x < page.x + page.w && f.x + f.w > page.x).map((f) => f.y - HEADER_ROOM - page.y);
+  const below = frames
+    .filter((f) => f.id !== page.id && f.y >= page.y + page.h && f.x < page.x + page.w && f.x + f.w > page.x)
+    .map((f) => f.y - HEADER_ROOM - page.y);
   return { desktop: onDesktop.get(page.id) ?? (usual && size(usual)), maxHeight: Math.max(page.h, Math.min(Infinity, ...below)) };
 }
 
