@@ -1222,7 +1222,12 @@ export function createEditApi(opts: EditApiOptions) {
         return refused(e);
       }
       // A held option pick (#239) lands as the `variant` step it would have been; every other held run as a prompt step.
-      const step = { ...landed.info.step, prompt: saidWords(landed.info.prompt), kind: landed.info.step?.["kind"] === "variant" ? "variant" : "prompt", runId: id } as CheckpointInput;
+      const step = {
+        ...landed.info.step,
+        prompt: saidWords(landed.info.prompt),
+        kind: landed.info.step?.["kind"] === "variant" ? "variant" : "prompt",
+        runId: id,
+      } as CheckpointInput;
       history.add(
         historyStep({
           prompt: landed.info.prompt,

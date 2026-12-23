@@ -18,7 +18,14 @@ const LIST = /(?:[^s]s|list|table|inbox|history|activity)$/i;
 const name = (p: Page) => (MAIN.test(p.name) ? (/^dash|^over/i.test(p.name) ? `the ${p.name.toLowerCase()}` : "the home page") : p.name);
 
 export function firstAsks(pages: readonly Page[]): FirstAsk[] {
-  const fit = pages.filter((p) => !p.draft && !p.id.startsWith("option-") && p.name.trim() && !SKIP.test(`${p.name} ${(p.route ?? "").replace(/[/_-]+/g, " ")}`) && !/[:[\]*$/]/.test(p.name));
+  const fit = pages.filter(
+    (p) =>
+      !p.draft &&
+      !p.id.startsWith("option-") &&
+      p.name.trim() &&
+      !SKIP.test(`${p.name} ${(p.route ?? "").replace(/[/_-]+/g, " ")}`) &&
+      !/[:[\]*$/]/.test(p.name),
+  );
   const out: FirstAsk[] = [];
   const take = (p: Page | undefined, say: (n: string) => string) => {
     if (p && !out.some((o) => o.page.id === p.id)) out.push({ text: say(name(p)), page: { id: p.id, name: p.name } });

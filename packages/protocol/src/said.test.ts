@@ -7,7 +7,12 @@ describe("saidWords", () => {
     expect(saidWords("Rules for a good life: rest")).toBe("Rules for a good life: rest");
   });
   it("leaves out every note after it", () => {
-    for (const notes of ["Screen: Invoices (/invoices)\nContext: file a.ts", "Make one new reusable component", "Whatever Inspa says next", "Home crashed: x is not a function"])
+    for (const notes of [
+      "Screen: Invoices (/invoices)\nContext: file a.ts",
+      "Make one new reusable component",
+      "Whatever Inspa says next",
+      "Home crashed: x is not a function",
+    ])
       expect(saidWords(withNotes("Make it louder", notes))).toBe("Make it louder");
     expect(withNotes("a", "Screen: Home (/)")).toBe("a\n\nScreen: Home (/)");
     expect(withNotes("a", "Anything")).toBe(`a\n\n${NOTES_HEAD}\nAnything`);
@@ -17,7 +22,9 @@ describe("saidWords", () => {
       `Only at: themes dark.\n\nApply these visual changes made on the Inspa design canvas. Change the source.\n\n<${tag}> at src/a.tsx:3:4:\n${lines}`;
     expect(saidWords(design("StatusPill", "- padding: 4px\n- font-size: 12px"))).toBe("Change the padding and font size of StatusPill");
     expect(saidWords(design("th", "- color: red"))).toBe("Change the color of this element");
-    expect(saidWords("Give <button> no color on hover. Write it in the styling this element already uses (its CSS rule).")).toBe("Change how this element moves");
+    expect(saidWords("Give <button> no color on hover. Write it in the styling this element already uses (its CSS rule).")).toBe(
+      "Change how this element moves",
+    );
     expect(saidWords('Add a new variant to the <Button> component: variant="ghost".\nStart from')).toBe("Add a “ghost” kind of Button");
     expect(saidWords('Fix this error from "Make it louder": exit 1')).toBe("Fix what went wrong");
     expect(
@@ -31,6 +38,9 @@ describe("saidWords", () => {
 });
 
 it("saidAbout reads the page and the component picked on it", () => {
-  expect(saidAbout("Louder\n\nScreen: New invoice (/invoices/new)\nElement: StatusPill (src/a.tsx:1:2)")).toEqual({ page: "New invoice", element: "StatusPill" });
+  expect(saidAbout("Louder\n\nScreen: New invoice (/invoices/new)\nElement: StatusPill (src/a.tsx:1:2)")).toEqual({
+    page: "New invoice",
+    element: "StatusPill",
+  });
   expect(saidAbout("Louder")).toEqual({});
 });

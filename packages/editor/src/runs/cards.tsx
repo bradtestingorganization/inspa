@@ -95,12 +95,7 @@ export function FailureCard({ run, message, commands }: { run?: Run | undefined;
   const whole = (f.error ?? "").trim();
   const again = !!run && canResend(commands, run.id);
   const retry = again && commands.retry && (
-    <button
-      type="button"
-      className={`v-act${w.next === "retry" ? " v-act--primary" : ""}`}
-      data-testid="run-retry"
-      onClick={() => commands.retry?.(run.id)}
-    >
+    <button type="button" className={`v-act${w.next === "retry" ? " v-act--primary" : ""}`} data-testid="run-retry" onClick={() => commands.retry?.(run.id)}>
       Try again
     </button>
   );

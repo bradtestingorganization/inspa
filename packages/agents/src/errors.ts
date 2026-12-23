@@ -92,7 +92,13 @@ const PATTERNS: Array<{ kind: Exclude<AgentErrorKind, "other">; any: RegExp[]; o
   },
   {
     kind: "no-credit",
-    any: [/credit balance/i, /insufficient[_ ](?:quota|credits?|funds)/i, /out of credits?/i, /\bbilling_(?:error|not_active|hard_limit)/i, /payment required/i],
+    any: [
+      /credit balance/i,
+      /insufficient[_ ](?:quota|credits?|funds)/i,
+      /out of credits?/i,
+      /\bbilling_(?:error|not_active|hard_limit)/i,
+      /payment required/i,
+    ],
   },
   {
     kind: "rate-limited",

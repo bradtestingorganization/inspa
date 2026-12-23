@@ -15,8 +15,7 @@ export function errorLine(error: string | undefined): string {
   return line.length > ERROR_LINE_MAX ? `${line.slice(0, ERROR_LINE_MAX - 1)}…` : line;
 }
 
-export type FailureKind =
-  "not-installed" | "auth" | "no-credit" | "rate-limited" | "model-unavailable" | "offline" | "timeout" | "lost" | "undone" | "crashed";
+export type FailureKind = "not-installed" | "auth" | "no-credit" | "rate-limited" | "model-unavailable" | "offline" | "timeout" | "lost" | "undone" | "crashed";
 /** What the card's main button does. */
 export type FailureNext = "agents" | "fix" | "retry";
 
@@ -64,7 +63,12 @@ export function failureWords(kind: FailureKind, agent = "Claude"): FailureWords 
     case "auth":
       return { title: `You're signed out of ${agent}.`, todo: "Sign in, then try again.", next: "agents", label: "Sign in" };
     case "no-credit":
-      return { title: `Your ${agent} account is out of credit.`, todo: "Add credit to it, or use another agent.", next: "agents", label: "Choose another agent" };
+      return {
+        title: `Your ${agent} account is out of credit.`,
+        todo: "Add credit to it, or use another agent.",
+        next: "agents",
+        label: "Choose another agent",
+      };
     case "rate-limited":
       return { title: `You've reached your ${agent} limit for now.`, todo: "Wait a few minutes, then try again.", ...retry };
     case "model-unavailable":
@@ -76,7 +80,13 @@ export function failureWords(kind: FailureKind, agent = "Claude"): FailureWords 
     case "lost":
       return { title: "Inspa stopped answering.", todo: "Check that Inspa is still open, then try again.", ...retry };
     case "undone":
-      return { title: "The change didn't work, so it was taken back.", todo: `${agent} can look at what went wrong and fix it.`, next: "fix", label: "Fix it", details: true };
+      return {
+        title: "The change didn't work, so it was taken back.",
+        todo: `${agent} can look at what went wrong and fix it.`,
+        next: "fix",
+        label: "Fix it",
+        details: true,
+      };
     case "crashed":
       return { title: `${agent} stopped before it finished.`, todo: "Try again. It often works the second time.", ...retry, details: true };
   }

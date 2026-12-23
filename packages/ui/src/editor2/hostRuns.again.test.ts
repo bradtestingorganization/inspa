@@ -22,7 +22,14 @@ const message = (m: Partial<ChatMessage>): ChatMessage => ({
 
 function setup() {
   const store = createStore<ChatsData>(() => ({ original: false, list: [], openId: "c1", title: null, messages: [], error: null }));
-  const chats = { store, open: () => undefined, search: () => undefined, forNext: async () => "c1", joined: () => undefined, poke: () => undefined } as HostChats;
+  const chats = {
+    store,
+    open: () => undefined,
+    search: () => undefined,
+    forNext: async () => "c1",
+    joined: () => undefined,
+    poke: () => undefined,
+  } as HostChats;
   const sent: EditRequest[] = [];
   const api = { getSession: async () => ({ steps: [] }), edit: async (r: EditRequest) => (sent.push(r), {}) } as unknown as InspaApi;
   const held = { approve: async () => undefined, reject: async () => undefined };

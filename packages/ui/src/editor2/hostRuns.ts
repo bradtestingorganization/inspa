@@ -326,7 +326,17 @@ function againOf(m: ChatMessage): Pending {
   const picked = typeof s.component === "string" && !!s.component && m.kind === "app" && !m.options;
   return {
     ...(picked
-      ? { selection: { ...s, source: null, label: s.component, tag: "", text: "", props: {}, rect: { x: 0, y: 0, width: 0, height: 0 } } as unknown as PromptDetail["selection"] }
+      ? {
+          selection: {
+            ...s,
+            source: null,
+            label: s.component,
+            tag: "",
+            text: "",
+            props: {},
+            rect: { x: 0, y: 0, width: 0, height: 0 },
+          } as unknown as PromptDetail["selection"],
+        }
       : { target: { kind: "open" as const, ...(route?.startsWith("/") ? { visible: [route], focus: route } : {}) } }),
     ...(route ? { route } : {}),
     ...(m.kind === "prototype" ? { prototype: true } : {}),
@@ -1230,9 +1240,7 @@ export function createRunsController(
       }
       const said = saidWords(m.prompt);
       const started = Date.parse(m.startedAt);
-      const mine = runs().find(
-        (r) => !r.message && r.state !== "queued" && !r.needs && r.at <= started + 1000 && saidWords(r.prompt) === said,
-      );
+      const mine = runs().find((r) => !r.message && r.state !== "queued" && !r.needs && r.at <= started + 1000 && saidWords(r.prompt) === said);
       if (mine) {
         if (m.runId && going.has(mine.id) && !serverIds.has(mine.id)) {
           serverIds.set(mine.id, m.runId);
