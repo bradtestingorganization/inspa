@@ -23,6 +23,20 @@ const git = (cwd: string, args: string[]) =>
     execFile("git", args, { cwd, windowsHide: true, encoding: "buffer", maxBuffer: 64 * 1024 * 1024 }, (e, out) => done(e ? null : out)),
   );
 
+/** What went wrong and what to do about it. What git or `gh` printed is never shown. */
+const PROBLEMS: Record<core.HandoffProblem, string> = {
+  "no-remote": "This project isn't on GitHub yet, so there is nowhere to send a pull request. Save the changes as a file and give it to your engineers.",
+  "no-base": "The branch this design started from isn't on GitHub yet. Ask an engineer to put it there, then try again.",
+  "no-access": "Your GitHub account can't add changes to this project. Ask its owner for access, then try again.",
+  "sign-in": "GitHub didn't accept the sign-in on this computer. Connect GitHub, then try again.",
+  behind: "Someone else changed this pull request since you last sent it, so nothing was sent over their work. Make a copy of this design and create a new pull request from it.",
+  "own-checks": "This project checks changes before they are sent, and these didn't pass. Ask an engineer to look, then try again.",
+  refused: "This project's rules on GitHub didn't let the changes in. Ask an engineer to look, then try again.",
+  offline: "GitHub can't be reached. Check your internet connection, then try again.",
+  "not-opened": "Your changes are there, and one step is left: open the pull request on its page.",
+  failed: "GitHub didn't take the changes. Try again in a moment.",
+};
+
 type Progress = NonNullable<HandoffStatus["progress"]>;
 
 export function createHandoffStatus(o: {
@@ -78,6 +92,7 @@ export function createHandoffStatus(o: {
   }
 
   return {
+    running: (s: core.Session) => last?.id === s.id && last.progress.state === "running",
     /** A hand-off of `s` starts; the calls it answers with keep the status. */
     begin(s: core.Session, asked: { draft: boolean; pictures: boolean }) {
       const branch = s.design?.branch ?? `inspa/${core.handoffSlug(s.name)}`;
@@ -111,8 +126,7 @@ export function createHandoffStatus(o: {
               pushed: core.reachedRemote(r),
               ...(r.addedToPr ? { added: true } : {}),
               ...(r.compareUrl ? { compareUrl: r.compareUrl } : {}),
-              ...(r.manualReason ? { reason: r.manualReason } : {}),
-              ...(r.manualDetails ? { details: r.manualDetails.slice(0, 2000) } : {}),
+              ...(r.problem ? { reason: PROBLEMS[r.problem], problem: r.problem } : r.manualReason ? { reason: r.manualReason } : {}),
               ...(r.warning ? { warning: r.warning } : {}),
               ...(r.needsGithub ? { needsGithub: r.needsGithub } : {}),
               ...(r.screenshotsSkipped ? { picturesSkipped: r.screenshotsSkipped } : {}),
@@ -121,7 +135,9 @@ export function createHandoffStatus(o: {
             },
           };
         },
-        failed(error: string) {
+        failed(e: unknown) {
+          const known = e instanceof core.HandoffError || e instanceof core.SessionConflictError;
+          const error = known ? e.message : "Inspa couldn't get your changes ready. Nothing was sent. Try again.";
           mine.progress = { ...mine.progress, state: "failed", error };
         },
       };

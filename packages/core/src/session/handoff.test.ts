@@ -19,7 +19,7 @@ import {
   stepCreditLine,
   stepElement,
 } from "./handoff.js";
-import { checkpoint, createSession, loadSession, type Session } from "./session.js";
+import { checkpoint, createSession, loadSession, revertSteps, type Session } from "./session.js";
 import { parseIntent, writeIntent } from "../draft-intent.js";
 import { MAX_PR_BODY } from "../pr-body.js";
 
@@ -375,7 +375,7 @@ describe("only the session's changes", () => {
     const own = await createSession(root, { name: "On top" });
     write("src/Header.tsx", "export const Header = () => <h1>My draft, bolder</h1>;\n");
     await checkpoint(own, { kind: "inspector", summary: "Header text" });
-    await expect(handoffSession(own, { baseRef: "main", run: mockRunner().run })).rejects.toThrow(/src\/Header.tsx isn't on origin yet/);
+    await expect(handoffSession(own, { baseRef: "main", run: mockRunner().run })).rejects.toThrow(/src\/Header.tsx, which isn't on GitHub yet/);
     expect(sh(bare, "for-each-ref", "--format=%(refname)")).toBe("refs/heads/main");
   });
 
@@ -386,6 +386,35 @@ describe("only the session's changes", () => {
     const res = await handoffSession(s, { baseRef: "main", run: failing });
     expect(res.prUrl).toBeNull();
     expect(sh(bare, "rev-parse", `${res.branch}^`)).toBe(first.commits[0]);
+  });
+
+  it("a branch the remote does not have is said before anything is sent", async () => {
+    await expect(handoffSession(s, { baseRef: "my-feature", run: mockRunner().run })).rejects.toThrow(/my-feature isn't on GitHub yet/);
+    expect(sh(bare, "for-each-ref", "--format=%(refname)")).toBe("refs/heads/main");
+  });
+
+  it("a change undone after it was sent comes out of the branch and off the list; with all undone there is nothing to send", async () => {
+    const { run } = mockRunner();
+    await handoffSession(s, { baseRef: "main", run, push: true });
+    await revertSteps(s, [2], { kind: "revert", summary: "Undid it", reverts: [2] });
+    const res = await handoffSession(s, { baseRef: "main", run, push: true });
+    expect(res.steps.map((x) => x.n)).toEqual([1, 3]);
+    expect(sh(bare, "diff", "--name-only", "main", res.branch)).toBe("src/Header.tsx\nsrc/tokens.css");
+    await revertSteps(s, [1, 3], { kind: "revert", summary: "Undid them", reverts: [1, 3] });
+    await expect(handoffSession(s, { baseRef: "main", run, push: true })).rejects.toThrow(/nothing to send/);
+  });
+
+  it("a pull request that is open already is the answer; no drafts on the plan opens it without", async () => {
+    const { run } = mockRunner();
+    const says =
+      (stderr: string): CommandRunner =>
+      async (cmd, args, opts) =>
+        args[1] === "create" && args.includes("--draft") ? { code: 1, stdout: "", stderr } : run(cmd, args, opts);
+    const url = "https://github.com/acme/app/pull/4";
+    const again = await handoffSession(s, { baseRef: "main", run: says(`a pull request for branch "inspa/invoice-polish" already exists:\n${url}`) });
+    expect(again).toMatchObject({ prUrl: url, addedToPr: url });
+    const plain = await handoffSession(s, { baseRef: "main", run: says("GraphQL: Draft pull requests are not supported in this repository.") });
+    expect(plain.prUrl).toBe("https://github.com/acme/app/pull/9");
   });
 
   it("draft: false opens it ready for review; pictures: false takes none", async () => {
@@ -787,7 +816,7 @@ describe("prototype screens at handoff (#437)", () => {
     const res = await handoffSession(s, { baseRef: "main", run });
     expect(sh(root, "ls-tree", "-r", "--name-only", res.branch)).not.toContain("inspa/drafts/");
     expect(res.promoted).toEqual([]);
-    expect(res.steps[3]!.files).toEqual([]);
+    expect(res.steps.map((x) => x.n)).toEqual([1, 2, 3]);
   });
 
   it("a promoted prototype becomes a page file with re-pointed imports and its links to other promoted pages", async () => {

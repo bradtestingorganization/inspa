@@ -78,12 +78,15 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
     if (sending) return;
     setSending(true);
     setError(null);
+    let failed: string | null = null;
     try {
       await c.sendHandoff!({ title: (title ?? suggested).trim() || suggested, notes: notes.trim(), pictures, draft, ...over });
     } catch (e) {
-      if (open.current) setError(words(e, "Creating the pull request didn't work"));
+      failed = words(e, "Creating the pull request didn't work");
     }
     const done = (await read().catch(() => null))?.progress;
+    // The steps say why it stopped; this is for what never got that far.
+    if (failed && !done && open.current) setError(failed);
     setSending(false);
     const note = prNote(done?.result?.prUrl);
     if (note && inBackground()) ((c as { notify?: NotifyCommand }).notify ?? browserNotify)(note, () => window.focus());
@@ -167,7 +170,6 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
         <Steps
           p={p}
           bad={github ? "Connect GitHub and this carries on from here." : (p.error ?? r?.reason ?? "It stopped before it was sent.")}
-          details={github ? undefined : r?.details}
         />
         {github === "sign-in" && code?.state === "waiting" ? (
           <div className="v-pr-code" role="status">
@@ -200,20 +202,28 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
           </>
         ) : github === "install" ? (
           <>
-            <p>Inspa connects through GitHub's own command line tool, gh, which isn't on this computer yet.</p>
+            <p>Inspa connects with GitHub's own free tool, GitHub CLI, which isn't on this computer yet. Install it, then try again.</p>
             <LinkButton href={GH_CLI} primary>
-              Get gh from GitHub
+              Get GitHub CLI
             </LinkButton>
             <button type="button" className="ip-kit-btn" onClick={() => void send()} data-testid="handoff-again">
               Try again
             </button>
           </>
+        ) : r?.problem === "no-remote" && r.patch ? (
+          <button type="button" className="ip-kit-btn ip-kit-btn--primary v-pr-go" onClick={() => savePatch(p.branch, r.patch!)} data-testid="handoff-save-first">
+            Save the changes as a file
+          </button>
         ) : (
           <button type="button" className="ip-kit-btn ip-kit-btn--primary v-pr-go" onClick={() => void send()} data-testid="handoff-again">
             Try again
           </button>
         )}
-        {(r?.patch || github) && (
+        {r?.problem === "no-remote" ? (
+          <button type="button" className="ip-kit-btn" onClick={() => void send()} data-testid="handoff-again">
+            Try again
+          </button>
+        ) : (r?.patch || github) && (
           <div className="v-pr-card" role="group" aria-label="Send it another way">
             <div className="h">Send it another way</div>
             {r?.patch && (
@@ -227,7 +237,7 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
                   <button
                     type="button"
                     className="ip-kit-btn v-pr-sm"
-                    onClick={() => save(`${p.branch.replace(/^.*\//, "")}.patch`, r.patch!)}
+                    onClick={() => savePatch(p.branch, r.patch!)}
                     data-testid="handoff-save"
                   >
                     Save
@@ -269,7 +279,7 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
             ))}
           </div>
         )}
-        {r?.picturesSkipped && p?.pictures && <p>No pictures: {r.picturesSkipped}.</p>}
+        {r?.picturesSkipped && p?.pictures && <p>The before and after pictures couldn't be taken, so it has none.</p>}
         {r?.warning && <p>{r.warning}</p>}
         <label className="v-pr-lab">
           Link
@@ -293,7 +303,6 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
       r.reason ?? "No pull request is open yet.",
       <>
         <p className="v-pr-mono">{p.branch}</p>
-        {r.details && <pre className="v-pr-term">{r.details}</pre>}
         {r.compareUrl && (
           <LinkButton href={r.compareUrl} primary>
             Open the pull request page
@@ -304,6 +313,23 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
   }
 
   const update = pr?.open ? pr : null;
+  if (!changes)
+    return frame(
+      update ? `${prName(update.url)} is open` : "Nothing to send yet",
+      update ? "Nothing in this design is changed any more." : null,
+      <>
+        <p>
+          {update
+            ? "You undid every change. Make a new one to send it here, or close the pull request on GitHub."
+            : "Change a page and it shows up here. Prototypes stay in Inspa."}
+        </p>
+        {update && (
+          <LinkButton href={update.url} primary>
+            Open on GitHub
+          </LinkButton>
+        )}
+      </>,
+    );
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void send(update ? { push: true } : {});
@@ -349,7 +375,7 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
           {overlap.design} also changes {page(overlap.route)}. Whichever merges second may need a small fix.
         </p>
       )}
-      <button type="submit" className="ip-kit-btn ip-kit-btn--primary v-pr-go" disabled={!changes} data-testid="handoff-send">
+      <button type="submit" className="ip-kit-btn ip-kit-btn--primary v-pr-go" data-testid="handoff-send">
         {update ? "Send the new changes" : "Create PR"}
       </button>
       {update && <LinkButton href={update.url}>Open on GitHub</LinkButton>}
@@ -365,7 +391,7 @@ function prName(url: string): string {
 const STEPS = ["check", "pictures", "push", "open"] as const;
 
 /** The four steps, as far as they got. `bad`: why it stopped at the one it was on. */
-function Steps({ p, bad, details }: { p: Progress; bad?: string; details?: string | undefined }) {
+function Steps({ p, bad }: { p: Progress; bad?: string }) {
   const at = STEPS.indexOf(p.step);
   const shots = p.pictures;
   const row = (step: (typeof STEPS)[number], label: string, value?: string, more?: ReactNode) => {
@@ -379,10 +405,7 @@ function Steps({ p, bad, details }: { p: Progress; bad?: string; details?: strin
         <span>{label}</span>
         <span className="m">{value}</span>
         {state === "bad" ? (
-          <div className="b">
-            {bad}
-            {details && <pre className="v-pr-term">{details}</pre>}
-          </div>
+          <div className="b">{bad}</div>
         ) : (
           more && <div className="b">{more}</div>
         )}
@@ -546,10 +569,10 @@ function Copy({ text, what }: { text: string; what: string }) {
   );
 }
 
-function save(name: string, text: string): void {
+function savePatch(branch: string, text: string): void {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "text/x-patch" }));
-  a.download = name;
+  a.download = `${branch.replace(/^.*\//, "")}.patch`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 }

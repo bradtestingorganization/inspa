@@ -149,6 +149,8 @@ export interface HandoffResult {
   manualSteps?: string;
   /** One plain sentence saying why the PR wasn't opened and what was (not) pushed. Set with `manualSteps`. */
   manualReason?: string;
+  /** The kind of reason, for words of one's own. */
+  problem?: HandoffProblem;
   /**
    * Set when `gh` could not be used but the branch was pushed with git (#1454): the Git host's
    * "new pull request" page for the branch (GitHub `compare/base...branch?expand=1`, GitLab's new
@@ -200,10 +202,43 @@ export class HandoffError extends Error {
   override name = "HandoffError";
 }
 
+/** A git step nobody expected to fail: plain words, with what git said in `cause`. */
+export const gitFailed = (args: string[], r: CommandResult) =>
+  new HandoffError("Inspa couldn't get your changes ready. Nothing was sent. Try again.", {
+    cause: new Error(`git ${args.join(" ")} failed: ${(r.stderr || r.stdout).trim()}`),
+  });
+
+/** Why nothing was sent, or why no pull request was opened. */
+export type HandoffProblem =
+  | "no-remote"
+  | "no-base"
+  | "no-access"
+  | "sign-in"
+  | "behind"
+  | "own-checks"
+  | "refused"
+  | "offline"
+  | "not-opened"
+  | "failed";
+
+/** The {@link HandoffProblem} behind what git or `gh` printed. */
+export function handoffProblem(output: string): HandoffProblem {
+  if (/non-fast-forward|fetch first|stale info/i.test(output)) return "behind";
+  if (/Could not resolve host|Failed to connect|Couldn't connect|Connection (timed out|refused|reset)|Network is unreachable|error connecting to|no such host/i.test(output))
+    return "offline";
+  if (/could not read (Username|Password)|Authentication failed|terminal prompts disabled|Bad credentials|HTTP 401/i.test(output)) return "sign-in";
+  if (/Permission denied|Permission to .* denied|Repository not found|returned error: 40[34]|HTTP 40[34]|Could not resolve to a Repository|Resource not accessible/i.test(output))
+    return "no-access";
+  if (/Base (ref|sha|branch)/i.test(output)) return "no-base";
+  if (/remote rejected|protected branch|hook declined|GH0\d\d/i.test(output)) return "refused";
+  if (/husky|pre-push/i.test(output) || (/failed to push some refs/.test(output) && !/rejected|remote:|fatal:/.test(output))) return "own-checks";
+  return "failed";
+}
+
 /** Default runner: `execFile` (no shell), collecting output. */
 export const defaultRunner: CommandRunner = (cmd, args, { cwd, onError }) =>
   new Promise((resolve) => {
-    const child = execFile(cmd, args, { cwd, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+    const child = execFile(cmd, args, { cwd, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" } }, (error, stdout, stderr) => {
       if (error && typeof (error as NodeJS.ErrnoException).code === "string") {
         // Spawn failure, e.g. ENOENT when the binary isn't on PATH.
         resolve({
@@ -575,7 +610,7 @@ export async function handoff(opts: HandoffOptions): Promise<HandoffResult> {
   const git = async (...args: string[]) => {
     const r = await run("git", args, { cwd: root });
     if (r.code !== 0) {
-      throw new HandoffError(`git ${args.join(" ")} failed: ${(r.stderr || r.stdout).trim()}`);
+      throw gitFailed(args, r);
     }
     return r.stdout.trim();
   };
@@ -730,7 +765,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
   const git = async (...args: string[]) => {
     const r = await run("git", args, { cwd: root });
     if (r.code !== 0) {
-      throw new HandoffError(`git ${args.join(" ")} failed: ${(r.stderr || r.stdout).trim()}`);
+      throw gitFailed(args, r);
     }
     return r.stdout.trim();
   };
@@ -803,7 +838,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
       });
 
     const pushCmd = `git push -u ${remote} ${branch}`;
-    const manual = (reason: string, pushed: boolean, details?: string, warning?: string): HandoffResult => {
+    const manual = (reason: string, pushed: boolean, problem: HandoffProblem, details?: string, warning?: string): HandoffResult => {
       // The plain page, without the title and body: both are spelled out in the steps below.
       const compare = (remoteUrl ? compareUrl({ remoteUrl, base, branch }) : null) ?? `your Git host's "new pull request" page for ${branch} → ${base}`;
       const steps: string[] = [];
@@ -824,6 +859,8 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
         designCheck,
         manualSteps: steps.join("\n"),
         manualReason: reason,
+        problem,
+        ...(problem === "sign-in" && repoUrl ? { needsGithub: "sign-in" as const } : {}),
         ...(detailsText ? { manualDetails: detailsText } : {}),
         ...(warning ? { warning } : {}),
       };
@@ -833,7 +870,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
     const showPush = (output: string | undefined) => output && d.onProgress?.({ step: "push", output });
     /** On GitHub only `gh` can open the pull request: nothing is pushed until it is connected. */
     const notConnected = (needsGithub: "install" | "sign-in", details: string): HandoffResult => ({
-      ...manual("GitHub isn't connected, so nothing was pushed.", false, details),
+      ...manual("GitHub isn't connected, so nothing was pushed.", false, "sign-in", details),
       needsGithub,
     });
 
@@ -883,6 +920,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
         return manual(
           `${why}, and pushing the branch with git failed, so nothing was pushed. ${fix}`,
           false,
+          handoffProblem(out(push)),
           [out(push), ghDetails].filter(Boolean).join("\n\n"),
         );
       }
@@ -893,6 +931,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
           ? `${why}, so Inspa pushed the branch with git and left the last click to you: open the draft PR on its page. ${fix}`
           : `${why}, so Inspa pushed the branch with git. Open the pull request on your Git host. ${fix}`,
         true,
+        "not-opened",
         ghDetails,
       );
       return { ...result, pushed: true, ...(url ? { compareUrl: url, prTitle: title, prBody: body } : {}) };
@@ -919,6 +958,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
             ? `The pull request's branch ${target.branch} has new commits since this session started, so nothing was pushed. Your changes are on the branch ${branch} on this computer: open the pull request again in Inspa to start from its newest commit, or hand off as a new branch.`
             : `Inspa could not push to the pull request's branch ${target.branch}, so nothing was pushed. Your changes are on the branch ${branch} on this computer.`,
           manualDetails: out(pushed),
+          problem: behind ? "behind" : handoffProblem(out(pushed)),
         };
       }
       if (sideRef) shotsPushed = (await run("git", ["push", "--quiet", target.pushTo, `+${ref}:${ref}`], { cwd: root })).code === 0;
@@ -927,7 +967,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
 
     d.onProgress?.({ step: "push" });
     // 4a. Preflight: nothing is pushed unless a PR can be opened (or, without gh, its page).
-    if (!remoteUrl) return manual(`No "${remote}" remote is configured, so nothing was pushed.`, false);
+    if (!remoteUrl) return manual(`No "${remote}" remote is configured, so nothing was pushed.`, false, "no-remote");
 
     // 4-push. Push only (#1067): git pushes the branch, no PR is opened; the PR is one click away on its page.
     if (d.push) {
@@ -939,6 +979,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
             ? `The branch ${branch} on ${remote} has commits Inspa didn't make since it last pushed it, so nothing was pushed.`
             : "Pushing the branch failed, so nothing was pushed.",
           false,
+          handoffProblem(out(push)),
           out(push),
         );
       }
@@ -946,7 +987,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
       const url = compareUrl({ remoteUrl, base, branch, title, body });
       return { branch, prUrl: null, screenshots, ...shotsFields, designCheck, pushed: true, prTitle: title, prBody: body, ...(url ? { compareUrl: url } : {}) };
     }
-    if (d.gh === false) return manual("Opening PRs with gh is turned off, so nothing was pushed.", false);
+    if (d.gh === false) return manual("Opening PRs with gh is turned off, so nothing was pushed.", false, "failed");
     const ghVersion = await run("gh", ["--version"], { cwd: root });
     if (ghVersion.code !== 0) {
       if (repoUrl) return notConnected("install", out(ghVersion));
@@ -964,42 +1005,45 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
       });
       const level = perm.stdout.trim().toUpperCase();
       if (perm.code !== 0) {
-        return manual(`Inspa couldn't check your access to ${nwo}, so nothing was pushed.`, false, out(perm));
+        return manual(`Inspa couldn't check your access to ${nwo}, so nothing was pushed.`, false, handoffProblem(out(perm)), out(perm));
       }
       if (!["ADMIN", "MAINTAIN", "WRITE"].includes(level)) {
-        return manual(`Your GitHub account can't push to ${nwo} (access: ${level ? level.toLowerCase() : "none"}), so nothing was pushed.`, false);
+        return manual(`Your GitHub account can't push to ${nwo} (access: ${level ? level.toLowerCase() : "none"}), so nothing was pushed.`, false, "no-access");
       }
     }
 
     // 4b. Push the screenshots ref, then the branch.
     const push = await pushBranch();
-    if (push.code !== 0) return manual("Pushing the branch failed, so no PR was opened.", false, out(push));
+    if (push.code !== 0) return manual("Pushing the branch failed, so no PR was opened.", false, handoffProblem(out(push)), out(push));
 
     // 4c. Open the PR.
     d.onProgress?.({ step: "open" });
     const bodyFile = path.join(tmp, "pr-body.md");
     await writeFile(bodyFile, makeBody(shotsPushed), "utf8");
-    const pr = await run(
-      "gh",
-      ["pr", "create", ...(d.draft === false ? [] : ["--draft"]), "--base", base, "--head", branch, "--title", title, "--body-file", bodyFile],
-      { cwd: root },
-    );
+    const create = (draft: boolean) =>
+      run("gh", ["pr", "create", ...(draft ? ["--draft"] : []), "--base", base, "--head", branch, "--title", title, "--body-file", bodyFile], { cwd: root });
+    let pr = await create(d.draft !== false);
+    // Free private repositories have no draft pull requests.
+    if (pr.code !== 0 && d.draft !== false && /draft pull requests are not supported/i.test(out(pr))) pr = await create(false);
+    // One is open for this branch already: the push above put the changes in it.
+    const open = pr.code !== 0 && /already exists/i.test(out(pr)) ? out(pr).match(/https?:\/\/\S+\/pull\/\d+/)?.[0] : undefined;
+    if (open) return { branch, prUrl: open, screenshots, ...shotsFields, designCheck, addedToPr: open };
     if (pr.code !== 0) {
       if (d.pushedBefore) {
         const url = compareUrl({ remoteUrl, base, branch, title, body: makeBody(shotsPushed) });
-        return { ...manual("GitHub didn't open the pull request. The branch is pushed.", true, out(pr)), pushed: true, ...(url ? { compareUrl: url } : {}) };
+        return { ...manual("GitHub didn't open the pull request. The branch is pushed.", true, "not-opened", out(pr)), pushed: true, ...(url ? { compareUrl: url } : {}) };
       }
       // Take back what we pushed, so a failed handoff leaves no stray branch on the team's remote.
       const failed = await deleteRemote([branch, ...(shotsPushed ? [ref] : [])]);
       if (!failed.includes(branch)) {
-        return manual("gh couldn't open the PR, so Inspa removed the branch it had pushed.", false, out(pr));
+        return manual("gh couldn't open the PR, so Inspa removed the branch it had pushed.", false, handoffProblem(out(pr)), out(pr));
       }
       const warning =
         `Branch \`${branch}\` was pushed but NO PR was opened. ` +
         `Delete it with \`git push ${remote} --delete ${branch}\`` +
         (failed.includes(ref) ? ` and \`git push ${remote} --delete ${ref}\`` : "") +
         `, or open the PR by hand below.`;
-      return manual("gh couldn't open the PR.", true, out(pr), warning);
+      return manual("gh couldn't open the PR.", true, "not-opened", out(pr), warning);
     }
     const prUrl = pr.stdout.match(/https?:\/\/\S+/g)?.pop() ?? null;
     return { branch, prUrl, screenshots, ...shotsFields, designCheck };
@@ -1026,7 +1070,7 @@ async function storeOnSideRef(root: string, ref: string, tmp: string, written: s
   }
   const inTmp = async (...args: string[]) => {
     const r = await run("git", args, { cwd: repo });
-    if (r.code !== 0) throw new HandoffError(`git ${args.join(" ")} failed: ${(r.stderr || r.stdout).trim()}`);
+    if (r.code !== 0) throw gitFailed(args, r);
     return r.stdout.trim();
   };
   const cfg = async (key: string, fallback: string) => {

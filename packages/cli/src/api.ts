@@ -1172,6 +1172,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     const handoff = opts.sessionHandoff ?? core.handoffSession;
     // Design-system site (#1509 AC 2): rebuilt from the tokens being handed off when it was built before.
     const designSystem = await refreshDesignSystemSite(opts.root);
+    if (handoffStatus.running(session)) throw new HttpError(409, "This design is already being sent.");
     const status = handoffStatus.begin(session, read);
     try {
       const result = await handoff(session, {
@@ -1208,7 +1209,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       await status.done(result);
       return { handoff: result, kept: result.branch, ...(designSystem ? { designSystem } : {}) };
     } catch (e) {
-      status.failed(e instanceof Error ? e.message : String(e));
+      status.failed(e);
       if (e instanceof core.SessionConflictError) throw new ConflictError(e.message, e.files);
       if (e instanceof core.HandoffError) throw new HttpError(400, e.message);
       throw e;
