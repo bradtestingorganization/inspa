@@ -2,6 +2,7 @@
  * Export as PNG (#471), no agent:
  *
  *   POST /api/export-image { scale: 1|2|3, route?, src?, usage?, width?, height? }  →  image/png bytes
+ *   the same with `saveAs`                                                          →  { path }, saved in Downloads
  *
  * Opens the running app (the live session, so unsaved-to-git edits are in it) at `route` in the
  * shared headless screenshot browser with a `width`×`height` viewport (the canvas size; default
@@ -16,9 +17,11 @@
  *
  * Kept out of edit-api.ts: `server.ts` registers it with one line.
  */
+import { writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { SCREENSHOT_BROWSER_FIX, ScreenshotsUnavailableError, sharedScreenshotBrowser, shortError, srcSelector } from "@inspa/core";
 import { parseRoute, shotUrl } from "./edit-api.js";
+import { saveToDownloads } from "./export-save.js";
 import { bodyErrorStatus, parseJsonText, readBody, sendJson } from "./http.js";
 
 export type ExportScale = 1 | 2 | 3;
@@ -32,6 +35,8 @@ export interface ExportShot {
   scale: ExportScale;
   /** CSS selector of the element to clip to; undefined = the whole page. */
   selector?: string;
+  /** The file name to save it under, in Downloads. */
+  saveAs?: string;
 }
 
 /** Takes the shot and returns PNG bytes. Throws {@link ExportNotFoundError} / {@link ScreenshotsUnavailableError}. */
@@ -112,6 +117,7 @@ export function parseExportRequest(raw: string, appUrl: string): ExportShot {
     height: side(body.height, "height", 800),
     scale: body.scale,
     ...(selector ? { selector } : {}),
+    ...(typeof body.saveAs === "string" && body.saveAs ? { saveAs: body.saveAs } : {}),
   };
 }
 
@@ -140,6 +146,10 @@ export function createExportImageApi(opts: ExportImageApiOptions) {
       }
       if (e instanceof ExportNotFoundError) return sendJson(res, 404, { ok: false, reason: "not-found", error: e.message });
       return sendJson(res, 500, { ok: false, reason: "export-failed", error: `Export failed: ${shortError(e)}` });
+    }
+    if (shot.saveAs) {
+      const path = await saveToDownloads(shot.saveAs, (to) => writeFile(to, png, { flag: "wx" })).catch((e: unknown) => e as Error);
+      return typeof path === "string" ? sendJson(res, 200, { path }) : sendJson(res, 409, { ok: false, reason: "export-failed", error: path.message });
     }
     const size = pngSize(png);
     res.writeHead(200, {

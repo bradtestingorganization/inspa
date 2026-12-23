@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { HandoffStatus } from "@inspa/protocol";
-import { useCommands, useDoc, useSession, type HandoffInfo, type HandoffRequest, type StaticHandoffSent } from "../stores.js";
+import { useCommands, useDoc, useSession, useViewApi, type HandoffInfo, type HandoffRequest, type StaticHandoffSent } from "../stores.js";
 import { browserNotify, inBackground, prNote, type NotifyCommand } from "../surfaces/notify.js";
 import { toast } from "../surfaces/toasts.js";
 import "@inspa/kit/handoff.css";
@@ -19,6 +19,7 @@ const bare = (url: string) => url.replace(/^https?:\/\//, "");
 
 export function HandoffSheet({ onClose, closing }: { onClose: () => void; closing: boolean }) {
   const c = useCommands();
+  const view = useViewApi();
   const cur = useSession((s) => s.cur);
   const frames = useDoc((s) => s.frames);
   const [info, setInfo] = useState<HandoffInfo | null>(null);
@@ -87,7 +88,7 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
     setSending(false);
     const note = prNote(done?.result?.prUrl);
     if (note && inBackground()) ((c as { notify?: NotifyCommand }).notify ?? browserNotify)(note, () => window.focus());
-    if (!open.current) toast(note?.title ?? "The pull request wasn't created. Create PR says why");
+    if (!open.current) toast(note?.title ?? "The pull request wasn't created. Export › Create a pull request says why");
   };
 
   const connected = status?.connect?.state === "connected";
@@ -101,6 +102,11 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
     connecting.current = true;
     setError(null);
     await c.connectGithub!().then(read, (e) => setError(words(e, "Couldn't start the sign-in")));
+  };
+
+  const otherWays = () => {
+    onClose();
+    view.getState().open("export");
   };
 
   const into = status && [status.into, status.repo].filter(Boolean).join(" on ");
@@ -234,6 +240,14 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
                   </button>
                 </div>
               </>
+            )}
+            {c.exports && (
+              <div className="r">
+                <span>Save a picture or the code</span>
+                <button type="button" className="ip-kit-btn v-pr-sm" onClick={otherWays} data-testid="handoff-other-ways">
+                  Export
+                </button>
+              </div>
             )}
             {github && (
               <div className="r">

@@ -63,6 +63,8 @@ export interface EditorCommands {
   follow?: (id: string) => void;
   /** Presence (PP-4): stop following (Esc, a wheel or press on the canvas, a click that flies to someone). */
   unfollow?: () => void;
+  /** Export: the ways to take the work out besides a pull request. */
+  exports?: ExportCommands;
   /** Create PR (⌘⇧↵): what the open design would send, or to whom for an HTML/CSS project. */
   loadHandoff?: () => Promise<HandoffInfo>;
   /** Where the pull request goes, how far the one being created is and what came of it; the daemon keeps it. */
@@ -137,6 +139,43 @@ export interface DesignCommands {
   /** Its app's address, started next to the open one. */
   start: (slug: string) => Promise<string>;
   compare: (a: string, b: string) => Promise<DesignComparison>;
+}
+
+export interface ExportInfo {
+  /** What a file or folder with the project in it is called. */
+  name: string;
+  /** The person's Downloads folder. */
+  downloads: string;
+}
+
+/** `path`: where it was saved. Without one the browser downloaded it, and only it knows where. */
+export interface SavedExport {
+  name: string;
+  path?: string;
+}
+
+export interface ExportPicture {
+  /** The file's name, before its size. */
+  name: string;
+  route: string;
+  width: number;
+  height: number;
+  element?: { src: string; usage?: string };
+  scale: 1 | 2;
+}
+
+/** Each rejects with a sentence. */
+export interface ExportCommands {
+  info: () => Promise<ExportInfo>;
+  picture: (p: ExportPicture) => Promise<SavedExport>;
+  patch: () => Promise<SavedExport>;
+  zip: () => Promise<SavedExport>;
+  /** The code in a new folder inside `into`. */
+  folder: (into: string) => Promise<SavedExport>;
+  /** The computer's own folder dialog, in the desktop app: null when it was cancelled. */
+  pickFolder?: () => Promise<string | null>;
+  /** Shows what was saved in the computer's file manager. */
+  show: (path: string) => Promise<void>;
 }
 
 export interface HandoffInfo {

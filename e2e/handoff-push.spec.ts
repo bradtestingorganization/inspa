@@ -124,6 +124,7 @@ test("Create PR: what is in it, GitHub not connected, the patch, then only the b
   const before = refs();
   await page.reload();
   await page.getByTestId("editor-handoff").click();
+  await page.getByTestId("export-pr").click();
   const pop = page.getByTestId("handoff");
   await expect(pop.getByRole("heading")).toHaveText("Create a pull request", { timeout: 30_000 });
   await expect(pop).toContainText("into main on acme/ledgerly");
@@ -140,6 +141,7 @@ test("Create PR: what is in it, GitHub not connected, the patch, then only the b
   await expect(pop).toHaveCount(0);
   await expect(page.getByTestId("editor-handoff")).toBeFocused();
   await page.getByTestId("editor-handoff").click();
+  await page.getByTestId("export-pr").click();
   await expect(pop.getByRole("heading")).toHaveText("GitHub isn't connected", { timeout: 30_000 });
   const axe = await new AxeBuilder({ page }).include('[data-testid="handoff"]').analyze();
   expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);

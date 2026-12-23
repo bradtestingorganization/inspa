@@ -38,6 +38,7 @@ export const CommandGroupSchema = z.enum([
   "share",
   "fixtures",
   "chats",
+  "export",
 ]);
 export type CommandGroup = z.infer<typeof CommandGroupSchema>;
 

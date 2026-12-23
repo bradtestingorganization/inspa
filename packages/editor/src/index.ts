@@ -7,6 +7,7 @@ export type {
   AddedContext,
   ContextInput,
   DesignCommands,
+  ExportCommands,
   EditorCommands,
   ContextItem,
 } from "./stores.js";

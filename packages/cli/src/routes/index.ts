@@ -5,6 +5,7 @@ import { createConnectorsRoutes } from "./connectors.js";
 import { createDesignSystemRoutes } from "./design-system.js";
 import { createDirectSupportRoutes } from "./direct-support.js";
 import { createDraftsLocationRoutes } from "./drafts-location.js";
+import { createExportRoutes } from "./export.js";
 import { createFileSourceRoutes } from "./file-source.js";
 import { createLauncherRoutes } from "./launcher.js";
 import { createMcpStatusRoutes } from "./mcp-status.js";
@@ -45,6 +46,7 @@ export const ROUTES: readonly RouteFactory[] = [
   createMcpStatusRoutes, // GET /api/mcp/status (#314 C10: whether inspa's MCP server is running for this project)
   createAgentSignInRoutes, // POST /api/agents/:agent/sign-in (#1442 ON-4: the agent's own login, or a key it stores)
   createFileSourceRoutes, // GET /api/file-source (the Code tab)
+  createExportRoutes, // /api/export: the changes as a patch, the code as a zip or a folder
   createDesignSystemRoutes, // GET/POST /api/design-system (#1509 DS-1: build the design-system site from tokens, components, rules)
 ];
 

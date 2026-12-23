@@ -10,6 +10,7 @@
  * - **App status** (SH-10, V3-05's log): the dev server, Start when stopped, Restart and Open in terminal (a repo file
  *   with "I ship code").
  * - **Designs** (the design crumb): designs/DesignsMenu.tsx.
+ * - **Export** (the primary button): export/ExportMenu.tsx.
  * - **Share** (SH-16), under the people island: people by email, the Live, Snapshot and Private links (FR-17,
  *   share/ShareLinks.tsx), session rules, the local preview URL.
  *
@@ -26,6 +27,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Popover } from "./surfaces/Popover.js";
 import { toast } from "./surfaces/toasts.js";
 import { DesignsMenu } from "./designs/DesignsMenu.js";
+import { ExportMenu } from "./export/ExportMenu.js";
 import { usePresence } from "./sheets/Sheet.js";
 import { appStatus, type ProjectFacts } from "./session.js";
 import { useCommands, useFileDepth, useSession, useView, useViewApi } from "./stores.js";
@@ -40,6 +42,7 @@ const TRIGGER: Record<PopoverName, string> = {
   designs: "editor-session",
   zoom: "editor-zoom-pct",
   more: "editor-more",
+  export: "editor-handoff",
 };
 
 /** The tooltip on a command the host doesn't have yet. */
@@ -77,6 +80,12 @@ function which(popover: PopoverName | null, animate: boolean) {
       return (
         <Pop label="Designs" role="dialog" animate={animate} testId="editor-designs-pop" className="ds-menu">
           <DesignsMenu />
+        </Pop>
+      );
+    case "export":
+      return (
+        <Pop label="Export" role="dialog" animate={animate} testId="editor-export-pop" className="ds-menu ex-menu" side="r">
+          <ExportMenu />
         </Pop>
       );
     default:

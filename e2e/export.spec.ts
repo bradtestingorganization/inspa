@@ -1,0 +1,120 @@
+// Playwright project `export` (derived from this file, see e2e/projects.mjs): taking work out from the Export menu, with
+// no GitHub. The original app gives a picture and its code; a design gives its changes as a patch that applies, and the
+// code with them, without the undone change or the secrets. On Ledgerly with the fake agent.
+import type { ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { git, killTree, makeDemoCopy, openDesign, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+const TABLE = "src/billing/InvoiceTable.tsx";
+let app = "";
+let out = "";
+let inspa: ChildProcess | undefined;
+let url = "";
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-export-");
+  out = mkdtempSync(join(tmpdir(), "inspa-e2e-export-"));
+  writeFileSync(join(app, ".env"), "NOT_A_REAL_VALUE=1\n");
+  seedWorkspace(app);
+  const started = await startInspa(app);
+  inspa = started.child;
+  url = started.url;
+});
+
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  if (app) await removeDir(app);
+  if (out) await removeDir(out);
+});
+
+async function post(page: Page, path: string, body: object): Promise<Record<string, unknown>> {
+  const [ok, reply] = await page.evaluate(
+    async ([p, b]) => {
+      const r = await fetch(p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+      return [r.ok, await r.json()] as const;
+    },
+    [path, body] as const,
+  );
+  expect(ok, `${path} ${JSON.stringify(reply)}`).toBe(true);
+  return reply;
+}
+
+/** One step: two options for the table, and the first is kept. */
+async function step(page: Page, prompt: string): Promise<void> {
+  const context = { target: { file: TABLE, line: 14, component: "InvoiceTable" } };
+  const { variants } = (await post(page, "/api/variants", { prompt, context, n: 2 })) as { variants: Array<{ id: string }> };
+  await post(page, "/api/variants/continue", { id: variants[0]!.id });
+}
+
+/** Presses `row` in the menu, and reads the file the browser saves. */
+async function save(page: Page, row: string): Promise<{ name: string; file: string }> {
+  const saved = page.waitForEvent("download", { timeout: 60_000 });
+  await page.getByTestId(row).click();
+  const download = await saved;
+  await expect(page.getByTestId("export-done")).toContainText(`${download.suggestedFilename()} is saved`);
+  await page.getByTestId("export-again").click();
+  return { name: download.suggestedFilename(), file: await download.path() };
+}
+
+test("the original app: a picture and the code, and why there is no pull request or patch", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto(url);
+  await expect(page.locator('[data-frame="s1"] iframe')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await page.getByTestId("editor-handoff").click();
+  for (const row of ["export-pr", "export-patch"]) {
+    await expect(page.getByTestId(row)).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId(row)).toContainText("There are no changes yet");
+  }
+  const axe = await new AxeBuilder({ page }).include('[data-testid="editor-export-pop"]').analyze();
+  expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+
+  const width = async (row: string) => readFileSync((await save(page, row)).file).readUInt32BE(16);
+  expect(await width("export-picture-1x")).toBe(1280);
+  expect(await width("export-picture-2x")).toBe(2560);
+  const zip = await save(page, "export-zip");
+  expect(zip.name).toMatch(/\.zip$/);
+  expect(readFileSync(zip.file).toString("latin1")).not.toContain("/.env");
+  // Taking a copy changes nothing, so it makes no design.
+  expect(existsSync(join(app, ".inspa", "worktrees", "designs"))).toBe(false);
+});
+
+test("a design: the patch applies to the app, the folder has the change, and neither has the undone one", async ({ page }) => {
+  test.setTimeout(240_000);
+  await openDesign(url);
+  await page.goto(url);
+  await step(page, "Louder header");
+  await step(page, "Quieter header");
+  await post(page, "/api/session/undo", {});
+  const kept = readFileSync(join(app, ".inspa", "worktrees", "designs", "e2e-design", TABLE), "utf8");
+  await page.reload();
+  await expect(page.getByTestId("editor-handoff-count")).toHaveText("1", { timeout: 60_000 });
+  await page.getByTestId("editor-handoff").click();
+
+  const { name, file } = await save(page, "export-patch");
+  expect(name).toMatch(/-e2e-design\.patch$/);
+  git(app, "apply", file);
+  expect(readFileSync(join(app, TABLE), "utf8")).toBe(kept);
+  expect(git(app, "status", "--porcelain", "-uall", "--", "src", "inspa", "package.json")).toBe(`M ${TABLE}`);
+  git(app, "checkout", "--", ".");
+
+  await page.getByTestId("export-folder").click();
+  await page.getByTestId("export-into").fill(out);
+  await page.getByTestId("export-into-save").click();
+  const done = page.getByTestId("export-done");
+  await expect(done).toContainText(out, { timeout: 60_000 });
+  await expect(done.getByTestId("export-show")).toBeVisible();
+  const folder = (await done.locator("p").textContent())!;
+  expect(readFileSync(join(folder, TABLE), "utf8")).toBe(kept);
+  for (const left of [".env", ".inspa", "node_modules", "inspa"]) expect(existsSync(join(folder, left)), left).toBe(false);
+
+  await done.getByTestId("export-again").click();
+  await page.getByTestId("export-pr").click();
+  await expect(page.getByTestId("handoff").getByRole("heading")).toHaveText("Create a pull request", { timeout: 30_000 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-handoff")).toBeFocused();
+});

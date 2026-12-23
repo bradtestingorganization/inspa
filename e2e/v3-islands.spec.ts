@@ -1,6 +1,6 @@
 // V3-05 Islands (master doc › Canvas screens › V3-05 Islands; #1089 P1): the top of the window holds exactly two
 // islands. Left, who and where: the mark, the project, the app status, History. Right, how you look at it and who it
-// goes to: zoom (with its menu and the minimap), people, Share, Create PR. The bottom-right navigator is gone.
+// goes to: zoom (with its menu and the minimap), people, Share, Export. The bottom-right navigator is gone.
 // examples/ledgerly with the real daemon and the FakeAgent (INSPA_AGENT=fake); T-ISL-01/02 are unit tests
 // (packages/editor/src/islands.test.ts) and T-ISL-13 is in e2e/v3-motion.spec.ts.
 //
@@ -384,13 +384,14 @@ async function runAndLand(page: Page) {
   hold!.hold();
   try {
     await open(page);
-    // A fresh project: History shows the clock only (no "0"); Create PR is muted and says why.
+    // A fresh project: History shows the clock only (no "0"); Export opens and says why there is no pull request.
     await expect(page.getByTestId("editor-steps-count")).toHaveCount(0);
     const send = page.getByTestId("editor-handoff");
-    await expect(send).toHaveAttribute("aria-disabled", "true");
-    await expect(send).toHaveAttribute("data-tip", /Nothing to send yet/);
-    await send.hover();
-    await expect(page.locator(".ed-tip, [role=tooltip]").filter({ hasText: "Nothing to send yet" })).toBeVisible();
+    await expect(send).toHaveText("Export");
+    await send.click();
+    await expect(page.getByTestId("export-pr")).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("export-pr")).toContainText("There are no changes yet");
+    await page.keyboard.press("Escape");
     await page.mouse.move(720, 600);
 
     await selectStatusHeader(page);
@@ -412,14 +413,13 @@ async function runAndLand(page: Page) {
   await expect(count).toHaveAttribute("data-tick", "");
 
   const send = page.getByTestId("editor-handoff");
-  await expect(send).toHaveAttribute("aria-disabled", "false", { timeout: 15_000 });
-  await expect(send).toHaveAttribute("data-count", "1");
+  await expect(send).toHaveAttribute("data-count", "1", { timeout: 15_000 });
   await expect(send.getByTestId("editor-handoff-count")).toHaveText("1");
   const ink = await tokenColor(page, "--ink");
   await expect.poll(() => send.evaluate((n) => getComputedStyle(n).backgroundColor), { timeout: 3000 }).toBe(ink);
 }
 
-test("T-ISL-10: a draft file has no app status and no Create PR, but Make it real; no git words in either island", async ({ page }) => {
+test("T-ISL-10: a draft file has no app status and no Export, but Make it real; no git words in either island", async ({ page }) => {
   await open(page, { draft: true });
   await expect(page.getByTestId("editor-app-state")).toHaveCount(0);
   await expect(page.getByTestId("editor-handoff")).toHaveCount(0);
@@ -478,7 +478,7 @@ test("T-ISL-12: axe finds nothing on both islands and both menus; every icon-onl
 
 test.describe("motion on", () => {
   test.use({ reducedMotion: "no-preference" });
-  test("T-ISL-07, T-ISL-08: the mark winds while a run works; it lands, History counts 1 and Create PR turns ink with 1", async ({ page }) => {
+  test("T-ISL-07, T-ISL-08: the mark winds while a run works; it lands, History counts 1 and Export counts 1", async ({ page }) => {
     await runAndLand(page);
   });
 });
