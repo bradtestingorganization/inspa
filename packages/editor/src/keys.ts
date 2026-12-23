@@ -105,9 +105,8 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{
     rows: [
       { label: "Composer", keys: ["⌘K"] },
       { label: "Go to", keys: ["⌘P"] },
-      { label: "Send · ×3", keys: ["↵", "⌘↵"] },
+      { label: "Send · three versions", keys: ["↵", "⌘↵"] },
       { label: "New line", keys: ["⇧↵"] },
-      { label: "Runs tray", keys: ["⌘J"] },
       { label: "Stop my runs", keys: ["⌘."] },
       { label: "Stop all (host)", keys: ["⌘⇧."] },
       { label: "Create PR", keys: ["⌘⇧↵"] },

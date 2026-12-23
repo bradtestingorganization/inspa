@@ -403,7 +403,7 @@ async function runAndLand(page: Page) {
   } finally {
     hold!.release();
   }
-  await expect(page.getByTestId("runs-stack")).not.toHaveAttribute("data-landed", "0", { timeout: 60_000 });
+  await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
   // It stops at the end of its current turn (at most 2.4 s), never mid-turn.
   await expect(page.getByTestId("editor-mark")).not.toHaveAttribute("data-working", "", { timeout: 4000 });
   const count = page.getByTestId("editor-steps-count");

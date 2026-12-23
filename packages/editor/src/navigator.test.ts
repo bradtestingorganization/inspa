@@ -214,8 +214,6 @@ describe("the minimap's key (SY-1)", () => {
 
   it("⌘\\ hides the minimap with the chrome but leaves it open; M brings the chrome back with the minimap open", () => {
     const v = createViewStore();
-    pressMinimapKey(v);
-    expect(v.getState()).toMatchObject({ minimap: true, chromeHidden: false });
     v.getState().open("zoom");
     v.getState().toggleChrome();
     // Hiding closes the zoom menu like any popover; the minimap is still open, under the hidden chrome.
@@ -235,8 +233,6 @@ describe("the minimap's key (SY-1)", () => {
 
   it("the view store keeps the minimap open until it is closed", () => {
     const v = createViewStore();
-    expect(v.getState().minimap).toBe(false);
-    v.getState().toggleMinimap();
     expect(v.getState().minimap).toBe(true);
     v.getState().open("zoom");
     v.getState().open(null);

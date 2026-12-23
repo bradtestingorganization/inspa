@@ -99,13 +99,10 @@ test("a run lands: its landed line, its run card and the History dot each open t
     { src: `${REL}:${line}:7` },
   );
 
-  // 1. The run's landed line offers See changes (V3-09: it took the landed toast's place), and the History button has
-  // its dot.
-  const seeLine = page.getByTestId("runs-stack").getByTestId("run-see-change");
-  await expect(seeLine).toHaveText("See changes", { timeout: 60_000 });
+  // 1. Once the message lands, the History button has its dot and opens on that step.
+  await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
   await expect(history).toHaveAttribute("data-new", "", { timeout: 15_000 });
-  await page.screenshot({ path: info.outputPath("landed-line.png") });
-  await seeLine.click();
+  await history.click();
   const sheet = page.getByTestId("history");
   await expect(sheet).toBeVisible();
   const selected = sheet.locator('[data-testid="history-entry"][data-selected="true"]');
@@ -119,22 +116,6 @@ test("a run lands: its landed line, its run card and the History dot each open t
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
   await expect(history).toBeFocused();
-
-  // The run's See changes opens it on the same turn. Its landed line leaves after 4 s (V3-09 MO-RN-12); then the run
-  // is under Landed today in the expanded stack (⌘J). Pressed from the keyboard: a toast can sit over the stack for a
-  // moment and take a mouse click.
-  const press = async (testId: string) => {
-    const el = page.getByTestId(testId).first();
-    await el.focus();
-    await page.keyboard.press("Enter");
-  };
-  await expect(page.getByTestId("runs-stack").locator('[data-status="landed"]')).toHaveCount(0, { timeout: 10_000 });
-  await page.keyboard.press("ControlOrMeta+j");
-  await press("runs-group-ended");
-  await press("run-see-changes");
-  await expect(sheet.locator('[data-testid="history-entry"][data-selected="true"]')).toContainText("make the empty title red");
-  await page.keyboard.press("Escape");
-  await expect(sheet).toHaveCount(0);
 
   // The History button opens it on the latest entry.
   await history.click();
@@ -327,7 +308,7 @@ test("viewing a step is read-only everywhere: the inspector says so and writes n
   await page.evaluate(() => fetch("/api/session").then((r) => r.text()));
   page.off("request", onRequest);
   expect(edits).toEqual([]);
-  await expect(page.getByTestId("runs-stack").locator('[data-status="running"], [data-status="queued"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="chat-entry"]:is([data-status="working"], [data-status="queued"])')).toHaveCount(0);
   expect(srcSnapshot()).toBe(before);
 
   // Back to now: the banner goes, the composer's writes come back, and the kept prompt can be sent.

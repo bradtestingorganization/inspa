@@ -191,8 +191,7 @@ test("no repo: From a prompt → first draft → ×3 → pick → Make it real, 
   await expect(page.locator(`[data-frame-name="${slug}"]`).first()).toBeVisible({ timeout: 60_000 });
   at["first-draft"] = now();
   await shot("2-first-draft");
-  const runs = page.getByTestId("runs-stack");
-  await expect(runs.locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(`Made the draft ${slug}`)}]`)).toHaveCount(1, {
+  await expect(page.getByTestId("chat-entry").filter({ hasText: `Made the draft ${slug}` })).toHaveCount(1, {
     timeout: 30_000,
   });
 
@@ -271,9 +270,9 @@ test("no repo: From a prompt → first draft → ×3 → pick → Make it real, 
   await shot("6-made-real");
 
   machine.push(await readMachine());
-  // Out of the timed window: the run cards read in drafts words.
-  const runWords = await runs.innerText().catch(() => "");
-  expect(runWords, "the run cards' words (C02)").not.toMatch(NOT_ON_THIS_PATH);
+  // Out of the timed window: Chat reads in drafts words.
+  const chatWords = await page.getByTestId("chat-body").innerText();
+  expect(chatWords, "Chat's words (C02)").not.toMatch(NOT_ON_THIS_PATH);
 
   const ms = {} as Record<Phase, number>;
   let prev = t0;

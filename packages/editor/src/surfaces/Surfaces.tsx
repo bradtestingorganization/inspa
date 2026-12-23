@@ -493,7 +493,6 @@ function useClearOfComposer(ref: { current: HTMLDivElement | null }, shown: bool
         stackSize: { width: s.width || 240, height: s.height || 40 },
         composer: boxOf('[data-testid="composer"]'),
         card: boxOf('[data-testid="composer-sugg"]'),
-        runStack: boxOf('[data-testid="runs-stack"]:not([data-empty])'),
       });
       stack.style.setProperty("--ed-toasts-x", `${p.centerX}px`);
       stack.style.setProperty("--ed-toasts-y", `${-p.bottom}px`);
@@ -501,7 +500,7 @@ function useClearOfComposer(ref: { current: HTMLDivElement | null }, shown: bool
     place();
     const watch = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
     watch?.observe(stack);
-    for (const id of ["composer", "composer-wrap", "runs-stack"]) {
+    for (const id of ["composer", "composer-wrap"]) {
       const el = host.querySelector(`[data-testid="${id}"]`);
       if (el) watch?.observe(el);
     }

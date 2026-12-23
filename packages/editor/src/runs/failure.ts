@@ -13,13 +13,8 @@ import type { Run } from "./store.js";
 /** The longest error line drawn on the card; See error shows the whole message. */
 export const ERROR_LINE_MAX = 160;
 
-/**
- * The card's title: "This step didn't land". A run's `step` is how far along it is (plan, edit, check, land; V3-09
- * RN-3), not a History step, so the title never numbers it ("Step 2 didn't land" would read as History step 2).
- */
-export function failureTitle(): string {
-  return "This step didn't land";
-}
+/** The card's title. */
+export const FAILURE_TITLE = "That didn't work.";
 
 /** The error's first line, cut to {@link ERROR_LINE_MAX}: the card's mono line. */
 export function errorLine(error: string | undefined): string {
@@ -39,7 +34,7 @@ function base(f: string): string {
  */
 export function failureWhere(r: Pick<Run, "left">, simple = false): string {
   const left = r.left ?? [];
-  if (!left.length) return "Nothing changed. You're still on the last good step.";
+  if (!left.length) return "Nothing changed.";
   // A draft file's cards name no file (SY-3).
   if (simple) return "It changed part of the page before it stopped.";
   const names = left.slice(0, 2).map(base).join(", ");

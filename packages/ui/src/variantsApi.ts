@@ -134,6 +134,9 @@ export interface CreateVariantsRequest {
   plan?: ApprovedPlan;
   /** CM-3e (#1009): the run's leash, kept with the set for its options and the pick (never saved). */
   mode?: "ask" | "visual" | "auto";
+  /** The chat it is a message of, and the page it is about. */
+  chat?: string;
+  route?: string;
 }
 
 /** Plan first (#736): what the agent proposes before editing. Mirrors core's `EditPlan`. */

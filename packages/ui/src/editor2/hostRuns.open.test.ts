@@ -4,7 +4,7 @@
 import { createSessionStore, type RunsStore } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
-import { createRunsController, OPEN_OPTION_SCREENS, openOptionFrames, openTarget } from "./hostRuns.js";
+import { createRunsController, OPEN_OPTION_SCREENS, openOptionFrames, versionFrames, openTarget } from "./hostRuns.js";
 
 const PLAN: EditStreamEvent = {
   type: "plan",
@@ -71,35 +71,6 @@ describe("open runs from the editor (#1134)", () => {
     expect(reqs[1]).not.toHaveProperty("selection");
   });
 
-  it("Plan first with nothing selected plans the open target, and Run plan sends the planned files (#1270)", async () => {
-    const plans: unknown[] = [];
-    const reqs: EditRequest[] = [];
-    const api = {
-      edit: async (req: EditRequest) => {
-        reqs.push(req);
-        return {};
-      },
-    } as unknown as InspaApi;
-    const variants = {
-      planEdit: async (req: unknown) => {
-        plans.push(req);
-        return { steps: ["Make the overdue rows red"], files: ["src/pages/Invoices.tsx"], components: [], tokens: [], questions: [] };
-      },
-    };
-    const c = createRunsController(api, createSessionStore(), undefined, held, undefined, variants as never);
-    const id = c.send({ prompt: "Make the overdue rows louder", target: { kind: "open", visible: ["/invoices"] }, plan: true });
-    const run = () => c.store.getState().runs.find((r) => r.id === id);
-    await until(c.store, () => !!run()?.plan);
-    expect(plans).toEqual([{ prompt: "Make the overdue rows louder", target: { kind: "open", visible: ["/invoices"] } }]);
-    expect(reqs).toHaveLength(0);
-    c.commands.runPlan!(id, { steps: ["Make the overdue rows red"] });
-    await until(c.store, () => c.store.getState().runs.some((r) => r.state === "landed"));
-    expect(reqs).toHaveLength(1);
-    expect(reqs[0]).not.toHaveProperty("selection");
-    expect(reqs[0]!.target).toEqual({ kind: "open", visible: ["/invoices"] });
-    expect(reqs[0]!.plan).toEqual({ steps: ["Make the overdue rows red"], files: ["src/pages/Invoices.tsx"] });
-  });
-
   it("×3 with nothing selected asks for three open options, and images ride an open edit (#1270)", async () => {
     const created: Array<Record<string, unknown>> = [];
     const reqs: EditRequest[] = [];
@@ -164,7 +135,7 @@ describe("open runs from the editor (#1134)", () => {
     const drawn = frames.filter((f) => String(f.id).startsWith("option-")) as unknown as Array<(typeof screens)[number] & { src: string; name: string }>;
     expect(drawn).toHaveLength(6);
     // B lights /invoices and /customers, in their columns, in B's row; nothing covers a screen.
-    const b = drawn.filter((f) => f.name === "Option B");
+    const b = drawn.filter((f) => f.name === "Version 2");
     expect(b.map((f) => [f.route, f.x])).toEqual([
       ["/invoices", 0],
       ["/customers", 480],
@@ -185,11 +156,11 @@ describe("open runs from the editor (#1134)", () => {
     ];
     const items = set.map((v, i) => ({ id: v.id, letter: "ABC"[i]!, frameId: `option-${v.id}`, ...(v.state ? { failed: "x" } : {}) }));
     const out = openOptionFrames([...screens, { id: "option-old", route: "/s0", x: 0, y: 900, w: 1, h: 1 }], set, items);
-    expect(out.filter((f) => f.name === "Option A").map((f) => f.route)).toEqual(["/s0"]);
-    expect(out.some((f) => f.name === "Option B")).toBe(false);
-    const cs = out.filter((f) => f.name === "Option C");
+    expect(out.filter((f) => f.name === "Version 1").map((f) => f.route)).toEqual(["/s0"]);
+    expect(out.some((f) => f.name === "Version 2")).toBe(false);
+    const cs = out.filter((f) => f.name === "Version 3");
     expect(cs).toHaveLength(OPEN_OPTION_SCREENS);
-    expect(cs[0]!.y).toBe(out.find((f) => f.name === "Option A")!.y + 300 + 120);
+    expect(cs[0]!.y).toBe(out.find((f) => f.name === "Version 1")!.y + 300 + 120);
   });
 
   it("openOptionFrames: explore drafts, takes, states and drafts are not screens; the rows go under them (#1803)", () => {
@@ -210,10 +181,56 @@ describe("open runs from the editor (#1134)", () => {
     const out = openOptionFrames([...screens, ...others], set, items);
     // Each option on the two screens only: 6 frames, not 12.
     expect(out).toHaveLength(6);
-    for (const it of items) expect(out.filter((f) => f.name === `Option ${it.letter}`).map((f) => f.route)).toEqual(["/dashboard", "/invoices"]);
+    for (const it of items)
+      expect(out.filter((f) => f.name === `Version ${it.letter.charCodeAt(0) - 64}`).map((f) => f.route)).toEqual(["/dashboard", "/invoices"]);
     expect(items.map((it) => it.frameIds)).toEqual(set.map((v) => [`option-${v.id}`, `option-${v.id}~1`]));
     // The first row clears the lowest frame on the canvas (the proposal, bottom 1980).
     expect(Math.min(...out.map((f) => f.y))).toBe(1980 + 120);
+  });
+
+  it("a message the server is too busy for (an undo is going) waits its turn and goes then", async () => {
+    let asked = 0;
+    const api = {
+      edit: async () => {
+        if (++asked === 1) throw Object.assign(new Error("Another edit is still running."), { reason: "busy" });
+        return {};
+      },
+    } as unknown as InspaApi;
+    const c = createRunsController(api, createSessionStore(), undefined, held);
+    c.send({ prompt: "Quieter", target: { kind: "open" } });
+    await until(c.store, () => asked === 1 && c.store.getState().runs[0]?.state === "queued");
+    await vi.waitFor(() => expect(c.store.getState().runs[0]?.state).toBe("landed"), 3000);
+    expect(asked).toBe(2);
+  });
+
+  it("a page whose place in the code can't be proven goes again as an open run about that page", async () => {
+    const reqs: EditRequest[] = [];
+    const api = {
+      edit: async (req: EditRequest) => {
+        reqs.push(req);
+        if (req.selection) throw Object.assign(new Error("not a token"), { reason: "stale-source" });
+        return {};
+      },
+    } as unknown as InspaApi;
+    const c = createRunsController(api, createSessionStore(), undefined, held);
+    c.send({ prompt: "Quieter", selection: { src: "src/a.tsx:1" } as EditRequest["selection"], route: "/a", screen: { route: "/a", page: "src/a.tsx" } });
+    await until(c.store, () => c.store.getState().runs.some((r) => r.state === "landed"));
+    expect(reqs).toHaveLength(2);
+    expect(reqs[1]).toMatchObject({ prompt: "Quieter", target: { kind: "open", visible: ["/a"], focus: "/a" } });
+    expect(reqs[1]).not.toHaveProperty("selection");
+  });
+
+  it("versionFrames: the page as it is now, then each version that worked, two in a row under everything", () => {
+    const orig = { id: "s1", route: "/invoices", x: 100, y: 0, w: 400, h: 300, src: "http://app/invoices" };
+    const set = ["a", "b", "c"].map((id) => ({ id, branch: id, url: `http://h/${id}` }));
+    const items = set.map((v, i) => ({ id: v.id, letter: "ABC"[i]!, frameId: `option-${v.id}`, ...(v.id === "b" ? { failed: "x" } : {}) }));
+    const out = versionFrames([orig, { id: "s2", route: "/", x: 0, y: 500, w: 400, h: 300 }], orig, set, items);
+    expect(out.map((f) => [f.name, f.x, f.y])).toEqual([
+      ["Now", 100, 960],
+      ["Version 1", 580, 960],
+      ["Version 3", 100, 1380],
+    ]);
+    expect(out.map((f) => f.src)).toEqual(["http://app/invoices", "http://h/invoices", "http://h/invoices"]);
   });
 
   it("openTarget keeps app routes only", () => {

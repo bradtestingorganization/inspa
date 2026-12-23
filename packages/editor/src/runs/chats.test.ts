@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { agoText, chatItems, chatLine, saidText, type ChatMessage, type ChatSummary } from "./chats.js";
+import type { Run } from "./store.js";
+
+const message = (id: string, prompt: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({
+  id,
+  prompt,
+  selection: { src: "src/App.tsx:1:1" },
+  status: "done",
+  progress: [],
+  files: [],
+  startedAt: "2026-01-01T10:00:00.000Z",
+  kind: "app",
+  steps: [],
+  ...extra,
+});
+const run = (id: string, extra: Partial<Run> = {}): Run => ({ id, prompt: id, state: "running", by: "you", at: 1, ...extra });
+
+describe("a message as you wrote it", () => {
+  it("leaves out what the agent reads after it", () => {
+    expect(saidText({ kind: "app", prompt: "Make it louder\n\nScreen: Invoices (/invoices)\nContext: file a.ts" })).toBe("Make it louder");
+    expect(saidText({ kind: "app", prompt: "Like this\n\nDrawn on the canvas, selected:\nBox" })).toBe("Like this");
+    expect(saidText({ kind: "prototype", prompt: "New screen: A kanban board" })).toBe("A kanban board");
+  });
+  it("keeps your own paragraphs", () => {
+    expect(saidText({ kind: "app", prompt: "First\n\nThen this" })).toBe("First\n\nThen this");
+  });
+});
+
+describe("the open chat", () => {
+  it("lays each run over its message and puts what has no message yet last", () => {
+    const items = chatItems(
+      [message("t1", "a"), message("t2", "b", { replacedBy: "t3" })],
+      [run("r1", { message: "t1", chat: "c" }), run("r2", { chat: "c" }), run("r3", { chat: "other" }), run("r4")],
+      "c",
+    );
+    expect(items.map((i) => [i.message?.id, i.run?.id])).toEqual([
+      ["t1", "r1"],
+      [undefined, "r2"],
+      [undefined, "r4"],
+    ]);
+  });
+});
+
+describe("a row of the list", () => {
+  const chat = (extra: Partial<ChatSummary>): ChatSummary => ({ id: "c", title: "t", createdAt: "", activeAt: "", messages: 1, pages: [], ...extra });
+  it("says what came of it", () => {
+    expect(chatLine(chat({ pages: [{ route: "/invoices", name: "Invoices" }] }))).toBe("Changed Invoices");
+    expect(chatLine(chat({ kept: { letter: "b" }, pages: [{ route: "/" }] }))).toBe("Kept version 2");
+    expect(chatLine(chat({ status: "waiting", pages: [{ route: "/" }] }))).toBe("Needs you");
+    expect(chatLine(chat({ messages: 0 }))).toBe("No messages yet");
+  });
+  it("says when", () => {
+    const now = new Date(2026, 0, 10, 12, 0).getTime();
+    const ago = (ms: number) => agoText(new Date(now - ms).toISOString(), now);
+    expect([ago(12 * 60_000), ago(3_700_000), ago(20 * 3_600_000), ago(5 * 86_400_000)]).toEqual(["12 min", "1 hour", "Yesterday", "5 Jan"]);
+  });
+});

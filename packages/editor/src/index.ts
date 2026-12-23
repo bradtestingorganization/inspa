@@ -27,19 +27,15 @@ export { HomeSheet } from "./home/HomeSheet.js";
 export { MCP_COMMAND, type ExtraSettingsSection } from "./settings/SettingsSheet.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
 export { SHORTCUTS } from "./keys.js";
-export { type RunsHost } from "./runs/Runs.js";
+export type { ChatMessage, ChatsData, ChatsHost, ChatSummary } from "./runs/chats.js";
+export { saidText } from "./runs/chats.js";
+export { type RunsHost } from "./runs/cards.js";
 export {
   createRunsStore,
   keepOptions,
-  keptCount,
-  stackOf,
-  summaryText,
-  runGroups,
   SOLO,
   type Run,
-  type ApprovedRunPlan,
   type RunOption,
-  type RunPlan,
   type OpenRunPlan,
   type RunsCommands,
   type RunsStore,
@@ -172,11 +168,9 @@ export { matchingComponent, matchingCount, matchingText, plainName, type Matchin
 export {
   Composer,
   registerCommand,
-  useComposerAnchor,
   type ComposerCommand,
   type ComposerCommands,
   type ComposerPrompt,
-  type ComposerRect,
   type Mention,
   type MentionKind,
   type PromptTarget,

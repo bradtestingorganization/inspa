@@ -441,20 +441,8 @@ describe("@inspa/kit composer, focused and the rest of E10 (#521)", () => {
     expect(decl(mod, "color")).toBe("var(--ink-2)");
     expect(decl(rule(".v-mod:hover"), "background")).toBe("var(--fill-hover)");
     expect(decl(rule(".v-mod:active"), "background")).toBe("var(--fill-on)");
-    const on = rule(".v-mod--on");
-    expect(decl(on, "background")).toBe("var(--ink)");
-    expect(decl(on, "color")).toBe("var(--on-ink)");
-    expect(decl(on, "box-shadow")).toBe("none");
-    // ×3 on stays ink under the pointer: its hover comes after the base hover and outranks it.
-    expect(decl(rule(".v-mod--on:is(:hover, :active)"), "background")).toBe("var(--ink-2)");
-    expect(css.indexOf(".v-mod--on:is(:hover")).toBeGreaterThan(css.indexOf(".v-mod:active"));
     expect(decl(rule(".v-mod--open"), "box-shadow")).toBe("inset 0 0 0 1.5px var(--ink)");
-    // Auto (the permission mode's amber state; CM-9's rule chip became this chip on E10).
-    const auto = rule(".v-mod--auto");
-    expect(decl(auto, "background")).toBe("var(--warn-soft)");
-    expect(decl(auto, "color")).toBe("var(--warn-text)");
     expect(decl(rule(".v-mod:focus-visible"), "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong), var(--focus-ring)");
-    expect(decl(rule(".v-mod--on:focus-visible"), "box-shadow")).toBe("var(--focus-ring)");
   });
 
   it("CM-8 agent: the name is plain ink (no spark on text, 29 Nov); the spend row is mono with tabular figures", () => {
@@ -533,7 +521,7 @@ describe("@inspa/kit composer, focused and the rest of E10 (#521)", () => {
   });
 
   it("the new status colours are defined in light, OS dark and .e-dark", () => {
-    for (const name of ["--warn-soft", "--warn-text", "--danger", "--note-text", "--note-soft", "--sel"]) {
+    for (const name of ["--danger", "--note-text", "--note-soft", "--sel"]) {
       expect(css, name).toContain(`var(${name})`);
       expect(names(light), name).toContain(name);
       expect(names(darkMedia), name).toContain(name);
@@ -553,14 +541,13 @@ describe("@inspa/kit composer, focused and the rest of E10 (#521)", () => {
       aa("--ink", "--paper", "--fill-hover");
       aa("--ink", "--paper", "--fill-on");
       aa("--ink", "--paper", "--fill");
-      // .v-mod at rest, hovered and pressed; on (and on hovered); the agent name; Auto in amber.
+      // .v-mod at rest, hovered and pressed; the agent name.
       aa("--ink-2", "--paper", "--fill-hover");
       aa("--ink-2", "--paper", "--fill-on");
       // Send, queued offline, at rest and hovered.
       aa("--ink-2", "--paper", "--fill");
       aa("--on-ink", "--ink");
       aa("--on-ink", "--ink-2");
-      aa("--warn-text", "--paper", "--warn-soft");
       // Mentions and attachments on the fill: names, uploading, failed and its reason, marks.
       aa("--ink-2", "--paper", "--fill");
       aa("--muted", "--paper", "--fill");
@@ -832,20 +819,7 @@ describe("@inspa/kit composer input menus and dictation (#607)", () => {
     expect(decl(f, "background")).toBe("var(--sel-soft)");
   });
 
-  it("CM-3d permission mode: two-line rows (6 / 8 px, name over description), Auto in the .v-mod--auto amber, a footnote", () => {
-    const two = rule(".v-cmenu .v-li.v-two");
-    expect(decl(two, "height")).toBe("auto");
-    expect(decl(two, "padding")).toBe("6px 8px");
-    expect(decl(two, "align-items")).toBe("flex-start");
-    expect(decl(two, "white-space")).toBe("normal");
-    // (0,3,0): beats menu.css's .v-li height (0,1,0) and .v-li:has(> .v-tn) (0,2,0) whatever the load order.
-    expect(specificity(".v-cmenu .v-li.v-two")).toEqual([0, 3, 0]);
-    const ot = rule(".v-two .v-ot");
-    expect(decl(ot, "flex-direction")).toBe("column");
-    expect(decl(ot, "gap")).toBe("1px");
-    expect(decl(rule(".v-two .v-ot b"), "font-weight")).toBe("var(--fw-semibold)");
-    expect(decl(rule(".v-two .v-desc"), "white-space")).toBe("normal");
-    expect(decl(rule(".v-two--auto .v-ot b"), "color")).toBe(decl(rule(".v-mod--auto"), "color"));
+  it("the menus' check mark and footnote", () => {
     expect(decl(rule(".v-ck"), "margin-left")).toBe("auto");
     expect(decl(rule(".v-ck"), "width")).toBe("14px");
     const note = rule(".v-mnote");
@@ -912,7 +886,7 @@ describe("@inspa/kit composer input menus and dictation (#607)", () => {
         expect(names(neutral), name).toContain(name);
       }
     }
-    for (const name of ["--danger", "--on-danger", "--warn-text", "--component", "--sel-text", "--sel-soft", "--sel", "--float"]) {
+    for (const name of ["--danger", "--on-danger", "--component", "--sel-text", "--sel-soft", "--sel", "--float"]) {
       expect(used, name).toContain(name);
     }
   });
@@ -943,8 +917,6 @@ describe("@inspa/kit composer input menus and dictation (#607)", () => {
       expect(ratio(sheet, "--sel-text", "--float", "--sel-soft")).toBeGreaterThanOrEqual(4.5);
       expect(ratio(sheet, "--ink", "--paper")).toBeGreaterThanOrEqual(4.5);
       expect(ratio(sheet, "--on-danger", "--danger")).toBeGreaterThanOrEqual(4.5);
-      // Auto's amber on its .v-mod--auto chip, which the menu row matches.
-      expect(ratio(sheet, "--warn-text", "--paper", "--warn-soft")).toBeGreaterThanOrEqual(4.5);
     });
   }
 

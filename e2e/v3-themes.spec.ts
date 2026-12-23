@@ -3,7 +3,7 @@
 // the inspector folds the rail panel and closing it brings the panel back (T-TH-06). A theme switch is one crossfade of
 // the whole window, with no element running its own colour transition (T-TH-07). Forced colours keep the selection ring
 // and the agent's aura as real outlines, with no loop (T-TH-08). examples/ledgerly with the real daemon and the
-// FakeAgent (INSPA_AGENT=fake); T-TH-08 holds a fake run (editor-runs RN-4's way) to show the aura.
+// FakeAgent (INSPA_AGENT=fake); T-TH-08 holds a fake run to show the aura.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -56,7 +56,7 @@ async function open(page: Page, size = { width: 1440, height: 900 }) {
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
 }
 
-/** Ctrl-clicks the demo's "Status" table header in frame s2 (/invoices) so the overlay selects it (editor-runs' way). */
+/** Ctrl-clicks the demo's "Status" table header in frame s2 (/invoices) so the overlay selects it. */
 async function selectStatusHeader(page: Page) {
   const frame = page.locator('[data-frame="s2"] iframe.ed-app');
   await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });

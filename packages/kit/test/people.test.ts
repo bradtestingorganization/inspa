@@ -79,9 +79,8 @@ describe("@inspa/kit people on the canvas (#637)", () => {
     expect(read("surfaces.css")).toMatch(/\.v-pop \{/);
   });
 
-  it("PP-7 and PP-8: the proposal card is a quiet .v-card, the approval card is runs.css's .v-card--need", () => {
+  it("PP-7: the proposal card is a quiet .v-card", () => {
     expect(decl(rule(".v-card--propose"), "box-shadow")).toBe("var(--sh-1), inset 0 0 0 1px var(--line)");
-    expect(read("runs.css")).toMatch(/\.v-card--need \{ box-shadow: var\(--sh-2\), inset 0 0 0 1\.5px var\(--note\); \}/);
   });
 
   it("PP-9: eight teammate colours, none blue (--sel) or orange (--note), 3:1 on the canvas in every theme", () => {

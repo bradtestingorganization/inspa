@@ -1,5 +1,4 @@
-// E11 RN-8 Mix sections: each option of a ×3 run carries the sections of its change (the hunk keys the server's
-// combine takes), and Mix sends only the sections the designer left in; an option with nothing left out goes whole.
+// Mix: two versions of a ×3 run go to the server's combine whole, and what comes back joins the set.
 import { createSessionStore } from "@inspa/editor";
 import { describe, expect, it } from "vitest";
 import type { EditRequest, InspaApi } from "../api.js";
@@ -30,8 +29,8 @@ const option = (id: string, letter: string, diff: string) => ({
   diffs: [{ file: "src/Header.tsx", status: "modified", diff }],
 });
 
-describe("RN-8 Mix sections in the host", () => {
-  it("gives each option its sections and sends only the sections left in", async () => {
+describe("Mix in the host", () => {
+  it("sends every change of the two versions, and adds the mixed one", async () => {
     const sent: Array<{ id: string; hunks: string[] }[]> = [];
     const set = [option("a", "a", TWO_HUNKS), option("b", "b", ONE_HUNK), option("c", "c", ONE_HUNK)];
     const variants = {
@@ -45,30 +44,14 @@ describe("RN-8 Mix sections in the host", () => {
     const c = createRunsController(api, createSessionStore(), undefined, held, undefined, variants);
     const id = c.send({ prompt: "Three takes on the header", selection: SEL, x3: true });
     await expect.poll(() => c.store.getState().runs.find((r) => r.id === id)?.options?.items.length).toBe(3);
-    const items = c.store.getState().runs.find((r) => r.id === id)!.options!.items;
-    expect(items[0]!.sections).toEqual([
-      { key: "src/Header.tsx#0", file: "src/Header.tsx", label: 'style={{ padding: "var(--space-12)" }}', start: 10, end: 12 },
-      { key: "src/Header.tsx#1", file: "src/Header.tsx", label: '<h1 className="quiet">Invoices</h1>', start: 40, end: 40 },
-    ]);
-    expect(items[1]!.sections?.map((s) => s.key)).toEqual(["src/Header.tsx#0"]);
-
-    // A's first section left out: A sends only its second; B, with nothing left out, goes whole.
-    c.commands.combine!(id, ["a", "b"], { a: ["src/Header.tsx#1"] });
+    c.commands.combine!(id, ["a", "b"]);
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toEqual([
-      { id: "a", hunks: ["src/Header.tsx#1"] },
+      { id: "a", hunks: ["src/Header.tsx#0", "src/Header.tsx#1"] },
       { id: "b", hunks: ["src/Header.tsx#0"] },
     ]);
     // The combined option joins the set.
     await expect.poll(() => c.store.getState().runs.find((r) => r.id === id)?.options?.items.length).toBe(4);
-
-    // Without sections (whole options), every section of each is sent, as before.
-    c.commands.combine!(id, ["a", "c"]);
-    await expect.poll(() => sent.length).toBe(2);
-    expect(sent[1]).toEqual([
-      { id: "a", hunks: ["src/Header.tsx#0", "src/Header.tsx#1"] },
-      { id: "c", hunks: ["src/Header.tsx#0"] },
-    ]);
     c.dispose();
   });
 });

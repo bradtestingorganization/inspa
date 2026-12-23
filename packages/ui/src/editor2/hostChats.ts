@@ -1,0 +1,157 @@
+/**
+ * The open design's chats, from `/api/chats` (contract: `@inspa/protocol` commands/chats.ts), for Chat. The open one is
+ * remembered per design in this browser. While a message is going it is read again every second, so its steps show and
+ * a reload, or another window, follows it too.
+ */
+import type { ChatMessage, ChatsData, ChatsHost, ChatSummary, SessionStore } from "@inspa/editor";
+import { createStore } from "zustand/vanilla";
+
+/** Changes that come together are read once. */
+const SETTLE_MS = 200;
+const FOLLOW_MS = 1000;
+
+export interface HostChats extends ChatsHost {
+  /** The chat the next message goes to, made now when it is a new one. Undefined: the design's first change makes it. */
+  forNext(): Promise<string | undefined>;
+  /** A message was taken into chat `id`: the new chat that sent it is that one now. */
+  joined(id: string): void;
+  /** Read again: something happened. */
+  poke(): void;
+}
+
+const NEW = "new";
+const keyOf = (design: string | null) => `inspa.chat.${design ?? "none"}`;
+
+function remembered(design: string | null, list: readonly ChatSummary[]): string | null {
+  let id: string | null = null;
+  try {
+    id = localStorage.getItem(keyOf(design));
+  } catch {
+    // Blocked storage: the newest chat opens.
+  }
+  if (id === NEW) return null;
+  return list.some((c) => c.id === id) ? id : (list[0]?.id ?? null);
+}
+
+function remember(design: string | null, id: string | null): void {
+  try {
+    localStorage.setItem(keyOf(design), id ?? NEW);
+  } catch {
+    // Blocked storage: this window still knows.
+  }
+}
+
+export function createHostChats(session: SessionStore, fetchImpl: typeof fetch = (...a) => fetch(...a)): HostChats {
+  const store = createStore<ChatsData>(() => ({ original: false, list: [], openId: null, title: null, messages: [], error: null }));
+  const read = async <T>(path: string, init?: RequestInit): Promise<T> => {
+    const res = await fetchImpl(path, init);
+    const body = (await res.json().catch(() => ({}))) as T & { error?: string; reason?: string };
+    if (!res.ok) throw Object.assign(new Error(body.error || `${res.status}`), { reason: body.reason });
+    return body;
+  };
+  /** The design whose chats are listed; undefined before the first read. */
+  let design: string | null | undefined;
+  let query = "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let reading = false;
+  let again = false;
+
+  const readOriginal = () =>
+    read<{ open: string | null }>("/api/designs").then(
+      (d) => store.setState({ original: d.open === "original" }),
+      () => undefined,
+    );
+
+  const refresh = async () => {
+    if (reading) {
+      again = true;
+      return;
+    }
+    reading = true;
+    try {
+      const asked = query.trim();
+      const r = await read<{ session: string | null; chats: ChatSummary[]; unreadable: unknown[] }>(
+        `/api/chats${asked ? `?q=${encodeURIComponent(asked)}` : ""}`,
+      );
+      const n = r.unreadable.length;
+      store.setState({ list: r.chats, error: n ? `${n === 1 ? "A chat" : `${n} chats`} couldn't be read. Nothing was deleted.` : null });
+      if (r.session !== design) {
+        design = r.session;
+        void readOriginal();
+        const { openId } = store.getState();
+        if (!openId || !r.chats.some((c) => c.id === openId)) show(remembered(design, r.chats));
+      }
+      const id = store.getState().openId;
+      if (id) {
+        const { chat } = await read<{ chat: { title: string; messages: ChatMessage[] } }>(`/api/chats/${id}`).catch((e: unknown) => {
+          // Deleted elsewhere: a new chat takes its place.
+          if ((e as { reason?: string }).reason === "no-chat") show(null);
+          throw e;
+        });
+        const now = store.getState();
+        if (now.openId === id && (now.title !== chat.title || JSON.stringify(now.messages) !== JSON.stringify(chat.messages)))
+          store.setState({ title: chat.title, messages: chat.messages });
+      }
+    } catch (e) {
+      if ((e as { reason?: string }).reason !== "no-chat") store.setState({ error: "Couldn't read the chats. Is inspa still running?" });
+    } finally {
+      reading = false;
+      const s = store.getState();
+      if (again) {
+        again = false;
+        poke();
+      } else if (s.messages.some((m) => m.status === "running") || s.list.some((c) => c.status === "running")) poke(FOLLOW_MS);
+    }
+  };
+  const poke = (ms = SETTLE_MS) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void refresh(), ms);
+  };
+  const show = (id: string | null) => {
+    if (id === store.getState().openId) return;
+    store.setState({ openId: id, title: null, messages: [] });
+  };
+  const open = (id: string | null) => {
+    show(id);
+    remember(design ?? null, id);
+    void refresh();
+  };
+
+  let making: Promise<string | undefined> | undefined;
+  const next = async (): Promise<string | undefined> => {
+    const { openId } = store.getState();
+    if (openId) return openId;
+    try {
+      const { chat } = await read<{ chat: ChatSummary }>("/api/chats", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      // Another chat may have been opened meanwhile: it stays open.
+      if (store.getState().openId === null) open(chat.id);
+      else poke();
+      return chat.id;
+    } catch (e) {
+      if ((e as { reason?: string }).reason === "no-design") return undefined;
+      throw e;
+    }
+  };
+
+  session.subscribe((s, prev) => {
+    if (s.steps !== prev.steps || s.cur !== prev.cur || s.session !== prev.session) poke();
+  });
+  void refresh();
+
+  return {
+    store,
+    open,
+    search: (q) => {
+      if (q === query) return;
+      query = q;
+      poke();
+    },
+    joined: (id) => {
+      if (store.getState().openId === null) open(id);
+      else poke();
+    },
+    // Messages sent together from a new chat share the one chat.
+    forNext: () => (making ??= next().finally(() => (making = undefined))),
+    poke: () => poke(),
+  };
+}

@@ -80,11 +80,10 @@ test.afterAll(async () => {
   if (app) await removeDir(app);
 });
 
-/** The runs stack's landed and failed counts. */
+/** How many messages of the open chat landed, and how many failed. */
 async function runCounts(page: Page): Promise<{ landed: number; failed: number }> {
-  const stack = page.getByTestId("runs-stack").first();
-  const read = async (attr: string) => Number((await stack.getAttribute(attr, { timeout: 1000 }).catch(() => null)) ?? 0) || 0;
-  return { landed: await read("data-landed"), failed: await read("data-failed") };
+  const count = (status: string) => page.locator(`[data-testid="chat-entry"][data-status="${status}"]`).count();
+  return { landed: await count("landed"), failed: await count("failed") };
 }
 
 /** Wait until one more run landed than `before` (failing the test, with the run card's words, if one failed instead). */

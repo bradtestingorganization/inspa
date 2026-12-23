@@ -1,7 +1,7 @@
 // Playwright project `editor-open-run` (derived from this file, see e2e/projects.mjs): a prompt with nothing selected
 // (#1134, the editor half of open runs; engine #1133; master doc › V3-08 composer, V3-09 Runs), on examples/ledgerly
 // with two screens (Dashboard, Invoices):
-//   1. Nothing selected, the placeholder says the agent finds where; a prompt and Enter start a run: one `POST /api/edit`
+//   1. Nothing selected: a prompt and Enter start a run: one `POST /api/edit`
 //      with target kind `open`, the canvas's screens and no selection, and no refusal card.
 //   2. The run card's first step is the agent's plan (the screen and the file), and the planned screen wears the aura;
 //      the screen's name on the card takes the camera there. The run lands, having edited the planned file.
@@ -10,7 +10,7 @@
 //      overdue rows louder" starts an open run that lands, with no routes refusal card.
 //   6. #1270 AC1: a copy whose sidebar links nowhere (no routes at all): the same open run lands.
 // Screenshots (composer empty, run card with the plan, light and dark) go to the test's output folder (the polish pass).
-import type { ChildProcess } from "node:child_process";
+import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -57,13 +57,11 @@ async function open(page: Page, theme: "light" | "dark" = "light") {
 const GIT_WORDS = /\b(?:git|commit|branch|merge|pull request|diff|repo)\b/i;
 
 for (const theme of ["light", "dark"] as const) {
-  test(`nothing selected: the prompt starts an open run, its card shows the plan and the planned screen lights up (${theme})`, async ({ page }, info) => {
+  test(`nothing selected: the prompt starts an open run, the planned screen lights up and Chat says what changed (${theme})`, async ({ page }, info) => {
     test.setTimeout(180_000);
     await open(page, theme);
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer-target")).toHaveCount(0);
-    const input = page.getByTestId("composer-input");
-    await expect(input).toHaveAttribute("placeholder", "Describe a change, the agent finds where");
     await page.keyboard.type("make the invoices table header bold");
     await page.screenshot({ path: info.outputPath(`composer-nothing-selected-${theme}.png`) });
     // Which frames wear an open aura at any moment of the run.
@@ -80,39 +78,24 @@ for (const theme of ["light", "dark"] as const) {
     await page.keyboard.press("Enter");
 
     // AC1: a run starts; no refusal card.
-    const stack = page.getByTestId("runs-stack");
-    await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 2000 });
-    await expect(stack).not.toHaveAttribute("data-failed", "1");
+    const said = page.getByTestId("chat-entry").last();
+    await expect(said).toBeVisible({ timeout: 2000 });
     await expect(page.getByTestId("run-failure")).toHaveCount(0);
     const body = (await edit).postDataJSON() as { prompt: string; selection?: unknown; target?: { kind: string; visible?: string[] } };
     expect(body.selection).toBeUndefined();
     expect(body.target).toEqual({ kind: "open", visible: ["/dashboard", "/invoices"] });
     expect(body.prompt).toBe("make the invoices table header bold");
 
-    // AC2: the plan is the card's first step, and the planned screen (Invoices) wears the run's aura, Dashboard doesn't.
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("ControlOrMeta+j");
-    const line = stack.getByTestId("runs-lines").locator('[data-testid="run-card"][aria-label*="make the invoices table header bold"]');
-    await line.getByTestId("run-line-title").click();
-    const plan = line.getByTestId("run-open-plan");
-    await expect(plan).toBeVisible({ timeout: 15_000 });
-    await expect(plan.getByTestId("run-plan-screen")).toHaveText(["Invoices"]);
-    await expect(plan.getByTestId("run-plan-item").first()).toContainText(/Invoices/);
-    expect(await plan.innerText()).not.toMatch(GIT_WORDS);
+    // AC2: the planned screen (Invoices) wears the run's aura while it works, Dashboard doesn't.
     // The fake agent's open run is not held by fake-hold (engine #1133), so it can land before this line: the frames
     // that wore an open aura while it ran were recorded from the start (the observer installed before Enter).
     await expect.poll(() => page.evaluate(() => [...(window as unknown as { __lit: Set<string> }).__lit])).toEqual(["Invoices"]);
-    const planned = await plan.getByTestId("run-plan-item").first().getAttribute("title");
-    expect(planned).toBeTruthy();
-    await page.screenshot({ path: info.outputPath(`run-card-plan-${theme}.png`) });
-    await line.screenshot({ path: info.outputPath(`run-card-plan-card-${theme}.png`) });
 
-    // The screen's name on the card takes the camera there.
-    await plan.getByTestId("run-plan-screen").click();
-
-    // The run edits the planned file and lands.
-    await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
-    const edited = readFileSync(join(app, planned!), "utf8");
+    // It lands: Chat names the page, and the file it changed holds the edit.
+    await expect(said.getByTestId("chat-changes")).toContainText("Invoices", { timeout: 60_000 });
+    expect(await said.locator(".ed-changes").innerText()).not.toMatch(GIT_WORDS);
+    await page.screenshot({ path: info.outputPath(`landed-${theme}.png`) });
+    const edited = execFileSync("git", ["diff", "--", "src"], { cwd: app, encoding: "utf8" });
     expect(edited).toContain("FakeAgent open run: make the invoices table header bold");
   });
 }
@@ -121,7 +104,6 @@ test("a screen focused with F, nothing else selected: the prompt goes to that sc
   test.setTimeout(120_000);
   // The demo's own links-only routes: the screen's page is SR-3's runtime fallback (#1140), from what the frame draws.
   await open(page);
-  await expect.poll(() => page.evaluate(() => document.querySelectorAll('[data-testid="editor-frame"] iframe').length), { timeout: 30_000 }).toBe(2);
   await page.keyboard.press("ControlOrMeta+p");
   await page.keyboard.type("Invoices");
   await page.keyboard.press("Enter");
@@ -167,10 +149,7 @@ test("AC5: a fresh links-only app (Ledgerly), nothing selected: 'Make the overdu
     const body = (await edit).postDataJSON() as { selection?: unknown; target?: { kind: string } };
     expect(body.selection).toBeUndefined();
     expect(body.target?.kind).toBe("open");
-    const stack = page.getByTestId("runs-stack");
-    await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 2000 });
-    await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
-    await expect(stack).not.toHaveAttribute("data-failed", "1");
+    await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
     await expect(page.getByTestId("run-failure")).toHaveCount(0);
     await expect(page.getByText("Couldn't find where this app declares its routes")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("ac5-ledgerly-links-only-landed.png") });
@@ -202,17 +181,13 @@ test("#1270 AC1: an app with no routes at all, nothing selected: 'Make the overd
     await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer-target")).toHaveCount(0);
-    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change, the agent finds where");
     await page.keyboard.type("Make the overdue rows louder");
     const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
     await page.keyboard.press("Enter");
     const body = (await edit).postDataJSON() as { selection?: unknown; target?: { kind: string } };
     expect(body.selection).toBeUndefined();
     expect(body.target?.kind).toBe("open");
-    const stack = page.getByTestId("runs-stack");
-    await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 2000 });
-    await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
-    await expect(stack).not.toHaveAttribute("data-failed", "1");
+    await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
     await expect(page.getByTestId("run-failure")).toHaveCount(0);
     await expect(page.getByText("Couldn't find where this app declares its routes")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("ac1-no-routes-landed.png") });

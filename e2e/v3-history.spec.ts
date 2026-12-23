@@ -69,27 +69,9 @@ async function send(page: Page, prompt: string, route?: string) {
     route,
   ] as const);
   const title = prompt.split("\n")[0]!;
-  const card = page.getByTestId("runs-stack").locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(title)}]`);
-  await expect(card).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
-  // "Landed" shows before the editor has read the run's step back (#1339): the card learns its step, and the session
-  // its count, a moment later. Wait for both, so See changes opens on the turn (MO-HI-8) and History opens on a list
-  // that already holds it, rather than seeing it land after History opened (MO-HI-9, MO-HI-10).
-  // The landed line can leave the stack on a busy machine before this reads it; only a line still there must know its step.
-  await expect
-    .poll(
-      async () =>
-        (await card.count()) === 0 ||
-        /^\d+$/.test(
-          (await card
-            .first()
-            .getAttribute("data-step", { timeout: 500 })
-            .catch(() => null)) ?? "",
-        ),
-      {
-        timeout: 10_000,
-      },
-    )
-    .toBe(true);
+  await expect(page.getByTestId("chat-entry").filter({ hasText: title })).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  // The message lands before the editor has read its step back (#1339): wait for the count, so History opens on a list
+  // that already holds it.
   await expect(stepsButton).not.toHaveAttribute("aria-label", stepsBefore, { timeout: 10_000 });
 }
 
@@ -416,86 +398,6 @@ test("V3-10 MO-HI-9: a second ⌘Z pressed while the first undo runs queues behi
   // Nothing more is queued: the list stays at four.
   await page.waitForTimeout(500);
   await expect(page.getByTestId("history-entry")).toHaveCount(4);
-});
-
-test("T-HI-10: landed run See changes opens History on that turn and fits the changed frame in the canvas safe area", async ({ page }) => {
-  test.setTimeout(180_000);
-  await open(page);
-  await send(page, "Camera fit change");
-  const seeBtn = page.getByTestId("runs-stack").getByTestId("run-see-change");
-  await seeBtn.click();
-
-  const history = page.getByTestId("history");
-  await expect(history).toBeVisible({ timeout: 5000 });
-  await expect(page.getByTestId("history-entry").first()).toContainText("Camera fit change");
-
-  await expect(async () => {
-    const [fb, hb] = await Promise.all([page.locator('[data-testid="editor-frame"][data-frame="s1"]').boundingBox(), history.boundingBox()]);
-    expect(fb && hb).toBeTruthy();
-    expect(fb!.x).toBeGreaterThanOrEqual(48);
-    expect(fb!.x + fb!.width).toBeLessThanOrEqual(hb!.x + 2);
-  }).toPass({ timeout: 5000 });
-});
-
-/** Samples the s1 frame every frame for 2 s from now: whether it carried the MO-HI-8 pulse, and its animation's keyframes. */
-function samplePulse(page: Page) {
-  return page.evaluate(
-    () =>
-      new Promise<{ marked: boolean; frames: { opacity?: string; transform?: string }[]; props: string[] }>((resolve) => {
-        let marked = false;
-        let frames: { opacity?: string; transform?: string }[] = [];
-        const props = new Set<string>();
-        const t0 = performance.now();
-        const tick = () => {
-          const el = document.querySelector<HTMLElement>('[data-testid="editor-frame"][data-frame="s1"]');
-          if (el?.hasAttribute("data-changed-pulse")) marked = true;
-          for (const a of document.getAnimations()) {
-            if ((a as CSSAnimation).animationName !== "ed-changed-pulse") continue;
-            const kfs = (a.effect as KeyframeEffect).getKeyframes();
-            frames = kfs.map((k) => ({ opacity: k.opacity as string | undefined, transform: k.transform as string | undefined }));
-            for (const k of kfs) for (const key of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(key)) props.add(key);
-          }
-          if (performance.now() - t0 > 2000) return resolve({ marked, frames, props: [...props] });
-          requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      }),
-  );
-}
-
-test.describe("MO-HI-8 (motion on): See changes pulses the changed frame's ring once", () => {
-  test.use({ reducedMotion: "no-preference" });
-
-  test("MO-HI-8: the Changed ring pulses scale 1 -> 1.02 -> 1, ring opacity .4 -> 1, transform and opacity only, then clears", async ({ page }) => {
-    test.setTimeout(180_000);
-    await open(page);
-    await send(page, "Pulse change", "/invoices");
-    const sampling = samplePulse(page);
-    await page.getByTestId("runs-stack").getByTestId("run-see-change").click();
-    await expect(page.getByTestId("history")).toBeVisible({ timeout: 5000 });
-    const got = await sampling;
-    expect(got.marked).toBe(true);
-    expect(got.props.sort()).toEqual(["opacity", "transform"]);
-    expect(got.frames[0]).toMatchObject({ opacity: "0.4" });
-    expect(got.frames.some((f) => /scale\(1\.02\)/.test(f.transform ?? ""))).toBe(true);
-    expect(got.frames.some((f) => f.opacity === "1")).toBe(true);
-    // Once: the mark clears when the pulse ends, and the other frame never pulsed.
-    await expect(page.locator('[data-testid="editor-frame"][data-frame="s1"]')).not.toHaveAttribute("data-changed-pulse", "", { timeout: 3000 });
-    await expect(page.locator("[data-changed-pulse]")).toHaveCount(0);
-  });
-});
-
-test("MO-HI-8 (reduced motion): See changes opens History with no pulse", async ({ page }) => {
-  test.setTimeout(180_000);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await open(page);
-  await send(page, "Quiet change", "/invoices");
-  const sampling = samplePulse(page);
-  await page.getByTestId("runs-stack").getByTestId("run-see-change").click();
-  await expect(page.getByTestId("history")).toBeVisible({ timeout: 5000 });
-  const got = await sampling;
-  expect(got.marked).toBe(false);
-  expect(got.frames).toEqual([]);
 });
 
 test.describe("T-HI-11 (motion on): slot morph curves, compositor-only, and single scrub dot", () => {

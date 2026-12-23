@@ -1,8 +1,6 @@
 /**
- * RN-5 the approval card's words (#610, master doc › Canvas screens › E11 Runs): a run over the designer's ask-first
- * rules (#142; with Visual only on, a change to behaviour, #239) does not land. Its step is held, and the card asks:
- * "Step 3 changes behaviour · Sort overdue invoices first, in useInvoices.ts. · Visual only is on. · Allow step 3 ·
- * See the change · Skip it". No git words (Decisions 29 Nov): the held step's ref is never shown.
+ * The words of the question a held change asks: a change over the designer's ask-first rules, or one that changes how
+ * something works while only looks may change, does not go in until they say so. No git words.
  */
 
 /** Why a run waits for approval (protocol AskFirstReasonSchema). */
@@ -22,53 +20,22 @@ export interface Approval {
   locked?: string[];
 }
 
-/** The step the card names: "Step 3", or "This step" when the run has no plan. */
-function stepName(a: Approval, lower = false): string {
-  if (a.step) return `${lower ? "step" : "Step"} ${a.step}`;
-  return lower ? "this step" : "This step";
-}
-
-/**
- * The card's title, from the reason that matters most: behaviour, a locked element, a new package, many files. A
- * draft file's card (`simple`, SY-3) asks in plain words with no step: "Is it OK if it also changes how this works?"
- * (E11 RN-5, Simple). The board's example names the behaviour ("how sorting works"); the hold carries no such word,
- * so the agent's own sentence under the title says what.
- */
-export function approvalTitle(a: Approval, simple = false): string {
-  if (simple) {
-    if (a.reasons.includes("behaviour")) return "Is it OK if it also changes how this works?";
-    if (a.reasons.includes("locked")) return "Is it OK if it changes a locked element?";
-    if (a.reasons.includes("dependency")) return "Is it OK if it adds something new to the project?";
-    return "Is it OK if it changes this many places?";
-  }
-  const s = stepName(a);
-  if (a.reasons.includes("behaviour")) return `${s} changes behaviour`;
-  if (a.reasons.includes("locked")) return `${s} changes a locked element`;
+/** What it asks about, from the reason that matters most: how it works, a locked element, a new package, many files. */
+export function approvalTitle(a: Approval): string {
+  if (a.reasons.includes("behaviour")) return "This changes how it works, not only how it looks.";
+  if (a.reasons.includes("locked")) return "This changes something you locked.";
   if (a.reasons.includes("dependency")) {
     const d = a.dependencies ?? [];
-    return d.length === 1 ? `${s} adds ${d[0]}` : `${s} adds new packages`;
+    return d.length === 1 ? `This adds ${d[0]} to your project.` : "This adds new packages to your project.";
   }
   const n = a.files?.length;
-  return n ? `${s} changes ${n} files` : `${s} changes more files than you allow`;
+  return n ? `This changes ${n} ${n === 1 ? "file" : "files"}.` : "This changes more files than you allow.";
 }
 
 /** The held change in a sentence: the first paragraph of the summary, which is the agent's own words. */
 export function approvalSummary(a: Approval): string | null {
   const first = a.summary?.split(/\n\s*\n/)[0]?.trim();
   return first ? first : null;
-}
-
-/** The rule that held it, one line. */
-export function approvalRule(a: Approval): string {
-  if (a.reasons.includes("behaviour")) return "Visual only is on.";
-  if (a.reasons.includes("locked")) return "Locked elements ask first.";
-  if (a.reasons.includes("dependency")) return "New packages ask first.";
-  return typeof a.maxFiles === "number" ? `More than ${a.maxFiles} files ask first.` : "Your rules ask first.";
-}
-
-/** The primary button: "Allow step 3", or "Allow it" (always on a draft file, which names no step, SY-3). */
-export function allowLabel(a: Approval, simple = false): string {
-  return a.step && !simple ? `Allow step ${a.step}` : "Allow it";
 }
 
 const REASONS: readonly AskFirstReason[] = ["files", "dependency", "locked", "behaviour"];
@@ -90,15 +57,4 @@ export function parseApproval(v: unknown): Approval | null {
     if (list?.length) a[k] = list;
   }
   return a;
-}
-
-/** RN-5's pinned card (Pins.tsx): its width and its gap to the element (CSS px, screen space). */
-export const PIN_W = 300;
-export const PIN_GAP = 12;
-
-/** Where a pinned card goes for an element box on screen: right of it, else left of it, kept inside the layer. */
-export function pinPlace(box: { x: number; y: number; width: number }, layer: { width: number; height: number }): { x: number; y: number } {
-  const right = box.x + box.width + PIN_GAP;
-  const x = right + PIN_W <= layer.width - PIN_GAP ? right : Math.max(PIN_GAP, box.x - PIN_GAP - PIN_W);
-  return { x, y: Math.max(PIN_GAP, Math.min(box.y, layer.height - PIN_GAP - 120)) };
 }

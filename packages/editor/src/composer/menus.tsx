@@ -5,7 +5,7 @@
  * composer owns which is open and what a pick does.
  */
 import { useState, type ReactNode } from "react";
-import { PERMISSION_LABEL, PERMISSION_MODES, type PermissionMode } from "./store.js";
+import { PERMISSION_LABEL, PERMISSION_MODES, type PermissionMode, type Where } from "./store.js";
 import { AGENTS, KIND_LABEL, type Mention, type MentionKind } from "./mentions.js";
 
 const noBlur = (e: React.MouseEvent) => e.preventDefault();
@@ -89,12 +89,16 @@ export function AgentMenu({
   spend,
   onPick,
   onConnect,
+  mode,
+  onMode,
 }: {
   agent: string;
   connected: readonly string[] | null;
   spend?: { today: number; cap?: number };
   onPick: (id: string) => void;
   onConnect?: () => void;
+  mode?: PermissionMode;
+  onMode?: (mode: PermissionMode) => void;
 }) {
   const usable = (id: string) => !connected || (id === "all" ? connected.length > 1 : connected.includes(id));
   return (
@@ -116,6 +120,7 @@ export function AgentMenu({
           <span className="v-kind">{a.id === "all" ? "mixed options" : usable(a.id) ? "" : "not connected"}</span>
         </button>
       ))}
+      {mode && onMode && <ModeRows mode={mode} onPick={onMode} />}
       {spend && (
         <div className="v-mnote v-spend" data-testid="composer-spend">
           {spend.cap ? `${money(spend.today)} of ${money(spend.cap)} today` : `${money(spend.today)} today`}
@@ -160,11 +165,13 @@ const autoAllowed = () => {
   }
 };
 
-/** CM-3e: the permission mode as a menu. Auto asks once (amber), then remembers on this computer. */
-export function ModeMenu({ mode, onPick }: { mode: PermissionMode; onPick: (m: PermissionMode) => void }) {
+/** What the agent may do without asking. Auto asks once (amber), then remembers on this computer. */
+function ModeRows({ mode, onPick }: { mode: PermissionMode; onPick: (m: PermissionMode) => void }) {
   const [asking, setAsking] = useState(false);
   return (
-    <div className="v-menu v-cmenu ed-cmenu ed-cmenu--mode" role="menu" aria-label="Permission mode" data-testid="composer-mode-menu">
+    <>
+      <div className="v-sep" role="separator" />
+      <div className="v-gh">What it may do</div>
       {PERMISSION_MODES.map((m) => (
         <button
           key={m}
@@ -207,6 +214,43 @@ export function ModeMenu({ mode, onPick }: { mode: PermissionMode; onPick: (m: P
           </button>
         </div>
       )}
+    </>
+  );
+}
+
+const WHERE: ReadonlyArray<{ id: Where; name: string; note: string }> = [
+  { id: "app", name: "In my app", note: "Changes your pages. Goes in the pull request." },
+  { id: "prototype", name: "Prototype", note: "Tries the idea on your app. Stays out of the pull request until you add it." },
+];
+
+/** Where the next change goes. */
+export function WhereMenu({ where, onPick }: { where: Where; onPick: (where: Where) => void }) {
+  return (
+    <div className="v-menu v-cmenu ed-cmenu ed-cmenu--where" role="menu" aria-label="Where it goes" data-testid="composer-where-menu">
+      {WHERE.map((w) => (
+        <button
+          key={w.id}
+          type="button"
+          role="menuitemradio"
+          aria-checked={w.id === where}
+          className="ed-where-row"
+          data-where={w.id}
+          data-testid={`composer-where-${w.id}`}
+          onMouseDown={noBlur}
+          onClick={() => onPick(w.id)}
+        >
+          <i aria-hidden="true" />
+          <span>
+            <b>{w.name}</b>
+            {w.note}
+          </span>
+          {w.id === where && (
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3.500 8.500l3 3 6-7" />
+            </svg>
+          )}
+        </button>
+      ))}
     </div>
   );
 }

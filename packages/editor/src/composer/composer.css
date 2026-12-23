@@ -26,6 +26,17 @@
 /* CM-3d: words still being heard, grey until they settle into the input. */
 .ed-heard { color: var(--ink-3); font-size: 12px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Where it goes: a colour square, the place and what it means, and a check on the one picked. */
+.ed-cmenu--where { width: 312px; padding: 6px; }
+.ed-where-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: var(--fw-regular) 12px / 16px var(--sans); text-align: left; cursor: default; }
+.ed-where-row:hover { background: var(--fill); }
+.ed-where-row:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-where-row i { flex: none; width: 10px; height: 10px; margin-top: 4px; border-radius: 3px; background: var(--ink); }
+.ed-where-row[data-where="prototype"] i { background: var(--component); }
+.ed-where-row span { flex: 1; min-width: 0; }
+.ed-where-row b { display: block; color: var(--ink); font: var(--fw-semibold) 13px / 18px var(--sans); }
+.ed-where-row svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--ink); }
+
 /* A chip's × (E10 CM-4): the chip's own button, 16 px, in the chip's blue; it fills on hover and rings on focus. */
 .v-chip2 .ed-chip-x { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin: 0 -4px 0 4px; border-radius: 4px; color: inherit; cursor: default; opacity: 0.7; }
 .v-chip2 .ed-chip-x svg { width: 10px; height: 10px; }
@@ -45,9 +56,14 @@
 .ed-comp.v-comp:focus-within { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ed-comp > .v-cbox { flex: 1 1 auto; gap: 8px; width: auto; padding: 0; background: transparent; box-shadow: none; }
 .ed-comp .v-ctext textarea { flex-basis: 100%; min-height: 38px; }
-.ed-comp .v-cctl { flex-wrap: wrap; gap: 2px; }
+.ed-comp .v-cctl { gap: 4px; }
+.ed-comp .ed-noagent { flex-wrap: wrap; }
+.ed-comp .v-mod--agent { flex: 0 1 auto; min-width: 0; }
+.ed-comp .v-mod--agent b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: inherit; }
+.ed-comp .v-mod svg { flex: none; }
+.ed-comp .v-cctl > .ed-where[data-where="prototype"] { background: var(--component); color: var(--paper); }
 .ed-comp .v-cctl > .v-mod { height: 28px; border-radius: 9px; font: var(--fw-medium) 12px / 1 var(--sans); }
-.ed-comp .v-cctl > .v-mod:not(.v-mod--on, .v-mod--auto, .v-mod--open, :hover, :active) { background: var(--fill); }
+.ed-comp .v-cctl > .v-mod:not(.v-mod--open, :hover, :active) { background: var(--fill); }
 .ed-comp .v-cctl > .v-mod:not(.v-mod--open) { box-shadow: none; }
 .ed-comp .v-cctl > .v-mod:focus-visible { box-shadow: var(--focus-ring); }
 .ed-comp .v-send { width: 32px; height: 32px; border-radius: 10px; }
@@ -55,9 +71,10 @@
 .ed-comp :is(.v-ib, .v-mod, .v-cib, .v-send, .v-chip2) { transition: transform var(--dur-snap) var(--spring-snap); }
 .ed-comp :is(.v-ib, .v-mod, .v-cib, .v-send, .v-chip2):active { transform: scale(0.97); transition-duration: var(--dur-1); transition-timing-function: var(--ease-out); }
 
-/* CM-3: the selection chip's glyph is its kind (◇ a component, ▢ a frame, ✎ marks); the words are only the name. */
+/* What the message is about: a soft blue chip with its name; ◇ marks a component, ✎ drawn marks. */
+.ed-comp .ed-tchip { padding: 0 8px; border-radius: 8px; font: var(--fw-semibold) 12px / 1 var(--sans); }
+.ed-comp .ed-tchip:not(:focus-visible) { box-shadow: none; }
 .ed-tchip[data-kind="component"]::before { content: "◇"; margin-right: 4px; }
-.ed-tchip[data-kind="frame"]::before { content: "▢"; margin-right: 4px; }
 .ed-tchip[data-kind="marks"]::before { content: "✎"; margin-right: 4px; }
 /* MO-CM-5: a new chip crossfades in (the fade recipe); text after it follows in the same frame. */
 .ed-xfade { animation: k-fade var(--dur-fade) linear; }
@@ -73,51 +90,6 @@
   .ed-comp :is(.v-ib, .v-mod, .v-cib, .v-send, .v-chip2) { transition: none; }
   .ed-comp :is(.v-ib, .v-mod, .v-cib, .v-send, .v-chip2):active { transform: none; }
   .ed-xfade { animation: none; }
-}
-
-/*
- * V3-08 deciding (RN-8, RN-13; MO-CM-12, 13): the composer's third shape, the decide strip. The tools and the input step
- * aside; three option cards (letter, title, metrics) sit on one ring that glides between them ([data-glide="decide-ring"],
- * snap); the foot says the keys and names the Pick. The options not previewed dim to 55 % on the canvas (data-dim).
- */
-.ed-comp[data-state="deciding"] > :not(.ed-decide) { display: none; }
-.ed-decide { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; min-width: 0; }
-.ed-decide-cards { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
-.ed-decide-card {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--fill);
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: default;
-}
-.ed-decide-card .l { font: var(--fw-semibold) 12px / 16px var(--mono); }
-.ed-decide-card .t { max-width: 100%; overflow: hidden; font-size: var(--fs-small); font-weight: var(--fw-semibold); white-space: nowrap; text-overflow: ellipsis; }
-.ed-decide-card .m { max-width: 100%; overflow: hidden; color: var(--muted); font-size: var(--fs-label); white-space: nowrap; text-overflow: ellipsis; }
-.ed-decide-card[aria-disabled="true"] { opacity: 0.6; }
-.ed-decide-card:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.ed-decide-ring { position: absolute; top: 0; left: 0; z-index: 2; width: calc((100% - 12px) / 3); height: 100%; border-radius: 12px; box-shadow: inset 0 0 0 2px var(--sel); pointer-events: none; }
-.ed-decide-foot { display: flex; align-items: center; gap: 8px; min-height: 32px; }
-.ed-decide-foot .v-chint { flex: 1 1 auto; min-width: 0; }
-.ed-decide-pick { height: 32px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--ink); color: var(--on-ink); font: var(--fw-semibold) var(--fs-small) / 1 var(--sans); cursor: default; }
-.ed-decide-keep { height: 32px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: var(--fw-semibold) var(--fs-small) / 1 var(--sans); cursor: default; }
-.ed-decide-keep:hover { background: var(--fill); }
-.ed-decide-keep:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.ed-decide-pick[aria-disabled="true"] { background: var(--fill); color: var(--muted); }
-.ed-decide-pick:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.ed [data-frame^="option-"][data-dim] { opacity: 0.55; transition: opacity var(--dur-fade) linear; }
-.ed-comp .ed-f-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) {
-  .ed [data-frame^="option-"][data-dim] { transition: none; }
 }
 
 /* ON-4 (#1391): the no-agent row says the agent's sign-in hint verbatim. It is a full sentence, so it wraps (two lines

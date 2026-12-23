@@ -64,13 +64,11 @@ describe("SY-5 window sizes", () => {
     expect(decl(noPref.get(".v-menu--more") ?? "", "animation")).toBe("v-open var(--dur-1) var(--ease-out)");
   });
 
-  it("height under 760: the inspector's folding header and the runs tray's 50% cap are in the kit", () => {
+  it("height under 760: the inspector's folding header is in the kit", () => {
     const sh = ruleOf(insp)("button.v-sh");
     // a 29 px hit target: 17 px of line plus 6 px padding above and below
     expect(decl(sh, "padding")).toBe("6px 8px");
     expect(insp).toMatch(/\.v-sec:has\(> \.v-sh\[aria-expanded="false"\]\) > :not\(\.v-sh\) \{ display: none; \}/);
-    const tray = rules(block(read("runs.css"), "@media (max-height: 759px) {")).get(".v-tray");
-    expect(decl(tray ?? "", "max-height")).toBe("min(50vh, var(--available-height, 50vh))");
   });
 });
 

@@ -167,37 +167,6 @@ describe("⌘. on a run with no edit to cancel", () => {
     expect(cancels).toEqual([]);
     c.dispose();
   });
-
-  it("Plan first: no cancel is sent, the plan is dropped, and Resume plans again without being stopped at once", async () => {
-    let plans = 0;
-    const first = gate<{ steps: string[] }>();
-    const asked = gate();
-    const cancels: Array<string | undefined> = [];
-    const variants = {
-      planEdit: async () => {
-        plans += 1;
-        if (plans === 1) {
-          asked.open();
-          return first.p;
-        }
-        return { steps: ["Make the header quieter"] };
-      },
-    } as unknown as Variants;
-    const c = createRunsController(quietApi(cancels), createSessionStore(), undefined, held, undefined, variants);
-    const id = c.send({ prompt: "Quieter header", selection: SEL, plan: true });
-    await asked.p;
-    c.commands.stop!([id]);
-    first.open({ steps: ["Make the header quieter"] });
-    expect(await ended(c.store)).toBe("stopped");
-    expect(c.store.getState().runs[0]?.plan).toBeUndefined();
-    expect(cancels).toEqual([]);
-    // Resume: the stop is not left behind, so it plans again and waits for Run plan (still going, not Stopped).
-    c.commands.resume!(id);
-    await expect.poll(() => c.store.getState().runs.find((r) => r.id === id)?.plan).toBeTruthy();
-    expect(c.store.getState().runs.find((r) => r.id === id)?.state).toBe("running");
-    expect(plans).toBe(2);
-    c.dispose();
-  });
 });
 
 describe("⌘. on a run waiting on its question (RN-6)", () => {

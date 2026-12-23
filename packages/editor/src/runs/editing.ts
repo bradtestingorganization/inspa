@@ -74,7 +74,7 @@ function sameFile(a: string, b: string): boolean {
 
 function phaseOf(run: Run, now: number): EditPhase | null {
   if (holdsNow(run)) return "working";
-  if ((run.state === "running" || run.state === "landing") && (run.needs || run.question || run.plan || run.options)) {
+  if ((run.state === "running" || run.state === "landing") && (run.needs || run.question || run.options)) {
     return "waiting";
   }
   const ended = run.endedAt !== undefined && now - run.endedAt < PULSE_MS;

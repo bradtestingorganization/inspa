@@ -229,10 +229,7 @@ for (const s of STACKS) {
       expect(body.prompt).toContain(PROMPT);
       expect(body.selection?.src ?? "", JSON.stringify(body.selection)).toContain(s.file);
 
-      const line = page
-        .getByTestId("runs-stack")
-        .getByTestId("runs-lines")
-        .locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(PROMPT)}]`);
+      const line = page.getByTestId("chat-entry").filter({ hasText: PROMPT });
       // Held for Allow (a step the leash holds): accept it once, the way the person does, and wait for it to land.
       // What the server answered to the held-run calls, so a run still held after Allow says why.
       const heldCalls: string[] = [];
@@ -250,7 +247,7 @@ for (const s of STACKS) {
         .poll(
           async () => {
             const status = await line.getAttribute("data-status");
-            if (!allowed && status === "need" && (await allow.isVisible()) && (await allow.isEnabled())) {
+            if (!allowed && status === "waiting" && (await allow.isVisible()) && (await allow.isEnabled())) {
               await allow.click();
               allowed = true;
             }
@@ -276,7 +273,7 @@ for (const s of STACKS) {
         throw e;
       }
       at.landed = Date.now();
-      await expect(line).toHaveAttribute("data-step", /\S/, { timeout: 30_000 });
+      await expect(line.getByTestId("chat-changes")).toBeVisible({ timeout: 30_000 });
       await expect.poll(source, { timeout: 15_000, intervals: [50] }).toContain(FAKE_MARK);
       at.accepted = Date.now();
       machine.push(await readMachine());

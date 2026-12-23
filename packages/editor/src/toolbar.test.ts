@@ -32,7 +32,8 @@ describe("what Chat says", () => {
   ];
   const at = (s: Partial<Parameters<typeof chatWords>[0]>) => chatWords({ frames, focused: null, selection: [], drawing: false, ...s });
   it("follows the canvas: nothing picked, pages picked, one page open, drawing", () => {
-    expect(at({})).toMatchObject({ title: "Your app is on the canvas", suggestions: ["Try three versions of Invoices", "Tidy the spacing on Customers"] });
+    expect(at({}).title).toBe("Your app is on the canvas");
+    expect(at({}).suggestions.map((x) => x.text)).toEqual(["Try three versions of Invoices", "Tidy the spacing on Customers"]);
     expect(at({ frames: [] }).suggestions).toEqual([]);
     expect(at({ selection: ["b"] }).title).toBe("Only Customers");
     expect(at({ selection: ["a", "b"] }).title).toBe("2 pages picked");

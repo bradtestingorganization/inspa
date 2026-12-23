@@ -57,8 +57,7 @@ test("'Add a pricing page' with nothing selected adds a Pricing frame", async ({
   await page.keyboard.type("Add a pricing page");
   await page.keyboard.press("Enter");
 
-  const stack = page.getByTestId("runs-stack");
-  await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 90_000 });
+  await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 90_000 });
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 15_000 });
   const pricing = page.locator("[data-frame]").filter({ has: page.getByTestId("editor-frame-route").filter({ hasText: /^\/pricing$/ }) });
   await expect(pricing).toHaveCount(1);

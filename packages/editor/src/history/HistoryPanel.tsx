@@ -16,7 +16,7 @@ import { fitFrames } from "../camera.js";
 import { glide } from "../inspector/glide.js";
 import { colorOfName } from "../people/CommentPins.js";
 import { checkRows, handoffScore, stepScoreChip } from "../runs/check.js";
-import { CheckRows, type RunsHost } from "../runs/Runs.js";
+import { CheckRows, type RunsHost } from "../runs/cards.js";
 import { initials, type Step } from "../session.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { closeCompare, openCompare } from "../surfaces/compare.js";
