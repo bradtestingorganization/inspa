@@ -888,6 +888,8 @@ const READY_TIMEOUT_MS = 4_000;
 const PAGE_MOVED = `!!window.__inspaObs && (window.__inspaChanged > window.__inspaFrom) && ${PAGE_READY}`;
 /** How long an app may take to go to another page by itself before the page is loaded instead. */
 const MOVE_TIMEOUT_MS = 4_000;
+/** The same while the page's code or data is still on its way. */
+const MOVE_LOAD_TIMEOUT_MS = 15_000;
 /** Pages of one app that finds its pages in the browser: each costs a whole load, going on from there almost nothing. */
 const APP_PAGES = 3;
 
@@ -955,13 +957,14 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
       window.__inspaObs?.disconnect();
       window.__inspaObs = null;
       ${PAGE_READY};
-      window.__inspaFrom = window.__inspaChanged;
+      // A moment earlier: an app that changes at once does so within the clock's own step.
+      window.__inspaFrom = window.__inspaChanged -= 1;
       history.pushState(null, "", ${JSON.stringify(to.pathname)});
       dispatchEvent(new PopStateEvent("popstate", { state: null }));
     })()`);
     const from = Date.now();
     let still = 0;
-    while (Date.now() - from < MOVE_TIMEOUT_MS) {
+    while (Date.now() - from < (tab.open ? MOVE_LOAD_TIMEOUT_MS : MOVE_TIMEOUT_MS)) {
       const there = tab.open === 0 && (await tab.page.evaluate(PAGE_MOVED));
       // Twice: a page's code arrives before the page does.
       if (there && ++still === 2) {
