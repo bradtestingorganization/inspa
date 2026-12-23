@@ -75,7 +75,7 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{
       { label: "100%", keys: ["⌘0"] },
       { label: "See all pages · what is picked", keys: ["⇧1", "⇧2"] },
       { label: "Open one page", keys: ["F"] },
-      { label: "Minimap", keys: ["M"] },
+      { label: "Map", keys: ["M"] },
       { label: "Next · previous state", keys: ["←", "→"] },
       { label: "Spread a page's states", keys: ["⇧S"] },
       { label: "Keep this state on the canvas", keys: ["⌘⇧S"] },

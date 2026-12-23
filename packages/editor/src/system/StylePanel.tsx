@@ -3,7 +3,7 @@
  * Save writes the one line in the code, as a step that can be undone. Until then nothing is written.
  */
 import { useEffect, useRef, useState } from "react";
-import { useCommands, useSessionApi } from "../stores.js";
+import { useCommands, useSession } from "../stores.js";
 import type { LibTokenDefinition, LibTokenRef } from "../panels/commands.js";
 import { bytesOf, hexOf, useLibrary, useLibraryApi, useLivePages, useStyles } from "./libraryView.js";
 import { useLiveTokenPreview } from "./livePreview.js";
@@ -13,7 +13,8 @@ import { Aside, Seg } from "./LibraryStage.js";
 export function StylePanel({ name }: { name: string }) {
   const { go } = useLibraryApi().getState();
   const { panels, libraryEdits, revertSteps } = useCommands();
-  const session = useSessionApi();
+  const latest = useSession((s) => s.cur);
+  const point = useSession((s) => `${s.session}|${s.cur}`);
   const token = useLibrary((s) => s.tokens.find((t) => t.name === name));
   const use = useLibrary((s) => s.data?.uses[name]);
   const parts = useLibrary((s) => s.data?.parts);
@@ -25,7 +26,11 @@ export function StylePanel({ name }: { name: string }) {
   const [mode, setMode] = useState("base");
   const [next, setNext] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<{ text: string; err?: boolean; step?: number } | null>(null);
+  const [said, setSaid] = useState<{ text: string; err?: boolean; from?: string; saved?: string } | null>(null);
+  // The save's step can come a moment after its answer, in a design it started.
+  useEffect(() => {
+    if (said?.from && !said.saved && point !== said.from) setSaid({ ...said, saved: point });
+  }, [said, point]);
   const [defs, setDefs] = useState<readonly LibTokenDefinition[] | undefined>();
   const [refs, setRefs] = useState<LibTokenRef[] | null>(null);
   const was = useRef<Record<string, string>>({});
@@ -64,13 +69,12 @@ export function StylePanel({ name }: { name: string }) {
   const save = async () => {
     setBusy(true);
     const before = now.value;
-    const steps = session.getState().steps.at(-1)?.n ?? 0;
+    const from = point;
     try {
       const r = await panels!.setTokenValue!(name, value.trim(), now.mode);
       was.current[now.mode] ??= before;
       setNext(null);
-      const step = session.getState().steps.at(-1)?.n ?? 0;
-      setSaid({ text: (r && r.notice) || "One line changed in your code. Every page follows.", ...(step !== steps ? { step } : {}) });
+      setSaid({ text: (r && r.notice) || "One line changed in your code. Every page follows.", from });
       // The page has the saved value by the time the shown one is let go.
       setTimeout(() => preview(name, null), 800);
     } catch (e) {
@@ -215,8 +219,8 @@ export function StylePanel({ name }: { name: string }) {
                 {said.text}
               </p>
             )}
-            {said?.step && revertSteps && next === null && (
-              <button type="button" className="ed-lib-btn" disabled={busy} onClick={() => void undo(said.step!)}>
+            {said?.saved === point && latest > 0 && revertSteps && next === null && (
+              <button type="button" className="ed-lib-btn" disabled={busy} onClick={() => void undo(latest)}>
                 Undo
               </button>
             )}

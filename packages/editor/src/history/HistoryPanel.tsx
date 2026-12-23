@@ -104,7 +104,7 @@ export function HistoryPanel() {
       )}
       <p className="pl-foot" data-testid="history-foot">
         {since
-          ? `Going back takes back ${since === 1 ? "the 1 change" : `the ${since} changes`} made after this. Nothing is lost: it's one new step here, and you can undo it.`
+          ? `Going back takes back ${since === 1 ? "the 1 change" : `the ${since} changes`} made after this. You can undo it.`
           : "Go back to any point. Nothing is lost: the steps after it stay in this list."}
       </p>
     </>

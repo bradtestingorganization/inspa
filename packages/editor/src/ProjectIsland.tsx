@@ -72,10 +72,20 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
   const draft = useView((s) => s.depth === "draft");
   const running = useSession((s) => s.app.state === "running");
   const view = useViewApi();
+  const root = useRef<HTMLDivElement>(null);
+  // Where this bar ends, so what sits beside it (Your edits) keeps clear.
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => el.closest<HTMLElement>(".ed")?.style.setProperty("--ed-proj", `${el.offsetLeft + el.offsetWidth}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const menu = usePopoverButton("menu");
   const name = usePopoverButton("project-menu");
   return (
     <div
+      ref={root}
       className="e-isl e-tl ed-isl ed-isl--top"
       // V3-04 › Regions: the first F6 region; the people island beside it is reached from it by Tab.
       role="banner"

@@ -102,7 +102,16 @@ describe("Designer notes PR section (#290)", () => {
   });
 
   it("goes into the session PR body only when there are notes", () => {
-    const base = { name: "S", steps: [], excluded: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<typeof sessionPrBody>[0];
+    const base = {
+      name: "S",
+      steps: [],
+      excluded: [],
+      shots: [],
+      branch: "inspa/s",
+      screenshots: [],
+      screenshotsSkipped: "none",
+      designCheck: { error: "n/a" },
+    } as unknown as Parameters<typeof sessionPrBody>[0];
     expect(sessionPrBody(base)).not.toContain("## Designer notes");
     const body = sessionPrBody({ ...base, pinnedNotes: [{ n: 1, src: "src/A.tsx:2:1", component: "App", text: "hello reviewer" }] });
     expect(body).toContain("## Designer notes");

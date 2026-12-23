@@ -65,7 +65,10 @@ test("shows the project's real parts, and one with every kind it comes in", asyn
   await expect(one.locator('.ed-pv[data-status="drawing"]')).toHaveCount(0, { timeout: 30_000 });
   expect(await one.locator('.ed-pv[data-status="drawn"]').count()).toBeGreaterThan(4);
   const aside = page.getByTestId("library-part-aside");
+  await expect(aside).not.toContainText(".tsx");
+  await aside.getByRole("tab", { name: "Code" }).click();
   await expect(aside).toContainText("src/components/Button.tsx");
+  await aside.getByRole("tab", { name: "Component" }).click();
 
   await page.getByRole("button", { name: "Write notes" }).click();
   await page.getByRole("textbox", { name: "When to use it, a line each" }).fill("One main button per page.");
@@ -92,8 +95,9 @@ test("a color changes on the page before it is saved, saving writes one line, an
   await expect(page.getByTestId("library-said")).toContainText("One line changed", { timeout: 30_000 });
   expect(changed()).toEqual(["- --color-accent: #2b59ff;", "+ --color-accent: #0f766e;"]);
   await expect(link).toHaveCSS("background-color", "rgb(15, 118, 110)");
-  await expect.poll(() => undo(page)).toBe(200);
+  await panel.getByRole("button", { name: "Undo" }).click();
   await expect.poll(changed).toEqual([]);
+  await expect(page.getByTestId("library-said")).toContainText("back to how it was");
 
   // Dark is its own line, and says it shows after it is saved.
   await panel
@@ -126,6 +130,12 @@ test("a component asked for shows beside the chat once it is written", async ({ 
   test.setTimeout(120_000);
   await open(page);
   await page.getByTestId("library-new").click();
+  // The menu reaches past the panel's edge: all of it can be seen and pressed.
+  const whole = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return !!document.elementFromPoint(r.right - 12, r.top + r.height / 2)?.closest(".ed-lib-pop");
+  };
+  await expect.poll(() => page.getByRole("menu", { name: "Add to your library" }).evaluate(whole)).toBe(true);
   await page.getByRole("menuitem", { name: /Ask for/ }).click();
   await page.getByRole("textbox", { name: "What should it do?" }).fill("A card for a number that went up or down");
   await page.getByRole("button", { name: "Ask Claude" }).click();

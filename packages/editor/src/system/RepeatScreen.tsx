@@ -46,7 +46,6 @@ function Places({ repeat }: { repeat: Repeat }) {
   const [problem, setProblem] = useState<string | null>(null);
   const project = useSession((s) => s.project);
   const sites = repeat.sites.filter((s) => !off.has(s.src));
-  const files = new Set(sites.map((s) => s.file)).size;
   const changes = repeat.fields.filter((f) => f.needed);
   const tag = componentName(name);
   const run = (work: Promise<unknown>, then: () => void) => {
@@ -65,7 +64,7 @@ function Places({ repeat }: { repeat: Repeat }) {
         <span>Built {repeat.sites.length} separate times. Untick any you want to leave alone.</span>
       </header>
       <Previews className="ed-lc-sites">
-        {repeat.sites.map((s) => (
+        {repeat.sites.map((s, i) => (
           <div key={s.src} data-off={off.has(s.src) ? "" : undefined}>
             <label>
               <input
@@ -90,7 +89,7 @@ function Places({ repeat }: { repeat: Repeat }) {
                 <em data-differs="">Its own {s.differs.map((d) => words(d.name).toLowerCase()).join(", ")}</em>
               )}
             </label>
-            <Tile cell={{ key: s.src, id: s.src }} alone={s.words || `Line ${s.src.split(":").at(-2)} of ${s.file}`} />
+            <Tile cell={{ key: s.src, id: s.src }} alone={s.words || `Place ${i + 1}`} />
           </div>
         ))}
       </Previews>
@@ -122,7 +121,7 @@ function Places({ repeat }: { repeat: Repeat }) {
             <div className="ed-la-sec">
               <h4>After this</h4>
               <p>
-                {sites.length} {sites.length === 1 ? "place" : "places"} in {files} {files === 1 ? "file" : "files"} of {project ?? "your project"} use one{" "}
+                {sites.length} {sites.length === 1 ? "place" : "places"} in {project ?? "your project"} will use one{" "}
                 {name.trim() || "component"}.
                 <br />
                 They look the same as now.

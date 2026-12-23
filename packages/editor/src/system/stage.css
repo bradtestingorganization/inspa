@@ -20,7 +20,7 @@
 .ed-lc-two[data-wide] { grid-template-columns: minmax(0, 1fr); }
 .ed-lc button { font-family: inherit; }
 :is(.ed-lc, .ed-la, .ed-add) :is(button, a):focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.ed :is(.ed-la-field, .v-search) > input:focus-visible { outline: none; box-shadow: none; }
+.ed.ed :is(.ed-la-field, .v-search) > input:is(:focus-visible, :focus) { outline: none; box-shadow: none; }
 .ed-la-field:focus-within:has(:focus-visible) { box-shadow: var(--focus-ring); }
 
 .ed-lc-colors { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
@@ -63,9 +63,8 @@ button.ed-lc-style:hover code { color: var(--ink); }
 .ed-lc-hero[data-dark] { background: color-mix(in srgb, var(--white) 9%, black); }
 .ed-lc-hero > .ed-pvs { position: absolute; inset: 0 0 46px; }
 .ed-lc-hero .ed-pv { height: 100%; border-radius: 0; background: none; }
-.ed-lc-hero > .v-seg.ed-lib-seg { position: absolute; left: 14px; bottom: 14px; width: 276px; background: var(--float); box-shadow: 0 0 0 1px var(--line); }
-.ed-lc-hero > .v-seg.ed-lib-seg > [aria-pressed="true"] { background: var(--fill); }
-.ed-lc-hero > .ed-lib-btn { position: absolute; right: 14px; bottom: 14px; min-height: 32px; background: var(--float); box-shadow: 0 0 0 1px var(--line); font-size: 12.5px; }
+.ed-lc-hero > .v-seg.ed-lib-seg { position: absolute; left: 14px; bottom: 14px; width: 276px; max-width: calc(100% - 172px); }
+.ed-lc-hero > .ed-lib-btn { position: absolute; right: 14px; bottom: 14px; min-height: 32px; font-size: 12.5px; }
 .ed-lc-hero > .v-seg.ed-lib-seg[data-many] { flex-wrap: nowrap; }
 .ed-lc-hero > .v-seg.ed-lib-seg[data-many] > * { flex: 1; padding: 0; }
 

@@ -787,11 +787,12 @@
 /* The library covers the canvas, so there is nothing to map. */
 .ed:has(.ed-stage) .ed-minimap,
 /* Between two panels in a narrow window the tool bar takes the room. */
-.ed[data-size="md"]:has(.ed-la) .ed-minimap { display: none; }
+.ed[data-size="md"]:has(.ed-la, .ed-tools-draw) .ed-minimap { display: none; }
 .ed[data-size="lg"]:has(.ed-insp:not([data-hidden])) .ed-minimap,
 .ed[data-size="md"]:has(.ed-insp:not([data-hidden])) .ed-minimap {
   right: calc(12px + 280px + 12px);
 }
+.ed[data-size="md"][data-panel]:has(.ed-insp) .ed-minimap.ed-minimap { right: 12px; }
 /* Sized inline (MAP_INNER), so it contains itself: the view box moving inside it never lays out or repaints past it. */
 .ed-map { position: relative; flex: none; overflow: hidden; contain: strict; border-radius: 4px; cursor: pointer; touch-action: none; }
 .ed-map[data-dragging] { cursor: grabbing; }

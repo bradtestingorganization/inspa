@@ -54,9 +54,12 @@ export function LibraryStage() {
 
   // Beside the chat a new component stays; another panel puts it away.
   useEffect(() => {
-    if (at.at !== "new") return;
-    return panelLink(view)?.subscribe((s) => s.open && s.open !== "chat" && s.open !== "library" && api.setState({ at: { at: "everything" } }));
-  }, [api, view, at.at]);
+    if (at.at !== "new" && !making) return;
+    return panelLink(view)?.subscribe((s) => {
+      if (!s.open || s.open === "library") return;
+      api.setState({ making: false, ...(at.at === "new" && s.open !== "chat" ? { at: { at: "everything" } as const } : {}) });
+    });
+  }, [api, view, at.at, making]);
 
   if (!library || home) return null;
   const covers = !making && at.at !== "style" && at.at !== "insert" && wanted;
@@ -76,7 +79,7 @@ export function LibraryStage() {
         </div>
       )}
       {open && at.at === "style" && !making && <StylePanel key={at.name} name={at.name} />}
-      {open && making && <MakeComponent />}
+      {making && <MakeComponent />}
       {adding && <AddLibrary />}
     </>
   );

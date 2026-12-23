@@ -22,6 +22,7 @@ const EXAMPLE_COLOR = "#4f46e5";
 
 export function LibraryPanel() {
   const api = useLibraryApi();
+  const view = useViewApi();
   const at = useLibrary((s) => s.at);
   const { library, libraryEdits } = useCommands();
   const data = useLibrary((s) => s.data);
@@ -32,8 +33,9 @@ export function LibraryPanel() {
   // The screens over the canvas come and go with this panel.
   useEffect(() => {
     api.setState({ open: true });
-    return () => api.setState({ open: false, making: false });
-  }, [api]);
+    // Picking a part goes on when the right panel folds this one in a narrow window.
+    return () => api.setState((s) => ({ open: false, making: s.making && panelLink(view)?.getState().folded === "library" }));
+  }, [api, view]);
   useEffect(() => setQuery(""), [at.at]);
 
   if (!library) return <PanelState title="The library isn't available here" testid="library-none" />;
