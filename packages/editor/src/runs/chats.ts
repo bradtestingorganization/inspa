@@ -3,7 +3,7 @@
  * are the one source for what was said, done and changed, so a reload shows the same; a run of this window
  * ({@link Run}) is laid over its message for what can still be done with it (stop, answer, keep a version).
  */
-import type { ChatMessageSchema, ChatSummarySchema } from "@inspa/protocol";
+import { saidAbout, saidWords, type ChatMessageSchema, type ChatSummarySchema } from "@inspa/protocol";
 import type { StoreApi } from "zustand/vanilla";
 import type { Run } from "./store.js";
 
@@ -41,18 +41,15 @@ export const spoken = (summary: string): string =>
     .join("\n\n")
     .trim();
 
-/** What the agent reads after the words you typed: the page, mentions, drawings, and notes a run was started again with. */
-const ADDED =
-  /\n\n(?:Screen: |Selected: |Context: |Drawn on the canvas, selected:|While this waited, the element |Only change how it looks\. |Only change this place\. |Edited by hand\. )/;
-
 /** A message as you wrote it. */
-export function saidText(m: Pick<ChatMessage, "prompt" | "kind">): string {
-  const text = m.kind === "prototype" ? m.prompt.replace(/^New screen: /, "") : m.prompt;
-  const at = text.search(ADDED);
-  const said = (at < 0 ? text : text.slice(0, at)).trim();
-  // A hand edit the agent makes is named as Your edits lists it: "Button, all uses · Weight · 500 → 700".
-  const hand = text.startsWith("\n\nEdited by hand. ", at) ? /^(.+?) · (.+?)(?: · (.*) → (.*))?$/s.exec(said) : null;
-  return hand ? `${hand[1]}: ${hand[2]!.toLowerCase()}${hand[4] ? ` ${hand[3]} to ${hand[4]}` : ""}` : said;
+export const saidText = (m: Pick<ChatMessage, "prompt">): string => saidWords(m.prompt);
+
+/** What a saved message was about: the page that was picked, and the component on it. */
+export function aboutText(m: ChatMessage): string | undefined {
+  const { page, element } = saidAbout(m.prompt);
+  if (!page) return undefined;
+  const part = element ?? (m.selection.usage && typeof m.selection.component === "string" ? m.selection.component : undefined);
+  return part ? `${part} on ${page}` : page;
 }
 
 /** One entry of the open chat: a saved message, the run behind it in this window, or a run not saved yet. */
@@ -65,7 +62,7 @@ export interface ChatItem {
 /** The open chat, oldest first: its saved messages and what this window sent that has no message, what waits its turn last. */
 export function chatItems(messages: readonly ChatMessage[], runs: readonly Run[], openId: string | null, chats = 0): ChatItem[] {
   const saved = messages
-    .filter((m) => !m.replacedBy)
+    .filter((m) => !m.replacedBy && !runs.some((r) => r.replaces === m.id))
     .map((message): ChatItem => {
       const run = runs.find((r) => r.message === message.id);
       return { key: message.id, message, ...(run ? { run } : {}) };
@@ -81,8 +78,9 @@ export function chatItems(messages: readonly ChatMessage[], runs: readonly Run[]
 /** A chat's second line in the list: "Kept version 2", "Changed Invoices", or how it stands. */
 export function chatLine(c: ChatSummary): string {
   if (c.status === "waiting") return "Needs you";
-  if (c.status === "running") return "Working";
+  if (c.status === "running") return "Working…";
   if (c.kept) return `Kept ${versionName(c.kept.letter).toLowerCase()}`;
+  if (c.status === "error") return "Didn't work";
   if (c.pages.length) {
     const names = c.pages.map((p) => p.name ?? p.route);
     return `Changed ${names.slice(0, 2).join(", ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}`;

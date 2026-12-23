@@ -3,6 +3,7 @@
  * chats. An empty chat says what the next message is about; its words follow what is on the canvas (nothing picked, one
  * page open, pages picked, or drawing).
  */
+import { ORIGINAL_APP } from "@inspa/protocol";
 import { useEffect, useRef, useState } from "react";
 import { ThumbsContext } from "../inspector/thumbs.js";
 import { useStore } from "zustand";
@@ -23,16 +24,17 @@ import { useRunsKeys } from "../runs/useRunsKeys.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { useDoc, useSession, useView } from "../stores.js";
 import { ChatEntry } from "./ChatMessages.js";
+import { firstAsks, type FirstAsk } from "./suggest.js";
 import "./chat.css";
 
 export interface ChatWords {
   title: string;
   lines: string[];
-  suggestions: Array<{ text: string; page: Pick<Frame, "id" | "name"> }>;
+  suggestions: FirstAsk[];
 }
 
 export function chatWords(s: {
-  frames: readonly Pick<Frame, "id" | "name">[];
+  frames: readonly (Pick<Frame, "id" | "name"> & Partial<Pick<Frame, "route" | "draft">>)[];
   focused: string | null;
   selection: readonly string[];
   drawing: boolean;
@@ -63,19 +65,18 @@ export function chatWords(s: {
       ],
       suggestions: [],
     };
-  const [first, second] = s.frames;
   return {
-    title: "Your app is on the canvas",
-    lines: [
-      "Every page here is live. Describe what you want changed, pick Edit and change it by hand, or ask for a prototype of something new.",
-      s.original ? "Your first change starts a new design. The original stays as it is." : "Your changes stay in this design. The original stays as it is.",
-    ],
-    suggestions: first
+    title: s.original ? "Your app is on the canvas" : "What would you like to change?",
+    lines: s.original
       ? [
-          { text: `Try three versions of ${first.name}`, page: first },
-          { text: `Tidy the spacing on ${(second ?? first).name}`, page: second ?? first },
+          "Every page here is live. Describe what you want changed, pick Edit and change it by hand, or ask for a prototype of something new.",
+          "Your first change starts a new design. The original stays as it is.",
         ]
-      : [],
+      : [
+          "Describe it here, or pick Edit and change it by hand. To talk about one page, click it first.",
+          "Everything you change stays in this design. The original stays as it is.",
+        ],
+    suggestions: firstAsks(s.frames),
   };
 }
 
@@ -115,13 +116,18 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
     if (shown.current !== null) setListing(false);
     shown.current = data.openId;
   }, [data.openId]);
-  // A message sent or an answer to give is never below the fold.
+  // What is new is never below the fold, unless you scrolled up to read; a message you sent, or another chat, always is.
   const body = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
   const last = items[items.length - 1];
-  const tail = `${last?.key} ${last?.message?.steps.length} ${last?.message?.status} ${last?.run?.state} ${!!last?.run && needsYou(last.run)}`;
+  const tail = `${last?.message?.steps.length} ${last?.message?.status} ${last?.run?.state} ${!!last?.run && needsYou(last.run)}`;
+  const sent = `${data.openId} ${live[live.length - 1]?.id} ${listing}`;
   useEffect(() => {
-    if (last && body.current) body.current.scrollTop = body.current.scrollHeight;
-  }, [tail, data.openId, listing]);
+    follow.current = true;
+  }, [sent]);
+  useEffect(() => {
+    if (last && follow.current && body.current) body.current.scrollTop = body.current.scrollHeight;
+  }, [tail, last?.key, sent]);
 
   if (listing && chats) return <ChatList chats={chats} data={data} onOpen={() => setListing(false)} />;
   const working = items.flatMap((i) => (i.run && (i.run.state === "running" || i.run.state === "waiting") && !i.run.needs && !i.run.options ? [i.run.id] : []));
@@ -141,7 +147,15 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
         </h2>
         {chats && <NewChat onNew={() => chats.open(null)} />}
       </header>
-      <div className="ed-chat" data-testid="chat-body" ref={body}>
+      <div
+        className="ed-chat"
+        data-testid="chat-body"
+        ref={body}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+        }}
+      >
         {items.length ? (
           <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
             {items.map((i) => (
@@ -181,7 +195,9 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
   const selection = useView((v) => v.selection);
   const drawing = useView((v) => v.draw !== null || v.drawSelection.length > 0);
   if (prototype && !drawing) return <NewPrototype frames={frames} />;
-  const words = chatWords({ frames, focused, selection, drawing, original });
+  // Which design is open, once it is known.
+  const open = useSession((s) => s.designs?.open);
+  const words = chatWords({ frames, focused, selection, drawing, original: open === undefined ? original : open === ORIGINAL_APP });
   return (
     <>
       <b>{words.title}</b>

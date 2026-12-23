@@ -89,9 +89,7 @@ describe("runEdit", () => {
   it("runs the off-system check on the edit and puts the findings on done (#117)", async () => {
     const done = await runEdit({ root: dir, selection, prompt: "make it pop", agent: new FakeAgent() }).result;
     // The fake agent writes `backgroundColor: "var(--inspa-fake-a, #fde68a)"`: not a project token.
-    expect(done.type === "done" && done.findings).toEqual([
-      expect.objectContaining({ file: "src/App.tsx", kind: "color", value: "#fde68a" }),
-    ]);
+    expect(done.type === "done" && done.findings).toEqual([expect.objectContaining({ file: "src/App.tsx", kind: "color", value: "#fde68a" })]);
   });
 
   it("reports findings: [] for an on-system edit", async () => {
@@ -201,6 +199,28 @@ describe("runEdit", () => {
     expect(result).toMatchObject({ type: "error", reason: "cancelled", message: "Cancelled: designer pressed stop" });
   });
 
+  it("takes back what the agent had already changed when it is stopped", async () => {
+    const file = join(dir, "src/App.tsx");
+    const was = await readFile(file, "utf8");
+    let wrote = () => {};
+    const written = new Promise<void>((done) => (wrote = done));
+    const agent: AgentAdapter = {
+      name: "half-way",
+      async run(_task, opts) {
+        opts.beforeWrite?.(file);
+        await writeFile(file, was.replace("<section", '<section data-half="1"'));
+        opts.afterWrite?.(file);
+        wrote();
+        return await new Promise<never>((_, reject) => opts.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+      },
+    };
+    const job = runEdit({ root: dir, selection, prompt: "x", agent });
+    await written;
+    job.cancel();
+    expect(await job.result).toMatchObject({ type: "error", reason: "cancelled" });
+    expect(await readFile(file, "utf8")).toBe(was);
+  });
+
   it("is cancelled by job.cancel(), even if the agent ignores the signal", async () => {
     const job = runEdit({ root: dir, selection, prompt: "x", agent: new HangingAgent(false), cancelGraceMs: 10 });
     setTimeout(() => job.cancel(), 20);
@@ -279,12 +299,20 @@ describe("runEdit", () => {
         return new FakeAgent().run(task, opts);
       },
     };
-    const job = runEdit({ root: dir, selection, prompt: "color: var(--color-brand-2)", agent, token: { name: "--color-brand-2", value: "#ff3366", kind: "color" } });
+    const job = runEdit({
+      root: dir,
+      selection,
+      prompt: "color: var(--color-brand-2)",
+      agent,
+      token: { name: "--color-brand-2", value: "#ff3366", kind: "color" },
+    });
     const events = await collect(job);
     const done = await job.result;
     expect(done).toMatchObject({ type: "done" });
     expect(done.type === "done" && [...done.files].sort()).toEqual(["src/App.tsx", "src/tokens.css"]);
-    expect(await readFile(join(dir, "src/tokens.css"), "utf8")).toBe(":root {\n  --color-accent: #4f46e5;\n  --color-brand-2: #ff3366;\n  --space-2: 8px;\n}\n");
+    expect(await readFile(join(dir, "src/tokens.css"), "utf8")).toBe(
+      ":root {\n  --color-accent: #4f46e5;\n  --color-brand-2: #ff3366;\n  --space-2: 8px;\n}\n",
+    );
     // The agent's context already has the token, and the prompt says to use it.
     const ctx = events.find((e) => e.type === "context");
     expect(ctx?.type === "context" && ctx.context.tokens?.map((t) => t.name)).toContain("--color-brand-2");

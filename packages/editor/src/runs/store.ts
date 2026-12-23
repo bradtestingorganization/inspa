@@ -38,6 +38,17 @@ export interface Run {
   activity?: string;
   /** A failed run's error (RN-10's "See error"). */
   error?: string;
+  /** What kind of failure, when the server could tell (`agentErrorKind`, and the edit's `reason`). */
+  failKind?: string;
+  failReason?: string;
+  /** Stop was pressed: it ends as soon as the agent lets go. */
+  stopping?: boolean;
+  /** It makes three versions: its `activity` says so. */
+  asksVersions?: boolean;
+  /** The page and element it was sent about, in words ("Invoices"). */
+  about?: string;
+  /** It runs this message again, which it takes the place of. */
+  replaces?: string;
   /** A failed run's one-line fix when its agent couldn't run (sign in, install, pick another model). */
   hint?: string;
   /** The files a failed run had changed before it stopped (the edit's `error.files`): what Undo the step puts back. */

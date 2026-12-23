@@ -6,6 +6,7 @@
  *
  * A pull request that is ready ({@link prNote}) is said by the Create PR pop-up that asked for it.
  */
+import { saidWords } from "@inspa/protocol";
 import { landedText } from "../history/LandedToast.js";
 import { newlyLanded } from "../runs/landed.js";
 import { needsYou, type Run } from "../runs/store.js";
@@ -26,7 +27,7 @@ export type NotifyCommand = (note: { title: string; body: string; tag: string },
 
 /** The prompt cut to a line, as the toast says it. */
 function line(prompt: string): string {
-  const p = prompt.trim().replace(/\s+/g, " ");
+  const p = saidWords(prompt).replace(/\s+/g, " ");
   return p.length > 48 ? `${p.slice(0, 47)}…` : p || "The run";
 }
 

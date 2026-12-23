@@ -9,6 +9,8 @@ import { createStore } from "zustand/vanilla";
 /** Changes that come together are read once. */
 const SETTLE_MS = 200;
 const FOLLOW_MS = 1000;
+/** Inspa didn't answer: asked again after this. */
+const LOST_MS = 3000;
 
 export interface HostChats extends ChatsHost {
   /** The chat the next message goes to, made now when it is a new one. Undefined: the design's first change makes it. */
@@ -68,6 +70,7 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
       return;
     }
     reading = true;
+    let lost = false;
     try {
       const asked = query.trim();
       const r = await read<{ session: string | null; chats: ChatSummary[]; unreadable: unknown[] }>(
@@ -95,14 +98,19 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
           store.setState({ title: chat.title, messages: chat.messages });
       }
     } catch (e) {
-      if ((e as { reason?: string }).reason !== "no-chat") store.setState({ error: "Couldn't read the chats. Is inspa still running?" });
+      if ((e as { reason?: string }).reason !== "no-chat") {
+        store.setState({ error: "Couldn't read your chats. Check that Inspa is still open." });
+        again = false;
+        lost = true;
+      }
     } finally {
       reading = false;
       const s = store.getState();
       if (again) {
         again = false;
         poke();
-      } else if (s.messages.some((m) => m.status === "running") || s.list.some((c) => c.status === "running")) poke(FOLLOW_MS);
+      } else if (lost) poke(LOST_MS);
+      else if (s.messages.some((m) => m.status === "running") || s.list.some((c) => c.status === "running")) poke(FOLLOW_MS);
     }
   };
   const poke = (ms = SETTLE_MS) => {

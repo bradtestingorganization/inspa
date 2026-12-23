@@ -110,9 +110,9 @@ export function askAgentForPage(name: string, route: string, target: EventTarget
  * location is its page and the agent should know which screen that page draws, CM-5's picked mentions (not @agent) and CM-6's
  * (Drawn layers selected on the canvas are added to the prompt's text by the composer.)
  */
-export function promptContext(screen: { name: string; route: string }, mentions: readonly Mention[]): string {
+export function promptContext(screen: { name: string; route: string }, mentions: readonly Mention[], element?: { name: string; src: string }): string {
   const ctx = mentions.filter((m) => m.kind !== "agent");
-  const lines = [`Screen: ${screen.name} (${screen.route})`];
+  const lines = [`Screen: ${screen.name} (${screen.route})`, ...(element ? [`Element: ${element.name} (${element.src.split("#")[0]})`] : [])];
   if (ctx.length) lines.push(`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`);
   return lines.join("\n");
 }
@@ -258,10 +258,7 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
       return dispatch({
         prompt: p.text,
         target: openTargetFor(doc.getState().frames),
-        context: [
-          promptContext({ name: frame.name, route: frame.route }, p.mentions),
-          ...(p.target.element ? [`Element: ${p.target.element.name} (${p.target.element.src.split("#")[0]})`] : []),
-        ].join("\n"),
+        context: promptContext({ name: frame.name, route: frame.route }, p.mentions, p.target.element),
         route: frame.route,
         prototype: true,
         ...promptExtras(p),
@@ -275,7 +272,7 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
       return dispatch({
         prompt: p.text,
         selection: elementSelection(el),
-        context: promptContext(screen, p.mentions),
+        context: promptContext(screen, p.mentions, el),
         route,
         ...promptExtras(p),
       });

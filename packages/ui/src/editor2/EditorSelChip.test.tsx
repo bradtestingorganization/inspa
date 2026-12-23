@@ -101,7 +101,7 @@ describe("selection chip (OV-3)", () => {
     press(310, 48);
     press(20, 15);
     await nextFrame();
-    expect(labels()).toEqual([["k-label", "InvoiceTable"]]);
+    expect(labels()).toEqual([["k-label", "Table cell"]]);
   });
 
   it("drops the old words after a short fallback when animationend never comes", async () => {
@@ -111,7 +111,7 @@ describe("selection chip (OV-3)", () => {
     press(20, 15);
     expect(labels()).toHaveLength(2);
     await act(() => new Promise((r) => setTimeout(r, 260)));
-    expect(labels()).toEqual([["k-label", "InvoiceTable"]]);
+    expect(labels()).toEqual([["k-label", "Table cell"]]);
   });
 
   it("a click on the chip opens nothing (the Layers panel is gone; the chip is a plain label)", async () => {
@@ -144,7 +144,7 @@ describe("selection announcement (SY-2)", () => {
     // No facts from the host: the size is the frame's width on the canvas, as its size chip reads it; no dark mode, no theme.
     expect(live.textContent).toBe("StatusPill, component, on Invoices, Tablet. 2 like this.");
     press(20, 15);
-    expect(live.textContent).toBe("InvoiceTable, component, on Invoices, Tablet");
+    expect(live.textContent).toBe("Table cell, on Invoices, Tablet");
   });
 
   it("says the frame's size and theme as its header chips do, and follows a change to them", async () => {
@@ -163,6 +163,6 @@ describe("selection announcement (SY-2)", () => {
     expect(live.textContent).toBe("StatusPill, component, on Invoices, Desktop, light. 2 like this.");
     act(() => store.getState().mirror({ frames: { inv: { ...store.getState().frames.inv!, theme: "dark" } } }));
     press(20, 15);
-    expect(live.textContent).toBe("InvoiceTable, component, on Invoices, Desktop, dark");
+    expect(live.textContent).toBe("Table cell, on Invoices, Desktop, dark");
   });
 });

@@ -20,7 +20,9 @@ const CASES: Array<[AgentProvider, AgentErrorKind, string]> = [
   ["claude", "auth", 'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired."}}'],
   ["claude", "rate-limited", "Claude run failed (error_during_execution): Claude AI usage limit reached|1762790400"],
   ["claude", "rate-limited", 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of requests has exceeded your rate limit"}}'],
-  ["claude", "rate-limited", "Credit balance is too low"],
+  ["claude", "no-credit", "Credit balance is too low"],
+  ["claude", "offline", "API Error: Unable to connect to API (ENOTFOUND)"],
+  ["claude", "offline", "Claude run failed: API Error: Connection error."],
   ["claude", "model-unavailable", "There's an issue with the selected model (claude-nope). It may not exist or you may not have access to it."],
   ["claude", "other", "Claude run failed (error_max_turns): "],
   // OpenAI Codex (SDK + CLI)
@@ -33,6 +35,8 @@ const CASES: Array<[AgentProvider, AgentErrorKind, string]> = [
   ["openai", "model-unavailable", "OpenAI Codex run failed: The model `gpt-9` does not exist or you do not have access to it."],
   ["openai", "model-unavailable", "OpenAI Codex run failed: model not found"],
   ["openai", "other", "OpenAI Codex changed ../evil.ts, which is outside the project (/x); refusing the result."],
+  ["openai", "no-credit", "OpenAI Codex run failed: insufficient_quota: You exceeded your current quota"],
+  ["openai", "offline", "OpenAI Codex run failed: stream disconnected before completion: error sending request"],
   // Cursor CLI
   ["cursor", "not-installed", "The Cursor CLI (cursor-agent or agent) is not installed or not on PATH."],
   ["cursor", "auth", "Cursor run failed: the CLI exited with code 1: Error: Authentication required. Please run 'agent login' first."],

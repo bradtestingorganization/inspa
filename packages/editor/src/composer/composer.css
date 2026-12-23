@@ -55,6 +55,8 @@
 }
 .ed-comp.v-comp:focus-within { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ed-comp > .v-cbox { flex: 1 1 auto; gap: 8px; width: auto; padding: 0; background: transparent; box-shadow: none; }
+/* Room for the chips above a full field, so a long message scrolls under them. */
+.ed-comp .v-ctext { max-height: 200px; }
 .ed-comp .v-ctext textarea { flex-basis: 100%; min-height: 38px; }
 .ed-comp .v-cctl { gap: 4px; }
 .ed-comp .ed-noagent { flex-wrap: wrap; }

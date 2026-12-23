@@ -7,7 +7,7 @@
  * Classification is pure text matching, so it is table-tested without running any agent.
  */
 
-export type AgentErrorKind = "not-installed" | "auth" | "rate-limited" | "model-unavailable" | "other";
+export type AgentErrorKind = "not-installed" | "auth" | "no-credit" | "rate-limited" | "model-unavailable" | "offline" | "other";
 
 /** The providers with a real adapter (the fake agent never needs a hint). */
 export type AgentProvider = "claude" | "openai" | "cursor";
@@ -24,22 +24,30 @@ export const CLAUDE_INSTALL_HINT =
 
 export const CODEX_INSTALL_HINT = "The Codex CLI isn't installed on this computer. Install it (see https://developers.openai.com/codex/cli), then try again.";
 
+const OFFLINE_HINT = "The agent couldn't be reached. Check your internet connection, then try again.";
+
 const HINTS: Record<AgentProvider, Record<Exclude<AgentErrorKind, "other">, string>> = {
   claude: {
     "not-installed": CLAUDE_INSTALL_HINT,
     auth: "Sign in to Claude Code: run `claude` and type /login (or set ANTHROPIC_API_KEY), then try again.",
+    "no-credit": "Your Claude account is out of credit. Add credit, or use another agent, then try again.",
+    offline: OFFLINE_HINT,
     "rate-limited": "Claude's rate or usage limit is reached; wait a few minutes (or check your plan), then try again.",
     "model-unavailable": "That Claude model isn't available to you; pick another model (or the default) in Settings.",
   },
   openai: {
     "not-installed": CODEX_INSTALL_HINT,
     auth: "Sign in to Codex: run `npx codex login` (or set OPENAI_API_KEY), then try again.",
+    "no-credit": "Your OpenAI account is out of credit. Add credit, or use another agent, then try again.",
+    offline: OFFLINE_HINT,
     "rate-limited": "OpenAI's rate or usage limit is reached; wait a few minutes (or check your plan), then try again.",
     "model-unavailable": "That OpenAI model isn't available to you; pick another model (or `default`) in Settings.",
   },
   cursor: {
     "not-installed": CURSOR_INSTALL_HINT,
     auth: "Sign in with `cursor-agent login` (or set CURSOR_API_KEY), then try again.",
+    "no-credit": "Your Cursor account is out of credit. Add credit, or use another agent, then try again.",
+    offline: OFFLINE_HINT,
     "rate-limited": "Cursor's rate or usage limit is reached; wait a few minutes (or check your plan), then try again.",
     "model-unavailable": "That Cursor model isn't available to you; pick another model (or `default`) in Settings.",
   },
@@ -83,8 +91,29 @@ const PATTERNS: Array<{ kind: Exclude<AgentErrorKind, "other">; any: RegExp[]; o
     ],
   },
   {
+    kind: "no-credit",
+    any: [
+      /credit balance/i,
+      /insufficient[_ ](?:quota|credits?|funds)/i,
+      /out of credits?/i,
+      /\bbilling_(?:error|not_active|hard_limit)/i,
+      /payment required/i,
+    ],
+  },
+  {
     kind: "rate-limited",
-    any: [/rate[ _-]?limit/i, /\b429\b/, /too many requests/i, /\bquota\b/i, /usage limit/i, /credit balance/i, /\boverloaded\b/i],
+    any: [/rate[ _-]?limit/i, /\b429\b/, /too many requests/i, /\bquota\b/i, /usage limit/i, /\boverloaded\b/i],
+  },
+  {
+    kind: "offline",
+    any: [
+      /\b(?:ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN|ECONNREFUSED|ECONNRESET|ETIMEDOUT)\b/,
+      /\bfetch failed\b/i,
+      /(?:connection|network) error/i,
+      /unable to connect to (?:the )?API/i,
+      /(?:could not|couldn't|failed to) (?:resolve host|connect to)/i,
+      /stream disconnected before completion/i,
+    ],
   },
 ];
 
