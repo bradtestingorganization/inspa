@@ -100,6 +100,11 @@ afterEach(async () => {
 
 describe("POST /api/session/handoff (#221)", () => {
   it("hands off both steps on one branch, with manual steps when gh is missing; files untouched", async () => {
+    // Without a remote there is nowhere to send it, and no pictures are taken.
+    const bare = path.join(dir, "remote.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+    git(repo, "remote", "add", "origin", bare);
+    git(repo, "push", "-q", "origin", "main");
     await start();
     await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
     await step("src/Button.tsx", "export const Button = () => <button>Two</button>;\n", "relabel the button");
