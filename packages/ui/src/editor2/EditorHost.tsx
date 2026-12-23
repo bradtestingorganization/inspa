@@ -39,7 +39,7 @@ import {
   type SnapshotSource,
   type Step,
 } from "@inspa/editor";
-import { ORIGINAL_APP } from "@inspa/protocol";
+import { changesInApp, ORIGINAL_APP } from "@inspa/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inspectorCommands, writeDesign } from "./hostInspector.js";
 import "../tokens.css";
@@ -270,8 +270,7 @@ const onOriginal = (store: SessionStore) => store.getState().designs?.open === O
 export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
   if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
   const steps: Step[] = session.steps.filter((s) => s.n > 0).map(stepOf);
-  // A prototype stays out of the pull request until it is added.
-  const ready = steps.filter((s) => s.n <= session.cur && !s.files?.every((f) => f.startsWith("inspa/"))).length;
+  const ready = changesInApp(session.steps, session.cur);
   return { steps, cur: session.cur, session: session.name || null, handoff: { ready, available: true } };
 }
 
