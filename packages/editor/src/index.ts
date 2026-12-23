@@ -151,6 +151,7 @@ export { setFrameSlow, useFrameSlow } from "./frames/slow.js";
 export { StateChip, fixtureStates } from "./frames/StateChip.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export {
+  askToSignIn,
   Composer,
   registerCommand,
   type ComposerCommand,

@@ -1,5 +1,5 @@
 // First-run status and the app URL: `GET /api/setup`, `GET /api/config`.
-import { AgentSignInResultSchema, type AgentSignInResult, type SetupInfo as ProtocolSetupInfo } from "@inspa/protocol";
+import type { SetupInfo as ProtocolSetupInfo } from "@inspa/protocol";
 import { ApiError, type Http } from "./http.js";
 
 export interface InspaConfig {
@@ -24,8 +24,7 @@ export type SetupInfo = Pick<ProtocolSetupInfo, "agent" | "signIn" | "browser">;
 
 /**
  * Banner lines for a setup status: what the designer must know now. Empty when all is well.
- * Sign-in is not one of them (#1453): it is asked at the first prompt that needs the agent
- * (../app/useSignInGate.ts), so opening Inspa signed out shows nothing about it.
+ * Sign-in is not one of them (#1453): it is asked at the first message (@inspa/editor Composer), so opening Inspa signed out shows nothing about it.
  */
 export function setupNotices(info: SetupInfo): Array<{ kind: "warn" | "info"; text: string; fix?: string }> {
   const out: Array<{ kind: "warn" | "info"; text: string; fix?: string }> = [];
@@ -39,30 +38,11 @@ export function setupNotices(info: SetupInfo): Array<{ kind: "warn" | "info"; te
 export interface SetupApi {
   /** First-run status: agent sign-in and the screenshot browser (`GET /api/setup`, #184). */
   getSetup?(): Promise<SetupInfo>;
-  /**
-   * Sign the agent in (#1442, `POST /api/agents/:agent/sign-in`): the daemon runs the agent's own login, or hands it
-   * `apiKey` to store; resolves with the sign-in status once the login ended. Never keep the key after this call.
-   */
-  signInAgent?(agent: string, apiKey?: string): Promise<AgentSignInResult>;
   getConfig(): Promise<InspaConfig>;
 }
 
-export function setupApi({ call, postJson }: Http): SetupApi {
+export function setupApi({ call }: Http): SetupApi {
   return {
-    async signInAgent(agent, apiKey) {
-      const body = await postJson<{ signedIn?: unknown; message?: unknown; fix?: unknown }>(
-        `/api/agents/${encodeURIComponent(agent)}/sign-in`,
-        apiKey ? { apiKey } : {},
-      );
-      const parsed = AgentSignInResultSchema.safeParse(body);
-      if (parsed.success) return parsed.data;
-      // An older or odd server: read what is there, as before the schema, rather than fail the sign-in.
-      return {
-        signedIn: body.signedIn === true,
-        message: typeof body.message === "string" ? body.message : "",
-        ...(typeof body.fix === "string" ? { fix: body.fix } : {}),
-      };
-    },
     async getSetup() {
       const body = await call<Partial<SetupInfo>>("/api/setup");
       const signIn = body.signIn && typeof body.signIn === "object" ? body.signIn : null;

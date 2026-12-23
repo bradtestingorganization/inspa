@@ -125,3 +125,6 @@
 .np-preview div { display: flex; gap: 8px; }
 .np-preview i { padding: 7px 13px; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); border-radius: var(--np-radius); font-style: normal; font-weight: 600; }
 .np-preview i:first-child { border-color: transparent; background: var(--np-color); color: var(--ip-on-accent); }
+.hm-signin { display: flex; align-items: center; gap: 16px; margin-top: 20px; padding: 10px 10px 10px 16px; border-radius: var(--r-4); box-shadow: inset 0 0 0 1px var(--line); }
+.hm-signin p { flex: 1; min-width: 0; }
+.hm-signin b { font-weight: var(--fw-semibold); }

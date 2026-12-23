@@ -111,10 +111,11 @@ function textOf(err: unknown): string {
 }
 
 /** Classify a failure (an error, or raw stderr/message text) from `provider`. Pure. */
-/**
- * The one wording of "sign in" for a provider (#1633): the hint a run that failed as not signed in gets,
- * and the fix the UI shows when it asks at the first prompt (cli setup.ts), so the two never differ.
- */
+/** What a message that failed because the agent is signed out says: the editor opens signing in with it. */
+export const signedOutHint = (provider: AgentProvider): string =>
+  `You are signed out of ${{ claude: "Claude Code", openai: "Codex", cursor: "Cursor" }[provider]}. Sign in, then try again.`;
+
+/** How to sign in from a terminal: `inspa doctor` and `GET /api/setup` say it (#1633). */
 export function signInHint(provider: AgentProvider): string {
   return HINTS[provider].auth;
 }
@@ -123,7 +124,7 @@ export function classifyAgentError(provider: AgentProvider, err: unknown): { kin
   const text = textOf(err);
   for (const p of PATTERNS) {
     const res = [...p.any, ...(p.only?.[provider] ?? [])];
-    if (res.some((re) => re.test(text))) return { kind: p.kind, hint: HINTS[provider][p.kind] };
+    if (res.some((re) => re.test(text))) return { kind: p.kind, hint: p.kind === "auth" ? signedOutHint(provider) : HINTS[provider][p.kind] };
   }
   return { kind: "other" };
 }

@@ -8,12 +8,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentDataDir, findAgentExecutable, nodeFindAgentDeps } from "@inspa/agents";
-import { branchBase, nodeDoctorDeps, readAgentControls, selectedAgent, userConfigDir, writeAgentControls, writeSettings } from "@inspa/core";
+import { findAgentExecutable, nodeFindAgentDeps } from "@inspa/agents";
+import { branchBase, readAgentControls, writeAgentControls, writeSettings } from "@inspa/core";
+import { agentAccounts, isAccountId, SignInRefused, type AgentAccount } from "../agent-sign-in.js";
 import { devCommand } from "../attach/start.js";
 import { detectProject, nodeDetectFs } from "../detect/index.js";
 import { AGENTS, codexToml, isAgentName, mcpServerEntry, planAgent, runInitAgent, type AgentName } from "../init-agent.js";
-import { signInInfo } from "../setup.js";
 import type { LauncherReply } from "./server.js";
 import { OpenError, projectFramework } from "./session.js";
 
@@ -70,17 +70,30 @@ async function save(root: string, body: Record<string, unknown>) {
   return projectSettings(root);
 }
 
-/** The agent Inspa's own chat runs: what is missing, in the words the agent's own checks use. */
-function chat() {
-  const deps = nodeDoctorDeps();
-  const agent = selectedAgent(deps.env);
-  const name = agent === "openai" ? "Codex" : agent === "claude" ? "Claude Code" : "Fake agent";
-  const bin = agent === "openai" ? "codex" : agent === "claude" ? "claude" : null;
-  // The chat brings its own copy of Claude Code, so being signed in is what it needs.
-  const signIn = signInInfo(deps);
-  if (!signIn || signIn.signedIn) return { name, state: "ready" as const, detail: signIn?.message ?? "Runs without signing in" };
-  const found = bin && findAgentExecutable(bin, nodeFindAgentDeps(agentDataDir(userConfigDir(deps.env, deps.platform, deps.homeDir))));
-  return { name, state: found ? ("sign-in" as const) : ("missing" as const), detail: signIn.message, ...(signIn.fix ? { fix: signIn.fix } : {}) };
+/** The agent Inspa's own chat runs. */
+function chat(accounts: AgentAccount[]) {
+  const now = accounts.find((a) => a.inUse);
+  if (!now) return { name: "Cursor", state: "ready" as const, detail: "Uses its own sign-in" };
+  const state = now.state === "ready" ? ("ready" as const) : now.state === "missing" || now.state === "getting" ? ("missing" as const) : ("sign-in" as const);
+  return { name: now.name, state, detail: now.detail };
+}
+
+/** What a button on an agent does (../agent-sign-in.ts); each answers with how they all are now. */
+async function onAccount(action: string, { agent, code }: Record<string, unknown>): Promise<LauncherReply | null> {
+  const accounts = agentAccounts();
+  if (!isAccountId(agent)) throw new OpenError(400, "Say which agent.");
+  try {
+    if (action === "sign-in") accounts.signIn(agent);
+    else if (action === "code") accounts.code(agent, String(code ?? ""));
+    else if (action === "cancel") accounts.cancel(agent);
+    else if (action === "sign-out") await accounts.signOut(agent);
+    else if (action === "use") await accounts.use(agent);
+    else if (action === "get") accounts.get(agent);
+    else return null;
+  } catch (e) {
+    throw e instanceof SignInRefused ? new OpenError(e.status, e.message) : e;
+  }
+  return { body: { accounts: await accounts.list() } };
 }
 
 const added = (root: string, agent: AgentName): boolean => {
@@ -108,8 +121,10 @@ async function agents(root: string | null) {
   const gh = (await run(root ?? homedir(), "gh", ["--version"])) !== null;
   const github = !gh ? "missing" : (await run(root ?? homedir(), "gh", ["auth", "token"])) !== null ? "connected" : "sign-in";
   const { command, args } = mcpServerEntry();
+  const accounts = await agentAccounts().list();
   return {
-    chat: chat(),
+    chat: chat(accounts),
+    accounts,
     github,
     own: AGENTS.map((id) => ({ id, state: root && added(root, id) ? "added" : here(id) ? "found" : "missing" })),
     command: [command, ...args].map((w) => (/\s/.test(w) ? `"${w}"` : w)).join(" "),
@@ -153,7 +168,9 @@ export async function setupReply(root: string | null, method: string, action: st
   const asked = `${method} ${action}`;
   if (asked === "GET /licenses") return { body: licenses() };
   if (asked === "GET /agents") return { body: await agents(root) };
+  if (asked === "GET /accounts") return { body: { accounts: await agentAccounts().list() } };
   if (asked === "GET ") return { body: { project: root ? await projectSettings(root) : null } };
+  if (method === "POST" && action.startsWith("/accounts/")) return onAccount(action.slice("/accounts/".length), ((await body()) ?? {}) as Record<string, unknown>);
   if (method !== "POST" || !["", "/agents"].includes(action)) return null;
   if (!root || projectFramework(root) === "unknown") throw new OpenError(400, "Open a project first.");
   const sent = ((await body()) ?? {}) as Record<string, unknown>;

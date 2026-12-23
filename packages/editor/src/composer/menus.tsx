@@ -4,10 +4,12 @@
  * picker (CM-8). Kit classes only (.v-menu.v-cmenu, .v-li, .v-gh, .v-sep, .v-kind, .v-mi); presentational: the
  * composer owns which is open and what a pick does.
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { keyText } from "../keyText.js";
 import { PERMISSION_LABEL, PERMISSION_MODES, type PermissionMode, type Where } from "./store.js";
-import { AGENTS, KIND_LABEL, type Mention, type MentionKind } from "./mentions.js";
+import { usedAccount, useAccounts } from "../settings/Accounts.js";
+import type { AgentAccount, SetupApi } from "../settings/setupApi.js";
+import { KIND_LABEL, type Mention, type MentionKind } from "./mentions.js";
 
 const noBlur = (e: React.MouseEvent) => e.preventDefault();
 
@@ -84,57 +86,129 @@ export function MentionMenu({
   );
 }
 
+interface ModelSettings {
+  resolved: { provider: string; edit: string };
+  providers: ReadonlyArray<{ id: string; models: ReadonlyArray<{ id: string; hint: string }> }>;
+}
+const askModels = (model?: string): Promise<ModelSettings | null> =>
+  fetch("/api/settings", model === undefined ? undefined : { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) })
+    .then((r) => (r.ok ? (r.json() as Promise<ModelSettings>) : null))
+    .then((s) => (s?.resolved && Array.isArray(s.providers) ? s : null))
+    .catch(() => null);
+/** "Claude Opus"; null: the agent's own choice, so the agent is named. */
+const modelName = ({ resolved }: ModelSettings): string | null =>
+  resolved.edit === "default"
+    ? null
+    : resolved.provider === "claude"
+      ? `Claude ${resolved.edit[0]?.toUpperCase() ?? ""}${resolved.edit.slice(1)}`
+      : resolved.edit.replace(/^gpt/, "GPT");
+
+/** The model messages run on, by name, read again when the agent changes. */
+export function useModel(agent: string | undefined): [string | null, (name: string | null) => void] {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void askModels().then((s) => live && setName(s ? modelName(s) : null));
+    return () => {
+      live = false;
+    };
+  }, [agent]);
+  return [name, setName];
+}
+
+const ACCOUNT_NOTE: Record<AgentAccount["state"], string> = {
+  ready: "",
+  "signed-out": "Sign in",
+  waiting: "Signing in",
+  missing: "Get it",
+  getting: "Getting it",
+  unknown: "Check it",
+};
+
+/** Which agent runs messages, and on which model. One that isn't ready opens signing in. */
 export function AgentMenu({
-  agent,
-  connected,
+  setup,
   spend,
-  onPick,
-  onConnect,
+  onSwitched,
+  onModel,
+  onSignIn,
   mode,
   onMode,
 }: {
-  agent: string;
-  connected: readonly string[] | null;
+  setup: SetupApi;
   spend?: { today: number; cap?: number };
-  onPick: (id: string) => void;
-  onConnect?: () => void;
+  onSwitched?: () => void;
+  onModel: (name: string | null) => void;
+  onSignIn: () => void;
   mode?: PermissionMode;
   onMode?: (mode: PermissionMode) => void;
 }) {
-  const usable = (id: string) => !connected || (id === "all" ? connected.length > 1 : connected.includes(id));
+  const { all, failed, act } = useAccounts(setup);
+  const used = usedAccount(all)?.id;
+  const [models, setModels] = useState<ModelSettings | null>(null);
+  useEffect(() => {
+    let live = true;
+    void askModels().then((s) => live && setModels(s));
+    return () => {
+      live = false;
+    };
+  }, [used]);
+  const offered = models?.providers.find((p) => p.id === models.resolved.provider)?.models ?? [];
   return (
     <div className="v-menu v-cmenu ed-cmenu ed-cmenu--agent" role="menu" aria-label="Agent" data-testid="composer-agent-menu">
       <div className="v-gh">Runs it</div>
-      {AGENTS.map((a) => (
+      {all ? null : <div className="v-mnote">{failed ?? "Checking…"}</div>}
+      {all?.map((a) => (
         <button
           key={a.id}
           type="button"
           role="menuitemradio"
-          aria-checked={a.id === agent}
-          className={`v-li${a.id === agent ? " v-li--sel" : ""}`}
+          aria-checked={a.inUse}
+          className={`v-li${a.inUse ? " v-li--sel" : ""}`}
           data-testid={`composer-agent-${a.id}`}
-          aria-disabled={!usable(a.id)}
           onMouseDown={noBlur}
-          onClick={() => (usable(a.id) ? onPick(a.id) : onConnect?.())}
+          onClick={() => (a.state !== "ready" ? onSignIn() : a.inUse ? undefined : void act("use", a.id).then(onSwitched))}
         >
           <span>{a.name}</span>
-          <span className="v-kind">{a.id === "all" ? "mixed options" : usable(a.id) ? "" : "not connected"}</span>
+          <span className="v-kind">{a.inUse && a.state === "ready" ? "In use" : ACCOUNT_NOTE[a.state]}</span>
         </button>
       ))}
+      {all && failed ? (
+        <div className="v-mnote" role="alert">
+          {failed}
+        </div>
+      ) : null}
+      {models && offered.length > 1 && (
+        <>
+          <div className="v-sep" role="separator" />
+          <div className="v-gh">Model</div>
+          {offered.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={m.id === models.resolved.edit}
+              className={`v-li${m.id === models.resolved.edit ? " v-li--sel" : ""}`}
+              data-testid={`composer-model-${m.id}`}
+              onMouseDown={noBlur}
+              onClick={() =>
+                void askModels(m.id === "default" ? "" : m.id).then((s) => {
+                  if (!s) return;
+                  setModels(s);
+                  onModel(modelName(s));
+                })
+              }
+            >
+              <span>{m.id === "default" ? "Your usual one" : (modelName({ ...models, resolved: { ...models.resolved, edit: m.id } }) ?? m.id)}</span>
+            </button>
+          ))}
+        </>
+      )}
       {mode && onMode && <ModeRows mode={mode} onPick={onMode} />}
       {spend && (
         <div className="v-mnote v-spend" data-testid="composer-spend">
           {spend.cap ? `${money(spend.today)} of ${money(spend.cap)} today` : `${money(spend.today)} today`}
         </div>
-      )}
-      {onConnect && (
-        <>
-          <div className="v-sep" role="separator" />
-          <button type="button" role="menuitem" className="v-li" data-testid="composer-agent-connect" onMouseDown={noBlur} onClick={onConnect}>
-            <span>Connect another agent</span>
-            <span className="v-kind">Connections…</span>
-          </button>
-        </>
       )}
     </div>
   );

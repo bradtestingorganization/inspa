@@ -14,8 +14,9 @@
  * Auth rule (research §5): this fetches the program only; signing in stays Claude Code's own `/login`.
  */
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /** The vendor's release bucket, as Anthropic's install script names it. */
@@ -132,4 +133,28 @@ function abortError(): Error {
   const e = new Error("The download was cancelled.");
   e.name = "AbortError";
   return e;
+}
+
+/** OpenAI's own installer for macOS and Linux (learn.chatgpt.com/docs/codex/cli, checked 23 Dec 2026). */
+export const CODEX_INSTALL_URL = "https://chatgpt.com/codex/install.sh";
+
+/** Download OpenAI's Codex installer to a file of its own, to be run without prompts. `INSPA_CODEX_INSTALL_URL` replaces it (tests). */
+export async function fetchCodexInstaller(opts: { env?: Record<string, string | undefined>; fetch?: typeof fetch; signal?: AbortSignal } = {}): Promise<{
+  file: string;
+  remove: () => void;
+}> {
+  const url = (opts.env ?? process.env).INSPA_CODEX_INSTALL_URL?.trim() || CODEX_INSTALL_URL;
+  let script: string;
+  try {
+    const res = await (opts.fetch ?? fetch)(url, { redirect: "follow", ...(opts.signal ? { signal: opts.signal } : {}) });
+    script = res.ok ? await res.text() : "";
+  } catch (err) {
+    if ((err as Error).name === "AbortError") throw err;
+    script = "";
+  }
+  if (!script.startsWith("#!")) throw new AgentDownloadError("Couldn't get Codex from OpenAI. Check your connection, then try again.");
+  const dir = mkdtempSync(join(tmpdir(), "inspa-codex-"));
+  const file = join(dir, "install.sh");
+  writeFileSync(file, script, { mode: 0o600 });
+  return { file, remove: () => rmSync(dir, { recursive: true, force: true }) };
 }

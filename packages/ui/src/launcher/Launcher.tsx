@@ -2,7 +2,7 @@
  * Home's page: the projects, the dialogs over them, and opening a project (the set-up steps it needs, then its canvas).
  * Set-up steps come from `steps/`; the order of an open is open-project.ts.
  */
-import { AgentsPage, createSetupApi, Dialog, SettingsDialog } from "@inspa/editor/settings";
+import { AgentsPage, createSetupApi, Dialog, SettingsDialog, SignIn, usedAccount, useAccounts } from "@inspa/editor/settings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { nativeFolderPicker } from "../shell/launcherLink.js";
 import { createLauncherApi, type LauncherApi } from "./api.js";
@@ -29,7 +29,7 @@ interface Shown {
 }
 
 /** A dialog or page over Home. Opening a project replaces it. */
-type Over = "clone" | "new" | "folder" | "settings" | "agents" | { page: HomeProject } | null;
+type Over = "clone" | "new" | "folder" | "settings" | "agents" | "sign-in" | { page: HomeProject } | null;
 
 export interface LauncherProps {
   /** Default: every step in steps/. */
@@ -230,7 +230,13 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
 
   const current = projects?.find((p) => !p.missing);
   const setup = useMemo(() => createSetupApi(current?.path), [current?.path]);
-  const home = useCallback(() => setOver(null), []);
+  const accounts = useAccounts(setup);
+  const used = usedAccount(accounts.all);
+  const checkAccounts = accounts.check;
+  const home = useCallback(() => {
+    setOver(null);
+    checkAccounts(); // signed in or out while it was open
+  }, [checkAccounts]);
   const value = useMemo<LauncherContextValue>(() => ({ api, open, settle }), [api, open, settle]);
 
   return (
@@ -249,6 +255,7 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
           onNew={() => setOver("new")}
           onOpenFolder={() => void openFolder()}
           onSettings={() => setOver("settings")}
+          onSignIn={used && used.state !== "ready" ? () => setOver("sign-in") : null}
         />
         {over === "clone" ? (
           <Dialog label="Clone from GitHub" top={120} width={600} testId="clone" onClose={home}>
@@ -298,6 +305,10 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
           </Dialog>
         ) : over === "settings" ? (
           <SettingsDialog api={setup} onClose={home} onAgents={() => setOver("agents")} />
+        ) : over === "sign-in" ? (
+          <Dialog label="Sign in to chat" top={120} width={520} testId="home-sign-in-dialog" onClose={home}>
+            <SignIn api={setup} line="Inspa's chat runs on Claude Code or Codex, on your own plan. Pick one." onReady={home} onClose={home} />
+          </Dialog>
         ) : over === "agents" ? (
           <AgentsPage api={setup} project={current?.name ?? null} doneLabel="Go to Home" onDone={home} />
         ) : over ? (

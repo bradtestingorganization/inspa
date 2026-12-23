@@ -13,6 +13,7 @@
  * cost come with the engine's run events (#443, #556); until then a card shows none of them rather than made-up data.
  */
 import {
+  askToSignIn,
   arriveOptions,
   createRunsStore,
   flipPick,
@@ -639,6 +640,7 @@ export function createRunsController(
           ...(triedFix ? { triedFix: true } : {}),
         });
         store.getState().say(`${run.prompt} failed`);
+        if (typeof hint === "string" && hint.startsWith("You are signed out of ")) askToSignIn();
       }
     } finally {
       stopping.delete(run.id);

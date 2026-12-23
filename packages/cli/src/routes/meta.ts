@@ -63,7 +63,13 @@ export const createMetaRoutes: RouteFactory = (ctx) => {
         ...frameUpdatesField(ctx.frameUpdates?.()),
       });
     }
-    if (path === "/api/setup" && ctx.setup) return reply(res, ctx.setup());
+    if (path === "/api/setup" && ctx.setup) {
+      void Promise.resolve(ctx.setup()).then(
+        (info) => reply(res, info),
+        () => reply(res, { error: "Couldn't check the agent. Try again." }, 500),
+      );
+      return true;
+    }
     return false;
   };
 };
