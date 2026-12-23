@@ -118,6 +118,8 @@ export const HandoffStatusSchema = z.object({
           /** Why there is no pull request, and what git or `gh` said. */
           reason: z.string().optional(),
           details: z.string().optional(),
+          /** The kind of reason (core `HandoffProblem`), e.g. `no-remote`. */
+          problem: z.string().optional(),
           warning: z.string().optional(),
           needsGithub: z.enum(["install", "sign-in"]).optional(),
           picturesSkipped: z.string().optional(),

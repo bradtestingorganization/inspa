@@ -142,13 +142,14 @@ export function isRuntimeSession(root: string): boolean {
 
 export type StaleWhy = "location" | "outside" | "no-token" | "rev" | "mark" | "changed";
 
-export const STALE_SOURCE_ERROR =
-  "The preview is behind your files: this element's file has changed since the preview drew it. Reload the preview, then select the element again.";
+export const STALE_SOURCE_ERROR = "This page hasn't caught up with your last change yet. Wait a moment, then try again.";
 /** #1754: a location the Inspa editor sent without its token, while it holds tokens for its selection. */
-export const NO_TOKEN_SELECTED_ERROR =
-  "Inspa can't prove which element this change is for: its location came without the proof the editor holds for the selection, so it may be from before the page last changed. Select the element again, then make the change again.";
-export const NO_TOKEN_ERROR =
-  "This project runs without the Inspa build plugin, so an edit has to prove which element it means: its location must be the selection token the Inspa editor sends (file:line:column#rev.mark). This one is not. Select the element in Inspa and edit it there, or add the build plugin (inspa init).";
+export const NO_TOKEN_SELECTED_ERROR = "Inspa lost track of what you picked. Click it again, then make the change again.";
+/**
+ * A project without the build plugin: a location has to come as the selection token the editor sends
+ * (`file:line:column#rev.mark`). A script or an agent that sends a plain one gets this too.
+ */
+export const NO_TOKEN_ERROR = "Inspa can't tell which part of the page this is for. Click it in Inspa, then make the change there.";
 
 /** A location that does not hold of the file as it is. Servers answer it `409 { reason: "stale-source" }`. */
 export class StaleSourceError extends Error {

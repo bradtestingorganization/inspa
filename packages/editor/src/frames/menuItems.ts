@@ -26,6 +26,7 @@ export type FrameMenuItemId =
   | "openInChrome"
   | "shareLink"
   | "copyUrl"
+  | "picture"
   | "compareWithMain"
   | "comment"
   | "fillSample"
@@ -37,6 +38,9 @@ export type FrameMenuItemId =
   | "makeRealPage"
   | "lockFromAgents"
   | "remove"
+  | "deletePage"
+  | "deletePrototype"
+  | "deleteVersion"
   | "throwAwaySet";
 
 export interface FrameMenuItem {
@@ -87,6 +91,8 @@ export interface MenuContext {
   draft?: boolean;
   /** The frame has a live page to copy, open or reload (a draft frame has none). */
   live: boolean;
+  /** The host can save a picture of a page (the Save a picture row shows). */
+  picture?: boolean;
   /** The person can comment and the host keeps comments (the Comment row shows). */
   comment?: boolean;
   /** OV-11: the frame's root is locked from agents, so the row reads "Unlock from agents". */
@@ -97,6 +103,8 @@ export interface MenuContext {
   exploreSet?: { name: string; size: number };
   /** SR-8: the screen an explore draft was made beside: "Replace <name>" leads its Make it real rows. */
   origin?: ExploreOrigin;
+  /** What Delete takes when the frame is a page of the app, a step of a prototype, or a version waiting for a pick. */
+  deletes?: "page" | "prototype" | "version";
   /** #1412: the size chip's words ("Desktop · 1280") while the header has no room for the chip: a Size row leads. */
   size?: string;
   /** #1412: the theme chip's word ("Light") while the header has no room for it and the app has a dark mode. */
@@ -121,6 +129,7 @@ const ROWS: readonly Row[] = [
   { id: "openInChrome", label: "Check in Chrome", sep: true, page: true },
   { id: "shareLink", label: "Share link…" },
   { id: "copyUrl", label: "Copy URL", pro: true, page: true },
+  { id: "picture", label: "Save a picture", page: true },
   { id: "compareWithMain", label: "Compare with main", pro: true, page: true },
   // Comments are made from the object: this opens the new-comment box on the frame.
   { id: "comment", label: "Comment" },
@@ -137,7 +146,11 @@ const ROWS: readonly Row[] = [
   { id: "reload", label: "Reload", keys: "⌘R", page: true },
   // OV-11 on the frame's root element (overlay/frame-lock.ts): it needs the page's elements, so a live page.
   { id: "lockFromAgents", label: "Lock from agents", keys: "L", sep: true, page: true },
-  { id: "remove", label: "Remove from canvas", danger: true },
+  // Out of view only; Delete, below it, takes the thing itself.
+  { id: "remove", label: "Remove from canvas" },
+  { id: "deletePage", label: "Delete page", sep: true, danger: true },
+  { id: "deletePrototype", label: "Delete prototype", sep: true, danger: true },
+  { id: "deleteVersion", label: "Delete version", sep: true, danger: true },
   // DX-6: an explore draft is free to throw away, alone (the row above reads "Throw away") or with its whole set.
   { id: "throwAwaySet", label: "Throw away the set", danger: true },
 ];
@@ -152,13 +165,18 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
   for (const r of ROWS) {
     if (r.pro && ctx.simple) continue;
     if (r.id === "comment" && !ctx.comment) continue;
+    if (r.id === "picture" && !ctx.picture) continue;
     if (r.id === "makeReal" && !ctx.explore && !ctx.draft) continue;
     if (r.id === "makeRealPage" && !ctx.exploreDraft) continue;
     if (r.id === "makeRealOnto" && !(ctx.exploreDraft && ctx.origin)) continue;
     if (r.id === "throwAwaySet" && !(ctx.exploreDraft && ctx.exploreSet && ctx.exploreSet.size > 1)) continue;
+    const deletes = r.id.startsWith("delete");
+    if (deletes && r.id.slice("delete".length).toLowerCase() !== ctx.deletes) continue;
+    if (r.id === "remove" && ctx.deletes === "version") continue;
     let live: boolean;
     // Focus and Share link are the editor's own: Share link opens the Share popover (FR-17, SH-16) on this frame.
-    if (r.id === "focus" || r.id === "shareLink" || r.id === "comment") live = true;
+    if (r.id === "focus" || r.id === "shareLink" || r.id === "comment" || deletes) live = true;
+    else if (r.id === "picture") live = ctx.live;
     else if (r.id === "makeRealOnto") live = !!commands.makeReal && !!ctx.origin?.page;
     else if (!SLOT[r.id]) live = false;
     else live = !!commands[SLOT[r.id]!] && (!r.page || ctx.live);
@@ -179,9 +197,11 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
                     ? "Make it real in Drafts"
                     : r.id === "remove" && ctx.exploreDraft
                       ? "Throw away"
-                      : r.id === "throwAwaySet" && ctx.exploreSet
-                        ? `Throw away the set (${ctx.exploreSet.size})`
-                        : r.label;
+                      : r.id === "remove" && ctx.deletes === "prototype"
+                        ? "Remove this step"
+                        : r.id === "throwAwaySet" && ctx.exploreSet
+                          ? `Throw away the set (${ctx.exploreSet.size})`
+                          : r.label;
     out.push({
       id: r.id,
       label,
@@ -193,12 +213,12 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
             title:
               r.id === "makeRealOnto" && ctx.origin && !ctx.origin.page
                 ? (ctx.origin.why ?? `${ctx.origin.name} has no page of its own to replace`)
-                : r.page && !ctx.live && commands[SLOT[r.id]!]
+                : r.page && !ctx.live && (r.id === "picture" || commands[SLOT[r.id]!])
                   ? "This frame has no page yet"
                   : COMING_SOON,
           }),
       ...(r.sep || (lead && r.id === "focus") ? { sep: true } : {}),
-      ...(r.danger ? { danger: true } : {}),
+      ...(r.danger || (r.id === "remove" && ctx.exploreDraft) ? { danger: true } : {}),
     });
   }
   return out;

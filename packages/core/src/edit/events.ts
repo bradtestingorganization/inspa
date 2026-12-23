@@ -5,6 +5,7 @@
  */
 import type { EditContext } from "@inspa/agents";
 import type { AskFirstReason } from "../guardrails/ask-first.js";
+import type { SharedPart } from "../guardrails/shared-parts.js";
 import type { EditTiming } from "./timing.js";
 import type { EditDoneEvent, EditErrorEvent, EditEvent as ProtocolEditEvent } from "@inspa/protocol";
 
@@ -125,6 +126,10 @@ export interface NeedsApproval {
   locked?: string[];
   /** Packages the step added to a `package.json`. */
   dependencies?: string[];
+  /** Shared parts the step changes everywhere, the widest first. */
+  shared?: SharedPart[];
+  /** It was asked to change only one place, and still changed a shared part. */
+  onlyHere?: boolean;
 }
 
 /** True for the last event of a job (`done` or `error`). */

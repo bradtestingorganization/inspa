@@ -4,9 +4,10 @@
  */
 import { spawn as nodeSpawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
 import type { DetectedProject, PackageManager } from "../detect/index.js";
-import { dataEnv } from "../data-env.js";
+import { dataEnv, sampleEnv } from "../data-env.js";
 import { kitEnv } from "../kit-dir.js";
-import { nextRootEnv } from "../next-root.js";
+import { nextEnv } from "../next-root.js";
+import { viteRootEnv } from "../vite-root.js";
 import { killOnExit } from "./cleanup.js";
 import { recordGroup, watchGroup, type GroupLifeline } from "../launcher/owned.js";
 import { candidatePorts } from "./find.js";
@@ -25,7 +26,7 @@ export interface StartOptions {
   run?: { command: string; args: readonly string[]; cwd: string };
   /** Extra environment for the server (on top of process.env, BROWSER=none and FORCE_COLOR=0). */
   env?: Record<string, string | undefined>;
-  /** How long to wait for the server to be ready (default 60 s). */
+  /** How long to wait for a server that prints nothing to be ready (default 60 s; ten times that while it keeps printing). */
   timeoutMs?: number;
   /** How often the ports are tried while waiting (default 250 ms). */
   pollMs?: number;
@@ -92,6 +93,9 @@ export function devCommand(packageManager: PackageManager, script: string, extra
   if (extra.length) args.push(...(packageManager === "npm" ? ["--"] : []), ...extra);
   return { command: packageManager, args };
 }
+
+/** Astro 7 puts its server in the background and exits when an AI agent runs it: this is its own way to say no. */
+export const FOREGROUND = { ASTRO_DEV_BACKGROUND: "0" };
 
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
@@ -175,6 +179,8 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
   const before = await Promise.all(watched.map(answers));
   const urls = watched.filter((_, i) => !before[i]);
 
+  const vite = viteRootEnv(project.dir);
+  const data = { ...vite, ...dataEnv(project.dir, { ...process.env, ...vite }) };
   let child: ChildProcess;
   const spawnedAfter = Date.now();
   try {
@@ -187,7 +193,17 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
       shell: windows,
       windowsHide: true,
       // INSPA_KIT_DIR (#713): where inspa's wireframe kit is, for drafts that import it (../kit-dir.ts).
-      env: { ...process.env, ...kitEnv(), ...nextRootEnv(project.dir), ...dataEnv(project.dir), BROWSER: "none", FORCE_COLOR: "0", ...opts.env },
+      env: {
+        ...process.env,
+        ...kitEnv(),
+        ...nextEnv(project.dir),
+        ...data,
+        ...sampleEnv(project.dir, { ...process.env, ...data }),
+        ...FOREGROUND,
+        BROWSER: "none",
+        FORCE_COLOR: "0",
+        ...opts.env,
+      },
     });
   } catch (e) {
     throw new DevServerStartError(`Could not run \`${commandLine}\`: ${(e as Error).message}`, "spawn-failed", commandLine, "");
@@ -236,6 +252,7 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
 
   return new Promise<StartedDevServer>((resolve, reject) => {
     let done = false;
+    let heard = spawnedAfter;
     const fail = (code: DevServerStartError["code"], message: string, exitCode: number | null = null, listening: readonly number[] = []) => {
       if (done) return;
       done = true;
@@ -251,6 +268,7 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
     const onData = (buf: Buffer | string) => {
       const text = buf.toString();
       output = (output + text).slice(-64 * 1024);
+      heard = Date.now();
       opts.onOutput?.(text);
       if (done) return;
       const url = parseReadyBanner(output);
@@ -266,14 +284,18 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
         fail("exited", `\`${commandLine}\` exited (${how}) before its dev server was ready.\n${output.replace(ANSI, "").trim()}`.trim(), code);
       }, 50);
     });
-    const timer = setTimeout(() => {
+    const giveUp = () => {
+      // Still building, and saying so.
+      const left = Math.min(heard + timeoutMs, spawnedAfter + timeoutMs * 10) - Date.now();
+      if (left > 0) return void (timer = setTimeout(giveUp, left));
       // Before it is stopped: is it listening somewhere? That is a different failure, with its own fix.
       const pid = child.pid;
       const asked = pid === undefined || exited ? Promise.resolve([]) : (opts.listening ?? groupListeningPorts)(pid).catch(() => []);
       void asked.then((listening) =>
         fail("timeout", `Timed out after ${Math.round(timeoutMs / 1000)}s waiting for \`${commandLine}\` to start its dev server.`, null, listening),
       );
-    }, timeoutMs);
+    };
+    let timer = setTimeout(giveUp, timeoutMs);
     void (async () => {
       while (!done && urls.length) {
         await sleep(opts.pollMs ?? 250);

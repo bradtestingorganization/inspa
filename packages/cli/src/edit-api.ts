@@ -95,7 +95,7 @@
  * plain 400 JSON response, and a busy root is always 409, in both modes.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { AnswerRunRequestSchema, AskRunRequestSchema, MAX_QUICK_ANSWERS, ResolveRunRequestSchema, type EditStreamItem } from "@inspa/protocol";
+import { AnswerRunRequestSchema, AskRunRequestSchema, MAX_QUICK_ANSWERS, ResolveRunRequestSchema, saidWords, type EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 import { checkViews, pageRenderer } from "./check-render.js";
 import { pinnedRecipes } from "./pinned-state.js";
@@ -167,6 +167,8 @@ import {
   type EditImage,
   DRAFTS_PATH,
   discoverRoutes,
+  routeMatches,
+  saysEverywhere,
   labelFromPath,
   isDraftName,
   screenDraftSlugs,
@@ -349,7 +351,7 @@ export const OPEN_PLAN_SHOT_WAIT_MS = 3000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref?.());
 
 /** The pages a change is on: the one the designer was on (or the plan named), and every page whose own file it changed. */
-export function changedPages(root: string, files: readonly string[], route: string | undefined): ChatPage[] {
+export function changedPages(root: string, files: readonly string[], route: string | undefined, reached: readonly string[] = []): ChatPage[] {
   if (!files.length) return [];
   const at = route?.replace(/[?#].*$/, "");
   // Named by route, not by the route's label: that is whatever text a link to it has ("email settings" for `/`).
@@ -358,7 +360,7 @@ export function changedPages(root: string, files: readonly string[], route: stri
         .routes.filter((r) => r.path === at || files.includes(r.file))
         .map((r) => ({ route: r.path, name: r.label }))
     : discoverRoutes(root)
-        .routes.filter((r) => r.path === at || (r.page && files.includes(r.page.file)))
+        .routes.filter((r) => r.path === at || (r.page && files.includes(r.page.file)) || (reached.includes(r.path) && !(at && routeMatches(r.path, at))))
         .map((r) => ({ route: r.path, name: labelFromPath(r.path) }));
   return at && !all.some((r) => r.route === at) ? [{ route: at }, ...all] : all;
 }
@@ -843,6 +845,15 @@ export function createEditApi(opts: EditApiOptions) {
       : undefined;
     // Ask first (#142): what the session step records if the run is held and then approved. An open run's planned
     // route is set on it once the plan is known (#1582); core reads it when the run is held, after the plan.
+    // A shared part changed from one page or element waits for "Only here, or everywhere?". A component picked as a whole,
+    // and words that say everywhere, have the answer in them.
+    const said = input.reach ?? (input.selection.scope === "component" || saysEverywhere(input.prompt) ? "all" : undefined);
+    const reachFor = (route: string | undefined) => {
+      const element = !input.target && !input.screenScope;
+      return (route || element) && !input.prototype ? { ...(said ? { said } : {}), ...(route ? { route } : {}), element } : undefined;
+    };
+    const reach = reachFor(input.route);
+    const askFirstOpts: NonNullable<Parameters<typeof runEdit>[0]["askFirst"]> = { ...(reach ? { reach } : {}) };
     const askFirstStep: Record<string, unknown> = {
       kind: "prompt",
       prompt: input.prompt,
@@ -866,6 +877,10 @@ export function createEditApi(opts: EditApiOptions) {
             onOpenPlan: async (plan: { items: ReadonlyArray<{ file: string; screen?: string }> }) => {
               stepRoute = plannedRoute(plan, openRun.screens, input.target?.focus) ?? input.route;
               if (stepRoute) askFirstStep.route = stepRoute;
+              const planned = new Set(plan.items.flatMap((i) => (i.screen ? [i.screen] : [])));
+              const at = planned.size > 1 || planned.has("*") ? undefined : reachFor(stepRoute);
+              if (at) askFirstOpts.reach = at;
+              else delete askFirstOpts.reach;
               shotRun = startShots(stepRoute);
               if (shotRun) await Promise.race([shotRun.before, sleep(OPEN_PLAN_SHOT_WAIT_MS)]);
             },
@@ -898,7 +913,7 @@ export function createEditApi(opts: EditApiOptions) {
       onSplit: (x) => (split = x),
       ...(checkPass ? { checkPass } : {}),
       // Ask first (#142): what the session step records if the run is held and then approved.
-      askFirst: { step: askFirstStep },
+      askFirst: Object.assign(askFirstOpts, { step: askFirstStep }),
       // RN-6: the agent's ask_designer; the run waits on the designer's answer (and may clash, RN-7).
       ask: (q) => desk.ask(job.id, q),
       signal: controller.signal, // a cancel during setup cancels the job at once
@@ -971,7 +986,7 @@ export function createEditApi(opts: EditApiOptions) {
         } else desk.keepFix(input.fix.runId, last.message);
       }
       if (last.type === "done" || last.type === "error") {
-        thread.finish(threadId, last, last.type === "done" ? changedPages(opts.root, last.files, stepRoute) : undefined);
+        thread.finish(threadId, last, last.type === "done" ? changedPages(opts.root, last.files, stepRoute, last.pages) : undefined);
         // #1371: the designer is likely to send another edit: keep (or get) an agent warm for it.
         prepareEditAgent(opts);
       }
@@ -1009,7 +1024,7 @@ export function createEditApi(opts: EditApiOptions) {
           outside?.after.size ? checkpointAs(session, input, outside.after).then((cp) => cp ?? checkpoint(session, input)) : checkpoint(session, input);
         await record({
           kind: "prompt",
-          prompt: input.prompt,
+          prompt: saidWords(input.prompt),
           src: input.selection.src,
           ...(input.selection.component ? { component: input.selection.component } : {}),
           ...(input.selection.also?.length ? { also: checkpointAlso(input.selection.also) } : {}),
@@ -1147,7 +1162,7 @@ export function createEditApi(opts: EditApiOptions) {
     const author = step.author && typeof step.author === "object" ? step.author : undefined;
     await recordSkippedRun(session, {
       runId: info.id,
-      prompt: info.prompt,
+      prompt: saidWords(info.prompt),
       ...(info.summary ? { summary: info.summary } : {}),
       reasons: info.reasons.map(String),
       ...(step.behaviourChange?.reasons?.length ? { behaviour: step.behaviourChange.reasons } : {}),
@@ -1222,7 +1237,12 @@ export function createEditApi(opts: EditApiOptions) {
         return refused(e);
       }
       // A held option pick (#239) lands as the `variant` step it would have been; every other held run as a prompt step.
-      const step = { ...landed.info.step, kind: landed.info.step?.["kind"] === "variant" ? "variant" : "prompt", runId: id } as CheckpointInput;
+      const step = {
+        ...landed.info.step,
+        prompt: saidWords(landed.info.prompt),
+        kind: landed.info.step?.["kind"] === "variant" ? "variant" : "prompt",
+        runId: id,
+      } as CheckpointInput;
       history.add(
         historyStep({
           prompt: landed.info.prompt,

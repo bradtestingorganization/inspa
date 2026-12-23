@@ -48,15 +48,19 @@ export async function waitForHttp(url: string, timeoutMs: number, isDead?: () =>
     const dead = isDead?.();
     if (dead) throw new Error(dead);
     const ok = await new Promise<boolean>((resolve) => {
-      const req = request(url, { method: "GET", timeout: 1000 }, (res) => {
+      const req = request(url, { method: "GET" }, (res) => {
         res.resume();
-        resolve(true);
+        done(true);
       });
-      req.on("error", () => resolve(false));
-      req.on("timeout", () => {
-        req.destroy();
-        resolve(false);
-      });
+      // The first page can take a while to compile, and a request given up on starts that over: this one is held until it
+      // is answered, the server is gone or the time is up.
+      const watch = setInterval(() => (isDead?.() || Date.now() > deadline) && req.destroy(), 200);
+      const done = (answered: boolean) => {
+        clearInterval(watch);
+        resolve(answered);
+      };
+      req.on("error", () => done(false));
+      req.on("close", () => done(false));
       req.end();
     });
     if (ok) return;
@@ -92,6 +96,8 @@ export interface NpmDevServerOptions {
   args?: string[];
   /** Default 60s. */
   timeoutMs?: number;
+  /** Extra environment for the server in `cwd`. */
+  env?: (cwd: string) => Record<string, string>;
 }
 
 /**
@@ -207,7 +213,7 @@ export function npmDevServer(options: NpmDevServerOptions = {}): DevServerStarte
       detached: !isWindows,
       shell: isWindows,
       windowsHide: true,
-      env: { ...process.env, FORCE_COLOR: "0", BROWSER: "none" },
+      env: { ...process.env, ...options.env?.(cwd), FORCE_COLOR: "0", BROWSER: "none" },
     });
     recordDevServer(child, after);
     let output = "";

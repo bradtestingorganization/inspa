@@ -38,6 +38,17 @@ export interface Run {
   activity?: string;
   /** A failed run's error (RN-10's "See error"). */
   error?: string;
+  /** What kind of failure, when the server could tell (`agentErrorKind`, and the edit's `reason`). */
+  failKind?: string;
+  failReason?: string;
+  /** Stop was pressed: it ends as soon as the agent lets go. */
+  stopping?: boolean;
+  /** It makes three versions: its `activity` says so. */
+  asksVersions?: boolean;
+  /** The page and element it was sent about, in words ("Invoices"). */
+  about?: string;
+  /** It runs this message again, which it takes the place of. */
+  replaces?: string;
   /** A failed run's one-line fix when its agent couldn't run (sign in, install, pick another model). */
   hint?: string;
   /** The files a failed run had changed before it stopped (the edit's `error.files`): what Undo the step puts back. */
@@ -160,6 +171,8 @@ export interface RunsCommands {
   combine?: (id: string, optionIds: readonly string[]) => void;
   /** Keep the page as it is: the versions leave the canvas and the run settles ({@link keepOptions}). */
   keep?: (id: string) => void;
+  /** Delete one version, with an Undo; without the last one the page stays as it is ({@link keep}). */
+  drop?: (id: string, optionId: string) => void;
   /** RN-8: pick option `optionId` of run `id`; the others stay as rejected drafts. */
   pick?: (id: string, optionId: string) => void;
   /** RN-5: land the held step (`/api/runs/approve`) or drop it (`/api/runs/reject`). */
@@ -167,6 +180,8 @@ export interface RunsCommands {
   skip?: (id: string) => void;
   /** Drop the held step and ask again for its look only. */
   lookOnly?: (id: string) => void;
+  /** Leaves out a change to a part other places use and asks again, for the picked place alone. */
+  onlyHere?: (id: string) => void;
   /**
    * Whether the host can send run `id` again (Fix it, Retry, Resume). False for runs it never sent, such as the
    * composer's refusals (×3, no target) and steps held before this tab opened: their cards hide those buttons. Left out,

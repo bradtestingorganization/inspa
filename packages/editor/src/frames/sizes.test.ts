@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VIEWPORTS, type AppViewports } from "./facts.js";
 import {
+  canvasSizes,
   currentRow,
   deviceName,
   sizeChipLine,
@@ -23,6 +24,26 @@ const V: AppViewports = {
   presets: DEFAULT_VIEWPORTS.presets,
   darkMode: { has: true, mechanism: "attribute", selector: "data-theme" },
 };
+
+describe("a page on another device", () => {
+  const page = (id: string, x: number, y: number, w = 1280, h = 800) => ({ id, x, y, w, h });
+  const grid = [page("a", 0, 0), page("b", 1400, 0), page("c", 0, 948)];
+  const row = (p: ReturnType<typeof page>, frames: ReturnType<typeof page>[], label: string) =>
+    sizeRows(V, true, p.h, canvasSizes(p, frames)).find((r) => r.label === label);
+
+  it("goes back to the desktop size it had, or the other pages have, not to 1440", () => {
+    expect(row({ ...grid[0]!, w: 390, h: 844 }, grid, "Desktop")).toMatchObject({ width: 1280, height: 800 });
+    const wide = page("wide", 0, 5000, 1600, 900);
+    canvasSizes(wide, grid);
+    expect(row({ ...wide, w: 390, h: 844 }, grid, "Desktop")).toMatchObject({ width: 1600, height: 900 });
+    expect(row(page("only", 0, 0, 390, 844), [], "Desktop")).toMatchObject({ width: 1440, height: 900 });
+  });
+
+  it("never runs into the page below it", () => {
+    expect(row(grid[0]!, grid, "Tablet")).toMatchObject({ width: 834, height: 888 });
+    expect(row(grid[2]!, grid, "Tablet")).toMatchObject({ width: 834, height: 1112 });
+  });
+});
 
 describe("FR-7 Spread sizes", () => {
   it("fans out to every breakpoint, narrowest first; with none, or in Simple, to the devices", () => {

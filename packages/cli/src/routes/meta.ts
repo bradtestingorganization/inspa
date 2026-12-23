@@ -7,19 +7,20 @@ import type { FrameUpdates } from "../attach/frame-updates.js";
 
 /**
  * The project's name for the editor's breadcrumb (Ink v8): `package.json`'s `productName`, else its `name` without
- * an npm scope, else the folder's name; first letter upper-cased ("ledgerly" → "Ledgerly").
+ * an npm scope, else the folder's name, as words ("trail-log" → "Trail log"). Home says the same name.
  */
 export function projectName(root: string | undefined): string | undefined {
   if (!root) return undefined;
   let name = "";
+  const words = (s: string) => s.replace(/[-_]+/g, " ").trim();
   try {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { name?: unknown; productName?: unknown };
-    name = typeof pkg.productName === "string" ? pkg.productName : typeof pkg.name === "string" ? pkg.name.replace(/^@[^/]+\//, "") : "";
+    name = typeof pkg.productName === "string" ? pkg.productName : typeof pkg.name === "string" ? words(pkg.name.replace(/^@[^/]+\//, "")) : "";
   } catch {
     // no package.json
   }
   // A design's folder is inside the project's.
-  name = (name || basename(root.split(/[\\/]\.inspa[\\/]/)[0]!)).trim();
+  name = (name || words(basename(root.split(/[\\/]\.inspa[\\/]/)[0]!))).trim();
   return name ? name[0]!.toUpperCase() + name.slice(1) : undefined;
 }
 
@@ -63,7 +64,13 @@ export const createMetaRoutes: RouteFactory = (ctx) => {
         ...frameUpdatesField(ctx.frameUpdates?.()),
       });
     }
-    if (path === "/api/setup" && ctx.setup) return reply(res, ctx.setup());
+    if (path === "/api/setup" && ctx.setup) {
+      void Promise.resolve(ctx.setup()).then(
+        (info) => reply(res, info),
+        () => reply(res, { error: "Couldn't check the agent. Try again." }, 500),
+      );
+      return true;
+    }
     return false;
   };
 };

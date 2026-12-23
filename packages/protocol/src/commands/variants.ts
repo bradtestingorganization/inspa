@@ -21,7 +21,7 @@ import {
 } from "./shapes.js";
 import { AddedStepSchema, SessionNoteSchema, SessionSnapshotSchema } from "./session.js";
 import { BehaviourChangeSchema } from "../history.js";
-import { ChatIdSchema, NeedsApprovalSchema, RunLeashSchema } from "./runs.js";
+import { ChatIdSchema, NeedsApprovalSchema, ReachSchema, RunLeashSchema } from "./runs.js";
 import { OptionMetricsSchema } from "../explore.js";
 
 /** One planned option: a short name and the concrete changes it makes (core `VariantDirection`). */
@@ -206,6 +206,16 @@ export const regenerateOptionCommand = defineCommand({
   }),
 });
 
+export const cancelOptionsCommand = defineCommand({
+  name: "variants.cancel",
+  group: "variants",
+  method: "POST",
+  path: "/api/variants/cancel",
+  summary: "Stop the options being made now. Their `POST /api/variants` then fails and none is kept; `cancelled` is false when none was being made.",
+  request: z.object({}),
+  response: z.object({ ok: z.literal(true), cancelled: z.boolean() }),
+});
+
 export const combineOptionsCommand = defineCommand({
   name: "variants.combine",
   group: "variants",
@@ -244,6 +254,8 @@ export const continueWithOptionCommand = defineCommand({
      * changes behaviour lands as a flagged step, so a client that reads only `step` keeps working.
      */
     holdForApproval: z.boolean().optional(),
+    /** The answer to "Only here, or everywhere?", when it was already given. */
+    reach: ReachSchema.optional(),
     /**
      * Flow-level options (#258): `true` (the session's name) or a pick name keeps the options that lost as Rejected
      * explore drafts, with the pick's intent record beside them. Never in the working tree or a hand-off.
@@ -297,6 +309,7 @@ export const variantsCommands = [
   planOptionsCommand,
   listOptionsCommand,
   createOptionsCommand,
+  cancelOptionsCommand,
   regenerateOptionCommand,
   combineOptionsCommand,
   continueWithOptionCommand,

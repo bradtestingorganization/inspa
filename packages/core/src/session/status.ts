@@ -20,6 +20,7 @@
 import { execFile } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { routeMatches } from "../screen-scope.js";
 import type { CommandRunner } from "../handoff.js";
 import { deleteSession, type Session, type SessionHandoffRecord } from "./session.js";
 
@@ -228,12 +229,22 @@ export function routePath(route: string | undefined): string | undefined {
   }
 }
 
-/** The screens the session touched: the pages its steps (1..current) were made on, in the order first touched. */
+/** The pages the session changes: those its steps (1..current) were made on and every other one they show on. What was taken back doesn't count. */
 export function sessionScreens(s: Pick<Session, "checkpoints" | "cur">): string[] {
   const out = new Set<string>();
+  const gone = new Set<number>();
+  for (let n = s.cur; n > 0; n--) {
+    const back = s.checkpoints[n]?.reverts;
+    if (gone.has(n) || !back?.length) continue;
+    gone.add(n);
+    for (const b of back) gone.add(b);
+  }
   for (let n = 1; n <= s.cur; n++) {
-    const p = routePath(s.checkpoints[n]?.route);
+    const step = s.checkpoints[n];
+    if (!step || gone.has(n)) continue;
+    const p = routePath(step.route);
     if (p && !p.startsWith("/__inspa/")) out.add(p);
+    for (const page of step.pages ?? []) if (!p || !routeMatches(page, p)) out.add(page);
   }
   return [...out];
 }

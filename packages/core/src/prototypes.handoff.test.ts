@@ -9,12 +9,10 @@ import { defaultRunner, type CommandRunner } from "./handoff.js";
 import { handoffSession } from "./session/handoff.js";
 import { checkpoint, createSession } from "./session/session.js";
 
-const sh = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 /** Real git; no gh, so nothing is opened or pushed anywhere but the local bare remote. */
-const run: CommandRunner = async (cmd, args, opts) =>
-  cmd === "gh" ? { code: 127, stdout: "", stderr: "spawn gh ENOENT" } : defaultRunner(cmd, args, opts);
+const run: CommandRunner = async (cmd, args, opts) => (cmd === "gh" ? { code: 127, stdout: "", stderr: "spawn gh ENOENT" } : defaultRunner(cmd, args, opts));
 
 const WELCOME = `// Prototype screen made with Inspa. It is served at /__inspa/proto/<slug> in dev only.
 // Build the page from the app's own components, layout and design tokens.
@@ -77,12 +75,27 @@ describe("hand-off with drafts committed in the base (#28)", () => {
     expect(res.steps.map((st) => st.files)).toEqual([["src/Header.tsx"]]);
   });
 
+  it("a prototype made in a design's own folder, with nothing committed for it, stays out of the branch", async () => {
+    // The worktree of a design has an index of its own, and new files in it differ from its last commit.
+    const s = await createSession(root, { name: "With a prototype" });
+    write("inspa/README.md", "# inspa\n");
+    write("inspa/drafts/billing/A.tsx", WELCOME);
+    await checkpoint(s, { kind: "prompt", prompt: "The whole prompt of a prototype" });
+    write("inspa/drafts/billing/A.tsx", WELCOME.replace("<Header />", "<Header /><p>Hi</p>"));
+    write("src/Header.tsx", "export const Header = () => <h1>All</h1>;\n");
+    await checkpoint(s, { kind: "text", summary: "Header text" });
+    const res = await handoffSession(s, { baseRef: "main", run, gh: false });
+    expect(branchDiff(res.branch)).toEqual(["M\tsrc/Header.tsx"]);
+    expect(res.steps.map((x) => x.text)).toEqual(["Header text"]);
+    expect(res.manualSteps).not.toContain("whole prompt");
+  });
+
   it("a session that only edits a committed draft has nothing to hand off", async () => {
     const s = await createSession(root, { name: "Welcome tweak" });
     write("inspa/drafts/welcome/A.tsx", WELCOME.replace("<Header />", "<Header /><p>Hi</p>"));
     await checkpoint(s, { kind: "prompt", prompt: "add a greeting", src: "inspa/drafts/welcome/A.tsx:6:10", component: "Prototype" });
 
-    await expect(handoffSession(s, { baseRef: "main", run, gh: false })).rejects.toThrow(/nothing to hand off/);
+    await expect(handoffSession(s, { baseRef: "main", run, gh: false })).rejects.toThrow(/nothing to send/);
     expect(sh(root, "branch", "--list", "inspa/*")).toBe("");
   });
 

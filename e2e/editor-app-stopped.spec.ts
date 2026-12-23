@@ -3,8 +3,8 @@
 // ?editor=2, INSPA_AGENT=fake:
 //   1. kill the Vite dev server under a running `inspa`: within a few seconds the editor shows the SF-8 error banner
 //      ("The app stopped responding on /invoices", role="alert", a "!" mark and Restart app) and the island says App
-//      stopped; Restart app brings the app back, the island says Running and the banner leaves;
-//   2. stop `inspa` itself: the island says Disconnected (not Running) and a Disconnected error banner shows.
+//      stopped; Restart app brings the app back, the island's status and the banner leave;
+//   2. stop `inspa` itself: the island says Disconnected and a Disconnected error banner shows.
 import { spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -56,7 +56,8 @@ async function open(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(1, { timeout: 30_000 });
-  await expect(page.getByTestId("editor-app-state")).toHaveText("Running", { timeout: 30_000 });
+  // The app's status shows only while it is not running.
+  await expect(page.getByTestId("editor-app-state")).toHaveCount(0, { timeout: 30_000 });
 }
 
 test("the app's dev server stopping shows the SF-8 error banner; Restart app brings it back and the banner leaves", async ({ page }) => {
@@ -95,21 +96,19 @@ test("the app's dev server stopping shows the SF-8 error banner; Restart app bri
   const restart = page.getByTestId("editor-banner-restart");
   await expect(restart).toHaveText("Restart app");
   await restart.click();
-  // The island turns at once; the banner stays until the app answers again.
-  await expect(island).toHaveText(/Starting|Running/);
+  // The banner stays until the app answers again.
   await expect(page.getByTestId("editor-banner")).toHaveCount(0, { timeout: 90_000 });
-  await expect(island).toHaveText("Running");
-  await expect(island).toHaveAttribute("data-status", "running");
-  // inspa's own status agrees, and the next poll after it keeps the island Running.
+  await expect(island).toHaveCount(0);
+  // inspa's own status agrees, and the next poll after it keeps it so.
   const status = async () => (await (await page.request.get(new URL("/api/app/status", baseUrl).toString())).json()) as { state: string };
   await expect.poll(async () => (await status()).state, { timeout: 30_000 }).toBe("running");
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(island).toHaveText("Running");
+  await expect(island).toHaveCount(0);
   await expect(page.getByTestId("editor-banner")).toHaveCount(0);
   expect(devServerPids(inspa!.pid!).length, "Restart app started a dev server again").toBeGreaterThan(0);
 });
 
-test("inspa itself stopping turns the island Disconnected, not Running", async ({ page }) => {
+test("inspa itself stopping turns the island Disconnected", async ({ page }) => {
   test.setTimeout(90_000);
   await open(page);
   await killTree(inspa!, { descendants: true });

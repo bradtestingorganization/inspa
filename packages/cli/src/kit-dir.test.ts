@@ -73,14 +73,12 @@ describe.runIf(existsSync(path.join(CLI, "dist", "index.js")))("the CLI's build 
   });
 });
 
-// Drafts under the zero-config proxy (no plugin in the app): every `/__inspa/` URL is the proxy's own and it has no
-// draft page, so no draft is served there and nothing asks it for the kit. Only @inspa/vite-plugin serves drafts today
-// (`/__inspa/proto/`); @inspa/next serves none either.
+// Drafts under the zero-config proxy (no plugin in the app): every `/__inspa/` URL is the proxy's own (`proxy/prototype.ts`).
 describe("the zero-config proxy and drafts (#713)", () => {
   it("answers a draft's page itself, with a 404, and never passes it to the app", async () => {
-    let reached = 0;
-    const app = createServer((_req, res) => {
-      reached++;
+    const reached: string[] = [];
+    const app = createServer((req, res) => {
+      reached.push(req.url ?? "");
       res.end("app");
     });
     await new Promise<void>((resolve) => app.listen(0, "127.0.0.1", resolve));
@@ -88,8 +86,9 @@ describe("the zero-config proxy and drafts (#713)", () => {
     try {
       const res = await fetch(`${proxy.url}/__inspa/proto/signup`);
       expect(res.status).toBe(404);
-      expect(await res.text()).toContain("Inspa proxy: not found.");
-      expect(reached).toBe(0);
+      expect(await res.text()).toContain("There is no such prototype screen.");
+      // It may read the app's own page to build a screen from, never the draft's address.
+      expect(reached.filter((u) => u.startsWith("/__inspa"))).toEqual([]);
     } finally {
       await proxy.close();
       await new Promise((resolve) => app.close(resolve));

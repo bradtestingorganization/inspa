@@ -305,6 +305,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     post,
     parentOrigin: () => parentOrigin,
     selected: () => selected,
+    recheck: () => checkPrimary(),
     textLocked: () => false,
     cancelDrag: () => dm.cancelDrag(),
     focusSelf,
@@ -920,12 +921,14 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     selected = el;
     remember(selectionKey(el, pathname()));
     postSelect(el, how);
+    te.follow(el);
     schedule();
   }
 
   function lost() {
     const k = key;
     stopRestoring();
+    te.cancelText();
     selected = null;
     extras = [];
     ft.applyForce();

@@ -1050,7 +1050,7 @@ export interface CombineResult {
  * gets an instruction listing only those hunks, labelled by option (see {@link combineInstruction}),
  * and runs from the options' base commit on a new branch/worktree/dev server
  * (`inspa/<slug>-combined-<letter>`, the next free letter) through the same pipeline as Retry.
- * The new tile's direction is "Combined from B + C". The other options are never touched.
+ * The new tile's direction is "Mix of 2 and 3". The other options are never touched.
  * Overlapping picks are allowed (the sheet flags them; the agent is told to merge them). Throws (nothing
  * changes) on too few picks, unknown changes, or when the run fails.
  */

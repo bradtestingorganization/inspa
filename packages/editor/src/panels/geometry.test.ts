@@ -154,7 +154,7 @@ describe("the camera moves", () => {
     const to = { x: 100, y: 0, zoom: 1 };
     const f = shiftFlight(from, to);
     expect(SHIFT_MS).toBe(CAMERA_SHIFT_MS);
-    expect(f.duration).toBe(360);
+    expect(f.duration).toBe(280);
     expect(f.at(0)).toEqual(from);
     // The spring's curve, not --ease-in-out's symmetric S: it leaves fast and settles slowly, never past the target.
     for (let t = 0; t <= SHIFT_MS; t += 12) expect(f.at(t).x).toBeCloseTo(100 * cameraShiftProgress(t), 6);

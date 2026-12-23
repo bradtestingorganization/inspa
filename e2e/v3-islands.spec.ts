@@ -1,6 +1,6 @@
 // V3-05 Islands (master doc › Canvas screens › V3-05 Islands; #1089 P1): the top of the window holds exactly two
 // islands. Left, who and where: the mark, the project, the app status, History. Right, how you look at it and who it
-// goes to: zoom (with its menu and the minimap), people, Share, Create PR. The bottom-right navigator is gone.
+// goes to: zoom (with its menu and the minimap), people, Export. The bottom-right navigator is gone.
 // examples/ledgerly with the real daemon and the FakeAgent (INSPA_AGENT=fake); T-ISL-01/02 are unit tests
 // (packages/editor/src/islands.test.ts) and T-ISL-13 is in e2e/v3-motion.spec.ts.
 //
@@ -143,15 +143,15 @@ test("T-ISL-04: the zoom menu opens from the zoom %, fits, ⌘0 sets 100%, M tog
   await page.keyboard.press("ControlOrMeta+0");
   await expect(pct).toHaveText("100%");
 
-  await page.keyboard.press("m");
+  // The minimap is open from the start.
   await expect(page.getByTestId("editor-minimap")).toBeVisible();
-  // The minimap card sits under the share island, 8 px below it, right edges aligned.
-  const isl = await box(page.getByTestId("people-island"));
+  // The minimap card sits in the canvas's bottom right corner.
   const map = await box(page.getByTestId("editor-minimap"));
-  expect(Math.round(map.y - (isl.y + isl.height))).toBe(8);
-  expect(Math.round(map.x + map.width)).toBe(Math.round(isl.x + isl.width));
+  expect([Math.round(1440 - map.x - map.width), Math.round(900 - map.y - map.height)]).toEqual([12, 12]);
   await page.keyboard.press("m");
   await expect(page.getByTestId("editor-minimap")).toHaveCount(0);
+  await page.keyboard.press("m");
+  await expect(page.getByTestId("editor-minimap")).toBeVisible();
 
   await pct.click();
   await expect(menu).toHaveAttribute("data-state", "open");
@@ -203,17 +203,15 @@ test("T-ISL-06: ⌘\\ hides every island (data-hidden, inert), shows the hint, a
   await selectFrame(page);
   for (const id of FIVE) await expect(page.getByTestId(id), id).toBeVisible();
   await page.keyboard.press("ControlOrMeta+Backslash");
+  // The hint first: it is up for 2 s only.
+  const hint = page.getByTestId("chrome-hint");
+  await expect(hint).toHaveText(/Chrome hidden.*(⌘|Ctrl\+)\\/);
   for (const id of FIVE) {
     const el = page.getByTestId(id);
     await expect(el, id).toHaveAttribute("data-hidden", "");
     expect(await el.evaluate((n) => (n as HTMLElement).inert), id).toBe(true);
   }
   for (const id of ["project-island", "people-island"]) await expect(page.getByTestId(id)).toHaveAttribute("data-state", "closed");
-  const hint = page.getByTestId("chrome-hint");
-  await expect(hint).toBeVisible();
-  await expect(hint).toContainText("Chrome hidden");
-  await expect(hint).toContainText(/(⌘|Ctrl\+)\\/);
-  // The hint is gone after 2 s.
   await expect(hint).toHaveCount(0, { timeout: 4000 });
   await page.keyboard.press("ControlOrMeta+Backslash");
   for (const id of FIVE) {
@@ -248,7 +246,6 @@ async function cameraAtRest(page: Page) {
     })
     .toBe(true);
 }
-/** ⌘\ twice, `cycles` times: the frames never move, hidden or shown again. */
 /** ⌘\\ twice, `cycles` times: the frames never move, hidden or shown again. */
 async function hideShowKeepsCamera(page: Page, cycles = 2) {
   const before = await frameBoxes(page);
@@ -280,7 +277,8 @@ test("T-ISL-06: ⌘\\ hiding and showing the chrome never moves the camera; a fi
   await page.keyboard.press("ControlOrMeta+Digit0");
   await cameraAtRest(page);
   await hideShowKeepsCamera(page);
-  // A frame selected (the inspector open in the right slot), at 100%: /invoices, whose header is on screen.
+  // A frame selected with the Edit tool (the inspector open in the right slot), at 100%: /invoices, whose header is on screen.
+  await page.keyboard.press("e");
   await page
     .locator('[data-frame="s2"]')
     .getByTestId("editor-frame-header")
@@ -333,6 +331,13 @@ test.describe("reduced motion", () => {
 });
 
 async function selectStatusHeader(page: Page) {
+  // A page is live from 40% zoom: this one fills the window.
+  await page.keyboard.press("e");
+  await page
+    .locator('[data-frame="s2"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 24, y: 10 } });
+  await page.keyboard.press("Shift+Digit2");
   const frame = page.locator('[data-frame="s2"] iframe.ed-app');
   await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const th = frame.contentFrame().locator("th", { hasText: "Status" }).first();
@@ -384,13 +389,13 @@ async function runAndLand(page: Page) {
   hold!.hold();
   try {
     await open(page);
-    // A fresh project: History shows the clock only (no "0"); Create PR is muted and says why.
-    await expect(page.getByTestId("editor-steps-count")).toHaveCount(0);
+    // A fresh project: Export opens and says why there is no pull request.
     const send = page.getByTestId("editor-handoff");
-    await expect(send).toHaveAttribute("aria-disabled", "true");
-    await expect(send).toHaveAttribute("data-tip", /Nothing to send yet/);
-    await send.hover();
-    await expect(page.locator(".ed-tip, [role=tooltip]").filter({ hasText: "Nothing to send yet" })).toBeVisible();
+    await expect(send).toHaveText("Export");
+    await send.click();
+    await expect(page.getByTestId("export-pr")).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("export-pr")).toContainText("There are no changes yet");
+    await page.keyboard.press("Escape");
     await page.mouse.move(720, 600);
 
     await selectStatusHeader(page);
@@ -407,19 +412,14 @@ async function runAndLand(page: Page) {
   await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
   // It stops at the end of its current turn (at most 2.4 s), never mid-turn.
   await expect(page.getByTestId("editor-mark")).not.toHaveAttribute("data-working", "", { timeout: 4000 });
-  const count = page.getByTestId("editor-steps-count");
-  await expect(count).toHaveText("1", { timeout: 15_000 });
-  await expect(count).toHaveAttribute("data-tick", "");
-
   const send = page.getByTestId("editor-handoff");
-  await expect(send).toHaveAttribute("aria-disabled", "false", { timeout: 15_000 });
-  await expect(send).toHaveAttribute("data-count", "1");
+  await expect(send).toHaveAttribute("data-count", "1", { timeout: 15_000 });
   await expect(send.getByTestId("editor-handoff-count")).toHaveText("1");
   const ink = await tokenColor(page, "--ink");
   await expect.poll(() => send.evaluate((n) => getComputedStyle(n).backgroundColor), { timeout: 3000 }).toBe(ink);
 }
 
-test("T-ISL-10: a draft file has no app status and no Create PR, but Make it real; no git words in either island", async ({ page }) => {
+test("T-ISL-10: a draft file has no app status and no Export, but Make it real; no git words in either island", async ({ page }) => {
   await open(page, { draft: true });
   await expect(page.getByTestId("editor-app-state")).toHaveCount(0);
   await expect(page.getByTestId("editor-handoff")).toHaveCount(0);
@@ -478,7 +478,7 @@ test("T-ISL-12: axe finds nothing on both islands and both menus; every icon-onl
 
 test.describe("motion on", () => {
   test.use({ reducedMotion: "no-preference" });
-  test("T-ISL-07, T-ISL-08: the mark winds while a run works; it lands, History counts 1 and Create PR turns ink with 1", async ({ page }) => {
+  test("T-ISL-07, T-ISL-08: the mark winds while a run works; it lands and Export counts 1", async ({ page }) => {
     await runAndLand(page);
   });
 });

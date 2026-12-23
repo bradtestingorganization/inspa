@@ -88,6 +88,7 @@
   /* The :root aliases that read changed tokens, resolved again here against the neutral --paper. */
   --focus-ring: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel);
   --focus-ring-inset: inset 0 0 0 2px var(--sel), inset 0 0 0 3px var(--paper);
+  --seg-on: var(--float);
 
   color-scheme: light;
   color: var(--ink);

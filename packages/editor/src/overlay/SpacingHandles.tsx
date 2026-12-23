@@ -8,9 +8,10 @@
 import "./handles.css";
 import { PROTOCOL_VERSION } from "@inspa/protocol";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { sideChange, type Side } from "../inspector/designModel.js";
+import { sideChange, tailwindSides, type Side } from "../inspector/designModel.js";
 import { nearestToken, parseLength, scaleOf, type Token } from "../inspector/fieldModel.js";
-import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
+import { isTailwind } from "../inspector/scope.js";
+import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import type { BoxTree } from "./hit.js";
 import { markHandled, useOverlay, type ElementRef } from "./selection.js";
@@ -101,6 +102,7 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
   const simple = useView((s) => s.depth === "draft");
   const selection = useOverlay((s) => s.selection);
   const interact = useOverlay((s) => s.interact);
+  const tailwind = isTailwind(useSession((s) => s.facts.styling));
   const frames = useDoc((s) => s.frames);
   const sel = selection.length === 1 && !interact && !simple ? selection[0] : undefined;
   const frame = sel ? frames.find((f) => f.id === sel.frameId) : undefined;
@@ -275,19 +277,21 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
     setLabel(null);
     const s = styles!;
     if (!d.value || d.value.px === d.region.px) return (discard(), draw());
+    const next = d.value.token ? { token: d.value.token } : { raw: `${d.value.px}px` };
     const css = d.value.token ? `var(${d.value.token.name})` : `${d.value.px}px`;
     const change =
       d.region.kind === "pad"
-        ? (({ prop, value, from }) => ({ prop, value, from }))(
-            sideChange(s, "padding", d.region.side!, d.value.token ? { token: d.value.token } : { raw: css }, tokens),
-          )
+        ? tailwind
+          ? tailwindSides(s, "padding", d.region.side!, next)
+          : (({ prop, value, from }) => ({ prop, value, from }))(sideChange(s, "padding", d.region.side!, next, tokens))
         : { prop: "gap", value: gapValue(s, d.region.axis!, css), from: s.gap ?? "0px" };
     void write({
       src: sel.src,
       changes: [change],
       name: sel.name,
       isComponent: sel.isComponent,
-      ...(sel.usage ? { usage: sel.usage } : {}),
+      ...(sel.usage ? { usage: sel.usage, callSite: true } : {}),
+      width: frame.w,
       ...(frame.route ? { route: frame.route } : {}),
     }).then(
       (ok) => (ok === false ? discard() : void setTimeout(() => setTick((n) => n + 1), 700)),

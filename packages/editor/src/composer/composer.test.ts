@@ -270,8 +270,8 @@ describe("offline (CM-1, CM-10)", () => {
   });
 
   it("says it is offline, and how many prompts wait", () => {
-    expect(offlineNote(true, 0)).toBe("Offline · prompts queue");
-    expect(offlineNote(true, 2)).toBe("Offline · 2 queued");
+    expect(offlineNote(true, 0)).toBe("Offline. Messages will wait");
+    expect(offlineNote(true, 2)).toBe("Offline. 2 messages wait");
     expect(offlineNote(false, 0)).toBe("");
     for (const n of [0, 1, 3]) expect(offlineNote(true, n)).not.toMatch(GIT_WORDS);
   });

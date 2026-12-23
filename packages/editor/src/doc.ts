@@ -92,6 +92,8 @@ export interface DocData {
      * /api/routes`). The canvas shows the app's one screen with the no-routes card over it until the card is closed.
      */
     noRoutes?: boolean;
+    /** A new project with no page yet: the canvas is empty and says how to make the first one. */
+    blank?: boolean;
   };
 }
 

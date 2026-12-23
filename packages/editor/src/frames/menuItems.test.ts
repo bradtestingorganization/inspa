@@ -57,6 +57,25 @@ describe("frame menu: Check in Chrome (#235)", () => {
   });
 });
 
+describe("frame menu: Delete", () => {
+  const rows = (deletes?: "page" | "prototype" | "version") =>
+    frameMenuItems({ remove: () => {} }, { simple: false, explore: false, live: true, ...(deletes ? { deletes } : {}) })
+      .filter((r) => r.id === "remove" || r.id.startsWith("delete"))
+      .map((r) => [r.label, !!r.danger]);
+  it("is one word for taking the thing away, another for taking it off the canvas", () => {
+    expect(rows()).toEqual([["Remove from canvas", false]]);
+    expect(rows("page")).toEqual([
+      ["Remove from canvas", false],
+      ["Delete page", true],
+    ]);
+    expect(rows("prototype")).toEqual([
+      ["Remove this step", false],
+      ["Delete prototype", true],
+    ]);
+    expect(rows("version")).toEqual([["Delete version", true]]);
+  });
+});
+
 describe("frame menu: Make it real (FR-19)", () => {
   const makeReal = () => {};
   const ids = (ctx: Parameters<typeof frameMenuItems>[1]) => frameMenuItems({ makeReal }, ctx).filter((i) => i.id.startsWith("makeReal"));

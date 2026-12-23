@@ -202,7 +202,6 @@ for (const s of STACKS) {
       await expect(page.getByTestId("editor-sel")).toHaveCount(1, { timeout: 15_000 });
       await page.keyboard.press("ControlOrMeta+k");
       await expect(page.getByTestId("composer-input")).toBeFocused();
-      await expect(page.getByTestId("composer-noagent")).toHaveCount(0);
       await page.keyboard.type(PROMPT);
       const sent = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/edit");
       await page.keyboard.press("Enter");

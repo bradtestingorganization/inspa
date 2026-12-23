@@ -1,7 +1,7 @@
 // POST /api/session/handoff (#221): the whole design session → one handoff branch, with
 // real git and the real handoffSession(), a mocked `gh` and mocked screenshots/preview.
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -100,6 +100,11 @@ afterEach(async () => {
 
 describe("POST /api/session/handoff (#221)", () => {
   it("hands off both steps on one branch, with manual steps when gh is missing; files untouched", async () => {
+    // Without a remote there is nowhere to send it, and no pictures are taken.
+    const bare = path.join(dir, "remote.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+    git(repo, "remote", "add", "origin", bare);
+    git(repo, "push", "-q", "origin", "main");
     await start();
     await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
     await step("src/Button.tsx", "export const Button = () => <button>Two</button>;\n", "relabel the button");
@@ -310,6 +315,8 @@ describe("POST /api/session/handoff (#221)", () => {
   });
 
   it("the default base preview makes a detached worktree at the base and removes it on stop", async () => {
+    writeFileSync(path.join(repo, ".git", "info", "exclude"), ".env.local\n.inspa/\n");
+    writeFileSync(path.join(repo, ".env.local"), "SITE=here\n");
     const seen: string[] = [];
     const preview = (await import("./api.js")).worktreePreview(async ({ cwd, port }) => {
       seen.push(cwd);
@@ -319,6 +326,7 @@ describe("POST /api/session/handoff (#221)", () => {
     const p = (await preview(repo, commit))!;
     expect(seen).toHaveLength(1);
     expect(git(seen[0]!, "rev-parse", "HEAD")).toBe(commit);
+    expect(readFileSync(path.join(seen[0]!, ".env.local"), "utf8")).toBe("SITE=here\n");
     expect(git(repo, "branch", "--list")).toBe("* main");
     await p.stop();
     expect(existsSync(seen[0]!)).toBe(false);
@@ -387,6 +395,18 @@ describe("GET /api/session/handoff", () => {
     expect(done.progress!.lines).toBeGreaterThan(0);
     await step("src/Button.tsx", "export const Button = () => <button>Two</button>;\n", "second");
     expect(await status()).toMatchObject({ pr: { changed: true }, progress: null });
+  });
+
+  it("no remote: plain words with nothing git printed, and the changes to save", async () => {
+    gh = "ok";
+    await start();
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "first");
+    expect((await post("/api/session/handoff", {})).status).toBe(200);
+    const { result } = (await status()).progress!;
+    expect(result).toMatchObject({ pushed: false, problem: "no-remote" });
+    expect(result!.reason).toMatch(/isn't on GitHub yet/);
+    expect(result!.details).toBeUndefined();
+    expect(result!.patch).toContain("App.tsx");
   });
 
   it("GitHub not connected: nothing is sent or recorded, and the changes come as a patch that applies", async () => {

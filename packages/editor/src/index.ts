@@ -7,9 +7,11 @@ export type {
   AddedContext,
   ContextInput,
   DesignCommands,
+  ExportCommands,
   EditorCommands,
   ContextItem,
 } from "./stores.js";
+export type { DeleteCommands } from "./deletes/deletes.js";
 export { type OpenAt } from "./home/openAt.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
 export { keyText } from "./keyText.js";
@@ -144,13 +146,25 @@ export { ProposalChip } from "./drafts/ProposalChip.js";
 export { SHOW_FRAMES_EVENT } from "./drafts/lookAt.js";
 export { type BlankCommands } from "./drafts/blank.js";
 export { COMPONENT_DRAG_TYPE } from "./scene/draw.js";
+export { drawnBoxes } from "./scene/canvasScene.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
 export { SizeChip } from "./frames/SizeChip.js";
-export { setSampleData, SampleChip } from "./frames/SampleChip.js";
+export {
+  missesData,
+  sampleData,
+  setSampleData,
+  setSamplePages,
+  SampleChip,
+  takeSampleReport,
+  type SampleAction,
+  type SampleCommands,
+  type SampleTable,
+} from "./frames/SampleChip.js";
 export { setFrameSlow, useFrameSlow } from "./frames/slow.js";
 export { StateChip, fixtureStates } from "./frames/StateChip.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export {
+  askToSignIn,
   Composer,
   registerCommand,
   type ComposerCommand,
@@ -161,6 +175,8 @@ export {
   type PromptTarget,
 } from "./composer/Composer.js";
 export { compose } from "./composer/compose.js";
+export { answer as answerReach, ask as askReach, isShared, partName, reach, type PartUse, type Reach } from "./inspector/reach.js";
+export { BY_HAND_NOTE } from "./inspector/edits.js";
 export { Field, type FieldProps } from "./inspector/Field.js";
 export { TokenPicker, type TokenPickerProps } from "./inspector/TokenPicker.js";
 export {
@@ -191,7 +207,7 @@ export {
   type Token,
 } from "./inspector/fieldModel.js";
 export { cssScope, flattens, scopedClasses, sizePrefix, type CssScope } from "./inspector/write.js";
-export type { DesignChange, DesignWrite, MotionDecl, MotionInfo, MotionPatch, MotionState, MotionTransition } from "./inspector/commands.js";
+export type { DesignChange, DesignWrite, MotionDecl, MotionInfo, MotionPatch, MotionState, MotionTarget, MotionTransition } from "./inspector/commands.js";
 export type { PanelsApi, LibComponent, LibToken, LibAsset, PinNote, SystemAuditLite, CheckRow } from "./panels/commands.js";
 export type { InstanceProps, PropInput, PropRow, PropRowKind, PropWrite, SlotRow } from "./inspector/propsCommands.js";
 export { PropsPanel, type PropsPanelProps } from "./inspector/Props.js";

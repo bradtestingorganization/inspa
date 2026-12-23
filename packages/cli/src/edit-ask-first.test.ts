@@ -161,4 +161,35 @@ describe("ask first (#142) through POST /api/edit", () => {
     expect(res.body.files).toEqual([REL]);
     expect(await steps()).toBe(before + 1);
   });
+
+  describe("a component other places use too", () => {
+    beforeEach(async () => {
+      wide = false;
+      for (const name of ["Home", "About"])
+        await writeFile(path.join(repo, `src/${name}.tsx`), `import { Card } from "./Card";\nexport const ${name} = () => <main><Card /></main>;\n`);
+      git(repo, "add", "-A");
+      git(repo, "commit", "-q", "-m", "two uses");
+    });
+    type Shared = { ok: boolean; needsApproval?: { id: string; reasons: string[]; onlyHere?: boolean; shared?: Array<{ name: string; places: number }> } };
+    const ask = async (over: object = {}) => (await post("/api/edit", { selection: LEDE, prompt: "make it pop", ...over })).body as unknown as Shared;
+
+    it("waits for only here or everywhere, and nothing changes meanwhile", async () => {
+      const { needsApproval } = await ask();
+      expect(needsApproval).toMatchObject({ reasons: ["shared"], shared: [{ name: "Card", places: 2 }] });
+      expect(needsApproval).not.toHaveProperty("onlyHere");
+      expect(await readFile(path.join(repo, REL), "utf8")).toBe(CARD);
+      expect(await post("/api/runs/approve", { id: needsApproval!.id })).toMatchObject({ status: 200 });
+      expect(await readFile(path.join(repo, REL), "utf8")).not.toBe(CARD);
+    });
+
+    it("lands when they said everywhere, in the request or in their words", async () => {
+      expect((await ask({ reach: "all" })).needsApproval).toBeUndefined();
+      expect((await ask({ prompt: "make it pop everywhere" })).needsApproval).toBeUndefined();
+    });
+
+    it("holds an agent that was told only here and changed them all anyway", async () => {
+      expect((await ask({ reach: "here" })).needsApproval).toMatchObject({ reasons: ["shared"], onlyHere: true });
+      expect(await readFile(path.join(repo, REL), "utf8")).toBe(CARD);
+    });
+  });
 });

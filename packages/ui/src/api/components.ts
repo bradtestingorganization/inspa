@@ -116,6 +116,8 @@ export interface DetachResponse extends TextEditResponse {
 export interface ComponentsApi {
   /** How many JSX uses of `<component>` the app has (`GET /api/usages`). */
   usages?(component: string): Promise<number>;
+  /** The component whose code holds `src`, the places that use it and the routes that show it; null when none does. */
+  partAt?(src: string): Promise<{ name: string; file: string; places: number; pages: string[] } | null>;
   /** The app's components with props and usage counts (`GET /api/components`, #210). */
   getComponents?(): Promise<CatalogComponent[]>;
   /**
@@ -167,6 +169,10 @@ export function componentsApi({ base, fetchImpl, call }: Http): ComponentsApi {
       const body = await call<{ uses?: unknown }>(`/api/usages?component=${encodeURIComponent(component)}`);
       if (typeof body.uses !== "number") throw new ApiError("usages response has no count", 500);
       return body.uses;
+    },
+    async partAt(src) {
+      const b = await call<{ component?: string | null; file?: string; uses?: number; pages?: string[] }>(`/api/usages?src=${encodeURIComponent(src)}`);
+      return b.component ? { name: b.component, file: b.file ?? "", places: b.uses ?? 0, pages: b.pages ?? [] } : null;
     },
     async getComponents() {
       const body = await call<{ components?: unknown }>("/api/components");

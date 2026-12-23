@@ -35,6 +35,7 @@ import { tokenAgentNote, writeToken, type NewToken } from "../tokens-write.js";
 import { buildContext as buildElementContext, countUsages, loadConfig, toEditContext } from "../context.js";
 import { buildFileDiff, captureBaseline, fileContents, fileDiffs, headBaseline, type DiffBaseline, type FileDiff } from "./diff.js";
 import { addedDependencies, askFirst, askFirstNote, touchedLocks, type ChangedFile, type StepChangeSet } from "../guardrails/ask-first.js";
+import { changedParts, partsToAsk } from "../guardrails/shared-parts.js";
 import { holdRun, type HeldRunInfo } from "./held-runs.js";
 import { checkNextClientBoundary } from "../guardrails/nextClientBoundary.js";
 import { CHECKED_EXTENSIONS, checkDiff, type Finding } from "../guardrails/offSystem.js";
@@ -214,7 +215,11 @@ export interface RunEditOptions {
    * files go back to how they were, and `done` carries `needsApproval`. `step` is kept with it, for the caller to
    * record as the session step once it is approved (`landHeldRun`). Unset: no check, the step lands as before.
    */
-  askFirst?: { step?: Record<string, unknown> };
+  askFirst?: {
+    step?: Record<string, unknown>;
+    /** What it was picked on, for a change to a part other places use too: held, unless `said` is "all". Unset: not looked at. */
+    reach?: { said?: "here" | "all"; route?: string; element: boolean };
+  };
   /**
    * The check pass (#444, master doc › E15 › RN-11, RN-12): look at the finished step before it lands (off-token
    * values, contrast, and the renderer's and critics' findings when given) and score it. On a blocking finding the
@@ -643,7 +648,7 @@ async function execute(
    * reported writing outside them go back to how they were before the edit. The card only when it all went back.
    */
   const holdBack = async (f: EditFailure): Promise<{ failure?: EditFailureCard; note?: string }> => {
-    if (f.reason === "cancelled" || f.reason === "busy" || !guards.length || !before) {
+    if (f.reason === "busy" || !guards.length || !before) {
       // A run from a held step stopped before it could be held again: the held files still go back.
       const left = await putBackResumed();
       return left.length ? { note: `${left.join(", ")} changed while it ran, so Inspa kept that change.` } : {};
@@ -668,6 +673,8 @@ async function execute(
     }
     const left = await putBackResumed();
     if (left.length) kept.push({ restored: [], failed: left, kept: left.map((file) => ({ file })), backups: [], saves: [] });
+    // Stopped by the person: what it had changed is taken back too, and nothing is kept to fix.
+    if (f.reason === "cancelled") return kept.length ? { note: kept.map((k) => refusedMessage(k)).join(" ") } : {};
     const held = new Map<string, string | null>();
     for (const [file, text] of was) {
       const now = await readFile(resolve(root, file), "utf8").catch(() => null);
@@ -1735,12 +1742,21 @@ async function execute(
     // Ask first (#142): a step over the designer's limits is held off the session until it is approved. With Visual
     // only on (#239), so is a step that changes behaviour.
     let needsApproval: NeedsApproval | undefined;
+    // Read while the files still hold the change: a held one goes back.
+    const reached = opts.askFirst && diffs ? changedParts(root, diffs) : [];
     if (opts.askFirst && files.length && before) {
       const gathered = await stepChangeSet(root, files, baseline, controls.locks).catch(
         // Unreadable: the files rule still holds, and a lock in a changed file counts as changed.
         (): StepChangeSet => ({ files, locked: controls.locks.filter((l) => files.includes(l.replace(/:\d+$/, ""))) }),
       );
-      const change: StepChangeSet = behaviourChange ? { ...gathered, behaviour: behaviourChange.reasons } : gathered;
+      const at = opts.askFirst.reach;
+      const shared = at && at.said !== "all" ? partsToAsk(reached, at) : [];
+      const onlyHere = shared.length > 0 && at?.said === "here";
+      const change: StepChangeSet = {
+        ...gathered,
+        ...(behaviourChange ? { behaviour: behaviourChange.reasons } : {}),
+        ...(shared.length ? { shared } : {}),
+      };
       const verdict = askFirst(controls.approval, change, { visualOnly: controls.visualOnly });
       if (verdict.needsApproval) {
         const note = askFirstNote(verdict, change, controls.approval);
@@ -1748,6 +1764,7 @@ async function execute(
         const extra = {
           ...(change.locked?.length ? { locked: [...change.locked] } : {}),
           ...(change.dependencies?.length ? { dependencies: [...change.dependencies] } : {}),
+          ...(shared.length ? { shared, ...(onlyHere ? { onlyHere } : {}) } : {}),
         };
         const info: HeldRunInfo = {
           id: jobId,
@@ -1793,6 +1810,7 @@ async function execute(
       ...(findings ? { findings } : {}),
       ...(behaviourChange ? { behaviourChange } : {}),
       ...(needsApproval ? { needsApproval } : {}),
+      ...(reached.length ? { pages: [...new Set(reached.flatMap((p) => p.pages))] } : {}),
       ...(check ? { check } : {}),
       summary: said.join("\n\n"),
       ...(also.length ? { alsoChanged: also } : {}),

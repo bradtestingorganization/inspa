@@ -89,10 +89,12 @@ test("a new chat: the controls fit one line, a message shows its steps, answer a
 
   hold!.hold();
   await pickHeader(page);
+  const picked = await page.getByTestId("composer-target").innerText();
   await say(page, "Make this louder");
   const e = entry(page, "Make this louder");
   await expect(e).toHaveAttribute("data-status", "working", { timeout: 5000 });
   await expect(e.getByTestId("chat-steps")).toBeVisible();
+  await expect(e.getByTestId("chat-about")).toHaveText(picked);
   await expect(page.getByTestId("chat-title")).toHaveText("Make this louder");
   await expect(page.getByTestId("composer-stop")).toBeVisible();
   await expect(page.getByTestId("agent-tag").first()).toContainText("editing this page", { timeout: 30_000 });
@@ -100,7 +102,7 @@ test("a new chat: the controls fit one line, a message shows its steps, answer a
   await open(page);
   await expect(e).toHaveAttribute("data-status", "working", { timeout: 15_000 });
   hold!.release();
-  await expect(e.getByTestId("chat-changes")).toContainText("1 page", { timeout: 90_000 });
+  await expect(e.getByTestId("chat-view")).toHaveCount(1, { timeout: 90_000 });
   await expect(page.getByTestId("composer-stop")).toHaveCount(0);
   await open(page);
   await expect(e.getByTestId("chat-changes")).toBeVisible({ timeout: 15_000 });
@@ -139,6 +141,7 @@ test("Stop ends the message; one sent meanwhile waits its turn and can be cancel
   await expect(second).toHaveCount(0);
   await page.getByTestId("composer-stop").click();
   await expect(first).toHaveAttribute("data-status", "stopped", { timeout: 30_000 });
+  await expect(first).toContainText("Stopped. Nothing changed.");
   hold!.release();
   await first.getByTestId("run-resume").click();
   await expect(entry(page, "Quieter header").last().getByTestId("chat-changes")).toBeVisible({ timeout: 90_000 });
@@ -163,22 +166,30 @@ test("a message that waits its turn stays in the new chat it was sent from", asy
   await expect(page.getByTestId("chat-entry")).toHaveCount(1);
 });
 
-test("a failure says why and that nothing changed; Fix it sends the error back", async ({ page }) => {
+test("a failure says what to do, in plain words; Try again takes its place, also after a reload", async ({ page }) => {
   const before = readFileSync(join(designDir(app), REL), "utf8");
-  await pickHeader(page);
-  writeFileSync(failFile, "crash");
+  const failing = async (how: string, said: string) => {
+    writeFileSync(failFile, how);
+    await say(page, said);
+    const card = entry(page, said).getByTestId("run-failure");
+    await expect(card).toBeVisible({ timeout: 60_000 });
+    return card;
+  };
   try {
-    await say(page, "Break the table");
-    const card = entry(page, "Break the table").getByTestId("run-failure");
-    await expect(card).toContainText("That didn't work.", { timeout: 60_000 });
-    await expect(card.getByTestId("run-failure-error")).toContainText("exited with code 1");
-    await expect(card.getByTestId("run-failure-where")).toHaveText("Nothing changed.");
+    const signIn = await failing("auth", "Calmer table");
+    await expect(signIn).toContainText("You're signed out of Claude. Nothing changed. Sign in, then try again.");
+    await expect(signIn.locator(".v-act--primary")).toHaveText("Sign in");
+    const crash = await failing("crash", "Break the table");
+    await expect(crash).toContainText("Claude stopped before it finished. Nothing changed.");
+    await expect(crash.locator(".v-act--primary")).toHaveText("Try again");
     expect(readFileSync(join(designDir(app), REL), "utf8")).toBe(before);
   } finally {
     rmSync(failFile, { force: true });
   }
-  await page.getByTestId("run-fix").click();
-  await expect(page.getByTestId("chat-entry").last().getByTestId("chat-changes")).toBeVisible({ timeout: 90_000 });
+  await open(page);
+  await entry(page, "Break the table").getByTestId("run-retry").click({ timeout: 30_000 });
+  await expect(entry(page, "Break the table")).toHaveAttribute("data-status", /landed|done/, { timeout: 90_000 });
+  await expect(entry(page, "Break the table")).toHaveCount(1);
 });
 
 test("a change to how the app works asks first, also after a reload: No drops it, Yes makes it", async ({ page }) => {

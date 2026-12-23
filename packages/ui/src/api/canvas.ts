@@ -35,6 +35,8 @@ export type AppRoute = Infer<typeof AppRouteSchema>;
 export interface RouteList {
   router: "react-router" | "file-routes" | "links" | "none";
   routes: AppRoute[];
+  /** A new project with no pages yet. */
+  empty?: true;
 }
 
 /** Keep only well-formed routes from untrusted JSON. */
@@ -72,7 +74,7 @@ export function parseRoutes(v: unknown): RouteList {
       ...(Array.isArray(r.layouts) ? { layouts: r.layouts.filter((l): l is string => typeof l === "string" && l.length > 0) } : {}),
     });
   }
-  return { router, routes };
+  return { router, routes, ...(typeof o.emptyRouter === "string" && !routes.length ? { empty: true as const } : {}) };
 }
 
 export interface CanvasApi {
@@ -89,6 +91,9 @@ export interface CanvasApi {
   saveWorkspace?(doc: WorkspaceDoc): Promise<WorkspaceDoc>;
   /** Pages (#264): the app's routes (`GET /api/routes`), from its router config, file routes or nav links. */
   getRoutes?(): Promise<RouteList>;
+  /** The ready-made pages a new project can start with, and adding one as its first page. */
+  getFirstPages?(): Promise<Array<{ id: string; name: string }>>;
+  addFirstPage?(page: string): Promise<unknown>;
   /** Shared sections (#1413, C07): an HTML/CSS project's partials and the pages that use them (`GET /api/sections`). */
   getSections?(): Promise<SharedSectionInfo[]>;
   /**
@@ -133,6 +138,10 @@ export function canvasApi({ base, call }: Http): CanvasApi {
     async getRoutes() {
       return parseRoutes(await call<unknown>("/api/routes"));
     },
+    async getFirstPages() {
+      return (await call<{ pages: Array<{ id: string; name: string }> }>("/api/routes/first")).pages;
+    },
+    addFirstPage: (page) => call("/api/routes/first", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ page }) }),
     async getSections() {
       return readSections(await call<unknown>(SECTIONS_API_PATH));
     },

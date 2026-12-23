@@ -244,7 +244,7 @@ describe("CursorAgent (no real CLI: a stubbed spawner, #597)", () => {
     const auth = stubSpawn({ stderr: "Error: Authentication required. Please run 'agent login' first.\n", code: 1 });
     await expect(new CursorAgent({ spawn: auth.spawn, env: {} }).run(task(), { cwd: dir })).rejects.toMatchObject({
       kind: "auth",
-      hint: expect.stringMatching(/cursor-agent login/),
+      hint: "You are signed out of Cursor. Sign in, then try again.",
     });
     const errResult = stubSpawn({ lines: [{ type: "result", subtype: "error", is_error: true, result: "quota exceeded" }], code: 0 });
     await expect(new CursorAgent({ spawn: errResult.spawn, env: {} }).run(task(), { cwd: dir })).rejects.toThrow(/failed: quota exceeded/);

@@ -9,6 +9,7 @@
 import { CAMERA_SHIFT_MS, cameraShiftProgress, createFlight, fitBox, runFlight, type Camera } from "../camera.js";
 import { HEADER_ROOM, type Frame } from "../doc.js";
 import { RAIL_LEFT, RAIL_WIDTH } from "../panels/geometry.js";
+import type { CameraRequest } from "../cameraRequest.js";
 import type { ViewStore } from "../view.js";
 
 export interface Rect {
@@ -29,7 +30,7 @@ export const CLEAR = 24;
  * header never parks under the rail (#1089: a wide frame used to end at x 12).
  */
 export const RAIL_EDGE = RAIL_LEFT + RAIL_WIDTH + EDGE;
-/** V3-01 Motion: the camera shifts on springs.camera over --dur-camera (360 ms), never --ease-in-out. */
+/** V3-01 Motion: the camera shifts on springs.camera over --dur-camera, never --ease-in-out. */
 export const GLIDE_MS = CAMERA_SHIFT_MS;
 
 /** Where the inspector sits in a `vw` × `vh` canvas, `width` wide. */
@@ -107,13 +108,13 @@ function stopOnInput(view: ViewStore, mine: { cam: Camera | null }, stop: () => 
 }
 
 /** Moves the camera to `to` over GLIDE_MS on springs.camera; reduced motion jumps. Returns stop. */
-export function glide(view: ViewStore, to: Camera, ms = GLIDE_MS): () => void {
+export function glide(view: ViewStore, to: Camera, ms = GLIDE_MS, kind: CameraRequest = "panel"): () => void {
   const from = view.getState().camera;
   const mine: { cam: Camera | null } = { cam: null };
   const apply = (c: Camera) => {
     mine.cam = c;
-    // The inspector opening over a selection (V3-07 MO-INS-2): the panel's room, a pan only (CS-1).
-    view.getState().setCamera(c, "panel");
+    // Unnamed, the inspector opening over a selection (V3-07 MO-INS-2): the panel's room, a pan only (CS-1).
+    view.getState().setCamera(c, kind);
     mine.cam = view.getState().camera;
   };
   if (view.getState().reducedMotion || ms <= 0) {

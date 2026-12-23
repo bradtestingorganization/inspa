@@ -74,7 +74,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ed-hist-viewing { animation: k-fade 160ms var(--ease-out) both; }
+  .ed-hist-viewing { animation: k-fade var(--dur-2) var(--ease-out) both; }
 }
 
 .ed-tok-comment,

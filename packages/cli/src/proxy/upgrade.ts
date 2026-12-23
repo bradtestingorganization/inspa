@@ -44,9 +44,11 @@
  * the first event) and to turn off Nagle's algorithm so small events are not held back.
  */
 import type { IncomingMessage, Server } from "node:http";
+import { readdirSync, statSync } from "node:fs";
 import net, { type Socket } from "node:net";
+import { join } from "node:path";
 import tls from "node:tls";
-import type { Duplex } from "node:stream";
+import { Transform, type Duplex } from "node:stream";
 import { connectionRefused, failureLine, requestProblem } from "./request-check.js";
 import { type AppSignalListener, createWsTextTap, hmrKind, isWebpackDevServerHello, safeSignal } from "./app-signals.js";
 
@@ -66,6 +68,13 @@ export interface UpgradeHandle {
 export function isEventStream(contentType: string | undefined): boolean {
   return /^text\/event-stream\s*(;|$)/i.test((contentType ?? "").trim());
 }
+
+/**
+ * How long one address of `localhost` gets before the next is tried. Node's own 250 ms runs out while a busy process is
+ * late to see a connection that is already open; the page's client then never reconnects, and it stops updating. An
+ * address nothing listens on refuses at once, so waiting longer costs nothing.
+ */
+export const DEV_SERVER_CONNECT = { autoSelectFamilyAttemptTimeout: 10_000 };
 
 /** `host[:port]` → the lowercased host without the port (`[::1]:3000` → `[::1]`). */
 function hostName(host: string): string {
@@ -102,6 +111,33 @@ function refuse(socket: Duplex, status: number, reason: string, body: string): v
   setTimeout(() => socket.destroy(), 1000).unref();
 }
 
+/** How long after a design's folder is made the dev server can still ask for a reload because of it. */
+const DESIGN_NEW_MS = 60_000;
+
+function designJustMade(root: string): boolean {
+  const dir = join(root, ".inspa", "worktrees", "designs");
+  try {
+    return readdirSync(dir).some((d) => Date.now() - statSync(join(dir, d)).birthtimeMs < DESIGN_NEW_MS);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A design's folder is inside the project, so Vite without Inspa's plugin sees its files appear and reloads the app
+ * they were copied from, which loses the first change while it is on that page. Such a reload gets a type Vite's client
+ * ignores, of the same length, so the socket's frames stay whole.
+ */
+export function quietDesignReloads(chunk: Buffer, root: string): Buffer {
+  const said = '"type":"full-reload"';
+  if (!chunk.includes(said)) return chunk;
+  const text = chunk.toString("latin1");
+  const next = text.replace(/"type":"full-reload"(?=,"path":"(\/\.inspa\/|\*"))/g, (all, path: string) =>
+    path !== '*"' || designJustMade(root) ? '"type":"inspa-quiet"' : all,
+  );
+  return next === text ? chunk : Buffer.from(next, "latin1");
+}
+
 /**
  * Forward every `Upgrade` request `server` gets to the dev server at `target` and pipe the two
  * sockets together. Call `close()` on the result when the proxy stops.
@@ -112,6 +148,7 @@ export function forwardUpgrades(
   onError: (line: string) => void = (line) => console.error(line),
   onSignal?: AppSignalListener,
   ca?: string | Buffer,
+  root?: string,
 ): UpgradeHandle {
   const secure = target.protocol === "https:";
   const sockets = new Set<Duplex>();
@@ -168,7 +205,7 @@ export function forwardUpgrades(
           ...(net.isIP(host) ? {} : { servername: host }),
           ...(ca ? { ca: [...tls.rootCertificates, ca] } : {}),
         })
-      : net.connect({ host, port: Number(target.port) || 80 });
+      : net.connect({ host, port: Number(target.port) || 80, ...DEV_SERVER_CONNECT });
     track(upstream);
     let connected = false;
     // Frame status (FR-8): the dev server accepted the socket, and whether the page went first (left, or asked to close).
@@ -257,7 +294,10 @@ export function forwardUpgrades(
       // Bytes the browser sent right behind the request head.
       if (head.length) upstream.write(head);
       client.pipe(upstream);
-      upstream.pipe(client);
+      if (root && hmrKind(req) === "vite") {
+        const quiet = new Transform({ transform: (chunk: Buffer, _e, done) => done(null, quietDesignReloads(chunk, root)) });
+        upstream.pipe(quiet).pipe(client);
+      } else upstream.pipe(client);
     };
   };
 

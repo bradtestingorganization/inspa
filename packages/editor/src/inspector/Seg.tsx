@@ -16,14 +16,16 @@ export function Seg<T extends string>({
   onChange,
   testId,
   disabled,
+  className,
 }: {
   label: string;
   options: readonly SegOption<T>[];
   /** Null: none of them (the code has another value, or the things picked differ). */
   value: T | null;
   onChange: (next: T) => void;
-  testId: string;
+  testId?: string;
   disabled?: boolean;
+  className?: string;
 }) {
   const track = useRef<HTMLDivElement>(null);
   useSegThumb(track, value);
@@ -37,7 +39,14 @@ export function Seg<T extends string>({
     e.currentTarget.querySelector<HTMLElement>(`[data-id="${next.id}"]`)?.focus();
   };
   return (
-    <div ref={track} className="v-iseg ed-seg" role="radiogroup" aria-label={label} data-testid={testId} onKeyDown={onKey}>
+    <div
+      ref={track}
+      className={className ? `v-iseg ed-seg ${className}` : "v-iseg ed-seg"}
+      role="radiogroup"
+      aria-label={label}
+      data-testid={testId}
+      onKeyDown={onKey}
+    >
       <SegThumb />
       {options.map((o, i) => (
         <button
@@ -50,7 +59,7 @@ export function Seg<T extends string>({
           disabled={disabled}
           tabIndex={o.id === value || (value === null && i === 0) ? 0 : -1}
           data-id={o.id}
-          data-testid={`${testId}-${o.id}`}
+          data-testid={testId && `${testId}-${o.id}`}
           onClick={() => o.id !== value && onChange(o.id)}
         >
           {o.icon ?? o.label}

@@ -2,7 +2,7 @@
  * Spread's bracket (FR-7; master doc › E04 Frames, the "FR-7 Spread" card): pure geometry and words, so they test
  * without a DOM. A screen whose states are spread out has its state frames (`<screen>~state-<id>`, `stateOf` the
  * screen) in a row to its right; the bracket spans the screen and that row, with "Spread · Invoices · 5 states" on
- * its line (the screen's own state counts: the row shows all five) and Collapse ⇧S at its right end. Pinned frames (`~pin-`) ride in the same row but are not spread states,
+ * its line (the screen's own state counts: the row shows all five). Pinned frames (`~pin-`) ride in the same row but are not spread states,
  * so they neither count nor stretch the bracket.
  */
 import type { Frame } from "../doc.js";

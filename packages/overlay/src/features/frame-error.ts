@@ -13,6 +13,9 @@
  * - **Only to the editor.** An error message can carry page text, so it goes to the origin that said `inspa:hello`
  *   only. Errors from before the hello wait (at most {@link MAX_FRAME_ERRORS}) and go when it comes, for at most
  *   {@link WAIT_FOR_HELLO_MAX_MS}; a page that is not in a frame keeps none and never waits.
+ * - **Only a screen that is gone.** A throw in a click handler or a failed request leaves the page as it was: after
+ *   {@link STILL_SHOWN_MS} a page that still shows something posts nothing. A page that did crash is looked at until it
+ *   shows its screen again without a new load, and then posts `inspa:frame-shown`.
  * - **Not noise.** `ResizeObserver loop …` (a browser warning sent as an error), a cross-origin `Script error.` with no
  *   error object (nothing to say), and errors thrown by the overlay's own script are left out.
  * - **Where, never a guess.** `source` comes from the first frame of the stack in a script of the page's own origin
@@ -65,6 +68,22 @@ export const OVERLAY_SCRIPT = /\/@inspa\/overlay\/|\/packages\/overlay\/(?:src|d
 const WAIT_FOR_HELLO_MS = 250;
 /** How long waiting errors wait for the hello in all before they are dropped (a frame of some other page). */
 export const WAIT_FOR_HELLO_MAX_MS = 30_000;
+
+/** A page that still shows something this long after an error did not crash. */
+export const STILL_SHOWN_MS = 500;
+/** A boundary that has not caught again this long after a hot update or a new route shows the screen again. */
+export const QUIET_MS = 1000;
+
+/** Whether the page shows anything: words, or a picture or a control with a size. */
+function showsSomething(win: Window): boolean {
+  const body = win.document?.body;
+  if (!body) return false;
+  if ((body.innerText ?? "").trim()) return true;
+  return [...body.querySelectorAll("img, svg, canvas, video, input, button")].some((e) => {
+    const r = e.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  });
+}
 
 /** React's line for an error a boundary caught (react-dom 19's and 18's `defaultOnCaughtError` / `logCapturedError`). */
 export const BOUNDARY_LOG = /React will try to recreate this component tree from scratch using the error boundary you provided/;
@@ -203,6 +222,35 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
     }
   })();
   const seen = new Set<string>();
+  /** Errors the page may have survived: looked at once more before they are told. */
+  const surviving = new Set<string>();
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const later = (fn: () => void, ms: number) => {
+    const t = setTimeout(() => {
+      timers.delete(t);
+      fn();
+    }, ms);
+    timers.add(t);
+  };
+  /** The crash the editor was told of: what kind, when it was last heard, and where the page was. */
+  let crashed: { caught: boolean; at: number; href: string; updated: boolean } | null = null;
+  /** For the pictures (cli canvas-shot-api.ts), whose page has nobody to post to. */
+  const mark = (on: boolean) => {
+    const w = win as unknown as { __INSPA__?: { crashed?: boolean } };
+    (w.__INSPA__ ??= {}).crashed = on;
+  };
+  const look = () => {
+    if (disposed || !crashed) return;
+    // Nobody said hello: nobody to tell.
+    if (!ctx.parentOrigin && waitedMs >= WAIT_FOR_HELLO_MAX_MS) return void (crashed = null);
+    const moved = crashed.updated || win.location?.href !== crashed.href;
+    const back = crashed.caught ? moved && Date.now() - crashed.at >= QUIET_MS : showsSomething(win);
+    if (!back) return later(look, STILL_SHOWN_MS);
+    crashed = null;
+    mark(false);
+    seen.clear();
+    if (ctx.parentOrigin) ctx.post({ type: "inspa:frame-shown", version: PROTOCOL_VERSION }, ctx.parentOrigin);
+  };
   const waiting: FrameErrorMessage[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
@@ -235,6 +283,9 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
   };
   const send = (msg: FrameErrorMessage) => {
     if (disposed) return;
+    if (msg.via === "boundary") mark(true);
+    if (framed && !crashed) later(look, STILL_SHOWN_MS);
+    crashed = { caught: msg.via === "boundary", at: Date.now(), href: win.location?.href ?? "", updated: false };
     const to = ctx.parentOrigin;
     if (to) {
       ctx.post(msg, to);
@@ -252,7 +303,9 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
     const first = framesOf(stack)[0] ?? where ?? null;
     if (first && isSelf(first.url)) return;
     const key = `${name}\n${message}\n${first ? `${first.url}:${first.line}:${first.column}` : ""}`;
-    if (seen.has(key) || seen.size >= MAX_FRAME_ERRORS) return;
+    // React 18 tells the window first, then its boundary: that one is a crash after all.
+    const waited = via === "boundary" && surviving.delete(key);
+    if ((seen.has(key) && !waited) || seen.size >= MAX_FRAME_ERRORS) return;
     seen.add(key);
     const base: FrameErrorMessage = {
       type: "inspa:frame-error",
@@ -261,19 +314,33 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
       stack: cut(stack, STACK_MAX),
       via,
     };
-    if (!frame) {
-      send(base);
+    // A boundary's fallback is not the screen; for the rest, a page that goes on showing itself is fine.
+    if (via !== "boundary" && showsSomething(win)) {
+      surviving.add(key);
+      later(() => {
+        if (!surviving.delete(key)) return;
+        if (showsSomething(win)) seen.delete(key);
+        else locate();
+      }, STILL_SHOWN_MS);
       return;
     }
-    let done = false;
-    const finish = (source: FrameSource | null) => {
-      if (done) return;
-      done = true;
-      clearTimeout(slow);
-      send(source ? { ...base, source } : base);
-    };
-    const slow = setTimeout(() => finish(null), SOURCE_LOOKUP_MS);
-    resolve(frame).then(finish, () => finish(null));
+    locate();
+
+    function locate() {
+      if (!frame) {
+        send(base);
+        return;
+      }
+      let done = false;
+      const finish = (source: FrameSource | null) => {
+        if (done) return;
+        done = true;
+        clearTimeout(slow);
+        send(source ? { ...base, source } : base);
+      };
+      const slow = setTimeout(() => finish(null), SOURCE_LOOKUP_MS);
+      resolve(frame).then(finish, () => finish(null));
+    }
   };
 
   const onError = (e: Event) => {
@@ -319,6 +386,7 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
   // A hot update runs changed code: an error it throws again is news (the editor may have cleared the crash).
   const onHotUpdate = () => {
     seen.clear();
+    if (crashed) crashed = { ...crashed, at: Date.now(), updated: true };
   };
   win.addEventListener("error", onError);
   win.addEventListener("unhandledrejection", onRejection);
@@ -330,6 +398,7 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
       unhookConsole();
       unhookCommits();
       if (timer !== null) clearTimeout(timer);
+      for (const t of timers) clearTimeout(t);
       win.removeEventListener("error", onError);
       win.removeEventListener("unhandledrejection", onRejection);
       win.removeEventListener(HOT_UPDATE_EVENT, onHotUpdate);

@@ -107,6 +107,13 @@ describe("planOpenRun", () => {
     expect(await planOpenRun(task, async () => "I'd bold it.")).toBe(task);
   });
 
+  it("tells an agent in a new project to make the first page at /, with its route", () => {
+    const prompt = buildOpenPlanPrompt({ prompt: "A bakery", openRun: { screens: [], entry: ["src/main.tsx", "src/App.tsx"], emptyRouter: "src/App.tsx" } });
+    expect(prompt).toContain("has no pages yet");
+    expect(prompt).toContain('<Route path="/"> in src/App.tsx');
+    expect(prompt).not.toContain("add that too");
+  });
+
   it("describes an app with no router by its entry and what it imports", () => {
     const prompt = buildOpenPlanPrompt({ prompt: "x", openRun: { screens: [], entry: ["src/main.tsx", "src/App.tsx"] } });
     expect(prompt).not.toContain("This is option");

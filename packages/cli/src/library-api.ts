@@ -16,12 +16,8 @@
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  checkpoint,
   ExtractComponentError,
   findRepeats,
-  handEditedFiles,
-  historyStep,
-  isEditRunning,
   LIBRARY_FILE,
   libraryById,
   libraryParts,
@@ -30,12 +26,12 @@ import {
   readLibrarySettings,
   repeatAt,
   resolveInsideRoot,
-  type SessionStep,
   styleUses,
   withNote,
   writeLibrarySettings,
 } from "@inspa/core";
 import type { EditApiOptions } from "./edit-api.js";
+import { stepRecorder } from "./edit-routes/record-step.js";
 import { parseRoute } from "./edit-routes/request.js";
 import { readJsonBody, sendJson } from "./http.js";
 import { addLibrary, addPlan, LibraryAddError } from "./library-add.js";
@@ -47,49 +43,11 @@ const PREFIX = "/api/library";
 
 class Refused extends Error {}
 
-interface Written {
-  kind: SessionStep["kind"];
-  message: string;
-  files: string[];
-  component?: string;
-  /** What the answer carries besides the message. */
-  body?: Record<string, unknown>;
-}
-
 export function createLibraryApi(opts: EditApiOptions) {
   const { root } = opts;
-  let busy = false;
-  opts.session?.alsoBusyWhen(() => busy);
   const preview = createLibraryPreview({ root, devUrl: opts.devUrl ?? opts.shots?.url });
 
-  /** Runs one write as one step. */
-  const step = async (res: ServerResponse, route: string | undefined, write: () => Promise<Written> | Written) => {
-    if (busy || isEditRunning(root) || opts.session?.isBusy())
-      return sendJson(res, 409, { error: "Another edit is still running. Wait for it to finish, then try again.", reason: "busy" });
-    busy = true;
-    try {
-      const session = await opts.session?.ensure().catch(() => undefined);
-      if (session) {
-        try {
-          if ((await handEditedFiles(session)).length) await checkpoint(session, { kind: "manual", summary: "Edits made outside Inspa" });
-        } catch {
-          /* best effort */
-        }
-      }
-      const { kind, message, files, component, body } = await write();
-      opts.history?.add(historyStep({ prompt: message, files, summary: message }));
-      if (session) {
-        try {
-          await checkpoint(session, { kind, prompt: message, summary: message, ...(component ? { component } : {}), ...(route ? { route } : {}) });
-        } catch {
-          /* the files are changed; it just isn't a step */
-        }
-      }
-      sendJson(res, 200, { ok: true, message, files, ...body });
-    } finally {
-      busy = false;
-    }
-  };
+  const step = stepRecorder(opts);
 
   const post = async (req: IncomingMessage, res: ServerResponse, what: string): Promise<void> => {
     const raw = await readJsonBody(req, { maxBytes: 64 * 1024 });

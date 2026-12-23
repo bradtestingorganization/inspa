@@ -31,6 +31,7 @@ import { ChipMenu, SizeRows } from "./SizeChip.js";
 import { sizeChipLine } from "./sizes.js";
 import { isTextField } from "../keys.js";
 import { tip } from "../surfaces/tips.js";
+import { savePicture } from "../export/store.js";
 import { can } from "../people/roles.js";
 import { commentTargetOf } from "../people/target.js";
 import { useRole } from "../people/useRole.js";
@@ -39,6 +40,9 @@ import { useLiquid } from "../useLiquid.js";
 import { GlideHover } from "../surfaces/GlideHover.js";
 import { canMutateWhileViewing } from "../history/readOnly.js";
 import { toast } from "../surfaces/toasts.js";
+import { isPage, useDeletes } from "../deletes/deletes.js";
+import { prototypes, stepOfFrame } from "../drafts/prototypes.js";
+import { deleteVersion } from "../runs/Versions.js";
 import { FRAME_MENU_LABEL, frameMenuItems, isReloadKey, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
 
 export { frameMenuItems, type FrameMenuItem };
@@ -222,6 +226,8 @@ function FrameMenu({
   const menu = useRef<HTMLDivElement>(null);
   const hostCommands = useCommands();
   const role = useRole();
+  const deletes = useDeletes();
+  const onStep = stepOfFrame(prototypes.getState().list, frame.id)?.proto;
   // #1412: the header's own rule says whether its size and theme chips are showing; when not, the menu carries them.
   const inMenu = useView((s) => sizeThemeInMenu(headerMode(frame.w * s.camera.zoom, s.camera.zoom, s.depth === "draft").chips));
   const items = frameMenuItems(commands, {
@@ -232,8 +238,16 @@ function FrameMenu({
     draft: facts?.kind === "draft" && !facts?.take,
     live: !!frame.src,
     comment: !!hostCommands.panels?.addNote && can(role, "comment"),
+    picture: !!hostCommands.exports,
     locked,
     slow,
+    ...(frame.id.startsWith("option-") && frame.id !== "option-now"
+      ? { deletes: "version" as const }
+      : deletes && onStep
+        ? { deletes: "prototype" as const }
+        : deletes && isPage(frame)
+          ? { deletes: "page" as const }
+          : {}),
     ...(facts?.exploreSet ? { exploreSet: facts.exploreSet } : {}),
     ...(facts?.origin ? { origin: facts.origin } : {}),
     // The chips' own words; Theme only where the theme chip would show (a dark mode, not a draft).
@@ -290,6 +304,7 @@ function FrameMenu({
       // A frame in the selection takes the whole selection with it (one window each); any other frame goes alone.
       openInChrome: () => commands.openInChrome?.(inSelection(id)),
       copyUrl: () => commands.copyUrl?.(id),
+      picture: () => savePicture(frame, hostCommands.exports!, () => view.getState().popover === "export"),
       compareWithMain: () => commands.compareWithMain?.(id),
       // The same: a frame in the selection takes the whole selection.
       comment: () => view.getState().openComment(commentTargetOf({ frame: { id, name: frame.name } })),
@@ -302,6 +317,9 @@ function FrameMenu({
       slowData: () => commands.setDataSlow?.(id, !slow),
       lockFromAgents: () => commands.lockFromAgents?.(id),
       remove: () => commands.remove?.(id),
+      deletePage: () => void deletes?.page(frame, opener),
+      deletePrototype: () => onStep && void deletes?.prototype(onStep),
+      deleteVersion: () => deleteVersion(id),
       throwAwaySet: () => commands.throwAwaySet?.(id),
     };
     // Focus hands the keyboard to the canvas, so focus doesn't go back to ⋯.

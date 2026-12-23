@@ -235,7 +235,7 @@ export const linkElementCommand = defineCommand({
   response: z.object({
     ...DirectEditReplyShape,
     href: z.string(),
-    how: z.enum(["href", "to", "wrapped"]),
+    how: z.enum(["href", "to", "click", "wrapped"]),
   }),
 });
 

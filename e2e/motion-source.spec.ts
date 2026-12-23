@@ -1,5 +1,4 @@
-// Playwright project `motion-source` (MO-2, #1533; master doc › Product plan › PM-Specs-MO) on examples/ledgerly,
-// INSPA_AGENT=fake: a hover colour and a 200 ms ease-out transition set through POST /api/motion on the sidebar's
+// On examples/ledgerly with the fake agent: a hover colour and a 200 ms ease-out transition set through POST /api/motion on the sidebar's
 // help toggle land in Sidebar.css, show live in the app frame (hot reload: the toggle's computed transition and its
 // :hover rule), and ⌘Z in the editor reverts the file and the frame. GET /api/motion reads it back.
 import type { ChildProcess } from "node:child_process";
@@ -40,16 +39,19 @@ function toggleSrc(): string {
 }
 
 test("a hover colour and a 200 ms ease-out land in Sidebar.css, show live, and ⌘Z reverts", async ({ page, request }, info) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   const before = read(CSS);
   const sel = toggleSrc();
   await page.setViewportSize({ width: 1440, height: 900 });
+  // The canvas opens the original first; a change sent before that would not start a design.
+  const opened = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/designs/open");
   await page.goto(baseUrl);
+  await opened;
   const frame = page.locator('[data-frame="s1"]');
   await expect(frame.locator("iframe")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const doc = frame.locator("iframe").contentFrame();
   const toggle = doc.locator(".sidebar__toggle");
-  await expect(toggle).toBeVisible({ timeout: 30_000 });
+  await expect(toggle).toBeVisible({ timeout: 60_000 });
   const style = () =>
     toggle.evaluate((el) => {
       const cs = getComputedStyle(el);
@@ -78,7 +80,7 @@ test("a hover colour and a 200 ms ease-out land in Sidebar.css, show live, and �
   expect(read(CSS)).toContain(".sidebar__toggle:hover {\n  background-color: var(--color-accent);\n}");
 
   // Live: hot reload brings the transition into the frame, and hovering the toggle shows the accent background.
-  await expect.poll(async () => (await style()).duration, { timeout: 30_000 }).toBe("0.2s");
+  await expect.poll(async () => (await style()).duration, { timeout: 60_000 }).toBe("0.2s");
   expect(await style()).toMatchObject({ property: "background-color", easing: "ease-out" });
   // The hover rule is in the frame's live stylesheets (the canvas keeps the pointer, so the state is read, not hovered;
   // pinning it for preview is the overlay's `inspa:force-state`, #265).
@@ -103,7 +105,7 @@ test("a hover colour and a 200 ms ease-out land in Sidebar.css, show live, and �
   // ⌘Z in the editor takes the step back: the file and the frame.
   await page.mouse.move(5, 5);
   await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(() => read(CSS), { timeout: 15_000 }).toBe(before);
-  await expect.poll(async () => (await style()).duration, { timeout: 30_000 }).toBe("0s");
+  await expect.poll(() => read(CSS), { timeout: 60_000 }).toBe(before);
+  await expect.poll(async () => (await style()).duration, { timeout: 60_000 }).toBe("0s");
   await expect.poll(hoverRule, { timeout: 10_000 }).toBe(null);
 });

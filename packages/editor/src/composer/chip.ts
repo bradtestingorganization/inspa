@@ -40,7 +40,7 @@ function one(t: PromptTarget, frames: readonly Frame[], focused?: string | null,
   // C07 (#1413): a shared section reads as itself (`site-header`, a diamond), though it spans its frame's top edge.
   if (t.section) return { label: t.section, kind: "component" };
   if (isFrameRoot(t, frame) || !t.element.isComponent) return { label: screen, kind: "frame" };
-  return { label: t.element.name, kind: "component" };
+  return { label: t.name, kind: "component" };
 }
 
 /** The chip for all the targets; null with none. */

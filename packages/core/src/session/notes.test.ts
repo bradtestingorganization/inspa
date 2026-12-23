@@ -56,6 +56,15 @@ describe("session note store (#290)", () => {
   });
 });
 
+describe("notes about a whole page or a drawing", () => {
+  it("are kept without a line of code, and never lose their place", async () => {
+    const a = await addNote(s(), { src: "frame:screen-1", text: "Too busy", route: "/" });
+    const b = await addNote(s(), { src: "layer:ab_12", text: "This one" });
+    expect(markDetached([a, b], [], "/").map((n) => n.detached)).toEqual([undefined, undefined]);
+    await expect(addNote(s(), { src: "frame:../x", text: "x" })).rejects.toThrow("Click something on a page");
+  });
+});
+
 describe("detached notes (#290)", () => {
   const note = (n: number, src: string, route?: string): DesignerNote => ({ id: `id${n}`, n, src, text: `t${n}`, at: "", ...(route ? { route } : {}) });
 
@@ -93,7 +102,16 @@ describe("Designer notes PR section (#290)", () => {
   });
 
   it("goes into the session PR body only when there are notes", () => {
-    const base = { name: "S", steps: [], excluded: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<typeof sessionPrBody>[0];
+    const base = {
+      name: "S",
+      steps: [],
+      excluded: [],
+      shots: [],
+      branch: "inspa/s",
+      screenshots: [],
+      screenshotsSkipped: "none",
+      designCheck: { error: "n/a" },
+    } as unknown as Parameters<typeof sessionPrBody>[0];
     expect(sessionPrBody(base)).not.toContain("## Designer notes");
     const body = sessionPrBody({ ...base, pinnedNotes: [{ n: 1, src: "src/A.tsx:2:1", component: "App", text: "hello reviewer" }] });
     expect(body).toContain("## Designer notes");

@@ -26,7 +26,7 @@ import "../runs/editing.css";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { useFrameSnap } from "./Guides.js";
 import { cleanRoute, headerMode, headerSub, modeKey, modeOf, type ChipsShown } from "./header.js";
-import { picking } from "./picking.js";
+import { picking, showsVersions } from "./picking.js";
 import "@inspa/kit/frames.css";
 import "./frame-parts.css";
 
@@ -108,7 +108,8 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const sub = headerSub({ route: f.route, draft, parent, name: f.name }, facts?.file, mode);
   const [editing, setEditing] = useState(false);
   const agentEditing = useFrameEditing(f.id);
-  const picks = useView(picking);
+  const versions = useDoc((s) => showsVersions(s.frames));
+  const picks = useView(picking) && !versions;
   const picked = useView((s) => s.selection.includes(f.id));
   const togglePick = () => {
     const { selection, selectMany } = view.getState();

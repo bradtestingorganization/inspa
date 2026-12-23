@@ -154,6 +154,7 @@ describe("the React 19 reader on a Server Component's element (#1372)", () => {
     let served = MAP;
     const asked: string[] = [];
     const reader = createReact19Reader({
+      serverWaitMs: 0,
       maps: {
         load: async () => null,
         loadMap: async (url) => {
@@ -205,5 +206,38 @@ describe("the React 19 reader on a Server Component's element (#1372)", () => {
     expect(reader.read(rebuilt, ROOT)).toMatchObject({ file: "app/page.tsx", line: 4, column: 5 });
     // An element of the earlier render keeps the place it was settled at, of the text it was made from: stale.
     expect(reader.read(moved, ROOT)).toBe("stale");
+  });
+
+  it("on Turbopack, reads a new render through a new map of its chunk, and never places an element in another file", async () => {
+    w.__next_f = [];
+    const DATA = ["export const data = [", "  1,", "  2,", "];", ""].join("\n");
+    // One chunk, two files, both with the text they have on disk. The edit moved the page's `<h1` from line 2 to line 3 of the chunk.
+    const chunk = (mappings: string) =>
+      JSON.stringify({ version: 3, sources: [`file://${ROOT}/app/page.tsx`, `file://${ROOT}/app/data.ts`], sourcesContent: [PAGE, DATA], mappings });
+    let served = chunk(";SAEI;SCDF");
+    let renders = 0;
+    setSourceVersions(window, {
+      available: true,
+      current: (file) => hashSource(file === "app/page.tsx" ? PAGE : DATA),
+      validSince: () => 0,
+      clock: () => 0,
+      renders: () => renders,
+      invalidate: () => {},
+      onUpdate: () => () => {},
+    });
+    const reader = createReact19Reader({ maps: { load: async () => null, loadMap: async (url) => decodeSourceMap(served, url) } });
+    const settled = async (fiber: unknown) => {
+      if (reader.miss!(fiber, ROOT) === "pending") await new Promise<void>((resolve) => reader.onUpdate!(resolve));
+      return reader.read(fiber, ROOT);
+    };
+    const at = (line: number) => serverFiber(serverStack(`Page (about://React/Server/file://${ROOT}/.next/server/chunks/ssr/app.js?3:${line}:10)`));
+    const before = at(2);
+    expect(await settled(before)).toMatchObject({ file: "app/page.tsx", line: 3 });
+    // Through the old map, line 3 of the chunk is in data.ts.
+    expect(await settled(at(3))).toBeNull();
+    renders = 1;
+    served = chunk(";SCEE;SDAE");
+    expect(await settled(at(3))).toMatchObject({ file: "app/page.tsx", line: 3 });
+    expect(await settled(before)).toMatchObject({ file: "app/page.tsx", line: 3 });
   });
 });

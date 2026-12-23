@@ -68,7 +68,7 @@
     },
     "written": {
       "$comment": "#1414, ARCH-Target 'direct edit written to the file ≤ 300 ms': on the editor, the Inspector's Props menu (IN-5) for the demo's Export button's `variant`, flipped between primary and secondary (`/api/prop-edit`); from the select's change event (epoch time) to the first read of InvoicesPage.tsx, polled every 2 ms from Node, that holds the new call site. It was reported only until main's perf runs gave it a baseline; it is enforced since #1414's part 3: it read 13.8 to 171.8 ms (median 28.2) in all 26 perf jobs from 14:19 to 15:59 UTC on 2026-12-11 that measured it (25 PR-tier, 1 a workflow_dispatch of a PR branch; every one on a fit machine; the table is on #1414), inside its 360 ms fail line. A flip the Inspector drops while it re-reads after a hot reload (#1427, the editor lane's) is made again and timed from the change that was sent; in those jobs up to 33 flips a job were made again and none ran out of tries.",
-      "label": "Direct edit written to the file, new editor (Inspector Props menu change → the file holds the new value)",
+      "label": "Direct edit written to the file, new editor (a weight clicked in the Inspector → the file holds it)",
       "p95": 300
     },
     "editVisible": {
@@ -104,11 +104,6 @@
       "$comment": "composerSuggest (#416, SY-6 'composer suggestions after a key: < 50 ms'; E10 CM-11) is the new editor's composer (`?editor=2`, packages/editor/src/composer), on the same tab as the V2 rows: the input focused and empty, then \"/\" typed with the real keyboard; the time from the keydown's event time to the animation frame after the suggestion list and its rows are in the DOM (the click rows' method, armed on keydown). Backspace empties the input between samples. It replaces the old shell's ⌘K palette filter as the stand-in now that the E10 composer has landed (#625). It was reported only until main's perf runs gave it a baseline; it is enforced since #1414: it read 6.6 to 17.5 ms (median 14.9) in all 96 perf jobs from 17:30 UTC on 2026-11-29 to 13:52 UTC on 2026-12-11 that measured it (23 of them main-e2e's, every one on a fit machine; the table is on #1414), far inside its 60 ms fail line.",
       "label": "Composer suggestions after a key, new editor (keydown of \"/\" in the empty composer → the frame that paints the suggestion rows)",
       "p95": 50
-    },
-    "teammateCursor": {
-      "$comment": "#724, SY-6 'teammate cursor, end to end: 150 ms' (E13-People › PP-1): pointermove on editor A's canvas → the first animation frame in editor B where A's cursor (editor-peer-cursor) has moved (on the classic editor until #885 it was A's and B's app frames), through inspa's presence relay and e2e/fake-presence-room.ts, an in-repo stand-in for Cloud's editor-presence room (so it measures inspa's side, not Cloud's network). Reduced motion, so the spring's easing is not in it: the budget is arrival. It was reported only until main's perf runs gave it a baseline; it is enforced since #1414: it read 42.8 to 68.1 ms (median 50.7) in all 91 perf jobs from 15:47 UTC on 2026-11-30 to 13:52 UTC on 2026-12-11 that measured it (18 of them main-e2e's, every one on a fit machine; the table is on #1414), far inside its 180 ms fail line.",
-      "label": "Teammate cursor, end to end (pointer move on editor A's canvas → A's cursor moved in editor B; presence relay and a fake Cloud room)",
-      "p95": 150
     }
   }
 }

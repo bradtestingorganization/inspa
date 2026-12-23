@@ -6,12 +6,15 @@
 import { useEffect, useMemo } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { zoomCameraTo } from "../camera.js";
+import { zoomCameraTo, type Camera } from "../camera.js";
+import { canvasSafeArea } from "../canvasCamera.js";
+import type { Frame } from "../doc.js";
 import { overlayLink } from "../layers/overlayLink.js";
 import { LIVE_FROM } from "../lod.js";
 import type { LibToken } from "../panels/commands.js";
+import { createPanelCamera } from "../panels/flights.js";
 import { panelLink } from "../panels/panelLink.js";
-import { useViewApi } from "../stores.js";
+import { useDocApi, useViewApi } from "../stores.js";
 import type { ViewStore } from "../view.js";
 import type { LibraryData, LibraryPart, Repeat } from "./commands.js";
 import { libraryStyles, type LibraryStyles } from "./model.js";
@@ -117,8 +120,31 @@ export function hexOf(css: string): string {
  */
 export function useLivePages(): void {
   const view = useViewApi();
+  const doc = useDocApi();
   useEffect(() => {
-    const { camera: c, setCamera } = view.getState();
-    if (c.zoom < LIVE_FROM) setCamera(zoomCameraTo(c, LIVE_FROM, (410 + innerWidth - 320) / 2, innerHeight / 2), "fit");
-  }, [view]);
+    const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
+    const before = view.getState().camera;
+    if (!canvas || before.zoom >= LIVE_FROM) return;
+    const move = createPanelCamera(view, () => ({ w: canvas.clientWidth, h: canvas.clientHeight }));
+    const to = livePagesCamera(before, doc.getState().frames, canvasSafeArea(canvas).left, canvas.clientWidth - STYLE_PANEL, canvas.clientHeight);
+    move.shift(to);
+    return () => {
+      move.stop();
+      const now = view.getState().camera;
+      if (Math.abs(now.x - to.x) + Math.abs(now.y - to.y) < 1 && now.zoom === to.zoom) move.shift(before);
+    };
+  }, [view, doc]);
+}
+
+/** The panel on the right, its margin and a gap. */
+const STYLE_PANEL = 332;
+const PAGE_TOP = 132;
+
+/** `cam` at LIVE_FROM, with the page nearest the middle of the free canvas whole beside the left panel. */
+export function livePagesCamera(cam: Camera, frames: readonly Frame[], left: number, right: number, height: number): Camera {
+  const zoom = LIVE_FROM;
+  const mid = { x: ((left + right) / 2 - cam.x) / cam.zoom, y: (height / 2 - cam.y) / cam.zoom };
+  const far = (f: Frame) => Math.hypot(f.x + f.w / 2 - mid.x, f.y + f.h / 2 - mid.y);
+  const at = frames.filter((f) => !!f.src && !f.draft).reduce<Frame | null>((best, f) => (best && far(best) <= far(f) ? best : f), null);
+  return at ? { zoom, x: left - at.x * zoom, y: PAGE_TOP - at.y * zoom } : zoomCameraTo(cam, zoom, (left + right) / 2, height / 2);
 }

@@ -17,7 +17,7 @@ import { createExportImageApi, type ExportImageApiOptions } from "./export-image
 import { appRoutes } from "./routes/app-routes.js";
 import { createSelectionApi } from "./selection-api.js";
 import { createEventBus, type EventBus } from "./event-bus.js";
-import type { AgentSignIn } from "./agent-sign-in.js";
+import type { AgentAccounts } from "./agent-sign-in.js";
 import { createProjectWatcher } from "./file-watcher.js";
 import { createEventSocket, EVENTS_PATH } from "./event-socket.js";
 import { createFrameSnapshots, type FrameSnapshotsApi } from "./frame-snapshots.js";
@@ -61,7 +61,7 @@ export interface InspaServerOptions {
   /** First-run setup status for `GET /api/setup` (sign-in, screenshot browser; #184). */
   setup?: () => unknown;
   /** Runs the agent's own login for `POST /api/agents/:agent/sign-in` (#1442). */
-  signIn?: AgentSignIn;
+  accounts?: AgentAccounts;
   /** How the frame shows an edit when the app is a deployed preview, for `GET /api/config` (#851). */
   frameUpdates?: () => FrameUpdates | undefined;
   /** Canvas screenshots (#415): the base branch's app URL while Compare with main runs. */
@@ -184,7 +184,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     ...(opts.appProxied ? { appProxied: true } : {}),
     editEnabled: !!editRoutes,
     ...(opts.setup ? { setup: opts.setup } : {}),
-    ...(opts.signIn ? { signIn: opts.signIn } : {}),
+    ...(opts.accounts ? { accounts: opts.accounts } : {}),
     ...(opts.frameUpdates ? { frameUpdates: opts.frameUpdates } : {}),
     events,
   });

@@ -25,6 +25,8 @@ export interface ClassChange {
   value: string;
   /** The design token the value came from (`--spacing-6`, `--color-blue-600`). */
   token?: string;
+  /** What the browser computed before the change (`12px`). */
+  from?: string;
   /** Forced state (#265): `hover`, `focus-visible`, `expanded`, … */
   state?: string | null;
 }
@@ -57,7 +59,8 @@ export function splitVariants(cls: string): { variants: string; base: string } {
 
 const fmt = (n: number) => String(Math.round(n * 1000) / 1000);
 const arbitrary = (v: string) => `[${v.trim().replace(/\s+/g, "_")}]`;
-const tokenName = (c: ClassChange): string | undefined => c.token ?? /^\s*var\(\s*(--[\w.-]+)\s*(?:,[^)]*)?\)\s*$/.exec(c.value)?.[1];
+const tokenIn = (v: string): string | undefined => /^\s*var\(\s*(--[\w.-]+)\s*(?:,[^)]*)?\)\s*$/.exec(v)?.[1];
+const tokenName = (c: ClassChange): string | undefined => c.token ?? tokenIn(c.value);
 
 // ---- value → utility suffix -------------------------------------------------------------
 
@@ -169,7 +172,8 @@ function boxPlan(base: "p" | "m", value: string, token: string | undefined, them
   if (parts.length === 1) sides = [["", one(parts[0]!, token)]];
   else {
     const [t, r = t, b = t, l = r] = parts as [string, string?, string?, string?];
-    const [st, sr, sb, sl] = [one(t), one(r!), one(b!), one(l!)];
+    const side = (v: string) => one(v, tokenIn(v));
+    const [st, sr, sb, sl] = [side(t), side(r!), side(b!), side(l!)];
     const same = (x: typeof st, y: typeof st) => !!x && !!y && x.suffix === y.suffix && x.neg === y.neg;
     if (same(st, sb) && same(sr, sl))
       sides = same(st, sr)
@@ -260,13 +264,14 @@ export function planChange(c: ClassChange, theme: TailwindTheme): Planned | null
     const neg = base === "m" && /^-/.test(v) && !/^-?0(px)?$/.test(v);
     const s = spacingSuffix(neg ? v.slice(1) : v, token, theme, base === "m" ? { auto: "auto" } : undefined);
     if (!s) return null;
-    const own = new RegExp(`^-?${base}${side}-`);
+    // `pl-2` wins over `px-10`, so an axis replaces its two sides as well.
+    const own = new RegExp(`^-?${base}${side === "x" ? "[xlrse]" : side === "y" ? "[ytb]" : side}-`);
     return simple(`${neg ? "-" : ""}${base}${side}-${s.suffix}`, own, s.off);
   }
   if (prop === "gap" || prop === "row-gap" || prop === "column-gap") {
     const parts = v.split(/\s+(?![^(]*\))/);
     if (prop === "gap" && parts.length === 2) {
-      const [r, cl] = [spacingSuffix(parts[0]!, undefined, theme), spacingSuffix(parts[1]!, undefined, theme)];
+      const [r, cl] = [spacingSuffix(parts[0]!, tokenIn(parts[0]!), theme), spacingSuffix(parts[1]!, tokenIn(parts[1]!), theme)];
       if (!r || !cl) return null;
       return {
         add: r.suffix === cl.suffix ? [`gap-${r.suffix}`] : [`gap-y-${r.suffix}`, `gap-x-${cl.suffix}`],
@@ -379,11 +384,44 @@ export function planChange(c: ClassChange, theme: TailwindTheme): Planned | null
   return null;
 }
 
+const SIZES: Record<string, number> = { sm: 640, md: 768, lg: 1024, xl: 1280, "2xl": 1536 };
+
+/**
+ * The conditions (`has-[>svg]:`) under which `code` sets the value `c` changes: they win over the plain class, so they
+ * get the new value too (shadcn's Button sets `px-4 has-[>svg]:px-3`).
+ */
+function conditionsOver(code: string, c: ClassChange, theme: TailwindTheme): string[] {
+  const now = c.from ? planChange({ prop: c.prop, value: c.from }, theme)?.add : undefined;
+  if (now?.length !== 1) return [];
+  const found = code
+    .split(/[\s'"`]+/)
+    .map(splitVariants)
+    .filter((k) => k.base === now[0] && /^(has|data|group-data|in-data)-[^\s]*:$/.test(k.variants));
+  return [...new Set(found.map((k) => k.variants))];
+}
+
+/** The size prefix (`md:`) whose class sets `prop` on a page `width` px wide, or "" when the plain class does. */
+function sizeInEffect(list: readonly string[], prop: string, replaces: Planned["replaces"], width: number): string {
+  const box = /^(padding|margin)-/.exec(prop);
+  const whole = box ? SPACING_PREFIX(box[1] === "padding" ? "p" : "m") : null;
+  const reaches = (b: string) => replaces(b) || (whole !== null && whole.exec(b)?.[1] === undefined && whole.test(b));
+  let best = "";
+  let from = 0;
+  for (const cls of list) {
+    const { variants, base } = splitVariants(cls);
+    const min = SIZES[variants.slice(0, -1)];
+    if (min !== undefined && min <= width && min > from && reaches(base)) [best, from] = [variants, min];
+  }
+  return best;
+}
+
 /**
  * Apply `changes` to the class list `classes`. Keeps the other classes in place; a
- * replaced utility's first position takes the new one, so diffs stay small.
+ * replaced utility's first position takes the new one, so diffs stay small. With `width` (how wide the page is shown), a
+ * value set for that size (`md:px-6`) is the one that changes: the plain class would not show. `inside` is the code of the
+ * component the classes are passed to.
  */
-export function rewriteClassList(classes: string, changes: readonly ClassChange[], theme: TailwindTheme): ClassRewrite {
+export function rewriteClassList(classes: string, changes: readonly ClassChange[], theme: TailwindTheme, width?: number, inside = ""): ClassRewrite {
   let list = classes.split(/\s+/).filter(Boolean);
   const added: string[] = [];
   const removed: string[] = [];
@@ -391,13 +429,14 @@ export function rewriteClassList(classes: string, changes: readonly ClassChange[
   for (const c of changes) {
     const plan = planChange(c, theme);
     if (!plan) return { ok: false, prop: c.prop, error: `Tailwind has no utility for \`${c.prop}: ${c.value}\` that Inspa can write.` };
-    const variants = c.state ? `${STATE_VARIANT[c.state] ?? c.state}:` : "";
-    const adds = plan.add.map((u) => variants + u);
+    const variants = c.state ? `${STATE_VARIANT[c.state] ?? c.state}:` : width ? sizeInEffect(list, c.prop, plan.replaces, width) : "";
+    const over = c.state ? [] : conditionsOver(`${classes} ${inside}`, c, theme);
+    const adds = [variants, ...over].flatMap((v) => plan.add.map((u) => v + u));
     let at = -1;
     const next: string[] = [];
     for (const cls of list) {
       const { variants: vs, base } = splitVariants(cls);
-      if (vs === variants && plan.replaces(base) && !adds.includes(cls)) {
+      if ((vs === variants || over.includes(vs)) && plan.replaces(base) && !adds.includes(cls)) {
         if (at === -1) at = next.length;
         removed.push(cls);
         continue;

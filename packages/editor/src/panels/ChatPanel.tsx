@@ -3,6 +3,7 @@
  * chats. An empty chat says what the next message is about; its words follow what is on the canvas (nothing picked, one
  * page open, pages picked, or drawing).
  */
+import { ORIGINAL_APP } from "@inspa/protocol";
 import { useEffect, useRef, useState } from "react";
 import { ThumbsContext } from "../inspector/thumbs.js";
 import { useStore } from "zustand";
@@ -13,6 +14,7 @@ import { createComposerStore } from "../composer/store.js";
 import { NewPrototype } from "../drafts/PrototypeCard.js";
 import { prototypeOfChat, usePrototypes } from "../drafts/prototypes.js";
 import type { Frame } from "../doc.js";
+import { useDeletes } from "../deletes/deletes.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
 import { announce } from "../regions.js";
@@ -22,22 +24,27 @@ import { createRunsStore, needsYou, SOLO } from "../runs/store.js";
 import { useRunsKeys } from "../runs/useRunsKeys.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { useDoc, useSession, useView } from "../stores.js";
+import { RowMenu } from "../surfaces/RowMenu.js";
+import { useArrivals } from "./arrivals.js";
 import { ChatEntry } from "./ChatMessages.js";
+import { firstAsks, type FirstAsk } from "./suggest.js";
 import "./chat.css";
 
 export interface ChatWords {
   title: string;
   lines: string[];
-  suggestions: Array<{ text: string; page: Pick<Frame, "id" | "name"> }>;
+  suggestions: Array<Pick<FirstAsk, "text"> & Partial<FirstAsk>>;
 }
 
 export function chatWords(s: {
-  frames: readonly Pick<Frame, "id" | "name">[];
+  frames: readonly (Pick<Frame, "id" | "name"> & Partial<Pick<Frame, "route" | "draft">>)[];
   focused: string | null;
   selection: readonly string[];
   drawing: boolean;
   /** The original is open: the next change starts a design. */
   original?: boolean;
+  /** A new project with no page yet. */
+  blank?: boolean;
 }): ChatWords {
   if (s.drawing)
     return {
@@ -63,19 +70,26 @@ export function chatWords(s: {
       ],
       suggestions: [],
     };
-  const [first, second] = s.frames;
+  if (!s.frames.length)
+    return s.blank
+      ? {
+          title: "Describe your first page",
+          lines: ["Say who it is for and what should be on it. It is built with your own components, and becomes the page your app opens on."],
+          suggestions: [{ text: "A landing page for a neighborhood bakery" }, { text: "A dashboard for the projects my team is working on" }],
+        }
+      : { title: "No pages on the canvas", lines: ["Bring your pages back to change them, or describe a new one."], suggestions: [] };
   return {
-    title: "Your app is on the canvas",
-    lines: [
-      "Every page here is live. Describe what you want changed, pick Edit and change it by hand, or ask for a prototype of something new.",
-      s.original ? "Your first change starts a new design. The original stays as it is." : "Your changes stay in this design. The original stays as it is.",
-    ],
-    suggestions: first
+    title: s.original ? "Your app is on the canvas" : "What would you like to change?",
+    lines: s.original
       ? [
-          { text: `Try three versions of ${first.name}`, page: first },
-          { text: `Tidy the spacing on ${(second ?? first).name}`, page: second ?? first },
+          "Every page here is live. Describe what you want changed, pick Edit and change it by hand, or ask for a prototype of something new.",
+          "Your first change starts a new design. The original stays as it is.",
         ]
-      : [],
+      : [
+          "Describe it here, or pick Edit and change it by hand. To talk about one page, click it first.",
+          "Everything you change stays in this design. The original stays as it is.",
+        ],
+    suggestions: firstAsks(s.frames),
   };
 }
 
@@ -115,13 +129,20 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
     if (shown.current !== null) setListing(false);
     shown.current = data.openId;
   }, [data.openId]);
-  // A message sent or an answer to give is never below the fold.
+  // What is new is never below the fold, unless you scrolled up to read; a message you sent, or another chat, always is.
   const body = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
   const last = items[items.length - 1];
-  const tail = `${last?.key} ${last?.message?.steps.length} ${last?.message?.status} ${last?.run?.state} ${!!last?.run && needsYou(last.run)}`;
+  const tail = `${last?.message?.steps.length} ${last?.message?.status} ${last?.run?.state} ${!!last?.run && needsYou(last.run)}`;
+  const sent = `${data.openId} ${live[live.length - 1]?.id} ${listing}`;
   useEffect(() => {
-    if (last && body.current) body.current.scrollTop = body.current.scrollHeight;
-  }, [tail, data.openId, listing]);
+    follow.current = true;
+  }, [sent]);
+  useEffect(() => {
+    if (last && follow.current && body.current) body.current.scrollTop = body.current.scrollHeight;
+  }, [tail, last?.key, sent]);
+
+  useArrivals(body, listing);
 
   if (listing && chats) return <ChatList chats={chats} data={data} onOpen={() => setListing(false)} />;
   const working = items.flatMap((i) => (i.run && (i.run.state === "running" || i.run.state === "waiting") && !i.run.needs && !i.run.options ? [i.run.id] : []));
@@ -141,7 +162,15 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
         </h2>
         {chats && <NewChat onNew={() => chats.open(null)} />}
       </header>
-      <div className="ed-chat" data-testid="chat-body" ref={body}>
+      <div
+        className="ed-chat"
+        data-testid="chat-body"
+        ref={body}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+        }}
+      >
         {items.length ? (
           <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
             {items.map((i) => (
@@ -177,11 +206,16 @@ function NewChat({ onNew }: { onNew: () => void }) {
 
 function Empty({ original, prototype }: { original: boolean; prototype: boolean }) {
   const frames = useDoc((d) => d.frames);
+  const blank = useDoc((d) => d.pages.blank === true);
+  const loaded = useDoc((d) => d.loaded);
   const focused = useView((v) => v.focusedFrame);
   const selection = useView((v) => v.selection);
   const drawing = useView((v) => v.draw !== null || v.drawSelection.length > 0);
   if (prototype && !drawing) return <NewPrototype frames={frames} />;
-  const words = chatWords({ frames, focused, selection, drawing, original });
+  // Which design is open, once it is known.
+  const open = useSession((s) => s.designs?.open);
+  if (!loaded) return null;
+  const words = chatWords({ frames, focused, selection, drawing, original: open === undefined ? original : open === ORIGINAL_APP, blank });
   return (
     <>
       <b>{words.title}</b>
@@ -196,7 +230,7 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
               type="button"
               className="ed-chat-s"
               data-testid="chat-suggestion"
-              onClick={() => compose({ text, target: { frameId: page.id, name: page.name } })}
+              onClick={() => compose({ text, ...(page ? { target: { frameId: page.id, name: page.name } } : {}) })}
             >
               {text}
             </button>
@@ -210,6 +244,7 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
 /** Every chat of the open design, newest first, with search. */
 function ChatList({ chats, data, onOpen }: { chats: ChatsHost; data: ChatsData; onOpen: () => void }) {
   const design = useSession((s) => s.session);
+  const deletes = useDeletes();
   const [q, setQ] = useState("");
   // Leaving the list puts every chat back in it.
   useEffect(() => () => chats.search(""), [chats]);
@@ -260,20 +295,29 @@ function ChatList({ chats, data, onOpen }: { chats: ChatsHost; data: ChatsData; 
           <p className="ed-muted">{q.trim() ? "No chat has those words." : "No chats yet. Your first message starts one."}</p>
         )}
         {data.list.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className="ed-chat-row"
-            data-testid="chat-row"
-            aria-current={c.id === data.openId ? "true" : undefined}
-            onClick={() => open(c.id)}
-          >
-            <span className="t">
-              <b>{c.title}</b>
-              <time dateTime={c.activeAt}>{agoText(c.activeAt)}</time>
-            </span>
-            <span className="s">{chatLine(c)}</span>
-          </button>
+          <div key={c.id} className="ed-chat-item">
+            <button
+              type="button"
+              className="ed-chat-row"
+              data-testid="chat-row"
+              aria-current={c.id === data.openId ? "true" : undefined}
+              onClick={() => open(c.id)}
+            >
+              <span className="t">
+                <b>{c.title}</b>
+                <time dateTime={c.activeAt}>{agoText(c.activeAt)}</time>
+              </span>
+              <span className="s">{chatLine(c)}</span>
+            </button>
+            {deletes && (
+              <RowMenu
+                label={`More for ${c.title}`}
+                testId="chat-more"
+                className="ed-more--quiet"
+                items={[{ id: "delete", label: "Delete chat", danger: true, run: (opener) => void deletes.chat(c, opener) }]}
+              />
+            )}
+          </div>
         ))}
       </div>
     </>

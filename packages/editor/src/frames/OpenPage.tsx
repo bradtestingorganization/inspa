@@ -7,7 +7,7 @@ import { OverlayContext } from "../overlay/selection.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
 import { currentState, menuStates, simpleLabel } from "./states.js";
-import { deviceName, sizeRows } from "./sizes.js";
+import { canvasSizes, deviceName, sizeRows } from "./sizes.js";
 import "./pages.css";
 
 function useOpenPage(): Frame | null {
@@ -45,7 +45,8 @@ function Bar({ page }: { page: Frame }) {
   const facts = useFrameFacts(page.id);
   const { resize, switchState } = useFrameCommands();
   useFollowLinks(page);
-  const sizes = sizeRows(useAppViewports(), true, page.h).sort((a, b) => b.width - a.width);
+  const frames = useDoc((s) => s.frames);
+  const sizes = sizeRows(useAppViewports(), true, page.h, canvasSizes(page, frames)).sort((a, b) => b.width - a.width);
   const states = facts && !facts.statesPending ? menuStates(facts.states, true) : [];
   const now = facts?.states.find((s) => s.id === currentState(facts));
   const shown = states.find((s) => now && simpleLabel(s) === simpleLabel(now));

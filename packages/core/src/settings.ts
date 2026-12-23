@@ -31,6 +31,7 @@ import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { OPENAI_MODELS } from "@inspa/agents";
+import { readAgentChoice } from "./user-settings.js";
 
 export const SETTINGS_FILE = "settings.json";
 export const SETTINGS_SCHEMA_VERSION = 1;
@@ -260,10 +261,12 @@ export async function writeSettings(root: string, patch: unknown): Promise<Agent
 }
 
 /**
- * The provider and models each agent call uses: env over the settings file over the defaults.
+ * The provider and models each agent call uses: env over what the person chose over the defaults. The agent chosen on
+ * Home or in Settings holds for every project, so it wins over the project's `provider`. A model of another agent
+ * (kept from before a switch) is left out.
  */
 export function resolveAgentSettings(root: string, env: NodeJS.ProcessEnv = process.env): ResolvedAgentSettings {
-  const s: AgentSettings = readSettings(root);
+  const saved: AgentSettings = readSettings(root);
   const e = (k: string) => {
     const v = env[k]?.trim();
     return v ? v : undefined;
@@ -272,7 +275,12 @@ export function resolveAgentSettings(root: string, env: NodeJS.ProcessEnv = proc
   const envModel = e("INSPA_MODEL");
   const envOptions = e("INSPA_OPTIONS_MODEL");
   const envPlan = e("INSPA_PLAN_MODEL");
-  const provider = ((envProvider?.toLowerCase() as Provider | undefined) ?? s.provider ?? "claude") as Provider;
+  const provider = ((envProvider?.toLowerCase() as Provider | undefined) ?? readAgentChoice({ env }) ?? saved.provider ?? "claude") as Provider;
+  const own = (model: string | undefined) => {
+    const of = PROVIDER_CATALOG.filter((p) => model !== DEFAULT_MODEL && p.models.some((m) => m.id === model));
+    return of.length && !of.some((p) => p.id === provider) && provider !== "fake" ? undefined : model;
+  };
+  const s = { model: own(saved.model), optionsModel: own(saved.optionsModel), planModel: own(saved.planModel) };
   const edit = envModel ?? s.model ?? DEFAULT_MODEL;
   return {
     provider,

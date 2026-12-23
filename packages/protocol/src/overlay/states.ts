@@ -49,8 +49,8 @@ export type ForceStateMessage = z.infer<typeof ForceStateMessageSchema>;
 
 /**
  * UI → app (MO-3, #1753): play the named element's enter or exit animation again, writing nothing. Enter hides the
- * element for one style flush so its `@starting-style` plays; exit hides it the way CSS does (`<dialog>` closes, a
- * popover hides, `hidden` is set), then shows it again after `ms`. The element is found as for `inspa:force-state`.
+ * element for one style flush so its animation starts over; exit hides it the way the app does (`<dialog>` closes, a
+ * popover hides, `data-state` says closed, its class or `hidden` is set), then shows it again after `ms`. The element is found as for `inspa:force-state`.
  */
 export const MotionReplayMessageSchema = z.object({
   type: z.literal("inspa:motion-replay"),
@@ -60,6 +60,13 @@ export const MotionReplayMessageSchema = z.object({
   usage: z.string().optional(),
   component: z.string().optional(),
   tag: z.string().optional(),
+  /** Which of the rows that share the source. */
+  nth: z.number().int().min(0).optional(),
+  /** The class the app hides it with, when that is how it leaves. */
+  hiddenClass: z
+    .string()
+    .regex(/^[\w-]{1,100}$/)
+    .optional(),
   /** How long the exit plays before the element comes back (its duration plus delay); default 400. */
   ms: z.number().min(0).max(10_000).optional(),
 });

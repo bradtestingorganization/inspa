@@ -144,6 +144,14 @@ describe("options are a message in a chat", () => {
     expect((await post("/api/variants", { selection: ROW, prompt: "x", directions: [] })).status).toBe(400);
     expect(chats.list(state.current())).toMatchObject([{ status: "error", prompt: "x" }]);
   });
+
+  it("Stop ends the set being made: a stopped message, with nothing to pick", async () => {
+    const make = post("/api/variants", { prompt: "calmer rows", n: 2, selection: ROW });
+    await expect.poll(() => chats.entries().length).toBe(1);
+    expect((await post("/api/variants/cancel", {})).body).toMatchObject({ cancelled: true });
+    expect((await make).status).toBe(499);
+    expect(chats.entries()[0]).toMatchObject({ reason: "cancelled" });
+  });
 });
 
 describe("Visual only: options carry the Behaviour change flag to their hand-off and to a pick (#239)", () => {
@@ -273,6 +281,7 @@ describe("Ask first: a pick is held under the same rules as an agent run (#848)"
   const deps = async () => (JSON.parse(await readFile(path.join(repo, "package.json"), "utf8")) as { dependencies?: Record<string, string> }).dependencies;
 
   beforeEach(async () => {
+    core.writeAgentControls(repo, { approval: { newDependencies: true } });
     await writeFile(path.join(repo, "package.json"), `${JSON.stringify({ name: "app", private: true }, null, 2)}\n`);
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "package.json");

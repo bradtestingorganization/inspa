@@ -65,6 +65,11 @@ export function topLevelBoxes(scene: Scene): Box[] {
     .map((l) => l.box);
 }
 
+/** Everything the camera counts as on the canvas: the pages and what is drawn beside them. */
+export function withDrawings(frames: readonly Box[], scene: Scene = readScene(canvasScene().doc)): Box[] {
+  return [...frames, ...topLevelBoxes(scene)];
+}
+
 /** Longest pasted text kept as one layer; past it the text is cut (a paste is a label, not a document). */
 export const PASTE_MAX = 2000;
 

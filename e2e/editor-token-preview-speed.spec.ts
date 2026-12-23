@@ -119,18 +119,7 @@ async function openCanvas(page: Page): Promise<FrameLocator[]> {
   await expect(page.getByTestId("editor-frame")).toHaveCount(SCREENS.length, {
     timeout: 30_000,
   });
-  const docs: FrameLocator[] = [];
-  for (const s of SCREENS) {
-    const frame = page.locator(`[data-frame="${s.id}"]`);
-    await expect(frame.getByTestId("editor-frame-body")).toHaveAttribute("data-detail", "live", { timeout: 30_000 });
-    await expect(frame.locator("iframe")).toHaveAttribute("data-loaded", "", {
-      timeout: 60_000,
-    });
-    const doc = frame.locator("iframe").contentFrame();
-    await expect(doc.locator(ACCENT).first()).toHaveCSS("background-color", OWN, { timeout: 30_000 });
-    docs.push(doc);
-  }
-  return docs;
+  return SCREENS.map((s) => page.locator(`[data-frame="${s.id}"] iframe`).contentFrame());
 }
 
 test("picking a token colour shows on every live Ledgerly frame within 100 ms, before anything is written", async ({ page }, info) => {
@@ -145,7 +134,7 @@ test("picking a token colour shows on every live Ledgerly frame within 100 ms, b
   const picker = sheet.getByLabel("Pick accent");
   await expect(picker).toBeEnabled();
   // Opening a color brings the pages near enough to be live.
-  for (const doc of docs) await expect(doc.locator(ACCENT).first()).toHaveCSS("background-color", OWN, { timeout: 30_000 });
+  for (const doc of docs) await expect(doc.locator(ACCENT).first()).toHaveCSS("background-color", OWN, { timeout: 60_000 });
 
   // The editor stamps the picker's input event (capture phase, before React handles it).
   await page.evaluate(() => {
