@@ -23,14 +23,13 @@ import {
   renameDesignCommand,
   startDesignCommand,
   updateDesignCommand,
-  changesInApp,
   type Command,
 } from "@inspa/protocol";
 import { type CommandReply, type CommandRoute, commandReadReply, commandRoute } from "./command-routes.js";
 import { TOKEN_HEADER } from "./guard.js";
 import { sendJson } from "./http.js";
 import type { InspaServer } from "./server.js";
-import { stepFiles, type SessionState } from "./session-state.js";
+import { changesOf, type SessionState } from "./session-state.js";
 
 /** The most designs that run at once: the open one and the two in Compare. */
 const MAX_RUNNING = 3;
@@ -199,17 +198,14 @@ export function createDesignsApi(o: {
 
   async function publicDesign(s: Session) {
     const { slug, branch, baseRef, pages } = s.design!;
-    const [{ status, pr }, prototypes, files] = await Promise.all([core.sessionStatus(s, prReader), core.newPrototypes(s), stepFiles(s)]);
+    const [{ status, pr }, prototypes, changes] = await Promise.all([core.sessionStatus(s, prReader), core.newPrototypes(s), changesOf(s)]);
     const url = running.get(slug)?.appUrl;
     return {
       slug,
       name: s.name,
       branch,
       baseRef,
-      changes: changesInApp(
-        s.checkpoints.map((c, n) => ({ n, files: files[n], reverts: c.reverts })),
-        s.cur,
-      ),
+      changes,
       changedPages: core.sessionScreens(s),
       ...(pages ? { pages } : {}),
       prototypes: prototypes.length,

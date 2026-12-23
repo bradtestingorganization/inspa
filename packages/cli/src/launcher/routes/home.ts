@@ -14,6 +14,7 @@ import { ORIGINAL_APP } from "@inspa/protocol";
 import { SHOT_CACHE_DIR } from "../../canvas-shot-api.js";
 import { TOKEN_HEADER } from "../../guard.js";
 import { readServerInfo } from "../../selection-api.js";
+import { changesOf } from "../../session-state.js";
 import { listRecents } from "../recents.js";
 import type { LauncherContext, LauncherRoute } from "../server.js";
 import { checkProjectFolder, OpenError, projectFramework } from "../session.js";
@@ -51,11 +52,11 @@ function wholePage(file: string): boolean {
 }
 
 async function designOf(s: Session, prs: boolean) {
-  const [{ status, pr }, prototypes] = await Promise.all([sessionStatus(s, prs ? ghPrReader() : null), newPrototypes(s)]);
+  const [{ status, pr }, prototypes, changes] = await Promise.all([sessionStatus(s, prs ? ghPrReader() : null), newPrototypes(s), changesOf(s)]);
   return {
     slug: s.design!.slug,
     name: s.name,
-    changes: s.cur,
+    changes,
     prototypes: prototypes.length,
     status,
     ...(pr ? { pr: { number: pr.number } } : {}),

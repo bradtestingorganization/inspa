@@ -94,7 +94,7 @@ import { createReadStream, existsSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as core from "@inspa/core";
 import type { EditHistory, Session, SideShots } from "@inspa/core";
-import type { DaemonEvent, SessionHistory } from "@inspa/protocol";
+import { changesInApp, type DaemonEvent, type SessionHistory } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 
@@ -422,6 +422,15 @@ export async function stepFiles(s: Session): Promise<Array<string[] | undefined>
     out.push(files);
   }
   return out;
+}
+
+/** The changes a pull request of `s` would hold. */
+export async function changesOf(s: Session): Promise<number> {
+  const files = await stepFiles(s);
+  return changesInApp(
+    s.checkpoints.map((c, n) => ({ n, files: files[n], reverts: c.reverts })),
+    s.cur,
+  );
 }
 
 /** `publicSession` with each step's files filled in. */
