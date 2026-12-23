@@ -15,7 +15,7 @@
  *    instead: App Router `app/…/page.*` / `src/app/…` and Pages Router
  *    `pages/…` / `src/pages/…` (see `nextAppRoutePath` / `nextPagesRoutePath`).
  * 3. **Links** the app renders: static `href="/…"` / `to="/…"` JSX attributes and
- *    `{ href: "/…", label: "…" }` objects (a nav list). This is how a hand-rolled
+ *    `{ href: "/…", label: "…" }` objects (a nav list), and the paths a page switch compares with. This is how a hand-rolled
  *    router is found (the demo app), and it labels routes the router found.
  *
  * With none of these, the result is empty (`router: "none"`) and the UI falls back
@@ -449,6 +449,16 @@ export function extractLinks(text: string, file = "App.tsx"): Found[] {
         else if (LABEL_KEYS.has(name) && v.trim()) label ??= v.trim();
       }
       if (p) out.push({ path: p, ...(label ? { label } : {}), source: "link", file, line: lineOf(node) });
+    } else {
+      // A page an app switches to by hand: `pathname === "/board"`, or `case "/board":`.
+      const [value, against] =
+        ts.isBinaryExpression(node) && [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken].includes(node.operatorToken.kind)
+          ? [node.right, node.left]
+          : ts.isCaseClause(node)
+            ? [node.expression, node.parent.parent.expression]
+            : [];
+      const p = value && ts.isStringLiteralLike(value) && /path|route|location/i.test(against!.getText(sf)) ? linkPath(value.text) : null;
+      if (p) out.push({ path: p, source: "link", file, line: lineOf(node) });
     }
     node.forEachChild(visit);
   };

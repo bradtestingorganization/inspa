@@ -111,6 +111,18 @@ describe("route discovery (#264)", () => {
     expect(found.routes.map((r) => r.path)).toEqual(["/", "/about", "/invoices", "/invoices/:id"]);
   });
 
+  it("finds the pages an app switches between by hand", () => {
+    const root = project({
+      "package.json": "{}",
+      "src/App.tsx": `export function App() {
+        if (window.location.pathname.replace(/\\/+$/, "") === "/slack") return <p>Slack</p>;
+        switch (path) { case "/board": return <p>Board</p>; }
+        return kind === "/no" ? null : <a href="/">Home</a>;
+      }`,
+    });
+    expect(discoverRoutes(root).routes.map((r) => r.path).sort()).toEqual(["/", "/board", "/slack"]);
+  });
+
   it("finds nothing (gracefully) in an app with no router, pages or links", () => {
     const root = project({
       "package.json": "{}",

@@ -11,10 +11,10 @@ import { usePagesHost } from "./hostPages.js";
 
 const DEFAULT: WorkspaceDoc = { schemaVersion: 2, screens: [{ id: "s1", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] };
 
-function host(opts: { fresh: boolean; router: string; routes: { path: string; dynamic?: boolean }[] }) {
+function host(opts: { fresh: boolean; router: string; routes: { path: string; dynamic?: boolean }[]; empty?: boolean }) {
   const doc = createDocStore();
   doc.getState().mirror({ ...docOf(DEFAULT, "http://localhost:5175"), loaded: true });
-  let saved: WorkspaceDoc | null = null;
+  let saved: WorkspaceDoc | null = opts.empty ? { ...DEFAULT, screens: [] } : null;
   const saveWorkspace = vi.fn(async (ws: WorkspaceDoc) => (saved = ws));
   const api = {
     getConfig: vi.fn(async () => ({ appUrl: "http://localhost:5175" })),
@@ -65,6 +65,12 @@ describe("usePagesHost on the first open of an app with no routes (#1543)", () =
     await waitFor(() => expect(doc.getState().pages.missing).toEqual([]));
     await waitFor(() => expect(doc.getState().frames.map((f) => f.route)).toEqual(["/", "/invoices/:id"]));
     expect(doc.getState().frames[1]!.src).toBeNull();
+    expect(doc.getState().pages.noRoutes).toBeFalsy();
+  });
+
+  it("a canvas whose last page was removed opens with the app's pages again", async () => {
+    const { doc } = host({ fresh: false, router: "none", routes: [], empty: true });
+    await waitFor(() => expect(doc.getState().frames.map((f) => f.route)).toEqual(["/"]));
     expect(doc.getState().pages.noRoutes).toBeFalsy();
   });
 

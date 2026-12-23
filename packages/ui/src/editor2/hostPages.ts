@@ -193,15 +193,19 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
     if (!api.getWorkspace || !api.saveWorkspace || !api.getRoutes) return;
     let live = true;
     void (async () => {
-      const [{ fresh, workspace }, list, appUrl] = await Promise.all([api.getWorkspace!(), api.getRoutes!().catch(() => null), resolveAppUrl(api, query)]);
+      const [{ fresh: first, workspace }, list, appUrl] = await Promise.all([api.getWorkspace!(), api.getRoutes!().catch(() => null), resolveAppUrl(api, query)]);
       if (!live) return;
       const routes = list?.routes ?? [];
-      const pages = fresh ? pagesOf(routes) : [];
+      // A canvas whose last page was removed opens with the app's pages again: with none there is nothing to work on.
+      const emptied = !first && !workspace.screens.length;
+      const fresh = first || emptied;
+      const listed = fresh ? pagesOf(routes) : [];
+      const pages = emptied && !listed.length ? ["/"] : listed;
       // An app whose routes all take parameters keeps the default layout's `/`: it may have a page there all the same.
       const shown = (pages.every(needsExample) && pages.length ? ["/", ...pages] : pages).slice(0, AUTO_LAYOUT_CAP);
       // #1543: a first run of an app with no routes keeps the default layout's `/` screen, with the no-routes card over
       // it.
-      const noRoutes = fresh === true && list?.routes.length === 0;
+      const noRoutes = first === true && list?.routes.length === 0;
       try {
         await save((ws) => (shown.length ? pageGrid(ws, shown, gridColumns(shown.length, canvasFreeArea() ?? { w: 16, h: 10 })) : ws), appUrl, routes, {
           noRoutes,
