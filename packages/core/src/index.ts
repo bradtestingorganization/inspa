@@ -130,6 +130,7 @@ export * from "./scratch.js";
 export * from "./screen-scope.js";
 export * from "./screenshot-browser.js";
 export * from "./session/asks.js";
+export * from "./session/contents.js";
 export * from "./session/designs.js";
 export * from "./session/handoff-decisions.js";
 export * from "./session/handoff.js";
