@@ -373,6 +373,12 @@ describe("a token belongs to the selection it came with", () => {
     expect(JSON.parse(bindBody(JSON.stringify({ src: TWO, other: THREE })))).toEqual({ src: token(TWO, R1), other: THREE });
   });
 
+  it("holds the place the component round the element is used too", () => {
+    const site = "src/Page.tsx:9:5";
+    noteFrameMessage(select(TWO, R1, { tokens: { [TWO]: token(TWO, R1), [site]: token(site, R2) } }));
+    expect(tokenFor(site)).toBe(token(site, R2));
+  });
+
   it("the next selection replaces it whole; a lost selection, a deselect or a page load drops it", () => {
     const usage = "src/App.tsx:9:5";
     noteFrameMessage(
