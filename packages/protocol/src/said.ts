@@ -47,8 +47,9 @@ const WRITTEN: ReadonlyArray<readonly [RegExp, (m: RegExpExecArray) => string]> 
 
 /** A hand edit the agent makes, as Your edits lists it: "Button, all uses · Weight · 500 → 700". */
 function handEdit(prompt: string): string | null {
-  const at = prompt.indexOf("\n\nEdited by hand. ");
-  const m = at < 0 ? null : /^(.+?) · (.+?)(?: · (.*) → (.*))?$/s.exec(prompt.slice(0, at).trim());
+  if (!prompt.includes("\n\nEdited by hand. ")) return null;
+  // Other notes can come before that one.
+  const m = /^(.+?) · (.+?)(?: · (.*) → (.*))?$/s.exec(prompt.slice(0, prompt.search(NOTES)).trim());
   return m ? `${m[1]}: ${m[2]!.toLowerCase()}${m[4] ? ` ${m[3]} to ${m[4]}` : ""}` : null;
 }
 

@@ -17,6 +17,9 @@ const words = (e: unknown, or: string) => (e instanceof Error && e.message ? e.m
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const bare = (url: string) => url.replace(/^https?:\/\//, "");
 
+/** How long the pull request waits for an edit still being made. */
+const EDIT_WAIT_S = 60;
+
 export function HandoffSheet({ onClose, closing }: { onClose: () => void; closing: boolean }) {
   const c = useCommands();
   const view = useViewApi();
@@ -81,7 +84,17 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
     setError(null);
     let failed: string | null = null;
     try {
-      await c.sendHandoff!({ title: (title ?? suggested).trim() || suggested, notes: notes.trim(), pictures, draft, ...over });
+      const ask = { title: (title ?? suggested).trim() || suggested, notes: notes.trim(), pictures, draft, ...over };
+      // An edit still being saved goes in too: it is waited for.
+      for (let left = EDIT_WAIT_S; ; left--) {
+        try {
+          await c.sendHandoff!(ask);
+          break;
+        } catch (e) {
+          if (!left || !open.current || !/An edit is still running/.test(words(e, ""))) throw e;
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+      }
     } catch (e) {
       failed = words(e, "Creating the pull request didn't work");
     }

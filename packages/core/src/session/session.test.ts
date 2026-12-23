@@ -189,6 +189,26 @@ describe("sessions", () => {
     expect(await undo(s)).toBe(false);
   });
 
+  it("undo takes back your change, not what the app wrote by itself after it", async () => {
+    const s = await createSession(root, { name: "Outside" });
+    const was = read(SP);
+    const first = read(CRLF);
+    write(SP, was + "// mine\n");
+    await checkpoint(s, { kind: "inspector", summary: "Mine" });
+    write(CRLF, first + "generated\n");
+    await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
+    write(SP, was + "// mine\n// again\n");
+    await checkpoint(s, { kind: "inspector", summary: "Again" });
+    await undo(s);
+    expect(read(SP)).toBe(was + "// mine\n");
+    await undo(s);
+    expect([read(SP), read(CRLF), s.cur]).toEqual([was, first + "generated\n", 0]);
+    await redo(s);
+    expect([read(SP), read(CRLF), s.cur]).toEqual([was + "// mine\n", first + "generated\n", 2]);
+    await redo(s);
+    expect(read(SP)).toContain("again");
+  });
+
   it("undo/redo write each file in one step: a reader never sees it missing or empty (props.spec Undo flake)", async () => {
     const file = join(root, SP);
     const a = "export const color = 'blue';\n".repeat(2000);

@@ -3,9 +3,19 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { start, type Session } from "./index.js";
+
+/** The ports whose pages may show the app, as each app proxy was told. */
+const framedBy = vi.hoisted((): number[] => []);
+vi.mock("./app-proxy.js", async (original) => {
+  const real = await original<typeof import("./app-proxy.js")>();
+  return {
+    ...real,
+    openApp: async (o: Parameters<typeof real.openApp>[0]) => ({ ...(await real.openApp(o)), frameUi: (port: number) => void framedBy.push(port) }),
+  };
+});
 
 let top: string;
 let root: string;
@@ -67,6 +77,7 @@ afterEach(async () => {
 });
 
 it("serves two designs at once, each with its own edits, and never writes to the user's folder", { timeout: 120_000 }, async () => {
+  framedBy.length = 0;
   await launch();
   const before = users();
   expect((await api("POST", "/api/designs", { name: "One" })).body).toMatchObject({
@@ -89,6 +100,8 @@ it("serves two designs at once, each with its own edits, and never writes to the
   expect(await retitle("From one")).toMatchObject({ status: 200, body: { ok: true } });
   await expect.poll(() => events.some((e) => e.includes("step.added"))).toBe(true);
   const two = (await api<{ url: string }>("POST", "/api/designs/open", { slug: "two" })).body.url;
+  // An app that says who may frame it lets the window in for a design's pages too.
+  expect(framedBy).toEqual(Array(3).fill(inspa!.inspa.port));
   await retitle("From two");
   expect([await shown(one), await shown(two), await shown(inspa!.appUrl)]).toEqual(["From one", "From two", "Hello"]);
 

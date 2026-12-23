@@ -16,6 +16,10 @@
  * - **Only a screen that is gone.** A throw in a click handler or a failed request leaves the page as it was: after
  *   {@link STILL_SHOWN_MS} a page that still shows something posts nothing. A page that did crash is looked at until it
  *   shows its screen again without a new load, and then posts `inspa:frame-shown`.
+ * - **Not a hot update that didn't take.** An update can leave a page with half its old code (a context made again that
+ *   some parts still read from the old module), which stays crashed though the code is fine. A crash a boundary caught
+ *   within {@link AFTER_UPDATE_MS} of a hot update loads the page again and posts nothing; code that is really broken
+ *   crashes on that load too, and posts then.
  * - **Not noise.** `ResizeObserver loop …` (a browser warning sent as an error), a cross-origin `Script error.` with no
  *   error object (nothing to say), and errors thrown by the overlay's own script are left out.
  * - **Where, never a guess.** `source` comes from the first frame of the stack in a script of the page's own origin
@@ -73,6 +77,8 @@ export const WAIT_FOR_HELLO_MAX_MS = 30_000;
 export const STILL_SHOWN_MS = 500;
 /** A boundary that has not caught again this long after a hot update or a new route shows the screen again. */
 export const QUIET_MS = 1000;
+/** A crash this soon after a hot update may be the update's: the page loads again before it is told. */
+export const AFTER_UPDATE_MS = 3000;
 
 /** Whether the page shows anything: words, or a picture or a control with a size. */
 function showsSomething(win: Window): boolean {
@@ -208,11 +214,16 @@ export interface FrameErrorOptions {
   resolve?: SourceResolver;
   /** The overlay's own script, whose errors are left out. Default: a URL of the overlay package ({@link OVERLAY_SCRIPT}). */
   selfUrl?: string;
+  /** Loads the page again (tests stub it). Default: `location.reload()`. */
+  reload?: () => void;
 }
 
 export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOptions = {}): OverlayFeature {
   const { win } = ctx;
   const resolve = options.resolve ?? mapResolver(win);
+  const reload = options.reload ?? (() => win.location.reload());
+  /** When the page last took a hot update. */
+  let updatedAt = -Infinity;
   const isSelf = (url: string) => (options.selfUrl ? url.includes(options.selfUrl) : OVERLAY_SCRIPT.test(url));
   const origin = (() => {
     try {
@@ -307,6 +318,11 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
     const waited = via === "boundary" && surviving.delete(key);
     if ((seen.has(key) && !waited) || seen.size >= MAX_FRAME_ERRORS) return;
     seen.add(key);
+    if (via === "boundary" && framed && Date.now() - updatedAt < AFTER_UPDATE_MS) {
+      updatedAt = -Infinity;
+      reload();
+      return;
+    }
     const base: FrameErrorMessage = {
       type: "inspa:frame-error",
       version: PROTOCOL_VERSION,
@@ -385,6 +401,7 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
   }
   // A hot update runs changed code: an error it throws again is news (the editor may have cleared the crash).
   const onHotUpdate = () => {
+    updatedAt = Date.now();
     seen.clear();
     if (crashed) crashed = { ...crashed, at: Date.now(), updated: true };
   };

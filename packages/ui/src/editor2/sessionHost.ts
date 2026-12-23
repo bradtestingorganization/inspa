@@ -46,7 +46,7 @@ export function sessionCommands(
         window.dispatchEvent(new Event("inspa:drafts-changed"));
         window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
       }
-      if (done) toast(done, back ? { undo: back } : {});
+      if (done) toast(done, back ? { action: { label: "Redo", run: back } } : {});
     } catch (e) {
       toast(e instanceof Error && e.message ? e.message : "That didn't work");
     }

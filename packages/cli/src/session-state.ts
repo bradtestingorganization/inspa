@@ -843,11 +843,11 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
     const s = session;
     if (action === "undo") {
       if (!s || s.cur === 0) throw new ActionError(409, "nothing-to-undo", "There is nothing to undo.");
-      return move(s, s.cur - 1, "undo", () => core.undo(s));
+      return move(s, core.undoTarget(s), "undo", () => core.undo(s));
     }
     if (action === "redo") {
       if (!s || s.cur >= s.checkpoints.length - 1) throw new ActionError(409, "nothing-to-redo", "There is nothing to redo.");
-      return move(s, s.cur + 1, "redo", () => core.redo(s));
+      return move(s, core.redoTarget(s), "redo", () => core.redo(s));
     }
     // Reset to main / Start over: every file back to the session's start, with a copy kept (a session is made when none yet).
     if (action === "goto" && body.discard === true && (body.n === 0 || body.n === undefined)) {

@@ -188,7 +188,7 @@ export function usePagesHost(
   const save = useMemo(() => {
     let queue: Promise<unknown> = Promise.resolve();
     // Each write reads the layout fresh and saves; the doc store follows the saved layout.
-    return (change: (ws: WorkspaceDoc) => WorkspaceDoc, appUrl: string | null, routes: Array<RouteRef & { layouts?: string[] }>, opts: SaveOptions = {}) => {
+    return (change: (ws: WorkspaceDoc) => WorkspaceDoc, routes: Array<RouteRef & { layouts?: string[] }>, opts: SaveOptions = {}) => {
       queue = queue
         .catch(() => undefined)
         .then(async () => {
@@ -198,6 +198,8 @@ export function usePagesHost(
           // a move or an arrange saving meanwhile, and mirroring its frames would put them back where they were.
           const changed = next !== workspace;
           const saved = changed || opts.keep ? await api.saveWorkspace!(next) : workspace;
+          // Read last: a design can open while the pages are looked at, and its pages have an address of their own.
+          const appUrl = await resolveAppUrl(api, query);
           const noRoutes = opts.noRoutes ?? doc.getState().pages.noRoutes;
           doc.getState().mirror({
             ...(changed || !doc.getState().loaded ? docOf(saved, appUrl) : {}),
@@ -213,7 +215,7 @@ export function usePagesHost(
         });
       return queue;
     };
-  }, [api, doc]);
+  }, [api, doc, query]);
 
   /** The app's pages at the last look. */
   const known = useRef<ListedRoute[] | null>(null);
@@ -232,7 +234,7 @@ export function usePagesHost(
         (l) => found(l).length >= waiting,
       );
       const examples = found(links);
-      if (live() && examples.length) await save((ws) => withPages(ws, examples, routes), appUrl, routes);
+      if (live() && examples.length) await save((ws) => withPages(ws, examples, routes), routes);
     },
     [doc, save],
   );
@@ -305,7 +307,7 @@ export function usePagesHost(
             : shown.length
               ? pageGrid(ws, shown, gridColumns(shown.length, canvasFreeArea() ?? { w: 16, h: 10 }))
               : ws;
-        await save(change, appUrl, routes, { noRoutes });
+        await save(change, routes, { noRoutes });
       } catch {
         // The layout could not be saved: the canvas still opens, on the one it read.
         if (live && !doc.getState().loaded) doc.getState().mirror({ ...docOf(workspace, appUrl), loaded: true });
@@ -329,15 +331,11 @@ export function usePagesHost(
       // A page the app switches to by hand isn't listed, and still needs its example.
       const all = [...list, ...routes.filter((r) => needsExample(r) && !list.some((l) => l.path === r)).map((path) => ({ path }))];
       const had = new Set(doc.getState().frames.map((f) => f.id));
-      await save(
-        (ws) => {
-          const frames = doc.getState().frames;
-          const next = withPages(ws, routes, all, frames.length ? frames : drawnBoxes());
-          return next === ws ? ws : { ...next, screens: next.screens.map((s) => (ws.screens.includes(s) ? s : { ...s, ...stood.get(s.route) })) };
-        },
-        url,
-        all,
-      );
+      await save((ws) => {
+        const frames = doc.getState().frames;
+        const next = withPages(ws, routes, all, frames.length ? frames : drawnBoxes());
+        return next === ws ? ws : { ...next, screens: next.screens.map((s) => (ws.screens.includes(s) ? s : { ...s, ...stood.get(s.route) })) };
+      }, all);
       const ids = doc
         .getState()
         .frames.filter((f) => !had.has(f.id))
@@ -369,7 +367,7 @@ export function usePagesHost(
         };
         const gone = was.filter((r) => missing(r, list)).map((r) => r.path);
         for (const r of gone) dead.current.add(r);
-        if (gone.length) await save((ws) => withoutPages(ws, gone, blank.current), url, list);
+        if (gone.length) await save((ws) => withoutPages(ws, gone, blank.current), list);
         const back = list.filter((r) => missing(r, was)).flatMap((r) => [r.path, ...[...stood.keys()].filter((s) => s.startsWith(`${r.path}/`))]);
         for (const r of back) dead.current.delete(r);
         if (back.length) await add(back, list, url);
@@ -399,18 +397,18 @@ export function usePagesHost(
                 }
               : {}),
             addPages: (paths: readonly string[]) => {
-              void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)]).then(([list, url]) => {
+              void api.getRoutes!().then((list) => {
                 // Undo compares with this, to take the page off again.
                 known.current = list.routes;
-                return save((ws) => withPages(ws, paths, list.routes, doc.getState().frames), url, list.routes);
+                return save((ws) => withPages(ws, paths, list.routes, doc.getState().frames), list.routes);
               });
             },
             // #1543: the card goes at once; the layout is saved as it is, so the next open is not a first run.
             dismissNoRoutes: () => {
               const { pages } = doc.getState();
               if (pages.noRoutes) doc.getState().mirror({ pages: { ...pages, noRoutes: false } });
-              void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)])
-                .then(([list, url]) => save((ws) => ws, url, list.routes, { noRoutes: false, keep: true }))
+              void api.getRoutes!()
+                .then((list) => save((ws) => ws, list.routes, { noRoutes: false, keep: true }))
                 .catch(() => undefined);
             },
           }
