@@ -203,7 +203,8 @@ test("T-TH-07: a theme switch is one 220 ms crossfade of the window, and nothing
 
   const watching = watchAnimations(page, 500);
   await theme.getByRole("button", { name: "Dark" }).click();
-  const seen = await watching;
+  // The pages behind may still be loading, with their own placeholder.
+  const seen = (await watching).filter((s) => s.name !== "k-breathe");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const list = seen.map((s) => `${s.kind}:${s.name}${s.pseudo ?? ""} on ${s.target}`).join(" | ");
   const colour =

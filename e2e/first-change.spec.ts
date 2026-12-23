@@ -217,7 +217,7 @@ for (const s of STACKS) {
       });
       await openFolder(page, dir);
       const refused = page.getByText(/doesn.t look like an app/i);
-      const started = page.getByRole("heading", { name: "Starting your app" });
+      const started = page.getByTestId("launcher-setup");
       await expect(started.or(refused).first()).toBeVisible({
         timeout: 60_000,
       });
@@ -246,6 +246,7 @@ for (const s of STACKS) {
       // the frame for fresh ones when the pointer comes into it; one still move that lands while those boxes are
       // stale or in flight (a frame reload, the camera's fit) can leave no outline for good on a loaded shard (next16's
       // reds on CI, 11 Dec: `editor-hover` hidden for 15 s after one move). So come into the frame from outside onto where the element is now, until the outline shows.
+      await page.keyboard.press("e"); // the starting tool is Move
       const hover = page.getByTestId("editor-hover");
       await expect(async () => {
         const m = await appRect(page, s.selector);

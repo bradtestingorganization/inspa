@@ -176,7 +176,7 @@ for (const s of STACKS) {
       const onEditor = page.waitForURL((to) => to.origin !== launcherOrigin, { timeout: 240_000, waitUntil: "commit" });
       onEditor.catch(() => {});
       await openFolder(page, dir);
-      await expect(page.getByRole("heading", { name: "Starting your app" })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByTestId("launcher-setup")).toBeVisible({ timeout: 60_000 });
       at.open = Date.now();
       await onEditor;
       at.dev = Date.now();
@@ -191,6 +191,7 @@ for (const s of STACKS) {
       // A plain click selects the screen's page component (depth follows the file); ⌘-click (Ctrl) reaches the
       // heading itself, so the prompt is about what the person points at (OverlayLayer: "⌘ reaches the deepest one").
       const m = await appPoint(page, s.selector);
+      await page.keyboard.press("e"); // the starting tool is Move
       await page.keyboard.down("ControlOrMeta");
       await page.mouse.move(m.x, m.y);
       await expect(page.getByTestId("editor-hover")).toBeVisible({ timeout: 15_000 });
