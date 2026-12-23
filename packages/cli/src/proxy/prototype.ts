@@ -3,7 +3,7 @@
  * page, so its client, React refresh and the overlay are there, with the app's entry module swapped for one that mounts
  * `inspa/drafts/<slug>/A.tsx` (or `?take=B`). That module is a file under `.inspa/` (git-ignored), where the dev server
  * compiles it like any other. Same page as the Vite plugin's (vite-plugin `prototype.ts`): with `?over=/invoices` the real
- * page is drawn behind it, and `?motion=` says how it comes in.
+ * page is drawn behind it, `?row=` is the row it was opened from (its `row` prop), and `?motion=` says how it comes in.
  *
  * shortcut: Vite and React only, add another dev server when one of its apps needs prototypes.
  */
@@ -47,6 +47,9 @@ class Boundary extends React.Component {
 const root = document.getElementById("root") || document.body.appendChild(Object.assign(document.createElement("div"), { id: "root" }));
 const q = new URLSearchParams(location.search);
 const over = q.get("over");
+// The row it was opened from, by its columns' names.
+let row;
+try { row = JSON.parse(q.get("row")) ?? undefined; } catch {}
 if (over && /^\\/(?!\\/|__inspa)/.test(over)) {
   const page = document.createElement("iframe");
   page.src = over;
@@ -56,7 +59,7 @@ if (over && /^\\/(?!\\/|__inspa)/.test(over)) {
   document.body.prepend(page);
   root.style.position = "relative";
 }
-(root.inspaRoot ??= createRoot(root)).render(h(Boundary, null, Mod.default ? h(Mod.default) : h("p", { role: "alert" }, "This prototype screen has no default export.")));
+(root.inspaRoot ??= createRoot(root)).render(h(Boundary, null, Mod.default ? h(Mod.default, { row }) : h("p", { role: "alert" }, "This prototype screen has no default export.")));
 const from = { fade: {}, rise: { transform: "translateY(24px)" }, slide: { transform: "translateX(48px)" } }[q.get("motion")];
 if (from && !matchMedia("(prefers-reduced-motion: reduce)").matches)
   root.animate([{ opacity: 0, ...from }, { opacity: 1, transform: "none" }], { duration: Number(q.get("ms")) || 220, easing: { quick: "cubic-bezier(.2,0,0,1)", even: "linear" }[q.get("feel")] || "cubic-bezier(.22,1,.36,1)" });

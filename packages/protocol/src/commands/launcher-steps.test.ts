@@ -76,7 +76,7 @@ describe("launcher set-up step commands", () => {
     expect(imported.response.safeParse({ ok: true, file: ".env.local", set: ["A"], skipped: [], unknown: ["B"], empty: [], rejected: [], missing: [] }).success).toBe(true);
 
     const status = cmd("POST", "/api/launcher/env/status").response;
-    expect(status.safeParse({ status: "missing", file: ".env.local", exampleFiles: [".env.example"], keys: [{ key: "STRIPE_KEY", comment: "The payments key", hasDefault: false, set: false }], missing: ["STRIPE_KEY"] }).success).toBe(true);
+    expect(status.safeParse({ status: "missing", file: ".env.local", exampleFiles: [".env.example"], keys: [{ key: "STRIPE_KEY", comment: "The payments key", hasDefault: false, set: false }], missing: ["STRIPE_KEY"], openable: ".env.local" }).success).toBe(true);
   });
 
   it("check the git step", () => {

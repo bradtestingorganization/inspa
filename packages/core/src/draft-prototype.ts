@@ -112,17 +112,26 @@ const screensOf = (doc: PrototypeDoc) => doc.steps.filter((s): s is PrototypeSte
 
 /** The page whose layout a screen goes in: the one it opens from. Null when the screen draws the app's menu itself. */
 function nearPage(root: string, doc: PrototypeDoc, step: PrototypeStep & { screen: string }): string | null | undefined {
-  const take = draftPick(root, step.screen);
-  let code = "";
-  try {
-    code = readFileSync(path.join(root, DRAFTS_PATH, step.screen, `${take && /^[A-Z]$/.test(take) ? take : "A"}.tsx`), "utf8");
-  } catch {
-    /* no code yet */
-  }
-  if (/\bfrom\s*["'][^"']*(?:sidebar|layout|shell)[^"'/]*["']/i.test(code)) return null;
+  if (/\bfrom\s*["'][^"']*(?:sidebar|layout|shell)[^"'/]*["']/i.test(screenCode(root, step.screen))) return null;
   const opener = doc.steps.find((s) => s.route && doc.links.some((l) => l.from === s.id && l.to === step.id));
   const route = step.over ?? (opener ?? doc.steps.find((s) => s.route))?.route;
   return route ? routeFileOf(root, route) : undefined;
+}
+
+/** What is still pretend once it is in the app: a screen that opens from a row keeps its example row there. */
+export function pretendOf(root: string, doc: PrototypeDoc): PrototypeDoc["pretend"] {
+  const about = screensOf(doc).filter((s) => /\brow\s*=\s*\{/.test(screenCode(root, s.screen)));
+  return [...doc.pretend, ...about.map((s) => ({ what: `${s.name} always shows the same example row`, why: "It needs to load the one that was clicked" }))];
+}
+
+/** The code of a screen's picked take. */
+function screenCode(root: string, screen: string): string {
+  const take = draftPick(root, screen);
+  try {
+    return readFileSync(path.join(root, DRAFTS_PATH, screen, `${take && /^[A-Z]$/.test(take) ? take : "A"}.tsx`), "utf8");
+  } catch {
+    return ""; // no code yet
+  }
 }
 
 /** Where each part would go. Reads only. */

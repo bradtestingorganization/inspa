@@ -13,16 +13,20 @@ const OVERLAY_ATTRIBUTE = "data-inspa-overlay";
  * Every stamped element that is at least partly inside the viewport and has a size, with its rect, in document order:
  * the elements `inspa:boxes` lists, so an editor's `nth` (OV-8's `inspa:reorder-room`) counts the same ones.
  */
-export function* visibleStamped(doc: Document): Generator<{ el: Element; r: DOMRect }> {
+export function* visibleStamped(doc: Document): Generator<{ el: Element; r: DOMRect; copy: number }> {
+  const copies = new Map<string, number>();
   const win = doc.defaultView;
   const vw = win?.innerWidth ?? 0;
   const vh = win?.innerHeight ?? 0;
   for (const el of Array.from(doc.querySelectorAll("[data-inspa-src]"))) {
     if (el.closest(`[${OVERLAY_ATTRIBUTE}]`)) continue;
+    const src = el.getAttribute("data-inspa-src") ?? "";
+    const copy = copies.get(src) ?? 0;
+    copies.set(src, copy + 1);
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) continue;
     if (vw && vh && (r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh)) continue;
-    yield { el, r };
+    yield { el, r, copy };
   }
 }
 
@@ -30,7 +34,7 @@ export function* visibleStamped(doc: Document): Generator<{ el: Element; r: DOMR
 export function collectMarkBoxes(doc: Document, max = MAX_MARK_BOXES): { boxes: MarkBox[]; truncated: boolean } {
   const boxes: MarkBox[] = [];
   let truncated = false;
-  for (const { el, r } of visibleStamped(doc)) {
+  for (const { el, r, copy } of visibleStamped(doc)) {
     if (boxes.length >= max) {
       truncated = true;
       break;
@@ -42,6 +46,7 @@ export function collectMarkBoxes(doc: Document, max = MAX_MARK_BOXES): { boxes: 
       tag: el.tagName.toLowerCase(),
       ...(component ? { component } : {}),
       ...(usage ? { usage } : {}),
+      ...(copy ? { copy } : {}),
       x: Math.round(r.left * 100) / 100,
       y: Math.round(r.top * 100) / 100,
       width: Math.round(r.width * 100) / 100,

@@ -25,6 +25,7 @@ import type { LauncherStep, LauncherStepProps } from "./index.js";
 
 /** The env step's route (steps/env): which settings no env file has yet. */
 const ENV_STATUS = "/api/launcher/env/status";
+const ENV_OPEN = "/api/launcher/env/open";
 
 function StartApp({ path, onDone, report }: LauncherStepProps) {
   const { api, open, settle } = useLauncher();
@@ -103,12 +104,19 @@ function StartApp({ path, onDone, report }: LauncherStepProps) {
   // not a file to edit by hand. Opening the folder again runs only what is still needed, so it comes up first.
   const lacksSettings = crashed && view?.needsSettings === true;
   const [unset, setUnset] = useState(false);
+  const [envFile, setEnvFile] = useState<string | null>(null);
   useEffect(() => {
-    if (!lacksSettings) return setUnset(false);
+    setUnset(false);
+    setEnvFile(null);
+    if (!lacksSettings) return;
     let live = true;
     // Only when the env step would have something to ask: it lists what the project's example file names.
-    api.post<{ status?: string }>(ENV_STATUS, { path }).then(
-      (reply) => live && setUnset(reply?.status === "missing"),
+    api.post<{ status?: string; openable?: string | null }>(ENV_STATUS, { path }).then(
+      (reply) => {
+        if (!live) return;
+        setUnset(reply?.status === "missing");
+        setEnvFile(reply?.openable ?? null);
+      },
       () => {},
     );
     return () => {
@@ -132,6 +140,7 @@ function StartApp({ path, onDone, report }: LauncherStepProps) {
       busy={polled.acting !== null}
       onRetry={() => void act("restart")}
       onUrl={(url) => open(path, { url })}
+      {...(envFile ? { envFile, onOpenEnv: () => api.post<{ ok: boolean }>(ENV_OPEN, { path }).then((r) => r.ok) } : {})}
       {...(lacksSettings && unset ? { onSettings: askSettings } : {})}
     />
   );

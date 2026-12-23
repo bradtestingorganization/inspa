@@ -70,6 +70,7 @@ import {
   pickTake,
   planPrototype,
   playwrightScreenshotter,
+  pretendOf,
   prototypeHref,
   proposedRoute,
   readBlankArrangement,
@@ -614,6 +615,7 @@ function prototypeFilesRules(slug: string): string[] {
     `  { "title": "Send a reminder", "steps": [{ "id": "list", "name": "Invoices", "note": "Click an overdue label", "route": "/invoices" }, { "id": "write", "name": "Write a reminder", "note": "Opens over the page", "screen": "${slug}", "over": "/invoices" }], "links": [{ "from": "list", "to": "write", "src": "src/pages/Invoices.tsx:42", "text": "Overdue", "when": "click", "motion": "rise", "ms": 220, "feel": "soft" }], "pretend": [{ "what": "Sending the email", "why": "No email service found in this project" }] }`,
     `- A step has either "route" (a real page) or "screen" (a folder name under ${DRAFTS_PATH}), never both. "over" draws the screen on top of that real page: make its root transparent apart from the dialog or panel it shows, and leave "over" out for a full page.`,
     `- "src" is the file and line where the clicked element's JSX starts, and "text" is what it says. "when" is click or hover; "motion" is none, fade, rise or slide; "feel" is soft, quick or even.`,
+    `- A screen opened from a row of a table gets that row as its \`row\` prop, what each column says by its heading, like { "Customer": "Stark", "Amount": "$1,840.00" }. Write such a screen to be about that row, with one real row as the prop's default (\`{ row = { ... } }\`), since it also shows on its own.`,
     `- "pretend" lists what only looks as if it works, like sending or saving. Leave it empty when nothing does.`,
     `- The screens render outside the app's router and providers: don't use hooks or components that need one.`,
     `- Change nothing outside ${dir} and ${dir}-*. The app itself stays as it is.`,
@@ -1199,19 +1201,20 @@ export function createBlankDraftApi(opts: EditApiOptions) {
         files: [writePrototypeDoc(opts.root, slug, { ...clean, ...(doc.chat ? { chat: doc.chat } : {}) })],
       }));
     }
-    if (req.method === "GET") return sendJson(res, 200, { parts: planPrototype(opts.root, doc), pretend: doc.pretend, byAgent: !takesNewPages(opts.root) });
+    const pretend = pretendOf(opts.root, doc);
+    if (req.method === "GET") return sendJson(res, 200, { parts: planPrototype(opts.root, doc), pretend, byAgent: !takesNewPages(opts.root) });
     if (req.method !== "POST") return methodNotAllowed(res, "GET, POST");
     const asked = (await body(req, {})) as { chat?: unknown };
     const chat = typeof asked?.chat === "string" ? asked.chat : doc.chat;
     const plan = planPrototype(opts.root, doc);
     assertInDesignerScope(opts.root, [...plan.filter((x) => !x.problem && x.file).map((x) => x.file)]);
-    const meta = { prompt: `Added ${doc.title} to the app`, summary: `${doc.title} is in the app`, pretend: doc.pretend };
+    const meta = { prompt: `Added ${doc.title} to the app`, summary: `${doc.title} is in the app`, pretend };
     let added: AddedPrototype | undefined;
     return step(
       res,
       meta,
       async () => {
-        added = await addPrototype(opts.root, slug, doc);
+        added = await addPrototype(opts.root, slug, { ...doc, pretend });
         if (!added.pages.length && !added.files.length)
           throw new BlankDraftError(422, "nothing-added", added.parts.find((x) => x.problem)?.problem ?? "None of it could be added.");
         return { ok: true, ...added };
@@ -1234,7 +1237,7 @@ export function createBlankDraftApi(opts: EditApiOptions) {
           added: {
             name: doc.title,
             files: added.files.map((file) => ({ file, isNew: pages.has(file), ...(pages.get(file) ? { route: pages.get(file)! } : {}) })),
-            developer: doc.pretend.map((x) => x.what),
+            developer: pretend.map((x) => x.what),
           },
           ...(session?.checkpoints[session.cur] ? { stepAt: session.checkpoints[session.cur]!.at } : {}),
         });

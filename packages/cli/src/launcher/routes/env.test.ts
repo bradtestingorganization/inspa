@@ -51,6 +51,15 @@ describe("launcher env routes", () => {
     expect(text).not.toContain(SECRET);
   });
 
+  it("names the env file that can be opened, and opens nothing when there is none", async () => {
+    expect((await post("/api/launcher/env/status", { path: dir })).json.openable).toBe(".env.local");
+    writeFileSync(path.join(dir, ".env"), "A=1\n");
+    expect((await post("/api/launcher/env/status", { path: dir })).json.openable).toBe(".env");
+    const bare = mkdtempSync(path.join(tmpdir(), "inspa-env-route-"));
+    made.push(bare);
+    expect((await post("/api/launcher/env/open", { path: bare })).json).toEqual({ ok: false });
+  });
+
   it("uses the values the example gives itself, and asks only for the rest", async () => {
     writeFileSync(path.join(dir, ".env.example"), "VITE_TITLE=Shop\nVITE_MOCKS=true\nAPI_KEY=your-api-key\nDATABASE_URL=postgresql://***\n");
     const { json } = await post("/api/launcher/env/status", { path: dir });

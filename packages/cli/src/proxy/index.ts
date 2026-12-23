@@ -988,13 +988,14 @@ function respond(
 
   if (status >= 500 && !up.headers["content-type"] && req.method === "GET" && FRAME_DESTS.has(first(req.headers["sec-fetch-dest"]))) {
     // A server that broke answers with a bare line and still says "not in a frame": the browser would draw a grey box.
-    // The page throws instead, once the overlay listens, which reads that as a crash, and the canvas says so (FR-8).
+    // The page throws instead, once the overlay listens, which reads that as a crash, and the canvas says so (FR-8). It
+    // loads again when the server is back.
     up.resume();
     const words = `Your app's server answered with an error (${status}) instead of this page`;
     sendText(
       res,
       status,
-      `<!doctype html><html><head>${tag}</head><body><script>const t = setInterval(() => { if (!document.querySelector("[data-inspa-overlay]")) return; clearInterval(t); throw new Error(${JSON.stringify(words)}) }, 100)</script></body></html>`,
+      `<!doctype html><html><head>${tag}</head><body><script>const t = setInterval(() => { if (!document.querySelector("[data-inspa-overlay]")) return; clearInterval(t); throw new Error(${JSON.stringify(words)}) }, 100); setInterval(() => fetch(location.href).then((r) => { if (r.ok) location.reload() }, () => {}), 3000)</script></body></html>`,
       "text/html; charset=utf-8",
     );
     return;
