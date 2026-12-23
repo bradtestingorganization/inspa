@@ -10,7 +10,7 @@
 //     and a phone frame the canvas asked a snapshot of (390×844, dark), one screenshot each under .inspa/check/.
 //     A screen Used on (IN-11) names (`view.usedOn`, /customers) is rendered too, as its own page named by its route.
 //  3. Create PR's summary sums the on-system score over the hand-off's steps (RN-12) and names the marked step.
-//  4. A multi-select across two files (one call per file, #1367): each call is sent back once with its own finding.
+//  4. A multi-select across two files: the run is sent back once with a finding in each.
 //  5. States on a proxied app (`--proxy`, which answers a frame state from its fixtures): the step rendered in `broken`,
 //     a fixtures file whose invoices request fails, is not the step rendered in the app's own data.
 //  6. Pinned states (FR-10, `view.states` naming `pin-…`): each is rendered by replaying its recipe from the canvas
@@ -163,8 +163,8 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   expect(summary).toContain("   - Check: on-system 100%\n");
   expect(summary).toContain("   - Check: needs a look · on-system 0%\n");
 
-  // 4. A multi-select across two files runs one call per file; both write a raw hex, both are sent back once with
-  //    their own file's finding, and the step lands on-system in both files.
+  // 4. A multi-select across two files is one run; it writes a raw hex in both, is sent back once with both findings,
+  //    and the step lands on-system in both files.
   const PILL = "src/components/StatusPill.tsx";
   const pillLine =
     readFileSync(join(designDir(app), PILL), "utf8")
@@ -183,9 +183,8 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   expect(res.status(), await res.text()).toBe(200);
   const multi = (await res.json()) as Reply;
   expect([...multi.files].sort()).toEqual([PILL, REL].sort());
-  // One call per file (#1367), each sent back once.
-  expect(multi.message).toContain("Changed 2 files with 2 agent runs at the same time, one per file.");
-  expect(multi.message.match(/After the check:/g)).toHaveLength(2);
+  expect(multi.message).toContain("(after the check, 2 findings)");
+  expect(multi.message.match(/After the check:/g)).toHaveLength(1);
   expect(multi.check).toMatchObject({
     retried: true,
     marked: false,
