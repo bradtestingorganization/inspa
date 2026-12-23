@@ -68,6 +68,8 @@ test("a held open run lights the planned screen while held, then lands on releas
   const aura = (name: string) => page.locator(`[data-frame-name="${name}"] [data-testid="editing-live"][data-state="open"]`);
   await expect(aura("Invoices").first()).toBeVisible({ timeout: 15_000 });
   await expect(aura("Dashboard")).toHaveCount(0);
+  // Sent within a second of opening, and still the editor follows to the design the message made.
+  await expect(said).not.toContainText("Making a design", { timeout: 10_000 });
   // The hold file, not time, keeps the run held: nothing landed, nothing written.
   await expect(said).toHaveAttribute("data-status", "working");
   await expect(aura("Invoices").first()).toBeVisible();

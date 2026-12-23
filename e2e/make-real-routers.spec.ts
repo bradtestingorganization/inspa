@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { designDir, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, openDesign, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 interface Fixture {
   name: string;
@@ -49,7 +49,7 @@ for (const fx of FIXTURES) {
     let baseUrl = "";
     const headers = () => ({ origin: new URL(baseUrl).origin });
     const url = (p: string) => new URL(p, baseUrl).toString();
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: designDir(app), stdio: "pipe" }).toString();
     const changed = () =>
       git("status", "--porcelain", "--untracked-files=all")
         .split("\n")
@@ -64,7 +64,7 @@ for (const fx of FIXTURES) {
       seedWorkspace(app, WORKSPACE);
       const started = await startInspa(app);
       inspa = started.child;
-      baseUrl = started.url;
+      baseUrl = await openDesign(started.url);
     });
 
     test.afterAll(async () => {

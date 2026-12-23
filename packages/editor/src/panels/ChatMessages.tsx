@@ -1,6 +1,6 @@
 /** The messages of the open chat: what you said, what the agent did and answered, what changed, and what it asks. */
 import { ORIGINAL_APP } from "@inspa/protocol";
-import { useState } from "react";
+import { useContext, useState, useSyncExternalStore } from "react";
 import { ApprovalCard, ClashCard, FailureCard, QuestionCard, useFlyTo, VersionsCard } from "../runs/cards.js";
 import { aboutText, saidText, spoken, versionName, type ChatItem, type ChatMessage } from "../runs/chats.js";
 import { TRYING_FIX } from "../runs/failure.js";
@@ -8,6 +8,7 @@ import { partOf, stepLines, type StepLine } from "../runs/steps.js";
 import { canResend, isLive, needsYou, optionsDecided, type Run, type RunsCommands } from "../runs/store.js";
 import { AddedCard, PrototypeCard } from "../drafts/PrototypeCard.js";
 import { matchRoute, needsExample } from "../flow/routes.js";
+import { OverlayContext } from "../overlay/selection.js";
 import { drawnIn } from "../scene/message.js";
 import { useCommands, useDoc, useSession } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
@@ -72,9 +73,19 @@ function Steps({ message, run, working }: { message: ChatMessage | undefined; ru
 
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+const NOWHERE: Readonly<Record<string, string>> = {};
+const never = () => () => undefined;
+
+/** The pages the frames show now: an app can open one page's address on another (`/` on `/invoices`). */
+function useShownPages(): Readonly<Record<string, string>> {
+  const overlay = useContext(OverlayContext);
+  return useSyncExternalStore(overlay?.subscribe ?? never, () => overlay?.getState().landed ?? NOWHERE);
+}
+
 /** The pages a message changed, or with none the parts of the app: go to each, or take the change back. */
 function Changes({ m }: { m: ChatMessage }) {
   const frames = useDoc((d) => d.frames);
+  const shown = useShownPages();
   const fly = useFlyTo();
   const { revertSteps } = useCommands();
   const undone = useSession(
@@ -106,9 +117,10 @@ function Changes({ m }: { m: ChatMessage }) {
       </header>
       {pages.length
         ? pages.map((p) => {
-            const frame = frames.find(
-              (f) => (f.route === p.route || (!!f.route && needsExample(p.route) && matchRoute(p.route, f.route))) && !f.id.startsWith("option-"),
-            );
+            const own = frames.filter((f) => !f.id.startsWith("option-"));
+            const frame =
+              own.find((f) => f.route === p.route || (!!f.route && needsExample(p.route) && matchRoute(p.route, f.route))) ??
+              own.find((f) => shown[f.id]?.split("?")[0] === p.route);
             const name = frame?.name ?? p.name ?? p.route;
             return (
               <div key={p.route} className="r">
