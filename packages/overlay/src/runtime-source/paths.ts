@@ -112,7 +112,13 @@ export function outsideFile(fileName: string, root: string): OutsideFile | null 
     const name = first.startsWith("@") && parts[modules + 2] ? `${first}/${parts[modules + 2]}` : first;
     if (name && !name.startsWith(".")) return { from: "package", name };
     // Vite's pre-bundled dependencies: `node_modules/.vite/deps/some-ui.js`.
-    const bundled = first === ".vite" && parts[modules + 2] === "deps" ? parts.slice(modules + 3).join("/").replace(/\.[cm]?js$/, "") : "";
+    const bundled =
+      first === ".vite" && parts[modules + 2] === "deps"
+        ? parts
+            .slice(modules + 3)
+            .join("/")
+            .replace(/\.[cm]?js$/, "")
+        : "";
     if (bundled) return { from: "package", name: bundled };
   }
   if (!isAbsolute(at.path)) return { from: "outside", path: at.path };

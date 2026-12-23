@@ -134,7 +134,10 @@ export function createSourceVersions(win: Window, options: SourceVersionsOptions
     const answers = new Map<string, string | null>();
     for (let i = 0; i < files.length; i += BATCH) {
       try {
-        const query = files.slice(i, i + BATCH).map((file) => `f=${encodeURIComponent(file)}`).join("&"); // prettier-ignore
+        const query = files
+          .slice(i, i + BATCH)
+          .map((file) => `f=${encodeURIComponent(file)}`)
+          .join("&"); // prettier-ignore
         const response = await doFetch(`${url}?${query}`);
         const body = response.ok ? await response.json() : null;
         const revs = isObject(body) && isObject(body.revs) ? body.revs : null;
