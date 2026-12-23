@@ -176,6 +176,12 @@ try {
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type(walk.text);
     await page.keyboard.press("Enter");
+    // A part other pages show too is asked about before anything is written.
+    await page
+      .locator('[data-testid="editor-reach"]')
+      .getByRole("button", { name: "Everywhere" })
+      .click({ timeout: 4000 })
+      .catch(() => {});
     // The first change starts a design: its folder is ready once the bar names it.
     await page.locator('[data-testid="editor-session"]').filter({ hasNotText: "Original app" }).waitFor({ timeout: 60_000 });
     let diff = "";
