@@ -593,6 +593,10 @@ interface Scan {
 interface FileScan {
   components: ExtractedComponent[];
   callSites: CallSite[];
+  /** The component the file exports as its default. */
+  main?: string;
+  /** Default imports, by the name this file gives each: `import Link from "@/components/Link"`. */
+  imports: { as: string; from: string }[];
 }
 
 /** One cache per project root: a file is re-parsed only when it (or a module it reads types from) changed. */
@@ -620,11 +624,30 @@ function scanFile(abs: string, f: string, rel: string, dep: (p: string) => void)
   try {
     text = readFileSync(f, "utf8");
   } catch {
-    return { components: [], callSites: [] };
+    return { components: [], callSites: [], imports: [] };
   }
   const components = COMPONENT_FILE.test(f) ? extractComponents(text, rel, (spec) => readRelative(abs, f, spec, dep)) : [];
   const callSites = text.includes("<") ? findCallSites(text, rel) : [];
-  return { components, callSites };
+  const main = /^export\s+default\s+(?:async\s+)?(?:function\s+)?([A-Z]\w*)/m.exec(text)?.[1];
+  const imports = [...text.matchAll(/^import\s+([A-Z]\w*)\s*(?:,\s*\{[^}]*\}\s*)?from\s*["']([^"'\n]+)["']/gm)].map((m) => ({ as: m[1]!, from: m[2]! }));
+  return { components, callSites, imports, ...(main ? { main } : {}) };
+}
+
+const moduleOf = (file: string) => file.replace(/\.[^./]+$/, "").replace(/\/index$/, "");
+
+/** The names `file` gives to components that call themselves something else: `Link` for the `CustomLink` it imports. */
+function renamedIn(file: string, imports: FileScan["imports"], mains: ReadonlyMap<string, string>): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const { as, from } of imports) {
+    let main: string | undefined;
+    if (from.startsWith(".")) main = mains.get(moduleOf(path.posix.join(path.posix.dirname(file), from)));
+    else {
+      const tail = moduleOf(from.replace(/^[@~#]?\//, ""));
+      main = mains.get(tail) ?? mains.get(`src/${tail}`);
+    }
+    if (main && main !== as) out.set(as, main);
+  }
+  return out;
 }
 
 function scan(root: string, config: InspaConfig): Scan {
@@ -638,6 +661,8 @@ function scan(root: string, config: InspaConfig): Scan {
   const seen = new Set<string>();
   const components: Scan["components"] = [];
   const callSites = new Map<string, CallSite[]>();
+  const files: { rel: string; result: FileScan }[] = [];
+  const mains = new Map<string, string>();
   for (const f of walkProjectFiles(abs)) {
     if (!SOURCE_FILE.test(f) || SKIP_FILE.test(f)) continue;
     seen.add(f);
@@ -647,10 +672,16 @@ function scan(root: string, config: InspaConfig): Scan {
     for (const c of isRoute(rel) ? [] : result.components) {
       components.push({ ...c, file: rel, folder: path.posix.dirname(rel), shared: inDirs(rel, shared) });
     }
+    files.push({ rel, result });
+    if (result.main) mains.set(moduleOf(rel), result.main);
+  }
+  for (const { rel, result } of files) {
+    const renamed = renamedIn(rel, result.imports, mains);
     for (const site of result.callSites) {
-      const list = callSites.get(site.tag) ?? [];
+      const name = renamed.get(site.tag) ?? site.tag;
+      const list = callSites.get(name) ?? [];
       list.push(site);
-      callSites.set(site.tag, list);
+      callSites.set(name, list);
     }
   }
   cache.prune(seen);
