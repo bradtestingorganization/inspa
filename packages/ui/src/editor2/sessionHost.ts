@@ -5,6 +5,7 @@
 import { START_IT_YOURSELF, toast, type EditorCommands, type SessionStore } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
 import { stepsOf } from "./EditorHost.js";
+import { HISTORY_MOVED_EVENT } from "./hostPages.js";
 import { inTurn } from "./hostInspector.js";
 import { shotsCache } from "./stepShots.js";
 
@@ -35,27 +36,33 @@ export function sessionCommands(
     action: Parameters<NonNullable<InspaApi["sessionAction"]>>[0],
     body?: Parameters<NonNullable<InspaApi["sessionAction"]>>[1],
     done?: string,
+    back?: () => void,
   ) => {
     try {
       const r = await api.sessionAction!(action, body);
       store.getState().mirror(stepsOf(r.session));
       // A step can change explore drafts (DX-9 Brought back, Picked instead; FR-19 Make it real): read them again.
-      if (action === "undo" || action === "redo" || action === "goto") window.dispatchEvent(new Event("inspa:drafts-changed"));
-      if (done) toast(done);
+      if (action === "undo" || action === "redo" || action === "goto") {
+        window.dispatchEvent(new Event("inspa:drafts-changed"));
+        window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
+      }
+      if (done) toast(done, back ? { undo: back } : {});
     } catch (e) {
       toast(e instanceof Error && e.message ? e.message : "That didn't work");
     }
   };
+  const redo = () => void act("redo", undefined, "Brought the change back");
   return {
     ...appCommands,
-    undo: () => void act("undo", undefined, "Undid the last change"),
-    redo: () => void act("redo", undefined, "Brought the change back"),
+    undo: () => void act("undo", undefined, "Undid the last change", redo),
+    redo,
     gotoStep: (n) => void act("goto", { n }),
     // History's Revert this change / this turn (C11): one new step that undoes them, the later steps kept.
     // `quiet`: the caller shows its own toast (Restore to here, ⌘Z's "Undid …"), so there is one toast per action.
     revertSteps: async (ns, opts) => {
       const r = await inTurn(() => api.sessionAction!("revert", ns.length === 1 ? { n: ns[0] } : { steps: [...ns] }));
       store.getState().mirror(stepsOf(r.session));
+      window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
       if (!opts?.quiet) toast(ns.length === 1 ? "Reverted the change" : `Reverted ${ns.length} changes`);
     },
   };

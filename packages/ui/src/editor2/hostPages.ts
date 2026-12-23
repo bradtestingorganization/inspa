@@ -31,11 +31,12 @@ import {
   type PageLinks,
   type RouteRef,
 } from "@inspa/editor";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { resolveAppUrl, type InspaApi } from "../api.js";
 import { ignoreFrameWindow } from "../api/source-rev.js";
 import { newId, type WorkspaceDoc } from "../canvasModel.js";
 import { parsePageLinks, PROTOCOL_VERSION } from "../protocol.js";
+import type { ListedRoute } from "../modes/screenPages.js";
 import { docOf } from "./EditorHost.js";
 import { ROUTES_ADDED_EVENT } from "./hostRuns.js";
 
@@ -76,6 +77,16 @@ export function withPages(ws: WorkspaceDoc, paths: readonly string[], routes: re
   }
   return screens === ws.screens ? ws : { ...ws, screens };
 }
+
+/** The layout without the pages at `gone`, nor those under them (`/orders/ORD-1`). Never empty. */
+export function withoutPages(ws: WorkspaceDoc, gone: readonly string[]): WorkspaceDoc {
+  const at = (route: string) => gone.some((g) => routePath(route) === g || (g !== "/" && routePath(route).startsWith(`${g}/`)));
+  const screens = ws.screens.filter((s) => s.branch || !at(s.route));
+  return screens.length && screens.length < ws.screens.length ? { ...ws, screens } : ws;
+}
+
+/** History moved: an undone change takes the pages it added off the canvas, and a redone one brings them back. */
+export const HISTORY_MOVED_EVENT = "inspa:history-moved";
 
 /** Asks each page for its links, one at a time, in one hidden frame, until `enough`. A page that does not answer is skipped. */
 export function scanLinks(appUrl: string, paths: readonly string[], enough: (pages: PageLinks) => boolean): Promise<PageLinks> {
@@ -176,6 +187,9 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
     };
   }, [api, doc]);
 
+  /** The app's pages at the last look. */
+  const known = useRef<ListedRoute[] | null>(null);
+
   /** A page whose address needs an example (`/invoices/:id`) gets one that another of the app's pages links to. */
   const fillExamples = useCallback(
     async (shown: readonly string[], routes: RouteRef[], appUrl: string, live: () => boolean) => {
@@ -216,6 +230,7 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       const [{ fresh: first, workspace }, list, appUrl] = await Promise.all([api.getWorkspace!(), api.getRoutes!().catch(() => null), resolveAppUrl(api, query)]);
       if (!live) return;
       const routes = list?.routes ?? [];
+      if (list) known.current = routes;
       // A canvas whose last page was removed opens with the app's pages again: with none there is nothing to work on.
       const emptied = !first && !workspace.screens.length;
       const fresh = first || emptied;
@@ -247,28 +262,55 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
   useEffect(() => {
     if (!api.getWorkspace || !api.saveWorkspace || !api.getRoutes) return;
     let live = true;
-    const on = (e: Event) => {
+    /** Where pages stood when History last moved: one that comes back goes there. */
+    const stood = new Map<string, Box>();
+    const add = async (routes: readonly string[], list: ListedRoute[], url: string | null) => {
+      // A page the app switches to by hand isn't listed, and still needs its example.
+      const all = [...list, ...routes.filter((r) => needsExample(r) && !list.some((l) => l.path === r)).map((path) => ({ path }))];
+      const had = new Set(doc.getState().frames.map((f) => f.id));
+      await save(
+        (ws) => {
+          const next = withPages(ws, routes, all, doc.getState().frames);
+          return next === ws ? ws : { ...next, screens: next.screens.map((s) => (ws.screens.includes(s) ? s : { ...s, ...stood.get(s.route) })) };
+        },
+        url,
+        all,
+      );
+      const ids = doc
+        .getState()
+        .frames.filter((f) => !had.has(f.id))
+        .map((f) => f.id);
+      if (ids.length) window.dispatchEvent(new CustomEvent(SHOW_FRAMES_EVENT, { detail: { ids } }));
+      const others = doc.getState().frames.flatMap((f) => (f.route && !routes.includes(f.route) ? [f.route] : []));
+      if (url && routes.some(needsExample)) await fillExamples([...routes, ...others], all, url, () => live);
+    };
+    const look = async (then: (list: ListedRoute[], was: ListedRoute[] | null, url: string | null) => Promise<void>) => {
+      const [{ routes }, url] = await Promise.all([api.getRoutes!(), resolveAppUrl(api, query)]);
+      const was = known.current;
+      known.current = routes;
+      await then(routes, was, url);
+    };
+    const onAdded = (e: Event) => {
       const added = (e as CustomEvent<{ routes?: unknown }>).detail?.routes;
       const routes = Array.isArray(added) ? added.filter((r): r is string => typeof r === "string" && r.startsWith("/")) : [];
-      if (!routes.length) return;
-      void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)])
-        .then(async ([list, url]) => {
-          const had = new Set(doc.getState().frames.map((f) => f.id));
-          await save((ws) => withPages(ws, routes, list.routes, doc.getState().frames), url, list.routes);
-          const ids = doc
-            .getState()
-            .frames.filter((f) => !had.has(f.id))
-            .map((f) => f.id);
-          if (ids.length) window.dispatchEvent(new CustomEvent(SHOW_FRAMES_EVENT, { detail: { ids } }));
-          const all = [...routes, ...doc.getState().frames.flatMap((f) => (f.route && !routes.includes(f.route) ? [f.route] : []))];
-          if (url && routes.some(needsExample)) await fillExamples(all, list.routes, url, () => live);
-        })
-        .catch(() => undefined);
+      if (routes.length) void look((list, _was, url) => add(routes, list, url)).catch(() => undefined);
     };
-    window.addEventListener(ROUTES_ADDED_EVENT, on);
+    const onMoved = () => {
+      for (const { route, x, y, w, h } of doc.getState().frames) if (route) stood.set(route, { x, y, w, h });
+      void look(async (list, was, url) => {
+        if (!was) return;
+        const gone = was.filter((r) => !list.some((l) => l.path === r.path)).map((r) => r.path);
+        if (gone.length) await save((ws) => withoutPages(ws, gone), url, list);
+        const back = list.filter((r) => !was.some((w) => w.path === r.path)).flatMap((r) => [r.path, ...[...stood.keys()].filter((s) => s.startsWith(`${r.path}/`))]);
+        if (back.length) await add(back, list, url);
+      }).catch(() => undefined);
+    };
+    window.addEventListener(ROUTES_ADDED_EVENT, onAdded);
+    window.addEventListener(HISTORY_MOVED_EVENT, onMoved);
     return () => {
       live = false;
-      window.removeEventListener(ROUTES_ADDED_EVENT, on);
+      window.removeEventListener(ROUTES_ADDED_EVENT, onAdded);
+      window.removeEventListener(HISTORY_MOVED_EVENT, onMoved);
     };
   }, [api, doc, query, save, fillExamples]);
 

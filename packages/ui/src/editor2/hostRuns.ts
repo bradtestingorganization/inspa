@@ -228,7 +228,7 @@ export async function announceAddedRoutes(
 ): Promise<string[]> {
   const after = await routesNow(api);
   // An app that switches its pages by hand lists no routes: the pages its agent said it would make count too.
-  const added = [...new Set([...(after ? addedRoutes(before, after) : []), ...planned.filter((r) => /^\/[^:*[]*$/.test(r))])];
+  const added = [...new Set([...(after ? addedRoutes(before, after) : []), ...planned.filter((r) => /^\/[^*[]*$/.test(r))])];
   if (added.length && target) target.dispatchEvent(new CustomEvent(ROUTES_ADDED_EVENT, { detail: { routes: added } }));
   return added;
 }

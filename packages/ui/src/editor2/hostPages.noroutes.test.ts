@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { InspaApi } from "../api.js";
 import type { WorkspaceDoc } from "../canvasModel.js";
 import { docOf } from "./EditorHost.js";
-import { usePagesHost } from "./hostPages.js";
+import { HISTORY_MOVED_EVENT, usePagesHost } from "./hostPages.js";
 import { ROUTES_ADDED_EVENT } from "./hostRuns.js";
 
 const DEFAULT: WorkspaceDoc = { schemaVersion: 2, screens: [{ id: "s1", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] };
@@ -82,6 +82,24 @@ describe("usePagesHost on the first open of an app with no routes (#1543)", () =
     window.dispatchEvent(new CustomEvent(ROUTES_ADDED_EVENT, { detail: { routes: ["/cart", "/products/:id"] } }));
     expect(await shown).toEqual({ ids: ["s2", "s3"] });
     expect(doc.getState().frames.map((f) => [f.route, f.y])).toEqual([["/", 0], ["/cart", 0], ["/products/:id", 0]]);
+  });
+
+  it("undoing the change that added a page takes it off the canvas, with its detail page; redo brings it back", async () => {
+    const orders = [{ path: "/" }, { path: "/orders" }];
+    const opts = { fresh: false, router: "links", routes: orders };
+    const { doc } = host(opts);
+    await waitFor(() => expect(doc.getState().pages.missing).toEqual(["/orders"]));
+    const routes = () => doc.getState().frames.map((f) => f.route);
+    window.dispatchEvent(new CustomEvent(ROUTES_ADDED_EVENT, { detail: { routes: ["/orders", "/orders/:id"] } }));
+    await waitFor(() => expect(routes()).toEqual(["/", "/orders", "/orders/:id"]));
+    doc.getState().mirror({ frames: doc.getState().frames.map((f) => (f.route === "/orders" ? { ...f, x: 5000 } : f)) });
+    opts.routes = [{ path: "/" }];
+    window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
+    await waitFor(() => expect(routes()).toEqual(["/"]));
+    opts.routes = orders;
+    window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
+    await waitFor(() => expect(routes()).toEqual(["/", "/orders", "/orders/:id"]));
+    expect(doc.getState().frames[1]).toMatchObject({ x: 5000 });
   });
 
   it("a reopen of a saved layout with no routes shows no card", async () => {

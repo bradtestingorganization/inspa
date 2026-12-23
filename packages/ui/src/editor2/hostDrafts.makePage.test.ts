@@ -114,7 +114,7 @@ describe("announceAddedRoutes (an open run that added pages)", () => {
     expect(await announceAddedRoutes(api, after, undefined, target)).toEqual([]);
     expect(seen).toHaveLength(1);
     // An app that switches its pages by hand lists no routes: the ones its agent planned count.
-    expect(await announceAddedRoutes(api, after, ["/board", "*", "/board/:id"], target)).toEqual(["/board"]);
+    expect(await announceAddedRoutes(api, after, ["/board", "*", "/board/:id"], target)).toEqual(["/board", "/board/:id"]);
   });
 });
 
