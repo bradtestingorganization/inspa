@@ -20,7 +20,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const TEMPLATE = path.join(ROOT, "templates", "html-css");
@@ -269,7 +269,7 @@ test("a React project (Ledgerly) shows no Shared sections group", async ({ page 
 
 /** Every file of the site, by path: what an edit wrote. */
 function siteFiles(): Map<string, string> {
-  const root = path.join(site, "juniper-tea");
+  const root = designDir(path.join(site, "juniper-tea"));
   const out = new Map<string, string>();
   const walk = (d: string) => {
     for (const entry of readdirSync(d)) {

@@ -176,6 +176,8 @@ try {
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type(walk.text);
     await page.keyboard.press("Enter");
+    // The first change starts a design: its folder is ready once the bar names it.
+    await page.locator('[data-testid="editor-session"]').filter({ hasNotText: "Original app" }).waitFor({ timeout: 60_000 });
     let diff = "";
     for (const until = Date.now() + 10_000; !diff && Date.now() < until; await sleep(250)) diff = git(designDir(copy.root), "diff", "main", "--numstat");
     if (!diff) throw new Error("no file changed");
