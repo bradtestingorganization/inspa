@@ -43,7 +43,6 @@ import { viewingNote } from "../history/readOnly.js";
 import { LinkPanel, useLinkTab } from "../drafts/LinkPanel.js";
 import { drawings, useDrawings } from "../scene/message.js";
 import { CommentsTab } from "../people/CommentsTab.js";
-import { panelLink } from "../panels/panelLink.js";
 import { useThreads } from "../people/threads.js";
 import { useLiquid } from "../useLiquid.js";
 import { useFoldOrder } from "../windowSize.js";
@@ -89,17 +88,12 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   // Comment shows the comments; leaving it for another tool goes back to Design. Another tool or pick undoes Hide panel.
   const whoKey = selection.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join() || selected;
   useEffect(() => store.getState().setHidden(false), [store, tool, whoKey]);
-  // A narrow window has room for one side panel: this one opening closes the left one (surfaces.css is the other way).
-  useEffect(() => {
-    if (showing && document.querySelector<HTMLElement>(".ed")?.dataset.size === "md") panelLink(view)?.getState().close();
-  }, [showing, view]);
   const wasComment = useRef(false);
   useEffect(() => {
     if (tool === "comment") store.getState().setTab("comments");
     else if (wasComment.current && store.getState().tab === "comments") store.getState().setTab("design");
     wasComment.current = tool === "comment";
   }, [store, tool]);
-  const open = showing && !chromeHidden;
   // V3-12 fold order: from 1024 to 1279 the right slot opening folds the rail panel, and closing brings it back.
   useFoldOrder(view, showing);
   // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted.
@@ -114,7 +108,9 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   const code = useInspector((s) => s.tab === "code");
   const wasOpen = useRef(0);
   useEffect(() => {
-    const now = open ? (code ? 2 : 1) : 0;
+    // The panels hidden with ⌘\ come back where they were, over the same camera.
+    if (chromeHidden) return;
+    const now = showing ? (code ? 2 : 1) : 0;
     const grew = now > wasOpen.current;
     wasOpen.current = now;
     if (!grew) return;
@@ -132,7 +128,7 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
       const right = Math.max(safe.right, vw - panel.left + CLEAR);
       const r = frameRect(page, cam);
       if (r.x >= safe.left - CLEAR - 1 && r.x + r.width <= vw && r.width > vw - safe.left - right) {
-        glide(view, fitFrames([page], vw, vh, { ...safe, right }));
+        glide(view, fitFrames([page], vw, vh, { ...safe, right }), undefined, "fit");
         return;
       }
     }
@@ -148,7 +144,7 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
       dx = r ? clearShift(r, panel, RAIL_EDGE) : 0;
     }
     if (dx) glide(view, { ...cam, x: cam.x + dx });
-  }, [open, code, what, view, store, frames]);
+  }, [showing, chromeHidden, code, what, view, store, frames]);
 
   if (!present) return null;
   return <RightSlotSheet content={content} linked={linked} closing={closing} hidden={chromeHidden} breakpoints={breakpoints} snapshots={snapshots} />;

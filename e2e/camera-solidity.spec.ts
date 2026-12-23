@@ -5,8 +5,8 @@
 // - after the first open settles, no "open" fit again (a panel, ⌘\, a selection never refit);
 // - a pan-only move (panel, chrome) never jumps more than 24 px in one write that no spring explains;
 // - reload puts the camera back where it was, and nothing moves it after.
-// Part 3: the whole CS-1 session runs for 90 s (CS_SESSION_MS): rounds of panels, a selection, typing in the inspector
-// and ⌘\ twice, a screen found mid-session (SR-6, `inspa:routes-added`), then reload. CS_VIDEO=1 records it with the
+// Part 3: the whole CS-1 session runs for 90 s (CS_SESSION_MS): rounds of panels, a selection, typing in the composer
+// and ⌘\ twice, a screen found mid-session (SR-6, `inspa:routes-added`; the canvas goes to it), then reload. CS_VIDEO=1 records it with the
 // trace drawn over the canvas (the polish evidence).
 import type { ChildProcess } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
@@ -29,7 +29,7 @@ let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
 
-// A fresh demo per run: the session resizes a frame and adds a screen, and a repeat (--repeat-each) starts clean.
+// A fresh demo per run: the session adds a screen, and a repeat (--repeat-each) starts clean.
 test.beforeEach(async () => {
   test.setTimeout(240_000);
   app = makeDemoCopy(".e2e-camera-solidity-");
@@ -220,19 +220,23 @@ test("camera solidity: a 90 s session moves the camera only as asked", async ({ 
   for (let round = 0; round === 0 || Date.now() - t0 < SESSION_MS; round++) {
     const r = `round ${round + 1}`;
 
-    // A panel opens and closes (⌘1, Screens): the room it needs is a pan, and the close goes back.
+    // A panel opens and closes (⌘2, Pages): the room it needs is a pan, and the close goes back.
     await stepName(page, `${r}: Screens panel`);
-    await page.keyboard.press("ControlOrMeta+1");
+    await page.keyboard.press("ControlOrMeta+2");
     await expect(page.getByRole("button", { name: "Pages", exact: true })).toHaveAttribute("aria-expanded", "true");
     await cameraStill(page);
     checkRules(`${r} panel open`, await drain(page), ["panel"]);
-    await page.keyboard.press("ControlOrMeta+1");
+    await page.keyboard.press("ControlOrMeta+2");
     await expect(page.getByRole("button", { name: "Pages", exact: true })).toHaveAttribute("aria-expanded", "false");
     await cameraStill(page);
     checkRules(`${r} panel close`, await drain(page), ["panel"]);
 
-    // Select a frame from its header (the inspector opens beside it): only a pan keeps it clear.
+    // Select a frame from its header: only a pan may keep it clear.
     const id = ids[round % ids.length]!;
+    // The round before may have left it off screen: ⇧1 shows every page.
+    await page.keyboard.press("Shift+Digit1");
+    await cameraStill(page);
+    checkRules(`${r} show all`, await drain(page), ["fit"]);
     await stepName(page, `${r}: select ${id}`);
     await page
       .locator(`[data-frame="${id}"]`)
@@ -242,15 +246,18 @@ test("camera solidity: a 90 s session moves the camera only as asked", async ({ 
     await cameraStill(page);
     checkRules(`${r} select`, await drain(page), ["panel", "chrome"]);
 
-    // Type in the inspector: the frame's height, committed with Enter. Editing never moves the camera.
-    await stepName(page, `${r}: type in the inspector`);
-    const height = page.getByTestId("editor-inspector").getByLabel("Height in px");
-    await height.click();
-    await height.press("ControlOrMeta+a");
-    await height.pressSequentially(String(800 + 20 * ((round % 3) + 1)), { delay: 60 });
-    await height.press("Enter");
+    // Type in the composer: opening Chat may pan, typing never moves the camera.
+    await stepName(page, `${r}: type in the composer`);
+    const input = page.getByTestId("composer-input");
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(input).toBeFocused();
+    await cameraStill(page);
+    checkRules(`${r} chat open`, await drain(page), ["panel"]);
+    await input.pressSequentially("Tidy the spacing here", { delay: 60 });
     await cameraStill(page);
     checkRules(`${r} typing`, await drain(page), []);
+    await input.fill("");
+    await page.keyboard.press("Escape");
 
     // ⌘\ hides the chrome and shows it again (V3-05 MO-ISL-2/3, #1226): the camera stays put both ways.
     await stepName(page, `${r}: ⌘\\ hide`);
@@ -264,7 +271,7 @@ test("camera solidity: a 90 s session moves the camera only as asked", async ({ 
     await cameraStill(page);
     checkRules(`${r} show chrome`, await drain(page), []);
 
-    // A screen found mid-session (SR-6, the host's path for pages a run added): it joins the canvas, the camera stays.
+    // A screen found mid-session (SR-6, the host's path for pages a run added): the canvas goes to it.
     if (round === 0) {
       await stepName(page, `${r}: a screen appears`);
       await page.evaluate(() => window.dispatchEvent(new CustomEvent("inspa:routes-added", { detail: { routes: ["/settings"] } })));
@@ -272,7 +279,7 @@ test("camera solidity: a 90 s session moves the camera only as asked", async ({ 
       await expect(page.getByTestId("editor-frame")).toHaveCount(screens, { timeout: 15_000 });
       await page.waitForTimeout(800);
       await cameraStill(page);
-      checkRules(`${r} screen found`, await drain(page), []);
+      checkRules(`${r} screen found`, await drain(page), ["focus"]);
     }
 
     // Deselect, then idle: nothing moves on its own.

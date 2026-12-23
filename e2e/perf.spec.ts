@@ -6,9 +6,7 @@
 // and, in main-e2e's perf job, on a cold start (#1454); pan
 // and zoom and long tasks on a canvas of 40 frames with 8 live (SY-6, SH-3 level of detail); the daemon's start and the
 // time from starting `inspa` next to a dev server that is already running to the canvas showing the app (#126, #416);
-// and (#724, SY-6, PP-1) a teammate's cursor end to end: two editors through the presence relay and an in-repo fake of
-// Cloud's room (e2e/fake-presence-room.ts), so it measures inspa's side, not Cloud's network; and (#1414, ARCH-Target)
-// a direct edit written to the file, a direct edit visible in the live frame and the first sign an agent is working.
+// and (#1414, ARCH-Target) a direct edit written to the file, a direct edit visible in the live frame and the first sign an agent is working.
 // The classic editor's rows (hover, select, Inspector preview, ⌘K palette, its canvas's pan/zoom and clicks, the direct
 // write and the run strip) went with it in #885; the editor rows above replace them (perf-budgets.json says which).
 // Each metric gets warm-up runs that are thrown away, then
@@ -29,7 +27,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Frame, type Locator, type Page, test } from "@playwright/test";
 import { canvasWorkspace } from "./canvas-screens.mjs";
-import { designDir, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, isWindows, killTree, makeDemoCopy, openDesign, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { attributed, attributionLine, type LongTaskEntry, owned } from "./long-task-attribution.mjs";
 import { coldLine, coldOpen } from "./perf-cold-start";
 import { conclude, config as rules, measureMetric, type Result } from "./perf-fitness";
@@ -633,6 +631,24 @@ async function visibleClickMs(page: Page, what: string): Promise<number> {
   return ms;
 }
 
+/** Take a tool in hand, and wait for the camera: Edit opens the inspector, and the page moves clear of it. */
+async function takeTool(page: Page, id: "move" | "edit") {
+  await page.keyboard.press(id === "edit" ? "e" : "v");
+  await expect(page.getByTestId("editor-tools")).toHaveAttribute("data-tool", id);
+  let last = "";
+  await expect
+    .poll(
+      async () => {
+        const now = await worldTransform(page);
+        const still = now === last;
+        last = now;
+        return still;
+      },
+      { intervals: [150] },
+    )
+    .toBe(true);
+}
+
 async function centre(l: Locator) {
   const b = (await l.boundingBox())!;
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
@@ -683,8 +699,8 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
 
   // SY-6's rows on the editor (#416; master doc › E14-System › SY-6, E03-Canvas › Done when): the hover outline (ms and
   // frames), any click to a visible change and the longest task during hover and drag. On this file's `inspa` and demo
-  // (one `/` screen), opened in a tab of its own. The camera is at 75% (⌘0 then ⌘−: the frame's top-left at 40, 60), the frame live and loaded, its box tree in the
-  // overlay layer. Reported only until main's perf runs give them a baseline.
+  // (one `/` screen), opened in a tab of its own, at the first open's own fit beside Chat, the frame live and loaded, its
+  // box tree in the overlay layer. The outline belongs to the Edit tool, so hovers are read with it in hand.
   await test.step("new editor: hover, click, long tasks during hover and drag, composer suggestions", async () => {
     const tab = await browser.newPage({
       viewport: { width: 1440, height: 900 },
@@ -697,13 +713,11 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         timeout: 60_000,
       });
       const app2 = tab.frameLocator("iframe.ed-app");
-      const newInvoice2 = app2.getByRole("button", { name: "New invoice" }).first();
+      const heading2 = app2.getByRole("heading", { name: "Invoices" }).first();
       const export2 = app2.getByRole("button", { name: "Export" }).first();
-      await expect(newInvoice2).toBeVisible({ timeout: 60_000 });
+      await expect(export2).toBeVisible({ timeout: 60_000 });
       await expect(tab.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
-      await tab.keyboard.press("Control+0");
-      await tab.keyboard.press("Control+-");
-      await expect(tab.getByTestId("editor-zoom-pct")).toHaveText("75%");
+      await takeTool(tab, "edit");
       /** The on-screen centre of an element in the live frame: the iframe's rect plus the element's, times the zoom. */
       const inApp = async (l: Locator) => {
         const f = await iframe.evaluate((el: HTMLIFrameElement) => {
@@ -719,24 +733,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       /** Empty canvas: under the frame, clear of it and of the islands (checked, not assumed). */
       const emptyCanvas = async () => {
         const b = (await tab.getByTestId("editor-frame").first().boundingBox())!;
-        const p = { x: b.x + 200, y: Math.min(b.y + b.height + 80, 860) };
-        // The composer (E10 CM-1) is centred between the open panels, so with the inspector open it moves left and can
-        // sit on that point: step beside it (left if there's room, else right), still on bare canvas.
-        // V3-08: the tools are the capsule's first segment (once #883's island 8 px left of it): step beside the whole capsule.
-        const comp = await tab.getByTestId("composer").boundingBox();
-        const tools = await tab.getByTestId("composer-tools-island").boundingBox();
-        const c =
-          comp && tools
-            ? {
-                x: Math.min(tools.x, comp.x),
-                y: comp.y,
-                width: comp.x + comp.width - Math.min(tools.x, comp.x),
-                height: comp.height,
-              }
-            : comp;
-        if (c && p.x >= c.x - 8 && p.x <= c.x + c.width + 8 && p.y >= c.y - 8 && p.y <= c.y + c.height + 8) {
-          p.x = c.x - 40 > 120 ? c.x - 40 : c.x + c.width + 40;
-        }
+        const p = { x: b.x + 60, y: Math.min(b.y + b.height + 80, 860) };
         const ok = await tab.evaluate(({ x, y }) => {
           const el = document.elementFromPoint(x, y);
           return !!el?.closest('[data-testid="editor-canvas"]') && !el.closest(".ed-frame") && !el.closest("button");
@@ -745,9 +742,9 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         return p;
       };
 
-      // Hover: moves between New invoice and Export, counted across rounds (WARMUP + SAMPLES is odd, so a per-round `i`
+      // Hover: moves between the heading and Export, counted across rounds (WARMUP + SAMPLES is odd, so a per-round `i`
       // would start round 2 on the target round 1 ended on: that move goes nowhere and no hover is measured).
-      const a = await inApp(newInvoice2);
+      const a = await inApp(heading2);
       const b = await inApp(export2);
       let moves = 0;
       const hoverRun = async (pick: "ms" | "frames") => {
@@ -769,6 +766,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       await metric("hoverFramesV2", () => hoverRun("frames"));
       await expect(tab.getByTestId("editor-hover")).toHaveAttribute("data-name", /\S/);
 
+      await takeTool(tab, "move");
       // Any click → visible change: the zoom menu open and closed from the zoom % (V3-05 moved the minimap's button into
       // that menu; the button's pressed fill changes on the click), the frame selected by its header, the selection
       // cleared on empty canvas, in turn (pointerdown → the frame that paints it, armVisibleClick).
@@ -840,6 +838,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
           `an 80 ms task in the ${doc === tab ? "editor" : "live frame"} is seen by the editor's observer`,
         ).toBeGreaterThanOrEqual(80);
       }
+      await takeTool(tab, "edit");
       let pans = 0;
       const gestures: Array<() => Promise<void>> = [
         async () => {
@@ -891,7 +890,6 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       const rows = '[data-testid="composer-sugg"] [role="option"]';
       await input.click();
       await expect(input).toBeFocused();
-      await expect(tab.getByTestId("composer")).toHaveAttribute("data-open", "");
       await expect(input).toHaveValue("");
       await metric("composerSuggest", async () => {
         const out: number[] = [];
@@ -914,10 +912,10 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
   // edit written to the file ≤ 300 ms", "direct edit visible (optimistic) ≤ 100 ms", "first sign an agent is working
   // ≤ 1 s"; E14-System › SY-6 "agent shows its plan or first step: 1 s"), rebuilt on the editor after #885 removed the
   // classic editor's rows. In a fresh tab on this file's `inspa`.
-  // `written`: the Inspector's Props menu for the Export button's `variant` (IN-5, a direct edit through
-  // `/api/prop-edit`), flipped between primary and secondary: from the select's `change` event (its time on the wall
-  // clock Node reads, not timeOrigin + timeStamp, #1599) to the first read of InvoicesPage.tsx, polled from Node every
-  // 2 ms, that holds the new call site. `agentSign`: a prompt sent from the composer on a selected StatusPill (fake agent): from Enter's keydown
+  // `written`: the Design tab's weight on the Export button, flipped between semi and bold: from the click's event time
+  // (on the wall clock Node reads, not timeOrigin + timeStamp, #1599) to the first read of Button.css, polled from Node
+  // every 2 ms, that holds the new weight. `agentSign`: a prompt sent from the composer on a selected StatusPill (fake
+  // agent): from Enter's keydown
   // to the frame that paints the message in Chat (packages/editor/src/panels/ChatMessages.tsx, `chat-entry`), each run left to
   // land before the next; the median of a few prompts, as each one is a whole agent run. `editVisible` is described
   // where it is measured, below. All three are enforced since #1414's part 3 (perf-budgets.json gives the baseline).
@@ -932,8 +930,18 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       const live = tab.frameLocator("iframe.ed-app").first();
       await expect(live.getByRole("button", { name: "Export" }).first()).toBeVisible({ timeout: 60_000 });
       await expect(tab.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+      await takeTool(tab, "edit");
       /** Hover then click an element of the live frame, once the overlay names it `name`. */
       const pickInApp = async (l: Locator, name: string) => {
+        await expect(async () => {
+          await tab.mouse.move(430, 860);
+          await hoverInApp(l, name);
+        }).toPass({ timeout: 30_000 });
+        await tab.mouse.down();
+        await tab.mouse.up();
+        await expect(tab.getByTestId("editor-inspector-name")).toHaveText(name, { timeout: 15_000 });
+      };
+      const hoverInApp = async (l: Locator, name: string) => {
         const f = await iframe.evaluate((el: HTMLIFrameElement) => {
           const r = el.getBoundingClientRect();
           return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
@@ -944,92 +952,47 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         });
         const p = { x: f.x + r.x * f.k, y: f.y + r.y * f.k };
         await tab.mouse.move(p.x, p.y);
-        await expect(tab.getByTestId("editor-hover")).toHaveAttribute("data-name", name);
-        await tab.mouse.down();
-        await tab.mouse.up();
+        await expect(tab.getByTestId("editor-hover")).toHaveAttribute("data-name", name, { timeout: 1000 });
       };
 
-      const file = join(app, "src/billing/InvoicesPage.tsx");
-      const callSite = (v: string) => `<Button variant="${v}">Export</Button>`;
-      expect(readFileSync(file, "utf8")).toContain(callSite("secondary"));
-      await pickInApp(live.locator(".btn--secondary").first(), "Button");
-      const menu = tab.getByTestId("editor-props").locator('[data-prop="variant"]').getByRole("combobox", { name: "variant" });
-      await expect(menu).toHaveValue("secondary", { timeout: 15_000 });
-      let current = "secondary";
-      let lostFlips = 0;
-      /** Page clock (timeOrigin + now) minus wall clock, ms, per flip: what timing `written` on the page's clock would add. */
-      const skews: number[] = [];
-      let propsReadAt = Date.now();
-      const onProps = (r: { url(): string }) => {
-        if (r.url().includes("/api/props?")) propsReadAt = Date.now();
-      };
-      tab.on("request", onProps);
-      tab.on("response", onProps);
-      /** One direct edit: the menu flipped, then ms from its change event to the file holding the new value. */
+      // The first change in the original app makes a design, which is its own measure (first-change.spec.ts): make it, then
+      // pick the button again in the design's page.
+      const exportButton = live.getByRole("button", { name: "Export" }).first();
+      /** As the Inspector writes it: 600 is one of the demo's own weights, 700 is not. */
+      const written = { "600": "var(--font-weight-semibold)", "700": "700" };
+      const weightInFile = () =>
+        /\.button-export\s*\{[^}]*font-weight:\s*([^;]+);/.exec(readFileSync(join(designDir(app), "src/components/Button.css"), "utf8"))?.[1];
+      const weightShown = () => exportButton.evaluate((el) => getComputedStyle(el).fontWeight, undefined, { timeout: 2_000 }).catch(() => "");
+      await pickInApp(exportButton, "Button");
+      await tab.getByTestId("editor-design-weight-600").click();
+      await expect.poll(weightInFile, { timeout: 60_000 }).toBe(written["600"]);
+      await expect.poll(weightShown, { timeout: 60_000 }).toBe("600");
+      await tab.keyboard.press("Escape");
+      await pickInApp(exportButton, "Button");
+      let current: keyof typeof written = "600";
+      /** One direct edit: the other weight clicked, then ms from the click to the file holding it. */
       const writeOnce = async () => {
-        const next = current === "secondary" ? "primary" : "secondary";
-        // A flip made while the Inspector replaces its row (its re-read after the last write's hot reload) is lost:
-        // no write is sent. Such a flip is made again, and timed from the change that was sent.
-        let wrote: ReturnType<typeof tab.waitForResponse> | undefined;
-        for (let attempt = 0; !wrote; attempt++) {
-          await tab.evaluate(() => {
-            const w = window as unknown as { __written?: number; __skew?: number };
-            delete w.__written;
-            // On Node's clock (#1599): the end is Node's Date.now(), and the page's timeOrigin + timeStamp can sit a fixed
-            // few hundred ms off the wall clock (Chromium anchors it to the monotonic clock once; the VM's wall clock moves
-            // after). So the event time is the wall clock now minus how long ago the event was; the skew is reported.
-            window.addEventListener(
-              "change",
-              (e) => {
-                const now = performance.now();
-                const wall = Date.now();
-                w.__written = wall - (now - e.timeStamp);
-                w.__skew = performance.timeOrigin + now - wall;
-              },
-              { capture: true, once: true },
-            );
-          });
-          const sent = tab.waitForRequest((r) => r.url().includes("/api/prop-edit"), { timeout: 2_000 });
-          const res = tab.waitForResponse((r) => r.url().includes("/api/prop-edit"), { timeout: 15_000 });
-          res.catch(() => undefined);
-          await menu.selectOption(next);
-          if (
-            await sent.then(
-              () => true,
-              () => false,
-            )
-          )
-            wrote = res;
-          else if (attempt >= 3) throw new Error(`the Inspector sent no write for variant ${next} in ${attempt + 1} tries`);
-          else lostFlips++;
-        }
-        const want = callSite(next);
-        const deadline = Date.now() + 10_000;
-        let at = 0;
-        while (!at) {
-          if (readFileSync(file, "utf8").includes(want)) at = Date.now();
-          else if (Date.now() > deadline) {
-            const res = await wrote.catch(() => undefined);
-            throw new Error(`the direct edit to ${next} was not written to InvoicesPage.tsx (prop-edit: ${res?.status()} ${await res?.text()})`);
-          } else await new Promise((r) => setTimeout(r, 2));
-        }
-        const { start, skew } = await tab.evaluate(() => {
-          const w = window as unknown as { __written?: number; __skew?: number };
-          return { start: w.__written, skew: w.__skew };
+        const next = current === "600" ? "700" : "600";
+        await tab.evaluate(() => {
+          const w = window as unknown as { __written?: number };
+          delete w.__written;
+          // On Node's clock (#1599): the end is Node's Date.now(), and the page's timeOrigin + timeStamp can sit a fixed
+          // few hundred ms off the wall clock, so the event time is the wall clock now minus how long ago the event was.
+          window.addEventListener("click", (e) => (w.__written = Date.now() - (performance.now() - e.timeStamp)), { capture: true, once: true });
         });
-        expect(start, "the select's change event was seen").toBeDefined();
-        if (skew !== undefined) skews.push(skew);
-        const res = await wrote;
-        expect(res.ok(), `prop-edit to ${next}: ${await res.text()}`).toBe(true);
+        await tab.getByTestId(`editor-design-weight-${next}`).click();
+        const deadline = Date.now() + 10_000;
+        while (weightInFile() !== written[next]) {
+          if (Date.now() > deadline) throw new Error(`the direct edit to weight ${next} was not written to Button.css`);
+          await new Promise((r) => setTimeout(r, 2));
+        }
+        const at = Date.now();
+        const start = await tab.evaluate(() => (window as unknown as { __written?: number }).__written);
+        expect(start, "the click was seen").toBeDefined();
         current = next;
-        // Settled before the next flip: the live frame shows the new variant (the app hot-reloaded the write) and the
-        // Inspector reads it back (the next write's `expect` must be the file's value).
-        await expect(live.locator(`.btn--${next}`, { hasText: "Export" })).toHaveCount(1, { timeout: 15_000 });
-        await expect(menu).toHaveValue(next, { timeout: 15_000 });
-        // After a write the Inspector reads the call site again (`/api/props`), and again once the hot reload has
-        // re-resolved the selection; a flip while its row is being replaced is lost. Wait until those reads are done.
-        await expect.poll(() => Date.now() - propsReadAt, { timeout: 15_000, intervals: [50] }).toBeGreaterThan(400);
-        await expect(menu).toHaveValue(next, { timeout: 15_000 });
+        // Settled before the next one: the live frame and the Inspector show the new weight.
+        await expect.poll(weightShown, { timeout: 15_000 }).toBe(next);
+        await expect(tab.getByTestId(`editor-design-weight-${next}`)).toHaveAttribute("aria-checked", "true", { timeout: 15_000 });
         return at - start!;
       };
       await metric("written", async () => {
@@ -1037,13 +1000,6 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         for (let i = 0; i < WARMUP + SAMPLES; i++) out.push(await writeOnce());
         return out.slice(-SAMPLES);
       });
-      if (current !== "secondary") await writeOnce();
-      if (skews.length)
-        console.log(
-          `written: the page's clock (timeOrigin + now) read ${Math.round(Math.min(...skews))} to ${Math.round(Math.max(...skews))} ms off the wall clock (taken out)`,
-        );
-      if (lostFlips) console.log(`written: ${lostFlips} flips of the Inspector's menu sent no write and were made again`);
-      expect(readFileSync(file, "utf8")).toContain(callSite("secondary"));
 
       // `editVisible` (#1414; ARCH-Target "direct edit visible (optimistic) ≤ 100 ms"; `clickV2` is click to selection,
       // not an edit landing in the frame): the Design tab's spacing X field on a selected StatusPill, stepped with ↑ and
@@ -1350,7 +1306,11 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       await expect(tab.getByTestId("editor-frame")).toHaveCount(MANY_SCREENS, {
         timeout: 30_000,
       });
-      await zoomInto(tab, 0.66, 0.76);
+      const zoom = await zoomInto(tab, 0.66, 0.76);
+      // Down two rows, so there are pages on every side.
+      const at = await worldTransform(tab);
+      await tab.mouse.wheel(0, 2000 * zoom);
+      await expect.poll(() => worldTransform(tab)).not.toBe(at);
       // More than 8 frames are in the camera plus a screen of margin: the budget, not the layout, keeps it to 8.
       const inReach = await tab.getByTestId("editor-frame-body").evaluateAll(
         (els) =>
@@ -1530,16 +1490,10 @@ const motionLongTask = (name: string, round: () => Promise<number>): Promise<Res
     },
   );
 
-// T-MO-08 (master doc › V3-01 Motion › Tests): no long task over 50 ms while opening and closing each surface on the
-// liquid recipes five times, motion on. The surfaces on liquid so far: the rail panel, the inspector, the run stack
-// and the composer card (#1089); a menu, History and the selection ring's glide across 20 elements join this test as
-// each moves onto liquid. Each surface is opened once before the watch, so the first render of its body (not motion)
-// stays out of the reading. The inspector opens from a click on a bare point of the frame's header. The earlier
-// draft's 120 s timeout was that click, not motion: opening the inspector flies the camera so this canvas's one frame
-// ("/", 1280 wide) clears it, which leaves the frame's left edge at x 12, under the rail's column (x 12 to 52). A
-// locator click on the header then waits forever ("<div class=v-railcol> intercepts pointer events", retried until
-// the test timeout), and a fixed offset (24 px) lands on the State chip instead.
-test("T-MO-08: opening and closing each liquid surface five times runs no main-thread task over 50 ms", async ({ browser }) => {
+// T-MO-08 (master doc › V3-01 Motion › Tests): no long task over 50 ms while opening and closing the side panel and the
+// inspector five times, motion on. Each is opened once before the watch, so the first render of its body (not motion)
+// stays out of the reading.
+test("T-MO-08: opening and closing the side panel and the inspector five times runs no main-thread task over 50 ms", async ({ browser }) => {
   // Up to `rounds` rounds of each reading (#1131).
   test.setTimeout(120_000 * rules.rounds);
   const context = await browser.newContext({
@@ -1555,15 +1509,13 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
     const side = page.getByTestId("editor-side");
     const panel = page.getByTestId("editor-panel");
     const insp = page.getByTestId("editor-inspector");
-    const tray = page.getByTestId("runs-controls");
-    const card = page.getByTestId("composer-box");
     const surfaces: Array<{
       name: string;
       open: () => Promise<void>;
       close: () => Promise<void>;
     }> = [
       {
-        name: "rail panel",
+        name: "side panel",
         open: async () => {
           await page.getByTestId("rail-screens").click();
           await expect(side).toHaveAttribute("data-state", "open");
@@ -1577,55 +1529,21 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
       {
         name: "inspector",
         open: async () => {
-          // The first point along the header that is the header itself (not a chip, not under the rail).
-          const at = await page
-            .getByTestId("editor-frame-header")
-            .first()
-            .evaluate((h) => {
-              const r = h.getBoundingClientRect();
-              const y = r.top + r.height / 2;
-              for (let x = r.left + 2; x < r.right; x += 2) {
-                const hit = document.elementFromPoint(x, y);
-                if (hit && h.contains(hit) && !hit.closest("button")) return { x, y };
-              }
-              return null;
-            });
-          expect(at, "a bare point on the frame's header").not.toBeNull();
-          await page.mouse.click(at!.x, at!.y);
+          await page.keyboard.press("e");
           await expect(insp).toHaveAttribute("data-state", "open");
         },
         close: async () => {
-          await page.keyboard.press("Escape");
+          await page.keyboard.press("v");
           // V3-07 (T-INS-06): the sheet leaves on the fade and is then removed, not kept closed.
           await expect(insp).toHaveCount(0);
-        },
-      },
-      {
-        // V3-09: ⌘J expands the run stack; its controls row rises on liquid.enter (glide), and ⌘J folds it again.
-        name: "run stack",
-        open: async () => {
-          await page.keyboard.press("ControlOrMeta+j");
-          await expect(tray).toHaveAttribute("data-state", "open");
-        },
-        close: async () => {
-          await page.keyboard.press("ControlOrMeta+j");
-          await expect(tray).toHaveCount(0);
-        },
-      },
-      {
-        name: "composer card",
-        open: async () => {
-          await page.getByTestId("composer-input").focus();
-          await expect(card).toHaveAttribute("data-state", "open");
-        },
-        close: async () => {
-          await page.keyboard.press("Escape");
-          await expect(card).toHaveAttribute("data-state", "closed");
         },
       },
     ];
     // The first-run welcome toast leaves 5 s after mount: let it go first so its exit doesn't land in the first round.
     await expect(page.getByTestId("editor-toasts")).toHaveCount(0, { timeout: 15_000 });
+    // Chat is open to begin with.
+    await page.getByTestId("rail-chat").click();
+    await expect(panel).toHaveCount(0);
     for (const s of surfaces) {
       await s.open();
       await s.close();
@@ -1643,7 +1561,7 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
         }),
       );
     }
-    await conclude("T-MO-08, liquid surfaces (#1089):", results, test.info());
+    await conclude("T-MO-08, side panel and inspector (#1089):", results, test.info());
   } finally {
     await context.close();
   }
@@ -1664,6 +1582,7 @@ test("T-MO-08: the selection ring gliding across 20 elements runs no main-thread
     await page.goto(new URL("/", await motionBaseUrl()).toString());
     const pill = page.frameLocator("iframe.ed-app").first().locator(".pill").first();
     await expect(pill).toBeVisible({ timeout: 30_000 });
+    await takeTool(page, "edit");
     const ring = page.locator('[data-glide="sel-ring"]');
     const result = await motionLongTask("the selection ring gliding across 20 elements", async () => {
       // Each round walks from the same pill (#1131): a round that went on from where the last one ended walked off the
@@ -1716,20 +1635,21 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
     // Waits in the page for the surface to reach `state` (null: gone from the DOM) with one MutationObserver, so the
     // watch reads the editor's own work: a Playwright expect polls with an injected script many times a second, and
     // under load those protocol tasks alone stretch frames past 50 ms (seen in a Chrome trace on this test).
-    const reach = (testId: string, state: string | null) =>
+    // No `state`: it is there.
+    const reach = (testId: string, state?: string | null) =>
       page.evaluate(
         ([id, want]) =>
           new Promise<void>((resolve, reject) => {
             const at = () => {
               const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-              return want === null ? !el : el?.dataset.state === want;
+              return want === null ? !el : want === undefined ? !!el : el?.dataset.state === want;
             };
             if (at()) return resolve();
             const done = (ok: boolean) => {
               obs.disconnect();
               clearTimeout(timer);
               if (ok) resolve();
-              else reject(new Error(`${id} did not reach ${want ?? "gone"}`));
+              else reject(new Error(`${id} did not reach ${want === null ? "gone" : (want ?? "there")}`));
             };
             const obs = new MutationObserver(() => at() && done(true));
             obs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state"] });
@@ -1760,11 +1680,12 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
         name: "History",
         open: async () => {
           await page.keyboard.press("Shift+H");
-          await reach("editor-inspector", "open");
+          await reach("history-empty");
         },
+        // ⇧H again goes back to Chat.
         close: async () => {
-          await page.keyboard.press("Escape");
-          await reach("editor-inspector", null);
+          await page.keyboard.press("Shift+H");
+          await reach("history-empty", null);
         },
       },
       {
@@ -1780,7 +1701,7 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
       },
     ];
     // Keys go to the canvas, not a field: one click on bare canvas first.
-    await page.mouse.click(720, 860);
+    await page.mouse.click(430, 860);
     // The first-run welcome toast (C01) leaves 5 s after the editor mounts: let it go first, so its exit is not read as
     // the first surface's.
     await expect(page.getByTestId("editor-toasts")).toHaveCount(0, { timeout: 15_000 });
@@ -1840,13 +1761,13 @@ test("T-MO-08: opening and closing History on a long History (130 turns) five ti
   try {
     const started = await startInspa(historyApp);
     historyInspa = started.child;
-    const historyUrl = started.url;
+    const historyUrl = await openDesign(started.url);
     const api = (path: string) => new URL(path, historyUrl).toString();
     const headers = { origin: new URL(historyUrl).origin };
     const file = "src/billing/InvoiceTable.tsx";
     // Each edit rewrites the tag's attributes (`data-inspa-edit`, `style`), so find the Customer header by its text.
     const line =
-      readFileSync(join(historyApp, file), "utf8")
+      readFileSync(join(designDir(historyApp), file), "utf8")
         .split(/\r?\n/)
         .findIndex((l) => /<th\b[^>]*>Customer<\/th>/.test(l)) + 1;
     expect(line, `the Customer header in ${file}`).toBeGreaterThan(0);
@@ -1863,50 +1784,28 @@ test("T-MO-08: opening and closing History on a long History (130 turns) five ti
     await page.goto(api("/"));
     await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("editor-toasts")).toHaveCount(0, { timeout: 15_000 });
-    // Keys go to the canvas, not a field: one click on bare canvas left of the frame, below the rail.
-    await page.mouse.click(150, 820);
+    // Keys go to the canvas, not a field: one click on bare canvas first.
+    await page.mouse.click(430, 860);
     await expect(page.getByTestId("composer-input")).not.toBeFocused();
-    // Waits in the page (one MutationObserver, no protocol polling: see the test above) for the slot to reach `state`.
-    const reach = (want: string | null) =>
-      page.evaluate(
-        (w) =>
-          new Promise<void>((resolve, reject) => {
-            const at = () => {
-              const el = document.querySelector<HTMLElement>('[data-testid="editor-inspector"]');
-              return w === null ? !el : el?.dataset.state === w;
-            };
-            if (at()) return resolve();
-            const done = (ok: boolean) => {
-              obs.disconnect();
-              clearTimeout(timer);
-              if (ok) resolve();
-              else reject(new Error(`History did not reach ${w ?? "gone"}`));
-            };
-            const obs = new MutationObserver(() => at() && done(true));
-            obs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state"] });
-            const timer = setTimeout(() => done(at()), 10_000);
-          }),
-        want,
-      );
-    // Every turn is listed once the open has settled (the list may finish mounting after the first frame).
+    // ⇧H opens History with every turn listed (over the row that says the design was made), and ⇧H again goes back to Chat.
+    const listed = (n: number) =>
+      page.waitForFunction((want) => document.querySelectorAll('[data-testid="history-entry"]:not([data-entry="0"])').length === want, n, {
+        polling: 100,
+        timeout: 10_000,
+      });
+    const count = HISTORY_TURNS;
     await page.keyboard.press("Shift+H");
-    await reach("open");
-    await expect(page.getByTestId("history-turns-count")).toContainText(/\d+ turns/);
-    const count = Number((await page.getByTestId("history-turns-count").innerText()).match(/\d+/)![0]);
-    expect(count, "History holds exactly the long session this test built").toBe(HISTORY_TURNS);
-    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="history-entry"]').length >= n, count, { timeout: 10_000 });
-    await page.keyboard.press("Escape");
-    await reach(null);
+    await listed(count);
+    await page.keyboard.press("Shift+H");
+    await listed(0);
     const result = await motionLongTask(`History with ${count} turns opened and closed five times`, async () => {
       const ms: number[] = [];
       for (let i = 0; i < 5; i++) {
         await longTasksStart(page);
         await page.keyboard.press("Shift+H");
-        await reach("open");
-        // Read through the whole mount, not only the open's first frame: the later turns land in the same watch.
-        await page.waitForFunction((n) => document.querySelectorAll('[data-testid="history-entry"]').length >= n, count, { polling: 100 });
-        await page.keyboard.press("Escape");
-        await reach(null);
+        await listed(count);
+        await page.keyboard.press("Shift+H");
+        await listed(0);
         ms.push(await motionTasksStop(page));
       }
       console.log(`T-MO-08 longest owned task per open and close, History with ${count} turns (ms): ${JSON.stringify(ms)}`);

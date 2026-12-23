@@ -136,7 +136,7 @@ describe("holdBehaviourStep", () => {
 });
 
 describe("optionAskFirst (#848)", () => {
-  const controls = { approval: DEFAULT_ASK_FIRST, locks: [] as string[], visualOnly: true };
+  const controls = { approval: { ...DEFAULT_ASK_FIRST, newDependencies: true }, locks: [] as string[], visualOnly: true };
   const PKG = JSON.stringify({ name: "app", dependencies: { react: "^19.0.0" } }, null, 2) + "\n";
   const sortFlag = { reasons: ['src/Button.tsx: sorting/logic: "const sorted = …"'] };
 

@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, openDesign, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -37,7 +37,7 @@ test.beforeAll(async () => {
   seedWorkspace(app, WORKSPACE);
   const started = await startInspa(app);
   inspa = started.child;
-  baseUrl = started.url;
+  baseUrl = await openDesign(started.url);
 });
 
 test.afterAll(async () => {
@@ -46,7 +46,7 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-const git = (...args: string[]) => execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
+const git = (...args: string[]) => execFileSync("git", args, { cwd: designDir(app), stdio: "pipe" }).toString();
 const url = (path: string) => new URL(path, baseUrl).toString();
 const headers = () => ({ origin: new URL(baseUrl).origin });
 
@@ -126,7 +126,7 @@ test("renaming a token rewrites its definition and every usage, and one Undo tak
 test("a DTCG 2025.10 tokens.json reads into the model and an edit splices only components and hex (#1694)", async ({ request }) => {
   test.setTimeout(60_000);
   const rel = "design/tokens.json";
-  const file = path.join(app, rel);
+  const file = path.join(designDir(app), rel);
   mkdirSync(path.dirname(file), { recursive: true });
   const text = [
     "{",

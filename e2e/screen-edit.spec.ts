@@ -2,7 +2,7 @@
 // shared shell. On the react-router fixture (SR-7), with the fake agent:
 // - "Overdue rows louder" on the Projects screen changes src/screens/ProjectsPage.tsx and nothing else (git diff);
 // - the request's own-files hint can't widen the scope, and today's frame target (the <Route> line) is re-anchored;
-// - NEEDS_WIDER_SEARCH still escalates to the open run.
+// - a whole-screen run is open from the start, so NEEDS_WIDER_SEARCH takes no second try.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -74,9 +74,10 @@ test("a prompt on the Projects screen edits only its page, never App.tsx or the 
   expect(dynamic.files).toEqual(["src/screens/ProjectPage.tsx"]);
   git("checkout", "--", "src");
 
-  // NEEDS_WIDER_SEARCH (the fake agent's `fake:wider`) still escalates to the open run.
+  // A whole screen already runs open, so asking for a wider search (`fake:wider`) takes no second try.
   const wider = await edit({ prompt: "Overdue rows louder fake:wider", screen: { route: "/projects" } });
-  expect(wider.message ?? "").toContain("Needed a wider search");
+  expect(wider.files).toEqual([PAGE]);
+  expect(wider.message ?? "").not.toContain("Needed a wider search");
   git("checkout", "--", "src");
 
   // A route with no page of its own is refused up front with no selection, not run on the router.

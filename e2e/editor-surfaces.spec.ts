@@ -1,12 +1,11 @@
 // Playwright project `editor-surfaces`: the transient surfaces of the editor (#585, master doc › E12 Surfaces) on the
 // demo:
-//   1. SF-5 tooltips: name and key after a 500 ms rest, below a top-island control; the next one along the toolbar
+//   1. SF-5 tooltips: name and key after a 300 ms rest, below a top-island control; the next one along the toolbar
 //      shows at once; a key or a press hides it; Esc still closes the open popover, not just the tooltip.
 //   2. SF-8 drop: files dragged over the window say where they land (the canvas, a named frame) and what the drop
 //      does, with no git words; leaving the window takes the overlay away; a dropped folder opens as a project
 //      (`openFolder`, which this host sends to the launcher).
-//   3. SF-3 rail-row menus: a Screens row opens its own menu (right-click or ⇧F10) with the row's verbs and keys.
-//   4. SF-9 system notifications: a run that lands while inspa is in the background shows one notification, with no
+//   3. SF-9 system notifications: a run that lands while inspa is in the background shows one notification, with no
 //      git words, and clicking it opens History and changes on that turn.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -75,25 +74,25 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
   await expect(first).toHaveAttribute("data-state", "open", { timeout: 30_000 });
   await expect(first.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   // And only once the top island has its final layout: until the session says the project's name and that the app
-  // runs, the island reads "This project" and "Starting", and when they land History slides 20 px left, out from
+  // runs, the island reads "This project" and "Starting", and when they land its buttons move, out from
   // under a pointer resting on its old centre, which rightly hides its tooltip (#1368: main-e2e at 62ab711, e2e (4)).
   await expect(page.getByTestId("editor-project")).toHaveText("Ledgerly", { timeout: 30_000 });
   await expect(page.getByTestId("editor-app-state")).toHaveCount(0, { timeout: 60_000 });
   const tip = page.getByTestId("editor-tooltip");
-  const steps = page.getByTestId("editor-steps");
+  const home = page.getByTestId("editor-home");
   const mark = page.getByTestId("editor-mark");
   // No native title alongside it: one tooltip, not two.
-  await expect(steps).not.toHaveAttribute("title");
+  await expect(home).not.toHaveAttribute("title");
 
   // Timed in the page: from the pointer arriving on the control to the tooltip appearing.
   await page.evaluate(() => {
     const w = window as unknown as { __over?: number; __shown?: number };
-    document.querySelector('[data-testid="editor-steps"]')?.addEventListener("pointerover", () => (w.__over ??= performance.now()));
+    document.querySelector('[data-testid="editor-home"]')?.addEventListener("pointerover", () => (w.__over ??= performance.now()));
     new MutationObserver(() => {
       if (document.querySelector('[data-testid="editor-tooltip"]')) w.__shown ??= performance.now();
     }).observe(document.body, { childList: true, subtree: true });
   });
-  const s = await box(steps);
+  const s = await box(home);
   await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
   await expect(tip).toBeVisible({ timeout: 1_500 });
   const waited = await page.evaluate(() => {
@@ -101,8 +100,8 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
     return (w.__shown ?? 0) - (w.__over ?? 0);
   });
   expect(waited).toBeGreaterThanOrEqual(290);
-  await expect(tip).toHaveText(/^History(⇧|Shift\+)H$/);
-  await expect(tip.locator("kbd")).toHaveText(/^(⇧|Shift\+)H$/);
+  await expect(tip).toHaveText(/^Home(⌘⇧|Ctrl\+Shift\+)H$/);
+  await expect(tip.locator("kbd")).toHaveText(/^(⌘⇧|Ctrl\+Shift\+)H$/);
   // Below the island, 8 px off, so it is not where the pointer came from.
   const t = await box(tip);
   expect(t.y).toBeGreaterThanOrEqual(s.y + s.height + 6);
@@ -141,7 +140,7 @@ test("SF-5: a press hides the tooltip and Esc still closes the popover it opened
   await expect(page.getByTestId("editor-tooltip")).toBeVisible({ timeout: 1_500 });
   await steps.click();
   await expect(page.getByTestId("editor-tooltip")).toHaveCount(0);
-  const pop = page.getByRole("dialog").first();
+  const pop = page.getByTestId("editor-zoom-menu");
   await expect(pop).toBeVisible();
   // Moving inside the open control brings no tooltip back over what it opened.
   const s = await box(steps);
@@ -178,18 +177,12 @@ test("SF-2: an island popover sits 8 px from its opener, one at a time; Esc give
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("editor-zoom-menu")).toHaveCount(0);
   await expect(page.getByTestId("editor-zoom-pct")).toBeFocused();
-  // Share lines up with its opener's right edge; a press on the canvas closes it.
-  const share = page.getByTestId("editor-share");
-  await share.click();
-  const sp = page.getByTestId("editor-share-pop");
-  await expect(sp).toBeVisible();
-  const s = await box(share);
-  const q = await box(sp);
-  expect(Math.round(q.x + q.width)).toBe(Math.round(s.x + s.width));
-  expect(Math.round(q.y - (s.y + s.height))).toBe(8);
+  // A press on the canvas closes it.
+  await page.getByTestId("editor-zoom-pct").click();
+  await expect(page.getByTestId("editor-zoom-menu")).toBeVisible();
   const vp = page.viewportSize()!;
   await page.mouse.click(vp.width / 2, vp.height - 200);
-  await expect(sp).toHaveCount(0);
+  await expect(page.getByTestId("editor-zoom-menu")).toHaveCount(0);
 });
 
 test("SF-2: a popover wears sh-3 and closes when its anchor scrolls away", async ({ page }) => {
@@ -321,14 +314,13 @@ test("SF-8: dragging files says where they land and what happens; leaving takes 
   await expect(overlay).toHaveCount(0);
 });
 
-test("SF-8: the drag shield: in Interact, frames give up the pointer while files are dragged, and take it back", async ({ page }) => {
+test("SF-8: the drag shield: an open page gives up the pointer while files are dragged, and takes it back", async ({ page }) => {
   await open(page);
   const frame = page.getByTestId("editor-frame").first();
   const f = await box(frame);
   const iframe = frame.locator("iframe").first();
-  await page.keyboard.press("i");
-  await expect(page.getByTestId("editor-interact-banner")).toBeVisible();
-  // In Interact the app takes the pointer, so a file dragged over it would go to the app, not the editor.
+  await page.mouse.dblclick(f.x + f.width / 2, f.y + f.height / 2);
+  // An open page takes the pointer, so a file dragged over it would go to the app, not the editor.
   await expect(iframe).toHaveCSS("pointer-events", "auto");
   await drag(page, "dragenter", f.x + f.width / 2, f.y + f.height / 2);
   await expect(page.getByTestId("editor-drop")).toBeVisible();
@@ -538,60 +530,6 @@ test("SF-8: an image dropped on empty canvas becomes an image note where it land
   await expect.poll(images).toBe(0);
 });
 
-for (const [width, height] of [
-  [1024, 768],
-  [1440, 900],
-] as const) {
-  test(`SF-4: at ${width} wide, a toast stays bottom left and never over the expanded composer's box`, async ({ page }) => {
-    await page.setViewportSize({ width, height });
-    await page.goto(new URL("/", baseUrl).toString());
-    await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
-    // The first-run welcome toast (C01) is the widest one the editor shows.
-    await expect(page.getByTestId("editor-toast")).toHaveCount(1);
-    // An image dropped on a frame attaches to the prompt; focused, the composer expands and grows upward (#1017).
-    const frame = page.getByTestId("editor-frame").first();
-    const f = await box(frame);
-    const png = tinyPng();
-    await drag(page, "dragenter", f.x + f.width / 2, f.y + f.height / 2, undefined, png);
-    await drag(page, "drop", f.x + f.width / 2, f.y + f.height / 2, undefined, png);
-    await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
-    await page.getByTestId("composer").locator("textarea").focus();
-    await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
-    // The pointer rests on the stack, so the toast doesn't expire while it's measured (SF-4: paused on hover).
-    const stack = await box(page.getByTestId("editor-toasts"));
-    await page.mouse.move(stack.x + 10, stack.y + stack.height - 6);
-    // The composer is its box and, while it shows, its suggestions list above it.
-    const overlaps = async () => {
-      const hits: string[] = [];
-      for (const part of await page.locator('[data-testid="composer"], [data-testid="composer-sugg"]').all()) {
-        const c = await box(part);
-        for (const t of await page.getByTestId("editor-toast").all()) {
-          const b = await box(t);
-          const apart = b.x + b.width <= c.x || c.x + c.width <= b.x || b.y + b.height <= c.y || c.y + c.height <= b.y;
-          if (!apart)
-            hits.push(
-              `toast ${Math.round(b.x)},${Math.round(b.y)} ${Math.round(b.width)}x${Math.round(b.height)} over ${await part.getAttribute("data-testid")} ${Math.round(c.x)},${Math.round(c.y)} ${Math.round(c.width)}x${Math.round(c.height)}`,
-            );
-        }
-      }
-      return hits;
-    };
-    await expect.poll(overlaps).toEqual([]);
-    // Typing a second line grows the box further; the stack stays clear of it.
-    await page.keyboard.type("make the totals louder");
-    await page.keyboard.press("Shift+Enter");
-    await page.keyboard.type("and the overdue rows red");
-    await expect.poll(overlaps).toEqual([]);
-    await expect(page.getByTestId("editor-toast")).toHaveCount(1);
-    // V3-11 T-SF-06: centred on the composer (±4 px) and >= 8 px above its top.
-    const toastBox = await box(page.getByTestId("editor-toasts"));
-    const compBox = await box(page.getByTestId("composer"));
-    expect(Math.abs(toastBox.x + toastBox.width / 2 - (compBox.x + compBox.width / 2))).toBeLessThanOrEqual(4);
-    expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(compBox.y - 6);
-    await page.screenshot({ path: test.info().outputPath(`sf4-toast-composer-${width}.png`) });
-  });
-}
-
 test("SF-8: a dropped folder opens as a project (openFolder: this host goes to the launcher)", async ({ page }) => {
   await open(page);
   let asked = 0;
@@ -608,84 +546,6 @@ test("SF-8: a dropped folder opens as a project (openFolder: this host goes to t
   await expect.poll(() => asked, { timeout: 5_000 }).toBe(1);
   // Nothing attached to the prompt for a folder.
   await expect(page.getByTestId("editor-toast")).toHaveCount(0);
-});
-
-test("SF-3: a Screens row has its own menu with the row's verbs; typing filters, ↵ runs, Esc gives focus back", async ({ page }) => {
-  await open(page);
-  await page.mouse.click(720, 450);
-  await page.keyboard.press("ControlOrMeta+2");
-  const row = page.getByTestId("screens-row").first();
-  await expect(row).toBeVisible();
-  const id = await row.getAttribute("data-frame-id");
-
-  await row.click({ button: "right" });
-  const menu = page.getByTestId("editor-context-menu");
-  await expect(menu).toHaveAttribute("data-target", "rail-row");
-  await expect(menu).toHaveAccessibleName("Screen menu");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Go to↵", "FocusF", /^(Add to|Remove from) selection(⇧ |Shift\+)Click$/]);
-  expect(await menu.innerText()).not.toMatch(GIT_WORDS);
-  await page.keyboard.type("foc");
-  await expect(menu.getByRole("menuitem")).toHaveText(["FocusF"]);
-  await page.keyboard.press("Enter");
-  await expect(menu).toHaveCount(0);
-  await expect(page.locator(`[data-frame="${id}"]`)).toHaveAttribute("data-selected", /.*/);
-
-  // Keyboard only: ⇧F10 on the focused row opens it; Esc closes only the menu and focus goes back to the row.
-  await row.focus();
-  await page.keyboard.press("Shift+F10");
-  await expect(menu).toBeVisible();
-  await expect(menu).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await expect(row).toBeFocused();
-  await expect(page.getByTestId("screens-list")).toBeVisible();
-
-  // The same key works without the menu: zoomed away, F on the focused row flies back to the same focus as the menu's.
-  const zoom = page.getByTestId("editor-zoom-pct");
-  await page.waitForTimeout(800);
-  const focused = await zoom.innerText();
-  const empty = await emptyPoint(page);
-  await page.mouse.click(empty.x, empty.y);
-  await page.keyboard.press("ControlOrMeta+Minus");
-  await page.keyboard.press("ControlOrMeta+Minus");
-  await expect(zoom).not.toHaveText(focused);
-  await row.focus();
-  await page.keyboard.press("f");
-  await expect(zoom).toHaveText(focused);
-});
-
-test("SF-3: a Layers row has its own menu with the row's verbs; ⇧F10 opens it, ↵ runs, Esc gives focus back", async ({ page }) => {
-  await open(page);
-  // Screens first, to pick a frame; then Layers shows its tree.
-  await page.mouse.click(720, 450);
-  await page.keyboard.press("ControlOrMeta+1");
-  const screen = page.getByTestId("screens-row").first();
-  await screen.click();
-  await page.keyboard.press("ControlOrMeta+3");
-  const row = page.getByTestId("layers-row").nth(1);
-  await expect(row).toBeVisible({ timeout: 15_000 });
-
-  await row.click({ button: "right" });
-  const menu = page.getByTestId("editor-context-menu");
-  await expect(menu).toHaveAttribute("data-target", "layers-row");
-  await expect(menu).toHaveAccessibleName("Layer menu");
-  const labels = await menu.getByRole("menuitem").allInnerTexts();
-  expect(labels[0]).toMatch(/^Select\s*↵$/);
-  expect(labels.join(" ")).toMatch(/Hide|Show/);
-  expect(await menu.innerText()).not.toMatch(GIT_WORDS);
-  await page.keyboard.type("sel");
-  await page.keyboard.press("Enter");
-  await expect(menu).toHaveCount(0);
-  await expect(row).toHaveAttribute("aria-selected", "true", { timeout: 5_000 });
-
-  await row.focus();
-  await page.keyboard.press("Shift+F10");
-  await expect(menu).toBeVisible();
-  await expect(menu).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await expect(row).toBeFocused();
-  await expect(page.getByTestId("layers-tree")).toBeVisible();
 });
 
 test("SF-6: the desktop shell's update-ready word shows the update banner, and takes it away again", async ({ page }) => {
@@ -758,5 +618,5 @@ test("SF-9: a run that lands while inspa is in the background notifies once; the
   });
   const sheet = page.getByTestId("history");
   await expect(sheet).toBeVisible();
-  await expect(sheet.locator('[data-testid="history-entry"][data-selected="true"]')).toContainText("make the empty title red");
+  await expect(sheet.locator('[data-testid="history-entry"][aria-current="step"]')).toContainText("make the empty title red");
 });

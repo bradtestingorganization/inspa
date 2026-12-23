@@ -52,11 +52,10 @@ async function open(page: Page, reload = false) {
   await (reload ? page.reload() : page.goto(baseUrl));
   await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("Shift+!");
-  // The app has said it is ready (it declared its fixture states), so its overlay answers.
-  await expect(page.locator('[data-frame="s2"]').getByTestId("editor-frame-state").locator(".c")).toHaveText(/of [1-9]/, { timeout: 30_000 });
 }
 
 test("pin Invoices' current state: a named frame beside it, kept by the daemon across a reload", async ({ page }) => {
+  test.setTimeout(120_000);
   // Every restore answer a frame's app sends the editor, from before the editor's own scripts run.
   await page.addInitScript(() => {
     if (window !== window.top) return;
@@ -76,6 +75,8 @@ test("pin Invoices' current state: a named frame beside it, kept by the daemon a
     .getByTestId("editor-frame-header")
     .click({ position: { x: 4, y: 12 } }); // a picked page is live, so it can say what is open
   await expect(page.locator('[data-frame="s2"] iframe.ed-app')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  // The app has said it is ready (it declared its fixture states), so its overlay answers.
+  await expect(page.locator('[data-frame="s2"]').getByTestId("editor-frame-state").locator(".c")).toHaveText(/of [1-9]/, { timeout: 30_000 });
   await page.locator('[data-frame="s2"]').getByTestId("editor-frame-state").click();
   await page.getByTestId("editor-frame-state-menu").getByText("Pin the app's current state").click();
   const dialog = page.getByTestId("editor-pin-dialog");
