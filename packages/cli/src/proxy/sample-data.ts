@@ -7,18 +7,38 @@
  * a real backend never hears of it. A write that reaches the proxy another way (a plain form, a worker) is answered here.
  *
  *   POST /__inspa/sample?m=<method>&u=<address>&c=<page load>&s=<empty|lots>   the answer
+ *   POST /__inspa/sample/saw?p=<page>         what a page's requests did, also from the ones only photographed for the canvas
  *   GET  /__inspa/sample/server?since=<ms>    what the dev server's own requests did since: { failed, used } paths
  */
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { createSampleReader, dataCall, readAppForSample, readSampleModel, sampleDirOf, sampleOn, samplePaths, type SampleSession, writeSampleModel } from "@inspa/data/node";
+import {
+  createSampleReader,
+  dataCall,
+  readAppForSample,
+  readSampleModel,
+  sampleDirOf,
+  sampleOn,
+  samplePaths,
+  type SampleSession,
+  writeSampleModel,
+} from "@inspa/data/node";
 import { rendersOnServer } from "../data-env.js";
 import { readBody } from "../http.js";
 
 const ANSWER = "/__inspa/sample";
 const SERVER = "/__inspa/sample/server";
+const SAW = "/__inspa/sample/saw";
 const MAX_BODY = 20 * 1024 * 1024;
+
+/** What each page's requests did at its last load, by project and path. `/api/fixtures/sample` tells the editor. */
+const saw = new Map<string, Map<string, unknown>>();
+export const sampleReports = (root: string): Map<string, unknown> => {
+  const pages = saw.get(root) ?? new Map();
+  saw.set(root, pages);
+  return pages;
+};
 
 export interface SampleHandler {
   /** The page's script for this load, or nothing. */
@@ -87,6 +107,16 @@ export function createSampleHandler(root: string | undefined): SampleHandler {
         res.end(JSON.stringify(serverSince(dir, Number(url.searchParams.get("since")) || 0)));
         return true;
       }
+      if (url.pathname === SAW && req.method === "POST") {
+        readBody(req, { maxBytes: 100_000 })
+          .then((text) => {
+            const pages = sampleReports(root);
+            if (pages.size < 500) pages.set(url.searchParams.get("p") ?? "/", JSON.parse(text));
+          })
+          .catch(() => undefined)
+          .finally(() => (res.writeHead(204, { "Cache-Control": "no-store" }), res.end()));
+        return true;
+      }
       if (url.pathname !== ANSWER) return false;
       if (req.method !== "POST" || !sampleOn(dir)) {
         res.writeHead(404, { "Cache-Control": "no-store" });
@@ -136,15 +166,20 @@ type Page = any;
 /** Runs in the page, as source text, before the app's own scripts: nothing from outside itself. */
 function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[] }, kindOf: typeof dataCall): void {
   const here = w.location;
+  const realFetch = w.fetch;
   const asked = new URLSearchParams(here.search);
   const hold = cfg.on ? asked.get("__inspa_requests") : null;
   const state = (asked.get("__inspa_state") ?? "").replace("sample-", "");
   const load = Math.random().toString(36).slice(2);
   const report = { type: "inspa:sample", on: cfg.on, failed: [] as string[], used: [] as string[], ok: 0 };
+  const page = here.pathname;
   let timer = 0;
   const tell = () => {
     clearTimeout(timer);
-    timer = w.setTimeout(() => w.parent !== w && w.parent.postMessage(report, "*"), 400);
+    timer = w.setTimeout(() => {
+      if (w.parent !== w) w.parent.postMessage(report, "*");
+      realFetch?.call(w, `/__inspa/sample/saw?p=${encodeURIComponent(page)}`, { method: "POST", body: JSON.stringify(report) }).catch(() => {});
+    }, 150);
   };
   const saw = (list: "failed" | "used", url: URL) => {
     if (!report[list].includes(url.pathname) && report[list].length < 50) report[list].push(url.pathname);
@@ -165,10 +200,11 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
   /** Does this answer say the backend isn't there? A refusal (401, 403) or a plain "not found" is the app's own business. */
   const broken = (status: number, type: string, url: URL, accept: string) =>
     status >= 500 ||
-    (/text\/html/.test(type) && (status < 400 || status === 404 || status === 405) && (/\/(?:api|graphql|trpc|v\d+)(?:\/|$)/.test(url.pathname) || /json/.test(accept))) ||
+    (/text\/html/.test(type) &&
+      (status < 400 || status === 404 || status === 405) &&
+      (/\/(?:api|graphql|trpc|v\d+)(?:\/|$)/.test(url.pathname) || /json/.test(accept))) ||
     (status === 404 && !/json/.test(type) && url.origin === here.origin);
 
-  const realFetch = w.fetch;
   if (typeof realFetch === "function")
     w.fetch = function fetch(input: Page, init?: Page): Promise<Page> {
       const url = parse(input?.url ?? input);
@@ -192,7 +228,8 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
       }
       if (kind === "drop") return Promise.resolve(new w.Response(null, { status: 204 }));
       saw("used", url);
-      if (hold === "error") return Promise.resolve(new w.Response('{"message":"Something went wrong"}', { status: 500, headers: { "content-type": "application/json" } }));
+      if (hold === "error")
+        return Promise.resolve(new w.Response('{"message":"Something went wrong"}', { status: 500, headers: { "content-type": "application/json" } }));
       if (hold === "network") return Promise.reject(new TypeError("Failed to fetch"));
       const signal = init?.signal ?? input?.signal;
       if (hold === "loading" || waits(method, url, (n) => headers.get(n)))
@@ -244,7 +281,14 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
         this.timeout = timeout;
       }
       for (const [n, v] of r.headers ?? []) if (/^(?:accept|content-type)$/i.test(n)) setRequestHeader.call(this, n, v);
-      return send.call(this, typeof body === "string" || body == null ? body : body instanceof w.FormData ? JSON.stringify(Object.fromEntries(body as Iterable<[string, unknown]>)) : body);
+      return send.call(
+        this,
+        typeof body === "string" || body == null
+          ? body
+          : body instanceof w.FormData
+            ? JSON.stringify(Object.fromEntries(body as Iterable<[string, unknown]>))
+            : body,
+      );
     };
   }
 

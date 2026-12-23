@@ -8,7 +8,13 @@ const str: Shape = { type: "string" };
 const num: Shape = { type: "number" };
 const list = (items: Shape): Shape => ({ type: "array", items });
 const customer = objectOf({ id: str, name: str, email: str, status: { type: "enum", values: ["active", "paused"] } });
-const invoice = objectOf({ id: str, customerId: str, customerName: str, total: num, lines: list(objectOf({ description: str, quantity: num, unitPrice: num })) });
+const invoice = objectOf({
+  id: str,
+  customerId: str,
+  customerName: str,
+  total: num,
+  lines: list(objectOf({ description: str, quantity: num, unitPrice: num })),
+});
 const model: SampleModel = {
   version: 1,
   seed: 1,
@@ -22,7 +28,8 @@ const model: SampleModel = {
   edits: {},
 };
 type Row = Record<string, any>;
-const get = (m: SampleModel, url: string, state?: "empty" | "lots") => createSample(m).answer({ method: "GET", url: `http://dead.test${url}`, ...(state ? { state } : {}) }, new Map()).body as any;
+const get = (m: SampleModel, url: string, state?: "empty" | "lots") =>
+  createSample(m).answer({ method: "GET", url: `http://dead.test${url}`, ...(state ? { state } : {}) }, new Map()).body as any;
 
 describe("sample data", () => {
   it("gives the same customer in the list, on its own page and on its invoices", () => {

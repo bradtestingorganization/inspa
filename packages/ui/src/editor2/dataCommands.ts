@@ -156,6 +156,8 @@ export function dataCommands(
 }
 
 const SAMPLE = "/api/fixtures/sample";
+/** Fired on `window` when sample data was switched on or off, or changed. */
+export const SAMPLE_CHANGED = "inspa:sample-changed";
 
 /** Sample data over `/api/fixtures/sample`. Every page loads again after each change: they all show the same records. */
 export function sampleCommands(root: ParentNode): SampleCommands {
@@ -166,6 +168,7 @@ export function sampleCommands(root: ParentNode): SampleCommands {
       if (!r.ok) throw new Error(body.error ?? "Couldn't change the sample data");
       setSampleData({ on: body.on === true, onServer: body.onServer === true, ...(body.on ? {} : { editing: null }) });
       window.dispatchEvent(new Event(STATES_CHANGED));
+      window.dispatchEvent(new Event(SAMPLE_CHANGED));
       for (const el of root.querySelectorAll("[data-frame] iframe")) {
         const src = el.getAttribute("src");
         if (src) el.setAttribute("src", src);

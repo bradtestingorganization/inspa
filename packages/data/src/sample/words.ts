@@ -24,7 +24,9 @@ export const PROJECTS =
     ",",
   );
 export const EVENTS =
-  "Team standup,Product review,Customer workshop,Design critique,Quarterly planning,Hiring sync,Launch party,Budget check-in,Partner lunch,Training day".split(",");
+  "Team standup,Product review,Customer workshop,Design critique,Quarterly planning,Hiring sync,Launch party,Budget check-in,Partner lunch,Training day".split(
+    ",",
+  );
 export const JOBS =
   "Product Designer,Account Manager,Support Specialist,Frontend Developer,Marketing Lead,Data Analyst,Office Manager,Operations Coordinator,Sales Associate,Finance Manager".split(
     ",",

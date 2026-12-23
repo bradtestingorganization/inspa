@@ -83,7 +83,15 @@ function solid(s: Shape | undefined): Shape {
 const canBeNull = (s: Shape) => s.type === "union" && s.of.some((m) => m.type === "null");
 
 export const singular = (w: string): string =>
-  /^(?:people|persons)$/i.test(w) ? "person" : /ies$/i.test(w) ? `${w.slice(0, -3)}y` : /(?:ss|us|is|news|status)$/i.test(w) ? w : /(?:xes|ches|shes|sses)$/i.test(w) ? w.slice(0, -2) : w.replace(/s$/i, "");
+  /^(?:people|persons)$/i.test(w)
+    ? "person"
+    : /ies$/i.test(w)
+      ? `${w.slice(0, -3)}y`
+      : /(?:ss|us|is|news|status)$/i.test(w)
+        ? w
+        : /(?:xes|ches|shes|sses)$/i.test(w)
+          ? w.slice(0, -2)
+          : w.replace(/s$/i, "");
 /** `recentInvoices` → [`recent`, `invoices`]. */
 const parts = (w: string): string[] =>
   w
@@ -105,12 +113,15 @@ const GENERIC_LIST = /^(?:data|items|results?|rows|records|list|content|nodes|en
 const META = /^(?:meta|pagination|page ?info|paging|links|pageInfo)$/i;
 const SELF = /^(?:me|self|current|profile|session|account|whoami|viewer)$/i;
 const ROLES: Record<string, string> = Object.fromEntries(
-  "author,owner,assignee,creator,createdby,updatedby,reviewer,manager,member,sender,recipient,reporter,approver,commenter,employee,contact,participant,attendee".split(",").map((r) => [r, "user"]),
+  "author,owner,assignee,creator,createdby,updatedby,reviewer,manager,member,sender,recipient,reporter,approver,commenter,employee,contact,participant,attendee"
+    .split(",")
+    .map((r) => [r, "user"]),
 );
 /** Things there are more of than there are customers. */
 const MANY = /^(?:invoice|order|payment|transaction|comment|message|event|log|activity|notification|review)$/;
 
-const PERSON = /^(?:user|person|employee|member|contact|author|owner|profile|patient|student|teacher|lead|candidate|driver|guest|doctor|admin|viewer|agent|account|assignee|session)$/;
+const PERSON =
+  /^(?:user|person|employee|member|contact|author|owner|profile|patient|student|teacher|lead|candidate|driver|guest|doctor|admin|viewer|agent|account|assignee|session)$/;
 const COMPANY = /^(?:customer|client|company|vendor|supplier|organization|organisation|org|business|merchant|partner|tenant|workspace|store|shop|brand)$/;
 
 export function createSample(model: SampleModel) {
@@ -131,10 +142,19 @@ export function createSample(model: SampleModel) {
     const segs = path.split("/").filter((x) => x && !x.startsWith("["));
     const last = segs.at(-1) ?? "";
     // `/customers/search`, `/invoices/recent`: the word before says what they are.
-    return /^(?:search|list|all|recent|latest|top|popular|featured|feed|query|find|count|summary|stats)$/i.test(last) && segs.length > 1 && !/^(?:api|v\d+)$/i.test(segs.at(-2)!) ? segs.at(-2)! : last;
+    return /^(?:search|list|all|recent|latest|top|popular|featured|feed|query|find|count|summary|stats)$/i.test(last) &&
+      segs.length > 1 &&
+      !/^(?:api|v\d+)$/i.test(segs.at(-2)!)
+      ? segs.at(-2)!
+      : last;
   };
   const resourceOf = (key: (typeof byKey)[number]["parsed"]): string => {
-    const w = key.kind === "rest" ? lastWord(key.path) : key.kind === "trpc" ? (key.procedure.split(".").at(-2) ?? key.procedure) : key.operation.replace(/^(?:get|list|fetch|all|query|load)/i, "").replace(/(?:query|list|byid)$/i, "");
+    const w =
+      key.kind === "rest"
+        ? lastWord(key.path)
+        : key.kind === "trpc"
+          ? (key.procedure.split(".").at(-2) ?? key.procedure)
+          : key.operation.replace(/^(?:get|list|fetch|all|query|load)/i, "").replace(/(?:query|list|byid)$/i, "");
     const s = norm(singular(w));
     return SELF.test(s) || /^(?:login|register|signin|signup|auth)$/.test(s) ? "user" : s;
   };
@@ -155,7 +175,8 @@ export function createSample(model: SampleModel) {
     }
     entities.set(name, e);
   };
-  const isRecordShape = (s: Shape): boolean => isObjectShape(s) && ("id" in s.props || "_id" in s.props || "slug" in s.props || "uuid" in s.props || Object.keys(s.props).length >= 3);
+  const isRecordShape = (s: Shape): boolean =>
+    isObjectShape(s) && ("id" in s.props || "_id" in s.props || "slug" in s.props || "uuid" in s.props || Object.keys(s.props).length >= 3);
   for (const { parsed, shape, type } of byKey) {
     if (parsed.kind === "rest" && /^(?:DELETE|HEAD|OPTIONS)$/.test(parsed.method)) continue;
     const resource = resourceOf(parsed);
@@ -166,7 +187,8 @@ export function createSample(model: SampleModel) {
         if (isRecordShape(item)) register(name, item);
       } else if (isObjectShape(s)) {
         const inside = wrapped(s, resource);
-        if (!inside && depth === 0 && type && (norm(type) === resource || (parsed.kind === "rest" && parsed.path.endsWith("]"))) && isRecordShape(s)) return register(resource, s);
+        if (!inside && depth === 0 && type && (norm(type) === resource || (parsed.kind === "rest" && parsed.path.endsWith("]"))) && isRecordShape(s))
+          return register(resource, s);
         if (!inside && depth === 0 && parsed.kind === "rest" && parsed.path.endsWith("]") && isRecordShape(s)) return register(resource, s);
         if (depth > 1) return;
         for (const [k, v] of Object.entries(s.props)) {
@@ -270,7 +292,9 @@ export function createSample(model: SampleModel) {
       .slice(0, 2)
       .toUpperCase();
     const [w, h] = square ? [96, 96] : [640, 400];
-    const words = square ? `<text x="48" y="60" font-family="sans-serif" font-size="34" text-anchor="middle" fill="hsl(${hue} 45% 28%)">${initials}</text>` : `<circle cx="470" cy="130" r="60" fill="hsl(${hue} 60% 92%)"/><path d="M0 400L220 170L380 320L480 230L640 400Z" fill="hsl(${hue} 35% 58%)"/>`;
+    const words = square
+      ? `<text x="48" y="60" font-family="sans-serif" font-size="34" text-anchor="middle" fill="hsl(${hue} 45% 28%)">${initials}</text>`
+      : `<circle cx="470" cy="130" r="60" fill="hsl(${hue} 60% 92%)"/><path d="M0 400L220 170L380 320L480 230L640 400Z" fill="hsl(${hue} 35% 58%)"/>`;
     return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="hsl(${hue} 45% 82%)"/>${words}</svg>`)}`;
   };
 
@@ -304,7 +328,11 @@ export function createSample(model: SampleModel) {
     if (isObjectShape(s)) {
       const to = entityOf(prop, s);
       if (to) return c.depth > 3 ? null : project(to, relatedTo(e, r, prop, to, c), s, { ...c, depth: c.depth + 1 });
-      return Object.fromEntries(Object.entries(s.props).map(([k, v]) => [k, part(`${at}.${k}`, norm(prop), k, v, r.i, c)]).filter(([, v]) => v !== undefined));
+      return Object.fromEntries(
+        Object.entries(s.props)
+          .map(([k, v]) => [k, part(`${at}.${k}`, norm(prop), k, v, r.i, c)])
+          .filter(([, v]) => v !== undefined),
+      );
     }
     if (s.type === "array") return listIn(e, r, prop, s, c);
     const link = roleField(prop);
@@ -313,7 +341,8 @@ export function createSample(model: SampleModel) {
       if (to && to !== e) {
         const other = relatedTo(e, r, link[0], to, c);
         if (link[1] === "id") return idOf(to, other);
-        const same = Object.keys(to.props).find((k) => norm(k) === link[1]) ?? (link[1] === "name" ? ["name", "fullName", "title"].find((k) => k in to.props) : undefined);
+        const same =
+          Object.keys(to.props).find((k) => norm(k) === link[1]) ?? (link[1] === "name" ? ["name", "fullName", "title"].find((k) => k in to.props) : undefined);
         const v = same ? field(to, other, same, to.props[same]!, c) : link[1] === "name" ? nameOf(to, other, c) : undefined;
         if (v !== undefined && typeof v !== "object") return v;
       }
@@ -334,14 +363,18 @@ export function createSample(model: SampleModel) {
   }
 
   function nameOf(e: Entity, r: Rec, c: Ctx): string {
-    const full = [("firstName" in e.props || "first_name" in e.props) && ["firstName", "first_name"], ("lastName" in e.props || "last_name" in e.props) && ["lastName", "last_name"]]
+    const full = [
+      ("firstName" in e.props || "first_name" in e.props) && ["firstName", "first_name"],
+      ("lastName" in e.props || "last_name" in e.props) && ["lastName", "last_name"],
+    ]
       .flatMap((ks) => (ks || []).filter((k) => k in e.props))
       .map((k) => String(field(e, r, k, e.props[k]!, c)));
     const k = ["name", "fullName", "full_name", "displayName", "title", "company", "username"].find((x) => x in e.props);
     return k ? String(r.own[k] ?? part(`${e.name}/${r.i}/${k}`, e.name, k, e.props[k]!, r.i, c, { e, r })) : full.join(" ") || title(e.name, r.i);
   }
 
-  const MONEY = /amount|price|total|balance|revenue|cost|cents|salary|budget|spent|spend|paid$|fee|tax|subtotal|value|mrr|arr$|income|expense|sales|earning|profit|limit/i;
+  const MONEY =
+    /amount|price|total|balance|revenue|cost|cents|salary|budget|spent|spend|paid$|fee|tax|subtotal|value|mrr|arr$|income|expense|sales|earning|profit|limit/i;
   const lineProp = (e: Entity): [string, ObjectShape] | null => {
     for (const [k, v] of Object.entries(e.props)) {
       const s = solid(v);
@@ -410,7 +443,9 @@ export function createSample(model: SampleModel) {
         Object.fromEntries(
           Object.entries(item.props).map(([k, v]) => [
             k,
-            plain && k === series && solid(v).type !== "number" ? point(k, j, n) : part(`${at}/${j}.${k}`, norm(singular(prop)), k, v, plain ? j : i * 3 + j, c, undefined, plain ? j / n : undefined),
+            plain && k === series && solid(v).type !== "number"
+              ? point(k, j, n)
+              : part(`${at}/${j}.${k}`, norm(singular(prop)), k, v, plain ? j : i * 3 + j, c, undefined, plain ? j / n : undefined),
           ]),
         ),
       ).map(lineAmounts);
@@ -456,14 +491,23 @@ export function createSample(model: SampleModel) {
     if (s.type === "null") return null;
     if (s.type === "enum") return s.values.length ? spread(s.values, i, at) : null;
     if (s.type === "boolean") return truth(k, r);
-    const isDate = /(?:date|time|at|on|since|until|deadline|birthday|expires|expiry)$/.test(k) && !/^(?:location|format|lat|flat|seat|description|version|position|rate|state|status|category|duration|lifetime|template|chat|that|what|action|option|question|session|region|icon|season|reason|person|button|section|caption|organization|occupation)$/.test(k) && !/(?:tion|sion|son|format|template|lat|state|rate|status|icon|float|chat)$/.test(k);
+    const isDate =
+      /(?:date|time|at|on|since|until|deadline|birthday|expires|expiry)$/.test(k) &&
+      !/^(?:location|format|lat|flat|seat|description|version|position|rate|state|status|category|duration|lifetime|template|chat|that|what|action|option|question|session|region|icon|season|reason|person|button|section|caption|organization|occupation)$/.test(
+        k,
+      ) &&
+      !/(?:tion|sion|son|format|template|lat|state|rate|status|icon|float|chat)$/.test(k);
     const due = /due|deadline|expir|end|until|renew|next/.test(k);
-    if (s.type === "number" || (s.type === "any" && (MONEY.test(k) || /count|quantity|qty|percent|rate$|score|rating|age$|stock|progress|views|likes/.test(k)))) {
+    if (
+      s.type === "number" ||
+      (s.type === "any" && (MONEY.test(k) || /count|quantity|qty|percent|rate$|score|rating|age$|stock|progress|views|likes/.test(k)))
+    ) {
       if (isDate || (/^(?:created|updated|start|end|timestamp)/.test(k) && !/by|count/.test(k))) return dateOf(k, i, at, due, owner);
       return number(k, r, i, at, c, step);
     }
     if (s.type === "any") {
-      if (/^(?:is|has|can|should)[A-Z_]/.test(prop) || /^(?:active|enabled|completed|done|verified|archived|deleted|favorited|following)$/.test(k)) return truth(k, r);
+      if (/^(?:is|has|can|should)[A-Z_]/.test(prop) || /^(?:active|enabled|completed|done|verified|archived|deleted|favorited|following)$/.test(k))
+        return truth(k, r);
       if (isDate) return new Date(dateOf(k, i, at, due, owner)).toISOString();
       if (/s$/.test(k) && !/status|address|news|details|notes|ss$/.test(k)) return [];
     }
@@ -480,20 +524,28 @@ export function createSample(model: SampleModel) {
     const full = /^(?:user|person)$/.test(name) || PERSON.test(name) ? person : undefined;
     if (/firstname|givenname/.test(k)) return person.split(" ")[0];
     if (/lastname|surname|familyname/.test(k)) return person.split(" ").slice(1).join(" ");
-    const called = () => sibling(["name", "fullName", "full_name", "displayName", "title", "company"]) ?? (owner && ("firstName" in owner.e.props || "first_name" in owner.e.props) ? person : (full ?? title(name, i)));
-    if (/email|mail$/.test(k)) return COMPANY.test(name) && called() !== person ? `hello@${slug(called()).replace(/-+/g, "")}.example.com` : `${slug(called()).replace(/-+/g, ".")}@example.com`;
+    const called = () =>
+      sibling(["name", "fullName", "full_name", "displayName", "title", "company"]) ??
+      (owner && ("firstName" in owner.e.props || "first_name" in owner.e.props) ? person : (full ?? title(name, i)));
+    if (/email|mail$/.test(k))
+      return COMPANY.test(name) && called() !== person
+        ? `hello@${slug(called()).replace(/-+/g, "")}.example.com`
+        : `${slug(called()).replace(/-+/g, ".")}@example.com`;
     if (/username|handle|login|nickname/.test(k)) return slug(full ?? called()).replace(/-/g, "");
     if (/slug|permalink/.test(k)) return slug(called());
     if (/avatar|photo|headshot|portrait|logo/.test(k)) return picture(called(), i, true);
     if (/image|picture|thumbnail|cover|banner|poster|img/.test(k)) return picture(called(), i, false);
-    if (/url|link|href|website|site$|homepage|domain/.test(k)) return /domain/.test(k) ? `${slug(called())}.example.com` : `https://${slug(called()).slice(0, 30)}.example.com`;
-    if (/phone|mobile|tel$|fax/.test(k)) return `(555) 01${String(10 + (i % 90)).slice(-2)}-${String(1000 + (hash(at) % 9000))}`.replace(/01(\d\d)-(\d)/, "01$1 $2");
+    if (/url|link|href|website|site$|homepage|domain/.test(k))
+      return /domain/.test(k) ? `${slug(called())}.example.com` : `https://${slug(called()).slice(0, 30)}.example.com`;
+    if (/phone|mobile|tel$|fax/.test(k))
+      return `(555) 01${String(10 + (i % 90)).slice(-2)}-${String(1000 + (hash(at) % 9000))}`.replace(/01(\d\d)-(\d)/, "01$1 $2");
     const place = pickFrom(PLACES, i, "place");
     if (/city|town/.test(k)) return place[0];
     if (/country|nation/.test(k)) return /code/.test(k) ? "US" : place[1];
     if (/^(?:state|region|province)$/.test(k) && ("city" in (owner?.e.props ?? {}) || name === "address")) return place[2];
     if (/zip|postal|postcode/.test(k)) return String(10000 + (hash(at) % 89999));
-    if (/street|address(?:line)?1?$/.test(k)) return `${12 + (i % 80)} ${pickFrom(STREETS, i)}${/street|line/.test(k) || (owner && "city" in owner.e.props) ? "" : `, ${place[0]}`}`;
+    if (/street|address(?:line)?1?$/.test(k))
+      return `${12 + (i % 80)} ${pickFrom(STREETS, i)}${/street|line/.test(k) || (owner && "city" in owner.e.props) ? "" : `, ${place[0]}`}`;
     if (/location|venue|office/.test(k)) return `${place[0]}, ${place[1]}`;
     if (/timezone/.test(k)) return "Europe/Lisbon";
     if (/currency/.test(k)) return "USD";
@@ -502,13 +554,23 @@ export function createSample(model: SampleModel) {
     if (/company|organi[sz]ation|employer|vendor|merchant|supplier|brand|client|customer/.test(k)) return pickFrom(COMPANIES, i);
     if (/(?:author|owner|assignee|manager|contact|by|user|person|member|sender|recipient|rep)(?:name)?$/.test(k)) return person;
     if (/jobtitle|position|occupation|designation|headline/.test(k) || (k === "title" && full)) return pickFrom(JOBS, i);
-    if (/^(?:invoice|order|ticket|payment|reference|ref|tracking|account)?(?:number|no|code|ref|reference)$|sku/.test(k)) return `${(parts(prop)[0] ?? name).replace(/number|code|reference|ref|no/, "").slice(0, 3).toUpperCase() || name.slice(0, 3).toUpperCase() || "REF"}-${1042 + i}`;
-    if (/^(?:name|title|subject|label|heading|summary)$|name$|title$/.test(k)) return title(/^(?:name|title|subject|label|heading|summary|displayname|fullname)$/.test(k) ? name : norm(prop.replace(/_?name$|_?title$/i, "")), i, k);
+    if (/^(?:invoice|order|ticket|payment|reference|ref|tracking|account)?(?:number|no|code|ref|reference)$|sku/.test(k))
+      return `${
+        (parts(prop)[0] ?? name)
+          .replace(/number|code|reference|ref|no/, "")
+          .slice(0, 3)
+          .toUpperCase() ||
+        name.slice(0, 3).toUpperCase() ||
+        "REF"
+      }-${1042 + i}`;
+    if (/^(?:name|title|subject|label|heading|summary)$|name$|title$/.test(k))
+      return title(/^(?:name|title|subject|label|heading|summary|displayname|fullname)$/.test(k) ? name : norm(prop.replace(/_?name$|_?title$/i, "")), i, k);
     if (/priority|severity/.test(k)) return spread(["Medium", "High", "Low"], i, at);
     if (/status|state$|stage/.test(k)) return spread(["Active", "Pending", "Completed"], i, at);
     if (/^role$/.test(k)) return spread(["Member", "Admin", "Editor"], i, at);
     if (/plan|tier|subscription/.test(k)) return spread(["Pro", "Starter", "Team"], i, at);
-    if (/category|department|tag|topic|industry|type|kind|genre|group|team|skill/.test(k)) return /team|department/.test(k) ? pickFrom(TEAMS, i) : cap(pickFrom(TAGS, i));
+    if (/category|department|tag|topic|industry|type|kind|genre|group|team|skill/.test(k))
+      return /team|department/.test(k) ? pickFrom(TEAMS, i) : cap(pickFrom(TAGS, i));
     if (/method$/.test(k)) return spread(["Card", "Bank transfer", "Cash"], i, at);
     if (/version/.test(k)) return `1.${i % 9}.0`;
     if (/month/.test(k)) return MONTHS[i % 12];
@@ -516,9 +578,11 @@ export function createSample(model: SampleModel) {
     if (/duration|length/.test(k)) return `${15 + (i % 5) * 15} min`;
     if (/error/.test(k)) return "";
     if (/^(?:comment|message|reply|review|note|notification)$/.test(name) && /body|content|text/.test(k)) return pickFrom(SENTENCES, i);
-    if (/body|content|markdown|html|article/.test(k)) return [0, 1, 2, 3].map((j) => `${pickFrom(SENTENCES, i + j)} ${pickFrom(SENTENCES, i + j + 4)}`).join("\n\n");
+    if (/body|content|markdown|html|article/.test(k))
+      return [0, 1, 2, 3].map((j) => `${pickFrom(SENTENCES, i + j)} ${pickFrom(SENTENCES, i + j + 4)}`).join("\n\n");
     if (k === "description" && /^(?:line|item|lineitem|orderitem|product)$/.test(name)) return pickFrom(PRODUCTS, i);
-    if (/description|bio|about|note|comment|message|text|excerpt|details|review|feedback|reason|instructions|answer|caption/.test(k)) return pickFrom(SENTENCES, i);
+    if (/description|bio|about|note|comment|message|text|excerpt|details|review|feedback|reason|instructions|answer|caption/.test(k))
+      return pickFrom(SENTENCES, i);
     if (/question/.test(k)) return "How do I change my plan?";
     return title(name, i, k);
   }
@@ -605,7 +669,11 @@ export function createSample(model: SampleModel) {
 
   function findRecord(e: Entity, id: string, c: Ctx): Rec {
     const all = allOf(e, { ...c, state: c.state === "empty" ? "normal" : c.state });
-    const hit = all.find((r) => String(idOf(e, r)) === id || ["slug", "username", "id", "key", "code"].some((k) => k in e.props && String(field(e, r, k, e.props[k]!, { ...c, depth: 9 })) === id));
+    const hit = all.find(
+      (r) =>
+        String(idOf(e, r)) === id ||
+        ["slug", "username", "id", "key", "code"].some((k) => k in e.props && String(field(e, r, k, e.props[k]!, { ...c, depth: 9 })) === id),
+    );
     if (hit) return hit;
     // An address the canvas made up (`/customers/1`): a real record, under the id the page asked for.
     const i = (/^\d+$/.test(id) ? Math.max(0, Number(id) - 1) : hash(id)) % sizeOf(e.name);
@@ -621,12 +689,20 @@ export function createSample(model: SampleModel) {
       const mine = rows.filter((x) => backLink(e, x, pe, pr, c));
       rows = mine.length || c.state === "empty" ? mine : rows.slice(0, 3);
     }
-    const num = (...names: string[]) => names.map((n) => a.query.get(n)).filter((v) => v && /^\d+$/.test(v)).map(Number)[0];
+    const num = (...names: string[]) =>
+      names
+        .map((n) => a.query.get(n))
+        .filter((v) => v && /^\d+$/.test(v))
+        .map(Number)[0];
     for (const [k, v] of a.query) {
       if (!v || /^(?:_?page|_?limit|offset|per_?page|page_?size|size|skip|take|_?sort|_?order|cursor|_?start|_?end|include|expand|fields)$/i.test(k)) continue;
       if (/^(?:q|query|search|term|keyword|filter)$/i.test(k)) {
         const has = v.toLowerCase();
-        rows = rows.filter((r) => Object.values(project(e, r, { type: "any" }, { ...c, depth: 3 })).some((x) => typeof x === "string" && !x.startsWith("data:") && x.toLowerCase().includes(has)));
+        rows = rows.filter((r) =>
+          Object.values(project(e, r, { type: "any" }, { ...c, depth: 3 })).some(
+            (x) => typeof x === "string" && !x.startsWith("data:") && x.toLowerCase().includes(has),
+          ),
+        );
         continue;
       }
       const prop = Object.keys(e.props).find((p) => p === k) ?? Object.keys(e.props).find((p) => norm(p) === norm(k));
@@ -671,7 +747,8 @@ export function createSample(model: SampleModel) {
         if (to && !wrapped(inner, a.resource)) return project(to, theOne(to, a, c), inner, c);
         return object(inner);
       }
-      if (inner.type === "any" && e && GENERIC_LIST.test(name)) return a.one ? project(e, theOne(e, a, c), { type: "any" }, c) : listed(e, a, c).rows.map((r) => project(e, r, { type: "any" }, c));
+      if (inner.type === "any" && e && GENERIC_LIST.test(name))
+        return a.one ? project(e, theOne(e, a, c), { type: "any" }, c) : listed(e, a, c).rows.map((r) => project(e, r, { type: "any" }, c));
       return part(`${a.resource}/${name}`, a.resource, name, inner, 0, c);
     };
     const object = (o: ObjectShape): Obj => {
@@ -699,10 +776,20 @@ export function createSample(model: SampleModel) {
     if (isObjectShape(s)) return e && !wrapped(s, a.resource) && isTheRecord(s, e, a) ? project(e, theOne(e, a, c), s, c) : object(s);
     return s.type === "any" ? null : part(a.resource, a.resource, a.resource, s, 0, c);
   }
-  const META_NUMBER = /^(?:total|count|totalcount|totalitems|totalresults|totalelements|totalrecords|itemcount|page|currentpage|pagenumber|pages|totalpages|pagecount|lastpage|perpage|pagesize|limit|size|offset)$|scount$/;
+  const META_NUMBER =
+    /^(?:total|count|totalcount|totalitems|totalresults|totalelements|totalrecords|itemcount|page|currentpage|pagenumber|pages|totalpages|pagecount|lastpage|perpage|pagesize|limit|size|offset)$|scount$/;
   const metaNumber = (k: string, l: ReturnType<typeof listed>): number =>
-    /^(?:page|currentpage|pagenumber)$/.test(k) ? l.page : /^(?:pages|totalpages|pagecount|lastpage)$/.test(k) ? Math.max(1, Math.ceil(l.total / l.per)) : /^(?:perpage|pagesize|limit|size)$/.test(k) ? l.per : k === "offset" ? (l.page - 1) * l.per : l.total;
-  const isTheRecord = (s: ObjectShape, e: Entity, a: Asked): boolean => a.one || Object.keys(s.props).filter((k) => k in e.props).length > Object.keys(s.props).length / 2;
+    /^(?:page|currentpage|pagenumber)$/.test(k)
+      ? l.page
+      : /^(?:pages|totalpages|pagecount|lastpage)$/.test(k)
+        ? Math.max(1, Math.ceil(l.total / l.per))
+        : /^(?:perpage|pagesize|limit|size)$/.test(k)
+          ? l.per
+          : k === "offset"
+            ? (l.page - 1) * l.per
+            : l.total;
+  const isTheRecord = (s: ObjectShape, e: Entity, a: Asked): boolean =>
+    a.one || Object.keys(s.props).filter((k) => k in e.props).length > Object.keys(s.props).length / 2;
   function theOne(e: Entity, a: Asked, c: Ctx): Rec {
     const ids = Object.values(a.params);
     return a.one && ids.length ? findRecord(e, ids.at(-1)!, c) : a.parent && a.parent.e === e ? a.parent.r : recordAt(e, 0, c);
@@ -726,7 +813,10 @@ export function createSample(model: SampleModel) {
 
   const looksLikeId = (seg: string) => /\d/.test(seg) || /^[0-9a-f-]{16,}$/i.test(seg);
   function askedOf(pathname: string, query: URLSearchParams, hit: ReturnType<typeof describe>, c: Ctx): Asked {
-    const segs = pathname.split("/").filter(Boolean).map((x) => decodeURIComponent(x));
+    const segs = pathname
+      .split("/")
+      .filter(Boolean)
+      .map((x) => decodeURIComponent(x));
     if (hit && hit.s.parsed.kind === "rest") {
       const pattern = hit.s.parsed.path.split("/").filter(Boolean);
       const one = pattern.at(-1)!.startsWith("[");
@@ -744,7 +834,13 @@ export function createSample(model: SampleModel) {
     const one = !!before && (entities.has(norm(singular(before))) || looksLikeId(last)) && !entities.has(norm(singular(last)));
     const word = one ? before! : last;
     const owner = one ? null : segs.length > 2 ? entities.get(norm(singular(segs.at(-3)!))) : undefined;
-    return { resource: SELF.test(word) ? "user" : norm(singular(word)), params: one ? { id: last } : {}, query, parent: owner ? { e: owner, r: findRecord(owner, before!, c) } : null, one };
+    return {
+      resource: SELF.test(word) ? "user" : norm(singular(word)),
+      params: one ? { id: last } : {},
+      query,
+      parent: owner ? { e: owner, r: findRecord(owner, before!, c) } : null,
+      one,
+    };
   }
 
   /** Something plausible where the app says nothing about the answer. */
@@ -767,9 +863,18 @@ export function createSample(model: SampleModel) {
     if (method === "POST" && !a.one) {
       const i = NEW + ch.added.length;
       const k = idProp(e);
-      const id = solid(e.props[k]).type === "number" ? sizeOf(e.name) + ch.added.length + 1 : k === "slug" ? undefined : makeId(e.name, sizeOf(e.name) + ch.added.length, k, solid(e.props[k]));
+      const id =
+        solid(e.props[k]).type === "number"
+          ? sizeOf(e.name) + ch.added.length + 1
+          : k === "slug"
+            ? undefined
+            : makeId(e.name, sizeOf(e.name) + ch.added.length, k, solid(e.props[k]));
       const parent = a.parent ? { [`${a.parent.e.name}Id`]: idOf(a.parent.e, a.parent.r) } : {};
-      const created = Object.fromEntries(Object.keys(e.props).filter((p) => /^(?:created|updated)/i.test(p) && !/by$/i.test(p)).map((p) => [p, solid(e.props[p]).type === "number" ? now : new Date(now).toISOString()]));
+      const created = Object.fromEntries(
+        Object.keys(e.props)
+          .filter((p) => /^(?:created|updated)/i.test(p) && !/by$/i.test(p))
+          .map((p) => [p, solid(e.props[p]).type === "number" ? now : new Date(now).toISOString()]),
+      );
       const rec: Rec = { i, own: { ...(id === undefined ? {} : { [k]: id }), ...created, ...parent, ...inner } };
       ch.added.unshift(rec);
       c.session.set(e.name, ch);
@@ -791,17 +896,25 @@ export function createSample(model: SampleModel) {
     const list = Array.isArray(sent) ? sent : isObj(sent) ? [sent] : url.searchParams.has("query") ? [Object.fromEntries(url.searchParams)] : [];
     const out = list.map((o) => {
       const query = isObj(o) && typeof o.query === "string" ? o.query : "";
-      const name = isObj(o) && typeof o.operationName === "string" && o.operationName ? o.operationName : /\b(?:query|mutation)\s+([A-Za-z_]\w*)/.exec(query)?.[1];
+      const name =
+        isObj(o) && typeof o.operationName === "string" && o.operationName ? o.operationName : /\b(?:query|mutation)\s+([A-Za-z_]\w*)/.exec(query)?.[1];
       return name && (query || /graphql|gql/i.test(url.pathname)) ? { name, vars: isObj(o) && isObj(o.variables) ? o.variables : {} } : null;
     });
     return out.length && out.every((o) => o) ? (out as Array<{ name: string; vars: Obj }>) : null;
   }
-  const byName = (kind: "gql" | "trpc", name: string) => byKey.find((s) => s.parsed.kind === kind && (s.parsed.kind === "gql" ? s.parsed.operation : (s.parsed as { procedure: string }).procedure) === name);
+  const byName = (kind: "gql" | "trpc", name: string) =>
+    byKey.find((s) => s.parsed.kind === kind && (s.parsed.kind === "gql" ? s.parsed.operation : (s.parsed as { procedure: string }).procedure) === name);
   const named = (kind: "gql" | "trpc", name: string, vars: Obj, c: Ctx): { value: unknown; known: boolean } => {
     const s = byName(kind, name);
     if (!s) return { value: kind === "gql" ? {} : isListKey(`trpc.${name}`) ? [] : null, known: false };
     const id = Object.entries(vars).find(([k]) => /^(?:id|slug)$|Id$/.test(k))?.[1];
-    const a: Asked = { resource: resourceOf(s.parsed), params: id === undefined ? {} : { id: String(id) }, query: new URLSearchParams(), parent: null, one: id !== undefined };
+    const a: Asked = {
+      resource: resourceOf(s.parsed),
+      params: id === undefined ? {} : { id: String(id) },
+      query: new URLSearchParams(),
+      parent: null,
+      one: id !== undefined,
+    };
     return { value: answerShape(s.shape, a, c), known: true };
   };
 
@@ -839,7 +952,10 @@ export function createSample(model: SampleModel) {
     const last = url.pathname.split("/").filter(Boolean).at(-1) ?? "";
     const signIn = /^(?:log-?in|sign-?in|register|sign-?up|token|refresh|auth|session|logout|sign-?out)$/i.test(last);
     const done = signIn ? null : write(method, a, isObj(sent) ? sent : {}, c);
-    if (method === "DELETE") return hit && isObjectShape(solid(hit.s.shape)) ? { status: 200, body: answerShape(hit.s.shape, a, c), guessed: false } : { status: 204, body: undefined, guessed: false };
+    if (method === "DELETE")
+      return hit && isObjectShape(solid(hit.s.shape))
+        ? { status: 200, body: answerShape(hit.s.shape, a, c), guessed: false }
+        : { status: 204, body: undefined, guessed: false };
     const status = method === "POST" && !signIn ? 201 : 200;
     if (hit && solid(hit.s.shape).type !== "any") {
       const s = solid(hit.s.shape);
@@ -852,7 +968,15 @@ export function createSample(model: SampleModel) {
     }
     if (done) return { status, body: project(done.e, done.rec, { type: "any" }, c), guessed: false };
     const user = entities.get("user");
-    if (signIn) return { status, body: { token: "sample", user: user ? project(user, recordAt(user, 0, c), { type: "any" }, c) : { id: 1, name: PEOPLE[0], email: "maya.chen@example.com" } }, guessed: true };
+    if (signIn)
+      return {
+        status,
+        body: {
+          token: "sample",
+          user: user ? project(user, recordAt(user, 0, c), { type: "any" }, c) : { id: 1, name: PEOPLE[0], email: "maya.chen@example.com" },
+        },
+        guessed: true,
+      };
     return { status, body: isObj(sent) ? { id: 1, ...sent } : {}, guessed: true };
   }
 
@@ -864,12 +988,28 @@ export function createSample(model: SampleModel) {
         const s = solid(shape);
         const link = roleField(name);
         const linked = entityOf(link ? link[0] : name);
-        if (name === idProp(e) || (linked && linked !== e) || /(?:token|jwt|avatar|image|photo|logo|thumbnail|cover|password)/i.test(name) || lineTotal(e, { i: 0, own: {} }, name, c) !== null) return [];
+        if (
+          name === idProp(e) ||
+          (linked && linked !== e) ||
+          /(?:token|jwt|avatar|image|photo|logo|thumbnail|cover|password)/i.test(name) ||
+          lineTotal(e, { i: 0, own: {} }, name, c) !== null
+        )
+          return [];
         if (s.type === "enum" && s.values.every((v) => typeof v === "string")) return [{ name, kind: "choice", choices: s.values as string[] }];
-        return s.type === "number" ? [{ name, kind: "number" }] : s.type === "string" || (s.type === "any" && typeof field(e, { i: 0, own: {} }, name, shape, c) === "string") ? [{ name, kind: "text" }] : [];
+        return s.type === "number"
+          ? [{ name, kind: "number" }]
+          : s.type === "string" || (s.type === "any" && typeof field(e, { i: 0, own: {} }, name, shape, c) === "string")
+            ? [{ name, kind: "text" }]
+            : [];
       });
       if (!fields.length) return [];
-      return [{ id: e.name, fields, rows: allOf(e, c).map((r) => ({ i: r.i, values: Object.fromEntries(fields.map((f) => [f.name, field(e, r, f.name, e.props[f.name]!, c)])) })) }];
+      return [
+        {
+          id: e.name,
+          fields,
+          rows: allOf(e, c).map((r) => ({ i: r.i, values: Object.fromEntries(fields.map((f) => [f.name, field(e, r, f.name, e.props[f.name]!, c)])) })),
+        },
+      ];
     });
   }
 

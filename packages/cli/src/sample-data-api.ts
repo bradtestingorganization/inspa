@@ -2,7 +2,7 @@
  * Sample data for an app with no backend: made-up answers with the app's own shapes, kept in `.inspa/sample-data/` (so
  * never in a pull request) and given by the app's proxy (proxy/sample-data.ts) while it is on. No agent is needed.
  *
- *   GET  /api/fixtures/sample          -> { on, made, onServer }; with `?rows` also `tables`: the records, to change them
+ *   GET  /api/fixtures/sample          -> { on, made, onServer, pages: what each page's requests did, by path }; with `?rows` also `tables`: the records, to change them
  *   POST /api/fixtures/sample {}       -> fill: read the app's code (again) and switch it on
  *        { action: "off" }             -> switch it off; what was made and changed is kept
  *        { action: "new" }             -> other made-up records, without the person's changes
@@ -11,8 +11,18 @@
  *        each answers what GET does, with `ok: true`.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createSampleReader, readAppForSample, readSampleModel, type SampleModel, sampleDirOf, sampleOn, setSampleOn, writeSampleModel } from "@inspa/data/node";
+import {
+  createSampleReader,
+  readAppForSample,
+  readSampleModel,
+  type SampleModel,
+  sampleDirOf,
+  sampleOn,
+  setSampleOn,
+  writeSampleModel,
+} from "@inspa/data/node";
 import { rendersOnServer } from "./data-env.js";
+import { sampleReports } from "./proxy/sample-data.js";
 import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 
 export const SAMPLE_PATH = "/api/fixtures/sample";
@@ -24,6 +34,7 @@ export function createSampleDataApi(opts: { root: string }) {
     on: sampleOn(dir),
     made: read() !== null,
     onServer: rendersOnServer(opts.root),
+    pages: Object.fromEntries(sampleReports(opts.root)),
     ...(rows ? { tables: read()?.sample.tables() ?? [] } : {}),
   });
   let before: SampleModel | null = null;
@@ -69,7 +80,9 @@ export function createSampleDataApi(opts: { root: string }) {
     } else if (body.action === "back") writeSampleModel(dir, before ?? model);
     else if (body.action === "edit") {
       const { thing, i, values } = body;
-      const table = read()?.sample.tables().find((t) => t.id === thing);
+      const table = read()
+        ?.sample.tables()
+        .find((t) => t.id === thing);
       if (!table || !table.rows.some((r) => r.i === i) || !values || typeof values !== "object") return refuse(400, "That record isn't there any more.");
       const known = Object.entries(values).filter(([k]) => table.fields.some((f) => f.name === k));
       const key = `${table.id}/${i as number}`;

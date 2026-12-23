@@ -12,6 +12,7 @@
  * next open is no longer a first run and the card stays closed.
  */
 import {
+  sampleData,
   AUTO_LAYOUT_CAP,
   canvasFreeArea,
   examplesFromLinks,
@@ -39,6 +40,7 @@ import { parsePageLinks, PROTOCOL_VERSION } from "../protocol.js";
 import type { ListedRoute } from "../modes/screenPages.js";
 import { nameFromComponent } from "../screenName.js";
 import { docOf } from "./EditorHost.js";
+import { SAMPLE_CHANGED } from "./dataCommands.js";
 import { ROUTES_ADDED_EVENT } from "./hostRuns.js";
 
 export const SCAN_PAGE_TIMEOUT_MS = 6000;
@@ -221,6 +223,25 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
     },
     [doc, save],
   );
+
+  // Pages just filled with sample data have links, so a page that needed an example (`/customers/:id`) can have one.
+  useEffect(() => {
+    let live = true;
+    const fill = async () => {
+      const shown = doc
+        .getState()
+        .frames.filter((f) => f.route && !f.draft)
+        .map((f) => f.route);
+      const appUrl = sampleData().on && known.current ? await resolveAppUrl(api, query) : null;
+      if (appUrl) await fillExamples(shown, known.current!, appUrl, () => live);
+    };
+    const on = () => void fill().catch(() => undefined);
+    window.addEventListener(SAMPLE_CHANGED, on);
+    return () => {
+      live = false;
+      window.removeEventListener(SAMPLE_CHANGED, on);
+    };
+  }, [api, doc, query, fillExamples]);
 
   // Screens › Shared sections (#1413, C07): an HTML/CSS project's partials, fetched with the pages. Any other project
   // gets none, so the group doesn't show.

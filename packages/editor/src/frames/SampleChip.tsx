@@ -19,9 +19,7 @@ export interface SampleTable {
   fields: { name: string; kind: "text" | "number" | "choice"; choices?: string[] }[];
   rows: { i: number; values: Record<string, unknown> }[];
 }
-export type SampleAction =
-  | { action: "fill" | "off" | "new" | "back" }
-  | { action: "edit"; thing: string; i: number; values: Record<string, unknown> };
+export type SampleAction = { action: "fill" | "off" | "new" | "back" } | { action: "edit"; thing: string; i: number; values: Record<string, unknown> };
 export interface SampleCommands {
   act: (a: SampleAction) => Promise<void>;
   tables: () => Promise<SampleTable[]>;
@@ -58,6 +56,18 @@ const subscribe = (l: () => void) => {
 const useSample = (): SampleData => useSyncExternalStore(subscribe, () => state);
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 50) : []);
+/** What the pages' requests did, by path: also of the pages the canvas shows as pictures. */
+export function setSamplePages(byPath: Readonly<Record<string, unknown>>, frames: readonly { id: string; src?: string | null | undefined }[]): void {
+  const pages = { ...state.pages };
+  for (const f of frames) {
+    const m = f.src ? (byPath[new URL(f.src, location.href).pathname] as Partial<PageReport> | undefined) : undefined;
+    if (m) pages[f.id] = { on: m.on === true, failed: strings(m.failed), used: strings(m.used), ok: Number(m.ok) || 0 };
+    else delete pages[f.id];
+  }
+  state = { ...state, pages };
+  for (const l of listeners) l();
+}
+
 /** A page's own word on its requests; anything else that posts to the editor is ignored. */
 export function takeSampleReport(data: unknown, source: MessageEventSource | null): void {
   const m = data as { type?: unknown; on?: unknown; failed?: unknown; used?: unknown; ok?: unknown } | null;
@@ -204,7 +214,10 @@ export function SampleBar() {
 
 /** `customerName` → "Customer name". */
 const words = (n: string): string => {
-  const t = n.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
+  const t = n
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .toLowerCase();
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 

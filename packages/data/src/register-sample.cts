@@ -11,7 +11,9 @@ import url = require("node:url");
 type Fetch = typeof globalThis.fetch;
 interface Answering {
   dataCall: (method: string, url: URL, origin: null, accept: string, known: readonly string[]) => "data" | "drop" | "pass";
-  createSampleReader: (dir: string) => () => { sample: { answer(r: { method: string; url: string; body?: string }, s: Map<string, never>): { status: number; body: unknown } } } | null;
+  createSampleReader: (
+    dir: string,
+  ) => () => { sample: { answer(r: { method: string; url: string; body?: string }, s: Map<string, never>): { status: number; body: unknown } } } | null;
 }
 
 const dir = process.env.INSPA_SAMPLE_DATA;
@@ -51,7 +53,10 @@ if (dir && typeof g.fetch === "function" && !g[MARK]) {
       if (kind === "drop") return new Response(null, { status: 204 });
       if (kind === "data") {
         const body = method === "GET" || method === "HEAD" ? undefined : await new Request(input, init).text();
-        const a = read()?.sample.answer({ method, url: target, ...(body === undefined ? {} : { body }) }, session) ?? { status: 503, body: { error: "No sample data" } };
+        const a = read()?.sample.answer({ method, url: target, ...(body === undefined ? {} : { body }) }, session) ?? {
+          status: 503,
+          body: { error: "No sample data" },
+        };
         note("used", target);
         return a.status === 204 ? new Response(null, { status: 204 }) : Response.json(a.body ?? null, { status: a.status });
       }

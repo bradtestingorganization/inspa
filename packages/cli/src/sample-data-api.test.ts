@@ -47,6 +47,8 @@ describe("sample data", () => {
     const { root, url, act, ask } = await setup();
     expect((await ask("GET", "/v1/customers")).status).toBe(404); // off: nothing is answered
     expect(await act({})).toMatchObject({ ok: true, on: true });
+    await fetch(`${url}/__inspa/sample/saw?p=%2Fcustomers`, { method: "POST", body: '{"on":true,"used":["/v1/customers"]}' });
+    expect(((await (await fetch(url + SAMPLE_PATH)).json()) as any).pages).toEqual({ "/customers": { on: true, used: ["/v1/customers"] } });
     expect(readFileSync(path.join(root, ".inspa/sample-data/model.json"), "utf8")).toContain("v1.customers");
     const list = (await (await ask("GET", "/v1/customers")).json()) as { id: string; name: string }[];
     expect(list.length).toBeGreaterThan(5);
@@ -116,7 +118,7 @@ describe("the page's script", () => {
     const { handler, act } = await setup();
     await act({});
     const asked: string[] = [];
-    const { w, told } = page(handler.script(), async (url) => (asked.push(String(url)), Response.json([])));
+    const { w, told } = page(handler.script(), async (url) => (String(url).startsWith("/__inspa/sample/saw") || asked.push(String(url)), Response.json([])));
     await w.fetch("http://localhost:9/v1/customers");
     await w.fetch("http://localhost:9/v1/customers", { method: "POST", body: "{}" });
     await w.fetch("https://www.google-analytics.com/g/collect", { method: "POST" });

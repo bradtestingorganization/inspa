@@ -11,15 +11,19 @@ export function dataCall(method: string, url: URL, pageOrigin: string | null, ac
   const same = url.origin === pageOrigin;
   const get = method === "GET" || method === "HEAD";
   if (/^\/(?:__|@|node_modules\/|_next\/|_astro\/|_nuxt\/|\.vite|sockjs-node|src\/)/.test(p) && (same || !pageOrigin)) return "pass";
-  if (/(?:^|\.)(?:fonts\.(?:googleapis|gstatic)\.com|registry\.npmjs\.org|jsdelivr\.net|unpkg\.com|esm\.sh|cdnjs\.cloudflare\.com)$/.test(url.hostname)) return "pass";
+  if (/(?:^|\.)(?:fonts\.(?:googleapis|gstatic)\.com|registry\.npmjs\.org|jsdelivr\.net|unpkg\.com|esm\.sh|cdnjs\.cloudflare\.com)$/.test(url.hostname))
+    return "pass";
   if (
     /(?:^|[.-])(?:google-analytics|analytics|googletagmanager|doubleclick|segment|sentry|posthog|mixpanel|amplitude|plausible|hotjar|clarity|fullstory|datadoghq|datadog|newrelic|nr-data|bugsnag|logrocket|intercom|umami|matomo|statsig|launchdarkly|telemetry|vitals|facebook|hs-analytics|rudderstack|heapanalytics)[.-]/i.test(
       `${url.hostname}.`,
     ) ||
-    /\/(?:analytics|telemetry|collect|beacon|track|tracking|pageview|page-view|vitals|web-vitals|rum|metrics\/client|log|logs\/client|heartbeat|_vercel|cdn-cgi)(?:\/|$)/i.test(p)
+    /\/(?:analytics|telemetry|collect|beacon|track|tracking|pageview|page-view|vitals|web-vitals|rum|metrics\/client|log|logs\/client|heartbeat|_vercel|cdn-cgi)(?:\/|$)/i.test(
+      p,
+    )
   )
     return "drop";
-  if (/\.(?:m?jsx?|tsx?|css|map|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|otf|eot|wasm|mp[34]|webm|ogg|pdf|txt|xml|webmanifest|glb|gltf|pbf|mvt)$/i.test(p)) return "pass";
+  if (/\.(?:m?jsx?|tsx?|css|map|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|otf|eot|wasm|mp[34]|webm|ogg|pdf|txt|xml|webmanifest|glb|gltf|pbf|mvt)$/i.test(p))
+    return "pass";
   if (!get) return "data";
   const api = /(?:^|\/)(?:api|rest|graphql|gql|trpc|v\d+)(?:\/|$)/i.test(p) || /^api[.-]/i.test(url.hostname);
   const segments = p.split("/").filter(Boolean);

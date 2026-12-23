@@ -96,8 +96,11 @@ export function createSampleReader(dir: string): () => { model: SampleModel; sam
 }
 
 /** The addresses the app is known to ask for (`/customers/[id]`), for telling its own requests from others. */
-export const samplePaths = (model: SampleModel | null): string[] =>
-  [...new Set((model?.shapes ?? []).flatMap((s) => {
-    const k = parseFixtureName(s.key);
-    return k?.kind === "rest" && fixtureStem(k).startsWith("GET ") ? [k.path] : [];
-  }))];
+export const samplePaths = (model: SampleModel | null): string[] => [
+  ...new Set(
+    (model?.shapes ?? []).flatMap((s) => {
+      const k = parseFixtureName(s.key);
+      return k?.kind === "rest" && fixtureStem(k).startsWith("GET ") ? [k.path] : [];
+    }),
+  ),
+];

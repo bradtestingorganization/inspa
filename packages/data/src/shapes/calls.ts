@@ -56,7 +56,9 @@ export function createProjectProgram(root: string): ts.Program {
     names.map((n) => {
       const r = ts.resolveModuleName(n.text, from, options, host, cache);
       const lib = r.resolvedModule?.isExternalLibraryImport && r.resolvedModule.resolvedFileName.includes("/node_modules/");
-      return lib && !/^(?:zod|valibot|@trpc\/|@graphql-typed-document-node)/.test(n.text) && !/node_modules\/(?:zod|valibot|@trpc)\//.test(from) ? { resolvedModule: undefined } : r;
+      return lib && !/^(?:zod|valibot|@trpc\/|@graphql-typed-document-node)/.test(n.text) && !/node_modules\/(?:zod|valibot|@trpc)\//.test(from)
+        ? { resolvedModule: undefined }
+        : r;
     });
   return ts.createProgram(files, options, host);
 }
@@ -372,12 +374,14 @@ function rawUrl(c: ts.TypeChecker, e: ts.Expression | undefined, depth = 0): str
     const t = c.getTypeAtLocation(x);
     if (t.flags & ts.TypeFlags.StringLiteral) return (t as ts.StringLiteralType).value;
     let n = x;
-    while (ts.isNonNullExpression(n) || ts.isAsExpression(n) || (ts.isCallExpression(n) && n.arguments.length === 1)) n = ts.isCallExpression(n) ? n.arguments[0]! : n.expression;
+    while (ts.isNonNullExpression(n) || ts.isAsExpression(n) || (ts.isCallExpression(n) && n.arguments.length === 1))
+      n = ts.isCallExpression(n) ? n.arguments[0]! : n.expression;
     return `[${ts.isIdentifier(n) ? n.text : ts.isPropertyAccessExpression(n) ? n.name.text : "param"}]`;
   };
   if (ts.isTemplateExpression(e)) return e.head.text + e.templateSpans.map((s) => part(s.expression) + s.literal.text).join("");
   if (ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-    const side = (x: ts.Expression) => (ts.isStringLiteralLike(x) || ts.isBinaryExpression(x) || ts.isTemplateExpression(x) ? rawUrl(c, x, depth + 1) : null) ?? part(x);
+    const side = (x: ts.Expression) =>
+      (ts.isStringLiteralLike(x) || ts.isBinaryExpression(x) || ts.isTemplateExpression(x) ? rawUrl(c, x, depth + 1) : null) ?? part(x);
     return side(e.left) + side(e.right);
   }
   if (ts.isConditionalExpression(e)) return rawUrl(c, e.whenFalse, depth + 1) ?? rawUrl(c, e.whenTrue, depth + 1);
@@ -413,7 +417,12 @@ function urlOf(c: ts.TypeChecker, e: ts.Expression | undefined, loose = false): 
 /** `{ data, status, headers }` typed by a generated client: the answer itself is `data` (of the 200 one). */
 function unwrapped(c: ts.TypeChecker, t: ts.Type): ts.Type {
   const parts = t.isUnion() ? t.types : [t];
-  const own = parts.filter((p) => p.getProperty("data") && p.getProperty("status") && c.getPropertiesOfType(p).every((x) => /^(?:data|status|statusText|headers|config|request|ok)$/.test(x.name)));
+  const own = parts.filter(
+    (p) =>
+      p.getProperty("data") &&
+      p.getProperty("status") &&
+      c.getPropertiesOfType(p).every((x) => /^(?:data|status|statusText|headers|config|request|ok)$/.test(x.name)),
+  );
   if (!own.length || own.length !== parts.length) return t;
   const typeOf = (p: ts.Type, name: string) => c.getTypeOfSymbol(p.getProperty(name)!);
   const good = own.find((p) => /^20\d$/.test(c.typeToString(typeOf(p, "status")))) ?? own[0]!;
@@ -545,7 +554,12 @@ export function findCalls(root: string, program: ts.Program = createProjectProgr
       urlArg = call.arguments[0];
     else if (ts.isPropertyAccessExpression(callee) && VERBS.has(callee.name.text) && call.arguments.length > 0) {
       // A mock server's or a server's own handler (`http.get("/customers", () => …)`) is an answer, not a call.
-      if (/^(?:http|rest|app|router|server)$/.test(base) && call.arguments[1] && (ts.isArrowFunction(call.arguments.at(-1)!) || ts.isFunctionExpression(call.arguments.at(-1)!))) return null;
+      if (
+        /^(?:http|rest|app|router|server)$/.test(base) &&
+        call.arguments[1] &&
+        (ts.isArrowFunction(call.arguments.at(-1)!) || ts.isFunctionExpression(call.arguments.at(-1)!))
+      )
+        return null;
       method = callee.name.text.toUpperCase();
       urlArg = call.arguments[0];
       loose = CLIENT.test(base);
@@ -617,7 +631,8 @@ export function findCalls(root: string, program: ts.Program = createProjectProgr
         const t = c.getDeclaredTypeOfSymbol(hit.symbol);
         const one = typeToShape(c, t);
         const list = singular(last) !== last && !/\]$/.test(path0);
-        if (isUsable(one)) candidates.push({ kind: "typescript", shape: list ? { type: "array", items: one } : one, byName: true, ref: `${rel(root, hit.file)}#${name}` });
+        if (isUsable(one))
+          candidates.push({ kind: "typescript", shape: list ? { type: "array", items: one } : one, byName: true, ref: `${rel(root, hit.file)}#${name}` });
       }
     }
     return { key, file, candidates };
