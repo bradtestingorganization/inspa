@@ -1,14 +1,13 @@
 // #1256 (AU-7): the Screens panel, the rail, the zoom menu and the branch chip as master doc › V3-05 Islands and
 // V3-06 Left sidebar draw them, and a quiet first open. examples/ledgerly with the real daemon and the FakeAgent
 // (INSPA_AGENT=fake). The pure parts are unit tests: packages/editor/src/panels/screens.test.ts (filters, group
-// labels) and libraryPreview.test.ts (preview props).
+// labels).
 //
 // 1. Screens shows "In flow order · n" and exactly the filters All, Changed, Drafts, Problems.
 // 2. A row's click fits its frame with ≥ 64 px clear inside the safe area on every side (MO-LS-16).
 // 3. The rail buttons expose aria-pressed; the Checks icon stays visible beside its count.
 // 4. The zoom menu's right edge is the share island's (±1 px).
 // 5. With "I ship code" on in a git repo, the chip reads the branch ("invoices-polish").
-// 6. First open, Library included, logs no TypeError from a Library preview; "Needs data" reads at ≥ 4.5:1 in light and dark.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
@@ -200,59 +199,4 @@ test("5: with I ship code on in a git repo, the chip reads the branch name", asy
   await expect(chip).toContainText(BRANCH, { timeout: 15_000 });
   await expect(chip).not.toContainText("Design session");
   await info.attach("branch-chip.png", { body: await page.getByTestId("project-island").screenshot(), contentType: "image/png" });
-});
-
-test("6: first open, Library included, logs no TypeError from a Library preview", async ({ page }, info) => {
-  const errors: string[] = [];
-  page.on("console", (m) => {
-    if (m.type() === "error") errors.push(m.text());
-  });
-  page.on("pageerror", (e) => errors.push(String(e)));
-  await open(page);
-  await page.keyboard.press("ControlOrMeta+4");
-  const panel = page.getByTestId("editor-panel");
-  await expect(panel).toHaveAttribute("data-panel", "library");
-  await expect(panel.getByTestId("library-components")).toBeVisible({ timeout: 30_000 });
-  const card = panel.locator(".v-libc").filter({ hasText: "InvoiceTable" });
-  await card.scrollIntoViewIfNeeded();
-  await expect(card).toBeVisible();
-  // Every preview on screen has loaded (lazy iframes) and rendered, or one has already logged its TypeError: wait for
-  // that state itself, not a fixed sleep (scripts/lint-e2e-sleeps.mjs).
-  await expect
-    .poll(
-      async () => {
-        if (errors.some((e) => /TypeError/.test(e))) return true;
-        const frames = await panel.locator("iframe.ed-lib-pv").elementHandles();
-        for (const h of frames) {
-          if (!(await h.isVisible())) continue;
-          const f = await h.contentFrame();
-          const ready = await f
-            ?.evaluate(() => document.readyState === "complete" && !!document.body && document.body.querySelector(":not(script)") != null)
-            .catch(() => false);
-          if (!ready) return false;
-        }
-        return true;
-      },
-      { timeout: 20_000 },
-    )
-    .toBe(true);
-  await info.attach("library.png", { body: await page.screenshot(), contentType: "image/png" });
-  expect(errors.filter((e) => /TypeError/.test(e))).toEqual([]);
-  // A card that can't preview says "Needs data" at ≥ 4.5:1 in both themes (POL-Feel; the preview box is white in both).
-  const note = card.getByTestId("library-needs-data");
-  await expect(note).toBeVisible();
-  for (const scheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: scheme });
-    const ratio = await note.evaluate((e) => {
-      const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
-      const lum = (c: number[]) => {
-        const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-        return 0.2126 * f(c[0]!) + 0.7152 * f(c[1]!) + 0.0722 * f(c[2]!);
-      };
-      const s = getComputedStyle(e);
-      const [a, b] = [lum(rgb(s.color)), lum(rgb(s.backgroundColor))];
-      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    });
-    expect(ratio, `Needs data contrast in ${scheme}`).toBeGreaterThanOrEqual(4.5);
-  }
 });

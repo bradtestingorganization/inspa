@@ -263,24 +263,22 @@ export async function visitStates(page: Page, errors: PageErrors, ids: readonly 
 }
 
 /**
- * Open the Library (⌘4) and bring every card's preview into view until it has loaded: each card renders its
- * component alone through the app's harness (`/__inspa/component?...&single=1`). Returns how many previews loaded.
+ * Open the Library (⌘4) and bring every component's live drawing into view until it has settled: drawn, or said to show
+ * only inside a page. Returns how many were drawn.
  */
 export async function visitLibrary(page: Page, errors: PageErrors): Promise<number> {
   errors.step = "Library";
   await page.mouse.click(720, 880);
   await page.keyboard.press("ControlOrMeta+4");
-  const previews = page.locator("iframe.ed-lib-pv");
-  // A project with no components of its own shows no previews; the panel itself still opened.
-  await expect(page.getByTestId("library-components").or(page.getByTestId("library-empty"))).toBeVisible({ timeout: 30_000 });
-  const count = await previews.count();
-  for (let i = 0; i < count; i++) {
-    const pv = previews.nth(i);
-    const src = (await pv.getAttribute("src")) ?? "";
-    errors.step = `Library › ${new URL(src).searchParams.get("name") ?? `card ${i + 1}`}`;
-    await pv.scrollIntoViewIfNeeded();
-    // The harness page moves itself onto a route of the app (history), so its URL is not the src's.
-    await settled(pv, (u) => u.includes("/__inspa/component"), false);
+  await expect(page.getByTestId("library-parts")).toBeVisible({ timeout: 30_000 });
+  const parts = page.getByTestId("library-part");
+  let drawn = 0;
+  for (const part of await parts.all()) {
+    errors.step = `Library › ${await part.getAttribute("data-name")}`;
+    await part.scrollIntoViewIfNeeded();
+    const tile = part.locator(".ed-pv");
+    await expect(tile).not.toHaveAttribute("data-status", "drawing", { timeout: 20_000 });
+    if ((await tile.getAttribute("data-status")) === "drawn") drawn++;
   }
   errors.step = "after the Library";
   return count;

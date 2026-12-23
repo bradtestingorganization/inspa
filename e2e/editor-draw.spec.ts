@@ -13,7 +13,7 @@
 import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { type APIRequestContext, expect, type Request, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { killTree, makeDemoCopy, openInsert, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -311,9 +311,7 @@ test("the Layers panel lists the drawn layers and picks them; ⇧ adds", async (
 
 test("a Library card dropped on the empty canvas becomes a component layer", async ({ page }) => {
   await open(page);
-  await page.keyboard.press("ControlOrMeta+4");
-  const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
-  await expect(card).toBeVisible({ timeout: 15_000 });
+  const card = await openInsert(page);
   // Drop on empty canvas below s1 (s1/s2 positions depend on the V3-02 safe-area fit once Library is open).
   const fb = await page.locator('[data-frame="s1"]').boundingBox();
   if (!fb) throw new Error("no frame");

@@ -24,6 +24,7 @@ import { StylePanel } from "./StylePanel.js";
 
 export function LibraryStage() {
   const api = useLibraryApi();
+  const view = useViewApi();
   const { library, panels } = useCommands();
   const open = useLibrary((s) => s.open);
   const at = useLibrary((s) => s.at);
@@ -50,6 +51,12 @@ export function LibraryStage() {
       live = false;
     };
   }, [api, library, panels, wanted, step, error]);
+
+  // Beside the chat a new component stays; another panel puts it away.
+  useEffect(() => {
+    if (at.at !== "new") return;
+    return panelLink(view)?.subscribe((s) => s.open && s.open !== "chat" && s.open !== "library" && api.setState({ at: { at: "everything" } }));
+  }, [api, view, at.at]);
 
   if (!library || home) return null;
   const covers = !making && at.at !== "style" && at.at !== "insert" && wanted;

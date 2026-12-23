@@ -96,7 +96,7 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
 
   /** The stylesheets the app's own entry loads, in its order, as the dev server serves them. */
   const styles = async (): Promise<string[]> => {
-    let html = "";
+    let html: string;
     try {
       html = readFileSync(path.join(opts.root, "index.html"), "utf8");
     } catch {

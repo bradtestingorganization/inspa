@@ -1,8 +1,7 @@
 // Playwright project `token-notation` (derived from this file, see e2e/projects.mjs): TK-5 (#1692, master doc ›
 // PM-Specs-TK). A colour token edited in the editor is written back in the notation and precision the tokens file
 // already uses. ledgerly's tokens.css gets an oklch accent, an out-of-sRGB oklch success colour and an hsl danger
-// colour; the Library panel's token value field (the editor's token editor until TK-2 #1534 lands the inspector's
-// Edit token) is given what a colour picker sends, hex or rgb():
+// colour; the Library's value field is given what a colour picker sends, hex or rgb():
 //   1. A hex edit of the oklch token writes oklch with the same three decimals; only that line changes.
 //   2. An rgb() edit of the hsl token writes hsl, same syntax.
 //   3. The out-of-sRGB oklch token given its clamped hex (all an sRGB picker can show) stays byte-identical.
@@ -92,24 +91,18 @@ async function openTokens(page: Page) {
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("ControlOrMeta+4");
   await expect(panel(page)).toHaveAttribute("data-panel", "library");
-  await panel(page).getByTestId("library-tab-tokens").click();
-  await expect(panel(page).getByTestId("library-tokens")).toBeVisible({
-    timeout: 15_000,
-  });
+  await page.getByTestId("library-colors").first().click();
 }
 
-/** Opens `name`'s detail, puts `value` in its value field (base mode) and keeps it; the server's answer. */
+/** Opens `name`, puts `value` in its value field and saves it; the server's answer. */
 async function keep(page: Page, name: string, value: string): Promise<{ previous?: string; value?: string }> {
-  const row = panel(page).locator(`[data-testid="library-token"][data-name="${name}"]`);
-  await row.scrollIntoViewIfNeeded();
-  if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
-  const detail = panel(page).getByTestId("library-token-detail");
-  await expect(detail).toBeVisible();
-  const mode = detail.getByTestId("library-token-mode");
-  if (await mode.count()) await mode.selectOption("base");
-  await detail.getByTestId("library-token-value").fill(value);
+  await panel(page)
+    .locator(`[data-testid="library-row"][data-name="${name.replace("--color-", "")}"]`)
+    .click();
+  const detail = page.getByTestId("library-style");
+  await detail.getByTestId("library-value").fill(value);
   const answer = page.waitForResponse((r) => r.url().includes("/api/tokens/value") && r.request().method() === "POST");
-  await detail.getByTestId("library-token-keep").click();
+  await detail.getByRole("button", { name: "Save" }).click();
   const res = await answer;
   expect(res.ok(), await res.text()).toBe(true);
   return (await res.json()) as { previous?: string; value?: string };
@@ -182,6 +175,7 @@ test("TK-5: Make a token from the inspector's colour field writes it in its oklc
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
   const before = readFileSync(tokensFile(), "utf8");
 
+  await page.keyboard.press("e");
   await select(page, "s1", ".invoice-table .pill", "StatusPill");
   const colour = page.getByTestId("editor-design-colour-head");
   await expect(colour).toBeVisible({ timeout: 15_000 });

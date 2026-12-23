@@ -9,7 +9,7 @@
 import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { killTree, makeDemoCopy, openInsert, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -117,9 +117,7 @@ test("the draft takes the selected screen's size chip and takes a Library Button
   const [draft] = await saved(request);
   expect(draft!.box).toMatchObject({ w: 390, h: 844 });
 
-  await page.keyboard.press("ControlOrMeta+4");
-  const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
-  await expect(card).toBeVisible({ timeout: 15_000 });
+  const card = await openInsert(page);
   const box = await drafts(page).first().boundingBox();
   if (!box) throw new Error("the draft is not on screen");
   const canvas = await page.getByTestId("editor-canvas").boundingBox();

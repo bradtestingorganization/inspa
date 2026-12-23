@@ -10,7 +10,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { killTree, makeDemoCopy, openInsert, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const SCREENS = ["/dashboard", "/invoices", "/customers", "/settings", "/invoices/new", "/reports"];
 const WORKSPACE = {
@@ -628,7 +628,7 @@ test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, a
   // Error: the library's endpoint fails; Try again asks again.
   await page.unroute("**/api/workspace");
   let fail = true;
-  await page.route("**/api/components", (route) =>
+  await page.route("**/api/library", (route) =>
     fail
       ? route.fulfill({
           status: 500,
@@ -647,14 +647,14 @@ test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, a
   await page.keyboard.press("ControlOrMeta+4");
   const error = page.getByTestId("panel-error");
   await expect(error).toBeVisible({ timeout: 30_000 });
-  await expect(error).toContainText("Couldn't read your components");
+  await expect(error).toContainText("Couldn't read your library");
   await expect(error).toContainText("syntax error on line 12");
   fail = false;
   await error.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByTestId("panel-error")).toHaveCount(0, {
     timeout: 30_000,
   });
-  await expect(page.getByTestId("library-components").or(page.getByTestId("library-empty"))).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("library-list")).toBeVisible({ timeout: 30_000 });
 });
 
 test("MO-LS-16: a Screens row's click flies to its frame and the frame's ring pulses once (scale 1 → 1.01 → 1)", async ({ page }) => {
@@ -766,14 +766,12 @@ test("T-LS-09: Library: a card drags out as a lifted ghost (1.04); Esc puts it b
   await open(page);
   await page.mouse.click(720, 880);
   await liveInvoices(page);
-  await page.keyboard.press("ControlOrMeta+4");
+  const card = await openInsert(page);
   // The raw press below must land on the card. While the island is still `opening`, its clip-path (useSideMorph) has
   // not revealed the panel to hit-testing yet, so a press at the card's spot falls through to the screen under it
   // (it selects App on /dashboard and no drag starts: #1147, main-e2e on a loaded runner). `open` is set when the
   // clip has finished and been let go.
   await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
-  const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
-  await expect(card).toBeVisible({ timeout: 30_000 });
   // The card is draggable once the host can insert components (`panels.insertComponent`); a drag before that does
   // nothing at all, so wait for it rather than for the card's first paint.
   await expect(card).toHaveAttribute("draggable", "true", { timeout: 30_000 });
@@ -813,9 +811,7 @@ test("V3-06 Keys: Enter on a Library card places it with the keyboard: arrows pi
   await open(page);
   await page.mouse.click(720, 880);
   await liveInvoices(page);
-  await page.keyboard.press("ControlOrMeta+4");
-  const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
-  await expect(card).toBeVisible({ timeout: 30_000 });
+  const card = await openInsert(page);
   const placing = page.getByTestId("library-placing");
   const slot = page.getByTestId("library-slot");
   await card.focus();
@@ -912,7 +908,7 @@ test("T-LS-13 (visuals): five panels, the five-button rail after ⌘6, loading, 
     await page.unroute("**/api/workspace");
 
     // 9: error state (500 on /api/components)
-    await page.route("**/api/components", (route) =>
+    await page.route("**/api/library", (route) =>
       route.fulfill({
         status: 500,
         contentType: "application/json",
@@ -931,7 +927,7 @@ test("T-LS-13 (visuals): five panels, the five-button rail after ⌘6, loading, 
       timeout: 30_000,
     });
     await snap(`p4-${scheme}-9-error`);
-    await page.unroute("**/api/components");
+    await page.unroute("**/api/library");
   }
   expect(count).toBe(18);
 });

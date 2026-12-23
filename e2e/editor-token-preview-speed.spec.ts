@@ -2,7 +2,7 @@
 // preview's speed budget on Ledgerly (TK-2, #1534, line 6; master doc › PM-Specs-TK, E14-System › SY-6, ARCH-Target's
 // 'direct edit visible (optimistic) ≤ 100 ms'). With two live screens of a copy of examples/ledgerly and the fake
 // agent:
-// - picking a new --color-accent in the Design system sheet's colour picker shows it on every live frame (the
+// - picking a new --color-accent in the Library's color picker shows it on every live frame (the
 //   active sidebar link's background, on every screen) before anything is written;
 // - the time from the picker's input event in the editor to the first animation frame in which each live frame has
 //   the new colour is measured in the pages, not by Playwright's polling: the editor stamps the input event and a
@@ -10,7 +10,7 @@
 //   (timeOrigin + now), since the editor and the frames have different time origins;
 // - over SAMPLES picks after WARMUP, the median of the slowest frame per pick is held to the 100 ms budget (the
 //   p95 and every sample are printed and attached);
-// - Revert puts each frame's own colour back and nothing was ever written.
+// - Cancel puts each frame's own colour back and nothing was ever written.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { expect, type FrameLocator, type Page, test } from "@playwright/test";
@@ -138,18 +138,14 @@ test("picking a token colour shows on every live Ledgerly frame within 100 ms, b
   const git = (...args: string[]) => execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
   const docs = await openCanvas(page);
 
-  // Mark menu › Design system › Tokens › accent.
-  await page.getByTestId("editor-mark").click();
-  await page.getByTestId("editor-menu-system").click();
-  const sheet = page.getByTestId("system-sheet");
-  await expect(sheet).toBeVisible();
-  const row = sheet.getByTestId("system-token").filter({ has: page.locator(".ed-sys-name", { hasText: /^accent$/ }) });
-  await expect(row).toHaveCount(1, { timeout: 20_000 });
-  await row.click();
-  const detail = sheet.getByTestId("system-token-detail");
-  await expect(detail).toContainText("--color-accent");
-  const picker = detail.getByTestId("system-token-pick").first();
+  await page.keyboard.press("ControlOrMeta+4");
+  await page.getByTestId("library-colors").first().click();
+  await page.locator('[data-testid="library-row"][data-name="accent"]').click();
+  const sheet = page.getByTestId("library-style");
+  const picker = sheet.getByLabel("Pick accent");
   await expect(picker).toBeEnabled();
+  // Opening a color brings the pages near enough to be live.
+  for (const doc of docs) await expect(doc.locator(ACCENT).first()).toHaveCSS("background-color", OWN, { timeout: 30_000 });
 
   // The editor stamps the picker's input event (capture phase, before React handles it).
   await page.evaluate(() => {
@@ -158,7 +154,7 @@ test("picking a token colour shows on every live Ledgerly frame within 100 ms, b
     document.addEventListener(
       "input",
       (e) => {
-        if ((e.target as HTMLElement | null)?.getAttribute?.("data-testid") === "system-token-pick") {
+        if ((e.target as HTMLElement | null)?.getAttribute?.("aria-label") === "Pick accent") {
           w.__tkInput = performance.timeOrigin + performance.now();
         }
       },
@@ -196,8 +192,8 @@ test("picking a token colour shows on every live Ledgerly frame within 100 ms, b
   info.annotations.push({ type: "token-preview-ms", description: line });
   expect(mid, line).toBeLessThanOrEqual(BUDGET_MS);
 
-  // Revert: each frame has its own colour again, and still nothing is written.
-  await sheet.getByRole("button", { name: "Revert" }).click();
+  // Cancel: each frame has its own colour again, and still nothing is written.
+  await sheet.getByRole("button", { name: "Cancel" }).click();
   for (const doc of docs) {
     await expect(doc.locator(ACCENT).first()).toHaveCSS("background-color", OWN, { timeout: 5_000 });
     await expect.poll(() => doc.locator("html").evaluate((el) => el.style.getPropertyValue("--color-accent"))).toBe("");

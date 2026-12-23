@@ -8,6 +8,7 @@ import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { overlayLink } from "../layers/overlayLink.js";
 import type { LibToken } from "../panels/commands.js";
+import { panelLink } from "../panels/panelLink.js";
 import { useViewApi } from "../stores.js";
 import type { ViewStore } from "../view.js";
 import type { LibraryData, LibraryPart, Repeat } from "./commands.js";
@@ -63,6 +64,8 @@ export function libraryStore(view: ViewStore): StoreApi<LibraryView> {
           view.getState().select(null);
         }
         set({ at, making: false });
+        // A new component shows beside the chat that makes it; every other screen is this panel's.
+        if (at.at !== "new") panelLink(view)?.getState().setOpen("library");
       },
     }));
     stores.set(view, s);

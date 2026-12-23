@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readLibrarySettings } from "@inspa/core";
-import { addLibrary, addPlan, type Runner, withShadcnStyles } from "./library-add.js";
+import { addLibrary, type Runner, withShadcnStyles } from "./library-add.js";
 
 let dir: string;
 const at = (f: string) => path.join(dir, f);
