@@ -45,9 +45,11 @@ test("the first change starts a design, and the folder stays as it was", async (
   await expect(heading(page)).toHaveText("Invoices", { timeout: 30_000 });
   for (const words of ["First words", "Second words"]) {
     await page.keyboard.press("e");
-    await heading(page).click();
-    await heading(page).dblclick();
-    await expect(heading(page)).toHaveAttribute("contenteditable", /.*/);
+    // The page shows before it can be edited: double-click until it takes.
+    await expect(async () => {
+      await heading(page).dblclick();
+      await expect(heading(page)).toHaveAttribute("contenteditable", /.*/, { timeout: 3000 });
+    }).toPass({ timeout: 40_000 });
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type(words);
     await page.keyboard.press("Enter");
