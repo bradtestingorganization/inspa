@@ -1,5 +1,6 @@
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { isNextProject } from "@inspa/core";
 import { designHome } from "./next-root.js";
 
 /**
@@ -30,12 +31,15 @@ fs.accessSync = (file, mode) => {
 require("module").syncBuiltinESMExports();
 `;
 
-/** `NODE_OPTIONS` for the dev server of a design's app in `dir`, or nothing. An existing NODE_OPTIONS is kept. */
+/**
+ * `NODE_OPTIONS` for the dev server of a design's app in `dir`, or nothing. An existing NODE_OPTIONS is kept. A Next app
+ * gets none: it has no Vite, and Next hands two `--require`s (sample-data's is the other) to its server as one file name.
+ */
 export function viteRootEnv(dir: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const home = designHome(dir);
   // Inspa makes this folder in every design, and it ignores itself.
   const modules = path.join(path.resolve(dir), "node_modules");
-  if (!home || !existsSync(modules)) return {};
+  if (!home || !existsSync(modules) || isNextProject(dir)) return {};
   const file = path.join(modules, ".inspa-vite-root.cjs");
   writeFileSync(file, preload(home.top));
   const mine = `--require ${JSON.stringify(file)}`;
