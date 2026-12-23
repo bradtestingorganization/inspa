@@ -9,12 +9,10 @@ import { defaultRunner, type CommandRunner } from "./handoff.js";
 import { handoffSession } from "./session/handoff.js";
 import { checkpoint, createSession } from "./session/session.js";
 
-const sh = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 /** Real git; no gh, so nothing is opened or pushed anywhere but the local bare remote. */
-const run: CommandRunner = async (cmd, args, opts) =>
-  cmd === "gh" ? { code: 127, stdout: "", stderr: "spawn gh ENOENT" } : defaultRunner(cmd, args, opts);
+const run: CommandRunner = async (cmd, args, opts) => (cmd === "gh" ? { code: 127, stdout: "", stderr: "spawn gh ENOENT" } : defaultRunner(cmd, args, opts));
 
 const WELCOME = `// Prototype screen made with Inspa. It is served at /__inspa/proto/<slug> in dev only.
 // Build the page from the app's own components, layout and design tokens.

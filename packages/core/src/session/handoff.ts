@@ -708,7 +708,10 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
     await run("git", ["-c", "credential.interactive=false", "fetch", "--quiet", "--no-tags", remote, `+refs/heads/${base}:${baseRef}`], { cwd: root });
     remoteBase = await refTip(baseRef);
     // Exit code 2: the remote answered, and has no such branch. A pull request into it can't be opened.
-    if (!remoteBase && (await run("git", ["-c", "credential.interactive=false", "ls-remote", "--exit-code", "--heads", remote, `refs/heads/${base}`], { cwd: root })).code === 2)
+    if (
+      !remoteBase &&
+      (await run("git", ["-c", "credential.interactive=false", "ls-remote", "--exit-code", "--heads", remote, `refs/heads/${base}`], { cwd: root })).code === 2
+    )
       throw new HandoffError(`Your branch ${base} isn't on GitHub yet, so a pull request can't go into it. Publish ${base}, then try again.`);
   }
   const fork = remoteBase ? await run("git", ["merge-base", session.base, remoteBase], { cwd: root }) : undefined;
@@ -781,9 +784,7 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
   const pictures = opts.pictures !== false && (await run("git", ["remote", "get-url", remote], { cwd: root })).code === 0;
   if (pictures) opts.onProgress?.({ step: "pictures", done: 0, total: 0 });
   const beforeUrl = pictures && typeof opts.beforeUrl === "function" ? await opts.beforeUrl() : opts.beforeUrl;
-  const shots =
-    opts.shots ??
-    (pictures && typeof beforeUrl === "string" && opts.afterUrl ? sessionShots(inIt, beforeUrl, opts.afterUrl) : []);
+  const shots = opts.shots ?? (pictures && typeof beforeUrl === "string" && opts.afterUrl ? sessionShots(inIt, beforeUrl, opts.afterUrl) : []);
 
   // Each promoted draft's intent record (#564) goes into the PR body; reading it never fails a hand-off.
   const intentSection = handoffIntentSection(

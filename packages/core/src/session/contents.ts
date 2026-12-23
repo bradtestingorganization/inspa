@@ -137,7 +137,9 @@ export async function designContents(s: Session, also: (file: string) => boolean
   const { tree, files } = await appTree(s.root, base, await checkpointTree(s, s.cur));
   const kept = new Set(files.map((f) => f.file));
   const steps = await Promise.all(
-    s.checkpoints.slice(0, s.cur + 1).map(async (c, n) => ({ n, files: n ? await changedFiles(s, n - 1, n) : [], ...(c.reverts ? { reverts: c.reverts } : {}) })),
+    s.checkpoints
+      .slice(0, s.cur + 1)
+      .map(async (c, n) => ({ n, files: n ? await changedFiles(s, n - 1, n) : [], ...(c.reverts ? { reverts: c.reverts } : {}) })),
   );
   return { steps: stepsInApp(steps, s.cur, (f) => kept.has(f) || also(f)), files, base, tree };
 }

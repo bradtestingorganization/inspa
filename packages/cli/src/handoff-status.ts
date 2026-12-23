@@ -29,7 +29,8 @@ const PROBLEMS: Record<core.HandoffProblem, string> = {
   "no-base": "The branch this design started from isn't on GitHub yet. Ask an engineer to put it there, then try again.",
   "no-access": "Your GitHub account can't add changes to this project. Ask its owner for access, then try again.",
   "sign-in": "GitHub didn't accept the sign-in on this computer. Connect GitHub, then try again.",
-  behind: "Someone else changed this pull request since you last sent it, so nothing was sent over their work. Make a copy of this design and create a new pull request from it.",
+  behind:
+    "Someone else changed this pull request since you last sent it, so nothing was sent over their work. Make a copy of this design and create a new pull request from it.",
   "own-checks": "This project checks changes before they are sent, and these didn't pass. Ask an engineer to look, then try again.",
   refused: "This project's rules on GitHub didn't let the changes in. Ask an engineer to look, then try again.",
   offline: "GitHub can't be reached. Check your internet connection, then try again.",
