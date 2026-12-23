@@ -70,8 +70,8 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
   // The button that was pressed is gone once the next screen shows: focus stays in the pop-up, so Esc and Tab go on.
   const screen = !info ? "loading" : busy ? "sending" : (status?.progress?.state ?? "form");
   useEffect(() => {
-    if (!box.current?.contains(document.activeElement)) box.current?.focus();
-  }, [screen]);
+    if (!closing && !box.current?.contains(document.activeElement)) box.current?.focus();
+  }, [screen, closing]);
 
   const pages = info ? [...new Set(info.routes)] : [];
   const suggested = info ? (pages.length === 1 ? `${info.name} on ${page(pages[0]!)}` : info.name) : "";

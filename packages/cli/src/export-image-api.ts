@@ -90,7 +90,6 @@ export function pngSize(buf: Uint8Array): { width: number; height: number } | nu
   return { width: view.getUint32(16), height: view.getUint32(20) };
 }
 
-
 const side = (v: unknown, name: string, fallback: number): number => {
   if (v === undefined || v === null) return fallback;
   if (typeof v !== "number" || !Number.isFinite(v) || v < 50 || v > MAX_SIDE) throw new Error(`${name} must be a number between 50 and ${MAX_SIDE}`);

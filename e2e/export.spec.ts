@@ -79,6 +79,32 @@ test("the original app: a picture and the code, and why there is no pull request
   const zip = await save(page, "export-zip");
   expect(zip.name).toMatch(/\.zip$/);
   expect(readFileSync(zip.file).toString("latin1")).not.toContain("/.env");
+
+  // With something selected, the picture is of that.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await page.keyboard.press("e");
+  const frame = page.locator('[data-frame="s1"] iframe');
+  const f = await frame.evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const r = await frame
+    .contentFrame()
+    .locator(".pill")
+    .first()
+    .evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    });
+  const pill = { x: f.x + r.x * f.k, y: f.y + r.y * f.k };
+  await page.mouse.move(pill.x, pill.y);
+  await page.mouse.click(pill.x, pill.y);
+  await expect(page.getByTestId("editor-selbar")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("editor-handoff").click();
+  await expect(page.getByTestId("editor-export-pop")).toContainText("Picture of what you selected");
+  expect(await width("export-picture-2x")).toBeLessThan(1280);
+
   // Taking a copy changes nothing, so it makes no design.
   expect(existsSync(join(app, ".inspa", "worktrees", "designs"))).toBe(false);
 });

@@ -5,14 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ScreenshotsUnavailableError, SCREENSHOT_BROWSER_FIX } from "@inspa/core";
-import {
-  createExportImageApi,
-  ExportNotFoundError,
-  parseExportRequest,
-  pngSize,
-  type ExportShooter,
-  type ExportShot,
-} from "./export-image-api.js";
+import { createExportImageApi, ExportNotFoundError, parseExportRequest, pngSize, type ExportShooter, type ExportShot } from "./export-image-api.js";
 
 const listen = (s: Server) => new Promise<string>((r) => s.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${(s.address() as AddressInfo).port}`)));
 const close = (s: Server) => new Promise<void>((r) => s.close(() => r()));
@@ -49,7 +42,9 @@ afterEach(async () => {
 
 describe("parseExportRequest", () => {
   it("builds the shot: route on the app origin, canvas size, the element's selector", () => {
-    expect(parseExportRequest(JSON.stringify({ scale: 2, route: "/invoices?state=empty", src: "src/A.tsx:4:7", width: 390, height: 844 }), "http://127.0.0.1:5173/")).toEqual({
+    expect(
+      parseExportRequest(JSON.stringify({ scale: 2, route: "/invoices?state=empty", src: "src/A.tsx:4:7", width: 390, height: 844 }), "http://127.0.0.1:5173/"),
+    ).toEqual({
       url: "http://127.0.0.1:5173/invoices?state=empty",
       width: 390,
       height: 844,
@@ -58,7 +53,9 @@ describe("parseExportRequest", () => {
     });
   });
   it("prefers the instance's call site, defaults to 1280×800 and the whole page", () => {
-    expect(parseExportRequest(JSON.stringify({ scale: 3, src: "src/Button.tsx:3:5", usage: "src/Page.tsx:9:11" }), "http://h/").selector).toBe('[data-inspa-usage="src/Page.tsx:9:11"]');
+    expect(parseExportRequest(JSON.stringify({ scale: 3, src: "src/Button.tsx:3:5", usage: "src/Page.tsx:9:11" }), "http://h/").selector).toBe(
+      '[data-inspa-usage="src/Page.tsx:9:11"]',
+    );
     const whole = parseExportRequest(JSON.stringify({ scale: 1 }), "http://h/");
     expect(whole).toEqual({ url: "http://h/", width: 1280, height: 800, scale: 1 });
   });
