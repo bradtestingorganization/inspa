@@ -29,6 +29,8 @@ export interface TextEditHost {
   /** Origin that said `inspa:hello`: page text only goes there. */
   parentOrigin(): string | null;
   selected(): Element | null;
+  /** Find the selection again now: a hot update may just have replaced its element. */
+  recheck(): void;
   /** Stress test (#428): a mode that changes the page's text is on, so editing must not start. */
   textLocked(): boolean;
   cancelDrag(): void;
@@ -67,11 +69,16 @@ export function createTextEdit(host: TextEditHost) {
     post({ type: "inspa:text-request", version: PROTOCOL_VERSION, src, ...(usage ? { usage } : {}), text, count: Math.max(1, count) }, parentOrigin);
   }
 
-  function beginText(src: string) {
+  /** `typed`: words already typed, carried over from an element a hot update replaced. */
+  function beginText(src: string, typed?: string) {
     if (editing || textAsked !== src) return;
     textAsked = null;
+    if (!host.selected()?.isConnected) host.recheck();
     const el = host.selected() as HTMLElement | null;
-    if (!el || !el.isConnected || el.getAttribute(SRC_ATTRIBUTE) !== src) return;
+    if (!el || !el.isConnected || el.getAttribute(SRC_ATTRIBUTE) !== src) {
+      post({ type: "inspa:text-cancel", version: PROTOCOL_VERSION, src }, host.parentOrigin() ?? "*");
+      return;
+    }
     host.cancelDrag();
     committed = null;
     const nodes = Array.from(el.childNodes);
@@ -90,11 +97,13 @@ export function createTextEdit(host: TextEditHost) {
     if (el.contentEditable !== undefined && el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
     el.setAttribute("data-inspa-editing", "");
     el.addEventListener("focusout", onTextBlur);
+    if (typed !== undefined) el.textContent = typed;
     host.focusSelf();
     try {
       el.focus({ preventScroll: true });
       const range = doc.createRange();
       range.selectNodeContents(el);
+      if (typed !== undefined) range.collapse(false);
       const sel = win.getSelection?.();
       sel?.removeAllRanges();
       sel?.addRange(range);
@@ -158,6 +167,18 @@ export function createTextEdit(host: TextEditHost) {
     post({ type: "inspa:text-cancel", version: PROTOCOL_VERSION, src: t.src }, host.parentOrigin() ?? "*");
   }
 
+  /** A hot update replaced the element being typed in: go on in the new one, with what was typed. */
+  function follow(el: Element) {
+    const t = editing;
+    if (!t || t.el === el) return;
+    if (el.getAttribute(SRC_ATTRIBUTE) !== t.src) return commitText();
+    const typed = t.el.textContent ?? "";
+    editing = null;
+    finishText(t);
+    textAsked = t.src;
+    beginText(t.src, collapse(typed) === t.before ? undefined : typed);
+  }
+
   function revertText(src: string) {
     const t = committed;
     committed = null;
@@ -165,7 +186,12 @@ export function createTextEdit(host: TextEditHost) {
   }
 
   function onTextBlur() {
-    commitText();
+    // An element being taken off the page loses focus just before it goes: look once it has, `follow` goes on in its
+    // replacement.
+    const t = editing;
+    queueMicrotask(() => {
+      if (t && editing === t && t.el.isConnected) commitText();
+    });
   }
 
   /** Type a space at the caret in `el` (undoable where execCommand works, a Range insert otherwise). */
@@ -222,6 +248,7 @@ export function createTextEdit(host: TextEditHost) {
     beginText,
     commitText,
     cancelText,
+    follow,
     revertText,
     insertSpace,
     /** The selection moved on: forget a pending request and the last commit. */

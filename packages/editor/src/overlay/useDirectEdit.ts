@@ -48,7 +48,11 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
   /** Where the text being edited lives (`at`), by src, for the commit. */
   const editing = useRef(new Map<string, string | undefined>());
 
-  const editText = (frameId: string, src: string, usage?: string) => {
+  /** The text edit asked for and not ended yet, to ask again when the page is replaced (a first change's new design). */
+  const asking = useRef<{ frameId: string; src: string; usage?: string; stop: () => void } | null>(null);
+
+  const editText = (frameId: string, src: string, usage?: string, again = false) => {
+    asking.current?.stop();
     const { commands, bridge, iframe, notify } = d.current;
     const b = bridge(frameId);
     if (!commands.readText || !commands.editText || !b) return notify("Text can't be typed over here. Ask for the change in the chat.", true);
@@ -69,7 +73,9 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
           return undefined;
         };
         const node = find(m.nodes);
-        if (!node) return (off(), notify("Inspa lost track of that text. Reload the page and try again.", true));
+        // A page that has just loaded draws in steps: its next tree may have it.
+        if (!node && again) return;
+        if (!node) return (stop(), notify("Inspa lost track of that text. Reload the page and try again.", true));
         asked = true;
         b.post({ type: "inspa:select-node", version: PROTOCOL_VERSION, id: node.id });
         // The overlay selects on its next frame; ask once it has.
@@ -88,9 +94,10 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
         };
         void read(frameId, src, usage ?? m.usage, m.text).then(
           (info) => {
-            if (!ours()) return;
+            if (asking.current !== mine || !ours()) return;
             if (!info.editable) {
               text.getState().settle(frameId, src);
+              stop();
               return notify(info.message ?? "Inspa can't tell where these words come from. Ask for the change in the chat.", true, info.offer);
             }
             editing.current.set(src, info.at);
@@ -102,16 +109,19 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
             iframe(frameId)?.focus();
           },
           (e) => {
-            if (!ours()) return;
+            if (asking.current !== mine || !ours()) return;
             text.getState().settle(frameId, src);
+            stop();
             notify(`Couldn't read the text's source: ${reason(e)}`, true);
           },
         );
       }
     });
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       off();
-      if (!asked || answered) return;
+      if (answered) return;
+      if (asking.current === mine) asking.current = null;
+      if (!asked) return again ? notify("Inspa lost track of that text. Double-click it again.", true) : undefined;
       // The frame didn't offer the text for editing (it isn't plain static text there): say why, from the host.
       void read(frameId, src, usage).then(
         (info) =>
@@ -125,15 +135,31 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
         (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
       );
     }, 4000);
+    const stop = () => {
+      off();
+      clearTimeout(timer);
+      if (asking.current === mine) asking.current = null;
+    };
+    const mine = { frameId, src, ...(usage ? { usage } : {}), stop };
+    asking.current = mine;
     // Page text goes only to a window that said hello.
     b.post({ type: "inspa:hello", version: PROTOCOL_VERSION });
     b.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION });
   };
 
   const onFrameMessage = (frameId: string, m: FrameMessage) => {
-    const { commands, bridge, iframe, notify } = d.current;
+    const { commands, bridge, iframe, notify, store } = d.current;
+    const a = asking.current;
+    if (m.type === "inspa:ready" && a?.frameId === frameId) {
+      const first = store.getState().selection[0];
+      textEditingOf(store).getState().clear();
+      if (first?.frameId === frameId && first.src === a.src) editText(frameId, a.src, a.usage, true);
+      else a.stop();
+      return;
+    }
     if (m.type !== "inspa:text-commit" && m.type !== "inspa:text-cancel") return;
-    textEditingOf(d.current.store).getState().end(frameId, m.src);
+    if (a?.frameId === frameId && a.src === m.src) a.stop();
+    textEditingOf(store).getState().end(frameId, m.src);
     // Typing is over: the editor takes the keyboard back from the frame, so ⌘Z (and every canvas key) is its again.
     const f = iframe(frameId);
     if (f && document.activeElement === f) f.blur();

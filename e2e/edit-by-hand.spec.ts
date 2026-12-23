@@ -148,7 +148,7 @@ test("a comment that saves slowly leaves the next one's words alone", async ({ p
   await pick(page, "New invoice");
   await page.getByTestId("comment-inline").getByRole("textbox").fill("First");
   await page.getByTestId("comment-inline-post").click();
-  await pick(page, "Invoices", "heading", "PageHeader");
+  await pick(page, "Invoices", "heading", "h1");
   const field = page.getByTestId("comment-inline").getByRole("textbox");
   await field.fill("Second");
   save();
