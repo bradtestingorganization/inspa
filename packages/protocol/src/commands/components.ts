@@ -140,9 +140,9 @@ export const componentUsesCommand = defineCommand({
   group: "components",
   method: "GET",
   path: "/api/usages",
-  summary: 'How many JSX uses a component has: the count on "affects N uses".',
-  request: z.object({ component: z.string() }),
-  response: z.object({ component: z.string(), uses: z.number() }),
+  summary: 'How many JSX uses a component has: the count on "affects N uses". With `src`, the component whose code holds that line, and the routes that show it.',
+  request: z.object({ component: z.string().optional(), src: z.string().optional() }),
+  response: z.object({ component: z.string().nullable(), uses: z.number(), file: z.string().optional(), pages: z.array(z.string()).optional() }),
 });
 
 export const addVariantContextCommand = defineCommand({

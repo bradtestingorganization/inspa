@@ -28,6 +28,7 @@ import { usePresence } from "../sheets/Sheet.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { frameOf, inspected, multiSummary, multiTitle, plainName, sourceLabel, type Inspected } from "./context.js";
 import { Seg } from "./Seg.js";
+import { answer, everywhereWords, isShared, reachWords, setPick, useReach, type PartUse } from "./reach.js";
 import { DesignSections } from "./Design.js";
 import { DrawContext } from "./Draw.js";
 import { PropsSection } from "./Props.js";
@@ -89,6 +90,14 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   // Comment shows the comments; leaving it for another tool goes back to Design. Another tool or pick undoes Hide panel.
   const whoKey = selection.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join() || selected;
   useEffect(() => store.getState().setHidden(false), [store, tool, whoKey]);
+  // An edit moves the lines under it, so the same thing is known by its file, not its line.
+  useEffect(() => setPick(selection.map((e) => `${e.frameId} ${e.src.replace(/(:\d+){1,2}(#.*)?$/, "")} ${e.name} ${e.nth}`).join() || (selected ?? "")), [selection, selected]);
+  const asking = useReach((s) => s.asking);
+  useEffect(() => {
+    if (!asking) return;
+    store.getState().setHidden(false);
+    store.getState().setTab("design");
+  }, [store, asking]);
   // A narrow window has room for one side panel: this one opening closes the left one (surfaces.css is the other way).
   useEffect(() => {
     if (showing && document.querySelector<HTMLElement>(".ed")?.dataset.size === "md") panelLink(view)?.getState().close();
@@ -363,9 +372,12 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
   const name = !one ? multiTitle(els.length) : section ? `<${section.name}>` : one.isComponent ? one.name : plainName(one.name, false);
   // Another selection keeps the panel's shape; its name and source crossfade in place.
   const who = one ? `${one.frameId}|${one.src}|${one.nth}` : `multi:${els.length}`;
-  const [everyUse, setEveryUse] = useState<string | null>(null);
   const usage = one?.isComponent && !section && commands.writeStyle ? one.usage : undefined;
-  const reach = everyUse === one?.src ? "all" : "here";
+  const said = useReach((s) => (one ? s.answers[one.name] : undefined));
+  const reach = said ?? "here";
+  const asking = useReach((s) => s.asking);
+  const part = usePart(one && !section && !usage && commands.writeStyle ? one.src : null);
+  const partSaid = useReach((s) => (part ? s.answers[part.name] : undefined));
   const uses = useUses(one?.isComponent && !section && commands.writeStyle ? one.name : null);
   const route = frame?.route ? { route: frame.route } : {};
   return (
@@ -388,7 +400,7 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
         ) : (
           <SourceLine key={who} src={usage && reach === "here" ? usage : one.src} open={commands.openSource} />
         )}
-        {usage && (
+        {usage && uses !== 1 && (
           <Seg
             label="Applies to"
             testId="editor-applies"
@@ -397,14 +409,22 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
               { id: "all", label: uses && uses > 1 ? `All ${uses} uses` : "All uses" },
             ]}
             value={reach}
-            onChange={(next) => setEveryUse(next === "all" ? one!.src : null)}
+            onChange={(next) => answer(one!.name, next)}
           />
         )}
-        {!usage && uses !== null && uses > 1 && (
-          <span className="w" data-testid="editor-applies-every">
-            Changes all {uses} uses
-          </span>
+        {part && asking?.part.name !== part.name && (
+          <Seg
+            label="Applies to"
+            testId="editor-applies"
+            options={[
+              { id: "here", label: "Only here" },
+              { id: "all", label: everywhereWords(part) },
+            ]}
+            value={partSaid ?? null}
+            onChange={(next) => answer(part.name, next)}
+          />
         )}
+        {asking && <ReachQuestion part={asking.part} />}
       </div>
       <div className="ed-insp-body" role="tabpanel" id={`${ids}-panel`} aria-label="Design">
         <DesignSections frame={frame} els={els} onlyHere={reach === "here"} scopeChip={frame && !section && <ScopeChip frame={frame} />}>
@@ -418,6 +438,45 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
       </div>
     </>
   );
+}
+
+/** Asked before the edit is made, where the choice always sits. */
+function ReachQuestion({ part }: { part: PartUse }) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => root.current?.querySelector("button")?.focus({ preventScroll: true }), [part]);
+  return (
+    <div ref={root} className="ed-ask ed-reach" role="group" aria-label="Only here, or everywhere?" data-testid="editor-reach">
+      <p>
+        <b>Only here, or everywhere?</b> {reachWords(part)}
+      </p>
+      <div className="a">
+        <button type="button" className="v-act v-act--primary" data-testid="editor-reach-here" onClick={() => answer(part.name, "here")}>
+          Only here
+        </button>
+        <button type="button" className="v-act" data-testid="editor-reach-all" onClick={() => answer(part.name, "all")}>
+          Everywhere
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The part of the app `src` is written in, when other places show it too. */
+function usePart(src: string | null): PartUse | null {
+  const { partAt } = useCommands();
+  const [part, setPart] = useState<{ src: string; part: PartUse | null } | null>(null);
+  useEffect(() => {
+    if (!partAt || !src) return;
+    let gone = false;
+    partAt(src).then(
+      (p) => !gone && setPart({ src, part: p }),
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+    };
+  }, [partAt, src]);
+  return part && part.src === src && part.part && isShared(part.part) ? part.part : null;
 }
 
 /** How many places in the code use `component`; null until known. */

@@ -4,6 +4,7 @@
  * imports @inspa/editor sees them.
  */
 import type { Token } from "./fieldModel.js";
+import type { PartUse } from "./reach.js";
 import type { Theme } from "./scope.js";
 
 export {};
@@ -64,6 +65,8 @@ declare module "../stores.js" {
     getTokens?: () => Promise<readonly Token[]>;
     /** IN-4: how many JSX uses of `component` the app has (`/api/usages`), Component's count. Left out, no count. */
     getUses?: (component: string) => Promise<number>;
+    /** The component whose code holds `src`, and everywhere it shows (`/api/usages?src=`); null when none does. */
+    partAt?: (src: string) => Promise<PartUse | null>;
     /**
      * IN-13: write a Design-tab edit to the source (`/api/style-edit`, or `/api/tailwind-edit` in a Tailwind
      * project). Rejects, or resolves false, when it can't: the field springs back. Left out, fields are read-only.

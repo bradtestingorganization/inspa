@@ -13,6 +13,7 @@
  * cost come with the engine's run events (#443, #556); until then a card shows none of them rather than made-up data.
  */
 import {
+  answerReach,
   arriveOptions,
   createRunsStore,
   flipPick,
@@ -22,11 +23,13 @@ import {
   parseApproval,
   prototypeOfChat,
   prototypes,
+  reach,
   saidText,
   SOLO,
   type Approval,
   type ChatMessage,
   type DocStore,
+  type Reach,
   type Run,
   type RunOption,
   type RunsCommands,
@@ -68,6 +71,8 @@ export interface PromptDetail {
    * holds that run only and is never written to `.inspa/controls.json`. Left out, the project's own controls apply.
    */
   mode?: "ask" | "visual" | "auto";
+  /** What a change to a part other places use may reach, when they said so already. Left out, the server holds one and asks. */
+  reach?: Reach;
   /** CM-6: the reference images attached to the prompt. */
   images?: EditRequest["images"];
   /** CM-6 (#1515): the marks drawn over the screen the prompt is about (`POST /api/edit { marks }`). */
@@ -99,6 +104,10 @@ type Pending = Omit<PromptDetail, "prompt"> & {
    * started again from the element as it is now; a later Resume or Retry sends the plain prompt.
    */
   clash?: string;
+  /** What was picked when it was sent: the answer to its question holds while that stays picked. */
+  pick?: string;
+  /** The message this one takes the place of in the chat. */
+  replaces?: string;
 };
 
 /** A run's clash (RN-7): the element as the run found it (`ours`) and as it is now, after the other change (`theirs`). */
@@ -147,6 +156,17 @@ export const HELD_STEP_GONE = "It couldn't start from the step that broke: that 
  */
 export function asksOneFix(draftFile: boolean, p: Pending | undefined): boolean {
   return draftFile && !!p && !p.isFix && !p.x3;
+}
+
+/** What an "Only here" run is told: the parts to leave alone, and the ways that change one place. */
+export const ONLY_THIS_PLACE =
+  "Only change this place. A part of the app that other places use too stays as it is for them: do not edit its file. Make the change where it is used here (a prop or a class it takes), or give this place its own copy of the part, in a new file.";
+export const hereNote = (parts: readonly { name: string; file: string }[]): string =>
+  parts.length ? `${ONLY_THIS_PLACE} Leave alone: ${parts.map((p) => `${p.name} (${p.file})`).join(", ")}.` : ONLY_THIS_PLACE;
+
+/** The answer to a run's question holds while what it was about stays picked. */
+function remember(p: Pending, parts: readonly { name: string }[], r: Reach): void {
+  if (parts.length && p.pick !== undefined && p.pick === reach.getState().pick) for (const part of parts) answerReach(part.name, r);
 }
 
 /** The status line core sends when the agent's step failed and it tries one fix itself (core `tryOneFix`). */
@@ -451,6 +471,8 @@ export function createRunsController(
           ...(p.fromHeldStep ? { fromHeldStep: p.fromHeldStep } : {}),
           // CM-3e (#1019): the leash rides with the request, so two runs in flight each keep their own.
           ...(p.mode ? { mode: p.mode } : {}),
+          ...(p.reach ? { reach: p.reach } : {}),
+          ...(p.replaces ? { replaces: p.replaces } : {}),
         },
         {
           onEvent: (e) => {
@@ -724,13 +746,20 @@ ${p.context}`
     store.getState().say(`${run.prompt} needs you: ${items.length} versions ready`);
   };
 
-  const queue = ({ prompt, ...rest }: PromptDetail & Pick<Pending, "isFix" | "fromHeldStep">): string => {
+  const queue = ({ prompt, ...rest }: PromptDetail & Pick<Pending, "isFix" | "fromHeldStep" | "replaces">): string => {
     const { selection } = rest;
     // #1134: an open run is about no one element or screen until its plan names them.
     const where = selection ? { src: selection.src, scope: selection.tag ? ("element" as const) : ("screen" as const) } : {};
     const id = `run-${Date.now().toString(36)}-${++seq}`;
     const me = you();
-    pending.set(id, rest);
+    const { pick, said } = reach.getState();
+    const known = rest.reach ?? (said || undefined);
+    pending.set(id, {
+      ...rest,
+      pick,
+      ...(known ? { reach: known } : {}),
+      ...(!rest.reach && said === "here" ? { context: [ONLY_THIS_PLACE, rest.context].filter(Boolean).join("\n\n") } : {}),
+    });
     store.getState().add({
       id,
       prompt,
@@ -1013,6 +1042,8 @@ ${p.context}`
           () => {
             void routes.then((before) => before && announceAddedRoutes(api, before, plannedOf(id)));
             store.getState().say(`${prompt} landed`);
+            const p = pending.get(id);
+            if (p) remember(p, r.needs?.shared ?? [], "all");
             // A step held before this window opened: its chat's saved message says how it went.
             if (!r.message && id.startsWith("held-")) return store.getState().remove(id);
             patch(id, {
@@ -1033,6 +1064,28 @@ ${p.context}`
           },
           (err) => patch(id, { needsError: heldErrorText(err) }),
         );
+    },
+    onlyHere: (id) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      const p = pending.get(id);
+      if (!r?.needs || !p) return;
+      const shared = r.needs.shared ?? [];
+      held.reject(r.needs.id).then(
+        () => {
+          remember(p, shared, "here");
+          store.getState().remove(id);
+          pending.delete(id);
+          const { replaces: _r, ...rest } = p;
+          queue({
+            ...rest,
+            prompt: r.prompt,
+            reach: "here",
+            ...(r.message ? { replaces: r.message } : {}),
+            context: [hereNote(shared), p.context].filter(Boolean).join("\n\n"),
+          });
+        },
+        (err) => patch(id, { needsError: heldErrorText(err) }),
+      );
     },
     skip: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);

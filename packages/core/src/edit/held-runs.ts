@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { writeFileAtomic } from "../atomic-write.js";
 import type { AskFirstReason } from "../guardrails/ask-first.js";
+import type { SharedPart } from "../guardrails/shared-parts.js";
 import { isGeneratedOutput, repoPaths } from "./git.js";
 
 export const RUN_REF_PREFIX = "refs/inspa/runs/";
@@ -34,6 +35,9 @@ export interface HeldRunInfo {
   locked?: string[];
   /** Packages it added. */
   dependencies?: string[];
+  /** Shared parts it changes everywhere. */
+  shared?: SharedPart[];
+  onlyHere?: boolean;
   summary?: string;
   /** What the caller records as the session step once it is approved (opaque here). */
   step?: Record<string, unknown>;

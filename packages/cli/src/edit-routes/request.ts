@@ -333,6 +333,8 @@ export function parseEditRequest(raw: string): {
   screen?: ScreenRequest;
   /** Plan first on an open run (#1308): the files the approved plan names; the run edits only these, with no new plan. */
   planFiles?: string[];
+  /** The answer to "Only here, or everywhere?", when it was already given. */
+  reach?: "here" | "all";
   /** CM-3e (#1009): the body's `mode`, this run's leash over the project's controls (never saved). */
   leash?: RunLeash;
 } {
@@ -400,6 +402,8 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
   } catch (e) {
     throw new BadRequest((e as Error).message);
   }
+  const { reach: rawReach } = body as { reach?: unknown };
+  const reach = rawReach === "here" || rawReach === "all" ? { reach: rawReach as "here" | "all" } : {};
   const route = parseRoute(rawRoute);
   const view = parseShotView(rawView);
   const viewStates = view ? parseViewStates(rawView) : undefined;
@@ -429,6 +433,7 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
       ...(view ? { view } : {}),
       ...(viewStates ? { viewStates } : {}),
       ...(leash ? { leash } : {}),
+      ...reach,
     };
   }
   // Screen run (#1138): a screen target may come with no selection; edit-api anchors it on the screen's page.
@@ -528,6 +533,7 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
     ...(viewStates ? { viewStates } : {}),
     ...(typeof held === "string" ? { fromHeldStep: held } : {}),
     ...(leash ? { leash } : {}),
+      ...reach,
   };
 }
 

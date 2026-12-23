@@ -3,11 +3,13 @@
  * delete and reorder over the daemon's no-agent routes (`/api/text`, `/api/structure`, `/api/move`). Each takes the
  * frame's route so the daemon knows which page the designer is on, and resolves with the step's description.
  */
-import type { DocStore, NoticeOffer, OverlayCommands } from "@inspa/editor";
+import { askReach, BY_HAND_NOTE, isShared, type DesignWrite, type DocStore, type NoticeOffer, type OverlayCommands, partName, type PartUse, reach } from "@inspa/editor";
 import { useMemo } from "react";
 import type { InspaApi } from "../api.js";
 import type { TextInfo } from "../api/text.js";
 import { fillSampleData, openInCodeEditor } from "./hostFrameMenu.js";
+import { sendToAgent } from "./hostInspector.js";
+import { hereNote, PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
 /**
  * OV-9's words for text that can't be typed in place. Text the daemon can't trace to one literal (`untraced`: it is
@@ -75,6 +77,49 @@ export function localeWhere(info: TextInfo): string | null {
   return info.via ? `${info.file} · ${info.via}` : info.file;
 }
 
+/** They picked something else while the question waited: nothing was changed, and nothing went wrong. */
+const NOT_ANSWERED = "Nothing was changed.";
+
+/**
+ * Before a hand edit writes at `src`: the part of the app that line belongs to, and whether to change it everywhere, when
+ * other places show it too. Null: only this place shows it, so it is just written.
+ */
+async function reachOf(api: Pick<InspaApi, "partAt">, src: string): Promise<{ part: PartUse; to: "here" | "all" } | null> {
+  const part = await api.partAt?.(src).catch(() => null);
+  if (!part || !isShared(part)) return null;
+  const to = await askReach(part);
+  if (!to) throw new Error(NOT_ANSWERED);
+  return { part, to };
+}
+
+/** The Design tab's writes and the handles on the page, asked about first when they would change more than what is picked. */
+export function askedStyle(api: Pick<InspaApi, "partAt">, write: (req: DesignWrite) => Promise<boolean>): (req: DesignWrite) => Promise<boolean> {
+  return async (req) => {
+    const one = !!req.usage && !!req.isComponent;
+    const appliesTo = one ? (req.appliesTo ?? (reach.getState().answers[req.name ?? ""] === "all" ? "component" : "one")) : undefined;
+    if (appliesTo === "component") return write({ ...req, appliesTo });
+    const asked = await reachOf(api, one ? req.usage! : req.src);
+    if (asked?.to === "here") {
+      sendToAgent(one ? { ...req, appliesTo: "one" } : req, hereNote([asked.part]));
+      return true;
+    }
+    return write(appliesTo ? { ...req, appliesTo } : req);
+  };
+}
+
+/** Another hand edit for one place of a shared part: no plain write can do that, so the agent makes it. */
+function editHere(part: PartUse, src: string, prompt: string, what: string, route: string | undefined): string {
+  const detail: PromptDetail = {
+    prompt,
+    context: `${BY_HAND_NOTE}${hereNote([part])}\n\n${what}`,
+    selection: { src, source: null, component: "", tag: "", props: {}, rect: { x: 0, y: 0, width: 0, height: 0 }, label: part.name, text: "" },
+    ...(route ? { route } : {}),
+    reach: "here",
+  };
+  window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
+  return "Your agent is changing only this place";
+}
+
 export function useHostEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base: T): T {
   return useMemo(() => withEdits(api, doc, base), [api, doc, base]);
 }
@@ -95,8 +140,17 @@ function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base
       const offer = fromData(info) ? await fixtureOffer(frameId, document) : null;
       return { editable: false, message: textRefusal(info), ...(offer ? { offer } : {}) };
     };
-    out.editText = async (frameId, req) =>
-      (
+    out.editText = async (frameId, req) => {
+      const asked = await reachOf(api, req.at ?? req.src);
+      if (asked?.to === "here")
+        return editHere(
+          asked.part,
+          req.src,
+          `${partName(asked.part.name)} · Text · ${req.before} → ${req.text}`,
+          `Change the text ${JSON.stringify(req.before)} at ${req.at ?? req.src} to ${JSON.stringify(req.text)}.`,
+          route(frameId).route,
+        );
+      return (
         await api.editText!({
           src: req.src,
           ...(req.usage ? { usage: req.usage } : {}),
@@ -106,8 +160,33 @@ function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base
           ...route(frameId),
         })
       ).message;
+    };
   }
-  if (api.structureEdit) out.structure = async (frameId, op, srcs) => (await api.structureEdit!({ op, srcs: [...srcs], ...route(frameId) })).message;
-  if (api.moveElement) out.reorder = async (frameId, src, target, where) => (await api.moveElement!({ src, target, where, ...route(frameId) })).message;
+  if (api.structureEdit)
+    out.structure = async (frameId, op, srcs) => {
+      const asked = srcs[0] ? await reachOf(api, srcs[0]) : null;
+      if (asked?.to === "here")
+        return editHere(
+          asked.part,
+          srcs[0]!,
+          `${partName(asked.part.name)} · ${op === "delete" ? "Removed a part of it" : "Added a copy of a part of it"}`,
+          `${op === "delete" ? "Remove" : "Duplicate"} the elements at ${srcs.join(", ")}.`,
+          route(frameId).route,
+        );
+      return (await api.structureEdit!({ op, srcs: [...srcs], ...route(frameId) })).message;
+    };
+  if (api.moveElement)
+    out.reorder = async (frameId, src, target, where) => {
+      const asked = await reachOf(api, src);
+      if (asked?.to === "here")
+        return editHere(
+          asked.part,
+          src,
+          `${partName(asked.part.name)} · Moved a part of it`,
+          `Move the element at ${src} ${where} the one at ${target}.`,
+          route(frameId).route,
+        );
+      return (await api.moveElement!({ src, target, where, ...route(frameId) })).message;
+    };
   return { ...base, ...out };
 }

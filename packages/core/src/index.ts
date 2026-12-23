@@ -94,6 +94,7 @@ export * from "./fonts.js";
 export * from "./frame-pins.js";
 export * from "./frame-states.js";
 export * from "./guardrails/ask-first.js";
+export * from "./guardrails/shared-parts.js";
 export * from "./guardrails/contrast.js";
 export * from "./guardrails/contrastDiff.js";
 export * from "./guardrails/nextClientBoundary.js";

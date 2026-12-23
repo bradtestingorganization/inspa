@@ -16,6 +16,7 @@ import { useStore, type StoreApi } from "zustand";
 import { createStore } from "zustand/vanilla";
 import "@inspa/kit/inspector.css";
 import type { Frame } from "../doc.js";
+import { matchRoute } from "../flow/routes.js";
 import { flyTo } from "../inspector/glide.js";
 import { useThumb } from "../inspector/thumbs.js";
 import { OverlayContext, type OverlayState } from "../overlay/selection.js";
@@ -69,7 +70,10 @@ export function runScreens(
 export function RunBlast({
   files,
   route,
+  pages,
 }: {
+  /** Every page it shows on, when the code tells: the count, and the pages drawn. */
+  pages?: readonly string[];
   files: readonly string[] | undefined;
   /** The app route the prompt was made on (`Run.route`). */
   route?: string | undefined;
@@ -79,11 +83,16 @@ export function RunBlast({
   const srcs = useSrcs();
   // A new array on most renders of the card: key the work on its contents.
   const key = (files ?? []).join("\n");
-  const hit = useMemo(() => runScreens(frames, srcs, key ? key.split("\n") : [], route), [frames, srcs, key, route]);
+  const every = pages?.join("\n");
+  const hit = useMemo(() => {
+    if (!every) return runScreens(frames, srcs, key ? key.split("\n") : [], route);
+    const on = every.split("\n");
+    return frames.filter((f) => !f.draft && !f.id.startsWith("option-") && !!f.route && on.some((p) => p === f.route || matchRoute(p, f.route)));
+  }, [frames, srcs, key, route, every]);
   if (hit.length < 2) return null;
   const shown = hit.slice(0, TILES);
   const more = hit.length - shown.length;
-  const words = blastWords(hit.length);
+  const words = pages ? `Changes ${pages.length} pages` : blastWords(hit.length);
   const go = (f: Frame, el: HTMLElement) => {
     const canvas = el.closest('[data-testid="editor"]')?.querySelector<HTMLElement>(".ed-canvas");
     if (canvas?.clientWidth && canvas.clientHeight) flyTo(view, f, canvas.clientWidth, canvas.clientHeight, slotWidth(el));

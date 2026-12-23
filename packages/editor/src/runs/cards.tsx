@@ -8,7 +8,7 @@ import "./runs.css";
 import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
 import { useDocApi, useView, useViewApi } from "../stores.js";
-import { approvalSummary, approvalTitle } from "./approval.js";
+import { approvalSummary, approvalTitle, sharedWords } from "./approval.js";
 import type { ChatsHost } from "./chats.js";
 import { versionName, versionNumber } from "./chats.js";
 import type { CheckRow } from "./check.js";
@@ -50,12 +50,15 @@ export function ApprovalCard({ run, commands }: { run: Run; commands: RunsComman
   const summary = approvalSummary(a);
   const title = approvalTitle(a);
   const files = a.files ?? [];
+  // Only a shared part to ask about: the answer is where, not whether. With another reason beside it, both are said.
+  const where = a.reasons.includes("shared") && approvalTitle(a) === approvalTitle({ ...a, reasons: ["shared"] });
+  const everyPage = [...new Set((a.shared ?? []).flatMap((p) => p.pages))];
   return (
     <div className="ed-ask" data-testid="run-approval" data-run={run.id} role="group" aria-label={title}>
       <p>
-        <b>{title}</b> {summary} Go ahead?
+        <b>{title}</b> {!where && summary} {a.shared && sharedWords(a)} {where ? a.onlyHere && "Change it everywhere?" : "Go ahead?"}
       </p>
-      <RunBlast files={a.files} route={run.route} />
+      <RunBlast files={a.files} route={run.route} {...(everyPage.length ? { pages: everyPage } : {})} />
       {(files.length > 0 || !!a.dependencies?.length) && (
         <details className="ed-ask-more">
           <summary>What would change</summary>
@@ -71,8 +74,19 @@ export function ApprovalCard({ run, commands }: { run: Run; commands: RunsComman
       )}
       <Refused run={run} />
       <div className="a">
-        <button type="button" className="v-act v-act--primary" data-testid="run-allow" disabled={!commands.approve} onClick={() => commands.approve?.(run.id)}>
-          Yes, go ahead
+        {where && !a.onlyHere && commands.onlyHere && canResend(commands, run.id) && (
+          <button type="button" className="v-act v-act--primary" data-testid="run-only-here" onClick={() => commands.onlyHere!(run.id)}>
+            Only here
+          </button>
+        )}
+        <button
+          type="button"
+          className={where && !a.onlyHere ? "v-act" : "v-act v-act--primary"}
+          data-testid="run-allow"
+          disabled={!commands.approve}
+          onClick={() => commands.approve?.(run.id)}
+        >
+          {where ? "Everywhere" : "Yes, go ahead"}
         </button>
         {a.reasons.includes("behaviour") && commands.lookOnly && canResend(commands, run.id) && (
           <button type="button" className="v-act" data-testid="run-look-only" onClick={() => commands.lookOnly!(run.id)}>
@@ -80,7 +94,7 @@ export function ApprovalCard({ run, commands }: { run: Run; commands: RunsComman
           </button>
         )}
         <button type="button" className="v-act" data-testid="run-skip" disabled={!commands.skip} onClick={() => commands.skip?.(run.id)}>
-          No
+          {where ? "Don't change it" : "No"}
         </button>
       </div>
     </div>

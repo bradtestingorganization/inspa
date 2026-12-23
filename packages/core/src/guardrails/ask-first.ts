@@ -7,10 +7,11 @@
  */
 import ts from "typescript";
 import type { AskFirstRules } from "../controls.js";
+import type { SharedPart } from "./shared-parts.js";
 import { findJsxElement } from "../edit/text.js";
 
-/** Why a run stopped: too many files, a new dependency, a locked element it changed, or a change to behaviour. */
-export type AskFirstReason = "files" | "dependency" | "locked" | "behaviour";
+/** Why a run stopped: too many files, a new dependency, a locked element it changed, a change to behaviour, or a part other places use. */
+export type AskFirstReason = "files" | "dependency" | "locked" | "behaviour" | "shared";
 
 /** What one step changed, as far as the rules care. */
 export interface StepChangeSet {
@@ -22,11 +23,13 @@ export interface StepChangeSet {
   locked?: readonly string[];
   /** Why the step changes behaviour, when it does (`BehaviourChange.reasons`, `guardrails/visual-only.ts`). */
   behaviour?: readonly string[];
+  /** Parts used elsewhere too that the step changes, when nobody said "everywhere" (`partsToAsk`). */
+  shared?: readonly SharedPart[];
 }
 
 export interface AskFirstVerdict {
   needsApproval: boolean;
-  /** In a fixed order: files, dependency, locked, behaviour. Empty when the step may land. */
+  /** In a fixed order: files, dependency, locked, behaviour, shared. Empty when the step may land. */
   reasons: AskFirstReason[];
 }
 
@@ -43,6 +46,7 @@ export function askFirst(rules: AskFirstRules, change: StepChangeSet, opts: AskF
   if (rules.newDependencies && (change.dependencies?.length ?? 0) > 0) reasons.push("dependency");
   if (rules.lockedElements && (change.locked?.length ?? 0) > 0) reasons.push("locked");
   if (opts.visualOnly && (change.behaviour?.length ?? 0) > 0) reasons.push("behaviour");
+  if (change.shared?.length) reasons.push("shared");
   return { needsApproval: reasons.length > 0, reasons };
 }
 
@@ -174,6 +178,10 @@ export function askFirstNote(verdict: AskFirstVerdict, change: StepChangeSet, ru
       const named = all.slice(0, NOTE_BEHAVIOUR_REASONS).join("; ");
       const more = all.length > NOTE_BEHAVIOUR_REASONS ? ` (and ${all.length - NOTE_BEHAVIOUR_REASONS} more)` : "";
       why.push(`it changes how the app behaves, and Visual only is on: ${named}${more}`);
+    }
+    if (r === "shared") {
+      const p = change.shared![0]!;
+      why.push(`it changes ${p.name} everywhere it is used (${p.places} ${p.places === 1 ? "place" : "places"}, ${p.pages.length} ${p.pages.length === 1 ? "page" : "pages"})`);
     }
   }
   return `Held for your approval before it lands: ${why.join("; ")}. Approve to keep it, or reject to drop it.`;

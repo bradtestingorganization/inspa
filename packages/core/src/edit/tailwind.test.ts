@@ -176,3 +176,15 @@ describe("detectTailwind", () => {
     expect(tailwindTokens(info.theme)).toContainEqual({ name: "--color-brand", value: brand });
   });
 });
+
+describe("a component whose classes are all computed (every use changes)", () => {
+  const edit = (code: string, value = "700") => rewriteTailwindClassName(code, "Button.tsx", 1, code.indexOf("<") + 1, [{ prop: "font-weight", value }], theme).code;
+  it("takes a string before the className each use passes", () => {
+    const code = "const B = () => <Comp className={cn(buttonVariants({ variant, size, className }))} {...props} />;";
+    const once = edit(code);
+    expect(once).toBe('const B = () => <Comp className={cn(buttonVariants({ variant, size }), "font-[700]", className)} {...props} />;');
+    // The next change is written over it.
+    expect(edit(once, "600")).toBe(once.replace("font-[700]", "font-[600]"));
+    expect(edit("const B = () => <b className={cn(styles(), className)} />;")).toBe('const B = () => <b className={cn(styles(), "font-[700]", className)} />;');
+  });
+});
