@@ -14,6 +14,7 @@ import * as core from "@inspa/core";
 import type { Session } from "@inspa/core";
 import {
   compareDesignsCommand,
+  copyDesignChangeCommand,
   createDesignCommand,
   deleteDesignCommand,
   designUpdatesCommand,
@@ -359,6 +360,24 @@ export function createDesignsApi(o: {
       const side = (slug: string) => (slug === ORIGINAL_APP ? undefined : find(slug));
       return core.compareDesigns(await side(a), await side(b));
     }),
+    designRoute(copyDesignChangeCommand, ({ from, to, steps, over }: { from: string; to: string; steps: number[]; over: number[] }) =>
+      inTurn(async () => {
+        const change = { from: await find(from), steps, over };
+        const s = await find(to);
+        if (busy(to)) throw new core.SessionBusyError();
+        const d = running.get(to);
+        const taken = () => new Refusal(409, "conflict", `${s.name} changed the same part in another way, so it wasn't copied.`);
+        if (!d) {
+          await core.copyChange(s, change).catch((e: unknown) => {
+            throw e instanceof core.SessionConflictError ? taken() : e;
+          });
+          return { ok: true };
+        }
+        const { status, body } = await d.session.act("copy", change);
+        if (status === 200) return { ok: true };
+        throw body.reason === "conflict" ? taken() : new Refusal(status, String(body.reason), String(body.error));
+      }),
+    ),
   ];
 
   return {

@@ -46,8 +46,8 @@ describe("optionHunks", () => {
 
 describe("combinedLabel", () => {
   it("names the source options in letter order", () => {
-    expect(combinedLabel(["c", "b"])).toBe("Combined from B + C");
-    expect(combinedLabel(["a", "b", "d"])).toBe("Combined from A + B + D");
+    expect(combinedLabel(["c", "b"])).toBe("Mix of 2 and 3");
+    expect(combinedLabel(["a", "b", "d"])).toBe("Mix of 1, 2 and 4");
   });
 });
 
@@ -87,7 +87,7 @@ describe("combineInstruction", () => {
       ],
       note: "keep it calm",
     });
-    expect(r.label).toBe("Combined from B + C");
+    expect(r.label).toBe("Mix of 2 and 3");
     expect(r.letters).toEqual(["b", "c"]);
     expect(r.prompt).toContain('The designer asked: "Bolder header, give me 3 options"');
     expect(r.prompt).toContain("### From option B (Bolder header)");
@@ -158,7 +158,7 @@ describe("combineVariants", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("adds a 4th option labelled 'Combined from A + C', built from only the ticked hunks", async () => {
+  it("adds a 4th option labelled 'Mix of 1 and 3', built from only the ticked hunks", async () => {
     const stopped: number[] = [];
     const start: DevServerStarter = async ({ port }) => ({ url: `http://localhost:${port}/`, stop: async () => void stopped.push(port) });
     const set = await createVariants({ root: repo, n: 3, slug: "stand out", task, agent: new FakeAgent(), startDevServer: start });
@@ -189,7 +189,7 @@ describe("combineVariants", () => {
     expect(d.letter).toBe("d");
     expect(d.id).toBe("stand-out-combined-d");
     expect(d.combinedFrom).toEqual(["a", "c"]);
-    expect(d.direction?.name).toBe("Combined from A + C");
+    expect(d.direction?.name).toBe("Mix of 1 and 3");
     expect(d.baseCommit).toBe(a!.baseCommit);
     expect(prompts[0]).toContain("### From option A");
     expect(prompts[0]).toContain("### From option C");

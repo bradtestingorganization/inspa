@@ -38,6 +38,11 @@ g[data-picked] > .pt-link { stroke-width: calc(3 * var(--ed-px, 1px)); }
 .pt-list button, .pt-panel-steps button, .pt-add { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 35px; padding: 4px 8px; border-radius: 8px; color: var(--ink); font: var(--fw-regular) 13px / 18px var(--sans); cursor: default; }
 :is(.pt-list, .pt-panel-steps) button:hover, .pt-add:hover { background: var(--fill); }
 :is(.pt-list, .pt-panel-steps) button:focus-visible, .pt-add:focus-visible { box-shadow: inset 0 0 0 2px var(--sel); }
+/* Right under the pages, which scroll when they are many. */
+.pl-list:has(+ .pt-list) { flex: 0 1 auto; }
+.pt-list { flex: none; margin-bottom: auto; }
+.pt-list .pt-new { padding-left: 11px; color: var(--muted); }
+.pt-list .pt-new:hover { color: var(--ink); }
 .pt-list button > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pt-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
 .pt-panel-a { display: flex; flex: none; gap: 6px; padding: 2px 12px 8px; }

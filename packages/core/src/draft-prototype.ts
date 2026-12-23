@@ -10,7 +10,7 @@ import { resolveInsideRoot } from "./context.js";
 import { DRAFTS_PATH, isDraftName } from "./design-workspace.js";
 import { draftPick } from "./draft-takes.js";
 import { linkElement } from "./edit/link.js";
-import { promotionTarget, proposedRoute, makeDraftPage, DraftPageError, prototypeHref } from "./prototypes.js";
+import { promotionTarget, proposedRoute, makeDraftPage, DraftPageError, prototypeHref, routeFileOf } from "./prototypes.js";
 import { labelFromPath } from "./routes.js";
 import { makeSelectionToken, sourceMark } from "./source-resolve.js";
 
@@ -110,12 +110,27 @@ export function settlePrototypeDoc(
 const WHEN = { click: "Opens from", hover: "Shows on", key: "Opens with a key on" } as const;
 const screensOf = (doc: PrototypeDoc) => doc.steps.filter((s): s is PrototypeStep & { screen: string } => !!s.screen);
 
+/** The page whose layout a screen goes in: the one it opens from. Null when the screen draws the app's menu itself. */
+function nearPage(root: string, doc: PrototypeDoc, step: PrototypeStep & { screen: string }): string | null | undefined {
+  const take = draftPick(root, step.screen);
+  let code = "";
+  try {
+    code = readFileSync(path.join(root, DRAFTS_PATH, step.screen, `${take && /^[A-Z]$/.test(take) ? take : "A"}.tsx`), "utf8");
+  } catch {
+    /* no code yet */
+  }
+  if (/\bfrom\s*["'][^"']*(?:sidebar|layout|shell)[^"'/]*["']/i.test(code)) return null;
+  const opener = doc.steps.find((s) => s.route && doc.links.some((l) => l.from === s.id && l.to === step.id));
+  const route = step.over ?? (opener ?? doc.steps.find((s) => s.route))?.route;
+  return route ? routeFileOf(root, route) : undefined;
+}
+
 /** Where each part would go. Reads only. */
 export function planPrototype(root: string, doc: PrototypeDoc): PrototypePart[] {
   const name = (id: string) => doc.steps.find((s) => s.id === id)?.name ?? id;
   const pages = screensOf(doc).map((s): PrototypePart => {
     const route = proposedRoute(s.name) || `/${s.screen}`;
-    const { file } = promotionTarget(root, route.slice(1));
+    const { file } = promotionTarget(root, route.slice(1), nearPage(root, doc, s));
     const link = doc.links.find((l) => l.to === s.id && l.src);
     const from = link ? `, ${WHEN[link.when].toLowerCase()} ${link.text ?? "a link"} on ${name(link.from)}` : "";
     const taken = existsSync(path.join(root, file));
@@ -165,7 +180,7 @@ export async function addPrototype(root: string, slug: string, doc: PrototypeDoc
     const [, file, line, col] = /^(.+):(\d+):(\d+)$/.exec(at?.src ?? "") ?? [];
     if (!file) throw new Error(`${l.text ?? "The element"} isn't in the code where it was. Pick it again.`);
     const text = readFileSync(resolveInsideRoot(root, file), "utf8");
-    await linkElement(root, { src: makeSelectionToken(at!.src, text, Number(line), Number(col))!, href: hrefOf(l.to, inDraft) });
+    await linkElement(root, { src: makeSelectionToken(at!.src, text, Number(line), Number(col))!, href: hrefOf(l.to, inDraft), router: true });
     return file;
   };
   const say = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -188,6 +203,7 @@ export async function addPrototype(root: string, slug: string, doc: PrototypeDoc
         draft: s.screen,
         ...(take && /^[A-Z]$/.test(take) ? { take } : {}),
         routes,
+        near: nearPage(root, doc, s),
       });
       made.files.forEach((f) => files.add(f));
       part.file = made.file;

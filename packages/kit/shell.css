@@ -282,7 +282,7 @@
 }
 .v-seg > :hover { color: var(--ink); }
 .v-seg > :is(.on, [aria-pressed="true"], [aria-checked="true"]) {
-  background: var(--paper);
+  background: var(--seg-on);
   color: var(--ink);
   font-weight: var(--fw-semibold);
   box-shadow: var(--sh-1);

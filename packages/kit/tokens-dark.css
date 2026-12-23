@@ -80,6 +80,7 @@
   --sh-frame: 0 0 0 1px rgba(0, 0, 0, 0.35);
   --sh-frame-drop: 0 0 0 1px rgba(0, 0, 0, 0.35);
   --hatch: var(--fill-on);
+  --seg-on: var(--fill-on);
   /* The :root aliases that read changed tokens, resolved again here against the dark --paper and --sel. */
   --focus-ring: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel);
   --focus-ring-inset: inset 0 0 0 2px var(--sel), inset 0 0 0 3px var(--paper);

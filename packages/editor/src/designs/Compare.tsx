@@ -2,14 +2,14 @@
  * Compare: one page in two designs (or the original app), side by side or one over the other, and what is different on
  * it. Both apps run while it is open.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ORIGINAL_APP, type DesignComparison } from "@inspa/protocol";
 import type { Frame } from "../doc.js";
 import { panelLink } from "../panels/panelLink.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { Slider } from "../surfaces/compare.js";
 import { toast } from "../surfaces/toasts.js";
-import { bare, pagesOf, plural, saidOf, whatOf, why } from "./model.js";
+import { bare, pagesOf, plural, whatOf, why } from "./model.js";
 import { Seg } from "./Seg.js";
 import "./designs.css";
 
@@ -26,20 +26,34 @@ export function Compare({ onClose }: { onClose: () => void }) {
   const [picked, setPicked] = useState<string | null>(selected);
   const [mode, setMode] = useState<"side" | "top">("side");
   const [found, setFound] = useState<DesignComparison | string | null>(null);
-  const urlA = useUrl(a);
-  const urlB = useUrl(b);
+  const [copying, setCopying] = useState<string | null>(null);
+  // The list comes first: an app that starts keeps the machine busy.
+  const urlA = useUrl(a, found !== null);
+  const urlB = useUrl(b, found !== null);
 
-  useEffect(() => {
-    let live = true;
-    setFound(null);
-    cmd?.compare(a, b).then(
-      (r) => live && setFound(r),
-      (e: unknown) => live && setFound(why(e, "The two couldn't be compared")),
-    );
-    return () => {
-      live = false;
-    };
+  const asked = useRef(0);
+  const look = useCallback(async () => {
+    const mine = ++asked.current;
+    const r = await cmd?.compare(a, b).catch((e: unknown) => why(e, "The two couldn't be compared"));
+    if (r && mine === asked.current) setFound(r);
   }, [cmd, a, b]);
+  useEffect(() => {
+    setFound(null);
+    void look();
+    return () => void asked.current++;
+  }, [look]);
+  const copy = async (key: string, from: string, to: string, steps: number[], over: number[] = []) => {
+    setCopying(key);
+    try {
+      await cmd!.copy({ from, to, steps, over });
+      await look();
+      toast(`Copied to ${nameOf(to)}`);
+    } catch (e) {
+      toast(why(e, "It wasn't copied"));
+    } finally {
+      setCopying(null);
+    }
+  };
 
   // The panel steps back to its rail, and opening a part of it leaves Compare.
   const close = useRef(onClose);
@@ -133,17 +147,39 @@ export function Compare({ onClose }: { onClose: () => void }) {
               <th scope="col">What's different</th>
               <th scope="col">{nameOf(a)}</th>
               <th scope="col">{nameOf(b)}</th>
+              <th scope="col">
+                <span className="ds-hid">Copy</span>
+              </th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: two rows can say the same, and the list is replaced whole
-              <tr key={i}>
-                <th scope="row">{whatOf(r)}</th>
-                <td data-same={r.a ? undefined : ""}>{r.a ? saidOf(r.a) : "As it was"}</td>
-                <td data-same={r.b ? undefined : ""}>{r.b ? saidOf(r.b) : "As it was"}</td>
-              </tr>
-            ))}
+            {rows.map((r, i) => {
+              const ways = [
+                { from: a, to: b, side: r.a, over: r.b },
+                { from: b, to: a, side: r.b, over: r.a },
+              ].filter((w) => w.side && w.to !== ORIGINAL_APP);
+              return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: two rows can say the same, and the list is replaced whole
+                <tr key={i}>
+                  <th scope="row">{whatOf(r)}</th>
+                  <td data-same={r.a ? undefined : ""}>{r.a?.text ?? "As it was"}</td>
+                  <td data-same={r.b ? undefined : ""}>{r.b?.text ?? "As it was"}</td>
+                  <td className="ds-copy">
+                    {ways.map((w) => (
+                      <button
+                        key={w.to}
+                        type="button"
+                        className="ip-kit-btn ip-kit-btn--sm"
+                        disabled={copying !== null}
+                        onClick={() => void copy(`${i} ${w.to}`, w.from, w.to, w.side!.steps, w.over?.steps)}
+                      >
+                        {copying === `${i} ${w.to}` ? "Copying…" : `Copy to ${nameOf(w.to)}`}
+                      </button>
+                    ))}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         {rows.length ? null : (
@@ -163,10 +199,11 @@ export function Compare({ onClose }: { onClose: () => void }) {
 }
 
 /** Where a design's app answers, once it runs; an Error when it didn't start. */
-function useUrl(slug: string): string | Error | null {
+function useUrl(slug: string, ready: boolean): string | Error | null {
   const { designs: cmd } = useCommands();
   const [url, setUrl] = useState<{ slug: string; at: string | Error } | null>(null);
   useEffect(() => {
+    if (!ready) return;
     let live = true;
     cmd?.start(slug).then(
       (at) => live && setUrl({ slug, at }),
@@ -175,7 +212,7 @@ function useUrl(slug: string): string | Error | null {
     return () => {
       live = false;
     };
-  }, [cmd, slug]);
+  }, [cmd, slug, ready]);
   return url?.slug === slug ? url.at : null;
 }
 

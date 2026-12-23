@@ -55,7 +55,7 @@
   width: 40px;
   height: 26px;
   border-radius: 7px;
-  background: var(--float);
+  background: var(--seg-on);
   box-shadow: var(--sh-1);
   pointer-events: none;
 }
@@ -444,12 +444,6 @@
 .ed-insp .ed-cmts-u .s > button:hover { background: var(--ink-2); }
 .ed-insp .ed-cmts-u .s > button:disabled { opacity: 0.5; }
 .ed-insp .ed-cmts-u .s > button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-
-/* Dark: the panel is a dark grey, so the picked choice is lighter than its track, not darker. */
-:root[data-theme="dark"] .ed-seg-thumb { background: var(--fill-on); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .ed-seg-thumb { background: var(--fill-on); }
-}
 
 /* What is picked: its name, where it is written, and how far a change reaches. */
 .ed-id { display: flex; flex: none; flex-direction: column; gap: 9px; min-width: 0; padding: 12px var(--pad-panel); border-bottom: 1px solid var(--line); }

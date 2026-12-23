@@ -338,9 +338,11 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       api.getRoutes && api.getWorkspace && api.saveWorkspace
         ? {
             addPages: (paths: readonly string[]) => {
-              void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)]).then(([list, url]) =>
-                save((ws) => withPages(ws, paths, list.routes, doc.getState().frames), url, list.routes),
-              );
+              void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)]).then(([list, url]) => {
+                // Undo compares with this, to take the page off again.
+                known.current = list.routes;
+                return save((ws) => withPages(ws, paths, list.routes, doc.getState().frames), url, list.routes);
+              });
             },
             // #1543: the card goes at once; the layout is saved as it is, so the next open is not a first run.
             dismissNoRoutes: () => {

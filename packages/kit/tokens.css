@@ -40,6 +40,8 @@
   --hatch: var(--fill);
   /* The floating ground: bars, panels, menus, popovers and dialogs. Paper is for what sits in them, like the composer. */
   --float: #ffffff;
+  /* The picked choice of a switch: lighter than its track (--fill), also in dark, where --float is darker. */
+  --seg-on: var(--float);
   /* Ink */
   --ink: #1c1b18;
   --ink-2: #4a4740;
@@ -344,6 +346,7 @@
     --sh-frame-drop: 0 0 0 1px rgba(0, 0, 0, 0.35);
     /* The hatch's second colour (#518): --fill on dark --paper is 1.1:1 and the Draft chip reads as a plain one. */
     --hatch: var(--fill-on);
+    --seg-on: var(--fill-on);
     color-scheme: dark;
   }
 }

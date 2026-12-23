@@ -14,7 +14,7 @@
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
-import { FileDiffSchema, PngImageSchema } from "./shapes.js";
+import { PngImageSchema } from "./shapes.js";
 
 /** The user's folder, wherever a slug is asked for. No design gets this slug. */
 export const ORIGINAL_APP = "original";
@@ -151,7 +151,7 @@ export const updateDesignCommand = defineCommand({
   response: z.object({ ok: z.literal(true), files: z.array(z.string()) }),
 });
 
-const DesignSide = z.object({ steps: z.array(z.number().int()), text: z.string(), diffs: z.array(FileDiffSchema) });
+const DesignSide = z.object({ steps: z.array(z.number().int()), text: z.string() });
 
 export const compareDesignsCommand = defineCommand({
   name: "designs.compare",
@@ -169,6 +169,23 @@ export const compareDesignsCommand = defineCommand({
       }),
     ),
   }),
+});
+
+export const copyDesignChangeCommand = defineCommand({
+  name: "designs.copy",
+  group: "designs",
+  method: "POST",
+  path: "/api/designs/copy",
+  summary: "Copy a change of one design into another, as one step of it. 409 `conflict`, and nothing changed, when both changed the same lines.",
+  request: z.object({
+    from: Slug,
+    to: Slug,
+    /** The steps of `from` that made it. */
+    steps: z.array(z.number().int().min(1)).min(1).max(200),
+    /** The steps of `to` it takes the place of. */
+    over: z.array(z.number().int().min(1)).max(200).default([]),
+  }),
+  response: z.object({ ok: z.literal(true) }),
 });
 
 export const designShotCommand = defineCommand({
@@ -197,5 +214,6 @@ export const designsCommands = [
   designUpdatesCommand,
   updateDesignCommand,
   compareDesignsCommand,
+  copyDesignChangeCommand,
   designShotCommand,
 ];
