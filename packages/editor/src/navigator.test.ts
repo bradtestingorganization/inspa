@@ -173,12 +173,12 @@ describe("empty and first-load canvas (SH-6)", () => {
     expect(emptyWords(null, "no-routes").title).toBe("One page found in this app");
   });
 
-  it("staggers the first open: 220 ms each, 40 ms apart", () => {
-    expect(RISE_MS).toBe(220);
+  it("staggers the first open: 260 ms each, 40 ms apart", () => {
+    expect(RISE_MS).toBe(260);
     expect([0, 1, 2, 5].map(riseDelay)).toEqual([0, 40, 80, 200]);
     expect(riseTotal(0)).toBe(0);
-    expect(riseTotal(1)).toBe(220);
-    expect(riseTotal(6)).toBe(5 * 40 + 220);
+    expect(riseTotal(1)).toBe(260);
+    expect(riseTotal(6)).toBe(5 * 40 + 260);
   });
 });
 

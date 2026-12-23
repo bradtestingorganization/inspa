@@ -303,6 +303,41 @@ export const addAgentCommand = defineCommand({
   response: AgentsSetupSchema,
 });
 
+/** Claude Code or Codex as Settings shows it. Never holds a token: each agent's own sign-in keeps those. */
+const AgentAccountSchema = z.object({
+  id: z.enum(["claude", "codex"]),
+  name: z.string(),
+  inUse: z.boolean(),
+  state: z.enum(["missing", "getting", "signed-out", "waiting", "ready", "unknown"]),
+  detail: z.string(),
+  problem: z.string().optional(),
+  url: z.string().optional(),
+  takesCode: z.boolean().optional(),
+  canGet: z.boolean().optional(),
+  link: z.string().optional(),
+  canSignOut: z.boolean().optional(),
+});
+
+export const agentAccountsCommand = defineCommand({
+  name: "launcher.accounts",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/setup/accounts",
+  summary: "Claude Code and Codex: which is here, which is signed in and which one Inspa uses.",
+  request: NoRequestSchema,
+  response: z.object({ accounts: z.array(AgentAccountSchema) }),
+});
+
+export const agentAccountActionCommand = defineCommand({
+  name: "launcher.accountAction",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/setup/accounts/*",
+  summary: "`sign-in`, `code` (what the sign-in page showed), `cancel`, `sign-out`, `use` or `get` an agent, with the agent's own command.",
+  request: z.object({ agent: z.enum(["claude", "codex"]), code: z.string().optional() }),
+  response: z.object({ accounts: z.array(AgentAccountSchema) }),
+});
+
 export const licensesCommand = defineCommand({
   name: "launcher.licenses",
   group: "launcher",
@@ -540,6 +575,8 @@ export const launcherProjectCommands = [
   saveSetupCommand,
   agentsSetupCommand,
   addAgentCommand,
+  agentAccountsCommand,
+  agentAccountActionCommand,
   licensesCommand,
   reposCommand,
   cloneCommand,

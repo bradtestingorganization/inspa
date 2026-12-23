@@ -61,7 +61,7 @@ const PILE_INSET = 160;
 const HEADER_H = 28;
 
 function frameEl(id: string, root: ParentNode): HTMLElement | null {
-  return root.querySelector<HTMLElement>(`[data-frame="${CSS.escape(id)}"][data-testid="editor-frame"]`);
+  return [...root.querySelectorAll<HTMLElement>('[data-testid="editor-frame"]')].find((el) => el.dataset.frame === id) ?? null;
 }
 
 function canAnimate(el: HTMLElement | null): el is HTMLElement {
