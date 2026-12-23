@@ -290,9 +290,7 @@ function overlaps(a: { x: number; y: number; width: number; height: number }, b:
   return a.x < b.x + b.width - 1 && a.x + a.width - 1 > b.x && a.y < b.y + b.height - 1 && a.y + a.height - 1 > b.y;
 }
 
-test("T-TH-05 & MO-TH-2/4/6: no island overlap across sizes, minimap clears inspector, safe-area exists", async ({
-  page,
-}) => {
+test("T-TH-05 & MO-TH-2/4/6: no island overlap across sizes, minimap clears inspector, safe-area exists", async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, { width: 1440, height: 900 });
 
@@ -349,21 +347,19 @@ test("MO-TH-1: an OS theme change is the same crossfade", async ({ page }) => {
   ).toBe(true);
 });
 
-test("T-TH-04 & T-TH-09: full-editor visuals and Axe across 1440/1280/1024 light and dark with inspector, panel, menu, and card open", async ({
-  page,
-}, info) => {
-  test.setTimeout(180_000);
-  const dir = process.env.INSPA_POLISH_DIR;
-  // Each open() is an editor at rest, with no rail panel: the open panel survives a reload (Rail.tsx,
-  // `inspa:open-panel`), so the Screens panel the 1440 Axe pass opens would come back over the frame headers at 1024.
-  await page.addInitScript(() => {
-    try {
-      localStorage.removeItem("inspa:open-panel");
-    } catch {
-      // Storage blocked: the rail starts closed anyway.
-    }
-  });
-  for (const scheme of ["light", "dark"] as const) {
+for (const scheme of ["light", "dark"] as const) {
+  test(`T-TH-04 & T-TH-09, ${scheme}: full-editor visuals and Axe across 1440/1280/1024 with inspector, panel, menu, and card open`, async ({ page }, info) => {
+    test.setTimeout(180_000);
+    const dir = process.env.INSPA_POLISH_DIR;
+    // Each open() is an editor at rest, with no rail panel: the open panel survives a reload (Rail.tsx,
+    // `inspa:open-panel`), so the Screens panel the 1440 Axe pass opens would come back over the frame headers at 1024.
+    await page.addInitScript(() => {
+      try {
+        localStorage.removeItem("inspa:open-panel");
+      } catch {
+        // Storage blocked: the rail starts closed anyway.
+      }
+    });
     await page.emulateMedia({ colorScheme: scheme });
     for (const size of [
       { width: 1440, height: 900 },
@@ -401,5 +397,5 @@ test("T-TH-04 & T-TH-09: full-editor visuals and Axe across 1440/1280/1024 light
       ).toEqual([]);
       await page.keyboard.press("Escape");
     }
-  }
-});
+  });
+}
