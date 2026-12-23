@@ -278,7 +278,13 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
             ))}
           </div>
         )}
-        {r?.picturesSkipped && p?.pictures && <p>The before and after pictures couldn't be taken, so it has none.</p>}
+        {r && !shots && !r.added && p?.pictures && (
+          <p>
+            {r.picturesSkipped
+              ? "The before and after pictures couldn't be taken, so it has none."
+              : "Some of the before and after pictures couldn't be taken."}
+          </p>
+        )}
         {r?.warning && <p>{r.warning}</p>}
         <label className="v-pr-lab">
           Link

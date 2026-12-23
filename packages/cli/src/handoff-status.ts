@@ -112,8 +112,11 @@ export function createHandoffStatus(o: {
           if (p.step === "push" && p.output) now.output = p.output;
         },
         async done(r: core.SessionHandoffResult) {
-          const first = (side: string) => r.screenshots.find((f) => f === `shot-1-${side}.png`);
-          const [before, after] = r.screenshotsRef ? [first("before"), first("after")] : [];
+          // The first page that has both: one that couldn't be opened has no picture.
+          const before = r.screenshotsRef
+            ? r.screenshots.find((f) => /^shot-\d+-before\.png$/.test(f) && r.screenshots.includes(f.replace("before", "after")))
+            : undefined;
+          const after = before?.replace("before", "after");
           const url = (f: string) => `${HANDOFF_PATH}/picture/${f}?v=${r.commits.at(-1)?.slice(0, 12)}`;
           // Not on the remote: the changes can still be sent as a patch.
           const patch = core.reachedRemote(r) ? null : await git(s.root, ["format-patch", "--stdout", "--binary", `${r.commits[0]}^..${r.commits.at(-1)}`]);
