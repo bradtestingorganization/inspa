@@ -474,12 +474,14 @@ async function writeFromCommit(repo: Repo, to: string, files: Change[]): Promise
 
 /**
  * Move the working tree from commit `from` to commit `to`, rewriting only the files
- * that differ. Refuses (no file written) when one of them differs from `from`.
+ * that differ. Refuses (no file written) when one of them differs from `from`, unless it is as `to` has it already.
  */
 async function moveWorktree(s: Session, repo: Repo, from: string, to: string): Promise<void> {
   const todo = await changes(repo, from, to);
   if (todo.length === 0) return;
-  const dirty = new Set((await changes(repo, from, await worktreeTree(s.root, from))).map((c) => c.path));
+  const now = await worktreeTree(s.root, from);
+  const off = new Set((await changes(repo, now, to)).map((c) => c.path));
+  const dirty = new Set((await changes(repo, from, now)).map((c) => c.path).filter((f) => off.has(f)));
   const conflicts = todo.filter((c) => dirty.has(c.path)).map((c) => rel(repo, c.path));
   if (conflicts.length) throw new SessionConflictError(conflicts.sort());
 
@@ -1044,17 +1046,54 @@ export async function resetToStart(s: Session): Promise<ResetReport> {
   return report;
 }
 
-/** goTo(cur - 1). Returns false (and does nothing) at checkpoint 0. */
+/** Files that changed without Inspa, recorded before a change of its own: by hand, or by the app itself (a generated file). */
+const outside = (c: Checkpoint | undefined) => c?.kind === "manual" && c.summary === "Edits made outside Inspa";
+
+/** The checkpoint Undo goes to: before the last change made in Inspa. */
+export function undoTarget(s: Session): number {
+  let n = s.cur;
+  while (n > 0 && outside(s.checkpoints[n])) n--;
+  return (n || s.cur) - 1;
+}
+
+/** The checkpoint Redo goes to: the next change made in Inspa, with what changed outside it right after. */
+export function redoTarget(s: Session): number {
+  let n = s.cur + 1;
+  while (outside(s.checkpoints[n + 1])) n++;
+  return n;
+}
+
+/**
+ * Take back the last change made in Inspa. Returns false (and does nothing) at checkpoint 0. What changed outside Inspa
+ * after it stays in the files; when it is in the same lines, only that is taken back.
+ */
 export async function undo(s: Session): Promise<boolean> {
   if (s.cur === 0) return false;
+  const to = undoTarget(s);
+  if (to < s.cur - 1) {
+    const repo = await repoOf(s.root);
+    const cur = shaOf(s.checkpoints, s.cur);
+    const patch = await stepPatch(s, to + 1);
+    const tree = await withTempIndex(async (env) => {
+      await git(repo.top, ["read-tree", cur], { env });
+      const res = patch.length ? await git(repo.top, ["apply", "--cached", "--3way", "-R", "-"], { env, input: patch, ok: [0, 1] }) : { code: 0 };
+      return res.code === 0 ? gitText(repo.top, ["write-tree"], { env }) : null;
+    });
+    if (tree) {
+      await moveWorktree(s, repo, cur, tree);
+      s.cur = to;
+      await save(s);
+      return true;
+    }
+  }
   await goTo(s, s.cur - 1);
   return true;
 }
 
-/** goTo(cur + 1). Returns false (and does nothing) at the newest checkpoint. */
+/** Bring back the change {@link undo} took back. Returns false (and does nothing) at the newest checkpoint. */
 export async function redo(s: Session): Promise<boolean> {
   if (s.cur >= s.checkpoints.length - 1) return false;
-  await goTo(s, s.cur + 1);
+  await goTo(s, redoTarget(s));
   return true;
 }
 
