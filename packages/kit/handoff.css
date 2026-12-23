@@ -11,7 +11,7 @@
 .v-pr {
   position: absolute; z-index: 5; top: 64px; right: 12px; box-sizing: border-box; width: 360px; max-width: calc(100% - 24px); max-height: calc(100% - 76px);
   display: flex; flex-direction: column; gap: 14px; padding: 18px; overflow-y: auto; border-radius: 18px;
-  background: var(--float); box-shadow: var(--sh-3); color: var(--ink); font: var(--fw-regular) 13px/19px var(--sans); transition: opacity 120ms linear;
+  background: var(--float); box-shadow: var(--sh-3); color: var(--ink); font: var(--fw-regular) 13px/19px var(--sans); transition: opacity var(--dur-fade) linear;
 }
 .v-pr[data-closing] { opacity: 0; pointer-events: none; }
 .ed .v-pr:focus-visible { outline: none; box-shadow: var(--sh-3); } /* allow-focus: the pop-up is focused by script on open, not a tab stop; its controls carry the ring */

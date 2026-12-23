@@ -55,8 +55,8 @@ import { createPanelStore, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, PANELS, panelDef, 
 
 /** The panel's element id, for the rail buttons' aria-controls. */
 export const PANEL_ELEMENT_ID = "ed-panel";
-/** How long a closing panel stays mounted: its 120 ms liquid exit, and a little more. */
-export const EXIT_MS = dur.glide + 40;
+/** How long a closing panel stays mounted: its clip closing, and a little more. */
+export const EXIT_MS = dur[2] + 40;
 /** One arrow press on the edge; with Shift, four. */
 export const EDGE_STEP = 8;
 
@@ -231,6 +231,7 @@ const clipFor = (right: number, bottom: number) => `inset(0px ${right}px ${botto
 function useSideMorph(ref: RefObject<HTMLElement | null>, shown: PanelId | null, closing: boolean, width: number): SideState {
   const [state, setState] = useState<SideState>(shown ? "open" : "closed");
   const anim = useRef<Animation | null>(null);
+  const turned = useRef(false);
   const want = useRef<SideState>(shown ? "open" : "closed");
   const was = useRef<{ shown: boolean; closing: boolean }>({ shown: !!shown, closing });
   useLayoutEffect(() => {
@@ -257,7 +258,9 @@ function useSideMorph(ref: RefObject<HTMLElement | null>, shown: PanelId | null,
     const running = anim.current && anim.current.playState === "running" ? anim.current : null;
     if (running) {
       // Interrupted: reverse from where it is, with the spring's own curve; its finish handler reads `want`.
-      running.reverse();
+      turned.current = !turned.current;
+      const rate = Number(running.effect?.getTiming().duration) / (reduce ? dur.fade : opening ? dur.glide : dur[2]);
+      running.updatePlaybackRate(turned.current ? -rate : rate);
       setState(opening ? "opening" : "closing");
       return;
     }
@@ -275,12 +278,13 @@ function useSideMorph(ref: RefObject<HTMLElement | null>, shown: PanelId | null,
       const shut = clipFor(right, bottom);
       const whole = clipFor(0, 0);
       a = el.animate([{ clipPath: opening ? shut : whole }, { clipPath: opening ? whole : shut }], {
-        duration: dur.glide,
+        duration: opening ? dur.glide : dur[2],
         easing: GLIDE,
         fill: "both",
       });
     }
     anim.current = a;
+    turned.current = false;
     setState(opening ? "opening" : "closing");
     a.finished.then(
       () => {
@@ -366,12 +370,13 @@ function PanelFrame({
   children: ReactNode;
 }) {
   // The island's clip reveals it (useSideMorph); its content rises in on each open and each switch (MO-LS-1, 3: the
-  // shape leads, the content follows 40 ms later, editor's rail.css), so a switch replays it.
+  // shape leads, the content follows 40 ms later). A switch keeps the shape, so its content comes at once.
   const title = panelDef(id).label;
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (hidden || !el || typeof el.animate !== "function" || prefersReducedMotion()) return;
+    const switched = el.closest<HTMLElement>(".ed-side")?.dataset.state === "open";
     for (const c of el.children) {
       if (!(c instanceof HTMLElement) || c.classList.contains("v-pan-edge")) continue;
       c.animate(
@@ -380,8 +385,8 @@ function PanelFrame({
           { opacity: 1, transform: "none" },
         ],
         {
-          duration: dur.glide,
-          delay: 40,
+          duration: switched ? dur.snap : dur.glide,
+          delay: switched ? 0 : 40,
           easing: GLIDE,
           fill: "backwards",
         },

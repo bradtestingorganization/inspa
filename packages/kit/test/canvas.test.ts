@@ -205,7 +205,7 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect(decl(rule(".k-agent.k-landed"), "box-shadow")).toBe("none");
     // At rest after landing (and at once under reduced motion) the blooms are gone; with motion they fade on opacity.
     expect(decl(rule(".k-agent.k-landed::before"), "opacity")).toBe("0");
-    expect(noPref).toMatch(/\.k-agent\.k-landed::before \{ animation: k-aura-out 320ms var\(--ease-out\) both; \}/);
+    expect(noPref).toMatch(/\.k-agent\.k-landed::before \{ animation: k-aura-out var\(--agent-aura-out\) var\(--ease-out\) both; \}/);
     const out = block(css, "@keyframes k-aura-out {").replace(/\s+/g, " ").trim();
     expect(out).toBe("from { opacity: 1; } to { opacity: 0; }");
     // The two compose: the fade is the ::before blooms, the wash the ::after, and both run (neither hides the other).
@@ -358,13 +358,13 @@ describe("@inspa/kit canvas kit: pending states (#270)", () => {
     expect(decl(rule(".k-frame-loading"), "background")).toBe("transparent");
     const [name, duration, curve, delay, fill] = anim(".k-frame-loading::after");
     expect(name).toBe("k-fade");
-    expect([duration, curve, delay, fill]).toEqual(["120ms", "linear", "300ms", "backwards"]);
+    expect([duration, curve, delay, fill]).toEqual(["var(--dur-fade)", "linear", "300ms", "backwards"]);
   });
 
   it("frame ready: the content crossfades in over 120 ms linear, over the last colour", () => {
     expect(decl(rule(".k-frame-ready"), "background")).toBe("var(--k-last, var(--white))");
     const [name, duration, curve] = anim(".k-frame-ready > *");
-    expect([name, duration, curve]).toEqual(["k-fade", "120ms", "linear"]);
+    expect([name, duration, curve]).toEqual(["k-fade", "var(--dur-fade)", "linear"]);
     expect(props("k-fade")).toEqual(["opacity"]);
   });
 

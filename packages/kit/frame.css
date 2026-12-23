@@ -271,5 +271,5 @@
 
 /* Motion: Snapshot and Build broken crossfade (opacity only); everything else changes in the same frame. */
 @media (prefers-reduced-motion: no-preference) {
-  .v-frame { transition: opacity 120ms linear; }
+  .v-frame { transition: opacity var(--dur-fade) linear; }
 }

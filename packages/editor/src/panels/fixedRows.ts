@@ -4,11 +4,12 @@
  * reload) no longer lists the fixed value, so the row the person saw is held here until its exit has played: this is
  * the held row's state, pure and unit tested (fixedRows.test.ts); ChecksPanel drives it with timers.
  */
+import { dur } from "@inspa/kit/motion";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** How long a fixed row shows its check before it leaves, and how long its exit runs. */
 export const FIXED_HOLD_MS = 300;
-export const FIXED_EXIT_MS = 120;
+export const FIXED_EXIT_MS = dur.fade;
 
 export type HeldPhase = "fixed" | "leaving";
 

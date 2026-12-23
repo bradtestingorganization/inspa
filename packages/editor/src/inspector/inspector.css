@@ -514,7 +514,10 @@
 .ed-code-f { flex: none; margin: 0; padding: 12px 14px; color: var(--muted); font: var(--fw-regular) 11.5px / 16px var(--sans); }
 
 /* Your edits: a bar over the page, and the list under it. */
-.ed-edits { position: absolute; left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2); top: 12px; z-index: 3; transform: translateX(-50%); color: var(--ink); font: var(--fw-regular) 13px / 18px var(--sans); }
+.ed-edits { position: absolute; left: 50%; top: 12px; z-index: 3; transform: translateX(calc(-50% + (var(--ed-side, 56px) - var(--ed-insp-cur, 0px)) / 2)); animation: k-fade var(--dur-fade) linear; color: var(--ink); font: var(--fw-regular) 13px / 18px var(--sans); }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-edits { transition: transform var(--dur-glide) var(--spring-glide); }
+}
 .ed-edits-bar { display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 44px; padding: 6px 6px 6px 14px; border-radius: 14px; background: var(--float); box-shadow: var(--sh-isl); white-space: nowrap; }
 .ed-edits svg { flex: none; width: 14px; height: 14px; }
 .ed-edits .w { display: inline-flex; align-items: center; gap: 8px; font-weight: var(--fw-medium); }

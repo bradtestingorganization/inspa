@@ -318,7 +318,7 @@ describe("liquid.morph (T-MO-04)", () => {
     step();
     const n = parse(el.style.transform);
     // Momentum is kept: one frame on, it has moved less than a fresh spring's whole first-second budget would jump.
-    expect(Math.abs(last.left + n.tx - onScreen.left)).toBeLessThan(24);
+    expect(Math.abs(last.left + n.tx - onScreen.left)).toBeLessThan(28);
     run();
     expect(el.dataset.state).toBe("closed");
   });

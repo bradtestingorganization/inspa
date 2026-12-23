@@ -11,12 +11,12 @@
  * Focus is trapped inside while it is open.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { liquid as liquidRecipes } from "@inspa/kit/motion";
+import { dur, liquid as liquidRecipes } from "@inspa/kit/motion";
 
 export type SheetSize = "md" | "lg" | "full";
 
-/** How long the closing fade lasts (--dur-2). */
-export const SHEET_CLOSE_MS = 140;
+/** How long a closing surface stays: its fade, and a frame more. */
+export const SHEET_CLOSE_MS = dur.fade + 20;
 
 export interface SheetProps {
   size: SheetSize;

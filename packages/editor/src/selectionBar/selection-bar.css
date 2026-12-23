@@ -119,11 +119,11 @@
 /* The bar enters once with the first selection (MO-SEL-2), exits on clear (MO-SEL-4), and never replays on moves (T-SEL-07). */
 @media (prefers-reduced-motion: no-preference) {
   .ed-sbar[data-state="entering"]:not([hidden]) { animation: ed-sbar-enter var(--dur-snap) var(--spring-snap) both; }
-  .ed-sbar[data-state="closing"]:not([hidden]) { animation: ed-sbar-exit var(--dur-exit, 120ms) var(--ease-exit) both; pointer-events: none; }
+  .ed-sbar[data-state="closing"]:not([hidden]) { animation: ed-sbar-exit var(--dur-fade) var(--ease-exit) both; pointer-events: none; }
   .ed-sbar[data-suppressed],
   .ed-sbar[data-cam-moving] { transition: opacity var(--dur-1) var(--ease-exit); }
-  .ed-sbar:not([data-suppressed]):not([data-cam-moving]):not([hidden]) { transition: opacity var(--dur-fade, 80ms) var(--ease-out); }
-  .ed-sbar-btn { transition: scale var(--dur-press, 90ms) var(--spring-snap); }
+  .ed-sbar:not([data-suppressed]):not([data-cam-moving]):not([hidden]) { transition: opacity var(--dur-fade) var(--ease-out); }
+  .ed-sbar-btn { transition: scale var(--dur-1) var(--spring-snap); }
   .ed-sbar-btn:active { scale: 0.97; }
 }
 @keyframes ed-sbar-enter {

@@ -11,7 +11,7 @@
 import "@inspa/kit/canvas.css";
 import "@inspa/kit/surfaces.css";
 import "./overlay.css";
-import { liquid } from "@inspa/kit/motion";
+import { dur, liquid } from "@inspa/kit/motion";
 import { PROTOCOL_VERSION, type BoxesMessage, type LayerNode, type MarkBox } from "@inspa/protocol";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
@@ -222,7 +222,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       setClosingSel([]);
       if (prev === 0) {
         setRingState("entering");
-        timer = setTimeout(() => setRingState("open"), reducedMotion ? 0 : 220);
+        timer = setTimeout(() => setRingState("open"), reducedMotion ? 0 : dur.snap + 60);
       } else {
         setRingState("open");
       }
@@ -233,7 +233,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       timer = setTimeout(() => {
         setClosingSel([]);
         setRingState("open");
-      }, 120);
+      }, dur.fade);
       return () => clearTimeout(timer);
     }
     setClosingSel([]);

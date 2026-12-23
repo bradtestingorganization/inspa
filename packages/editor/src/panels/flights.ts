@@ -1,6 +1,6 @@
 /**
  * The rail's camera moves (E08 PN-2, PN-3): a row's click and double-click fly the camera to a frame on camera.ts's
- * flight (spring.camera, 280 to 520 ms), and a panel opening over the selection eases it clear (220 ms, in-out).
+ * flight (spring.camera, 240 to 340 ms), and a panel opening over the selection eases it clear (220 ms, in-out).
  * Best effort and on the view store's camera only, so it needs nothing from the canvas: any other change to the
  * camera (a wheel, a drag, a key, the canvas's own flight) stops the move where it is, and the next move replaces the
  * last. Reduced motion jumps (SY-2: instant camera).
