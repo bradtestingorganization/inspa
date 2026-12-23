@@ -144,6 +144,7 @@ export function ResizeHandles() {
         // #995: an instance whose className is computed (Button) is sized at its call site.
         ...(sel.usage ? { usage: sel.usage, callSite: true } : {}),
         changes: changes.map((c) => ({ prop: c.prop, value: c.value, from: c.from })),
+        ...(frame ? { width: frame.w } : {}),
         ...(frame?.route ? { route: frame.route } : {}),
       });
       if (ok === false) discard();

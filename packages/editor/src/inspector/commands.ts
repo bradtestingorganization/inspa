@@ -44,6 +44,8 @@ export interface DesignWrite {
    * "" is the plain class), sent as each change's `state` to `/api/tailwind-edit`. Left out: the plain class only.
    */
   states?: string[];
+  /** How wide the page is shown, so an edit changes the size's value you are looking at (`md:px-6`). */
+  width?: number;
   /**
    * IN-3, a CSS write: the scope chip's media condition (`(min-width: 768px)`), sent as `/api/style-edit`'s `media`.
    * Left out: every size, the element's own rule.

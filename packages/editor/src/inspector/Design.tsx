@@ -48,7 +48,7 @@ import { useInspector, useInspectorApi } from "./store.js";
 import { useWriteScope } from "./writeScope.js";
 import { MotionSection } from "./Motion.js";
 import { Seg } from "./Seg.js";
-import { editTitle } from "./edits.js";
+import { editTitle, unsaved } from "./edits.js";
 
 const NO_TOKENS: readonly Token[] = [];
 
@@ -110,7 +110,6 @@ interface Said {
 
 const labelOf = (list: ReadonlyArray<{ id: string; label: string }>, id: string | null) => list.find((o) => o.id === id)?.label ?? "Other";
 
-const NOTE = "Couldn't save that. It's back as it was.";
 const SWATCHES = 7;
 /** Tailwind's own shadows, which a project uses without declaring them. */
 const TAILWIND_SHADOWS: readonly Token[] = [
@@ -383,7 +382,7 @@ export function DesignSections({
         ...(el.usage ? { usage: el.usage } : {}),
         ...(el.isComponent ? { appliesTo: here ? ("one" as const) : ("component" as const) } : {}),
         ...(frame?.route ? { route: frame.route } : {}),
-        ...(plain ? {} : { states: scope.states }),
+        ...(plain ? (frame ? { width: frame.w } : {}) : { states: scope.states }),
         ...cssFields,
       });
       if (ok === false) return false;
@@ -396,9 +395,9 @@ export function DesignSections({
   /** A choice made with one click: on the page at once, then in the code; a failure puts the page back. */
   const apply = (build: (s: Styles) => readonly Edit[], said: Said) => {
     show(build(first));
-    const fail = () => {
+    const fail = (e?: unknown) => {
       target.preview([]);
-      setNote(NOTE);
+      setNote(unsaved(e));
     };
     void write(build, said).then((ok) => (ok ? undefined : fail()), fail);
   };

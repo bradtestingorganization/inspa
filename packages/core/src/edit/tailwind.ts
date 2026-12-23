@@ -140,6 +140,7 @@ export function rewriteTailwindClassName(
   changes: readonly ClassChange[],
   theme: TailwindTheme,
   takesClass = false,
+  width?: number,
 ): ClassNameRewrite {
   if (!changes.length) throw new TailwindEditError("invalid", "No changes to write.");
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
@@ -147,7 +148,7 @@ export function rewriteTailwindClassName(
   const { tag } = target;
 
   const run = (classes: string) => {
-    const r = rewriteClassList(classes, changes, theme);
+    const r = rewriteClassList(classes, changes, theme, width);
     if (!r.ok) throw new TailwindEditError("unsupported", r.error);
     return r;
   };
@@ -215,6 +216,8 @@ export interface TailwindEditItem {
   src: string;
   /** `src` is a call site (`<Button>`): the element inside the component, which must pass its `className` on. */
   definition?: string;
+  /** How wide the page is shown: a change goes to the size's class in effect there (`md:px-6`). */
+  width?: number;
   changes: ClassChange[];
 }
 
@@ -256,7 +259,7 @@ export async function editTailwindClasses(root: string, items: readonly Tailwind
     for (const { item, line, column } of list) {
       if (item.definition && !(await passesClassOn(root, item.definition)))
         throw new TailwindEditError("no-classname", "This component doesn't pass a className on, so the agent will make this change.");
-      const r = rewriteTailwindClassName(code, file, line, column, item.changes, theme, !!item.definition);
+      const r = rewriteTailwindClassName(code, file, line, column, item.changes, theme, !!item.definition, item.width);
       code = r.code;
       out.unshift({ src: item.src, file, tag: r.tag, before: r.before, after: r.after, added: r.added, removed: r.removed, offSystem: r.offSystem });
     }
@@ -316,6 +319,7 @@ export function parseTailwindItems(v: unknown): TailwindEditItem[] {
       };
     });
     if (o.definition !== undefined && typeof o.definition !== "string") throw new TailwindEditError("invalid", "`definition` must be a source location.");
-    return { src: o.src, ...(o.definition ? { definition: o.definition } : {}), changes };
+    const width = typeof o.width === "number" && o.width > 0 ? { width: o.width } : {};
+    return { src: o.src, ...(o.definition ? { definition: o.definition } : {}), ...width, changes };
   });
 }

@@ -84,7 +84,7 @@ describe("Design writes follow the scope chip (IN-3)", () => {
     await stepPaddingX();
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({ src: "src/components/StatusPill.tsx:3:10", route: "/invoices", states: ["md"] });
-    expect(writes[0]!.changes[0]).toMatchObject({ prop: "padding", from: "4px 12px" });
+    expect(writes[0]!.changes[0]).toMatchObject({ prop: "padding-inline", from: "12px" });
     // A Tailwind write carries no CSS scope.
     expect(writes[0]!.media).toBeUndefined();
     expect(writes[0]!.themes).toBeUndefined();

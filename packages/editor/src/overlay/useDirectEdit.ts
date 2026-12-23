@@ -51,7 +51,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
   const editText = (frameId: string, src: string, usage?: string) => {
     const { commands, bridge, iframe, notify } = d.current;
     const b = bridge(frameId);
-    if (!commands.readText || !commands.editText || !b) return notify("This Inspa server can't edit text in place; use the prompt.", true);
+    if (!commands.readText || !commands.editText || !b) return notify("Text can't be typed over here. Ask for the change in the chat.", true);
     const read = commands.readText;
     // The frame's own overlay does the typing, on its own selection: select the element there (by its layers-tree
     // row) and ask for the text edit (`text-ask`). Its answer (`text-request`) carries the words on the page, which
@@ -69,7 +69,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
           return undefined;
         };
         const node = find(m.nodes);
-        if (!node) return (off(), notify("Couldn't find that element in the page to edit its text.", true));
+        if (!node) return (off(), notify("Inspa lost track of that text. Reload the page and try again.", true));
         asked = true;
         b.post({ type: "inspa:select-node", version: PROTOCOL_VERSION, id: node.id });
         // The overlay selects on its next frame; ask once it has.
@@ -91,7 +91,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
             if (!ours()) return;
             if (!info.editable) {
               text.getState().settle(frameId, src);
-              return notify(info.message ?? "This text isn't written in one place in the code; ask in the prompt.", true, info.offer);
+              return notify(info.message ?? "Inspa can't tell where these words come from. Ask for the change in the chat.", true, info.offer);
             }
             editing.current.set(src, info.at);
             b.post({ type: "inspa:text-begin", version: PROTOCOL_VERSION, src });
@@ -117,8 +117,8 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
         (info) =>
           notify(
             info.editable
-              ? "This text can't be typed in place here; use the prompt."
-              : (info.message ?? "This text isn't written in one place in the code; ask in the prompt."),
+              ? "These words can't be typed over here. Ask for the change in the chat."
+              : (info.message ?? "Inspa can't tell where these words come from. Ask for the change in the chat."),
             true,
             info.editable ? undefined : info.offer,
           ),
@@ -179,7 +179,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     const sib = t.nodes[level[level.indexOf(node.i) + (up ? -1 : 1)] ?? -1];
     if (!sib) return notify(up ? "Already first" : "Already last");
     // Items rendered from a list share one source: the order is the data's, not the JSX's.
-    if (srcOf(sib.box) === srcOf(node.box)) return notify("These are the same item repeated from a list: reorder the data, or ask in the prompt.", true);
+    if (srcOf(sib.box) === srcOf(node.box)) return notify("These items come from a list in the app's data. Ask for the new order in the chat.", true);
     void commands.reorder(first.frameId, srcOf(node.box), srcOf(sib.box), up ? "before" : "after").then(
       (m) => notify(m || "Moved"),
       (x) => notify(`Couldn't move: ${reason(x)}`, true),

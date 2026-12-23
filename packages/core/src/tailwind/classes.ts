@@ -170,7 +170,8 @@ function boxPlan(base: "p" | "m", value: string, token: string | undefined, them
   if (parts.length === 1) sides = [["", one(parts[0]!, token)]];
   else {
     const [t, r = t, b = t, l = r] = parts as [string, string?, string?, string?];
-    const [st, sr, sb, sl] = [t, r!, b!, l!].map((v) => one(v, tokenIn(v)));
+    const side = (v: string) => one(v, tokenIn(v));
+    const [st, sr, sb, sl] = [side(t), side(r!), side(b!), side(l!)];
     const same = (x: typeof st, y: typeof st) => !!x && !!y && x.suffix === y.suffix && x.neg === y.neg;
     if (same(st, sb) && same(sr, sl))
       sides = same(st, sr)
@@ -381,11 +382,29 @@ export function planChange(c: ClassChange, theme: TailwindTheme): Planned | null
   return null;
 }
 
+const SIZES: Record<string, number> = { sm: 640, md: 768, lg: 1024, xl: 1280, "2xl": 1536 };
+
+/** The size prefix (`md:`) whose class sets `prop` on a page `width` px wide, or "" when the plain class does. */
+function sizeInEffect(list: readonly string[], prop: string, replaces: Planned["replaces"], width: number): string {
+  const box = /^(padding|margin)-/.exec(prop);
+  const whole = box ? SPACING_PREFIX(box[1] === "padding" ? "p" : "m") : null;
+  const reaches = (b: string) => replaces(b) || (whole !== null && whole.exec(b)?.[1] === undefined && whole.test(b));
+  let best = "";
+  let from = 0;
+  for (const cls of list) {
+    const { variants, base } = splitVariants(cls);
+    const min = SIZES[variants.slice(0, -1)];
+    if (min !== undefined && min <= width && min > from && reaches(base)) [best, from] = [variants, min];
+  }
+  return best;
+}
+
 /**
  * Apply `changes` to the class list `classes`. Keeps the other classes in place; a
- * replaced utility's first position takes the new one, so diffs stay small.
+ * replaced utility's first position takes the new one, so diffs stay small. With `width` (how wide the page is shown), a
+ * value set for that size (`md:px-6`) is the one that changes: the plain class would not show.
  */
-export function rewriteClassList(classes: string, changes: readonly ClassChange[], theme: TailwindTheme): ClassRewrite {
+export function rewriteClassList(classes: string, changes: readonly ClassChange[], theme: TailwindTheme, width?: number): ClassRewrite {
   let list = classes.split(/\s+/).filter(Boolean);
   const added: string[] = [];
   const removed: string[] = [];
@@ -393,7 +412,7 @@ export function rewriteClassList(classes: string, changes: readonly ClassChange[
   for (const c of changes) {
     const plan = planChange(c, theme);
     if (!plan) return { ok: false, prop: c.prop, error: `Tailwind has no utility for \`${c.prop}: ${c.value}\` that Inspa can write.` };
-    const variants = c.state ? `${STATE_VARIANT[c.state] ?? c.state}:` : "";
+    const variants = c.state ? `${STATE_VARIANT[c.state] ?? c.state}:` : width ? sizeInEffect(list, c.prop, plan.replaces, width) : "";
     const adds = plan.add.map((u) => variants + u);
     let at = -1;
     const next: string[] = [];

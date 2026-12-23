@@ -40,6 +40,16 @@ describe("one side of the padding", () => {
     expect(run("pl-2 pr-4 py-2", "padding-inline", "var(--spacing-10)")).toBe("px-10 py-2");
     expect(run("p-4", "padding-inline", "40px")).toBe("p-4 px-10");
   });
+  it("changes the size's class that shows at the page's width", () => {
+    const at = (classes: string, width: number, prop = "padding-inline") => {
+      const r = rewriteClassList(classes, [{ prop, value: "40px" }], theme, width);
+      return r.ok ? r.classes : r.error;
+    };
+    expect(at("px-4 sm:px-6 lg:px-8", 1280)).toBe("px-4 sm:px-6 lg:px-10");
+    expect(at("px-4 sm:px-6 lg:px-8", 390)).toBe("px-10 sm:px-6 lg:px-8");
+    expect(at("p-4 md:p-8", 1280)).toBe("p-4 md:p-8 md:px-10");
+    expect(at("px-4 md:py-6 hover:px-2", 1280)).toBe("px-10 md:py-6 hover:px-2");
+  });
   it("never writes a scale step as a variable Tailwind doesn't declare", () => {
     expect(run("p-4", "padding", "var(--spacing-2) var(--spacing-10)")).toBe("py-2 px-10");
     expect(run("gap-4", "gap", "var(--spacing-2) var(--spacing-0_5)")).toBe("gap-y-2 gap-x-0.5");

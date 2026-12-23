@@ -5,7 +5,7 @@
  */
 import type { DocStore, NoticeOffer, OverlayCommands } from "@inspa/editor";
 import { useMemo } from "react";
-import type { InspaApi } from "../api.js";
+import { ApiError, type InspaApi } from "../api.js";
 import type { TextInfo } from "../api/text.js";
 import { inTurn } from "./hostInspector.js";
 import { fillSampleData, openInCodeEditor } from "./hostFrameMenu.js";
@@ -13,18 +13,30 @@ import { fillSampleData, openInCodeEditor } from "./hostFrameMenu.js";
 /**
  * OV-9's words for text that can't be typed in place. Text the daemon can't trace to one literal (`untraced`: it is
  * rendered from an expression over the app's data, `{formatAmount(inv.amountCents)}`) "comes from data" (E06).
- * Every other refusal keeps the daemon's own message.
  */
-export function textRefusal(info: { reason: string; message: string; expr?: string }): string {
-  if (fromData(info)) return `This comes from data${info.expr ? ` ({${info.expr}})` : ""}: change the data, or ask in the prompt.`;
-  return info.message;
+export function textRefusal(info: { reason?: string | undefined; message: string; expr?: string }): string {
+  if (fromData(info)) return "This comes from data in the app, so it can't be typed over. Ask for the change in the chat.";
+  return TEXT_WORDS[info.reason ?? ""] ?? info.message;
 }
+
+const LOST = "The page changed since. Reload it and try again.";
+const ASK = "Inspa can't tell which words in the app to change. Ask for it in the chat.";
+const TEXT_WORDS: Readonly<Record<string, string>> = {
+  empty: "There are no words here to change.",
+  mixed: "This is made of several parts. Click the one you want, or ask for the change in the chat.",
+  expression: ASK,
+  ambiguous: ASK,
+  untraced: ASK,
+  "not-found": LOST,
+  stale: LOST,
+  busy: "Another change is still being saved. Try again in a moment.",
+};
 
 /** A translation call (`t("delete")`, `i18n.t(...)`, `formatMessage(...)`) is locale text, not data. */
 const LOCALE_CALL = /^(?:[\w$]+\.)?(?:t|\$t|formatMessage|translate)\(/;
 
 /** Untraced text rendered from an expression that isn't a translation: it comes from the app's data. */
-export function fromData(info: { reason: string; expr?: string }): boolean {
+export function fromData(info: { reason?: string | undefined; expr?: string }): boolean {
   return info.reason === "untraced" && !(info.expr && LOCALE_CALL.test(info.expr.trim()));
 }
 
@@ -107,7 +119,9 @@ function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base
             ...(req.at ? { at: req.at } : {}),
             ...route(frameId),
           }),
-        )
+        ).catch((e: unknown) => {
+          throw e instanceof ApiError ? new Error(textRefusal(e)) : e;
+        })
       ).message;
   }
   if (api.structureEdit) out.structure = async (frameId, op, srcs) => (await inTurn(() => api.structureEdit!({ op, srcs: [...srcs], ...route(frameId) }))).message;

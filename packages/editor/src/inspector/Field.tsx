@@ -33,6 +33,7 @@ import {
   type FieldValue,
   type Token,
 } from "./fieldModel.js";
+import { unsaved } from "./edits.js";
 import { placeThumb } from "./segThumb.js";
 
 export interface FieldProps {
@@ -77,7 +78,7 @@ export function Field({ label, name, value, tokens = [], note: right, lead, narr
   const scrub = useRef<{ id: number; x: number; model: ReturnType<typeof createScrub>; moved: boolean; step: number } | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
   // A write in flight: a blur while it is out doesn't write it again.
-  const pending = useRef(false);
+  const pending = useRef<FieldValue | null>(null);
   // A primary press on the token pill while the field wasn't focused: where it began, so a click opens the picker.
   const pillPress = useRef<{ x: number; y: number } | null>(null);
   const shown = draft ?? value;
@@ -110,34 +111,36 @@ export function Field({ label, name, value, tokens = [], note: right, lead, narr
     if (had) onRevert?.();
   };
   const commit = (v: FieldValue | null = draft) => {
-    if (pending.current) return;
+    if (v !== null && pending.current && sameValue(v, pending.current)) return;
     setText(null);
     if (v === null || isMixed(v) || sameValue(v, base.current)) {
       setDraft(null);
       return;
     }
-    const back = () => {
+    const back = (e?: unknown) => {
       setDraft(null);
       setSpring(true);
-      setNote("Couldn't save that. It's back as it was.");
+      setNote(unsaved(e));
       onRevert?.();
     };
     let r: ReturnType<NonNullable<FieldProps["onCommit"]>>;
     try {
       r = onCommit?.(v);
-    } catch {
-      back();
+    } catch (e) {
+      back(e);
       return;
     }
     if (r === false) return back();
     if (r && typeof (r as Promise<unknown>).then === "function") {
-      pending.current = true;
+      // A newer value typed while this one saves goes after it, and is the one the field then shows.
+      pending.current = v;
+      const newest = () => pending.current === v;
       void (r as Promise<boolean | void>)
         .then(
-          (ok) => (ok === false ? back() : setDraft(null)),
-          () => back(),
+          (ok) => newest() && (ok === false ? back() : setDraft(null)),
+          (e) => newest() && back(e),
         )
-        .finally(() => (pending.current = false));
+        .finally(() => newest() && (pending.current = null));
       return;
     }
     setDraft(null);

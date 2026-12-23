@@ -156,6 +156,8 @@ export const tailwindEditCommand = defineCommand({
           src: SourceLocationSchema,
           /** For a call site (`<Button>`): the element inside the component, which must pass its `className` on. */
           definition: SourceLocationSchema.optional(),
+          /** How wide the page is shown: a change goes to the size's class in effect there (`md:px-6`). */
+          width: z.number().optional(),
           changes: z.array(ClassChangeSchema).min(1),
         }),
       )

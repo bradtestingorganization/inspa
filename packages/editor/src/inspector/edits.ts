@@ -19,6 +19,13 @@ export interface EditGroup {
 
 const BY_HAND = new Set(["inspector", "text", "move", "tokens", "insert", "swap", "duplicate", "delete", "component"]);
 
+/** Why an edit is back as it was. */
+export function unsaved(e?: unknown): string {
+  if ((e as { reason?: string } | undefined)?.reason === "busy") return "Another change is still being saved. Try again in a moment.";
+  if (e instanceof TypeError) return "Inspa isn't answering, so that wasn't saved. It's back as it was.";
+  return "Couldn't save that. It's back as it was.";
+}
+
 /** What a step made by hand is called, so its edit reads back as "Fill: brand to ink". */
 export function editTitle(what: string, label: string, before: string | null, after: string | null): string {
   return [what, label, before === null && after === null ? null : `${before ?? "none"} → ${after ?? "none"}`].filter(Boolean).join(" · ");

@@ -6,18 +6,18 @@ describe("text refusals in the new editor (OV-9)", () => {
   it("says text rendered from data comes from data", () => {
     const msg = textRefusal({ reason: "untraced", expr: "formatAmount(inv.amountCents)", message: "Inspa can't find a literal for this text" });
     expect(msg).toMatch(/^This comes from data/);
-    expect(msg).toContain("{formatAmount(inv.amountCents)}");
+    expect(msg).not.toContain("{");
   });
 
-  it("keeps the daemon's message for every other refusal", () => {
-    expect(textRefusal({ reason: "ambiguous", message: "Written in two places" })).toBe("Written in two places");
-    expect(textRefusal({ reason: "mixed", message: "Mixed text" })).toBe("Mixed text");
+  it("says every other refusal in plain words, with no file or code in it", () => {
+    for (const reason of ["ambiguous", "mixed", "expression", "stale", "not-found", "empty"])
+      expect(textRefusal({ reason, message: "`src/App.tsx:3` is a literal" })).not.toMatch(/src|literal/);
   });
 
   it("never calls locale text data", () => {
     for (const expr of ['t("delete")', 'i18n.t("a.b")', "intl.formatMessage({ id: 'x' })", '$t("hi")']) {
       expect(fromData({ reason: "untraced", expr })).toBe(false);
-      expect(textRefusal({ reason: "untraced", expr, message: "From the locale" })).toBe("From the locale");
+      expect(textRefusal({ reason: "untraced", expr, message: "From the locale" })).not.toMatch(/data/);
     }
     expect(fromData({ reason: "untraced", expr: "r.id" })).toBe(true);
     expect(fromData({ reason: "untraced" })).toBe(true);

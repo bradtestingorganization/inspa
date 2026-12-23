@@ -290,7 +290,8 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
       changes: [change],
       name: sel.name,
       isComponent: sel.isComponent,
-      ...(sel.usage ? { usage: sel.usage } : {}),
+      ...(sel.usage ? { usage: sel.usage, callSite: true } : {}),
+      width: frame.w,
       ...(frame.route ? { route: frame.route } : {}),
     }).then(
       (ok) => (ok === false ? discard() : void setTimeout(() => setTick((n) => n + 1), 700)),
