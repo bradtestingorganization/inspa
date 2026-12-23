@@ -16,6 +16,7 @@ import { detectProject, nodeDetectFs } from "../detect/index.js";
 import { AGENTS, codexToml, isAgentName, mcpServerEntry, planAgent, runInitAgent, type AgentName } from "../init-agent.js";
 import type { LauncherReply } from "./server.js";
 import { OpenError, projectFramework } from "./session.js";
+import { projectName } from "../routes/meta.js";
 
 export const SETUP_PATH = "/api/launcher/setup";
 
@@ -53,7 +54,7 @@ async function projectSettings(root: string) {
   const base = all.length ? await branchBase(root).catch(() => null) : null;
   return {
     path: root,
-    name: path.basename(root),
+    name: projectName(root) ?? path.basename(root),
     // An HTML project has no command: Inspa serves its files.
     start: devScript ? { script: devScript.name, choices: scriptsOf(root).map((script) => ({ script, command: command(script) })) } : null,
     base: base ? { branch: base, choices: all.includes(base) ? all : [base, ...all] } : null,

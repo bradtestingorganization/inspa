@@ -123,7 +123,7 @@
 }
 .ed-focus-ring[hidden] { display: none; }
 /* V3-04 › Shortcut sheet: the filter field at the top, in the field's inset ring (V3-04 › Field focus), one ring only. */
-.ed .ed-keys-filter { margin-bottom: 12px; }
+.ed .ed-keys-filter { margin-inline: 0; margin-bottom: 12px; }
 .ed .ed-keys-filter input:focus-visible { box-shadow: none; }
 .ed .ed-keys-filter input::-webkit-search-cancel-button { display: none; }
 
@@ -778,11 +778,15 @@
   right: calc(12px + var(--ed-insp-cur, 296px) + 12px);
 }
 /* The library covers the canvas, so there is nothing to map. */
-.ed:has(.ed-stage) .ed-minimap { display: none; }
+.ed:has(.ed-stage) .ed-minimap,
+/* Between two panels in a narrow window the tool bar takes the room. */
+.ed[data-size="md"]:has(.ed-la, .ed-tools-draw) .ed-minimap { display: none; }
 .ed[data-size="lg"]:has(.ed-insp:not([data-hidden])) .ed-minimap,
 .ed[data-size="md"]:has(.ed-insp:not([data-hidden])) .ed-minimap {
   right: calc(12px + 280px + 12px);
 }
+.ed[data-size="md"][data-panel]:has(.ed-insp) .ed-minimap.ed-minimap { right: 12px; }
+.ed[data-size="md"][data-panel] .ed-minimap.ed-minimap { bottom: 72px; }
 /* Sized inline (MAP_INNER), so it contains itself: the view box moving inside it never lays out or repaints past it. */
 .ed-map { position: relative; flex: none; overflow: hidden; contain: strict; border-radius: 4px; cursor: pointer; touch-action: none; }
 .ed-map[data-dragging] { cursor: grabbing; }

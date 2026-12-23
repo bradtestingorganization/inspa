@@ -74,6 +74,11 @@
   box-sizing: border-box; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 9px; background: var(--fill); color: var(--ink);
   font: var(--fw-regular) 13px / 1.4 var(--sans);
 }
+select.st-in {
+  appearance: none; padding-right: 30px; background: var(--fill) no-repeat right 10px center / 12px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-position: right 15px center, right 11px center; background-size: 4px 4px;
+}
 .st-in::placeholder { color: var(--muted); }
 .st-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 3px; border-radius: var(--r-3); background: var(--fill); }
 .st-seg button {

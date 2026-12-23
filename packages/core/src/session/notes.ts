@@ -108,8 +108,12 @@ function cleanText(text: unknown): string {
   return text.trim().slice(0, MAX_TEXT);
 }
 
+/** A note about a whole page or a drawing, which no line of code is behind: `frame:<id>`, `layer:<id>`. */
+const ON_CANVAS = /^(frame|layer):[\w-]{1,120}$/;
+
 function cleanSrc(src: unknown): string {
-  if (typeof src !== "string" || !/^[^\s:][^:]*:\d+(:\d+)?$/.test(src)) throw new NoteError("Pick an element first (its data-inspa-src, file:line[:col]).");
+  if (typeof src !== "string" || !(ON_CANVAS.test(src) || /^[^\s:][^:]*:\d+(:\d+)?$/.test(src)))
+    throw new NoteError("Click something on a page to comment on it.");
   return src;
 }
 
@@ -213,6 +217,7 @@ function matches(noteSrc: string, present: string): boolean {
 export function markDetached(notes: DesignerNote[], present: Iterable<string>, route?: string): DesignerNote[] {
   const srcs = [...present];
   return notes.map((note) => {
+    if (ON_CANVAS.test(note.src)) return note;
     if (route !== undefined && note.route !== undefined && note.route !== route) return note;
     const there = srcs.some((p) => matches(note.src, p));
     const { detached: _d, ...rest } = note;

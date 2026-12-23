@@ -174,7 +174,7 @@ export function Regions() {
       // frame rename field draws its own and moves with the canvas and grows as you type: a ring placed once would
       // stay behind at its first size and place (#1418); so would one on a pop-up.
       const suppressed = !!active?.closest(
-        ".ed-comp .v-ctext, .ed-comp .ed-cline, .ed-keys-filter, .ed-rail .v-search, .ed-chat-find, .ed-icom-field, .v-fh-rename, .ed-signin, [role='dialog'], .ds-bar, .pg-bar",
+        ".ed-comp .v-ctext, .ed-comp .ed-cline, .ed-keys-filter, .ed-rail .v-search, .ed-chat-find, .ed-icom-field, .ed-la-field, .v-fh-rename, .ed-signin, [role='dialog'], .ds-bar, .pg-bar",
       );
       const visible = !!active && !!active.closest(".ed") && !active.classList.contains("ed-canvas") && !suppressed && active.matches(":focus-visible");
       if (visible && active) {

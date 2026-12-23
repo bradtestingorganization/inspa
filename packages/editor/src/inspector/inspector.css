@@ -455,7 +455,7 @@
 .ed-code-f { flex: none; margin: 0; padding: 12px 14px; color: var(--muted); font: var(--fw-regular) 11.5px / 16px var(--sans); }
 
 /* Your edits: a bar over the page, and the list under it. */
-.ed-edits { position: absolute; left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2); top: 12px; z-index: 3; transform: translateX(-50%); color: var(--ink); font: var(--fw-regular) 13px / 18px var(--sans); }
+.ed-edits { position: absolute; left: calc(max(var(--ed-side, 56px), var(--ed-proj, 0px)) + 12px); right: calc(max(var(--ed-insp-cur, 0px), 210px) + 12px); top: 12px; z-index: 3; width: fit-content; margin: 0 auto; color: var(--ink); font: var(--fw-regular) 13px / 18px var(--sans); }
 .ed-edits:has(> .ed-edits-list) { z-index: 4; }
 .ed-edits-bar { display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 44px; padding: 6px 6px 6px 14px; border-radius: 14px; background: var(--float); box-shadow: var(--sh-isl); white-space: nowrap; }
 .ed-edits svg { flex: none; width: 14px; height: 14px; }
