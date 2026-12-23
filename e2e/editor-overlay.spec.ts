@@ -748,6 +748,8 @@ async function dragGap(page: Page, stripe: ReturnType<Page["locator"]>, canvasPx
   const written = editAnswer(page, /^\/api\/(style|tailwind)-edit$/);
   await page.mouse.up();
   if (free) await page.keyboard.up("Shift");
+  // The row is PageHeader's, which every page shows, so it asks first (edit-by-hand.spec.ts).
+  await page.getByTestId("editor-reach-all").click();
   // A short drag is the handle's, not a canvas marquee: the selection stays.
   await expect(page.getByTestId("editor-sel")).toHaveCount(1);
   await expect(page.getByTestId("editor-marquee")).toBeHidden();
@@ -847,6 +849,7 @@ test("OV-7: dragging the actions row's right edge writes a fixed width (W Hug â†
     const written = page.waitForResponse((r) => /\/api\/(style|tailwind)-edit$/.test(new URL(r.url()).pathname));
     await page.mouse.up();
     expect(await longTasks(page)).toEqual([]);
+    await page.getByTestId("editor-reach-all").click(); // PageHeader is on every page
     await expect(page.getByTestId("editor-resize-label")).toHaveCount(0);
     expect((await written).status()).toBe(200);
     // The selection stays (a handle's drag is not a marquee), and only that rule gained a width.

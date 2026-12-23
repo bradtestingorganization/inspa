@@ -53,6 +53,8 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
   };
   /** The design whose chats are listed; undefined before the first read. */
   let design: string | null | undefined;
+  /** The chat the first change made, which the list doesn't have yet. */
+  let made: string | undefined;
   let query = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   let reading = false;
@@ -81,9 +83,9 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
       if (r.session !== design) {
         design = r.session;
         void readOriginal();
-        // The first change's chat is open before this list has it (`joined`); one that isn't here any more closes below.
+        // The first change's chat is open before this list has it (`joined`). Any other open one is another design's.
         const { openId } = store.getState();
-        if (openId) remember(design, openId);
+        if (openId && openId === made) remember(design, openId);
         else show(remembered(design, r.chats));
       }
       const id = store.getState().openId;
@@ -144,7 +146,7 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
   };
 
   session.subscribe((s, prev) => {
-    if (s.steps !== prev.steps || s.cur !== prev.cur || s.session !== prev.session) poke();
+    if (s.steps !== prev.steps || s.cur !== prev.cur || s.session !== prev.session || s.designs?.open !== prev.designs?.open) poke();
   });
   void refresh();
 
@@ -157,6 +159,7 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
       poke();
     },
     joined: (id) => {
+      made = id;
       if (store.getState().openId === null) open(id);
       else poke();
     },
