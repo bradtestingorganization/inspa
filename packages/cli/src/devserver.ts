@@ -40,13 +40,29 @@ export function detectFramework(cwd: string): Framework | null {
   return detectProject(cwd, nodeDetectFs).framework === "next" ? "next" : null;
 }
 
+/** Whether arguments added to the `dev` script reach `next`: not when the script runs other programs beside it. */
+function devScriptIsNext(cwd: string): boolean {
+  const script = nodeDetectFs.readFile(join(cwd, "package.json"));
+  try {
+    const dev = (JSON.parse(script ?? "{}") as { scripts?: { dev?: string } }).scripts?.dev ?? "";
+    return /\bnext\b/.test(dev.split(/&&|;|\|/).pop()!) && !/--parallel|concurrently|run-p|npm-run-all/.test(dev);
+  } catch {
+    return true;
+  }
+}
+
 /**
- * Per-worktree starter for a Next.js app (#1083): `npm run dev -- --port <p>`, i.e. `next dev --port <p>`.
- * Vite's `--strictPort` is left out because `next dev` rejects unknown flags. Each option worktree is its
- * own directory, so each server gets its own `.next` build dir.
+ * Per-worktree starter for a Next.js app (#1083): `npm run dev -- --port <p>`, i.e. `next dev --port <p>`, or `PORT=<p>`
+ * alone when the script would hand the flag to another program too. Vite's `--strictPort` is left out because `next dev`
+ * rejects unknown flags. Each option worktree is its own directory, so each server gets its own `.next` build dir.
  */
 export function nextDevServer(timeoutMs?: number): DevServerStarter {
-  return npmDevServer({ args: ["--port", "{port}"], env: nextEnv, ...(timeoutMs ? { timeoutMs } : {}) });
+  return (opts) =>
+    npmDevServer({
+      args: devScriptIsNext(opts.cwd) ? ["--port", "{port}"] : [],
+      env: (cwd) => ({ ...nextEnv(cwd), PORT: String(opts.port) }),
+      ...(timeoutMs ? { timeoutMs } : {}),
+    })(opts);
 }
 
 export interface FrameworkStarters {

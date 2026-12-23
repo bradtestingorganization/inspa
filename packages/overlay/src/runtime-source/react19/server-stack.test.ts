@@ -154,6 +154,7 @@ describe("the React 19 reader on a Server Component's element (#1372)", () => {
     let served = MAP;
     const asked: string[] = [];
     const reader = createReact19Reader({
+      serverWaitMs: 0,
       maps: {
         load: async () => null,
         loadMap: async (url) => {

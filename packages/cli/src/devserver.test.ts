@@ -129,6 +129,21 @@ fs.mkdirSync(path.join(process.cwd(), ".next"), { recursive: true });
 http.createServer((q, r) => r.end("next:" + process.cwd())).listen(port, () => console.log("  - Local: http://localhost:" + port));
 `;
 
+  it("gives the port as PORT when the dev script starts other programs next to next", async () => {
+    // A stand-in for a script that hands its arguments to each program it starts: one of them takes none.
+    writeFileSync(
+      join(dir, "dev.cjs"),
+      `if (process.argv.length > 3) process.exit(1);\nrequire("node:http").createServer((q, r) => r.end("up")).listen(Number(process.env.PORT));\n`,
+    );
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "app", scripts: { dev: "node dev.cjs --parallel" }, dependencies: { next: "16.0.0" } }));
+    const server = await frameworkDevServer()({ cwd: dir, port: await getFreePort() });
+    try {
+      expect(await (await fetch(server.url)).text()).toBe("up");
+    } finally {
+      await server.stop();
+    }
+  });
+
   it("two Next option worktrees get two next dev servers on distinct ports, both reachable, stopped on cleanup", async () => {
     // realpath: on macOS tmpdir() is under /var, a symlink to /private/var, and the server reports its real cwd (#1276).
     const roots = [0, 1].map(() => realpathSync(mkdtempSync(join(tmpdir(), "inspa-next-opt-"))));

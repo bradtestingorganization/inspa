@@ -107,7 +107,12 @@ export interface React19ReaderOptions {
   served?: ServedTextLoader;
   /** What a module's code does with the JSX runtime (./arguments.ts). Default: the page's proxy. */
   uses?: UsesLoader;
+  /** Default {@link SERVER_WAIT_MS}. */
+  serverWaitMs?: number;
 }
+
+/** How long a Server Component's element whose file changed waits for the server to send it again before it is out of date. */
+const SERVER_WAIT_MS = 30_000;
 
 export function createReact19Reader(options: React19ReaderOptions = {}): SourceReader {
   const loader = options.maps ?? createMapLoader();
@@ -542,8 +547,19 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     return settle(at);
   }
 
+  const serverWait = new Map<string, { text: string | null; until: number }>();
+  function serverIsComing(file: string, text: string | null): boolean {
+    let wait = serverWait.get(file);
+    if (wait?.text !== text) {
+      const ms = options.serverWaitMs ?? SERVER_WAIT_MS;
+      serverWait.set(file, (wait = { text, until: Date.now() + ms }));
+      if (ms > 0) setTimeout(notify, ms + 50);
+    }
+    return Date.now() < wait!.until;
+  }
+
   /** `at` as a place in the project, if the text it was worked out against is the file's text now. */
-  function check(at: OriginalPosition, root: string, versions: SourceVersions | null): Checked {
+  function check(at: OriginalPosition, root: string, versions: SourceVersions | null, server = false): Checked {
     const file = relativeToRoot(at.source, root);
     if (!file) {
       // A deployed preview built elsewhere (#851): the proxy can tell where from this name (../build-root.ts).
@@ -554,7 +570,7 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
       const now = versions.current(file);
       if (now === undefined) return "pending";
       // A file the proxy cannot read, or a map that does not carry its text: it cannot be checked, so it is not given.
-      if (now === null || at.contentHash === null || now !== at.contentHash) return "stale";
+      if (now === null || at.contentHash === null || now !== at.contentHash) return server && serverIsComing(file, now) ? "pending" : "stale";
     }
     return { file, line: at.line, column: at.column, ...(at.mark ? { mark: at.mark } : {}) };
   }
@@ -582,7 +598,7 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
       if (!isHost19(fiber)) return null;
       const { outcome, capture, versions, server } = outcomeOf(fiber, root, hints);
       if (typeof outcome === "string" || (!capture && !server)) return null;
-      const where = check(outcome, root, versions);
+      const where = check(outcome, root, versions, server);
       if (where === null || where === "pending") return null;
       if (where === "stale") return "stale";
       const { mark, ...at } = where;
@@ -615,9 +631,9 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
   function miss(fiber: unknown, root: string, hints?: ReadHints): MissReason | "pending" | null {
     try {
       if (!isHost19(fiber)) return null;
-      const { outcome, versions } = outcomeOf(fiber, root, hints);
+      const { outcome, versions, server } = outcomeOf(fiber, root, hints);
       if (typeof outcome === "string") return outcome;
-      const where = check(outcome, root, versions);
+      const where = check(outcome, root, versions, server);
       // null: a file outside the project (or in node_modules), which gets no stamp on purpose, so no reason.
       return where === "pending" || where === "stale" ? where : null;
     } catch {
@@ -629,12 +645,12 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
   function usage(fiber: unknown, root: string, hints?: ReadHints, memo?: UsageMemo): UsageSource | NoUsage | "pending" | "stale" | null {
     try {
       if (!isHost19(fiber)) return null;
-      const { outcome, capture, versions } = outcomeOf(fiber, root, hints);
+      const { outcome, capture, versions, server } = outcomeOf(fiber, root, hints);
       if (outcome === "pending") return "pending";
       // #1530: a Server Component wrote it in a server file; a Client Component above it did not use it there.
       if (outcome === "server") return { defined: { from: "unknown" }, reason: "server" };
       // An element that has a place of its own in the project, only not right now: it is never given a usage instead.
-      const mine = typeof outcome === "string" ? null : check(outcome, root, versions);
+      const mine = typeof outcome === "string" ? null : check(outcome, root, versions, server);
       if (mine !== null) return mine === "stale" ? "stale" : "pending";
       const defined: DefinedIn = (typeof outcome !== "string" && outsideFile(outcome.source, root)) || { from: "unknown" };
       const none: NoUsage = { defined, ...(typeof outcome === "string" ? { reason: outcome } : {}) };
