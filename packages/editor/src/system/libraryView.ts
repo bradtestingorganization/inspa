@@ -3,7 +3,7 @@
  * repeats, read once and again after every change to the code. The panel (panels/LibraryPanel.tsx) and the screens
  * over the canvas (LibraryStage.tsx) both read it.
  */
-import { useContext, useEffect, useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { zoomCameraTo, type Camera } from "../camera.js";

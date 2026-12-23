@@ -16,7 +16,7 @@
 // Run from product/ after building the UI (`npm run build -w @inspa/ui`):
 //   node scripts/canvas-zoom-perf.mjs [--headed] [--screens 12] [--rounds 1] [--json out.json]
 // The CLI is this checkout's packages/cli (built), else node_modules/inspa; the UI is this checkout's packages/ui/dist
-// (INSPA_UI_DIR), so the numbers are for the code in this tree. It stops its server and removes the copy when done.
+// (or INSPA_UI_DIR), so the numbers are for the code in this tree. It stops its server and removes the copy when done.
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -37,7 +37,7 @@ const ROUNDS = Number(opt("rounds", "1"));
 
 const ownCli = join(product, "packages", "cli", "bin", "inspa.js");
 const cliBin = existsSync(join(product, "packages", "cli", "dist", "index.js")) ? ownCli : join(product, "node_modules", "inspa", "bin", "inspa.js");
-const uiDir = join(product, "packages", "ui", "dist");
+const uiDir = process.env.INSPA_UI_DIR ?? join(product, "packages", "ui", "dist");
 if (!existsSync(join(uiDir, "index.html"))) {
   console.error("Build the UI first: npm run build -w @inspa/ui");
   process.exit(1);
@@ -167,7 +167,7 @@ function instrument() {
     last = t;
     // How far the zoom jumps from one drawn frame to the next (the inline transform, whoever wrote it): smooth zooming
     // moves a few percent a frame, a jump moves 25% at once.
-    const z = Number(/scale\(([^)]+)\)/.exec(document.querySelector('[data-testid="canvas-layer"]')?.style.transform ?? "")?.[1] ?? 0);
+    const z = Number(/scale\(([^)]+)\)/.exec(document.querySelector('[data-testid="editor-world"]')?.style.transform ?? "")?.[1] ?? 0);
     if (m.on && z > 0 && zoomWas > 0) m.maxStep = Math.max(m.maxStep ?? 0, Math.abs(Math.log(z / zoomWas)));
     zoomWas = z;
     requestAnimationFrame(tick);
@@ -238,7 +238,7 @@ async function window_(page, cdp, net, label, act) {
  */
 const wheels = (page, steps) =>
   page.evaluate(async (list) => {
-    const el = document.querySelector('[data-testid="canvas-layer"]').parentElement;
+    const el = document.querySelector('[data-testid="editor-canvas"]');
     const r = el.getBoundingClientRect();
     const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
     for (const [dx, dy, ctrl, gap] of list) {
@@ -302,7 +302,7 @@ async function deepZoom(page) {
 
 /** The zoom keys (+ / −, as the zoom menu's Zoom in / Zoom out), three each with a pause. */
 async function zoomKeys(page) {
-  await page.getByTestId("canvas-layer").locator("xpath=..").focus();
+  await page.getByTestId("editor-canvas").focus();
   for (const key of ["+", "+", "+", "-", "-", "-"]) {
     await page.keyboard.press(key);
     await sleep(350);
@@ -353,20 +353,20 @@ async function main() {
     });
     const t0 = Date.now();
     await page.goto(inspa.url);
-    await page.getByTestId("canvas-home").waitFor({ timeout: 60_000 });
+    await page.getByTestId("editor-canvas").waitFor({ timeout: 60_000 });
     // Start-up: until the canvas's loading screen has gone (a build without one: at once), and until no screen's frame
     // is loading any more.
     await page.waitForFunction(() => !document.querySelector('[data-testid="canvas-loading"]'), null, { timeout: 60_000 });
     const bootMs = Date.now() - t0;
-    const bootFrames = await page.locator("iframe.ip-screen-frame").count();
+    const bootFrames = await page.locator("iframe.ed-app").count();
     console.log(`start-up: canvas ready in ${bootMs} ms with ${bootFrames} live frames of ${SCREEN_COUNT} screens`);
-    const space = page.getByTestId("canvas-layer").locator("xpath=..");
+    const space = page.getByTestId("editor-canvas");
     // Zoom so that a good part of the screens are live (≥ the live threshold), then let every frame load.
     const box = await space.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.getByTestId("canvas-zoom").waitFor();
+    await page.getByTestId("editor-zoom-pct").waitFor();
     await page.keyboard.down("Control");
-    for (let i = 0; i < 8 && parseInt((await page.getByTestId("canvas-zoom").textContent()) ?? "0", 10) < 30; i++) {
+    for (let i = 0; i < 8 && parseInt((await page.getByTestId("editor-zoom-pct").textContent()) ?? "0", 10) < 30; i++) {
       await page.mouse.wheel(0, -20);
       await sleep(250);
     }
@@ -374,13 +374,13 @@ async function main() {
     await sleep(500);
     const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
-      const loading = await page.locator("iframe.ip-screen-frame[data-loading]").count();
+      const loading = await page.locator("iframe.ed-app:not([data-loaded])").count();
       if (!loading) break;
       await sleep(500);
     }
     await sleep(2000);
-    const live0 = await page.locator("iframe.ip-screen-frame").count();
-    console.log(`zoom ${await page.getByTestId("canvas-zoom").textContent()}, ${live0} live frames of ${SCREEN_COUNT} screens`);
+    const live0 = await page.locator("iframe.ed-app").count();
+    console.log(`zoom ${await page.getByTestId("editor-zoom-pct").textContent()}, ${live0} live frames of ${SCREEN_COUNT} screens`);
     const results = [];
     for (let r = 0; r < ROUNDS; r++) {
       const n = ROUNDS > 1 ? ` #${r + 1}` : "";
@@ -400,7 +400,7 @@ async function main() {
       );
       results.push(await window_(page, cdp, net, `after${n} (2 s)`, () => sleep(2000)));
     }
-    const live1 = await page.locator("iframe.ip-screen-frame").count();
+    const live1 = await page.locator("iframe.ed-app").count();
     console.log(`live frames after: ${live1}`);
     // The dev server reloading every page by itself (Vite optimising dependencies it met for the first time) is not the canvas.
     const devReloads = inspa

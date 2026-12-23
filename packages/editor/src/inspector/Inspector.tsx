@@ -25,6 +25,7 @@ import type { Frame } from "../doc.js";
 import { useFrameCommands } from "../frames/facts.js";
 import { useOverlay } from "../overlay/selection.js";
 import { usePresence } from "../sheets/Sheet.js";
+import { panelLink } from "../panels/panelLink.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { calledOf, frameOf, inspected, multiSummary, multiTitle, sourceLabel, type Inspected } from "./context.js";
 import { Seg } from "./Seg.js";

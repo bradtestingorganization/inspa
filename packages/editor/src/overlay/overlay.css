@@ -129,7 +129,7 @@
   }
   .ed-ov .k-sel[data-state="closing"],
   .ed-ov .k-selchip[data-state="closing"] {
-    animation: ed-sel-exit var(--dur-exit, 120ms) var(--ease-exit) both;
+    animation: ed-sel-exit var(--dur-fade) var(--ease-exit) both;
   }
   .ed-ov .k-selchip[data-state="entering"] {
     animation: ed-tab-enter var(--dur-snap) var(--spring-snap) 40ms both;

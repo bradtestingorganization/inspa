@@ -68,6 +68,7 @@ form.ds-foot { gap: 8px; padding: 6px; }
 
 /* Compare: over the canvas, under the top-left bar and the rail. What acts on the canvas is away meanwhile. */
 .ds-cmp { position: absolute; inset: 0; z-index: 1; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px; min-width: 0; padding: 76px 82px 24px 84px; background: var(--canvas); font-size: 13px; line-height: 19px; color: var(--ink); }
+.ds-cmp { animation: k-fade var(--dur-fade) linear; }
 .ed:has(> .ds-cmp) :is(.e-tr, .ed-tools, [data-testid="editor-inspector"], [data-testid="editor-runs"]),
 .ed:has(> .ds-cmp) > .ed-canvas { visibility: hidden; }
 .ed:has(> .ds-cmp) .ed-name ~ * { display: none; }

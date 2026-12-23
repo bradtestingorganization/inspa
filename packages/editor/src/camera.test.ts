@@ -214,7 +214,7 @@ describe("soft bounds (SH-2: the content box plus one window)", () => {
   });
 });
 
-describe("the F flight (SH-2: spring.camera, 280 to 520 ms)", () => {
+describe("the F flight (SH-2: spring.camera, 240 to 340 ms)", () => {
   const from: Camera = { x: 0, y: 0, zoom: 0.5 };
   const near = fitBox({ x: 1500, y: 0, w: 1280, h: 800 }, VW, VH, undefined, 1);
   const far = fitBox({ x: 60000, y: 30000, w: 1280, h: 800 }, VW, VH, undefined, 1);
@@ -225,7 +225,7 @@ describe("the F flight (SH-2: spring.camera, 280 to 520 ms)", () => {
     expect(springProgress(2)).toBeCloseTo(1, 6);
   });
 
-  it("takes 280 to 520 ms, longer for farther", () => {
+  it("takes 240 to 340 ms, longer for farther", () => {
     const a = createFlight(from, near, VW, VH);
     const b = createFlight(from, far, VW, VH);
     for (const f of [a, b]) {

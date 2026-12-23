@@ -1,7 +1,7 @@
 /** The one confirm dialog (master doc › E12 Surfaces, SF-7), of the editor and of Home: `confirm()` resolves true or false. */
 import "@inspa/kit/surfaces.css";
 import "./confirm.css";
-import { liquid } from "@inspa/kit/motion";
+import { liquid, originAt } from "@inspa/kit/motion";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 
 export interface ConfirmOptions {
@@ -47,8 +47,8 @@ function settle(ok: boolean) {
 }
 
 /**
- * V3-11 MO-SF-10: the confirm rises out of the button that asked (liquid.morph from its rect, the dialog's 20 px
- * corners kept by the clip); with no opener on screen it enters on glide. Reduced motion: liquid's fade.
+ * V3-11 MO-SF-10: the confirm comes from the button that asked (it scales up a little about that button's middle);
+ * with no opener on screen it scales about its own. Reduced motion: liquid's fade.
  */
 function useConfirmMotion(ref: RefObject<HTMLElement | null>, p: unknown) {
   useLayoutEffect(() => {
@@ -56,9 +56,7 @@ function useConfirmMotion(ref: RefObject<HTMLElement | null>, p: unknown) {
     if (!el || !p) return;
     const opener = (p as { opener?: HTMLElement | null }).opener;
     const r = opener?.isConnected ? opener.getBoundingClientRect() : null;
-    if (r && r.width > 0 && r.height > 0)
-      void liquid.morph(el, { left: r.left, top: r.top, width: r.width, height: r.height }, { spring: "glide", radius: 20 });
-    else void liquid.enter(el, { spring: "glide" });
+    void liquid.enter(el, { spring: "glide", ...(r && r.width > 0 && r.height > 0 ? { origin: originAt(el, r) } : {}) });
   }, [ref, p]);
 }
 

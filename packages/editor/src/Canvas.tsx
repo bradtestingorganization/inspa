@@ -340,7 +340,7 @@ function useOpenPage(
   const back = useRef<Camera | null>(null);
   useEffect(() => {
     if (!id) {
-      if (back.current) motion.glideTo(back.current, "camera", { kind: "user" });
+      if (back.current) motion.fly(back.current, "user");
       back.current = null;
       return;
     }

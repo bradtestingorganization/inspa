@@ -83,7 +83,7 @@ describe("@inspa/kit/motion (#139)", () => {
     const shellCss = readFileSync(join(kit, "shell.css"), "utf8");
     const s = (n: number) => `${n / 1000}s`;
     expect(canvasCss).toContain(`k-aura ${s(agent.aura)} var(--ease-in-out) infinite alternate`);
-    expect(canvasCss).toContain(`k-aura-out ${agent.auraOut}ms`);
+    expect(canvasCss).toContain("k-aura-out var(--agent-aura-out)");
     expect(canvasCss).toContain(`k-breathe ${s(agent.breathe)} var(--ease-in-out) infinite alternate`);
     expect(shellCss).toContain(`v-wind ${s(agent.wind)} var(--ease-in-out) infinite`);
     expect(canvasCss).not.toMatch(/k-comet|k-shimmer/);
@@ -267,20 +267,19 @@ describe("V3 springs and the fade (V3-01)", () => {
   }
   const NAMES = ["snap", "glide", "soft", "camera"] as const;
 
-  it("T-MO-01: springs.snap/glide/soft/camera are 520/36, 300/26, 180/20, 260/32 (camera is spring.camera)", () => {
+  it("T-MO-01: springs.snap/glide/soft/camera are 1600/72, 860/53, 620/45, 450/42", () => {
     expect(springs).toEqual({
-      snap: { stiffness: 520, damping: 36 },
-      glide: { stiffness: 300, damping: 26 },
-      soft: { stiffness: 180, damping: 20 },
-      camera: { stiffness: 260, damping: 32 },
+      snap: { stiffness: 1600, damping: 72 },
+      glide: { stiffness: 860, damping: 53 },
+      soft: { stiffness: 620, damping: 45 },
+      camera: { stiffness: 450, damping: 42 },
     });
-    expect(springs.camera).toEqual(spring.camera);
     expect(Object.isFrozen(springs) && Object.isFrozen(springs.snap)).toBe(true);
   });
 
   it("T-MO-01: the generated snap curve is the board's linear() string", () => {
     expect(springLinear(springs.snap)).toBe(
-      "linear(0, 0.056, 0.183, 0.337, 0.49, 0.628, 0.743, 0.833, 0.901, 0.948, 0.98, 1, 1.011, 1.016, 1.018, 1.016, 1.014, 1.011, 1.009, 1.006, 1)",
+      "linear(0, 0.043, 0.142, 0.264, 0.391, 0.509, 0.614, 0.702, 0.775, 0.834, 0.879, 0.914, 0.941, 0.96, 0.974, 0.984, 0.991, 0.995, 0.998, 1, 1)",
     );
   });
 
@@ -301,7 +300,7 @@ describe("V3 springs and the fade (V3-01)", () => {
       expect(Math.abs(token - settleMs(springs[name])), `--dur-${name} vs settle`).toBeLessThanOrEqual(10);
       expect(dur[name]).toBe(token);
     }
-    expect([dur.snap, dur.glide, dur.soft, dur.camera]).toEqual([320, 450, 580, 360]);
+    expect([dur.snap, dur.glide, dur.soft, dur.camera]).toEqual([160, 220, 260, 280]);
   });
 
   it("T-MO-01: the fade is 120 ms on --ease-exit", () => {

@@ -21,7 +21,7 @@
   animation: k-fade var(--dur-fade) linear both;
 }
 .ed-like--exit {
-  animation: ed-like-exit var(--dur-exit, 120ms) var(--ease-exit) both;
+  animation: ed-like-exit var(--dur-fade) var(--ease-exit) both;
 }
 .ed-like--marq {
   opacity: 0;

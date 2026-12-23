@@ -120,14 +120,14 @@
 /* Motion (POL-Motion): first-open fly-in, the tile to live crossfade, the skeleton's 300 ms wait. */
 @media (prefers-reduced-motion: no-preference) {
   .k-fly-in { animation: k-fly var(--dur-3) var(--ease-out) calc(var(--k-i, 0) * var(--stagger, 40ms)) both; }
-  .k-lod > .k-lod-live { transition: opacity 120ms linear; }
+  .k-lod > .k-lod-live { transition: opacity var(--dur-fade) linear; }
   .k-lod:not([data-ready]):not(:has(> .k-lod-tile))::after,
-  .k-lod:not([data-ready]):not(:has(> .k-lod-tile)) > .k-lod-skel { animation: k-lod-fade 120ms linear 300ms backwards; }
+  .k-lod:not([data-ready]):not(:has(> .k-lod-tile)) > .k-lod-skel { animation: k-lod-fade var(--dur-fade) linear 300ms backwards; }
 }
 /* Reduced motion keeps the meaning and drops the movement: no fly-in or FLIP, crossfades only. */
 @media (prefers-reduced-motion: reduce) {
-  .k-lod > .k-lod-live { transition: opacity 120ms linear; }
-  .k-arranging { animation: k-lod-fade 120ms linear both; }
+  .k-lod > .k-lod-live { transition: opacity var(--dur-fade) linear; }
+  .k-arranging { animation: k-lod-fade var(--dur-fade) linear both; }
 }
 @keyframes k-fly { from { opacity: 0; transform: translateY(8px); } }
 @keyframes k-lod-fade { from { opacity: 0; } }
