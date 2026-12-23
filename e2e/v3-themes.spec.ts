@@ -225,13 +225,11 @@ test("T-TH-07: a theme switch is one 220 ms crossfade of the window, and nothing
       }
     });
     const rule = css.find((r) => r instanceof CSSStyleRule && r.selectorText.includes("::view-transition-old(root)")) as CSSStyleRule | undefined;
-    return rule ? { duration: rule.style.animationDuration, easing: rule.style.animationTimingFunction } : null;
+    return rule ? { animation: rule.style.animation, duration: getComputedStyle(document.documentElement).getPropertyValue("--dur-3").trim() } : null;
   });
   expect(timing).not.toBeNull();
-  // The CSSOM serialises 220ms as "0.22s".
-  const ms = (v: string) => (v.endsWith("ms") ? parseFloat(v) : parseFloat(v) * 1000);
-  expect(ms(timing!.duration)).toBe(220);
-  expect(timing!.easing).toBe("linear");
+  expect(timing!.animation).toContain("var(--dur-3) linear");
+  expect(timing!.duration).toBe("220ms");
 });
 
 test.describe("forced colours", () => {
