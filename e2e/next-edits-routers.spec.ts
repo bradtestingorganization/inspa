@@ -15,8 +15,8 @@ let baseUrl = "";
 test.beforeAll(async () => {
   test.setTimeout(180_000);
   app = makeDemoCopy(".e2e-next-edits-", join(product, "e2e", "fixtures", "next-app-routes"));
-  // Turbopack looks for packages no higher than its root, and the copy's are the repository's.
-  writeFileSync(join(app, "next.config.mjs"), `export default { turbopack: { root: ${JSON.stringify(product)} } };\n`);
+  // Turbopack looks for packages no higher than this, and the copy's are the repository's.
+  writeFileSync(join(app, "next.config.mjs"), `export default { outputFileTracingRoot: ${JSON.stringify(product)} };\n`);
   const pkg = join(app, "package.json");
   writeFileSync(pkg, readFileSync(pkg, "utf8").replace("next dev", "next dev --turbopack"));
   writeFileSync(
@@ -47,7 +47,6 @@ const source = (file: string) => readFileSync(join(designDir(app), file), "utf8"
 const writtenIn = (el: Locator, file: RegExp) => expect(el).toHaveAttribute("data-inspa-src", file, { timeout: 60_000 });
 
 async function retype(page: Page, el: Locator, words: string) {
-  await el.click();
   await el.dblclick();
   await expect(doc(page).locator("[contenteditable]")).toHaveCount(1, { timeout: 20_000 });
   await page.keyboard.press("ControlOrMeta+a");
@@ -57,11 +56,14 @@ async function retype(page: Page, el: Locator, words: string) {
 
 test("server and client components are edited one change after another", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
-  await page.goto(baseUrl);
+  const openHome = async () => {
+    await page.goto(baseUrl);
+    await page.getByTestId("rail-screens").click();
+    await page.locator('[data-testid="screens-row"]').first().dblclick();
+  };
   const heading = doc(page).getByRole("heading", { level: 1 });
   const button = doc(page).getByRole("button", { name: /^Count/ });
-  await page.getByTestId("rail-screens").click();
-  await page.locator('[data-testid="screens-row"]').first().dblclick();
+  await openHome();
   await writtenIn(heading, /^app\/page\.tsx:7:/);
   await writtenIn(button, /^components\/Counter\.tsx:6:/);
 
@@ -78,4 +80,17 @@ test("server and client components are edited one change after another", async (
   await retype(page, doc(page).locator("section > p"), "Overdue: two");
   await expect.poll(() => source("app/page.tsx"), { timeout: 30_000 }).toContain("<p>Overdue: two</p>");
   expect(git(app, "status", "--short")).toBe("");
+
+  // A second design starts from the app, and an edit in it leaves the first design as it was.
+  const first = designDir(app);
+  await openDesign(baseUrl, "Second");
+  await openHome();
+  await expect(heading).toHaveText("Home", { timeout: 60_000 });
+  await writtenIn(heading, /^app\/page\.tsx:7:/);
+  await writtenIn(button, /^components\/Counter\.tsx:6:/);
+  await page.keyboard.press("e");
+  await retype(page, heading, "Second design");
+  await expect.poll(() => source("app/page.tsx"), { timeout: 30_000 }).toContain("<h1>Second design</h1>");
+  expect(designDir(app)).not.toBe(first);
+  expect(readFileSync(join(first, "app/page.tsx"), "utf8")).toContain("<h1>Short</h1>");
 });
