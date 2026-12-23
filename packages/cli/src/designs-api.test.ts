@@ -11,7 +11,10 @@ import { start, type Session } from "./index.js";
 const framedBy = vi.hoisted((): number[] => []);
 vi.mock("./app-proxy.js", async (original) => {
   const real = await original<typeof import("./app-proxy.js")>();
-  return { ...real, openApp: async (o: Parameters<typeof real.openApp>[0]) => ({ ...(await real.openApp(o)), frameUi: (port: number) => void framedBy.push(port) }) };
+  return {
+    ...real,
+    openApp: async (o: Parameters<typeof real.openApp>[0]) => ({ ...(await real.openApp(o)), frameUi: (port: number) => void framedBy.push(port) }),
+  };
 });
 
 let top: string;
