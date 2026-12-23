@@ -213,7 +213,7 @@ export async function historyOptions(s: Session): Promise<core.HistoryOptions> {
 export function isDraftWork(src: string | undefined, files?: readonly string[]): boolean {
   const inDrafts = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "").startsWith(`${core.DRAFTS_PATH}/`);
   if (src) return inDrafts(src);
-  return !!files?.length && files.every(inDrafts);
+  return !!files?.length && files.every((f) => inDrafts(f) || f === "inspa/README.md");
 }
 
 /** One row of the History panel's session switcher (#493). */

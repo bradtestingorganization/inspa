@@ -2,11 +2,11 @@
 import { useState } from "react";
 import type { PrototypeDoc } from "@inspa/protocol";
 import { compose } from "../composer/compose.js";
-import { useFlyTo } from "../runs/cards.js";
 import { useCommands, useDoc } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
+import { useLookAt } from "./lookAt.js";
 import { appPages, StepTag } from "./PrototypeCard.js";
-import { linkHint, prototypes, stepFrameId, usePrototypes, type Prototype } from "./prototypes.js";
+import { linkHint, prototypes, usePrototypes, type Prototype } from "./prototypes.js";
 import "./prototypes.css";
 
 /** A step for an app page, with a name of its own in this prototype's steps. */
@@ -40,7 +40,7 @@ export function PrototypeRows() {
 }
 
 export function PrototypePanel({ proto: { slug, doc } }: { proto: Prototype }) {
-  const fly = useFlyTo();
+  const look = useLookAt();
   const { prototypes: cmd } = useCommands();
   const pages = appPages(useDoc((s) => s.frames));
   const [adding, setAdding] = useState(false);
@@ -71,7 +71,7 @@ export function PrototypePanel({ proto: { slug, doc } }: { proto: Prototype }) {
           const note = s.note ?? (on ? linkHint(on) : s.over ? "Opens over the page" : undefined);
           return (
             <li key={s.id}>
-              <button type="button" data-testid="prototype-panel-step" onClick={() => fly(stepFrameId(slug, s.id))}>
+              <button type="button" data-testid="prototype-panel-step" onClick={() => look({ slug, doc }, s.id)}>
                 <span className="pt-n">{i + 1}</span>
                 <span className="t">
                   <b>{s.name}</b>

@@ -124,6 +124,7 @@ import {
   prototypeTarget,
   queuePrototypeShot,
   recordPrototypeAsk,
+  reloadTailwind,
   type DraftImportWarning,
   type PrototypeAsk,
   type PrototypeInfo,
@@ -915,6 +916,7 @@ export function createEditApi(opts: EditApiOptions) {
         landed = true;
         // #564: the intent record is part of the new screen's step, so Undo of the create takes it too.
         if (input.prototype && input.ask) {
+          reloadTailwind(opts.root);
           recordPrototypeAsk(opts.root, input.prototype.slug, input.ask);
           settlePrototypeDoc(
             opts.root,
@@ -934,7 +936,11 @@ export function createEditApi(opts: EditApiOptions) {
       if (line) thread.progress(threadId, line);
       if (last.type === "agent-output") thread.step(threadId, last.event);
       // #1372: a hot reload seen from the first write on belongs to this edit.
-      if (last.type === "agent-output" && last.event.type === "file-changed") st.timings.wrote(tracked);
+      if (last.type === "agent-output" && last.event.type === "file-changed") {
+        st.timings.wrote(tracked);
+        // The event can come just before the file is written; the check pass looks at the page after it.
+        if (input.prototype) setTimeout(reloadTailwind, 1000, opts.root);
+      }
       // RN-10: a step held back has a failure card; the designer picks on it with runs.resolve.
       // A card pushed out by newer ones can't be picked on any more: its held step goes (RN-10 cleanup).
       if (last.type === "error" && last.failure)

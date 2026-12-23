@@ -1,16 +1,14 @@
 /** The prototypes' surfaces over the canvas (Play, Add to app, how it works), their frames' headers, and the look at a new one. */
-import { useContext, useEffect, useRef } from "react";
-import { fitFrames } from "../camera.js";
-import { canvasSafeArea } from "../canvasCamera.js";
+import { useEffect, useRef } from "react";
 import type { Frame } from "../doc.js";
 import { registerFrameChip } from "../frames/FrameHeader.js";
-import { glide } from "../inspector/glide.js";
 import { usePresence } from "../sheets/Sheet.js";
-import { EditorContext, useDoc } from "../stores.js";
+import { useDoc } from "../stores.js";
 import { AddToApp } from "./AddToApp.js";
+import { useLookAt } from "./lookAt.js";
 import { Play } from "./Play.js";
 import { StepTag } from "./PrototypeCard.js";
-import { stepFrameId, stepOfFrame, usePrototypes } from "./prototypes.js";
+import { stepOfFrame, usePrototypes } from "./prototypes.js";
 import { Stages } from "./Stages.js";
 import "./prototypes.css";
 
@@ -31,7 +29,7 @@ export function PrototypeSurfaces() {
 
 /** A prototype made just now: the canvas goes to its steps once they are there. */
 function useLookAtNew() {
-  const view = useContext(EditorContext)!.view;
+  const look = useLookAt();
   const list = usePrototypes((s) => s.list);
   const frames = useDoc((s) => s.frames);
   const loaded = usePrototypes((s) => s.loaded);
@@ -45,13 +43,9 @@ function useLookAtNew() {
     }
     for (const p of list) {
       if (seen.current.has(p.slug)) continue;
-      const mine = frames.filter((f) => p.doc.steps.some((s) => stepFrameId(p.slug, s.id) === f.id));
-      const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
-      if (!mine.length || !canvas) continue;
-      seen.current.add(p.slug);
-      glide(view, fitFrames(mine, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)));
+      if (look(p)) seen.current.add(p.slug);
     }
-  }, [list, frames, loaded, view]);
+  }, [list, frames, loaded]);
 }
 
 function StepNumber({ frame }: { frame: Frame }) {

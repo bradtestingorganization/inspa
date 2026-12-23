@@ -271,7 +271,7 @@ export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" 
   if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
   const steps: Step[] = session.steps.filter((s) => s.n > 0).map(stepOf);
   // A prototype stays out of the pull request until it is added.
-  const ready = steps.filter((s) => s.n <= session.cur && !s.files?.every((f) => f.startsWith("inspa/drafts/"))).length;
+  const ready = steps.filter((s) => s.n <= session.cur && !s.files?.every((f) => f.startsWith("inspa/"))).length;
   return { steps, cur: session.cur, session: session.name || null, handoff: { ready, available: true } };
 }
 

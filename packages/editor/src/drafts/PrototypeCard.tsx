@@ -6,7 +6,8 @@ import { useFlyTo } from "../runs/cards.js";
 import type { ChatMessage } from "../runs/chats.js";
 import { useCommands, useDoc, useSession } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
-import { prototypeOfFiles, prototypes, stepFrameId, usePrototypes, type Prototype } from "./prototypes.js";
+import { useLookAt } from "./lookAt.js";
+import { prototypeOfFiles, prototypes, usePrototypes, type Prototype } from "./prototypes.js";
 import "./prototypes.css";
 
 const why = (e: unknown, or: string) => (e instanceof Error && e.message ? e.message : or);
@@ -24,7 +25,7 @@ const pretendText = (doc: Prototype["doc"]) => {
 /** Under a message that made a prototype (with its steps) or changed it. `last`: the chat's newest message. */
 export function PrototypeCard({ m, last }: { m: ChatMessage; last: boolean }) {
   const proto = usePrototypes((s) => prototypeOfFiles(s.list, m.files));
-  const fly = useFlyTo();
+  const look = useLookAt();
   const { prototypes: cmd, revertSteps } = useCommands();
   const [busy, setBusy] = useState(false);
   const undone = useSession(
@@ -46,7 +47,7 @@ export function PrototypeCard({ m, last }: { m: ChatMessage; last: boolean }) {
         <ol className="pt-steps" data-testid="prototype-steps">
           {doc.steps.map((s, i) => (
             <li key={s.id}>
-              <button type="button" onClick={() => fly(stepFrameId(slug, s.id))}>
+              <button type="button" onClick={() => proto && look(proto, s.id)}>
                 <span className="pt-n">{i + 1}</span>
                 <span className="t">{s.name}</span>
                 <StepTag ours={!!s.screen} />

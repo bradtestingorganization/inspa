@@ -15,7 +15,7 @@
 .pt-link-head { fill: none; stroke: var(--component); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .pt-link-el { fill: none; stroke: var(--component); stroke-width: calc(2 * var(--ed-px, 1px)); rx: calc(6 * var(--ed-px, 1px)); }
 g[data-picked] > .pt-link { stroke-width: calc(3 * var(--ed-px, 1px)); }
-.pt-pill { position: absolute; z-index: 1; height: 18px; margin: 0; padding: 0 7px; border: 0; border-radius: 9px; background: var(--component); color: var(--paper); font: var(--fw-semibold) 11px / 18px var(--sans); white-space: nowrap; transform: translate(-50%, -50%) scale(calc(1 / var(--k-zoom, 1))); cursor: default; }
+.pt-pill { position: absolute; width: max-content; z-index: 1; height: 18px; margin: 0; padding: 0 7px; border: 0; border-radius: 9px; background: var(--component); color: var(--paper); font: var(--fw-semibold) 11px / 18px var(--sans); white-space: nowrap; transform: translate(-50%, -50%) scale(calc(1 / var(--k-zoom, 1))); cursor: default; }
 .pt-pill:is(:focus-visible, [aria-pressed="true"]) { outline: 2px solid var(--component); outline-offset: 2px; }
 
 /* In the chat. */
@@ -61,6 +61,7 @@ g[data-picked] > .pt-link { stroke-width: calc(3 * var(--ed-px, 1px)); }
 .pt-link-panel section > p { color: var(--muted); font-size: 12.5px; }
 .pt-link-panel code { overflow: hidden; color: var(--muted); font: var(--fw-regular) 11.5px / 16px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
 .pt-link-panel .ed-seg { width: 100%; }
+.pt-link-panel > p:last-child { margin: auto 0 0; padding: 14px; color: var(--muted); font-size: 12px; }
 .pt-dia { width: 8px; height: 8px; flex: none; border: 1.5px solid var(--component); transform: rotate(45deg); }
 .pt-select, .pt-field { position: relative; box-sizing: border-box; display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 32px; padding: 0 8px; border-radius: 8px; background: var(--fill); color: var(--muted); font-size: 12px; }
 :is(.pt-select, .pt-field):focus-within { box-shadow: var(--focus-ring); }
@@ -69,6 +70,7 @@ g[data-picked] > .pt-link { stroke-width: calc(3 * var(--ed-px, 1px)); }
 .pt-link-panel option { background: var(--float); color: var(--ink); }
 .pt-field input { appearance: textfield; }
 .pt-field input::-webkit-inner-spin-button { display: none; }
+.pt-link-panel section > :is(.pt-select, .pt-field) { flex: none; }
 .pt-two { display: flex; gap: 6px; }
 
 /* Play: the whole window. */
@@ -107,7 +109,8 @@ g[data-picked] > .pt-link { stroke-width: calc(3 * var(--ed-px, 1px)); }
 .pt-table tbody :is(th, td) { padding-top: 11px; border-top: 1px solid var(--line); }
 .pt-table :is(th, td):last-child { padding-right: 0; text-align: right; }
 .pt-table thead th { color: var(--muted); font-weight: var(--fw-medium); font-size: 12.5px; }
-.pt-table tbody th { width: 28%; font-weight: var(--fw-semibold); }
+.pt-table tbody td:last-child { width: 36%; }
+.pt-table tbody th { width: 24%; font-weight: var(--fw-semibold); }
 .pt-table code { color: var(--muted); font: var(--fw-regular) 12px / 18px var(--mono); overflow-wrap: anywhere; }
 .pt-table [data-problem] td:nth-child(2) { color: var(--danger-text, var(--danger)); }
 .pt-pretend { margin-top: 10px; font-size: 13px; line-height: 19px; }

@@ -25,7 +25,7 @@
  * keep them in step. Which draft folders are screens is @inspa/core's `screenDraftSlugs`, the same
  * rule as the plugin's `listPrototypes`.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -38,6 +38,7 @@ import {
   checkDraftImports,
   checkpoint,
   componentCatalog,
+  detectTailwind,
   DRAFT_ARRANGEMENT_FILE,
   DRAFT_FIRST_TAKE,
   draftDir,
@@ -153,20 +154,27 @@ export interface PrototypeInfo {
  */
 export function listPrototypes(root: string): PrototypeInfo[] {
   const slugs = screenDraftSlugs(root);
-  const docs = new Map(slugs.flatMap((slug) => { const doc = readPrototypeDoc(root, slug); return doc ? [[slug, doc] as const] : []; }));
+  const docs = new Map(
+    slugs.flatMap((slug) => {
+      const doc = readPrototypeDoc(root, slug);
+      return doc ? [[slug, doc] as const] : [];
+    }),
+  );
   const parts = partsOf(docs);
-  return slugs.filter((slug) => !parts.has(slug)).map((slug) => {
-    const picked = draftPick(root, slug);
-    const doc = docs.get(slug);
-    return {
-      slug,
-      file: prototypeFile(slug),
-      route: prototypeRoute(slug),
-      takes: prototypeTakes(root, slug),
-      ...(picked ? { picked } : {}),
-      ...(doc ? { doc } : {}),
-    };
-  });
+  return slugs
+    .filter((slug) => !parts.has(slug))
+    .map((slug) => {
+      const picked = draftPick(root, slug);
+      const doc = docs.get(slug);
+      return {
+        slug,
+        file: prototypeFile(slug),
+        route: prototypeRoute(slug),
+        takes: prototypeTakes(root, slug),
+        ...(picked ? { picked } : {}),
+        ...(doc ? { doc } : {}),
+      };
+    });
 }
 
 /** The take a prototype screen has: it is a one-take draft (`A.tsx`). */
@@ -261,6 +269,21 @@ export function afterPrototypeRun(
   if (ask && isPrototypeSlug(slug) && existsSync(path.join(root, DRAFTS_PATH, slug))) recordPrototypeAsk(root, slug, ask);
   if (status !== "done" || !shots?.url) return undefined;
   return queuePrototypeShot(root, slug, shots.url, shots.screenshot ?? playwrightScreenshotter, ask?.takes?.length ? ask.takes : [PROTOTYPE_TAKE]);
+}
+
+/**
+ * Tailwind 4 reads a new screen's classes only when its own stylesheet is loaded again: no file of the app imports the
+ * screen. The stylesheet's time changes, its text doesn't.
+ */
+export function reloadTailwind(root: string): void {
+  const css = detectTailwind(root);
+  if (css?.version !== 4) return;
+  try {
+    const now = new Date();
+    utimesSync(path.join(root, css.file), now, now);
+  } catch {
+    // The page shows the screen without its new classes until the next reload.
+  }
 }
 
 /**
@@ -609,7 +632,13 @@ export function prototypeChangePrompt(slug: string, ask: string, doc: PrototypeD
 }
 
 /** The agent's instructions for a new screen (with the sketch it is to follow, when Build sent one). */
-export function prototypePrompt(file: string, description: string, sketch?: PrototypeSketch, library: DraftPromptLibrary = "repo", proto?: { slug: string; over?: string }): string {
+export function prototypePrompt(
+  file: string,
+  description: string,
+  sketch?: PrototypeSketch,
+  library: DraftPromptLibrary = "repo",
+  proto?: { slug: string; over?: string },
+): string {
   const parts =
     library === "kit"
       ? `- This draft has no repo linked yet, so build it from the wireframe kit: import its parts (${WIREFRAME_KIT.map((c) => c.name).join(", ")}) from "${WIREFRAME_IMPORT}" and its stylesheet once with \`import "${WIREFRAME_KIT_CSS}";\`. Never write lookalike markup or hard-coded colours and spacing.`
@@ -1073,7 +1102,12 @@ export function createBlankDraftApi(opts: EditApiOptions) {
   const st = editState(opts);
 
   /** Runs `write` as one session step: busy check, hand edits first, then a checkpoint. */
-  async function step<T extends { files: string[] }>(res: ServerResponse, meta: { prompt: string; summary: string }, write: () => Promise<T>, after?: (session: Session | undefined) => void): Promise<void> {
+  async function step<T extends { files: string[] }>(
+    res: ServerResponse,
+    meta: { prompt: string; summary: string },
+    write: () => Promise<T>,
+    after?: (session: Session | undefined) => void,
+  ): Promise<void> {
     if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
       return sendJson(res, 409, {
         ok: false,
