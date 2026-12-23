@@ -62,7 +62,17 @@ function Pick<T extends string>({
   return (
     <label className="v-f ed-motion-pick">
       <span className="k">{label}</span>
-      <select className="val" aria-label={name} data-testid={testId} value={value} onChange={(e) => onPick(e.target.value as T)}>
+      <select
+        className="val"
+        aria-label={name}
+        data-testid={testId}
+        value={value}
+        onChange={(e) => {
+          // A list that keeps the focus keeps Undo's keys too.
+          e.currentTarget.blur();
+          onPick(e.currentTarget.value as T);
+        }}
+      >
         {value === OWN && <option value={OWN}>Its own</option>}
         {choices.map((c) => (
           <option key={c.id} value={c.id}>
@@ -97,7 +107,8 @@ function Time({ label, name, value, testId, onCommit }: { label: string; name: s
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            commit();
+            // Leaving it saves, and gives Undo back to the canvas.
+            e.currentTarget.blur();
           } else if (e.key === "Escape" && draft !== null) {
             e.preventDefault();
             e.stopPropagation();
@@ -219,16 +230,24 @@ export function MotionSection({
   }, [key]);
   useEffect(() => {
     if (!commands.readMotion) return;
+    const { readMotion } = commands;
     let live = true;
-    const since = writes.current;
-    commands.readMotion(at).then(
-      // Read before a change was saved, it would put the rows back.
-      (i) => live && writes.current === since && setInfo(i),
-      // It moved in the code under us: the section waits for the page to say where it is now.
-      () => undefined,
-    );
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const read = (tries: number) => {
+      const since = writes.current;
+      readMotion(at).then(
+        // Read before a change was saved, it would put the rows back.
+        (i) => live && writes.current === since && setInfo(i),
+        // It moved in the code under us, or the design is still starting.
+        () => {
+          if (live && tries > 0) again = setTimeout(() => read(tries - 1), 1500);
+        },
+      );
+    };
+    read(5);
     return () => {
       live = false;
+      clearTimeout(again);
     };
   }, [commands, key, rev]);
 
