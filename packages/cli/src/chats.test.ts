@@ -142,7 +142,11 @@ describe("chats of a design", () => {
       { letter: "a", name: "Warning", files: ["a.tsx"] },
       { letter: "b", name: "Big number", files: ["b.tsx"] },
     ]);
-    t.finish(m.id, { type: "done", files: [], summary: "Two takes.\n\nHeld for your approval before it lands: it changes how the app behaves. Approve to keep it, or reject to drop it." });
+    t.finish(m.id, {
+      type: "done",
+      files: [],
+      summary: "Two takes.\n\nHeld for your approval before it lands: it changes how the app behaves. Approve to keep it, or reject to drop it.",
+    });
     const approval = { id: "held-1", ref: "refs/inspa/runs/held-1", reasons: ["behaviour" as const], maxFiles: 5 };
     t.keep(m.id, "b", { files: ["b.tsx"], pages: [{ route: "/" }], approval });
     const list = () => new Thread(root).chatsOf("s1", undefined).chats[0]!;

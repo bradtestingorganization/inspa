@@ -78,7 +78,10 @@ function refusal(status: number, body: unknown): RepoRequestError {
 async function send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(path, body === undefined ? { method, signal } : { method, signal, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    res = await fetch(
+      path,
+      body === undefined ? { method, signal } : { method, signal, headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+    );
   } catch {
     throw new RepoRequestError(0, null, NO_ANSWER);
   }

@@ -20,15 +20,7 @@
  * (`POST /api/edit` or `/api/variants { mode }`), never touching `.inspa/controls.json`; ×3 goes to `/api/variants` and
  * draws the options as frames.
  */
-import {
-  prototypeOfChat,
-  prototypes,
-  type ComposerCommands,
-  type ComposerPrompt,
-  type DocStore,
-  type Mention,
-  type RunsHost,
-} from "@inspa/editor";
+import { prototypeOfChat, prototypes, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
@@ -308,7 +300,12 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     // No file is this page's alone (the app has one page, or it is only its picture, zoomed out): the agent is told which
     // page it is and finds what to change. A prompt is never refused for it.
     if (!src)
-      return dispatch({ prompt: p.text, target: { ...openTargetFor(doc.getState().frames), focus: route }, context: promptContext(screen, p.mentions), ...promptExtras(p) });
+      return dispatch({
+        prompt: p.text,
+        target: { ...openTargetFor(doc.getState().frames), focus: route },
+        context: promptContext(screen, p.mentions),
+        ...promptExtras(p),
+      });
     dispatch({
       prompt: p.text,
       selection: screenSelection(src, frame),

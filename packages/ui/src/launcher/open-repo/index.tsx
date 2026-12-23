@@ -121,7 +121,11 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
       },
       (e: unknown) => {
         if (!live) return;
-        setPhase(e instanceof RepoRequestError && e.code === "not-configured" ? { kind: "unavailable", message: e.message } : { kind: "problem", message: sentence(e) });
+        setPhase(
+          e instanceof RepoRequestError && e.code === "not-configured"
+            ? { kind: "unavailable", message: e.message }
+            : { kind: "problem", message: sentence(e) },
+        );
       },
     );
     return () => {
@@ -255,7 +259,12 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
       setListing((now) => {
         if (!now || now.q !== listing.q || now.page !== listing.page) return now; // the search moved on meanwhile
         const have = new Set(now.repos.map((r) => r.fullName));
-        return { ...now, repos: [...now.repos, ...(Array.isArray(got?.repos) ? got.repos : []).filter((r) => !have.has(r.fullName))], page: now.page + 1, hasMore: got?.hasMore === true };
+        return {
+          ...now,
+          repos: [...now.repos, ...(Array.isArray(got?.repos) ? got.repos : []).filter((r) => !have.has(r.fullName))],
+          page: now.page + 1,
+          hasMore: got?.hasMore === true,
+        };
       });
       setListError(null);
     } catch (e) {
@@ -505,7 +514,14 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
             <span>{phase.text}</span>
           </p>
           {phase.percent !== undefined ? (
-            <div className="ipl-open-repo-bar" role="progressbar" aria-label="Download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(phase.percent)}>
+            <div
+              className="ipl-open-repo-bar"
+              role="progressbar"
+              aria-label="Download"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(phase.percent)}
+            >
               <span style={{ transform: `scaleX(${Math.max(0, Math.min(100, phase.percent)) / 100})` }} />
             </div>
           ) : null}

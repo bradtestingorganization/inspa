@@ -385,10 +385,7 @@ export async function readStepShots(
  * step up to `upTo` that has one, with the steps they come from (`fromStep` 1 means the
  * session's start). Either may be missing.
  */
-export function sessionCompare(
-  list: StepShots[],
-  upTo: number,
-): { before?: string; after?: string; fromStep?: number; toStep?: number } {
+export function sessionCompare(list: StepShots[], upTo: number): { before?: string; after?: string; fromStep?: number; toStep?: number } {
   const steps = list.filter((s) => s.n <= upTo);
   const first = steps.find((s) => s.before?.page);
   const last = [...steps].reverse().find((s) => s.after?.page);

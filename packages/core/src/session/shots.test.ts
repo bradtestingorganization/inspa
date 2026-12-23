@@ -19,8 +19,7 @@ import {
   startStepShots,
 } from "./shots.js";
 
-const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 let root: string;
 let s: Session;
@@ -412,7 +411,10 @@ describe("before / after capture ordering (#1369)", () => {
       writeFileSync(reqs[0]!.pageFile, "page");
       return [reqs[0]!.pageFile];
     };
-    for (const [n, name] of [[1, "a.txt"], [2, "b.txt"]] as const) {
+    for (const [n, name] of [
+      [1, "a.txt"],
+      [2, "b.txt"],
+    ] as const) {
       const run = startStepShots({ session: s, step: n, url: URL, screenshot: quick });
       await run.before;
       writeFileSync(join(root, name), `${n}\n`);

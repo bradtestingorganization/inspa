@@ -77,7 +77,15 @@ export function withPages(ws: WorkspaceDoc, paths: readonly string[], routes: re
       ? screens.map((s) => (s === waiting ? { ...label, ...s, route: raw } : s))
       : [
           ...screens,
-          { id: newId(screens), route: query ? raw : route, ...label, viewport: "desktop", ...nextPlace(screens, [...screens, ...taken]), w: PAGE_W, h: PAGE_H },
+          {
+            id: newId(screens),
+            route: query ? raw : route,
+            ...label,
+            viewport: "desktop",
+            ...nextPlace(screens, [...screens, ...taken]),
+            w: PAGE_W,
+            h: PAGE_H,
+          },
         ];
   }
   return screens === ws.screens ? ws : { ...ws, screens };
@@ -232,7 +240,11 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
     if (!api.getWorkspace || !api.saveWorkspace || !api.getRoutes) return;
     let live = true;
     void (async () => {
-      const [{ fresh: first, workspace }, list, appUrl] = await Promise.all([api.getWorkspace!(), api.getRoutes!().catch(() => null), resolveAppUrl(api, query)]);
+      const [{ fresh: first, workspace }, list, appUrl] = await Promise.all([
+        api.getWorkspace!(),
+        api.getRoutes!().catch(() => null),
+        resolveAppUrl(api, query),
+      ]);
       if (!live) return;
       const routes = list?.routes ?? [];
       if (list) known.current = routes;
@@ -306,7 +318,9 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
         if (!was) return;
         const gone = was.filter((r) => !list.some((l) => l.path === r.path)).map((r) => r.path);
         if (gone.length) await save((ws) => withoutPages(ws, gone), url, list);
-        const back = list.filter((r) => !was.some((w) => w.path === r.path)).flatMap((r) => [r.path, ...[...stood.keys()].filter((s) => s.startsWith(`${r.path}/`))]);
+        const back = list
+          .filter((r) => !was.some((w) => w.path === r.path))
+          .flatMap((r) => [r.path, ...[...stood.keys()].filter((s) => s.startsWith(`${r.path}/`))]);
         if (back.length) await add(back, list, url);
       }).catch(() => undefined);
     };

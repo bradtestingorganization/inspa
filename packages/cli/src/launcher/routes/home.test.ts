@@ -18,7 +18,10 @@ beforeEach(() => {
   const dir = mkdtempSync(path.join(tmpdir(), "inspa-home-route-"));
   [root, config] = [path.join(dir, "shop"), path.join(dir, "config")];
   mkdirSync(path.join(root, "src"), { recursive: true });
-  writeFileSync(path.join(root, "package.json"), '{"name":"shop","scripts":{"predev":"tsc","dev":"vite","start":"vite preview"},"dependencies":{"react":"19","vite":"7"}}');
+  writeFileSync(
+    path.join(root, "package.json"),
+    '{"name":"shop","scripts":{"predev":"tsc","dev":"vite","start":"vite preview"},"dependencies":{"react":"19","vite":"7"}}',
+  );
   writeFileSync(path.join(root, ".gitignore"), ".inspa\n");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.test", ...args], { cwd: root, stdio: "ignore" });
   git("init", "-q", "-b", "main");
@@ -73,7 +76,9 @@ describe("Home's projects", () => {
 describe("Settings", () => {
   const send = (body: unknown) => setupReply(root, "POST", "", async () => body);
   it("keeps a script and branch the project has, and refuses others", async () => {
-    expect(await send({ script: "start", branch: "main" })).toMatchObject({ body: { project: { start: { script: "start", choices: [{ script: "dev" }, { script: "start" }] }, base: { branch: "main" } } } });
+    expect(await send({ script: "start", branch: "main" })).toMatchObject({
+      body: { project: { start: { script: "start", choices: [{ script: "dev" }, { script: "start" }] }, base: { branch: "main" } } },
+    });
     expect(await send({})).toMatchObject({ body: { project: { askPackages: false } } });
     expect(await send({ askPackages: true })).toMatchObject({ body: { project: { askPackages: true } } });
     await expect(send({ script: "rm" })).rejects.toMatchObject({ status: 400 });

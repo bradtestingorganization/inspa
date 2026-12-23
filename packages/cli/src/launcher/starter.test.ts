@@ -54,7 +54,8 @@ describe("starter", () => {
   });
 
   it("keeps the name out of code it can't be in", () => {
-    for (const library of [undefined, "mui"]) expect(starterFiles("Evil `${x}` <b>", "evil", undefined, library)["src/pages/Home.tsx"]).not.toMatch(/\$\{x\}|<b>/);
+    for (const library of [undefined, "mui"])
+      expect(starterFiles("Evil `${x}` <b>", "evil", undefined, library)["src/pages/Home.tsx"]).not.toMatch(/\$\{x\}|<b>/);
   });
 
   it("copies a project without its history, installed packages or secrets", async () => {
@@ -68,7 +69,17 @@ describe("starter", () => {
       if (!inGit) rmSync(path.join(from, ".git"), { recursive: true });
       const to = path.join(root, `copy-${inGit}`);
       copyProject(from, to, "The copy");
-      expect(readdirSync(to).sort()).toEqual([".env.example", ".git", ".gitignore", "README.md", "index.html", "package.json", "src", "tsconfig.json", "vite.config.ts"]);
+      expect(readdirSync(to).sort()).toEqual([
+        ".env.example",
+        ".git",
+        ".gitignore",
+        "README.md",
+        "index.html",
+        "package.json",
+        "src",
+        "tsconfig.json",
+        "vite.config.ts",
+      ]);
       expect(JSON.parse(readFileSync(path.join(to, "package.json"), "utf8")).name).toBe("the-copy");
     }
   });

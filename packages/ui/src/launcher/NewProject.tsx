@@ -248,7 +248,9 @@ export function NewProject({
           </p>
         ) : null}
         <div className="st-line np-foot">
-          <span className="grow st-muted st-small">{busy && way === "library" && library === "shadcn" ? "Copying its parts in. This can take a minute." : "You can change all of this later."}</span>
+          <span className="grow st-muted st-small">
+            {busy && way === "library" && library === "shadcn" ? "Copying its parts in. This can take a minute." : "You can change all of this later."}
+          </span>
           <button type="button" className="st-btn" onClick={onClose}>
             Cancel
           </button>

@@ -48,14 +48,48 @@ const TAG_NAME = /^[A-Z][A-Za-z0-9_$]*$/;
 
 /** Attributes every DOM element takes, kept when the new component passes HTML attributes through. */
 const GLOBAL_ATTRS = new Set([
-  "className", "style", "id", "title", "role", "tabIndex", "hidden", "lang", "dir", "draggable",
-  "slot", "translate", "inputMode", "autoFocus", "contentEditable", "spellCheck", "accessKey",
+  "className",
+  "style",
+  "id",
+  "title",
+  "role",
+  "tabIndex",
+  "hidden",
+  "lang",
+  "dir",
+  "draggable",
+  "slot",
+  "translate",
+  "inputMode",
+  "autoFocus",
+  "contentEditable",
+  "spellCheck",
+  "accessKey",
 ]);
 /** Extra attributes of specific HTML attribute types (`ButtonHTMLAttributes<…>` → `type`, `disabled`, …). */
 const TYPED_ATTRS: Array<[RegExp, string[]]> = [
   [/^Button/, ["type", "disabled", "name", "value", "form", "formAction"]],
   [/^Anchor/, ["href", "target", "rel", "download", "hrefLang"]],
-  [/^Input/, ["type", "disabled", "name", "value", "defaultValue", "checked", "defaultChecked", "placeholder", "required", "readOnly", "min", "max", "step", "pattern", "autoComplete"]],
+  [
+    /^Input/,
+    [
+      "type",
+      "disabled",
+      "name",
+      "value",
+      "defaultValue",
+      "checked",
+      "defaultChecked",
+      "placeholder",
+      "required",
+      "readOnly",
+      "min",
+      "max",
+      "step",
+      "pattern",
+      "autoComplete",
+    ],
+  ],
   [/^Img/, ["src", "alt", "width", "height", "loading", "srcSet", "sizes"]],
   [/^Label/, ["htmlFor", "form"]],
   [/^(TextArea|Textarea)/, ["disabled", "name", "value", "defaultValue", "placeholder", "rows", "cols", "required", "readOnly"]],
@@ -64,7 +98,16 @@ const TYPED_ATTRS: Array<[RegExp, string[]]> = [
 ];
 
 /** `ComponentProps<"a">` → the `AnchorHTMLAttributes` family. */
-const ELEMENT_TYPES: Record<string, string> = { a: "Anchor", button: "Button", input: "Input", img: "Img", label: "Label", textarea: "TextArea", select: "Select", form: "Form" };
+const ELEMENT_TYPES: Record<string, string> = {
+  a: "Anchor",
+  button: "Button",
+  input: "Input",
+  img: "Img",
+  label: "Label",
+  textarea: "TextArea",
+  select: "Select",
+  form: "Form",
+};
 
 /** The HTML attribute types a component's props extend (`HTMLAttributes<HTMLElement>`, `ComponentProps<"button">`). */
 function htmlExtends(c: Pick<CatalogComponent, "extends">): string[] {
@@ -204,7 +247,10 @@ export function rewriteJsxSwap(code: string, file: string, target: { line: numbe
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
   const el = findJsxElement(sf, target.line, target.column);
   if (!el) {
-    throw new SwapEditError("not-found", `No JSX element starts at ${file}:${target.line}:${target.column}; the file may have changed. Reload the app and try again.`);
+    throw new SwapEditError(
+      "not-found",
+      `No JSX element starts at ${file}:${target.line}:${target.column}; the file may have changed. Reload the app and try again.`,
+    );
   }
   const opening = ts.isJsxElement(el) ? el.openingElement : el;
   const fromTag = opening.tagName.getText(sf);
@@ -247,7 +293,8 @@ export function rewriteJsxSwap(code: string, file: string, target: { line: numbe
     const has = importBinding(sf, imp.name);
     if (has?.kind === "import") {
       const same = bareSpecifier(has.from) === bareSpecifier(imp.from) || bareSpecifier(imp.from).startsWith(`${bareSpecifier(has.from)}/`);
-      if (!same) throw new SwapEditError("name-clash", `${file} already imports a different \`${imp.name}\` (from "${has.from}"), so it can't swap to the library's.`);
+      if (!same)
+        throw new SwapEditError("name-clash", `${file} already imports a different \`${imp.name}\` (from "${has.from}"), so it can't swap to the library's.`);
     } else if (has?.kind === "declared") {
       throw new SwapEditError("name-clash", `${file} already declares its own \`${imp.name}\`, so it can't swap to the library's.`);
     } else {
@@ -332,7 +379,11 @@ export function swapStepPrompt(plan: Pick<SwapPlan, "fromTag" | "toTag" | "dropp
  * Work out (and, with `write`, apply) swapping the element at `target` (`file:line:col`, the
  * call site) to `component` (`{ name, file }`, a component of the catalog).
  */
-async function swapOnDisk(root: string, opts: { target: string; component: { name: string; file: string } }, write: boolean): Promise<{ plan: SwapPlan; code: string; next: string }> {
+async function swapOnDisk(
+  root: string,
+  opts: { target: string; component: { name: string; file: string } },
+  write: boolean,
+): Promise<{ plan: SwapPlan; code: string; next: string }> {
   let loc;
   try {
     loc = resolveSource(root, opts.target);
@@ -347,7 +398,10 @@ async function swapOnDisk(root: string, opts: { target: string; component: { nam
   if (!comp) throw new SwapEditError("invalid", `<${opts.component.name}> isn't a component in ${compFile}.`);
   const owner = catalog.find((c) => c.shared && c.file === loc.file);
   if (owner) {
-    throw new SwapEditError("definition", `${loc.file} is the shared <${owner.name}> component's own file; Swap only changes call sites. Select an instance in your app instead.`);
+    throw new SwapEditError(
+      "definition",
+      `${loc.file} is the shared <${owner.name}> component's own file; Swap only changes call sites. Select an instance in your app instead.`,
+    );
   }
   const code = await readResolved(loc).catch(() => {
     throw new SwapEditError("not-found", `${loc.file} doesn't exist.`);

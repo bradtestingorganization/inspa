@@ -57,7 +57,14 @@ export function parsePrototypeDoc(root: string, value: unknown): PrototypeDoc | 
   );
   if (!steps.length) return null;
   const ids = new Set(steps.map((s) => s.id));
-  return { ...parsed.data, steps, links: located(root, parsed.data.links.filter((l) => l.from !== l.to && ids.has(l.from) && ids.has(l.to))) };
+  return {
+    ...parsed.data,
+    steps,
+    links: located(
+      root,
+      parsed.data.links.filter((l) => l.from !== l.to && ids.has(l.from) && ids.has(l.to)),
+    ),
+  };
 }
 
 export function readPrototypeDoc(root: string, slug: string): PrototypeDoc | null {
@@ -78,7 +85,12 @@ export function writePrototypeDoc(root: string, slug: string, doc: PrototypeDoc)
  * After a run on prototype `slug`: what the agent wrote, or, when it wrote none that holds together, the page it was asked
  * on and then its screen. The chat it belongs to is ours to say, not the agent's.
  */
-export function settlePrototypeDoc(root: string, slug: string, from: { title: string; chat?: string; over?: string }, before?: PrototypeDoc | null): PrototypeDoc {
+export function settlePrototypeDoc(
+  root: string,
+  slug: string,
+  from: { title: string; chat?: string; over?: string },
+  before?: PrototypeDoc | null,
+): PrototypeDoc {
   const over = from.over && from.over.startsWith("/") ? from.over : undefined;
   const read = readPrototypeDoc(root, slug) ?? before;
   const chat = before?.chat ?? from.chat;
@@ -107,7 +119,13 @@ export function planPrototype(root: string, doc: PrototypeDoc): PrototypePart[] 
     const link = doc.links.find((l) => l.to === s.id && l.src);
     const from = link ? `, ${WHEN[link.when].toLowerCase()} ${link.text ?? "a link"} on ${name(link.from)}` : "";
     const taken = existsSync(path.join(root, file));
-    return { name: s.name, where: `A page at ${route}${from}`, file, isNew: true, ...(taken ? { problem: `${file} is there already. Rename this screen first.` } : {}) };
+    return {
+      name: s.name,
+      where: `A page at ${route}${from}`,
+      file,
+      isNew: true,
+      ...(taken ? { problem: `${file} is there already. Rename this screen first.` } : {}),
+    };
   });
   // Links on the app's own pages change that page's file; those inside a screen come with its code.
   const links = doc.links.flatMap((l): PrototypePart[] => {
@@ -164,7 +182,13 @@ export async function addPrototype(root: string, slug: string, doc: PrototypeDoc
     if (part.problem) continue;
     const take = draftPick(root, s.screen);
     try {
-      const made = makeDraftPage(root, { name: s.name, route: routes.get(s.screen)!, draft: s.screen, ...(take && /^[A-Z]$/.test(take) ? { take } : {}), routes });
+      const made = makeDraftPage(root, {
+        name: s.name,
+        route: routes.get(s.screen)!,
+        draft: s.screen,
+        ...(take && /^[A-Z]$/.test(take) ? { take } : {}),
+        routes,
+      });
       made.files.forEach((f) => files.add(f));
       part.file = made.file;
       pages.push({ route: made.route, name: s.name });

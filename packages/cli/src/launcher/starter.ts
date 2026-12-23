@@ -171,7 +171,9 @@ export function starterFiles(name: string, slug: string, look: Look = DEFAULT_LO
     "index.html": `<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    <title>${title.replace(/[<>&"]/g, "")}</title>\n  </head>\n  <body>\n    <div id="root"></div>\n    <script type="module" src="/src/main.tsx"></script>\n  </body>\n</html>\n`,
     "vite.config.ts": `import react from "@vitejs/plugin-react";\n${lib?.vite ? `${lib.vite.import}\n` : ""}import { defineConfig } from "vite";\n\nexport default defineConfig({\n  plugins: [react()${lib?.vite ? `, ${lib.vite.plugin}` : ""}],\n});\n`,
     "src/main.tsx": `import { StrictMode } from "react";\nimport { createRoot } from "react-dom/client";\n${lib?.imports ? `${lib.imports}\n` : ""}${css ? `import "${css}";\n` : ""}import { App } from "./App";\n\ncreateRoot(document.getElementById("root")!).render(\n  <StrictMode>\n    ${open}<App />${close}\n  </StrictMode>,\n);\n`,
-    ...(lib ? { ...(lib.css ? { "src/styles.css": lib.css } : {}), "src/pages/Home.tsx": lib.app(heading) } : { ...partFiles(look), "src/pages/Home.tsx": homeFile(heading) }),
+    ...(lib
+      ? { ...(lib.css ? { "src/styles.css": lib.css } : {}), "src/pages/Home.tsx": lib.app(heading) }
+      : { ...partFiles(look), "src/pages/Home.tsx": homeFile(heading) }),
     "src/App.tsx": APP,
   };
 }

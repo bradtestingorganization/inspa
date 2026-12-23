@@ -18,7 +18,17 @@ const SIGNED_IN = { signedIn: true, login: "dana", avatarUrl: null, pending: fal
 const CODE = { userCode: "WDJB-MJHT", verificationUri: "https://github.com/login/device", expiresIn: 900, interval: 5 };
 const repo = (fullName: string, more: Partial<Repo> = {}): Repo & { private: boolean } => {
   const [owner, name] = fullName.split("/") as [string, string];
-  return { fullName, owner, name, private: false, description: null, pushedAt: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(), cloned: false, path: `/home/dana/Inspa/${fullName}`, ...more };
+  return {
+    fullName,
+    owner,
+    name,
+    private: false,
+    description: null,
+    pushedAt: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
+    cloned: false,
+    path: `/home/dana/Inspa/${fullName}`,
+    ...more,
+  };
 };
 const REPOS = [repo("dana/shop", { description: "The shop" }), repo("acme/billing", { private: true } as Partial<Repo>), repo("dana/blog", { cloned: true })];
 
@@ -81,7 +91,9 @@ const searchField = () => page.getByRole("combobox", { name: "Search your projec
 
 describe("open a repo", () => {
   it("says plainly that GitHub sign-in is not set up, and offers no sign-in", async () => {
-    launcherRoutes({ "GET /api/launcher/github/login": () => json({ error: "not-configured", message: "GitHub sign-in is not set up in this build of Inspa." }, 503) });
+    launcherRoutes({
+      "GET /api/launcher/github/login": () => json({ error: "not-configured", message: "GitHub sign-in is not set up in this build of Inspa." }, 503),
+    });
     draw();
     const line = await page.findByTestId("open-repo-unavailable");
     expect(line.textContent).toContain("GitHub sign-in is not set up in this build of Inspa.");
@@ -196,7 +208,11 @@ describe("open a repo", () => {
 
   it("search waits for typing to pause, and the keyboard moves through the list and picks", async () => {
     const clone = cloneRoute();
-    const { calls, bodies } = launcherRoutes({ "GET /api/launcher/github/login": () => json(SIGNED_IN), "GET /api/launcher/repos": listRoute, "POST /api/launcher/clone": clone.handler });
+    const { calls, bodies } = launcherRoutes({
+      "GET /api/launcher/github/login": () => json(SIGNED_IN),
+      "GET /api/launcher/repos": listRoute,
+      "POST /api/launcher/clone": clone.handler,
+    });
     const { open } = draw();
     await waitFor(() => expect(options().length).toBe(REPOS.length));
     const field = searchField();
@@ -239,7 +255,12 @@ describe("open a repo", () => {
     fireEvent.click(page.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(calls).toContain("DELETE /api/launcher/clone"));
     expect(bodies[calls.indexOf("DELETE /api/launcher/clone")]).toEqual({ fullName: "dana/shop" });
-    await clone.line({ phase: "failed", text: "The download was stopped. Nothing was kept.", error: "cancelled", message: "The download was stopped. Nothing was kept." });
+    await clone.line({
+      phase: "failed",
+      text: "The download was stopped. Nothing was kept.",
+      error: "cancelled",
+      message: "The download was stopped. Nothing was kept.",
+    });
     await clone.end();
     await waitFor(() => expect(options().length).toBe(REPOS.length));
     expect(page.getByTestId("open-repo-note").textContent).toBe("The download was stopped. Nothing was kept.");
@@ -254,14 +275,27 @@ describe("open a repo", () => {
     launcherRoutes({
       "GET /api/launcher/github/login": () => json(SIGNED_IN),
       "GET /api/launcher/repos": listRoute,
-      "POST /api/launcher/clone": (url, init) => (refuse ? json({ error: "folder-taken", message: "There is already a folder with that name and something else is in it. Move or rename it, then try again." }, 409) : clone.handler(url, init)),
+      "POST /api/launcher/clone": (url, init) =>
+        refuse
+          ? json(
+              { error: "folder-taken", message: "There is already a folder with that name and something else is in it. Move or rename it, then try again." },
+              409,
+            )
+          : clone.handler(url, init),
     });
     draw();
     await waitFor(() => expect(options().length).toBe(REPOS.length));
     fireEvent.click(options()[0]!);
-    await clone.line({ phase: "failed", text: "x", error: "disk-full", message: "There is not enough free space on this computer for the project. Free up some space and try again." });
+    await clone.line({
+      phase: "failed",
+      text: "x",
+      error: "disk-full",
+      message: "There is not enough free space on this computer for the project. Free up some space and try again.",
+    });
     await clone.end();
-    expect((await page.findByRole("alert")).textContent).toBe("There is not enough free space on this computer for the project. Free up some space and try again.");
+    expect((await page.findByRole("alert")).textContent).toBe(
+      "There is not enough free space on this computer for the project. Free up some space and try again.",
+    );
     await waitFor(() => expect(options().length).toBe(REPOS.length));
 
     refuse = true;
@@ -273,7 +307,8 @@ describe("open a repo", () => {
   it("a sign-in GitHub no longer accepts goes back to signing in, with the route's sentence", async () => {
     launcherRoutes({
       "GET /api/launcher/github/login": () => json(SIGNED_IN),
-      "GET /api/launcher/repos": () => json({ error: "signed-out", message: "Sign in with GitHub first. If you were signed in, GitHub no longer accepts that sign-in: sign in again." }, 401),
+      "GET /api/launcher/repos": () =>
+        json({ error: "signed-out", message: "Sign in with GitHub first. If you were signed in, GitHub no longer accepts that sign-in: sign in again." }, 401),
     });
     draw();
     expect((await page.findByRole("alert")).textContent).toMatch(/^Sign in with GitHub first/);

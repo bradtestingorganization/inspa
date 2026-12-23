@@ -255,7 +255,8 @@ export function createDesignsApi(o: {
         const dir = running.get(slug)?.session.current()?.root;
         if (!dir) return;
         const now = new Date();
-        for (const f of await core.uncommittedWork(dir).catch(() => [])) if (!f.startsWith(".inspa/")) await utimes(join(dir, f), now, now).catch(() => undefined);
+        for (const f of await core.uncommittedWork(dir).catch(() => []))
+          if (!f.startsWith(".inspa/")) await utimes(join(dir, f), now, now).catch(() => undefined);
       }, ms).unref();
     }
   };

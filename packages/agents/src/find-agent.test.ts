@@ -45,7 +45,14 @@ describe("findAgentExecutable (#1390)", () => {
 
   it("npm's claude.cmd on Windows: the program it runs, never the .cmd, which Node cannot spawn", () => {
     const npm = "C:\\Users\\d\\AppData\\Roaming\\npm";
-    const find = (files: string[]) => findAgentExecutable("claude", deps(files.map((f) => `${npm}\\${f}`), { platform: "win32", env: { PATH: npm }, homeDir: "C:\\Users\\d" }));
+    const find = (files: string[]) =>
+      findAgentExecutable(
+        "claude",
+        deps(
+          files.map((f) => `${npm}\\${f}`),
+          { platform: "win32", env: { PATH: npm }, homeDir: "C:\\Users\\d" },
+        ),
+      );
     const pkg = "node_modules\\@anthropic-ai\\claude-code";
     expect(find(["claude", "claude.cmd", `${pkg}\\bin\\claude.exe`])).toEqual({ path: `${npm}\\${pkg}\\bin\\claude.exe`, source: "path" });
     expect(find(["claude.cmd", `${pkg}\\cli.js`])).toEqual({ path: `${npm}\\${pkg}\\cli.js`, source: "path" });

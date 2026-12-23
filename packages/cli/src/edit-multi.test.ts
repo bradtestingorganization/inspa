@@ -24,7 +24,16 @@ let agent: AgentAdapter;
 let installed: string[];
 
 type Ev = Record<string, unknown> & { type: string };
-type Step = { n: number; kind: string; prompt?: string; summary?: string; src?: string; files?: string[]; also?: unknown[]; timing?: { groups?: Array<{ file: string; ok: boolean }> } };
+type Step = {
+  n: number;
+  kind: string;
+  prompt?: string;
+  summary?: string;
+  src?: string;
+  files?: string[];
+  also?: unknown[];
+  timing?: { groups?: Array<{ file: string; ok: boolean }> };
+};
 
 async function edit(body: unknown): Promise<Ev[]> {
   const res = await fetch(`${base}/api/edit`, { method: "POST", headers: { "content-type": "application/json", accept: NDJSON }, body: JSON.stringify(body) });
@@ -103,8 +112,13 @@ describe("POST /api/edit with elements in several files (#1367)", () => {
 
 describe("their components (#1368)", () => {
   it("parseEditRequest keeps what a usage selection is a usage of (#1611), and drops a malformed one", () => {
-    const parse = (usageOf: unknown) => parseEditRequest(JSON.stringify({ selection: { src: "src/App.tsx:8:7", component: "Button", usageOf }, prompt: "blue" })).selection.usageOf;
-    expect(parse({ component: "Button", from: "outside", definedIn: "../../packages/ui/src/Button.tsx", extra: 1 })).toEqual({ component: "Button", from: "outside", definedIn: "../../packages/ui/src/Button.tsx" });
+    const parse = (usageOf: unknown) =>
+      parseEditRequest(JSON.stringify({ selection: { src: "src/App.tsx:8:7", component: "Button", usageOf }, prompt: "blue" })).selection.usageOf;
+    expect(parse({ component: "Button", from: "outside", definedIn: "../../packages/ui/src/Button.tsx", extra: 1 })).toEqual({
+      component: "Button",
+      from: "outside",
+      definedIn: "../../packages/ui/src/Button.tsx",
+    });
     expect(parse({ component: "Picker", from: "package", package: "date-kit" })).toEqual({ component: "Picker", from: "package", package: "date-kit" });
     expect(parse({ component: "App", from: "unknown", definedIn: "x" })).toEqual({ component: "App", from: "unknown" });
     expect(parse({ component: "App", from: "elsewhere" })).toBeUndefined();

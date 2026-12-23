@@ -5,16 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import {
-  allowlistProblems,
-  applyAllowlist,
-  describeFinding,
-  isScanned,
-  PATTERNS,
-  scanText,
-  scanTree,
-  scannedFiles,
-} from "./credential-literals.mjs";
+import { allowlistProblems, applyAllowlist, describeFinding, isScanned, PATTERNS, scanText, scanTree, scannedFiles } from "./credential-literals.mjs";
 
 const PRODUCT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -64,7 +55,8 @@ describe("credential-shaped literals (#1578)", () => {
 
   it("reads tests, fixtures, source, scripts, docs and env examples, itself included", () => {
     const files = scannedFiles(PRODUCT);
-    for (const f of ["scripts/credential-literals.test.mjs", "e2e/test-secrets.ts", "e2e/home.spec.ts", "packages/cli/src/http.ts", "SECURITY.md"]) expect(files).toContain(f);
+    for (const f of ["scripts/credential-literals.test.mjs", "e2e/test-secrets.ts", "e2e/home.spec.ts", "packages/cli/src/http.ts", "SECURITY.md"])
+      expect(files).toContain(f);
     expect(files.some((f) => f.includes("/fixtures/"))).toBe(true);
     expect(files.some((f) => f.includes("node_modules/") || f.includes("/dist/"))).toBe(false);
     expect(files.some((f) => f.startsWith(".") && f.includes("/"))).toBe(false);
@@ -76,7 +68,10 @@ describe("credential-shaped literals (#1578)", () => {
     expect(Object.keys(SAMPLES).sort()).toEqual(PATTERNS.map((p) => p.name).sort());
     for (const [name, sample] of Object.entries(SAMPLES)) {
       const found = scanText("a.test.ts", `const ok = 1;\nconst value = "${sample}";\n`);
-      expect(found.map((f) => f.name), sample).toContain(name);
+      expect(
+        found.map((f) => f.name),
+        sample,
+      ).toContain(name);
       const hit = found.find((f) => f.name === name);
       expect(hit).toMatchObject({ file: "a.test.ts", line: 2 });
       expect(describeFinding(hit)).toMatch(/^a\.test\.ts:2: /);

@@ -84,7 +84,9 @@ function Changes({ m }: { m: ChatMessage }) {
       </header>
       {pages.length
         ? pages.map((p) => {
-            const frame = frames.find((f) => (f.route === p.route || (!!f.route && needsExample(p.route) && matchRoute(p.route, f.route))) && !f.id.startsWith("option-"));
+            const frame = frames.find(
+              (f) => (f.route === p.route || (!!f.route && needsExample(p.route) && matchRoute(p.route, f.route))) && !f.id.startsWith("option-"),
+            );
             const name = frame?.name ?? p.name ?? p.route;
             return (
               <div key={p.route} className="r">

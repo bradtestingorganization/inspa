@@ -81,7 +81,11 @@ describe("usePagesHost on the first open of an app with no routes (#1543)", () =
     const shown = new Promise((r) => window.addEventListener(SHOW_FRAMES_EVENT, (e) => r((e as CustomEvent).detail), { once: true }));
     window.dispatchEvent(new CustomEvent(ROUTES_ADDED_EVENT, { detail: { routes: ["/cart", "/products/:id"] } }));
     expect(await shown).toEqual({ ids: ["s2", "s3"] });
-    expect(doc.getState().frames.map((f) => [f.route, f.y])).toEqual([["/", 0], ["/cart", 0], ["/products/:id", 0]]);
+    expect(doc.getState().frames.map((f) => [f.route, f.y])).toEqual([
+      ["/", 0],
+      ["/cart", 0],
+      ["/products/:id", 0],
+    ]);
   });
 
   it("undoing the change that added a page takes it off the canvas, with its detail page; redo brings it back", async () => {

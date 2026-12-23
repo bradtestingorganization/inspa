@@ -120,7 +120,11 @@ describe("route discovery (#264)", () => {
         return kind === "/no" ? null : <a href="/">Home</a>;
       }`,
     });
-    expect(discoverRoutes(root).routes.map((r) => r.path).sort()).toEqual(["/", "/board", "/slack"]);
+    expect(
+      discoverRoutes(root)
+        .routes.map((r) => r.path)
+        .sort(),
+    ).toEqual(["/", "/board", "/slack"]);
   });
 
   it("finds nothing (gracefully) in an app with no router, pages or links", () => {

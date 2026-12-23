@@ -4,15 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EditTask } from "./adapter.js";
 import { scopedFiles } from "./mode.js";
-import {
-  buildOpenPlanPrompt,
-  describeOpenPlan,
-  formatOpenPlan,
-  parseOpenPlan,
-  planOpenRun,
-  planScreens,
-  type OpenRunContext,
-} from "./open-run.js";
+import { buildOpenPlanPrompt, describeOpenPlan, formatOpenPlan, parseOpenPlan, planOpenRun, planScreens, type OpenRunContext } from "./open-run.js";
 import { buildEditPrompt } from "./prompt.js";
 
 const SCREENS: OpenRunContext = {
@@ -119,7 +111,9 @@ describe("planOpenRun", () => {
     const prompt = buildOpenPlanPrompt({ prompt: "x", openRun: { screens: [], entry: ["src/main.tsx", "src/App.tsx"] } });
     expect(prompt).not.toContain("This is option");
     // One of three plans its own version, not all three.
-    expect(buildOpenPlanPrompt({ prompt: "try three versions", variant: 1, variantCount: 3 })).toContain("This is option 2 of 3. The other options are being made separately");
+    expect(buildOpenPlanPrompt({ prompt: "try three versions", variant: 1, variantCount: 3 })).toContain(
+      "This is option 2 of 3. The other options are being made separately",
+    );
     expect(prompt).toContain("This app has no routes yet: its entry is src/main.tsx, which imports src/App.tsx.");
     expect(prompt).toContain("a new screen gets its own route");
     expect(prompt).toContain("PLAN: <file> | | <why, a few words>");

@@ -19,7 +19,8 @@ export function FrameDeleteKey(): null {
   useEffect(() => {
     if (!remove && !removeNote) return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.key !== "Backspace" && e.key !== "Delete") || e.repeat || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if ((e.key !== "Backspace" && e.key !== "Delete") || e.repeat || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey)
+        return;
       if (isTextField(e.target) || document.activeElement instanceof HTMLIFrameElement) return;
       const o = overlay?.getState();
       if (o && (o.interact || o.selection.length)) return;

@@ -158,10 +158,14 @@ function instrument() {
   if (window.top !== window) return;
   const loads = new WeakMap();
   window.__loads = loads;
-  document.addEventListener("load", (e) => {
-    const t = e.target;
-    if (t instanceof HTMLIFrameElement && t.src && t.src !== "about:blank") loads.set(t, performance.now());
-  }, true);
+  document.addEventListener(
+    "load",
+    (e) => {
+      const t = e.target;
+      if (t instanceof HTMLIFrameElement && t.src && t.src !== "about:blank") loads.set(t, performance.now());
+    },
+    true,
+  );
   window.__probe = () => {
     const vw = innerWidth;
     const vh = innerHeight;
@@ -249,7 +253,8 @@ async function run(label, dir) {
           await page.screenshot({ path: join(SHOT_DIR, `${SHOT_LABEL}-${label}-${String(at).padStart(4, "0")}ms.png`) });
         }
       }
-      if (process.env.LOAD_PERF_TRACE && p.t < 7000) console.log(JSON.stringify(p), await page.evaluate(() => document.body.innerText.slice(0, 80).replace(/\s+/g, " ")));
+      if (process.env.LOAD_PERF_TRACE && p.t < 7000)
+        console.log(JSON.stringify(p), await page.evaluate(() => document.body.innerText.slice(0, 80).replace(/\s+/g, " ")));
       if (p.screens >= SCREEN_COUNT && marks.screens === null) {
         marks.screens = p.t;
         if (process.env.LOAD_PERF_PROFILE) {
@@ -261,7 +266,13 @@ async function run(label, dir) {
             const k = `${n.callFrame.functionName || "(anon)"} ${n.callFrame.url.split("/").pop()}:${n.callFrame.lineNumber + 1}`;
             self.set(k, (self.get(k) ?? 0) + (profile.timeDeltas[i] ?? 0) / 1000);
           });
-          console.log([...self].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => `${v.toFixed(0).padStart(6)} ms ${k}`).join("\n"));
+          console.log(
+            [...self]
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, 25)
+              .map(([k, v]) => `${v.toFixed(0).padStart(6)} ms ${k}`)
+              .join("\n"),
+          );
         }
       }
       if (p.screens >= SCREEN_COUNT && !p.overlay && marks.overlay === null) marks.overlay = p.t;
@@ -299,15 +310,40 @@ async function run(label, dir) {
     if (process.env.LOAD_PERF_DUMP) {
       const groups = new Map();
       for (const [p, n] of appPaths) {
-        const g = p.includes("vite-plugin") ? "overlay" : p.startsWith("/node_modules/.vite") ? "deps" : p.startsWith("/@") ? p.split("/").slice(0, 2).join("/") : p.startsWith("/src") ? "src" : p;
+        const g = p.includes("vite-plugin")
+          ? "overlay"
+          : p.startsWith("/node_modules/.vite")
+            ? "deps"
+            : p.startsWith("/@")
+              ? p.split("/").slice(0, 2).join("/")
+              : p.startsWith("/src")
+                ? "src"
+                : p;
         groups.set(g, (groups.get(g) ?? 0) + n);
       }
       console.log("app requests by group:", JSON.stringify(Object.fromEntries(groups)), "distinct", appPaths.size);
-      console.log("overlay paths:", [...appPaths.keys()].filter((p) => p.includes("vite-plugin")).slice(0, 6).join(" "));
+      console.log(
+        "overlay paths:",
+        [...appPaths.keys()]
+          .filter((p) => p.includes("vite-plugin"))
+          .slice(0, 6)
+          .join(" "),
+      );
       console.log("ui requests:", uiTimes.join("\n  "));
     }
     const r = (v) => (v === null ? null : Math.round(v));
-    const out = { run: label, dev: dev.ms, cli: inspa.ms, screens: r(marks.screens), useful: r(marks.useful), overlay: r(marks.overlay), allLive: r(marks.allLive), req, cpuMs: Math.round(cpu), heapMB: Math.round(heap / 1e5) / 10 };
+    const out = {
+      run: label,
+      dev: dev.ms,
+      cli: inspa.ms,
+      screens: r(marks.screens),
+      useful: r(marks.useful),
+      overlay: r(marks.overlay),
+      allLive: r(marks.allLive),
+      req,
+      cpuMs: Math.round(cpu),
+      heapMB: Math.round(heap / 1e5) / 10,
+    };
     console.log(
       `${label.padEnd(5)} dev ${out.dev} ms | cli ${out.cli} ms | screens ${out.screens} | useful ${out.useful} | overlay gone ${out.overlay} | all live ${out.allLive} ms | ` +
         `req ${req.all} (app ${req.app}, shots ${req.shots}, ui ${req.ui}) | cpu ${out.cpuMs} ms | heap ${out.heapMB} MB`,
@@ -344,7 +380,21 @@ const median = (xs) => {
 const summary = RUNS.map((label) => {
   const rs = results.filter((r) => r.run === label);
   const m = (f) => median(rs.map(f));
-  return { run: label, n: rs.length, dev: m((r) => r.dev), cli: m((r) => r.cli), screens: m((r) => r.screens), useful: m((r) => r.useful), overlay: m((r) => r.overlay), allLive: m((r) => r.allLive), req: m((r) => r.req.all), appReq: m((r) => r.req.app), shots: m((r) => r.req.shots), cpuMs: m((r) => r.cpuMs), heapMB: m((r) => r.heapMB) };
+  return {
+    run: label,
+    n: rs.length,
+    dev: m((r) => r.dev),
+    cli: m((r) => r.cli),
+    screens: m((r) => r.screens),
+    useful: m((r) => r.useful),
+    overlay: m((r) => r.overlay),
+    allLive: m((r) => r.allLive),
+    req: m((r) => r.req.all),
+    appReq: m((r) => r.req.app),
+    shots: m((r) => r.req.shots),
+    cpuMs: m((r) => r.cpuMs),
+    heapMB: m((r) => r.heapMB),
+  };
 });
 if (REPEAT > 1) for (const s of summary) console.log("median", JSON.stringify(s));
 const json = opt("json", "");
