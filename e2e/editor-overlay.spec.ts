@@ -971,17 +971,40 @@ async function inApp(page: Page, selector: string, n = 0): Promise<{ css: Rect; 
   return { css, screen: { x: f.x + css.x * f.k, y: f.y + css.y * f.k, width: css.width * f.k, height: css.height * f.k } };
 }
 
-/** Watches for main-thread tasks from now on (SY-6); `longTasks` reads those over 50 ms. */
+/**
+ * Watches the page's main thread from now on (SY-6); `longTasks` reads the tasks that worked over 50 ms, in ms.
+ * From Chrome's trace, the smaller of a task's elapsed and CPU time. A `longtask` entry is elapsed time only, so it also
+ * counts the wait for a CPU on a shard two workers share (52 and 55 ms in CI for tasks that take 10 to 17); and some
+ * virtual machines count CPU time in lumps, so a 1 ms task can read 52.
+ */
 async function watchLongTasks(page: Page) {
-  await page.evaluate(() => {
-    const w = window as unknown as { __long: number[] };
-    w.__long = [];
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) w.__long.push(e.duration);
-    }).observe({ type: "longtask" });
-  });
+  await page
+    .context()
+    .browser()!
+    .startTracing(page, { categories: ["disabled-by-default-devtools.timeline"] });
 }
-const longTasks = async (page: Page) => (await page.evaluate(() => (window as unknown as { __long: number[] }).__long)).filter((d) => d > 50);
+async function longTasks(page: Page): Promise<number[]> {
+  const trace = JSON.parse((await page.context().browser()!.stopTracing()).toString()) as {
+    traceEvents: { name: string; pid: number; tid: number; dur?: number; tdur?: number; args?: { name?: string } }[];
+  };
+  const mains = new Set(trace.traceEvents.filter((e) => e.name === "thread_name" && e.args?.name === "CrRendererMain").map((e) => `${e.pid}:${e.tid}`));
+  const tasks = trace.traceEvents.filter((e) => e.name === "RunTask" && e.tdur !== undefined && mains.has(`${e.pid}:${e.tid}`));
+  expect(tasks.length, "the trace has the main thread's tasks").toBeGreaterThan(0);
+  return tasks.map((e) => Math.min(e.dur ?? 0, e.tdur!) / 1000).filter((ms) => ms > 50);
+}
+
+test("SY-6: a task that works 80 ms is seen, one that only waits is not", async ({ page }) => {
+  await page.goto("about:blank");
+  await watchLongTasks(page);
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 80)));
+  expect(await longTasks(page)).toEqual([]);
+  await watchLongTasks(page);
+  await page.evaluate(() => {
+    const t = performance.now();
+    while (performance.now() - t < 80);
+  });
+  expect((await longTasks(page)).length).toBe(1);
+});
 
 test("OV-5: hold ⌥ with a StatusPill selected and hover the next row's pill: a pink line at the real distance; releasing ⌥ clears it", async ({ page }) => {
   await open(page);

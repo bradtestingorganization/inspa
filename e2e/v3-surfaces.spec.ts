@@ -161,7 +161,10 @@ test("T-SF-06: a toast sits above the tool bar, centred on it", async ({ page })
 
 test("T-SF-11: Drop box glides between frame and composer targets and updates its label", async ({ page }) => {
   await open(page);
-  const f1 = await box(page.locator('[data-frame="s1"]'));
+  // The canvas first draws the frames at 100%, then fits them to the window: read the frame's place after that.
+  const frame = page.locator('[data-frame="s1"]');
+  await expect.poll(async () => (await box(frame)).width).toBeLessThan(WORKSPACE.screens[0]!.w);
+  const f1 = await box(frame);
   const comp = await box(page.getByTestId("composer"));
 
   const fire = async (type: "dragenter" | "dragover" | "drop", x: number, y: number) => {

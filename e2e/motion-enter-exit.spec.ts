@@ -102,7 +102,10 @@ test("the dialog appears at load and on opening, leaves on closing, and undoes",
   await page.keyboard.press("e");
   await expect(page.getByTestId("editor-your-edits-count")).toHaveText("1 change", { timeout: 60_000 });
   await page.mouse.move(5, 5);
+  // The file is back before the undo is over, and until then the next change is refused as busy.
+  const undone = page.waitForResponse((r) => /\/api\/(session\/)?undo$/.test(new URL(r.url()).pathname));
   await page.keyboard.press("ControlOrMeta+z");
+  expect((await undone).status()).toBe(200);
   await expect.poll(() => read(CSS), { timeout: 60_000 }).toBe(before);
 
   await send({ enter: { preset: "slide-up", duration: 220, easing: "ease-out" } });
@@ -115,6 +118,8 @@ test("the dialog appears at load and on opening, leaves on closing, and undoes",
     .toBe(true);
   // Closing: the dialog stays shown while it fades. Values, not sampled frames: a frame off screen may not paint on time.
   const closed = await dialog.evaluate(async (el: HTMLDialogElement) => {
+    // The rule that just arrived plays the entrance again: close once it is over.
+    await Promise.allSettled(el.getAnimations().map((a) => a.finished));
     el.close();
     const runs = el.getAnimations().map((a) => `${(a as CSSTransition).transitionProperty} ${Number(a.effect?.getTiming().duration)}`);
     await new Promise((r) => setTimeout(r, 60));
