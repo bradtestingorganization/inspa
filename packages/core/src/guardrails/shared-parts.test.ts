@@ -19,7 +19,7 @@ const FILES: Record<string, string> = {
   "src/ui/Button.css": `.btn {\n  color: red;\n}\n:root {\n  --ink: black;\n}\n`,
   "src/features/sign-in.tsx": `import { Button } from "@/ui/Button";\nexport function SignIn() {\n  return <Button />;\n}\n`,
   "src/features/Tasks.tsx": `import { Button } from "@/ui/Button";\nexport function Tasks() {\n  return <main><Row /><Button /></main>;\n}\nfunction Row() {\n  return <p>one</p>;\n}\n`,
-  "src/features/Users.tsx": `import { Roster } from "./Roster";\nexport function Users({ busy }: { busy: boolean }) {\n  if (busy) return <Roster busy />;\n  return (\n    <Roster />\n  );\n}\n`,
+  "src/features/Users.tsx": `import { Roster } from "./Roster";\nexport function Users({ busy }: { busy: boolean }) {\n  if (busy) return <Roster busy />;\n  return (\n    <Roster />\n  );\n}\nexport function UsersLoading() {\n  return <Roster busy />;\n}\n`,
   "src/features/Roster.tsx": `export function Roster() {\n  return <main>users</main>;\n}\n`,
 };
 const at = (file: string, line: number) => [{ file, diff: `@@ -${line} +${line} @@\n-was\n+is` }];

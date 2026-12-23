@@ -105,9 +105,9 @@ function sitesOf(r: Reach, c: Component): { file: string; line: number }[] {
 
 /**
  * What one function returns whole is one place, however many of its returns draw it: a page's loading, empty and filled
- * states are `return <InvoicesPage …/>` each.
+ * states are `return <InvoicesPage …/>` each. On one page only, so are the functions that each return it whole.
  */
-function placesOf(r: Reach, c: Component, sites: { file: string; line: number }[]): number {
+function placesOf(r: Reach, c: Component, sites: { file: string; line: number }[], pages: number): number {
   if (sites.length < 2) return sites.length;
   const places = new Set<string>();
   for (const file of new Set(sites.map((s) => s.file))) {
@@ -130,7 +130,7 @@ function placesOf(r: Reach, c: Component, sites: { file: string; line: number }[
     visit(sf);
     for (const l of lines) if (!seen.has(l)) places.add(`${file}:line ${l}`);
   }
-  return places.size;
+  return pages < 2 && [...places].every((p) => p.includes(":in ")) ? 1 : places.size;
 }
 
 function partOf(r: Reach, c: Component): SharedPart {
@@ -138,7 +138,7 @@ function partOf(r: Reach, c: Component): SharedPart {
   const pages = new Set(sites.flatMap((s) => [...r.pagesOfFile(s.file)]));
   // A page, or a layout the router names, has no call site.
   if (!sites.length) for (const p of r.pagesOfFile(c.file)) pages.add(p);
-  return { name: c.name, file: c.file, places: placesOf(r, c, sites), pages: [...pages].sort() };
+  return { name: c.name, file: c.file, places: placesOf(r, c, sites, pages.size), pages: [...pages].sort() };
 }
 
 /** `sidebar-data.ts` → `Sidebar data`. */
