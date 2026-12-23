@@ -101,7 +101,7 @@ describe("useHostFrameStatus", () => {
           source: win,
         }),
       );
-      expect(fetchSpy).toHaveBeenCalledWith("/api/frames/status", expect.objectContaining({ method: "POST" }));
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/frames/status", expect.objectContaining({ method: "POST" })));
       // The layout feed arrives: the crash is on the frame.
       store.getState().mirror({ frames: { s1: FACTS, s2: FACTS } });
       await waitFor(() =>

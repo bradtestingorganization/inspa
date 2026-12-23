@@ -120,9 +120,9 @@ async function fetchStatus(): Promise<unknown> {
 /** Keeps the store's frame statuses and build in step with the daemon's. */
 export function useHostFrameStatus(
   store: FramesStore,
-  snapshots?: SnapshotSource,
   read: () => Promise<unknown> = fetchStatus,
   every: number = STATUS_POLL_MS,
+  snapshots?: SnapshotSource,
 ): void {
   useEffect(() => {
     let live = true;
@@ -179,7 +179,7 @@ export function useHostFrameStatus(
     // A page that is only a picture can't say it is back: its new picture does.
     const offPictures = snapshots?.subscribe((id) => {
       if (last.statuses[id]?.kind !== "crashed" || !snapshots.sound?.(id)) return;
-      if (document.querySelector(`[data-frame="${CSS.escape(id)}"] iframe`)) return;
+      if ([...document.querySelectorAll<HTMLElement>("[data-frame]")].some((el) => el.dataset.frame === id && el.querySelector("iframe"))) return;
       heard++;
       post(id, { kind: "live" });
       delete last.statuses[id];
