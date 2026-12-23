@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { git, killTree, makeDemoCopy, openDesign, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const TABLE = "src/billing/InvoiceTable.tsx";
@@ -32,23 +32,17 @@ test.afterAll(async () => {
   if (out) await removeDir(out);
 });
 
-async function post(page: Page, path: string, body: object): Promise<Record<string, unknown>> {
-  const [ok, reply] = await page.evaluate(
-    async ([p, b]) => {
-      const r = await fetch(p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
-      return [r.ok, await r.json()] as const;
-    },
-    [path, body] as const,
-  );
-  expect(ok, `${path} ${JSON.stringify(reply)}`).toBe(true);
-  return reply;
+async function post(request: APIRequestContext, path: string, data: object): Promise<Record<string, unknown>> {
+  const r = await request.post(new URL(path, url).toString(), { headers: { origin: new URL(url).origin }, data, timeout: 120_000 });
+  expect(r.ok(), `${path} ${await r.text()}`).toBe(true);
+  return (await r.json()) as Record<string, unknown>;
 }
 
 /** One step: two options for the table, and `pick` is kept. */
-async function step(page: Page, prompt: string, pick: number): Promise<void> {
+async function step(request: APIRequestContext, prompt: string, pick: number): Promise<void> {
   const context = { target: { file: TABLE, line: 14, component: "InvoiceTable" } };
-  const { variants } = (await post(page, "/api/variants", { prompt, context, n: 2 })) as { variants: Array<{ id: string }> };
-  await post(page, "/api/variants/continue", { id: variants[pick]!.id });
+  const { variants } = (await post(request, "/api/variants", { prompt, context, n: 2 })) as { variants: Array<{ id: string }> };
+  await post(request, "/api/variants/continue", { id: variants[pick]!.id });
 }
 
 /** Presses `row` in the menu, and reads the file the browser saves. */
@@ -109,15 +103,14 @@ test("the original app: a picture and the code, and why there is no pull request
   expect(existsSync(join(app, ".inspa", "worktrees", "designs"))).toBe(false);
 });
 
-test("a design: the patch applies to the app, the folder has the change, and neither has the undone one", async ({ page }) => {
+test("a design: the patch applies to the app, the folder has the change, and neither has the undone one", async ({ page, request }) => {
   test.setTimeout(240_000);
   await openDesign(url);
-  await page.goto(url);
-  await step(page, "Louder header", 0);
-  await step(page, "Quieter header", 1);
-  await post(page, "/api/session/undo", {});
+  await step(request, "Louder header", 0);
+  await step(request, "Quieter header", 1);
+  await post(request, "/api/session/undo", {});
   const kept = readFileSync(join(app, ".inspa", "worktrees", "designs", "e2e-design", TABLE), "utf8");
-  await page.reload();
+  await page.goto(url);
   await expect(page.getByTestId("editor-handoff-count")).toHaveText("1", { timeout: 60_000 });
   await page.getByTestId("editor-handoff").click();
 
