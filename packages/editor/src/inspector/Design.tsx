@@ -113,11 +113,11 @@ const NOTE = "Couldn't save that. It's back as it was.";
 const SWATCHES = 7;
 /** Tailwind's own shadows, which a project uses without declaring them. */
 const TAILWIND_SHADOWS: readonly Token[] = [
-  { name: "--shadow-xs", value: "0 1px 2px 0 rgb(0 0 0 / 0.05)" },
-  { name: "--shadow-sm", value: "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)" },
-  { name: "--shadow-md", value: "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)" },
-  { name: "--shadow-lg", value: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)" },
-  { name: "--shadow-xl", value: "0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)" },
+  { name: "--shadow-xs", value: "0 1px 2px 0 rgb(0 0 0 / 0.05)" }, // allow-raw-hex: Tailwind shadow data, not a style
+  { name: "--shadow-sm", value: "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)" }, // allow-raw-hex: Tailwind shadow data, not a style
+  { name: "--shadow-md", value: "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)" }, // allow-raw-hex: Tailwind shadow data, not a style
+  { name: "--shadow-lg", value: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)" }, // allow-raw-hex: Tailwind shadow data, not a style
+  { name: "--shadow-xl", value: "0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)" }, // allow-raw-hex: Tailwind shadow data, not a style
 ];
 
 const edit = (prop: string, v: FieldValue, from: string | undefined): Edit => ({
