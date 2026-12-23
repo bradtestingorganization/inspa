@@ -211,9 +211,9 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
   const focused = useView((v) => v.focusedFrame);
   const selection = useView((v) => v.selection);
   const drawing = useView((v) => v.draw !== null || v.drawSelection.length > 0);
-  if (prototype && !drawing) return <NewPrototype frames={frames} />;
   // Which design is open, once it is known.
   const open = useSession((s) => s.designs?.open);
+  if (prototype && !drawing) return <NewPrototype frames={frames} />;
   if (!loaded) return null;
   const words = chatWords({ frames, focused, selection, drawing, original: open === undefined ? original : open === ORIGINAL_APP, blank });
   return (
