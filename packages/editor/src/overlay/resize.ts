@@ -1,7 +1,7 @@
 /**
  * OV-7 resize handles, the pure part (master doc › E06 Overlay, "Direct edits you can feel"): which handle a corner
  * or edge is, the size a drag gives (in the frame's CSS px, so the zoom never changes the value), ⌥ from the centre,
- * Hug on an edge's double-click, and the live label ("W Hug → 160", "Width 160" in Simple). A resize only ever writes
+ * and the live label ("W Hug → 160", "Width 160" in Simple). A resize only ever writes
  * size styles (`width`, `height`), never anything else ("Limited by Visual only").
  *
  * The drag delta mirrors `dragValue`'s resize branch in `@inspa/overlay/design` (the old shell's design mode): the
@@ -15,9 +15,6 @@ export const RESIZE_EDGES: readonly ResizeEdge[] = ["nw", "ne", "se", "sw", "n",
 /** The only properties a resize writes. */
 export const SIZE_PROPS = ["width", "height"] as const;
 export type SizeProp = (typeof SIZE_PROPS)[number];
-
-/** What Hug writes on an axis. */
-export const HUG = "fit-content";
 
 export interface Size {
   width: number;
@@ -66,11 +63,6 @@ export function resizeChanges(next: Partial<Size>, start: Size): SizeChange[] {
     out.push({ prop, value: `${v}px`, from: `${Math.round(start[prop])}px` });
   }
   return out;
-}
-
-/** An edge's double-click: back to Hug on its axis (a corner hugs both). */
-export function hugChanges(edge: ResizeEdge, start: Size): SizeChange[] {
-  return axesOf(edge).map((prop) => ({ prop, value: HUG, from: `${Math.round(start[prop])}px` }));
 }
 
 /** Whether an authored size (the overlay's `authored-width`) is Hug: none, or a content keyword. */

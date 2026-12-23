@@ -194,7 +194,7 @@ button.v-sh:hover { background: var(--fill); }
 /* Hover only inks the label: a hover fill would out-rank the current segment in dark, where paper is below the fill. */
 .v-iseg > :hover { color: var(--ink); }
 .v-iseg > :is(.on, [aria-pressed="true"], [aria-checked="true"], [data-pressed], [data-checked]) {
-  background: var(--paper);
+  background: var(--seg-on);
   color: var(--ink);
   font-weight: var(--fw-semibold);
   box-shadow: var(--sh-1);

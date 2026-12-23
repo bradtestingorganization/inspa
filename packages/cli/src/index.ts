@@ -47,7 +47,6 @@ import { startInspaServer, type InspaServer } from "./server.js";
 import { writeServerInfo } from "./selection-api.js";
 import type { EditApiOptions } from "./edit-api.js";
 import { startSetup, type SetupOptions } from "./setup.js";
-import { createAgentSignIn } from "./agent-sign-in.js";
 import { isStaticProject } from "./static/project.js";
 import { startStaticServer } from "./static/server.js";
 import type { DesktopDeps } from "./launcher/index.js";
@@ -122,7 +121,6 @@ export {
 } from "./edit-api.js";
 export { readTokens, startInspaServer, type InspaServer } from "./server.js";
 export {
-  SIGN_IN_LINE,
   startSetup,
   type BrowserProbe,
   type Setup,
@@ -521,13 +519,6 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // First run (#184): say up front if the agent isn't signed in, and find (or download,
   // once, in the background) the screenshot browser. Never blocks startup.
   const setup = startSetup({ ...opts.setup, out: io.out });
-  // In-app Sign in (#1442): the agent's own login, progress on the event socket, status read from the agent's files.
-  const signIn = createAgentSignIn({
-    env: opts.setup?.deps?.env ?? process.env,
-    status: () => setup.info().signIn,
-    publish: (e) => events.publish(e),
-  });
-
   // Variants (POST /api/variants) and handoff (POST /api/handoff) for the board view.
   // One design session (#204) for edits and continued options (#208).
   // Chain editing (#207): continued options are earlier steps for follow-up prompts too.
@@ -606,11 +597,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   });
   const dataFixtureApi = createDataFixtureApi({ root: opts.cwd });
   const dataStateApi = createDataStateApi({ root: opts.cwd });
-  const sampleDataApi = createSampleDataApi({
-    root: opts.cwd,
-    control: () => app.fixtures,
-    appUrl: () => app.url,
-  });
+  const sampleDataApi = createSampleDataApi({ root: opts.cwd });
   // DA-4: sample data for the fixtures, from the repo's mocks or one run of the designer's agent (./data-api.ts).
   const dataApi = createDataApi({
     root: opts.cwd,
@@ -682,7 +669,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         (await setup.handle(req, res)) ||
         variantsApi.handle(req, res),
       setup: setup.info,
-      signIn,
+      accounts: setup.accounts,
       ...(frameUpdates ? { frameUpdates: localFrame.frameUpdates } : {}),
       mainUrl: () => variantsApi.compareBase()?.url,
       // Option screenshots (#331): `GET /api/canvas/shot?option=<id>` shoots that option's own dev server.

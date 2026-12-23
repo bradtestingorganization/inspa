@@ -214,7 +214,7 @@ export function ReorderDrag({
       if (!me || !to) return back();
       if (srcOf(me.box) === srcOf(to.box)) {
         back();
-        return notify("These are the same item repeated from a list: reorder the data, or ask in the prompt.", true);
+        return notify("These items come from a list in the app's data. Ask for the new order in the chat.", true);
       }
       void reorder(c.frame, srcOf(me.box), srcOf(to.box), d.drop.target.where).then(
         (m) => {

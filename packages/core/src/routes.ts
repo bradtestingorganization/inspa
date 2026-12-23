@@ -56,6 +56,8 @@ export interface RouteDiscovery {
   /** How the routes were found: the strongest source that gave any. */
   router: "react-router" | "file-routes" | "links" | "none";
   routes: AppRoute[];
+  /** A React Router app with no pages yet (`<Routes>` with nothing in it): the file its routes go in. `routes` is empty. */
+  emptyRouter?: string;
 }
 
 const SOURCE_FILE = /\.(?:tsx|jsx|ts|js|mts|mjs)$/;
@@ -249,6 +251,20 @@ function pathText(node: ts.Node | undefined, constant: ConstantReader): string |
     at = at.expression;
   }
   return ts.isIdentifier(at) ? constant([at.text, ...names]) : undefined;
+}
+
+/** A React Router app's `<Routes>` with no routes in it (a comment aside), in this file. */
+export function emptyRoutesElement(sf: ts.SourceFile): ts.JsxElement | ts.JsxSelfClosingElement | undefined {
+  let found: ts.JsxElement | ts.JsxSelfClosingElement | undefined;
+  const isEmpty = (c: ts.JsxChild) => (ts.isJsxText(c) ? c.containsOnlyTriviaWhiteSpaces : ts.isJsxExpression(c) && !c.expression);
+  const visit = (n: ts.Node): void => {
+    if (found) return;
+    if (ts.isJsxSelfClosingElement(n) && n.tagName.getText(sf) === "Routes") found = n;
+    else if (ts.isJsxElement(n) && n.openingElement.tagName.getText(sf) === "Routes" && n.children.every(isEmpty)) found = n;
+    else n.forEachChild(visit);
+  };
+  visit(sf);
+  return found;
 }
 
 /** Routes declared with react-router in one file (JSX `<Route>`s and route objects). */
@@ -691,6 +707,8 @@ function fileRouteComponent(abs: string, rel: string, resolver: PageResolver): A
 interface FileRoutes {
   router: Found[];
   links: Found[];
+  /** It has a React Router `<Routes>` with nothing in it. */
+  empty?: boolean;
 }
 
 /**
@@ -737,6 +755,8 @@ function scanRouteFile(abs: string, f: string, rel: string, dep: (p: string) => 
         return found?.value;
       };
       out.router.push(...extractRouterRoutes(text, rel, constant));
+      if (!out.router.length && text.includes("<Routes"))
+        out.empty = !!emptyRoutesElement(ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
     } else if (RR_DEV_IMPORT.test(text)) {
       const dir = path.posix.dirname(rel);
       const candidates = ["tsx", "jsx", "ts", "js"].map((e) => (dir === "." ? `root.${e}` : `${dir}/root.${e}`));
@@ -827,6 +847,7 @@ export function discoverRoutes(root: string): RouteDiscovery {
   const next = isNextProject(abs);
   const cache = routeCache(abs);
   const seen = new Set<string>();
+  let emptyRouter: string | undefined;
 
   for (const f of walkProjectFiles(abs)) {
     const rel = toPosix(path.relative(abs, f));
@@ -846,6 +867,7 @@ export function discoverRoutes(root: string): RouteDiscovery {
     if (found) {
       router.push(...found.router.map(copyFound));
       links.push(...found.links.map(copyFound));
+      if (found.empty) emptyRouter ??= rel;
     }
     const dir = next ? undefined : fileDirs.find((d) => rel.startsWith(d));
     if (dir && /\.(?:tsx|jsx)$/.test(rel)) {
@@ -856,6 +878,9 @@ export function discoverRoutes(root: string): RouteDiscovery {
   }
 
   cache.prune(seen);
+
+  // The app's own router has no page yet: a file in `src/pages`, or a link in a part, is not one.
+  if (emptyRouter && !router.length && !next) return { router: "react-router", routes: [], emptyRouter };
 
   // SR-1: what draws each route. Router routes follow their element's import; file
   // routes are their own page, wrapped by the layout files their folder has.

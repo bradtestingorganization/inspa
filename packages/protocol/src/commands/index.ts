@@ -42,10 +42,12 @@ import { homeCommands } from "./home.js";
 import { connectorsCommands } from "./connectors.js";
 import { designsCommands } from "./designs.js";
 import { libraryCommands } from "./library.js";
+import { removeCommands } from "./remove.js";
 import { designSystemCommands } from "./design-system.js";
 import { blankDraftsCommands } from "./blank-drafts.js";
 import { prototypeDocCommands } from "./prototype-doc.js";
 import { exploreDraftsCommands } from "./explore-drafts.js";
+import { exportCommands } from "./export.js";
 import { draftSceneCommands } from "./draft-scene.js";
 
 export * from "./command.js";
@@ -87,12 +89,14 @@ export * from "./home.js";
 export * from "./blank-drafts.js";
 export * from "./prototype-doc.js";
 export * from "./explore-drafts.js";
+export * from "./export.js";
 export * from "./draft-scene.js";
 export * from "./decisions.js";
 export * from "./connectors.js";
 export * from "./designs.js";
 export * from "./design-system.js";
 export * from "./library.js";
+export * from "./remove.js";
 export * from "./fixtures.js";
 
 export const COMMANDS: readonly Command[] = [
@@ -111,6 +115,7 @@ export const COMMANDS: readonly Command[] = [
   ...compareMainCommands,
   ...designsCommands,
   ...libraryCommands,
+  ...removeCommands,
   ...systemCommands,
   ...agentEditCommands,
   ...inspectorAssetCommands,
@@ -135,6 +140,7 @@ export const COMMANDS: readonly Command[] = [
   ...blankDraftsCommands,
   ...prototypeDocCommands,
   ...exploreDraftsCommands,
+  ...exportCommands,
   ...draftSceneCommands,
   ...decisionsCommands,
   ...fixturesCommands,

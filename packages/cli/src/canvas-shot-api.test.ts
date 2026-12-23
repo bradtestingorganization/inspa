@@ -123,6 +123,28 @@ describe("GET /api/canvas/shot (#415)", () => {
     expect(count).toBe(10);
   });
 
+  it("says when a page was empty or isn't there, and takes an empty one again next time", async () => {
+    let taken = 0;
+    const notes = ["blank", undefined, "missing"] as const;
+    server = await startInspaServer({
+      uiDir: fakeUi,
+      appUrl: "http://127.0.0.1:5173/",
+      port: 0,
+      canvasShooter: async (r, onPage) => {
+        const note = notes[taken++];
+        onPage?.(r.url, { dataStates: null, ...(note ? { note } : {}) });
+        return PNG;
+      },
+    });
+    const note = async (route: string) => (await get(server!, `route=${route}&w=200&h=200&v=1`)).headers.get("x-inspa-picture");
+    expect(await note("/a")).toBe("blank");
+    expect(await note("/a")).toBeNull();
+    expect(await note("/a")).toBeNull();
+    expect(await note("/b")).toBe("missing");
+    expect(await note("/b")).toBe("missing");
+    expect(taken).toBe(3);
+  });
+
   it("shoots the main app for branch=main, and says so (409) while it isn't running", async () => {
     const calls: string[] = [];
     let s = await start(async (r) => {

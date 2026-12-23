@@ -2,7 +2,9 @@
 import { useState } from "react";
 import type { PrototypeDoc } from "@inspa/protocol";
 import { compose } from "../composer/compose.js";
+import { useDeletes } from "../deletes/deletes.js";
 import { useCommands, useDoc } from "../stores.js";
+import { RowMenu } from "../surfaces/RowMenu.js";
 import { toast } from "../surfaces/toasts.js";
 import { useLookAt } from "./lookAt.js";
 import { appPages, StepTag } from "./PrototypeCard.js";
@@ -22,20 +24,51 @@ export function withPage(doc: PrototypeDoc, page: { name: string; route: string 
   return { ...doc, steps: [...doc.steps, { id, name: page.name, route: page.route.split("?")[0]! }] };
 }
 
-/** In Pages, under the app's pages: the prototypes, each opening its steps. */
+/** In Pages, under the app's pages: the prototypes, each opening its steps, and a new one. */
 export function PrototypeRows() {
   const list = usePrototypes((s) => s.list);
-  if (!list.length) return null;
   return (
     <div className="pt-list" data-testid="prototype-list">
-      <h3>Prototypes</h3>
+      {list.length > 0 && <h3>Prototypes</h3>}
       {list.map((p) => (
-        <button key={p.slug} type="button" data-testid="prototype-row" onClick={() => prototypes.setState({ open: p.slug })}>
-          <span>{p.doc.title}</span>
-          <StepTag ours />
-        </button>
+        <div key={p.slug} className="pt-item">
+          <button type="button" data-testid="prototype-row" onClick={() => prototypes.setState({ open: p.slug })}>
+            <span>{p.doc.title}</span>
+            <StepTag ours />
+          </button>
+          <PrototypeMenu proto={p} quiet />
+        </div>
       ))}
+      <button
+        type="button"
+        className="pt-new"
+        data-testid="prototype-new"
+        // A chat keeps changing the prototype it made, so a new one gets its own.
+        onClick={() => compose({ text: "", where: "prototype", newChat: true })}
+      >
+        <Plus />
+        New prototype
+      </button>
     </div>
+  );
+}
+
+const Plus = () => (
+  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+    <path d="M8 3v10M3 8h10" />
+  </svg>
+);
+
+export function PrototypeMenu({ proto, quiet = false }: { proto: Prototype; quiet?: boolean }) {
+  const deletes = useDeletes();
+  if (!deletes) return null;
+  return (
+    <RowMenu
+      label={`More for ${proto.doc.title}`}
+      testId="prototype-more"
+      {...(quiet ? { className: "ed-more--quiet" } : {})}
+      items={[{ id: "delete", label: "Delete prototype", danger: true, run: () => void deletes.prototype(proto) }]}
+    />
   );
 }
 
@@ -56,6 +89,7 @@ export function PrototypePanel({ proto: { slug, doc } }: { proto: Prototype }) {
         <h2 className="ed-ph-t">
           <b>{doc.title}</b>
         </h2>
+        <PrototypeMenu proto={{ slug, doc }} />
       </header>
       <div className="pt-panel-a">
         <button type="button" className="ip-kit-btn ip-kit-btn--primary" onClick={() => prototypes.setState({ playing: slug })}>
@@ -84,9 +118,7 @@ export function PrototypePanel({ proto: { slug, doc } }: { proto: Prototype }) {
         })}
       </ol>
       <button type="button" className="pt-add" aria-expanded={adding} data-testid="prototype-add-step" onClick={() => setAdding(!adding)}>
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-          <path d="M8 3v10M3 8h10" />
-        </svg>
+        <Plus />
         Add a step
       </button>
       {adding && (

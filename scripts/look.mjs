@@ -216,10 +216,8 @@ try {
   });
   await step("send", async () => {
     await page.keyboard.press("Escape");
-    await page
-      .getByRole("button", { name: /create pr/i })
-      .first()
-      .click({ timeout: 5000 });
+    await page.getByTestId("editor-handoff").click({ timeout: 5000 });
+    await page.getByTestId("export-pr").click({ timeout: 5000 });
     await page.getByRole("dialog").first().waitFor({ timeout: 5000 });
     await sleep(500);
   });

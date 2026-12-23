@@ -52,6 +52,7 @@ import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { claimProjectState } from "./projectState.js";
 import { launcherLink, nativeFolderPicker } from "../shell/launcherLink.js";
+import { SAMPLE_CHANGED } from "./dataCommands.js";
 import { importCommands, readSampleData } from "./importHost.js";
 import { designTokens } from "./designTokens.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
@@ -77,8 +78,10 @@ import { homeCommands, loadRecent } from "./homeHost.js";
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { useAppStatusFeed } from "./hostAppStatus.js";
+import { deleteCommands } from "./deletesHost.js";
 import { designCommands, EVENTS_CLOSED, useHostDesigns } from "./designsHost.js";
 import { leftoverCommands } from "./leftoversHost.js";
+import { exportCommands } from "./exportHost.js";
 import { handoffCommands } from "./handoffHost.js";
 import { watchUpdateReady } from "./hostUpdate.js";
 import { propsCommands } from "./hostProps.js";
@@ -323,14 +326,15 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   const query = search ?? window.location.search;
   const [agentSetup, setAgentSetup] = useState<AgentSetup | null>(null);
 
-  // The canvas layout, once the app's URL is known (the frames load the app). A first open has none yet: usePagesHost
+  // The canvas layout, once the app's URL is known (the frames load the app). A first open has none yet, and one left empty depends on
+  // the app's pages: usePagesHost
   // lays the app's pages out and shows them.
   useEffect(() => {
     let live = true;
     void Promise.all([resolveAppUrl(api, query), api.getWorkspace ? api.getWorkspace() : null]).then(
       ([url, r]) =>
         live &&
-        !(r?.fresh && api.getRoutes && api.saveWorkspace) &&
+        !(r && (r.fresh || !r.workspace.screens.length) && api.getRoutes && api.saveWorkspace) &&
         doc.getState().mirror({ ...(r ? docOf(r.workspace, url) : { frames: [], arrows: [], notes: [], flows: [] }), loaded: true }),
       () => live && doc.getState().mirror({ loaded: true }),
     );
@@ -506,7 +510,9 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ...sessionViewCommands(api, store),
       ...leftoverCommands(),
       designs: designCommands(api, store),
+      deletes: deleteCommands(api, runs),
       ...handoffCommands(api),
+      ...exportCommands(api),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       // IN-5 Props: the instance's props from its types and its call site, each edit a direct prop edit.
@@ -524,7 +530,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
         : {}),
       ...(api.partAt ? { partAt: (src: string) => api.partAt!(src) } : {}),
     }),
-    [go, store, api, composer, doc, pages],
+    [go, store, api, composer, doc, pages, runs],
   );
 
   const base = useHostStates(useHostViewports(useHostFrameMenu(useHostFrames(api, doc), doc), api, doc), api, doc);
@@ -542,7 +548,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   );
   const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
   const frames = ops.frames;
-  useEffect(() => void readSampleData(), []);
   // Home › Open a page: `?page=<path>[&alone=1]`. The address loses it, so a reload shows the canvas as it was left.
   const [openAt] = useState(() => openAtOf(query));
   useEffect(() => {
@@ -567,16 +572,36 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     }),
     [api, commands, imports, ops.commands, refreshDrafts],
   );
-  useHostFrameStatus(frames.store);
   useHostBuildState(frames.store, store);
   useHostFrameUpdates(frames.store);
   // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
   useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "draft", agentConnected(agentSetup));
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
+  useHostFrameStatus(frames.store, undefined, undefined, snapshots);
   useEffect(
     () => store.subscribe((s, prev) => void ((s.cur !== prev.cur || s.steps.length !== prev.steps.length) && snapshots.refresh?.())),
     [store, snapshots],
   );
+  // Sample data changed: new pictures. A new picture: its page has just said whether it has its data.
+  useEffect(() => {
+    void readSampleData(doc);
+    const changed = () => snapshots.refresh?.();
+    window.addEventListener(SAMPLE_CHANGED, changed);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = snapshots.subscribe(() => {
+      clearTimeout(timer);
+      // Again a while later: a page that was slow to fail says so after its picture.
+      timer = setTimeout(() => {
+        void readSampleData(doc);
+        timer = setTimeout(() => void readSampleData(doc), 5000);
+      }, 300);
+    });
+    return () => {
+      window.removeEventListener(SAMPLE_CHANGED, changed);
+      clearTimeout(timer);
+      off();
+    };
+  }, [doc, snapshots]);
   // The agent's change to a canvas with no page on it (the last one was removed) brings its page back, or it can't be seen.
   useEffect(
     () =>

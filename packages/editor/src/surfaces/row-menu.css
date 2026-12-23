@@ -1,0 +1,29 @@
+/* The ⋯ of a row (RowMenu.tsx): there when the row is pointed at, holds the focus, is picked, or has its menu open. */
+.ed-more,
+.ed-rail .ed-more {
+  all: unset;
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--ink-2);
+  cursor: default;
+}
+.ed-more:is(:hover, [aria-expanded="true"]) { background: var(--fill-hover); color: var(--ink); }
+.ed-more:focus-visible { box-shadow: var(--focus-ring); }
+.ed-more--quiet:not(:focus-visible, [aria-expanded="true"]) { opacity: 0; }
+:is(li, div):hover > .ed-more--quiet { opacity: 1; }
+@media (hover: none) { .ed-more--quiet { opacity: 1; } }
+
+.v-menu.ed-more-menu { position: fixed; z-index: 60; width: max-content; min-width: 190px; max-width: 320px; }
+.ed-more-menu[data-motion] { transition: none; }
+.ed-more-row { display: contents; }
+.ed-more-menu .v-li { justify-content: flex-start; background: none; color: var(--ink); cursor: default; }
+.ed-more-menu .v-li:is(:hover, :focus) { background: var(--fill-hover); }
+.ed-more-menu .v-li:focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
+.ed-more-menu .v-li[data-danger] { color: var(--danger); }

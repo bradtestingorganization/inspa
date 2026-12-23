@@ -1,15 +1,12 @@
 /**
- * The top-right bar: the zoom (its menu has fit, 100% and the map), Compare, your agents, and the one primary button: Create PR
- * with how many changes are ready, or Make it real on a draft. Create PR stays in the Tab order when it can't act, and
- * its tooltip says why. Its count rolls and its fill crossfades to ink with one soft pulse when it becomes ready.
+ * The top-right bar: the zoom (its menu has fit, 100% and the map), Compare, your agents, and the one primary button: Export
+ * with how many changes are ready, or Make it real on a draft.
  */
 import { useEffect, useRef, useState } from "react";
 import { tip } from "./surfaces/tips.js";
-import { canHandOff } from "./keys.js";
 import { makeItReal } from "./drafts/makeItReal.js";
-import { shareIslandModel } from "./islands.js";
 import { RollingCount } from "./ProjectIsland.js";
-import { useCommands, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
+import { useSession, useView, useViewApi } from "./stores.js";
 
 export function PeopleIsland() {
   const hidden = useView((s) => s.chromeHidden);
@@ -28,7 +25,7 @@ export function PeopleIsland() {
       <span className="ed-div" aria-hidden="true" />
       <CompareButton />
       <AgentsButton />
-      {draft ? <MakeReal /> : <CreatePr />}
+      {draft ? <MakeReal /> : <ExportButton />}
     </div>
   );
 }
@@ -129,51 +126,34 @@ function MakeReal() {
 }
 
 /**
- * Create PR (SH-17, V3-05): ink, with the count in mono, when there is something to send; the fill and muted, with
- * the reason in its tooltip, when not (aria-disabled, never `disabled`, so it stays in the Tab order and says why).
- * MO-ISL-7: when it becomes ready the fill crossfades to ink and it pulses once on soft; going back has no pulse.
+ * Export: every way to take the work out, with how many changes there are. It always opens, as a picture and the code
+ * need no change. It pulses once when the first change is ready.
  */
-function CreatePr() {
+function ExportButton() {
   const ready = useSession((s) => s.handoff.ready);
-  const available = useSession((s) => s.handoff.available);
-  const behaviour = useSession((s) => !!s.handoff.behaviour);
-  const commands = useCommands();
-  const session = useSessionApi();
+  const behaviour = useSession((s) => !!s.handoff.behaviour) && ready > 0;
+  const open = useView((s) => s.popover === "export");
   const view = useViewApi();
-  const model = shareIslandModel({ file: "repo", ready }).send;
-  const on = "enabled" in model && model.enabled;
-  const can = on && !!commands.loadHandoff && available;
-  const word = "Create PR";
-  const why =
-    "reason" in model
-      ? model.reason
-      : !commands.loadHandoff
-        ? "This project can't create a pull request"
-        : !available
-          ? "A pull request can't start here yet"
-          : null;
   const count = ready === 1 ? "1 change" : `${ready} changes`;
-  const pulse = usePulse(can);
+  const pulse = usePulse(ready > 0);
   const first = useRef(ready);
   return (
     <button
       type="button"
       className="ed-tb ed-press ed-handoff"
-      data-on={can ? "" : undefined}
+      data-on=""
       data-pulse={pulse ? "" : undefined}
       data-count={ready > 0 ? ready : undefined}
-      aria-disabled={can ? "false" : "true"}
-      aria-label={ready > 0 ? `${word}, ${count} ready${behaviour ? ", one changes behaviour" : ""}` : word}
-      aria-description={why ?? undefined}
-      {...tip(why ?? `${word}: ${count}`, "⌘⇧↵")}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-label={ready > 0 ? `Export, ${count}${behaviour ? ", one changes behaviour" : ""}` : "Export"}
+      {...tip(ready > 0 ? `Export: ${count}` : "Export")}
       data-testid="editor-handoff"
-      onClick={() => {
-        if (canHandOff(session, commands)) view.getState().openSheet("handoff");
-      }}
+      onClick={() => view.getState().toggle("export")}
     >
-      {word}
+      Export
       {ready > 0 ? <RollingCount value={ready} testId="editor-handoff-count" className="ed-mono ed-handoff-n" arrived={first.current !== ready} /> : null}
-      {behaviour && ready > 0 ? <span className="ed-amber" aria-hidden="true" data-testid="editor-handoff-behaviour" /> : null}
+      {behaviour ? <span className="ed-amber" aria-hidden="true" data-testid="editor-handoff-behaviour" /> : null}
     </button>
   );
 }

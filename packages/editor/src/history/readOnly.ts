@@ -21,6 +21,7 @@ export const EDITOR_WRITES = [
   "swapComponent",
   "editText",
   "libraryEdits",
+  "deletes",
 ] as const;
 
 /** The overlay commands that write the code: styles, moves, text, structure and order. */

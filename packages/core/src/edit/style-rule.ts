@@ -1107,7 +1107,7 @@ function componentSetter(sheets: Sheet[], f: Forwarded, names: string[]): string
 }
 
 /** The plain stylesheet `file` imports (`import "./InvoicesPage.css"`), when it imports exactly one. */
-function importedSheet(code: string, file: string, sheets: Sheet[]): Sheet | undefined {
+export function importedSheet(code: string, file: string, sheets: Sheet[]): Sheet | undefined {
   const dir = path.posix.dirname(file.replace(/\\/g, "/"));
   const found = [...code.matchAll(/^\s*import\s+(?:[^'"\n]*?\s+from\s+)?["'](\.{1,2}\/[^"'\n]+\.css)["']/gm)]
     .map((m) => path.posix.normalize(path.posix.join(dir, m[1]!)))

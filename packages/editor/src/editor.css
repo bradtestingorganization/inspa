@@ -314,24 +314,16 @@
 .ed-session b { overflow: hidden; max-width: 220px; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
 .ed-fillbtn { background: var(--fill); padding: 0 12px; font-weight: var(--fw-medium); }
 
-/* SH-17, V3-05: Create PR, ink, the one primary in the window, with its count in mono; with nothing to send it is
-   the fill and muted, and its tooltip says why. MO-ISL-7: becoming ready crossfades fill → ink and pulses once on
-   soft (1 → 1.04 → 1); going back has no pulse; reduced motion changes colour only. */
+/* Export, ink, the one primary in the window, with its count in mono. It pulses once on soft when the first change is
+   ready (1 → 1.04 → 1); reduced motion has no pulse. */
 .ed-handoff { position: relative; isolation: isolate; appearance: none; border: 0; margin: 0; padding: 0 12px; font: inherit; font-weight: var(--fw-semibold); background: var(--ink); color: var(--on-ink); cursor: pointer; }
-.ed-handoff[data-on]:hover { background: color-mix(in srgb, var(--ink) 88%, var(--paper)); }
-.ed-handoff[aria-disabled="true"] { background: var(--fill); color: var(--muted); cursor: default; }
-/* V3-12 MO-TH-1: no element transitions its own colour, so the fill → ink crossfade is a fill layer's opacity: it
-   covers the ink while the button can't send yet and fades away when it becomes ready. The label's colour swaps. */
-.ed-handoff::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--fill); opacity: 0; pointer-events: none; }
+.ed-isl .ed-handoff:is(:hover, :active, [aria-expanded="true"]) { background: color-mix(in srgb, var(--ink) 88%, var(--paper)); color: var(--on-ink); }
 .ed-handoff-n { opacity: 0.75; font-size: 11px; }
 @keyframes v3-pulse { 50% { transform: scale(1.04); } }
 @media (prefers-reduced-motion: no-preference) {
   .ed-isl .ed-handoff { transition: transform var(--dur-snap) var(--spring-snap); }
   .ed-handoff[data-pulse] { animation: v3-pulse var(--dur-soft) var(--spring-soft); }
 }
-.ed-isl .ed-handoff[aria-disabled="true"] { background: var(--ink); }
-.ed-isl .ed-handoff[aria-disabled]::before { transition: opacity var(--dur-fade) linear; }
-.ed-isl .ed-handoff[aria-disabled="true"]::before { opacity: 1; }
 
 /* V3-12 MO-TH-1: a theme switch is one crossfade of the whole window (settings/theme.ts switchTheme). The old theme's
    snapshot fades out over the new one in 220 ms, linear; nothing else moves (the group and the new snapshot hold). */
@@ -465,6 +457,7 @@
  */
 .ed-app { position: absolute; left: 0; top: 0; display: block; border: 0; pointer-events: none; opacity: 0; transition: opacity 120ms linear; }
 .ed-app[data-loaded] { opacity: 1; }
+.ed-held { position: absolute; left: 0; top: 0; display: block; border: 0; pointer-events: none; }
 /* FR-8: while the app loads, the body is the editor's paper, not the app's white, so a dark editor never shows a white
    block at 100 ms (nothing for 300 ms, then the skeleton on the same ground). A snapshot tile, once decoded, covers it;
    one still decoding or gone (.ed-snap hides itself on error) leaves the paper, never white. */
@@ -808,7 +801,7 @@
 /* The empty canvas (SH-6, .v-card): one card centred on the canvas, never a blank window. */
 .ed-empty-card {
   position: absolute;
-  left: 50%;
+  left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2);
   top: 50%;
   transform: translate(-50%, -50%);
   box-sizing: border-box;
@@ -832,6 +825,18 @@
 .ed-empty-x { width: 24px; height: 24px; margin: -4px -6px -4px 0; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-3); color: var(--muted); }
 .ed-empty-x:hover { color: var(--ink); }
 .ed-empty-a { display: flex; gap: 6px; flex-wrap: wrap; }
+/* A new project: the ready-made first pages, each with a small sketch of it. */
+.ed-empty-card[data-card="first-page"] { width: 460px; padding: 16px; gap: 12px; border-radius: 16px; }
+.ed-empty-card[data-card="first-page"] .ed-empty-h { min-height: 0; margin-bottom: -8px; }
+.ed-empty-card[data-card="first-page"] .ed-empty-t { font-size: 15px; }
+.ed-first { display: grid; grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); gap: 8px; }
+.ed-first button { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 6px 6px 8px; border: 0; border-radius: 10px; background: var(--fill); color: var(--ink); font: var(--fw-medium) 12.5px / 16px var(--sans); text-align: center; cursor: default; }
+.ed-first button:hover:not(:disabled) { background: var(--fill-hover); }
+.ed-first button:disabled:not([aria-busy="true"]) { opacity: 0.5; }
+.ed-first svg { display: block; width: 100%; max-width: 130px; margin: 0 auto; border-radius: 6px; background: var(--float); fill: none; stroke: var(--line-strong); stroke-width: 2; stroke-linecap: round; }
+.ed-first svg rect { stroke-width: 1; }
+.ed-first svg [data-on] { fill: var(--sel); stroke: none; }
+.ed-first-bad { color: var(--danger); }
 
 /* First open (V3-02 MO-CV-5; EmptyCanvas.tsx useCanvasArrival): each frame waits, hidden, for its first paint, then
    rises 12 px (on screen) and fades in on soft, 40 ms after the one before; a camera move lets the rest go at once.

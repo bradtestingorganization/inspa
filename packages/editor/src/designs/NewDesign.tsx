@@ -24,6 +24,7 @@ export function NewDesign({ onClose, closing }: { onClose: () => void; closing: 
   const [some, setSome] = useState<readonly string[]>(picked.map((p) => p.id));
   const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
 
+  const hint = (picked[0] ?? pages[1] ?? pages[0])?.name;
   const chosen = which === "all" ? null : which === "picked" ? picked : pages.filter((p) => some.includes(p.id));
   const ready = !!name.trim() && chosen?.length !== 0 && !state.busy;
   const pickedName = picked.length === 1 ? picked[0]!.name : plural(picked.length, "page");
@@ -76,7 +77,7 @@ export function NewDesign({ onClose, closing }: { onClose: () => void; closing: 
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={120}
-            placeholder="Shorter invoice list"
+            placeholder={hint ? `Calmer ${hint} page` : "Calmer header"}
             data-testid="new-design-name"
           />
         </label>

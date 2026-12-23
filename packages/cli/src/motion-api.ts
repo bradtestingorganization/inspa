@@ -1,20 +1,18 @@
 /**
- * Motion in source (MO-2, #1533; the inspector's Motion section, MO-1 #1507, reads and writes it):
+ * Motion in source (core `edit/motion.ts`; the inspector's Motion section reads and writes it):
  *
- *   GET  /api/motion?sel=<file:line:col>
- *        →  { ok: true, transition: [{ property, durationMs, easing, delayMs }],
- *             states: { hover?, active?, focusVisible?: [{ prop, value }] }, source, system, writable, why? }
- *   POST /api/motion { sel, patch: { transition?, states? }, route?, direct? }
+ *   GET  /api/motion?sel=<file:line:col>[&definition=<file:line:col>][&all=1]
+ *        →  { ok: true, enter, exit, hover, transition, states, source, system, writable, why? }
+ *   POST /api/motion { sel, definition?, all?, patch: { enter?, exit?, hover?, transition?, states? }, title?, route?, direct? }
  *        →  { ok: true, files, diffs, message, motion, step? }
  *
- * The write lands like a style edit (style-edit-api.ts): one `inspector` session step (History,
- * one Undo). core's `editMotion` picks the element's own styling system (CSS, CSS module,
- * Tailwind, inline style) and refuses what it can't write for certain: 422
- * `{ ok: false, reason, error }`, `library` when Framer Motion or GSAP drives the element
- * (read-only in v1), `agent: true` on the refusals the agent can still do. Bad requests 400, busy 409.
+ * `definition` with a call site as `sel` is one use of that component; `all` is every use. The write lands like a style
+ * edit (style-edit-api.ts): one `inspector` session step, one Undo, headed by `title`. What can't be written for certain
+ * is 422 `{ ok: false, reason, error }`, with `agent: true` on the refusals the agent can still do. Bad requests 400,
+ * busy 409.
  *
- * Pinning a state for preview writes nothing: the editor posts `inspa:force-state` to the
- * overlay (`@inspa/protocol` overlay messages).
+ * Playing a motion or holding a state writes nothing: the editor posts `inspa:motion-replay` and `inspa:force-state` to
+ * the overlay.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -28,6 +26,7 @@ import {
   parseMotionPatch,
   readMotion,
   type MotionPatch,
+  type MotionTarget,
 } from "@inspa/core";
 import { parseRoute, type EditApiOptions } from "./edit-api.js";
 import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
@@ -51,19 +50,25 @@ function parseSel(v: unknown): string {
   return v.trim();
 }
 
+/** The element, and how far the change reaches. */
+function parseTarget(sel: unknown, definition: unknown, all: boolean): MotionTarget {
+  return { src: parseSel(sel), ...(definition ? { definition: parseSel(definition) } : {}), ...(all ? { all } : {}) };
+}
+
 export function createMotionApi(opts: EditApiOptions) {
   let busy = false;
   opts.session?.alsoBusyWhen(() => busy);
 
   async function read(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    let sel: string;
+    let target: MotionTarget;
     try {
-      sel = parseSel(new URL(req.url ?? "/", "http://x").searchParams.get("sel"));
+      const q = new URL(req.url ?? "/", "http://x").searchParams;
+      target = parseTarget(q.get("sel"), q.get("definition"), q.get("all") === "1");
     } catch (e) {
       return refusal(res, e as MotionError);
     }
     try {
-      return sendJson(res, 200, { ok: true, ...(await readMotion(opts.root, sel)) });
+      return sendJson(res, 200, { ok: true, ...(await readMotion(opts.root, target)) });
     } catch (e) {
       if (e instanceof MotionError) return refusal(res, e);
       throw e;
@@ -71,16 +76,18 @@ export function createMotionApi(opts: EditApiOptions) {
   }
 
   async function write(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    let sel: string;
+    let target: MotionTarget;
     let patch: MotionPatch;
+    let title: string | undefined;
     let route: string | undefined;
     let direct: string | undefined;
     try {
       const raw = (await readJsonBody(req, { maxBytes: MAX_BODY })) as Record<string, unknown>;
-      sel = parseSel(raw.sel ?? raw.src);
+      target = parseTarget(raw.sel ?? raw.src, raw.definition, raw.all === true);
       patch = parseMotionPatch(raw.patch);
       route = parseRoute(raw.route);
       direct = parseDirect(raw.direct);
+      title = parseDirect(raw.title);
     } catch (e) {
       if (e instanceof MotionError) return refusal(res, e);
       return sendJson(res, bodyErrorStatus(e), { ok: false, error: (e as Error).message, reason: "invalid" });
@@ -100,14 +107,14 @@ export function createMotionApi(opts: EditApiOptions) {
       }
       let result;
       try {
-        result = await editMotion(opts.root, { src: sel, patch });
+        result = await editMotion(opts.root, { ...target, patch });
       } catch (e) {
         if (e instanceof MotionError) return refusal(res, e);
         throw e;
       }
       const message = motionEditSummary(result, patch);
-      const prompt = direct ?? message;
-      opts.history?.add(historyStep({ prompt, src: sel, summary: message, files: result.files, diffs: result.diffs }));
+      const prompt = direct ?? title ?? message;
+      opts.history?.add(historyStep({ prompt, src: target.src, summary: message, files: result.files, diffs: result.diffs }));
       let step: number | undefined;
       if (session) {
         try {
@@ -115,7 +122,7 @@ export function createMotionApi(opts: EditApiOptions) {
             kind: "inspector",
             prompt,
             summary: message,
-            src: sel,
+            src: target.src,
             ...(route ? { route } : {}),
             ...(direct ? { direct: true as const } : {}),
           });

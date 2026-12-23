@@ -4,7 +4,7 @@
  */
 import { spawn as nodeSpawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
 import type { DetectedProject, PackageManager } from "../detect/index.js";
-import { dataEnv } from "../data-env.js";
+import { dataEnv, sampleEnv } from "../data-env.js";
 import { kitEnv } from "../kit-dir.js";
 import { nextEnv } from "../next-root.js";
 import { viteRootEnv } from "../vite-root.js";
@@ -180,6 +180,7 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
   const urls = watched.filter((_, i) => !before[i]);
 
   const vite = viteRootEnv(project.dir);
+  const data = { ...vite, ...dataEnv(project.dir, { ...process.env, ...vite }) };
   let child: ChildProcess;
   const spawnedAfter = Date.now();
   try {
@@ -196,8 +197,8 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
         ...process.env,
         ...kitEnv(),
         ...nextEnv(project.dir),
-        ...vite,
-        ...dataEnv(project.dir, { ...process.env, ...vite }),
+        ...data,
+        ...sampleEnv(project.dir, { ...process.env, ...data }),
         ...FOREGROUND,
         BROWSER: "none",
         FORCE_COLOR: "0",

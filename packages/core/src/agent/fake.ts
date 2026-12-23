@@ -463,17 +463,19 @@ function waitForHoldFile(file: string, timeoutMs: number, signal?: AbortSignal):
 
 /**
  * The ways a FakeAgent run can be made to fail (#1509), named in its fail file (`INSPA_FAKE_FAIL_FILE`).
- * The first four throw what a real adapter reports, classified by `toAgentError` like a real one
+ * The first six throw what a real adapter reports, classified by `toAgentError` like a real one
  * (`AgentErrorKind` plus the fix); `timeout` and `crash` throw an unclassified error; `no-change`
  * finishes without touching a file.
  */
-export const FAKE_FAIL_MODES = ["auth", "not-installed", "rate-limited", "model-unavailable", "timeout", "crash", "no-change"] as const;
+export const FAKE_FAIL_MODES = ["auth", "not-installed", "no-credit", "rate-limited", "model-unavailable", "offline", "timeout", "crash", "no-change"] as const;
 export type FakeFailMode = (typeof FAKE_FAIL_MODES)[number];
 
 /** What a real adapter says for each classified failure: the text `classifyAgentError` reads. */
 const FAKE_FAIL_TEXT: Record<Exclude<FakeFailMode, "timeout" | "crash" | "no-change">, string> = {
   auth: "Not logged in. Please run /login",
   "not-installed": "Claude Code executable not found",
+  "no-credit": "Credit balance is too low",
+  offline: "API Error: Unable to connect to API (ENOTFOUND)",
   "rate-limited": "429 Too Many Requests: rate limit reached",
   "model-unavailable": "There's an issue with the selected model (fake-model). It may not exist or you may not have access to it.",
 };
@@ -775,7 +777,7 @@ export class FakeAgent implements AgentAdapter {
         }
         // OP-5 (#1448): held (and delayed) like any other edit, after its plan and before it writes.
         await this.wait(opts);
-        return fakeOpenEdit(task, opts, { ...FAKE_USAGE });
+        return (await this.failing(opts)) ?? fakeOpenEdit(task, opts, { ...FAKE_USAGE });
       }
       const stuck = fakeStuckFiles(task.prompt).includes(task.context.target.file);
       if (attempt.mode === "scoped" && (stuck || task.prompt.includes(FAKE_WIDER_HINT))) {
@@ -809,6 +811,21 @@ export class FakeAgent implements AgentAdapter {
       await waitForHoldFile(this.options.holdFile, this.options.holdTimeoutMs ?? FAKE_HOLD_TIMEOUT_MS, opts.signal);
       throwIfAborted(opts.signal);
     }
+  }
+
+  /** Fails the way the fail file says, or answers that nothing changed. Undefined when it says nothing. */
+  private async failing(opts: RunOptions): Promise<EditResult | undefined> {
+    const mode = this.options.failFile ? await readFailMode(this.options.failFile) : undefined;
+    throwIfAborted(opts.signal);
+    if (!mode) return undefined;
+    if (mode === "no-change") {
+      const summary = "FakeAgent changed nothing (no-change in INSPA_FAKE_FAIL_FILE)";
+      (opts.onEvent ?? (() => {}))({ type: "status", message: summary });
+      return { changedFiles: [], summary, usage: { ...FAKE_USAGE } };
+    }
+    if (mode === "timeout") throw new Error("FakeAgent edit timed out after 0s; stopped it.");
+    if (mode === "crash") throw new Error("FakeAgent exited with code 1");
+    throw toAgentError("claude", new Error(FAKE_FAIL_TEXT[mode]));
   }
 
   private async edit(task: EditTask, opts: RunOptions): Promise<EditResult> {
@@ -857,18 +874,8 @@ export class FakeAgent implements AgentAdapter {
     }
     await this.wait(opts);
     sendMark(opts, { type: "first-output" }); // after the delay and the hold: they stand in for the model's first answer
-    if (this.options.failFile) {
-      const mode = await readFailMode(this.options.failFile);
-      throwIfAborted(opts.signal);
-      if (mode === "no-change") {
-        const summary = "FakeAgent changed nothing (no-change in INSPA_FAKE_FAIL_FILE)";
-        emit({ type: "status", message: summary });
-        return { changedFiles: [], summary, usage: { ...FAKE_USAGE } };
-      }
-      if (mode === "timeout") throw new Error("FakeAgent edit timed out after 0s; stopped it.");
-      if (mode === "crash") throw new Error("FakeAgent exited with code 1");
-      if (mode) throw toAgentError("claude", new Error(FAKE_FAIL_TEXT[mode]));
-    }
+    const unchanged = await this.failing(opts);
+    if (unchanged) return unchanged;
     // #240: tool calls the prompt asks it to try, decided by the same guard as a Claude run (a guest's sandbox included).
     const tried: string[] = [];
     for (const { tool, path } of fakeToolTries(task.prompt)) {

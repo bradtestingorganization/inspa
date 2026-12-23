@@ -126,6 +126,23 @@ export function reactRouterFileRoutes(root: string): boolean {
   return /from\s+["'](?:@react-router\/fs-routes|react-router-auto-routes|remix-flat-routes)["']/.test(readFileSync(path.join(root, rel), "utf8"));
 }
 
+/** The route file of the page at `at`, in an app whose routes are its files. */
+export function routeFileOf(root: string, at: string): string | undefined {
+  const page = at.split(/[?#]/)[0]!;
+  const files = discoverRoutes(root).routes.filter((r) => r.source === "file");
+  const like = (p: string) => new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/:[^/]+/g, "[^/]+")}$`).test(page);
+  return (files.find((r) => r.path === page) ?? files.find((r) => like(r.path)))?.file;
+}
+
+/** The groups and pathless layouts page `file` is in, under the routes folder `dir`: `_app/`, `(shop)/`, `_app.`. */
+function layoutPrefix(dir: string, file: string | null | undefined): string {
+  if (!file?.startsWith(`${dir}/`)) return "";
+  const parts = file.slice(dir.length + 1).split(/([/.])/);
+  let out = "";
+  for (let i = 0; i + 1 < parts.length && /^(?:_(?!_|index\b).+|\((?!\.).+\))$/.test(parts[i]!); i += 2) out += parts[i]! + parts[i + 1]!;
+  return out;
+}
+
 /**
  * Where prototype `slug` goes when it's promoted, following the repo's conventions:
  *
@@ -139,14 +156,18 @@ export function reactRouterFileRoutes(root: string): boolean {
  *   files already there (PascalCase unless they are kebab/lower case).
  * - Otherwise: `src/pages/<PascalName>.tsx` (or `pages/` when there is no `src/`).
  *
+ * A file router's page goes inside the layout that `near` (a route file) is in, else the home page's: the same groups
+ * (`(shop)`) and pathless layouts (`_app`), so it has the app's header and menu. Null: in no layout.
+ *
  * The route is `/<slug>`.
  */
-export function promotionTarget(root: string, slug: string): PrototypePromotion {
+export function promotionTarget(root: string, slug: string, near?: string | null): PrototypePromotion {
   const route = `/${slug}`;
+  const inLayout = (dir: string) => layoutPrefix(dir, near === undefined ? routeFileOf(root, "/") : near);
   for (const app of ["src/app", "app"]) {
     const abs = path.join(root, app);
-    if (isDir(abs) && readdirSync(abs).some((n) => /^page\.(?:tsx|jsx|ts|js)$/.test(n))) {
-      return { slug, file: `${app}/${slug}/page.tsx`, route };
+    if (isDir(abs) && readdirSync(abs).some((n) => /^(?:page|layout)\.(?:tsx|jsx|ts|js)$/.test(n))) {
+      return { slug, file: `${app}/${inLayout(app)}${slug}/page.tsx`, route };
     }
   }
   if (isNextApp(root)) {
@@ -154,10 +175,11 @@ export function promotionTarget(root: string, slug: string): PrototypePromotion 
     for (const dir of ["pages", "src/pages"]) if (isDir(path.join(root, dir))) return { slug, file: `${dir}/${slug}.tsx`, route };
   }
   const tanstack = tanstackRoutesDir(root);
-  if (tanstack) return { slug, file: `${tanstack}/${slug}.tsx`, route };
+  // The entry added to a route tree by hand is a child of the root.
+  if (tanstack) return { slug, file: `${tanstack}/${regeneratesRouteTree(root) ? inLayout(tanstack) : ""}${slug}.tsx`, route };
   // React Router 7 framework mode (#1736): route modules live in `app/routes/`, lower case like the route.
   const rr7 = reactRouterRoutesDir(root);
-  if (rr7) return { slug, file: `${rr7}/${slug}.tsx`, route };
+  if (rr7) return { slug, file: `${rr7}/${reactRouterFileRoutes(root) ? inLayout(rr7) : ""}${slug}.tsx`, route };
   for (const dir of ["src/pages", "src/routes", "pages"]) {
     const abs = path.join(root, dir);
     if (!isDir(abs)) continue;
@@ -264,7 +286,12 @@ export function routeTreeWithFile(root: string, routesDir: string, file: string,
 export function fileRoutedPage(root: string, file: string, route: string, code: string): { code: string; also: Array<{ file: string; data: string }> } {
   const routesDir = tanstackRoutesDir(root);
   if (!routesDir || !file.startsWith(`${routesDir}/`)) return { code, also: [] };
-  const routed = withFileRoute(code, route);
+  // A route file is named with the layouts it is in, which its address leaves out.
+  const id = `/${path.posix
+    .relative(routesDir, file)
+    .replace(/\.[^.]+$/, "")
+    .replace(/\./g, "/")}`;
+  const routed = withFileRoute(code, id);
   const tree = routeTreeWithFile(root, routesDir, file, route);
   return { code: routed, also: tree ? [tree] : [] };
 }
@@ -625,6 +652,8 @@ export interface DraftPageInput {
   draft?: string;
   /** The draft's take whose code it is; its first when left out. */
   take?: string;
+  /** A route file whose layout the new page goes in; the home page's when left out, null for no layout ({@link promotionTarget}). */
+  near?: string | null;
   /** The draft's links to other prototype screens, by slug: the routes those have in the app. */
   routes?: ReadonlyMap<string, string>;
   /**
@@ -690,8 +719,7 @@ export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
   if (!validPromotionRoute(route) || /[:*]/.test(route)) throw new DraftPageError(`Not a route for a new page: ${JSON.stringify(route)}`, "invalid");
   const last = route.split("/").filter(Boolean).pop() ?? "";
   const slug = proposedRoute(last).slice(1) || proposedRoute(name).slice(1) || "home";
-  const target = promotionTarget(root, slug);
-  const file = target.file;
+  const { file } = promotionTarget(root, slug, input.near);
   const named = pascalCase(slug);
   const component = /^[A-Z]/.test(named) ? named : `Page${named}`;
   const abs = path.join(root, file);

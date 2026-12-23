@@ -3,11 +3,12 @@
  * bottom acts on the open design, and says when the branch it started from has moved on.
  */
 import { useEffect, useState, type FormEvent } from "react";
-import { ORIGINAL_APP, type DesignUpdates } from "@inspa/protocol";
+import { ORIGINAL_APP, type Design, type DesignUpdates } from "@inspa/protocol";
 import { useCommands, useDoc, useSession, useSessionApi, useViewApi } from "../stores.js";
 import { confirm } from "../surfaces/Overlays.js";
+import { RowMenu } from "../surfaces/RowMenu.js";
 import { toast } from "../surfaces/toasts.js";
-import { capital, designLine, pagesOf, plural, when, why } from "./model.js";
+import { capital, deleteWords, designLine, pagesOf, plural, when, why } from "./model.js";
 import "./designs.css";
 
 const crumb = () => document.querySelector<HTMLElement>('[data-testid="editor-session"]');
@@ -43,17 +44,17 @@ export function DesignsMenu() {
     setRenaming(false);
     if (current && name && name !== current.name) void run(current.slug, () => cmd.rename(current.slug, name), "It wasn't renamed");
   };
-  const remove = async () => {
-    if (!current) return;
+  const remove = async (d: Design) => {
     view.getState().open(null);
-    const ok = await confirm({
-      title: `Delete ${current.name}?`,
-      body: `${current.changes ? `Its ${plural(current.changes, "change")} and branch are` : "Its branch is"} deleted and can't be brought back.${current.pr ? " Its pull request stays." : ""} The original app opens.`,
-      action: "Delete design",
-      danger: true,
-      opener: crumb(),
+    const ask = { action: "Delete design", danger: true, opener: crumb() };
+    if (!(await confirm({ ...ask, title: `Delete ${d.name}?`, body: deleteWords(d, d === current) }))) return;
+    const failed = (e: unknown) => toast(why(e, "It wasn't deleted"));
+    const done = () => toast(`Deleted ${d.name}`);
+    await cmd.remove(d.slug).then(done, async (e: unknown) => {
+      if ((e as { reason?: string }).reason !== "busy") return failed(e);
+      const body = "Claude is still working in this design. Deleting it stops that first.";
+      if (await confirm({ ...ask, title: `Stop and delete ${d.name}?`, body, action: "Stop and delete" })) await cmd.remove(d.slug, true).then(done, failed);
     });
-    if (ok) await cmd.remove(current.slug).catch((e: unknown) => toast(why(e, "It wasn't deleted")));
   };
   const { original, unavailable } = list;
   const home = pagesOf(frames)[0]?.route;
@@ -80,6 +81,7 @@ export function DesignsMenu() {
               busy={busy === d.slug}
               disabled={busy !== null}
               onOpen={open}
+              {...(d === current ? {} : { onDelete: () => void remove(d) })}
               page={d.changedPages[0] ?? d.pages?.[0] ?? home}
             >
               {line.tone ? <i className="ds-dot" data-tone={line.tone} aria-hidden="true" /> : null}
@@ -138,7 +140,14 @@ export function DesignsMenu() {
               <button type="button" className="ds-ghost" onClick={() => view.getState().openSheet("compare")}>
                 Compare
               </button>
-              <button type="button" className="ds-ghost" data-danger="" disabled={busy !== null} onClick={() => void remove()} data-testid="designs-delete">
+              <button
+                type="button"
+                className="ds-ghost"
+                data-danger=""
+                disabled={busy !== null}
+                onClick={() => void remove(current)}
+                data-testid="designs-delete"
+              >
                 Delete
               </button>
             </div>
@@ -157,6 +166,7 @@ function Row({
   disabled,
   page,
   onOpen,
+  onDelete,
   children,
 }: {
   slug: string;
@@ -167,9 +177,10 @@ function Row({
   /** The page its picture shows. */
   page: string | undefined;
   onOpen: (slug: string) => void;
+  onDelete?: () => void;
   children: React.ReactNode;
 }) {
-  return (
+  const row = (
     <button
       type="button"
       className="ds-row"
@@ -201,6 +212,18 @@ function Row({
         </svg>
       ) : null}
     </button>
+  );
+  if (!onDelete) return row;
+  return (
+    <div className="ds-item">
+      {row}
+      <RowMenu
+        label={`More for ${name}`}
+        testId="design-more"
+        className="ed-more--quiet"
+        items={[{ id: "delete", label: "Delete design", danger: true, run: onDelete }]}
+      />
+    </div>
   );
 }
 

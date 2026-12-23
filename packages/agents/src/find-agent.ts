@@ -160,11 +160,19 @@ export function agentDataDir(configDir: string): string {
 }
 
 /**
- * Whether the executable the SDK ships with (its optional per-platform package) is installed next to it: true in a
- * dev install from `npm ci`, false in the desktop build (`--omit=optional`). Then the SDK can run without a path.
+ * The executable the SDK ships with (its optional per-platform package): there in a dev install from `npm ci`, not in
+ * the desktop build (`--omit=optional`). The SDK runs it without being told where it is; signing in needs the path.
  */
-export function bundledAgentPresent(bin: AgentBinary, platform: string = process.platform, arch: string = process.arch): boolean {
+export function bundledAgentPath(bin: AgentBinary, platform: string = process.platform, arch: string = process.arch): string | undefined {
   const name = bin === "claude" ? `@anthropic-ai/claude-agent-sdk-${platform}-${arch}` : `@openai/codex-${platform}-${arch}`;
-  const dirs = createRequire(import.meta.url).resolve.paths(name) ?? [];
-  return dirs.some((dir) => existsSync(hostJoin(dir, name, "package.json")) || existsSync(hostJoin(dir, `${name}-musl`, "package.json")));
+  const exe = platform === "win32" ? `${bin}.exe` : bin;
+  for (const dir of createRequire(import.meta.url).resolve.paths(name) ?? [])
+    for (const pkg of [hostJoin(dir, name), hostJoin(dir, `${name}-musl`)]) {
+      if (!existsSync(pkg)) continue;
+      const vendor = hostJoin(pkg, "vendor");
+      const files = bin === "claude" ? [hostJoin(pkg, exe)] : existsSync(vendor) ? readdirSync(vendor).map((t) => hostJoin(vendor, t, "bin", exe)) : [];
+      const found = files.find((f) => existsSync(f));
+      if (found) return found;
+    }
+  return undefined;
 }

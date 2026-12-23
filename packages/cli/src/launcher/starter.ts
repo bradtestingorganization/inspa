@@ -1,7 +1,8 @@
 /**
  * New project: a React + Vite app, written into a folder of its own and committed, so the first design has something to
- * start from. It comes with its own parts and styles, with those of another project, or on a library. What it depends on
- * is installed by the install step when it opens.
+ * start from. It comes with its own parts and styles, with those of another project, or on a library, and with no page:
+ * its `<Routes>` is empty until the person makes one (first-pages.ts has some ready made). What it depends on is
+ * installed by the install step when it opens.
  */
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -52,7 +53,7 @@ interface Library {
   app: (title: string) => string;
 }
 const page = (imports: string, body: string) => `${imports}\n\nexport function Home() {\n  return (\n${body}\n  );\n}\n`;
-const LIBRARIES: Record<string, Library> = {
+export const LIBRARIES: Record<string, Library> = {
   shadcn: {
     packages: { tailwindcss: "^4.3.5", "@tailwindcss/vite": "^4.3.5" },
     vite: { import: `import tailwindcss from "@tailwindcss/vite";`, plugin: "tailwindcss()" },
@@ -137,13 +138,13 @@ const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 /** The files of a new project, by path relative to it: with its own parts in `look`, or on `library`. */
 export function starterFiles(name: string, slug: string, look: Look = DEFAULT_LOOK, library?: string): Record<string, string> {
   const title = name.trim() || "New project";
-  const heading = title.replace(/[{}<>`$\\]/g, "");
   const lib = library ? LIBRARIES[library] : undefined;
   const css = lib ? (lib.css ? "./styles.css" : undefined) : "./tokens.css";
   const [open, close] = lib?.wrap ?? ["", ""];
   return {
     "package.json": json({
       name: slug,
+      productName: title,
       version: "0.0.0",
       private: true,
       type: "module",
@@ -171,44 +172,20 @@ export function starterFiles(name: string, slug: string, look: Look = DEFAULT_LO
     "index.html": `<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    <title>${title.replace(/[<>&"]/g, "")}</title>\n  </head>\n  <body>\n    <div id="root"></div>\n    <script type="module" src="/src/main.tsx"></script>\n  </body>\n</html>\n`,
     "vite.config.ts": `import react from "@vitejs/plugin-react";\n${lib?.vite ? `${lib.vite.import}\n` : ""}import { defineConfig } from "vite";\n\nexport default defineConfig({\n  plugins: [react()${lib?.vite ? `, ${lib.vite.plugin}` : ""}],\n});\n`,
     "src/main.tsx": `import { StrictMode } from "react";\nimport { createRoot } from "react-dom/client";\n${lib?.imports ? `${lib.imports}\n` : ""}${css ? `import "${css}";\n` : ""}import { App } from "./App";\n\ncreateRoot(document.getElementById("root")!).render(\n  <StrictMode>\n    ${open}<App />${close}\n  </StrictMode>,\n);\n`,
-    ...(lib
-      ? { ...(lib.css ? { "src/styles.css": lib.css } : {}), "src/pages/Home.tsx": lib.app(heading) }
-      : { ...partFiles(look), "src/pages/Home.tsx": homeFile(heading) }),
+    ...(lib ? (lib.css ? { "src/styles.css": lib.css } : {}) : partFiles(look)),
     "src/App.tsx": APP,
   };
 }
 
-const APP = `import { BrowserRouter, Route, Routes } from "react-router";
-import { Home } from "./pages/Home";
+const APP = `import { BrowserRouter, Routes } from "react-router";
 
 export function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Home />} />
+        {/* One route for each page. */}
       </Routes>
     </BrowserRouter>
-  );
-}
-`;
-
-const homeFile = (heading: string) => `import { Button } from "../components/Button";
-import { Card } from "../components/Card";
-import { Field } from "../components/Field";
-
-export function Home() {
-  return (
-    <main style={{ display: "flex", flexDirection: "column", gap: "var(--space-5)", maxWidth: 720, margin: "0 auto", padding: "var(--space-6)" }}>
-      <h1 style={{ margin: 0, fontSize: "var(--text-2xl)" }}>${heading}</h1>
-      <Card>
-        <p style={{ margin: "0 0 var(--space-4)", color: "var(--color-text-2)" }}>Say what this page should be, and it is built here with your own parts.</p>
-        <Field label="Search" />
-        <div style={{ display: "flex", gap: "var(--space-2)", marginTop: "var(--space-4)" }}>
-          <Button>Get started</Button>
-          <Button variant="secondary">Not now</Button>
-        </div>
-      </Card>
-    </main>
   );
 }
 `;
@@ -411,21 +388,19 @@ function commit(dir: string, name: string): void {
 /** Write a new project into `dir` and commit it. `add` puts shadcn/ui's parts in (for tests; default `addLibrary`). */
 export async function createProject(dir: string, name: string, start: { look?: Look; library?: string } = {}, add = addLibrary): Promise<NewProject> {
   const slug = projectSlug(name);
-  for (const [file, text] of Object.entries(starterFiles(name, slug, start.look, start.library))) {
-    const at = path.join(dir, file);
-    mkdirSync(path.dirname(at), { recursive: true });
-    writeFileSync(at, text, "utf8");
-  }
-  if (start.library === "shadcn") {
-    try {
-      await add(dir, "shadcn");
-    } catch (e) {
-      rmSync(dir, { recursive: true, force: true }); // it was new or empty
-      throw e;
-    }
-  }
   const title = name.trim() || slug;
-  commit(dir, title);
+  try {
+    for (const [file, text] of Object.entries(starterFiles(name, slug, start.look, start.library))) {
+      const at = path.join(dir, file);
+      mkdirSync(path.dirname(at), { recursive: true });
+      writeFileSync(at, text, "utf8");
+    }
+    if (start.library === "shadcn") await add(dir, "shadcn");
+    commit(dir, title);
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true }); // it was new or empty
+    throw e;
+  }
   return { path: dir, name: title, slug };
 }
 
@@ -446,7 +421,8 @@ export function copyProject(from: string, dir: string, name: string): NewProject
     if (files) for (const f of new Set(files)) if (!LEFT.test(f) && existsSync(path.join(from, f))) cpSync(path.join(from, f), path.join(dir, f));
     if (!files) cpSync(from, dir, { recursive: true, filter: (at) => !LEFT.test(path.relative(from, at)) });
     const manifest = path.join(dir, "package.json");
-    if (existsSync(manifest)) writeFileSync(manifest, json({ ...(JSON.parse(readFileSync(manifest, "utf8")) as object), name: slug }), "utf8");
+    if (existsSync(manifest))
+      writeFileSync(manifest, json({ ...(JSON.parse(readFileSync(manifest, "utf8")) as object), name: slug, productName: name.trim() || slug }), "utf8");
     commit(dir, name.trim() || slug);
   } catch (e) {
     rmSync(dir, { recursive: true, force: true }); // it was new or empty

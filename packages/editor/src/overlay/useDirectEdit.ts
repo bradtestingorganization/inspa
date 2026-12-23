@@ -48,10 +48,14 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
   /** Where the text being edited lives (`at`), by src, for the commit. */
   const editing = useRef(new Map<string, string | undefined>());
 
-  const editText = (frameId: string, src: string, usage?: string) => {
+  /** The text edit asked for and not ended yet, to ask again when the page is replaced (a first change's new design). */
+  const asking = useRef<{ frameId: string; src: string; usage?: string; stop: () => void } | null>(null);
+
+  const editText = (frameId: string, src: string, usage?: string, again = false) => {
+    asking.current?.stop();
     const { commands, bridge, iframe, notify } = d.current;
     const b = bridge(frameId);
-    if (!commands.readText || !commands.editText || !b) return notify("This Inspa server can't edit text in place; use the prompt.", true);
+    if (!commands.readText || !commands.editText || !b) return notify("Text can't be typed over here. Ask for the change in the chat.", true);
     const read = commands.readText;
     // The frame's own overlay does the typing, on its own selection: select the element there (by its layers-tree
     // row) and ask for the text edit (`text-ask`). Its answer (`text-request`) carries the words on the page, which
@@ -69,7 +73,9 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
           return undefined;
         };
         const node = find(m.nodes);
-        if (!node) return (off(), notify("Couldn't find that element in the page to edit its text.", true));
+        // A page that has just loaded draws in steps: its next tree may have it.
+        if (!node && again) return;
+        if (!node) return (stop(), notify("Inspa lost track of that text. Reload the page and try again.", true));
         asked = true;
         b.post({ type: "inspa:select-node", version: PROTOCOL_VERSION, id: node.id });
         // The overlay selects on its next frame; ask once it has.
@@ -88,10 +94,11 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
         };
         void read(frameId, src, usage ?? m.usage, m.text).then(
           (info) => {
-            if (!ours()) return;
+            if (asking.current !== mine || !ours()) return;
             if (!info.editable) {
               text.getState().settle(frameId, src);
-              return notify(info.message ?? "This text isn't written in one place in the code; ask in the prompt.", true, info.offer);
+              stop();
+              return notify(info.message ?? "Inspa can't tell where these words come from. Ask for the change in the chat.", true, info.offer);
             }
             editing.current.set(src, info.at);
             b.post({ type: "inspa:text-begin", version: PROTOCOL_VERSION, src });
@@ -102,38 +109,57 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
             iframe(frameId)?.focus();
           },
           (e) => {
-            if (!ours()) return;
+            if (asking.current !== mine || !ours()) return;
             text.getState().settle(frameId, src);
+            stop();
             notify(`Couldn't read the text's source: ${reason(e)}`, true);
           },
         );
       }
     });
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       off();
-      if (!asked || answered) return;
+      if (answered) return;
+      if (asking.current === mine) asking.current = null;
+      if (!asked) return again ? notify("Inspa lost track of that text. Double-click it again.", true) : undefined;
       // The frame didn't offer the text for editing (it isn't plain static text there): say why, from the host.
       void read(frameId, src, usage).then(
         (info) =>
           notify(
             info.editable
-              ? "This text can't be typed in place here; use the prompt."
-              : (info.message ?? "This text isn't written in one place in the code; ask in the prompt."),
+              ? "These words can't be typed over here. Ask for the change in the chat."
+              : (info.message ?? "Inspa can't tell where these words come from. Ask for the change in the chat."),
             true,
             info.editable ? undefined : info.offer,
           ),
         (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
       );
     }, 4000);
+    const stop = () => {
+      off();
+      clearTimeout(timer);
+      if (asking.current === mine) asking.current = null;
+    };
+    const mine = { frameId, src, ...(usage ? { usage } : {}), stop };
+    asking.current = mine;
     // Page text goes only to a window that said hello.
     b.post({ type: "inspa:hello", version: PROTOCOL_VERSION });
     b.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION });
   };
 
   const onFrameMessage = (frameId: string, m: FrameMessage) => {
-    const { commands, bridge, iframe, notify } = d.current;
+    const { commands, bridge, iframe, notify, store } = d.current;
+    const a = asking.current;
+    if (m.type === "inspa:ready" && a?.frameId === frameId) {
+      const first = store.getState().selection[0];
+      textEditingOf(store).getState().clear();
+      if (first?.frameId === frameId && first.src === a.src) editText(frameId, a.src, a.usage, true);
+      else a.stop();
+      return;
+    }
     if (m.type !== "inspa:text-commit" && m.type !== "inspa:text-cancel") return;
-    textEditingOf(d.current.store).getState().end(frameId, m.src);
+    if (a?.frameId === frameId && a.src === m.src) a.stop();
+    textEditingOf(store).getState().end(frameId, m.src);
     // Typing is over: the editor takes the keyboard back from the frame, so ⌘Z (and every canvas key) is its again.
     const f = iframe(frameId);
     if (f && document.activeElement === f) f.blur();
@@ -179,7 +205,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     const sib = t.nodes[level[level.indexOf(node.i) + (up ? -1 : 1)] ?? -1];
     if (!sib) return notify(up ? "Already first" : "Already last");
     // Items rendered from a list share one source: the order is the data's, not the JSX's.
-    if (srcOf(sib.box) === srcOf(node.box)) return notify("These are the same item repeated from a list: reorder the data, or ask in the prompt.", true);
+    if (srcOf(sib.box) === srcOf(node.box)) return notify("These items come from a list in the app's data. Ask for the new order in the chat.", true);
     void commands.reorder(first.frameId, srcOf(node.box), srcOf(sib.box), up ? "before" : "after").then(
       (m) => notify(m || "Moved"),
       (x) => notify(`Couldn't move: ${reason(x)}`, true),

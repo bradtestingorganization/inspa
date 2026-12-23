@@ -1,6 +1,7 @@
 /** Set up your agents: Inspa's own chat and GitHub on the left, the coding agent the person already uses on the right. */
 import "@inspa/kit/sheets.css";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { AccountRows, useAccounts } from "./Accounts.js";
 import { CheckIcon } from "./Dialog.js";
 import type { AgentsSetup, OwnAgent, SetupApi } from "./setupApi.js";
 
@@ -46,6 +47,7 @@ export function AgentsPage({
   const [copied, setCopied] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const accounts = useAccounts(api);
 
   const ask = useCallback((work: Promise<AgentsSetup>) => {
     setFailed(null);
@@ -84,7 +86,6 @@ export function AgentsPage({
     </button>
   );
 
-  const chat = agents?.chat;
   return (
     <div className="st-page" role="dialog" aria-label="Your agents" data-testid="agents">
       <main>
@@ -100,14 +101,7 @@ export function AgentsPage({
         <div className="st-two" aria-busy={!agents}>
           <section>
             <h2 className="st-h3">Chat in Inspa</h2>
-            <Agent name={chat?.name ?? "Claude Code"} line={chat ? (chat.fix ? `${chat.detail} ${chat.fix}` : chat.detail) : "Checking…"}>
-              {chat?.state === "ready" ? <Done>Ready</Done> : null}
-              {chat && chat.state !== "ready" ? (
-                <button type="button" className="st-btn" onClick={() => void ask(api.agents())}>
-                  Check again
-                </button>
-              ) : null}
-            </Agent>
+            <AccountRows accounts={accounts} />
             <Agent
               name="GitHub"
               line={

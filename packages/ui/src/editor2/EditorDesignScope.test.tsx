@@ -23,7 +23,11 @@ afterEach(() => {
 
 const send = (win: Window, data: unknown) => window.dispatchEvent(new MessageEvent("message", { data, origin: ORIGIN, source: win }));
 
-async function mount(styling: string | null, breakpoints: readonly number[] | undefined = [768, 1024]) {
+/** The previews the frame was sent. */
+let previews: unknown[][] = [];
+
+async function mount(styling: string | null, breakpoints: readonly number[] | undefined = [768, 1024], open?: string | null) {
+  previews = [];
   const writes: DesignWrite[] = [];
   const commands: EditorCommands = {
     writeStyle: async (req) => {
@@ -34,12 +38,13 @@ async function mount(styling: string | null, breakpoints: readonly number[] | un
   const view = createViewStore({ tool: "edit", reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
   const doc = createDocStore({ frames: [INV], loaded: true });
   const session = createSessionStore({ app: { state: "running", url: ORIGIN } });
-  session.getState().mirror({ facts: { ...session.getState().facts, styling } });
+  session.getState().mirror({ facts: { ...session.getState().facts, styling }, ...(open === undefined ? {} : { designs: { designs: [], open } as never }) });
   render(<Editor session={session} doc={doc} view={view} commands={commands} snapshots={NO_SNAPSHOTS} breakpoints={breakpoints} />);
   const win = document.querySelector<HTMLIFrameElement>(`[data-frame="inv"] iframe`)!.contentWindow!;
   // The frame answers the editor's asks: its boxes, and the selected element's computed styles.
   vi.spyOn(win, "postMessage").mockImplementation((msg: unknown) => {
-    const m = msg as { type: string; requestId: string };
+    const m = msg as { type: string; requestId: string; changes: unknown[] };
+    if (m.type === "inspa:style-preview") previews.push(m.changes);
     if (m.type === "inspa:get-boxes")
       queueMicrotask(() =>
         send(win, { type: "inspa:boxes", version: 1, requestId: m.requestId, scrollX: 0, scrollY: 0, width: 900, height: 400, boxes: BOXES }),
@@ -84,7 +89,7 @@ describe("Design writes follow the scope chip (IN-3)", () => {
     await stepPaddingX();
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({ src: "src/components/StatusPill.tsx:3:10", route: "/invoices", states: ["md"] });
-    expect(writes[0]!.changes[0]).toMatchObject({ prop: "padding", from: "4px 12px" });
+    expect(writes[0]!.changes[0]).toMatchObject({ prop: "padding-inline", from: "12px" });
     // A Tailwind write carries no CSS scope.
     expect(writes[0]!.media).toBeUndefined();
     expect(writes[0]!.themes).toBeUndefined();
@@ -111,6 +116,20 @@ describe("Design writes follow the scope chip (IN-3)", () => {
     await stepPaddingX();
     expect(writes).toHaveLength(1);
     expect(writes[0]!.states).toBeUndefined();
+  });
+
+  it("the first change stays on the original app's page, which never gets the code; on a design the preview steps aside", async () => {
+    for (const [open, last] of [
+      [null, 1],
+      ["original", 1],
+      ["new", 0],
+    ] as const) {
+      await mount("Tailwind v4", undefined, open);
+      await stepPaddingX();
+      await act(async () => new Promise((r) => setTimeout(r, 700)));
+      expect(previews.at(-1)).toHaveLength(last);
+      cleanup();
+    }
   });
 
   it("Light and dark writes the class and its dark: twin", async () => {

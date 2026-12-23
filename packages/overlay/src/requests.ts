@@ -31,6 +31,8 @@ export interface RequestInterceptor {
   readonly hold: RequestHold | null;
   /** Requests waiting while Loading is forced. */
   readonly held: number;
+  /** Requests held or failed since the page loaded. */
+  readonly caught: number;
   /** Change the forced state. Held requests that no longer match go out for real (or get the new error). */
   set(hold: RequestHold | null): void;
   destroy(): void;
@@ -52,6 +54,7 @@ function abortError(win: Window): Error {
 /** The `fetch` wrapper: matching requests are held or failed per the current hold; the rest pass through untouched. */
 export function createRequestInterceptor(win: Window, onChange: () => void = () => {}): RequestInterceptor {
   let hold: RequestHold | null = null;
+  let caught = 0;
   let original: FetchFn | null = null;
   let wrapper: FetchFn | null = null;
   interface Held {
@@ -80,6 +83,8 @@ export function createRequestInterceptor(win: Window, onChange: () => void = () 
       const url = urlOf(input);
       const h = hold;
       if (!h || !requestMatches(url, origin(), h.match)) return real.call(win, input, init);
+      caught++;
+      if (h.mode !== "loading") onChange();
       if (h.mode === "error") return Promise.resolve(errorResponse());
       if (h.mode === "network") return Promise.reject(networkError());
       const signal = init?.signal ?? (typeof input === "object" && !(input instanceof URL) ? (input as Request).signal : undefined);
@@ -130,6 +135,9 @@ export function createRequestInterceptor(win: Window, onChange: () => void = () 
     },
     get held() {
       return queue.length;
+    },
+    get caught() {
+      return caught;
     },
     set(next) {
       if (sameRequestHold(hold, next)) return;
@@ -182,6 +190,7 @@ export function installRequestStates(options: RequestStatesOptions): RequestStat
       hold: interceptor.hold,
       held: interceptor.held,
       seen: seen(),
+      ...(interceptor.hold ? { caught: interceptor.caught } : {}),
     };
     const key = JSON.stringify(msg);
     if (key === sent) return;
