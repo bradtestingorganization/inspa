@@ -52,7 +52,9 @@ export function spotOfNote(
 ): Spot | null {
   const { x, y, zoom } = view.getState().camera;
   if (n.src.startsWith("frame:")) {
-    const f = frames.find((x) => x.id === n.src.slice(6));
+    // Another design numbers its frames its own way: the page is the one on the note's route.
+    const own = frames.find((x) => x.id === n.src.slice(6));
+    const f = own && (!n.route || own.route === n.route) ? own : n.route ? frameOfNote(frames, n) : undefined;
     return f ? { x: x + f.x * zoom, y: y + f.y * zoom, detached: false } : null;
   }
   if (n.src.startsWith("layer:")) {

@@ -105,6 +105,7 @@ export function createHandoffStatus(o: {
     return {
       into: await o.into(),
       repo,
+      hosted: !!remote,
       ...(pr?.url ? { pr: { number: pr.number, url: pr.url, open: status !== "shipped" && status !== "closed", changed: !!changedSinceHandoff } } : {}),
       progress: live,
       connect,

@@ -29,6 +29,12 @@ let site = "";
 let broken = "";
 
 /** A dev server in a few lines: answers one page on the port the launcher gives it (`--port N`). */
+const NEEDS_SETTING = `import { existsSync } from "node:fs";
+if (!existsSync(".env.local")) {
+  console.error("Error: Missing required environment variable: API_URL");
+  process.exit(1);
+}
+`;
 const DEV = (name: string) => `import { createServer } from "node:http";
 const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
 import { writeFileSync } from "node:fs";
@@ -67,7 +73,7 @@ function workspace(prefix: string, apps: string[], top: "none" | "app" | "server
       JSON.stringify({ name: `@acme/${app}`, private: true, type: "module", scripts: { dev: "node dev.mjs" }, dependencies: { react: "^19.0.0" } }),
     );
     write(`apps/${app}/vite.config.js`, "export default {};\n");
-    write(`apps/${app}/dev.mjs`, DEV(app));
+    write(`apps/${app}/dev.mjs`, (fresh ? NEEDS_SETTING : "") + DEV(app));
     if (fresh) write(`apps/${app}/.env.example`, "# Where the API lives\nAPI_URL=\n");
   }
   for (const args of [
@@ -345,8 +351,9 @@ fs.writeFileSync("node_modules/react/package.json", JSON.stringify({ name: "reac
   expect(installs()).toEqual([]);
   expect(envFiles()).toEqual([]);
 
-  // Choose web. The set-up steps now run for it: the install, then its setting.
+  // Choose web. The set-up steps now run for it: the install, then its app, which stops for want of a setting.
   await rows(page).filter({ hasText: "@acme/web" }).getByRole("button").click();
+  await page.getByTestId("devserver-settings").click({ timeout: 60_000 });
   const settings = page.locator('[data-step="env"][aria-current]');
   await expect(settings).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("launcher-setup")).toContainText(web);

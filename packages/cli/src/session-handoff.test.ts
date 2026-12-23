@@ -383,7 +383,7 @@ describe("GET /api/session/handoff", () => {
     git(repo, "push", "-q", "origin", "main");
     await start();
     await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "first");
-    expect(await status()).toEqual({ into: "main", repo: null, progress: null, connect: null });
+    expect(await status()).toEqual({ into: "main", repo: null, hosted: true, progress: null, connect: null });
     expect((await post("/api/session/handoff", { title: "Calmer title", draft: false, pictures: false })).status).toBe(200);
     expect(calls[0]).toMatchObject({ title: "Calmer title", draft: false, pictures: false });
     const url = "https://github.com/acme/app/pull/9";
