@@ -297,7 +297,8 @@ function SampleEditor({ asked, act }: { asked: string[]; act: NonNullable<Return
                 <tr key={r.i}>
                   {table.fields.map((f) => {
                     const was = r.values[f.name];
-                    const text = was === null || was === undefined ? "" : String(was);
+                    // A moment is shown as its day.
+                    const text = was === null || was === undefined ? "" : String(was).replace(/^(\d{4}-\d\d-\d\d)T.*Z$/, "$1");
                     const save = (v: string) => {
                       if (v === text || (f.kind === "number" && !Number.isFinite(Number(v)))) return;
                       act.edit(table.id, r.i, { [f.name]: f.kind === "number" && v.trim() ? Number(v) : v === "" ? null : v });
