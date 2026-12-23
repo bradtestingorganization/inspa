@@ -38,11 +38,14 @@ const STYLE = /\.(?:css|scss|sass|less)$/;
 /** `local`: not exported, so only its own file uses it. */
 type Component = { name: string; file: string; local?: true };
 
+/** A use, with the name its file gives the component. */
+type Site = { file: string; line: number; tag: string };
+
 interface Reach {
   root: string;
   routes: RouteDiscovery;
   components: Component[];
-  sites: Map<string, { file: string; line: number }[]>;
+  sites: Map<string, Site[]>;
   pagesOfFile: (file: string) => Set<string>;
   read(file: string): string;
   sources(): string[];
@@ -88,14 +91,14 @@ function importsFile(r: Reach, from: string, file: string): boolean {
       if (at === file || stem(at) === stem(file)) return true;
     } else {
       const tail = spec.replace(/^[@~#]?\//, "").replace(/^\//, "");
-      if (tail.includes("/") && (file.endsWith(`/${tail}`) || stem(file).endsWith(`/${stem(tail)}`))) return true;
+      if (tail.includes("/") && (`/${file}`.endsWith(`/${tail}`) || `/${stem(file)}`.endsWith(`/${stem(tail)}`))) return true;
     }
   }
   return false;
 }
 
 /** The uses of a component. Two components of one name are told apart by what each file imports. */
-function sitesOf(r: Reach, c: Component): { file: string; line: number }[] {
+function sitesOf(r: Reach, c: Component): Site[] {
   const all = r.sites.get(c.name) ?? [];
   if (c.local) return all.filter((s) => s.file === c.file);
   if (r.components.filter((x) => x.name === c.name).length < 2) return all;
@@ -107,15 +110,16 @@ function sitesOf(r: Reach, c: Component): { file: string; line: number }[] {
  * What one function returns whole is one place, however many of its returns draw it: a page's loading, empty and filled
  * states are `return <InvoicesPage …/>` each. On one page only, so are the functions that each return it whole.
  */
-function placesOf(r: Reach, c: Component, sites: { file: string; line: number }[], pages: number): number {
+function placesOf(r: Reach, c: Component, sites: Site[], pages: number): number {
   if (sites.length < 2) return sites.length;
   const places = new Set<string>();
+  const tags = new Set(sites.map((s) => s.tag.split(".")[0]));
   for (const file of new Set(sites.map((s) => s.file))) {
     const lines = new Set(sites.filter((s) => s.file === file).map((s) => s.line));
     const sf = ts.createSourceFile(file, r.read(file), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     const seen = new Set<number>();
     const visit = (n: ts.Node): void => {
-      if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && n.tagName.getText(sf).split(".")[0] === c.name) {
+      if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && tags.has(n.tagName.getText(sf).split(".")[0]!)) {
         const line = sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
         if (lines.has(line)) {
           seen.add(line);
