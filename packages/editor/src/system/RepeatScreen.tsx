@@ -121,8 +121,7 @@ function Places({ repeat }: { repeat: Repeat }) {
             <div className="ed-la-sec">
               <h4>After this</h4>
               <p>
-                {sites.length} {sites.length === 1 ? "place" : "places"} in {project ?? "your project"} will use one{" "}
-                {name.trim() || "component"}.
+                {sites.length} {sites.length === 1 ? "place" : "places"} in {project ?? "your project"} will use one {name.trim() || "component"}.
                 <br />
                 They look the same as now.
               </p>

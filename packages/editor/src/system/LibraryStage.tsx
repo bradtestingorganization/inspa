@@ -639,7 +639,7 @@ function PartAside({
             <div className="ed-la-foot">
               <p>
                 {part.uses
-                  ? `Changes here reach all ${part.uses === 1 ? "1 place" : `${part.uses} places`}. You'll see each page before you send it.`
+                  ? `Changes here reach ${part.uses === 1 ? "the 1 place it is used" : `all ${part.uses} places`}. You'll see each page before you send it.`
                   : "It isn't on a page yet."}
               </p>
               {first ? (

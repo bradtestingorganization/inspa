@@ -793,6 +793,7 @@
   right: calc(12px + 280px + 12px);
 }
 .ed[data-size="md"][data-panel]:has(.ed-insp) .ed-minimap.ed-minimap { right: 12px; }
+.ed[data-size="md"][data-panel] .ed-minimap.ed-minimap { bottom: 72px; }
 /* Sized inline (MAP_INNER), so it contains itself: the view box moving inside it never lays out or repaints past it. */
 .ed-map { position: relative; flex: none; overflow: hidden; contain: strict; border-radius: 4px; cursor: pointer; touch-action: none; }
 .ed-map[data-dragging] { cursor: grabbing; }

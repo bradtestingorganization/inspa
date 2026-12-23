@@ -87,6 +87,8 @@ test("a color changes on the page before it is saved, saving writes one line, an
   const panel = page.getByTestId("library-style");
   const value = panel.getByTestId("library-value");
   await value.fill("nonsense");
+  // One ring, around the whole field.
+  await expect(page.getByTestId("editor-focus-ring")).toBeHidden();
   await expect(panel.getByRole("button", { name: "Save" })).toBeDisabled();
   await value.fill("#0f766e");
   await expect(link).toHaveCSS("background-color", "rgb(15, 118, 110)");
@@ -94,6 +96,7 @@ test("a color changes on the page before it is saved, saving writes one line, an
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(page.getByTestId("library-said")).toContainText("One line changed", { timeout: 30_000 });
   expect(changed()).toEqual(["- --color-accent: #2b59ff;", "+ --color-accent: #0f766e;"]);
+  await expect(value).toHaveValue("#0f766e");
   await expect(link).toHaveCSS("background-color", "rgb(15, 118, 110)");
   await panel.getByRole("button", { name: "Undo" }).click();
   await expect.poll(changed).toEqual([]);
@@ -124,6 +127,17 @@ test("what is repeated by hand becomes one component in every place, and undo pu
   expect(diff()).toContain("+            <SummaryLabel");
   await expect.poll(() => undo(page)).toBe(200);
   await expect.poll(changed).toEqual([]);
+});
+
+test("picking part of a page for a component goes on in a narrow window, where Edit folds the library away", async ({ page }) => {
+  await open(page);
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await page.getByTestId("library-new").click();
+  await page.getByRole("menuitem", { name: /Component from a page/ }).click();
+  await expect(page.getByTestId("editor-inspector")).toBeVisible();
+  await expect(page.getByTestId("library-making")).toContainText("Pick the part of a page");
+  await page.getByTestId("library-making").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("library-making")).toHaveCount(0);
 });
 
 test("a component asked for shows beside the chat once it is written", async ({ page }) => {

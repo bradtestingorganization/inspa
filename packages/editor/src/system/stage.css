@@ -20,7 +20,7 @@
 .ed-lc-two[data-wide] { grid-template-columns: minmax(0, 1fr); }
 .ed-lc button { font-family: inherit; }
 :is(.ed-lc, .ed-la, .ed-add) :is(button, a):focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.ed.ed :is(.ed-la-field, .v-search) > input:is(:focus-visible, :focus) { outline: none; box-shadow: none; }
+.ed :is(.ed-la-field, .v-search) > input:focus-visible { outline: none; box-shadow: none; }
 .ed-la-field:focus-within:has(:focus-visible) { box-shadow: var(--focus-ring); }
 
 .ed-lc-colors { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
@@ -192,3 +192,6 @@ button.ed-lc-style:hover code { color: var(--ink); }
 .ed-add footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: auto; padding-top: 18px; }
 .ed-add footer > p { flex: 1; margin: 0; }
 .ed-add footer > p.ed-lib-err { color: var(--danger); }
+
+/* The library covers the pages, so what belongs to them steps aside. */
+.ed:has(.ed-stage) :is(.ed-ppl-pins, .ed-edits) { display: none; }

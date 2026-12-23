@@ -25,12 +25,14 @@ export function StylePanel({ name }: { name: string }) {
   const [tab, setTab] = useState("Style");
   const [mode, setMode] = useState("base");
   const [next, setNext] = useState<string | null>(null);
+  const [held, setHeld] = useState<{ mode: string; was: string; value: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; err?: boolean; from?: string; saved?: string } | null>(null);
   // The save's step can come a moment after its answer, in a design it started.
   useEffect(() => {
     if (said?.from && !said.saved && point !== said.from) setSaid({ ...said, saved: point });
   }, [said, point]);
+  useEffect(() => setHeld(null), [token]);
   const [defs, setDefs] = useState<readonly LibTokenDefinition[] | undefined>();
   const [refs, setRefs] = useState<LibTokenRef[] | null>(null);
   const was = useRef<Record<string, string>>({});
@@ -47,7 +49,9 @@ export function StylePanel({ name }: { name: string }) {
   }, [panels, name, token?.value]);
   if (!token) return null;
   const modes = modesOf(token);
-  const now = modes.find((m) => m.mode === mode) ?? modes[0]!;
+  const read = modes.find((m) => m.mode === mode) ?? modes[0]!;
+  // The saved value shows at once; the files are read again a moment later.
+  const now = held && held.mode === read.mode && held.was === read.value ? { ...read, value: held.value } : read;
   const plain = (v: string) => (color && !v.startsWith("var(") ? hexOf(v) : v);
   const value = next ?? plain(now.value);
   const target = editTarget(defs, now.mode);
@@ -55,7 +59,7 @@ export function StylePanel({ name }: { name: string }) {
   const at = refs?.find((r) => r.definition);
   const can = !!libraryEdits && !!panels?.setTokenValue && token.file !== "tailwind" && !refused;
   const valid = color ? CSS.supports("color", value) || value.startsWith("var(") : value.trim() !== "" && (value.includes("(") || pxOf(value) !== null);
-  const shown = color && next === null ? (now.mode === "base" ? color.value : now.value) : value;
+  const shown = color && next === null ? (now.mode === "base" && now === read ? color.value : now.value) : value;
   const change = (v: string) => {
     setNext(v);
     setSaid(null);
@@ -73,6 +77,7 @@ export function StylePanel({ name }: { name: string }) {
     try {
       const r = await panels!.setTokenValue!(name, value.trim(), now.mode);
       was.current[now.mode] ??= before;
+      setHeld({ mode: now.mode, was: before, value: value.trim() });
       setNext(null);
       setSaid({ text: (r && r.notice) || "One line changed in your code. Every page follows.", from });
       // The page has the saved value by the time the shown one is let go.

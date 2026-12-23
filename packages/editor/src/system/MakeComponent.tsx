@@ -130,7 +130,7 @@ function Form({ el, src, repeat, onDone }: { el: ElementRef; src: string; repeat
         <fieldset>
           <legend>What can be different each time</legend>
           {repeat.fields.map((f) => (
-            <label key={f.at} className="ed-lib-check" title={f.value}>
+            <label key={f.at} className="ed-lib-check">
               <input
                 type="checkbox"
                 checked={on.has(f.at) || needed(f.at)}
@@ -143,7 +143,7 @@ function Form({ el, src, repeat, onDone }: { el: ElementRef; src: string; repeat
                 }}
               />
               {words(f.name)}
-              <small>{f.value}</small>
+              {!/[<{]|&&|=>/.test(f.value) && <small>{f.value}</small>}
             </label>
           ))}
         </fieldset>
