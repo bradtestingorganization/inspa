@@ -9,6 +9,9 @@ import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { Composer } from "../composer/Composer.js";
 import { compose } from "../composer/compose.js";
+import { createComposerStore } from "../composer/store.js";
+import { NewPrototype } from "../drafts/PrototypeCard.js";
+import { prototypeOfChat, usePrototypes } from "../drafts/prototypes.js";
 import type { Frame } from "../doc.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
@@ -87,12 +90,24 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
   const data = useStore(chats?.store ?? NO_CHATS);
   const live = useStore(runs.store, (s) => s.runs);
   const said = useStore(runs.store, (s) => s.said);
+  const [composer] = useState(() => createComposerStore());
+  const where = useStore(composer, (s) => s.where);
+  // A chat that made a prototype keeps changing it.
+  const proto = usePrototypes((s) => prototypeOfChat(s.list, data.openId));
+  const about = proto?.doc.title;
   useRunsKeys(runs, you);
   useEffect(() => {
     if (said.text) announce(said.text, /\bneeds you\b/i.test(said.text));
   }, [said.n, said.text]);
 
   const items = chatItems(data.messages, live, data.openId);
+  // The message box starts where this chat is working; a chat still being made keeps what you picked.
+  const lastSaved = items.flatMap((i) => i.message ?? []).pop();
+  const trying = !!about || lastSaved?.kind === "prototype";
+  const wait = !!data.openId && !lastSaved;
+  useEffect(() => {
+    if (!wait) composer.getState().setWhere(trying ? "prototype" : "app");
+  }, [composer, data.openId, trying, wait]);
   // Another chat opened from elsewhere (a frame's "Claude editing this page"): show it. A new chat that is saved with
   // its first message is still the same chat: the list stays.
   const shown = useRef(data.openId);
@@ -130,15 +145,17 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
         {items.length ? (
           <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
             {items.map((i) => (
-              <ChatEntry key={i.key} item={i} commands={runs.commands} />
+              <ChatEntry key={i.key} item={i} commands={runs.commands} last={i === last} />
             ))}
           </ThumbsContext.Provider>
         ) : (
-          <Empty original={data.original} />
+          <Empty original={data.original} prototype={where === "prototype"} />
         )}
       </div>
       {(can(role, "prompt") || can(role, "comment")) && (
         <Composer
+          store={composer}
+          {...(about ? { about } : {})}
           {...(snapshots ? { snapshots } : {})}
           talking={items.length > 0}
           {...(working.length ? { onStop: () => runs.commands.stop?.(working) } : {})}
@@ -158,11 +175,12 @@ function NewChat({ onNew }: { onNew: () => void }) {
   );
 }
 
-function Empty({ original }: { original: boolean }) {
+function Empty({ original, prototype }: { original: boolean; prototype: boolean }) {
   const frames = useDoc((d) => d.frames);
   const focused = useView((v) => v.focusedFrame);
   const selection = useView((v) => v.selection);
-  const drawing = useView((v) => v.draw !== null);
+  const drawing = useView((v) => v.draw !== null || v.drawSelection.length > 0);
+  if (prototype && !drawing) return <NewPrototype frames={frames} />;
   const words = chatWords({ frames, focused, selection, drawing, original });
   return (
     <>

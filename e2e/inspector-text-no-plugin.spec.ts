@@ -59,7 +59,7 @@ test("a project without the build plugin: selecting a heading shows Replace text
       },
     ],
   });
-  expect(readFileSync(join(dir, FILE), "utf8")).toContain(">Home<");
+  expect(readFileSync(join(designDir(dir), FILE), "utf8")).toContain(">Home<");
 
   launcher = await startLauncher();
   await page.setViewportSize({ width: 1440, height: 900 });

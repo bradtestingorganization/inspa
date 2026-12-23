@@ -35,8 +35,6 @@ describe("T-CM-03 the selection chip", () => {
   });
 
   it("sketched marks read their count", () => {
-    expect(chipFor([], FRAMES, 1)).toEqual({ label: "1 mark", kind: "marks" });
-    expect(chipFor([], FRAMES, 3)).toEqual({ label: "3 marks", kind: "marks" });
     expect(chipFor([], FRAMES)).toBeNull();
   });
 

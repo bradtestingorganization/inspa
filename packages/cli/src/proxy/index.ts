@@ -44,6 +44,7 @@
  *   `GET /__inspa/overlay/*` serves the built overlay modules from `overlayDir` (default: the
  *   copy `scripts/copy-overlay.mjs` puts in the CLI's `dist/overlay`). Everything under
  *   `/__inspa/` is answered by the proxy and never reaches the dev server.
+ * - `GET /__inspa/proto/<slug>` is a prototype screen, on the dev server's own page (./prototype.ts).
  * - React 19 (#1422, ./react19/): when the overlay build has the capture module, the page also
  *   gets a classic `<script src="/__inspa/early.js">` in front of the overlay's tag (it must run
  *   before React), and one module of a Vite dev server is answered by the proxy:
@@ -106,7 +107,8 @@ import tls from "node:tls";
 import { pipeline, Transform, type Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
-import { CLIENT_PATH, createHtmlInjector, SCRIPT_TAG, VITE_CLIENT_URL } from "./inject.js";
+import { CLIENT_PATH, createHtmlInjector, injectionOffset, SCRIPT_TAG, VITE_CLIENT_URL } from "./inject.js";
+import { prototypeAsked, prototypePage } from "./prototype.js";
 import { EARLY_PATH, EARLY_TAG, loadEarlySource } from "./react19/early.js";
 import { hotUpdateTapSource } from "./hot-update-tap.js";
 import { hashSource } from "@inspa/core";
@@ -634,6 +636,19 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     }
     if (url.split("?")[0] === JSX_USES_PATH) {
       answerRuntimeUses(req, res, target, agent, uses, own!);
+      return;
+    }
+    const asked = req.method === "GET" ? prototypeAsked(url) : null;
+    if (asked && typeof options.root === "string") {
+      const page = async () => {
+        const up = await fetch(`${target}/`, { headers: { accept: "text/html" } });
+        const made = await prototypePage(options.root, asked, await up.text());
+        if ("error" in made) return sendText(res, 404, made.error);
+        const at = injectionOffset(made.html, true);
+        const tags = early === null ? SCRIPT_TAG : EARLY_TAG + SCRIPT_TAG;
+        sendText(res, 200, typeof at === "number" ? made.html.slice(0, at) + tags + made.html.slice(at) : made.html, "text/html; charset=utf-8");
+      };
+      page().catch((e: unknown) => sendText(res, 502, `The app isn't answering (${e instanceof Error ? e.message : String(e)}).`));
       return;
     }
     if (url.startsWith(RESERVED_PREFIX)) {

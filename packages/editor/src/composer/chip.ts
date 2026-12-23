@@ -1,14 +1,13 @@
 /**
  * The composer's selection chip (master doc › V3-08 Composer, Anatomy › Selection chip, CM-3; T-CM-03): a sel-blue chip
- * naming what the prompt targets: a component and its count ("StatusPill · 3"), a frame ("Invoices"), or the marks you
- * sketched ("1 mark"). Never "App" or a DOM tag: an element that is its frame's root reads as the frame, and a plain
- * element (a `td`) reads as its screen (the prompt still carries the element itself). The glyph (◇ ▢ ✎) is the chip's
+ * naming what the prompt targets: a component and its count ("StatusPill · 3"), or a frame ("Invoices"). Never "App" or a DOM tag: an element that is its frame's root reads as the frame, and a plain
+ * element (a `td`) reads as its screen (the prompt still carries the element itself). The glyph (◇ ▢) is the chip's
  * kind, drawn by CSS, so the chip's words are only the name. Pure; Composer.tsx draws it.
  */
 import type { Frame } from "../doc.js";
 import type { PromptTarget } from "./Composer.js";
 
-export type ChipKind = "component" | "frame" | "marks";
+export type ChipKind = "component" | "frame";
 
 export interface Chip {
   label: string;
@@ -44,9 +43,9 @@ function one(t: PromptTarget, frames: readonly Frame[], focused?: string | null,
   return { label: t.element.name, kind: "component" };
 }
 
-/** The chip for all the targets, or for `marks` sketched marks; null with neither. */
-export function chipFor(targets: readonly PromptTarget[], frames: readonly Frame[], marks = 0): Chip | null {
-  if (!targets.length) return marks > 0 ? { label: marks === 1 ? "1 mark" : `${marks} marks`, kind: "marks" } : null;
+/** The chip for all the targets; null with none. */
+export function chipFor(targets: readonly PromptTarget[], frames: readonly Frame[]): Chip | null {
+  if (!targets.length) return null;
   const chips = targets.map((t) => one(t, frames));
   const first = chips[0]!;
   if (chips.length === 1) return first;

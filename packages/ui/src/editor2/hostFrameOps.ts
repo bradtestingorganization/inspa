@@ -42,7 +42,7 @@ export function pinOfFrame(id: string): string | null {
 }
 
 /** The frames drafts add (hostDrafts.ts): explore drafts, blank drafts and proposals. */
-const DRAFT_FRAME = /^(?:explore|bd|proposal):/;
+const DRAFT_FRAME = /^(?:explore|bd|proposal|proto):/;
 
 /**
  * A saved drawing that couldn't be read opens empty (#1150, AC4): say so, in the route's plain words, so nobody

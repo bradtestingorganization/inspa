@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -234,8 +234,8 @@ test.describe("reduced motion", () => {
 
   test("T-SEL-10: double-click heading: contenteditable with soft halo, bar morphs to Done, typing + Enter writes source, Esc ladder", async ({ page }) => {
     await open(page);
-    const pageSrc = join(app, "src", "billing", "InvoicesPage.tsx");
-    const before = readFileSync(pageSrc, "utf8");
+    const pageSrc = () => join(designDir(app), "src", "billing", "InvoicesPage.tsx");
+    const before = readFileSync(pageSrc(), "utf8");
     expect(before).toContain('title="Invoices"');
     const h = await inApp(page, "h1");
     await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
@@ -252,7 +252,7 @@ test.describe("reduced motion", () => {
     await page.keyboard.type("Bills");
     await page.keyboard.press("Enter");
     await editDone;
-    await expect.poll(() => readFileSync(pageSrc, "utf8"), { timeout: 15_000 }).toContain('title="Bills"');
+    await expect.poll(() => readFileSync(pageSrc(), "utf8"), { timeout: 15_000 }).toContain('title="Bills"');
     await expect(page.getByTestId("editor-sel")).not.toHaveAttribute("data-editing", "");
     // Second double-click then Esc leaves text editing first, second Esc clears selection.
     await page.mouse.dblclick(h.x + h.width / 2, h.y + h.height / 2);
@@ -265,7 +265,7 @@ test.describe("reduced motion", () => {
     await expect(page.getByTestId("editor-sel")).toHaveCount(0);
     // Revert source change via Cmd+Z so subsequent tests see clean Invoices.
     await page.keyboard.press("ControlOrMeta+z");
-    await expect.poll(() => readFileSync(pageSrc, "utf8"), { timeout: 15_000 }).toBe(before);
+    await expect.poll(() => readFileSync(pageSrc(), "utf8"), { timeout: 15_000 }).toBe(before);
   });
 
   test("T-SEL-11: marquee across two rows: live like-rings while dragging, two member rings + union on release, marquee gone", async ({ page }) => {

@@ -25,16 +25,20 @@
  * keep them in step. Which draft folders are screens is @inspa/core's `screenDraftSlugs`, the same
  * rule as the plugin's `listPrototypes`.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { PrototypeDocSchema, type PrototypeDoc } from "@inspa/protocol";
 import {
+  addPrototype,
+  type AddedPrototype,
   assertInDesignerScope,
   blankDraftStyling,
   checkDraftImports,
   checkpoint,
   componentCatalog,
+  detectTailwind,
   DRAFT_ARRANGEMENT_FILE,
   DRAFT_FIRST_TAKE,
   draftDir,
@@ -61,12 +65,17 @@ import {
   MAX_TAKES,
   nextTakeLetters,
   OutOfScopeError,
+  parsePrototypeDoc,
+  partsOf,
   pickTake,
+  planPrototype,
   playwrightScreenshotter,
   prototypeHref,
   proposedRoute,
   readBlankArrangement,
+  readPrototypeDoc,
   recordDraftAsked,
+  resolveSource,
   screenDraftFile,
   screenDraftSlugs,
   sketchDraft,
@@ -75,6 +84,8 @@ import {
   WIREFRAME_KIT_CSS,
   WIREFRAME_KIT_IMPORT,
   writeBlankDraft,
+  takesNewPages,
+  writePrototypeDoc,
   type BlankDraftStyling,
   type DraftPickReasons,
   type DraftImportFinding,
@@ -84,6 +95,7 @@ import {
   type DraftPlacement,
   type IntentRecord,
   type Screenshotter,
+  type Session,
   type SketchDraft,
   type SketchLibraryComponent,
   type SketchMark,
@@ -133,6 +145,8 @@ export interface PrototypeInfo {
   takes?: string[];
   /** The picked take's letter (intent.md `status: picked B`), absent until one is picked. */
   picked?: string;
+  /** Its steps and links (`prototype.json`). */
+  doc?: PrototypeDoc;
 }
 
 /**
@@ -140,16 +154,28 @@ export interface PrototypeInfo {
  * and its pick (#138), so the canvas can show the takes side by side (`DraftTakes`) from this one list.
  */
 export function listPrototypes(root: string): PrototypeInfo[] {
-  return screenDraftSlugs(root).map((slug) => {
-    const picked = draftPick(root, slug);
-    return {
-      slug,
-      file: prototypeFile(slug),
-      route: prototypeRoute(slug),
-      takes: prototypeTakes(root, slug),
-      ...(picked ? { picked } : {}),
-    };
-  });
+  const slugs = screenDraftSlugs(root);
+  const docs = new Map(
+    slugs.flatMap((slug) => {
+      const doc = readPrototypeDoc(root, slug);
+      return doc ? [[slug, doc] as const] : [];
+    }),
+  );
+  const parts = partsOf(docs);
+  return slugs
+    .filter((slug) => !parts.has(slug))
+    .map((slug) => {
+      const picked = draftPick(root, slug);
+      const doc = docs.get(slug);
+      return {
+        slug,
+        file: prototypeFile(slug),
+        route: prototypeRoute(slug),
+        takes: prototypeTakes(root, slug),
+        ...(picked ? { picked } : {}),
+        ...(doc ? { doc } : {}),
+      };
+    });
 }
 
 /** The take a prototype screen has: it is a one-take draft (`A.tsx`). */
@@ -244,6 +270,21 @@ export function afterPrototypeRun(
   if (ask && isPrototypeSlug(slug) && existsSync(path.join(root, DRAFTS_PATH, slug))) recordPrototypeAsk(root, slug, ask);
   if (status !== "done" || !shots?.url) return undefined;
   return queuePrototypeShot(root, slug, shots.url, shots.screenshot ?? playwrightScreenshotter, ask?.takes?.length ? ask.takes : [PROTOTYPE_TAKE]);
+}
+
+/**
+ * Tailwind 4 reads a new screen's classes only when its own stylesheet is loaded again: no file of the app imports the
+ * screen. The stylesheet's time changes, its text doesn't.
+ */
+export function reloadTailwind(root: string): void {
+  const css = detectTailwind(root);
+  if (css?.version !== 4) return;
+  try {
+    const now = new Date();
+    utimesSync(path.join(root, css.file), now, now);
+  } catch {
+    // The page shows the screen without its new classes until the next reload.
+  }
 }
 
 /**
@@ -421,6 +462,12 @@ export function prototypeTarget(root: string, name: string, moreOf?: string): Pr
   };
 }
 
+/** A message about prototype `slug` changes the take it shows: the picked one, else its first. */
+export function changeTarget(root: string, slug: string): PrototypeTarget {
+  const take = draftPick(root, slug) ?? PROTOTYPE_TAKE;
+  return { slug, take, file: prototypeTakeFile(slug, take), route: prototypeTakeRoute(slug, take), others: [] };
+}
+
 /** Why take `letter` of screen draft `slug` can't be picked (no such screen, a bad letter, no such take on disk), or undefined. Reads only. */
 export function pickTakeRefusal(root: string, slug: unknown, letter: unknown): TakeRefusal | undefined {
   if (!isPrototypeSlug(slug) || !screenDraftSlugs(root).includes(slug)) return notAScreen(slug);
@@ -558,8 +605,41 @@ export interface PrototypeSketch {
   blocks: SketchBlock[];
 }
 
+/** How the agent writes a prototype's other screens, its steps and its links. */
+function prototypeFilesRules(slug: string): string[] {
+  const dir = `${DRAFTS_PATH}/${slug}`;
+  return [
+    `- A prototype may need more screens than one. Write each other screen as its own default-exported module in ${dir}-<screen>/A.tsx (lower-case letters, digits and hyphens).`,
+    `- Then write ${dir}/prototype.json: the steps a person goes through, in order, mixing the app's real pages with the prototype's screens, and the links between them:`,
+    `  { "title": "Send a reminder", "steps": [{ "id": "list", "name": "Invoices", "note": "Click an overdue label", "route": "/invoices" }, { "id": "write", "name": "Write a reminder", "note": "Opens over the page", "screen": "${slug}", "over": "/invoices" }], "links": [{ "from": "list", "to": "write", "src": "src/pages/Invoices.tsx:42", "text": "Overdue", "when": "click", "motion": "rise", "ms": 220, "feel": "soft" }], "pretend": [{ "what": "Sending the email", "why": "No email service found in this project" }] }`,
+    `- A step has either "route" (a real page) or "screen" (a folder name under ${DRAFTS_PATH}), never both. "over" draws the screen on top of that real page: make its root transparent apart from the dialog or panel it shows, and leave "over" out for a full page.`,
+    `- "src" is the file and line where the clicked element's JSX starts, and "text" is what it says. "when" is click or hover; "motion" is none, fade, rise or slide; "feel" is soft, quick or even.`,
+    `- "pretend" lists what only looks as if it works, like sending or saving. Leave it empty when nothing does.`,
+    `- The screens render outside the app's router and providers: don't use hooks or components that need one.`,
+    `- Change nothing outside ${dir} and ${dir}-*. The app itself stays as it is.`,
+  ];
+}
+
+/** The agent's instructions to keep changing prototype `slug`. */
+export function prototypeChangePrompt(slug: string, ask: string, doc: PrototypeDoc | null): string {
+  return [
+    `Change the prototype ${JSON.stringify(doc?.title ?? slug)} in ${DRAFTS_PATH}/${slug}: ${ask.trim()}`,
+    ``,
+    ...(doc ? [`Its steps now: ${doc.steps.map((s) => `${s.name} (${s.screen ? `${DRAFTS_PATH}/${s.screen}` : s.route})`).join(", ")}.`, ``] : []),
+    `Rules:`,
+    `- Build from the app's own components, layout and design tokens. Never write lookalike markup or hard-coded colours and spacing.`,
+    ...prototypeFilesRules(slug),
+  ].join("\n");
+}
+
 /** The agent's instructions for a new screen (with the sketch it is to follow, when Build sent one). */
-export function prototypePrompt(file: string, description: string, sketch?: PrototypeSketch, library: DraftPromptLibrary = "repo"): string {
+export function prototypePrompt(
+  file: string,
+  description: string,
+  sketch?: PrototypeSketch,
+  library: DraftPromptLibrary = "repo",
+  proto?: { slug: string; over?: string },
+): string {
   const parts =
     library === "kit"
       ? `- This draft has no repo linked yet, so build it from the wireframe kit: import its parts (${WIREFRAME_KIT.map((c) => c.name).join(", ")}) from "${WIREFRAME_IMPORT}" and its stylesheet once with \`import "${WIREFRAME_KIT_CSS}";\`. Never write lookalike markup or hard-coded colours and spacing.`
@@ -570,7 +650,9 @@ export function prototypePrompt(file: string, description: string, sketch?: Prot
     `Rules for this file:`,
     `- Keep it one React module whose default export is the page component.`,
     parts,
-    `- Use realistic sample data inline. Don't change any other file.`,
+    `- Use realistic sample data inline.`,
+    ...(proto?.over ? [`- The person is on the app's page ${proto.over}. Start the prototype there, and open over it when that fits.`] : []),
+    ...(proto ? prototypeFilesRules(proto.slug) : [`- Don't change any other file.`]),
   ];
   if (sketch) {
     lines.push(
@@ -745,6 +827,7 @@ export function exploreStarterSketchDraft(root: string, marks: readonly SketchMa
  */
 /** The prefix of the blank-draft routes, with its slash: nothing is served at `/api/drafts` itself. */
 export const BLANK_DRAFTS_PATH = "/api/drafts/";
+const PROTOTYPE_ROUTE = /^\/api\/drafts\/([a-z0-9-]+)\/(prototype|add)$/;
 export const MAX_BLANK_PLACEMENTS = 200;
 /** The name a blank draft gets when none is given (`blank`, `blank-2`, ...). */
 export const BLANK_DRAFT_NAME = "blank";
@@ -1020,7 +1103,12 @@ export function createBlankDraftApi(opts: EditApiOptions) {
   const st = editState(opts);
 
   /** Runs `write` as one session step: busy check, hand edits first, then a checkpoint. */
-  async function step<T extends { files: string[] }>(res: ServerResponse, meta: { prompt: string; summary: string }, write: () => Promise<T>): Promise<void> {
+  async function step<T extends { files: string[] }>(
+    res: ServerResponse,
+    meta: { prompt: string; summary: string },
+    write: () => Promise<T>,
+    after?: (session: Session | undefined) => void,
+  ): Promise<void> {
     if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
       return sendJson(res, 409, {
         ok: false,
@@ -1061,6 +1149,7 @@ export function createBlankDraftApi(opts: EditApiOptions) {
         // older undo point is dropped, so Undo never skips over this write to take back an earlier edit.
         st.lastEdit = undefined;
       }
+      after?.(session);
       return sendJson(res, 200, {
         ...result,
         ...(n !== undefined ? { step: n } : {}),
@@ -1084,6 +1173,72 @@ export function createBlankDraftApi(opts: EditApiOptions) {
       // Never V8's message: it quotes the body (#1572).
       throw new BlankDraftError(400, "invalid-request", "The request body is not valid JSON");
     }
+  }
+
+  /** A prototype's steps and links, and adding it to the app (core draft-prototype.ts). */
+  async function prototypeRoutes(req: IncomingMessage, res: ServerResponse, slug: string, what: "prototype" | "add"): Promise<void> {
+    const doc = readPrototypeDoc(opts.root, slug);
+    if (!doc) throw new BlankDraftError(404, "not-found", "That prototype isn't here any more.");
+    if (what === "prototype") {
+      if (req.method !== "PUT") return methodNotAllowed(res, "PUT");
+      const next = PrototypeDocSchema.safeParse(await body(req, undefined));
+      if (!next.success) throw new BlankDraftError(400, "invalid-request", next.error.issues[0]?.message ?? "Those steps and links don't fit together.");
+      // A place the page just gave is proven against the file; one that was kept already has its mark.
+      const kept = new Set(doc.links.map((l) => l.src));
+      for (const l of next.data.links) {
+        if (!l.src || kept.has(l.src)) continue;
+        const at = resolveSource(opts.root, l.src);
+        l.src = `${at.file}:${at.line}${at.column ? `:${at.column}` : ""}`;
+        delete l.mark;
+      }
+      const clean = parsePrototypeDoc(opts.root, next.data);
+      if (!clean) throw new BlankDraftError(400, "invalid-request", "A prototype needs at least one step.");
+      return step(res, { prompt: `Changed the steps of ${clean.title}`, summary: "Prototype only; the app is unchanged" }, async () => ({
+        ok: true,
+        files: [writePrototypeDoc(opts.root, slug, { ...clean, ...(doc.chat ? { chat: doc.chat } : {}) })],
+      }));
+    }
+    if (req.method === "GET") return sendJson(res, 200, { parts: planPrototype(opts.root, doc), pretend: doc.pretend, byAgent: !takesNewPages(opts.root) });
+    if (req.method !== "POST") return methodNotAllowed(res, "GET, POST");
+    const asked = (await body(req, {})) as { chat?: unknown };
+    const chat = typeof asked?.chat === "string" ? asked.chat : doc.chat;
+    const plan = planPrototype(opts.root, doc);
+    assertInDesignerScope(opts.root, [...plan.filter((x) => !x.problem && x.file).map((x) => x.file)]);
+    const meta = { prompt: `Added ${doc.title} to the app`, summary: `${doc.title} is in the app` };
+    let added: AddedPrototype | undefined;
+    return step(
+      res,
+      meta,
+      async () => {
+        added = await addPrototype(opts.root, slug, doc);
+        if (!added.pages.length && !added.files.length)
+          throw new BlankDraftError(422, "nothing-added", added.parts.find((x) => x.problem)?.problem ?? "None of it could be added.");
+        return { ok: true, ...added };
+      },
+      (session) => {
+        if (!added || !opts.chats) return;
+        const pages = new Map(
+          added.parts.flatMap((x) => (x.isNew && !x.problem ? [[x.file, added!.pages.find((g) => g.name === x.name)?.route] as const] : [])),
+        );
+        const at = (id: string) => doc.steps.find((x) => x.id === id);
+        const way = doc.links.find((l) => l.when === "click" && l.text && l.src && at(l.from)?.route && at(l.to)?.screen);
+        const done = `${doc.title} is in your app.${way ? ` Click ${way.text} on ${at(way.from)!.name} to try it.` : ""}`;
+        const problems = added.parts.flatMap((x) => (x.problem ? [`${x.name}: ${x.problem}`] : []));
+        opts.chats.added({
+          prompt: `Add ${doc.title} to my app`,
+          ...(session ? { session: session.id } : {}),
+          ...(chat ? { chat } : {}),
+          summary: [done, ...problems].join(" "),
+          pages: added.pages,
+          added: {
+            name: doc.title,
+            files: added.files.map((file) => ({ file, isNew: pages.has(file), ...(pages.get(file) ? { route: pages.get(file)! } : {}) })),
+            developer: doc.pretend.map((x) => x.what),
+          },
+          ...(session?.checkpoints[session.cur] ? { stepAt: session.checkpoints[session.cur]!.at } : {}),
+        });
+      },
+    );
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse, p: string): Promise<void> {
@@ -1142,6 +1297,8 @@ export function createBlankDraftApi(opts: EditApiOptions) {
         return { ok: true, ...made, message: meta.summary };
       });
     }
+    const own = PROTOTYPE_ROUTE.exec(p);
+    if (own) return prototypeRoutes(req, res, own[1]!, own[2] as "prototype" | "add");
     const m = /^\/api\/drafts\/([^/]+)\/arrangement$/.exec(p);
     if (!m) throw new BlankDraftError(404, "not-found", "No such route.");
     let name: string;
@@ -1192,6 +1349,7 @@ export function createBlankDraftApi(opts: EditApiOptions) {
       p !== `${BLANK_DRAFTS_PATH}blank` &&
       p !== `${BLANK_DRAFTS_PATH}file` &&
       p !== `${BLANK_DRAFTS_PATH}make-page` &&
+      !PROTOTYPE_ROUTE.test(p) &&
       !(p.startsWith(BLANK_DRAFTS_PATH) && p.endsWith("/arrangement"))
     )
       return false;

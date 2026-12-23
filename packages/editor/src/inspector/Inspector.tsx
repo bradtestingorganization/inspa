@@ -40,6 +40,8 @@ import { BreakpointsContext, useWriteScope } from "./writeScope.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { ThumbsContext } from "./thumbs.js";
 import { viewingNote } from "../history/readOnly.js";
+import { LinkPanel, useLinkTab } from "../drafts/LinkPanel.js";
+import { drawings, useDrawings } from "../scene/message.js";
 import { CommentsTab } from "../people/CommentsTab.js";
 import { panelLink } from "../panels/panelLink.js";
 import { useThreads } from "../people/threads.js";
@@ -78,8 +80,12 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   const drawn = useView((s) => s.drawSelection);
   const what = useMemo(() => inspected(selection, selected, frames, drawn), [selection, selected, frames, drawn]);
   // Edit and Comment open it before anything is picked; with Move or Draw a picked page alone doesn't.
-  const hasSelection = what.kind !== "none" && what.kind !== "frame";
-  const showing = (hasSelection || tool !== "move") && !hiddenByPerson;
+  // A drawing opens it only when its look is asked for (its More menu).
+  const styling = useDrawings((s) => s.styling);
+  useEffect(() => drawings.setState({ styling: false }), [drawn]);
+  const hasSelection = what.kind !== "none" && what.kind !== "frame" && (what.kind !== "drawn" || styling);
+  const linked = useLinkTab(store);
+  const showing = (hasSelection || linked || tool !== "move") && !hiddenByPerson;
   // Comment shows the comments; leaving it for another tool goes back to Design. Another tool or pick undoes Hide panel.
   const whoKey = selection.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join() || selected;
   useEffect(() => store.getState().setHidden(false), [store, tool, whoKey]);
@@ -145,18 +151,21 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   }, [open, code, what, view, store, frames]);
 
   if (!present) return null;
-  return <RightSlotSheet content={content} closing={closing} hidden={chromeHidden} breakpoints={breakpoints} snapshots={snapshots} />;
+  return <RightSlotSheet content={content} linked={linked} closing={closing} hidden={chromeHidden} breakpoints={breakpoints} snapshots={snapshots} />;
 }
 
 /** The right panel, mounted while it has something to show and for its exit fade. */
 function RightSlotSheet({
   content,
+  linked,
   closing,
   hidden,
   breakpoints,
   snapshots,
 }: {
   content: Inspected;
+  /** What is picked is on a prototype: the panel has a Link part. */
+  linked: boolean;
   closing: boolean;
   /** ⌘\ hid the chrome: it fades out with the islands and takes no input, still mounted. */
   hidden: boolean;
@@ -197,9 +206,11 @@ function RightSlotSheet({
       style={{ width }}
     >
       {!wide && <WidthGrip />}
-      <PanelTabs />
+      <PanelTabs linked={linked} />
       {tab === "comments" ? (
         <CommentsTab />
+      ) : tab === "link" ? (
+        <LinkPanel />
       ) : content.kind === "none" ? (
         <p className="ed-insp-note ed-insp-none" data-testid="editor-inspector-none">
           Click anything on a page to change it.
@@ -222,14 +233,16 @@ function RightSlotSheet({
   );
 }
 
-const TABS: ReadonlyArray<{ id: InspectorTab; label: string }> = [
+const ALL_TABS: ReadonlyArray<{ id: InspectorTab; label: string }> = [
   { id: "design", label: "Design" },
+  { id: "link", label: "Link" },
   { id: "comments", label: "Comments" },
   { id: "code", label: "Code" },
 ];
 
 /** The right panel's one header: Design, Comments (with how many are open), Code, and Hide panel. */
-function PanelTabs() {
+function PanelTabs({ linked }: { linked: boolean }) {
+  const TABS = linked ? ALL_TABS : ALL_TABS.filter((t) => t.id !== "link");
   const store = useInspectorApi();
   const tab = useInspector((s) => s.tab);
   const openNotes = useThreads((s) => s.notes.filter((n) => !n.resolved).length);

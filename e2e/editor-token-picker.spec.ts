@@ -6,7 +6,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -75,8 +75,8 @@ test("IN-14: picking the current token closes the picker, writes nothing and sta
   await open(page);
   // StatusPill's fill is a token (var(--color-*-bg) in StatusPill.css). Before the fix, picking it again wrote the
   // instance's edit, which goes to the agent as a run.
-  const css = join(app, "src/components/StatusPill.css");
-  const before = readFileSync(css, "utf8");
+  const css = () => join(designDir(app), "src/components/StatusPill.css");
+  const before = readFileSync(css(), "utf8");
   await select(page, "s1", ".invoice-table .pill", "StatusPill");
   const fill = page.getByTestId("editor-field-fill");
   await expect(fill).toBeVisible({ timeout: 15_000 });
@@ -100,7 +100,7 @@ test("IN-14: picking the current token closes the picker, writes nothing and sta
   await page.waitForTimeout(1500);
   // No message was sent.
   await expect(page.getByTestId("chat-entry")).toHaveCount(0);
-  expect(readFileSync(css, "utf8")).toBe(before);
+  expect(readFileSync(css(), "utf8")).toBe(before);
   await expect(fill).toHaveAttribute("data-state", "token");
   await expect(fill.locator("input")).toHaveValue(token);
 
@@ -112,5 +112,5 @@ test("IN-14: picking the current token closes the picker, writes nothing and sta
   await page.waitForTimeout(1500);
   // No message was sent.
   await expect(page.getByTestId("chat-entry")).toHaveCount(0);
-  expect(readFileSync(css, "utf8")).toBe(before);
+  expect(readFileSync(css(), "utf8")).toBe(before);
 });

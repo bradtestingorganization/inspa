@@ -41,7 +41,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 // @ts-expect-error the compat harness is plain .mjs with no declarations
 import * as compat from "../scripts/compat/lib/prepare.mjs";
-import { makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
+import { designDir, makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
 import { desktopBundleRuntime, openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers";
 import { conclude, config as rules, type MachineReading, readMachine, type Result } from "./perf-fitness";
 import { allowedMs, finalVerdict } from "./perf-stats.mjs";
@@ -149,7 +149,7 @@ for (const s of STACKS) {
       test.setTimeout(600_000);
       if (runtime) expect(existsSync(runtime.node) && existsSync(runtime.cli), `no desktop bundle runtime in ${bundle}`).toBe(true);
       ({ dir, owned } = await prepare(s));
-      const source = () => readFileSync(join(dir, s.file), "utf8");
+      const source = () => readFileSync(join(designDir(dir), s.file), "utf8");
       expect(source()).toContain(`>${s.text}<`);
       expect(source()).not.toContain(FAKE_MARK);
 

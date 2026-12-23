@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
-import { isUp, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, isUp, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const APP_FRAME = '[data-frame="s1"] iframe';
 function freePort(): Promise<number> {
@@ -35,7 +35,7 @@ let baseUrl = "";
 const fixture = (state: string, content: unknown): void => {
   const dir = join(app, "inspa", "fixtures", state);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "GET api.invoices.json"), `${JSON.stringify(content, null, 2)}\n`);
+  writeFileSync(join(designDir(dir), "GET api.invoices.json"), `${JSON.stringify(content, null, 2)}\n`);
 };
 
 test.beforeAll(async () => {

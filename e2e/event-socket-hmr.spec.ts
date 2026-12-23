@@ -6,7 +6,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { cliBin, isWindows, killTree, makeDemoCopy, removeDir, seedWorkspace } from "./helpers";
+import { designDir, cliBin, isWindows, killTree, makeDemoCopy, removeDir, seedWorkspace } from "./helpers";
 
 const REL = "src/billing/InvoiceTable.tsx";
 let app = "";
@@ -80,7 +80,7 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   let fences = 0;
   const fence = async () => {
     const name = `e2e-fence-${++fences}.txt`;
-    writeFileSync(join(app, name), String(fences));
+    writeFileSync(join(designDir(app), name), String(fences));
     await expect
       .poll(async () => (await frames()).some((f) => f.event?.type === "file.changed" && f.event.files?.includes(name)), { timeout: 10_000, message: log })
       .toBe(true);
@@ -179,7 +179,7 @@ test("an edit Inspa makes is file.changed by inspa, and its hot update says how 
 
   // The fake agent edits the Status header's style through the daemon: no History step has to come first.
   const line =
-    readFileSync(join(app, REL), "utf8")
+    readFileSync(join(designDir(app), REL), "utf8")
       .split(/\r?\n/)
       .findIndex((l) => l.includes('<th scope="col">Status</th>')) + 1;
   const res = await page.request.post(new URL("/api/edit", baseUrl).toString(), {

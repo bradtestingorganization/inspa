@@ -42,6 +42,13 @@
 .ed-tools-draw .v-ib:hover { background: var(--fill); }
 .ed-tools-draw .v-ib[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
 .ed-tools-draw .v-ib svg { width: 16px; height: 16px; }
+.ed-tools-draw i { align-self: center; width: 1px; height: 18px; margin: 0 5px; background: var(--line); }
+.ed-tools-draw b { display: block; width: 16px; height: 16px; margin: auto; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 45%, transparent); }
+.ed-tools .ed-draw-done { height: 32px; margin-left: 4px; padding: 0 12px; border-radius: 9px; background: var(--fill); color: var(--ink); }
+.ed-tools .ed-draw-done:hover { background: var(--fill-hover); }
+.ed-ink { position: relative; display: inline-flex; }
+.ed-inks { position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); }
+.ed-inks .v-ib[aria-checked="true"] { background: var(--fill); box-shadow: inset 0 0 0 1.5px var(--ink); }
 /* A locked tool: a small dot in the corner of its key. */
 .ed-tools-draw .v-ib[data-locked]::after { content: ""; position: absolute; right: 4px; top: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--on-ink); }
 .ed-tools[data-hidden] { opacity: 0; transform: translate(-50%, 12px); visibility: hidden; }

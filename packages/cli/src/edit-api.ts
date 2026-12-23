@@ -108,11 +108,13 @@ import { staticPageRoutes } from "./routes/app-routes.js";
 import { isStaticProject } from "./static/project.js";
 import {
   afterPrototypeRun,
+  changeTarget,
   draftImportWarning,
   draftPromptLibrary,
   listPrototypes,
   MAX_PROTOTYPE_NAME,
   nameFromPrompt,
+  prototypeChangePrompt,
   prototypeImportWarning,
   prototypePrompt,
   prototypeSeed,
@@ -122,6 +124,7 @@ import {
   prototypeTarget,
   queuePrototypeShot,
   recordPrototypeAsk,
+  reloadTailwind,
   type DraftImportWarning,
   type PrototypeAsk,
   type PrototypeInfo,
@@ -129,6 +132,7 @@ import {
   parseSketchBlocks,
   sketchFile,
 } from "./prototypes.js";
+import type { PrototypeDoc } from "@inspa/protocol";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join as joinPath, relative } from "node:path";
 import {
@@ -147,6 +151,11 @@ import {
   pruneHeldEditSteps,
   type CheckpointInput,
   promotionTarget,
+  makeSelectionToken,
+  MAX_EDIT_IMAGES,
+  readPrototypeDoc,
+  settlePrototypeDoc,
+  validPromotionRoute,
   EditHistory,
   AssetError,
   assetImportHint,
@@ -196,6 +205,7 @@ import {
   checkpointAlso,
   parseChatId,
   parseEditRequest,
+  parseDrawnMarks,
   parseRequestImages,
   parseRoute,
   parseShotView,
@@ -574,7 +584,13 @@ export function createEditApi(opts: EditApiOptions) {
     let sketch: { image: EditImage; blocks: PrototypeSketch["blocks"] } | undefined;
     /** More takes (#138): `slug` names the screen draft that gets one more take (the next letter) from this ask. */
     let moreOf: string | undefined;
+    /** Keep changing: the prototype the message is about. */
+    let change: string | undefined;
+    let over: string | undefined;
     let chat: string | undefined;
+    /** What was attached to the message, and drawn over the pages. */
+    let attached: EditImage[];
+    let marks: ReturnType<typeof parseDrawnMarks>;
     try {
       const raw = JSON.parse(await readBody(req, MAX_EDIT_BODY)) as Record<string, unknown>;
       if (!raw || typeof raw !== "object") throw new BadRequest("Body must be a JSON object");
@@ -582,10 +598,18 @@ export function createEditApi(opts: EditApiOptions) {
         if (typeof raw.slug !== "string") throw new BadRequest("slug must be the screen draft's name");
         moreOf = raw.slug;
       }
+      if (raw.change !== undefined) {
+        if (typeof raw.change !== "string" || !listPrototypes(opts.root).some((p) => p.slug === raw.change))
+          throw new BadRequest("That prototype isn't here any more");
+        change = raw.change;
+      }
+      if (typeof raw.over === "string" && validPromotionRoute(raw.over)) over = raw.over;
       chat = parseChatId(raw.chat);
       if (typeof raw.prompt !== "string" || !raw.prompt.trim()) throw new BadRequest("Describe the screen (prompt is required)");
       description = raw.prompt;
       name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, MAX_PROTOTYPE_NAME) : nameFromPrompt(description);
+      attached = parseRequestImages(raw.images).filter((i): i is EditImage => !("ref" in i));
+      marks = parseDrawnMarks(raw.marks);
       if (raw.sketch !== undefined) {
         const s = (raw.sketch && typeof raw.sketch === "object" ? raw.sketch : {}) as Record<string, unknown>;
         if ("ref" in s) throw new BadRequest("sketch must carry its image's bytes");
@@ -612,11 +636,16 @@ export function createEditApi(opts: EditApiOptions) {
       return sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "agent-failed" }));
     }
     // One take by default (a new screen's A); with `slug`, the next take of that draft, or a plain refusal past Z (#138).
-    const target = prototypeTarget(opts.root, name, moreOf);
+    const target = change !== undefined ? changeTarget(opts.root, change) : prototypeTarget(opts.root, name, moreOf);
     if (!("slug" in target)) return sendJson(res, target.reason === "invalid-request" ? 400 : 422, target);
     const { slug, file, take } = target;
     const seed = prototypeSeed(name);
-    const selection: Selection = { src: seed.src(file), component: "Prototype" };
+    // The server's own place in a file it wrote or read, so it proves it itself (a runtime session takes no other).
+    const selection: Selection = {
+      src: change !== undefined ? screenSelectionSrc(opts.root, { page: { file, line: 1 } }) : makeSelectionToken(seed.src(file), seed.content, 6, 5)!,
+      component: "Prototype",
+    };
+    const before = change !== undefined || moreOf !== undefined ? readPrototypeDoc(opts.root, slug) : null;
     // The sketch is kept beside the job (git-ignored), so it can be looked at again after the run.
     let kept: PrototypeSketch | undefined;
     if (sketch) {
@@ -631,18 +660,25 @@ export function createEditApi(opts: EditApiOptions) {
     }
     const sketchInfo = sketch ? (kept ?? { file: "(not saved)", blocks: sketch.blocks }) : undefined;
     const prompt =
-      moreOf === undefined
-        ? prototypePrompt(file, description, sketchInfo, draftPromptLibrary(opts.root))
-        : prototypeTakePrompt(file, description, take, target.others, sketchInfo, draftPromptLibrary(opts.root));
+      change !== undefined
+        ? prototypeChangePrompt(slug, description, before)
+        : moreOf === undefined
+          ? prototypePrompt(file, description, sketchInfo, draftPromptLibrary(opts.root), { slug, over })
+          : prototypeTakePrompt(file, description, take, target.others, sketchInfo, draftPromptLibrary(opts.root));
     const route = target.route;
     st.lastEdit = undefined;
     st.busy = true;
     const controller = new AbortController();
     setup = controller;
     const session = await opts.session?.ensure().catch(() => undefined);
-    const images = sketch ? [sketch.image] : [];
+    const images = [...(sketch ? [sketch.image] : []), ...attached].slice(0, MAX_EDIT_IMAGES);
     const entry = thread.start({
-      prompt: moreOf === undefined ? `New screen: ${description.trim()}` : `Take ${take} of ${slug}: ${description.trim()}`,
+      prompt:
+        change !== undefined
+          ? description.trim()
+          : moreOf === undefined
+            ? `New screen: ${description.trim()}`
+            : `Take ${take} of ${slug}: ${description.trim()}`,
       selection,
       kind: "prototype",
       ...(session ? { session: session.id } : {}),
@@ -655,7 +691,17 @@ export function createEditApi(opts: EditApiOptions) {
       const landed = await runJob(
         req,
         res,
-        { selection, prompt, route, images, ...(chat ? { chat } : {}), seed: { path: file, content: seed.content }, prototype: { slug, file, route }, ask },
+        {
+          selection,
+          prompt,
+          route,
+          images,
+          ...(marks.length ? { marks } : {}),
+          ...(chat ? { chat } : {}),
+          ...(change === undefined ? { seed: { path: file, content: seed.content } } : {}),
+          prototype: { slug, file, route },
+          ask: { ...ask, doc: { title: name, over, before } },
+        },
         agent,
         controller,
         session,
@@ -685,7 +731,7 @@ export function createEditApi(opts: EditApiOptions) {
       seed?: { path: string; content: string };
       prototype?: PrototypeInfo;
       /** #564: the new screen's ask, written to its intent.md before its step is recorded. */
-      ask?: PrototypeAsk;
+      ask?: PrototypeAsk & { doc: { title: string; over?: string; before: PrototypeDoc | null } };
       /** RN-10 `fix` (#443): start from this failed run's held step (the desk had a fix pick for it). */
       fix?: { runId: string; error?: string };
       /** Screen run (#1138): the screen the prompt is aimed at, as `screenScope` resolved it. */
@@ -871,7 +917,16 @@ export function createEditApi(opts: EditApiOptions) {
       if (last.type === "done" && !last.needsApproval) {
         landed = true;
         // #564: the intent record is part of the new screen's step, so Undo of the create takes it too.
-        if (input.prototype && input.ask) recordPrototypeAsk(opts.root, input.prototype.slug, input.ask);
+        if (input.prototype && input.ask) {
+          reloadTailwind(opts.root);
+          recordPrototypeAsk(opts.root, input.prototype.slug, input.ask);
+          settlePrototypeDoc(
+            opts.root,
+            input.prototype.slug,
+            { title: input.ask.doc.title, over: input.ask.doc.over, chat: thread.get(threadId)?.chat },
+            input.ask.doc.before,
+          );
+        }
         const draft = input.prototype ? undefined : selectionDraft(opts.root, input.selection.src);
         draftImports = input.prototype
           ? prototypeImportWarning(opts.root, input.prototype.slug, "done")
@@ -883,7 +938,11 @@ export function createEditApi(opts: EditApiOptions) {
       if (line) thread.progress(threadId, line);
       if (last.type === "agent-output") thread.step(threadId, last.event);
       // #1372: a hot reload seen from the first write on belongs to this edit.
-      if (last.type === "agent-output" && last.event.type === "file-changed") st.timings.wrote(tracked);
+      if (last.type === "agent-output" && last.event.type === "file-changed") {
+        st.timings.wrote(tracked);
+        // The event can come just before the file is written; the check pass looks at the page after it.
+        if (input.prototype) setTimeout(reloadTailwind, 1000, opts.root);
+      }
       // RN-10: a step held back has a failure card; the designer picks on it with runs.resolve.
       // A card pushed out by newer ones can't be picked on any more: its held step goes (RN-10 cleanup).
       if (last.type === "error" && last.failure)

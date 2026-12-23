@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
-import { isUp, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, isUp, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const APP_FRAME = '[data-frame="s1"] iframe';
 function freePort(): Promise<number> {
@@ -41,7 +41,7 @@ test.beforeAll(async () => {
   writeFileSync(config, off);
   // The new layout is on (a fixture for some other call), and nothing answers /api/invoices.
   mkdirSync(join(app, "inspa", "fixtures", "data"), { recursive: true });
-  writeFileSync(join(app, "inspa", "fixtures", "data", "GET api.other.json"), "[]\n");
+  writeFileSync(join(designDir(app), "inspa", "fixtures", "data", "GET api.other.json"), "[]\n");
   seedWorkspace(app, { schemaVersion: 1, screens: [{ id: "s1", route: "/invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] });
 
   const devPort = await freePort();
@@ -101,7 +101,7 @@ test("Generate on the Missing data chip is a run in the tray and a step in Histo
   await expect(frame.getByText(/[1-9]\d* invoices/).first()).toBeVisible({ timeout: 30_000 });
   const written = join(app, "inspa", "fixtures", "data", "GET api.invoices.json");
   expect(existsSync(written)).toBe(true);
-  expect(JSON.parse(readFileSync(join(app, "inspa", "fixtures", "_manifest.json"), "utf8")).endpoints["GET api.invoices"].from).toBe("agent-run");
+  expect(JSON.parse(readFileSync(join(designDir(app), "inspa", "fixtures", "_manifest.json"), "utf8")).endpoints["GET api.invoices"].from).toBe("agent-run");
 
   // The run is in Chat with its label.
   const label = /Generated sample data \(\d+ fixtures?\)/;

@@ -21,7 +21,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type Response } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -330,7 +330,7 @@ test("OV-2: the selection box has handles only where the element can be resized"
 
 // Direct edits on the live app (#561, master doc › E06 Overlay). These change the demo copy's code, so each puts it
 // back with ⌘Z before it ends (the other tests read the same copy).
-const source = () => readFileSync(join(app, "src", "billing", "InvoicesPage.tsx"), "utf8");
+const source = () => readFileSync(join(designDir(app), "src", "billing", "InvoicesPage.tsx"), "utf8");
 
 /** The on-screen rect of `selector`'s first match inside the frame (the iframe's rect plus the element's, times the zoom). */
 async function appRect(page: Page, selector: string) {
@@ -727,7 +727,7 @@ test("OV-9: text from data offers the fixture; without the proxy, Fill with samp
 });
 
 // OV-6 spacing handles: the header's actions row is a flex row with `gap: var(--space-2)` (8 px) in its own rule.
-const headerCss = () => readFileSync(join(app, "src", "layout", "PageHeader.css"), "utf8");
+const headerCss = () => readFileSync(join(designDir(app), "src", "layout", "PageHeader.css"), "utf8");
 
 /** ⌘-clicks (Ctrl) the gap between the header's two buttons, selecting the actions row; returns its gap stripe. */
 async function selectActionsGap(page: Page) {
@@ -907,7 +907,7 @@ test("OV-7: dragging the actions row's right edge writes a fixed width (W Hug �
     await expect.poll(headerCss, { timeout: 15_000 }).toBe(before);
   } finally {
     // The demo copy is shared: never leave a resized header behind for the other cases.
-    if (headerCss() !== before) writeFileSync(join(app, "src", "layout", "PageHeader.css"), before);
+    if (headerCss() !== before) writeFileSync(join(designDir(app), "src", "layout", "PageHeader.css"), before);
   }
 });
 
@@ -920,9 +920,9 @@ test("OV-7: dragging the New invoice button's right edge writes a fixed width at
   await zoomTo(page, 0.75);
   await bringToMiddle(page, "h1");
   const button = ".page-header__actions > :nth-child(2)";
-  const cssFile = join(app, "src", "components", "Button.css");
-  const pageFile = join(app, "src", "billing", "InvoicesPage.tsx");
-  const before = { css: readFileSync(cssFile, "utf8"), page: source() };
+  const cssFile = () => join(designDir(app), "src", "components", "Button.css");
+  const pageFile = () => join(designDir(app), "src", "billing", "InvoicesPage.tsx");
+  const before = { css: readFileSync(cssFile(), "utf8"), page: source() };
   const width = () =>
     page
       .frameLocator("iframe.ed-app")
@@ -952,8 +952,8 @@ test("OV-7: dragging the New invoice button's right edge writes a fixed width at
     expect(res.status(), await res.text()).toBe(200);
     // The call site gets a class of its own; the shared .btn rule keeps no width.
     await expect.poll(source, { timeout: 15_000 }).toMatch(/<Button className="[\w-]+">New invoice<\/Button>/);
-    expect(readFileSync(cssFile, "utf8")).toMatch(new RegExp(`width: ${to}px;`));
-    expect(readFileSync(cssFile, "utf8").match(/\.btn \{[^}]*\}/)?.[0]).toBe(before.css.match(/\.btn \{[^}]*\}/)?.[0]);
+    expect(readFileSync(cssFile(), "utf8")).toMatch(new RegExp(`width: ${to}px;`));
+    expect(readFileSync(cssFile(), "utf8").match(/\.btn \{[^}]*\}/)?.[0]).toBe(before.css.match(/\.btn \{[^}]*\}/)?.[0]);
     await expect.poll(async () => Math.round(await width()), { timeout: 15_000 }).toBe(to);
     // Double-click the same edge: back to Hug.
     const h2 = (await handle.boundingBox())!;
@@ -971,11 +971,11 @@ test("OV-7: dragging the New invoice button's right edge writes a fixed width at
     await undo();
     await undo();
     await expect.poll(source, { timeout: 15_000 }).toBe(before.page);
-    await expect.poll(() => readFileSync(cssFile, "utf8"), { timeout: 15_000 }).toBe(before.css);
+    await expect.poll(() => readFileSync(cssFile(), "utf8"), { timeout: 15_000 }).toBe(before.css);
   } finally {
     // The demo copy is shared: never leave a resized button behind for the other cases.
-    if (readFileSync(cssFile, "utf8") !== before.css) writeFileSync(cssFile, before.css);
-    if (source() !== before.page) writeFileSync(pageFile, before.page);
+    if (readFileSync(cssFile(), "utf8") !== before.css) writeFileSync(cssFile(), before.css);
+    if (source() !== before.page) writeFileSync(pageFile(), before.page);
   }
 });
 
@@ -1327,8 +1327,8 @@ test("OV-11: a locked element is still yours: its text is edited by hand", async
 
   const src = await page.frameLocator("iframe.ed-app").locator("th").first().getAttribute("data-inspa-src");
   expect(src).toBeTruthy();
-  const file = join(app, "src", "billing", "InvoiceTable.tsx");
-  const before = readFileSync(file, "utf8");
+  const file = () => join(designDir(app), "src", "billing", "InvoiceTable.tsx");
+  const before = readFileSync(file(), "utf8");
   const edit = (text: string, was: string) =>
     page.evaluate(
       async (b) => {
@@ -1344,11 +1344,11 @@ test("OV-11: a locked element is still yours: its text is edited by hand", async
   const res = await edit("Client", "Customer");
   expect(res.body, "a hand edit is never refused for the lock").not.toMatch(/lock/i);
   expect(res.status).toBe(200);
-  await expect.poll(() => readFileSync(file, "utf8")).toContain(">Client</th>");
+  await expect.poll(() => readFileSync(file(), "utf8")).toContain(">Client</th>");
 
   // Put the copy back for the other tests, and unlock.
   expect((await edit("Customer", "Client")).status).toBe(200);
-  await expect.poll(() => readFileSync(file, "utf8")).toBe(before);
+  await expect.poll(() => readFileSync(file(), "utf8")).toBe(before);
   await page.keyboard.press("l");
   await expect.poll(() => controls(page)).toEqual([]);
 });

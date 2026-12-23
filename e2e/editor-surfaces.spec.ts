@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 let app = "";
 let inspa: ChildProcess | undefined;
@@ -728,7 +728,7 @@ test("SF-9: a run that lands while inspa is in the background notifies once; the
   });
   await open(page);
   const rel = "src/components/StateMessage.tsx";
-  const source = readFileSync(join(app, rel), "utf8");
+  const source = readFileSync(join(designDir(app), rel), "utf8");
   const line = source.split(/\r?\n/).findIndex((l) => l.includes('className="state-message__title"')) + 1;
   await page.evaluate(
     ({ src }) =>

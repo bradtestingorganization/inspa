@@ -37,7 +37,7 @@ describe("drawing", () => {
   });
 
   it("every tool's op is a valid create, by drag or by click, inside a frame or on the canvas", () => {
-    const tools: Exclude<Tool, "move">[] = ["frame", "rect", "ellipse", "line", "arrow", "text", "note"];
+    const tools: Exclude<Tool, "move">[] = ["frame", "rect", "ellipse", "arrow", "text", "note"];
     for (const tool of tools)
       for (const [a, b] of [
         [
@@ -66,10 +66,10 @@ describe("drawing", () => {
     expect(click.layer.box).toEqual({ x: 10, y: 10, w: 100, h: 100 });
   });
 
-  it("a line dragged up and to the right runs bottom-left to top-right", () => {
-    const op = createFor("line", { x: 0, y: 50 }, { x: 80, y: 0 }, null, { x: 0, y: 0 }, "l") as Extract<SceneOp, { op: "create" }>;
+  it("an arrow dragged up and to the right runs bottom-left to top-right", () => {
+    const op = createFor("arrow", { x: 0, y: 50 }, { x: 80, y: 0 }, null, { x: 0, y: 0 }, "l") as Extract<SceneOp, { op: "create" }>;
     expect(op.layer).toMatchObject({
-      kind: "line",
+      kind: "arrow",
       points: [
         [0, 50],
         [80, 0],

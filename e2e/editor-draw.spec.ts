@@ -13,7 +13,7 @@
 import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { type APIRequestContext, expect, type Request, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, openInsert, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, openInsert, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -52,7 +52,6 @@ async function clickGap(page: Page) {
   if (!a || !b) throw new Error("no frames");
   await page.mouse.click((a.x + a.width + b.x) / 2, 575);
 }
-const chips = (page: Page) => page.getByTestId("composer-draw-chip");
 const mode = (page: Page) => page.getByTestId("editor-canvas").getAttribute("data-draw");
 
 async function open(page: Page) {
@@ -111,28 +110,29 @@ test.beforeEach(async ({ page, request }) => {
     headers: { origin: new URL(baseUrl).origin },
   });
   expect(cleared.ok(), await cleared.text()).toBe(true);
-  await page.addInitScript(() => localStorage.removeItem("inspa:canvas-scene"));
+  await page.addInitScript(() => {
+    localStorage.removeItem("inspa:canvas-scene");
+    localStorage.setItem("inspa.editor.welcomed", "1"); // its toast lies over where these draw
+  });
 });
 
-test("the strip is Frame, Note, then the shapes, with Pencil and no Move", async ({ page }) => {
+test("the strip: frame, shapes, arrow, pencil and text, then a component, a note, the colour and Done", async ({ page }) => {
   await open(page);
-  await clickGap(page);
-  await page.keyboard.press("r");
+  await page.getByRole("button", { name: "Draw", exact: true }).click();
   const strip = page.getByTestId("composer-draw-strip");
   await expect(strip).toBeVisible();
   const ids = await strip.locator("button[data-testid^=composer-draw-]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.testid));
-  expect(ids.slice(0, 2)).toEqual(["composer-draw-frame", "composer-draw-note"]);
-  expect(ids).toContain("composer-draw-pencil");
-  expect(ids).not.toContain("composer-draw-move");
+  expect(ids.slice(0, 6)).toEqual(["frame", "rect", "ellipse", "arrow", "pencil", "text"].map((t) => `composer-draw-${t}`));
+  await strip.getByRole("button", { name: "Done" }).click();
+  await expect(strip).toBeHidden();
 });
 
-test("a Pencil stroke leaves its layer selected, with a chip and no box; the tool stays; V leaves draw mode", async ({ page }) => {
+test("a Pencil stroke leaves its layer selected, with no box; the tool stays; V leaves draw mode", async ({ page }) => {
   await open(page);
   await clickGap(page);
   await page.keyboard.press("Shift+P");
   await drag(page, [460, 550], [680, 590]);
   await expect(layers(page)).toHaveCount(1);
-  await expect(chips(page)).toHaveCount(1);
   await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
   const bg = await layers(page)
     .first()
@@ -153,11 +153,12 @@ test("a one-shot tool ends with its gesture, back in select mode, with the layer
   await drag(page, [460, 550], [540, 595]);
   expect(await mode(page)).toBeNull();
   await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
+  await page.keyboard.press("Escape"); // its bar lies where the next one goes
   await page.keyboard.press("r");
   await page.getByTestId("composer-draw-ellipse").dblclick();
   await drag(page, [600, 550], [660, 595]);
   expect(await mode(page)).toBe("ellipse");
-  await drag(page, [700, 550], [760, 595]);
+  await drag(page, [500, 350], [560, 395]); // clear of the bar beside the last one
   await expect(layers(page)).toHaveCount(3);
   // V3-04 › Esc rung 3 (#1192): one Esc leaves the tool, locked or not.
   await page.keyboard.press("Escape");
@@ -191,9 +192,9 @@ test("a drawn shape is clickable, movable and deletable in select mode, also ove
   await page.keyboard.press("r");
   await drag(page, [cx - 40, cy - 30], [cx + 40, cy + 30]);
   await page.keyboard.press("Escape"); // clear the selection
-  await expect(chips(page)).toHaveCount(0);
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(0);
   await page.mouse.click(cx, cy);
-  await expect(chips(page)).toHaveCount(1);
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
   const before = await layers(page).first().boundingBox();
   await drag(page, [cx, cy], [cx + 120, cy + 80]);
   const after = await layers(page).first().boundingBox();
@@ -253,13 +254,8 @@ test("the drawing is kept in the canvas document across a reload, in a fresh bro
   } finally {
     await fresh.close();
   }
-  // Kept on the explore ref, never in the working tree.
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: app, encoding: "utf8" }).trim();
-  expect(git("status", "--porcelain")).toBe("");
-  const refs = git("for-each-ref", "--format=%(refname)", "refs/inspa/explore/").split("\n").filter(Boolean);
-  expect(refs.length).toBeGreaterThan(0);
-  const onRef = JSON.parse(git("cat-file", "blob", `${refs[0]}:_canvas/canvas.json`)) as { scene: { layers: unknown[] } };
-  expect(onRef.scene.layers.length).toBe(1);
+  // Never in the working tree: not the app's, not its design's.
+  for (const cwd of [app, designDir(app)]) expect(execFileSync("git", ["status", "--porcelain"], { cwd, encoding: "utf8" }).trim()).toBe("");
 });
 
 test("a marquee picks drawn layers with the frames it touches; ⇧ adds", async ({ page }) => {
@@ -276,36 +272,18 @@ test("a marquee picks drawn layers with the frames it touches; ⇧ adds", async 
   await page.keyboard.press("r");
   await drag(page, [800, y], [880, y + 45]);
   await page.keyboard.press("Escape"); // clear
-  await expect(chips(page)).toHaveCount(0);
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(0);
   await expect(layers(page)).toHaveCount(2);
   // a marquee over both shapes picks both
   await drag(page, [440, y - 10], [900, y + 55]);
-  await expect(chips(page)).toHaveCount(2);
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(2);
   // a marquee over one, then ⇧ and a marquee over the other, picks both
   await page.keyboard.press("Escape");
   await drag(page, [440, y - 10], [560, y + 55]);
-  await expect(chips(page)).toHaveCount(1);
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
   await page.keyboard.down("Shift");
   await drag(page, [780, y - 10], [900, y + 55]);
   await page.keyboard.up("Shift");
-  await expect(chips(page)).toHaveCount(2);
-});
-
-test("the Layers panel lists the drawn layers and picks them; ⇧ adds", async ({ page }) => {
-  await open(page);
-  await clickGap(page);
-  await page.keyboard.press("r");
-  await drag(page, [700, 550], [780, 595]);
-  await page.keyboard.press("o");
-  await drag(page, [820, 550], [900, 595]);
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("ControlOrMeta+3");
-  const rows = page.getByTestId("layers-drawn-row");
-  await expect(rows).toHaveCount(2);
-  await rows.nth(0).click();
-  await expect(chips(page)).toHaveCount(1);
-  await rows.nth(1).click({ modifiers: ["Shift"] });
-  await expect(chips(page)).toHaveCount(2);
   await expect(page.locator("[data-layer][data-selected]")).toHaveCount(2);
 });
 
@@ -317,7 +295,7 @@ test("a Library card dropped on the empty canvas becomes a component layer", asy
   if (!fb) throw new Error("no frame");
   await card.dragTo(page.getByTestId("editor-canvas"), { targetPosition: { x: Math.round(fb.x + fb.width / 2), y: Math.round(fb.y + fb.height) + 32 } });
   await expect(page.locator('[data-layer][data-kind="component"]')).toHaveCount(1);
-  await expect(chips(page)).toHaveCount(1);
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
 });
 
 test("arrange (WF-3): distribute, align top, ⌘G groups, one ⌘Z undoes the group only", async ({ page }) => {
@@ -339,13 +317,13 @@ test("arrange (WF-3): distribute, align top, ⌘G groups, one ⌘Z undoes the gr
     await drag(page, [x, y + dy], [x + w, y + dy + 30]);
     await expect(layers(page)).toHaveCount(n + 1);
     await page.keyboard.press("Escape"); // its selection bar can sit where the next drag starts
-    await expect(chips(page)).toHaveCount(0);
+    await expect(page.locator("[data-layer][data-selected]")).toHaveCount(0);
   }
   await expect(layers(page)).toHaveCount(3);
   const ids = await layers(page).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.layer!));
   const boxes = async () => Promise.all(ids.map(async (id) => (await page.locator(`[data-layer="${id}"]`).boundingBox())!));
   await drag(page, [780, y - 35], [1100, y + 70]); // a marquee over all three
-  await expect(chips(page)).toHaveCount(3);
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(3);
 
   await page.keyboard.press("Control+Alt+h");
   await expect
@@ -362,7 +340,7 @@ test("arrange (WF-3): distribute, align top, ⌘G groups, one ⌘Z undoes the gr
   const group = page.locator('[data-layer][data-kind="frame"]');
   await expect(group).toHaveCount(1);
   for (const id of ids) await expect(group.locator(`[data-layer="${id}"]`)).toHaveCount(1);
-  await expect(chips(page)).toHaveCount(1); // the group is picked
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1); // the group is picked
 
   await page.keyboard.press("Control+z");
   await expect(group).toHaveCount(0);
@@ -390,6 +368,7 @@ test("a dragged rectangle snaps to a sibling's centre with a guide and distance 
   await clickGap(page);
   await page.keyboard.press("r");
   await drag(page, [cx - 100, cy - 60], [cx - 40, cy - 20]); // A, centre x cx - 70
+  await page.keyboard.press("Escape"); // A's bar lies where B goes
   await page.keyboard.press("r");
   await drag(page, [cx + 20, cy + 20], [cx + 80, cy + 60]); // B, centre x cx + 50
   await page.keyboard.press("Escape");
@@ -523,94 +502,6 @@ test("a picked rectangle has eight handles: ⇧ keeps its aspect, a side resizes
 });
 
 // WF-3 (DR-3): the Layers panel's drawn tree: drag a row into another frame, hide, lock, rename, walk it by keyboard.
-test("Layers (WF-3): a row dragged into another frame moves there under one parent; hide, lock, rename, Tab and Enter", async ({ page }) => {
-  await open(page);
-  const f = await page.locator('[data-frame="s1"]').boundingBox();
-  const cx = f!.x + f!.width / 2;
-  const cy = f!.y + f!.height / 2;
-  await clickGap(page);
-  await page.keyboard.press("f");
-  await drag(page, [cx - 200, cy - 100], [cx, cy + 100]);
-  await page.keyboard.press("r");
-  await drag(page, [cx - 150, cy - 20], [cx - 110, cy + 20]);
-  await page.keyboard.press("f");
-  await drag(page, [cx + 60, cy - 100], [cx + 200, cy + 100]);
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
-  const frames = page.locator('[data-layer][data-kind="frame"]');
-  await expect(frames).toHaveCount(2);
-  const [a, b] = [await frames.nth(0).getAttribute("data-layer"), await frames.nth(1).getAttribute("data-layer")];
-  const rect = page.locator('[data-layer][data-kind="rect"]');
-  const parentOf = () => rect.evaluate((e) => e.parentElement?.closest('[data-layer][data-kind="frame"]')?.getAttribute("data-layer") ?? null);
-  await expect.poll(parentOf).toBe(a);
-
-  await page.keyboard.press("ControlOrMeta+3");
-  const rows = page.getByTestId("layers-drawn-row");
-  await expect(rows).toHaveCount(3);
-  // The panel opening moves the canvas over: measure once it has settled.
-  let before = await rect.boundingBox();
-  await expect
-    .poll(async () => {
-      const now = await rect.boundingBox();
-      const still = Math.abs(now!.x - before!.x) < 0.5;
-      before = now;
-      return still;
-    })
-    .toBe(true);
-  const row = (id: string | null) => page.locator(`[data-testid="layers-drawn-row"][data-layer-id="${id}"]`);
-  const rectRow = page.locator('[data-testid="layers-drawn-row"][data-kind="rect"]');
-
-  // AC2: drag the rectangle's row onto the second frame's row: it moves on the canvas too, under exactly one parent.
-  await rectRow.dragTo(row(b));
-  await expect.poll(parentOf).toBe(b);
-  await expect(rect).toHaveCount(1);
-  await expect(row(b).locator("xpath=following-sibling::*[1]")).toHaveAttribute("data-kind", "rect");
-  await expect(rectRow).toHaveAttribute("aria-level", "2");
-  const after = await rect.boundingBox();
-  expect(Math.abs(after!.x - before!.x)).toBeLessThan(1); // it keeps its place on the canvas
-  // One ⌘Z takes it back to the first frame.
-  await page.keyboard.press("Control+z");
-  await expect.poll(parentOf).toBe(a);
-  await page.keyboard.press("Control+Shift+z");
-  await expect.poll(parentOf).toBe(b);
-
-  // AC3: hidden doesn't render; locked can't be picked on the canvas, only in Layers.
-  await rectRow.hover();
-  await rectRow.getByTestId("layers-drawn-eye").click();
-  await expect(rect).toBeHidden();
-  await expect(rectRow).toHaveAttribute("data-hidden", "");
-  await rectRow.getByTestId("layers-drawn-eye").click();
-  await expect(rect).toBeVisible();
-  await rectRow.getByTestId("layers-drawn-lock").click();
-  await expect(rectRow).toHaveAttribute("data-locked", "");
-  await clickGap(page);
-  const r = await rect.boundingBox();
-  await page.mouse.click(r!.x + r!.width / 2, r!.y + r!.height / 2);
-  await expect(rect).not.toHaveAttribute("data-selected");
-  await rectRow.click();
-  await expect(rect).toHaveAttribute("data-selected", "true");
-  await expect(rectRow).toHaveAttribute("aria-selected", "true");
-
-  // Rename: double-click, type, Enter.
-  await rectRow.dblclick();
-  await page.getByTestId("layers-drawn-rename").fill("Pay button");
-  await page.keyboard.press("Enter");
-  await expect(rectRow.locator(".ed-pan-name")).toHaveText("Pay button");
-
-  // AC4: Tab walks the rows, Enter picks the focused one, and focus is visible.
-  await rows.nth(0).focus();
-  await page.keyboard.press("Tab");
-  await expect(rows.nth(1)).toBeFocused();
-  const ring = () =>
-    rows.nth(1).evaluate((e) => ({
-      visible: e.matches(":focus-visible"),
-      ring: getComputedStyle(e).boxShadow !== "none" || getComputedStyle(e).outlineStyle !== "none",
-    }));
-  await expect.poll(ring).toEqual({ visible: true, ring: true });
-  await page.keyboard.press("Enter");
-  await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
-});
-
 // WF-3 part 2: the canvas walks the drawn tree by keyboard, ⌘C/⌘V carries layers between frames, ⌥-drag copies, and every
 // arrange command is in ⌘K with its key.
 test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into another frame, ⌥-drag copies, arrange from ⌘K", async ({ page }, info) => {

@@ -33,8 +33,9 @@ import { useCommands, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
 import type { OverlayCommands } from "../overlay/commands.js";
 import { isLocked } from "../overlay/locks.js";
-import { MakeThisButton, useMakeThisCommand } from "../drafts/MakeThisButton.js";
-import { sharedName, useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
+import { AddToMessage } from "../scene/DrawingBar.js";
+import { drawings } from "../scene/message.js";
+import { useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
 import {
   ALIGN_MANY,
   FALLBACK_TYPE_STYLES,
@@ -52,7 +53,6 @@ import {
   parentLabel,
   placeBar,
   tabFrom,
-  tagPlacement,
   RETURN_MS,
   type Rect,
 } from "./barModel.js";
@@ -162,7 +162,6 @@ export function SelectionBar(props: SelectionBarProps) {
     return () => doc.off("afterTransaction", sync);
   }, [doc]);
   const drawIds = useMemo(() => drawSel.map((r) => r.id), [drawSel]);
-  useMakeThisCommand(scene, drawIds, frames);
   const [tokens, setTokens] = useState<readonly Token[]>([]);
   useEffect(() => {
     let live = true;
@@ -216,7 +215,6 @@ export function SelectionBar(props: SelectionBarProps) {
   // hand; while drawn text is typed into the item; and under 15% zoom (placement). Inline live-text editing keeps
   // the bar visible as Text controls (V3-03 MO-SEL-9).
   const bar = useRef<HTMLDivElement>(null);
-  const tag = useRef<HTMLDivElement>(null);
   const lastTargetRef = useRef<Target | null>(null);
   if (target) lastTargetRef.current = target;
   const activeTarget = target ?? (ringState === "closing" ? lastTargetRef.current : null);
@@ -239,7 +237,7 @@ export function SelectionBar(props: SelectionBarProps) {
     if (!el) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const set = (on: boolean) => {
-      for (const n of [bar.current, tag.current]) if (n) n.toggleAttribute("data-suppressed", on);
+      bar.current?.toggleAttribute("data-suppressed", on);
     };
     const down = (e: PointerEvent) => {
       const t = e.target as Element | null;
@@ -359,14 +357,6 @@ export function SelectionBar(props: SelectionBarProps) {
       else delete b.dataset.below;
       // V3-03 DOM contract: which side of the selection the bar is on.
       b.dataset.side = p.below ? "below" : "above";
-      const n = tag.current;
-      if (n) {
-        n.hidden = !p.visible || t.source !== "scene";
-        const q = tagPlacement(a, { h: n.offsetHeight || 18 }, frame?.y);
-        n.style.transform = `translate(${Math.round(q.x)}px, ${Math.round(q.y)}px)`;
-        if (q.inside) n.dataset.inside = "";
-        else delete n.dataset.inside;
-      }
     };
     const request = () => {
       if (!raf) raf = requestAnimationFrame(draw);
@@ -541,14 +531,18 @@ export function SelectionBar(props: SelectionBarProps) {
   const first = t.layers[0];
   const rect = first?.kind === "rect";
   const allLike = !!likeAll && t.source === "live" && t.els.length === 1;
-  const ids = controlsFor(t.kind, {
-    hasParent: t.count === 1 && !!t.parentName,
-    rectangle: rect,
-    live: t.source === "live",
-    allLike,
-    editingText: typing,
-  });
   const scn = t.source === "scene";
+  // A drawing says what you mean: it goes in the message. Its look is in the right panel, from More.
+  const ids: readonly ControlId[] =
+    scn && !typing
+      ? ["more"]
+      : controlsFor(t.kind, {
+          hasParent: t.count === 1 && !!t.parentName,
+          rectangle: rect,
+          live: t.source === "live",
+          allLike,
+          editingText: typing,
+        });
   const sameParent = new Set(t.layers.map((l) => l.parent)).size === 1;
   const tl = scn && first?.kind === "text" ? first : undefined;
   const pickerLabel = (c: ControlId): string =>
@@ -927,10 +921,11 @@ export function SelectionBar(props: SelectionBarProps) {
             text="⋯"
             icon
             options={[
+              ...(scn ? [{ id: "style", label: "Change how it looks", value: "" }] : []),
               { id: "duplicate", label: "Duplicate", value: "⌘D" },
               { id: "delete", label: "Delete", value: "⌫" },
             ]}
-            onPick={(c) => (c.id === "duplicate" ? duplicate() : remove())}
+            onPick={(c) => (c.id === "style" ? drawings.setState({ styling: true }) : c.id === "duplicate" ? duplicate() : remove())}
           />
         );
       default:
@@ -1034,8 +1029,7 @@ export function SelectionBar(props: SelectionBarProps) {
         <Roving>
           {ids.map((id) => (
             <Fragment key={id}>
-              {/* Make this sits before the bar's fixed tail (ask, comment, lock, more), so More stays last. */}
-              {id === "ask" && scn && !typing && <MakeThisButton scene={scene} layers={t.layers} frames={frames} />}
+              {id === "more" && scn && <AddToMessage scene={scene} ids={drawIds} />}
               <span className="ed-sbar-slot" data-control={id}>
                 {control(id)}
               </span>
@@ -1048,12 +1042,6 @@ export function SelectionBar(props: SelectionBarProps) {
           </span>
         )}
       </div>
-      {/* A drawn layer's name tab. A live element's is the overlay's (SelectionChip.tsx): one tab per selection (#1191). */}
-      {scn && (
-        <div ref={tag} className="k-selchip ed-sbar-tag" data-testid="editor-selbar-tag" aria-hidden="true" hidden={hidden}>
-          {t.count > 1 ? `${t.count} layers` : t.els[0]?.shared ? sharedName(t.name) : t.name}
-        </div>
-      )}
     </>
   );
 }

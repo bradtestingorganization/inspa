@@ -79,6 +79,7 @@ import { toast } from "./surfaces/toasts.js";
 import { ViewingCover } from "./history/ViewingCover.js";
 import { Guides } from "./frames/Guides.js";
 import { SpreadBracket } from "./frames/SpreadBracket.js";
+import { PrototypeLinks } from "./flow/PrototypeLinks.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
 import { createConnectorZoom, type ConnectorZoom } from "./flow/connectorZoom.js";
 import { addNote, stepNumbers } from "./flow/flows.js";
@@ -301,6 +302,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         </div>
         {/* Above the frames, so the source dot sits on the edge; routes stay 16 px clear of every frame. */}
         <ConnectorLayer frames={frames} arrows={arrows} zoom={connectorZoom} />
+        <PrototypeLinks />
         <NotesLayer frames={frames} />
         <Guides />
         <SpreadBracket />

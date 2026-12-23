@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -44,7 +44,7 @@ let inspa: ChildProcess | undefined;
 let baseUrl = "";
 let seeded = "";
 
-const tokensFile = () => join(app, "src/tokens.css");
+const tokensFile = () => join(designDir(app), "src/tokens.css");
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);

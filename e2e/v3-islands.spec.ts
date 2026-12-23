@@ -12,7 +12,7 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fakeHold, type FakeHold } from "./fake-hold";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -357,7 +357,7 @@ async function selectStatusHeader(page: Page) {
 }
 
 async function sendOnStatus(page: Page, prompt: string) {
-  const lines = readFileSync(join(app, RUN_REL), "utf8").split(/\r?\n/);
+  const lines = readFileSync(join(designDir(app), RUN_REL), "utf8").split(/\r?\n/);
   const at = lines.findIndex((l) => l.includes("<th") && l.includes("Status")) + 1;
   expect(at).toBeGreaterThan(0);
   const selection = { src: `${RUN_REL}:${at}:11`, component: "InvoiceTable", tag: "th", text: "Status" };

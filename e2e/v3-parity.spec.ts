@@ -6,7 +6,7 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fakeHold, type FakeHold } from "./fake-hold";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -34,7 +34,7 @@ test.beforeAll(async () => {
   seedWorkspace(app, WORKSPACE);
   hold = fakeHold(app);
   hold.release();
-  const lines = readFileSync(join(app, REL), "utf8").split(/\r?\n/);
+  const lines = readFileSync(join(designDir(app), REL), "utf8").split(/\r?\n/);
   const at = lines.findIndex((l) => l.includes("<th") && l.includes("Status")) + 1;
   expect(at).toBeGreaterThan(0);
   selection = { src: `${REL}:${at}:11`, component: "InvoiceTable", tag: "th", text: "Status" };
@@ -174,7 +174,7 @@ async function shot(page: Page, scheme: "light" | "dark", state: string, testInf
   expect(buf.byteLength, `${name} PNG non-empty`).toBeGreaterThan(5000);
   const dir = process.env.INSPA_POLISH_DIR || testInfo.outputPath("parity-shots");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, name), buf);
+  writeFileSync(join(designDir(dir), name), buf);
 }
 
 for (const scheme of ["light", "dark"] as const) {

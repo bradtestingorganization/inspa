@@ -29,7 +29,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Frame, type Locator, type Page, test } from "@playwright/test";
 import { canvasWorkspace } from "./canvas-screens.mjs";
-import { isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { attributed, attributionLine, type LongTaskEntry, owned } from "./long-task-attribution.mjs";
 import { coldLine, coldOpen } from "./perf-cold-start";
 import { conclude, config as rules, measureMetric, type Result } from "./perf-fitness";
@@ -1060,7 +1060,8 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       await padX.focus();
       const appFrame = (await (await iframe.elementHandle())!.contentFrame())!;
       const pillSel = ".invoice-table .pill--overdue";
-      const pillSource = () => ["src/components/StatusPill.tsx", "src/components/StatusPill.css"].map((f) => readFileSync(join(app, f), "utf8")).join("\n");
+      const pillSource = () =>
+        ["src/components/StatusPill.tsx", "src/components/StatusPill.css"].map((f) => readFileSync(join(designDir(app), f), "utf8")).join("\n");
       const sourceBefore = pillSource();
       let up = true;
       const visibleOnce = async () => {
@@ -1162,11 +1163,11 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
   await test.step("edit overhead around the agent", async () => {
     const file = "src/billing/InvoiceTable.tsx";
     const line =
-      readFileSync(join(app, file), "utf8")
+      readFileSync(join(designDir(app), file), "utf8")
         .split(/\r?\n/)
         .findIndex((l) => l.includes('<th scope="col">Customer</th>')) + 1;
     expect(line).toBeGreaterThan(0);
-    const tokenPx = new Set([...readFileSync(join(app, "src/tokens.css"), "utf8").matchAll(/--space-[\w-]+:\s*(\d+)px/g)].map((m) => Number(m[1])));
+    const tokenPx = new Set([...readFileSync(join(designDir(app), "src/tokens.css"), "utf8").matchAll(/--space-[\w-]+:\s*(\d+)px/g)].map((m) => Number(m[1])));
     expect(tokenPx.size, "the demo's spacing tokens").toBeGreaterThan(1);
     /** One round's values: distinct, so every edit changes the file, and the last differs from the next round's first. */
     const offToken: number[] = [];

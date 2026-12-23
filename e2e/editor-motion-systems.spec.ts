@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const MODULE_TSX = "src/motion/ModuleButton.tsx";
 const MODULE_CSS = "src/motion/ModuleButton.module.css";
@@ -23,7 +23,7 @@ let baseUrl = "";
 
 /** Two buttons, each its own component so a plain click selects the button itself. */
 function addFixtures(dir: string) {
-  const w = (f: string, text: string) => writeFileSync(join(dir, f), text);
+  const w = (f: string, text: string) => writeFileSync(join(designDir(dir), f), text);
   mkdirSync(join(dir, "src/motion"), { recursive: true });
   w(
     MODULE_TSX,
@@ -35,9 +35,9 @@ function addFixtures(dir: string) {
     `export function TailwindButton() {\n  return (\n    <button type="button" className="${TW_CLASSES}" data-demo="tailwind">\n      Tailwind button\n    </button>\n  );\n}\n`,
   );
   w("src/motion/tailwind.css", `@import "tailwindcss/theme.css" layer(theme);\n@import "tailwindcss/utilities.css" layer(utilities);\n`);
-  const main = readFileSync(join(dir, "src/main.tsx"), "utf8");
+  const main = readFileSync(join(designDir(dir), "src/main.tsx"), "utf8");
   w("src/main.tsx", main.replace(`import "./tokens.css";`, `import "./tokens.css";\nimport "./motion/tailwind.css";`));
-  const appTsx = readFileSync(join(dir, "src/App.tsx"), "utf8");
+  const appTsx = readFileSync(join(designDir(dir), "src/App.tsx"), "utf8");
   const mainOpen = `<main className="app__main">`;
   expect(appTsx).toContain(mainOpen);
   w(
@@ -47,7 +47,7 @@ function addFixtures(dir: string) {
       `${mainOpen}\n        <div style={{ display: "flex", gap: 12, padding: "16px 0" }}>\n          <ModuleButton />\n          <TailwindButton />\n        </div>`,
     )}`,
   );
-  const vite = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  const vite = readFileSync(join(designDir(dir), "vite.config.ts"), "utf8");
   w("vite.config.ts", `import tailwindcss from "@tailwindcss/vite";\n${vite.replace("plugins: [react(), ", "plugins: [tailwindcss(), react(), ")}`);
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", ...args], { cwd: dir });
   git("add", "-A");
@@ -70,7 +70,7 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-const read = (f: string) => () => readFileSync(join(app, f), "utf8");
+const read = (f: string) => () => readFileSync(join(designDir(app), f), "utf8");
 const IFRAME = `[data-frame="s1"] iframe.ed-app`;
 
 async function open(page: Page) {

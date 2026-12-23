@@ -39,7 +39,7 @@ import {
   type SnapshotSource,
   type Step,
 } from "@inspa/editor";
-import { ORIGINAL_APP } from "@inspa/protocol";
+import { changesInApp, ORIGINAL_APP } from "@inspa/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inspectorCommands, writeDesign } from "./hostInspector.js";
 import "../tokens.css";
@@ -65,10 +65,8 @@ import { useHostFrameOps } from "./hostFrameOps.js";
 import { imageNoteCommand, notesCommands, notesOf } from "./hostNotes.js";
 import { useHostBuildState, useHostFrameStatus, useHostFrameUpdates } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
-import { draftCommands, useHostDrafts, useMadeRealUndo } from "./hostDrafts.js";
+import { draftCommands, prototypeCommands, useHostDrafts, useMadeRealUndo } from "./hostDrafts.js";
 import { useHostViewports } from "./hostViewports.js";
-import type { PrototypeInfo } from "../api/prototypes.js";
-import { placeFirstDraft } from "../modes/promptDrafts.js";
 import { PROTOTYPE_MADE_EVENT, useHostRuns } from "./hostRuns.js";
 import { useHostLocks } from "./hostLocks.js";
 import { type AgentSetup, agentConnected, useHostComposer } from "./hostComposer.js";
@@ -270,7 +268,8 @@ const onOriginal = (store: SessionStore) => store.getState().designs?.open === O
 export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
   if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
   const steps: Step[] = session.steps.filter((s) => s.n > 0).map(stepOf);
-  return { steps, cur: session.cur, session: session.name || null, handoff: { ready: session.cur, available: true } };
+  const ready = changesInApp(session.steps, session.cur);
+  return { steps, cur: session.cur, session: session.name || null, handoff: { ready, available: true } };
 }
 
 /**
@@ -528,6 +527,8 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl);
   // SR-6 (#1517): Undo of a Make it real puts the draft back where the live screen was; Redo makes it live again.
   useMadeRealUndo(api, doc, base.store, store, appUrl, refreshDrafts);
+  // A step taken, undone or redone can change the prototypes.
+  useEffect(() => store.subscribe((s, prev) => void ((s.cur !== prev.cur || s.steps.length !== prev.steps.length) && refreshDrafts())), [store, refreshDrafts]);
   const drafted = useMemo(
     () => ({ ...base, commands: { ...base.commands, ...draftCommands(base.store, refreshDrafts, api, base.commands, { doc, appUrl }) } }),
     [base, refreshDrafts, api, doc, appUrl],
@@ -544,23 +545,20 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     url.searchParams.delete("alone");
     window.history.replaceState(null, "", url);
   }, [openAt]);
-  // A prototype made from Chat goes on the canvas beside the pages.
+  // A prototype made from Chat goes on the canvas under the pages.
   useEffect(() => {
-    const on = (e: Event) =>
-      void placeFirstDraft(api, doc, base.store, appUrl, (e as CustomEvent<PrototypeInfo>).detail)
-        .catch(() => undefined)
-        .then(refreshDrafts);
-    window.addEventListener(PROTOTYPE_MADE_EVENT, on);
-    return () => window.removeEventListener(PROTOTYPE_MADE_EVENT, on);
-  }, [api, doc, base.store, refreshDrafts]);
+    window.addEventListener(PROTOTYPE_MADE_EVENT, refreshDrafts);
+    return () => window.removeEventListener(PROTOTYPE_MADE_EVENT, refreshDrafts);
+  }, [refreshDrafts]);
   const imports = useMemo(() => importCommands(refreshDrafts), [refreshDrafts]);
   const editorCommands = useMemo(
     () => ({
       ...commands,
       ...imports,
       ...ops.commands,
+      prototypes: prototypeCommands(api, refreshDrafts, commands.addPages),
     }),
-    [commands, imports, ops.commands, refreshDrafts],
+    [api, commands, imports, ops.commands, refreshDrafts],
   );
   useHostFrameStatus(frames.store);
   useHostBuildState(frames.store, store);

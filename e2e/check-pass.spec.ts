@@ -27,12 +27,12 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { cliBin, demo } from "./inspa-process";
 
 const REL = "src/components/StateMessage.tsx";
 const LINE =
-  readFileSync(join(demo, REL), "utf8")
+  readFileSync(join(designDir(demo), REL), "utf8")
     .split(/\r?\n/)
     .findIndex((l) => l.includes('className="state-message__title"')) + 1;
 const SELECTION = { src: `${REL}:${LINE}:7`, component: "StateMessage", tag: "p" };
@@ -86,7 +86,7 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   inspa = started.child;
   const headers = { origin: new URL(started.url).origin };
   const url = (path: string) => new URL(path, started.url).toString();
-  const read = () => readFileSync(join(app, REL), "utf8");
+  const read = () => readFileSync(join(designDir(app), REL), "utf8");
   const edit = async (prompt: string, view: Record<string, unknown> = { width: 1280, height: 800 }): Promise<Reply> => {
     const res = await request.post(url("/api/edit"), { headers, data: { prompt, selection: SELECTION, view }, timeout: 120_000 });
     expect(res.status(), await res.text()).toBe(200);
@@ -112,10 +112,10 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   expect(shots.map((s) => s.size)).toEqual(["1280×800", "390×844 · dark"]);
   for (const s of shots) {
     expect(s.path).toMatch(/^\.inspa\/check\/.+\.png$/);
-    expect(existsSync(join(app, s.path)), s.path).toBe(true);
+    expect(existsSync(join(designDir(app), s.path)), s.path).toBe(true);
   }
   // Each shot is of its own size (a PNG's width is at bytes 16 to 19 of its header).
-  expect(shots.map((s) => readFileSync(join(app, s.path)).readUInt32BE(16))).toEqual([1280, 390]);
+  expect(shots.map((s) => readFileSync(join(designDir(app), s.path)).readUInt32BE(16))).toEqual([1280, 390]);
   // The budget (RN-11: under 4 s a step on Ledgerly), recorded rather than asserted: CI runners vary.
   console.log(`check pass: first look ${fixed.check!.first?.durationMs} ms, retry look ${fixed.check!.result.durationMs} ms, 2 sizes`);
   expect(read()).toContain("var(--color-danger)");
@@ -142,7 +142,7 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
     ["Page", "390×844 · dark", null],
   ]);
   // The Used on screen was really rendered: its own page (Customers), not the run's (Invoices).
-  const [ownShot, customersShot] = stateShots.map((s) => readFileSync(join(app, s.path)));
+  const [ownShot, customersShot] = stateShots.map((s) => readFileSync(join(designDir(app), s.path)));
   expect(ownShot!.equals(customersShot!), "the Used on screen's shot should be its own page").toBe(false);
   expect(stubborn.check!.result.findings).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "off-token", value: RED })]));
   expect(stubborn.message).toContain("Landed marked: needs a look.");
@@ -167,7 +167,7 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   //    their own file's finding, and the step lands on-system in both files.
   const PILL = "src/components/StatusPill.tsx";
   const pillLine =
-    readFileSync(join(app, PILL), "utf8")
+    readFileSync(join(designDir(app), PILL), "utf8")
       .split(/\r?\n/)
       .findIndex((l) => l.includes("<span className={`pill")) + 1;
   const BLUE = hex("2457d6");
@@ -193,8 +193,8 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
     result: { passed: true, score: { share: 1 } },
   });
   expect(read()).not.toContain(BLUE);
-  expect(readFileSync(join(app, PILL), "utf8")).not.toContain(BLUE);
-  expect(readFileSync(join(app, PILL), "utf8")).toContain("var(--");
+  expect(readFileSync(join(designDir(app), PILL), "utf8")).not.toContain(BLUE);
+  expect(readFileSync(join(designDir(app), PILL), "utf8")).toContain("var(--");
 });
 
 test("the check renders the frame's states on a proxied app, each as that state shows it", async ({ request }) => {
@@ -208,7 +208,7 @@ test("the check renders the frame's states on a proxied app, each as that state 
     mkdirSync(join(copy, "inspa", "fixtures"), { recursive: true });
     const failing = { method: "GET", urlPattern: "/api/invoices", status: 500, headers: { "content-type": "application/json" }, body: { error: "down" } };
     const fixtures = { version: 1, name: "broken", fixtures: [{ ...failing, recordedAt: new Date().toISOString(), from: "e2e" }] };
-    writeFileSync(join(copy, "inspa", "fixtures", "broken.json"), JSON.stringify(fixtures));
+    writeFileSync(join(designDir(copy), "inspa", "fixtures", "broken.json"), JSON.stringify(fixtures));
     // The proxy answers a frame state from its fixtures; Ledgerly's Vite plugin alone would not, so ask for it.
     child = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0", "--proxy"], {
       cwd: copy,
@@ -251,7 +251,7 @@ test("the check renders the frame's states on a proxied app, each as that state 
       ["1280×800", "broken"],
     ]);
     // The state was really rendered: the page in `broken` is not the page in the app's own data.
-    const [own, broken] = shots.map((s) => readFileSync(join(copy, s.path)));
+    const [own, broken] = shots.map((s) => readFileSync(join(designDir(copy), s.path)));
     expect(own!.equals(broken!), "the broken state's shot should differ from the app's own data").toBe(false);
   } finally {
     if (child) await killTree(child);
@@ -319,7 +319,7 @@ test("the check renders the frame's pinned states by replaying their recipe; a p
       ["Page", "1280×800", GONE],
     ]);
     // The pin was really replayed: its shot is its recipe's page (Customers), not the run's (Invoices).
-    const [own, pinned] = shots.map((s) => readFileSync(join(copy, s.path)));
+    const [own, pinned] = shots.map((s) => readFileSync(join(designDir(copy), s.path)));
     expect(own!.equals(pinned!), "the pinned state's shot should be its recipe's page").toBe(false);
     // The pin whose target is gone is advice on the step, named; the replayed one is not.
     const findings = reply.check!.result.findings as Array<{ kind: string; message?: string; blocking?: boolean }>;
@@ -354,7 +354,7 @@ test("a step that changes the layout outside the selection is advice on the step
     // The status pill, on every row of the Invoices table.
     const PILL = "src/components/StatusPill.tsx";
     const pillLine =
-      readFileSync(join(copy, PILL), "utf8")
+      readFileSync(join(designDir(copy), PILL), "utf8")
         .split(/\r?\n/)
         .findIndex((l) => l.includes("<span className={`pill")) + 1;
     const pill = { src: `${PILL}:${pillLine}:10`, component: "StatusPill", tag: "span" };
@@ -373,7 +373,7 @@ test("a step that changes the layout outside the selection is advice on the step
 
     // Wider pills (on tokens, so nothing else is found): the status column grows and the table's other columns give way.
     const wider = await edit("make the pill roomier\n- padding-left: var(--space-7)\n- padding-right: var(--space-7)");
-    expect(readFileSync(join(copy, PILL), "utf8")).toContain("var(--space-7)");
+    expect(readFileSync(join(designDir(copy), PILL), "utf8")).toContain("var(--space-7)");
     // Advice, not a failed check: never sent back for it, never marked.
     expect(wider.check).toMatchObject({ retried: false, marked: false, result: { passed: true, score: { share: 1 } } });
     const found = shifts(wider);
@@ -405,7 +405,7 @@ test("a step that breaks the types is sent back once with the compiler's message
     inspa = started.child;
     const headers = { origin: new URL(started.url).origin };
     const url = (path: string) => new URL(path, started.url).toString();
-    const read = () => readFileSync(join(copy, REL), "utf8");
+    const read = () => readFileSync(join(designDir(copy), REL), "utf8");
     type Finding = { kind: string; message: string; by?: string; blocking: boolean; file?: string };
     const edit = async (prompt: string): Promise<Reply> => {
       const res = await request.post(url("/api/edit"), {

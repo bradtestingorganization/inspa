@@ -40,6 +40,8 @@ import { PanelGlyph, SettingsGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { usePanelKeys } from "./panelKeys.js";
 import { linkPanels } from "./panelLink.js";
+import { PrototypePanel } from "../drafts/PrototypePanel.js";
+import { usePrototypes } from "../drafts/prototypes.js";
 import { ScreensPanel } from "./ScreensPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
 import { ChatPanel } from "./ChatPanel.js";
@@ -69,6 +71,7 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
   const open = useStore(store, (s) => s.open);
   const folded = useStore(store, (s) => (s.open ? null : s.folded));
   const width = useStore(store, (s) => s.width);
+  const proto = usePrototypes((s) => s.list.find((p) => p.slug === s.open));
   const hidden = useView((s) => s.chromeHidden);
   const { shown, closing } = usePanelPresence(open);
 
@@ -188,7 +191,11 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
         {shown && shown !== "chat" && (
           <PanelFrame key={shown} id={shown} closing={closing} width={width} store={store}>
             {shown === "screens" ? (
-              <ScreensPanel camera={camera} {...(snapshots ? { snapshots } : {})} />
+              proto ? (
+                <PrototypePanel proto={proto} />
+              ) : (
+                <ScreensPanel camera={camera} {...(snapshots ? { snapshots } : {})} />
+              )
             ) : shown === "history" ? (
               <HistoryPanel />
             ) : (

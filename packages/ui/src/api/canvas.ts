@@ -103,6 +103,8 @@ export interface CanvasApi {
 }
 
 export function canvasApi({ base, call }: Http): CanvasApi {
+  /** The last save of a drawing: the next waits for it, so an older one held up (its design is being made) never lands last. */
+  let saving: Promise<unknown> = Promise.resolve();
   return {
     async compareMain(on) {
       const info = parseCompareMain(
@@ -139,11 +141,13 @@ export function canvasApi({ base, call }: Http): CanvasApi {
       return { scene: body.scene ?? null, ...(typeof body.warning === "string" ? { warning: body.warning } : {}) };
     },
     async saveDraftScene(scene, frame) {
-      await call<unknown>("/api/draft-scene", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(frame ? { scene, frame } : { scene }),
-      });
+      const save = () =>
+        call<unknown>("/api/draft-scene", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(frame ? { scene, frame } : { scene }),
+        });
+      await (saving = saving.then(save, save));
     },
     async getDraftMotion(frame) {
       const body = await call<{ motion?: unknown }>(`/api/draft-scene/motion${frame ? `?frame=${encodeURIComponent(frame)}` : ""}`);

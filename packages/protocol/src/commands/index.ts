@@ -44,6 +44,7 @@ import { designsCommands } from "./designs.js";
 import { libraryCommands } from "./library.js";
 import { designSystemCommands } from "./design-system.js";
 import { blankDraftsCommands } from "./blank-drafts.js";
+import { prototypeDocCommands } from "./prototype-doc.js";
 import { exploreDraftsCommands } from "./explore-drafts.js";
 import { draftSceneCommands } from "./draft-scene.js";
 
@@ -84,6 +85,7 @@ export * from "./app.js";
 export * from "./sketch-drafts.js";
 export * from "./home.js";
 export * from "./blank-drafts.js";
+export * from "./prototype-doc.js";
 export * from "./explore-drafts.js";
 export * from "./draft-scene.js";
 export * from "./decisions.js";
@@ -131,6 +133,7 @@ export const COMMANDS: readonly Command[] = [
   ...homeCommands,
   ...connectorsCommands,
   ...blankDraftsCommands,
+  ...prototypeDocCommands,
   ...exploreDraftsCommands,
   ...draftSceneCommands,
   ...decisionsCommands,

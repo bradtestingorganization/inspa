@@ -130,7 +130,8 @@ interface Received {
   [key: string]: unknown;
 }
 const received = (page: Page, type: string) => page.evaluate((t) => (window as unknown as { received: Received[] }).received.filter((m) => m.type === t), type);
-const sendToApp = (page: Page, message: Record<string, unknown>) => page.evaluate((m) => (window as unknown as { sendToApp(m: unknown): void }).sendToApp(m), message);
+const sendToApp = (page: Page, message: Record<string, unknown>) =>
+  page.evaluate((m) => (window as unknown as { sendToApp(m: unknown): void }).sendToApp(m), message);
 
 test("a React 18 app with no Inspa plugin, through the proxy: hover shows the file and line, a click selects", async ({ page }) => {
   // The app's own code never mentions Inspa: no plugin, no stamp, no import.
@@ -173,18 +174,22 @@ test("a React 18 app with no Inspa plugin, through the proxy: hover shows the fi
     await heading.hover();
     await expect(app.locator('[data-inspa-overlay="hover"]')).toBeVisible();
     await expect(labels.filter({ hasText: `<App> src/App.tsx:${h1.line}` })).toBeVisible();
-    await expect.poll(async () => (await received(page, "inspa:hover")).at(-1)).toMatchObject({ element: { src: `src/App.tsx:${h1.line}:${h1.column}`, component: "App", tag: "h1" } });
+    await expect
+      .poll(async () => (await received(page, "inspa:hover")).at(-1))
+      .toMatchObject({ element: { src: `src/App.tsx:${h1.line}:${h1.column}`, component: "App", tag: "h1" } });
   });
 
   await test.step("click: the element is selected, and the app does not see the click", async () => {
     await add.click();
-    await expect.poll(async () => (await received(page, "inspa:select")).at(-1)).toMatchObject({
-      src: `src/ui/Button.tsx:${button.line}:${button.column}`,
-      source: { file: "src/ui/Button.tsx", line: button.line, column: button.column },
-      component: "Button",
-      usage: `src/App.tsx:${usage.line}:${usage.column}`,
-      tag: "button",
-    });
+    await expect
+      .poll(async () => (await received(page, "inspa:select")).at(-1))
+      .toMatchObject({
+        src: `src/ui/Button.tsx:${button.line}:${button.column}`,
+        source: { file: "src/ui/Button.tsx", line: button.line, column: button.column },
+        component: "Button",
+        usage: `src/App.tsx:${usage.line}:${usage.column}`,
+        tag: "button",
+      });
     await expect(app.locator('[data-inspa-overlay="select"]').first()).toBeVisible();
     // The selection carries no tag of its own (its name is on the element bar), and the pointer is on it, so no hover tag either.
     await expect(labels.filter({ visible: true })).toHaveCount(0);
@@ -194,10 +199,12 @@ test("a React 18 app with no Inspa plugin, through the proxy: hover shows the fi
 
   await test.step("an element React renders later is stamped and selectable too", async () => {
     await sendToApp(page, { type: "inspa:mode", on: false });
-    await expect.poll(async () => {
-      await add.click();
-      return app.getByRole("listitem").count();
-    }).toBeGreaterThan(1);
+    await expect
+      .poll(async () => {
+        await add.click();
+        return app.getByRole("listitem").count();
+      })
+      .toBeGreaterThan(1);
     const li = place("src/App.tsx", "<li");
     const added = app.getByRole("listitem").last();
     await expect(added).toHaveAttribute("data-inspa-src", `src/App.tsx:${li.line}:${li.column}`);

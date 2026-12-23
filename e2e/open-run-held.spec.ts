@@ -9,7 +9,7 @@ import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { fakeHold, type FakeHold } from "./fake-hold";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -64,7 +64,7 @@ test("a held open run lights the planned screen while held, then lands on releas
 
   // Held: only the planned screen wears the run's aura.
   const said = page.getByTestId("chat-entry").last();
-  const changed = () => execFileSync("git", ["diff", "--", "src"], { cwd: app, encoding: "utf8" });
+  const changed = () => execFileSync("git", ["diff", "--", "src"], { cwd: designDir(app), encoding: "utf8" });
   const aura = (name: string) => page.locator(`[data-frame-name="${name}"] [data-testid="editing-live"][data-state="open"]`);
   await expect(aura("Invoices").first()).toBeVisible({ timeout: 15_000 });
   await expect(aura("Dashboard")).toHaveCount(0);

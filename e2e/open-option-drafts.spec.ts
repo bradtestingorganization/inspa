@@ -10,7 +10,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -90,7 +90,7 @@ test("nothing selected, ×3: each option is an explore draft set across its scre
 
   // 3. Pick B: one step; one Undo takes every file back; A and C stay as explore drafts with the reason.
   const vb = out.variants.find((v) => v.letter === "b")!;
-  const before = new Map(vb.changedFiles.map((f) => [f, readFileSync(path.join(app, f), "utf8")]));
+  const before = new Map(vb.changedFiles.map((f) => [f, readFileSync(path.join(designDir(app), f), "utf8")]));
   const pick = await request.post(api("/api/variants/continue"), {
     headers,
     data: { id: vb.id, why: "loud but calm", rejected: { A: "too red", C: "too busy" } },
@@ -99,7 +99,7 @@ test("nothing selected, ×3: each option is an explore draft set across its scre
   expect(pick.status(), await pick.text()).toBe(200);
   const picked = (await pick.json()) as { kept?: { takes: Array<{ letter: string; verdict: string }> } };
   expect(picked.kept?.takes.map((t) => `${t.letter}:${t.verdict}`)).toEqual(["A:rejected", "B:picked", "C:rejected"]);
-  for (const f of vb.changedFiles) expect(readFileSync(path.join(app, f), "utf8")).not.toBe(before.get(f));
+  for (const f of vb.changedFiles) expect(readFileSync(path.join(designDir(app), f), "utf8")).not.toBe(before.get(f));
 
   const after = (await (await request.get(api("/api/explore-drafts"), { headers })).json()) as {
     drafts: Array<{ id: string; rejected?: { option?: string; won?: string; reasons: string[] } }>;
@@ -111,5 +111,5 @@ test("nothing selected, ×3: each option is an explore draft set across its scre
 
   const undo = await request.post(api("/api/session/undo"), { headers, data: {} });
   expect(undo.status(), await undo.text()).toBe(200);
-  for (const f of vb.changedFiles) expect(readFileSync(path.join(app, f), "utf8")).toBe(before.get(f));
+  for (const f of vb.changedFiles) expect(readFileSync(path.join(designDir(app), f), "utf8")).toBe(before.get(f));
 });

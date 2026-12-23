@@ -7,10 +7,7 @@ test("production build: demo renders with no data-inspa-* attributes", async ({ 
   await expect(page.getByRole("table")).toBeVisible();
 
   const stamped = await page.evaluate(
-    () =>
-      Array.from(document.querySelectorAll("*")).filter((el) =>
-        Array.from(el.attributes).some((a) => a.name.startsWith("data-inspa-")),
-      ).length,
+    () => Array.from(document.querySelectorAll("*")).filter((el) => Array.from(el.attributes).some((a) => a.name.startsWith("data-inspa-"))).length,
   );
   expect(stamped).toBe(0);
   expect(await page.evaluate(() => "__INSPA__" in window)).toBe(false);

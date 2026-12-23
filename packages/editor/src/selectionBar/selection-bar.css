@@ -22,12 +22,10 @@
   white-space: nowrap;
   will-change: transform;
 }
-.ed-sbar[hidden],
-.ed-sbar-tag[hidden] { display: none; }
+.ed-sbar[hidden] { display: none; }
 /* Hidden during a drag, a resize, a stroke, typing, and camera spring (MO-SEL-7); back after settling. */
 .ed-sbar[data-suppressed],
-.ed-sbar[data-cam-moving],
-.ed-sbar-tag[data-suppressed] { opacity: 0; pointer-events: none; }
+.ed-sbar[data-cam-moving] { opacity: 0; pointer-events: none; }
 .ed-sbar-slot { display: inline-flex; align-items: center; }
 /* Hairlines between the groups and Ask / Just this one / Done. */
 .ed-sbar-slot[data-control="ask"]:not(:first-child),
@@ -118,17 +116,6 @@
   font-size: var(--fs-label);
 }
 
-/* The name tag on the selection's top-left edge, under the bar: the kit's chip (blue means selected only). */
-.ed-sbar-tag {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 2;
-  --k-color: var(--sel);
-  pointer-events: none;
-  will-change: transform;
-}
-
 /* The bar enters once with the first selection (MO-SEL-2), exits on clear (MO-SEL-4), and never replays on moves (T-SEL-07). */
 @media (prefers-reduced-motion: no-preference) {
   .ed-sbar[data-state="entering"]:not([hidden]) { animation: ed-sbar-enter var(--dur-snap) var(--spring-snap) both; }
@@ -165,3 +152,7 @@
 /* A readout (what a box, shape or component is): not a control, so it is not dimmed like a disabled one. */
 .ed-sbar-btn[data-readout] { opacity: 0.75; }
 .ed-sbar-btn[data-readout]:hover { background: transparent; }
+/* A drawing's bar: put it in the message, and More. */
+.ed-sbar[data-source="scene"] { height: 40px; padding: 0 5px; border-radius: 14px; background: var(--float); color: var(--ink); box-shadow: var(--sh-isl); }
+.ed-sbar[data-source="scene"] .ed-sbar-btn:is(:hover, [aria-expanded="true"]) { background: var(--fill); }
+.ed-sbar[data-source="scene"] .ed-sbar-btn.ed-sbar-add { height: 30px; padding: 0 12px; border-radius: 9px; background: var(--ink); color: var(--on-ink); font: var(--fw-semibold) 13px / 1 var(--sans); }

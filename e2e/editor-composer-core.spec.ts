@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { signInHint } from "@inspa/agents";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -271,12 +271,12 @@ test("Esc leaves with the draft kept and focus on the canvas; Esc again keeps th
 // not, so a prompt on Invoices is anchored on its page and one on Dashboard takes the runtime fallback. Neither is
 // anchored on the line that declares the route any more (that edited the whole app).
 async function withRouter(page: Page) {
-  const lines = readFileSync(join(app, "src/App.tsx"), "utf8").split(/\r?\n/);
+  const lines = readFileSync(join(designDir(app), "src/App.tsx"), "utf8").split(/\r?\n/);
   const line = lines.findIndex((l) => l.includes("<main")) + 1;
   expect(line).toBeGreaterThan(0);
   const pageFile = "src/billing/InvoicesPage.tsx";
   const pageLine =
-    readFileSync(join(app, pageFile), "utf8")
+    readFileSync(join(designDir(app), pageFile), "utf8")
       .split(/\r?\n/)
       .findIndex((l) => l.startsWith("export function InvoicesPage")) + 1;
   expect(pageLine).toBeGreaterThan(0);
@@ -307,7 +307,7 @@ async function selectByName(page: Page, name: string) {
 test("a prompt on a selected screen sends one edit and Chat shows it within 1 s", async ({ page }, info) => {
   test.setTimeout(120_000);
   const src = await withRouter(page);
-  const before = (f: string) => readFileSync(join(app, f), "utf8");
+  const before = (f: string) => readFileSync(join(designDir(app), f), "utf8");
   const shell = { app: before("src/App.tsx"), sidebar: before("src/layout/Sidebar.tsx") };
   const pageBefore = before(src.pageFile);
   await open(page);
@@ -627,7 +627,7 @@ for (const theme of ["light", "dark"] as const) {
     // StatusPill doesn't pass its props to its span, so the page stamps no use (`data-inspa-usage`): the element is
     // where it is written, the span in StatusPill.tsx (an instance stamped with its use goes there, hostComposer.test.ts).
     const line =
-      readFileSync(join(app, "src/components/StatusPill.tsx"), "utf8")
+      readFileSync(join(designDir(app), "src/components/StatusPill.tsx"), "utf8")
         .split(/\r?\n/)
         .findIndex((l) => l.includes("<span")) + 1;
     expect(body.selection.src).toMatch(new RegExp(`StatusPill\\.tsx:${line}:\\d+$`));

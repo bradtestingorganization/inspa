@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "./view.js";
-import { drawnContext } from "./scene/draw.js";
 import { drawOps } from "./scene/CanvasDraw.js";
 import { emptyScene, applySceneOps } from "@inspa/protocol";
 
@@ -47,12 +46,6 @@ describe("drawing on the canvas", () => {
     scene = applySceneOps(scene, drawOps(scene, "rect", { x: 500, y: 500 }, { x: 560, y: 540 }, "out"));
     expect(scene.layers["in"]!.parent).toBe("f1");
     expect(scene.layers["out"]!.parent).toBeNull();
-  });
-
-  it("a prompt reads the picked layers", () => {
-    expect(drawnContext([{ name: "Note", kind: "note", box: { x: 1, y: 2, w: 200, h: 150 }, text: "Make this" }])).toBe(
-      '\n\nDrawn on the canvas, selected:\n- Note (note, 200 × 150 at 1, 2): "Make this"',
-    );
   });
 });
 

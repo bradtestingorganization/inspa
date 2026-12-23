@@ -1,9 +1,9 @@
-// Playwright project `editor-make-it-a-page` (derived from this file, see e2e/projects.mjs): Make it a page from the run
-// card (#1386, SR-6 part 2; master doc › PM-Specs-SR, SR-3's "no page of its own" state). On the react-router fixture,
+// Playwright project `editor-make-it-a-page` (derived from this file, see e2e/projects.mjs): Make it a page from the
+// chat (#1386, SR-6 part 2; master doc › PM-Specs-SR, SR-3's "no page of its own" state). On the react-router fixture,
 // with a placeholder route added to the copy (`/settings` draws an inline <p>, so it has no page of its own), and the
 // fake agent, driven from the UI:
-// - a prompt on the Settings screen changes nothing and its card says the screen has no page of its own yet, offering
-//   Make it a page (not Fix it or Retry, which would be refused the same way);
+// - a prompt on the Settings screen changes nothing and the chat says the screen has no page of its own yet, offering
+//   Make it a page ;
 // - Make it a page writes src/pages/Settings.tsx and points the declared /settings route at it (no second route); the
 //   card goes, the screen draws the new page live, and the toast's Send it again sends the prompt about that page;
 // - nothing it shows uses git words.
@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const fixture = join(product, "e2e", "fixtures", "react-router-app");
 const PAGE = "src/pages/Settings.tsx";
@@ -68,6 +68,11 @@ test("a prompt on a screen with no page of its own offers Make it a page; it wri
   });
   await page.goto(baseUrl);
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+  // Zoomed out, a page is its picture: go to it for the live one.
+  await page.keyboard.press("ControlOrMeta+p");
+  await page.keyboard.type("Settings");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Shift+Digit2");
   const frame = page.locator('[data-frame="s2"]');
   await expect(frame.locator("iframe")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const doc = frame.locator("iframe").contentFrame();
@@ -89,14 +94,10 @@ test("a prompt on a screen with no page of its own offers Make it a page; it wri
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("Calmer header");
   await page.keyboard.press("Enter");
-  const card = page.getByTestId("run-failure").filter({ hasText: "Calmer header" });
+  const card = page.getByTestId("editor-panel").getByText(/no page of its own yet/);
   await expect(card).toBeVisible({ timeout: 15_000 });
-  await expect(card).toContainText("no page of its own yet");
-  const make = card.getByTestId("run-make-page");
-  await expect(make).toHaveText("Make it a page");
+  const make = page.getByRole("button", { name: "Make it a page" });
   await expect(make).toBeEnabled();
-  await expect(card.getByTestId("run-fix")).toHaveCount(0);
-  await expect(card.getByTestId("run-retry")).toHaveCount(0);
   expect(edits).toBe(0);
   expect(await card.innerText()).not.toMatch(GIT_WORDS);
   await page.screenshot({ path: info.outputPath("make-it-a-page-card.png") });
@@ -107,8 +108,8 @@ test("a prompt on a screen with no page of its own offers Make it a page; it wri
   await expect(toast).toBeVisible({ timeout: 30_000 });
   expect(await toast.innerText()).not.toMatch(GIT_WORDS);
   await expect(card).toHaveCount(0);
-  expect(existsSync(join(app, PAGE))).toBe(true);
-  const appAfter = readFileSync(join(app, "src/App.tsx"), "utf8");
+  expect(existsSync(join(designDir(app), PAGE))).toBe(true);
+  const appAfter = readFileSync(join(designDir(app), "src/App.tsx"), "utf8");
   expect(appAfter).toContain('<Route path="settings" element={<Settings />} />');
   expect(appAfter).not.toContain(PLACEHOLDER);
   expect(appAfter.match(/path="settings"/g)).toHaveLength(1);

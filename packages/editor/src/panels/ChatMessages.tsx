@@ -2,6 +2,8 @@
 import { ApprovalCard, ClashCard, FailureCard, QuestionCard, useFlyTo, VersionsCard } from "../runs/cards.js";
 import { saidText, versionName, type ChatItem, type ChatMessage } from "../runs/chats.js";
 import { canResend, isLive, needsYou, optionsDecided, type RunsCommands } from "../runs/store.js";
+import { AddedCard, PrototypeCard } from "../drafts/PrototypeCard.js";
+import { drawnIn } from "../scene/message.js";
 import { useCommands, useDoc, useSession } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
 
@@ -120,7 +122,7 @@ function Outcome({ m }: { m: ChatMessage }) {
   return <p className="ed-said">{m.kept ? `Kept ${versionName(m.kept).toLowerCase()}.` : (m.summary ?? m.headline ?? "Done.")}</p>;
 }
 
-export function ChatEntry({ item, commands }: { item: ChatItem; commands: RunsCommands }) {
+export function ChatEntry({ item, commands, last = false }: { item: ChatItem; commands: RunsCommands; last?: boolean }) {
   const { message: m, run } = item;
   const waits = !!run && needsYou(run);
   const working = run ? isLive(run) && !waits && !(run.options && optionsDecided(run)) : m?.status === "running";
@@ -131,8 +133,13 @@ export function ChatEntry({ item, commands }: { item: ChatItem; commands: RunsCo
   return (
     <article className="ed-entry" data-testid="chat-entry" data-status={waits ? "waiting" : working ? "working" : (run?.state ?? m?.status)} data-run={run?.id}>
       <div className="ed-you" data-testid="chat-said">
-        {m?.images?.map((i) => i.url && <img key={i.ref} src={i.url} alt={i.name ?? "Attached picture"} />)}
-        {m ? saidText(m) : run!.prompt}
+        {m?.images?.map((i) => i.url && i.name !== "drawing.png" && <img key={i.ref} src={i.url} alt={i.name ?? "Attached picture"} />)}
+        {drawnIn(m?.prompt ?? run!.prompt) > 0 && (
+          <span className="pt-drawn" data-testid="chat-drawings">
+            {drawnIn(m?.prompt ?? run!.prompt) === 1 ? "1 drawing" : `${drawnIn(m?.prompt ?? run!.prompt)} drawings`}
+          </span>
+        )}
+        {saidText(m ?? { prompt: run!.prompt, kind: "app" })}
       </div>
       {run?.state === "queued" ? (
         <div className="ed-wait">
@@ -158,7 +165,7 @@ export function ChatEntry({ item, commands }: { item: ChatItem; commands: RunsCo
       {failed && <FailureCard run={run} commands={commands} />}
       {settled && <Outcome m={m} />}
       {!m && run?.state === "landed" && <p className="ed-said">Done.</p>}
-      {changed && <Changes m={m} />}
+      {changed && (m.added ? <AddedCard m={{ ...m, added: m.added }} /> : m.kind === "prototype" ? <PrototypeCard m={m} last={last} /> : <Changes m={m} />)}
       {run?.state === "stopped" && !run.options && canResend(commands, run.id) && (
         <div className="ed-wait">
           {!settled && <span>Stopped</span>}

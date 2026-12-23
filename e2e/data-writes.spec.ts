@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
-import { isUp, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, isUp, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const APP_FRAME = '[data-frame="s1"] iframe';
 function freePort(): Promise<number> {
@@ -55,7 +55,10 @@ test.beforeAll(async ({ browser }) => {
       { id: "INV-7002", customer: "Fixture Foods", amountCents: 48_250, due: "2026-12-09", status: "Overdue" },
     ]),
   );
-  writeFileSync(join(dir, "_manifest.json"), JSON.stringify({ version: 1, auth: { user: USER }, endpoints: { "GET api.invoices": { from: "hand" } } }));
+  writeFileSync(
+    join(designDir(dir), "_manifest.json"),
+    JSON.stringify({ version: 1, auth: { user: USER }, endpoints: { "GET api.invoices": { from: "hand" } } }),
+  );
   seedWorkspace(app, { schemaVersion: 1, screens: [{ id: "s1", route: "/invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] });
   const devPort = await freePort();
   vite = spawn(process.execPath, [join(product, "node_modules", "vite", "bin", "vite.js"), "--host", "127.0.0.1", "--port", String(devPort), "--strictPort"], {
@@ -154,7 +157,7 @@ test("Create invoice shows the new row; Reset restores it; Save as state writes 
   await expect(chip).toContainText("Edited data", { timeout: 15_000 });
   await expect(chip).toContainText("1");
   // Nothing is on disk.
-  expect(JSON.parse(readFileSync(join(app, "inspa", "fixtures", "data", "GET api.invoices.json"), "utf8"))).toHaveLength(2);
+  expect(JSON.parse(readFileSync(join(designDir(app), "inspa", "fixtures", "data", "GET api.invoices.json"), "utf8"))).toHaveLength(2);
   await chip.click();
   const menu = page.getByTestId("editor-frame-edited-menu");
   await expect(menu.locator('[data-action="reset"]')).toBeVisible();
@@ -187,7 +190,7 @@ test("Create invoice shows the new row; Reset restores it; Save as state writes 
   const rows = JSON.parse(readFileSync(saved, "utf8")) as { customer: string }[];
   expect(rows).toHaveLength(3);
   expect(rows.at(-1)?.customer).toBe("Saved Co");
-  expect(JSON.parse(readFileSync(join(app, "inspa", "fixtures", "data", "GET api.invoices.json"), "utf8"))).toHaveLength(2);
+  expect(JSON.parse(readFileSync(join(designDir(app), "inspa", "fixtures", "data", "GET api.invoices.json"), "utf8"))).toHaveLength(2);
 
   // It shows in the frame's state list, and picking it shows three invoices from the file.
   // V3-02 T-CV-07: a frame's chips show on hover (hidden at rest).

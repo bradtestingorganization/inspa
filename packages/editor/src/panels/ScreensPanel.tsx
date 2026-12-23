@@ -3,9 +3,10 @@
  * a blue dot on the ones the open design changes. A click picks a page and flies to it (⇧ or ⌘-click adds it to the picked
  * ones); Focus, a double-click or F opens it alone.
  */
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
 import { fitFrames } from "../camera.js";
 import { canvasSafeArea } from "../canvasCamera.js";
+import { PrototypeRows } from "../drafts/PrototypePanel.js";
 import { bare } from "../designs/model.js";
 import type { Frame } from "../doc.js";
 import { onOverlayLink, overlayLink } from "../layers/overlayLink.js";
@@ -29,7 +30,9 @@ export function ScreensPanel({ camera, snapshots = NO_SNAPSHOTS }: { camera: Pan
   const view = useViewApi();
   const { addPreviewUrl, pointAtRoute } = useCommands();
   const addPage = pointAtRoute ?? addPreviewUrl;
-  const frames = useDoc((s) => s.frames);
+  const all = useDoc((s) => s.frames);
+  // A prototype's steps are listed with it, not as pages.
+  const frames = useMemo(() => all.filter((f) => !f.id.startsWith("proto:")), [all]);
   const loaded = useDoc((s) => s.loaded);
   const sections = useDoc((s) => s.sections);
   const selection = useView((s) => s.selection);
@@ -192,6 +195,7 @@ export function ScreensPanel({ camera, snapshots = NO_SNAPSHOTS }: { camera: Pan
           ))}
         </ul>
       )}
+      <PrototypeRows />
       <p className="pl-foot">{design ? "A blue dot marks a page this design changes. " : ""}Focus opens one page alone, and the others stop loading.</p>
     </>
   );

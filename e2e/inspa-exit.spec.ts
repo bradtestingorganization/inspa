@@ -97,7 +97,12 @@ for (const how of ["SIGHUP", "SIGINT", "SIGTERM", "crash", "SIGKILL"]) {
 test("a dev server inspa attached to outlives every way inspa ends", async () => {
   test.setTimeout(240_000);
   // The developer's own server, started before `inspa`.
-  const dev = spawn("npm", ["run", "dev"], { cwd: tmp, stdio: ["ignore", "pipe", "pipe"], detached: true, env: { ...process.env, BROWSER: "none", NO_COLOR: "1", FORCE_COLOR: "0" } });
+  const dev = spawn("npm", ["run", "dev"], {
+    cwd: tmp,
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
+    env: { ...process.env, BROWSER: "none", NO_COLOR: "1", FORCE_COLOR: "0" },
+  });
   running.push(dev);
   let out = "";
   dev.stdout!.on("data", (b: Buffer) => (out += b.toString()));

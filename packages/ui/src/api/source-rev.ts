@@ -456,7 +456,8 @@ const SOURCE_LOCATION = /^[^\s:][^:\n]*\.[A-Za-z]+:\d+:\d+$/;
 function untokened(value: unknown, into: Set<string>, depth = 0): void {
   if (typeof value === "string") {
     if (value.length <= 512 && SOURCE_LOCATION.test(value) && !tokens.has(value)) into.add(value);
-  } else if (depth <= 12 && isObject(value)) for (const item of Object.values(value)) untokened(item, into, depth + 1);
+    // A saved link of a prototype carries the mark of what is written there: the server holds it to that.
+  } else if (depth <= 12 && isObject(value) && typeof value.mark !== "string") for (const item of Object.values(value)) untokened(item, into, depth + 1);
 }
 
 /** The locations a URL's query names that no held token covers (`GET /api/text?src=`, #1399). */

@@ -14,7 +14,7 @@ import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -95,7 +95,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(said.getByTestId("chat-changes")).toContainText("Invoices", { timeout: 60_000 });
     expect(await said.locator(".ed-changes").innerText()).not.toMatch(GIT_WORDS);
     await page.screenshot({ path: info.outputPath(`landed-${theme}.png`) });
-    const edited = execFileSync("git", ["diff", "--", "src"], { cwd: app, encoding: "utf8" });
+    const edited = execFileSync("git", ["diff", "--", "src"], { cwd: designDir(app), encoding: "utf8" });
     expect(edited).toContain("FakeAgent open run: make the invoices table header bold");
   });
 }

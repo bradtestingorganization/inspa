@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type FrameLocator } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 // The config defaults to reduced motion; this spec is about motion.
 test.use({ contextOptions: { reducedMotion: "no-preference" } });
@@ -49,9 +49,9 @@ let baseUrl = "";
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   app = makeDemoCopy(".e2e-motion-enter-exit-");
-  writeFileSync(join(app, TSX), DIALOG_TSX);
-  writeFileSync(join(app, CSS), DIALOG_CSS);
-  writeFileSync(join(app, FRAMER), FRAMER_TSX);
+  writeFileSync(join(designDir(app), TSX), DIALOG_TSX);
+  writeFileSync(join(designDir(app), CSS), DIALOG_CSS);
+  writeFileSync(join(designDir(app), FRAMER), FRAMER_TSX);
   const appTsx = join(app, "src/App.tsx");
   const src = readFileSync(appTsx, "utf8");
   writeFileSync(
@@ -88,7 +88,7 @@ test.afterAll(async () => {
 
 const url = (p: string) => new URL(p, baseUrl).toString();
 const headers = () => ({ origin: new URL(baseUrl).origin });
-const read = (f: string) => readFileSync(join(app, f), "utf8");
+const read = (f: string) => readFileSync(join(designDir(app), f), "utf8");
 const DIALOG_SEL = `${TSX}:5:7`;
 const toastSel = () => {
   const line = DIALOG_TSX.split("\n")[7]!;

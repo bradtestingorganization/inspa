@@ -8,12 +8,12 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa, type Inspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa, type Inspa } from "./helpers";
 import { demo } from "./inspa-process";
 
 const REL = "src/components/StateMessage.tsx";
 const LINE =
-  readFileSync(join(demo, REL), "utf8")
+  readFileSync(join(designDir(demo), REL), "utf8")
     .split(/\r?\n/)
     .findIndex((l) => l.includes('className="state-message__title"')) + 1;
 const SELECTION = { src: `${REL}:${LINE}:7`, component: "StateMessage", tag: "p" };
@@ -64,7 +64,7 @@ test("a stub claude on PATH is what the run starts", async ({ request }) => {
   expect(setup.install).toEqual({ state: "installed", source: "path", path: stub });
 
   // A prompt starts the stub through the SDK's pathToClaudeCodeExecutable; it exits, so the edit fails, and no file changes.
-  const before = readFileSync(join(app, REL), "utf8");
+  const before = readFileSync(join(designDir(app), REL), "utf8");
   const res = await request.post(url("/api/edit"), {
     headers: { origin: new URL(inspa.url).origin },
     data: { prompt: "make it red", selection: SELECTION, view: { width: 1280, height: 800 } },
@@ -72,7 +72,7 @@ test("a stub claude on PATH is what the run starts", async ({ request }) => {
   });
   expect(existsSync(marker), `the stub should have been started; edit answered ${res.status()} ${await res.text()}`).toBe(true);
   expect(readFileSync(marker, "utf8")).toContain(stub);
-  expect(readFileSync(join(app, REL), "utf8")).toBe(before);
+  expect(readFileSync(join(designDir(app), REL), "utf8")).toBe(before);
 });
 
 test("with no claude anywhere, setup offers Get Claude Code, which downloads from the vendor's layout", async ({ request }) => {

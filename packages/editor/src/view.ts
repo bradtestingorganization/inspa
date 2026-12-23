@@ -68,7 +68,7 @@ export interface CommentTarget {
 }
 
 /** The draw tools (E16). There is no Move tool: select mode picks, drags and deletes the layers. */
-export type DrawTool = "frame" | "note" | "rect" | "ellipse" | "line" | "arrow" | "pencil" | "text";
+export type DrawTool = "frame" | "note" | "rect" | "ellipse" | "arrow" | "pencil" | "text";
 
 /** A drawn layer as the composer and the prompt see it. */
 export interface DrawnRef {

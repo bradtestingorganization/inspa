@@ -9,7 +9,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -82,7 +82,7 @@ async function pick(page: Page, id: string, sel: string, name: string, shift = f
 
 const props = (page: Page) => page.getByTestId("editor-props");
 const row = (page: Page, name: string) => props(page).locator(`[data-prop="${name}"]`);
-const pageSource = () => readFileSync(join(app, "src/billing/InvoicesPage.tsx"), "utf8");
+const pageSource = () => readFileSync(join(designDir(app), "src/billing/InvoicesPage.tsx"), "utf8");
 
 test("IN-5: a prop computed in code is read-only and says so; no + variant without a variant prop", async ({ page }) => {
   await open(page);

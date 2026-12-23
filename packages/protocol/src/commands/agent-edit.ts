@@ -26,6 +26,7 @@
  */
 
 import { z } from "zod";
+import { PrototypeDocSchema } from "./prototype-doc.js";
 import { base64Of } from "../base64.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { SessionStepTimingSchema } from "./session.js";
@@ -203,6 +204,8 @@ export const PrototypeInfoSchema = z.object({
     .string()
     .regex(/^[A-Z]$/)
     .optional(),
+  /** Its steps and links. */
+  doc: PrototypeDocSchema.optional(),
 });
 
 /** One progress event of the agent, passed through (core `AgentEvent`). */
@@ -515,6 +518,13 @@ export const newPrototypeCommand = defineCommand({
      * from this prompt instead of a new screen; 422 `not-found` (no such screen) or `full` (past take Z).
      */
     slug: z.string().optional(),
+    /** Keep changing: the prototype this message is about. Its screens, steps and links change; the app doesn't. */
+    change: z.string().optional(),
+    /** The page it is about: a new prototype starts there. */
+    over: z.string().optional(),
+    /** What was attached to the message, and drawn over the pages. */
+    images: z.array(EditImageBytesSchema).max(MAX_EDIT_IMAGES).optional(),
+    marks: z.array(DrawnMarkSchema).max(MAX_DRAWN_MARKS).optional(),
     /** The chat this message goes to, as for `POST /api/edit`. */
     chat: ChatIdSchema.optional(),
     /** Build from a sketch: the drawing, checked as a reference image, and its numbered boxes. */

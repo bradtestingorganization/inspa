@@ -15,7 +15,7 @@ import { type AddressInfo, createServer } from "node:net";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -57,12 +57,12 @@ test.beforeAll(async () => {
   app = makeDemoCopy(".e2e-editor-frame-status-");
   seedWorkspace(app, WORKSPACE);
   // The Invoices table throws as it renders; the Dashboard doesn't use it.
-  const lines = readFileSync(join(app, FILE), "utf8").split("\n");
+  const lines = readFileSync(join(designDir(app), FILE), "utf8").split("\n");
   const at = lines.findIndex((l) => l.startsWith("export function InvoiceTable("));
   expect(at).toBeGreaterThanOrEqual(0);
   lines.splice(at + 1, 0, '  throw new TypeError("items is undefined");');
   line = at + 2;
-  writeFileSync(join(app, FILE), lines.join("\n"));
+  writeFileSync(join(designDir(app), FILE), lines.join("\n"));
   const started = await startInspa(app);
   inspa = started.child;
   baseUrl = started.url;

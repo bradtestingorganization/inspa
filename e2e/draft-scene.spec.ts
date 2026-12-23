@@ -10,9 +10,9 @@
 //   4. AC5: drawing makes no write per pointer move, and one burst of changes is one save.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -28,8 +28,8 @@ test.describe.configure({ mode: "serial" });
 let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
-/** The draft's canvas document: `<INSPA_PROJECTS_DIR>/<name>/inspa/canvas.json`. */
-let docFile = "";
+/** The draft's canvas document: `inspa/canvas.json` in its design. */
+const docFile = () => join(designDir(app), "inspa", "canvas.json");
 /** The drawing AC1 saved: AC3 seeds it into localStorage as a drawing from before the change. */
 let drawn: { version: number; layers: { kind: string }[] } | undefined;
 
@@ -38,7 +38,6 @@ test.beforeAll(async () => {
   app = makeDemoCopy(".e2e-draft-scene-");
   seedWorkspace(app, WORKSPACE);
   const projects = dirname(app);
-  docFile = join(projects, basename(app), "inspa", "canvas.json");
   const started = await startInspa(app, { INSPA_PROJECTS_DIR: projects });
   inspa = started.child;
   baseUrl = started.url;
@@ -51,7 +50,7 @@ test.afterAll(async () => {
 });
 
 const layers = (page: Page) => page.locator("[data-layer]");
-const onDisk = () => (existsSync(docFile) ? (JSON.parse(readFileSync(docFile, "utf8")) as { scene?: { layers?: { kind: string }[] } }) : undefined);
+const onDisk = () => (existsSync(docFile()) ? (JSON.parse(readFileSync(docFile(), "utf8")) as { scene?: { layers?: { kind: string }[] } }) : undefined);
 
 async function open(page: Page) {
   await page.goto(new URL("/", baseUrl).toString());
@@ -125,7 +124,7 @@ test("AC1: a no-repo draft's frame with a rectangle and text reopens in a fresh 
 test("AC3: a drawing left in localStorage before the change appears once, then lives in the file", async ({ browser }) => {
   test.setTimeout(90_000);
   expect(drawn, "AC1 saved a drawing to seed").toBeTruthy();
-  rmSync(docFile, { force: true }); // the document has no drawing yet, as before the upgrade
+  rmSync(docFile(), { force: true }); // the document has no drawing yet, as before the upgrade
   const old = await fresh(browser, async (page) => {
     // Seed once, before the editor's scripts run; a reload must not put it back.
     await page.addInitScript(
@@ -152,16 +151,16 @@ test("AC3: a drawing left in localStorage before the change appears once, then l
 
 test("AC4: a corrupt drawing file opens an empty draft with a warning and is kept aside", async ({ browser }) => {
   test.setTimeout(90_000);
-  writeFileSync(docFile, "{ this is not json");
+  writeFileSync(docFile(), "{ this is not json");
   const draft = await fresh(browser);
   const warning = draft.page.getByTestId("editor-toast").filter({ hasText: "Your saved drawing couldn't be read" });
   await expect(warning).toBeVisible({ timeout: 15_000 });
   await expect(warning).toContainText("this draft opened empty");
   await expect(warning).toContainText("canvas.json.corrupt-");
   await expect(layers(draft.page)).toHaveCount(0);
-  const aside = readdirSync(dirname(docFile)).filter((f) => f.startsWith("canvas.json.corrupt-"));
+  const aside = readdirSync(dirname(docFile())).filter((f) => f.startsWith("canvas.json.corrupt-"));
   expect(aside).toHaveLength(1);
-  expect(readFileSync(join(dirname(docFile), aside[0]!), "utf8")).toBe("{ this is not json");
+  expect(readFileSync(join(dirname(docFile()), aside[0]!), "utf8")).toBe("{ this is not json");
   await draft.page.screenshot({ path: test.info().outputPath("corrupt-warning.png") });
   await draft.close();
 });

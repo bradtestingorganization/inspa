@@ -20,6 +20,8 @@ import {
   fixPrompt,
   TRYING_FIX,
   parseApproval,
+  prototypeOfChat,
+  prototypes,
   saidText,
   SOLO,
   type Approval,
@@ -414,7 +416,16 @@ export function createRunsController(
       }
       if (p.prototype) {
         if (!api.newPrototype) throw new Error("Prototypes can't be made here.");
-        const made = await api.newPrototype({ prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt, ...(chat ? { chat } : {}) });
+        const proto = prototypeOfChat(prototypes.getState().list, chat ?? null);
+        const made = await api.newPrototype({
+          prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt,
+          ...(chat ? { chat } : {}),
+          // A chat that made a prototype keeps changing it.
+          ...(proto ? { change: proto.slug } : {}),
+          ...(p.route && !p.route.startsWith("/__inspa") ? { over: p.route } : {}),
+          ...(p.images?.length ? { images: p.images } : {}),
+          ...(p.marks?.length ? { marks: p.marks } : {}),
+        });
         window.dispatchEvent(new CustomEvent(PROTOTYPE_MADE_EVENT, { detail: made satisfies PrototypeInfo }));
         patch(run.id, { state: "landed", endedAt: Date.now(), activity: undefined });
         store.getState().say(`${run.prompt} landed`);

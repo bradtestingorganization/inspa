@@ -10,7 +10,7 @@ import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const BUTTON = "src/components/Button.tsx:10:10";
 const NEW_INVOICE = "src/billing/InvoicesPage.tsx:33:13";
@@ -37,7 +37,7 @@ test.afterAll(async () => {
 
 const url = (path: string) => new URL(path, baseUrl).toString();
 const headers = () => ({ origin: new URL(baseUrl).origin });
-const read = (file: string) => readFileSync(join(app, file), "utf8");
+const read = (file: string) => readFileSync(join(designDir(app), file), "utf8");
 
 test("sizing the New invoice button writes a rule for that button alone", async ({ request }) => {
   test.setTimeout(120_000);

@@ -7,7 +7,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -74,10 +74,10 @@ async function select(page: Page, id: string, sel: string, name: string) {
 
 test("TK-2: Edit token changes the token everywhere; Just this one keeps the element picker", async ({ page }) => {
   await open(page);
-  const tokensCss = join(app, "src/tokens.css");
-  const pillCss = join(app, "src/components/StatusPill.css");
-  const tokensBefore = readFileSync(tokensCss, "utf8");
-  const pillBefore = readFileSync(pillCss, "utf8");
+  const tokensCss = () => join(designDir(app), "src/tokens.css");
+  const pillCss = () => join(designDir(app), "src/components/StatusPill.css");
+  const tokensBefore = readFileSync(tokensCss(), "utf8");
+  const pillBefore = readFileSync(pillCss(), "utf8");
   await select(page, "s1", ".invoice-table .pill", "StatusPill");
   const fill = page.getByTestId("editor-field-fill");
   await expect(fill).toHaveAttribute("data-state", "token", { timeout: 15_000 });
@@ -119,16 +119,16 @@ test("TK-2: Edit token changes the token everywhere; Just this one keeps the ele
   await expect.poll(() => bgs(`.invoice-table .pill--${cls}`), { timeout: 5_000 }).toEqual(["rgb(18, 52, 86)"]);
   const others = await bgs(`.invoice-table .pill:not(.pill--${cls})`);
   expect(others).not.toContain("rgb(18, 52, 86)");
-  expect(readFileSync(tokensCss, "utf8")).toBe(tokensBefore);
+  expect(readFileSync(tokensCss(), "utf8")).toBe(tokensBefore);
   if (process.env.INSPA_POLISH_DIR) await page.screenshot({ path: join(process.env.INSPA_POLISH_DIR, "tk2-edit-token.png") });
   await page.getByTestId("editor-tokpick-edit-apply").click();
   await expect(picker).toBeHidden({ timeout: 15_000 });
 
   // The source: exactly one line of tokens.css changed (the token's light value); the dark one and the component's CSS
   // are untouched.
-  await expect.poll(() => readFileSync(tokensCss, "utf8"), { timeout: 15_000 }).not.toBe(tokensBefore);
+  await expect.poll(() => readFileSync(tokensCss(), "utf8"), { timeout: 15_000 }).not.toBe(tokensBefore);
   const before = tokensBefore.split("\n");
-  const after = readFileSync(tokensCss, "utf8").split("\n");
+  const after = readFileSync(tokensCss(), "utf8").split("\n");
   expect(after.length).toBe(before.length);
   const changed = after.map((l, i) => (l === before[i] ? -1 : i)).filter((i) => i >= 0);
   expect(changed).toHaveLength(1);
@@ -136,7 +136,7 @@ test("TK-2: Edit token changes the token everywhere; Just this one keeps the ele
   const darkLine = before.findIndex((l, i) => i > changed[0]! && l.trim().startsWith(`${token}:`));
   expect(darkLine).toBeGreaterThan(changed[0]!);
   expect(after[darkLine]).toBe(before[darkLine]);
-  expect(readFileSync(pillCss, "utf8")).toBe(pillBefore);
+  expect(readFileSync(pillCss(), "utf8")).toBe(pillBefore);
 
   // After the write (and once the preview is cleared), the source's value holds: every pill on that token keeps it, the
   // others are as they were.

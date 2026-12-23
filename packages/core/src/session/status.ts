@@ -233,7 +233,7 @@ export function sessionScreens(s: Pick<Session, "checkpoints" | "cur">): string[
   const out = new Set<string>();
   for (let n = 1; n <= s.cur; n++) {
     const p = routePath(s.checkpoints[n]?.route);
-    if (p) out.add(p);
+    if (p && !p.startsWith("/__inspa/")) out.add(p);
   }
   return [...out];
 }

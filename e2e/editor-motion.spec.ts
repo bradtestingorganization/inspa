@@ -7,7 +7,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const CSS = "src/layout/Sidebar.css";
 let app = "";
@@ -44,7 +44,7 @@ test.afterAll(async () => {
 
 if (process.env.INSPA_POLISH_DIR) test.use({ video: "on" });
 
-const read = () => readFileSync(join(app, CSS), "utf8");
+const read = () => readFileSync(join(designDir(app), CSS), "utf8");
 const IFRAME = `[data-frame="s1"] iframe.ed-app`;
 
 async function open(page: Page) {

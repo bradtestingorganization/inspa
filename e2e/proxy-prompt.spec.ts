@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const PAGE_FILE = "src/dashboard/DashboardPage.tsx";
 const WORKSPACE = {
@@ -109,7 +109,7 @@ async function expectLanded(page: Page, before: { landed: number; failed: number
 
 test("a project without the build plugin, through the proxy: a prompt lands with an element selected and with nothing selected", async ({ page }) => {
   test.setTimeout(180_000);
-  const original = readFileSync(join(app, PAGE_FILE), "utf8");
+  const original = readFileSync(join(designDir(app), PAGE_FILE), "utf8");
   const refused: string[] = [];
   page.on("response", async (r) => {
     if (r.request().method() !== "POST" || new URL(r.url()).pathname !== "/api/edit" || r.status() !== 409) return;
@@ -156,11 +156,11 @@ test("a project without the build plugin, through the proxy: a prompt lands with
   await page.keyboard.press("Enter");
   await expectLanded(page, before);
   expect(refused, "no prompt request refused for its location").toEqual([]);
-  await expect.poll(() => readFileSync(join(app, PAGE_FILE), "utf8"), { timeout: 15_000 }).toContain("data-inspa-edit");
+  await expect.poll(() => readFileSync(join(designDir(app), PAGE_FILE), "utf8"), { timeout: 15_000 }).toContain("data-inspa-edit");
   await expect(frame.locator("[data-inspa-edit]")).not.toHaveCount(0, { timeout: 30_000 });
 
   // Back to the page as it was, for the second prompt (the frame hot-reloads it).
-  writeFileSync(join(app, PAGE_FILE), original);
+  writeFileSync(join(designDir(app), PAGE_FILE), original);
   await expect(frame.locator("[data-inspa-edit]")).toHaveCount(0, { timeout: 30_000 });
 
   // 2. Nothing selected, the screen focused (its header, then F): the prompt is about that screen.
@@ -179,5 +179,5 @@ test("a project without the build plugin, through the proxy: a prompt lands with
   await page.keyboard.press("Enter");
   await expectLanded(page, before);
   expect(refused, "no prompt request refused for its location").toEqual([]);
-  await expect.poll(() => readFileSync(join(app, PAGE_FILE), "utf8"), { timeout: 15_000 }).not.toBe(original);
+  await expect.poll(() => readFileSync(join(designDir(app), PAGE_FILE), "utf8"), { timeout: 15_000 }).not.toBe(original);
 });

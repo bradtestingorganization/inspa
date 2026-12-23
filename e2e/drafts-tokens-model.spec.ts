@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type APIRequestContext, test } from "@playwright/test";
 import { checkBranch, defaultRunner, type Finding } from "@inspa/core";
-import { git, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, git, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = { schemaVersion: 2, screens: [], flows: [] };
 const OFF_TOKEN = new Set<Finding["kind"]>(["color", "spacing", "font-size", "radius"]);
@@ -117,7 +117,7 @@ for (const fixture of ["tokens-tailwind4", "tokens-cssvars", "tokens-json"]) {
       expect(byValue("A.css", NEAR_500_DARK)).toEqual(["--color-brand-500"]);
       // --color-brand-600's dark value is --color-accent's too: the alias the repo uses, not its target.
       expect(byValue("A.css", BRAND_600_DARK)).toEqual(["--color-accent"]);
-      const written = readFileSync(join(app, "inspa/drafts/plans/A.css"), "utf8");
+      const written = readFileSync(join(designDir(app), "inspa/drafts/plans/A.css"), "utf8");
       expect(written).toContain("color: var(--color-brand-500);\n  border-color: var(--color-accent);");
       const found = await handOffOffToken(before);
       expect(
