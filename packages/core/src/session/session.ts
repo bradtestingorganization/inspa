@@ -31,6 +31,7 @@ import { dirname, join, resolve } from "node:path";
 import type { StepCheck } from "@inspa/protocol";
 import { buildFileDiff, MAX_DIFF_FILE_BYTES, MAX_DIFF_FILES, type FileDiff } from "../edit/diff.js";
 import { writeFileAtomic } from "../atomic-write.js";
+import { DRAFTS_PATH } from "../design-workspace.js";
 import { ensureScratchDir } from "../scratch.js";
 import { repoPaths } from "../edit/git.js";
 import { threeWay } from "../agent/scheduler.js";
@@ -812,10 +813,11 @@ export async function listSessions(root: string): Promise<Session[]> {
  * an undo, this drops the redo tail (like an editor). Returns the new checkpoint.
  */
 export async function checkpoint(s: Session, step: CheckpointInput): Promise<Checkpoint> {
-  const input = await credited(s.root, step);
   const parent = shaOf(s.checkpoints, s.cur);
+  const tree = await worktreeTree(s.root, parent);
+  const input = await credited(s.root, await calledRight(s.root, step, parent, tree));
   const n = s.cur + 1;
-  const sha = await commitTree(s.root, await worktreeTree(s.root, parent), parent, message(n, input));
+  const sha = await commitTree(s.root, tree, parent, message(n, input));
   await git(s.root, ["update-ref", s.ref, sha]);
   const pages = await stepPages(s.root, parent, sha);
   const cp: Checkpoint = { ...input, ...(pages.length ? { pages } : {}), sha, at: new Date().toISOString() };
@@ -845,7 +847,6 @@ async function stepPages(root: string, parent: string, sha: string): Promise<str
  * current checkpoint's.
  */
 export async function checkpointAs(s: Session, step: CheckpointInput, files: ReadonlyMap<string, string | null>): Promise<Checkpoint | undefined> {
-  const input = await credited(s.root, step);
   const parent = shaOf(s.checkpoints, s.cur);
   const repo = await repoOf(s.root);
   const onDisk = await worktreeTree(s.root, parent);
@@ -864,6 +865,7 @@ export async function checkpointAs(s: Session, step: CheckpointInput, files: Rea
     return gitText(repo.top, ["write-tree"], { env });
   });
   if (tree === (await gitText(s.root, ["rev-parse", `${parent}^{tree}`]))) return undefined;
+  const input = await credited(s.root, await calledRight(s.root, step, parent, tree));
   const n = s.cur + 1;
   const sha = await commitTree(s.root, tree, parent, message(n, input));
   await git(s.root, ["update-ref", s.ref, sha]);
@@ -1047,7 +1049,19 @@ export async function resetToStart(s: Session): Promise<ResetReport> {
 }
 
 /** Files that changed without Inspa, recorded before a change of its own: by hand, or by the app itself (a generated file). */
-const outside = (c: Checkpoint | undefined) => c?.kind === "manual" && c.summary === "Edits made outside Inspa";
+const outside = (c: Checkpoint | undefined) => c?.kind === "manual" && (c.summary === OUTSIDE || c.summary === PICTURE);
+const OUTSIDE = "Edits made outside Inspa";
+/** What Inspa itself keeps with a prototype once it is made: its picture, and the note that names it. No one's edit. */
+const PICTURE = "Kept the prototype's picture";
+const KEPT = new RegExp(`(^|/)${DRAFTS_PATH}/[^/]+/(shots/|intent\\.md$)`);
+export const keptPicture = (c: Checkpoint): boolean => c.kind === "manual" && c.summary === PICTURE;
+
+/** `step`, called what it is when all that changed since `parent` is what Inspa kept. */
+async function calledRight(root: string, step: CheckpointInput, parent: string, tree: string): Promise<CheckpointInput> {
+  if (step.kind !== "manual" || step.summary !== OUTSIDE) return step;
+  const files = (await gitText(root, ["diff", "--name-only", "--no-renames", parent, tree])).split("\n").filter(Boolean);
+  return files.length && files.every((f) => KEPT.test(f)) ? { ...step, summary: PICTURE } : step;
+}
 
 /** The checkpoint Undo goes to: before the last change made in Inspa. */
 export function undoTarget(s: Session): number {

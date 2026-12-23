@@ -41,6 +41,7 @@ const WRITTEN: ReadonlyArray<readonly [RegExp, (m: RegExpExecArray) => string]> 
   [/^(Add a .+ page at \S+), and show it at that route where this app switches its pages/, (m) => m[1]!],
   [/^Change the (\S+) component \([^)\n]+\) everywhere it's used:\s*([\s\S]*)/, (m) => `Change ${m[1]} everywhere it's used: ${m[2]}`],
   [/^Use the "[^"\n]+" skill: ([\s\S]*)/, (m) => m[1]!],
+  [/^(Add [^\n]+ to my app), from the prototype in inspa\/drafts\//, (m) => m[1]!],
   [/^New screen: ([\s\S]*)/, (m) => m[1]!],
   [/^Take [A-Z] of [\w-]+: ([\s\S]*)/, (m) => m[1]!],
 ];

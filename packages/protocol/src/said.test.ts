@@ -32,6 +32,11 @@ describe("saidWords", () => {
         "Create a new screen (a prototype page) in inspa/drafts/x/A.tsx, replacing its placeholder content: A board\n\nScreen: Home (/)\n\nRules for this file:\n- Keep it",
       ),
     ).toBe("A board");
+    expect(
+      saidWords(
+        "Add Send a reminder to my app, from the prototype in inspa/drafts/remind/.\n- Send a reminder: A page at /remind\nThen delete inspa/drafts/remind/.",
+      ),
+    ).toBe("Add Send a reminder to my app");
     expect(saidWords('Change the prototype "A board" in inspa/drafts/board: Bigger cards\n\nRules:\n- Build')).toBe("Bigger cards");
     expect(saidWords("New screen: A kanban board")).toBe("A kanban board");
   });
