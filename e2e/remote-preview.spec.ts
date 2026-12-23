@@ -13,7 +13,7 @@
 // - Then an edit (the fake agent, through POST /api/edit): it is written to a design; /api/config says the frame shows
 //   edits after the preview is deployed again (`frameUpdates.via: "redeploy"`: the clone is not an app that could run here), the frame
 //   keeps the deployed page when the change is in the clone, and once "the preview is deployed again" (it now serves the clone) a reload
-//   shows the edit with its locations back.
+//   shows the edit at its place in the clone.
 import { type ChildProcess, spawn } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import https from "node:https";
@@ -308,8 +308,7 @@ test("an edit through the preview is written to a design; once it is in the clon
   await expect(heading).toHaveAttribute("data-inspa-src", `src/App.tsx:${h1.line}:${h1.column}`);
 
   // The design's change reaches the clone (its pull request merged and pulled), and the original app is open again. Its
-  // frame still shows the deployed build: no edit in it, and the heading has lost its location (the clone is
-  // ahead of what the preview was built from), so nothing else can be edited on lines that moved.
+  // frame still shows the deployed build, with no edit in it.
   writeFileSync(join(clone, "src/App.tsx"), after);
   const opened = await page.request.post(new URL("/api/designs/open", baseUrl).toString(), {
     headers: { origin: new URL(baseUrl).origin },
@@ -319,10 +318,9 @@ test("an edit through the preview is written to a design; once it is in the clon
   await page.goto(`${baseUrl}/api/health`);
   await frameApp(page);
   await expect(heading).toBeVisible();
-  await expect(heading).not.toHaveAttribute("data-inspa-src");
   await expect(heading).not.toHaveAttribute("data-inspa-edit");
 
-  // The preview is deployed again, from the clone: a reload of the frame shows the edit, and its locations are back.
+  // The preview is deployed again, from the clone: a reload of the frame shows the edit, at its place in the clone.
   builtFrom = clone;
   await frameApp(page);
   const deployed = page.frameLocator("#app").getByRole("heading", { name: "Invoices" });

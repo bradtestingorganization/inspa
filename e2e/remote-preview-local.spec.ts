@@ -171,6 +171,9 @@ test("a clone that can run here: nothing starts until asked; then its dev server
   expect(design.appUrl).not.toBe(health.appUrl);
   await frame(page, design.appUrl);
   await expect(heading).toHaveAttribute("data-inspa-edit", "a", { timeout: 60_000 });
+  // Back to the original app, for the next test.
+  const opened = await page.request.post(`${baseUrl}/api/designs/open`, { headers: { origin: new URL(baseUrl).origin }, data: { slug: "original" } });
+  expect(opened.status(), await opened.text()).toBe(200);
 });
 
 test("the clone's dev server answers the API from the same fixtures as the preview, in the mode set while it runs", async ({ page }) => {
