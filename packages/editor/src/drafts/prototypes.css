@@ -150,5 +150,4 @@ g[data-picked] > .pt-link { stroke-width: calc(3 * var(--ed-px, 1px)); }
 /* A message's drawings, in its bubble. */
 .pt-drawn { display: block; width: max-content; margin-bottom: 6px; padding: 3px 8px; border-radius: 7px; background: var(--sel-soft); color: var(--sel-text); font: var(--fw-semibold) 12px / 18px var(--sans); }
 .pt-item { position: relative; display: flex; }
-.pt-item > .ed-more { align-self: center; }
-.pt-list .pt-item > .ed-more { width: 26px; min-height: 26px; padding: 0; }
+.pt-list .pt-item > .ed-more { align-self: center; justify-content: center; width: 26px; min-height: 26px; padding: 0; }
