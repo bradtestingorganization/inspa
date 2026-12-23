@@ -346,25 +346,29 @@ describe("a session opened from a pull request (#1668)", () => {
 });
 
 describe("only the session's changes", () => {
-  it("leaves out commits the user has not pushed and work that was unsaved when the session started", async () => {
-    sh(root, "checkout", "--quiet", "--", "src"); // the template session's own changes
-    write("src/mine.ts", "export const mine = 1;\n");
-    sh(root, "add", "src/mine.ts");
-    sh(root, "commit", "--quiet", "-m", "my own commit");
-    write("src/Button.tsx", "export const Button = () => <button>My unsaved words</button>;\n");
-    const own = await createSession(root, { name: "Own work" });
-    write("src/Header.tsx", "export const Header = () => <h1>Every invoice</h1>;\n");
-    await checkpoint(own, { kind: "inspector", summary: "Header text", src: "src/Header.tsx:1:29" });
-    const { run } = mockRunner();
-    const progress: unknown[] = [];
-    const res = await handoffSession(own, { baseRef: "main", run, onProgress: (p) => progress.push(p) });
-    expect(sh(bare, "log", "--format=%s", `main..${res.branch}`)).toBe("Own work");
-    expect(sh(bare, "diff", "--name-only", "main", res.branch)).toBe("src/Header.tsx");
-    expect(read("src/Button.tsx")).toContain("My unsaved words");
-    expect(sh(root, "log", "-1", "--format=%s")).toBe("my own commit");
-    expect(progress).toContainEqual({ step: "check", lines: 1 });
-    expect(progress.at(-1)).toEqual({ step: "open" });
-  });
+  it.each(["fetched before", "never fetched"])(
+    "leaves out commits the user has not pushed and work that was unsaved when the session started (base %s)",
+    async (fetched) => {
+      if (fetched === "never fetched") sh(root, "update-ref", "-d", "refs/remotes/origin/main");
+      sh(root, "checkout", "--quiet", "--", "src"); // the template session's own changes
+      write("src/mine.ts", "export const mine = 1;\n");
+      sh(root, "add", "src/mine.ts");
+      sh(root, "commit", "--quiet", "-m", "my own commit");
+      write("src/Button.tsx", "export const Button = () => <button>My unsaved words</button>;\n");
+      const own = await createSession(root, { name: "Own work" });
+      write("src/Header.tsx", "export const Header = () => <h1>Every invoice</h1>;\n");
+      await checkpoint(own, { kind: "inspector", summary: "Header text", src: "src/Header.tsx:1:29" });
+      const { run } = mockRunner();
+      const progress: unknown[] = [];
+      const res = await handoffSession(own, { baseRef: "main", run, onProgress: (p) => progress.push(p) });
+      expect(sh(bare, "log", "--format=%s", `main..${res.branch}`)).toBe("Own work");
+      expect(sh(bare, "diff", "--name-only", "main", res.branch)).toBe("src/Header.tsx");
+      expect(read("src/Button.tsx")).toContain("My unsaved words");
+      expect(sh(root, "log", "-1", "--format=%s")).toBe("my own commit");
+      expect(progress).toContainEqual({ step: "check", lines: 1 });
+      expect(progress.at(-1)).toEqual({ step: "open" });
+    },
+  );
 
   it("refuses when the design builds on work the remote does not have", async () => {
     write("src/Header.tsx", "export const Header = () => <h1>My draft</h1>;\n");

@@ -688,7 +688,13 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
     const r = await run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: root });
     return r.code === 0 ? r.stdout.trim() : "";
   };
-  const remoteBase = opts.existingPr ? "" : await refTip(`refs/remotes/${remote}/${base}`);
+  const baseRef = `refs/remotes/${remote}/${base}`;
+  let remoteBase = opts.existingPr ? "" : await refTip(baseRef);
+  if (!remoteBase && !opts.existingPr) {
+    // Never fetched here: without it the user's own commits can't be told from what the remote already has.
+    await run("git", ["-c", "credential.interactive=false", "fetch", "--quiet", "--no-tags", remote, `+refs/heads/${base}:${baseRef}`], { cwd: root });
+    remoteBase = await refTip(baseRef);
+  }
   const fork = remoteBase ? await run("git", ["merge-base", session.base, remoteBase], { cwd: root }) : undefined;
   const start = fork?.code === 0 ? fork.stdout.trim() : session.base;
   const forkTree = await git("rev-parse", `${start}^{tree}`);
