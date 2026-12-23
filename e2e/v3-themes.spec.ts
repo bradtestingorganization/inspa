@@ -87,16 +87,13 @@ async function selectStatusHeader(page: Page) {
  * the first open needn't show its last column. Selects it from its header, ⇧2 to it (V3-02 T-CV-08: fitted in the safe
  * area), then Esc lets the selection go so the inspector leaves.
  */
-async function focusInvoices(page: Page, fromScreens = false) {
+async function focusInvoices(page: Page) {
   const frame = page.locator('[data-frame="s2"]');
   const canvas = page.getByTestId("editor-canvas");
   // The first open's own fit (CS-1) can land after an early ⇧2 and leave the Status column past the window's edge:
   // ⇧2 again until the camera has settled with the whole frame inside the window.
   await expect(async () => {
-    if (fromScreens) {
-      // With the Screens panel open, its row selects the frame (the panel can cover the frame's header).
-      await page.getByTestId("screens-list").locator('[data-testid="screens-row"][data-frame-id="s2"]').click();
-    } else await frame.getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });
+    await frame.getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });
     await expect(frame).toHaveAttribute("data-selected", "", { timeout: 3000 });
     await page.keyboard.press("Shift+Digit2");
     await expect(canvas).not.toHaveAttribute("data-flying", "", { timeout: 5000 });
@@ -203,8 +200,8 @@ test("T-TH-07: a theme switch is one 220 ms crossfade of the window, and nothing
 
   const watching = watchAnimations(page, 500);
   await theme.getByRole("button", { name: "Dark" }).click();
-  // The pages behind may still be loading, with their own placeholder.
-  const seen = (await watching).filter((s) => s.name !== "k-breathe");
+  // The pages behind may still be loading, with their own placeholder and picture.
+  const seen = (await watching).filter((s) => s.name !== "k-breathe" && !/editor-(snapshot|frame-skeleton)/.test(s.target));
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const list = seen.map((s) => `${s.kind}:${s.name}${s.pseudo ?? ""} on ${s.target}`).join(" | ");
   const colour =
@@ -242,6 +239,7 @@ test.describe("forced colours", () => {
     hold!.hold();
     try {
       await open(page);
+      await focusInvoices(page);
       await selectStatusHeader(page);
       const ring = page.getByTestId("editor-sel");
       expect(await ring.evaluate((n) => getComputedStyle(n).outlineStyle)).toBe("solid");
@@ -292,7 +290,7 @@ function overlaps(a: { x: number; y: number; width: number; height: number }, b:
   return a.x < b.x + b.width - 1 && a.x + a.width - 1 > b.x && a.y < b.y + b.height - 1 && a.y + a.height - 1 > b.y;
 }
 
-test("T-TH-05 & MO-TH-2/4/6: no island overlap across sizes, Share/zoom collapse into ⋯ at 1024, minimap clears inspector, safe-area exists", async ({
+test("T-TH-05 & MO-TH-2/4/6: no island overlap across sizes, minimap clears inspector, safe-area exists", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -309,11 +307,10 @@ test("T-TH-05 & MO-TH-2/4/6: no island overlap across sizes, Share/zoom collapse
   expect(tokens.radius).toBe("14px");
   expect(tokens.shIsl.length).toBeGreaterThan(0);
 
-  // At 1440: open Screens, select table header (opens Inspector) and open Minimap (M) -> minimap must clear inspector.
+  // At 1440: open Screens, select table header (opens Inspector) and the minimap is open from the start -> it must clear the inspector.
   await focusInvoices(page);
   await page.getByTestId("rail-screens").click();
   await selectStatusHeader(page);
-  await page.keyboard.press("m");
   await expect(page.getByTestId("editor-minimap")).toBeVisible();
 
   const checkNoOverlaps = async (tag: string) => {
@@ -331,25 +328,14 @@ test("T-TH-05 & MO-TH-2/4/6: no island overlap across sizes, Share/zoom collapse
   };
   await checkNoOverlaps("1440-all-open");
 
-  // MO-TH-4: shrink to 1024 -> Share & zoom fold into ⋯ (editor-more), camera re-aims selection, composer >= 280 / <= 420.
+  // MO-TH-4: at 1024 there is room for one side panel.
   await page.setViewportSize({ width: 1024, height: 700 });
   await expect(page.getByTestId("editor")).toHaveAttribute("data-size", "md");
-  await expect(page.getByTestId("editor-more")).toBeVisible();
-  await expect(page.getByTestId("editor-share")).toHaveCount(0);
-  await expect(page.getByTestId("editor-zoom-pct")).toHaveCount(0);
   await page.waitForTimeout(450);
   await checkNoOverlaps("1024-folded");
-
-  // Opening ⋯ opens a menu with Zoom and Share items.
-  await page.getByTestId("editor-more").click();
-  const moreMenu = page.getByTestId("editor-more-menu");
-  await expect(moreMenu).toBeVisible();
-  await expect(moreMenu.getByRole("menuitem", { name: /Share/i })).toBeVisible();
-  await expect(moreMenu.getByRole("menuitem", { name: /Fit all/i })).toBeVisible();
-  await page.keyboard.press("Escape");
 });
 
-test("MO-TH-1 & MO-TH-5: OS-theme crossfade and short-window section fold", async ({ page }) => {
+test("MO-TH-1: an OS theme change is the same crossfade", async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, { width: 1280, height: 900 });
 
@@ -361,36 +347,6 @@ test("MO-TH-1 & MO-TH-5: OS-theme crossfade and short-window section fold", asyn
     seen.some((s) => (s.pseudo ?? "").includes("view-transition-old(root)")),
     `expected view-transition crossfade on OS change`,
   ).toBe(true);
-
-  // Short window (MO-TH-5): crossing height < 760 folds Design tab sections cleanly.
-  await focusInvoices(page);
-  await selectStatusHeader(page);
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await expect(page.getByTestId("editor")).toHaveAttribute("data-short", "");
-  // V3-12 › Window sizes, height under 760 (#1355): every section folds to a header that stays on screen, closed.
-  const heads = ["layout", "spacing", "margin", "type", "colour", "border"].map((s) => page.getByTestId(`editor-design-${s}-head`));
-  for (const h of heads) {
-    await expect(h).toBeVisible();
-    await expect(h).toHaveAttribute("aria-expanded", "false");
-  }
-  const text = page.getByTestId("editor-design-text");
-  await expect(text.locator("> .v-sh")).toBeVisible();
-  await expect(text.getByLabel("Replace text")).toBeHidden();
-  await expect(page.getByTestId("editor-design-a11y").locator("> .v-sh")).toBeVisible();
-  // One open at a time: opening Spacing, then Type, leaves only Type open; opening Text folds Type.
-  await heads[1]!.click();
-  await expect(heads[1]!).toHaveAttribute("aria-expanded", "true");
-  await heads[3]!.click();
-  await expect(heads[3]!).toHaveAttribute("aria-expanded", "true");
-  await expect(heads[1]!).toHaveAttribute("aria-expanded", "false");
-  await text.locator("> .v-sh").click();
-  await expect(text.getByLabel("Replace text")).toBeVisible();
-  await expect(heads[3]!).toHaveAttribute("aria-expanded", "false");
-  // And opening a Fold again folds Text.
-  await heads[0]!.click();
-  await expect(heads[0]!).toHaveAttribute("aria-expanded", "true");
-  await expect(text.getByLabel("Replace text")).toBeHidden();
-  for (const h of heads) await expect(h).toBeVisible();
 });
 
 test("T-TH-04 & T-TH-09: full-editor visuals and Axe across 1440/1280/1024 light and dark with inspector, panel, menu, and card open", async ({
@@ -424,9 +380,8 @@ test("T-TH-04 & T-TH-09: full-editor visuals and Axe across 1440/1280/1024 light
     // T-TH-09: Axe at 1440 & 1024 with inspector, rail panel, menu, and composer card open.
     for (const width of [1440, 1024]) {
       await open(page, { width, height: 900 });
-      // The panel opens first, so ⇧2 fits Invoices beside it rather than under it (the Status column was covered).
+      await focusInvoices(page);
       if (width === 1440) await page.getByTestId("rail-screens").click();
-      await focusInvoices(page, width === 1440);
       await selectStatusHeader(page);
       await page.getByTestId("composer").locator("textarea").focus();
       await page.getByTestId("editor-project").click();

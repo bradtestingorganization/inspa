@@ -1306,7 +1306,11 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       await expect(tab.getByTestId("editor-frame")).toHaveCount(MANY_SCREENS, {
         timeout: 30_000,
       });
-      await zoomInto(tab, 0.66, 0.76);
+      const zoom = await zoomInto(tab, 0.66, 0.76);
+      // Down two rows, so there are pages on every side.
+      const at = await worldTransform(tab);
+      await tab.mouse.wheel(0, 2000 * zoom);
+      await expect.poll(() => worldTransform(tab)).not.toBe(at);
       // More than 8 frames are in the camera plus a screen of margin: the budget, not the layout, keeps it to 8.
       const inReach = await tab.getByTestId("editor-frame-body").evaluateAll(
         (els) =>

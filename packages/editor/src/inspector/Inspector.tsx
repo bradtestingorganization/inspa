@@ -43,7 +43,6 @@ import { viewingNote } from "../history/readOnly.js";
 import { LinkPanel, useLinkTab } from "../drafts/LinkPanel.js";
 import { drawings, useDrawings } from "../scene/message.js";
 import { CommentsTab } from "../people/CommentsTab.js";
-import { panelLink } from "../panels/panelLink.js";
 import { useThreads } from "../people/threads.js";
 import { useLiquid } from "../useLiquid.js";
 import { useFoldOrder } from "../windowSize.js";
@@ -89,10 +88,6 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   // Comment shows the comments; leaving it for another tool goes back to Design. Another tool or pick undoes Hide panel.
   const whoKey = selection.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join() || selected;
   useEffect(() => store.getState().setHidden(false), [store, tool, whoKey]);
-  // A narrow window has room for one side panel: this one opening closes the left one (surfaces.css is the other way).
-  useEffect(() => {
-    if (showing && document.querySelector<HTMLElement>(".ed")?.dataset.size === "md") panelLink(view)?.getState().close();
-  }, [showing, view]);
   const wasComment = useRef(false);
   useEffect(() => {
     if (tool === "comment") store.getState().setTab("comments");
