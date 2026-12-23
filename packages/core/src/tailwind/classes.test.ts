@@ -149,6 +149,17 @@ describe("rewriteClassList", () => {
     expect(rw("p-4 md:p-8", { prop: "padding", value: "8px" }).classes).toBe("p-2 md:p-8");
   });
 
+  it("changes the value a condition in the component sets, which would win over the plain class", () => {
+    const button = `cva("h-9", { variants: { size: { default: 'px-4 py-2 has-[>svg]:px-3', sm: "px-3 has-[>svg]:px-2.5" } } })`;
+    const put = (list: string, value: string, from: string) => {
+      const r = rewriteClassList(list, [{ prop: "padding-inline", value, from }], theme, 1280, button);
+      return r.ok && r.classes;
+    };
+    expect(put("space-x-1", "40px", "12px")).toBe("space-x-1 px-10 has-[>svg]:px-10");
+    expect(put("space-x-1 px-10 has-[>svg]:px-10", "8px", "40px")).toBe("space-x-1 px-2 has-[>svg]:px-2");
+    expect(put("space-x-1", "40px", "16px")).toBe("space-x-1 px-10");
+  });
+
   it("refuses what it can't write", () => {
     const r = rewriteClassList("p-4", [{ prop: "box-sizing", value: "0 1px 2px black" }], theme);
     expect(r.ok).toBe(false);

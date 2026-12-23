@@ -74,6 +74,7 @@ describe("what a click means, on real pages", () => {
     box("Table.tsx:1:1", 0, 400, 400, 40, { tag: "td", component: "Table" }),
     box("Pill.tsx:1:1", 0, 410, 80, 20, { component: "Pill" }),
     box("Pill.tsx:2:1", 10, 412, 50, 16, { tag: "span", component: "Pill" }),
+    box("columns.tsx:1:1", 0, 500, 100, 20, { component: "cell" }),
   ]);
   const at = (x: number, y: number) => {
     const { name, label, isComponent } = refOf("f", t, hitTest(t, x, y)!.i);
@@ -94,6 +95,9 @@ describe("what a click means, on real pages", () => {
     expect(at(155, 115)).toEqual(["svg", false]);
     expect(at(20, 420)).toEqual(["Pill", true]);
     expect(at(200, 420)).toEqual(["Table", true]);
+  });
+  it("a table column's cell function is not a component", () => {
+    expect(at(20, 510)).toEqual(["div", false]);
   });
 });
 

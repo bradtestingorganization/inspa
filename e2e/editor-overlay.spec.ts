@@ -15,7 +15,7 @@
 //      app sees none of it) and V (forwarded as inspa:key) goes back to Select.
 //   8. OV-2 (#487): the selection box has handles only where the element can be resized (not on inline text).
 //   9. OV-7 (#561): dragging the Hug actions row's right edge ("W Hug → N", previewed, no long task) writes a fixed
-//      width in its rule; double-clicking the edge writes Hug (fit-content); ⌘Z undoes each. The same on the New
+//      width in its rule; double-clicking the edge writes nothing; ⌘Z undoes it. The same on the New
 //      invoice button (Button, a computed className): written at its call site (#995).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -831,8 +831,8 @@ test("OV-6: ⇧ while dragging the gap stripe writes a free px value", async ({ 
 });
 
 // OV-7 resize handles: the actions row is Hug (its rule sets no width), so its first resize adds `width` to that
-// rule (core's #867 sizing rule); double-clicking the edge writes Hug (`fit-content`) back.
-test("OV-7: dragging the actions row's right edge writes a fixed width (W Hug → N), ⌘Z restores it, double-click the edge for Hug", async ({ page }) => {
+// rule (core's #867 sizing rule); double-clicking the edge writes nothing.
+test("OV-7: dragging the actions row's right edge writes a fixed width (W Hug → N), double-click writes nothing, ⌘Z restores it", async ({ page }) => {
   await open(page);
   await zoomTo(page, 0.75);
   await bringToMiddle(page, "h1");
@@ -887,13 +887,13 @@ test("OV-7: dragging the actions row's right edge writes a fixed width (W Hug �
         { timeout: 15_000 },
       )
       .toBe(`${to}px`);
-    // Double-click the same edge: back to Hug.
+    // Double-clicking the same edge writes nothing.
+    const resized = headerCss();
     const h2 = (await handle.boundingBox())!;
-    const hugged = page.waitForResponse((r) => /\/api\/(style|tailwind)-edit$/.test(new URL(r.url()).pathname));
     await page.mouse.dblclick(h2.x + h2.width / 2, h2.y + h2.height / 2);
-    expect((await hugged).status()).toBe(200);
-    await expect.poll(headerCss, { timeout: 15_000 }).toMatch(/\.page-header__actions \{[^}]*width: fit-content;/);
-    // ⌘Z twice: Hug, then the fixed width, are undone; the rule is as it was.
+    await page.waitForTimeout(500);
+    expect(headerCss()).toBe(resized);
+    // ⌘Z: the rule is as it was.
     // Each undo waits for the last to answer: the daemon refuses an undo while one is running (409 busy).
     await focusCanvas(page);
     const undo = async () => {
@@ -901,8 +901,6 @@ test("OV-7: dragging the actions row's right edge writes a fixed width (W Hug �
       await page.keyboard.press("ControlOrMeta+z");
       expect((await done).status()).toBe(200);
     };
-    await undo();
-    await expect.poll(headerCss, { timeout: 15_000 }).toMatch(new RegExp(`\\.page-header__actions \\{[^}]*width: ${to}px;`));
     await undo();
     await expect.poll(headerCss, { timeout: 15_000 }).toBe(before);
   } finally {
@@ -913,7 +911,7 @@ test("OV-7: dragging the actions row's right edge writes a fixed width (W Hug �
 
 // OV-7 on a component instance (#995): the New invoice button's element builds its className at run time, so its
 // resize is written at its call site (a class of its own on `<Button>New invoice</Button>`), never on the shared `.btn`.
-test("OV-7: dragging the New invoice button's right edge writes a fixed width at its call site (W Hug → N), double-click for Hug, ⌘Z restores it", async ({
+test("OV-7: dragging the New invoice button's right edge writes a fixed width at its call site (W Hug → N), ⌘Z restores it", async ({
   page,
 }) => {
   await open(page);
@@ -955,20 +953,13 @@ test("OV-7: dragging the New invoice button's right edge writes a fixed width at
     expect(readFileSync(cssFile(), "utf8")).toMatch(new RegExp(`width: ${to}px;`));
     expect(readFileSync(cssFile(), "utf8").match(/\.btn \{[^}]*\}/)?.[0]).toBe(before.css.match(/\.btn \{[^}]*\}/)?.[0]);
     await expect.poll(async () => Math.round(await width()), { timeout: 15_000 }).toBe(to);
-    // Double-click the same edge: back to Hug.
-    const h2 = (await handle.boundingBox())!;
-    const hugged = page.waitForResponse((r) => /\/api\/(style|tailwind)-edit$/.test(new URL(r.url()).pathname));
-    await page.mouse.dblclick(h2.x + h2.width / 2, h2.y + h2.height / 2);
-    expect((await hugged).status()).toBe(200);
-    await expect.poll(async () => Math.abs((await width()) - natural), { timeout: 15_000 }).toBeLessThanOrEqual(1);
-    // ⌘Z twice: Hug, then the fixed width (and the call site's class) are undone.
+    // ⌘Z: the fixed width and the call site's class are undone.
     await focusCanvas(page);
     const undo = async () => {
       const done = page.waitForResponse((r) => /\/api\/(session\/)?undo$/.test(new URL(r.url()).pathname));
       await page.keyboard.press("ControlOrMeta+z");
       expect((await done).status()).toBe(200);
     };
-    await undo();
     await undo();
     await expect.poll(source, { timeout: 15_000 }).toBe(before.page);
     await expect.poll(() => readFileSync(cssFile(), "utf8"), { timeout: 15_000 }).toBe(before.css);

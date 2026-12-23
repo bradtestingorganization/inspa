@@ -141,6 +141,7 @@ export function rewriteTailwindClassName(
   theme: TailwindTheme,
   takesClass = false,
   width?: number,
+  inside?: string,
 ): ClassNameRewrite {
   if (!changes.length) throw new TailwindEditError("invalid", "No changes to write.");
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
@@ -148,7 +149,7 @@ export function rewriteTailwindClassName(
   const { tag } = target;
 
   const run = (classes: string) => {
-    const r = rewriteClassList(classes, changes, theme, width);
+    const r = rewriteClassList(classes, changes, theme, width, inside);
     if (!r.ok) throw new TailwindEditError("unsupported", r.error);
     return r;
   };
@@ -257,9 +258,10 @@ export async function editTailwindClasses(root: string, items: readonly Tailwind
     let code = before;
     list.sort((a, b) => b.line - a.line || b.column - a.column);
     for (const { item, line, column } of list) {
-      if (item.definition && !(await passesClassOn(root, item.definition)))
+      const inside = item.definition ? await passesClassOn(root, item.definition) : undefined;
+      if (inside === null)
         throw new TailwindEditError("no-classname", "This component doesn't pass a className on, so the agent will make this change.");
-      const r = rewriteTailwindClassName(code, file, line, column, item.changes, theme, !!item.definition, item.width);
+      const r = rewriteTailwindClassName(code, file, line, column, item.changes, theme, !!item.definition, item.width, inside);
       code = r.code;
       out.unshift({ src: item.src, file, tag: r.tag, before: r.before, after: r.after, added: r.added, removed: r.removed, offSystem: r.offSystem });
     }
@@ -282,12 +284,14 @@ export async function editTailwindClasses(root: string, items: readonly Tailwind
   return { files: writes.map((w) => w.file), diffs, items: out };
 }
 
-async function passesClassOn(root: string, definition: string): Promise<boolean> {
+/** The component's file, when the element at `definition` takes a className; else null. */
+async function passesClassOn(root: string, definition: string): Promise<string | null> {
   try {
     const at = resolveSource(root, definition);
-    return forwardedClassName(await readResolved(at), at.file, at.line, at.column ?? 1) !== null;
+    const code = await readResolved(at);
+    return forwardedClassName(code, at.file, at.line, at.column ?? 1) !== null ? code : null;
   } catch {
-    return false; // can't tell: the agent makes the change
+    return null; // can't tell: the agent makes the change
   }
 }
 
@@ -315,6 +319,7 @@ export function parseTailwindItems(v: unknown): TailwindEditItem[] {
         prop: x.prop,
         value: x.value,
         ...(typeof x.token === "string" ? { token: x.token } : {}),
+        ...(typeof x.from === "string" ? { from: x.from } : {}),
         ...(typeof x.state === "string" ? { state: x.state } : {}),
       };
     });

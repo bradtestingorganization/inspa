@@ -25,6 +25,8 @@ export interface ClassChange {
   value: string;
   /** The design token the value came from (`--spacing-6`, `--color-blue-600`). */
   token?: string;
+  /** What the browser computed before the change (`12px`). */
+  from?: string;
   /** Forced state (#265): `hover`, `focus-visible`, `expanded`, … */
   state?: string | null;
 }
@@ -384,6 +386,17 @@ export function planChange(c: ClassChange, theme: TailwindTheme): Planned | null
 
 const SIZES: Record<string, number> = { sm: 640, md: 768, lg: 1024, xl: 1280, "2xl": 1536 };
 
+/**
+ * The conditions (`has-[>svg]:`) under which `code` sets the value `c` changes: they win over the plain class, so they
+ * get the new value too (shadcn's Button sets `px-4 has-[>svg]:px-3`).
+ */
+function conditionsOver(code: string, c: ClassChange, theme: TailwindTheme): string[] {
+  const now = c.from ? planChange({ prop: c.prop, value: c.from }, theme)?.add : undefined;
+  if (now?.length !== 1) return [];
+  const found = code.split(/[\s'"`]+/).map(splitVariants).filter((k) => k.base === now[0] && /^(has|data|group-data|in-data)-[^\s]*:$/.test(k.variants));
+  return [...new Set(found.map((k) => k.variants))];
+}
+
 /** The size prefix (`md:`) whose class sets `prop` on a page `width` px wide, or "" when the plain class does. */
 function sizeInEffect(list: readonly string[], prop: string, replaces: Planned["replaces"], width: number): string {
   const box = /^(padding|margin)-/.exec(prop);
@@ -402,9 +415,10 @@ function sizeInEffect(list: readonly string[], prop: string, replaces: Planned["
 /**
  * Apply `changes` to the class list `classes`. Keeps the other classes in place; a
  * replaced utility's first position takes the new one, so diffs stay small. With `width` (how wide the page is shown), a
- * value set for that size (`md:px-6`) is the one that changes: the plain class would not show.
+ * value set for that size (`md:px-6`) is the one that changes: the plain class would not show. `inside` is the code of the
+ * component the classes are passed to.
  */
-export function rewriteClassList(classes: string, changes: readonly ClassChange[], theme: TailwindTheme, width?: number): ClassRewrite {
+export function rewriteClassList(classes: string, changes: readonly ClassChange[], theme: TailwindTheme, width?: number, inside = ""): ClassRewrite {
   let list = classes.split(/\s+/).filter(Boolean);
   const added: string[] = [];
   const removed: string[] = [];
@@ -413,12 +427,13 @@ export function rewriteClassList(classes: string, changes: readonly ClassChange[
     const plan = planChange(c, theme);
     if (!plan) return { ok: false, prop: c.prop, error: `Tailwind has no utility for \`${c.prop}: ${c.value}\` that Inspa can write.` };
     const variants = c.state ? `${STATE_VARIANT[c.state] ?? c.state}:` : width ? sizeInEffect(list, c.prop, plan.replaces, width) : "";
-    const adds = plan.add.map((u) => variants + u);
+    const over = c.state ? [] : conditionsOver(`${classes} ${inside}`, c, theme);
+    const adds = [variants, ...over].flatMap((v) => plan.add.map((u) => v + u));
     let at = -1;
     const next: string[] = [];
     for (const cls of list) {
       const { variants: vs, base } = splitVariants(cls);
-      if (vs === variants && plan.replaces(base) && !adds.includes(cls)) {
+      if ((vs === variants || over.includes(vs)) && plan.replaces(base) && !adds.includes(cls)) {
         if (at === -1) at = next.length;
         removed.push(cls);
         continue;

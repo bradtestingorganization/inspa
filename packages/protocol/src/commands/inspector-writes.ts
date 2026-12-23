@@ -138,6 +138,8 @@ const ClassChangeSchema = z.object({
   value: z.string(),
   /** The design token the value came from (`--spacing-6`). */
   token: z.string().optional(),
+  /** What the browser computed before the change. */
+  from: z.string().optional(),
   /** A forced state: `hover`, `focus-visible`, `expanded`. */
   state: z.string().nullable().optional(),
 });

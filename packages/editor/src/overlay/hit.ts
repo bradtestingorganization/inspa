@@ -62,7 +62,8 @@ const fileOf = (src: string) => src.replace(/:\d+(?::\d+)?$/, "");
  */
 export function isInstance(tree: BoxTree, n: BoxNode): boolean {
   if (n.box.usage) return true;
-  if (!n.box.component) return false;
+  // A lower-case name is a plain function that returns JSX (a table column's `cell`), not a component.
+  if (!n.box.component || /^[a-z]/.test(n.box.component)) return false;
   const file = fileOf(n.box.src);
   for (let p = up(tree, n); p; p = up(tree, p)) if (p.box.component === n.box.component || (p.box.usage && fileOf(p.box.usage) === file)) return false;
   return true;
