@@ -7,7 +7,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const CSS = "src/layout/Sidebar.css";
 let app = "";
@@ -44,7 +44,7 @@ test.afterAll(async () => {
 
 if (process.env.INSPA_POLISH_DIR) test.use({ video: "on" });
 
-const read = () => readFileSync(join(app, CSS), "utf8");
+const read = () => readFileSync(join(designDir(app), CSS), "utf8");
 const IFRAME = `[data-frame="s1"] iframe.ed-app`;
 
 async function open(page: Page) {
@@ -56,6 +56,7 @@ async function open(page: Page) {
   });
   await expect(page.frameLocator(IFRAME).locator(".sidebar__toggle")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await page.keyboard.press("e");
 }
 
 /** Hovers the help toggle until the overlay names what is under it (the Sidebar component), then clicks it. */
@@ -124,9 +125,7 @@ test("MO-1: a hover transition and a pressed scale set in the inspector land in 
     });
   await selectToggle(page);
 
-  const head = page.getByTestId("editor-design-motion-head");
-  await expect(head).toBeVisible({ timeout: 15_000 });
-  if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+  await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
   const add = page.getByTestId("editor-motion-add");
   await expect(add).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: info.outputPath("motion-empty.png") });
@@ -241,9 +240,7 @@ test("polish: Motion section, light and dark, 1x and 2x, reduced motion, keyboar
     }, run.theme);
     await open(page);
     await selectToggle(page);
-    const head = page.getByTestId("editor-design-motion-head");
-    await expect(head).toBeVisible({ timeout: 15_000 });
-    if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+    await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
     const section = page.getByTestId("editor-motion");
     // The click can land on the help toggle's <button> instead of the Sidebar: give whichever it is a transition.
     const add = page.getByTestId("editor-motion-add");

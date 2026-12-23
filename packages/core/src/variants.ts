@@ -7,9 +7,10 @@
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { appendFile, copyFile, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { appendFile, copyFile, mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { variantLetter } from "./agent/fake.js";
+import { removeWorktree } from "./worktree.js";
 import type { AgentAdapter, AgentEvent, AgentUsage, EditTask } from "@inspa/agents";
 import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, sumUsage, type OpenPlan } from "@inspa/agents";
 import { getFreePort, npmDevServer, type DevServerStarter, type RunningDevServer } from "./devserver.js";
@@ -20,7 +21,7 @@ import { fileContents, fileDiffs, headBaseline, type FileDiff } from "./edit/dif
 import { repoPaths, snapshotTree } from "./edit/git.js";
 import { DRAFTS_PATH, isDraftName } from "./design-workspace.js";
 import { applyStep, type Checkpoint, type CheckpointInput, type Session } from "./session/session.js";
-import { captureOptionShots, clearStepShots, startStepShots, type OptionShotsOptions, type StepShotRunOptions } from "./session/shots.js";
+import { startStepShots, type StepShotRunOptions } from "./session/shots.js";
 import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 import type { BehaviourChange } from "./guardrails/visual-only.js";
 import { behaviourChangeOf } from "./edit/behaviour.js";
@@ -247,15 +248,9 @@ async function branchExists(cwd: string, branch: string): Promise<boolean> {
   return (await exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd)).code === 0;
 }
 
-async function removeWorktree(repo: string, worktree: string, branch: string | undefined): Promise<void> {
-  // A successful `worktree remove` drops its own registration; prune only when the folder was
-  // already gone or couldn't be removed through git (#657: one spawn fewer per worktree).
-  const removed = existsSync(worktree) && (await exec("git", ["worktree", "remove", "--force", worktree], repo)).code === 0;
-  if (!removed) {
-    await rm(worktree, { recursive: true, force: true });
-    await exec("git", ["worktree", "prune"], repo);
-  }
-  if (branch) await exec("git", ["branch", "-D", branch], repo);
+async function removeOption(repo: string, worktree: string, branch: string): Promise<void> {
+  await removeWorktree(repo, worktree);
+  await exec("git", ["branch", "-D", branch], repo);
 }
 
 /**
@@ -371,7 +366,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       const id = `${slug}-${letter}`;
       const branch = variantBranch(slug, slot.index);
       const worktree = path.join(worktreesDir, id);
-      if (existsSync(worktree)) await removeWorktree(root, worktree, undefined);
+      if (existsSync(worktree)) await removeWorktree(root, worktree);
       await git(root, "worktree", "add", "-b", branch, worktree, head);
       const appDir = relRoot ? path.join(worktree, relRoot) : worktree;
       made.push({ id, letter, branch, worktree, appDir, slot, base: head });
@@ -380,7 +375,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       if (opts.seed?.length) await applyPatch(worktree, opts.seed);
     }
   } catch (e) {
-    await Promise.all(made.map((m) => removeWorktree(root, m.worktree, m.branch)));
+    await Promise.all(made.map((m) => removeOption(root, m.worktree, m.branch)));
     throw e;
   }
   // Option metrics (#456): the app's built size at the set's base commit, measured once while the agents run.
@@ -521,7 +516,7 @@ async function measureBase(
   const none = Promise.resolve(undefined);
   const worktree = path.join(worktreesDir, `${slug}-base`);
   try {
-    if (existsSync(worktree)) await removeWorktree(root, worktree, undefined);
+    if (existsSync(worktree)) await removeWorktree(root, worktree);
     await git(root, "worktree", "add", "--detach", worktree, head);
   } catch {
     return { bytes: none, lcpMs: none, done: none };
@@ -529,7 +524,7 @@ async function measureBase(
   const appDir = relRoot ? path.join(worktree, relRoot) : worktree;
   const bytes = measure.bundle ? measure.bundle(appDir, signal).catch(() => undefined) : none;
   const lcpMs = measure.lcp ? measure.lcp(appDir).catch(() => undefined) : none;
-  const done = Promise.all([bytes, lcpMs]).finally(() => removeWorktree(root, worktree, undefined).catch(() => undefined));
+  const done = Promise.all([bytes, lcpMs]).finally(() => removeWorktree(root, worktree).catch(() => undefined));
   return { bytes: done.then(() => bytes), lcpMs: done.then(() => lcpMs), done };
 }
 
@@ -680,7 +675,7 @@ export async function cleanupVariants(opts: CleanupOptions): Promise<void> {
     }),
   );
   for (const v of opts.variants) {
-    await removeWorktree(root, v.worktree, v.id === opts.keep ? undefined : v.branch).catch(() => undefined);
+    await (v.id === opts.keep ? removeWorktree(root, v.worktree) : removeOption(root, v.worktree, v.branch)).catch(() => undefined);
   }
 }
 
@@ -748,12 +743,6 @@ export interface ContinueOptions {
   /** Source location / component the options targeted. */
   src?: string;
   component?: string;
-  /**
-   * Review packet (#671): screenshot every option (those with a `letter` and `url`) into the
-   * new step's shots before they are removed, so `inspa share` can show all of them.
-   * Best effort: a failure never fails the pick. Unset: no option shots.
-   */
-  shots?: Pick<OptionShotsOptions, "screenshot" | "browserStatus" | "timeoutMs">;
   /**
    * Before / after (#1369): also shoot the main app (`url`) before the option is applied and after,
    * like a prompt step, so a picked option has its two thumbnails in Changes. The before shot is
@@ -833,29 +822,6 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
       error = e;
     }
     done?.(kept, ...(error === undefined ? [] : [error]));
-  }
-  if (opts.shots) {
-    try {
-      // With step shots the manifest already holds this step's before side: keep it.
-      if (!stepRun) await clearStepShots(session, session.cur);
-      await captureOptionShots({
-        session,
-        step: session.cur,
-        sha: cp.sha,
-        options: opts.variants
-          .filter((v): v is typeof v & { letter: string; url: string } => !!v.letter && !!v.url)
-          .map((v) => ({
-            letter: v.letter,
-            label: optionLabel({ letter: v.letter, ...(v.direction ? { direction: v.direction } : {}) }),
-            ...(v.headline || v.summary ? { summary: (v.headline || v.summary)! } : {}),
-            ...(v.id === variant.id ? { picked: true } : {}),
-            url: v.url,
-          })),
-        ...opts.shots,
-      });
-    } catch {
-      /* best effort: the pick already happened */
-    }
   }
   if (stepRun) {
     const after = stepRun.after(cp.sha);

@@ -1,6 +1,6 @@
 // Opening a project that already has a layout (master doc › E03 Canvas SH-6): the pages host reads the routes for
-// "Add N more" and saves nothing, so it must not mirror the layout it read over the frames: a move or an arrange made
-// while the routes were read (E05 FR-15) would snap back to where the frames were.
+// "Add N more" and saves nothing, so it must not mirror the layout it read over the frames: a move made
+// while the routes were read would snap back to where the frames were.
 import { renderHook, waitFor } from "@testing-library/react";
 import { createDocStore } from "@inspa/editor";
 import { describe, expect, it, vi } from "vitest";
@@ -31,7 +31,7 @@ describe("usePagesHost on an open with a saved layout", () => {
     } as unknown as InspaApi;
     renderHook(() => usePagesHost(api, doc, ""));
     await waitFor(() => expect(routesRead).toBeTypeOf("function"));
-    // The arrange moves Invoices while the routes are still being read.
+    // The person moves Invoices while the routes are still being read.
     doc.getState().mirror({ frames: doc.getState().frames.map((f) => (f.id === "s2" ? { ...f, x: 1360, y: 0 } : f)) });
     routesRead({ routes: [{ path: "/dashboard" }, { path: "/invoices" }, { path: "/customers" }] });
     await waitFor(() => expect(doc.getState().pages.missing?.length ?? 0).toBeGreaterThan(0));

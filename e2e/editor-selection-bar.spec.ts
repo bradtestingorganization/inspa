@@ -71,8 +71,9 @@ test.beforeEach(async ({ page, request }) => {
 test.afterEach(async ({ page }) => {
   // A save still waiting on its 400 ms timer is refused here, so it never reaches the server; one already sent is
   // waited for until its response is back (the server has written it), so the next test's clear comes after it.
-  await page.route((url) => url.pathname === "/api/draft-scene", (route) =>
-    route.request().method() === "PUT" ? route.abort() : route.continue(),
+  await page.route(
+    (url) => url.pathname === "/api/draft-scene",
+    (route) => (route.request().method() === "PUT" ? route.abort() : route.continue()),
   );
   const inFlight = savesInFlight.get(page);
   if (inFlight) await expect.poll(() => inFlight.size, { message: "draft-scene saves still in flight" }).toBe(0);
@@ -93,6 +94,7 @@ async function open(page: Page) {
   await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await expect(page.frameLocator("iframe.ed-app").locator(".pill").first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await page.keyboard.press("e");
 }
 
 /** The on-screen centre of the `n`th element matching `css` inside the app frame. */
@@ -145,54 +147,20 @@ const rectOf = (page: Page, testId: string) =>
     return { x: r.left, y: r.top, width: r.width, height: r.height };
   });
 
-async function drag(page: Page, a: [number, number], b: [number, number]) {
-  await page.mouse.move(a[0], a[1]);
-  await page.mouse.down();
-  await page.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, { steps: 4 });
-  await page.mouse.move(b[0], b[1], { steps: 4 });
-  await page.mouse.up();
-}
-
 const canvasBox = async (page: Page) => (await page.getByTestId("editor-canvas").boundingBox())!;
 
-test("a text element, a box and a component each get their own bar, starting with the style picker and with no Ask", async ({ page }) => {
+test("what is on the page gets Ask, Comment, Lock and More: its styles are in the Design tab", async ({ page }) => {
   await open(page);
-  // text
-  await click(page, ".page-header__title", { deep: true });
-  await expect(bar(page)).toHaveAttribute("data-kind", "text");
-  expect(await order(page)).toEqual(["style", "parent", "textColor", "bold", "italic", "underline", "link", "list", "align", "ask", "comment", "lock", "more"]);
-  // The bar is a toolbar named for what it styles (the rail is a toolbar too since V3-06, so by role and name).
+  for (const [css, deep, kind] of [
+    [".page-header__title", true, "text"],
+    [".page-header__title", false, "component"],
+    [".invoice-table__customer", true, "box"],
+  ] as const) {
+    await click(page, css, { deep });
+    await expect(bar(page)).toHaveAttribute("data-kind", kind);
+    expect(await order(page)).toEqual(["ask", "comment", "lock", "more"]);
+  }
   await expect(page.getByRole("toolbar", { name: /styling/ })).toHaveAttribute("data-testid", "editor-selbar");
-  await expect(ctl(page, "ask")).toBeVisible();
-  // component (the inspector opens over the right of the frame, so the page header's own title stands for it)
-  await click(page, ".page-header__title");
-  await expect(bar(page)).toHaveAttribute("data-kind", "component");
-  const comp = (await order(page))!;
-  expect(comp).toContain("variant");
-  expect(comp).not.toContain("fill");
-  expect(comp).not.toContain("layout");
-  // box: a div (never repeats element name)
-  await click(page, ".invoice-table__customer", { deep: true });
-  await expect(bar(page)).toHaveAttribute("data-kind", "box");
-  const box = (await order(page))!;
-  expect(box).not.toContain("style");
-  expect(box).toEqual(expect.arrayContaining(["textColor", "fill", "layout", "radius", "padding"]));
-  expect(box.slice(-4)).toEqual(["ask", "comment", "lock", "more"]);
-});
-
-test("a drawn rectangle gets the shape bar", async ({ page }) => {
-  await open(page);
-  const c = await canvasBox(page);
-  await page.mouse.click(c.x + c.width - 60, c.y + c.height / 2);
-  await page.keyboard.press("r");
-  await drag(page, [c.x + c.width - 300, c.y + 300], [c.x + c.width - 160, c.y + 380]);
-  await expect(bar(page)).toHaveAttribute("data-source", "scene");
-  await expect(bar(page)).toHaveAttribute("data-kind", "shape");
-  expect(await order(page)).toEqual(["fill", "stroke", "weight", "radius", "makeThis", "ask", "comment", "lock", "more"]);
-  // the bar writes the layer: Radius from its menu
-  await ctl(page, "radius").click();
-  await page.getByRole("menuitem").first().click();
-  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
 });
 
 test("two elements get one bar over the group", async ({ page }) => {
@@ -201,44 +169,20 @@ test("two elements get one bar over the group", async ({ page }) => {
   // A pill clear of the bar, which sits 8 px below the first one (V3-03).
   await click(page, ".pill", { n: 3, shift: true });
   await expect(bar(page)).toHaveAttribute("data-kind", "multi");
-  expect(await order(page)).toEqual(["count", "alignMany", "stack", "wrap", "ask", "comment", "lock", "more"]);
+  expect(await order(page)).toEqual(["count", "ask", "comment", "lock", "more"]);
   await expect(bar(page).locator(".ed-sbar-count")).toHaveText("2 elements");
 });
 
-test("Select parent goes up a layer, by the button and by ⇧↑, and is not there at the top", async ({ page }) => {
+test("⇧↑ selects the parent, up to the top", async ({ page }) => {
   await open(page);
   await click(page, ".pill");
-  const up = ctl(page, "parent");
-  await expect(up).toBeVisible();
-  const before = await up.textContent();
-  expect(before).toMatch(/^↑ \S+/);
-  const chip = page.getByTestId("editor-selbar-tag");
-  const was = await chip.textContent();
-  await up.click();
-  await expect(chip).not.toHaveText(was!);
-  // ⇧↑ again walks further up, until there is no parent
-  for (let i = 0; i < 12 && (await ctl(page, "parent").count()); i++) {
-    const t = await chip.textContent();
+  const ring = page.getByTestId("editor-sel");
+  for (let i = 0; i < 12 && (await ring.getAttribute("data-name")) !== "App"; i++) {
+    const box = await ring.getAttribute("style");
     await page.keyboard.press("Shift+ArrowUp");
-    await expect(chip).not.toHaveText(t!);
+    await expect(ring).not.toHaveAttribute("style", box!);
   }
-  await expect(ctl(page, "parent")).toHaveCount(0);
-});
-
-test("Select parent on a drawn layer inside a drawn frame selects the frame", async ({ page }) => {
-  await open(page);
-  const c = await canvasBox(page);
-  const x = c.x + c.width - 420;
-  await page.mouse.click(x, c.y + c.height - 40);
-  await page.keyboard.press("f");
-  await drag(page, [x, c.y + 200], [x + 380, c.y + 500]);
-  await page.keyboard.press("r");
-  await drag(page, [x + 40, c.y + 260], [x + 160, c.y + 340]);
-  await expect(bar(page)).toHaveAttribute("data-kind", "shape");
-  await expect(ctl(page, "parent")).toBeVisible();
-  await page.keyboard.press("Shift+ArrowUp");
-  await expect(bar(page)).toHaveAttribute("data-kind", "box");
-  await expect(ctl(page, "parent")).toHaveCount(0);
+  await expect(ring).toHaveAttribute("data-name", "App");
 });
 
 test("the bar follows the item on pan and zoom at its own size, stays off the frame's header lane, hides under 15% zoom", async ({ page }) => {
@@ -415,101 +359,8 @@ test("#1333: inside an instance, Esc from the bar takes one rung a press: the me
   await expect(bar(page)).toBeVisible();
 });
 
-test("a drawn text layer: Bold, Italic, Underline, Align, List and Link write the layer, one undo step each, and the keys work", async ({ page }) => {
+test("CM-2 comments: select an element, the bar's Comment opens the box, Enter pins it, Esc cancels", async ({ page }, info) => {
   await open(page);
-  const c = await canvasBox(page);
-  await page.mouse.click(c.x + c.width - 60, c.y + c.height / 2);
-  await page.keyboard.press("t");
-  await drag(page, [c.x + c.width - 300, c.y + 300], [c.x + c.width - 120, c.y + 340]);
-  await page.keyboard.type("one\ntwo");
-  await page.keyboard.press("Escape");
-  const layer = page.locator('[data-layer][data-kind="text"]');
-  await expect(layer).toHaveCount(1);
-  await expect(bar(page)).toBeVisible();
-  await expect(bar(page)).toHaveAttribute("data-kind", "text");
-  const words = layer.locator("> span");
-  const undo = async () => {
-    await page.keyboard.press("ControlOrMeta+z");
-  };
-  for (const id of ["bold", "italic", "underline", "link", "list", "align"]) await expect(ctl(page, id), id).toBeEnabled();
-  await expect(ctl(page, "bold")).toHaveAttribute("aria-pressed", "false");
-
-  await ctl(page, "bold").click();
-  await expect(ctl(page, "bold")).toHaveAttribute("aria-pressed", "true");
-  await expect(words).toHaveCSS("font-weight", "700");
-  await ctl(page, "italic").click();
-  await expect(words).toHaveCSS("font-style", "italic");
-  await ctl(page, "underline").click();
-  await expect(words).toHaveCSS("text-decoration-line", "underline");
-  await ctl(page, "align").click();
-  await page.getByTestId("editor-selbar-opt-center").click();
-  await expect(words).toHaveCSS("text-align", "center");
-  await ctl(page, "list").click();
-  await expect(layer.locator("ul > li")).toHaveCount(2);
-  await ctl(page, "list").click();
-  await expect(layer.locator("ol > li")).toHaveCount(2);
-
-  // Link: a bad target stays open with a reason; Esc cancels; a good one makes an <a> that does not navigate in the editor.
-  await ctl(page, "link").click();
-  const input = page.getByTestId("editor-selbar-link-input");
-  await input.fill("javascript:alert(1)");
-  await input.press("Enter");
-  await expect(page.getByRole("alert")).toBeVisible();
-  await input.press("Escape");
-  await expect(input).toHaveCount(0);
-  await expect(layer.locator("a")).toHaveCount(0);
-  await ctl(page, "link").click();
-  await page.getByTestId("editor-selbar-link-input").fill("https://example.com/a");
-  await page.keyboard.press("Enter");
-  await expect(layer.locator("a")).toHaveAttribute("href", "https://example.com/a");
-  await expect(layer.locator("a")).toHaveAttribute("rel", /noreferrer/);
-  await expect(layer.locator("a")).toHaveCSS("pointer-events", "none");
-  // empty removes it
-  await ctl(page, "link").click();
-  await page.getByTestId("editor-selbar-link-input").fill("");
-  await page.keyboard.press("Enter");
-  await expect(layer.locator("a")).toHaveCount(0);
-
-  // Undo reverts one step at a time, from the focus on the canvas.
-  await page.getByTestId("editor-canvas").focus();
-  await undo();
-  await expect(layer.locator("a")).toHaveAttribute("href", "https://example.com/a");
-  await undo();
-  await expect(layer.locator("a")).toHaveCount(0);
-  await undo();
-  await expect(layer.locator("ul > li")).toHaveCount(2);
-  await undo();
-  await expect(layer.locator("li")).toHaveCount(0);
-  await undo();
-  await expect(words).toHaveCSS("text-align", "start");
-  await undo();
-  await expect(words).not.toHaveCSS("text-decoration-line", "underline");
-  await undo();
-  await expect(words).not.toHaveCSS("font-style", "italic");
-  await undo();
-  await expect(words).not.toHaveCSS("font-weight", "700");
-
-  // the keys, with the layer selected and no field focused
-  await page.getByTestId("editor-canvas").focus();
-  await page.keyboard.press("ControlOrMeta+b");
-  await expect(words).toHaveCSS("font-weight", "700");
-  await page.keyboard.press("ControlOrMeta+i");
-  await expect(words).toHaveCSS("font-style", "italic");
-  await page.keyboard.press("ControlOrMeta+u");
-  await expect(words).toHaveCSS("text-decoration-line", "underline");
-  await page.keyboard.press("ControlOrMeta+k");
-  await expect(page.getByTestId("editor-selbar-link-input")).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("editor-selbar-link-input")).toHaveCount(0);
-});
-
-test("CM-2 comments: select an element, the bar's Comment opens the box, Enter pins it; the C toggle hides and shows the pins; Esc cancels", async ({
-  page,
-}, info) => {
-  await open(page);
-  const toggle = page.getByTestId("composer-tool-comment");
-  await expect(toggle).toHaveAttribute("aria-checked", "true");
-  // Nothing opens by a press on the canvas: comments are made from the selected object.
   await expect(page.getByTestId("comment-inline")).toHaveCount(0);
 
   await click(page, ".page-header__title", { deep: true });
@@ -529,16 +380,4 @@ test("CM-2 comments: select an element, the bar's Comment opens the box, Enter p
   await expect(box).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByTestId("comment-pin")).toHaveCount(1);
   await page.screenshot({ path: info.outputPath("comment-pin-on.png") });
-
-  // Off: no pins, no thread; the button is not pressed.
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", "false");
-  await expect(page.getByTestId("comment-pins")).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath("comment-pin-off.png") });
-  // The bar's Comment turns the comments back on and opens the box.
-  await ctl(page, "comment").click();
-  await expect(toggle).toHaveAttribute("aria-checked", "true");
-  await expect(box).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("comment-pin")).toHaveCount(1);
 });

@@ -8,10 +8,9 @@
 export interface ViewingEscState {
   /** The step being viewed, or null when showing now. */
   viewing: unknown;
-  /** The open sheet, popover or tool sheet, if any (each one takes Esc before the banner). */
+  /** The open sheet or popover, if any (each one takes Esc before the banner). */
   sheet: unknown;
   popover: unknown;
-  toolSheet: unknown;
   /** Whether a surface (menu, confirm, panel) is open on the surface stack. */
   surfaceOpen: boolean;
 }
@@ -19,7 +18,7 @@ export interface ViewingEscState {
 /** True when Esc should end viewing: viewing, nothing above the banner, and Esc wasn't typed into a text field. */
 export function escEndsViewing(key: string, s: ViewingEscState, target: EventTarget | null): boolean {
   if (key !== "Escape" || !s.viewing) return false;
-  if (s.sheet || s.popover || s.toolSheet || s.surfaceOpen) return false;
+  if (s.sheet || s.popover || s.surfaceOpen) return false;
   return !isTextField(target);
 }
 

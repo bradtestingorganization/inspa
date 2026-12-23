@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const TEMPLATE = join(product, "templates", "html-css");
 const GIT_WORDS = /\b(PR|MR|branch|commit|pull|push|merge|rebase|diff)\b/i;
@@ -61,6 +61,13 @@ test.beforeAll(async () => {
   const started = await startInspa(app);
   inspa = started.child;
   baseUrl = started.url;
+  // As the editor does when it opens: from here on, the first change starts a design.
+  const opened = await fetch(url("/api/designs/open"), {
+    method: "POST",
+    headers: { ...headers(), "content-type": "application/json" },
+    body: JSON.stringify({ slug: "original" }),
+  });
+  expect(opened.ok).toBe(true);
 });
 
 test.afterAll(async () => {
@@ -68,10 +75,11 @@ test.afterAll(async () => {
   if (app) await removeDir(app);
 });
 
-const git = (...args: string[]) => execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
+const git = (...args: string[]) => execFileSync("git", args, { cwd: designDir(app), stdio: "pipe" }).toString();
 const url = (path: string) => new URL(path, baseUrl).toString();
 const headers = () => ({ origin: new URL(baseUrl).origin });
-const read = (f: string) => readFileSync(join(app, f), "utf8");
+// A checkout on Windows may have CRLF line ends.
+const read = (f: string) => readFileSync(join(designDir(app), f), "utf8").replaceAll("\r\n", "\n");
 
 test("Make it real on Pricing writes pricing.html with the project's styles, and its frame loads it live", async ({ page, request }, info) => {
   test.setTimeout(180_000);
@@ -118,6 +126,11 @@ test("Make it real on Pricing writes pricing.html with the project's styles, and
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
     timeout: 30_000,
   });
+  // Zoomed out, a page is its picture: go to it for the live one.
+  await page.keyboard.press("ControlOrMeta+p");
+  await page.keyboard.type("Pricing");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Shift+Digit2");
   const frame = page.locator('[data-frame="s2"]');
   await expect(frame.getByTestId("editor-frame-body")).toHaveAttribute("data-detail", "live", { timeout: 15_000 });
   await expect(frame.locator("iframe")).toHaveAttribute("data-loaded", "", {
@@ -153,9 +166,9 @@ test("Add to the menu links the page from the shared menu, and one Undo takes ba
     data: {},
   });
   expect(back.status(), await back.text()).toBe(200);
-  expect(existsSync(join(app, "contact.html"))).toBe(false);
+  expect(existsSync(join(designDir(app), "contact.html"))).toBe(false);
   expect(read(HEADER)).toBe(header);
-  expect(existsSync(join(app, "pricing.html"))).toBe(true);
+  expect(existsSync(join(designDir(app), "pricing.html"))).toBe(true);
 });
 
 test("a page that is there already is refused in plain words, and nothing is written", async ({ request }) => {

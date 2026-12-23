@@ -54,9 +54,9 @@ export function confine(inside: Inside | null, e: ElementRef | null): ElementRef
   return contains(inside.box, e.box) ? e : null;
 }
 
-/** The chip's words inside (OV-10): "◇ InvoiceTable · inside". */
+/** The chip's words inside (OV-10): "InvoiceTable · inside". */
 export function insideChip(inside: Inside): string {
-  return `◇ ${inside.name} · inside`;
+  return `${inside.name} · inside`;
 }
 
 /** SY-2: what a screen reader hears on entering and leaving. */

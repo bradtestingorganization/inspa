@@ -39,7 +39,16 @@ import ts from "typescript";
 import { type CatalogComponent, type ComponentProp, componentCatalog } from "../components.js";
 import { loadConfig, resolveInsideRoot } from "../context.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
-import { bareSpecifier, importBinding, importSpecifier, importStatementEdit, type InsertImport, type InsertPropValue, isDefaultExport, jsxFor } from "./insert.js";
+import {
+  bareSpecifier,
+  importBinding,
+  importSpecifier,
+  importStatementEdit,
+  type InsertImport,
+  type InsertPropValue,
+  isDefaultExport,
+  jsxFor,
+} from "./insert.js";
 import { escapeJsxText, findJsxElement, renderedJsxText } from "./text.js";
 import { showsChildren, type Splice } from "./swap.js";
 import { assertInDesignerScope } from "../designer-scope.js";
@@ -306,7 +315,13 @@ export function readJsxSlots(code: string, file: string, line: number, column: n
   return { tag: open.tagName.getText(sf), slots };
 }
 
-function propSlot(open: ts.JsxOpeningElement | ts.JsxSelfClosingElement, name: string, p: ComponentProp | undefined, sf: ts.SourceFile, file: string): SlotInfo {
+function propSlot(
+  open: ts.JsxOpeningElement | ts.JsxSelfClosingElement,
+  name: string,
+  p: ComponentProp | undefined,
+  sf: ts.SourceFile,
+  file: string,
+): SlotInfo {
   const c = propContent(open, name, sf, file);
   const render = p?.slot === "render" || (c.shape === "code" && c.render);
   const items: SlotItem[] =
@@ -387,7 +402,8 @@ function swapEntries(code: string, list: Entry[], index: number, to: number, wha
 }
 
 function textOfEntry(code: string, e: Entry, text: string, what: string): Splice {
-  if (e.item.kind !== "text") throw new SlotEditError("not-text", `${what}'s item is ${e.item.kind === "element" ? `<${e.item.tag || ">"}…` : "code"}, not text.`);
+  if (e.item.kind !== "text")
+    throw new SlotEditError("not-text", `${what}'s item is ${e.item.kind === "element" ? `<${e.item.tag || ">"}…` : "code"}, not text.`);
   if (ts.isJsxText(e.node)) return { from: e.from, to: e.to, text: childText(text) };
   // `{"…"}`
   return { from: e.from, to: e.to, text: `{${JSON.stringify(text)}}` };
@@ -395,7 +411,8 @@ function textOfEntry(code: string, e: Entry, text: string, what: string): Splice
 
 /** Overwriting code (`{loading ? <A /> : <B />}`, `{items.map(…)}`) would delete logic: that is the agent's job. */
 function noCodeLost(list: Entry[], what: string): void {
-  if (list.some((e) => e.item.kind === "expression")) throw new SlotEditError("code", `${what} include code (${list.find((e) => e.item.kind === "expression")!.item.text}), which a fill would delete.`);
+  if (list.some((e) => e.item.kind === "expression"))
+    throw new SlotEditError("code", `${what} include code (${list.find((e) => e.item.kind === "expression")!.item.text}), which a fill would delete.`);
 }
 
 /** The splices of a `children` edit. */
@@ -463,7 +480,15 @@ function childrenSplices(code: string, sf: ts.SourceFile, file: string, el: JsxN
 }
 
 /** The splices of a prop slot edit. */
-function propSplices(code: string, sf: ts.SourceFile, file: string, el: JsxNode, op: SlotOp, required: boolean, render: boolean): { splices: Splice[]; summary: string } {
+function propSplices(
+  code: string,
+  sf: ts.SourceFile,
+  file: string,
+  el: JsxNode,
+  op: SlotOp,
+  required: boolean,
+  render: boolean,
+): { splices: Splice[]; summary: string } {
   const open = openingOf(el);
   const tag = open.tagName.getText(sf);
   const name = op.slot;
@@ -471,7 +496,9 @@ function propSplices(code: string, sf: ts.SourceFile, file: string, el: JsxNode,
   const c = propContent(open, name, sf, file);
   const summary = summaryOf(op, name, tag);
   const setValue = (attr: ts.JsxAttribute, value: string): Splice =>
-    attr.initializer ? { from: attr.initializer.getStart(sf), to: attr.initializer.end, text: value } : { from: attr.name.end, to: attr.name.end, text: `=${value}` };
+    attr.initializer
+      ? { from: attr.initializer.getStart(sf), to: attr.initializer.end, text: value }
+      : { from: attr.name.end, to: attr.name.end, text: `=${value}` };
   const removeAttr = (attr: ts.JsxAttribute): Splice => ({ from: wsStart(code, attr.getStart(sf)), to: attr.end, text: "" });
 
   if (render || c.shape === "code") {
@@ -587,7 +614,14 @@ function applySplices(code: string, splices: Splice[], start: number): { code: s
  * Apply `op` to the instance at `target` (1-based line/column in `file`) and return the new file
  * text, importing `imp` (the component the new JSX uses) when the file lacks it. Throws {@link SlotEditError}.
  */
-export function rewriteSlot(code: string, file: string, target: { line: number; column: number }, op: SlotOp, component?: SlotComponent, imp?: InsertImport): SlotRewrite {
+export function rewriteSlot(
+  code: string,
+  file: string,
+  target: { line: number; column: number },
+  op: SlotOp,
+  component?: SlotComponent,
+  imp?: InsertImport,
+): SlotRewrite {
   const { sf, el } = locate(code, file, target.line, target.column);
   const decl = component?.props.find((p) => p.name === op.slot);
   const required = isRequired(decl);
@@ -596,9 +630,7 @@ export function rewriteSlot(code: string, file: string, target: { line: number; 
     throw new SlotEditError("code", `<${openingOf(el).tagName.getText(sf)}>'s children are a render function, not JSX it can rewrite in place.`);
   }
   const { splices, summary } =
-    op.slot === "children"
-      ? childrenSplices(code, sf, file, el, op, required)
-      : propSplices(code, sf, file, el, op, required, decl?.slot === "render");
+    op.slot === "children" ? childrenSplices(code, sf, file, el, op, required) : propSplices(code, sf, file, el, op, required, decl?.slot === "render");
   let importAdded: string | undefined;
   if (imp) {
     const has = importBinding(sf, imp.name);
@@ -646,7 +678,11 @@ export function requiredDefaults(c: Pick<CatalogComponent, "name" | "props">): {
 
 /** `cardTitle` → `Card title`. */
 function placeholder(name: string): string {
-  const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .toLowerCase();
   return words ? words[0]!.toUpperCase() + words.slice(1) : name;
 }
 
@@ -675,7 +711,10 @@ export function parseSlotOp(v: unknown): SlotRequestOp | null {
   const slot = o.slot;
   const int = (x: unknown) => typeof x === "number" && Number.isInteger(x) && x >= 0 && x < 10_000;
   const comp = o.component as Record<string, unknown> | null | undefined;
-  const component = comp && typeof comp === "object" && typeof comp.name === "string" && typeof comp.file === "string" && comp.name && comp.file ? { name: comp.name, file: comp.file } : null;
+  const component =
+    comp && typeof comp === "object" && typeof comp.name === "string" && typeof comp.file === "string" && comp.name && comp.file
+      ? { name: comp.name, file: comp.file }
+      : null;
   switch (o.op) {
     case "fill":
     case "insert":
@@ -690,7 +729,9 @@ export function parseSlotOp(v: unknown): SlotRequestOp | null {
       if (o.index !== undefined && !int(o.index)) return null;
       return { op: "clear", slot, ...(o.index !== undefined ? { index: o.index as number } : {}) };
     case "move":
-      return int(o.index) && int(o.to) && Math.abs((o.index as number) - (o.to as number)) === 1 ? { op: "move", slot, index: o.index as number, to: o.to as number } : null;
+      return int(o.index) && int(o.to) && Math.abs((o.index as number) - (o.to as number)) === 1
+        ? { op: "move", slot, index: o.index as number, to: o.to as number }
+        : null;
     default:
       return null;
   }
@@ -755,7 +796,11 @@ export async function editSlot(root: string, opts: { src: string; op: SlotReques
       const compCode = await readFile(compAbs, "utf8").catch(() => {
         throw new SlotEditError("invalid", `${compFile} doesn't exist.`);
       });
-      imp = { name: comp.name, from: importSpecifier(code, loc.file, compFile), ...(isDefaultExport(compCode, compFile, comp.name) ? { default: true } : {}) };
+      imp = {
+        name: comp.name,
+        from: importSpecifier(code, loc.file, compFile, root),
+        ...(isDefaultExport(compCode, compFile, comp.name) ? { default: true } : {}),
+      };
     }
     op = req.op === "replace" ? { op: "replace", slot: req.slot, index: req.index, jsx: built.jsx } : { op: req.op, slot: req.slot, jsx: built.jsx };
   } else op = req as Extract<SlotOp, { op: "text" | "clear" | "move" }>;

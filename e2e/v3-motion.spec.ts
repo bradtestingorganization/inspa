@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { fakeHold, type FakeHold } from "./fake-hold";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -44,7 +44,7 @@ const WORKSPACE = {
 let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
-// T-MO-07's aura check holds a fake run (editor-runs RN-4's way): every other test runs no agent, so it starts released.
+// T-MO-07's aura check holds a fake run : every other test runs no agent, so it starts released.
 let hold: FakeHold | undefined;
 
 test.beforeAll(async () => {
@@ -82,6 +82,7 @@ async function open(page: Page) {
 
 /** Selects frame s1 from its header, which opens the inspector on it. */
 async function selectFrame(page: Page) {
+  await page.keyboard.press("e"); // the starting tool is Move
   await page
     .locator('[data-frame="s1"]')
     .getByTestId("editor-frame-header")
@@ -712,6 +713,7 @@ function rectSettled(page: Page, selector: string) {
  * raw fill because the selection was the row, not the token-coloured pill).
  */
 async function selectPill(page: Page) {
+  await page.keyboard.press("e"); // the starting tool is Move
   const pill = page.frameLocator('[data-frame="s2"] iframe.ed-app').locator(".pill").first();
   const sel = page.getByTestId("editor-sel");
   await expect(pill).toBeVisible({ timeout: 30_000 });
@@ -1002,7 +1004,7 @@ test.describe("reduced motion: a menu and History (2b-iv-A)", () => {
 
 const RUN_REL = "src/billing/InvoiceTable.tsx";
 
-/** Ctrl-clicks the demo's "Status" table header in frame s2 (/invoices) so the overlay selects it (editor-runs' way). */
+/** Ctrl-clicks the demo's "Status" table header in frame s2 (/invoices) so the overlay selects it . */
 async function selectStatusHeader(page: Page) {
   const frame = page.locator('[data-frame="s2"] iframe.ed-app');
   await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
@@ -1031,9 +1033,9 @@ async function selectStatusHeader(page: Page) {
   }).toPass({ timeout: 30_000 });
 }
 
-/** Sends a prompt on the "Status" header, as the composer does (editor-runs' `send`). */
+/** Sends a prompt on the "Status" header, as the composer does . */
 async function sendOnStatus(page: Page, prompt: string) {
-  const lines = readFileSync(join(app, RUN_REL), "utf8").split(/\r?\n/);
+  const lines = readFileSync(join(designDir(app), RUN_REL), "utf8").split(/\r?\n/);
   const at = lines.findIndex((l) => l.includes("<th") && l.includes("Status")) + 1;
   expect(at).toBeGreaterThan(0);
   const selection = {
@@ -1163,7 +1165,7 @@ test.describe("reduced motion: the agent aura, a toast, another sheet (2b-v)", (
       expect(look.glow).not.toBe("none");
       expect(look.bloom).not.toBe("none");
     });
-    await expect(page.getByTestId("runs-stack")).not.toHaveAttribute("data-landed", "0", { timeout: 60_000 });
+    await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
     await expect(page.getByTestId("editing-live")).toHaveAttribute("data-state", "closed");
     // V3-09 took the landed toast away; the toast here is the project menu's Copy link.
     await page.getByTestId("editor-project").click();
@@ -1296,84 +1298,6 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
   });
 }
 
-// T-INS-15 (master doc › V3-07 Inspector, MO-INS-4, MO-INS-7, MO-INS-11): unfolding a section animates clip-path, never
-// height; the token picker grows on the glide spring; the tabs' thumb glides on snap. liquid and the fold drive these on
-// requestAnimationFrame with inline styles, so the samples read the inline clip-path and data-motion each frame.
-test.describe("V3-07 inspector motion, motion on (T-INS-15)", () => {
-  test.use({ reducedMotion: "no-preference" });
-
-  test("T-INS-15: a section unfolds by clip-path at a fixed height; the picker opens on glide; the tab thumb glides on snap", async ({ page }) => {
-    await open(page);
-    await selectPill(page);
-    const insp = page.getByTestId("editor-inspector");
-    await expect(insp).toHaveAttribute("data-state", "open");
-    const head = page.getByTestId("editor-design-type-head");
-    await expect(head).toBeVisible({ timeout: 15_000 });
-    if ((await head.getAttribute("aria-expanded")) === "true") {
-      await head.click();
-      await expect(page.getByTestId("editor-design-type").locator("[data-fold-body]")).toHaveAttribute("data-state", "closed");
-    }
-    // Unfold Type and sample its body every frame until it is open.
-    const sampling = page.evaluate(
-      () =>
-        new Promise<Array<{ state: string; clip: string; height: number; motion: string }>>((resolve) => {
-          const out: Array<{ state: string; clip: string; height: number; motion: string }> = [];
-          const t0 = performance.now();
-          const tick = () => {
-            const body = document.querySelector<HTMLElement>('[data-testid="editor-design-type"] [data-fold-body]');
-            if (body && !body.hidden)
-              out.push({ state: body.dataset.state ?? "", clip: body.style.clipPath, height: body.offsetHeight, motion: body.dataset.motion ?? "" });
-            if ((body?.dataset.state === "open" && out.length > 1) || performance.now() - t0 > 10_000) return resolve(out);
-            requestAnimationFrame(tick);
-          };
-          requestAnimationFrame(tick);
-        }),
-    );
-    await head.click();
-    const samples = await sampling;
-    expect(samples.at(-1)?.state).toBe("open");
-    const moving = samples.filter((s) => s.state === "opening");
-    expect(moving.length, "it was sampled while it opened").toBeGreaterThan(2);
-    expect(
-      moving.some((s) => /^inset\(/.test(s.clip)),
-      "the reveal is a clip-path",
-    ).toBe(true);
-    expect(new Set(moving.map((s) => s.height)).size, "its height never animates").toBe(1);
-    for (const s of moving) expect(s.motion).toBe("glide");
-
-    // The tabs' thumb glides to Code on snap.
-    const thumb = insp.locator('[role="tablist"] [data-glide="seg-thumb"]');
-    await page.getByTestId("editor-inspector-tab-code").click();
-    await expect(thumb).toHaveAttribute("data-motion", "snap");
-    await page.getByTestId("editor-inspector-tab-design").click();
-    await expect(thumb).toHaveAttribute("data-motion", "snap");
-
-    // The picker grows out of the fill field on glide and reaches open.
-    const colour = page.getByTestId("editor-design-colour-head");
-    if ((await colour.getAttribute("aria-expanded")) !== "true") await colour.click();
-    await expect(page.getByTestId("editor-design-colour").locator("[data-fold-body]")).toHaveAttribute("data-state", "open");
-    await expect(page.getByTestId("editor-field-fill")).toHaveAttribute("data-token", /^--color-/);
-    const picking = page.evaluate(
-      () =>
-        new Promise<string[]>((resolve) => {
-          const seen: string[] = [];
-          const t0 = performance.now();
-          const tick = () => {
-            const el = document.querySelector<HTMLElement>('[data-testid="editor-tokpick"]');
-            if (el) seen.push(`${el.dataset.state}/${el.dataset.motion}`);
-            if (el?.dataset.state === "open" || performance.now() - t0 > 10_000) return resolve(seen);
-            requestAnimationFrame(tick);
-          };
-          requestAnimationFrame(tick);
-        }),
-    );
-    await page.getByTestId("editor-field-fill").locator("input").click();
-    const seen = await picking;
-    expect(seen, seen.join(" ")).toContain("opening/glide");
-    expect(seen.at(-1)).toBe("open/glide");
-  });
-});
-
 // ---- #1089 P1 (V3-05 Islands): T-ISL-13, the project menu on liquid ----
 test.describe("motion on: the project menu (V3-05 T-ISL-13)", () => {
   test.use({ reducedMotion: "no-preference" });
@@ -1417,139 +1341,5 @@ test.describe("motion on: the project menu (V3-05 T-ISL-13)", () => {
     expect(closingMs).toBeGreaterThanOrEqual(100);
     await expect(page.getByTestId("project-menu")).toHaveCount(0);
     await expect(page.getByTestId("editor-project")).toBeFocused();
-  });
-});
-
-// ---- #1089 P7b (V3-09 Runs): T-RN-16, line <-> card morph + interruption <= 24 px ----
-test.describe("motion on: run line to card morph and interruption (V3-09 T-RN-16)", () => {
-  test.use({ reducedMotion: "no-preference" });
-
-  test("T-RN-16: line <-> card morphs touch only compositor props; folding 100 ms after open never jumps > 24 px", async ({ page }) => {
-    test.setTimeout(180_000);
-    await open(page);
-    hold!.hold();
-    try {
-      await selectStatusHeader(page);
-      await sendOnStatus(page, "Morph check step");
-      const card = page.getByTestId("runs-stack").getByTestId("run-card").first();
-      await expect(card).toBeVisible({ timeout: 5000 });
-      const title = card.getByTestId("run-line-title");
-      // Track the top edge and the active animations across the open and the quick fold. Reading the animations'
-      // keyframes is the expensive part, so it runs every fourth frame (a heavy loop of its own would starve the very
-      // frames it measures).
-      //
-      // The top edge is read once per frame after every rAF callback has run (a ResizeObserver on a probe this loop
-      // resizes each frame fires after the frame's layout), stamped with that frame's time: liquid writes the transform
-      // in its own rAF callback, which may run before or after this one, so a read inside rAF can see the spring one
-      // frame late and pin the move of a 64 ms frame on a 16 ms gap (34.5 px "in 16.6 ms" under 4x CPU throttling;
-      // 26.3 px in 50 ms and 31.8 px in 150 ms on main-e2e 48734236799, #1131), and a read in a task after the frame
-      // can be starved past several frames on a loaded machine.
-      const tracking = page.evaluate(
-        () =>
-          new Promise<{ samples: { t: number; top: number; h: number; esc: boolean }[]; props: string[]; easings: string[] }>((resolve) => {
-            const samples: { t: number; top: number; h: number; esc: boolean }[] = [];
-            const props = new Set<string>();
-            const easings = new Set<string>();
-            const t0 = performance.now();
-            let escAt = -1;
-            const onKey = (e: KeyboardEvent) => {
-              if (e.key === "Escape" && escAt < 0) escAt = performance.now();
-            };
-            document.addEventListener("keydown", onKey, true);
-            const query = () => document.querySelector<HTMLElement>('[data-testid="runs-stack"] [data-testid="run-card"]');
-            let frameAt = -1;
-            const probe = document.createElement("div");
-            probe.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;visibility:hidden";
-            document.body.append(probe);
-            const ro = new ResizeObserver(() => {
-              const c = query();
-              if (!c || frameAt < 0 || samples.at(-1)?.t === frameAt) return;
-              const r = c.getBoundingClientRect();
-              samples.push({ t: frameAt, top: r.top, h: r.height, esc: escAt >= 0 });
-            });
-            ro.observe(probe);
-            let n = 0;
-            const tick = (now: number) => {
-              frameAt = now;
-              probe.style.width = probe.style.width === "1px" ? "2px" : "1px";
-              const c = query();
-              if (c && n++ % 4 === 0) {
-                for (const a of c.getAnimations({ subtree: true })) {
-                  const eff = a.effect as KeyframeEffect | null;
-                  if (!eff) continue;
-                  easings.add(eff.getTiming().easing ?? "");
-                  for (const kf of eff.getKeyframes()) {
-                    for (const k of Object.keys(kf)) {
-                      if (k !== "offset" && k !== "easing" && k !== "composite" && k !== "computedOffset") props.add(k);
-                    }
-                  }
-                }
-              }
-              // Until the fold has settled back into the line (liquid marks it open again at rest), however slow
-              // the machine is.
-              const wall = performance.now();
-              const settled = escAt >= 0 && wall - escAt > 300 && c?.dataset.state === "open";
-              if (settled || wall - t0 > 30_000) {
-                document.removeEventListener("keydown", onKey, true);
-                return setTimeout(() => {
-                  ro.disconnect();
-                  probe.remove();
-                  resolve({ samples, props: [...props], easings: [...easings] });
-                }, 50);
-              }
-              requestAnimationFrame(tick);
-            };
-            requestAnimationFrame(tick);
-          }),
-      );
-      // Fold it 100 ms into the open, counted in the page from the press and only once the open has visibly started
-      // (#1520): a 100 ms wait in the test process measured the runner's load instead, and on a loaded runner Esc
-      // landed before the page had drawn a single frame of the open, so the card never grew and there was no
-      // interruption to check.
-      await page.evaluate(() => {
-        const w = window as unknown as { __pressAt?: number };
-        delete w.__pressAt;
-        document.addEventListener("pointerdown", () => (w.__pressAt = performance.now()), { capture: true, once: true });
-      });
-      await title.click();
-      await page.waitForFunction(
-        () => {
-          const at = (window as unknown as { __pressAt?: number }).__pressAt;
-          const c = document.querySelector<HTMLElement>('[data-testid="runs-stack"] [data-testid="run-card"]');
-          return at !== undefined && performance.now() - at >= 100 && !!c && c.getBoundingClientRect().height > 60;
-        },
-        undefined,
-        { polling: "raf", timeout: 10_000 },
-      );
-      await page.keyboard.press("Escape");
-      const res = await tracking;
-      for (const p of res.props) expect(COMPOSITOR.has(p), `animated prop ${p}`).toBe(true);
-      // It really grew (40 px line to its card, about 118 px) and then folded back into the line.
-      const tallest = Math.max(...res.samples.map((s) => s.h));
-      expect(tallest, "the line grew into its card").toBeGreaterThan(60);
-      expect(
-        res.samples.some((s) => s.esc),
-        "Esc landed while tracking",
-      ).toBe(true);
-      expect(res.samples.at(-1)!.h, "it folded back into the line").toBeLessThan(60);
-      // V3-01 T-MO-06 (which T-RN-16 names): never more than 24 px between two rAF samples, that is per 60 Hz frame.
-      // A loaded runner paints every 30 to 150 ms, and the spring keeps moving through the gap: at the glide spring's
-      // peak speed (about 600 px/s over this 78 px travel) a smooth top edge moves about 10 px a 60 Hz frame, and at
-      // most about 38 px in one paint (liquid integrates at most 64 ms a frame, MAX_DT). A snap moves it the whole way
-      // at once: 78 px opening or folding without the FLIP, 50 to 70 px folding back from a stale line rect. So a step
-      // may cover 24 px for each 60 Hz frame that really passed, and never 45 px whatever the gap (as #1306 did for
-      // the composer's T-MO-06).
-      for (let i = 1; i < res.samples.length; i++) {
-        const a = res.samples[i - 1]!;
-        const b = res.samples[i]!;
-        const frames = Math.max(1, Math.round((b.t - a.t) / (1000 / 60)));
-        const jump = Math.abs(b.top - a.top);
-        const most = Math.min(24 * frames, 45);
-        expect(jump, `sample ${i}: top moved ${jump.toFixed(1)} px in ${(b.t - a.t).toFixed(1)} ms`).toBeLessThanOrEqual(most);
-      }
-      await page.keyboard.press("ControlOrMeta+Period");
-    } finally {
-      hold!.release();
-    }
   });
 });

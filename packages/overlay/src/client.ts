@@ -149,9 +149,7 @@ import {
 } from "./protocol.js";
 import { type RequestStates, installRequestStates } from "./requests.js";
 import { type SelectionKey, currentPeers, refindSelection, sameFingerprint, sameStamp, selectionKey } from "./selection-key.js";
-import { createPresence } from "./presence.js";
 import { baseRule, matchingRules, offeredStates } from "./states.js";
-import { installStress } from "./stress.js";
 import { readComputedStyle } from "./styles.js";
 
 export * from "./constants.js";
@@ -217,7 +215,14 @@ function touchesStyles(r: MutationRecord): boolean {
 }
 
 /** The UI messages a presenting overlay (#331) still answers: theme, navigation and the view. */
-const PRESENT_MESSAGES: ReadonlySet<string> = new Set(["inspa:force-theme", "inspa:route-go", "inspa:get-view", "inspa:request-hold"]);
+const PRESENT_MESSAGES: ReadonlySet<string> = new Set([
+  "inspa:force-theme",
+  "inspa:route-go",
+  "inspa:get-view",
+  "inspa:request-hold",
+  "inspa:get-boxes",
+  "inspa:get-tree",
+]);
 
 const BLOCKED_EVENTS = ["click", "dblclick", "mousedown", "mouseup", "pointerdown", "pointerup", "auxclick", "contextmenu"] as const;
 
@@ -300,7 +305,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     post,
     parentOrigin: () => parentOrigin,
     selected: () => selected,
-    textLocked: () => stress.textLocked,
+    textLocked: () => false,
     cancelDrag: () => dm.cancelDrag(),
     focusSelf,
     schedule,
@@ -340,6 +345,9 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     },
     get presenting() {
       return presenting;
+    },
+    get stampsPending() {
+      return source.pending();
     },
     select,
     toggle,
@@ -406,21 +414,6 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   // Measure and the layout grid (#280): ./features/measure.ts
   const measure = installMeasure(ctx, { dragging: () => !!dm.drag, editingText: () => !!te.editing });
   if (!presenting) (doc.documentElement ?? doc.body).appendChild(layer);
-  // Stress test (#428): preview-only text / direction / size stress, see ./stress.ts.
-  const stress = installStress({
-    win,
-    doc,
-    post: (msg) => post(msg),
-    select: (el) => {
-      try {
-        el.scrollIntoView({ block: "center", inline: "nearest" });
-      } catch {
-        // no layout (a test DOM)
-      }
-      select(el);
-    },
-    cancelText: () => te.cancelText(),
-  });
   // Eyedropper (#382): pick mode gets every pointer event (and Esc) first; see ./eyedropper.ts.
   const dropper = createEyedropper({
     doc,
@@ -451,9 +444,6 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
       if (!t) audit.resume();
     },
   });
-
-  // Presence (#739): post the pointer to Cloud and draw other people's cursors; see ./presence.ts.
-  const presence = createPresence({ doc, win, layer, post: (msg, origin) => post(msg, origin), findStamped });
 
   function makeBox(style: "dashed" | "solid"): HTMLDivElement {
     const box = doc.createElement("div");
@@ -604,8 +594,10 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     // wears no blue, neither the selection's box and chip nor the hover's, until the feature lets go.
     const blue = (el: Element | null | undefined): Element | null => (el && !installed.some((f) => f.holds?.(el)) ? el : null);
     const hoverEl = blue(fromTree ?? (active() && hovered !== selected ? hovered : null));
-    const selectEl = blue(selected);
-    const extraEls = extras.map((x) => blue(x.el));
+    // In the editor's frames (mode off) the canvas draws the selection: a second outline here would lag behind it.
+    const drawn = win.parent === win || current !== "off";
+    const selectEl = drawn ? blue(selected) : null;
+    const extraEls = extras.map((x) => (drawn ? blue(x.el) : null));
     // Reads first, then writes (perf): every outline's box is read before any outline moves.
     const rectOf = (el: Element | null | undefined) => (el && el.isConnected ? el.getBoundingClientRect() : null);
     const hoverRect = rectOf(hoverEl);
@@ -647,7 +639,6 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     designCheck.render();
     edits.render();
     notes.render();
-    presence.render();
     routes.postViewIfChanged();
     dm.render();
     measure.render();
@@ -1037,7 +1028,6 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
             if (highlight.active || routes.watchingView || a11y.focusOrderOn) schedule();
             edits.schedule();
             notes.schedule();
-            presence.domChanged(); // a teammate's selection waiting for its element to render (#528)
           }
         })
       : null;
@@ -1406,10 +1396,8 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     notes,
     te,
     dm,
-    stress,
     dropper,
     designCheck,
-    presence,
     ft,
   ];
 
@@ -1530,8 +1518,6 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
       dm.discardPreview();
       dropper.destroy();
       designCheck.destroy();
-      presence.destroy();
-      stress.destroy();
       layer.remove();
       for (const sh of sheets) sh.remove();
       delete (win as unknown as { __INSPA_OVERLAY__?: OverlayHandle }).__INSPA_OVERLAY__;

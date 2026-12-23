@@ -2,10 +2,9 @@
  * The overlay's keys (master doc › E14 SY-1, "Tools" and "Selection and edits"; E06 OV-2, OV-4, OV-14):
  *   ↵ the first child, ⇧↵ the parent, Tab and ⇧Tab the next and previous sibling, walking the frame's cached box tree;
  *   ⌘⇧A every element written at the same place as the selection ("all like this");
- *   I toggles Interact mode, V goes back to Select.
  * They act only when the canvas has the keyboard: not in a text field, not on a focused control or island, never with
  * `defaultPrevented` (OV-10's capture-phase ↵ enters a component instance first, so ↵ on one enters it). Tab and ⇧Tab
- * are taken only with an element selected, so the canvas is never a keyboard trap. No walks in Interact.
+ * are taken only with an element selected, so the canvas is never a keyboard trap. No walks while the page is in use (Move).
  */
 import { useEffect } from "react";
 import { isTextField } from "../keys.js";
@@ -19,7 +18,7 @@ import type { ElementRef, OverlayStore } from "./selection.js";
 const CHROME =
   "button, a[href], summary, input, select, textarea, [role=button], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=tab], [role=switch], [role=checkbox], [role=radio], [role=tree], [role=treeitem], [role=dialog], .ed-isl, .ed-pop, .ed-rail, .ed-sbar";
 
-export type OverlayKeyAction = { walk: "child" | "parent" | "next" | "prev" } | { matching: true } | { interact: boolean } | null;
+export type OverlayKeyAction = { walk: "child" | "parent" | "next" | "prev" } | { matching: true } | null;
 
 type KeyLike = Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "defaultPrevented" | "isComposing" | "repeat" | "target">;
 
@@ -36,8 +35,6 @@ export function canvasHasKeys(t: EventTarget | null): boolean {
 export function overlayKey(e: KeyLike, s: { selection: readonly ElementRef[]; interact: boolean }): OverlayKeyAction {
   if (e.defaultPrevented || e.isComposing || !canvasHasKeys(e.target)) return null;
   const cmd = e.metaKey || e.ctrlKey;
-  if (!cmd && !e.altKey && !e.shiftKey && !e.repeat && (e.code === "KeyI" || e.key === "i" || e.key === "I")) return { interact: !s.interact };
-  if (!cmd && !e.altKey && !e.shiftKey && !e.repeat && (e.code === "KeyV" || e.key === "v" || e.key === "V")) return s.interact ? { interact: false } : null;
   if (s.interact || !s.selection.length) return null;
   if (cmd && e.shiftKey && !e.altKey && (e.code === "KeyA" || e.key === "a" || e.key === "A")) return { matching: true };
   if (cmd || e.altKey) return null;
@@ -79,11 +76,6 @@ export function useOverlayKeys(store: OverlayStore, deps: OverlayKeysDeps): void
       const s = store.getState();
       const act = overlayKey(e, s);
       if (!act) return;
-      if ("interact" in act) {
-        e.preventDefault();
-        s.setInteract(act.interact);
-        return;
-      }
       const first = s.selection[0]!;
       const tree = deps.tree(first.frameId);
       const at = tree && indexOf(tree, first);

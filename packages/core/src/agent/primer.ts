@@ -4,8 +4,10 @@
  * edit's own context. Built only when a new warm agent starts (see `ClaudeAgent.prepare`).
  */
 import { discoverComponents, loadConfig } from "../context.js";
-import { INVENTORY_CAP } from "../figma.js";
 import type { SessionPrimer } from "@inspa/agents";
+
+/** Most components listed in the agent prompt; the rest are summarised. */
+export const INVENTORY_CAP = 60;
 
 /** The component list for `root` (capped like the build-from-design inventory); empty when there is none or it cannot be read. */
 export function sessionPrimer(root: string): SessionPrimer {

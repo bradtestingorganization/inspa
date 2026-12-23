@@ -22,8 +22,6 @@
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { AskFirstRulesSchema } from "./runs.js";
-import { GuestSettingsSchema } from "./guests.js";
-
 // ---------------------------------------------------------------------------------------------------------------
 // Agent settings
 
@@ -198,49 +196,6 @@ export const getMcpStatusCommand = defineCommand({
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// Send feedback and crash reports (#1506, FB-1): cli `routes/feedback.ts`, `feedback.ts`. Builds text and a link; sends nothing.
-
-/** The redacted issue text and the `issues/new` link that pre-fills it; the editor shows it and opens it on a click. */
-export const FeedbackReportSchema = z.object({
-  title: z.string(),
-  body: z.string(),
-  url: z.string(),
-});
-
-export const getFeedbackCommand = defineCommand({
-  name: "project.feedback",
-  group: "project",
-  method: "GET",
-  path: "/api/feedback",
-  summary:
-    "Send feedback: a GitHub issue's text (what the person was doing, inspa's version, OS, framework, `inspa doctor`), redacted (home paths, keys, tokens, env values), and the link that pre-fills it. Nothing is sent.",
-  request: z.object({ doing: z.string().optional() }),
-  response: FeedbackReportSchema,
-});
-
-export const getFeedbackCrashCommand = defineCommand({
-  name: "project.feedbackCrash",
-  group: "project",
-  method: "GET",
-  path: "/api/feedback/crash",
-  summary: "The daemon's last uncaught error as a crash report (redacted stack), offered once: the next call answers null.",
-  request: NoRequestSchema,
-  response: z.object({
-    crash: FeedbackReportSchema.extend({ at: z.string() }).nullable(),
-  }),
-});
-
-export const feedbackUrlCommand = defineCommand({
-  name: "project.feedbackUrl",
-  group: "project",
-  method: "POST",
-  path: "/api/feedback/url",
-  summary: "The person's edited feedback text, redacted again, as the `issues/new` link (cut to fit). Nothing is sent.",
-  request: z.object({ title: z.string(), body: z.string() }),
-  response: z.object({ url: z.string() }),
-});
-
-// ---------------------------------------------------------------------------------------------------------------
 // Where drafts live (#393, #431): cli `routes/drafts-location.ts`, core `draft-location.ts`
 
 /** Core `DRAFT_LOCATIONS`: `local` is this machine's choice; `project` and `side-branch` are the team's. */
@@ -405,8 +360,6 @@ export const AgentControlsSchema = z.object({
   visualOnly: z.boolean(),
   /** Ask first (#142): which runs stop for approval before they land (see `./runs.ts`). */
   approval: AskFirstRulesSchema,
-  /** Guests in a shared session (#198, see `./guests.ts`): whether editors may prompt, and whether each run waits for the host. */
-  guests: GuestSettingsSchema,
 });
 
 export const getControlsCommand = defineCommand({
@@ -431,8 +384,6 @@ export const putControlsCommand = defineCommand({
     visualOnly: z.boolean().optional(),
     /** Merged one rule at a time; a rule left out keeps its saved value. */
     approval: AskFirstRulesSchema.partial().optional(),
-    /** Merged one setting at a time, like `approval`. */
-    guests: GuestSettingsSchema.partial().optional(),
     /** Replaces every lock. */
     locks: z.array(z.string()).optional(),
     lock: LockLocationSchema.optional(),
@@ -710,9 +661,6 @@ export const projectCommands = [
   getSettingsCommand,
   putSettingsCommand,
   getMcpStatusCommand,
-  getFeedbackCommand,
-  getFeedbackCrashCommand,
-  feedbackUrlCommand,
   getDraftsLocationCommand,
   putDraftsLocationCommand,
   getAgentProviderCommand,

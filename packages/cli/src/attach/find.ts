@@ -6,7 +6,7 @@ import { existsSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_PORTS, nodeDetectFs, type DetectedProject, type DetectFs } from "../detect/index.js";
 import { CLIENT_PATH } from "../proxy/inject.js";
-import { listenersFor, platformOwnerLookup, type OwnerLookup } from "./owner.js";
+import { listenersFor, nextHomeOnWindows, platformOwnerLookup, type OwnerLookup } from "./owner.js";
 import { httpProbe, LOCAL_HOSTS, originOf, type Probe, type ProbeResponse } from "./probe.js";
 
 /** How many ports after a base port are tried: a dev server that finds its port busy takes the next one. */
@@ -93,6 +93,8 @@ export interface FindOptions {
   platform?: NodeJS.Platform;
   /** Replaces the platform's listener lookup. `null`: there is none, use the fingerprint. */
   owners?: OwnerLookup | null;
+  /** Where there is no `owners`: the folder a Next server on this port was installed in. Default: asks Windows. */
+  nextHome?: (port: number) => Promise<string | null>;
   probe?: Probe;
   /** Reads the project's own index.html for the fingerprint (default: the real file system). */
   fs?: DetectFs;
@@ -553,7 +555,7 @@ async function checkServer(
   project: DetectedProject,
   host: string,
   port: number,
-  deps: { probe: Probe; owners: OwnerLookup | null; fs: DetectFs; timeoutMs?: number },
+  deps: { probe: Probe; owners: OwnerLookup | null; nextHome?: (port: number) => Promise<string | null>; fs: DetectFs; timeoutMs?: number },
   /**
    * A port found only because a process in the folder listens there (#1569), not one a dev server of
    * this framework would pick: the folder's other servers (an API, Storybook, another Inspa) live
@@ -620,6 +622,11 @@ async function checkServer(
 
   // 2. Otherwise (Windows, another user's process, no lsof/ss): judge by what it serves.
   const print = await fingerprint(project, url, res.body, deps.probe, deps.fs, deps.timeoutMs);
+  // Any Vite app answers like this one, so it must also prove it serves this folder. On Windows this is the only check.
+  if (print.ok && VITE_FAMILY.includes(project.framework)) {
+    const proof = await servesThisRoot(project, url, deps.probe, deps.fs, deps.timeoutMs, res.body);
+    if (!proof.ok) return check("unconfirmed", `${url}: ${print.reason}, but ${proof.reason}`, { verifiedBy: "fingerprint" });
+  }
   // Every Next dev server answers /_next/, so that alone cannot tell this app's server from another Next app's (#1381:
   // two Next projects side by side, where the listener lookup sees no process, attached each to the other's server).
   // Where a lookup ran and could not name the process, it is not taken; on a platform without one, it stays the only proof.
@@ -631,6 +638,16 @@ async function checkServer(
         verifiedBy: "fingerprint",
       },
     );
+  }
+  if (print.ok && deps.nextHome && project.framework === "next") {
+    const home = await deps.nextHome(port);
+    // shortcut: in a monorepo Next is installed above the app, so its server is not attached to; read .next/dev/lock when Next 16 is the minimum.
+    if (!home || !isSameDir(home, project.dir)) {
+      const why = home ? `it runs the Next installed in ${home}` : "Windows does not say which app it serves";
+      return check(home && !isInside(project.dir, home) ? "other-project" : "unconfirmed", `${url} is a Next dev server, but ${why}`, {
+        verifiedBy: "fingerprint",
+      });
+    }
   }
   return check(print.ok ? "accepted" : "other-project", `${url}: ${print.reason}`, { verifiedBy: "fingerprint" });
 }
@@ -644,6 +661,7 @@ export async function findRunningDevServer(project: DetectedProject, opts: FindO
   const deps = {
     probe: opts.probe ?? httpProbe,
     owners: opts.owners !== undefined ? opts.owners : platformOwnerLookup(platform),
+    nextHome: opts.nextHome ?? (opts.owners === undefined && platform === "win32" ? nextHomeOnWindows : undefined),
     fs: opts.fs ?? nodeDetectFs,
     timeoutMs: opts.timeoutMs,
   };

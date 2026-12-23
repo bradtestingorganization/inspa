@@ -23,14 +23,11 @@ export type FrameMenuItemId =
   | "size"
   | "theme"
   | "focus"
-  | "interact"
   | "openInChrome"
   | "shareLink"
   | "copyUrl"
   | "compareWithMain"
-  | "critDeck"
   | "comment"
-  | "exportImage"
   | "fillSample"
   | "slowData"
   | "duplicateAsDraft"
@@ -90,12 +87,8 @@ export interface MenuContext {
   draft?: boolean;
   /** The frame has a live page to copy, open or reload (a draft frame has none). */
   live: boolean;
-  /** Interact mode (#487) is wired: the editor gives its toggle. */
-  interact?: boolean;
   /** The person can comment and the host keeps comments (the Comment row shows). */
   comment?: boolean;
-  /** The host can shoot the app for Export as PNG (EditorCommands.tools.exportImage). */
-  exportImage?: boolean;
   /** OV-11: the frame's root is locked from agents, so the row reads "Unlock from agents". */
   locked?: boolean;
   /** DA-7: Slow data is on for the frame, so the row reads "Normal speed". */
@@ -125,16 +118,12 @@ interface Row {
 
 const ROWS: readonly Row[] = [
   { id: "focus", label: "Focus", keys: "F" },
-  { id: "interact", label: "Interact", keys: "I" },
   { id: "openInChrome", label: "Check in Chrome", sep: true, page: true },
   { id: "shareLink", label: "Share link…" },
   { id: "copyUrl", label: "Copy URL", pro: true, page: true },
   { id: "compareWithMain", label: "Compare with main", pro: true, page: true },
-  // The Crit deck and Export as PNG are the editor's own sheets (present/Tools.tsx); both need a live page to shoot.
-  { id: "critDeck", label: "Crit deck…", page: true },
   // Comments are made from the object: this opens the new-comment box on the frame.
   { id: "comment", label: "Comment" },
-  { id: "exportImage", label: "Export as PNG…", page: true },
   // Decisions > Sample data: a frame with no data gets synthetic fixtures with the app's own shapes, labelled Sample.
   { id: "fillSample", label: "Fill with sample data", page: true },
   // DA-7: every request the frame makes takes 1.5 s longer, to see loading states with real data.
@@ -170,9 +159,6 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
     let live: boolean;
     // Focus and Share link are the editor's own: Share link opens the Share popover (FR-17, SH-16) on this frame.
     if (r.id === "focus" || r.id === "shareLink" || r.id === "comment") live = true;
-    else if (r.id === "interact") live = !!ctx.interact;
-    else if (r.id === "critDeck") live = ctx.live;
-    else if (r.id === "exportImage") live = ctx.live && !!ctx.exportImage;
     else if (r.id === "makeRealOnto") live = !!commands.makeReal && !!ctx.origin?.page;
     else if (!SLOT[r.id]) live = false;
     else live = !!commands[SLOT[r.id]!] && (!r.page || ctx.live);
@@ -207,13 +193,9 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
             title:
               r.id === "makeRealOnto" && ctx.origin && !ctx.origin.page
                 ? (ctx.origin.why ?? `${ctx.origin.name} has no page of its own to replace`)
-                : r.id === "critDeck" || r.id === "exportImage"
-                  ? ctx.live
-                    ? "Needs the inspa CLI"
-                    : "This frame has no page yet"
-                  : r.page && !ctx.live && commands[SLOT[r.id]!]
-                    ? "This frame has no page yet"
-                    : COMING_SOON,
+                : r.page && !ctx.live && commands[SLOT[r.id]!]
+                  ? "This frame has no page yet"
+                  : COMING_SOON,
           }),
       ...(r.sep || (lead && r.id === "focus") ? { sep: true } : {}),
       ...(r.danger ? { danger: true } : {}),

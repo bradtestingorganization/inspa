@@ -23,6 +23,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Locator, Page } from "@playwright/test";
 import { cliBin, isWindows, killTree, product, removeDir } from "./helpers.js";
 
 /**
@@ -41,6 +42,8 @@ export const E2E_GIT_EMAIL = "e2e@inspa.invalid";
 export interface LauncherOptions {
   /** Extra environment for the launcher (and the projects it opens); `undefined` removes a variable. */
   env?: Record<string, string | undefined>;
+  /** Run plain `inspa` in this project folder, as in a terminal, instead of `inspa desktop`. */
+  project?: string;
   /** Give git a name and email (default true). False is a machine that has none. */
   identity?: boolean;
   /**
@@ -118,36 +121,43 @@ export async function startLauncher(opts: LauncherOptions = {}): Promise<E2eLaun
     async start() {
       await launcher.stop();
       let log = "";
-      const started = spawn(opts.runtime?.node ?? process.execPath, [opts.runtime?.cli ?? cliBin, "desktop", "--port", "0", "--no-open", "--json"], {
-        cwd: product,
-        // The fake agent and no screenshot browser, for the launcher and the projects it opens. A git identity given
-        // through the environment would win over the config file, so none is passed on.
-        env: {
-          ...process.env,
-          GIT_AUTHOR_NAME: undefined,
-          GIT_AUTHOR_EMAIL: undefined,
-          GIT_COMMITTER_NAME: undefined,
-          GIT_COMMITTER_EMAIL: undefined,
-          INSPA_AGENT: "fake",
-          NO_COLOR: "1",
-          FORCE_COLOR: "0",
-          INSPA_SKIP_BROWSER_CHECK: "1",
-          ...(opts.runtime?.bin ? { INSPA_BUNDLED_BIN: opts.runtime.bin } : {}),
-          ...opts.env,
-          ...gitEnv,
-          INSPA_CONFIG_DIR: configDir,
+      const started = spawn(
+        opts.runtime?.node ?? process.execPath,
+        [opts.runtime?.cli ?? cliBin, ...(opts.project ? [] : ["desktop", "--json"]), "--port", "0", "--no-open"],
+        {
+          cwd: opts.project ?? product,
+          // The fake agent and no screenshot browser, for the launcher and the projects it opens. A git identity given
+          // through the environment would win over the config file, so none is passed on.
+          env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: undefined,
+            GIT_AUTHOR_EMAIL: undefined,
+            GIT_COMMITTER_NAME: undefined,
+            GIT_COMMITTER_EMAIL: undefined,
+            INSPA_AGENT: "fake",
+            NO_COLOR: "1",
+            FORCE_COLOR: "0",
+            INSPA_SKIP_BROWSER_CHECK: "1",
+            ...(opts.runtime?.bin ? { INSPA_BUNDLED_BIN: opts.runtime.bin } : {}),
+            ...opts.env,
+            ...gitEnv,
+            INSPA_CONFIG_DIR: configDir,
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+          detached: !isWindows,
+          windowsHide: true,
         },
-        stdio: ["ignore", "pipe", "pipe"],
-        detached: !isWindows,
-        windowsHide: true,
-      });
+      );
       child = started;
       const told = await new Promise<{ url: string; token?: string; pid?: number }>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error(`inspa desktop did not start in 60s:\n${log}`)), 60_000);
         const onData = (buf: Buffer) => {
           log += buf.toString();
           printed += buf.toString();
-          const line = log.split("\n").find((l) => l.startsWith("{") && l.includes('"url"'));
+          // Plain `inspa` prints the address in a sentence; `inspa desktop --json` a line of JSON.
+          const line = opts.project
+            ? log.match(/http:\/\/\S+(?=\s)/)?.[0].replace(/.*/, (url) => JSON.stringify({ url }))
+            : log.split("\n").find((l) => l.startsWith("{") && l.includes('"url"'));
           if (!line) return;
           clearTimeout(timer);
           resolve(JSON.parse(line) as { url: string; token?: string; pid?: number });
@@ -177,3 +187,13 @@ export async function startLauncher(opts: LauncherOptions = {}): Promise<E2eLaun
   }
   return launcher;
 }
+
+/** Home › Open a project, with the folder typed. */
+export async function openFolder(page: Page, folder: string): Promise<void> {
+  await page.getByRole("button", { name: "Open a project" }).click();
+  await page.getByLabel("Its folder").fill(folder);
+  await page.keyboard.press("Enter");
+}
+
+/** The step the opening dialog is on. */
+export const currentStep = (page: Page): Locator => page.getByTestId("launcher-setup").locator('li[aria-current="step"]');

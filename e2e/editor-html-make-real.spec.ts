@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const TEMPLATE = join(product, "templates", "html-css");
 const PAGE = "pricing.html";
@@ -88,7 +88,7 @@ test("Make it real on a drawn Pricing screen writes pricing.html, live where it 
   // Fit every frame (⇧1) so the draft's header is on screen, then zoom to the draft (⇧2) so its header is wide enough
   // for its chips and menu.
   await page.screenshot({ path: info.outputPath("0-open.png") });
-  await page.getByTestId("editor-canvas").click({ position: { x: 100, y: 600 } });
+  await page.getByTestId("editor-canvas").click({ position: { x: 1430, y: 450 } });
   await page.keyboard.press("Shift+!");
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   await draft.getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });
@@ -106,8 +106,8 @@ test("Make it real on a drawn Pricing screen writes pricing.html, live where it 
   await row.click();
 
   // pricing.html is written beside the other pages, with the project's stylesheet and shared sections.
-  await expect.poll(() => existsSync(join(app, PAGE)), { timeout: 30_000 }).toBe(true);
-  const html = readFileSync(join(app, PAGE), "utf8");
+  await expect.poll(() => existsSync(join(designDir(app), PAGE)), { timeout: 30_000 }).toBe(true);
+  const html = readFileSync(join(designDir(app), PAGE), "utf8");
   expect(html).toMatch(/<link[^>]+href="[^"]*styles\/tokens\.css"/);
   expect(html).toContain("site-header");
   expect(html).toContain("site-footer");
@@ -121,7 +121,7 @@ test("Make it real on a drawn Pricing screen writes pricing.html, live where it 
 
   // A live screen for the page is where the draft was, and loads it styled.
   await expect(draft).toHaveCount(0, { timeout: 15_000 });
-  const ws = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+  const ws = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as {
     screens: Array<{
       id: string;
       route: string;
@@ -179,6 +179,6 @@ test("Make it real on a drawn Pricing screen writes pricing.html, live where it 
   await page.screenshot({ path: info.outputPath("5-history.png") });
   await page.keyboard.press("ControlOrMeta+z");
   await expect(page.getByTestId("editor-toast").filter({ hasText: /Undid/ })).toBeVisible({ timeout: 15_000 });
-  await expect.poll(() => existsSync(join(app, PAGE)), { timeout: 15_000 }).toBe(false);
+  await expect.poll(() => existsSync(join(designDir(app), PAGE)), { timeout: 15_000 }).toBe(false);
   await page.screenshot({ path: info.outputPath("6-undone.png") });
 });

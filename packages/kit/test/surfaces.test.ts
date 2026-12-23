@@ -36,7 +36,7 @@ describe("@inspa/kit surfaces (#462)", () => {
     expect(tokens).toMatch(/--lh-ui:\s*18px;/);
     // --float is paper in light (the doc's ground) and one step lighter in dark (#367).
     expect(decl(p, "background")).toBe("var(--float)");
-    expect(light).toMatch(/--float:\s*var\(--paper\);/);
+    expect(light).toMatch(/--float:\s*#ffffff;/);
     const t = rule(".v-pop .t");
     expect(decl(t, "color")).toBe("var(--ink)");
     expect(decl(t, "font-size")).toBe("var(--fs-ui)");
@@ -210,7 +210,7 @@ describe("@inspa/kit surfaces (#462)", () => {
     expect(decl(danger, "background")).toBe("var(--danger-soft)");
     expect(decl(danger, "color")).toBe("var(--danger)");
     expect(decl(rule(".v-confirm .a > button.danger:hover"), "background")).toBe("var(--fill-hover)");
-    expect(decl(rule(".v-confirm .a > button.danger:active"), "background")).toBe("var(--fill-on)");
+    expect(decl(rule(".v-confirm .a > button.danger:active"), "background")).toBe("var(--danger-soft)");
     expect(decl(rule(".v-confirm .a > button.p, .v-copy > button"), "background")).toBe("var(--ink)");
     expect(decl(rule(".v-confirm .a > button.p:hover, .v-copy > button:hover"), "background")).toBe("var(--ink-2)");
     expect(decl(rule(".v-confirm .a > button.p:active, .v-copy > button:active"), "background")).toBe("var(--muted)");
@@ -288,7 +288,7 @@ describe("@inspa/kit surfaces (#462)", () => {
         bannerPrimaryPress: contrast(c("--on-ink"), c("--muted")),
         danger: contrast(c("--danger"), over(c("--danger-soft"), float)),
         dangerHover: contrast(c("--danger"), c("--fill-hover")),
-        dangerPress: contrast(c("--danger"), c("--fill-on")),
+        dangerPress: contrast(c("--danger"), over(c("--danger-soft"), float)),
         drop: contrast(c("--sel-text"), over(c("--sel-soft"), c("--paper"))),
         kindName: contrast(c("--ink"), float),
         kindText: contrast(c("--ink-2"), float),

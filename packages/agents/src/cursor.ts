@@ -46,7 +46,7 @@ import { formatSourceLabel } from "@inspa/protocol";
 import { buildPlanPrompt } from "./plan.js";
 import type { PlanRequest } from "./plan-requests.js";
 import { buildClaudePrompt } from "./claude.js";
-import { withoutFigmaMcp, type EditPromptOptions } from "./prompt.js";
+import { type EditPromptOptions } from "./prompt.js";
 import { splitHeadline } from "./headline.js";
 import { isInside, resolveInside } from "./paths.js";
 import { CURSOR_INSTALL_HINT, withAgentErrors } from "./errors.js";
@@ -382,8 +382,7 @@ async function trySnapshot(cwd: string): Promise<TreeSnapshot | undefined> {
  * images the prompt is `buildClaudePrompt(task)` unchanged and no folder is made.
  */
 async function withImageFiles<T>(task: EditTask, promptOpts: EditPromptOptions, fn: (prompt: string, imageDir?: string) => Promise<T>): Promise<T> {
-  // #738: Cursor does not load the project's Claude Code MCP servers, so it works from the image.
-  const text = buildClaudePrompt(withoutFigmaMcp(task), promptOpts);
+  const text = buildClaudePrompt(task, promptOpts);
   if (!task.images?.length) return fn(text);
   const dir = await realpath(await mkdtemp(join(tmpdir(), "inspa-cursor-img-")));
   try {

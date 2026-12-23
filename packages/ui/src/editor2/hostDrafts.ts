@@ -10,24 +10,22 @@
  */
 import {
   type DocStore,
-  type EarlierExploration,
   type ExploreOrigin,
   type Frame,
   type FrameCommands,
   type FrameFacts,
   type FramesStore,
-  setEarlierExplorations,
-  setExplorePiles,
-  sketchDraftName,
-  type SketchDraftMark,
+  type PrototypeCommands,
+  prototypes,
   type SessionStore,
-  type SketchPage,
+  stepFrameId,
+  stepOfFrame,
   type Step,
   toast,
 } from "@inspa/editor";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InspaApi } from "../api.js";
-import type { ExploreDraftRecord } from "@inspa/protocol";
+import type { ExploreDraftRecord, PrototypeDoc } from "@inspa/protocol";
 import type { ProposalInfo } from "../api/proposals.js";
 import type { PrototypeInfo } from "../api/prototypes.js";
 import { addBlankDraft, blankDraftsOf, removeDraft, withBlankDrafts, type BlankDraft } from "../blankDraftModel.js";
@@ -35,15 +33,77 @@ import { newId, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { takeRoute } from "../CanvasProposals.js";
 import { docOf } from "./EditorHost.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
-import { draftFilterView, useDraftFilter, type DraftFilter } from "../modes/draftFilter.js";
-import { exploreApi, type SessionExploreDraft } from "../modes/explore-api.js";
 import { factsOf, withBoxes } from "./hostFrames.js";
-import { askAgentForPage, ownPage, srcFile } from "./hostComposer.js";
+import { askAgentForPage } from "./hostComposer.js";
 import { prototypeSlugOf } from "../PrototypeLink.js";
 import { makeScreenPage, proposedScreenRoute, routeLabel, type MadePage } from "../modes/screenPages.js";
 
 /** SR-6's no-router run lives with Make it a page's in hostComposer; still reachable from here. */
 export { askAgentForPage };
+
+/** The room between a prototype's steps: a link and its pill fit in it. */
+const STEP_GAP = 140;
+
+/** A prototype's steps as frames, two in a row and back again, so each link goes to its neighbour. */
+export function stepFrames(
+  { slug, doc, picked }: { slug: string; doc: PrototypeDoc; picked?: string },
+  at: Pick<Frame, "x" | "y" | "w" | "h">,
+  appUrl: string | null,
+): { frame: Frame; file?: string }[] {
+  return doc.steps.map((s, i) => {
+    const row = Math.floor(i / 2);
+    const col = row % 2 ? 1 - (i % 2) : i % 2;
+    const take = s.screen === slug && picked ? picked : "A";
+    const page = s.screen ? takeRoute(s.screen, take) : s.route!;
+    const over = s.over ? `${page.includes("?") ? "&" : "?"}over=${encodeURIComponent(s.over)}` : "";
+    return {
+      frame: {
+        id: stepFrameId(slug, s.id),
+        name: s.name,
+        route: page.split("?")[0]!,
+        x: at.x + col * (at.w + STEP_GAP),
+        y: at.y + row * (at.h + STEP_GAP),
+        w: at.w,
+        h: at.h,
+        src: abs(appUrl, page + over),
+      },
+      ...(s.screen ? { file: `inspa/drafts/${s.screen}/${take}.tsx` } : {}),
+    };
+  });
+}
+
+/** Save, more versions and Add to app, over the daemon (`/api/drafts/:name`). Each rejects with the daemon's sentence. */
+export function prototypeCommands(api: InspaApi, refresh: () => void, addPages?: (routes: readonly string[]) => void): PrototypeCommands {
+  const docOfSlug = (slug: string) => prototypes.getState().list.find((p) => p.slug === slug)?.doc;
+  return {
+    save: async (slug, doc) => {
+      // At once, and put right by the read after it.
+      prototypes.setState((s) => ({ list: s.list.map((p) => (p.slug === slug ? { ...p, doc } : p)) }));
+      try {
+        await api.savePrototype!(slug, doc);
+      } finally {
+        refresh();
+      }
+    },
+    plan: (slug) => api.planPrototype!(slug),
+    add: async (slug) => {
+      const added = await api.addPrototype!(slug, docOfSlug(slug)?.chat);
+      addPages?.(added.pages.map((p) => p.route));
+      refresh();
+      return added;
+    },
+    versions: async (slug) => {
+      const doc = docOfSlug(slug);
+      if (!doc) return;
+      try {
+        for (const how of ["Another version that is arranged differently", "Another version, simpler than the others"])
+          await api.newPrototype!({ slug, prompt: `${how}: ${doc.title}`, ...(doc.chat ? { chat: doc.chat } : {}) });
+      } finally {
+        refresh();
+      }
+    },
+  };
+}
 
 /** The hidden dev route prototypes (one-take screen drafts) are served at (core's `PROTO_ROUTE`). */
 const PROTO_ROUTE = "/__inspa/proto";
@@ -89,7 +149,7 @@ const blank = (kind: FrameFacts["kind"], file: string): FrameFacts => ({
  * corner), and the explore drafts after them in a row under everything. `facts` is only what this adds.
  */
 export function withDrafts(
-  base: readonly Frame[],
+  layout: readonly Frame[],
   prototypes: readonly PrototypeInfo[],
   explore: readonly ExploreDraftRecord[],
   appUrl: string | null,
@@ -100,15 +160,42 @@ export function withDrafts(
   showRejected = false,
   /** The frames' facts so far (the layout's: theme, data state): a one-take screen draft keeps them as a Draft frame. */
   known: Readonly<Record<string, FrameFacts>> = {},
-  /** #1935: the drafts filter; `screens` leaves the explore drafts off the canvas (the camera stays put). */
-  filter: DraftFilter = "all",
 ): DraftsDoc {
   const facts: Record<string, FrameFacts> = {};
   const frames: Frame[] = [];
+  // A prototype is on the canvas whether or not the layout knows it.
+  const page = layout.find((f) => !prototypeSlugOf(f.route));
+  const base = [
+    ...layout,
+    ...prototypes
+      .filter((p) => p.doc && !layout.some((f) => prototypeSlugOf(f.route) === p.slug))
+      .map((p) => ({
+        id: `proto:${p.slug}`,
+        name: p.doc!.title,
+        route: p.route,
+        x: 0,
+        y: 0,
+        w: page?.w ?? 1280,
+        h: page?.h ?? 800,
+        src: abs(appUrl, p.route),
+      })),
+  ];
+  /** Where the next prototype's steps go: under everything the layout has. */
+  let below = base.reduce((m, f) => Math.max(m, prototypeSlugOf(f.route) ? 0 : f.y + f.h), 0) + 2 * TAKE_GAP;
+  const start = base.reduce((m, f) => Math.min(m, f.x), base[0]?.x ?? 0);
   for (const f of base) {
     const slug = prototypeSlugOf(f.route);
     const proto = slug ? prototypes.find((p) => p.slug === slug) : undefined;
     const letters = (proto?.takes ?? []).filter((l) => /^[A-Z]$/.test(l));
+    if (proto?.doc && (letters.length < 2 || proto.picked)) {
+      const steps = stepFrames({ ...proto, doc: proto.doc }, { x: start, y: below, w: f.w, h: f.h }, appUrl);
+      for (const s of steps) {
+        frames.push(s.frame);
+        facts[s.frame.id] = { ...blank(s.file ? "draft" : "route", s.file ?? ""), viewport: f.w };
+      }
+      below += Math.ceil(steps.length / 2) * (f.h + STEP_GAP) + TAKE_GAP;
+      continue;
+    }
     if (!proto || letters.length < 2) {
       frames.push(f);
       // A one-take screen draft (`inspa/drafts/<slug>/A.tsx`, served at /__inspa/proto/<slug>) is a Draft frame (FR-9):
@@ -118,6 +205,9 @@ export function withDrafts(
       continue;
     }
     const picked = proto.picked && letters.includes(proto.picked) ? proto.picked : undefined;
+    // Versions asked for from the chat wait side by side under the pages.
+    const at = proto.doc ? { x: start, y: below } : f;
+    if (proto.doc) below += f.h + STEP_GAP + TAKE_GAP;
     letters.forEach((letter, i) => {
       const id = takeId(f.id, letter);
       frames.push({
@@ -125,7 +215,8 @@ export function withDrafts(
         id,
         name: `${f.name} · ${letter}`,
         route: proto.file,
-        x: f.x + i * (f.w + TAKE_GAP),
+        x: at.x + i * (f.w + TAKE_GAP),
+        y: at.y,
         src: abs(appUrl, takeRoute(proto.slug, letter)),
       });
       facts[id] = { ...blank("draft", proto.file), viewport: f.w, take: { slug: proto.slug, letter, picked: picked === letter, decided: !!picked } };
@@ -148,9 +239,10 @@ export function withDrafts(
   const bottom = frames.reduce((m, f) => Math.max(m, f.y + f.h), 0);
   const left = frames.reduce((m, f) => Math.min(m, f.x), 0);
   let x = left;
-  for (const r of shownDraftFrames(explore.map((e) => exploreDraftFrame(e, { showDrafts: showRejected, src: exploreSrc[e.id] ?? null })))) {
+  // The versions an open ×3 made are frames of their own while they wait (hostRuns); as drafts they show with Drafts on.
+  const shown = explore.filter((e) => showRejected || e.parent !== null || e.fidelity !== "real" || setOf(e) !== null);
+  for (const r of shownDraftFrames(shown.map((e) => exploreDraftFrame(e, { showDrafts: showRejected, src: exploreSrc[e.id] ?? null })))) {
     const id = r.id;
-    if (draftFilterView(filter, { explore: true, draft: true }) === "hidden") continue;
     const place = beside.get(id);
     // The render's page is root-relative to the app (the harness), not to inspa: resolve it like the take frames do.
     frames.push({
@@ -247,7 +339,7 @@ export function pilePlaces(frames: readonly Frame[], piles: ReadonlyMap<string, 
   return out;
 }
 
-/** A ×3 take's set: `<stem>-<letter>` asked as `… (take <LETTER>)` (core `exploreFromPrompt`, the sketch-drafts route). */
+/** A ×3 take's set: `<stem>-<letter>` asked as `… (take <LETTER>)` (core `exploreFromPrompt`). */
 function setOf(e: ExploreDraftRecord): string | null {
   const id = /^(.+)-([a-z])$/.exec(e.id);
   const asked = /\(take ([A-Z])\)$/.exec(e.intent.asked);
@@ -266,6 +358,28 @@ export function explorePeers(rec: ExploreDraftRecord, explore: readonly ExploreD
   return explore.filter((e) => same(e) && setOf(e) === null);
 }
 
+/** The design's explore drafts (`GET /api/explore-drafts`, oldest first), empty when the daemon has none or is down. */
+async function listExploreDrafts(fetchImpl: typeof fetch): Promise<ExploreDraftRecord[]> {
+  const res = await fetchImpl(EXPLORE_PATH, { headers: { accept: "application/json" } }).catch(() => null);
+  if (!res?.ok) return [];
+  const body = (await res.json().catch(() => ({}))) as { drafts?: unknown };
+  return Array.isArray(body.drafts) ? (body.drafts as ExploreDraftRecord[]) : [];
+}
+
+/** The app page an explore draft's first take renders at, or null when it has none. */
+async function exploreDraftPage(fetchImpl: typeof fetch, id: string): Promise<string | null> {
+  const res = await fetchImpl(`${EXPLORE_PATH}/${encodeURIComponent(id)}/render`, { headers: { accept: "application/json" } }).catch(() => null);
+  if (!res?.ok) return null;
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  const pages = body.pages && typeof body.pages === "object" ? (body.pages as Record<string, unknown>) : {};
+  const takes = Array.isArray(body.takes) ? body.takes.filter((t): t is string => typeof t === "string") : [];
+  for (const take of [...takes, ...Object.keys(pages)]) {
+    const page = pages[take];
+    if (typeof page === "string" && page.startsWith("/")) return page;
+  }
+  return null;
+}
+
 /** Everything the canvas needs from the daemon for drafts. Each read fails to empty: no drafts is a normal project. */
 export async function readDrafts(
   listPrototypes: (() => Promise<PrototypeInfo[]>) | undefined,
@@ -278,123 +392,33 @@ export async function readDrafts(
   explore: ExploreDraftRecord[];
   exploreSrc: Record<string, string | null>;
   proposals: ProposalInfo[];
-  /** DX-12: the explore sets of earlier sessions that are not on the canvas, newest session first. */
-  earlier: EarlierExploration[];
 }> {
-  const api = exploreApi({ base: "", fetchImpl });
   let listed = false;
-  const [prototypes, sessions] = await Promise.all([
+  const [prototypes, explore] = await Promise.all([
     listPrototypes?.().then(
       (p) => ((listed = true), p),
       () => [],
     ) ?? [],
-    // DX-12: every session's explore drafts; a daemon without `?sessions=all` answers the current session's only.
-    api.listAllExploreDrafts().catch(() =>
-      api.listExploreDrafts().then(
-        (drafts) => ({ session: null, drafts }),
-        () => ({ session: null, drafts: [] }),
-      ),
-    ),
+    listExploreDrafts(fetchImpl),
   ]);
-  const { current, brought, earlier } = splitExploreSessions(sessions, broughtBackSets());
-  earlierSessionOf.clear();
-  for (const d of brought) if (d.session) earlierSessionOf.set(d.id, d.session);
-  const explore: ExploreDraftRecord[] = [...current, ...brought.map(({ session: _, ...rec }) => rec)];
   const exploreSrc: Record<string, string | null> = {};
   await Promise.all(
     explore.map(async (e) => {
-      exploreSrc[e.id] = await api.exploreDraftPage(e.id, earlierSessionOf.get(e.id)).catch(() => null);
+      exploreSrc[e.id] = await exploreDraftPage(fetchImpl, e.id).catch(() => null);
     }),
   );
-  return { prototypes, listed, explore, exploreSrc, proposals: (await listProposals?.().catch(() => [])) ?? [], earlier };
+  return { prototypes, listed, explore, exploreSrc, proposals: (await listProposals?.().catch(() => [])) ?? [] };
 }
 
-/**
- * DX-12: the explore drafts brought back from an earlier session, by draft id → that session. Every route on one of
- * them carries `?session=`, so throw away, restore, pick and Make it real work on that session's own ref.
- */
-const earlierSessionOf = new Map<string, string>();
-
-/** The `?session=` an explore draft's routes take: empty for the current session's own drafts. */
-export function exploreSessionQuery(id: string): string {
-  const from = earlierSessionOf.get(id);
-  return from ? `?${new URLSearchParams({ session: from })}` : "";
-}
-
-const BROUGHT_BACK_KEY = "inspa:explore-brought-back";
-/** Brought back in this window, kept here too for when storage is off. */
-const memoryBroughtBack = new Set<string>();
-
-/** The earlier sets brought back onto the canvas (`<session>/<set>` keys), kept so a reload keeps them there. */
-function broughtBackSets(): Set<string> {
-  try {
-    const raw = JSON.parse(window.localStorage.getItem(BROUGHT_BACK_KEY) ?? "[]") as unknown;
-    return new Set([...memoryBroughtBack, ...(Array.isArray(raw) ? raw.filter((k): k is string => typeof k === "string") : [])]);
-  } catch {
-    return new Set(memoryBroughtBack);
-  }
-}
-
-/** Bring an earlier session's explore set back onto the canvas (DX-12). Nothing on any ref changes. */
-export function bringBackExploration(key: string, refresh: () => void): void {
-  const keys = broughtBackSets();
-  keys.add(key);
-  try {
-    window.localStorage.setItem(BROUGHT_BACK_KEY, JSON.stringify([...keys]));
-  } catch {
-    // no storage: it stays brought back until the next read
-  }
-  memoryBroughtBack.add(key);
-  refresh();
-  toast("Brought it back onto the canvas");
-}
-
-/**
- * DX-12: every session's explore drafts (`GET /api/explore-drafts?sessions=all`, the most recently changed session
- * first) split three ways: the current session's own (on the canvas as today), the earlier sets brought back onto the
- * canvas (`back` holds their `<session>/<set>` keys), and the earlier sets listed under Screens › Explore › Earlier
- * explorations, newest first. A brought-back draft whose id the current session also uses stays listed: the canvas
- * shows one frame per id.
- */
-export function splitExploreSessions(
-  all: { session: string | null; drafts: readonly SessionExploreDraft[] },
-  back: ReadonlySet<string>,
-): { current: ExploreDraftRecord[]; brought: SessionExploreDraft[]; earlier: EarlierExploration[] } {
-  const current: ExploreDraftRecord[] = [];
-  const bySession = new Map<string, SessionExploreDraft[]>();
-  for (const d of all.drafts) {
-    if (!d.session || d.session === all.session) {
-      const { session: _, ...rec } = d;
-      current.push(rec);
-    } else bySession.set(d.session, [...(bySession.get(d.session) ?? []), d]);
-  }
-  const taken = new Set(current.map((d) => d.id));
-  const brought: SessionExploreDraft[] = [];
-  const earlier: EarlierExploration[] = [];
-  for (const [session, drafts] of bySession) {
-    const sets = new Map<string, SessionExploreDraft[]>();
-    for (const d of drafts) {
-      const name = exploreSetOf(drafts, d)?.name ?? d.id;
-      sets.set(name, [...(sets.get(name) ?? []), d]);
-    }
-    const listed: EarlierExploration[] = [];
-    for (const [name, set] of sets) {
-      const key = `${session}/${name}`;
-      if (back.has(key) && !set.some((d) => taken.has(d.id))) {
-        for (const d of set) taken.add(d.id);
-        brought.push(...set);
-        continue;
-      }
-      const at =
-        set
-          .map((d) => d.createdAt)
-          .sort()
-          .at(-1) ?? "";
-      listed.push({ key, name, count: set.length, at, ...(set[0]?.intent.asked ? { asked: set[0].intent.asked } : {}) });
-    }
-    earlier.push(...listed.sort((a, b) => b.at.localeCompare(a.at)));
-  }
-  return { current, brought, earlier };
+/** `/billing-overview` → `Billing overview`; `/` → `Home`. */
+function screenNameOf(route: string): string {
+  const last = route
+    .split("/")
+    .filter((s) => s && !s.startsWith(":"))
+    .pop();
+  if (!last) return "Home";
+  const words = last.replace(/[-_]+/g, " ").trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : route;
 }
 
 /** The frames showing a screen draft (`/__inspa/proto/<slug>`) that is no longer in inspa/drafts/. */
@@ -425,17 +449,6 @@ export function exploreOrigin(
   return seeded
     ? { route, name, page: true }
     : { route, name, page: false, why: `${name} has no page of its own to replace, so this can only be a new screen` };
-}
-
-/** `/billing-overview` → `Billing overview`; `/` → `Home`. */
-function screenNameOf(route: string): string {
-  const last = route
-    .split("/")
-    .filter((s) => s && !s.startsWith(":"))
-    .pop();
-  if (!last) return "Home";
-  const words = last.replace(/[-_]+/g, " ").trim();
-  return words ? words[0]!.toUpperCase() + words.slice(1) : route;
 }
 
 async function post(path: string, body: unknown): Promise<unknown> {
@@ -497,8 +510,7 @@ async function call(method: "POST" | "DELETE", path: string, body?: unknown): Pr
 }
 
 const EXPLORE_PATH = "/api/explore-drafts";
-// DX-12: a draft brought back from an earlier session works on that session's own ref (`?session=`).
-const explorePath = (id: string, action?: string) => `${EXPLORE_PATH}/${encodeURIComponent(id)}${action ? `/${action}` : ""}${exploreSessionQuery(id)}`;
+const explorePath = (id: string, action?: string) => `${EXPLORE_PATH}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
 const sentence = (e: unknown) => (e instanceof Error && e.message ? e.message.replace(/\.$/, "") : "That didn't work");
 
 /** How long a throw-away's Undo stays (DX-6: "a toast offers Undo for 10 s"). */
@@ -517,11 +529,11 @@ export function exploreSetOf(all: readonly ExploreDraftRecord[], rec: ExploreDra
 }
 
 /** The toast after a throw-away: Undo for 10 s brings back exactly what went, in one change (`POST …/_restore`). */
-function thrownToast(text: string, ids: readonly string[], refresh: () => void, from = ""): void {
+function thrownToast(text: string, ids: readonly string[], refresh: () => void): void {
   toast(text, {
     ms: THROW_AWAY_UNDO_MS,
     undo: () =>
-      void call("POST", `${EXPLORE_PATH}/_restore${from}`, { ids }).then(
+      void call("POST", `${EXPLORE_PATH}/_restore`, { ids }).then(
         () => {
           refresh();
           toast(ids.length === 1 ? `Brought back ${ids[0]}` : `Brought back ${ids.length} drafts`);
@@ -536,8 +548,6 @@ function thrownToast(text: string, ids: readonly string[], refresh: () => void, 
  * Undo (10 s) puts it back from the ref. Each says what happened in a toast; a refusal says why in its own words.
  */
 export async function removeExploreDraft(id: string, refresh: () => void): Promise<void> {
-  // Read before the throw-away: the refresh after it no longer lists the draft, so it would lose its session.
-  const from = exploreSessionQuery(id);
   try {
     await call("DELETE", explorePath(id));
   } catch (e) {
@@ -545,26 +555,24 @@ export async function removeExploreDraft(id: string, refresh: () => void): Promi
     return;
   }
   refresh();
-  thrownToast(`Threw away ${id}`, [id], refresh, from);
+  thrownToast(`Threw away ${id}`, [id], refresh);
 }
 
 /**
  * Throws a whole explore set away (DX-6: the takes of one ask, or one pick's options), in one change: `DELETE
  * /api/explore-drafts?set=`. A pick's reasons stay in Decisions; the toast's Undo (10 s) brings every one back.
  */
-export async function throwAwayExploreSet(set: string, refresh: () => void, member = set): Promise<void> {
+export async function throwAwayExploreSet(set: string, refresh: () => void): Promise<void> {
   let ids: string[];
-  // DX-12: a set brought back from an earlier session goes from that session's own ref (`member` is one of its drafts).
-  const session = earlierSessionOf.get(member);
   try {
-    const reply = await call("DELETE", `${EXPLORE_PATH}?${new URLSearchParams({ set, ...(session ? { session } : {}) })}`);
+    const reply = await call("DELETE", `${EXPLORE_PATH}?${new URLSearchParams({ set })}`);
     ids = Array.isArray(reply.ids) ? (reply.ids as string[]) : [];
   } catch (e) {
     toast(`Couldn't throw away ${set}: ${sentence(e)}`);
     return;
   }
   refresh();
-  thrownToast(`Threw away ${set}: ${ids.length} drafts`, ids, refresh, session ? `?${new URLSearchParams({ session })}` : "");
+  thrownToast(`Threw away ${set}: ${ids.length} drafts`, ids, refresh);
 }
 
 /**
@@ -628,71 +636,6 @@ export function offTokenNote(off: MadeOffToken | undefined): string {
 }
 
 /**
- * Make this on a drawing (P0-12, #449, #1149; PF-Explore "Sketch to lo-fi draft"): `POST /api/sketch-drafts` makes one
- * lo-fi explore draft (`takes: 1`, Decisions › Defaults) from the marks, built from the project's components (the
- * starter kit when it has none), with no agent run. ×3 (`takes` 3, #1314; PF-Explore 02 Sketch "×3 when you ask") makes
- * three, kept as one explore set (`<name>-a`, `-b`, `-c`, each with Pick). Drawn over a screen it carries the screen's
- * route as its parent, so it sits beside it, and (×3) the screen's page file when route discovery knows it, so the takes start
- * from that screen's code (#775, #816). The canvas reloads and the toast names the draft; a refusal says why in the
- * route's own words and nothing changes. The drawing stays on the canvas: it is the reference (E16). Resolves true when
- * the draft was made.
- */
-export async function makeSketchDraft(
-  marks: readonly SketchDraftMark[],
-  over: { name: string; route?: string; file?: string; state?: string },
-  refresh: () => void,
-  takes: 1 | 3 = 1,
-): Promise<boolean> {
-  const name = sketchDraftName(over.state ? `${over.name}-${over.state}` : over.name);
-  const parent = over.route ? { parent: { route: over.route, ...(over.file ? { file: over.file } : {}), ...(over.state ? { state: over.state } : {}) } } : {};
-  let reply: Record<string, unknown>;
-  try {
-    reply = await call("POST", "/api/sketch-drafts", { marks, name, takes, ...parent });
-  } catch (e) {
-    toast(sentence(e));
-    return false;
-  }
-  refresh();
-  const made = typeof reply.name === "string" ? reply.name : name;
-  toast(takes === 3 ? `Made 3 lo-fi drafts to pick from, ${made}` : `Made a lo-fi draft, ${made}`);
-  return true;
-}
-
-/**
- * The frame state a screen is pinned to, as a sketch over it names it (DX-11, #1539): the fixture state showing
- * (`empty`, `error`, `loading`, `request-error`, a fixtures file), or undefined for the live data. A pinned recipe
- * (FR-10, `pin-…`) is replayed clicks, not data, so it explores the default state.
- */
-export function pinnedStateOf(facts: Pick<FrameFacts, "current" | "states"> | undefined): string | undefined {
-  const id = facts?.current;
-  if (!id || id.startsWith("pin-") || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) return undefined;
-  const row = facts.states.find((s) => s.id === id);
-  return row?.kind === "pinned" ? undefined : id;
-}
-
-/**
- * The screen's page file for ×3 (#1314 AC4, #1366): the one route discovery found for `route` (SR-1's `page`), else SR-3's
- * runtime fallback the composer uses for prompts (`ownPage`): of the files the frame draws (`page.srcs`, its
- * `inspa:page-srcs`), past the shell every live screen shares and the files that declare the routes, the one named for the
- * screen (`/invoices` → InvoicesPage.tsx). That is how a links-only router (discovery answers `router: "links"` with no
- * `page`) gets its page. Undefined when neither finds one: nothing is made up, and the takes start from a blank page.
- */
-export async function pageFileOf(
-  api: InspaApi | undefined,
-  screen: { id: string; name: string; route: string },
-  liveIds: readonly string[],
-  page?: SketchPage,
-): Promise<string | undefined> {
-  const list = await api?.getRoutes?.().catch(() => undefined);
-  const routes = list?.routes ?? [];
-  const found = routes.find((r) => r.path === screen.route && r.page?.file)?.page?.file;
-  if (found) return found;
-  if (!page) return undefined;
-  const own = ownPage(page.srcs, screen.id, liveIds, routes, { name: screen.name, route: screen.route });
-  return own ? srcFile(own.src) : undefined;
-}
-
-/**
  * DX-9: `rec` is an option brought back after losing a pick, so its Pick is "Pick it instead": it is a take of a set
  * (`plans-b`) whose pick still has a loser, and that loser says another take won.
  */
@@ -725,30 +668,32 @@ export function draftCommands(
   api?: InspaApi,
   prev?: FrameCommands,
   place?: MadeRealPlace,
-): Pick<FrameCommands, "pickTake" | "pickExplore" | "bringBack" | "makeReal" | "proposeRoute" | "blank" | "remove" | "makeSketch" | "throwAwaySet"> {
+): Pick<FrameCommands, "pickTake" | "pickExplore" | "bringBack" | "makeReal" | "proposeRoute" | "blank" | "remove" | "rename" | "throwAwaySet"> {
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
-    makeSketch: async (marks, over, takes = 1, page) => {
-      const f = over ? place?.doc.getState().frames.find((x) => x.id === over) : undefined;
-      // A screen's route makes it the draft's parent; a drawing on a draft frame or the bare canvas has none.
-      const isRoute = (id: string) => facts.getState().frames[id]?.kind === "route";
-      const route = over && isRoute(over) ? f?.route : undefined;
-      // ×3 seeds its takes from the screen's page (#1314 AC4): discovery's, else the one the screen draws (#1366). The
-      // other live screens tell its own files from the shell. One take stays as it was (#1149).
-      const live = () => (place?.doc.getState().frames ?? []).filter((x) => !x.draft && x.route && isRoute(x.id)).map((x) => x.id);
-      const file = over && f && route && takes === 3 ? await pageFileOf(api, { id: over, name: f.name, route }, live(), page) : undefined;
-      // DX-11 (#1539): a screen pinned to a state (empty, error, loading) explores that state, not its default.
-      const state = route && over ? pinnedStateOf(facts.getState().frames[over]) : undefined;
-      return makeSketchDraft(
-        marks,
-        { name: f?.name ?? "sketch", ...(route ? { route } : {}), ...(file ? { file } : {}), ...(state ? { state } : {}) },
-        refresh,
-        takes,
-      );
-    },
     // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.
+    // A step of a prototype is named, and leaves, in the prototype.
+    rename: (id, name) => {
+      const on = api && stepOfFrame(prototypes.getState().list, id);
+      if (!on) return prev?.rename?.(id, name);
+      const steps = on.proto.doc.steps.map((s) => (s === on.step ? { ...s, name } : s));
+      prototypeCommands(api, refresh)
+        .save(on.proto.slug, { ...on.proto.doc, steps })
+        .catch((e: unknown) => toast(sentence(e)));
+    },
     remove: (id: string) => {
+      const on = api && stepOfFrame(prototypes.getState().list, id);
+      if (on) {
+        const { slug, doc } = on.proto;
+        if (doc.steps.length < 2) return void toast("A prototype has at least one step. Undo it in its chat to take it away.");
+        const steps = doc.steps.filter((s) => s !== on.step);
+        const links = doc.links.filter((l) => l.from !== on.step.id && l.to !== on.step.id);
+        prototypeCommands(api, refresh)
+          .save(slug, { ...doc, steps, links })
+          .catch((e: unknown) => toast(sentence(e)));
+        return;
+      }
       if (id.startsWith("bd:") && blank) blank.removeDraft(id);
       else if (id.startsWith("proposal:") && api?.discardProposal) void api.discardProposal(id.slice("proposal:".length)).then(refresh, refresh);
       else if (id.startsWith("explore:")) void removeExploreDraft(id.slice("explore:".length), refresh);
@@ -756,7 +701,7 @@ export function draftCommands(
     },
     throwAwaySet: (id: string) => {
       const set = facts.getState().frames[id]?.exploreSet;
-      if (id.startsWith("explore:") && set) void throwAwayExploreSet(set.name, refresh, id.slice("explore:".length));
+      if (id.startsWith("explore:") && set) void throwAwayExploreSet(set.name, refresh);
     },
     pickTake: (id) => {
       const take = facts.getState().frames[id]?.take;
@@ -812,7 +757,7 @@ export function draftCommands(
 }
 
 /** A frame the drafts add (not one of the layout's screens or their takes). */
-const isDraftsFrame = (id: string) => id.startsWith("explore:") || id.startsWith("bd:") || id.startsWith("proposal:");
+const isDraftsFrame = (id: string) => id.startsWith("explore:") || id.startsWith("bd:") || id.startsWith("proposal:") || id.startsWith("proto:");
 
 /**
  * `frames` without frame `gone`, with layout frame `next` after the layout's own frames and before the drafts' (the
@@ -1193,12 +1138,6 @@ export function restoredFacts(now: Readonly<Record<string, FrameFacts>>, mine: R
   return Object.keys(back).length ? back : null;
 }
 
-/** #1935: whether a frame is a real screen the drafts filter dims (options, takes and drafts of any kind never are). */
-export function dimmedUnder(filter: DraftFilter, frame: Pick<Frame, "id" | "draft">, facts: Pick<FrameFacts, "kind" | "proposal">): boolean {
-  const draft = !!frame.draft || facts.kind === "draft" || !!facts.proposal || frame.id.startsWith("option-") || frame.id.includes("~take-");
-  return draftFilterView(filter, { explore: facts.kind === "explore", draft }) === "dim";
-}
-
 /**
  * Feeds the drafts into the doc and the frame facts once the layout has loaded, and again after `refresh()`. The layout
  * is the host's (`useHostFrames` writes it); this only swaps screen drafts for their takes and adds explore frames, so it
@@ -1207,7 +1146,6 @@ export function dimmedUnder(filter: DraftFilter, frame: Pick<Frame, "id" | "draf
  */
 export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, appUrl: () => Promise<string | null>, showRejected = false): () => void {
   const [tick, setTick] = useState(0);
-  const filter = useDraftFilter();
   const mine = useRef<Record<string, FrameFacts>>({});
   const swapped = useRef(new Map<string, Frame>());
   const hidden = useRef(new Map<string, Frame>());
@@ -1228,7 +1166,7 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
       const base: Frame[] = [];
       for (const f of doc.getState().frames) {
         const m = takeOf(f.id);
-        if (f.id.startsWith("explore:") || f.id.startsWith("bd:") || f.id.startsWith("proposal:")) continue;
+        if (f.id.startsWith("explore:") || f.id.startsWith("bd:") || f.id.startsWith("proposal:") || f.id.startsWith("proto:")) continue;
         if (!m) base.push(f);
         else if (!base.some((b) => b.id === m[1])) {
           const was = swapped.current.get(m[1]!);
@@ -1236,7 +1174,9 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
         }
       }
       for (const f of hidden.current.values()) if (!base.some((b) => b.id === f.id)) base.push(f);
+      for (const f of swapped.current.values()) if (!base.some((b) => b.id === f.id) && prototypeSlugOf(f.route)) base.push(f);
       for (const f of base) swapped.current.set(f.id, f);
+      if (read.listed) prototypes.setState({ loaded: true, list: read.prototypes.flatMap((p) => (p.doc ? [{ ...p, doc: p.doc }] : [])) });
       // A screen draft whose folder is gone (its Make it real undone) waits off the canvas; a redo brings it back.
       const gone = read.listed ? goneDrafts(base, read.prototypes) : [];
       hidden.current = new Map(gone.map((f) => [f.id, f]));
@@ -1250,11 +1190,8 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
         read.proposals,
         showRejected,
         facts.getState().frames,
-        filter,
       );
       mine.current = d.facts;
-      setExplorePiles(d.piles);
-      setEarlierExplorations(read.earlier);
       doc.getState().mirror({ frames: withBoxes(d.frames) });
       facts.getState().mirror({ frames: { ...facts.getState().frames, ...d.facts } });
     };
@@ -1271,28 +1208,7 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
       off();
       offFacts();
     };
-  }, [api, doc, facts, appUrl, tick, showRejected, filter]);
-  // #1935: Drafts only dims the real screens. Kept on whatever re-feeds the facts (a move, a reload of the layout).
-  useEffect(() => {
-    const apply = () => {
-      const now = facts.getState().frames;
-      const next: Record<string, FrameFacts> = {};
-      for (const f of doc.getState().frames) {
-        const cur = now[f.id];
-        if (!cur) continue;
-        const want = dimmedUnder(filter, f, cur);
-        if (!!cur.dimmed !== want) next[f.id] = { ...cur, dimmed: want };
-      }
-      if (Object.keys(next).length) facts.getState().mirror({ frames: { ...now, ...next } });
-    };
-    apply();
-    const offFacts = facts.subscribe(apply);
-    const offDoc = doc.subscribe(apply);
-    return () => {
-      offFacts();
-      offDoc();
-    };
-  }, [doc, facts, filter]);
+  }, [api, doc, facts, appUrl, tick, showRejected]);
   // Another host part changed what the drafts are (the runs' Pick keeps the losing options as explore drafts, RN-8).
   useEffect(() => {
     const on = () => setTick((t) => t + 1);

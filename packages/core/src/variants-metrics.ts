@@ -21,7 +21,6 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { OptionMetrics } from "@inspa/protocol";
-import { accessibilityCritic } from "./critics/accessibility.js";
 import { checkStep, type ScoreComponent } from "./edit/check-pass.js";
 import type { Finding, TokenInput } from "./guardrails/offSystem.js";
 import { sharedScreenshotBrowser } from "./screenshot-browser.js";
@@ -40,7 +39,7 @@ export interface OptionMetricsInput {
   components?: readonly ScoreComponent[];
 }
 
-/** The check pass on one option's change: its score, contrast issues and accessibility findings. No bundle size. */
+/** The check pass on one option's change: its score and contrast issues. No bundle size. */
 export async function optionMetrics(input: OptionMetricsInput): Promise<OptionMetrics> {
   const result = await checkStep({
     root: input.root,
@@ -53,18 +52,9 @@ export async function optionMetrics(input: OptionMetricsInput): Promise<OptionMe
     ...(input.components ? { components: input.components } : {}),
     options: { retry: false },
   });
-  let a11yFindings = 0;
-  try {
-    const found = await accessibilityCritic.review({ frames: [], diff: { before: { ...input.before }, after: { ...input.after } } });
-    // The critic also reads contrast (checkContrastDiff); those are counted once, in `contrastIssues`.
-    a11yFindings = found.filter((f) => f.rule !== "contrast").length;
-  } catch {
-    // the critic is advice: a throw counts nothing
-  }
   return {
     ...(result.score.share !== undefined ? { onSystem: result.score.share } : {}),
     score: result.score,
-    a11yFindings,
     contrastIssues: result.findings.filter((f) => f.kind === "contrast").length,
     blocking: result.findings.filter((f) => f.blocking).length + (result.more ?? 0),
   };

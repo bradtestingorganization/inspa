@@ -79,8 +79,16 @@ export function parseArgs(argv) {
     else if (flag === "--fake-delay") o.fakeDelayMs = count(flag, 0);
     else if (flag === "--json") o.json = value(flag);
     else if (flag === "--inspa") o.inspa = value(flag);
-    else if (flag === "--prompts") o.prompts = value(flag).split("|").map((p) => p.trim()).filter(Boolean);
-    else if (flag === "--conditions") o.conditions = value(flag).split(",").map((c) => c.trim()).filter(Boolean);
+    else if (flag === "--prompts")
+      o.prompts = value(flag)
+        .split("|")
+        .map((p) => p.trim())
+        .filter(Boolean);
+    else if (flag === "--conditions")
+      o.conditions = value(flag)
+        .split(",")
+        .map((c) => c.trim())
+        .filter(Boolean);
     else throw new UsageError(`Unknown option ${flag}`);
   }
   if (o.help) return o;
@@ -89,7 +97,8 @@ export function parseArgs(argv) {
   if (!AGENTS.includes(o.agent)) throw new UsageError(`--agent must be one of ${AGENTS.join(", ")}`);
   if (!o.prompts.length) throw new UsageError("--prompts needs at least one request");
   const unknown = o.conditions.filter((c) => !CONDITIONS.includes(c));
-  if (unknown.length || !o.conditions.length) throw new UsageError(`--conditions takes ${CONDITIONS.join(",")}${unknown.length ? `; not ${unknown.join(", ")}` : ""}`);
+  if (unknown.length || !o.conditions.length)
+    throw new UsageError(`--conditions takes ${CONDITIONS.join(",")}${unknown.length ? `; not ${unknown.join(", ")}` : ""}`);
   if (o.fakeDelayMs !== undefined && o.agent !== "fake") throw new UsageError("--fake-delay only applies to --agent fake");
   return o;
 }
@@ -171,7 +180,11 @@ export function formatReport(results, core) {
     ...results.map((r) => (m.ms ? cell(spread(r.timings.map(m.ms)), core.formatSeconds) : cell(spread(r.timings.map(m.count)), (n) => String(Math.round(n))))),
   ]);
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((row) => row[i].length)));
-  const line = (cells) => cells.map((c, i) => (i === cells.length - 1 ? c : c.padEnd(widths[i]))).join("  ").trimEnd();
+  const line = (cells) =>
+    cells
+      .map((c, i) => (i === cells.length - 1 ? c : c.padEnd(widths[i])))
+      .join("  ")
+      .trimEnd();
   const out = [line(head), line(widths.map((w) => "-".repeat(w))), ...body.map(line), ""];
   for (const r of results) {
     out.push(`${r.condition}: ${sessionSummary(r.timings).text}`);
@@ -206,26 +219,33 @@ export function checkApp(o) {
   if (!stat.isDirectory()) throw new UsageError(`--app ${o.app}: that is a file, not the app's folder.`);
   const inside = git(app, ["rev-parse", "--is-inside-work-tree"]);
   if (inside.error) throw new UsageError(`--app ${o.app}: git could not be run (${inside.error.message}); the run needs git to know what its edits changed.`);
-  if (inside.status !== 0 || inside.stdout.trim() !== "true") throw new UsageError(`--app ${o.app}: ${app} is not inside a git repo. Run \`git init\` and commit there first: the run needs git to know what its edits changed.`);
+  if (inside.status !== 0 || inside.stdout.trim() !== "true")
+    throw new UsageError(
+      `--app ${o.app}: ${app} is not inside a git repo. Run \`git init\` and commit there first: the run needs git to know what its edits changed.`,
+    );
   const file = o.src.replace(/:\d+:\d+$/, "");
   if (!existsSync(join(app, file))) throw new UsageError(`--src ${o.src}: there is no file ${file} in ${app} (the path is relative to --app).`);
   const dirty = [...dirtyState(app).keys()];
   if (dirty.length) {
-    throw new UsageError(`--app ${o.app}: it has uncommitted changes (${dirty[0]}${dirty.length > 1 ? `, and ${dirty.length - 1} more` : ""}). Commit or stash them first, so the timings are of the committed app.`);
+    throw new UsageError(
+      `--app ${o.app}: it has uncommitted changes (${dirty[0]}${dirty.length > 1 ? `, and ${dirty.length - 1} more` : ""}). Commit or stash them first, so the timings are of the committed app.`,
+    );
   }
   if (o.inspa && !existsSync(o.inspa)) throw new UsageError(`--inspa ${o.inspa}: there is no such file.`);
   if (o.json !== undefined) {
     const out = resolve(o.json);
     const folder = dirname(out);
     const inApp = relative(app, out);
-    if (!inApp.startsWith("..") && !isAbsolute(inApp)) throw new UsageError(`--json ${o.json}: that is inside --app; name a file outside the app, so the run adds nothing to it.`);
+    if (!inApp.startsWith("..") && !isAbsolute(inApp))
+      throw new UsageError(`--json ${o.json}: that is inside --app; name a file outside the app, so the run adds nothing to it.`);
     let there;
     try {
       there = lstatSync(out); // not followed: a dangling link is there too, and would refuse the write at the end
     } catch {
       there = undefined;
     }
-    if (there?.isSymbolicLink()) throw new UsageError(`--json ${o.json}: that is a symbolic link; name a new file (the run never writes through a link or over a file).`);
+    if (there?.isSymbolicLink())
+      throw new UsageError(`--json ${o.json}: that is a symbolic link; name a new file (the run never writes through a link or over a file).`);
     if (there) throw new UsageError(`--json ${o.json}: that file exists already; name a new file (the run never writes over one).`);
     try {
       if (!statSync(folder).isDirectory()) throw new Error("not a folder");
@@ -260,7 +280,7 @@ async function api(base, token, method, path, body, timeoutMs) {
  */
 export function launchInspa(app, { bin, env, args }) {
   let out = "";
-  const child = spawn(process.execPath, [bin, "--no-open", "--port", "0", ...args], {
+  const child = spawn(process.execPath, [bin, "canvas", "--no-open", "--port", "0", ...args], {
     cwd: app,
     env: cleanEnv({ NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1", ...env }),
     stdio: ["ignore", "pipe", "pipe"],
@@ -404,8 +424,17 @@ async function runCondition(condition, o, run) {
       run.inFlight = undefined;
       check();
       const ok = status === 200 && json?.ok === true;
-      edits.push({ n, prompt, ok, files: ok ? (json.files?.length ?? 0) : 0, wallMs: Date.now() - at, ...(ok ? {} : { error: json?.error ?? `HTTP ${status}` }) });
-      log(`[${condition}] edit ${n}/${o.edits} "${prompt}": ${ok ? `${json.files?.length ?? 0} file(s)` : `failed (${json?.error ?? status})`} in ${core.formatSeconds(Date.now() - at)}`);
+      edits.push({
+        n,
+        prompt,
+        ok,
+        files: ok ? (json.files?.length ?? 0) : 0,
+        wallMs: Date.now() - at,
+        ...(ok ? {} : { error: json?.error ?? `HTTP ${status}` }),
+      });
+      log(
+        `[${condition}] edit ${n}/${o.edits} "${prompt}": ${ok ? `${json.files?.length ?? 0} file(s)` : `failed (${json?.error ?? status})`} in ${core.formatSeconds(Date.now() - at)}`,
+      );
     }
     await sleep(500); // the last step's own time is written just after the edit answers
     check();
@@ -472,7 +501,19 @@ export async function main(argv, io) {
   const core = await import(pathToFileURL(coreEntry).href);
   const log = (s) => io.err(`${s}\n`);
 
-  const run = { app, core, log, bin, ledger: new Ledger(app), child: undefined, server: undefined, inFlight: undefined, interrupted: undefined, finishing: undefined, rewind: undefined };
+  const run = {
+    app,
+    core,
+    log,
+    bin,
+    ledger: new Ledger(app),
+    child: undefined,
+    server: undefined,
+    inFlight: undefined,
+    interrupted: undefined,
+    finishing: undefined,
+    rewind: undefined,
+  };
   /** Put back what is still this run's (see edit-timings-ledger.mjs) and say what was done. Synchronous. */
   const said = new Set();
   const restore = () => {
@@ -559,7 +600,9 @@ export async function main(argv, io) {
       await Promise.race([work, sleep(3000)]); // the run notices its server is gone and unwinds
       await run.finish();
       if (crash) io.err(`${crash instanceof Error ? (crash.stack ?? crash.message) : String(crash)}\n`);
-      io.err(`Interrupted (${run.interrupted}): nothing was measured. No process of this run is left${somethingLeft ? "; see above for what was left in the app" : ", and the files this run changed are as they were"}.\n`);
+      io.err(
+        `Interrupted (${run.interrupted}): nothing was measured. No process of this run is left${somethingLeft ? "; see above for what was left in the app" : ", and the files this run changed are as they were"}.\n`,
+      );
       return EXIT_CODES[run.interrupted] ?? 1;
     }
     await run.finish();
@@ -572,15 +615,25 @@ export async function main(argv, io) {
     process.stderr.off("error", onPipe);
   }
   if (failure) {
-    io.err(`${failure instanceof Error ? failure.message : String(failure)}\nInspa was stopped${somethingLeft ? "; see above for what was left in the app" : " and the files this run changed are as they were"}.\n`);
+    io.err(
+      `${failure instanceof Error ? failure.message : String(failure)}\nInspa was stopped${somethingLeft ? "; see above for what was left in the app" : " and the files this run changed are as they were"}.\n`,
+    );
     return 1;
   }
   const real = o.agent !== "fake";
-  io.out(`\nEdit timings, ${o.edits} edits per condition, agent ${o.agent}${o.model ? ` (${o.model})` : ""}${real ? "" : " - the FAKE agent: these numbers are Inspa's own, not a model's"}\n\n`);
+  io.out(
+    `\nEdit timings, ${o.edits} edits per condition, agent ${o.agent}${o.model ? ` (${o.model})` : ""}${real ? "" : " - the FAKE agent: these numbers are Inspa's own, not a model's"}\n\n`,
+  );
   io.out(formatReport(results, core));
   for (const r of results) io.out(`\n[${r.condition}] as inspa doctor --timings prints them:\n\n${core.formatTimingTable([...r.rows].reverse())}`);
   if (o.json) {
-    const data = { agent: o.agent, model: o.model ?? null, src: o.src, prompts: o.prompts, results: results.map(({ condition, edits, timings }) => ({ condition, edits, timings })) };
+    const data = {
+      agent: o.agent,
+      model: o.model ?? null,
+      src: o.src,
+      prompts: o.prompts,
+      results: results.map(({ condition, edits, timings }) => ({ condition, edits, timings })),
+    };
     try {
       writeFileSync(resolve(o.json), JSON.stringify(data, null, 2) + "\n", { flag: "wx" }); // a new file only: never over an existing one
       io.err(`\nWrote ${o.json}\n`);

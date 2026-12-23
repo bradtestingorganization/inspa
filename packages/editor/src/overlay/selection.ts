@@ -7,6 +7,7 @@
 import { createContext, useContext } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
+import { plainName } from "../inspector/context.js";
 import type { ViewStore } from "../view.js";
 import { ON_EVERY_SCREEN } from "./shell.js";
 
@@ -52,6 +53,8 @@ export interface OverlayData {
   landed: Readonly<Record<string, string>>;
   /** OV-2: the selected element whose size can't be set (inline, contents, none), as `elementKey`: no handles on it. */
   unsized: string | null;
+  /** Counts the code changes the selected frame's page has shown (an edit, an undo): what reads the selection's source reads it again. */
+  rev: number;
   /** V3-03 All like this: rings bloom across every match while the primary ring holds one element. */
   likeAll: LikeAll | null;
 }
@@ -88,6 +91,7 @@ export function createOverlayStore(view: ViewStore): OverlayStore {
     srcs: {},
     landed: {},
     unsized: null,
+    rev: 0,
     likeAll: null,
     setHover: (e) => set((s) => (s.hover === e || (s.hover && e && sameElement(s.hover, e) && s.hover.box === e.box) ? s : { hover: e })),
     select: (e, add = false) => {
@@ -133,18 +137,17 @@ export function sharedName(name: string): string {
   return `${name} · ${ON_EVERY_SCREEN}`;
 }
 
-/** The chip's words (OV-3, OV-4, V3-03): "◇ StatusPill" for a component, "td" for an element, "StatusPill · 2" for like-this, "2 layers" for multi, "Sidebar · on every screen" for the shell (SR-4). */
-export function chipText(sel: readonly ElementRef[], simple = false, likeCount = 0): string {
+/** The chip's words: "StatusPill" for a component, "Button" for an element, "StatusPill · 2" for like-this, "2 elements" for multi, "Sidebar · on every screen" for the shell (SR-4). */
+export function chipText(sel: readonly ElementRef[], likeCount = 0): string {
   const first = sel[0];
   if (!first) return "";
-  const name = first.isComponent && !simple ? `◇ ${first.name}` : first.name;
-  // V3-03 (#1191 AC2): a multi-selection's tab counts its layers, "2 layers".
-  if (sel.length > 1) return `${sel.length} layers`;
+  const name = first.isComponent ? first.name : plainName(first.name, false);
+  // V3-03 (#1191 AC2): a multi-selection's tab counts its layers, "2 elements".
+  if (sel.length > 1) return `${sel.length} elements`;
   if (likeCount > 1) return `${name} · ${likeCount > 40 ? "40+" : likeCount}`;
   if (first.section) return `<${first.section}>`;
-  // SR-4 (master doc › PM-Specs-SR): a shell element's tab reads "Sidebar · on every screen", no ◇, as the bar's tag did
-  // before #1191 made this the one tab.
-  return first.shared ? sharedName(first.name) : name;
+  // SR-4 (master doc › PM-Specs-SR): a shell element's tab reads "Sidebar · on every screen".
+  return first.shared ? sharedName(name) : name;
 }
 
 export type RingPhase = "entering" | "open" | "closing";

@@ -113,7 +113,7 @@ describe("an empty body on a checked write is judged as what its handler reads i
     const r = await send(method, path, "");
     const error = (JSON.parse(r.body) as { error?: string }).error ?? "";
     if (EMPTY_AS_OBJECT.has(name) && ROUTE_REFUSALS.has(name) && refusesEmpty(name)) {
-      // Read as {} and refused in the route's own words (home-api.ts, mounted by index.ts, not this server).
+      // Read as {} and refused in the route's own words.
       expect(r.status).toBe(400);
       expect(JSON.parse(r.body)).toEqual(ROUTE_REFUSALS.get(name)!({})!.body);
     } else if (EMPTY_AS_OBJECT.has(name)) {

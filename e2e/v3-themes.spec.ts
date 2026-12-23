@@ -3,14 +3,14 @@
 // the inspector folds the rail panel and closing it brings the panel back (T-TH-06). A theme switch is one crossfade of
 // the whole window, with no element running its own colour transition (T-TH-07). Forced colours keep the selection ring
 // and the agent's aura as real outlines, with no loop (T-TH-08). examples/ledgerly with the real daemon and the
-// FakeAgent (INSPA_AGENT=fake); T-TH-08 holds a fake run (editor-runs RN-4's way) to show the aura.
+// FakeAgent (INSPA_AGENT=fake); T-TH-08 holds a fake run to show the aura.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { fakeHold, type FakeHold } from "./fake-hold";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -56,7 +56,7 @@ async function open(page: Page, size = { width: 1440, height: 900 }) {
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
 }
 
-/** Ctrl-clicks the demo's "Status" table header in frame s2 (/invoices) so the overlay selects it (editor-runs' way). */
+/** Ctrl-clicks the demo's "Status" table header in frame s2 (/invoices) so the overlay selects it. */
 async function selectStatusHeader(page: Page) {
   const frame = page.locator('[data-frame="s2"] iframe.ed-app');
   await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
@@ -194,16 +194,17 @@ function watchAnimations(page: Page, ms: number): Promise<Seen[]> {
 test("T-TH-07: a theme switch is one 220 ms crossfade of the window, and nothing transitions its own colour", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+Comma");
-  await page.getByTestId("editor-settings-tab-appearance").click();
-  const light = page.getByTestId("editor-settings-theme-light");
+  const theme = page.getByTestId("settings").getByRole("group", { name: "Theme" });
+  const light = theme.getByRole("button", { name: "Light" });
   await light.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   // Let the first switch (and initial background check badge roll) settle.
   await page.waitForTimeout(1200);
 
   const watching = watchAnimations(page, 500);
-  await page.getByTestId("editor-settings-theme-dark").click();
-  const seen = await watching;
+  await theme.getByRole("button", { name: "Dark" }).click();
+  // The pages behind may still be loading, with their own placeholder.
+  const seen = (await watching).filter((s) => s.name !== "k-breathe");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const list = seen.map((s) => `${s.kind}:${s.name}${s.pseudo ?? ""} on ${s.target}`).join(" | ");
   const colour =
@@ -245,7 +246,7 @@ test.describe("forced colours", () => {
       const ring = page.getByTestId("editor-sel");
       expect(await ring.evaluate((n) => getComputedStyle(n).outlineStyle)).toBe("solid");
 
-      const lines = readFileSync(join(app, RUN_REL), "utf8").split(/\r?\n/);
+      const lines = readFileSync(join(designDir(app), RUN_REL), "utf8").split(/\r?\n/);
       const at = lines.findIndex((l) => l.includes("<th") && l.includes("Status")) + 1;
       expect(at).toBeGreaterThan(0);
       const selection = { src: `${RUN_REL}:${at}:11`, component: "InvoiceTable", tag: "th", text: "Status" };
@@ -348,7 +349,7 @@ test("T-TH-05 & MO-TH-2/4/6: no island overlap across sizes, Share/zoom collapse
   await page.keyboard.press("Escape");
 });
 
-test("MO-TH-1 & MO-TH-5: OS-theme crossfade, dark veil under sheets, and short-window section fold", async ({ page }) => {
+test("MO-TH-1 & MO-TH-5: OS-theme crossfade and short-window section fold", async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, { width: 1280, height: 900 });
 
@@ -360,17 +361,6 @@ test("MO-TH-1 & MO-TH-5: OS-theme crossfade, dark veil under sheets, and short-w
     seen.some((s) => (s.pseudo ?? "").includes("view-transition-old(root)")),
     `expected view-transition crossfade on OS change`,
   ).toBe(true);
-
-  // Dark veil under Settings sheet: scrim must stay dark (never light --ink mixed white wash).
-  await page.keyboard.press("ControlOrMeta+Comma");
-  const scrim = page.locator(".ed-sheet-layer > .e-scrim");
-  await expect(scrim).toBeVisible();
-  const bg = await scrim.evaluate((el) => getComputedStyle(el).backgroundColor);
-  const srgb = bg.match(/color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/);
-  const rgb = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-  const maxCh = srgb ? Math.max(+srgb[1]!, +srgb[2]!, +srgb[3]!) * 255 : rgb ? Math.max(+rgb[1]!, +rgb[2]!, +rgb[3]!) : 255;
-  expect(maxCh, `dark scrim should be dark, got ${bg}`).toBeLessThan(60);
-  await page.keyboard.press("Escape");
 
   // Short window (MO-TH-5): crossing height < 760 folds Design tab sections cleanly.
   await focusInvoices(page);

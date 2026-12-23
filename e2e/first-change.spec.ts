@@ -35,8 +35,8 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 // @ts-expect-error the compat harness is plain .mjs with no declarations
 import * as compat from "../scripts/compat/lib/prepare.mjs";
-import { makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
-import { startLauncher, type E2eLauncher } from "./launcher-helpers";
+import { designDir, makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
+import { openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers";
 import { conclude, config as rules, type MachineReading, readMachine, type Result } from "./perf-fitness";
 import { allowedMs, finalVerdict } from "./perf-stats.mjs";
 
@@ -178,7 +178,7 @@ for (const s of STACKS) {
     test(`${s.key}: launcher → open → select → direct edit lands within budget`, async ({ page }, info) => {
       test.setTimeout(600_000);
       ({ dir, owned } = await prepare(s, info.parallelIndex));
-      const before = readFileSync(join(dir, s.file), "utf8");
+      const before = readFileSync(join(designDir(dir), s.file), "utf8");
       expect(before).toContain(`>${s.from}<`);
 
       const at: Partial<Record<Phase, number>> = {};
@@ -203,8 +203,6 @@ for (const s of STACKS) {
         });
       });
       await page.goto(launcher.url);
-      const field = page.getByLabel("Folder path");
-      await field.fill(dir);
       const launcherOrigin = new URL(launcher.url).origin;
       const onEditor = page.waitForURL((to) => to.origin !== launcherOrigin, {
         timeout: 240_000,
@@ -217,9 +215,9 @@ for (const s of STACKS) {
         if (r.request().method() === "POST" && /^\/api\/launcher\/(open|devserver\/session)$/.test(new URL(r.url()).pathname) && r.ok())
           openAnswers.push(r.json().catch(() => null));
       });
-      await field.press("Enter");
+      await openFolder(page, dir);
       const refused = page.getByText(/doesn.t look like an app/i);
-      const started = page.getByRole("heading", { name: "Starting your app" });
+      const started = page.getByTestId("launcher-setup");
       await expect(started.or(refused).first()).toBeVisible({
         timeout: 60_000,
       });
@@ -248,6 +246,7 @@ for (const s of STACKS) {
       // the frame for fresh ones when the pointer comes into it; one still move that lands while those boxes are
       // stale or in flight (a frame reload, the camera's fit) can leave no outline for good on a loaded shard (next16's
       // reds on CI, 11 Dec: `editor-hover` hidden for 15 s after one move). So come into the frame from outside onto where the element is now, until the outline shows.
+      await page.keyboard.press("e"); // the starting tool is Move
       const hover = page.getByTestId("editor-hover");
       await expect(async () => {
         const m = await appRect(page, s.selector);
@@ -293,7 +292,7 @@ for (const s of STACKS) {
       const typed = page.waitForResponse((r) => r.request().method() === "POST" && /^\/api\/text-edit$/.test(new URL(r.url()).pathname));
       await page.keyboard.press("Enter");
       expect((await typed).status()).toBe(200);
-      const source = () => readFileSync(join(dir, s.file), "utf8");
+      const source = () => readFileSync(join(designDir(dir), s.file), "utf8");
       await expect.poll(source, { timeout: 15_000, intervals: [50] }).toContain(`>${s.to}<`);
       at.edit = Date.now();
       machine.push(await readMachine());

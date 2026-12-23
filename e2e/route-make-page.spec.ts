@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const fixture = join(product, "e2e", "fixtures", "react-router-app");
 const PAGE = "src/pages/Settings.tsx";
@@ -58,7 +58,7 @@ const headers = () => ({ origin: new URL(baseUrl).origin });
 
 test("Make it a page on a placeholder screen writes its page, repoints its route, draws it live, and undoes as one step", async ({ page, request }, info) => {
   test.setTimeout(180_000);
-  const appBefore = readFileSync(join(app, "src/App.tsx"), "utf8");
+  const appBefore = readFileSync(join(designDir(app), "src/App.tsx"), "utf8");
   type Routes = { routes: Array<{ path: string; page?: { file: string } }> };
   const routes = async () => (await (await request.get(url("/api/routes"), { headers: headers() })).json()) as Routes;
   const settings = (await routes()).routes.find((r) => r.path === "/settings");
@@ -66,7 +66,7 @@ test("Make it a page on a placeholder screen writes its page, repoints its route
   expect(settings?.page).toBeUndefined();
 
   // The placeholder draws live first: no heading of its own.
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.addInitScript(() => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");
@@ -99,7 +99,7 @@ test("Make it a page on a placeholder screen writes its page, repoints its route
   expect(made.files.sort()).toEqual([PAGE, "src/App.tsx"].sort());
   expect(made.message).not.toMatch(GIT_WORDS);
   expect(typeof made.step).toBe("number");
-  const appAfter = readFileSync(join(app, "src/App.tsx"), "utf8");
+  const appAfter = readFileSync(join(designDir(app), "src/App.tsx"), "utf8");
   expect(appAfter).toContain('<Route path="settings" element={<Settings />} />');
   expect(appAfter).not.toContain(PLACEHOLDER);
   expect(appAfter.match(/path="settings"/g)).toHaveLength(1);
@@ -115,14 +115,14 @@ test("Make it a page on a placeholder screen writes its page, repoints its route
   // One Undo takes back the page and the repointed route, App.tsx byte for byte.
   const back = await request.post(url("/api/session/undo"), { headers: headers(), data: {} });
   expect(back.status(), await back.text()).toBe(200);
-  expect(existsSync(join(app, PAGE))).toBe(false);
-  expect(readFileSync(join(app, "src/App.tsx"), "utf8")).toBe(appBefore);
+  expect(existsSync(join(designDir(app), PAGE))).toBe(false);
+  expect(readFileSync(join(designDir(app), "src/App.tsx"), "utf8")).toBe(appBefore);
   expect(git("status", "--porcelain", "--", "src")).toBe("");
   await expect(doc.getByText("Settings are on their way")).toBeVisible({ timeout: 30_000 });
 });
 
 test("a route with a page of its own, or one the app doesn't declare, is refused in plain words, and nothing is written", async ({ request }) => {
-  const before = readFileSync(join(app, "src/App.tsx"), "utf8");
+  const before = readFileSync(join(designDir(app), "src/App.tsx"), "utf8");
   const post = (data: object) => request.post(url("/api/drafts/make-page"), { headers: headers(), data });
   for (const [data, status, reason] of [
     [{ name: "Projects", route: "/projects", existing: true }, 409, "has-page"],
@@ -135,6 +135,6 @@ test("a route with a page of its own, or one the app doesn't declare, is refused
     expect(body).toMatchObject({ ok: false, reason });
     expect(body.error).not.toMatch(GIT_WORDS);
   }
-  expect(readFileSync(join(app, "src/App.tsx"), "utf8")).toBe(before);
-  expect(existsSync(join(app, "src/pages"))).toBe(false);
+  expect(readFileSync(join(designDir(app), "src/App.tsx"), "utf8")).toBe(before);
+  expect(existsSync(join(designDir(app), "src/pages"))).toBe(false);
 });

@@ -1,13 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { WorkspaceDoc } from "../canvasModel.js";
-import { addedRoutes, makeScreenPage, proposedScreenRoute, routeLabel, withAddedScreens } from "./screenPages.js";
-
-const ws = (routes: string[]): WorkspaceDoc =>
-  ({
-    schemaVersion: 2,
-    screens: routes.map((route, i) => ({ id: `s${i + 1}`, route, viewport: "desktop", x: i * 1440, y: 0, w: 1280, h: 800 })),
-    flows: [],
-  }) as unknown as WorkspaceDoc;
+import { addedRoutes, makeScreenPage, proposedScreenRoute, routeLabel } from "./screenPages.js";
 
 describe("SR-6 screen pages", () => {
   it("proposes a route from the screen's name", () => {
@@ -16,7 +8,7 @@ describe("SR-6 screen pages", () => {
     expect(proposedScreenRoute("  ")).toBe("");
   });
 
-  it("finds the routes a run added, not links or dynamic ones", () => {
+  it("finds the routes a run added, not links", () => {
     const before = [{ path: "/" }, { path: "/projects" }];
     const after = [
       { path: "/" },
@@ -26,18 +18,11 @@ describe("SR-6 screen pages", () => {
       { path: "/plans/:id", source: "router", dynamic: true },
       { path: "/help", source: "link" },
     ];
-    expect(addedRoutes(before, after)).toEqual(["/pricing"]);
+    expect(addedRoutes(before, after)).toEqual(["/pricing", "/plans/:id"]);
     expect(addedRoutes(after, after)).toEqual([]);
   });
 
-  it("adds a labelled screen per added route, below the others, and none for a route already shown", () => {
-    const start = ws(["/", "/projects"]);
-    const next = withAddedScreens(start, ["/pricing", "/projects"]);
-    expect(next.screens).toHaveLength(3);
-    const added = next.screens[2]!;
-    expect(added).toMatchObject({ route: "/pricing", label: "Pricing" });
-    for (const s of start.screens) expect(added.x < s.x + s.w && s.x < added.x + added.w && added.y < s.y + s.h && s.y < added.y + added.h).toBe(false);
-    expect(withAddedScreens(start, ["/projects"])).toBe(start);
+  it("labels a route", () => {
     expect(routeLabel("/team-plans")).toBe("Team plans");
     expect(routeLabel("/")).toBe("Home");
   });

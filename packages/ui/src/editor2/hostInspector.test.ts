@@ -139,3 +139,20 @@ describe("writeDesign's call site (#995)", () => {
     expect(await sent({ src: "Button.tsx:10:10", usage: "InvoicesPage.tsx:33:13", changes: change })).not.toHaveProperty("usage");
   });
 });
+
+it("writes a second edit after the first one is done, and still after a refused one", async () => {
+  const log: string[] = [];
+  const styleEdit = vi.fn(async (r: { changes: { prop: string }[] }) => {
+    const p = r.changes[0]!.prop;
+    log.push(`start ${p}`);
+    await new Promise((d) => setTimeout(d, 5));
+    log.push(`end ${p}`);
+    if (p === "color") throw new Error("no");
+    return {};
+  });
+  const write = (prop: string) =>
+    writeDesign({ styleEdit } as never, null, { src: "a.tsx:1:1", changes: [{ prop, value: "1", from: "" }], name: "p", isComponent: false });
+  const r = await Promise.allSettled([write("color"), write("width")]);
+  expect(r.map((x) => x.status)).toEqual(["rejected", "fulfilled"]);
+  expect(log).toEqual(["start color", "end color", "start width", "end width"]);
+});

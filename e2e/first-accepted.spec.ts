@@ -41,8 +41,8 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 // @ts-expect-error the compat harness is plain .mjs with no declarations
 import * as compat from "../scripts/compat/lib/prepare.mjs";
-import { makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
-import { desktopBundleRuntime, startLauncher, type E2eLauncher } from "./launcher-helpers";
+import { designDir, makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
+import { desktopBundleRuntime, openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers";
 import { conclude, config as rules, type MachineReading, readMachine, type Result } from "./perf-fitness";
 import { allowedMs, finalVerdict } from "./perf-stats.mjs";
 
@@ -149,7 +149,7 @@ for (const s of STACKS) {
       test.setTimeout(600_000);
       if (runtime) expect(existsSync(runtime.node) && existsSync(runtime.cli), `no desktop bundle runtime in ${bundle}`).toBe(true);
       ({ dir, owned } = await prepare(s));
-      const source = () => readFileSync(join(dir, s.file), "utf8");
+      const source = () => readFileSync(join(designDir(dir), s.file), "utf8");
       expect(source()).toContain(`>${s.text}<`);
       expect(source()).not.toContain(FAKE_MARK);
 
@@ -172,13 +172,11 @@ for (const s of STACKS) {
       await page.goto(launcher.url);
       // A first launch: nothing to reopen, the folder field is the way in.
       await expect(page.getByText(s.fixture)).toHaveCount(0);
-      const field = page.getByLabel("Folder path");
-      await field.fill(dir);
       const launcherOrigin = new URL(launcher.url).origin;
       const onEditor = page.waitForURL((to) => to.origin !== launcherOrigin, { timeout: 240_000, waitUntil: "commit" });
       onEditor.catch(() => {});
-      await field.press("Enter");
-      await expect(page.getByRole("heading", { name: "Starting your app" })).toBeVisible({ timeout: 60_000 });
+      await openFolder(page, dir);
+      await expect(page.getByTestId("launcher-setup")).toBeVisible({ timeout: 60_000 });
       at.open = Date.now();
       await onEditor;
       at.dev = Date.now();
@@ -192,6 +190,8 @@ for (const s of STACKS) {
       await expect(target).toHaveAttribute("data-inspa-src", /:\d+:\d+$/, { timeout: 30_000 });
       // A plain click selects the screen's page component (depth follows the file); ⌘-click (Ctrl) reaches the
       // heading itself, so the prompt is about what the person points at (OverlayLayer: "⌘ reaches the deepest one").
+      await page.keyboard.press("e"); // the starting tool is Move
+      await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open"); // the page moves over for it
       const m = await appPoint(page, s.selector);
       await page.keyboard.down("ControlOrMeta");
       await page.mouse.move(m.x, m.y);
@@ -229,10 +229,7 @@ for (const s of STACKS) {
       expect(body.prompt).toContain(PROMPT);
       expect(body.selection?.src ?? "", JSON.stringify(body.selection)).toContain(s.file);
 
-      const line = page
-        .getByTestId("runs-stack")
-        .getByTestId("runs-lines")
-        .locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(PROMPT)}]`);
+      const line = page.getByTestId("chat-entry").filter({ hasText: PROMPT });
       // Held for Allow (a step the leash holds): accept it once, the way the person does, and wait for it to land.
       // What the server answered to the held-run calls, so a run still held after Allow says why.
       const heldCalls: string[] = [];
@@ -250,7 +247,7 @@ for (const s of STACKS) {
         .poll(
           async () => {
             const status = await line.getAttribute("data-status");
-            if (!allowed && status === "need" && (await allow.isVisible()) && (await allow.isEnabled())) {
+            if (!allowed && status === "waiting" && (await allow.isVisible()) && (await allow.isEnabled())) {
               await allow.click();
               allowed = true;
             }
@@ -276,7 +273,7 @@ for (const s of STACKS) {
         throw e;
       }
       at.landed = Date.now();
-      await expect(line).toHaveAttribute("data-step", /\S/, { timeout: 30_000 });
+      await expect(line.getByTestId("chat-changes")).toBeVisible({ timeout: 30_000 });
       await expect.poll(source, { timeout: 15_000, intervals: [50] }).toContain(FAKE_MARK);
       at.accepted = Date.now();
       machine.push(await readMachine());

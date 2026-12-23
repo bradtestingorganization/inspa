@@ -1,5 +1,5 @@
 // Screen runs (#1138, SR-2): on the react-router fixture (SR-7), a prompt aimed at the Projects screen edits only its
-// page. The run's first event (context) names the scoped files, and NEEDS_WIDER_SEARCH still escalates.
+// page. The run's first event (context) names the screen's files.
 import { execFileSync } from "node:child_process";
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import { EditEventSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, runEdit, type EditEvent, type EditJob } from "../index.js";
-import { FAKE_WIDER_HINT } from "../agent/fake.js";
 import { screenScope } from "../screen-scope.js";
 
 const FIXTURE = fileURLToPath(new URL("../../../../e2e/fixtures/react-router-app", import.meta.url));
@@ -49,16 +48,7 @@ describe("runEdit, screen run", () => {
     expect(context).toMatchObject({ scope: ["src/screens/ProjectsPage.tsx"] });
     expect(context && "summary" in context && context.summary).toContain("screen /projects: src/screens/ProjectsPage.tsx");
     expect(EditEventSchema.parse(context)).toMatchObject({ scope: ["src/screens/ProjectsPage.tsx"] });
-    expect(events.at(-1)).toMatchObject({ type: "done", files: ["src/screens/ProjectsPage.tsx"], timing: { mode: "scoped" } });
+    expect(events.at(-1)).toMatchObject({ type: "done", files: ["src/screens/ProjectsPage.tsx"], timing: { mode: "open" } });
     expect(changed()).toEqual(["src/screens/ProjectsPage.tsx"]);
-  });
-
-  it("still escalates on NEEDS_WIDER_SEARCH", async () => {
-    const screen = screenScope(dir, { route: "/projects" })!;
-    const selection = { src: `${screen.page.file}:${screen.page.line}` };
-    const events = await collect(runEdit({ root: dir, selection, prompt: `louder ${FAKE_WIDER_HINT}`, agent: new FakeAgent(), screen }));
-    const done = events.at(-1);
-    expect(done, JSON.stringify(done)).toMatchObject({ type: "done", timing: { mode: "open" } });
-    expect(done && "summary" in done && done.summary).toContain("Needed a wider search");
   });
 });

@@ -8,7 +8,6 @@
  * or the removed frame shows as the file says it. A failed read or save leaves everything as it was.
  */
 import {
-  chromeCheckFor,
   gridStates,
   openCompare,
   toast,
@@ -18,6 +17,7 @@ import {
   type FrameCommands,
   type FramesProp,
   type SessionStore,
+  keyText,
 } from "@inspa/editor";
 import { setDraftSceneStorage } from "@inspa/editor/scene";
 import { useMemo, useRef } from "react";
@@ -43,7 +43,7 @@ export function pinOfFrame(id: string): string | null {
 }
 
 /** The frames drafts add (hostDrafts.ts): explore drafts, blank drafts and proposals. */
-const DRAFT_FRAME = /^(?:explore|bd|proposal):/;
+const DRAFT_FRAME = /^(?:explore|bd|proposal|proto):/;
 
 /**
  * A saved drawing that couldn't be read opens empty (#1150, AC4): say so, in the route's plain words, so nobody
@@ -148,11 +148,17 @@ export function useHostFrameOps(
           return { ...ws, scratch: items.map((d) => (d === added ? { ...d, w: f.w, h: f.h } : d)) };
         }),
       openInChrome: (ids) => {
-        const chrome = chromeCheckFor(window);
+        // The frame menu's "Open in Chrome": the browser's own window at the frame's size.
         const facts = store.getState().frames;
-        const list = doc.getState().frames.map((f) => ({ ...f, theme: facts[f.id]?.theme === "system" ? null : (facts[f.id]?.theme ?? null) }));
-        // No await before this call: Check in Chrome needs the click's own task.
-        void chrome.getState().run(list, ids, session.getState().app.url);
+        const url = session.getState().app.url;
+        for (const id of ids) {
+          const f = doc.getState().frames.find((x) => x.id === id);
+          const src = f && url ? new URL(frameSrc(url, f.route) ?? url) : null;
+          if (!f || !src) continue;
+          const theme = facts[f.id]?.theme === "system" ? null : (facts[f.id]?.theme ?? null);
+          if (theme) src.searchParams.set("theme", theme);
+          void window.open(src.toString(), "_blank", `popup,width=${f.w ?? 1280},height=${f.h ?? 800}`);
+        }
       },
       // FR-11: a before and after slider inside the frame; main's copy of the page is the "before" side.
       compareWithMain: (id) => {
@@ -183,7 +189,7 @@ export function useHostFrameOps(
           selection: screenSelection(at || f.route, f),
           context: `${crash}\n\n${promptContext(f, [])}`,
           route: f.route,
-          mode: "visual",
+          mode: "auto",
           isFix: true,
         };
         window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
@@ -261,7 +267,7 @@ export function useHostFrameOps(
         if (!pinOfFrame(id)) return;
         rerecording = id;
         if (rerecordHint !== null) toasts.dismiss(rerecordHint);
-        rerecordHint = toast("Open the state in this frame, then press ⌘⇧S to record it again");
+        rerecordHint = toast(keyText("Open the state in this frame, then press ⌘⇧S to record it again"));
       },
       pinConfirm: (name) => {
         const c = captured;

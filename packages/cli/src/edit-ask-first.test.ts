@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FakeAgent, type AgentAdapter } from "@inspa/core";
+import { FakeAgent, type AgentAdapter, writeAgentControls } from "@inspa/core";
 import { createEditApi } from "./edit-api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -55,12 +55,18 @@ const agent: AgentAdapter = {
 type Held = { id: string; ref: string; reasons: string[]; maxFiles: number };
 const status = () => git(repo, "status", "--porcelain", "--untracked-files=all");
 /** The session steps the edits made (step 0 is the tree before the first one). */
-const steps = async () => ((await (await fetch(`${base}/api/session`)).json()) as { session: { steps: Array<{ n: number }> } | null }).session?.steps.filter((s) => s.n > 0).length ?? 0;
+const steps = async () =>
+  ((await (await fetch(`${base}/api/session`)).json()) as { session: { steps: Array<{ n: number }> } | null }).session?.steps.filter((s) => s.n > 0).length ??
+  0;
 const post = async (route: string, body: object) => {
   const res = await fetch(`${base}${route}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 };
-const edit = () => post("/api/edit", { selection: LEDE, prompt: "make it pop" }) as Promise<{ status: number; body: { ok: boolean; files?: string[]; needsApproval?: Held; message?: string } }>;
+const edit = () =>
+  post("/api/edit", { selection: LEDE, prompt: "make it pop" }) as Promise<{
+    status: number;
+    body: { ok: boolean; files?: string[]; needsApproval?: Held; message?: string };
+  }>;
 
 beforeEach(async () => {
   wide = true;
@@ -74,6 +80,7 @@ beforeEach(async () => {
   git(repo, "config", "user.name", "T");
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "init");
+  writeAgentControls(repo, { visualOnly: true, approval: { maxFiles: 5 } });
   state = createSessionState(repo, { resume: false });
   const handle = createEditApi({ root: repo, agent: () => agent, session: state });
   server = createServer((req, res) => {
@@ -112,7 +119,9 @@ describe("ask first (#142) through POST /api/edit", () => {
     expect(ok).toMatchObject({ status: 200, body: { ok: true, id } });
     expect(ok.body.files).toHaveLength(6);
     expect(await steps()).toBe(before + 1);
-    const session = (await (await fetch(`${base}/api/session`)).json()) as { session: { cur: number; steps: Array<{ kind: string; prompt?: string; files?: string[] }> } };
+    const session = (await (await fetch(`${base}/api/session`)).json()) as {
+      session: { cur: number; steps: Array<{ kind: string; prompt?: string; files?: string[] }> };
+    };
     expect(session.session.steps.at(-1)).toMatchObject({ kind: "prompt", prompt: "make it pop" });
     expect(ok.body.step).toBe(session.session.cur);
     expect(await readFile(path.join(repo, REL), "utf8")).not.toBe(CARD);

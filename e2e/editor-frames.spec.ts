@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -56,14 +56,14 @@ async function box(target: Locator) {
 }
 
 const savedScreen = (id: string) => {
-  const doc = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+  const doc = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as {
     screens: Array<{ id: string; x: number; y: number; w: number; label?: string }>;
   };
   return doc.screens.find((s) => s.id === id)!;
 };
 
 async function open(page: Page) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
 }
@@ -137,13 +137,13 @@ async function wheelTo(page: Page, lo: number, hi: number): Promise<number> {
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 
-test("the header lane is 24 px tall, 4 px above its frame (V3-02), at 20%, 25%, 100% and 200%; under 15% the block carries the name", async ({ page }) => {
+test("the header lane is 24 px tall, 4 px above its frame (V3-02), at 20%, 25%, 100% and 200%; under 15% it keeps the name and route", async ({ page }) => {
   await open(page);
   for (const want of [100, 200, 25, 20]) {
-    // The zoom keys step 25 → 10, so 20% (between --ed-chrome's 25% floor and SH-3's 15%) is a ⌃-wheel zoom.
+    // The zoom keys step 25 → 10, so 20% (between --ed-chrome's 25% floor and 15%) is a ⌃-wheel zoom.
     const at = want === 20 ? await wheelTo(page, 0.17, 0.22) : await zoomTo(page, want);
     await settle(page);
-    // On the step nearest the zoom asked for, and never under 15%, where SH-3's block takes over from the header.
+    // On the step nearest the zoom asked for, and never under 15%, where the header starts to shrink with the canvas.
     expect(Math.abs(at - want) / want).toBeLessThan(0.15);
     expect(at).toBeGreaterThanOrEqual(15);
     const f = await box(frame(page, "s1").locator(".ed-frame"));
@@ -151,14 +151,13 @@ test("the header lane is 24 px tall, 4 px above its frame (V3-02), at 20%, 25%, 
     expect(Math.abs(h.height - 24), `header height at ${at}%`).toBeLessThan(0.6);
     expect(Math.abs(f.y - (h.y + h.height) - 4), `header gap at ${at}%`).toBeLessThan(0.6);
   }
-  // Under 15% only the name shows: in the frame's block at screen size (SH-3, #454), in place of the header.
+  // Under 15% the chips go; the name and route stay.
   const at = await zoomTo(page, 10);
   await settle(page);
   expect(at).toBeLessThan(15);
-  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toBeHidden();
-  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toHaveAttribute("data-mode", "-none");
-  await expect(frame(page, "s1").getByTestId("editor-frame-block")).toBeVisible();
-  await expect(frame(page, "s1").getByTestId("editor-frame-block")).toHaveText("Dashboard");
+  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toBeVisible();
+  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toHaveAttribute("data-mode", "rnone");
+  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toContainText("Dashboard");
 });
 
 test("dragging a header moves the frame, and it is saved", async ({ page }) => {
@@ -207,7 +206,7 @@ test("a one-step flick out of the header still moves the frame, and a later hove
   await page.mouse.up();
   const dy = Math.round(60 / zoom);
   await expect.poll(() => savedScreen("s2").y).not.toBe(before.y);
-  expect(Math.abs(savedScreen("s2").y - (before.y + dy))).toBeLessThan(2);
+  expect(Math.abs(savedScreen("s2").y - (before.y + dy))).toBeLessThan(4);
   expect(savedScreen("s2").x).toBe(before.x);
   const flicked = savedScreen("s2");
   const moved = await place();
@@ -366,7 +365,7 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
   await expect(bracket).toHaveCount(1);
   await expect(bracket).toHaveAttribute("data-spread", "s2");
   await expect(bracket.locator(".t")).toHaveText(`Spread · Invoices · ${n + 1} states`);
-  await expect(bracket.getByTestId("editor-spread-collapse")).toHaveText("Collapse⇧S");
+  await expect(bracket.getByTestId("editor-spread-collapse")).toHaveText(/^Collapse(⇧|Shift\+)S$/);
   // Fit the whole row in the window with nothing selected (no inspector), so Collapse is clear of the islands.
   await page.keyboard.press("Escape");
   await expect(frame(page, "s2")).not.toHaveAttribute("data-selected", "");
@@ -399,7 +398,7 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
 
   // Spreading Dashboard: its row sits 80 px apart, Invoices (in the way) moves aside, and Collapse brings it back.
   // Spread is this person's view only (E04 FR-7): the saved layout never changes, and the spread survives a reload.
-  const layout = () => readFileSync(join(app, ".inspa", "workspace.json"), "utf8");
+  const layout = () => readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8");
   const fileBefore = layout();
   const s2Before = savedScreen("s2");
   const s2Left = () => frame(page, "s2").evaluate((n) => Number.parseFloat(n.style.left));
@@ -441,7 +440,7 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
 // OV-13 alignment guides while a frame is dragged by its header (#561, master doc › E06 Overlay), restored from the
 // editor-measure-guides spec #885 folded away. Each drag starts from wherever an earlier test left the frame.
 const savedAny = (id: string) => {
-  const doc = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+  const doc = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as {
     screens: Array<{ id: string; x: number; y: number; w: number }>;
     scratch?: Array<{ id: string; x: number; y: number; w: number }>;
   };

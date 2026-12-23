@@ -8,28 +8,25 @@
  *    selection is locked is refused before the agent starts; every other edit is told to leave them alone.
  *  - `askFirst`: the editor holds each landed change for Keep or Discard (the UI's part; stored here so it sticks).
  *    `true` holds everything, as before; old files with only this boolean keep working.
- *  - `visualOnly` (#239, default true): every edit prompt carries the Visual only rule (`describeHouseRules` in
+ *  - `visualOnly` (#239, default false): on, every edit prompt carries the Visual only rule (`describeHouseRules` in
  *    `rules.ts`), and each step's change is checked for logic (`guardrails/visual-only.ts`): a step that changes
  *    behaviour is held for approval like an `approval` one (reason `"behaviour"`), and so is a picked option or a kept
- *    component preview that changes behaviour (`edit/hold-step.ts`). False turns the rule and the hold
- *    off; the step is still flagged "Behaviour change" in the hand-off.
+ *    component preview that changes behaviour (`edit/hold-step.ts`). Off, there is no rule and
+ *    no hold; the step is still flagged "Behaviour change" in the hand-off.
  *  - `approval` (#142, master doc › Ask first): which agent runs stop for approval before they land: more than
  *    `maxFiles` files changed, a new dependency in `package.json`, a change to a locked element, or (with
  *    `visualOnly`) a change to behaviour. Such a run is
  *    kept on its own ref until it is approved or rejected (`guardrails/ask-first.ts`, `session/held-runs.ts`).
  *    Kept apart from `askFirst` so the editor, which reads `askFirst` as a flag, keeps working unchanged.
- *  - `guests` (#198, master doc › Guest runs on host files; Decisions › Guest agents): whether editors in a shared
- *    session may prompt their own agents on these files (`allowRuns`, default true), and whether each guest run
- *    waits for the host's approval before it starts (`approveEachRun`, default true). See `guests.ts`.
  *
  * Reading never throws: a missing or broken file means the defaults. Writing validates every field, and replaces the
  * file in one step (`writeFileAtomicSync`), so a reader never sees it half-written and falls back to the defaults.
  */
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { RunLeashSchema } from "@inspa/protocol";
 import { writeFileAtomicSync } from "./atomic-write.js";
-import { guestLocationKey } from "./guests.js";
+import { resolveInsideRoot } from "./context.js";
 
 export const CONTROLS_FILE = ".inspa/controls.json";
 
@@ -41,23 +38,11 @@ export interface AgentControls {
   /** Locked elements, as `file:line` (root-relative, forward slashes). */
   locks: string[];
   askFirst: boolean;
-  /** Visual only (#239): agent changes are kept to classNames, styles, tokens and JSX structure. Default true. */
+  /** Visual only (#239): agent changes are kept to classNames, styles, tokens and JSX structure. Default false. */
   visualOnly: boolean;
   /** Ask first (#142): when a run stops for approval instead of landing. */
   approval: AskFirstRules;
-  /** Guests in a shared session (#198). */
-  guests: GuestSettings;
 }
-
-/** The host's settings for guests in a shared session (#198, protocol `GuestSettingsSchema`). */
-export interface GuestSettings {
-  /** Editors may prompt their own agents on the host's files. */
-  allowRuns: boolean;
-  /** Each guest run waits for the host's approval before it starts ("Approval per guest run is on by default"). */
-  approveEachRun: boolean;
-}
-
-export const DEFAULT_GUEST_SETTINGS: GuestSettings = { allowRuns: true, approveEachRun: true };
 
 /** Ask first (#142): the rules that stop a run for approval. */
 export interface AskFirstRules {
@@ -69,7 +54,7 @@ export interface AskFirstRules {
   lockedElements: boolean;
 }
 
-export const DEFAULT_ASK_FIRST: AskFirstRules = { maxFiles: 5, newDependencies: true, lockedElements: true };
+export const DEFAULT_ASK_FIRST: AskFirstRules = { maxFiles: 20, newDependencies: false, lockedElements: true };
 
 /** The highest `maxFiles` a write takes. */
 export const MAX_ASK_FIRST_FILES = 1000;
@@ -78,10 +63,36 @@ export const DEFAULT_CONTROLS: AgentControls = {
   scope: "component",
   locks: [],
   askFirst: false,
-  visualOnly: true,
+  visualOnly: false,
   approval: { ...DEFAULT_ASK_FIRST },
-  guests: { ...DEFAULT_GUEST_SETTINGS },
 };
+
+/** A string shaped like a source location: `file:line` or `file:line:column` (as core `parseSourceLocation` reads it). */
+const LOCATION = /^(.+?):(\d+)(?::\d+)?$/;
+
+/**
+ * The file and line a location names, as one comparable key, resolved the way an edit resolves it: `resolveInsideRoot`,
+ * then the real path (a symlink meets its target) relative to the real root, `/`-separated, NFC and case-folded (macOS
+ * and Windows hosts open `SRC/App.tsx` as `src/App.tsx`; folding on every host only refuses more). `undefined`: not a
+ * location. `null`: a location that does not resolve to a file inside the root.
+ */
+export function locationKey(root: string, src: string): string | null | undefined {
+  const m = LOCATION.exec(src.trim());
+  if (!m || !m[1]) return undefined;
+  const file = m[1].replace(/\\/g, "/");
+  let rel: string;
+  try {
+    const abs = resolveInsideRoot(root, file);
+    if (existsSync(abs)) {
+      const real = realpathSync(abs);
+      rel = path.relative(realpathSync(root), real);
+    } else rel = path.relative(path.resolve(root), abs);
+  } catch {
+    return null;
+  }
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  return `${rel.split(path.sep).join("/").normalize("NFC").toLowerCase()}:${Number(m[2])}`;
+}
 
 /** At most this many locks are kept: the prompt names each one. */
 export const MAX_LOCKS = 200;
@@ -103,20 +114,9 @@ function clean(raw: unknown): AgentControls {
     scope,
     locks,
     askFirst: o.askFirst === true,
-    visualOnly: o.visualOnly !== false,
+    visualOnly: o.visualOnly === true,
     approval: cleanApproval(o.approval),
-    guests: cleanGuests(o.guests),
   };
-}
-
-const GUEST_KEYS = ["allowRuns", "approveEachRun"] as const;
-
-/** The saved guest settings, a field at a time: a missing or broken one is its default. */
-function cleanGuests(raw: unknown): GuestSettings {
-  const o = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-  const out = { ...DEFAULT_GUEST_SETTINGS };
-  for (const key of GUEST_KEYS) if (typeof o[key] === "boolean") out[key] = o[key];
-  return out;
 }
 
 const isMaxFiles = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_ASK_FIRST_FILES;
@@ -136,7 +136,7 @@ export function readAgentControls(root: string): AgentControls {
   try {
     return clean(JSON.parse(readFileSync(path.join(root, CONTROLS_FILE), "utf8")));
   } catch {
-    return { ...DEFAULT_CONTROLS, locks: [], approval: { ...DEFAULT_ASK_FIRST }, guests: { ...DEFAULT_GUEST_SETTINGS } };
+    return { ...DEFAULT_CONTROLS, locks: [], approval: { ...DEFAULT_ASK_FIRST } };
   }
 }
 
@@ -148,7 +148,7 @@ export function writeAgentControls(root: string, patch: unknown): AgentControls 
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("Controls must be a JSON object");
   const p = patch as Record<string, unknown>;
   const cur = readAgentControls(root);
-  const next: AgentControls = { ...cur, locks: [...cur.locks], approval: { ...cur.approval }, guests: { ...cur.guests } };
+  const next: AgentControls = { ...cur, locks: [...cur.locks], approval: { ...cur.approval } };
   if ("scope" in p) {
     if (!AGENT_SCOPES.includes(p.scope as AgentScope)) throw new Error(`scope must be one of ${AGENT_SCOPES.join(", ")}`);
     next.scope = p.scope as AgentScope;
@@ -173,16 +173,6 @@ export function writeAgentControls(root: string, patch: unknown): AgentControls 
       if (!(key in r)) continue;
       if (typeof r[key] !== "boolean") throw new Error(`approval.${key} must be true or false`);
       next.approval[key] = r[key];
-    }
-  }
-  if ("guests" in p) {
-    const g = p.guests;
-    if (!g || typeof g !== "object" || Array.isArray(g)) throw new Error("guests must be an object: { allowRuns?, approveEachRun? }");
-    const r = g as Record<string, unknown>;
-    for (const key of GUEST_KEYS) {
-      if (!(key in r)) continue;
-      if (typeof r[key] !== "boolean") throw new Error(`guests.${key} must be true or false`);
-      next.guests[key] = r[key];
     }
   }
   if ("locks" in p) {
@@ -253,16 +243,16 @@ export function applyLeash(controls: AgentControls, leash: RunLeash | undefined)
 
 /**
  * The first lock, as saved, that one of `srcs` meets, or null. Without `root`, a location meets a lock when its
- * {@link lockKey} is the same text. With `root` (#198), also when both resolve to the same file and line the way a
- * guest's command is checked at admission (guests.ts `guestLocationKey`: `./`, `x/../`, an absolute path inside the
- * root, a symlink, case), so the edit path refuses whatever admission would. It only ever refuses more.
+ * {@link lockKey} is the same text. With `root`, also when both resolve to the same file and line (`locationKey`:
+ * `./`, `x/../`, an absolute path inside the root, a symlink, case), so the edit path refuses whatever an admission
+ * check would. It only ever refuses more.
  */
 export function lockedAmong(controls: Pick<AgentControls, "locks">, srcs: readonly string[], root?: string): string | null {
   const locks = new Set(controls.locks);
   const byKey = new Map<string, string>();
   if (root !== undefined) {
     for (const lock of controls.locks) {
-      const k = guestLocationKey(root, lock);
+      const k = locationKey(root, lock);
       if (k && !byKey.has(k)) byKey.set(k, lock);
     }
   }
@@ -270,7 +260,7 @@ export function lockedAmong(controls: Pick<AgentControls, "locks">, srcs: readon
     const k = lockKey(s);
     if (k && locks.has(k)) return k;
     if (root === undefined) continue;
-    const resolved = guestLocationKey(root, s);
+    const resolved = locationKey(root, s);
     const lock = resolved ? byKey.get(resolved) : undefined;
     if (lock) return lock;
   }

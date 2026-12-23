@@ -4,7 +4,7 @@
  * module, and api.ts imports command-check.ts's neighbours.
  *
  * The route reads the body only once it knows there is a session with a step and no edit running (501, 409). Then it
- * reads, in this order: `exclude`, `commitPerStep`, `push`, `notes`, `flowReports`, `prototypes` and `excludeNotes`
+ * reads, in this order: `exclude`, `commitPerStep`, `push`, `draft`, `pictures`, `title`, `notes`, `flowReports`, `prototypes` and `excludeNotes`
  * ({@link readSessionHandoffBody}), and only then whether each excluded step is one of the session's. The check runs the
  * same rules, so a body the schema refuses gets the route's own 400 `{ error }`. A body the schema refuses but the
  * route takes (a `null` note, a flow report's `summary` that is no object, a malformed report past the ones the route
@@ -24,6 +24,10 @@ export const SESSION_HANDOFF_BAD_EXCLUDE = `"exclude" must be a list of step num
 export const SESSION_HANDOFF_BAD_COMMIT_PER_STEP = `"commitPerStep" must be true or false`;
 /** The route's refusal of a `push` that is no boolean (#1067). */
 export const SESSION_HANDOFF_BAD_PUSH = `"push" must be true or false`;
+/** The route's refusal of a `draft` or `pictures` that is no boolean, and of a `title` that is no string. */
+export const SESSION_HANDOFF_BAD_DRAFT = `"draft" must be true or false`;
+export const SESSION_HANDOFF_BAD_PICTURES = `"pictures" must be true or false`;
+export const SESSION_HANDOFF_BAD_TITLE = `"title" must be a string`;
 /** The route's refusal of `notes` that are no string (`null` and `""` are no notes). */
 export const SESSION_HANDOFF_BAD_NOTES = `"notes" must be a string`;
 /** The route's refusal of `flowReports` it can't read. */
@@ -47,8 +51,14 @@ export class SessionHandoffBodyError extends Error {
 export interface SessionHandoffBody {
   exclude: number[];
   commitPerStep: boolean;
-  /** Push the branch and open no PR (#1067, "I ship code" Push). */
+  /** Push the branch and open no PR (#1067). */
   push: boolean;
+  /** Open the PR as a draft (default). */
+  draft: boolean;
+  /** Take before and after pictures (default). */
+  pictures: boolean;
+  /** The PR's title; none: the session's name. */
+  title: string | undefined;
   notes: string | undefined;
   flowReports: core.FlowReportInput[];
   prototypes: core.PrototypePromotion[];
@@ -133,6 +143,9 @@ export function readSessionHandoffBody(body: Record<string, unknown>): SessionHa
     throw new SessionHandoffBodyError(SESSION_HANDOFF_BAD_COMMIT_PER_STEP);
   }
   if (body.push !== undefined && typeof body.push !== "boolean") throw new SessionHandoffBodyError(SESSION_HANDOFF_BAD_PUSH);
+  if (body.draft !== undefined && typeof body.draft !== "boolean") throw new SessionHandoffBodyError(SESSION_HANDOFF_BAD_DRAFT);
+  if (body.pictures !== undefined && typeof body.pictures !== "boolean") throw new SessionHandoffBodyError(SESSION_HANDOFF_BAD_PICTURES);
+  if (body.title !== undefined && typeof body.title !== "string") throw new SessionHandoffBodyError(SESSION_HANDOFF_BAD_TITLE);
   const rawNotes = body.notes;
   if (rawNotes !== undefined && rawNotes !== null && rawNotes !== "" && typeof rawNotes !== "string") {
     throw new SessionHandoffBodyError(SESSION_HANDOFF_BAD_NOTES);
@@ -149,6 +162,9 @@ export function readSessionHandoffBody(body: Record<string, unknown>): SessionHa
     exclude,
     commitPerStep: body.commitPerStep === true,
     push: body.push === true,
+    draft: body.draft !== false,
+    pictures: body.pictures !== false,
+    title: body.title?.trim() || undefined,
     notes,
     flowReports,
     prototypes,

@@ -11,8 +11,11 @@
  * the project. logout revokes it on the server (`DELETE /api/tokens/current`) and deletes the file.
  */
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, hostname as osHostname } from "node:os";
+import { hostname as osHostname } from "node:os";
 import { dirname, join } from "node:path";
+import { configDir, type Env } from "./config-dir.js";
+
+export { configDir, type Env };
 
 export const DEFAULT_CLOUD_URL = "http://localhost:4500";
 
@@ -107,16 +110,6 @@ export interface Credentials {
   tokenName: string;
   user: { id: string; name: string | null; email: string | null };
   createdAt: string;
-}
-
-export type Env = Readonly<Record<string, string | undefined>>;
-
-/** The per-user config dir: $INSPA_CONFIG_DIR, else $XDG_CONFIG_HOME/inspa, %APPDATA%\inspa, ~/.config/inspa. */
-export function configDir(env: Env = process.env, platform: NodeJS.Platform = process.platform, home: string = homedir()): string {
-  if (env.INSPA_CONFIG_DIR) return env.INSPA_CONFIG_DIR;
-  if (env.XDG_CONFIG_HOME) return join(env.XDG_CONFIG_HOME, "inspa");
-  if (platform === "win32" && env.APPDATA) return join(env.APPDATA, "inspa");
-  return join(home, ".config", "inspa");
 }
 
 export const credentialsPath = (env: Env = process.env) => join(configDir(env), "credentials.json");

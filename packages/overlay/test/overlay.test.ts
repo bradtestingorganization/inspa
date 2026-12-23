@@ -152,7 +152,7 @@ describe("picking", () => {
     const page = { type: Page, memoizedProps: { title: "x" }, return: null };
     const table = { type: InvoiceTable, memoizedProps: { status: "overdue", onSort: () => {}, children: [] }, return: page };
     const host = { type: "table", memoizedProps: {}, return: table };
-    Object.assign($("table"), { "__reactFiber$abc123": host });
+    Object.assign($("table"), { __reactFiber$abc123: host });
     expect(readComponentProps($("table"), "InvoiceTable")).toEqual({ status: "overdue", onSort: "[function]" });
     expect(readComponentProps($("table"), "Page")).toEqual({ title: "x" });
     expect(readComponentProps($("table"), "Nope")).toEqual({ status: "overdue", onSort: "[function]" });
@@ -418,9 +418,7 @@ describe("installOverlay", () => {
       });
       const id = $("pay").getAttribute(PREVIEW_ATTRIBUTE);
       expect(id).toBeTruthy();
-      expect(previewStyle()!.textContent).toBe(
-        `[${PREVIEW_ATTRIBUTE}="${id}"] { padding: var(--space-3) !important; border-radius: 8px !important; }`,
-      );
+      expect(previewStyle()!.textContent).toBe(`[${PREVIEW_ATTRIBUTE}="${id}"] { padding: var(--space-3) !important; border-radius: 8px !important; }`);
       expect($("pay").style.padding).toBe("4px"); // the app's own inline style is untouched
       expect(computed().length).toBe(n + 1); // answered with a fresh computed style
 
@@ -505,10 +503,22 @@ describe("installOverlay", () => {
       expect(messages.length).toBe(before);
     });
 
+    it("finds the row of a list it names, not the first", () => {
+      const rows = ["Paid", "Overdue"].map((t) => {
+        const el = document.createElement("i");
+        el.setAttribute("data-inspa-src", "src/Pill.tsx:3:3");
+        el.textContent = t;
+        el.getBoundingClientRect = () => new DOMRect(1, 1, 10, 10);
+        document.body.append(el);
+        return el;
+      });
+      expect(findForInspect(document, { src: "src/Pill.tsx:3:3", nth: 1 })).toBe(rows[1]);
+      expect(findForInspect(document, { src: "src/Pill.tsx:3:3" })).toBe(rows[0]);
+      for (const el of rows) el.remove();
+    });
+
     it("finds a moved element by component + tag near its old line", () => {
-      expect(findForInspect(document, { src: "src/billing/InvoiceTable.tsx:44:5", component: "InvoiceTable", tag: "table" })).toBe(
-        $("table"),
-      );
+      expect(findForInspect(document, { src: "src/billing/InvoiceTable.tsx:44:5", component: "InvoiceTable", tag: "table" })).toBe($("table"));
       expect(findForInspect(document, { src: "src/billing/InvoiceTable.tsx:44:5" })).toBeNull();
     });
 
@@ -686,7 +696,13 @@ describe("select parent / child (#129)", () => {
     expect(e.defaultPrevented).toBe(true);
     expect(overlay.selected).toBe($("row"));
     // Same message shape as a click, so the UI chip/scope update unchanged.
-    expect(lastSelect()).toMatchObject({ type: "inspa:select", version: 1, src: "src/billing/InvoiceRow.tsx:8:3", component: "InvoiceRow", label: "<InvoiceRow> src/billing/InvoiceRow.tsx:8" });
+    expect(lastSelect()).toMatchObject({
+      type: "inspa:select",
+      version: 1,
+      src: "src/billing/InvoiceRow.tsx:8:3",
+      component: "InvoiceRow",
+      label: "<InvoiceRow> src/billing/InvoiceRow.tsx:8",
+    });
     altKey("ArrowUp");
     expect(overlay.selected).toBe($("table"));
     expect(lastSelect().component).toBe("InvoiceTable");
@@ -751,10 +767,7 @@ describe("select parent / child (#129)", () => {
 /** Re-render a fragment the way React Fast Refresh does when it remounts: new nodes, maybe new lines. */
 function rows(lines: number[], extra = "") {
   return `<div id="app">${extra}<ul>${lines
-    .map(
-      (line, i) =>
-        `<li id="row${i}" data-inspa-src="src/billing/InvoiceTable.tsx:${line}:9" data-inspa-component="InvoiceTable">row ${i}</li>`,
-    )
+    .map((line, i) => `<li id="row${i}" data-inspa-src="src/billing/InvoiceTable.tsx:${line}:9" data-inspa-component="InvoiceTable">row ${i}</li>`)
     .join("")}</ul>
     <button data-inspa-src="src/ui/Button.tsx:2:40" data-inspa-component="Button" data-inspa-usage="src/billing/InvoiceTable.tsx:57:9">A</button>
     <button id="b2" data-inspa-src="src/ui/Button.tsx:2:40" data-inspa-component="Button" data-inspa-usage="src/billing/InvoiceTable.tsx:57:9">B</button>
@@ -805,8 +818,7 @@ describe("keeping the selection across hot reload (#128)", () => {
   // tests asserting that something did NOT happen.
   const settled = (check: () => void) => vi.waitFor(check, { timeout: 5000, interval: 10 });
   const selectBox = () => document.querySelector(`[${OVERLAY_ATTRIBUTE}="select"]`) as HTMLElement;
-  const install = (opts: Parameters<typeof installOverlay>[0] = {}) =>
-    installOverlay({ post: (m) => messages.push(m), settleMs: 0, lostGraceMs: 0, ...opts });
+  const install = (opts: Parameters<typeof installOverlay>[0] = {}) => installOverlay({ post: (m) => messages.push(m), settleMs: 0, lostGraceMs: 0, ...opts });
 
   beforeEach(() => {
     sessionStorage.clear();
@@ -976,12 +988,21 @@ describe("keeping the selection across hot reload (#128)", () => {
     const header = (text: string) => [...document.querySelectorAll("th")].find((el) => el.textContent === text)!;
 
     beforeEach(() => {
-      document.body.innerHTML = th([["Customer", 16], ["Amount", 17], ["Due", 18], ["Status", 19]]);
+      document.body.innerHTML = th([
+        ["Customer", 16],
+        ["Amount", 17],
+        ["Due", 18],
+        ["Status", 19],
+      ]);
     });
 
     it("same-tag sibling shifts onto the removed line (fresh nodes)", async () => {
       mouse(header("Due"), "click");
-      document.body.innerHTML = th([["Customer", 16], ["Amount", 17], ["Status", 18]]);
+      document.body.innerHTML = th([
+        ["Customer", 16],
+        ["Amount", 17],
+        ["Status", 18],
+      ]);
       await settled(() => {
         expect(overlay.selected).toBeNull();
         expect(messages.at(-1)).toMatchObject({ type: "inspa:selection-lost", previous: { src: "src/billing/InvoiceTable.tsx:18:11" } });
@@ -1026,7 +1047,12 @@ describe("keeping the selection across hot reload (#128)", () => {
 
     it("still moved when lines were added above and the cell got a style (the fake agent's edit)", async () => {
       mouse(header("Due"), "click");
-      document.body.innerHTML = th([["Customer", 19], ["Amount", 20], ["Due", 21], ["Status", 22]]);
+      document.body.innerHTML = th([
+        ["Customer", 19],
+        ["Amount", 20],
+        ["Due", 21],
+        ["Status", 22],
+      ]);
       header("Due").setAttribute("style", "background: yellow");
       await settled(() => {
         expect(overlay.selected).toBe(header("Due"));
@@ -1073,9 +1099,13 @@ describe("previewCss / readComputedStyle (#189)", () => {
   });
 
   it("allows the sizing props Fill writes (#422)", () => {
-    expect(previewCss("p3", [{ prop: "flex", value: "1 1 0" }, { prop: "min-width", value: "0" }, { prop: "align-self", value: "stretch" }])).toBe(
-      '[data-inspa-preview="p3"] { flex: 1 1 0 !important; min-width: 0 !important; align-self: stretch !important; }',
-    );
+    expect(
+      previewCss("p3", [
+        { prop: "flex", value: "1 1 0" },
+        { prop: "min-width", value: "0" },
+        { prop: "align-self", value: "stretch" },
+      ]),
+    ).toBe('[data-inspa-preview="p3"] { flex: 1 1 0 !important; min-width: 0 !important; align-self: stretch !important; }');
   });
 
   it("reads the parent layout and sizes for Hug / Fill / Fixed (#422)", () => {
@@ -1086,7 +1116,18 @@ describe("previewCss / readComputedStyle (#189)", () => {
     Object.defineProperty(parent, "clientHeight", { value: 48 });
     el.getBoundingClientRect = () => ({ width: 560, height: 40 }) as DOMRect;
     const styles = new Map<Element, Record<string, string>>([
-      [parent, { display: "flex", "flex-direction": "row", "align-items": "center", "padding-left": "16px", "padding-right": "16px", "padding-top": "4px", "padding-bottom": "4px" }],
+      [
+        parent,
+        {
+          display: "flex",
+          "flex-direction": "row",
+          "align-items": "center",
+          "padding-left": "16px",
+          "padding-right": "16px",
+          "padding-top": "4px",
+          "padding-bottom": "4px",
+        },
+      ],
       [el, { "margin-left": "4px", "margin-right": "4px" }],
     ]);
     const fakeWin = { getComputedStyle: (e: Element) => ({ getPropertyValue: (p: string) => styles.get(e)?.[p] ?? "" }) } as unknown as Window;
@@ -1291,9 +1332,7 @@ describe("full-screen variant messages (#187)", () => {
   });
 
   it("ignores these messages from anything but the parent window", async () => {
-    window.dispatchEvent(
-      new MessageEvent("message", { data: { type: "inspa:highlight", version: 1, src: "src/ui/Button.tsx:2:40" }, source: null }),
-    );
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "inspa:highlight", version: 1, src: "src/ui/Button.tsx:2:40" }, source: null }));
     window.dispatchEvent(new MessageEvent("message", { data: { type: "inspa:get-view", version: 1 }, source: null }));
     await flush();
     expect(overlay.highlighted).toBeNull();
@@ -1309,7 +1348,8 @@ describe("variant compare: edit marks and watch-view (#272)", () => {
     window.dispatchEvent(new MessageEvent("message", { data: { version: 1, ...(data as object) }, source: window.parent, origin }));
   const flush = () => new Promise((r) => requestAnimationFrame(() => r(null)));
   const boxes = () => [...document.querySelectorAll(`[${OVERLAY_ATTRIBUTE}="edit"]`)] as HTMLElement[];
-  const badges = () => [...document.querySelectorAll(`[${OVERLAY_ATTRIBUTE}="edit-badge"]`)].filter((b) => (b as HTMLElement).style.display === "block") as HTMLElement[];
+  const badges = () =>
+    [...document.querySelectorAll(`[${OVERLAY_ATTRIBUTE}="edit-badge"]`)].filter((b) => (b as HTMLElement).style.display === "block") as HTMLElement[];
 
   beforeEach(() => {
     sessionStorage.clear();
@@ -1402,7 +1442,15 @@ describe("variant compare: edit marks and watch-view (#272)", () => {
         type: "inspa:mark-edits",
         requestId: "tile",
         scroll: true,
-        marks: [{ file: "src/billing/InvoiceTable.tsx", lines: [[42, 42], [57, 57]] }],
+        marks: [
+          {
+            file: "src/billing/InvoiceTable.tsx",
+            lines: [
+              [42, 42],
+              [57, 57],
+            ],
+          },
+        ],
       });
       await flush();
       expect(scrolled).toEqual([$("table")]);

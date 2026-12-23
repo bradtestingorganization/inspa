@@ -5,12 +5,11 @@
 //      Invoices frame wears the open aura while the run is held; the planned file is still untouched.
 //   2. On release the run lands, having edited the planned file; the aura goes.
 // Screenshots (the held run, light) go to the test's output folder.
-import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { fakeHold, type FakeHold } from "./fake-hold";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -46,7 +45,7 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-test("a held open run shows its plan and the planned screen's aura while held, then lands on release", async ({ page }, info) => {
+test("a held open run lights the planned screen while held, then lands on release", async ({ page }, info) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
@@ -63,35 +62,23 @@ test("a held open run shows its plan and the planned screen's aura while held, t
   expect(body.selection).toBeUndefined();
   expect(body.target?.kind).toBe("open");
 
-  // Held: the run card shows the plan, and only the planned screen wears the run's aura.
-  const stack = page.getByTestId("runs-stack");
-  await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 5000 });
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("ControlOrMeta+j");
-  const line = stack.getByTestId("runs-lines").locator(`[data-testid="run-card"][aria-label*="${PROMPT}"]`);
-  await line.getByTestId("run-line-title").click();
-  const plan = line.getByTestId("run-open-plan");
-  await expect(plan).toBeVisible({ timeout: 15_000 });
-  await expect(plan.getByTestId("run-plan-screen")).toHaveText(["Invoices"]);
+  // Held: only the planned screen wears the run's aura.
+  const said = page.getByTestId("chat-entry").last();
+  const changed = () => execFileSync("git", ["diff", "--", "src"], { cwd: designDir(app), encoding: "utf8" });
   const aura = (name: string) => page.locator(`[data-frame-name="${name}"] [data-testid="editing-live"][data-state="open"]`);
   await expect(aura("Invoices").first()).toBeVisible({ timeout: 15_000 });
   await expect(aura("Dashboard")).toHaveCount(0);
-  const planned = await plan.getByTestId("run-plan-item").first().getAttribute("title");
-  expect(planned).toBeTruthy();
-  // Still held with the plan up: the run is still running, nothing landed, nothing written. No sleep here: the hold
-  // file, not time, keeps the run held (the fake agent cannot write before hold.release()), so these are state waits.
-  await expect(line).toHaveAttribute("data-status", "running");
-  await expect(stack).not.toHaveAttribute("data-landed", /[1-9]/);
+  // The hold file, not time, keeps the run held: nothing landed, nothing written.
+  await expect(said).toHaveAttribute("data-status", "working");
   await expect(aura("Invoices").first()).toBeVisible();
-  expect(readFileSync(join(app, planned!), "utf8")).not.toContain(OPEN_LINE);
+  expect(changed()).toBe("");
   await page.screenshot({ path: info.outputPath("open-run-held.png") });
 
   // Released: the run lands with the planned file edited, and the aura goes.
   hold!.release();
-  await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
-  await expect(stack).not.toHaveAttribute("data-failed", "1");
+  await expect(said).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
   await expect(page.getByTestId("run-failure")).toHaveCount(0);
-  expect(readFileSync(join(app, planned!), "utf8")).toContain(OPEN_LINE);
+  expect(changed()).toContain(OPEN_LINE);
   await expect(aura("Invoices")).toHaveCount(0, { timeout: 15_000 });
   await page.screenshot({ path: info.outputPath("open-run-landed.png") });
 });

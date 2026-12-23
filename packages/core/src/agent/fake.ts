@@ -547,7 +547,7 @@ export function fakeToolTries(prompt: string): Array<{ tool: string; path?: stri
 /** #240: throw when a guest's run may not write `file` (the check Claude's guard runs on an Edit). */
 function fakeGuestWrite(task: EditTask, cwd: string, file: string): void {
   if (task.sandbox !== "guest") return;
-  const decision = checkToolUse("Edit", { file_path: file }, cwd, undefined, undefined, task.sandbox);
+  const decision = checkToolUse("Edit", { file_path: file }, cwd, undefined, task.sandbox);
   if (decision.behavior === "deny") throw new Error(`FakeAgent: ${decision.message}`);
 }
 
@@ -873,7 +873,7 @@ export class FakeAgent implements AgentAdapter {
     const tried: string[] = [];
     for (const { tool, path } of fakeToolTries(task.prompt)) {
       const label = path ? `${tool} ${path}` : tool;
-      const decision = checkToolUse(tool, fakeToolInput(tool, path), opts.cwd, undefined, undefined, task.sandbox);
+      const decision = checkToolUse(tool, fakeToolInput(tool, path), opts.cwd, undefined, task.sandbox);
       if (decision.behavior === "deny") {
         emit({ type: "tool", tool, message: `${label}: refused. ${decision.message}` });
         tried.push(`refused ${label}`);
@@ -1034,10 +1034,6 @@ export class FakeAgent implements AgentAdapter {
       (task.history?.length ? ` (with ${task.history.length} earlier step${task.history.length === 1 ? "" : "s"})` : "") +
       // #269: likewise for reference images: it ignores them but says how many it received.
       (task.images?.length ? ` (with ${task.images.length} reference image${task.images.length === 1 ? "" : "s"})` : "") +
-      // #738: a Figma link says where the frame was read from, and the inventory size it got.
-      (task.figma
-        ? ` (Figma frame ${task.figma.nodeId ?? task.figma.fileKey} via ${task.figma.mcp ? `MCP server ${task.figma.mcp.server}` : task.images?.length ? "image" : "link only"})`
-        : "") +
       (task.components?.length ? ` (with ${task.componentsTotal ?? task.components.length} components)` : "") +
       // #296: an added asset is put on the element as data-inspa-asset="<path>".
       (task.asset ? ` and data-inspa-asset="${task.asset.path}"` : "") +

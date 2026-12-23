@@ -73,8 +73,8 @@ function expectEditorOnlyPlan(file, map, editorSpecs) {
  * classic editor's specs and sources that used to illustrate them went with it (#312), the rules did not.
  */
 function fixtureMap() {
-  const specs = ["loop", "settings", "library", "inspector", "states", "appearance", "perf", "swap"].map((n) => `${n}.spec.ts`);
-  const sources = ["packages/ui/src/Settings.tsx", "packages/ui/src/LibraryPanel.tsx", "packages/ui/src/Inspector.tsx", "packages/ui/src/NotAThing.tsx"];
+  const specs = ["loop", "empty-state", "library", "inspector", "states", "appearance", "perf", "swap"].map((n) => `${n}.spec.ts`);
+  const sources = ["packages/ui/src/EmptyState.tsx", "packages/ui/src/LibraryPanel.tsx", "packages/ui/src/Inspector.tsx", "packages/ui/src/NotAThing.tsx"];
   return {
     ...loadHandWritten(),
     always: ["loop"],
@@ -97,8 +97,8 @@ group("e2e/affected.mjs", () => {
     for (const p of [...raw.smoke, ...raw.trainOnly]) expect(names).toContain(p);
     for (const p of raw.always) expect(raw.smoke).toContain(p);
     expect(raw.smoke.filter((p) => raw.trainOnly.includes(p))).toEqual([]);
-    // The name rule, on the real tree: launcher/DevServerCard.* kebab to dev-server-card, which starts with `dev-`.
-    expect(loadMap().projects.dev).toEqual(["e2e/dev.spec.ts", "packages/ui/src/launcher/DevServerCard.css", "packages/ui/src/launcher/DevServerCard.tsx"]);
+    // The name rule, on the real tree: Home.tsx and homeHost.ts.
+    expect(loadMap().projects.home).toEqual(["e2e/home.spec.ts", "packages/ui/src/editor2/homeHost.ts", "packages/ui/src/launcher/Home.tsx"]);
   });
 
   it("a new spec needs no edit to affected.json: its project comes from the spec file (#544)", () => {
@@ -117,7 +117,7 @@ group("e2e/affected.mjs", () => {
     const map = fixtureMap();
     const cases = {
       "e2e/swap.spec.ts": ["loop", "swap"], // a spec
-      "packages/ui/src/Settings.tsx": ["loop", "perf", "settings"], // a UI component (name rule)
+      "packages/ui/src/EmptyState.tsx": ["empty-state", "loop", "perf"], // a UI component (name rule)
       "packages/ui/src/LibraryPanel.tsx": ["library", "loop", "perf"], // name-prefix rule
       "packages/ui/src/Inspector.tsx": ["appearance", "inspector", "loop", "perf", "states"], // manual + name rule
       "packages/ui/src/NotAThing.tsx": ["loop", "perf"], // only perf's packages/ui/** glob
@@ -146,13 +146,13 @@ group("e2e/affected.mjs", () => {
   });
 
   it("a one-component change runs its project plus the always-run project", () => {
-    const sel = select(["product/packages/ui/src/Settings.tsx"], fixtureMap());
+    const sel = select(["product/packages/ui/src/EmptyState.tsx"], fixtureMap());
     expect(sel.all).toBe(false);
     // perf (#742) runs on every packages/ui change: any of them can slow the editor down.
-    expect(sel.projects.sort()).toEqual(["loop", "perf", "settings"]);
-    expect(describe(sel)).toBe(`e2e: 3 of ${sel.total} projects (affected by packages/ui/src/Settings.tsx)`);
+    expect(sel.projects.sort()).toEqual(["empty-state", "loop", "perf"]);
+    expect(describe(sel)).toBe(`e2e: 3 of ${sel.total} projects (affected by packages/ui/src/EmptyState.tsx)`);
     expect(sel.unitAll).toBe(false);
-    expect(sel.unitFiles).toEqual(["packages/ui/src/Settings.tsx"]);
+    expect(sel.unitFiles).toEqual(["packages/ui/src/EmptyState.tsx"]);
   });
 
   it("a shared file runs everything", () => {
@@ -199,7 +199,7 @@ group("e2e/affected.mjs", () => {
   it("core and cli changes run the whole unit suite; ui changes don't", () => {
     expect(select(["product/packages/core/src/index.ts"]).unitAll).toBe(true);
     expect(select(["product/packages/cli/src/server.ts"]).unitAll).toBe(true);
-    expect(select(["product/packages/ui/src/Settings.tsx"]).unitAll).toBe(false);
+    expect(select(["product/packages/ui/src/EmptyState.tsx"]).unitAll).toBe(false);
   });
 
   it("a workspace's package.json or tsconfig.json runs that workspace's unit tests, not all of them (#872)", () => {
@@ -212,10 +212,10 @@ group("e2e/affected.mjs", () => {
         for (const t of sel.unitFiles) expect(t.startsWith(`${ws}/`) && /\.test\.[cm]?[jt]sx?$/.test(t), t).toBe(true);
       }
     }
-    expect(select(["product/packages/ui/package.json"]).unitFiles).toContain("packages/ui/src/Settings.test.tsx");
+    expect(select(["product/packages/ui/package.json"]).unitFiles).toContain("packages/ui/src/EmptyState.test.tsx");
     // ... plus whatever else the change touches, once each
-    const both = select(["product/packages/ui/package.json", "product/packages/ui/src/Settings.tsx", "product/packages/ui/tsconfig.json"]);
-    expect(both.unitFiles[0]).toBe("packages/ui/src/Settings.tsx");
+    const both = select(["product/packages/ui/package.json", "product/packages/ui/src/EmptyState.tsx", "product/packages/ui/tsconfig.json"]);
+    expect(both.unitFiles[0]).toBe("packages/ui/src/EmptyState.tsx");
     expect(new Set(both.unitFiles).size).toBe(both.unitFiles.length);
   });
 
@@ -248,16 +248,16 @@ group("e2e/affected.mjs", () => {
   });
 
   it("ci plan: a one-component PR runs its projects on one shard, without perf (it has its own job) (#322)", () => {
-    const plan = ciPlan(["packages/ui/src/Settings.tsx"], fixtureMap());
+    const plan = ciPlan(["packages/ui/src/EmptyState.tsx"], fixtureMap());
     expect(plan.all).toBe(false);
     expect(plan.shards).toBe(1);
-    expect(plan.projects).toEqual(["loop", "settings"]);
+    expect(plan.projects).toEqual(["empty-state", "loop"]);
     expect(CI_SKIP).toEqual(["perf", "draw-perf"]);
-    expect(plan.summary).toMatch(/^e2e: 2 of \d+ projects \(affected by packages\/ui\/src\/Settings.tsx\) on 1 of 6 shards$/);
+    expect(plan.summary).toMatch(/^e2e: 2 of \d+ projects \(affected by packages\/ui\/src\/EmptyState.tsx\) on 1 of 6 shards$/);
     expect(ciPlanOutput(plan).split("\n")).toEqual([
       "all=false",
       "shards=1",
-      "projects=--project=loop --project=settings", // in spec file order
+      "projects=--project=empty-state --project=loop", // in spec file order
       `summary=${plan.summary}`,
     ]);
   });
@@ -283,7 +283,7 @@ group("e2e/affected.mjs", () => {
     const editorSpecs = configProjects()
       .map((p) => p.name)
       .filter((n) => n.startsWith("editor-"));
-    expect(editorSpecs).toEqual(expect.arrayContaining(["editor-frames", "editor-lod", "editor-overlay", "editor-panels"]));
+    expect(editorSpecs).toEqual(expect.arrayContaining(["editor-frames", "editor-lod", "editor-overlay"]));
     // Which kit sheets run everything is derived from the editor's imports (editorKitSheets), so the kit files that
     // run only the editor specs are picked the same way: the test stays green when the editor imports a new sheet.
     const map = loadMap();
@@ -307,8 +307,10 @@ group("e2e/affected.mjs", () => {
   it("a kit-only change stays editor-only however many editor-* specs there are, even on all 4 shards (#1079)", () => {
     // #514's guard used to be `shards < CI_SHARDS`: with 1 always-run project, 29 editor-* specs and CI_PER_SHARD 10
     // the next editor spec made it 4 of 4 and failed, though the plan was still editor-only (#1079). The guard is
-    // what the plan selects, not how many shards that takes. A synthetic suite: today's specs plus extra editor specs.
-    const real = configProjects().map((p) => p.spec.slice("e2e/".length));
+    // what the plan selects, not how many shards that takes. A synthetic suite: today's specs, other specs so that
+    // CI_SHARDS shards of editor specs are under half of it, and extra editor specs.
+    const others = Array.from({ length: 2 * CI_PER_SHARD * CI_SHARDS }, (_, i) => `zz${String(i).padStart(3, "0")}.spec.ts`);
+    const real = [...configProjects().map((p) => p.spec.slice("e2e/".length)), ...others];
     const kitOnly = ["bar.css", "runs.css", "frames.css", "composer.css"].map((s) => `packages/kit/${s}`).find((f) => !editorKitSheets().includes(f));
     expect(kitOnly).toBeTruthy();
     const suite = (extra) => {
@@ -384,7 +386,7 @@ group("e2e/affected.mjs", () => {
     for (const f of ["packages/core/src/figma-import.ts", "packages/core/src/figma-tokens.ts"]) expect(select([f]).all, f).toBe(true);
     const mcp = select(["packages/cli/src/mcp/server.ts", "packages/cli/src/mcp/tools/check.ts", "packages/cli/src/routes/mcp-status.ts"]);
     expect(mcp.all).toBe(false);
-    expect(mcp.projects.sort()).toEqual([...new Set([...smoke, "data-gaps", "editor-composer-core", "editor-sheets"])].sort());
+    expect(mcp.projects.sort()).toEqual([...new Set([...smoke, "editor-composer-core", "editor-sheets"])].sort());
     // mcp/coordination.ts runs in every daemon (scheduler-routes.ts, #1273; seen in check-pass's V8 coverage), so it
     // is not carved out, and neither is an mcp file nobody has checked yet.
     for (const daemon of ["packages/cli/src/mcp/coordination.ts", "packages/cli/src/mcp/new-file.ts"]) {
@@ -438,13 +440,13 @@ group("e2e/affected.mjs", () => {
     it("a cli/core file selects the projects whose `loaded` set holds it, plus smoke, not the whole suite", () => {
       const map = withCoreMap({
         "editor-sheets": [CHECK],
-        "data-gaps": [CHECK, AGENT],
+        "editor-frames": [CHECK, AGENT],
       });
       const sel = select([CHECK], map, SHARED_CARVE_OUTS, NOW);
       expect(sel.all).toBe(false);
       expect(sel.measured).toEqual([CHECK]);
       // perf and draw-perf are not in the map (CI_SKIP): they count as reaching everything, and ciPlan drops them.
-      expect(sel.projects.sort()).toEqual([...new Set([...smoke(), "data-gaps", "editor-sheets", ...CI_SKIP])].sort());
+      expect(sel.projects.sort()).toEqual([...new Set([...smoke(), "editor-frames", "editor-sheets", ...CI_SKIP])].sort());
       expect(sel.reasons["editor-sheets"]).toEqual([CHECK]);
       expect(sel.unmapped).toEqual([]);
       // ciPlan checks the map's age against the clock: a map generated now.
@@ -453,14 +455,14 @@ group("e2e/affected.mjs", () => {
         coreMap: { ...map.coreMap, generated: new Date().toISOString() },
       });
       expect(plan.all).toBe(false);
-      expect(plan.projects.sort()).toEqual([...new Set([...smoke(), "data-gaps", "editor-sheets"])].sort());
+      expect(plan.projects.sort()).toEqual([...new Set([...smoke(), "editor-frames", "editor-sheets"])].sort());
       expect(plan.shards).toBe(1);
       expect(plan.summary).toContain(`affected by ${CHECK}`);
-      expect(coreMapReach(CHECK, map.coreMap, Object.keys(map.projects), NOW).sort()).toEqual(["data-gaps", "editor-sheets", ...CI_SKIP].sort());
+      expect(coreMapReach(CHECK, map.coreMap, Object.keys(map.projects), NOW).sort()).toEqual(["editor-frames", "editor-sheets", ...CI_SKIP].sort());
       // Two placed files: the union of their projects.
-      const two = select([CHECK, AGENT], withCoreMap({ "editor-sheets": [CHECK], "data-gaps": [AGENT] }), SHARED_CARVE_OUTS, NOW);
+      const two = select([CHECK, AGENT], withCoreMap({ "editor-sheets": [CHECK], "editor-frames": [AGENT] }), SHARED_CARVE_OUTS, NOW);
       expect(two.all).toBe(false);
-      expect(two.projects).toEqual(expect.arrayContaining(["editor-sheets", "data-gaps", ...smoke()]));
+      expect(two.projects).toEqual(expect.arrayContaining(["editor-sheets", "editor-frames", ...smoke()]));
     });
 
     it("perf still runs for a placed cli/core file", () => {
@@ -490,17 +492,17 @@ group("e2e/affected.mjs", () => {
       const names = Object.keys(loadMap().projects);
       const base = withCoreMap({ "editor-sheets": [CHECK] });
       for (const [extra, p] of [
-        [{ unmapped: ["data-gaps"] }, "data-gaps"],
-        [{ red: ["data-gaps"] }, "data-gaps"],
-        [{ lost: { "data-gaps": { started: 2, lost: 1 } } }, "data-gaps"],
+        [{ unmapped: ["editor-frames"] }, "editor-frames"],
+        [{ red: ["editor-frames"] }, "editor-frames"],
+        [{ lost: { "editor-frames": { started: 2, lost: 1 } } }, "editor-frames"],
       ]) {
         const map = withCoreMap({ "editor-sheets": [CHECK] }, extra);
         expect(select([CHECK], map, SHARED_CARVE_OUTS, NOW).projects, JSON.stringify(extra)).toContain(p);
       }
       // A project missing from the map (a spec added after it was built) runs too.
-      const { "flow-options": _gone, ...rest } = base.coreMap.projects;
+      const { "editor-lod": _gone, ...rest } = base.coreMap.projects;
       const missing = { ...base, coreMap: { ...base.coreMap, projects: rest } };
-      expect(select([CHECK], missing, SHARED_CARVE_OUTS, NOW).projects).toContain("flow-options");
+      expect(select([CHECK], missing, SHARED_CARVE_OUTS, NOW).projects).toContain("editor-lod");
       // When every project is unmapped or red, a placed file still selects them all: the full suite by ciPlan's rule.
       const allRed = withCoreMap({ "editor-sheets": [CHECK] }, { red: names.filter((p) => p !== "editor-sheets") });
       expect(select([CHECK], allRed, SHARED_CARVE_OUTS, NOW).projects.length).toBe(names.length);
@@ -538,7 +540,7 @@ group("e2e/affected.mjs", () => {
       expect(select(["packages/cli/src/mcp/server.ts"], map, SHARED_CARVE_OUTS, NOW).projects).not.toContain("flow-options");
     });
 
-    // The committed map (core-map.yml run 48903748748 on main ea50e390). Each test is evaluated at the map's own
+    // The committed map (built by core-map.yml, then without the sources and specs deleted since). Each test is evaluated at the map's own
     // `generated` time, so it holds until the weekly refresh replaces the map; a refresh that changes these sets
     // updates the expectations with it.
     group("the committed e2e/core-map.json", () => {
@@ -581,18 +583,6 @@ group("e2e/affected.mjs", () => {
         const notMapped = new Set([...committed.unmapped, ...committed.red, ...Object.keys(committed.lost)]);
         const expected = names.filter((p) => !Object.hasOwn(committed.projects, p) || notMapped.has(p) || holders(CMD).includes(p) || smoke().includes(p));
         expect(sel.projects.sort()).toEqual(expected.sort());
-      });
-
-      it("the Figma import goes through the map: every mapped daemon loads both files, so all of them run (#1830)", () => {
-        const mapped = Object.keys(committed.projects).filter((p) => !committed.unmapped.includes(p));
-        for (const f of ["packages/core/src/figma-import.ts", "packages/core/src/figma-tokens.ts"]) {
-          expect(holders(f).length, f).toBeGreaterThan(0);
-          const sel = select([f], withCommitted(), SHARED_CARVE_OUTS, at());
-          expect(sel.measured, f).toEqual([f]);
-          expect(sel.projects, f).toEqual(expect.arrayContaining([...holders(f).filter((p) => mapped.includes(p)), ...smoke()]));
-        }
-        // figma-import.ts's top-level table runs in every mapped daemon (the reason the carve-out went).
-        for (const p of mapped) expect(committed.projects[p].ran, p).toContain("packages/core/src/figma-import.ts");
       });
 
       it("the map's unmapped, lost and red projects run for every placed file", () => {
@@ -652,7 +642,7 @@ group("e2e/affected.mjs", () => {
     expect(ciPlan([".github/workflows/main-e2e.yml"]).shards).toBe(0);
     expect(ciPlan(["packages/overlay/src/index.ts"]).summary).toContain("no project maps packages/overlay/src/index.ts");
     // ... even next to a small change
-    expect(ciPlan(["packages/ui/src/Settings.tsx", "packages/overlay/src/index.ts"]).all).toBe(true);
+    expect(ciPlan(["packages/ui/src/EmptyState.tsx", "packages/overlay/src/index.ts"]).all).toBe(true);
   });
 
   it("ci plan: a renamed or deleted spec selects through its old path; the plan never selects zero projects for a product change", () => {
@@ -752,9 +742,9 @@ group("perf and unit plans (#674)", () => {
       expect(unitPlan([f]), f).toMatchObject({ run: true, all: true });
     }
     // next to a product change, the product change alone decides
-    const small = ciPlan(["packages/ui/src/Settings.tsx"]);
-    expect(ciPlan(["packages/ui/src/Settings.tsx", ".github/workflows/release.yml"])).toEqual(small);
-    expect(perfPlan(["packages/ui/src/Settings.tsx", ".github/workflows/release.yml"])).toEqual(perfPlan(["packages/ui/src/Settings.tsx"]));
+    const small = ciPlan(["packages/ui/src/EmptyState.tsx"]);
+    expect(ciPlan(["packages/ui/src/EmptyState.tsx", ".github/workflows/release.yml"])).toEqual(small);
+    expect(perfPlan(["packages/ui/src/EmptyState.tsx", ".github/workflows/release.yml"])).toEqual(perfPlan(["packages/ui/src/EmptyState.tsx"]));
     // ci.yml next to another workflow still runs everything
     expect(ciPlan([".github/workflows/release.yml", ".github/workflows/ci.yml"]).summary).toBe(
       `e2e: all ${ciPlan([".github/workflows/ci.yml"]).summary.match(/all (\d+)/)[1]} projects on ${CI_SHARDS} shards (CI changed: .github/workflows/ci.yml)`,
@@ -767,7 +757,7 @@ group("perf and unit plans (#674)", () => {
 
   it("perf runs for every path it measures, and for shared or unmapped files", () => {
     for (const f of [
-      "packages/ui/src/Settings.tsx",
+      "packages/ui/src/EmptyState.tsx",
       "packages/editor/src/inspector/Inspector.tsx",
       "packages/overlay/src/client.ts",
       "packages/core/src/index.ts",
@@ -824,7 +814,6 @@ group("perf and unit plans (#674)", () => {
       "e2e/helpers.ts",
       "e2e/inspa-process.ts",
       "e2e/clock.ts",
-      "e2e/fake-presence-room.ts",
       "e2e/long-task-attribution.mjs",
       "e2e/perf-cold-start.ts",
       "e2e/perf-fitness.ts",
@@ -900,11 +889,11 @@ group("perf and unit plans (#674)", () => {
   });
 
   it("a one-file packages/ui change runs ui, its dependents and e2e/ and scripts/, nothing else", () => {
-    const plan = unitPlan(["packages/ui/src/Settings.tsx"]);
+    const plan = unitPlan(["packages/ui/src/EmptyState.tsx"]);
     const expected = ["packages/ui", ...unitGraph()["packages/ui"]].sort();
     if (expected.length === unitDirs().length) expect(plan.all).toBe(true);
     else expect(plan.dirs).toEqual([...expected.map((d) => `${d}/`), ...UNIT_ALWAYS]);
-    expect(perfPlan(["packages/ui/src/Settings.tsx"]).run).toBe(true);
+    expect(perfPlan(["packages/ui/src/EmptyState.tsx"]).run).toBe(true);
   });
 
   it("an e2e spec runs only the tree-wide tests (e2e/, scripts/); an apps/desktop file plans without a package.json", () => {

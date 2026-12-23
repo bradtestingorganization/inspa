@@ -223,11 +223,11 @@ test("camera solidity: a 90 s session moves the camera only as asked", async ({ 
     // A panel opens and closes (⌘1, Screens): the room it needs is a pan, and the close goes back.
     await stepName(page, `${r}: Screens panel`);
     await page.keyboard.press("ControlOrMeta+1");
-    await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("button", { name: "Pages", exact: true })).toHaveAttribute("aria-expanded", "true");
     await cameraStill(page);
     checkRules(`${r} panel open`, await drain(page), ["panel"]);
     await page.keyboard.press("ControlOrMeta+1");
-    await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("button", { name: "Pages", exact: true })).toHaveAttribute("aria-expanded", "false");
     await cameraStill(page);
     checkRules(`${r} panel close`, await drain(page), ["panel"]);
 

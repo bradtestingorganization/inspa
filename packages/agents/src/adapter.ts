@@ -4,7 +4,7 @@
  */
 import type { CheckFinding, CheckShot } from "@inspa/protocol";
 import type { SourceLocation } from "@inspa/protocol";
-import type { FigmaReference, VariantDirection } from "@inspa/protocol";
+import type { VariantDirection } from "@inspa/protocol";
 import type { PlanRequest } from "./plan-requests.js";
 import type { ApprovedPlan, EditPlanRequest } from "./plan-requests.js";
 import type { AgentUsage, WriteExpectation } from "./types.js";
@@ -176,6 +176,8 @@ export interface EditTask {
    * in its conversation, so it leaves `history` out; every other adapter (and a fresh warm session) sends it.
    */
   followsRun?: string;
+  /** The chat this request is in. A kept-alive conversation serves one chat, so another chat's messages never reach it. */
+  chat?: string;
   /**
    * Reference images (#269): screenshots or mocks the designer attached to this prompt,
    * as visual context for this one edit. Never written to the project.
@@ -192,13 +194,8 @@ export interface EditTask {
    */
   plan?: ApprovedPlan;
   /**
-   * Build from a Figma frame (#738): the figma.com link in the prompt. With `mcp`, the agent
-   * reads the frame through the project's Figma MCP server; otherwise it uses `images`.
-   */
-  figma?: FigmaReference;
-  /**
-   * The project's shared components (#738), for a build from a design (a Figma link or a
-   * reference image): the agent maps the design onto these and the tokens in `context`.
+   * The project's shared components (#738), for a build from a reference image:
+   * the agent maps the design onto these and the tokens in `context`.
    * Capped at `INVENTORY_CAP`; `componentsTotal` says how many there are in all.
    */
   components?: Array<{ name: string; file: string; line?: number }>;

@@ -187,10 +187,10 @@ test("sign in with a code, search, cancel one download, then clone a private rep
 
   await page.goto(launcher.url);
   const screen = page.getByTestId("open-repo");
-  await expect(page.getByLabel("Folder path")).toBeVisible(); // open a folder is still there, above
+  await page.getByRole("button", { name: "Clone from GitHub" }).click();
 
-  // Signed out: Open a repo shows the code, Copy code and Open GitHub, and waits.
-  await screen.getByRole("button", { name: "Open a repo" }).click();
+  // Signed out: Sign in to GitHub shows the code, Copy code and Open GitHub, and waits.
+  await screen.getByRole("button", { name: "Sign in to GitHub" }).click();
   await expect(screen.getByTestId("open-repo-code")).toHaveText(USER_CODE);
   await expect(screen.getByRole("link", { name: "Open GitHub" })).toHaveAttribute("href", `${fake.url}/login/device`);
   await expect(screen.getByTestId("open-repo-link")).toHaveText(`${fake.url}/login/device`);
@@ -244,17 +244,18 @@ test("sign in with a code, search, cancel one download, then clone a private rep
   const dest = join(projects, "ana", "private-notes");
   const setup = page.getByTestId("launcher-setup");
   await expect(setup).toBeVisible({ timeout: 60_000 });
-  await expect(setup).toContainText(dest);
-  await expect(setup.getByRole("heading", { name: "This project needs a few settings" })).toBeVisible({ timeout: 30_000 });
+  await expect(setup).toContainText("private-notes");
+  await expect(setup.locator('[data-step="env"][aria-current]')).toBeVisible({ timeout: 30_000 });
   await expect(setup).toContainText("VITE_MAP_TOKEN");
   expect(existsSync(join(dest, ".git"))).toBe(true);
   expect(existsSync(join(dest, ".env.example"))).toBe(true);
 
   // Back on the home, the project is marked as on this computer, and picking it again opens it without a download.
   await setup.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Clone from GitHub" }).click();
   await expect(options.filter({ hasText: "ana/private-notes" })).toContainText("On this computer");
   await options.filter({ hasText: "ana/private-notes" }).click();
-  await expect(setup.getByRole("heading", { name: "This project needs a few settings" })).toBeVisible({ timeout: 30_000 });
+  await expect(setup.locator('[data-step="env"][aria-current]')).toBeVisible({ timeout: 30_000 });
 
   // Nothing sensitive reached the page: not the token, not the code GitHub's servers use.
   for (const body of await Promise.all(replies)) {
@@ -267,16 +268,15 @@ test("sign in with a code, search, cancel one download, then clone a private rep
   expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).toBe("[{},{}]");
 });
 
-test("with no GitHub client id, the screen says sign-in is not set up and Open a folder is still offered", async ({ page }) => {
+test("with no GitHub client id, it says sign-in is not set up", async ({ page }) => {
   test.setTimeout(120_000);
   launcher = await startLauncher({ env: { INSPA_GITHUB_CLIENT_ID: undefined } });
   await page.goto(launcher.url);
+  await page.getByRole("button", { name: "Clone from GitHub" }).click();
   const screen = page.getByTestId("open-repo");
   await expect(screen.getByTestId("open-repo-unavailable")).toContainText("GitHub sign-in is not set up in this build of Inspa.");
-  await expect(screen.getByTestId("open-repo-unavailable")).toContainText("You can still open a folder");
-  await expect(screen.getByRole("button", { name: "Open a repo" })).toHaveCount(0);
+  await expect(screen.getByTestId("open-repo-unavailable")).toContainText("You can still open a project");
+  await expect(screen.getByRole("button", { name: "Sign in to GitHub" })).toHaveCount(0);
   await expect(screen.getByRole("combobox")).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.getByLabel("Folder path")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open a folder" })).toBeEnabled();
 });

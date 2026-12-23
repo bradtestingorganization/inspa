@@ -43,7 +43,9 @@ describe("session commands", () => {
       ["POST", "/api/session/notes", "session.addNote"],
       ["POST", "/api/session/notes/sync", "session.syncNotes"],
       ["POST", "/api/session/handoff", "handoff.session"],
-      ["GET", "/api/session/check", "handoff.check"],
+      ["GET", "/api/session/handoff", "handoff.status"],
+      ["GET", "/api/session/handoff/picture/shot-1-after.png", "handoff.picture"],
+      ["POST", "/api/session/handoff/connect", "handoff.connect"],
       ["POST", "/api/handoff", "handoff.variant"],
       ["GET", "/api/static/handoff", "handoff.staticStatus"],
       ["POST", "/api/static/handoff", "handoff.sendStatic"],
@@ -197,12 +199,6 @@ describe("handoff commands", () => {
     const result = { ...handoff, steps: [{ n: 1 }], excluded: [2], commits: ["abc"], promoted: [] };
     expect(h.response.safeParse({ handoff: result, kept: result.branch }).success).toBe(true);
     expect(h.response.safeParse({ handoff, kept: handoff.branch }).success).toBe(false);
-
-    const check = cmd("GET", "/api/session/check");
-    expect(check.response.safeParse({ check: { error: "No tokens file" } }).success).toBe(true);
-    const finding = { file: "app/src/App.tsx", line: 4, kind: "color", value: "#3a5bff", suggestion: "--color-primary", src: "src/App.tsx:3" };
-    const contrast = { file: "app/src/App.css", line: 9, foreground: "#999", background: "#fff", ratio: 2.85, required: 4.5, large: false };
-    expect(check.response.safeParse({ check: { findings: [finding], contrast: [contrast] } }).success).toBe(true);
   });
 
   it("checks the variant and HTML/CSS handoffs", () => {

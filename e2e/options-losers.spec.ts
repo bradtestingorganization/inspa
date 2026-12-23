@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
-import { git, makeDemoCopy, product, removeDir } from "./helpers";
+import { designDir, git, makeDemoCopy, product, removeDir } from "./helpers";
 
 type Core = typeof import("@inspa/core");
 
@@ -36,7 +36,7 @@ test.afterAll(async () => {
 test("pick B of ×3: A and C are explore drafts on the session's ref, not in the working tree; Make it real brings back C", async () => {
   const s = await core.createSession(app, { name: "Calmer invoices" });
   const base = git(app, "rev-parse", "HEAD");
-  const original = readFileSync(path.join(app, PAGE), "utf8");
+  const original = readFileSync(path.join(designDir(app), PAGE), "utf8");
   const before = { status: git(app, "status", "--porcelain"), head: base, index: git(app, "ls-files", "-s") };
 
   // Engine's ×3: each option on its own branch, written in its own worktree.
@@ -85,8 +85,8 @@ test("pick B of ×3: A and C are explore drafts on the session's ref, not in the
 
   // Not in the working tree, the index, HEAD or inspa/drafts/.
   expect({ status: git(app, "status", "--porcelain"), head: git(app, "rev-parse", "HEAD"), index: git(app, "ls-files", "-s") }).toEqual(before);
-  expect(existsSync(path.join(app, "inspa", "drafts"))).toBe(false);
-  expect(readFileSync(path.join(app, PAGE), "utf8")).toBe(original);
+  expect(existsSync(path.join(designDir(app), "inspa", "drafts"))).toBe(false);
+  expect(readFileSync(path.join(designDir(app), PAGE), "utf8")).toBe(original);
 
   // Rejected, with their reasons and metrics; the pick's intent says why each lost and where it lives.
   const losers = await core.rejectedOf(app, s.id, "invoices");
@@ -104,7 +104,7 @@ test("pick B of ×3: A and C are explore drafts on the session's ref, not in the
   const made = await core.makeExploreDraftReal(s, "invoices-c");
   expect(made).toMatchObject({ to: "draft", name: "invoices-c", cleared: true });
   expect(readdirSync(path.join(app, "inspa", "drafts"))).toEqual(["invoices-c"]);
-  const intent = readFileSync(path.join(app, "inspa/drafts/invoices-c/intent.md"), "utf8");
+  const intent = readFileSync(path.join(designDir(app), "inspa/drafts/invoices-c/intent.md"), "utf8");
   expect(intent).not.toMatch(/rejected/i);
   expect(intent).toContain("lost to invoices (B won): weak on phone; made real");
   expect((await core.listExploreDrafts(app, s.id)).map((r) => r.id)).toEqual(["invoices-a"]);

@@ -1,0 +1,217 @@
+// Designs over HTTP, with real daemons: a plain HTML project in a subfolder of a repo, so no packages are needed.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import WebSocket from "ws";
+import { start, type Session } from "./index.js";
+
+let top: string;
+let root: string;
+let ui: string;
+let inspa: Session | undefined;
+const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: top, encoding: "utf8" });
+const page = (title: string) => `<!doctype html>\n<html>\n  <body>\n    <h1>${title}</h1>\n    <p>Text</p>\n  </body>\n</html>\n`;
+const users = () => ({
+  index: readFileSync(join(top, ".git", "index")).toString("hex"),
+  head: git("rev-parse", "HEAD", "--symbolic-full-name", "HEAD"),
+  status: git("--no-optional-locks", "status", "--porcelain=v2", "--untracked-files=all"),
+  stashes: git("stash", "list"),
+  page: readFileSync(join(root, "index.html"), "utf8"),
+  untracked: readFileSync(join(root, "mine.txt"), "utf8"),
+});
+const launch = async () => {
+  inspa = await start({ cwd: root, uiDir: ui, port: 0, open: false, setup: { deps: { env: {} } } } as Parameters<typeof start>[0], {
+    out: () => {},
+    err: () => {},
+  });
+};
+async function api<T = Record<string, never>>(method: string, path: string, body?: unknown): Promise<{ status: number; body: T; design: string | null }> {
+  const res = await fetch(new URL(path, inspa!.url), {
+    method,
+    headers: { "content-type": "application/json", "x-inspa-token": inspa!.inspa.token },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: res.status, body: (await res.json()) as T, design: res.headers.get("x-inspa-design") };
+}
+type List = {
+  open: string | null;
+  designs: { slug: string; name: string; changes: number; url?: string }[];
+  original: { uncommitted: string[]; baseRef: string };
+};
+const list = async () => (await api<List>("GET", "/api/designs")).body;
+const retitle = (title: string) => api<{ ok: boolean }>("POST", "/api/text-edit", { src: "index.html:4:5", text: title });
+const shown = async (url: string) => /<h1[^>]*>([^<]*)/.exec(await (await fetch(url)).text())?.[1];
+
+beforeEach(() => {
+  process.env.INSPA_AGENT = "fake";
+  process.env.INSPA_SKIP_BROWSER_CHECK = "1";
+  top = mkdtempSync(join(tmpdir(), "inspa-designs-api-"));
+  root = join(top, "site");
+  ui = join(top, "ui");
+  mkdirSync(root);
+  mkdirSync(ui);
+  writeFileSync(join(ui, "index.html"), "<p>ui</p>");
+  writeFileSync(join(root, "index.html"), page("Hello"));
+  git("init", "-q", "-b", "main");
+  git("config", "core.autocrlf", "false");
+  git("add", "-A");
+  git("commit", "-qm", "init");
+  writeFileSync(join(root, "mine.txt"), "mine\n");
+});
+afterEach(async () => {
+  await inspa?.stop();
+  inspa = undefined;
+  rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+it("serves two designs at once, each with its own edits, and never writes to the user's folder", { timeout: 120_000 }, async () => {
+  await launch();
+  const before = users();
+  expect((await api("POST", "/api/designs", { name: "One" })).body).toMatchObject({
+    ok: true,
+    design: { slug: "one", branch: "inspa/one", baseRef: "main", changes: 0 },
+  });
+  await api("POST", "/api/designs", { name: "Two" });
+  const events: string[] = [];
+  const socket = new WebSocket(`ws://127.0.0.1:${inspa!.inspa.port}/api/events`, { headers: { "x-inspa-token": inspa!.inspa.token } });
+  await new Promise((ok) => socket.once("open", ok));
+  const dropped = new Promise((ok) => socket.once("close", ok));
+  socket.on("error", () => {});
+
+  const one = (await api<{ url: string }>("POST", "/api/designs/open", { slug: "one" })).body.url;
+  await dropped; // the client is told to connect again, and then hears the open design
+  const again = new WebSocket(`ws://127.0.0.1:${inspa!.inspa.port}/api/events`, { headers: { "x-inspa-token": inspa!.inspa.token } });
+  again.on("message", (m) => events.push(String(m)));
+  again.on("error", () => {});
+  await new Promise((ok) => again.once("open", ok));
+  expect(await retitle("From one")).toMatchObject({ status: 200, body: { ok: true } });
+  await expect.poll(() => events.some((e) => e.includes("step.added"))).toBe(true);
+  const two = (await api<{ url: string }>("POST", "/api/designs/open", { slug: "two" })).body.url;
+  await retitle("From two");
+  expect([await shown(one), await shown(two), await shown(inspa!.appUrl)]).toEqual(["From one", "From two", "Hello"]);
+
+  expect(await list()).toMatchObject({
+    open: "two",
+    designs: [
+      { slug: "two", changes: 1 },
+      { slug: "one", changes: 1 },
+    ],
+    original: { baseRef: "main", uncommitted: ["mine.txt"] },
+  });
+  const compared = await api<{ pages: { differences: unknown[] }[] }>("GET", "/api/designs/compare?a=one&b=two");
+  expect(compared.body.pages[0]!.differences).toMatchObject([{ a: { steps: [1] }, b: { steps: [1] } }]);
+  expect((await api("POST", "/api/session/undo", {})).status).toBe(200);
+  expect([await shown(one), await shown(two)]).toEqual(["From one", "Hello"]);
+  expect((await api("POST", "/api/session/new", {})).status).toBe(409);
+  expect(users()).toEqual(before);
+
+  // The user commits; a design takes it, and one that changed the same line does not.
+  writeFileSync(join(root, "index.html"), page("From main"));
+  git("commit", "-qam", "main moved");
+  const moved = users();
+  expect((await api("GET", "/api/designs/updates?slug=two")).body).toMatchObject({ commits: 1, baseRef: "main" });
+  expect((await api("POST", "/api/designs/update", { slug: "two" })).body).toMatchObject({ ok: true, files: ["index.html"] });
+  expect(await shown(two)).toBe("From main");
+  expect(await api("POST", "/api/designs/update", { slug: "one" })).toMatchObject({ status: 409, body: { reason: "conflict", files: ["index.html"] } });
+  expect(await shown(one)).toBe("From one");
+
+  // A restart finds them again, and makes none twice.
+  await inspa!.stop();
+  await launch();
+  expect((await list()).designs.map((d) => [d.slug, d.changes, d.url])).toEqual([
+    ["two", 0, undefined],
+    ["one", 1, undefined],
+  ]);
+  const reopened = (await api<{ url: string }>("POST", "/api/designs/open", { slug: "one" })).body.url;
+  expect(await shown(reopened)).toBe("From one");
+  expect((await api("POST", "/api/session/undo", {})).status).toBe(200);
+
+  expect((await api("POST", "/api/designs/delete", { slug: "one" })).body).toEqual({ ok: true, open: "original" });
+  expect((await api("POST", "/api/designs/delete", { slug: "two" })).status).toBe(200);
+  expect((await list()).designs).toEqual([]);
+  expect(git("branch", "--list", "inspa/*")).toBe("");
+  expect(existsSync(join(root, ".inspa", "worktrees", "designs", "one"))).toBe(false);
+  expect(users()).toEqual(moved);
+});
+
+it("puts the first change on the original app in a new design", { timeout: 60_000 }, async () => {
+  await launch();
+  const before = users();
+  expect((await api("POST", "/api/designs/open", { slug: "original" })).status).toBe(200);
+  expect(await api("POST", "/api/undo", {})).toMatchObject({ status: 409, body: { reason: "original" } });
+  expect((await list()).designs).toEqual([]);
+  // Two that arrive together share the design.
+  const made = await Promise.all([retitle("Changed"), api("POST", "/api/text-edit", { src: "index.html:5:5", text: "Also" })]);
+  expect(made.map((m) => m.design)).toEqual(["new-design", "new-design"]);
+  expect(made[0]!.status).toBe(200);
+  const now = await list();
+  expect(now).toMatchObject({ open: "new-design", designs: [{ slug: "new-design", name: "New design" }] });
+  expect(await shown(now.designs[0]!.url!)).toBe("Changed");
+  expect(await shown(inspa!.appUrl)).toBe("Hello");
+  expect(users()).toEqual(before);
+  // A dev server still starting may have missed the change: its file is touched again.
+  const file = join(root, ".inspa/worktrees/designs/new-design/site/index.html");
+  const at = statSync(file).mtimeMs;
+  await expect.poll(() => statSync(file).mtimeMs, { timeout: 5000 }).toBeGreaterThan(at);
+  expect(readFileSync(file, "utf8")).toContain("Changed");
+});
+
+it("offers no chat of the user's folder on the original app: the first change could not go to it", { timeout: 60_000 }, async () => {
+  await launch();
+  await retitle("Before designs"); // nothing is open yet: a session of the user's folder
+  const old = await api<{ chat: { id: string } }>("POST", "/api/chats", { title: "Old" });
+  expect(old.status).toBe(200);
+  await api("POST", "/api/designs/open", { slug: "original" });
+  expect((await api("GET", "/api/chats")).body).toEqual({ session: null, chats: [], unreadable: [] });
+  expect(await api("POST", "/api/chats", {})).toMatchObject({ status: 409, body: { reason: "no-design" } });
+});
+
+it("keeps at most three designs running and stops the one used longest ago", { timeout: 120_000 }, async () => {
+  await launch();
+  for (const name of ["a", "b", "c", "d"]) {
+    await api("POST", "/api/designs", { name });
+    expect((await api("POST", "/api/designs/start", { slug: name })).status).toBe(200);
+  }
+  expect(
+    (await list()).designs
+      .filter((d) => d.url)
+      .map((d) => d.slug)
+      .sort(),
+  ).toEqual(["b", "c", "d"]);
+});
+
+it("says why there are no designs without git, and leaves everything else working", { timeout: 60_000 }, async () => {
+  rmSync(join(top, ".git"), { recursive: true, force: true });
+  await launch();
+  expect((await api("GET", "/api/designs")).body).toMatchObject({ designs: [], unavailable: { reason: "no-git" } });
+  expect(await api("POST", "/api/designs", { name: "x" })).toMatchObject({ status: 409, body: { reason: "no-git" } });
+  expect(await api("POST", "/api/designs/open", { slug: "original" })).toMatchObject({ status: 409 });
+  expect(await shown(inspa!.appUrl)).toBe("Hello");
+});
+
+it("keeps a design's chats in the user's folder, apart from the other designs', until the design is deleted", { timeout: 120_000 }, async () => {
+  type Chats = { chats: { id: string; title: string }[] };
+  const chats = async () => (await api<Chats>("GET", "/api/chats")).body.chats.map((c) => c.title);
+  await launch();
+  for (const name of ["One", "Two"]) {
+    await api("POST", "/api/designs", { name });
+    await api("POST", "/api/designs/open", { slug: name.toLowerCase() });
+    expect((await api("POST", "/api/chats", { title: `Chat of ${name}` })).status).toBe(200);
+    expect(await chats()).toEqual([`Chat of ${name}`]);
+  }
+  // On the original app a chat is not a change: no design is made for it.
+  await api("POST", "/api/designs/open", { slug: "original" });
+  expect((await api("POST", "/api/chats", { title: "Nowhere" })).status).toBe(409);
+  expect((await list()).designs).toHaveLength(2);
+
+  await inspa!.stop();
+  await launch();
+  await api("POST", "/api/designs/open", { slug: "one" });
+  expect(await chats()).toEqual(["Chat of One"]);
+  const files = () => readdirSync(join(root, ".inspa", "sessions"), { recursive: true }).filter((f) => String(f).endsWith(".json"));
+  expect(files()).toHaveLength(2);
+  await api("POST", "/api/designs/delete", { slug: "one" });
+  expect(files()).toHaveLength(1);
+});

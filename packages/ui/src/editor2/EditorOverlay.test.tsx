@@ -47,7 +47,7 @@ afterEach(async () => {
 const nextFrame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
 
 function mount() {
-  const view = createViewStore({ reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
+  const view = createViewStore({ tool: "edit", reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
   const doc = createDocStore({ frames: [FRAME], loaded: true });
   render(<Editor session={createSessionStore()} doc={doc} view={view} snapshots={NO_SNAPSHOTS} />);
   const iframe = document.querySelector<HTMLIFrameElement>(`[data-frame="inv"] iframe`)!;
@@ -122,7 +122,7 @@ describe("overlay layer (OV-1)", () => {
     // MO-SEL-10: the press could still grow into a marquee, so its select waits for a release with no drag.
     act(() => pointer("pointerup", 310, 48));
     await nextFrame();
-    expect(screen.getByTestId("editor-selbar-tag").textContent).toBe("◇ StatusPill");
+    expect(screen.getByTestId("editor-selbar-tag").textContent).toBe("StatusPill");
     expect(view.getState().selected).toBe("inv");
   });
 
@@ -135,5 +135,40 @@ describe("overlay layer (OV-1)", () => {
     });
     await nextFrame();
     expect(hover().hidden).toBe(true);
+  });
+
+  /** The page's boxes, sent because they changed (no request id). */
+  const pushBoxes = (win: Window, boxes: unknown[], extra: Record<string, unknown> = {}) =>
+    act(async () => {
+      const data = { type: "inspa:boxes", version: 1, requestId: "", scrollX: 0, scrollY: 0, width: 640, height: 400, boxes, ...extra };
+      window.dispatchEvent(new MessageEvent("message", { data, origin: ORIGIN, source: win }));
+    });
+  const tag = () => screen.queryByTestId("editor-selbar-tag")?.textContent;
+
+  it("a press made before the page's elements are known selects as soon as they are", async () => {
+    const { win } = mount();
+    vi.spyOn(win, "postMessage").mockImplementation(() => undefined);
+    act(() => pointer("pointerdown", 310, 48));
+    act(() => pointer("pointerup", 310, 48));
+    await pushBoxes(win, [], { pending: true });
+    await nextFrame();
+    expect(tag()).not.toBe("StatusPill");
+    await pushBoxes(win, BOXES);
+    await nextFrame();
+    expect(tag()).toBe("StatusPill");
+  });
+
+  it("the selection stays while the page's elements wait for their source again, and clears once it is really gone", async () => {
+    const { win } = mount();
+    await answerBoxes(win);
+    act(() => pointer("pointerdown", 310, 48));
+    act(() => pointer("pointerup", 310, 48));
+    const wait = () => act(() => new Promise<void>((r) => setTimeout(r, 700)));
+    await pushBoxes(win, [], { pending: true });
+    await wait();
+    expect(tag()).toBe("StatusPill");
+    await pushBoxes(win, BOXES.slice(0, 1));
+    await wait();
+    expect(tag()).not.toBe("StatusPill");
   });
 });

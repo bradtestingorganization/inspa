@@ -6,7 +6,7 @@
  * - The first drag on empty canvas makes a top-level layer. F draws a frame of any size, and the top-level layers
  *   inside it move into it. A shape started inside a drawn frame becomes its child. Over an app frame a drawing is a
  *   canvas-only annotation on top: it never edits the app.
- * - The tools are V (move: pick, ⇧ adds, drag), F, R, O, L, ⇧L, T, N. A tool key out of draw mode enters it; Esc leaves it.
+ * - The tools are V (move: pick, ⇧ adds, drag), F, R, O, L, P, T, N. A tool key out of draw mode enters it; Esc leaves it.
  *   Delete removes the picked layers; ⌘Z / ⇧⌘Z undo and redo the drawing (one step per draw).
  * - The picked layers ride to the composer as chips (`view.drawSelection`).
  *
@@ -26,7 +26,7 @@ import { toCanvas } from "../camera.js";
 import { isTextField } from "../keys.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
-import { useCommands, useView, useViewApi } from "../stores.js";
+import { useCommands, useSession, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
 import { CANVAS_ORIGIN, bindSceneStorage, canvasScene } from "./canvasScene.js";
 import {
@@ -74,6 +74,7 @@ import { registerCommand } from "../composer/commands.js";
 import { escStep, pressTarget } from "./mode.js";
 import { COMPONENT_DROP_SIZE, registerSceneDrop } from "./sceneDrop.js";
 import { createHostStore } from "./hostStore.js";
+import { attach, drawings } from "./message.js";
 import { SceneView, setProjectComponentSrc } from "./SceneView.js";
 import { TextEdit } from "./TextEdit.js";
 import { applyOp, readScene } from "./yscene.js";
@@ -147,15 +148,15 @@ function startMove(scene: Scene, ids: string[], a: Pt, view: Rect): MoveDrag {
 }
 
 /** The ops of drawing a layer: the layer, and for a frame drawn on the canvas the top-level layers it covers move into it. */
-export function drawOps(scene: Scene, tool: Tool, a: Pt, b: Pt, id?: string, path?: readonly Pt[]): SceneOp[] {
+export function drawOps(scene: Scene, tool: Tool, a: Pt, b: Pt, id?: string, path?: readonly Pt[], ink?: string): SceneOp[] {
   // A note is always top level, a note on the canvas, never part of a frame; everything else starts in the frame under it.
   const parent = tool === "note" ? null : frameAt(scene, a);
   if (tool === "pencil") {
     // Freehand: the stroke the pointer made, a path layer in the scene (canvas-only like the rest of a drawing).
-    const op = pencilOp(path ?? [a, b], parent, parent ? absOrigin(scene, parent) : { x: 0, y: 0 }, id);
+    const op = pencilOp(path ?? [a, b], parent, parent ? absOrigin(scene, parent) : { x: 0, y: 0 }, id, ink);
     return op ? [op] : [];
   }
-  const create = createFor(tool, a, b, parent, parent ? absOrigin(scene, parent) : { x: 0, y: 0 }, id);
+  const create = createFor(tool, a, b, parent, parent ? absOrigin(scene, parent) : { x: 0, y: 0 }, id, ink);
   if (create.op !== "create") return [];
   const ops: SceneOp[] = [create];
   const f = create.layer;
@@ -236,6 +237,7 @@ export const refOf = (l: Layer): DrawnRef => ({
 export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | null>; world: RefObject<HTMLDivElement | null> }) {
   const view = useViewApi();
   const commands = useCommands();
+  const author = useSession((s) => s.you?.name);
   const role = useRole();
   const editable = can(role, "edit");
   const tool = useView((s) => s.draw);
@@ -526,12 +528,17 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       setDragBoth(null);
       if (!d) return; // Esc ended the gesture
       if (d.kind === "draw") {
-        const ops = drawOps(readScene(doc), d.tool, d.a, d.b, undefined, d.path);
+        const ops = drawOps(readScene(doc), d.tool, d.a, d.b, undefined, d.path, drawings.getState().ink);
         if (!ops.length) return;
+        // Drawn from far away, a line is as thick on screen as it is up close.
+        const thick = Math.max(1, 1 / view.getState().camera.zoom);
+        for (const op of ops) if (op.op === "create" && op.layer.kind !== "frame" && op.layer.style?.strokeWidth) op.layer.style.strokeWidth *= thick;
+        if (d.tool === "note" && author && ops[0]!.op === "create") ops.push({ op: "update", id: ops[0]!.layer.id, patch: { author } });
         run(ops); // one transaction: one undo step
         const first = ops[0]!;
         const made = first.op === "create" ? first.layer : null;
         if (made) {
+          attach(readScene(doc), [made.id]);
           select([made.id]);
           if (made.kind === "text" || made.kind === "note") setEditing(made.id);
         }
@@ -764,17 +771,14 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         return;
       }
       if (mod || e.altKey || dragRef.current) return;
-      if (k === "v" && !e.shiftKey && v.draw !== null) {
-        eat();
-        v.leaveDraw();
-      } else if (k === "q" && !e.shiftKey && v.draw !== null) {
+      if (k === "q" && !e.shiftKey && v.draw !== null) {
         eat();
         v.toggleDrawLock();
       } else {
         // V3-04 › Keys: P is Sketch (the pencil), with or without ⇧ (⇧P was its key before V3).
-        const key: Tool | undefined = k === "l" && e.shiftKey ? "arrow" : k === "p" ? "pencil" : !e.shiftKey ? TOOL_KEYS[k] : undefined;
-        // With an element selected, L is its lock, not the Line tool (from inside draw mode it is still the tool).
-        const element = key === "line" && v.draw === null && !!overlayStore?.getState().selection.length;
+        const key: Tool | undefined = k === "p" ? "pencil" : !e.shiftKey ? TOOL_KEYS[k] : undefined;
+        // With an element selected, L is its lock, not the Arrow tool (from inside draw mode it is still the tool).
+        const element = key === "arrow" && v.draw === null && !!overlayStore?.getState().selection.length;
         if (key && !element && !(key === "frame" && v.draw === null && v.selected)) {
           eat();
           v.setDraw(key);
@@ -812,7 +816,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       <SceneView store={store} />
       {drag?.kind === "draw" && drag.path && drag.path.length > 1 && (
         <svg className="ed-draw-stroke" aria-hidden="true">
-          <polyline points={drag.path.map((q) => `${q.x},${q.y}`).join(" ")} />
+          <polyline stroke={drawings.getState().ink} points={drag.path.map((q) => `${q.x},${q.y}`).join(" ")} />
         </svg>
       )}
       {intoBox && (
@@ -837,7 +841,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           }}
           data-turn={drag?.kind === "rotate" ? drag.deg : undefined}
         >
-          <span className="ed-draw-handle ed-draw-rotate" data-draw-handle="rotate" data-testid="editor-draw-handle-rotate" aria-label="Rotate" />
+          {selection.some((r) => r.kind !== "frame") && (
+            <span className="ed-draw-handle ed-draw-rotate" data-draw-handle="rotate" data-testid="editor-draw-handle-rotate" aria-label="Rotate" />
+          )}
           {HANDLES.map((h) => (
             <span key={h} className="ed-draw-handle" data-draw-handle={h} data-testid={`editor-draw-handle-${h}`} />
           ))}

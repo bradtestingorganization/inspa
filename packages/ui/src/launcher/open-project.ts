@@ -2,10 +2,9 @@
  * The open-project pipeline (#1484): one click runs every set-up step a project needs, in order, then opens it.
  *
  * `openProject(path, deps)` is the whole flow with nothing of React in it. The shell (Launcher.tsx) gives it the
- * steps it discovered in `steps/` and draws what it emits (OpenProgress.tsx); a test gives it fakes.
+ * steps it discovered in `steps/` and draws what it emits (Opening.tsx); a test gives it fakes.
  *
- * 1. **Plan.** Every step's `needed()` is asked at once, side by side. The answer is the list the designer sees
- *    ("Step 2 of 3"). When no step is needed the project is opened at once: one click, no step drawn.
+ * 1. **Plan.** Every step's `needed()` is asked at once, side by side. The answer is the list the designer sees. When no step is needed the project is opened at once: one click, no step drawn.
  * 2. **Run.** The needed steps are shown one at a time, in `order`. A step that is shown stays until it calls
  *    `onDone()`: a step that fails, or waits for the designer, keeps the pipeline on it. Nothing that already
  *    finished is run again.
@@ -50,11 +49,8 @@ export interface OpenProgress {
 
 export type OpenResult =
   | { kind: "opened"; editorUrl: string }
-  /**
-   * `message` is a sentence for the designer. `afterSteps`: at least one step ran before it failed. `askUrl`
-   * (#1423): Inspa can't place the app in the folder; the same open with the address it runs on opens it.
-   */
-  | { kind: "failed"; message: string; afterSteps: boolean; askUrl?: boolean }
+  /** `message` is a sentence for the designer. */
+  | { kind: "failed"; message: string }
   | { kind: "cancelled" };
 
 export interface OpenProjectDeps {
@@ -130,14 +126,6 @@ export async function openProject(path: string, deps: OpenProjectDeps): Promise<
     return live() ? { kind: "opened", editorUrl } : { kind: "cancelled" };
   } catch (e) {
     if (!live()) return { kind: "cancelled" };
-    const askUrl = (e as { askUrl?: unknown } | null)?.askUrl === true;
-    return { kind: "failed", message: e instanceof Error ? e.message : String(e), afterSteps: ran !== null, ...(askUrl ? { askUrl } : {}) };
+    return { kind: "failed", message: e instanceof Error ? e.message : String(e) };
   }
-}
-
-/** "Step 2 of 3": where the pipeline is, or null when there is nothing to count (no step, or one). */
-export function stepCount(progress: Pick<OpenProgress, "items" | "current">): string | null {
-  const at = progress.items.findIndex((i) => i.id === progress.current);
-  if (progress.items.length < 2 || at < 0) return null;
-  return `Step ${at + 1} of ${progress.items.length}`;
 }

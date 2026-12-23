@@ -40,7 +40,7 @@ describe("overlayKey", () => {
     expect(overlayKey(key("Tab"), one)).toEqual({ walk: "next" });
     expect(overlayKey(key("Tab", { shiftKey: true }), one)).toEqual({ walk: "prev" });
   });
-  it("leaves Tab and ↵ alone with nothing selected (no keyboard trap), and ⌘⇧↵ to Send to dev", () => {
+  it("leaves Tab and ↵ alone with nothing selected (no keyboard trap), and ⌘⇧↵ to Create PR", () => {
     expect(overlayKey(key("Tab"), { selection: [], interact: false })).toBeNull();
     expect(overlayKey(key("Enter"), { selection: [], interact: false })).toBeNull();
     expect(overlayKey(key("Enter", { metaKey: true, shiftKey: true }), one)).toBeNull();
@@ -49,15 +49,7 @@ describe("overlayKey", () => {
     expect(overlayKey(key("A", { code: "KeyA", metaKey: true, shiftKey: true }), one)).toEqual({ matching: true });
     expect(overlayKey(key("A", { code: "KeyA", ctrlKey: true, shiftKey: true }), one)).toEqual({ matching: true });
   });
-  it("I toggles Interact, V goes back, and nothing walks in Interact", () => {
-    expect(overlayKey(key("i", { code: "KeyI" }), one)).toEqual({ interact: true });
-    const on = { ...one, interact: true };
-    expect(overlayKey(key("i", { code: "KeyI" }), on)).toEqual({ interact: false });
-    expect(overlayKey(key("v", { code: "KeyV" }), on)).toEqual({ interact: false });
-    expect(overlayKey(key("v", { code: "KeyV" }), one)).toBeNull();
-    expect(overlayKey(key("Enter"), on)).toBeNull();
-    expect(overlayKey(key("Tab"), on)).toBeNull();
-  });
+
   it("honours defaultPrevented (OV-10's ↵ on an instance), text fields and focused chrome", () => {
     expect(overlayKey(key("Enter", { defaultPrevented: true }), one)).toBeNull();
     const input = document.createElement("input");
@@ -107,5 +99,11 @@ describe("tree walks", () => {
     expect(walkTo(tree, 1, "next")).toBe(4);
     expect(walkTo(tree, 0, "parent")).toBeNull();
     expect(walkTo(tree, 2, "child")).toBeNull();
+  });
+
+  it("nothing walks while the page is in use", () => {
+    const on = { selection: [sel("a:2")], interact: true };
+    expect(overlayKey(key("Enter"), on)).toBeNull();
+    expect(overlayKey(key("Tab"), on)).toBeNull();
   });
 });

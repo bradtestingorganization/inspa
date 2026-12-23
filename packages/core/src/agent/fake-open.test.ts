@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { describeOpenPlan, planOpenRun, OpenPlanMissing, type OpenRunContext } from "@inspa/agents";
+import { describeOpenPlan, planOpenRun, type OpenRunContext } from "@inspa/agents";
 import { ClaudeAgent, type SdkMessage } from "@inspa/agents";
-import { FakeAgent, FAKE_WIDER_HINT } from "./fake.js";
+import { FakeAgent } from "./fake.js";
 import { FAKE_OPEN_LINE, fakeOpenPlan } from "@inspa/agents";
 import type { EditTask } from "./types.js";
 
@@ -85,11 +85,11 @@ describe("FakeAgent open run", () => {
     return { result, plans, events };
   }
 
-  it("states its plan first, then edits only the planned page file", async () => {
+  it("states its plan first, then edits the planned page file", async () => {
     const { result, plans } = await openRun("make the invoices table header bold", LEDGERLY);
     expect(plans).toEqual([["src/billing/InvoicesPage.tsx (/invoices): the Invoices screen"]]);
     expect(result.changedFiles).toEqual(["src/billing/InvoicesPage.tsx"]);
-    expect(result.mode).toBe("scoped");
+    expect(result.mode).toBe("open");
     expect(readFileSync(join(root, "src/billing/InvoicesPage.tsx"), "utf8")).toContain(`${FAKE_OPEN_LINE}make the invoices table header bold`);
     expect(readFileSync(join(root, "src/App.tsx"), "utf8")).not.toContain(FAKE_OPEN_LINE);
   });
@@ -104,12 +104,6 @@ describe("FakeAgent open run", () => {
   it("runs in an app with no router and edits the entry's component", async () => {
     const { result } = await openRun("make the counter bigger", NO_ROUTER);
     expect(result.changedFiles).toEqual(["src/Counter.tsx"]);
-  });
-
-  it("writes outside its plan only after asking for a wider search", async () => {
-    const { result } = await openRun(`make the invoices header bold ${FAKE_WIDER_HINT}`, LEDGERLY);
-    expect(result.widened).toBe(true);
-    expect(result.mode).toBe("open");
   });
 
   it("is held by its hold file like any other run (OP-5): planned at once, edits only once the file appears", async () => {
@@ -142,10 +136,10 @@ describe("FakeAgent open run", () => {
     expect(readFileSync(join(root, "src/billing/InvoicesPage.tsx"), "utf8")).not.toContain(FAKE_OPEN_LINE);
   });
 
-  it("changes nothing when it finds no file to plan", async () => {
+  it("goes on without a plan when it finds no file to plan", async () => {
     const agent = new FakeAgent();
     const t = task("x", { screens: [] });
-    await expect(planOpenRun(t, (p) => agent.planOpen(t, p, { cwd: root }))).rejects.toBeInstanceOf(OpenPlanMissing);
+    expect(await planOpenRun(t, (p) => agent.planOpen(t, p, { cwd: root }))).toBe(t);
   });
 });
 

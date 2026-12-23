@@ -52,11 +52,13 @@ const sizeChip = (page: Page, id: string) => frame(page, id).getByTestId("editor
 
 async function open(page: Page, scheme: "light" | "dark" = "light") {
   await page.emulateMedia({ colorScheme: scheme });
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
   // Fit both frames (about 45%: each 1280 frame is wider on screen than the 440 px every chip needs).
   await page.keyboard.press("Shift+!");
+  // With Move, a picked page has a checkbox in the place of its chips.
+  await page.keyboard.press("e");
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   // The app has declared its fixture states (inspa:ready).
   await expect(stateChip(page, "s1").locator(".c")).toHaveText(/of [1-9]/, { timeout: 30_000 });

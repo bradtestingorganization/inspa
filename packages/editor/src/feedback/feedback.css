@@ -1,7 +1,0 @@
-/* The Send feedback sheet (FB-2, #1535): fields stack with the sheet's own padding; the text areas take the full width. */
-.ed-fb { display: flex; flex-direction: column; gap: 14px; }
-.ed-fb-field { display: flex; flex-direction: column; gap: 6px; }
-.ed-fb textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 88px; height: auto; }
-.ed-fb textarea.ed-mono { min-height: 220px; }
-.ed-fb-sum { cursor: default; padding: 2px 0; }
-.ed-fb details[open] > .ed-fb-sum { margin-bottom: 6px; }

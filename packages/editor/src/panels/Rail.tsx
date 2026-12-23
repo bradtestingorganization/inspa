@@ -1,25 +1,14 @@
 /**
- * The rail and the panel it opens (master doc › Canvas screens › V3-06 Left sidebar, which replaces E08 PN-1 and
- * PN-2; E14 System, SY-1 and SY-2). ONE island (`editor-side`) on the left edge, 12 px from the left, from 64 px down
- * to 12 px from the bottom: the 44 px rail of five 32 px buttons (Screens, Flows, Layers, Library, Checks;
- * a draft shows Pages, Flows, Layers and Library) and, beside it after a 1 px hairline, the open panel, one at
- * a time. ⌘1 to ⌘5 toggle each one and `\` closes it (panelKeys.ts). Comments is a Cloud extension: its rail slot
- * (RailSlotButton) is the only way in. It is the "Panels" landmark, after the islands in the document (SY-2's F6
- * order: islands, rail panel, canvas, inspector, composer).
+ * The left panel: one island on the left edge, 12 px in and from under the top bar to 12 px from the bottom. A 44 px
+ * column of buttons (Chat, Pages, History, Your library, and Settings at the bottom) and, beside it, the open part, one
+ * at a time. ⌘1 to ⌘4 toggle each one and `\` closes it (panelKeys.ts). Its edge drags; the width is remembered.
  *
- * The panel (V3-06 › Anatomy) is 248 px wide, 220 to 360 by dragging its edge (a soft detent at 248) or with the arrow
- * keys on it, remembered per person. Opening grows the island out of the rail by clip-path on the glide spring and
- * closing pulls it back (useSideMorph: MO-LS-1, 2); switching panels keeps the shape, the content rises in again and
- * one marker glides between the rail's buttons (MO-LS-3). Each panel has an empty, a loading and an error state: the
- * error state is a boundary round the panel's body, with Try again.
+ * Opening grows the island out of the buttons by clip-path on the glide spring and closing pulls it back
+ * (useSideMorph); switching keeps the shape, the content rises in again and one marker glides between the buttons. Each
+ * part has an error state: a boundary round its body, with Try again. When the panel opens over the selected frame, the
+ * camera eases the frame clear. Chat stays mounted while another part shows, so a half-written message is never lost.
  *
- * Screens (PN-3, ScreensPanel.tsx), Flows (FR-14, FlowsPanel.tsx), Layers (PN-4, ../layers/LayersPanel.tsx), Library
- * (PN-5 to PN-7) and Checks (PN-8) are each a body of their own file. There is no Decisions panel (master doc › Decisions
- * log, "Picks in History"): a pick is a History step, "Picked <option>", with its Why view. When a
- * panel opens over the selected frame, the camera eases the frame clear (E02 Geometry, MO-LS-4).
- *
- * State is the panel store (store.ts), joined to the view store; ⌘\ (view.chromeHidden) hides the rail with the rest
- * of the chrome.
+ * State is the panel store (store.ts), joined to the view store; ⌘\ (view.chromeHidden) hides it with the rest.
  */
 import { dur, prefersReducedMotion, springLinear, springs } from "@inspa/kit/motion";
 import {
@@ -43,28 +32,26 @@ import "./rail.css";
 import { EditorContext, useView, useViewApi } from "../stores.js";
 import { glideTo } from "../surfaces/useGlidePill.js";
 import { tip } from "../surfaces/tips.js";
-import type { Depth } from "../session.js";
-import { createPanelCamera, type PanelCamera } from "./flights.js";
-import { clearOfPanelAll, frameBox, panelRight } from "./geometry.js";
+import { opensComposer } from "../composer/attach.js";
+import { can } from "../people/roles.js";
+import { useRole } from "../people/useRole.js";
+import { createPanelCamera } from "./flights.js";
+import { clearOfPanelAll, frameBox, panelRight, RAIL_LEFT, RAIL_WIDTH } from "./geometry.js";
 import { SAFE_MARGIN, shiftKeepingRoom } from "../camera.js";
 import { canvasSafeArea } from "../canvasCamera.js";
-import { PanelGlyph } from "./icons.js";
+import { PanelGlyph, SettingsGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { usePanelKeys } from "./panelKeys.js";
-import { isTextField } from "../keys.js";
-import { LayersPanel } from "../layers/LayersPanel.js";
 import { linkPanels } from "./panelLink.js";
-import { checksTotal, railCounts } from "./counts.js";
-import { useBackgroundChecks } from "./backgroundChecks.js";
-import { useDismissed } from "./dismissed.js";
+import { PrototypePanel } from "../drafts/PrototypePanel.js";
+import { usePrototypes } from "../drafts/prototypes.js";
 import { ScreensPanel } from "./ScreensPanel.js";
-import { FlowsPanel } from "./FlowsPanel.js";
-import { ChecksPanel } from "./ChecksPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
-import { showsRejected } from "./screens.js";
-import { RailSlotButton, RailSlotPanel } from "../cloud/SlotHosts.js";
-import { RollingCount } from "../ProjectIsland.js";
-import { createPanelStore, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, panelDef, panelLabel, panelsFor, snapWidth, type PanelId, type PanelStore } from "./store.js";
+import { ChatPanel } from "./ChatPanel.js";
+import { HistoryPanel } from "../history/HistoryPanel.js";
+import type { RunsHost } from "../runs/cards.js";
+import type { SnapshotSource } from "../snapshots.js";
+import { createPanelStore, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, PANELS, panelDef, snapWidth, type PanelId, type PanelStore } from "./store.js";
 
 /** The panel's element id, for the rail buttons' aria-controls. */
 export const PANEL_ELEMENT_ID = "ed-panel";
@@ -73,86 +60,25 @@ export const EXIT_MS = dur.glide + 40;
 /** One arrow press on the edge; with Shift, four. */
 export const EDGE_STEP = 8;
 
-export function Rail() {
+export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: SnapshotSource }) {
   const view = useViewApi();
   const doc = useContext(EditorContext)!.doc;
   const ref = useRef<HTMLElement>(null);
   const [store] = useState(() => createPanelStore(view));
   const [camera] = useState(() => createPanelCamera(view, () => canvasSize(ref.current)));
   useEffect(() => () => camera.stop(), [camera]);
-  // The open panel survives a reload (this browser's localStorage).
-  useEffect(() => {
-    try {
-      const id = localStorage.getItem("inspa:open-panel");
-      if (id) store.getState().setOpen(id as PanelId);
-    } catch {
-      // No storage: the rail starts closed.
-    }
-    const offPanel = store.subscribe((s, prev) => {
-      if (s.open === prev.open) return;
-      try {
-        if (s.open) localStorage.setItem("inspa:open-panel", s.open);
-        // A panel the fold order put away is still the person's open panel.
-        else if (!s.folded) localStorage.removeItem("inspa:open-panel");
-      } catch {
-        // Private window.
-      }
-    });
-    return () => offPanel();
-  }, [store, view]);
   usePanelKeys(store, view);
-  const commands = useContext(EditorContext)!.commands;
-  const commandsRef = useRef(commands);
-  commandsRef.current = commands;
-  // C: show or hide the comments on the canvas (a plain toggle; a new one is made from the selected object).
-  // The composer's Comment button calls the same action through railCounts.startComment.
-  useEffect(() => {
-    const start = () => view.getState().toggleComments();
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.code !== "KeyC" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTextField(e.target)) return;
-      if (!commandsRef.current.panels?.addNote) return;
-      e.preventDefault();
-      start();
-    };
-    document.addEventListener("keydown", onKey);
-    railCounts.getState().setStartComment(commands.panels?.addNote ? start : null);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      if (railCounts.getState().startComment === start) railCounts.getState().setStartComment(null);
-    };
-  }, [store, view, commands]);
   // The selection chip (OV-3) opens Layers through this link.
   useEffect(() => linkPanels(view, store), [view, store]);
+  const canAsk = !!runs && can(useRole(), "prompt");
+  useEffect(() => (canAsk ? opensComposer(() => store.getState().setOpen("chat")) : undefined), [canAsk, store]);
 
-  // RN-8: the Screens filter decides whether the options that lost a pick are on the canvas; the host draws them.
-  useEffect(
-    () =>
-      store.subscribe((s, prev) => {
-        if (showsRejected(s.screensFilter) !== showsRejected(prev.screensFilter)) commandsRef.current.showRejected?.(showsRejected(s.screensFilter));
-      }),
-    [store],
-  );
-  const counts = useStore(railCounts, (s) => s);
-  const dismissed = useDismissed();
-  // The comments badge is known before the panel is first opened.
-  useEffect(() => {
-    commands.panels?.loadNotes?.().then(
-      (notes) => railCounts.getState().setComments(notes.filter((n) => !n.resolved).length),
-      () => undefined,
-    );
-  }, [commands]);
   const open = useStore(store, (s) => s.open);
   const folded = useStore(store, (s) => (s.open ? null : s.folded));
-  useBackgroundChecks(open);
   const width = useStore(store, (s) => s.width);
-  const depth = useView((s) => s.depth);
+  const proto = usePrototypes((s) => s.list.find((p) => p.slug === s.open));
   const hidden = useView((s) => s.chromeHidden);
   const { shown, closing } = usePanelPresence(open);
-  // The Cloud bundle's panel (SY-8): one panel open at a time, so opening one of the editor's closes it.
-  const [cloudOpen, setCloudOpen] = useState(false);
-  useEffect(() => {
-    if (open) setCloudOpen(false);
-  }, [open]);
 
   // E02 Geometry: "Selection never under chrome. When a panel opens over it, the camera eases it clear."
   useEffect(
@@ -187,6 +113,11 @@ export function Rail() {
     if (a instanceof HTMLElement && ref.current?.contains(a)) a.blur();
   }, [hidden]);
 
+  // The tool bar and anything else centred in the free canvas read the panel's right edge from here.
+  useLayoutEffect(() => {
+    ref.current?.closest<HTMLElement>(".ed")?.style.setProperty("--ed-side", `${open ? panelRight(width) : RAIL_LEFT + RAIL_WIDTH}px`);
+  }, [open, width]);
+
   const sideState = useSideMorph(ref, shown, closing, width);
   const railRef = useRef<HTMLDivElement>(null);
   const marker = useRef<HTMLSpanElement>(null);
@@ -219,17 +150,15 @@ export function Rail() {
       >
         {/* M7: one marker carries the open panel's fill between the buttons (V3-06 › Rail). */}
         <span ref={marker} className="ed-rail-hl" data-glide="rail-active" aria-hidden="true" />
-        {panelsFor(depth).map((p) => {
-          const label = panelLabel(p, depth);
+        {PANELS.map((p) => {
           const on = open === p.id;
-          const n = p.id === "checks" ? checksTotal(counts.checksBy, dismissed) : null;
           return (
             <button
               key={p.id}
               type="button"
               className="v-ib"
-              aria-label={n ? `${label}, ${n} ${n === 1 ? "issue" : "issues"}` : label}
-              {...tip(label, `⌘${p.key}`, "right")}
+              aria-label={p.label}
+              {...tip(p.label, `⌘${p.key}`, "right")}
               aria-keyshortcuts={`Meta+${p.key} Control+${p.key}`}
               aria-pressed={on}
               aria-expanded={on}
@@ -238,23 +167,19 @@ export function Rail() {
               onClick={() => store.getState().toggle(p.id)}
             >
               <PanelGlyph id={p.id} />
-              {n ? (
-                <span className="v-count v-count--ink">
-                  {/* MO-LS-12: the count rolls when a finding is fixed or dismissed (MO-ISL-6). */}
-                  <RollingCount value={n} testId={`rail-${p.id}-count`} />
-                </span>
-              ) : null}
             </button>
           );
         })}
-        {/* SY-8: the Cloud bundle's rail button, after the editor's own so nothing moves when it comes or goes (#953). */}
-        <RailSlotButton
-          open={cloudOpen}
-          onToggle={() => {
-            if (!cloudOpen) store.getState().close();
-            setCloudOpen(!cloudOpen);
-          }}
-        />
+        <button
+          type="button"
+          className="v-ib ed-rail-end"
+          aria-label="Settings"
+          {...tip("Settings", "⌘,", "right")}
+          data-testid="rail-settings"
+          onClick={() => view.getState().openSheet("settings")}
+        >
+          <SettingsGlyph />
+        </button>
       </div>
       {/* V3-12 DOM contract: the island's panel part, with data-folded-by while the fold order has put it away. It lays
           out as its panel alone (display: contents), so the panel still sits right after the rail. */}
@@ -265,13 +190,29 @@ export function Rail() {
         data-panel={open ?? folded ?? undefined}
         data-folded-by={folded ? "inspector" : undefined}
       >
-        {shown && <PanelFrame id={shown} closing={closing} width={width} depth={depth} store={store} camera={camera} />}
+        <PanelFrame id="chat" hidden={shown !== "chat"} closing={closing} width={width} store={store}>
+          <ChatPanel {...(runs ? { runs } : {})} {...(snapshots ? { snapshots } : {})} />
+        </PanelFrame>
+        {shown && shown !== "chat" && (
+          <PanelFrame key={shown} id={shown} closing={closing} width={width} store={store}>
+            {shown === "screens" ? (
+              proto ? (
+                <PrototypePanel proto={proto} />
+              ) : (
+                <ScreensPanel camera={camera} {...(snapshots ? { snapshots } : {})} />
+              )
+            ) : shown === "history" ? (
+              <HistoryPanel />
+            ) : (
+              <LibraryPanel />
+            )}
+          </PanelFrame>
+        )}
       </div>
       {/* V3-12 › Announcements: the fold says what it did and how to undo it. */}
       <span className="ed-sr" role="status" aria-live="polite" data-testid="rail-fold-note">
-        {folded ? `${panelLabel(panelDef(folded), depth)} panel hidden to make room. Close the inspector to bring it back.` : ""}
+        {folded ? `${panelDef(folded).label} panel hidden to make room. Close the inspector to bring it back.` : ""}
       </span>
-      <RailSlotPanel open={cloudOpen && !open} />
     </nav>
   );
 }
@@ -323,7 +264,7 @@ function useSideMorph(ref: RefObject<HTMLElement | null>, shown: PanelId | null,
     anim.current?.cancel();
     let a: Animation;
     if (reduce) {
-      const pan = el.querySelector<HTMLElement>(".v-pan");
+      const pan = el.querySelector<HTMLElement>(".v-pan:not([hidden])");
       a = (pan ?? el).animate([{ opacity: opening ? 0 : 1 }, { opacity: opening ? 1 : 0 }], { duration: dur.fade, easing: "linear", fill: "both" });
     } else {
       // The panel's width past the rail, and the island's height below the rail's own: the clip opens both, so the
@@ -410,27 +351,27 @@ function usePanelPresence(open: PanelId | null): {
 
 function PanelFrame({
   id,
+  hidden = false,
   closing,
   width,
-  depth,
   store,
-  camera,
+  children,
 }: {
   id: PanelId;
+  /** Mounted but not shown (Chat behind another part). */
+  hidden?: boolean;
   closing: boolean;
   width: number;
-  depth: Depth;
   store: PanelStore;
-  camera: PanelCamera;
+  children: ReactNode;
 }) {
   // The island's clip reveals it (useSideMorph); its content rises in on each open and each switch (MO-LS-1, 3: the
-  // shape leads, the content follows 40 ms later, editor's rail.css), keyed by the panel so a switch replays it.
-  const title = panelLabel(panelDef(id), depth);
-  const close = () => store.getState().close();
+  // shape leads, the content follows 40 ms later, editor's rail.css), so a switch replays it.
+  const title = panelDef(id).label;
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || typeof el.animate !== "function" || prefersReducedMotion()) return;
+    if (hidden || !el || typeof el.animate !== "function" || prefersReducedMotion()) return;
     for (const c of el.children) {
       if (!(c instanceof HTMLElement) || c.classList.contains("v-pan-edge")) continue;
       c.animate(
@@ -446,39 +387,27 @@ function PanelFrame({
         },
       );
     }
-  }, [id]);
+  }, [hidden]);
   return (
     <section
       ref={ref}
-      key={id}
+      hidden={hidden}
       className="v-pan"
-      id={PANEL_ELEMENT_ID}
+      id={hidden ? undefined : PANEL_ELEMENT_ID}
       aria-label={title}
-      data-testid="editor-panel"
+      data-testid={hidden ? undefined : "editor-panel"}
       data-panel={id}
       inert={closing}
       style={{ ["--v-pan-w" as string]: `${width}px` }}
     >
-      <PanelBoundary key={id} title={title} onClose={close}>
-        {id === "screens" ? (
-          <ScreensPanel title={title} simple={depth === "draft"} width={width} camera={camera} onClose={close} panels={store} />
-        ) : id === "flows" ? (
-          <FlowsPanel title={title} simple={depth === "draft"} width={width} camera={camera} onClose={close} />
-        ) : id === "layers" ? (
-          <LayersPanel title={title} onClose={close} />
-        ) : id === "library" ? (
-          <LibraryPanel title={title} onClose={close} />
-        ) : (
-          <ChecksPanel title={title} onClose={close} />
-        )}
-      </PanelBoundary>
+      <PanelBoundary title={title}>{children}</PanelBoundary>
       <PanelEdge store={store} width={width} />
     </section>
   );
 }
 
 /** The error state every panel has: a panel's body that throws shows why, with Try again, and the rest keeps working. */
-class PanelBoundary extends Component<{ title: string; onClose: () => void; children: ReactNode }, { error: Error | null }> {
+class PanelBoundary extends Component<{ title: string; children: ReactNode }, { error: Error | null }> {
   override state: { error: Error | null } = { error: null };
 
   static getDerivedStateFromError(error: unknown) {
@@ -494,7 +423,7 @@ class PanelBoundary extends Component<{ title: string; onClose: () => void; chil
     if (!error) return this.props.children;
     return (
       <>
-        <PanelHeader title={this.props.title} onClose={this.props.onClose} />
+        <PanelHeader title={this.props.title} />
         <div className="v-pstate v-pstate--err" role="alert" data-testid="editor-panel-error">
           <b>{this.props.title} didn't load</b>
           <code>{error.message || "Something went wrong"}</code>
@@ -531,10 +460,10 @@ function PanelEdge({ store, width }: { store: PanelStore; width: number }) {
     if (!drag.current || drag.current.id !== e.pointerId) return;
     drag.current = null;
     setDragging(false);
-    // V3-06 MO-LS-14: let go within 8 px of 248 and it lands on 248 (the soft detent).
+    // V3-06 MO-LS-14: let go near the default width and it lands on it.
     store.getState().setWidth(snapWidth(store.getState().width));
   };
-  // ← → by 8 (Shift: 32), Home resets 248 (V3-06 › Keys), End is the widest.
+  // ← → by 8 (Shift: 32), Home resets the default, End is the widest.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? EDGE_STEP * 4 : EDGE_STEP;
     const w = store.getState().width;

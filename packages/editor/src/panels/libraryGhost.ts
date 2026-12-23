@@ -8,7 +8,7 @@
  * file is the DOM, so it is checked in a browser.
  */
 import type { Frame } from "../doc.js";
-import { iframeOf } from "../layers/LayersPanel.js";
+import { iframeOf } from "../layers/frameTree.js";
 import type { BoxTree } from "../overlay/hit.js";
 import { dur, springLinear, springs } from "@inspa/kit/motion";
 
@@ -78,7 +78,6 @@ export function startGhost(host: GhostHost, card: HTMLElement, at: { x: number; 
   clone.removeAttribute("draggable");
   clone.setAttribute("tabindex", "-1");
   clone.setAttribute("aria-hidden", "true");
-  clone.querySelector(".ed-lib-info")?.remove();
   inner.appendChild(clone);
   const lay = document.createElement("div");
   lay.className = "ed-ld";
@@ -163,6 +162,7 @@ export function startGhost(host: GhostHost, card: HTMLElement, at: { x: number; 
           put(lineEl, { ...spot.line, w: spot.line.w, h: spot.line.h });
           lineEl.style.height = `${Math.max(2, spot.line.h * cam.zoom)}px`;
           lineEl.style.width = `${Math.max(2, spot.line.w * cam.zoom)}px`;
+          lineEl.dataset.label = spot.beside ?? "";
         }
         if (spot.marker) {
           const p = toScreen(f, cam, canvasRect, spot.marker.x, spot.marker.y);

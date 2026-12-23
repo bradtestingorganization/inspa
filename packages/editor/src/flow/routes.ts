@@ -1,21 +1,19 @@
 /**
- * Screens from the app's routes (master doc › E03 Canvas, first run; classic canvasAutoLayout.ts without sections): the
- * pure parts. One desktop frame per page (a route without parameters), in route order, at most AUTO_LAYOUT_CAP; the
- * rest offered as "Add N more". A route with parameters (`/invoices/:id`) needs a real URL as an example, found in the
- * links the pages have. Links between screens make flows (arrows); navigation links are left out.
+ * Pages from the app's routes: the pure parts. One desktop frame per route, in route order, at most AUTO_LAYOUT_CAP, on
+ * a grid; the rest offered as "Add N more". A route with parameters (`/invoices/:id`) has its frame too, which waits
+ * for an example URL: one found in the links the pages have, or one the person types when they open it.
  */
 
 export const AUTO_LAYOUT_CAP = 24;
-export const MAX_LINK_FLOWS = 12;
 export const PAGE_W = 1280;
 export const PAGE_H = 800;
-export const PAGE_GAP = 120;
-export const PAGE_COLUMNS = 4;
+/** Between columns, and between rows (which also hold the next row's header, 28 px on screen at any zoom). */
+export const PAGE_GAP_X = 120;
+export const PAGE_GAP_Y = 200;
 
-/** A route as the canvas needs it: its path and whether it has `:param` / `*` segments. */
+/** A route as the canvas needs it: its path, with its `:param` / `*` segments. */
 export interface RouteRef {
   path: string;
-  dynamic: boolean;
 }
 
 /** A path without its query, hash or trailing slash (`/invoices/?x=1` is `/invoices`). */
@@ -44,27 +42,46 @@ export function routeFor<R extends RouteRef>(routes: readonly R[], path: string)
   return routes.filter((r) => matchRoute(r.path, path)).sort((x, y) => score(y) - score(x))[0];
 }
 
-/** Pages (routes without parameters), in route order, no duplicates. */
+/** A route pattern (`/invoices/:id`, `/docs/*`) has no page of its own to load: it needs an example URL. */
+export const needsExample = (route: string): boolean => segments(route).some((s) => s.startsWith(":") || s.startsWith("*"));
+
+/** The app's pages, one per route in route order, no duplicates. */
 export function pagesOf(routes: readonly RouteRef[]): string[] {
-  return [...new Set(routes.filter((r) => !r.dynamic && r.path.startsWith("/")).map((r) => routePath(r.path)))];
+  return [...new Set(routes.filter((r) => r.path.startsWith("/")).map((r) => routePath(r.path)))];
 }
 
-/** Where the n-th new frame goes: a grid, left to right, below `below` (the lowest edge of what is already there). */
-export function gridAt(n: number, origin: { x: number; y: number } = { x: 0, y: 0 }): { x: number; y: number } {
-  return { x: origin.x + (n % PAGE_COLUMNS) * (PAGE_W + PAGE_GAP), y: origin.y + Math.floor(n / PAGE_COLUMNS) * (PAGE_H + PAGE_GAP) };
-}
-
-/** Pages with no screen on the canvas yet. */
+/** Pages with no screen on the canvas yet. A route with parameters is there as itself or as an example of it. */
 export function missingPages(have: readonly { route: string }[], routes: readonly RouteRef[]): string[] {
-  const on = new Set(have.map((s) => routePath(s.route)));
+  const on = new Set(have.flatMap((s) => [routePath(s.route), routeFor(routes, s.route)?.path ?? ""]));
   return pagesOf(routes).filter((p) => !on.has(p));
 }
 
-/** Routes with parameters that no screen shows yet: they need a real URL as an example. */
-export function routesNeedingExample(have: readonly { route: string }[], routes: readonly RouteRef[]): string[] {
-  const paths = have.map((s) => routePath(s.route));
-  const isPage = (p: string) => routes.some((r) => !r.dynamic && routePath(r.path) === p);
-  return [...new Set(routes.filter((r) => r.dynamic).map((r) => r.path))].filter((pattern) => !paths.some((p) => !isPage(p) && matchRoute(pattern, p)));
+type Box = { x: number; y: number; w: number; h: number };
+
+/** How many columns draw `n` pages largest in a free area of this shape (the fewest, when two draw them the same). */
+export function gridColumns(n: number, area: { w: number; h: number }): number {
+  let best = 1;
+  let bestZoom = 0;
+  for (let cols = 1; cols <= n; cols++) {
+    const zoom = Math.min(area.w / (cols * (PAGE_W + PAGE_GAP_X) - PAGE_GAP_X), area.h / (Math.ceil(n / cols) * (PAGE_H + PAGE_GAP_Y) - PAGE_GAP_Y));
+    if (zoom > bestZoom) [best, bestZoom] = [cols, zoom];
+  }
+  return best;
+}
+
+/** Where the `i`-th page of a grid of `cols` columns goes. */
+export const gridAt = (i: number, cols: number) => ({ x: (i % cols) * (PAGE_W + PAGE_GAP_X), y: Math.floor(i / cols) * (PAGE_H + PAGE_GAP_Y) });
+
+/** The next place after the pages `have`: right of the last one if nothing `taken` is there and the grid gets no wider (three pages, at least), else a new row. */
+export function nextPlace(have: readonly Box[], taken: readonly Box[] = have): { x: number; y: number } {
+  if (!have.length) return { x: 0, y: 0 };
+  const left = Math.min(...have.map((b) => b.x));
+  const right = Math.max(left + gridAt(2, 3).x + PAGE_W, ...have.map((b) => b.x + b.w));
+  const last = have.reduce((a, b) => (b.y > a.y || (b.y === a.y && b.x > a.x) ? b : a));
+  const at = { x: last.x + last.w + PAGE_GAP_X, y: last.y };
+  const free = taken.every((b) => at.x >= b.x + b.w || at.x + PAGE_W <= b.x || at.y >= b.y + b.h || at.y + PAGE_H <= b.y);
+  if (free && at.x + PAGE_W <= right) return at;
+  return { x: left, y: Math.max(...[...have, ...taken].map((b) => b.y + b.h)) + PAGE_GAP_Y };
 }
 
 /** What one scanned page links to (the overlay's `inspa:links`): its content, and only its navigation. */
@@ -74,70 +91,8 @@ export interface PageLinkSet {
 }
 export type PageLinks = Record<string, PageLinkSet>;
 
-/** A real URL for each route that needs one: the first link that fits the pattern and is not a page of its own. */
-export function examplesFromLinks(have: readonly { route: string }[], routes: readonly RouteRef[], pages: PageLinks): Array<{ pattern: string; path: string }> {
-  const links = [
-    ...new Set(
-      Object.values(pages)
-        .flatMap((p) => [...p.links, ...p.nav])
-        .map(routePath),
-    ),
-  ];
-  const out: Array<{ pattern: string; path: string }> = [];
-  for (const pattern of routesNeedingExample(have, routes)) {
-    const path = links.find((l) => routeFor(routes, l)?.path === pattern);
-    if (path) out.push({ pattern, path });
-  }
-  return out;
-}
-
-/**
- * Chains of real links between screens: each chain is a list of screen ids, every step a link the page has. The app's
- * navigation is left out: only content links count, and in an app that marks no navigation a link nearly every page
- * has is taken for navigation. Pairs `joined` already has (either direction) are skipped, so running it twice adds nothing.
- */
-export function chainsFromLinks(screens: readonly { id: string; route: string }[], pages: PageLinks, joined: ReadonlySet<string> = new Set()): string[][] {
-  const screenAt = new Map<string, string>();
-  for (const s of screens) if (!screenAt.has(routePath(s.route))) screenAt.set(routePath(s.route), s.id);
-  const scanned = Object.keys(pages).map(routePath);
-  const marksNav = Object.values(pages).some((p) => p.nav.length > 0);
-  const linkedFrom = new Map<string, number>();
-  for (const [page, { links }] of Object.entries(pages))
-    for (const l of new Set(links.map(routePath))) if (l !== routePath(page)) linkedFrom.set(l, (linkedFrom.get(l) ?? 0) + 1);
-  const isNav = (t: string) => !marksNav && scanned.length >= 3 && (linkedFrom.get(t) ?? 0) >= scanned.length - 1;
-  const edges = new Map<string, string[]>();
-  for (const [page, { links }] of Object.entries(pages)) {
-    const from = screenAt.get(routePath(page));
-    if (!from) continue;
-    for (const l of links.map(routePath)) {
-      const to = screenAt.get(l);
-      if (!to || to === from || isNav(l)) continue;
-      const list = edges.get(from) ?? [];
-      if (!list.includes(to)) edges.set(from, [...list, to]);
-    }
-  }
-  const used = new Set<string>();
-  const taken = (a: string, b: string) => used.has(`${a}>${b}`) || joined.has(`${a}>${b}`);
-  const out: string[][] = [];
-  for (const s of screens) {
-    while (out.length < MAX_LINK_FLOWS) {
-      const chain = [s.id];
-      for (let at = s.id; ; ) {
-        const next = (edges.get(at) ?? []).find((to) => !taken(at, to) && !taken(to, at) && !chain.includes(to));
-        if (!next) break;
-        used.add(`${at}>${next}`);
-        chain.push(next);
-        at = next;
-      }
-      if (chain.length < 2) break;
-      out.push(chain);
-    }
-  }
-  return out;
-}
-
-/** The first segment of a route as a name (`/invoices/3` is "Invoices"), "Home" for `/`. */
-export function nameForRoute(route: string): string {
-  const s = segments(route)[0];
-  return s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/[-_]+/g, " ") : "Home";
+/** A real URL for each route on the canvas that needs one: the first link that fits it and is not a page of its own. */
+export function examplesFromLinks(have: readonly { route: string }[], routes: readonly RouteRef[], pages: PageLinks): string[] {
+  const links = Object.values(pages).flatMap((p) => [...p.links, ...p.nav].map(routePath));
+  return have.filter((s) => needsExample(s.route)).flatMap((s) => links.find((l) => routeFor(routes, l)?.path === s.route) ?? []);
 }

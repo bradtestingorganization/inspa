@@ -18,7 +18,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { conclude, measureMetric, type Result } from "./perf-fitness";
 import { p95 } from "./perf-stats.mjs";
 
@@ -75,7 +75,7 @@ test.beforeAll(async () => {
   const scene = bigScene();
   expect(scene.layers).toHaveLength(config.layers);
   mkdirSync(join(app, "inspa"), { recursive: true });
-  writeFileSync(join(app, "inspa", "canvas.json"), `${JSON.stringify({ scene })}\n`);
+  writeFileSync(join(designDir(app), "inspa", "canvas.json"), `${JSON.stringify({ scene })}\n`);
   // A draft with no repo keeps its drawing in its folder (#1150): the copy sits in the projects folder, with no remote.
   const started = await startInspa(app, { INSPA_PROJECTS_DIR: dirname(app) });
   inspa = started.child;

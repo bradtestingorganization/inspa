@@ -622,6 +622,10 @@ export interface DraftPageInput {
   route?: string;
   /** A screen draft (`inspa/drafts/<draft>/A.tsx`) whose code becomes the page; a titled placeholder page without one. */
   draft?: string;
+  /** The draft's take whose code it is; its first when left out. */
+  take?: string;
+  /** The draft's links to other prototype screens, by slug: the routes those have in the app. */
+  routes?: ReadonlyMap<string, string>;
   /**
    * Make it a page (#1462; SR-3's "no page of its own yet" card): the route is declared already but draws no page of
    * its own, so its declaration is pointed at the new page instead of a route being added. Needs `route`.
@@ -658,6 +662,9 @@ export function draftPageSource(component: string, title: string): string {
     "",
   ].join("\n");
 }
+
+/** Whether a new page's route can be written here: the app has a router Inspa edits, not pages switched by hand. */
+export const takesNewPages = (root: string): boolean => reactRouterFileRoutes(root) || !["links", "none"].includes(discoverRoutes(root).router);
 
 /**
  * Make it real on a new screen (SR-6): writes its page at {@link promotionTarget} (the draft's code re-pointed for
@@ -698,9 +705,9 @@ export function makeDraftPage(root: string, input: DraftPageInput): DraftPage {
   let code = draftPageSource(component, name || titleOfSlug(slug));
   if (input.draft !== undefined) {
     if (!isDraftName(input.draft)) throw new DraftPageError(`Not a draft name: ${JSON.stringify(input.draft)}`, "invalid");
-    const from = screenDraftFile(input.draft);
+    const from = input.take ? `${DRAFTS_PATH}/${input.draft}/${input.take}.tsx` : screenDraftFile(input.draft);
     const src = path.join(root, from);
-    if (existsSync(src)) code = promotePrototypeSource(readFileSync(src, "utf8"), from, file, new Map()).code;
+    if (existsSync(src)) code = promotePrototypeSource(readFileSync(src, "utf8"), from, file, input.routes ?? new Map()).code;
   }
   // TanStack file routes (#1736): the page serves only through its `createFileRoute` export, and a route tree that
   // no plugin regenerates gets its entry. Asked before anything is written, so a refusal leaves the tree as it was.

@@ -20,6 +20,7 @@ export const EDITOR_WRITES = [
   "addVariant",
   "swapComponent",
   "editText",
+  "libraryEdits",
 ] as const;
 
 /** The overlay commands that write the code: styles, moves, text, structure and order. */

@@ -44,7 +44,7 @@ afterEach(() => {
 const nextFrame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
 
 function mount(reducedMotion: boolean, frames?: FramesProp) {
-  const view = createViewStore({ reducedMotion, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
+  const view = createViewStore({ tool: "edit", reducedMotion, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
   const doc = createDocStore({ frames: [FRAME], loaded: true });
   render(<Editor session={createSessionStore()} doc={doc} view={view} snapshots={NO_SNAPSHOTS} {...(frames ? { frames } : {})} />);
   const iframe = document.querySelector<HTMLIFrameElement>(`[data-frame="inv"] iframe`)!;
@@ -83,16 +83,16 @@ describe("selection chip (OV-3)", () => {
     await answerBoxes(win);
     press(310, 48);
     await nextFrame();
-    expect(labels()).toEqual([["k-label", "◇ StatusPill"]]);
+    expect(labels()).toEqual([["k-label", "StatusPill"]]);
 
     press(310, 148, { shiftKey: true });
     await nextFrame();
     expect(labels()).toEqual([
-      ["k-label k-label-out", "◇ StatusPill"],
-      ["k-label", "2 layers"],
+      ["k-label k-label-out", "StatusPill"],
+      ["k-label", "2 elements"],
     ]);
     fireEvent.animationEnd(screen.getByTestId("editor-selbar-tag-out"));
-    expect(labels()).toEqual([["k-label", "2 layers"]]);
+    expect(labels()).toEqual([["k-label", "2 elements"]]);
   });
 
   it("swaps the words at once under reduced motion", async () => {
@@ -101,7 +101,7 @@ describe("selection chip (OV-3)", () => {
     press(310, 48);
     press(20, 15);
     await nextFrame();
-    expect(labels()).toEqual([["k-label", "◇ InvoiceTable"]]);
+    expect(labels()).toEqual([["k-label", "InvoiceTable"]]);
   });
 
   it("drops the old words after a short fallback when animationend never comes", async () => {
@@ -111,24 +111,21 @@ describe("selection chip (OV-3)", () => {
     press(20, 15);
     expect(labels()).toHaveLength(2);
     await act(() => new Promise((r) => setTimeout(r, 260)));
-    expect(labels()).toEqual([["k-label", "◇ InvoiceTable"]]);
+    expect(labels()).toEqual([["k-label", "InvoiceTable"]]);
   });
 
-  it("a click on the chip opens Layers", async () => {
+  it("a click on the chip opens nothing (the Layers panel is gone; the chip is a plain label)", async () => {
     const { win } = mount(true);
     await answerBoxes(win);
     press(310, 48);
     await nextFrame();
-    expect(chip().tagName).toBe("BUTTON");
-    expect(chip().getAttribute("title")).toBe("Show in Layers");
-    expect(screen.queryByTestId("editor-panel")).toBeNull();
-    act(() => void fireEvent.click(chip()));
-    expect(screen.getByTestId("editor-panel").dataset.panel).toBe("layers");
+    expect(chip().tagName).toBe("DIV");
+    expect(screen.queryByTestId("editor-panel")?.dataset.panel).toBe("chat");
     // The element stays selected.
-    expect(labels()).toEqual([["k-label", "◇ StatusPill"]]);
+    expect(labels()).toEqual([["k-label", "StatusPill"]]);
   });
 
-  it("in Simple the chip is a plain label (Simple has no Layers)", async () => {
+  it("in Simple the chip is a plain label", async () => {
     const { win, view } = mount(true);
     act(() => view.getState().setDepth("draft"));
     await answerBoxes(win);

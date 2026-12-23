@@ -39,7 +39,7 @@
   font-style: normal;
 }
 
-/* SF-4: centred on the composer, 8 px above the topmost of composer / card / run stack (MO-SF-7/8/9). */
+/* Centred on the bottom tools, 8 px above them and the picked pages' bar. */
 .ed-toasts {
   position: absolute;
   left: 0;
@@ -223,32 +223,13 @@
 .ed[data-size="md"] .ed-insp {
   width: 280px !important;
 }
-.ed[data-size="lg"] .ed-panel-frame,
-.ed[data-size="lg"] [style*="--v-pan-w"],
-.ed[data-size="md"] [style*="--v-pan-w"] {
-  --v-pan-w: 248px !important;
-}
-/* md: one side panel at a time, and composer widths per size (V3-12). */
+/* md: one side panel at a time. */
 .ed[data-size="md"][data-panel] .ed-insp {
   display: none;
-}
-.ed[data-size="md"] .ed-comp.v-comp[data-open] {
-  max-width: min(calc(var(--ed-capsule, 360px) + 60px), calc(100vw - 88px));
 }
 
 /* E14 SY-5 / V3-12 MO-TH-5: under 760 px tall, short-window caps keep lists, run stacks, and inspector inside the window. */
 @media (max-height: 759px) {
-  /* Only a section with a plain header folds here. A Fold (Layout to Border and effects) has its own header button and
-     hides its own body, and a row with no header (Copy style) has nothing to fold to, so both stay on screen (#1355). */
-  .ed-insp .v-sec:not([data-open]):has(> .v-sh) > :not(.v-sh) {
-    display: none;
-  }
-  .ed-insp .v-sec > .v-sh:not(button) {
-    cursor: pointer;
-  }
-  .ed-side .v-pan {
-    max-height: calc(100vh - 88px);
-  }
   .ed-stack {
     max-height: 50vh;
     overflow-y: auto;
@@ -363,42 +344,6 @@
   bottom: calc(8 * var(--ed-px, 1px));
   transform: translateX(-50%) scale(var(--ed-chrome, 1));
   transform-origin: bottom center;
-}
-
-/* V3-10 MO-HI-5: the Viewing banner's words crossfade when the distance changes (BannerText in Surfaces.tsx). The old
-   words sit over the new ones, out of flow, so the banner takes the new width at once and its width morph carries it.
-   Opacity only on the fade token, so it stays under reduced motion (V3-01 M8). */
-.ed-banner-text {
-  position: relative;
-  display: inline-block;
-  white-space: nowrap;
-}
-.ed-banner-text-out {
-  position: absolute;
-  left: 0;
-  top: 0;
-  white-space: nowrap;
-  pointer-events: none;
-  animation: ed-banner-text-out var(--dur-fade) linear forwards;
-}
-.ed-banner-text-in {
-  animation: ed-banner-text-in var(--dur-fade) linear;
-}
-@keyframes ed-banner-text-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-@keyframes ed-banner-text-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 /* SF-6 build banner's Show (#1728): the whole error under the banner, in the next row of the slot. */

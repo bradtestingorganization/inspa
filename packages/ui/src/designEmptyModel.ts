@@ -6,8 +6,12 @@
  */
 import type { AgentSettingsInfo } from "./api/settings.js";
 import type { TailwindInfo } from "./api/tailwind.js";
-import type { CheckItem, CheckKind } from "./designCheckModel.js";
 import type { Token } from "./tokens.js";
+
+export type CheckKind = "color" | "spacing" | "font-size" | "radius";
+export interface CheckItem {
+  kind: CheckKind;
+}
 
 /** What the editor knows about the project. Undefined: not known (yet), so its row is left out. */
 export interface ProjectFacts {
@@ -42,7 +46,10 @@ export function tailwindStyling(t: TailwindInfo | null | undefined): string | un
 export function agentLabel(info: Pick<AgentSettingsInfo, "resolved" | "providers"> | null | undefined): string | undefined {
   const id = info?.resolved?.provider;
   if (!id) return undefined;
-  const label = info.providers?.find((p) => p.id === id)?.label?.replace(/\s*\([^)]*\)\s*$/, "").trim();
+  const label = info.providers
+    ?.find((p) => p.id === id)
+    ?.label?.replace(/\s*\([^)]*\)\s*$/, "")
+    .trim();
   return label || undefined;
 }
 

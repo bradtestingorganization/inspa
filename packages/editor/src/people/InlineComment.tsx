@@ -1,7 +1,7 @@
 /**
  * The new-comment box (E13 People, PP-5): comments are added from the object they are about. Select an element, a frame
- * or a drawn layer and use the selection bar's Comment (or the frame menu's): the box opens at that object's top-left
- * (`view.commentTarget`, see `commentTargetOf`), Enter or Post keeps the comment as a pin there, Esc or Cancel drops
+ * or a drawn layer and use the selection bar's Comment (or the frame menu's): the box opens at that object's top-right
+ * (`view.commentTarget`, see `commentTargetOf`), Enter or Add keeps the comment as a pin there, Esc or Cancel drops
  * it. The C toggle only shows or hides the pins (`view.showComments`); the box never opens by a click on the canvas.
  *
  * Not here yet: a pin on a bare canvas point, with no object under it (a note is anchored to an object).
@@ -12,12 +12,12 @@ import { useDoc, useView, useViewApi } from "../stores.js";
 import { isTextField } from "../keys.js";
 import { clampOffset, useDragHandle } from "./dragPop.js";
 import { peopleApi } from "./api.js";
-import { spotOfNote, useFrameLoop } from "./place.js";
+import { besidePin, spotOfNote, useFrameLoop } from "./place.js";
 import { mentionsIn } from "./mentions.js";
 import { authorsOf, useThreads } from "./threads.js";
 import { useYou } from "./useRole.js";
 
-const WIDTH = 280;
+const WIDTH = 272;
 
 export function InlineComment() {
   const view = useViewApi();
@@ -39,6 +39,7 @@ export function InlineComment() {
     off.current = { x: 0, y: 0 }; // a new pin, a fresh window
     setText("");
     setError(null);
+    setBusy(false);
     if (!target) return;
     const a = document.activeElement;
     came.current = a instanceof HTMLElement && a !== document.body && !box.current?.contains(a) ? a : null;
@@ -48,7 +49,7 @@ export function InlineComment() {
     return () => window.clearTimeout(t);
   }, [target, off]);
 
-  // The box sits at the pin: the top-left of the element, following the camera and the page.
+  // The box sits at the pin: the top-right of the element, following the camera and the page.
   useFrameLoop(() => {
     const el = box.current;
     const t = targetRef.current;
@@ -58,9 +59,9 @@ export function InlineComment() {
     el.hidden = !spot;
     if (!spot) return;
     const host = el.parentElement;
-    const left = Math.max(8, Math.min(spot.x + 30, (host?.clientWidth ?? 1200) - WIDTH - 8));
-    const top = Math.max(8, Math.min(spot.y - 24, (host?.clientHeight ?? 800) - el.offsetHeight - 8));
-    const d = clampOffset({ x: left, y: top }, off.current, { w: WIDTH, h: el.offsetHeight }, { w: host?.clientWidth ?? 1200, h: host?.clientHeight ?? 800 });
+    if (!host) return;
+    const { x: left, y: top } = besidePin(host, spot, WIDTH, el.offsetHeight);
+    const d = clampOffset({ x: left, y: top }, off.current, { w: WIDTH, h: el.offsetHeight }, { w: host.clientWidth, h: host.clientHeight });
     el.style.transform = `translate(${Math.round(left + d.x)}px, ${Math.round(top + d.y)}px)`;
   }, !!target);
 
@@ -100,19 +101,18 @@ export function InlineComment() {
         author: you,
         mentions: mentionsIn(text, authorsOf(useThreads.getState().notes)),
         ...(target.nth ? { nth: target.nth } : {}),
-        ...(target.isComponent || /^(frame|layer):/.test(target.src) ? { component: target.name } : {}),
+        component: target.name,
         ...(frame?.route ? { route: frame.route } : {}),
       })
       .then(
         (next) => {
           useThreads.getState().set(next);
-          const made = next.reduce((m, x) => (x.n > m.n ? x : m), next[0]!);
-          leave();
-          if (made) useThreads.getState().openThread(made.id);
+          // The box may be on another element by now, with words of its own.
+          if (targetRef.current === target) leave();
         },
         (e: unknown) => setError(e instanceof Error ? e.message : "Could not add the comment"),
       )
-      .finally(() => setBusy(false));
+      .finally(() => targetRef.current === target && setBusy(false));
   };
   return (
     <div
@@ -124,16 +124,12 @@ export function InlineComment() {
       style={{ width: WIDTH }}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="ed-icom-h" role="group" aria-label="Move comment window" {...handle()}>
-        <span className="ed-icom-grip" aria-hidden="true" />
-        <span className="ed-icom-on">{target.name}</span>
-      </div>
       <textarea
         ref={field}
         className="ed-icom-field"
         aria-label={`Comment on ${target.name}`}
         placeholder="Add a comment"
-        rows={2}
+        rows={3}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -148,12 +144,13 @@ export function InlineComment() {
           {error}
         </span>
       )}
-      <div className="ed-icom-a">
-        <button type="button" className="v-tb v-tb--sm" onClick={cancel} data-testid="comment-inline-cancel">
+      <div className="ed-icom-a" {...handle()}>
+        <span className="on">On {target.name}</span>
+        <button type="button" onClick={cancel} data-testid="comment-inline-cancel">
           Cancel
         </button>
-        <button type="button" className="v-tb v-tb--sm v-tb--primary" disabled={!text.trim() || busy} onClick={post} data-testid="comment-inline-post">
-          Post
+        <button type="button" className="p" disabled={!text.trim() || busy} onClick={post} data-testid="comment-inline-post">
+          Add
         </button>
       </div>
     </div>

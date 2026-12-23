@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 let app = "";
 let inspa: ChildProcess | undefined;
@@ -78,7 +78,7 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
   // runs, the island reads "This project" and "Starting", and when they land History slides 20 px left, out from
   // under a pointer resting on its old centre, which rightly hides its tooltip (#1368: main-e2e at 62ab711, e2e (4)).
   await expect(page.getByTestId("editor-project")).toHaveText("Ledgerly", { timeout: 30_000 });
-  await expect(page.getByTestId("editor-app-state")).toHaveAttribute("data-status", "running", { timeout: 60_000 });
+  await expect(page.getByTestId("editor-app-state")).toHaveCount(0, { timeout: 60_000 });
   const tip = page.getByTestId("editor-tooltip");
   const steps = page.getByTestId("editor-steps");
   const mark = page.getByTestId("editor-mark");
@@ -101,8 +101,8 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
     return (w.__shown ?? 0) - (w.__over ?? 0);
   });
   expect(waited).toBeGreaterThanOrEqual(290);
-  await expect(tip).toHaveText("History⇧H");
-  await expect(tip.locator("kbd")).toHaveText("⇧H");
+  await expect(tip).toHaveText(/^History(⇧|Shift\+)H$/);
+  await expect(tip.locator("kbd")).toHaveText(/^(⇧|Shift\+)H$/);
   // Below the island, 8 px off, so it is not where the pointer came from.
   const t = await box(tip);
   expect(t.y).toBeGreaterThanOrEqual(s.y + s.height + 6);
@@ -129,14 +129,14 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
   const r = await box(rail);
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
   await expect(tip).toBeVisible({ timeout: 1_500 });
-  await expect(tip.locator("kbd")).toHaveText(/^⌘\d$/);
+  await expect(tip.locator("kbd")).toHaveText(/^(⌘|Ctrl\+)\d$/);
   const rt = await box(tip);
   expect(rt.x).toBeGreaterThanOrEqual(r.x + r.width + 6);
 });
 
 test("SF-5: a press hides the tooltip and Esc still closes the popover it opened, focus back on its button", async ({ page }) => {
   await open(page);
-  const steps = page.getByTestId("editor-app-state");
+  const steps = page.getByTestId("editor-zoom-pct");
   await steps.hover();
   await expect(page.getByTestId("editor-tooltip")).toBeVisible({ timeout: 1_500 });
   await steps.click();
@@ -171,13 +171,13 @@ test("SF-2: an island popover sits 8 px from its opener, one at a time; Esc give
   expect(Math.round(p.x)).toBe(Math.round(a.x));
   expect(await pop.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("12px");
   // Opening another popover replaces it: one at a time.
-  await page.getByTestId("editor-app-state").click();
+  await page.getByTestId("editor-zoom-pct").click();
   await expect(pop).toHaveCount(0);
-  await expect(page.getByTestId("editor-status-pop")).toBeVisible();
+  await expect(page.getByTestId("editor-zoom-menu")).toBeVisible();
   // Esc closes it and gives focus back to its opener.
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("editor-status-pop")).toHaveCount(0);
-  await expect(page.getByTestId("editor-app-state")).toBeFocused();
+  await expect(page.getByTestId("editor-zoom-menu")).toHaveCount(0);
+  await expect(page.getByTestId("editor-zoom-pct")).toBeFocused();
   // Share lines up with its opener's right edge; a press on the canvas closes it.
   const share = page.getByTestId("editor-share");
   await share.click();
@@ -517,8 +517,9 @@ test("SF-8: an image dropped on empty canvas becomes an image note where it land
 
   // Saved in the layout, outside the repo: a reload draws it again.
   const images = () =>
-    (JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { scratch?: { kind: string }[] }).scratch?.filter((d) => d.kind === "image")
-      .length ?? 0;
+    (JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as { scratch?: { kind: string }[] }).scratch?.filter(
+      (d) => d.kind === "image",
+    ).length ?? 0;
   // The save follows the upload, so it can land a moment after the note is drawn.
   await expect.poll(images).toBe(1);
   await page.reload();
@@ -612,7 +613,7 @@ test("SF-8: a dropped folder opens as a project (openFolder: this host goes to t
 test("SF-3: a Screens row has its own menu with the row's verbs; typing filters, ↵ runs, Esc gives focus back", async ({ page }) => {
   await open(page);
   await page.mouse.click(720, 450);
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("ControlOrMeta+2");
   const row = page.getByTestId("screens-row").first();
   await expect(row).toBeVisible();
   const id = await row.getAttribute("data-frame-id");
@@ -621,7 +622,7 @@ test("SF-3: a Screens row has its own menu with the row's verbs; typing filters,
   const menu = page.getByTestId("editor-context-menu");
   await expect(menu).toHaveAttribute("data-target", "rail-row");
   await expect(menu).toHaveAccessibleName("Screen menu");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Go to↵", "FocusF", /^(Add to|Remove from) selection⇧ Click$/]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Go to↵", "FocusF", /^(Add to|Remove from) selection(⇧ |Shift\+)Click$/]);
   expect(await menu.innerText()).not.toMatch(GIT_WORDS);
   await page.keyboard.type("foc");
   await expect(menu.getByRole("menuitem")).toHaveText(["FocusF"]);
@@ -728,7 +729,7 @@ test("SF-9: a run that lands while inspa is in the background notifies once; the
   });
   await open(page);
   const rel = "src/components/StateMessage.tsx";
-  const source = readFileSync(join(app, rel), "utf8");
+  const source = readFileSync(join(designDir(app), rel), "utf8");
   const line = source.split(/\r?\n/).findIndex((l) => l.includes('className="state-message__title"')) + 1;
   await page.evaluate(
     ({ src }) =>

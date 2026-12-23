@@ -60,7 +60,7 @@ test.beforeAll(async () => {
   writeFileSync(join(clone, "inspa", "fixtures", "default.json"), `${JSON.stringify({ version: 1, name: "default", fixtures: [recorded] }, null, 2)}\n`);
 
   const { NODE_EXTRA_CA_CERTS: _unused, ...env } = process.env;
-  inspa = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", "--url", previewUrl, "--ca", tls.certFile], {
+  inspa = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0", "--url", previewUrl, "--ca", tls.certFile], {
     cwd: clone,
     env: { ...env, INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1" },
     stdio: ["ignore", "pipe", "pipe"],

@@ -11,7 +11,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -35,7 +35,7 @@ let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
 let original = "";
-const css = () => join(app, "src", "layout", "Sidebar.css");
+const css = () => join(designDir(app), "src", "layout", "Sidebar.css");
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);
@@ -67,6 +67,7 @@ async function open(page: Page) {
   // Keep the real pointer off the frame, so only a forced state can match :hover or :active.
   await page.mouse.move(1430, 890);
   return frame;
+  await page.keyboard.press("e");
 }
 
 /** The Sidebar's stamp, as the editor's selection names it. */

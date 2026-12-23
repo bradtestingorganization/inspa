@@ -296,13 +296,16 @@ export function detectProject(dir: string, fs: DetectFs): DetectedProject {
     else reason = "package.json is not a valid JSON object";
   }
 
-  // Dev script: this framework's dev server, then any known dev server, then `dev`/`develop` as written.
+  // Dev script: the one chosen in Settings, then this framework's dev server, then any known dev server, then `dev`/`develop` as written.
   const candidates = DEV_SCRIPT_NAMES.flatMap((name) => {
     const command = scripts[name];
     return typeof command === "string" && command.trim() ? [{ name, command, dev: findDevCommand(command) }] : [];
   });
   const families: ProjectFramework[] = framework === "react-router" || framework === "remix" ? [framework, "vite"] : [framework];
+  const own = readJson(join(dir, ".inspa", "settings.json"))?.devScript;
+  const ownCommand = typeof own === "string" ? scripts[own] : undefined;
   const chosen =
+    (typeof own === "string" && typeof ownCommand === "string" ? { name: own, command: ownCommand, dev: findDevCommand(ownCommand) } : undefined) ??
     candidates.find((c) => c.dev && families.includes(c.dev.family)) ??
     candidates.find((c) => c.dev) ??
     candidates.find((c) => c.name === "dev" || c.name === "develop") ??

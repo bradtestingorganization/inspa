@@ -10,14 +10,12 @@
  * view store, and asks the host for every change through `commands`. Styles: the inspa tokens, the kit's islands
  * (@inspa/kit/islands.css) and its controls, then this package's own layout (editor.css).
  */
-import { FlowPlay } from "./flow/FlowPlay.js";
 import { useEffect, useMemo, useState } from "react";
 import "@inspa/kit/tokens.css";
 import "@inspa/kit/islands.css";
 import "@inspa/kit/surfaces.css";
 import "./editor.css";
 import { Canvas } from "./Canvas.js";
-import { Composer } from "./composer/Composer.js";
 import { createDocStore, type DocStore } from "./doc.js";
 import { Inspector } from "./inspector/Inspector.js";
 import { InspectorProvider } from "./inspector/InspectorProvider.js";
@@ -25,37 +23,37 @@ import { type OverlayCommands, OverlayCommandsContext } from "./overlay/commands
 import { useEditorKeys } from "./keys.js";
 import { useFirstRun, useShellCommands } from "./shellCommands.js";
 import { useWindowSize } from "./windowSize.js";
+import { LibraryStage } from "./system/LibraryStage.js";
 import { Rail } from "./panels/Rail.js";
+import { OpenPageBar } from "./frames/OpenPage.js";
+import { ToolBar } from "./ToolBar.js";
 import { Regions } from "./regions.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ChromeHint, ProjectIsland } from "./ProjectIsland.js";
-import { Runs, type RunsHost } from "./runs/Runs.js";
 import { PeopleLayer } from "./people/PeopleLayer.js";
 import { restrictCommands, restrictOverlay } from "./people/enforce.js";
-import { can, roleOf } from "./people/roles.js";
+import { roleOf } from "./people/roles.js";
 import { useStore } from "zustand";
+import type { RunsHost } from "./runs/cards.js";
 import { RunsCanvas } from "./runs/RunsCanvas.js";
 import { FrameDeleteKey } from "./frames/FrameDeleteKey.js";
 import { EDITOR_WRITES, OVERLAY_WRITES, readOnlyWhile } from "./history/readOnly.js";
 import { RunNotifications } from "./surfaces/Overlays.js";
-import { RunsDecideBridge } from "./runs/DecideBridge.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
 import { readShipCode } from "./settings/shipCode.js";
 import { watchOsThemeCrossfade } from "./settings/theme.js";
-import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
+import { useOpenAt, type OpenAt } from "./home/openAt.js";
 import { Sheets } from "./sheets/Sheets.js";
-import { Tools } from "./present/Tools.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { ThumbsContext } from "./inspector/thumbs.js";
+import { PrototypeSurfaces } from "./drafts/PrototypeSurfaces.js";
+import { YourEdits } from "./inspector/YourEdits.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { exposeCameraTrace } from "./cameraRequest.js";
 import { createViewStore, type ViewStore } from "./view.js";
-import { CrashOffer } from "./feedback/FeedbackSheet.js";
-import { CloudSlotsContext, CloudUpdateNotice } from "./cloud/SlotHosts.js";
-import { useCloud, type CloudHost } from "./cloud/useCloud.js";
 
 export interface EditorProps {
   /** The session mirror the host feeds. */
@@ -71,16 +69,14 @@ export interface EditorProps {
   frames?: FramesProp;
   /** Where the frames' snapshot tiles come from (SH-3); by default none, so frames out of the live budget are blocks. */
   snapshots?: SnapshotSource;
-  /** Sections the host adds to Settings after the editor's own (#278's Client). */
-  settingsSections?: ExtraSettingsSection[];
+  /** The page to show first (Home › Open a page). */
+  openAt?: OpenAt;
   /** The widths the project's CSS declares (`/api/breakpoints`), for the inspector's scope chip (IN-3). */
   breakpoints?: readonly number[];
-  /** The runs the host feeds and the commands on them (E11 RN-1 to RN-3, #610); without it no pill or tray. */
+  /** The runs the host feeds and the commands on them (E11 RN-1 to RN-3, #610); with its saved chats; without it Chat only says what a message will change. */
   runs?: RunsHost;
   /** The overlay's direct-edit commands and the host's locks (E06 OV-6 to OV-11); without it those edits are off. */
   overlay?: OverlayCommands;
-  /** Cloud's signed UI bundle (E15 SY-8, #953): the key, the fetcher, the cache and the account; without it the slots stay empty. */
-  cloud?: CloudHost;
 }
 
 const NO_COMMANDS: EditorCommands = {};
@@ -94,14 +90,11 @@ export function Editor({
   depth = "repo",
   frames,
   snapshots,
-  settingsSections,
+  openAt,
   breakpoints,
   runs,
   overlay: hostOverlay,
-  cloud,
 }: EditorProps) {
-  const { slots: cloudSlotStore, status: cloudStatus, enabled: cloudEnabled } = useCloud(cloud);
-  const cloudSlots = useMemo(() => ({ slots: cloudSlotStore, status: cloudStatus, enabled: cloudEnabled }), [cloudSlotStore, cloudStatus, cloudEnabled]);
   // PP-10: what your role can do. Cloud feeds it (`you.role`); a local session is the host's. A command a role can't use is left out.
   const role = useStore(session, (s) => roleOf(s.you?.role));
   const commands = useMemo(() => restrictCommands(role, hostCommands), [role, hostCommands]);
@@ -115,8 +108,6 @@ export function Editor({
   // The empty canvas's "Point at a route" and "Add a preview URL" open their own small sheets unless the host brings its own.
   // SF-10: viewing a History step is read-only; the inspector's and the canvas's writes are left out until Back to now.
   const viewing = useStore(view, (s) => s.historyViewing !== null);
-  // Home is its own top level: while it shows, the project's chrome (composer, tools, panels, history) is hidden, not unloaded.
-  const home = useStore(view, (s) => s.sheet === "home");
   // ⌘\ (V3-04 MO-FO-5/6): the default chrome is hidden; each island runs its own exit, the wrapper only says so.
   const chromeHidden = useStore(view, (s) => s.chromeHidden);
   const withStarts = useMemo<EditorCommands>(
@@ -135,50 +126,45 @@ export function Editor({
   useWindowSize(view);
   useFirstRun();
   useFileDepth(session, view, depth);
+  useOpenAt(doc, view, openAt, commands.addPages);
   useEffect(() => watchOsThemeCrossfade(), []);
   return (
     <EditorContext.Provider value={value}>
-      <CloudSlotsContext.Provider value={cloudSlots}>
-        <FramesProvider value={frames}>
-          <OverlayCommandsContext.Provider value={overlayNow}>
-            <InspectorProvider>
-              <div className="ed" data-testid="editor" data-editor="2" data-home={home ? "" : undefined}>
-                {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
-                <Canvas snapshots={snapshots} />
-                {runs && <RunsCanvas host={runs} />}
-                {runs && <RunsDecideBridge host={runs} />}
-                {runs && <RunNotifications store={runs.store} />}
-                <PeopleLayer />
-                {/* V3-04 › DOM contract: the default chrome (the islands ⌘\ hides), one element that gains data-hidden. It
+      <FramesProvider value={frames}>
+        <OverlayCommandsContext.Provider value={overlayNow}>
+          <InspectorProvider>
+            <div className="ed" data-testid="editor" data-editor="2">
+              {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
+              <Canvas snapshots={snapshots} />
+              {runs && <RunsCanvas host={runs} />}
+              {runs && <RunNotifications store={runs.store} />}
+              <PeopleLayer />
+              {/* V3-04 › DOM contract: the default chrome (the islands ⌘\ hides), one element that gains data-hidden. It
                     lays nothing out (display: contents), so each island keeps its own place and motion. */}
-                <div className="ed-chrome" data-testid="editor-chrome-default" data-hidden={chromeHidden ? "" : undefined} style={{ display: "contents" }}>
-                  <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
-                  <PeopleIsland />
-                  <Rail />
-                  <FrameDeleteKey />
-                  <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} {...(runs ? { runs } : {})} />
-                  {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
-                </div>
-                <Popovers />
-                <Sheets settingsSections={settingsSections} />
-                <CrashOffer />
-                <Surfaces />
-                <ChromeHint />
-                <Tools />
-                <FlowPlay />
-                {runs && (
-                  <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
-                    <Runs host={runs} />
-                  </ThumbsContext.Provider>
-                )}
-                <CloudUpdateNotice />
-                {/* V3-04: F6's region walk and glow, and the editor's live regions. */}
-                <Regions />
+              <div className="ed-chrome" data-testid="editor-chrome-default" data-hidden={chromeHidden ? "" : undefined} style={{ display: "contents" }}>
+                <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
+                <PeopleIsland />
+                <Rail {...(runs ? { runs } : {})} {...(snapshots ? { snapshots } : {})} />
+                <YourEdits />
+                <OpenPageBar />
+                <ToolBar />
+                <FrameDeleteKey />
+                <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
               </div>
-            </InspectorProvider>
-          </OverlayCommandsContext.Provider>
-        </FramesProvider>
-      </CloudSlotsContext.Provider>
+              <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
+                <LibraryStage />
+              </ThumbsContext.Provider>
+              <Popovers />
+              <Sheets />
+              <PrototypeSurfaces />
+              <Surfaces />
+              <ChromeHint />
+              {/* V3-04: F6's region walk and glow, and the editor's live regions. */}
+              <Regions />
+            </div>
+          </InspectorProvider>
+        </OverlayCommandsContext.Provider>
+      </FramesProvider>
     </EditorContext.Provider>
   );
 }

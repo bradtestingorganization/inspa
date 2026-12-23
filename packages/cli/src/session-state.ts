@@ -82,7 +82,7 @@
  *
  *   GET  /api/session/notes                                   → { notes: DesignerNote[] }
  *   POST /api/session/notes        { src, text, component?, route?, author?, mentions? } → { ok, note, notes }
- *   POST /api/session/notes/update { id, text?, src?, resolved? } → { ok, note, notes }
+ *   POST /api/session/notes/update { id, text?, src?, resolved?, sent? } → { ok, note, notes }
  *   POST /api/session/notes/reply  { id, text, author?, mentions? } → { ok, note, notes }  (E13 PP-6: a thread under the pin)
  *   POST /api/session/notes/delete { id }                     → { ok, notes }
  *   POST /api/session/notes/sync   { present: src[], route? } → { ok, notes }  (detached state)
@@ -94,7 +94,7 @@ import { createReadStream, existsSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as core from "@inspa/core";
 import type { EditHistory, Session, SideShots } from "@inspa/core";
-import type { DaemonEvent, SessionHistory } from "@inspa/protocol";
+import { changesInApp, type DaemonEvent, type SessionHistory } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 
@@ -139,7 +139,7 @@ export interface SessionStateOptions {
 }
 
 /** The History actions that leave the files at another step, or in another session (#12, `step.moved`). */
-const MOVES = new Set(["undo", "redo", "goto", "drop", "fork", "switch", "new", "discard"]);
+const MOVES = new Set(["undo", "redo", "goto", "drop", "fork", "switch", "new", "discard", "update"]);
 /** `step.moved.files` is at most this long; a client that needs more reads `GET /api/session`. */
 const MAX_EVENT_FILES = 1000;
 
@@ -210,10 +210,10 @@ export async function historyOptions(s: Session): Promise<core.HistoryOptions> {
 }
 
 /** A step made in a draft (`inspa/drafts/<name>/…`, Decisions › Files, not modes): no file names in its entry. */
-function isDraftWork(src: string | undefined, files?: readonly string[]): boolean {
+export function isDraftWork(src: string | undefined, files?: readonly string[]): boolean {
   const inDrafts = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "").startsWith(`${core.DRAFTS_PATH}/`);
   if (src) return inDrafts(src);
-  return !!files?.length && files.every(inDrafts);
+  return !!files?.length && files.every((f) => inDrafts(f) || f === "inspa/README.md");
 }
 
 /** One row of the History panel's session switcher (#493). */
@@ -405,7 +405,7 @@ export function publicSession(s: Session, files?: Array<string[] | undefined>) {
 
 /** Per-step changed files, cached by commit pair (checkpoints are immutable commits). */
 const filesCache = new Map<string, string[]>();
-async function stepFiles(s: Session): Promise<Array<string[] | undefined>> {
+export async function stepFiles(s: Session): Promise<Array<string[] | undefined>> {
   const out: Array<string[] | undefined> = [undefined];
   for (let n = 1; n < s.checkpoints.length; n++) {
     const key = `${s.root}\0${s.checkpoints[n - 1]!.sha}\0${s.checkpoints[n]!.sha}`;
@@ -422,6 +422,15 @@ async function stepFiles(s: Session): Promise<Array<string[] | undefined>> {
     out.push(files);
   }
   return out;
+}
+
+/** The changes a pull request of `s` would hold. */
+export async function changesOf(s: Session): Promise<number> {
+  const files = await stepFiles(s);
+  return changesInApp(
+    s.checkpoints.map((c, n) => ({ n, files: files[n], reverts: c.reverts })),
+    s.cur,
+  );
 }
 
 /** `publicSession` with each step's files filled in. */
@@ -486,10 +495,13 @@ async function resumable(root: string): Promise<Session | undefined> {
   const list = await core.listSessions(root).catch(() => [] as Session[]);
   // The session the canvas was last switched to (#493), else the newest.
   const when = (x: Session) => (x.activeAt && x.activeAt > x.createdAt ? x.activeAt : x.createdAt);
-  return list
-    .filter((x) => x.base === head)
-    .sort((a, b) => when(a).localeCompare(when(b)))
-    .pop();
+  return (
+    list
+      // A design's folder is its own: nothing else moves its HEAD.
+      .filter((x) => x.design || x.base === head)
+      .sort((a, b) => when(a).localeCompare(when(b)))
+      .pop()
+  );
 }
 
 export function createSessionState(root: string, nameOrOpts: string | SessionStateOptions = {}): SessionState {
@@ -517,6 +529,9 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
           () => undefined,
         );
 
+  /** Per-step diffs cached by commit pair (checkpoints are immutable commits). */
+  const diffCache = new Map<string, core.FileDiff[]>();
+
   /** Rebuild the chain-editing history from the steps up to the current one. */
   async function syncHistory(s: Session): Promise<void> {
     const h = o.history;
@@ -529,7 +544,13 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
       let diffs: core.FileDiff[] | undefined;
       try {
         if (s.cur - n < HISTORY_DIFF_STEPS) {
-          diffs = await core.stepDiff(s, n);
+          const key = `${s.root}\0${s.checkpoints[n - 1]!.sha}\0${c.sha}`;
+          diffs = diffCache.get(key);
+          if (!diffs) {
+            diffs = await core.stepDiff(s, n);
+            if (diffCache.size > 500) diffCache.clear();
+            diffCache.set(key, diffs);
+          }
           files = diffs.map((d) => d.file);
         } else files = await core.changedFiles(s, n - 1, n);
       } catch {
@@ -564,7 +585,7 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
   /** Move the working tree to step `to`, reporting which files changed on disk. */
   async function move(s: Session, to: number, what: string, run: () => Promise<unknown>): Promise<ActionResult> {
     const from = s.cur;
-    const changed: core.FileDiff[] = from === to ? [] : await core.diff(s, to, from).catch(() => []);
+    const changed = from === to ? [] : await core.changedStatuses(s, to, from).catch(() => [] as Array<{ file: string; status: string }>);
     try {
       await run();
     } catch (e) {
@@ -573,8 +594,8 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
     }
     await syncHistory(s);
     // Files present at `from` but not at `to` were removed; the rest were restored.
-    const removed = changed.filter((d) => d.status === "added").map((d) => d.file);
-    const restored = changed.filter((d) => d.status !== "added").map((d) => d.file);
+    const removed = changed.filter((d) => d.status === "A").map((d) => d.file);
+    const restored = changed.filter((d) => d.status !== "A").map((d) => d.file);
     return {
       status: 200,
       body: { ok: true, files: [...restored, ...removed].sort(), restored, removed, session: await publicSessionWithFiles(s) },
@@ -881,6 +902,18 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
       };
     }
     if (action === "revert") return revert(s, body);
+    // Only for the designs API: SESSION_ACTIONS leaves it out, so no session route reaches it.
+    if (action === "update") {
+      try {
+        const files = await core.updateDesign(s);
+        await syncHistory(s);
+        return { status: 200, body: { ok: true, files, session: await publicSessionWithFiles(s) } };
+      } catch (e) {
+        if (e instanceof core.SessionConflictError) throw new ActionError(409, "conflict", e.message, e.files);
+        if (e instanceof core.DesignError) throw new ActionError(409, e.reason, e.message);
+        throw e;
+      }
+    }
     throw new ActionError(404, "invalid-request", `Unknown history action: ${action}`);
   }
 
@@ -1029,6 +1062,7 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
             ...(body.text !== undefined ? { text: body.text as string } : {}),
             ...(body.src !== undefined ? { src: body.src as string } : {}),
             ...(body.resolved !== undefined ? { resolved: body.resolved as boolean } : {}),
+            ...(body.sent === true ? { sent: true } : {}),
           });
           return { status: 200, body: { ok: true, note, notes: await core.listNotes(s) } };
         };

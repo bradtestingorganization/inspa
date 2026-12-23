@@ -8,6 +8,7 @@
  * It is not a surface in the stack: Esc still closes the top surface (the key only hides the tooltip on its way past).
  */
 import { dur, prefersReducedMotion, springLinear, springs } from "@inspa/kit/motion";
+import { keyText } from "../keyText.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseSide, placeTip, TIP_WARM, tipDelay } from "./tips.js";
 
@@ -179,8 +180,8 @@ export function Tooltips() {
       aria-hidden={shown.leaving ? true : undefined}
       style={{ left: -9999, top: -9999 }}
     >
-      <span key={shown.name}>{shown.name}</span>
-      {shown.keys ? <kbd key={shown.keys}>{shown.keys}</kbd> : null}
+      <span key={shown.name}>{keyText(shown.name)}</span>
+      {shown.keys ? <kbd key={shown.keys}>{keyText(shown.keys)}</kbd> : null}
     </div>
   );
 }

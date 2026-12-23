@@ -5,14 +5,12 @@
  * Windows and Linux: ⌘ is Ctrl, ⌥ is Alt.
  */
 import { memo, useState, type CSSProperties } from "react";
+import { keyText } from "../keyText.js";
 import { SHORTCUT_GROUPS } from "../keys.js";
 import type { Region } from "../focus.js";
 import { SearchGlyph } from "../panels/icons.js";
 import { regionOf } from "../regions.js";
 import { Sheet } from "./Sheet.js";
-
-const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-const show = (k: string) => (mac ? k : k.replace("⌘", "Ctrl+").replace("⌥", "Alt+").replace("⇧", "Shift+"));
 
 /** The groups in sheet order: `first`'s region first (stable otherwise), rows matching `filter` only, empty groups left out. */
 export function shortcutGroups(first: Region | null = null, filter = "") {
@@ -48,7 +46,7 @@ export const ShortcutList = memo(function ShortcutList({ first = null, filter = 
                       </span>
                     ) : (
                       <kbd key={i} className="ed-kbd">
-                        {show(k)}
+                        {keyText(k)}
                       </kbd>
                     ),
                   )}

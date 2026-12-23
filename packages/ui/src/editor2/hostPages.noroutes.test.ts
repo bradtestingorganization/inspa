@@ -2,19 +2,20 @@
 // layout's one `/` screen and says so (doc.pages.noRoutes), saving nothing; closing the card saves the layout as it is,
 // so the next open is not a first run and the card stays closed. An app with pages, or a saved layout, never says so.
 import { renderHook, waitFor } from "@testing-library/react";
-import { createDocStore } from "@inspa/editor";
+import { createDocStore, SHOW_FRAMES_EVENT } from "@inspa/editor";
 import { describe, expect, it, vi } from "vitest";
 import type { InspaApi } from "../api.js";
 import type { WorkspaceDoc } from "../canvasModel.js";
 import { docOf } from "./EditorHost.js";
-import { usePagesHost } from "./hostPages.js";
+import { HISTORY_MOVED_EVENT, usePagesHost } from "./hostPages.js";
+import { ROUTES_ADDED_EVENT } from "./hostRuns.js";
 
 const DEFAULT: WorkspaceDoc = { schemaVersion: 2, screens: [{ id: "s1", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] };
 
-function host(opts: { fresh: boolean; router: string; routes: { path: string; dynamic?: boolean }[] }) {
+function host(opts: { fresh: boolean; router: string; routes: { path: string; dynamic?: boolean }[]; empty?: boolean }) {
   const doc = createDocStore();
   doc.getState().mirror({ ...docOf(DEFAULT, "http://localhost:5175"), loaded: true });
-  let saved: WorkspaceDoc | null = null;
+  let saved: WorkspaceDoc | null = opts.empty ? { ...DEFAULT, screens: [] } : null;
   const saveWorkspace = vi.fn(async (ws: WorkspaceDoc) => (saved = ws));
   const api = {
     getConfig: vi.fn(async () => ({ appUrl: "http://localhost:5175" })),
@@ -62,8 +63,47 @@ describe("usePagesHost on the first open of an app with no routes (#1543)", () =
 
   it("an app whose routes all take parameters has routes: no card", async () => {
     const { doc } = host({ fresh: true, router: "react-router", routes: [{ path: "/invoices/:id", dynamic: true }] });
-    await waitFor(() => expect(doc.getState().pages.needExample?.length ?? 0).toBeGreaterThan(0));
+    await waitFor(() => expect(doc.getState().pages.missing).toEqual([]));
+    await waitFor(() => expect(doc.getState().frames.map((f) => f.route)).toEqual(["/", "/invoices/:id"]));
+    expect(doc.getState().frames[1]!.src).toBeNull();
     expect(doc.getState().pages.noRoutes).toBeFalsy();
+  });
+
+  it("a canvas whose last page was removed opens with the app's pages again", async () => {
+    const { doc } = host({ fresh: false, router: "none", routes: [], empty: true });
+    await waitFor(() => expect(doc.getState().frames.map((f) => f.route)).toEqual(["/"]));
+    expect(doc.getState().pages.noRoutes).toBeFalsy();
+  });
+
+  it("pages a change added come onto the canvas, beside the one there, and the canvas is asked to show them", async () => {
+    const { doc } = host({ fresh: false, router: "react-router", routes: [{ path: "/" }, { path: "/cart" }, { path: "/products/:id", dynamic: true }] });
+    await waitFor(() => expect(doc.getState().pages.missing).toEqual(["/cart", "/products/:id"]));
+    const shown = new Promise((r) => window.addEventListener(SHOW_FRAMES_EVENT, (e) => r((e as CustomEvent).detail), { once: true }));
+    window.dispatchEvent(new CustomEvent(ROUTES_ADDED_EVENT, { detail: { routes: ["/cart", "/products/:id"] } }));
+    expect(await shown).toEqual({ ids: ["s2", "s3"] });
+    expect(doc.getState().frames.map((f) => [f.route, f.y])).toEqual([
+      ["/", 0],
+      ["/cart", 0],
+      ["/products/:id", 0],
+    ]);
+  });
+
+  it("undoing the change that added a page takes it off the canvas, with its detail page; redo brings it back", async () => {
+    const orders = [{ path: "/" }, { path: "/orders" }];
+    const opts = { fresh: false, router: "links", routes: orders };
+    const { doc } = host(opts);
+    await waitFor(() => expect(doc.getState().pages.missing).toEqual(["/orders"]));
+    const routes = () => doc.getState().frames.map((f) => f.route);
+    window.dispatchEvent(new CustomEvent(ROUTES_ADDED_EVENT, { detail: { routes: ["/orders", "/orders/:id"] } }));
+    await waitFor(() => expect(routes()).toEqual(["/", "/orders", "/orders/:id"]));
+    doc.getState().mirror({ frames: doc.getState().frames.map((f) => (f.route === "/orders" ? { ...f, x: 5000 } : f)) });
+    opts.routes = [{ path: "/" }];
+    window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
+    await waitFor(() => expect(routes()).toEqual(["/"]));
+    opts.routes = orders;
+    window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
+    await waitFor(() => expect(routes()).toEqual(["/", "/orders", "/orders/:id"]));
+    expect(doc.getState().frames[1]).toMatchObject({ x: 5000 });
   });
 
   it("a reopen of a saved layout with no routes shows no card", async () => {

@@ -4,128 +4,171 @@ import type { WorkspaceDoc } from "../canvasModel.js";
 import { ignoreFrameWindow } from "../api/source-rev.js";
 import { HOT_UPDATE_MESSAGE } from "../protocol.js";
 import { docOf } from "./EditorHost.js";
-import { BOOT_MS, createDaemonSnapshots, RELOAD_TILE_DELAY_MS } from "./hostSnapshots.js";
+import { createDaemonSnapshots, MAX_ASKED, MAX_TRIES, RELOAD_TILE_DELAY_MS, RETRY_MS } from "./hostSnapshots.js";
 
-const WS = {
-  schemaVersion: 2,
-  screens: [
-    { id: "a", route: "/a", label: "A", viewport: "desktop", x: 0, y: 0, w: 1000, h: 600 },
-    { id: "b", route: "/b", label: "B", viewport: "desktop", x: 1200, y: 0, w: 1000, h: 600 },
-  ],
-} as unknown as WorkspaceDoc;
+const layout = (...routes: string[]) =>
+  docOf(
+    { schemaVersion: 2, screens: routes.map((route, i) => ({ id: `f${i}`, route, viewport: "desktop", x: i * 1400, y: 0, w: 1280, h: 800 })) } as WorkspaceDoc,
+    "http://127.0.0.1:5173",
+  );
+const flush = () => vi.advanceTimersByTimeAsync(0);
 
-/** Two app frames' windows: what `MessageEvent.source` is for a message from each. */
+/** The daemon, answering each shot only when told to. */
+let asked: { q: URLSearchParams; answer: (status?: number) => void }[] = [];
+const routes = () => asked.map((a) => a.q.get("route"));
+
+/** An app frame's window: what `MessageEvent.source` is for a message from it. */
 function frameWindow(): Window {
   const iframe = document.createElement("iframe");
   document.body.appendChild(iframe);
   return iframe.contentWindow as Window;
 }
-
-function post(type: string, source: Window | null) {
+async function post(type: string, source: Window | null) {
   globalThis.dispatchEvent(new MessageEvent("message", { data: { type }, source }));
-  vi.advanceTimersByTime(RELOAD_TILE_DELAY_MS + 1);
+  await vi.advanceTimersByTimeAsync(RELOAD_TILE_DELAY_MS + 1);
 }
 
-const vOf = (url: string | null) => new URL(url ?? "", "http://x").searchParams.get("v");
+beforeEach(() => {
+  vi.useFakeTimers();
+  asked = [];
+  let n = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      (url: string) =>
+        new Promise((resolve) => asked.push({ q: new URL(url, "http://x").searchParams, answer: (status = 200) => resolve(new Response("png", { status })) })),
+    ),
+  );
+  URL.createObjectURL = vi.fn(() => `blob:${++n}`);
+  URL.revokeObjectURL = vi.fn();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  document.body.innerHTML = "";
+});
 
-describe("the daemon's tiles: what bumps their key (#1925, E03 SH-6)", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => {
-    vi.useRealTimers();
-    document.body.innerHTML = "";
+describe("the frames' pictures", () => {
+  it("a version's picture is of its own copy of the app; the page as it is now is the app's", () => {
+    const doc = createDocStore(layout("/plans"));
+    const [f] = doc.getState().frames;
+    doc.getState().mirror({ frames: ["option-now", "option-louder-a", "option-louder-b~1"].map((id) => ({ ...f!, id })) });
+    createDaemonSnapshots(doc).subscribe(() => undefined);
+    expect(asked.map((a) => a.q.get("option"))).toEqual([null, "louder-a", "louder-b"]);
   });
 
-  it("a frame's first inspa:ready is its first load: v stays s-0, and once the frames are quiet each tile is asked once more without cache=only", () => {
-    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
-    const snaps = createDaemonSnapshots(doc);
-    const asked = vi.fn();
-    snaps.subscribe(asked);
-    expect(new URL(snaps.get("a") ?? "", "http://x").searchParams.get("cache")).toBe("only");
-    const [a, b] = [frameWindow(), frameWindow()];
-    globalThis.dispatchEvent(new MessageEvent("message", { data: { type: "inspa:ready" }, source: a }));
-    vi.advanceTimersByTime(RELOAD_TILE_DELAY_MS / 2);
-    globalThis.dispatchEvent(new MessageEvent("message", { data: { type: "inspa:ready" }, source: b }));
-    vi.advanceTimersByTime(RELOAD_TILE_DELAY_MS / 2);
-    expect(asked).not.toHaveBeenCalled(); // debounced: b's ready restarted the wait
-    vi.advanceTimersByTime(RELOAD_TILE_DELAY_MS / 2 + 1);
-    expect(asked.mock.calls.map(([id]) => id)).toEqual(["a", "b"]);
-    const u = new URL(snaps.get("a") ?? "", "http://x");
-    expect(u.searchParams.get("v")).toBe("s-0");
-    expect(u.searchParams.get("cache")).toBeNull();
-    vi.advanceTimersByTime(BOOT_MS);
-    expect(asked).toHaveBeenCalledTimes(2); // the boot window already ended: BOOT_MS asks nothing more
+  it("asks for a few at a time in page order, and hands each out once it is here", async () => {
+    const snaps = createDaemonSnapshots(createDocStore(layout("/0", "/1", "/2", "/3", "/4", "/5", "/x/:id")));
+    const told = vi.fn();
+    snaps.subscribe(told);
+    expect(routes()).toEqual(["/0", "/1", "/2"]);
+    expect(asked).toHaveLength(MAX_ASKED);
+    expect(snaps.get("f1")).toBeNull();
+    asked[1]!.answer();
+    await flush();
+    expect(told).toHaveBeenCalledWith("f1");
+    expect(snaps.get("f1")).toBe("blob:1");
+    expect(routes()).toEqual(["/0", "/1", "/2", "/3"]);
+    for (let i = 0; i < 6; i++) {
+      asked[i]?.answer();
+      await flush();
+    }
+    expect(routes()).toHaveLength(6); // never the route with no example
     snaps.dispose();
   });
 
-  it("with no frame saying ready, the boot window still ends at BOOT_MS", () => {
-    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
-    const snaps = createDaemonSnapshots(doc);
-    const asked = vi.fn();
-    snaps.subscribe(asked);
-    vi.advanceTimersByTime(BOOT_MS - 1);
-    expect(asked).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(asked).toHaveBeenCalledTimes(2);
-    expect(new URL(snaps.get("b") ?? "", "http://x").searchParams.get("cache")).toBeNull();
+  it("tries a failed picture again, then says it has none", async () => {
+    const snaps = createDaemonSnapshots(createDocStore(layout("/a")));
+    snaps.subscribe(() => undefined);
+    for (let i = 0; i < MAX_TRIES; i++) {
+      expect(asked).toHaveLength(i + 1);
+      expect(snaps.failed!("f0")).toBe(false);
+      asked[i]!.answer(503);
+      await vi.advanceTimersByTimeAsync(RETRY_MS);
+    }
+    expect(asked).toHaveLength(MAX_TRIES);
+    expect(snaps.failed!("f0")).toBe(true);
     snaps.dispose();
   });
 
-  it("a second inspa:ready from the same frame is a reload: v moves on and every tile is asked again", () => {
-    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
+  it("keeps the old picture until the new one is in, and lets go of a removed frame's", async () => {
+    const doc = createDocStore(layout("/a", "/b"));
     const snaps = createDaemonSnapshots(doc);
-    const asked = vi.fn();
-    snaps.subscribe(asked);
+    snaps.subscribe(() => undefined);
+    asked.forEach((a) => a.answer());
+    await flush();
+    await post(HOT_UPDATE_MESSAGE, frameWindow());
+    expect(asked.slice(2).map((a) => a.q.get("v"))).toEqual(["s-1", "s-1"]);
+    expect(snaps.get("f0")).toBe("blob:1");
+    asked[2]!.answer();
+    await flush();
+    expect(snaps.get("f0")).toBe("blob:3");
+    doc.getState().mirror({ frames: [] });
+    expect(snaps.get("f0")).toBeNull();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:1");
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:3");
+    snaps.dispose();
+  });
+});
+
+describe("what asks for the pictures again (#1925, E03 SH-6)", () => {
+  /** How many times the one frame's picture was asked for after `messages`. */
+  async function asks(messages: () => Promise<void>) {
+    const snaps = createDaemonSnapshots(createDocStore(layout("/a")));
+    snaps.subscribe(() => undefined);
+    asked[0]!.answer();
+    await flush();
+    await messages();
+    snaps.dispose();
+    return asked.length;
+  }
+  it("a frame's first inspa:ready is its first load, the second a reload", async () => {
     const a = frameWindow();
-    post("inspa:ready", a);
-    asked.mockClear(); // the boot window's end (tested above)
-    post("inspa:ready", a);
-    expect(vOf(snaps.get("a"))).toBe("s-1");
-    expect(asked.mock.calls.map(([id]) => id)).toEqual(["a", "b"]);
+    expect(await asks(() => post("inspa:ready", a))).toBe(1);
+    asked = [];
+    expect(
+      await asks(async () => {
+        await post("inspa:ready", a);
+        await post("inspa:ready", a);
+      }),
+    ).toBe(2);
+  });
+  it("the history moving does, once for a burst, with no live frame to report it", async () => {
+    const snaps = createDaemonSnapshots(createDocStore(layout("/a")));
+    snaps.subscribe(() => undefined);
+    asked[0]!.answer();
+    await flush();
+    snaps.refresh();
+    snaps.refresh();
+    await vi.advanceTimersByTimeAsync(RELOAD_TILE_DELAY_MS + 1);
+    expect(routes()).toEqual(["/a", "/a"]);
     snaps.dispose();
   });
-
-  it("a hot update always bumps, even before any frame said ready", () => {
-    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
-    const snaps = createDaemonSnapshots(doc);
-    post(HOT_UPDATE_MESSAGE, frameWindow());
-    expect(vOf(snaps.get("b"))).toBe("s-1");
-    snaps.dispose();
+  it("a hot update always does, even before any frame said ready", async () => {
+    expect(await asks(() => post(HOT_UPDATE_MESSAGE, frameWindow()))).toBe(2);
   });
-
-  it("a message with no source window: its first ready is a load too, the next one a reload", () => {
-    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
-    const snaps = createDaemonSnapshots(doc);
-    post("inspa:ready", null);
-    expect(vOf(snaps.get("a"))).toBe("s-0");
-    post("inspa:ready", null);
-    expect(vOf(snaps.get("a"))).toBe("s-1");
-    snaps.dispose();
+  it("a message with no source window: its first ready is a load too, the next one a reload", async () => {
+    expect(
+      await asks(async () => {
+        await post("inspa:ready", null);
+        expect(asked).toHaveLength(1);
+        await post("inspa:ready", null);
+      }),
+    ).toBe(2);
   });
-
-  it("ignores messages that are not about the app loading code", () => {
-    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
-    const snaps = createDaemonSnapshots(doc);
+  it("not a message that is not about the app loading code, nor the hidden page-scan frame's", async () => {
     const a = frameWindow();
-    post("inspa:ready", a);
-    post("inspa:selection", a);
-    expect(vOf(snaps.get("a"))).toBe("s-0");
-    snaps.dispose();
-  });
-
-  it("the hidden page-scan frame's readies and hot updates bump nothing and do not end the boot window", () => {
-    const doc = createDocStore(docOf(WS, "http://127.0.0.1:5173"));
-    const snaps = createDaemonSnapshots(doc);
-    const asked = vi.fn();
-    snaps.subscribe(asked);
     const scan = frameWindow();
     const undo = ignoreFrameWindow(scan);
-    for (let i = 0; i < 4; i++) post("inspa:ready", scan); // one per page it scans
-    post(HOT_UPDATE_MESSAGE, scan);
-    expect(asked).not.toHaveBeenCalled();
-    const u = new URL(snaps.get("a") ?? "", "http://x");
-    expect(u.searchParams.get("v")).toBe("s-0");
-    expect(u.searchParams.get("cache")).toBe("only");
+    expect(
+      await asks(async () => {
+        await post("inspa:ready", a);
+        await post("inspa:selection", a);
+        for (let i = 0; i < 4; i++) await post("inspa:ready", scan); // one per page it scans
+        await post(HOT_UPDATE_MESSAGE, scan);
+      }),
+    ).toBe(1);
     undo();
-    snaps.dispose();
   });
 });

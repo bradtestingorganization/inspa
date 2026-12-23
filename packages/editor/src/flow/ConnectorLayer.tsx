@@ -15,11 +15,10 @@
  * scale re-renders.
  */
 import { PROTOCOL_VERSION, type MarkBox, type TreeMessage } from "@inspa/protocol";
-import { FROM_PREFIX } from "../present/presentSrc.js";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { chromeScale, HEADER_ROOM, type Arrow, type Frame } from "../doc.js";
 import { sourceLabel } from "../frames/status.js";
-import { iframeOf } from "../layers/LayersPanel.js";
+import { iframeOf } from "../layers/frameTree.js";
 import { createBridge, frameOrigin } from "../overlay/bridge.js";
 import { elementBoxFor, elementOnCanvas, leadOf } from "./lead.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
@@ -155,14 +154,7 @@ export const ConnectorLayer = memo(function ConnectorLayer({
             </span>
           ) : null,
         )}
-      {picked && !straightLines && (
-        <ConnectorPopover
-          c={picked}
-          frames={frames}
-          onHide={() => view.getState().hideConnector(picked.id)}
-          onPlay={() => view.getState().play({ flow: FROM_PREFIX + picked.from, at: 0 })}
-        />
-      )}
+      {picked && !straightLines && <ConnectorPopover c={picked} frames={frames} onHide={() => view.getState().hideConnector(picked.id)} />}
     </>
   );
 });
@@ -298,7 +290,7 @@ const KIND_NAME = { link: "Link", redirect: "Redirect", opens: "Opens", seen: "S
  * opens the link's file and line in the editor app (`openSource`); a seen link has no line, and a host without
  * `openSource` keeps the button in place, aria-disabled, saying why.
  */
-function ConnectorPopover({ c, frames, onHide, onPlay }: { c: ConnectorLayout; frames: readonly Frame[]; onHide: () => void; onPlay: () => void }) {
+function ConnectorPopover({ c, frames, onHide }: { c: ConnectorLayout; frames: readonly Frame[]; onHide: () => void }) {
   const { openSource } = useCommands();
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -354,9 +346,6 @@ function ConnectorPopover({ c, frames, onHide, onPlay }: { c: ConnectorLayout; f
           onClick={go ? () => openSource?.(go) : undefined}
         >
           Go to source
-        </button>
-        <button type="button" className="ed-conn-pop-btn" data-testid="editor-connector-play" title="Walk the flow from this screen" onClick={onPlay}>
-          Play from here
         </button>
         <button
           type="button"

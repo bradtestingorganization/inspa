@@ -7,7 +7,6 @@ import { isSafeHref, type Layer } from "@inspa/protocol";
 export type BarKind = "text" | "box" | "component" | "shape" | "path" | "multi";
 
 export type ControlId =
-  | "likeThis"
   | "likeCount"
   | "justThisOne"
   | "style"
@@ -135,24 +134,6 @@ export function placeBar(anchor: Rect, bar: { w: number; h: number }, win: { w: 
 /** A ring whose top is this close (screen px) to its frame's top wears its tab inside (V3-03 › Name tab). */
 export const TAB_TUCK = 26;
 
-/**
- * The name tab (V3-03 › Name tab, T-SEL-02): fused to the ring's top-left, outside above it; inside it (4 px down) when
- * the ring's top is within TAB_TUCK of its frame's top (`frameTop`, on screen), so the frame's header lane stays clear.
- */
-export function tagPlacement(anchor: Rect, tag: { h: number; w?: number }, frameTop?: number, avoid?: TagAvoid): { x: number; y: number; inside: boolean } {
-  const p = placeTag(
-    anchor,
-    { w: tag.w ?? 0, h: tag.h },
-    {
-      ...avoid,
-      ...(frameTop !== undefined ? { frameTop } : {}),
-      gap: 0,
-      top: Number.NEGATIVE_INFINITY,
-    },
-  );
-  return { x: p.x, y: p.y, inside: p.side === "inside" || p.side === "inside-right" };
-}
-
 /** What a tab placed near the frame's top must stay off, besides the header lane (#1793). */
 export interface TagAvoid {
   /** The selected element's own text (and icons) on screen: the tab never covers its first line. */
@@ -265,22 +246,23 @@ export function kindOfLayer(l: Pick<Layer, "kind">, count = 1): BarKind {
 }
 
 /**
- * The bar's controls, in order (V3-03 Anatomy, T-SEL-02). When matches > 1, "likeThis" is first; never includes the
- * element's own name (the tab has it). Tail is Ask, Comment, Lock, More. All-like-this mode shows count + Just this one;
+ * The bar's controls, in order (V3-03 Anatomy, T-SEL-02). A live element gets only the tail: its style is
+ * the Design tab's. Never includes the element's own name (the tab has it). Tail is Ask, Comment, Lock, More. All-like-this mode shows count + Just this one;
  * in-place text editing shows Bold, Italic, Style, Done.
  */
 export function controlsFor(
   kind: BarKind,
-  opts: { hasParent?: boolean; rectangle?: boolean; matches?: number; allLike?: boolean; editingText?: boolean } = {},
+  opts: { hasParent?: boolean; rectangle?: boolean; allLike?: boolean; editingText?: boolean; live?: boolean } = {},
 ): ControlId[] {
   if (opts.allLike) return ["likeCount", "justThisOne"];
   if (opts.editingText) return ["bold", "italic", "style", "done"];
+  const tail: ControlId[] = ["ask", "comment", "lock", "more"];
+  // What is on a page is styled in the Design tab.
+  if (opts.live) return kind === "multi" ? ["count", ...tail] : tail;
   const head: ControlId[] = [];
-  if ((opts.matches ?? 0) > 1) head.push("likeThis");
   if (kind === "multi") head.push("count");
   else if (kind === "text") head.push("style");
   if (opts.hasParent) head.push("parent");
-  const tail: ControlId[] = ["ask", "comment", "lock", "more"];
   const mid: Record<BarKind, ControlId[]> = {
     text: ["textColor", "bold", "italic", "underline", "link", "list", "align"],
     box: ["textColor", "fill", "layout", "radius", "padding"],

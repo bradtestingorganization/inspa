@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 interface Fixture {
   name: string;
@@ -88,8 +88,10 @@ for (const fx of FIXTURES) {
       expect(body.made.page).toEqual({ file: fx.pricing, route: "/pricing" });
       expect(changed()).toEqual([fx.pricing, ...fx.also].sort());
       if (fx.name === "tanstack-router-routes") {
-        expect(readFileSync(join(app, fx.pricing), "utf8")).toContain(`export const Route = createFileRoute("/pricing")({ component: Pricing });`);
-        expect(readFileSync(join(app, "src/routeTree.gen.ts"), "utf8")).toContain(`import { Route as PricingRouteImport } from "./routes/pricing.js";`);
+        expect(readFileSync(join(designDir(app), fx.pricing), "utf8")).toContain(`export const Route = createFileRoute("/pricing")({ component: Pricing });`);
+        expect(readFileSync(join(designDir(app), "src/routeTree.gen.ts"), "utf8")).toContain(
+          `import { Route as PricingRouteImport } from "./routes/pricing.js";`,
+        );
       }
 
       // Discovery serves /pricing from the new page.
@@ -100,7 +102,7 @@ for (const fx of FIXTURES) {
       expect(pricing?.page?.file ?? pricing?.file, JSON.stringify(routes.routes)).toBe(fx.pricing);
 
       // The Pricing frame loads /pricing live: the new page's heading, not a 404.
-      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.setViewportSize({ width: 1920, height: 1080 });
       await page.addInitScript(() => {
         try {
           localStorage.setItem("inspa.editor.welcomed", "1");
@@ -116,8 +118,8 @@ for (const fx of FIXTURES) {
       await page.screenshot({ path: info.outputPath(`${fx.name}-pricing-live.png`) });
 
       // A prompt on the Pricing screen changes only its page (SR-3).
-      const others = [fx.invoices, ...fx.also].map((f) => readFileSync(join(app, f), "utf8"));
-      const pageBefore = readFileSync(join(app, fx.pricing), "utf8");
+      const others = [fx.invoices, ...fx.also].map((f) => readFileSync(join(designDir(app), f), "utf8"));
+      const pageBefore = readFileSync(join(designDir(app), fx.pricing), "utf8");
       const edit = await request.post(url("/api/edit"), {
         headers: headers(),
         data: { prompt: "Overdue rows louder", screen: { route: "/pricing" } },
@@ -126,8 +128,8 @@ for (const fx of FIXTURES) {
       expect(edit.status(), await edit.text()).toBe(200);
       expect(((await edit.json()) as { files: string[] }).files).toEqual([fx.pricing]);
       expect(changed()).toEqual([fx.pricing, ...fx.also].sort());
-      expect(readFileSync(join(app, fx.pricing), "utf8")).not.toBe(pageBefore);
-      expect([fx.invoices, ...fx.also].map((f) => readFileSync(join(app, f), "utf8"))).toEqual(others);
+      expect(readFileSync(join(designDir(app), fx.pricing), "utf8")).not.toBe(pageBefore);
+      expect([fx.invoices, ...fx.also].map((f) => readFileSync(join(designDir(app), f), "utf8"))).toEqual(others);
 
       // Undo the prompt, then Make it real: one step each, so the page goes and any route tree is back byte-for-byte.
       const alsoBefore = fx.also.map((f) => execFileSync("git", ["show", `HEAD:${f}`], { cwd: app }).toString());
@@ -136,12 +138,12 @@ for (const fx of FIXTURES) {
         expect(undo.status(), await undo.text()).toBe(200);
       }
       await expect.poll(() => changed(), { timeout: 20_000 }).toEqual([]);
-      expect(fx.also.map((f) => readFileSync(join(app, f), "utf8"))).toEqual(alsoBefore);
+      expect(fx.also.map((f) => readFileSync(join(designDir(app), f), "utf8"))).toEqual(alsoBefore);
     });
 
     test("Replace Invoices from an explore pick changes only the invoices page; Undo restores it byte-for-byte", async ({ request }) => {
       test.setTimeout(180_000);
-      const original = readFileSync(join(app, fx.invoices));
+      const original = readFileSync(join(designDir(app), fx.invoices));
       const made = await request.post(url("/api/explore-drafts"), {
         headers: headers(),
         data: { prompt: "Louder invoices", takes: 3, name: "louder", parent: { route: "/invoices" } },
@@ -159,13 +161,13 @@ for (const fx of FIXTURES) {
       expect(real.status(), await real.text()).toBe(200);
       expect(((await real.json()) as { made: { page: { file: string; route: string } } }).made.page).toEqual({ file: fx.invoices, route: "/invoices" });
       expect(changed().filter((f) => !before.includes(f))).toEqual([fx.invoices]);
-      const written = readFileSync(join(app, fx.invoices), "utf8");
+      const written = readFileSync(join(designDir(app), fx.invoices), "utf8");
       expect(written).not.toBe(original.toString("utf8"));
       if (fx.name === "tanstack-router-routes") expect(written).toContain(`createFileRoute("/invoices")`);
 
       const undo = await request.post(url("/api/session/undo"), { headers: headers(), data: {} });
       expect(undo.status(), await undo.text()).toBe(200);
-      await expect.poll(() => readFileSync(join(app, fx.invoices)).equals(original), { timeout: 20_000 }).toBe(true);
+      await expect.poll(() => readFileSync(join(designDir(app), fx.invoices)).equals(original), { timeout: 20_000 }).toBe(true);
       expect(changed()).toEqual(before);
     });
   });

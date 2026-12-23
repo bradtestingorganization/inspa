@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const PAGE_FILE = "src/dashboard/DashboardPage.tsx";
 const WORKSPACE = {
@@ -80,11 +80,10 @@ test.afterAll(async () => {
   if (app) await removeDir(app);
 });
 
-/** The runs stack's landed and failed counts. */
+/** How many messages of the open chat landed, and how many failed. */
 async function runCounts(page: Page): Promise<{ landed: number; failed: number }> {
-  const stack = page.getByTestId("runs-stack").first();
-  const read = async (attr: string) => Number((await stack.getAttribute(attr, { timeout: 1000 }).catch(() => null)) ?? 0) || 0;
-  return { landed: await read("data-landed"), failed: await read("data-failed") };
+  const count = (status: string) => page.locator(`[data-testid="chat-entry"][data-status="${status}"]`).count();
+  return { landed: await count("landed"), failed: await count("failed") };
 }
 
 /** Wait until one more run landed than `before` (failing the test, with the run card's words, if one failed instead). */
@@ -110,7 +109,7 @@ async function expectLanded(page: Page, before: { landed: number; failed: number
 
 test("a project without the build plugin, through the proxy: a prompt lands with an element selected and with nothing selected", async ({ page }) => {
   test.setTimeout(180_000);
-  const original = readFileSync(join(app, PAGE_FILE), "utf8");
+  const original = readFileSync(join(designDir(app), PAGE_FILE), "utf8");
   const refused: string[] = [];
   page.on("response", async (r) => {
     if (r.request().method() !== "POST" || new URL(r.url()).pathname !== "/api/edit" || r.status() !== 409) return;
@@ -129,6 +128,7 @@ test("a project without the build plugin, through the proxy: a prompt lands with
   // The runtime session stamps the page from React's fibers (no build plugin stamps).
   await expect(stats).toHaveAttribute("data-inspa-src", new RegExp(`^${PAGE_FILE.replace(/\./g, "\\.")}:\\d+:\\d+$`), { timeout: 30_000 });
 
+  await page.keyboard.press("e"); // the starting tool is Move
   // 1. Selected: a ⌘/Ctrl-press at the element's place (the frames are shielded), then the composer.
   const mod = process.platform === "darwin" ? "Meta" : "Control";
   await expect(async () => {
@@ -157,11 +157,11 @@ test("a project without the build plugin, through the proxy: a prompt lands with
   await page.keyboard.press("Enter");
   await expectLanded(page, before);
   expect(refused, "no prompt request refused for its location").toEqual([]);
-  await expect.poll(() => readFileSync(join(app, PAGE_FILE), "utf8"), { timeout: 15_000 }).toContain("data-inspa-edit");
+  await expect.poll(() => readFileSync(join(designDir(app), PAGE_FILE), "utf8"), { timeout: 15_000 }).toContain("data-inspa-edit");
   await expect(frame.locator("[data-inspa-edit]")).not.toHaveCount(0, { timeout: 30_000 });
 
   // Back to the page as it was, for the second prompt (the frame hot-reloads it).
-  writeFileSync(join(app, PAGE_FILE), original);
+  writeFileSync(join(designDir(app), PAGE_FILE), original);
   await expect(frame.locator("[data-inspa-edit]")).toHaveCount(0, { timeout: 30_000 });
 
   // 2. Nothing selected, the screen focused (its header, then F): the prompt is about that screen.
@@ -180,5 +180,5 @@ test("a project without the build plugin, through the proxy: a prompt lands with
   await page.keyboard.press("Enter");
   await expectLanded(page, before);
   expect(refused, "no prompt request refused for its location").toEqual([]);
-  await expect.poll(() => readFileSync(join(app, PAGE_FILE), "utf8"), { timeout: 15_000 }).not.toBe(original);
+  await expect.poll(() => readFileSync(join(designDir(app), PAGE_FILE), "utf8"), { timeout: 15_000 }).not.toBe(original);
 });

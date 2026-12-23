@@ -80,6 +80,8 @@ export function largePageWarning(elements: number): string {
 export interface SourceLookup extends OverlayFeature {
   /** The fields `inspa:ready` carries: what is known right now. Changes after this call are posted as `inspa:source`. */
   ready(): Pick<ReadyMessage, "source" | "react">;
+  /** True while elements on the page still wait for their source (React 19: a module's source map is loading). */
+  pending(): boolean;
 }
 
 interface Answer {
@@ -394,6 +396,7 @@ export function installSourceLookup(ctx: OverlayContext): SourceLookup {
   }
 
   return {
+    pending: () => (stamper?.unstamped().pending ?? 0) > 0,
     ready() {
       readySent = true;
       // `inspa:ready` has no room for the reason: a `none` known this early is followed by its `inspa:source`.

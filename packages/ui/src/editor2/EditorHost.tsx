@@ -22,8 +22,8 @@ import {
   createFakeSnapshotSource,
   createSessionStore,
   Editor,
+  needsExample,
   NO_SNAPSHOTS,
-  compose,
   type Arrow,
   type DocData,
   type Depth,
@@ -31,65 +31,56 @@ import {
   type DocStore,
   type FramesStore,
   type EditorCommands,
+  type OpenAt,
   type Frame,
-  type Person,
   type SessionData,
   type RunsStore,
   type SessionStore,
   type SnapshotSource,
   type Step,
 } from "@inspa/editor";
+import { changesInApp, ORIGINAL_APP } from "@inspa/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inspectorCommands, writeDesign } from "./hostInspector.js";
 import "../tokens.css";
 import "../kit.css";
 import { setupNotices } from "../api/setup.js";
 import { createApi, resolveAppUrl, type InspaApi, type SessionInfo } from "../api.js";
-import { presenceRoom, usePeople, type PresenceRoom, type PresenceState } from "../app/usePresence.js";
 import { harnessUrl } from "../components.js";
 import { pinnedFrames, screenRoute, screenTitle, stateFrames, type WorkspaceDoc } from "../canvasModel.js";
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { claimProjectState } from "./projectState.js";
-import { isFolderPath, launcherLink, nativeFolderPicker, type LauncherIntent } from "../shell/launcherLink.js";
+import { launcherLink, nativeFolderPicker } from "../shell/launcherLink.js";
 import { importCommands, readSampleData } from "./importHost.js";
 import { designTokens } from "./designTokens.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
 import { useHostMeasure } from "./hostMeasure.js";
 import { useHostFrames, withBoxes } from "./hostFrames.js";
 import { createDaemonSnapshots } from "./hostSnapshots.js";
-import { flowsCommands, flowsOf } from "./hostFlows.js";
 import { usePagesHost } from "./hostPages.js";
 import { useHostEdits } from "./hostEdits.js";
 import { useHostConnectors } from "./hostConnectors.js";
 import { useHostFrameOps } from "./hostFrameOps.js";
 import { imageNoteCommand, notesCommands, notesOf } from "./hostNotes.js";
-import { useHostDataGaps } from "./hostDataGaps.js";
 import { useHostBuildState, useHostFrameStatus, useHostFrameUpdates } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
-import { bringBackExploration, draftCommands, useHostDrafts, useMadeRealUndo } from "./hostDrafts.js";
-import { FIRST_DRAFTS_PARAM, firstDraftsPrompt, placeFirstDraft, startFirstDrafts } from "../modes/promptDrafts.js";
+import { draftCommands, prototypeCommands, useHostDrafts, useMadeRealUndo } from "./hostDrafts.js";
 import { useHostViewports } from "./hostViewports.js";
+import { PROTOTYPE_MADE_EVENT, useHostRuns } from "./hostRuns.js";
 import { useHostLocks } from "./hostLocks.js";
-import { useHostRuns } from "./hostRuns.js";
 import { type AgentSetup, agentConnected, useHostComposer } from "./hostComposer.js";
 import { useHostFrameFix } from "./hostFrameFix.js";
-import { decisionsCommands } from "./decisionsHost.js";
 import { panelsCommands } from "./panelsHost.js";
-import { systemCommands } from "./hostSystem.js";
+import { libraryCommands } from "./hostSystem.js";
 import { homeCommands, loadRecent } from "./homeHost.js";
-import { cloudShareCommands, shareCommands } from "./shareHost.js";
-import { useCloudHost } from "./cloudHost.js";
-import { connectionsCommands } from "./connectionsHost.js";
-import { clientCommands, clientOf } from "./clientHost.js";
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { useAppStatusFeed } from "./hostAppStatus.js";
-import { leftoverCommands, useBranchFacts } from "./leftoversHost.js";
+import { designCommands, EVENTS_CLOSED, useHostDesigns } from "./designsHost.js";
+import { leftoverCommands } from "./leftoversHost.js";
 import { handoffCommands } from "./handoffHost.js";
 import { watchUpdateReady } from "./hostUpdate.js";
-import { exportCommands } from "./exportHost.js";
-import { toolsCommands } from "./hostPresent.js";
 import { propsCommands } from "./hostProps.js";
 import { axisFrames, readAxes, withSpread } from "./hostSpread.js";
 
@@ -101,17 +92,15 @@ export interface EditorHostProps {
   search?: string;
   /** Leaves for another page (the launcher, the classic editor). Default: this tab goes there. */
   go?: (url: string) => void;
-  /** The presence room (tests). Default: this tab's. */
-  room?: PresenceRoom;
   /** The session store to feed (tests). Default: a new one per mount. */
   store?: SessionStore;
   /** The doc store to feed (tests). Default: a new one per mount. */
   doc?: DocStore;
 }
 
-/** A screen's URL in the app (its route resolved against the app's URL), or null when there is no app. */
+/** A screen's URL in the app (its route resolved against the app's URL), or null when there is no app or the route needs an example. */
 export function frameSrc(appUrl: string | null, route: string): string | null {
-  if (!appUrl) return null;
+  if (!appUrl || needsExample(route)) return null;
   try {
     return new URL(route, appUrl).toString();
   } catch {
@@ -213,11 +202,8 @@ export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string
   const arrows: Arrow[] = [];
   // Canvas notes (FR-16), each anchored to the frame its corner is on.
   // Flows (FR-14): the Screens panel lists them first; picking one dims the rest and numbers its steps.
-  return { frames, arrows, notes: notesOf(ws, frames), flows: flowsOf(ws) };
+  return { frames, arrows, notes: notesOf(ws, frames), flows: [] };
 }
-
-/** The client this project runs under (#278); the mapping lives in clientHost.ts. */
-export { clientOf };
 
 /** The window event that tells the host an agent started or stopped working here (until run events, #18). */
 export const AGENT_EVENT = "inspa:agent";
@@ -275,16 +261,26 @@ export async function readRepoLinked(fetchImpl: typeof fetch = fetch): Promise<b
   }
 }
 
+/** The original app has no changes of its own: what an earlier Inspa did in the user's folder is not a design's history. */
+const onOriginal = (store: SessionStore) => store.getState().designs?.open === ORIGINAL_APP;
+
+/** A step while this page is on the original app: the first change made a design, and the word of it was missed. */
+function takeSession(store: SessionStore, s: SessionInfo | null): void {
+  if (onOriginal(store) && s?.cur) window.dispatchEvent(new Event(EVENTS_CLOSED));
+  store.getState().mirror(stepsOf(onOriginal(store) ? null : s));
+}
+
 /** The session's steps as the editor's History shows them (step 0, the session's start, is not a step). */
 export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
   if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
   const steps: Step[] = session.steps.filter((s) => s.n > 0).map(stepOf);
-  return { steps, cur: session.cur, session: session.name || null, handoff: { ready: session.cur, available: true } };
+  const ready = changesInApp(session.steps, session.cur);
+  return { steps, cur: session.cur, session: session.name || null, handoff: { ready, available: true } };
 }
 
 /**
  * Calls `onLand` each time a run lands (a run seen as landed for the first time), so the session's steps are read then
- * and not on the next poll: a Landed card with History's count and Send to dev still at their old values reads as
+ * and not on the next poll: a Landed card with History's count and Create PR still at their old values reads as
  * if the change went nowhere. Returns the unsubscribe.
  */
 export function watchLandings(runs: Pick<RunsStore, "getState" | "subscribe">, onLand: () => void): () => void {
@@ -300,27 +296,8 @@ export function watchLandings(runs: Pick<RunsStore, "getState" | "subscribe">, o
   });
 }
 
-/** The presence room as the editor's people: you first, then the others, in the kit's four colours by order. */
-export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "people"> {
-  const you: Person | null = presence.you ? { id: presence.you.id, name: presence.you.name } : null;
-  return {
-    you,
-    people: presence.peers.map((p) => ({
-      id: p.id,
-      name: p.name,
-      ...(presence.moved.get(p.id) ? { lastActive: presence.moved.get(p.id)! } : {}),
-      // A pointer on the canvas is in canvas px (this editor sends it so); one inside a screen is not drawn here.
-      ...(!p.view && p.cursor ? { cursor: { x: p.cursor.x, y: p.cursor.y } } : {}),
-      // The screen they are on and what they have selected there (E13 PP-3).
-      ...(p.view?.url ? { route: p.view.url } : {}),
-      ...(p.focus ? { focus: { src: p.focus.src, label: p.focus.label } } : {}),
-    })),
-  };
-}
-
 /**
- * Where the frames' snapshot tiles come from (SH-3). The engine takes them (#314); until its source lands there are
- * none, so a frame outside the live budget is a white block with its name. `?snapshots=fake` paints a fake tile for
+ * Where the frames' snapshot tiles come from (SH-3): the daemon's shots. `?snapshots=fake` paints a fake tile for
  * every frame instead (e2e and demos of the level of detail): never the default, so nobody mistakes it for their app.
  */
 export function snapshotsFor(search: string, doc?: DocStore, frames?: FramesStore): SnapshotSource {
@@ -328,9 +305,16 @@ export function snapshotsFor(search: string, doc?: DocStore, frames?: FramesStor
   return doc ? createDaemonSnapshots(doc, frames) : NO_SNAPSHOTS;
 }
 
+/** The page an address asks for (launcher/projects.ts writes it). */
+function openAtOf(query: string): OpenAt | undefined {
+  const q = new URLSearchParams(query);
+  const page = q.get("page");
+  return page?.startsWith("/") ? { page, alone: q.get("alone") === "1" } : undefined;
+}
+
 const defaultGo = (url: string) => window.location.assign(url);
 
-export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: storeProp, doc: docProp }: EditorHostProps) {
+export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeProp, doc: docProp }: EditorHostProps) {
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
   const [own] = useState(() => storeProp ?? createSessionStore());
   const store = storeProp ?? own;
@@ -339,11 +323,15 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
   const query = search ?? window.location.search;
   const [agentSetup, setAgentSetup] = useState<AgentSetup | null>(null);
 
-  // The canvas layout, once the app's URL is known (the frames load the app).
+  // The canvas layout, once the app's URL is known (the frames load the app). A first open has none yet: usePagesHost
+  // lays the app's pages out and shows them.
   useEffect(() => {
     let live = true;
-    void Promise.all([resolveAppUrl(api, query), api.getWorkspace ? api.getWorkspace().then((r) => r.workspace) : Promise.resolve(null)]).then(
-      ([url, ws]) => live && doc.getState().mirror({ ...(ws ? docOf(ws, url) : { frames: [], arrows: [], notes: [], flows: [] }), loaded: true }),
+    void Promise.all([resolveAppUrl(api, query), api.getWorkspace ? api.getWorkspace() : null]).then(
+      ([url, r]) =>
+        live &&
+        !(r?.fresh && api.getRoutes && api.saveWorkspace) &&
+        doc.getState().mirror({ ...(r ? docOf(r.workspace, url) : { frames: [], arrows: [], notes: [], flows: [] }), loaded: true }),
       () => live && doc.getState().mirror({ loaded: true }),
     );
     return () => {
@@ -379,10 +367,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       },
       () => undefined,
     );
-    api.getWorkspaces?.().then(
-      (w) => live && store.getState().mirror({ client: clientOf(w) }),
-      () => undefined,
-    );
     void resolveAppUrl(api, query).then(
       (url) =>
         live &&
@@ -412,7 +396,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
     const read = () => {
       if (document.visibilityState === "hidden") return;
       api.getSession!().then(
-        (s) => live && store.getState().mirror(stepsOf(s)),
+        (s) => live && takeSession(store, s),
         () => undefined,
       );
     };
@@ -445,8 +429,6 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
     };
   }, []);
 
-  const presence = usePeople(room ?? presenceRoom());
-  useEffect(() => store.getState().mirror(peopleOf(presence)), [presence, store]);
   // A new version of inspa is ready (SF-6, the lowest banner): the desktop shell's word (hostUpdate.ts).
   useEffect(
     () =>
@@ -455,24 +437,18 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       }),
     [store],
   );
-  // The room's relay is down (SF-6): edits stay saved here. Signed out or no workspace is not an outage.
-  useEffect(() => {
-    const relayLost = presence.off?.reason === "error";
-    if (!!store.getState().banners?.relayLost !== relayLost) store.getState().mirror({ banners: { ...store.getState().banners, relayLost } });
-  }, [presence.off, store]);
-
   // A draft file's failed run tries one fix by itself first (E11 RN-10 Simple); the controller reads the depth live.
   const depthRef = useRef(depth);
   depthRef.current = depth;
   const draftFile = useCallback(() => depthRef.current === "draft", []);
   const runs = useHostRuns(api, store, doc, draftFile);
-  // A run that lands is a new step: History's count and Send to dev take it as the card says Landed (E11, SH-17).
+  // A run that lands is a new step: History's count and Create PR take it as the card says Landed (E11, SH-17).
   useEffect(() => {
     if (!api.getSession) return;
     let live = true;
     const stop = watchLandings(runs.store, () =>
       api.getSession!().then(
-        (s) => live && store.getState().mirror(stepsOf(s)),
+        (s) => live && takeSession(store, s),
         () => undefined,
       ),
     );
@@ -495,10 +471,11 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
 
   const pages = usePagesHost(api, doc, query);
   useHostConnectors(doc);
-  useBranchFacts(store);
-  const toLauncher = (intent: LauncherIntent) =>
+  useHostDesigns(api, store, doc);
+  /** Home, opening the project in `folder` when there is one. */
+  const toLauncher = (folder?: string) =>
     requestLauncher().then(
-      (url) => go(launcherLink(url, intent)),
+      (url) => go(launcherLink(url, folder)),
       () => undefined,
     );
   const chooseFolder = async () => {
@@ -506,68 +483,30 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
     const folder = pick ? await pick().catch(() => null) : null;
     // Cancelled native dialog: stay here. No dialog (a browser): the launcher's folder field, focused.
     if (pick && !folder) return;
-    await toLauncher(folder ? { open: folder } : { focus: "open" });
+    await toLauncher(folder ?? undefined);
   };
   const commands = useMemo<EditorCommands>(
     () => ({
-      home: () => {
-        requestLauncher().then(go, () => undefined);
-      },
-      // Projects live in the launcher (recents, open a folder, new project): the project popover, Home's
-      // "Start something new" and another project's design all go there. This project's own design opens in place.
-      // Opening another project asks for a folder: the desktop shell's native dialog, else the launcher's folder field.
-      // The chosen folder is opened by the launcher fresh (its own session for that folder); nothing remembered is reused.
-      // A recent project (its id is its folder) opens through the launcher; no id asks for a folder.
-      switchProject: (id) => (id ? void toLauncher({ open: id }) : void chooseFolder()),
-      openFolder: (folder) => (folder?.path ? void toLauncher({ open: folder.path }) : void chooseFolder()),
-      // Start something new is a new project (its own folder and session): the launcher's New project screen.
-      startNew: (kind) => void (kind === "open" ? chooseFolder() : toLauncher(kind === "blank" || kind === "prompt" ? { focus: "new", draft: kind } : null)),
-      // A draft (#1182) is its own folder (HomeDraft.project is its path): the launcher opens that folder.
-      openItem: (item) => {
-        if (item.kind === "draft") void toLauncher({ open: item.project });
-        // Another project's design: a recent project's id is its folder, which the launcher opens.
-        else if (item.project !== store.getState().project) void toLauncher(isFolderPath(item.project) ? { open: item.project } : { focus: "recent" });
-      },
-      // Presence: your pointer on the canvas goes to the room (E13 PP-2); following a person toggles (PP-4).
-      pointer: (at) => (room ?? presenceRoom()).pointer(at ? { x: at.x, y: at.y } : null),
-      follow: (id) => store.getState().mirror({ following: store.getState().following === id ? null : id }),
-      unfollow: () => store.getState().mirror({ following: null }),
-      // Presence: the screen you are on and the element you picked, for their selection outline on your screen (PP-3).
-      where: (route, focus) => (room ?? presenceRoom()).where(route, focus ? { src: focus.src, label: focus.label ?? "" } : null),
-      copyPreviewUrl: () => {
-        const url = store.getState().app.url;
-        if (url) void navigator.clipboard?.writeText(url).catch(() => undefined);
-      },
-      // Share › Snapshot link (FR-17) over /api/share/snapshot.
-      ...shareCommands(),
-      ...cloudShareCommands(api),
-      // Home (C02): folders and context over #595's routes.
-      ...homeCommands(store),
-      // The Decisions panel (PN-10, #687): every pick over #657's /api/decisions.
-      ...decisionsCommands(),
+      home: () => void toLauncher(),
+      // Another project opens through Home, fresh: the desktop app asks for the folder in its own dialog, a browser on Home.
+      switchProject: (id) => (id ? void toLauncher(id) : void chooseFolder()),
+      openFolder: (folder) => (folder?.path ? void toLauncher(folder.path) : void chooseFolder()),
+      ...homeCommands(),
       // The Library, Checks and Comments panels, and Layers' reorder (#741, #548).
       ...panelsCommands(api),
-      // The Design system sheet: live variant grids, Add to canvas, one-click fixes.
-      ...systemCommands(api, doc, store),
+      ...libraryCommands(api, store),
       // Canvas notes (FR-16): the layout's Scratch notes.
       ...notesCommands(api, doc),
       // SF-8: an image dropped on empty canvas is a layout picture, stored outside the repo.
       ...imageNoteCommand(api, doc, () => doc.getState().frames),
-      ...flowsCommands(api, doc),
       ...pages,
       ...composer,
-      // Settings › Connections (C10) and History / the session menu (SH-11, SH-12) over the daemon.
-      ...connectionsCommands(api),
-      // Settings › Agents › Client (#278): the island, its popover and the Agents rows follow the pick.
-      ...clientCommands(api, (patch) => store.getState().mirror(patch)),
+      // History and the session menu (SH-11, SH-12) over the daemon.
       ...sessionCommands(api, store),
       ...sessionViewCommands(api, store),
-      ...leftoverCommands(api, store),
-      ...handoffCommands(api, store),
-      // Export ▾ on an HTML/CSS project (C07): only the targets the server serves.
-      ...exportCommands({ project: () => store.getState().project }),
-      // Export as PNG and the Changed chip's before shots (E12, E04).
-      ...toolsCommands(api, store),
+      ...leftoverCommands(),
+      designs: designCommands(api, store),
+      ...handoffCommands(api),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       // IN-5 Props: the instance's props from its types and its call site, each edit a direct prop edit.
@@ -591,10 +530,11 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
   // Drafts (#838, #446): screen drafts' takes with Pick, and the explore drafts as frames with Make it real.
   const appUrl = useCallback(() => resolveAppUrl(api, query), [api, query]);
   // RN-8: the options that lost a pick are on the canvas only while Screens › Drafts (or Explore) is on.
-  const [showRejected, setShowRejected] = useState(false);
-  const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl, showRejected);
+  const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl);
   // SR-6 (#1517): Undo of a Make it real puts the draft back where the live screen was; Redo makes it live again.
   useMadeRealUndo(api, doc, base.store, store, appUrl, refreshDrafts);
+  // A step taken, undone or redone can change the prototypes.
+  useEffect(() => store.subscribe((s, prev) => void ((s.cur !== prev.cur || s.steps.length !== prev.steps.length) && refreshDrafts())), [store, refreshDrafts]);
   const drafted = useMemo(
     () => ({ ...base, commands: { ...base.commands, ...draftCommands(base.store, refreshDrafts, api, base.commands, { doc, appUrl }) } }),
     [base, refreshDrafts, api, doc, appUrl],
@@ -602,64 +542,52 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
   const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
   const frames = ops.frames;
   useEffect(() => void readSampleData(), []);
-  // A project started from a prompt opens with `?build=<prompt>` (launcher/Launcher.tsx withBuild): it becomes the
-  // first composer prompt, ready to send, once. The address loses it so a reload does not put it back.
+  // Home › Open a page: `?page=<path>[&alone=1]`. The address loses it, so a reload shows the canvas as it was left.
+  const [openAt] = useState(() => openAtOf(query));
   useEffect(() => {
-    const text = new URLSearchParams(query).get("build")?.trim();
-    if (!text) return;
-    let tries = 0;
-    const t = setInterval(() => {
-      if (compose({ text }) || ++tries > 40) {
-        clearInterval(t);
-        try {
-          const u = new URL(window.location.href);
-          u.searchParams.delete("build");
-          window.history.replaceState(null, "", u);
-        } catch {
-          // no address to tidy
-        }
-      }
-    }, 250);
-    return () => clearInterval(t);
-  }, [query]);
-  // Home › From a prompt (#1195): `?drafts=<prompt>` starts the first run by itself, drafts only, once.
-  const firstDrafts = useRef<string | null>(null);
+    if (!openAt) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("page");
+    url.searchParams.delete("alone");
+    window.history.replaceState(null, "", url);
+  }, [openAt]);
+  // A prototype made from Chat goes on the canvas under the pages.
   useEffect(() => {
-    const text = firstDraftsPrompt(query);
-    if (!text || firstDrafts.current === text) return;
-    firstDrafts.current = text;
-    try {
-      const u = new URL(window.location.href);
-      u.searchParams.delete(FIRST_DRAFTS_PARAM);
-      window.history.replaceState(null, "", u);
-    } catch {
-      // no address to tidy
-    }
-    void startFirstDrafts(api, runs.store, text, { refresh: refreshDrafts, place: (made) => placeFirstDraft(api, doc, base.store, appUrl, made) });
-  }, [query]);
-  const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
+    window.addEventListener(PROTOTYPE_MADE_EVENT, refreshDrafts);
+    return () => window.removeEventListener(PROTOTYPE_MADE_EVENT, refreshDrafts);
+  }, [refreshDrafts]);
+  const imports = useMemo(() => importCommands(refreshDrafts), [refreshDrafts]);
   const editorCommands = useMemo(
     () => ({
       ...commands,
       ...imports,
       ...ops.commands,
-      showRejected: setShowRejected,
-      // DX-12: Screens › Explore › Earlier explorations › Bring back.
-      bringBackExploration: (key: string) => bringBackExploration(key, refreshDrafts),
+      prototypes: prototypeCommands(api, refreshDrafts, commands.addPages),
     }),
-    [commands, imports, ops.commands, refreshDrafts],
+    [api, commands, imports, ops.commands, refreshDrafts],
   );
   useHostFrameStatus(frames.store);
   useHostBuildState(frames.store, store);
-  useHostDataGaps();
   useHostFrameUpdates(frames.store);
   // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
   useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "draft", agentConnected(agentSetup));
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
+  useEffect(
+    () => store.subscribe((s, prev) => void ((s.cur !== prev.cur || s.steps.length !== prev.steps.length) && snapshots.refresh?.())),
+    [store, snapshots],
+  );
+  // The agent's change to a canvas with no page on it (the last one was removed) brings its page back, or it can't be seen.
+  useEffect(
+    () =>
+      store.subscribe((s, prev) => {
+        const step = s.steps.length === prev.steps.length + 1 ? s.steps.at(-1) : undefined;
+        const { loaded, frames: shown } = doc.getState();
+        if (step?.kind === "prompt" && loaded && !shown.some((f) => f.src && !f.draft)) commands.addPages?.([step.route ?? "/"]);
+      }),
+    [store, doc, commands],
+  );
   const breakpoints = useBreakpoints(api);
   const overlay = useHostEdits(api, doc, useHostMeasure(api, useHostLocks(api)));
-  // Cloud UI slots (#953): the signed bundle on a paid sign-in; no prop at all while this build has no Cloud key.
-  const cloud = useCloudHost(api);
 
   return (
     <Editor
@@ -672,7 +600,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: 
       breakpoints={breakpoints}
       runs={runs}
       overlay={overlay}
-      {...(cloud ? { cloud } : {})}
+      openAt={openAt}
     />
   );
 }

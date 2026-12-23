@@ -12,8 +12,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import type { Depth } from "../session.js";
-import { useCommands, useView, useViewApi } from "../stores.js";
-import { openFeedbackSheet } from "../feedback/FeedbackSheet.js";
+import { useView } from "../stores.js";
 import { COMING_SOON } from "./commands.js";
 import { useBuildFact, useFrameCommands, useFrameFacts, type FrameStatusFact } from "./facts.js";
 import { registerFrameChip } from "./FrameHeader.js";
@@ -48,9 +47,6 @@ export function FrameStatus({ frame: f }: { frame: Frame }) {
   const status = facts?.status ?? LIVE;
   const depth = useView((s) => s.depth);
   const commands = useFrameCommands();
-  // Optional: a FrameStatus rendered without the editor's providers (tests) has no commands.
-  const editorCommands = useCommands() as ReturnType<typeof useCommands> | undefined;
-  const view = useViewApi();
   const said = useAnnouncement(f.name, status, depth);
   const card = statusCard(status, depth, facts?.fix);
   // Ask to fix puts the error into the composer: with none mounted (a viewer) it is left out, not a dead button (#1728).
@@ -102,17 +98,6 @@ export function FrameStatus({ frame: f }: { frame: Frame }) {
                   </button>
                 );
               })}
-              {/* FB-2 (#1535): a crashed screen can also go to the inspa team, the error in the person's words box. */}
-              {status.kind === "crashed" && editorCommands?.loadFeedback && (
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => openFeedbackSheet(view, { doing: `The screen ${f.name} crashed: ${status.message}` })}
-                  data-testid="editor-frame-status-report"
-                >
-                  Send report
-                </button>
-              )}
             </div>
           )}
         </div>

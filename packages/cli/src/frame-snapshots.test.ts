@@ -64,7 +64,7 @@ async function listen(s: InspaServer) {
     const frame = EventSocketFrameSchema.parse(JSON.parse(String(data)));
     if (frame.kind !== "event") return;
     if (frame.event.type === "frames.snapshot.updated") updates.push(FrameSnapshotUpdatedEventSchema.parse(frame.event));
-    if (frame.event.type === "presence.leave") marks.add(frame.event.id);
+    if (frame.event.type === "file.changed") marks.add(frame.event.files[0]!);
     for (const w of waiters.splice(0)) w();
   });
   await new Promise<void>((ok, fail) => {
@@ -77,7 +77,7 @@ async function listen(s: InspaServer) {
     /** Waits until every event published so far has arrived: a marker sent after them comes back. */
     async flush() {
       const id = `mark-${++n}`;
-      s.events.publish({ type: "presence.leave", id, reason: "closed" });
+      s.events.publish({ type: "file.changed", files: [id], by: "outside" });
       await new Promise<void>((ok, fail) => {
         const timer = setTimeout(() => fail(new Error(`no ${id}`)), 10_000);
         const check = () => {

@@ -15,6 +15,7 @@ import * as core from "@inspa/core";
 import { FakeAgent, type CommandRunner } from "@inspa/core";
 import { createVariantsApi, type VariantsApi } from "./api.js";
 import { createEditApi } from "./edit-api.js";
+import { Thread } from "./thread.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 import { tool as pickOption } from "./mcp/tools/pick-variant.js";
 
@@ -51,6 +52,7 @@ let repo: string;
 let server: Server;
 let base: string;
 let state: SessionState;
+let chats: Thread;
 let variants: VariantsApi;
 
 const post = async (p: string, body: unknown) => {
@@ -72,10 +74,13 @@ beforeEach(async () => {
   git(repo, "config", "commit.gpgsign", "false");
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "init");
+  core.writeAgentControls(repo, { visualOnly: true });
   state = createSessionState(repo, { resume: false });
   const agent = new FakeAgent();
+  chats = new Thread(repo);
   variants = createVariantsApi({
     root: repo,
+    chats,
     agent: () => agent,
     beforeUrl: "http://localhost:5173/",
     session: state,
@@ -86,7 +91,7 @@ beforeEach(async () => {
     sessionHandoff: (x, o) => core.handoffSession(x, { ...o, run: runner, screenshot: async () => undefined, gh: false }),
   });
   // The edit API answers `/api/runs/*` (Ask first, #142): approving a held pick goes through it.
-  const edits = createEditApi({ root: repo, agent: () => agent, session: state });
+  const edits = createEditApi({ root: repo, agent: () => agent, session: state, chats });
   server = createServer((req, res) => {
     // The variants API reads a request's body, so `/api/runs/*` goes straight to the edit API.
     const at = new URL(req.url ?? "/", "http://x").pathname;
@@ -103,6 +108,42 @@ afterEach(async () => {
   await variants?.close();
   if (server?.listening) await new Promise<void>((r) => server.close(() => r()));
   await rm(dir, { recursive: true, force: true });
+});
+
+describe("options are a message in a chat", () => {
+  it("offers them, names a chat that can't take them, and keeps the pick once it is approved", async () => {
+    const before = await post("/api/variants", { selection: ROW, prompt: "x", n: 1, chat: "c0123456789ab" });
+    expect(before.status).toBe(404);
+    const made = await post("/api/variants", { selection: ROW, prompt: "overdue rows first fake:sort", n: 2 });
+    const id = made.body["chat"] as string;
+    const saved = () => new Thread(repo).publicChat(id, state.current());
+    expect(saved().messages[0]).toMatchObject({
+      status: "done",
+      files: [],
+      options: [
+        { letter: "a", files: [REL] },
+        { letter: "b", files: [REL] },
+      ],
+    });
+    expect(saved().kept).toBeUndefined();
+
+    const cont = await post("/api/variants/continue", { id: (made.body["variants"] as Option[])[1]!.id, holdForApproval: true, route: "/invoices" });
+    expect(saved()).toMatchObject({ status: "waiting", pages: [], messages: [{ kept: "b", files: [REL] }] });
+    await post("/api/runs/approve", { id: (cont.body["needsApproval"] as { id: string }).id });
+    expect(saved()).toMatchObject({
+      status: "done",
+      kept: { letter: "b" },
+      pages: [{ route: "/invoices" }],
+      messages: [{ step: 1, approval: { decision: "approved" } }],
+    });
+  });
+
+  it("a set that can't be made is a message that failed, and a bad request is none", async () => {
+    expect((await post("/api/variants", { selection: ROW, prompt: "x", n: 99 })).status).toBe(400);
+    expect(chats.list(state.current())).toEqual([]);
+    expect((await post("/api/variants", { selection: ROW, prompt: "x", directions: [] })).status).toBe(400);
+    expect(chats.list(state.current())).toMatchObject([{ status: "error", prompt: "x" }]);
+  });
 });
 
 describe("Visual only: options carry the Behaviour change flag to their hand-off and to a pick (#239)", () => {

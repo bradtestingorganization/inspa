@@ -4,8 +4,7 @@
  * need nothing from core. Part 2: the adapter interface (adapter.ts) and the planner requests it names, then scoped
  * mode (mode.ts), then the marks of a Claude run's start (claude-marks.ts) with the SDK shapes it reads (claude-sdk.ts), and the
  * `ask_designer` MCP server a Claude run is given (claude-ask.ts), then the provider-neutral edit prompt (prompt.ts) with the
- * prompt lines it builds on (prompt-parts.ts), then what a Claude run may touch (claude-tools.ts) with the Figma
- * server's read-only tools (figma-tools.ts), then chain editing's history steps (history.ts), what a follow-up of a run
+ * prompt lines it builds on (prompt-parts.ts), then what a Claude run may touch (claude-tools.ts), then chain editing's history steps (history.ts), what a follow-up of a run
  * inherits (follow-up.ts) and the fake agent's sample-data fixtures (fake-fixtures.ts), then the warm Claude session and its pool
  * (claude-warm.ts), then the planners (plan.ts, edit-plan.ts) and the Claude adapter itself (claude.ts), then the Cursor
  * adapter (cursor.ts) with the working-tree snapshots it reads (git.ts), then the fake agent's open runs (fake-open.ts)
@@ -30,7 +29,6 @@ export * from "./fake-fixtures.js";
 export * from "./fake-open.js";
 export * from "./file-cache.js";
 export * from "./find-agent.js";
-export * from "./figma-tools.js";
 export * from "./follow-up.js";
 export * from "./git.js";
 export * from "./guest-sandbox.js";

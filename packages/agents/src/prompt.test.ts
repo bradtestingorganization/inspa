@@ -94,5 +94,9 @@ describe("edit prompt (#1081)", () => {
     expect(lines.join("\n")).toContain("THE <Button> COMPONENT itself (src/components/Button.tsx:10:10)");
     expect(lines.join("\n")).toContain("every use (1 use in the app)");
     expect(describeScope(undefined)).toEqual([]);
+    // A page is used once, by its route: "only this use" and the page are the same thing.
+    const page = { kind: "instance" as const, component: "Home", instance: "src/App.tsx:15:9", definition: "src/Home.tsx:3:5" };
+    expect(describeScope({ ...page, uses: 1 }).join(" ")).toContain("without asking");
+    expect(describeScope({ ...page, uses: 2 }).join(" ")).toContain("Do not edit the shared component");
   });
 });

@@ -1,44 +1,5 @@
-/**
- * The Library panel's models (master doc › E08 Panels, PN-5 to PN-7), pure: the components grouped by folder, the
- * tokens by kind with their colours resolved for the light and dark swatches, and the properties a token's uses are
- * looked for in. Moved from the classic editor's `components.ts`, `tokens.ts` and `tokenUsage.ts` (the editor can't
- * import @inspa/ui).
- */
-import type { LibComponent, LibToken } from "./commands.js";
-
-/** Case-insensitive match on name, folder or prop names. */
-export function filterComponents<T extends LibComponent>(list: readonly T[], query: string): T[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [...list];
-  return list.filter((c) => c.name.toLowerCase().includes(q) || c.folder.toLowerCase().includes(q) || c.props.some((p) => p.name.toLowerCase() === q));
-}
-
-export interface FolderGroup {
-  folder: string;
-  components: LibComponent[];
-}
-
-/** By folder, in the server's order (shared components first), each folder with its count. */
-export function groupByFolder(list: readonly LibComponent[]): FolderGroup[] {
-  const groups = new Map<string, LibComponent[]>();
-  for (const c of list) (groups.get(c.folder) ?? groups.set(c.folder, []).get(c.folder)!).push(c);
-  return [...groups].map(([folder, components]) => ({ folder, components }));
-}
-
-/** The line under a card's name: "4 variants", "3 statuses" (the first union prop), "slot", or the props' count. */
-export function variantLine(c: LibComponent): string {
-  const union = c.props.find((p) => p.values && p.values.length > 1);
-  if (union?.values) return `${union.values.length} ${union.name === "size" ? "sizes" : union.name === "status" ? "statuses" : "variants"}`;
-  if (c.props.some((p) => p.type === "ReactNode" || p.type.includes("ReactNode"))) return "slot";
-  return c.props.length ? `${c.props.length} prop${c.props.length === 1 ? "" : "s"}` : "";
-}
-
-/** `file#Name` when another component shares the name, else `Name`. */
-export function componentKey(c: Pick<LibComponent, "name" | "file">, all: readonly Pick<LibComponent, "name">[]): string {
-  return all.filter((x) => x.name === c.name).length > 1 ? `${c.file}#${c.name}` : c.name;
-}
-
-// ---- Tokens ----
+/** A token's kind, its colours resolved for light and dark, and its name as a person reads it. */
+import type { LibToken } from "./commands.js";
 
 export type TokenKind = "color" | "type" | "spacing" | "radius" | "shadow" | "other";
 
@@ -62,28 +23,6 @@ export function tokenKind(t: Pick<LibToken, "name" | "value">, all?: readonly Pi
   if (COLOR_VALUE.test(value)) return "color";
   if (colourName && !/^var\(/.test(value)) return "color";
   return "other";
-}
-
-export const KIND_LABELS: Record<TokenKind, string> = {
-  color: "Colour",
-  type: "Type",
-  spacing: "Spacing",
-  radius: "Radius",
-  shadow: "Shadow",
-  other: "Other",
-};
-const ORDER: TokenKind[] = ["color", "type", "spacing", "radius", "shadow", "other"];
-
-/** By kind, in a stable order. `all` is the whole list aliases are read through (pass it when `tokens` is filtered). */
-export function groupTokens(tokens: readonly LibToken[], all: readonly LibToken[] = tokens): Array<{ kind: TokenKind; tokens: LibToken[] }> {
-  const by = new Map<TokenKind, LibToken[]>(ORDER.map((k) => [k, []]));
-  for (const t of tokens) by.get(tokenKind(t, all))!.push(t);
-  return ORDER.map((kind) => ({ kind, tokens: by.get(kind)! })).filter((g) => g.tokens.length);
-}
-
-export function filterTokens(tokens: readonly LibToken[], query: string): LibToken[] {
-  const q = query.trim().toLowerCase();
-  return q ? tokens.filter((t) => t.name.toLowerCase().includes(q) || t.value.toLowerCase().includes(q)) : [...tokens];
 }
 
 const VAR = /^var\(\s*(--[\w-]+)\s*(?:,\s*([^)]*))?\)$/;
@@ -128,47 +67,6 @@ export function lengthPx(value: string): number | null {
   if (!m) return null;
   const n = Number(m[1]);
   return m[2] === "rem" || m[2] === "em" ? n * 16 : n;
-}
-
-const COLOR_PROPS = [
-  "color",
-  "background-color",
-  "border-top-color",
-  "border-right-color",
-  "border-bottom-color",
-  "border-left-color",
-  "outline-color",
-  "fill",
-  "stroke",
-];
-const SPACING_PROPS = [
-  "padding-top",
-  "padding-right",
-  "padding-bottom",
-  "padding-left",
-  "margin-top",
-  "margin-right",
-  "margin-bottom",
-  "margin-left",
-  "row-gap",
-  "column-gap",
-];
-const RADIUS_PROPS = ["border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"];
-
-/** The CSS properties a token's uses are looked for in, from its kind, or its name for the rest. */
-export function usageProperties(t: Pick<LibToken, "name" | "value">): string[] {
-  const kind = tokenKind(t);
-  if (kind === "color") return COLOR_PROPS;
-  if (kind === "spacing") return SPACING_PROPS;
-  if (kind === "radius") return RADIUS_PROPS;
-  const n = t.name.toLowerCase();
-  if (/shadow|elevation/.test(n)) return ["box-shadow"];
-  if (/weight/.test(n)) return ["font-weight"];
-  if (/leading|line-height/.test(n)) return ["line-height"];
-  if (/tracking|letter-spacing/.test(n)) return ["letter-spacing"];
-  if (/size|text-|type-/.test(n)) return ["font-size"];
-  if (/font|family/.test(n)) return ["font-family"];
-  return [...COLOR_PROPS, ...SPACING_PROPS, ...RADIUS_PROPS];
 }
 
 /** A token's name as a person reads it: `--color-danger-400` → `danger-400`. */

@@ -16,7 +16,7 @@ const USES_HELPER = /import\s*\{[^}]*\bstartLauncher\b[^}]*\}\s*from\s*["']\.\/l
 describe("launcher e2e specs (#1557)", () => {
   it("the helper gives the launcher its own config dir and git config, and removes them", () => {
     const helper = read("launcher-helpers.ts");
-    expect(helper).toMatch(STARTS_DESKTOP);
+    expect(helper).toContain('["desktop", "--json"]');
     expect(helper).toMatch(/INSPA_CONFIG_DIR: configDir/);
     expect(helper).toMatch(/GIT_CONFIG_GLOBAL/);
     expect(helper).toMatch(/removeDir\(home\)/);

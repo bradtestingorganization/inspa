@@ -10,7 +10,6 @@ import {
   type DaemonEvent,
 } from "./index.js";
 
-const member = { id: "m1", name: "Maya", color: "#7a3cff", cursor: null, view: null };
 const step = { n: 2, kind: "prompt", prompt: "Overdue rows louder", at: "2026-11-29T00:00:00.000Z" } as const;
 
 describe("daemon events (#12)", () => {
@@ -21,14 +20,11 @@ describe("daemon events (#12)", () => {
     { type: "file.changed", files: ["src/App.tsx"], by: "outside" },
     { type: "hmr.applied", files: ["src/App.tsx"], route: "/invoices", ms: 120 },
     { type: "hmr.applied" },
-    { type: "presence.join", member },
-    { type: "presence.update", member: { ...member, focus: { src: "src/App.tsx:4", label: "<Card>" } } },
-    { type: "presence.leave", id: "m1", reason: "timeout" },
     {
       type: "options.measured",
       reason: "made",
       options: [
-        { id: "louder-a", letter: "a", metrics: { onSystem: 1, contrastIssues: 0, a11yFindings: 0, bundleDeltaBytes: 77 } },
+        { id: "louder-a", letter: "a", metrics: { onSystem: 1, contrastIssues: 0, bundleDeltaBytes: 77 } },
         { id: "louder-b", letter: "b" },
       ],
     },
@@ -57,7 +53,6 @@ describe("daemon events (#12)", () => {
     ["an hmr route that is not a path", { type: "hmr.applied", route: "//evil.example" }],
     ["a step move to a negative step", { type: "step.moved", sessionId: "s1", cur: -1, files: [] }],
     ["a step without its time", { type: "step.added", sessionId: "s1", step: { n: 1, kind: "prompt" } }],
-    ["a presence leave for another reason", { type: "presence.leave", id: "m1", reason: "kicked" }],
     ["options measured for no reason", { type: "options.measured", options: [] }],
     ["an on-system share above 1", { type: "options.measured", reason: "made", options: [{ id: "a", letter: "a", metrics: { onSystem: 2 } }] }],
   ])("refuses %s", (_what, event) => {

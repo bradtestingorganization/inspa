@@ -141,7 +141,11 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     const at = editing.current.get(m.src);
     editing.current.delete(m.src);
     void commands.editText?.(frameId, { src: m.src, ...(m.usage ? { usage: m.usage } : {}), text: m.text, before: m.before, ...(at ? { at } : {}) }).then(
-      (msg) => notify(msg || "Text changed"),
+      (msg) => {
+        notify(msg || "Text changed");
+        // Written: what shows the element's source reads it now, not when the page's hot update comes.
+        d.current.store.setState((s) => ({ rev: s.rev + 1 }));
+      },
       (e) => {
         bridge(frameId)?.post({ type: "inspa:text-revert", version: PROTOCOL_VERSION, src: m.src });
         notify(`Couldn't change the text: ${reason(e)}`, true);

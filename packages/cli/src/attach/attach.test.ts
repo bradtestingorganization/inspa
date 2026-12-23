@@ -16,6 +16,7 @@ import {
   findRunningDevServer,
   isInside,
   parseReadyBanner,
+  parseNextHome,
   platformOwnerLookup,
   startDevServer,
   type OwnerLookup,
@@ -293,13 +294,18 @@ describe("findRunningDevServer: the fingerprint, where the directory cannot be r
     expect(found.reason).toContain("/src/main.tsx");
 
     const same = await listen(viteLike());
-    expect((await findRunningDevServer(project({ port: same }), { ...windows, ports: [same], fs })).server).not.toBeNull();
+    // The same entry script is not proof: every Vite and React app names /src/main.tsx. It must hand out this folder's files.
+    const twin = await findRunningDevServer(project({ port: same }), { ...windows, ports: [same], fs });
+    expect(twin.server).toBeNull();
+    expect(twin.checked[0]?.verdict).toBe("unconfirmed");
   });
 
   it("knows Next by its page and has nothing to go on for an unknown framework", async () => {
     const port = await listen(htmlOnly(page(`<script src="/_next/static/chunks/main.js"></script>`), 404));
     const next = project({ framework: "next", vite: null, port });
-    expect((await findRunningDevServer(next, { ...windows, ports: [port], fs: noFiles })).server?.verifiedBy).toBe("fingerprint");
+    expect((await findRunningDevServer(next, { ...windows, nextHome: async () => PROJECT_DIR, ports: [port], fs: noFiles })).server?.verifiedBy).toBe(
+      "fingerprint",
+    );
     expect((await findRunningDevServer(project({ port }), { ...windows, ports: [port], fs: noFiles })).server).toBeNull();
     const unknown = await findRunningDevServer(project({ framework: "unknown", port }), { ...windows, ports: [port], fs: noFiles });
     expect(unknown.server).toBeNull();
@@ -343,6 +349,23 @@ describe("findRunningDevServer: the fingerprint, where the directory cannot be r
     // Still the cwd decides where the lookup names the process: this project's server is attached to, another's is not.
     expect((await findRunningDevServer(next, { ports: [port], owners: ownedBy(PROJECT_DIR), fs: noFiles })).server).toMatchObject({ port, verifiedBy: "cwd" });
     expect((await findRunningDevServer(next, { ports: [port], owners: ownedBy(path.resolve("/work/other-app")), fs: noFiles })).server).toBeNull();
+  });
+
+  it("on Windows, takes a Next server only when it runs the Next installed in this project", async () => {
+    const port = await listen(htmlOnly(page(`<script src="/_next/static/chunks/main.js"></script>`), 404));
+    const next = project({ framework: "next", vite: null, port });
+    const verdict = async (home: string | null) => {
+      const { server, checked } = await findRunningDevServer(next, { ports: [port], owners: null, nextHome: async () => home, fs: noFiles });
+      return server ? "attached" : checked.find((c) => c.port === port)!.verdict;
+    };
+    expect(await verdict(PROJECT_DIR)).toBe("attached");
+    expect(await verdict(path.resolve("/work/other-app"))).toBe("other-project");
+    expect(await verdict(path.dirname(PROJECT_DIR))).toBe("unconfirmed");
+    expect(await verdict(null)).toBe("unconfirmed");
+    const line = (dir: string) => `"C:\\Program Files\\nodejs\\node.exe" "${dir}\\next\\dist\\server\\lib\\start-server.js"`;
+    expect(parseNextHome(line("C:\\my work\\a\\node_modules"))).toBe("C:\\my work\\a");
+    expect(parseNextHome(line("C:\\a\\node_modules\\.pnpm\\next@15.1.0\\node_modules"))).toBe("C:\\a");
+    expect(parseNextHome("node server.js")).toBeNull();
   });
 });
 

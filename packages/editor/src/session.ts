@@ -5,7 +5,7 @@
  * from the daemon (`mirror`), and a change reaches it only as the daemon's next state. Until the protocol client lands
  * (#18) the host in @inspa/ui feeds it from the local API; then the events on the socket do.
  */
-import type { StepCheck } from "@inspa/protocol";
+import type { DesignsList, StepCheck } from "@inspa/protocol";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { BannerSignals } from "./surfaces/banners.js";
 
@@ -67,7 +67,7 @@ export interface Step {
   direct?: boolean;
   /** The run (edit job) that made it (#879): a run's steps are one prompt turn in History (C11). */
   runId?: string;
-  /** The check pass the step landed with (RN-11), whose on-system score History and Send to dev show (RN-12). */
+  /** The check pass the step landed with (RN-11), whose on-system score History shows (RN-12). */
   check?: StepCheck;
   /** A revert step (#879): the earlier steps it took back. History's ⌘Z walks past them to the turn before. */
   reverts?: readonly number[];
@@ -102,18 +102,6 @@ export interface ProjectFacts {
   agent: string | null;
   devServer: string | null;
   screens: string | null;
-}
-
-/** The session chip's git facts (SH-11). */
-export interface Branch {
-  /** The git branch the session's files are on ("invoices-polish"), what the branch chip reads (V3-05). */
-  name?: string | null;
-  /** Where the session started ("main @ a1c3f9e"). */
-  from: string | null;
-  /** How many commits main is ahead of the session. */
-  behind: number;
-  /** The session conflicts with main (the chip turns amber). */
-  conflict: boolean;
 }
 
 /**
@@ -153,8 +141,9 @@ export interface SessionData {
   facts: ProjectFacts;
   /** The client this project runs under, in front of its name on the island and in its popover; null when none. */
   client: ClientInfo | null;
-  branch: Branch;
   recent: readonly RecentProject[];
+  /** The designs, the original app and which one is open. Null until the daemon says. */
+  designs: DesignsList | null;
   /** The session's steps, oldest first. */
   steps: readonly Step[];
   /** The step the files are at: steps after it are undone (redo brings them back). */
@@ -185,8 +174,8 @@ export const SESSION_EMPTY: SessionData = {
   app: { state: "starting", url: null },
   facts: { framework: null, styling: null, tokens: null, agent: null, devServer: null, screens: null },
   client: null,
-  branch: { from: null, behind: 0, conflict: false },
   recent: [],
+  designs: null,
   steps: [],
   cur: 0,
   you: null,

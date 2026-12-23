@@ -323,10 +323,10 @@ describe("runPrompts", () => {
 });
 
 describe("failure text", () => {
-  it("keeps the run card's reason on one line, without its buttons and prompt line", async () => {
+  it("keeps the run card's reason on one line, without its title and buttons", async () => {
     const { failureText } = await import("./compat/lib/real-world-prompt.mjs");
     const card =
-      "!\nThis step didn't land\nMake this stand out · You · fake\nThis project runs without the Inspa build plugin, so an edit has to prove which element it means.\nNothing changed. You're still on the last good step.\nFix it\nRetry from last good step\nSee error";
+      "That didn't work.\nThis project runs without the Inspa build plugin, so an edit has to prove which element it means.\nNothing changed.\nFix it\nTry again\nSee error";
     expect(failureText(card)).toBe("This project runs without the Inspa build plugin, so an edit has to prove which element it means.");
   });
   it("cuts each prompt's reason short in the report cell so both prompts show", () => {

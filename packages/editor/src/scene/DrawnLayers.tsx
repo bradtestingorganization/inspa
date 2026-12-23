@@ -6,6 +6,7 @@
  * Enter or Space picks, F2 renames.
  */
 import type { SceneOp } from "@inspa/protocol";
+import { keyText } from "../keyText.js";
 import { useEffect, useState, type DragEvent } from "react";
 import { useView, useViewApi } from "../stores.js";
 import { renameOps, toggleFlagOps, treeDropOps, type TreeDrop } from "./arrange.js";
@@ -177,7 +178,7 @@ export function DrawnLayers() {
               className={`ed-layer-eye ed-layer-lock${l.locked ? " ed-layer-eye--on" : ""}`}
               aria-label={`${l.locked ? "Unlock" : "Lock"} ${name}`}
               aria-pressed={!!l.locked}
-              title={l.locked ? "Unlock (⇧⌘L)" : "Lock: the canvas can't pick it (⇧⌘L)"}
+              title={keyText(l.locked ? "Unlock (⇧⌘L)" : "Lock: the canvas can't pick it (⇧⌘L)")}
               tabIndex={-1}
               draggable={false}
               data-testid="layers-drawn-lock"
@@ -196,7 +197,7 @@ export function DrawnLayers() {
               className={`ed-layer-eye${l.hidden ? " ed-layer-eye--on" : ""}`}
               aria-label={`${l.hidden ? "Show" : "Hide"} ${name}`}
               aria-pressed={!!l.hidden}
-              title={l.hidden ? "Show (⇧⌘H)" : "Hide (⇧⌘H)"}
+              title={keyText(l.hidden ? "Show (⇧⌘H)" : "Hide (⇧⌘H)")}
               tabIndex={-1}
               draggable={false}
               data-testid="layers-drawn-eye"

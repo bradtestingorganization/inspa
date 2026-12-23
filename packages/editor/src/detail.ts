@@ -5,8 +5,8 @@
  * zoom renders nothing in React until a frame crosses a tier.
  *
  * It also keeps the clock the 10 s keep-alive runs on (when each live frame was last wanted) and wakes itself when a
- * kept frame's time runs out. Focus (F) is set from outside with `focus`: the focused screen goes live with up to four
- * of the screens it links to warm.
+ * kept frame's time runs out. The picked screen goes live with up to four of the screens it links to
+ * warm; a screen open alone (the view's `focusedFrame`) is the only one that runs.
  *
  * A frame goes live only once the camera is still (E03 › Done when: no task over 50 ms during any camera move). Mounting
  * an app's iframe, its layout and its skeleton timer cost 50 to 90 ms under load (#933), so while the camera moves (a
@@ -16,7 +16,7 @@
  * frame must not mount in between.
  */
 import type { DocStore, Frame } from "./doc.js";
-import { planDetail, zoomTier, type Detail, type LodFrame } from "./lod.js";
+import { planDetail, type Detail, type LodFrame } from "./lod.js";
 import type { SnapshotSource } from "./snapshots.js";
 import type { ViewStore } from "./view.js";
 
@@ -27,9 +27,6 @@ export interface DetailStore {
   subscribe(frameId: string, listener: () => void): () => void;
   /** The window's size in screen px (the canvas element's), on mount and on every resize. */
   resize(vw: number, vh: number): void;
-  /** Focus a screen (F), or none with null. */
-  focus(frameId: string | null): void;
-  focused(): string | null;
   /** Works the plan out now instead of on the next frame (tests, and a mount that must not wait a frame). */
   flush(): void;
   /**
@@ -76,7 +73,6 @@ function lodFrame(f: Frame, snapshots: SnapshotSource): LodFrame {
 
 export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK, vw = 0, vh = 0 }: DetailOptions): DetailStore {
   let size = { vw, vh };
-  let focused: string | null = null;
   let current = new Map<string, Detail>();
   const seen = new Map<string, number>();
   const listeners = new Map<string, Set<() => void>>();
@@ -96,7 +92,7 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
     const { frames, arrows } = doc.getState();
     const lods = frames.map((f) => lodFrame(f, snapshots));
     const camera = view.getState().camera;
-    const selected = view.getState().selected;
+    const { selected, focusedFrame } = view.getState();
     if (camera !== plannedCamera || selected !== plannedSelected) movedAt = now;
     plannedCamera = camera;
     plannedSelected = selected;
@@ -106,8 +102,9 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
       camera,
       vw: size.vw,
       vh: size.vh,
-      // The selected screen is live at any zoom (the panels ask its page for layers, checks and tokens), as F's is.
-      focused: focused ?? selected,
+      // The selected screen is live at any zoom (the panels ask its page for layers, checks and tokens), as an open page is.
+      focused: focusedFrame ?? selected,
+      alone: focusedFrame !== null,
       seen,
       now,
     });
@@ -119,10 +116,9 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
     let held = false;
     if (now < stillAt) {
       const snapshot = new Set(lods.filter((f) => f.snapshot).map((f) => f.id));
-      const far = zoomTier(camera.zoom) === "block";
       for (const [id, d] of next.detail) {
         if (d !== "live" || before.get(id) === "live") continue;
-        next.detail.set(id, !far && snapshot.has(id) ? "snapshot" : "block");
+        next.detail.set(id, snapshot.has(id) ? "snapshot" : "block");
         held = true;
       }
     }
@@ -163,12 +159,6 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
       size = { vw: w, vh: h };
       schedule();
     },
-    focus(id) {
-      if (id === focused) return;
-      focused = id;
-      schedule();
-    },
-    focused: () => focused,
     flush() {
       if (raf) clock.cancelFrame(raf);
       plan();
@@ -177,9 +167,11 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
       connected = true;
       let lastCamera = view.getState().camera;
       let lastSelected = view.getState().selected;
+      let lastFocused = view.getState().focusedFrame;
       const offView = view.subscribe((s) => {
-        if (s.selected !== lastSelected) {
+        if (s.selected !== lastSelected || s.focusedFrame !== lastFocused) {
           lastSelected = s.selected;
+          lastFocused = s.focusedFrame;
           schedule();
         }
         if (s.camera === lastCamera) return;

@@ -106,19 +106,6 @@ test("theme shots: the key screens in light and dark", async ({ page }) => {
   });
   await page.keyboard.press("Escape");
 
-  await stop("06-handoff-sheet", async () => {
-    // One fake-agent edit so the session has a step to hand off.
-    await selectInApp(page, header, "<InvoiceTable>");
-    await promptBox.fill("Make the Customer header stand out");
-    await page.getByRole("button", { name: "Apply", exact: true }).click();
-    await expect(page.locator('.ip-status[role="status"]')).toHaveAttribute("data-state", "done", { timeout: 60_000 });
-    await page.getByTestId("topbar-handoff").click();
-    await expect(page.getByTestId("session-handoff")).toBeVisible();
-    await expect(page.getByTestId("handoff-step-1")).toBeVisible();
-  });
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("session-handoff")).toBeHidden().catch(() => {});
-
   await stop("07-variant-board", async () => {
     await selectInApp(page, header, "<InvoiceTable>");
     await promptBox.fill("Bolder header, give me 3 options");

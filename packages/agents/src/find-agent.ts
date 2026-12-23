@@ -66,10 +66,13 @@ function pathApi(platform: string) {
   return platform === "win32" ? win32 : posix;
 }
 
-/** The file names an executable can have on `platform`. */
+/** The file names an executable can have on `platform`. Never npm's `.cmd`: Node refuses to spawn one (EINVAL). */
 function exeNames(bin: AgentBinary, platform: string): string[] {
-  return platform === "win32" ? [`${bin}.exe`, `${bin}.cmd`, bin] : [bin];
+  return platform === "win32" ? [`${bin}.exe`] : [bin];
 }
+
+/** What npm's `claude.cmd` runs, from the folder it is in (`cli.js` before Claude Code shipped as an .exe). */
+const NPM_CLAUDE_WIN = ["claude.cmd", "node_modules/@anthropic-ai/claude-code/bin/claude.exe", "node_modules/@anthropic-ai/claude-code/cli.js"] as const;
 
 /** The usual install folders, after PATH: the vendor installers', npm's global bin, Homebrew, Bun, Volta. */
 export function usualAgentFolders(bin: AgentBinary, platform: string, home: string, env: Record<string, string | undefined>): string[] {
@@ -133,6 +136,11 @@ export function findAgentExecutable(bin: AgentBinary, deps: FindAgentDeps): Foun
       seen.add(dir);
       for (const name of exeNames(bin, deps.platform)) {
         const file = p.join(dir, name);
+        if (deps.isFile(file)) return { path: file, source };
+      }
+      if (bin !== "claude" || deps.platform !== "win32" || !deps.isFile(p.join(dir, NPM_CLAUDE_WIN[0]))) continue;
+      for (const inside of NPM_CLAUDE_WIN.slice(1)) {
+        const file = p.join(dir, inside);
         if (deps.isFile(file)) return { path: file, source };
       }
     }

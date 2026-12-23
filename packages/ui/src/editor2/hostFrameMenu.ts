@@ -12,7 +12,7 @@
  * with the "Coming in the new editor" tooltip.
  */
 import { setSampleData, type DocStore, type FrameCommands, type FramesProp } from "@inspa/editor";
-import { dataCommands } from "./hostDataGaps.js";
+import { dataCommands } from "./dataCommands.js";
 import { useMemo } from "react";
 
 /** The live page of frame `id` in `root`, if it has one now. */

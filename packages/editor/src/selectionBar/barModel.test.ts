@@ -10,7 +10,6 @@ import {
   placeBar,
   placeTag,
   tabFrom,
-  tagPlacement,
   textControl,
 } from "./barModel.js";
 
@@ -63,26 +62,20 @@ describe("placeBar", () => {
     expect(placeBar({ x: 0, y: 100, w: 10, h: 10 }, bar, win, 0.14).visible).toBe(false);
     expect(placeBar({ x: 0, y: 100, w: 10, h: 10 }, bar, win, 0.15).visible).toBe(true);
   });
-  // V3-03 T-SEL-02: the name tab is fused to the ring's top-left, outside above it; inside (4 px down) when the ring's
-  // top is within 26 px of its frame's top, so the header lane stays clear.
-  it("T-SEL-02: the tab sits above the ring's top-left, and tucks inside near the frame's top", () => {
-    expect(tagPlacement({ x: 5, y: 100, w: 10, h: 10 }, { h: 18 })).toEqual({ x: 5, y: 82, inside: false });
-    expect(tagPlacement({ x: 5, y: 100, w: 10, h: 10 }, { h: 18 }, 60)).toEqual({ x: 5, y: 82, inside: false });
-    expect(tagPlacement({ x: 5, y: 100, w: 10, h: 10 }, { h: 18 }, 75)).toEqual({ x: 5, y: 104, inside: true });
-    expect(tagPlacement({ x: 5, y: 100, w: 10, h: 10 }, { h: 18 }, 100)).toEqual({ x: 5, y: 104, inside: true });
-  });
 });
 
 describe("controlsFor", () => {
-  it("starts with likeThis when there are matches, never repeats the element name, and ends Ask, Comment, Lock, more", () => {
+  it("gives what is on a page Ask, Comment, Lock and more: its style is the Design tab's", () => {
+    expect(controlsFor("text", { hasParent: true, live: true })).toEqual(["ask", "comment", "lock", "more"]);
+    expect(controlsFor("multi", { live: true })).toEqual(["count", "ask", "comment", "lock", "more"]);
+  });
+  it("gives a drawn layer its parent, never its own name, and ends Ask, Comment, Lock, more", () => {
     for (const k of ["text", "box", "component", "shape", "path"] as const) {
-      const c = controlsFor(k, { hasParent: true, matches: 3 });
-      expect(c[0]).toBe("likeThis");
+      const c = controlsFor(k, { hasParent: true });
       expect(c).toContain("parent");
       expect(c.slice(-4)).toEqual(["ask", "comment", "lock", "more"]);
       expect(c).not.toContain("name" as never);
     }
-    expect(controlsFor("box", { hasParent: false, matches: 1 })).not.toContain("likeThis");
   });
   it("gives only text a type-style picker so non-text kinds never repeat the element's name", () => {
     expect(controlsFor("text")).toEqual(["style", "textColor", "bold", "italic", "underline", "link", "list", "align", "ask", "comment", "lock", "more"]);
@@ -217,11 +210,6 @@ describe("placeTag (#1793: the one tab rule, off the header and off the element'
   it("a frame's root keeps its tab inside the top-left (T-SEL-06)", () => {
     const p = placeTag({ x: 100, y: 100, w: 800, h: 600 }, tag, { frameTop: 100, root: true, text: [{ x: 100, y: 100, w: 200, h: 40 }] });
     expect(p).toEqual({ x: 100, y: 104, side: "inside" });
-  });
-  it("tagPlacement (drawn layers) shares the rule: tucked near the frame's top, off the text", () => {
-    expect(tagPlacement({ x: 10, y: 50, w: 200, h: 40 }, { h: 18 })).toEqual({ x: 10, y: 32, inside: false });
-    const q = tagPlacement({ x: 10, y: 50, w: 200, h: 40 }, { h: 18, w: 60 }, 40, { text: [{ x: 10, y: 50, w: 80, h: 30 }] });
-    expect(q).toEqual({ x: 146, y: 54, inside: true });
   });
 });
 

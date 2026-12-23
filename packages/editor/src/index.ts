@@ -3,60 +3,26 @@
  * host mounts `<Editor session={store} commands={...} />` and feeds `store` from the daemon.
  */
 export { Editor, type EditorProps } from "./Editor.js";
-export type { BeforeShot, ExportImageRequest, ToolsHost } from "./present/host.js";
 export type {
-  AgentConnection,
-  ClientChoice,
-  ClientsInfo,
-  ConnectionsInfo,
   AddedContext,
   ContextInput,
-  DecisionQuery,
+  DesignCommands,
   EditorCommands,
-  HandoffCheck,
-  HandoffExplored,
-  HandoffInfo,
-  HandoffPr,
-  HandoffRequest,
-  HandoffResult,
-  HandoffStep,
-  HomeDraft,
-  ThrownAwayDraft,
-  HomeFolder,
-  HomeFolderListing,
-  HomeInfo,
   ContextItem,
-  FigmaFileFrames,
-  FigmaImported,
-  TokenProposalRow,
-  HomeItem,
-  HomeProject,
-  SettingsPatch,
-  ShareSupport,
-  ExportMenuView,
-  SnapshotDraft,
-  SnapshotFrame,
-  SnapshotRequest,
-  SnapshotResult,
-  StartKind,
 } from "./stores.js";
-export { HomeSheet } from "./home/HomeSheet.js";
-export { MCP_COMMAND, type ExtraSettingsSection } from "./settings/SettingsSheet.js";
+export { type OpenAt } from "./home/openAt.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
+export { keyText } from "./keyText.js";
 export { SHORTCUTS } from "./keys.js";
-export { type RunsHost } from "./runs/Runs.js";
+export type { ChatMessage, ChatsData, ChatsHost, ChatSummary } from "./runs/chats.js";
+export { saidText } from "./runs/chats.js";
+export { type RunsHost } from "./runs/cards.js";
 export {
   createRunsStore,
   keepOptions,
-  keptCount,
-  stackOf,
-  summaryText,
-  runGroups,
   SOLO,
   type Run,
-  type ApprovedRunPlan,
   type RunOption,
-  type RunPlan,
   type OpenRunPlan,
   type RunsCommands,
   type RunsStore,
@@ -76,7 +42,6 @@ export {
   stepsLabel,
   type AppState,
   type AppStatus,
-  type Branch,
   type ClientInfo,
   fileDepth,
   type Depth,
@@ -124,24 +89,26 @@ export {
 } from "./flow/flows.js";
 export {
   AUTO_LAYOUT_CAP,
-  chainsFromLinks,
   examplesFromLinks,
   gridAt,
+  gridColumns,
   matchRoute,
   missingPages,
-  nameForRoute,
+  needsExample,
+  nextPlace,
+  PAGE_H,
+  PAGE_W,
   pagesOf,
+  routeFor,
   routePath,
-  routesNeedingExample,
   type PageLinks,
   type PageLinkSet,
   type RouteRef,
 } from "./flow/routes.js";
 export { PagesBar } from "./flow/PagesBar.js";
-export { chromeCheckFor } from "./frames/chromeCheck.js";
+export { canvasFreeArea } from "./canvasCamera.js";
 export { createDetailStore, type DetailClock, type DetailStore } from "./detail.js";
 export {
-  BLOCK_BELOW,
   CROSSFADE_MS,
   KEEP_ALIVE_MS,
   LIVE_FROM,
@@ -159,22 +126,6 @@ export { createFakeSnapshotSource, fakeTile, NO_SNAPSHOTS, type FakeSnapshotSour
 export { createViewStore, type Popover, type ViewData, type ViewState, type ViewStore } from "./view.js";
 export { affectedScreens, parseSrcLocation, planTargets, rendersTarget, usedOn, type BlastTarget, type UsedOn } from "./usedOn.js";
 export {
-  CHROME_FAILED,
-  checkInChrome,
-  chromeTarget,
-  chromeTargets,
-  DEFAULT_FAILED,
-  openExternal,
-  openFailureText,
-  openInDefaultBrowser,
-  POPUP_BLOCKED,
-  THEME_QUERY,
-  type ChromeFrame,
-  type ChromeTarget,
-  type OpenExternalOptions,
-  type OpenResult,
-} from "./frames/checkInChrome.js";
-export {
   createFramesStore,
   DEFAULT_VIEWPORTS,
   FRAMES_EMPTY,
@@ -187,34 +138,24 @@ export {
   type FramesProp,
   type FramesStore,
 } from "./frames/facts.js";
-export type { SketchPage } from "./frames/commands.js";
-export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
+export type { DataResult } from "./frames/commands.js";
 export { TakeChip } from "./drafts/TakeChip.js";
 export { ProposalChip } from "./drafts/ProposalChip.js";
-export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
-export { ExplorePileChip, explorePileStore, pileLabel, setExplorePiles, unfoldPile } from "./drafts/ExplorePileChip.js";
-export { EarlierExplorations, earlierDetail, earlierExplorationsStore, setEarlierExplorations, type EarlierExploration } from "./drafts/EarlierExplorations.js";
-export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
-export { drawnOver, hasBox, sketchDraftName, toSketchDraftMarks, type SketchDraftMark } from "./drafts/sketchDraft.js";
+export { SHOW_FRAMES_EVENT } from "./drafts/lookAt.js";
 export { type BlankCommands } from "./drafts/blank.js";
 export { COMPONENT_DRAG_TYPE } from "./scene/draw.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
-export { SizeChip, ThemeChip } from "./frames/ThemeChip.js";
+export { SizeChip } from "./frames/SizeChip.js";
 export { setSampleData, SampleChip } from "./frames/SampleChip.js";
-export { DataGapChip } from "./frames/DataGapChip.js";
-export { DataEditChip } from "./frames/DataEditChip.js";
-export { clearFrameDirty, setFrameDirty, setFrameSlow, type DirtyFile } from "./frames/dataWrites.js";
-export { clearFrameGaps, setFrameGaps, type DataGap, type DataResult } from "./frames/dataGaps.js";
+export { setFrameSlow, useFrameSlow } from "./frames/slow.js";
 export { StateChip, fixtureStates } from "./frames/StateChip.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export {
   Composer,
   registerCommand,
-  useComposerAnchor,
   type ComposerCommand,
   type ComposerCommands,
   type ComposerPrompt,
-  type ComposerRect,
   type Mention,
   type MentionKind,
   type PromptTarget,
@@ -222,16 +163,6 @@ export {
 export { compose } from "./composer/compose.js";
 export { Field, type FieldProps } from "./inspector/Field.js";
 export { TokenPicker, type TokenPickerProps } from "./inspector/TokenPicker.js";
-export { AppliesTo, type AppliesToProps } from "./inspector/AppliesTo.js";
-export {
-  appliesOptions,
-  appliesTarget,
-  defaultAppliesTo,
-  validAppliesTo,
-  type AppliesFacts,
-  type AppliesOption,
-  type AppliesTo as AppliesToChoice,
-} from "./inspector/appliesToModel.js";
 export {
   colourDistance,
   moveRow,
@@ -277,7 +208,7 @@ export {
   type ToastOptions,
   type ToastQueue,
 } from "./surfaces/toasts.js";
-export { entriesOf, filterEntries, groupByDay, historySummary, type HistoryEntry, type HistoryFilter, type StepShotsView } from "./history/turns.js";
+export type { StepShotsView } from "./history/turns.js";
 export { BANNER_ORDER, START_IT_YOURSELF, banners, pickBanner, sessionSignals, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
@@ -313,25 +244,15 @@ export {
   type Rect,
 } from "./overlay/drawModel.js";
 export type { NoticeOffer, OverlayCommands, OverlayFeed, OverlayRect, OverlayRedline, OverlayTarget } from "./overlay/commands.js";
-export type { SystemApi, SystemFix, SystemFixPlan } from "./system/commands.js";
+export type { KnownLibrary, LibraryApi, LibraryData, LibraryEdits, LibraryPart, Repeat } from "./system/commands.js";
 export { confirm, type ConfirmOptions } from "./surfaces/Overlays.js";
 export { inBackground, runNotes, type NoteTarget, type NotifyCommand, type SystemNote } from "./surfaces/notify.js";
-// SY-8 UI surface (#953): the slot API Cloud's signed bundle is mounted with, and what the host passes to load it.
-export { SLOT_API_VERSION, type MenuItemFill, type MountFn, type RailPanelFill, type ShareButtonFill, type SlotApi } from "./cloud/slots.js";
-export { cloudStatusText, signedBytes, verifyBundle, type BundleCache, type BundleMount, type CloudStatus, type SignedBundle } from "./cloud/loader.js";
-export type { CloudHost } from "./cloud/useCloud.js";
 export { gridStates } from "./frames/spread.js";
-// Send feedback and crash reports (FB-2, #1535).
 export {
-  composeFeedback,
-  diagnosticsOf,
-  doingOf,
-  offerCrash,
-  readCrashReports,
-  writeCrashReports,
-  CRASH_TOAST,
-  CRASH_TOAST_ACTION,
-  type CrashReportsChoice,
-  type FeedbackReportView,
-  type FeedbackStart,
-} from "./feedback/feedback.js";
+  prototypes,
+  prototypeOfChat,
+  stepFrameId,
+  stepOfFrame,
+  type Prototype,
+  type PrototypeCommands,
+} from "./drafts/prototypes.js";

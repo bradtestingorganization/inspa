@@ -22,13 +22,13 @@ export function frameOfNote(frames: readonly Frame[], n: Pick<PinNote, "route">)
 }
 
 /**
- * The screen point of a pin: the top-left corner of its element's box, or, when the page no longer has the element
+ * The screen point of a pin: the top-right corner of its element's box, or, when the page no longer has the element
  * (`srcs` is the page's list of sources and lacks it), its frame's header: `slot` places several side by side.
  */
 export function noteSpot(view: ViewStore, f: Frame, src: string, srcs: readonly string[] | undefined, slot: number, nth = 0): Spot | null {
   const { x, y, zoom } = view.getState().camera;
   const el = overlayLink(view)?.resolve(f.id, src, nth);
-  if (el) return { x: x + (f.x + el.box.x) * zoom, y: y + (f.y + el.box.y) * zoom, detached: false };
+  if (el) return { x: x + (f.x + el.box.x + el.box.width) * zoom, y: y + (f.y + el.box.y) * zoom, detached: false };
   if (srcs && !srcs.includes(src)) return { x: x + f.x * zoom + slot * 28, y: y + f.y * zoom - 4, detached: true };
   return null;
 }
@@ -62,6 +62,13 @@ export function spotOfNote(
   }
   const f = frameOfNote(frames, n);
   return f ? noteSpot(view, f, n.src, srcs?.[f.id], slot, n.nth ?? 0) : null;
+}
+
+/** Where a box about a pin goes in `host`: right of the pin, or under it when the right panel is in the way. */
+export function besidePin(host: HTMLElement, spot: Pick<Spot, "x" | "y">, w: number, h: number): { x: number; y: number } {
+  const right = host.clientWidth - (parseFloat(getComputedStyle(host).getPropertyValue("--ed-insp-cur")) || 0) - w - 20;
+  const fits = spot.x + 30 <= right;
+  return { x: Math.max(8, Math.min(spot.x + 30, right)), y: Math.max(8, Math.min(spot.y + (fits ? -24 : 8), host.clientHeight - h - 8)) };
 }
 
 /** Runs `fn` every animation frame while mounted (the camera and the elements move without React knowing). */

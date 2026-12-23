@@ -24,6 +24,7 @@ import ts from "typescript";
 import { rewriteClassList, type ClassChange } from "../tailwind/classes.js";
 import type { TailwindTheme } from "../tailwind/theme.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
+import { forwardedClassName } from "./style-rule.js";
 import { findJsxElement } from "./text.js";
 import { type ResolvedSource, commitSource, readResolved, resolveSource } from "../source-resolve.js";
 
@@ -81,16 +82,20 @@ type ClassTarget =
  * edit can rewrite. Throws `not-found`, `no-classname` or `expression`: the refusals that hold
  * whatever the change is.
  */
-function classTarget(sf: ts.SourceFile, code: string, file: string, line: number, column: number): ClassTarget {
+function classTarget(sf: ts.SourceFile, code: string, file: string, line: number, column: number, takesClass = false): ClassTarget {
   const el = findJsxElement(sf, line, column);
-  if (!el) throw new TailwindEditError("not-found", `No JSX element starts at ${file}:${line}:${column}; the file may have changed. Reload the app and try again.`);
+  if (!el)
+    throw new TailwindEditError("not-found", `No JSX element starts at ${file}:${line}:${column}; the file may have changed. Reload the app and try again.`);
   const open = ts.isJsxElement(el) ? el.openingElement : el;
   const tag = open.tagName.getText(sf);
   let attr: ts.JsxAttribute | undefined;
   for (const p of open.attributes.properties) if (ts.isJsxAttribute(p) && (p.name.getText(sf) === "className" || p.name.getText(sf) === "class")) attr = p;
   if (!attr) {
-    if (!/^[a-z]/.test(tag)) {
-      throw new TailwindEditError("no-classname", `<${tag}> has no className here; whether it takes one is up to the component, so the agent will make this change.`);
+    if (!/^[a-z]/.test(tag) && !takesClass) {
+      throw new TailwindEditError(
+        "no-classname",
+        `<${tag}> has no className here; whether it takes one is up to the component, so the agent will make this change.`,
+      );
     }
     return { kind: "missing", tag, at: open.typeArguments ? code.indexOf(">", open.typeArguments.end) + 1 : open.tagName.end };
   }
@@ -100,7 +105,10 @@ function classTarget(sf: ts.SourceFile, code: string, file: string, line: number
   if (expr && ts.isCallExpression(expr) && CLASS_FNS.test(expr.expression.getText(sf))) {
     const lits = expr.arguments.filter(isLit);
     if (!lits.length) {
-      throw new TailwindEditError("expression", `The className of <${tag}> is built by \`${expr.expression.getText(sf)}(…)\` without a plain string to edit, so the agent will make this change.`);
+      throw new TailwindEditError(
+        "expression",
+        `The className of <${tag}> is built by \`${expr.expression.getText(sf)}(…)\` without a plain string to edit, so the agent will make this change.`,
+      );
     }
     return { kind: "call", tag, lits };
   }
@@ -131,10 +139,11 @@ export function rewriteTailwindClassName(
   column: number,
   changes: readonly ClassChange[],
   theme: TailwindTheme,
+  takesClass = false,
 ): ClassNameRewrite {
   if (!changes.length) throw new TailwindEditError("invalid", "No changes to write.");
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
-  const target = classTarget(sf, code, file, line, column);
+  const target = classTarget(sf, code, file, line, column, takesClass);
   const { tag } = target;
 
   const run = (classes: string) => {
@@ -146,14 +155,30 @@ export function rewriteTailwindClassName(
   if (target.kind === "missing") {
     const r = run("");
     if (!r.added.length) throw new TailwindEditError("unchanged", "Nothing to change.");
-    return { code: code.slice(0, target.at) + ` className="${r.classes}"` + code.slice(target.at), tag, before: "", after: r.classes, added: r.added, removed: r.removed, offSystem: r.offSystem };
+    return {
+      code: code.slice(0, target.at) + ` className="${r.classes}"` + code.slice(target.at),
+      tag,
+      before: "",
+      after: r.classes,
+      added: r.added,
+      removed: r.removed,
+      offSystem: r.offSystem,
+    };
   }
   if (target.kind === "literal") {
     const expr = target.lit;
     const r = run(expr.text);
     if (r.classes === expr.text) throw new TailwindEditError("unchanged", "The element already has those classes.");
     const next = quoteLike(code, expr, sf, r.classes, target.inJsxAttr);
-    return { code: code.slice(0, expr.getStart(sf)) + next + code.slice(expr.end), tag, before: expr.text, after: r.classes, added: r.added, removed: r.removed, offSystem: r.offSystem };
+    return {
+      code: code.slice(0, expr.getStart(sf)) + next + code.slice(expr.end),
+      tag,
+      before: expr.text,
+      after: r.classes,
+      added: r.added,
+      removed: r.removed,
+      offSystem: r.offSystem,
+    };
   }
   const { lits } = target;
   const before = lits.map((l) => l.text).join(" ");
@@ -171,12 +196,25 @@ export function rewriteTailwindClassName(
     out = out.slice(0, lit.getStart(sf)) + quoteLike(code, lit, sf, text, false) + out.slice(lit.end);
   }
   if (out === code) throw new TailwindEditError("unchanged", "The element already has those classes.");
-  return { code: out, tag, before, after: edits.map((e) => e.text).filter(Boolean).join(" "), added: r.added, removed: r.removed, offSystem: r.offSystem };
+  return {
+    code: out,
+    tag,
+    before,
+    after: edits
+      .map((e) => e.text)
+      .filter(Boolean)
+      .join(" "),
+    added: r.added,
+    removed: r.removed,
+    offSystem: r.offSystem,
+  };
 }
 
 export interface TailwindEditItem {
   /** The element to edit, `file:line:col` (its JSX start). */
   src: string;
+  /** `src` is a call site (`<Button>`): the element inside the component, which must pass its `className` on. */
+  definition?: string;
   changes: ClassChange[];
 }
 
@@ -216,7 +254,9 @@ export async function editTailwindClasses(root: string, items: readonly Tailwind
     let code = before;
     list.sort((a, b) => b.line - a.line || b.column - a.column);
     for (const { item, line, column } of list) {
-      const r = rewriteTailwindClassName(code, file, line, column, item.changes, theme);
+      if (item.definition && !(await passesClassOn(root, item.definition)))
+        throw new TailwindEditError("no-classname", "This component doesn't pass a className on, so the agent will make this change.");
+      const r = rewriteTailwindClassName(code, file, line, column, item.changes, theme, !!item.definition);
       code = r.code;
       out.unshift({ src: item.src, file, tag: r.tag, before: r.before, after: r.after, added: r.added, removed: r.removed, offSystem: r.offSystem });
     }
@@ -237,6 +277,15 @@ export async function editTailwindClasses(root: string, items: readonly Tailwind
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
   return { files: writes.map((w) => w.file), diffs, items: out };
+}
+
+async function passesClassOn(root: string, definition: string): Promise<boolean> {
+  try {
+    const at = resolveSource(root, definition);
+    return forwardedClassName(await readResolved(at), at.file, at.line, at.column ?? 1) !== null;
+  } catch {
+    return false; // can't tell: the agent makes the change
+  }
 }
 
 /** The History / step line: `<div> p-4 → p-6, bg-blue-600 (Tailwind)`. */
@@ -266,6 +315,7 @@ export function parseTailwindItems(v: unknown): TailwindEditItem[] {
         ...(typeof x.state === "string" ? { state: x.state } : {}),
       };
     });
-    return { src: o.src, changes };
+    if (o.definition !== undefined && typeof o.definition !== "string") throw new TailwindEditError("invalid", "`definition` must be a source location.");
+    return { src: o.src, ...(o.definition ? { definition: o.definition } : {}), changes };
   });
 }

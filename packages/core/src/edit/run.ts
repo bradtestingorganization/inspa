@@ -30,9 +30,9 @@ import type { CheckFinding, CheckResult, StepCheck } from "@inspa/protocol";
 import { checkLine, checkStep, retryNote, stepCheck, type CheckPassOptions, type CheckStepInput } from "./check-pass.js";
 import { writeAsset } from "../assets.js";
 import type { ApprovedPlan } from "../edit-plan.js";
-import { designReference } from "../figma.js";
+import { sessionPrimer } from "../agent/primer.js";
 import { tokenAgentNote, writeToken, type NewToken } from "../tokens-write.js";
-import { buildContext as buildElementContext, loadConfig, toEditContext } from "../context.js";
+import { buildContext as buildElementContext, countUsages, loadConfig, toEditContext } from "../context.js";
 import { buildFileDiff, captureBaseline, fileContents, fileDiffs, headBaseline, type DiffBaseline, type FileDiff } from "./diff.js";
 import { addedDependencies, askFirst, askFirstNote, touchedLocks, type ChangedFile, type StepChangeSet } from "../guardrails/ask-first.js";
 import { holdRun, type HeldRunInfo } from "./held-runs.js";
@@ -43,7 +43,6 @@ import { applyHouseRules, readHouseRules } from "../rules.js";
 import { listContextFiles } from "../context-files.js";
 import { applyLeash, describeControls, lockedAmong, readAgentControls, type RunLeash } from "../controls.js";
 import { applyRules, checkRulesFor } from "../guardrails/rules.js";
-import { criticsCheck } from "./check-critics.js";
 import { typeCheck } from "./check-types.js";
 import { detectTailwind, tailwindTokens } from "../tailwind/theme.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
@@ -140,6 +139,8 @@ export interface RunEditOptions {
    * plan's. A warm Claude session that ran the parent continues its conversation instead of resending it.
    */
   followsRun?: string;
+  /** The chat the request is in (`EditTask.chat`). */
+  chat?: string;
   /** Reference images (#269), passed to the agent with the prompt. */
   images?: EditImage[];
   /** Plan first (#736): the plan the designer approved, carried out by this one edit. */
@@ -263,7 +264,7 @@ function heldPerson(step: Record<string, unknown> | undefined): { person?: strin
   return typeof person === "string" && person ? { person } : {};
 }
 
-export const DEFAULT_EDIT_TIMEOUT_MS = 5 * 60_000;
+export const DEFAULT_EDIT_TIMEOUT_MS = 30 * 60_000;
 /** Tool names that write a file, across providers (Claude's `Edit` / `MultiEdit` / `Write`, Cursor's `edit` / `write` / `delete`). */
 const WRITE_TOOL = /^(edit|multiedit|write|delete|notebookedit)$/i;
 const SURROUNDING_LINES = 15;
@@ -299,7 +300,7 @@ export function isEditRunning(root: string): boolean {
 }
 
 /** The `scope` part of the agent context, from the selection (undefined when it's not a shared component). */
-export function scopeContext(selection: Selection): EditContext["scope"] {
+export function scopeContext(selection: Selection, root?: string): EditContext["scope"] {
   // #1611: `src` is the usage of a component that has no source in the project. Only that use can be edited.
   const of = selection.usageOf;
   if (of && typeof of.component === "string" && of.component && selection.scope !== "component") {
@@ -317,6 +318,8 @@ export function scopeContext(selection: Selection): EditContext["scope"] {
     if (selection.usage) out.instance = selection.usage;
   }
   if (typeof selection.uses === "number") out.uses = selection.uses;
+  // A component used once (a page, mostly) can be changed itself: the agent is told so, and doesn't ask.
+  else if (root && out.kind === "instance" && out.definition && /^[A-Z]\w*$/.test(out.component ?? "")) out.uses = countUsages(root, out.component!);
   return out;
 }
 
@@ -403,7 +406,7 @@ export function projectContext(input: BuildContextInput): EditContext {
       ...(input.prompt ? { prompt: input.prompt } : {}),
     }),
   );
-  const scope = scopeContext(input.selection);
+  const scope = scopeContext(input.selection, input.root);
   if (scope) ctx.scope = scope;
   const styles = cleanStyles(input.selection.styles);
   if (styles) ctx.styles = styles;
@@ -439,7 +442,7 @@ export async function minimalContext(input: BuildContextInput): Promise<EditCont
     surroundingStartLine: start,
   };
   if (input.selection.props) ctx.props = input.selection.props;
-  const scope = scopeContext(input.selection);
+  const scope = scopeContext(input.selection, input.root);
   if (scope) ctx.scope = scope;
   const also = alsoContext(input.root, input.selection);
   if (also) ctx.also = also;
@@ -714,23 +717,27 @@ async function execute(
     });
 
     if (!opts.prompt.trim()) throw new EditFailure("invalid-request", "The prompt is empty");
-    let target: SourceLocation;
-    let selected: ResolvedSelection<Selection>;
-    try {
-      // Every location of the selection is resolved before anything is started (#1422).
-      selected = resolveSelection(root, opts.selection);
-      target = plainLocation(selected.at);
-      resolveInside(root, target.file);
-      for (const a of opts.selection.also ?? []) resolveInside(root, resolveSource(root, a.src).file);
-    } catch (err) {
-      throw new EditFailure("invalid-request", `Bad selection: ${errMessage(err)}`);
-    }
-    if (opts.selection.component) target.component = opts.selection.component;
+    let target!: SourceLocation;
+    let selected!: ResolvedSelection<Selection>;
+    const resolveTarget = () => {
+      try {
+        // Every location of the selection is resolved before anything is started (#1422).
+        selected = resolveSelection(root, opts.selection);
+        target = plainLocation(selected.at);
+        resolveInside(root, target.file);
+        for (const a of opts.selection.also ?? []) resolveInside(root, resolveSource(root, a.src).file);
+      } catch (err) {
+        throw new EditFailure("invalid-request", `Bad selection: ${errMessage(err)}`);
+      }
+      if (opts.selection.component) target.component = opts.selection.component;
+    };
+    // A seeded run's selection is in the file it is about to create: resolved once that is there.
+    if (!opts.seed) resolveTarget();
     // Designer controls (Ink v8): a locked element is never edited; the agent is told about the others and the scope.
     // CM-3e (#1009): the run's own leash, when it came with one, is over the project's controls for this run only.
     const controls = applyLeash(readAgentControls(root), opts.leash);
     // #198: locations are compared resolved (`./src/App.tsx:7` meets the lock on `src/App.tsx:7`), as guest admission does.
-    const locked = lockedAmong(controls, [opts.selection.src, ...(opts.selection.also ?? []).map((a) => a.src)], root);
+    const locked = !opts.seed && lockedAmong(controls, [opts.selection.src, ...(opts.selection.also ?? []).map((a) => a.src)], root);
     if (locked)
       throw new EditFailure("invalid-request", `${locked} is locked from the agent. Unlock it in Inspa (L, or the agent menu in the dock) to change it.`);
 
@@ -756,6 +763,7 @@ async function execute(
         throw new EditFailure("invalid-request", `Could not create ${opts.seed.path}: ${errMessage(err)}`);
       }
       emit({ type: "agent-output", jobId, event: { type: "file-changed", message: `Created ${opts.seed.path}`, file: opts.seed.path } });
+      resolveTarget();
     }
 
     let prompt = opts.prompt;
@@ -855,8 +863,8 @@ async function execute(
     }
     const agentPrompt = scope ? `${prompt}\n\n${scopeInstructions(scope)}` : prompt;
 
-    // Build from a Figma frame (#738): the link in the prompt and the component inventory.
-    const design = designReference(root, prompt, !!opts.images?.length);
+    // Build from a reference image: the project's component inventory.
+    const design = opts.images?.length ? sessionPrimer(root) : {};
     // Parallel multi-select (#1367): elements in several files run as one agent call per file, at the
     // same time. Only a plain request is split: anything that needs the whole project (an option, a
     // plan, a drawing, reference images, a design to build from, a file Inspa adds first) stays one call.
@@ -958,7 +966,7 @@ async function execute(
     // The check pass (#444): on when the caller asks for it, with #455's critics and the type check (#1143, QH-1) unless
     // the caller names its own (`[]`: none).
     const asked: CheckPassOptions | undefined = opts.checkPass === true ? {} : opts.checkPass || undefined;
-    const checkPass: CheckPassOptions | undefined = asked && !asked.critics ? { ...asked, critics: [criticsCheck(), typeCheck()] } : asked;
+    const checkPass: CheckPassOptions | undefined = asked && !asked.critics ? { ...asked, critics: [typeCheck()] } : asked;
     /** The check pass's failed first look, when the agent was sent back with it. */
     let firstCheck: CheckResult | undefined;
     /** What the check pass adds to the step's summary. */
@@ -1134,6 +1142,7 @@ async function execute(
             visualOnly: controls.visualOnly,
             ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
             ...(opts.history?.length ? { history: opts.history } : {}),
+            ...(opts.chat ? { chat: opts.chat } : {}),
             part: { index: r.index, of: groups.length, otherFiles: otherFiles(part.group) },
             check: { attempt: 2, findings: r.own.findings.filter((f) => f.blocking), ...(shots ? { shots } : {}) },
           };
@@ -1247,6 +1256,7 @@ async function execute(
             visualOnly: controls.visualOnly,
             ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
             ...(opts.history?.length ? { history: opts.history } : {}),
+            ...(opts.chat ? { chat: opts.chat } : {}),
             part: { index, of: parts.length, otherFiles: otherFiles(part.group) },
           };
         },
@@ -1332,6 +1342,7 @@ async function execute(
         ...(opts.variantCount === undefined ? {} : { variantCount: opts.variantCount }),
         ...(opts.history?.length ? { history: opts.history } : {}),
         ...(opts.followsRun ? { followsRun: opts.followsRun } : {}),
+        ...(opts.chat ? { chat: opts.chat } : {}),
         ...(opts.images?.length ? { images: opts.images } : {}),
         ...(opts.plan ? { plan: opts.plan } : {}),
         ...(opts.asset ? { asset: { path: opts.asset.path, importHint: opts.asset.importHint } } : {}),
@@ -1541,7 +1552,9 @@ async function execute(
         // Only what the step will hold: not files outside the designer scope (put back below), nor someone else's save.
         const notOurs = new Set([...splits.flatMap((x) => x.outside), ...outOfScope(scope, await changedSoFar())]);
         const firstFiles = (await changedSoFar()).filter((f) => !notOurs.has(f));
-        const looked = await lookAt(1, firstFiles, baseline);
+        // A page that uses a package that isn't installed yet can't be drawn, and that is no fault to send back.
+        const added = (await stepChangeSet(root, firstFiles, baseline, [])).dependencies?.length;
+        const looked = added ? undefined : await lookAt(1, firstFiles, baseline);
         throwIfCancelled(signal);
         if (looked && !looked.passed) {
           // The retry is shown its element as the first write left it: a fresh context, and a landing guard from it.

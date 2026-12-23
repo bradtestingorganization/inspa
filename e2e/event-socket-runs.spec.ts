@@ -6,7 +6,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, openDesign, startInspa } from "./helpers";
 
 const REL = "src/billing/InvoiceTable.tsx";
 let app = "";
@@ -21,7 +21,7 @@ test.beforeAll(async () => {
   seedWorkspace(app);
   const started = await startInspa(app);
   inspa = started.child;
-  baseUrl = started.url;
+  baseUrl = await openDesign(started.url);
 });
 
 test.afterAll(async () => {
@@ -42,7 +42,7 @@ type Frame = {
 
 test("an edit is on the event socket as run.* events, after its step.added, and a reconnect replays them", async ({ page }) => {
   test.setTimeout(90_000);
-  const lines = readFileSync(join(app, REL), "utf8").split(/\r?\n/);
+  const lines = readFileSync(join(designDir(app), REL), "utf8").split(/\r?\n/);
   const at = lines.findIndex((l) => l.includes("<th") && l.includes("Status")) + 1;
   expect(at).toBeGreaterThan(0);
   const selection = { src: `${REL}:${at}:11`, component: "InvoiceTable", tag: "th", text: "Status" };

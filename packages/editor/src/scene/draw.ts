@@ -10,26 +10,19 @@ export const COMPONENT_DRAG_TYPE = "application/x-inspa-component";
 
 export type Tool = DrawTool;
 
-/** Key → tool (E16 tools table); ⇧L is the arrow. */
-export const TOOL_KEYS: Readonly<Record<string, Tool>> = { f: "frame", n: "note", r: "rect", o: "ellipse", l: "line", t: "text" };
+/** Key → tool. */
+export const TOOL_KEYS: Readonly<Record<string, Tool>> = { f: "frame", n: "note", r: "rect", o: "ellipse", l: "arrow", t: "text" };
 
+/** The strip, in order. A component comes from the library, so it is not a tool. */
 export const TOOLS: ReadonlyArray<{ tool: Tool; label: string; key: string }> = [
-  { tool: "frame", label: "Frame", key: "F" },
-  { tool: "note", label: "Sticky note", key: "N" },
+  { tool: "frame", label: "New screen", key: "F" },
   { tool: "rect", label: "Rectangle", key: "R" },
-  { tool: "ellipse", label: "Ellipse", key: "O" },
-  { tool: "line", label: "Line", key: "L" },
-  { tool: "arrow", label: "Arrow", key: "⇧L" },
+  { tool: "ellipse", label: "Circle", key: "O" },
+  { tool: "arrow", label: "Arrow", key: "L" },
   { tool: "pencil", label: "Pencil", key: "P" },
   { tool: "text", label: "Text", key: "T" },
+  { tool: "note", label: "Note", key: "N" },
 ];
-
-/** What a prompt says of the drawn layers it is about (E16: "Make this" reads them). */
-export function drawnContext(refs: readonly { name: string; kind: string; box: { x: number; y: number; w: number; h: number }; text?: string }[]): string {
-  if (!refs.length) return "";
-  const lines = refs.map((r) => `- ${r.name} (${r.kind}, ${r.box.w} × ${r.box.h} at ${r.box.x}, ${r.box.y})${r.text ? `: "${r.text}"` : ""}`);
-  return `\n\nDrawn on the canvas, selected:\n${lines.join("\n")}`;
-}
 
 export interface Pt {
   x: number;
@@ -240,18 +233,16 @@ export const CLICK_SIZE: Readonly<Record<Tool, { w: number; h: number }>> = {
   frame: { w: 390, h: 300 },
   rect: { w: 120, h: 80 },
   ellipse: { w: 100, h: 100 },
-  line: { w: 120, h: 0 },
   arrow: { w: 120, h: 0 },
   pencil: { w: 0, h: 0 },
   text: { w: 120, h: 24 },
-  note: { w: 200, h: 150 },
+  note: { w: 190, h: 128 },
 };
 
 const NAMES: Record<Tool, string> = {
   frame: "Frame",
   rect: "Rectangle",
   ellipse: "Ellipse",
-  line: "Line",
   arrow: "Arrow",
   pencil: "Pencil",
   text: "Text",
@@ -264,14 +255,16 @@ export const newLayerId = (): string => `l${Date.now().toString(36)}${(counter++
 
 /**
  * The create op for a tool dragged from `a` to `b` (a click is `a === b`), in `parent`'s coordinates: `origin` is the
- * parent's top-left in the draft. Colours are the editor's tokens, which the host page carries, so a draft follows the
- * theme; the project's own tokens are picked in the inspector (DR-6).
+ * parent's top-left in the draft. A shape is an outline in `ink`, so what it goes around still shows; the project's own
+ * tokens are picked in the right panel.
  */
-export function createFor(tool: Tool, a: Pt, b: Pt, parent: string | null, origin: Pt, id = newLayerId()): SceneOp {
+// allow-raw-hex: the default ink on a drawing, data and not chrome
+export function createFor(tool: Tool, a: Pt, b: Pt, parent: string | null, origin: Pt, id = newLayerId(), ink = "#3a3932"): SceneOp {
   const drag = Math.abs(a.x - b.x) > 3 || Math.abs(a.y - b.y) > 3;
   const r = drag ? rectBetween(a, b) : { x: a.x, y: a.y, ...CLICK_SIZE[tool] };
   const box = { x: Math.round(r.x - origin.x), y: Math.round(r.y - origin.y), w: Math.round(r.w), h: Math.round(r.h) };
   const base = { id, name: NAMES[tool], parent, box };
+  const stroke = { value: ink };
   switch (tool) {
     case "frame":
       return {
@@ -281,11 +274,10 @@ export function createFor(tool: Tool, a: Pt, b: Pt, parent: string | null, origi
     case "rect":
       return {
         op: "create",
-        layer: { ...base, kind: "rect", style: { fill: { token: "--fill" }, stroke: { token: "--line-strong" }, strokeWidth: 1, radius: { value: "4" } } },
+        layer: { ...base, kind: "rect", style: { stroke, strokeWidth: 1.5, radius: { value: "6" } } },
       };
     case "ellipse":
-      return { op: "create", layer: { ...base, kind: "ellipse", style: { fill: { token: "--fill" }, stroke: { token: "--line-strong" }, strokeWidth: 1 } } };
-    case "line":
+      return { op: "create", layer: { ...base, kind: "ellipse", style: { stroke, strokeWidth: 2.5 } } };
     case "arrow": {
       // The line runs corner to corner of its box in the direction it was dragged.
       const down = (b.y - a.y) * (b.x - a.x) >= 0;
@@ -307,14 +299,14 @@ export function createFor(tool: Tool, a: Pt, b: Pt, parent: string | null, origi
           ];
       return {
         op: "create",
-        layer: { ...base, kind: tool, box: { ...box, w, h: drag ? h : 1 }, points, style: { stroke: { token: "--sel" }, strokeWidth: 1.5 } },
+        layer: { ...base, kind: tool, box: { ...box, w, h: drag ? h : 1 }, points, style: { stroke, strokeWidth: 2.5 } },
       };
     }
     case "pencil":
       // A click without a drag draws nothing: a stroke needs a path (see `pencilOp`).
       return { op: "create", layer: { ...base, kind: "rect", box: { ...box, w: 0, h: 0 } } };
     case "text":
-      return { op: "create", layer: { ...base, kind: "text", text: "Text", color: { token: "--ink" } } };
+      return { op: "create", layer: { ...base, kind: "text", text: "Text", color: stroke } };
     case "note":
       return { op: "create", layer: { ...base, kind: "note", text: "", color: "yellow", at: new Date().toISOString() } };
   }
@@ -337,7 +329,8 @@ export function smoothPath(pts: readonly Pt[]): Pt[] {
  * The create op for a freehand stroke (E16 Pencil, ⇧P): the smoothed path in a box that just holds it, the points in the
  * box's own coordinates. In `parent`'s coordinates like any layer; a stroke of one point is nothing and gives null.
  */
-export function pencilOp(path: readonly Pt[], parent: string | null, origin: Pt, id = newLayerId()): SceneOp | null {
+// allow-raw-hex: the default ink on a drawing, data and not chrome
+export function pencilOp(path: readonly Pt[], parent: string | null, origin: Pt, id = newLayerId(), ink = "#3a3932"): SceneOp | null {
   if (path.length < 2) return null;
   const pts = smoothPath(path);
   const xs = pts.map((p) => p.x);
@@ -355,7 +348,7 @@ export function pencilOp(path: readonly Pt[], parent: string | null, origin: Pt,
       kind: "pencil",
       box: { x: Math.round(x0 - origin.x), y: Math.round(y0 - origin.y), w: Math.round(w), h: Math.round(h) },
       points: pts.map((p) => [Math.round((p.x - x0) * 10) / 10, Math.round((p.y - y0) * 10) / 10] as [number, number]),
-      style: { stroke: { token: "--sel" }, strokeWidth: 2 },
+      style: { stroke: { value: ink }, strokeWidth: 2.5 },
     },
   };
 }

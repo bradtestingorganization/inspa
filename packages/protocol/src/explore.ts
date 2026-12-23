@@ -52,8 +52,6 @@ export const OptionMetricsSchema = z.object({
   onSystem: z.number().min(0).max(1).optional(),
   /** The counts behind `onSystem` (RN-12). */
   score: OnSystemScoreSchema.optional(),
-  /** Accessibility findings the option added (the accessibility critic), contrast left to `contrastIssues`. */
-  a11yFindings: z.number().int().nonnegative().optional(),
   /** Text/background pairs below WCAG AA (4.5:1) that the option's change sets. */
   contrastIssues: z.number().int().nonnegative().optional(),
   /** Blocking findings in all: what the check pass would send back. */

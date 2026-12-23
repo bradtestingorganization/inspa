@@ -2,7 +2,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, resolve, sep } from "node:path";
-import { closeWarmAgents, getAgentFor, readSettings, type DevServerStarter } from "@inspa/core";
+import { closeWarmAgents, getAgentFor, loadWorkspace, readSettings, type DevServerStarter } from "@inspa/core";
 import type { FrameUpdates } from "./attach/frame-updates.js";
 import { prepareEditAgent, type EditApiOptions } from "./edit-api.js";
 import { createEditRoutes } from "./edit-routes.js";
@@ -14,6 +14,7 @@ import { createProjectCommands } from "./command-routes.js";
 import { createCanvasShotApi, type CanvasShooter, type CanvasShotApiOptions, type FrameShots } from "./canvas-shot-api.js";
 import { createComponentStillsApi } from "./component-stills-api.js";
 import { createExportImageApi, type ExportImageApiOptions } from "./export-image-api.js";
+import { appRoutes } from "./routes/app-routes.js";
 import { createSelectionApi } from "./selection-api.js";
 import { createEventBus, type EventBus } from "./event-bus.js";
 import type { AgentSignIn } from "./agent-sign-in.js";
@@ -22,12 +23,10 @@ import { createEventSocket, EVENTS_PATH } from "./event-socket.js";
 import { createFrameSnapshots, type FrameSnapshotsApi } from "./frame-snapshots.js";
 import { openDraftsLocation, type DraftsSync } from "./drafts-sync.js";
 import { createDaemonRuns, type DaemonRuns } from "./scheduler-routes.js";
+import type { DesignsApi } from "./designs-api.js";
 import { laneDevServer } from "./lane-devserver.js";
 
 export { readTokens } from "./routes/index.js";
-
-/** #198: how long closing waits for stopped guest runs to keep their work on their refs. */
-const GUESTS_LEAVE_MS = 5000;
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -83,6 +82,10 @@ export interface InspaServerOptions {
   fileWatch?: { debounceMs?: number } | false;
   /** #144: starts a lane's dev server (tests pass a stand-in). Default the launcher's dev-server manager. */
   laneDevServer?: DevServerStarter;
+  /** Designs (designs-api.ts): once one is open it answers in this server's place. */
+  designs?: DesignsApi;
+  /** This server is a design's, inside another daemon: what the process shares outlives it. */
+  nested?: boolean;
 }
 
 export interface InspaServer {
@@ -137,6 +140,16 @@ function listen(server: Server, port: number, host: string): Promise<number> {
   });
 }
 
+/** The pages the canvas opens on, shot as the daemon starts: a first open's grid (packages/ui hostPages.ts), then what was left on it. */
+async function firstPages(root: string | undefined): Promise<string[]> {
+  if (!root) return ["/"];
+  const { fresh, workspace } = await loadWorkspace(root);
+  if (!fresh) return [...new Set(["/", ...workspace.screens.map((s) => s.route)])].slice(0, 24);
+  const { routes } = await appRoutes(root);
+  const pages = routes.filter((r) => !r.dynamic).map((r) => r.path);
+  return pages.length ? pages.slice(0, 24) : ["/"];
+}
+
 /**
  * Start the local Inspa server: the built UI, the project/read routes registered in
  * routes/index.ts (#962), /api/canvas/shot (#415), /api/selection (#591), Export as PNG (#471)
@@ -162,7 +175,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     ...(opts.canvasShooter ? { shoot: opts.canvasShooter } : {}),
     // #1631: a cold dev server's first load is done before the first tile is asked for. Not where the browser check is
     // skipped (unit tests, most e2e specs: no headless browser at startup, #977).
-    warm: !opts.canvasShooter && process.env.INSPA_SKIP_BROWSER_CHECK !== "1",
+    ...(!opts.canvasShooter && process.env.INSPA_SKIP_BROWSER_CHECK !== "1" ? { warm: () => firstPages(projectRoot) } : {}),
   });
   const events = opts.events ?? createEventBus();
   const routes = createRoutes({
@@ -291,8 +304,14 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
         })
       : undefined;
   const atProject = projectRoot ? { projectRoot } : {};
-  const commands = [...createProjectCommands(atProject), ...createTokenCommands(atProject), ...createRecipeCommands(atProject), ...(daemonRuns?.routes ?? [])];
-  const server = createServer(createDaemonListener({ token, port: () => boundPort, handle, commands }));
+  const commands = [
+    ...createProjectCommands(atProject),
+    ...createTokenCommands(atProject),
+    ...createRecipeCommands(atProject),
+    ...(daemonRuns?.routes ?? []),
+    ...(opts.designs?.routes ?? []),
+  ];
+  const server = createServer(createDaemonListener({ token, port: () => boundPort, handle, commands, ...(opts.designs ? { take: opts.designs.take } : {}) }));
   // Keep local HTTP/1.1 sockets open longer than Node's 5 s default so bursty client requests don't hit close races.
   server.keepAliveTimeout = 60_000;
   server.headersTimeout = 65_000;
@@ -301,6 +320,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   // one WebSocket route.
   server.on("upgrade", (req, socket, head) => {
     const denied = checkRequest(req, boundPort, token, true);
+    if (!denied && upgradePath(req) === EVENTS_PATH && opts.designs?.takeUpgrade(req, socket, head)) return;
     if (!denied && upgradePath(req) === EVENTS_PATH) return eventSocket.handleUpgrade(req, socket, head);
     const [status, text] = denied ? [denied.status, "Forbidden"] : [404, "Not Found"];
     socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
@@ -321,16 +341,8 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     }
   }
   const close = async () => {
-    // #198 Host leaves: the host quitting inspa stops every guest run, which keeps its work on its ref. Capped, so a
-    // stuck run never holds up the close.
-    const guestsLeave = editOpts ? editState(editOpts).guestsLeave : undefined;
-    if (guestsLeave) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([guestsLeave().catch(() => undefined), new Promise((ok) => (timer = setTimeout(ok, GUESTS_LEAVE_MS)))]);
-      clearTimeout(timer);
-    }
     await daemonRuns?.close(); // #556: every scheduler run stops (its steps stay on its ref), its lane goes (capped)
-    closeWarmAgents(); // #1371: the agent kept warm for the design session goes with the server
+    if (!opts.nested) closeWarmAgents(); // #1371: the agent kept warm for the design session goes with the server
     // Upgraded sockets are not the server's connections any more (closeAllConnections misses them), so the event
     // socket drops its clients first; server.close() would otherwise wait on them.
     fileWatcher?.close();

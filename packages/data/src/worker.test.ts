@@ -1,4 +1,4 @@
-import { DATA_GAP_EVENT, DATA_WRITE_EVENT } from "@inspa/protocol";
+import { DATA_WRITE_EVENT } from "@inspa/protocol";
 import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
 import { describe, expect, it, vi } from "vitest";
 import { createFixtureSet, type FixtureFile } from "./match.js";
@@ -103,7 +103,6 @@ async function request(
 describe("data service worker", () => {
   it("shares the state parameter name with the protocol", () => {
     expect(FRAME_STATE).toBe(FRAME_STATE_PARAM);
-    expect(GAP_EVENT).toBe(DATA_GAP_EVENT);
     expect(WRITE_EVENT).toBe(DATA_WRITE_EVENT);
   });
 

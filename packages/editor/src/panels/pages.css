@@ -1,0 +1,27 @@
+/* The Pages list and History's list, in the left panel (prefix pl-). */
+.ed-side .v-ph .n { min-width: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 5px; background: var(--fill); line-height: 18px; text-align: center; }
+.ed-side .v-search { height: 30px; margin: 0 10px 8px; }
+.pl-list { flex: 1; min-height: 0; margin: 0; padding: 2px 6px; overflow-y: auto; list-style: none; font-size: 13px; }
+.pl-list > li { position: relative; display: flex; align-items: center; gap: 8px; border-radius: 8px; }
+.pl-list > li:hover { background: var(--fill); }
+.pl-list > li[data-on] { background: var(--sel-soft); }
+.pl-row { all: unset; box-sizing: border-box; display: flex; align-items: center; flex: 1 1 auto; gap: 8px; min-width: 0; height: 35px; padding: 0 0 0 8px; cursor: default; }
+/* The whole row presses it; Focus sits over it. */
+.pl-row::after { position: absolute; inset: 0; border-radius: 8px; content: ""; }
+.pl-row:focus-visible::after { box-shadow: inset 0 0 0 2px var(--sel); }
+.pl-row:disabled { opacity: 0.6; }
+.pl-row[aria-current] .pl-name { color: var(--sel-text); }
+.pl-thumb { width: 34px; height: 23px; flex: none; overflow: hidden; border-radius: 3px; background: var(--fill); box-shadow: 0 0 0 1px var(--line); }
+.pl-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.pl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-focus { all: unset; position: relative; z-index: 1; flex: none; height: 26px; padding: 0 10px; border-radius: 7px; background: var(--fill); font-size: 13px; line-height: 26px; cursor: default; }
+.pl-focus:hover { background: var(--fill-hover); }
+.pl-focus:focus-visible { box-shadow: var(--focus-ring); }
+.pl-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--sel); }
+.pl-route { flex: 0 1 auto; max-width: 60%; padding-right: 8px; overflow: hidden; color: var(--muted); font: var(--fw-regular) 11.5px / 1.4 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.pl-list > li:is([data-on], :hover) .pl-route { color: var(--ink-2); }
+.pl-route[data-problem] { color: var(--danger); }
+.pl-list mark { border-radius: 2px; background: var(--warn-soft); color: inherit; }
+.pl-head { padding: 12px 8px 4px; color: var(--muted); font-size: 12px; }
+.pl-list > .pl-head:hover { background: none; }
+.pl-foot { flex: none; margin: 0; padding: 10px 14px 12px; color: var(--muted); font-size: 12px; line-height: 16px; }

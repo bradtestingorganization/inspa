@@ -46,15 +46,6 @@ export interface LibTokenRef {
   definition?: boolean;
 }
 
-/** `GET /api/tokens/rename`: every line a rename changes. */
-export interface LibRenamePlan {
-  from: string;
-  to: string;
-  changes: Array<{ file: string; line: number; before: string; after: string }>;
-  files: string[];
-  truncated: boolean;
-}
-
 /** An image in the project's assets folder. */
 export interface LibAsset {
   name: string;
@@ -115,6 +106,8 @@ export interface PinNote {
   mentions?: string[];
   replies?: PinReply[];
   resolvedBy?: string;
+  /** It was put into the chat. */
+  sent?: boolean;
   at?: string;
 }
 
@@ -152,6 +145,8 @@ export interface PanelsApi {
     where: "before" | "after" | "inside";
     component: { name: string; file: string };
     props?: Record<string, string | number | boolean>;
+    /** The words inside it. */
+    children?: string;
     route?: string;
   }) => Promise<{ message: string; src: string }>;
   /** Library › Components › Add variant: asks the agent to add `value` to a union prop, starting from `base` (`GET /api/add-variant`, then the run). */
@@ -163,19 +158,11 @@ export interface PanelsApi {
   setTokenValue?: (name: string, value: string, mode?: string) => Promise<void | { notice?: string }>;
   /** Every token's definitions by name, for "Edits go to <file>" and refused tokens (TK-2 line 7, TK-4 #1693). */
   loadTokenModel?: () => Promise<Record<string, LibTokenDefinition[]>>;
-  planTokenRename?: (from: string, to: string) => Promise<LibRenamePlan>;
-  renameToken?: (from: string, to: string) => Promise<void>;
   addToken?: (token: { name: string; value: string }) => Promise<void>;
   /** Library › Assets. */
   loadAssets?: () => Promise<{ folder: string; assets: LibAsset[] }>;
-  addAsset?: (file: File) => Promise<{ path: string }>;
   /** Library › Assets: point an image element's `src` at an asset, as one step (`POST /api/replace-image`). */
   replaceImage?: (target: string, asset: string) => Promise<{ message: string }>;
-  /** Library › Assets › Fonts: Google Fonts matching a word, and adding one with its `--font-*` token. */
-  searchFonts?: (q: string) => Promise<Array<{ family: string; category: string }>>;
-  addFont?: (family: string, category: string) => Promise<{ token: string }>;
-  /** Checks › Contrast matrix: every colour token as text on every one as background (`ratios[fg][bg]`, WCAG), resolved through aliases. */
-  contrastMatrix?: () => Promise<{ names: string[]; values: string[]; ratios: number[][] }>;
   /** Library › Tokens: each token's uses in code (`GET /api/system/audit`). */
   loadAudit?: () => Promise<SystemAuditLite>;
   /** Checks: classifies the overlay's `inspa:audit` facts against the project's tokens (the page audit's model). */

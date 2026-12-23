@@ -46,10 +46,24 @@
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { configDir, type Env } from "../cloud-auth.js";
+import { configDir, type Env } from "../config-dir.js";
 import { recordGroup } from "./owned.js";
 
 const isWindows = process.platform === "win32";
@@ -167,7 +181,10 @@ function originOf(dir: string): string | null {
 
 /** Is the folder a clone of `owner/name`? (https or ssh address, with or without `.git`.) */
 export function isCloneOf(dir: string, fullName: string): boolean {
-  const origin = originOf(dir)?.replace(/\/+$/, "").replace(/\.git$/i, "").toLowerCase();
+  const origin = originOf(dir)
+    ?.replace(/\/+$/, "")
+    .replace(/\.git$/i, "")
+    .toLowerCase();
   if (!origin) return false;
   const want = fullName.toLowerCase();
   return origin.endsWith(`/${want}`) || origin.endsWith(`:${want}`);
@@ -203,7 +220,13 @@ export function resolveDestination(options: DestinationOptions): Destination {
   const real = realish(dest);
   const base = [realish(root), realish(home)].find((b) => inside(real, b));
   if (!base) throw new CloneError("bad-folder");
-  if (path.relative(base, real).split(path.sep).some((part) => part.startsWith("."))) throw new CloneError("bad-folder");
+  if (
+    path
+      .relative(base, real)
+      .split(path.sep)
+      .some((part) => part.startsWith("."))
+  )
+    throw new CloneError("bad-folder");
 
   let stat: ReturnType<typeof statSync> | undefined;
   try {
@@ -371,7 +394,8 @@ export async function findCloneUrl(options: GithubCall & { fullName: string }): 
   const { owner, name } = parseFullName(options.fullName);
   const { body } = await github(options, `${options.api}/repos/${owner}/${name}`);
   const url = text((body as Record<string, unknown> | null)?.clone_url);
-  if (!url || !cloneUrlAllowed(url, options.api)) throw new CloneError("failed", "GitHub gave an address for this project that Inspa does not trust, so nothing was downloaded.");
+  if (!url || !cloneUrlAllowed(url, options.api))
+    throw new CloneError("failed", "GitHub gave an address for this project that Inspa does not trust, so nothing was downloaded.");
   return url;
 }
 
@@ -399,10 +423,14 @@ const ORDER: readonly ClonePhase[] = ["starting", "counting", "receiving", "reso
 
 /** What one line of git's progress output says, or null when it says nothing about progress. */
 export function parseCloneProgress(line: string): { phase: ClonePhase; percent?: number } | null {
-  const m = /^(?:remote:\s*)?(Enumerating objects|Counting objects|Compressing objects|Receiving objects|Resolving deltas|Updating files|Checking out files):\s*(?:(\d{1,3})%)?/.exec(line.trim());
+  const m =
+    /^(?:remote:\s*)?(Enumerating objects|Counting objects|Compressing objects|Receiving objects|Resolving deltas|Updating files|Checking out files):\s*(?:(\d{1,3})%)?/.exec(
+      line.trim(),
+    );
   if (!m) return null;
   const what = m[1] as string;
-  const phase: ClonePhase = what === "Receiving objects" ? "receiving" : what === "Resolving deltas" ? "resolving" : what.endsWith("files") ? "checking-out" : "counting";
+  const phase: ClonePhase =
+    what === "Receiving objects" ? "receiving" : what === "Resolving deltas" ? "resolving" : what.endsWith("files") ? "checking-out" : "counting";
   const percent = m[2] === undefined ? undefined : Math.min(100, Number(m[2]));
   return percent === undefined ? { phase } : { phase, percent };
 }
@@ -422,17 +450,25 @@ export function diagnoseCloneFailure(lines: readonly string[]): CloneErrorCode {
   const out = lines.join("\n");
   if (/No space left on device|Disk quota exceeded|not enough (free )?space|disk full/i.test(out)) return "disk-full";
   if (/xcode-select|xcrun: error|no developer tools were found/i.test(out)) return "git-missing";
-  if (/Authentication failed|could not read (Username|Password)|Repository not found|repository '.*' not found|requested URL returned error: 40[134]|terminal prompts disabled|Invalid username or (password|token)/i.test(out)) return "no-access";
-  if (/Could not resolve (host|proxy)|Failed to connect|Couldn't connect|Connection (timed out|refused|reset)|Network is unreachable|Operation timed out|unable to access|early EOF|RPC failed|unexpected disconnect|hung up unexpectedly|SSL/i.test(out)) return "offline";
+  if (
+    /Authentication failed|could not read (Username|Password)|Repository not found|repository '.*' not found|requested URL returned error: 40[134]|terminal prompts disabled|Invalid username or (password|token)/i.test(
+      out,
+    )
+  )
+    return "no-access";
+  if (
+    /Could not resolve (host|proxy)|Failed to connect|Couldn't connect|Connection (timed out|refused|reset)|Network is unreachable|Operation timed out|unable to access|early EOF|RPC failed|unexpected disconnect|hung up unexpectedly|SSL/i.test(
+      out,
+    )
+  )
+    return "offline";
   if (/Permission denied|Operation not permitted|Read-only file system|could not create (work tree|leading directories)/i.test(out)) return "no-permission";
   return "failed";
 }
 
 // ---------------------------------------------------------------- the clone
 
-export type CloneResult =
-  | { ok: true; path: string; existing: boolean; log: string[] }
-  | { ok: false; error: CloneErrorCode; message: string; log: string[] };
+export type CloneResult = { ok: true; path: string; existing: boolean; log: string[] } | { ok: false; error: CloneErrorCode; message: string; log: string[] };
 
 export interface CloneOptions {
   /** `owner/name`, for the folder check only. */
@@ -581,7 +617,11 @@ export function cloneRepo(options: CloneOptions): CloneRun {
   const fail = (error: CloneErrorCode): CloneResult => ({ ok: false, error, message: CLONE_MESSAGES[error], log: [...log] });
   const finish = (outcome: CloneResult): CloneResult => {
     finished = true;
-    push(outcome.ok ? { phase: "done", text: "Done", path: outcome.path, existing: outcome.existing } : { phase: "failed", text: outcome.message, error: outcome.error, message: outcome.message });
+    push(
+      outcome.ok
+        ? { phase: "done", text: "Done", path: outcome.path, existing: outcome.existing }
+        : { phase: "failed", text: outcome.message, error: outcome.error, message: outcome.message },
+    );
     return outcome;
   };
 
@@ -593,7 +633,8 @@ export function cloneRepo(options: CloneOptions): CloneRun {
       return fail("failed");
     }
     // A token is never sent in clear over a network, and never rides in the address.
-    if (url.username || url.password || (token && url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK.has(url.hostname)))) return fail("failed");
+    if (url.username || url.password || (token && url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK.has(url.hostname))))
+      return fail("failed");
     const state = resolveDestinationState(dest, options.fullName);
     if (state instanceof CloneError) return fail(state.code);
     if (state === "cloned") return { ok: true, path: dest, existing: true, log: [] };

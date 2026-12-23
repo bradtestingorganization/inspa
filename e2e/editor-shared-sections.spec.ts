@@ -20,7 +20,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const TEMPLATE = path.join(ROOT, "templates", "html-css");
@@ -78,8 +78,7 @@ async function openScreens(page: Page, url: string, scheme: "light" | "dark" = "
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/?editor=2", url).toString());
   await expect(page.locator("[data-testid=editor-frame]").first()).toBeVisible({ timeout: 30_000 });
-  await page.mouse.click(720, 880);
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.getByTestId("rail-screens").click();
   await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "screens");
   await expect(page.getByTestId("screens-list")).toBeVisible();
 }
@@ -100,12 +99,13 @@ test("an HTML/CSS site lists its pages, then its shared sections with C07's coun
   await expect(panel.getByTestId("screens-row")).toHaveCount(2);
   const group = panel.getByTestId("screens-sections");
   await expect(group).toBeVisible();
-  await expect(group.locator(".v-gh")).toHaveText("Shared sections");
-  const rows = group.getByTestId("screens-section");
+  await expect(group).toHaveText("Shared sections");
+  const rows = panel.getByTestId("screens-section");
   await expect(rows).toHaveCount(served.length);
-  await expect(rows.filter({ hasText: "site-header" })).toContainText("2 pages");
-  await expect(rows.filter({ hasText: "site-footer" })).toContainText("2 pages");
-  await expect(rows.filter({ hasText: "feature-card" })).toContainText(card!.label);
+  const item = (name: string) => panel.locator("li").filter({ hasText: name });
+  await expect(item("site-header")).toContainText("2 pages");
+  await expect(item("site-footer")).toContainText("2 pages");
+  await expect(item("feature-card")).toContainText(card!.label);
   // C07's order: on most pages first, a once-per-page section before a repeated part, then the page's own order.
   await expect(rows).toHaveText([/site-header/, /site-footer/, /feature-card/, /button/]);
   // Sections come after the pages, in the same list.
@@ -134,13 +134,12 @@ test("a section row selects the first page that has it", async ({ page }) => {
     .last();
   await other.click();
   await row.click();
-  await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${target}"]`)).toHaveAttribute("aria-selected", "true");
+  await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${target}"]`)).toHaveAttribute("aria-current", "true");
   // The section itself is selected on that page: the chip, the inspector and the row say so.
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("<site-footer>", { timeout: 20_000 });
   await expect(page.getByTestId("editor-inspector-name")).toHaveText("<site-footer>");
-  await expect(page.getByTestId("editor-inspector-scope")).toHaveText("all pages");
-  await expect(row).toHaveAttribute("aria-selected", "true");
-  await expect(panel.getByTestId("screens-section").filter({ hasText: "site-header" })).toHaveAttribute("aria-selected", "false");
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(panel.getByTestId("screens-section").filter({ hasText: "site-header" })).not.toHaveAttribute("aria-current", "true");
   // The first page in Screens order that includes it: the footer is on every page, so it is the first screen row.
   expect(footerOnly.pages.length).toBe(2);
   expect(target).toBe(await panel.getByTestId("screens-row").first().getAttribute("data-frame-id"));
@@ -153,8 +152,8 @@ test("a section row selects the first page that has it", async ({ page }) => {
   await expect(panel.getByTestId("screens-section").last()).toBeFocused();
   const lastTarget = await panel.getByTestId("screens-section").last().getAttribute("data-frame-id");
   await page.keyboard.press("Enter");
-  await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${lastTarget}"]`)).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("<button>", { timeout: 20_000 });
+  await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${lastTarget}"]`)).toHaveAttribute("aria-current", "true");
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText(/button/i, { timeout: 20_000 });
 });
 
 /** A link in the site header of the frame `frameId`, in page px. */
@@ -181,7 +180,7 @@ test("a press inside the header on pricing.html selects the section: the chip re
   const pricing = panel.getByTestId("screens-row").filter({ hasText: "Pricing" });
   const id = (await pricing.getAttribute("data-frame-id"))!;
   await pricing.click();
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("e");
   await expect(page.locator(`[data-frame="${id}"] iframe.ed-app`)).toBeVisible();
   await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".site-header nav a").last()).toBeVisible({ timeout: 20_000 });
   await expect
@@ -192,7 +191,7 @@ test("a press inside the header on pricing.html selects the section: the chip re
         return page
           .getByTestId("editor-hover")
           .getAttribute("data-name")
-          .catch(() => null);
+          .catch(() => "");
       },
       { timeout: 20_000 },
     )
@@ -204,11 +203,9 @@ test("a press inside the header on pricing.html selects the section: the chip re
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("<site-header>");
   // C07's canvas note, the first time a section is selected in this project.
   await expect(page.getByTestId("editor-section-note")).toContainText("<site-header> is a shared section. Edit it once, it changes on all 2 pages.");
-  // The inspector: `<site-header>`, the scope "all pages", the partial's path, and Used on lists both pages.
+  // The inspector: `<site-header>`, the scope "all pages" and the partial's path.
   await expect(page.getByTestId("editor-inspector-name")).toHaveText("<site-header>");
-  await expect(page.getByTestId("editor-inspector-scope")).toHaveText("all pages");
-  await expect(page.getByTestId("editor-inspector-src")).toHaveText("components/site-header.html");
-  await expect(page.getByTestId("editor-inspector-usedon")).toContainText("2 pages");
+  await expect(page.getByTestId("editor-inspector-src")).toHaveText("components/site-header.html · all pages");
   // The composer: the target chip is the section and the placeholder asks for a change to every page.
   await expect(page.getByTestId("composer-target")).toContainText("site-header");
   await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to every page");
@@ -243,7 +240,7 @@ test("a press inside the header on pricing.html selects the section: the chip re
         return page
           .getByTestId("editor-selbar-tag")
           .textContent({ timeout: 1000 })
-          .catch(() => null);
+          .catch(() => "");
       },
       { timeout: 20_000 },
     )
@@ -269,14 +266,14 @@ test("a React project (Ledgerly) shows no Shared sections group", async ({ page 
 
 /** Every file of the site, by path: what an edit wrote. */
 function siteFiles(): Map<string, string> {
-  const root = path.join(site, "juniper-tea");
+  const root = designDir(path.join(site, "juniper-tea"));
   const out = new Map<string, string>();
   const walk = (d: string) => {
     for (const entry of readdirSync(d)) {
       if (entry === "node_modules" || entry === ".inspa" || entry === ".git") continue;
       const abs = path.join(d, entry);
       if (statSync(abs).isDirectory()) walk(abs);
-      else out.set(path.relative(root, abs), readFileSync(abs, "utf8"));
+      else out.set(path.relative(root, abs).replaceAll("\\", "/"), readFileSync(abs, "utf8").replaceAll("\r\n", "\n")); // a design is a checkout: CRLF on Windows
     }
   };
   walk(root);
@@ -302,7 +299,7 @@ async function selectHeader(page: Page, id: string): Promise<void> {
         return page
           .getByTestId("editor-selbar-tag")
           .textContent({ timeout: 1000 })
-          .catch(() => null);
+          .catch(() => "");
       },
       { timeout: 30_000 },
     )
@@ -317,14 +314,11 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   const id = (await pricing.getAttribute("data-frame-id"))!;
   const homeId = (await panel.getByTestId("screens-row").filter({ hasText: "Home" }).getAttribute("data-frame-id"))!;
   await pricing.click();
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("e");
   await selectHeader(page, id);
   const before = siteFiles();
 
   // AC3: a spacing token on the section, in the inspector.
-  const head = page.getByTestId("editor-design-spacing-head");
-  await expect(head).toBeVisible({ timeout: 15_000 });
-  if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
   const padX = page.getByTestId("editor-field-pad-x").locator("input");
   await padX.focus();
   // The inspector's change is an edit job (POST /api/edit, NDJSON to `done`): the file is written early, then the
@@ -339,15 +333,12 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   // Both page frames show it: each page pulls the partial in, so the one write reaches every frame (Home is
   // brought on screen from Screens, so it is a live frame).
   await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 20_000 });
-  await page.keyboard.press("ControlOrMeta+1");
   await panel.locator(`[data-testid=screens-row][data-frame-id="${homeId}"]`).click();
-  await page.keyboard.press("ControlOrMeta+1");
   await expect(page.frameLocator(`[data-frame="${homeId}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 30_000 });
   // One step, one undo: ⌘Z puts the partial back, and nothing else ever changed. The step exists once the edit job is
-  // done (the daemon frees the project before it sends `done`); History then shows that one step.
+  // done (the daemon frees the project before it sends `done`).
   expect(await (await edited).finished()).toBeNull();
-  await expect(page.getByTestId("editor-steps")).toHaveAttribute("aria-label", /^History, 1 step\b/, { timeout: 15_000 });
-  await page.mouse.click(720, 700);
+  await page.getByTestId("editor-inspector-name").click();
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 30_000 }).toEqual([]);
 });
@@ -359,10 +350,11 @@ test("a run with the section selected edits only the partial", async ({ page }) 
   const pricing = panel.getByTestId("screens-row").filter({ hasText: "Pricing" });
   const id = (await pricing.getAttribute("data-frame-id"))!;
   await pricing.click();
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("e");
   await selectHeader(page, id);
   const before = siteFiles();
   await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to every page");
+  await page.getByTestId("rail-chat").click();
   await page.getByTestId("composer-input").fill("Make the header calmer");
   await page.keyboard.press("Enter");
   await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 45_000 }).toEqual(["components/site-header.html"]);

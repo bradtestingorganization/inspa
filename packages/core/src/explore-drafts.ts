@@ -1729,7 +1729,7 @@ export function pickShotName(pick: string, option: string): string {
 const takeShotPath = (id: string, option: string) => `${id}/shots/${option}.png`;
 
 /**
- * The explore picks a hand-off contains, for its PR body and the Send to dev sheet (DX-15): `made` are the `at` of the
+ * The explore picks a hand-off contains, for its PR body and the Create PR sheet (DX-15): `made` are the `at` of the
  * steps the hand-off holds; a step that made an explore pick's winner real (noted on the explore ref at `_made/`) brings
  * that pick's trail: every take, the one picked, the criteria, the reasons and the metrics. Ordinary edits bring
  * nothing, so with no such step `trails` is empty and `section()` is `[]`. With `shotsDir`, each take's thumbnail kept

@@ -13,6 +13,7 @@
     "./pure": "./src/pure.ts",
     "./scene": "./src/scene/index.ts",
     "./draft-host": "./src/scene/host.tsx",
+    "./settings": "./src/settings/index.ts",
     "./package.json": "./package.json"
   },
   "scripts": {

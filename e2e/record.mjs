@@ -13,11 +13,11 @@ const media = process.env.INSPA_RECORD_DIR || join(product, "test-results", "med
 const gif = join(media, "full-loop.gif");
 
 rmSync(out, { recursive: true, force: true });
-const pw = spawnSync(
-  process.execPath,
-  [join(product, "node_modules", "@playwright", "test", "cli.js"), "test", "--project", "full-loop", "--output", out],
-  { cwd: product, stdio: "inherit", env: { ...process.env, INSPA_E2E_VIDEO: "1" } },
-);
+const pw = spawnSync(process.execPath, [join(product, "node_modules", "@playwright", "test", "cli.js"), "test", "--project", "full-loop", "--output", out], {
+  cwd: product,
+  stdio: "inherit",
+  env: { ...process.env, INSPA_E2E_VIDEO: "1" },
+});
 if (pw.status !== 0) process.exit(pw.status ?? 1);
 
 const find = (dir) =>
@@ -37,7 +37,16 @@ mkdirSync(media, { recursive: true });
 const filters = "fps=8,scale=800:-1:flags=lanczos";
 const ff = spawnSync(
   "ffmpeg",
-  ["-y", "-loglevel", "error", "-i", webm, "-vf", `${filters},split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4`, gif],
+  [
+    "-y",
+    "-loglevel",
+    "error",
+    "-i",
+    webm,
+    "-vf",
+    `${filters},split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4`,
+    gif,
+  ],
   { stdio: "inherit" },
 );
 if (ff.error || ff.status !== 0) {

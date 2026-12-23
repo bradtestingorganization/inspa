@@ -11,12 +11,14 @@
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { getFreePort, npmDevServer, type DevServerStarter, type RunningDevServer } from "./devserver.js";
 import { repoPaths } from "./edit/git.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
+import { readSettings } from "./settings.js";
 import { excludeDevServerDirs } from "./variants.js";
+import { removeWorktree } from "./worktree.js";
 
 export interface CompareBaseInfo {
   /** The branch (or ref) asked for, e.g. `main`. */
@@ -88,24 +90,16 @@ export async function resolveBaseRef(root: string, ref?: string): Promise<{ reso
   throw new CompareBaseError(`No branch "${want}" to compare with (tried ${tried.join(", ")}).`);
 }
 
-/** `"baseBranch"` from `<root>/inspa.config.json`, if it names one. */
+/** The base branch chosen in Settings, else `"baseBranch"` from `<root>/inspa.config.json`, if it names one. */
 export async function configuredBaseBranch(root: string): Promise<string | undefined> {
+  const chosen = readSettings(root).baseBranch;
+  if (chosen) return chosen;
   try {
     const cfg = JSON.parse(await readFile(path.join(root, "inspa.config.json"), "utf8")) as unknown;
     const v = cfg && typeof cfg === "object" ? (cfg as Record<string, unknown>)["baseBranch"] : undefined;
     return typeof v === "string" && v.trim() ? v.trim() : undefined;
   } catch {
     return undefined;
-  }
-}
-
-async function removeWorktree(repo: string, worktree: string): Promise<void> {
-  // A successful `worktree remove` drops its own registration; prune only when the folder was
-  // already gone or couldn't be removed through git (#657: one spawn fewer per worktree).
-  const removed = existsSync(worktree) && (await exec("git", ["worktree", "remove", "--force", worktree], repo)).code === 0;
-  if (!removed) {
-    await rm(worktree, { recursive: true, force: true });
-    await exec("git", ["worktree", "prune"], repo);
   }
 }
 

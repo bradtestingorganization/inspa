@@ -128,7 +128,11 @@ function isHookCall(e: ts.Expression | undefined): boolean {
 
 function isWrite(id: ts.Identifier): boolean {
   const p = id.parent;
-  if ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && (p.operator === ts.SyntaxKind.PlusPlusToken || p.operator === ts.SyntaxKind.MinusMinusToken)) return true;
+  if (
+    (ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) &&
+    (p.operator === ts.SyntaxKind.PlusPlusToken || p.operator === ts.SyntaxKind.MinusMinusToken)
+  )
+    return true;
   if (ts.isBinaryExpression(p) && p.left === id) {
     const k = p.operatorToken.kind;
     return k >= ts.SyntaxKind.FirstAssignment && k <= ts.SyntaxKind.LastAssignment;
@@ -258,14 +262,14 @@ export interface ExtractOptions {
 }
 
 /** Relative module specifier from `fromDir` to `toFile` (both root-relative POSIX), with `ext` instead of the file's extension. */
-function relSpecifier(fromDir: string, toFile: string, ext: string): string {
+export function relSpecifier(fromDir: string, toFile: string, ext: string): string {
   let rel = path.posix.relative(fromDir, toFile.replace(/\.[cm]?[jt]sx?$/, "") + ext);
   if (!rel.startsWith(".")) rel = `./${rel}`;
   return rel;
 }
 
 /** How the file writes relative imports: `.js`, `.tsx`/`.jsx`, or no extension. */
-function importExtStyle(sf: ts.SourceFile, componentFile: string): string {
+export function importExtStyle(sf: ts.SourceFile, componentFile: string): string {
   for (const st of sf.statements) {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue;
     const spec = st.moduleSpecifier.text;
@@ -295,7 +299,11 @@ export function rewriteExtractComponent(
 
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
   const el = findJsxElement(sf, loc.line, loc.column);
-  if (!el) throw new ExtractComponentError("not-found", `No JSX element starts at ${file}:${loc.line}:${loc.column}; the file may have changed. Reload the app and try again.`);
+  if (!el)
+    throw new ExtractComponentError(
+      "not-found",
+      `No JSX element starts at ${file}:${loc.line}:${loc.column}; the file may have changed. Reload the app and try again.`,
+    );
   const checker = oneFileChecker(sf);
 
   // Names already declared at the top of this file can't be reused either.
@@ -306,7 +314,14 @@ export function rewriteExtractComponent(
       if (c.name) names.push(c.name.text);
       if (c.namedBindings && ts.isNamespaceImport(c.namedBindings)) names.push(c.namedBindings.name.text);
       if (c.namedBindings && ts.isNamedImports(c.namedBindings)) for (const s of c.namedBindings.elements) names.push(s.name.text);
-    } else if ((ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st) || ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) || ts.isEnumDeclaration(st)) && st.name) {
+    } else if (
+      (ts.isFunctionDeclaration(st) ||
+        ts.isClassDeclaration(st) ||
+        ts.isInterfaceDeclaration(st) ||
+        ts.isTypeAliasDeclaration(st) ||
+        ts.isEnumDeclaration(st)) &&
+      st.name
+    ) {
       names.push(st.name.text);
     } else if (ts.isVariableStatement(st)) {
       for (const d of st.declarationList.declarations) if (ts.isIdentifier(d.name)) names.push(d.name.text);
@@ -357,7 +372,12 @@ export function rewriteExtractComponent(
         return;
       }
       const isValue =
-        ts.isVariableDeclaration(decl) || ts.isParameter(decl) || ts.isBindingElement(decl) || ts.isFunctionDeclaration(decl) || ts.isClassDeclaration(decl) || ts.isEnumDeclaration(decl);
+        ts.isVariableDeclaration(decl) ||
+        ts.isParameter(decl) ||
+        ts.isBindingElement(decl) ||
+        ts.isFunctionDeclaration(decl) ||
+        ts.isClassDeclaration(decl) ||
+        ts.isEnumDeclaration(decl);
       if (!isValue) return; // a property, method or label
       if (typeUse) {
         if (ts.isClassDeclaration(decl) || ts.isEnumDeclaration(decl)) refuse(`<${tag}> uses ${n.text} as a type.`);
@@ -496,7 +516,11 @@ export function rewriteExtractComponent(
   if (lastImport) edits.push({ start: lastImport.end, end: lastImport.end, text: `${nl}${importLine}` });
   else edits.push({ start: 0, end: 0, text: `${importLine}${nl}${nl}` });
   let next = applyEdits(code, edits);
-  next = dropUnusedImports(next, file, imports.map((i) => i.binding.getText(sf)));
+  next = dropUnusedImports(
+    next,
+    file,
+    imports.map((i) => i.binding.getText(sf)),
+  );
 
   const at = next.indexOf(callSite);
   const before = next.slice(0, at);
@@ -518,7 +542,7 @@ function relSpecifierRaw(fromDir: string, spec: string, toDir: string): string {
   return rel;
 }
 
-function applyEdits(code: string, edits: Array<{ start: number; end: number; text: string }>): string {
+export function applyEdits(code: string, edits: Array<{ start: number; end: number; text: string }>): string {
   let out = code;
   for (const e of [...edits].sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
   return out;
@@ -528,7 +552,7 @@ function applyEdits(code: string, edits: Array<{ start: number; end: number; tex
  * Remove the import bindings (as written, e.g. `StatusPill` or `Foo as Bar`) that nothing in
  * `code` uses any more; a declaration left with no bindings goes entirely.
  */
-function dropUnusedImports(code: string, file: string, bindings: string[]): string {
+export function dropUnusedImports(code: string, file: string, bindings: string[]): string {
   if (!bindings.length) return code;
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
   const used = new Set<string>();

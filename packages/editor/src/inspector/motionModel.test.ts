@@ -6,7 +6,6 @@ import {
   DEFAULT_TRANSITION,
   EASING_PRESETS,
   easingLabel,
-  motionSummary,
   parseMs,
   reducedNote,
   springSamples,
@@ -105,25 +104,6 @@ describe("Motion section model (MO-1)", () => {
     expect(parseMs("0.2s")).toBe(200);
     expect(parseMs("fast")).toBeNull();
     expect(parseMs("90000")).toBeNull();
-  });
-
-  it("summarises the folded section", () => {
-    expect(motionSummary(null)).toBe("No motion");
-    expect(motionSummary(info())).toBe("No motion");
-    expect(
-      motionSummary(
-        info({
-          transition: [
-            {
-              property: "all",
-              durationMs: 200,
-              easing: "ease-out",
-              delayMs: 0,
-            },
-          ],
-        }),
-      ),
-    ).toBe("200 ms · Ease out");
   });
 
   it("offers Tailwind's groups only in a Tailwind project", () => {

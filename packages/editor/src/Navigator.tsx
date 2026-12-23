@@ -13,6 +13,7 @@
  * Zooming from here is about the middle of the window. ⌘\ (hide all chrome, SY-1) hides the minimap with the islands.
  */
 import { liquid } from "@inspa/kit/motion";
+import { keyText } from "./keyText.js";
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { readoutStep } from "./camera.js";
 import { fitCamera, zoomAt } from "./doc.js";
@@ -21,7 +22,7 @@ import { isMinimapKey } from "./map-geometry.js";
 import type { ViewStore } from "./view.js";
 import { usePresence } from "./sheets/Sheet.js";
 import { Popover } from "./surfaces/Popover.js";
-import { useCommands, useDoc, useView, useViewApi } from "./stores.js";
+import { useDoc, useView, useViewApi } from "./stores.js";
 
 /**
  * − and + from the zoom the readout shows (rounded to 1%), so a step always changes the readout: a fit that lands at
@@ -194,7 +195,7 @@ function Row({
         <path d={ICON[icon]} />
       </svg>
       <span className="ed-li-t">{label}</span>
-      <kbd className="ed-kbd">{keys}</kbd>
+      <kbd className="ed-kbd">{keyText(keys)}</kbd>
     </button>
   );
 }
@@ -221,7 +222,6 @@ function ZoomMenu({
   canvas: RefObject<HTMLDivElement | null>;
 }) {
   const view = useViewApi();
-  const { share } = useCommands();
   const selected = useView((s) => s.selected);
   const minimap = useView((s) => s.minimap);
   const pct = useView((s) => Math.round(s.camera.zoom * 100));
@@ -278,12 +278,6 @@ function ZoomMenu({
           view.getState().toggleMinimap();
         }}
       />
-      {more && (
-        <>
-          <span className="ed-sep" role="separator" />
-          <Row icon="share" label="Share" keys="" testId="editor-more-share" run={() => (share ? share() : view.getState().open("share"))} keepOpen={!share} />
-        </>
-      )}
     </Popover>
   );
 }

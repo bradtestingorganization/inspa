@@ -19,7 +19,7 @@ import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { demo, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { demo, killTree, designDir, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 interface Fixture {
   name: string;
@@ -105,7 +105,7 @@ for (const fx of FIXTURES) {
       if (app) await removeDir(app);
     });
 
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: designDir(app), stdio: "pipe" }).toString();
     /** The files changed since the baseline, from git (tracked and untracked, whole project). */
     const changed = () =>
       git("status", "--porcelain", "--untracked-files=all")
@@ -180,17 +180,13 @@ for (const fx of FIXTURES) {
       await expect(page.getByTestId("editor-canvas-empty")).toHaveCount(0);
       await page.keyboard.press("ControlOrMeta+k");
       await expect(page.getByTestId("composer-target")).toHaveCount(0);
-      await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change, the agent finds where");
       await page.keyboard.type("Make the invoices table header bold");
       const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
       await page.keyboard.press("Enter");
       const body = (await edit).postDataJSON() as { selection?: unknown; target?: { kind: string } };
       expect(body.selection).toBeUndefined();
       expect(body.target?.kind).toBe("open");
-      const stack = page.getByTestId("runs-stack");
-      await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 2000 });
-      await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 60_000 });
-      await expect(stack).not.toHaveAttribute("data-failed", "1");
+      await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
       await expect(page.getByTestId("run-failure")).toHaveCount(0);
       expect(changed()).toEqual(["src/Invoices.tsx"]);
       await page.screenshot({ path: info.outputPath("no-router-1-open-run-landed.png") });

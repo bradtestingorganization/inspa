@@ -15,7 +15,7 @@ import { type AddressInfo, createServer } from "node:net";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -57,12 +57,12 @@ test.beforeAll(async () => {
   app = makeDemoCopy(".e2e-editor-frame-status-");
   seedWorkspace(app, WORKSPACE);
   // The Invoices table throws as it renders; the Dashboard doesn't use it.
-  const lines = readFileSync(join(app, FILE), "utf8").split("\n");
+  const lines = readFileSync(join(designDir(app), FILE), "utf8").split("\n");
   const at = lines.findIndex((l) => l.startsWith("export function InvoiceTable("));
   expect(at).toBeGreaterThanOrEqual(0);
   lines.splice(at + 1, 0, '  throw new TypeError("items is undefined");');
   line = at + 2;
-  writeFileSync(join(app, FILE), lines.join("\n"));
+  writeFileSync(join(designDir(app), FILE), lines.join("\n"));
   const started = await startInspa(app);
   inspa = started.child;
   baseUrl = started.url;
@@ -77,7 +77,7 @@ test.afterAll(async () => {
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 
 test("a route that throws says 'This screen crashed' in its frame, with the message and the file and line", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
     timeout: 30_000,
@@ -118,7 +118,7 @@ const WHITE = "rgb(255, 255, 255)";
 for (const scheme of ["dark", "light"] as const) {
   test(`${scheme}: a frame still loading is paper, not white, at 100 ms and under the skeleton; white once the app is in`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1920, height: 1080 });
     // Hold every frame's page (a document request from an iframe) until the test lets it go.
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
@@ -163,7 +163,7 @@ for (const scheme of ["dark", "light"] as const) {
 }
 
 test("frameUpdates.message from /api/config shows once over the frames; without it nothing shows", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
   // A normal dev server: the field is absent, so nothing is said.
@@ -198,7 +198,7 @@ test("in Simple (a draft file) the crashed card is a plain sentence: no file pat
       body: JSON.stringify({ repoLinked: false }),
     }),
   );
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
     timeout: 30_000,
@@ -313,7 +313,7 @@ test.describe("through the proxy", () => {
   });
 
   const open = async (page: Page) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto(new URL("/?editor=2", pbase).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
     await page.keyboard.press("Shift+!");
@@ -349,7 +349,7 @@ test.describe("through the proxy", () => {
     const banner = page.locator('[data-testid="editor-banner"][data-kind="build"]');
     const pill = page.getByTestId("editor-app-state").locator(".ed-status-l");
     await expect(banner).toHaveCount(0);
-    await expect(pill).toHaveText("Running", { timeout: 30_000 });
+    await expect(pill).toHaveCount(0, { timeout: 30_000 });
     // A syntax error in a module every frame loads (the app's root).
     const file = join(papp, "src/App.tsx");
     const good = readFileSync(file, "utf8");
@@ -391,7 +391,7 @@ test.describe("through the proxy", () => {
       writeFileSync(file, good);
     }
     await expect(banner).toHaveCount(0, { timeout: 30_000 });
-    await expect(pill).toHaveText("Running");
+    await expect(pill).toHaveCount(0);
     for (const id of ["p1", "p2"]) await expect(frame(page, id).getByTestId("editor-frame-body")).not.toHaveClass(/v-frame--dim/);
   });
 

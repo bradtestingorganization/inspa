@@ -34,15 +34,12 @@ function landed(store: RunsStore, n: number): Promise<void> {
 }
 
 describe("an edit names its frame's view for the check pass", () => {
-  it("sends the prompt's view with the edit, and again on a Follow up", async () => {
+  it("sends the prompt's view with the edit", async () => {
     const { api, reqs } = fakeApi();
     const c = createRunsController(api, createSessionStore(), undefined, held);
-    const id = c.send({ prompt: "Overdue rows louder", selection: SEL, route: "/invoices", view: VIEW });
+    c.send({ prompt: "Overdue rows louder", selection: SEL, route: "/invoices", view: VIEW });
     await landed(c.store, 1);
     expect(reqs[0]).toMatchObject({ prompt: "Overdue rows louder", route: "/invoices", view: VIEW });
-    c.commands.followUp!(id, "tighter");
-    await landed(c.store, 2);
-    expect(reqs[1]).toMatchObject({ prompt: "tighter", view: VIEW });
   });
 
   it("sends no view when the prompt has none", async () => {

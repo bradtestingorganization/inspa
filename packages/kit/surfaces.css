@@ -55,7 +55,7 @@
  *                    (.v-avcard, shell.css), a Share row or a thread reply (PP-6) where the role helps.
  *
  * Roles are display copy here, never the authority: who may do what is enforced by the editor and the engine (#637).
- * Controls a role can't use (PP-10: Pick an option for Contributor, Reviewer and Viewer; Send to dev for everyone but
+ * Controls a role can't use (PP-10: Pick an option for Contributor, Reviewer and Viewer; Create PR for everyone but
  * Host and Editor) keep their place and take aria-disabled="true" (not :disabled, so hover still reaches the
  * tooltip): the kit's existing disabled treatment dims them to 0.45 (.v-act in options.css, .v-tb--primary in
  * shell.css goes to the fill and muted). The tooltip (.v-tip) says why, as a reason, not an error: "Reviewers can
@@ -482,7 +482,7 @@
 /* The destructive verb: danger text on its soft fill, then on the kit's hover and press fills. */
 .v-confirm .a > button.danger { background: var(--danger-soft); color: var(--danger); font-weight: var(--fw-semibold); }
 .v-confirm .a > button.danger:hover { background: var(--fill-hover); }
-.v-confirm .a > button.danger:active { background: var(--fill-on); }
+.v-confirm .a > button.danger:active { background: var(--danger-soft); }
 /* A toast's action is small and tints the toast it sits on. */
 .v-toast > button { height: var(--control-sm); padding: 0 8px; font-size: var(--fs-small); background: color-mix(in srgb, var(--on-ink) 12%, transparent); color: var(--on-ink); }
 .v-toast > button:hover { background: color-mix(in srgb, var(--on-ink) 18%, transparent); }

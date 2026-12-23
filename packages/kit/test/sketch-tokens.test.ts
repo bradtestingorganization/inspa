@@ -12,11 +12,11 @@ const lum = (hex: string) => {
 };
 const contrast = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
 
-describe("a drawn frame is the opposite of the editor (sketch frame tokens)", () => {
-  it("has the three tokens in both themes, dark in light and light in dark", () => {
+describe("a drawn screen is on paper (sketch frame tokens)", () => {
+  it("has the three tokens in both themes, light paper in each", () => {
     expect(Object.keys(light!).sort()).toEqual(["sketch-frame-bg", "sketch-frame-ink", "sketch-frame-line"]);
     expect(Object.keys(dark!).sort()).toEqual(["sketch-frame-bg", "sketch-frame-ink", "sketch-frame-line"]);
-    expect(lum(light!["sketch-frame-bg"]!)).toBeLessThan(0.2);
+    expect(lum(light!["sketch-frame-bg"]!)).toBeGreaterThan(0.6);
     expect(lum(dark!["sketch-frame-bg"]!)).toBeGreaterThan(0.6);
   });
   it("keeps its ink readable on its fill (AA, 4.5:1) in both themes", () => {

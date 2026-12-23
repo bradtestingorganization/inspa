@@ -48,15 +48,14 @@ function mount(value: FieldValue, extra: Partial<Parameters<typeof Field>[0]> = 
 }
 
 describe("IN-13 Field", () => {
-  it("shows a token at rest, an off-token value in amber, and Mixed", () => {
+  it("shows a token at rest, a value without its px, and Mixed", () => {
     const { input, field } = mount(at("space-2"));
     expect(input.value).toBe("space-2");
     expect(field.className).toContain("v-f");
     expect(field.dataset.state).toBe("token");
     cleanup();
     const off = mount({ raw: "13px" });
-    expect(off.field.className).toContain("v-f--warn");
-    expect(off.field.textContent).toContain("off-token");
+    expect(off.input.value).toBe("13");
     cleanup();
     const mixed = mount(MIXED);
     expect(mixed.field.className).toContain("v-f--mixed");

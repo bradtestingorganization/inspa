@@ -2,7 +2,7 @@
 // OS. helpers.ts re-exports all of it. It imports nothing from @playwright/test, so specs that run under another
 // Playwright install (Inspa Cloud's e2e, which lives outside product/) can import it without loading a second copy.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,9 +31,39 @@ export function makeDemoCopy(prefix: string, source: string = demo): string {
   const dir = mkdtempSync(join(product, "examples", prefix));
   cpSync(source, dir, { recursive: true, filter: (src) => !SKIP.has(basename(src)) });
   git(dir, "init", "-q", "-b", "main");
+  // A design is a fresh checkout: without this Windows gives its files other line ends than the copy has.
+  git(dir, "config", "core.autocrlf", "false");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "baseline", "--no-gpg-sign");
   return dir;
+}
+
+/** Where the editor's changes to `repo` are: the design opened last has its own folder. Before the first one, `repo`. */
+export function designDir(repo: string): string {
+  const designs = join(repo, ".inspa", "worktrees", "designs");
+  if (!existsSync(designs)) return repo;
+  const [last] = readdirSync(designs)
+    .map((d) => join(designs, d))
+    // One still being made has no session yet, and maybe not all its files.
+    .filter((d) => existsSync(join(d, ".inspa", "sessions")))
+    .sort((a, b) => statSync(b).ctimeMs - statSync(a).ctimeMs);
+  return last ?? repo;
+}
+
+/** Makes a design and opens it: Inspa's address, which now answers for that design. For specs that call the API, where the original app has nothing to undo or hand off. */
+export async function openDesign(url: string, name = "E2e design"): Promise<string> {
+  const post = async (path: string, body: object) => {
+    const r = await fetch(new URL(path, url), {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: new URL(url).origin },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
+    return (await r.json()) as { design: { slug: string } };
+  };
+  const { design } = await post("/api/designs", { name });
+  await post("/api/designs/open", { slug: design.slug });
+  return url;
 }
 
 /** The canvas every project had before the first run laid it out from routes (#1374): `/` at Desktop. */
@@ -79,7 +109,7 @@ export interface StartOptions {
 /** Start `inspa --no-open --port 0` in `cwd` and wait for its URL. */
 export function startInspa(cwd: string, env: NodeJS.ProcessEnv = {}, opts: StartOptions = {}): Promise<Inspa> {
   let log = "";
-  const child = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", ...(opts.args ?? [])], {
+  const child = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0", ...(opts.args ?? [])], {
     cwd,
     env: {
       ...process.env,

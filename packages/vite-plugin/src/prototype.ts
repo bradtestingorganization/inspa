@@ -154,7 +154,24 @@ export function prototypeModuleSource(info: PrototypeModuleInfo): string {
     const body = typeof Page === "function"
       ? h(Boundary, null, h(Wrapper, null, h(Page)))
       : h("p", { role: "alert", "data-testid": "prototype-missing" }, ${JSON.stringify(missing)});
-    createRoot(document.getElementById("root")).render(body);
+    // Over a page of the app: it is drawn behind the screen (\`?over=/invoices\`), and \`?motion=\` says how the screen comes in.
+    // The proxy does the same for apps without this plugin (cli proxy/prototype.ts).
+    const root = document.getElementById("root");
+    const q = new URLSearchParams(location.search);
+    const over = q.get("over");
+    if (over && /^\\/(?!\\/|__inspa)/.test(over)) {
+      const page = document.createElement("iframe");
+      page.src = over;
+      page.title = "The page behind it";
+      page.inert = true;
+      page.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+      document.body.prepend(page);
+      root.style.position = "relative";
+    }
+    (root.inspaRoot ??= createRoot(root)).render(body);
+    const from = { fade: {}, rise: { transform: "translateY(24px)" }, slide: { transform: "translateX(48px)" } }[q.get("motion")];
+    if (from && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+      root.animate([{ opacity: 0, ...from }, { opacity: 1, transform: "none" }], { duration: Number(q.get("ms")) || 220, easing: { quick: "cubic-bezier(.2,0,0,1)", even: "linear" }[q.get("feel")] || "cubic-bezier(.22,1,.36,1)" });
   `;
   return head.join("") + body;
 }

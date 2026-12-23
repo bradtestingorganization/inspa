@@ -13,10 +13,10 @@ import { endGesture, enterDraw, leaveDraw, toggleLock } from "./scene/mode.js";
 import type { Depth } from "./session.js";
 
 /** A popover hung off an island (master doc › E07 Islands; V3-05: project/zoom; V3-12: more ⋯). One at a time. */
-export type Popover = "menu" | "project-menu" | "project" | "status" | "session" | "share" | "export" | "zoom" | "more";
+export type Popover = "menu" | "project-menu" | "project" | "status" | "designs" | "zoom" | "more";
 
 /** A sheet (master doc › E12 SF-1): one at a time, over the canvas. */
-export type SheetId = "shortcuts" | "settings" | "home" | "handoff" | "system" | "sessions" | "import" | "route" | "preview" | "history" | "feedback";
+export type SheetId = "shortcuts" | "settings" | "home" | "handoff" | "new-design" | "compare" | "route" | "preview";
 
 /** The Settings sheet's sections (C10); a host adds its own by id (EditorProps.settingsSections). */
 const CONNECTORS_KEY = "inspa:show-connectors";
@@ -36,7 +36,7 @@ function writeConnectors(on: boolean): void {
 }
 
 const COMMENTS_KEY = "inspa:show-comments";
-/** Comments are shown unless the person turned them off (C); kept across reloads. */
+/** Comments are shown unless the person turned them off; kept across reloads. */
 function readComments(): boolean {
   try {
     return globalThis.localStorage?.getItem(COMMENTS_KEY) !== "0";
@@ -52,6 +52,12 @@ function writeComments(on: boolean): void {
   }
 }
 
+/** The bottom bar's tools. Draw is `draw !== null`, so the tool in hand is `toolOf(view)`. */
+export type Tool = "move" | "edit" | "comment";
+
+/** The one tool in hand: Move picks and moves pages, Edit picks what is on them, Comment pins a note, Draw sketches. */
+export const toolOf = (s: Pick<ViewState, "tool" | "draw">): Tool | "draw" => (s.draw !== null ? "draw" : s.tool);
+
 /** What a new comment is about: a live element (`src` + `nth`), a frame (`frame:<id>`) or a drawn layer (`layer:<id>`). */
 export interface CommentTarget {
   src: string;
@@ -62,7 +68,7 @@ export interface CommentTarget {
 }
 
 /** The draw tools (E16). There is no Move tool: select mode picks, drags and deletes the layers. */
-export type DrawTool = "frame" | "note" | "rect" | "ellipse" | "line" | "arrow" | "pencil" | "text";
+export type DrawTool = "frame" | "note" | "rect" | "ellipse" | "arrow" | "pencil" | "text";
 
 /** A drawn layer as the composer and the prompt see it. */
 export interface DrawnRef {
@@ -75,16 +81,9 @@ export interface DrawnRef {
 
 export type SettingsSection = "general" | "appearance" | "agents" | "connections" | "shortcuts" | (string & {});
 
-/**
- * A tool sheet over the canvas (E12 SF-1): the Crit deck (P1-6) of these frames, Export as PNG of these frames (or the
- * selected elements), or a flow's report (E05). One at a time; `Tools` (present/Tools.tsx) draws it.
- */
-export type ToolRequest =
-  | { kind: "crit"; ids: readonly string[]; title?: string }
-  | { kind: "export"; ids: readonly string[] }
-  | { kind: "report"; flow: string };
-
 export interface ViewData {
+  /** The bottom bar's tool under Draw (`toolOf` says which one is in hand). */
+  tool: Tool;
   popover: Popover | null;
   /** The open sheet, or null. Opening one closes any popover. */
   sheet: SheetId | null;
@@ -109,7 +108,7 @@ export interface ViewData {
   focusedFrame: string | null;
   /** `prefers-reduced-motion`, read once when the editor opens (docs/polish.md). */
   reducedMotion: boolean;
-  /** The minimap above the navigator (SH-5): M or the map button opens it, and it stays open until closed. */
+  /** The minimap above the navigator (SH-5): open until M or the zoom menu closes it. */
   minimap: boolean;
   /** ⌘\ hid all chrome (master doc › E14 System, SY-1): the islands, the navigator and the minimap read it. */
   chromeHidden: boolean;
@@ -127,23 +126,12 @@ export interface ViewData {
   hiddenConnectors: readonly string[];
   /** The picked flow (E05 FR-14): other frames dim to 30%, its steps get ink numbers, the Screens list narrows to it. */
   flow: string | null;
-  /** A flow being played full-window (FR-14 › Play): which flow and the step on screen. */
-  playing: { flow: string; at: number } | null;
-  /** The open tool sheet (crit deck, export, flow report), or null. */
-  tool: ToolRequest | null;
+  /** History is the open part of the left panel. */
+  historyOpen: boolean;
   /** History and changes (C11): the step whose entry it opens on, or null for the latest. */
   historyAt: number | null;
-  /** When History was last seen (ms): a step made after it puts the blue dot on the History button (SH-12). */
-  historySeenAt: number;
-  /** The frames the History entry under the pointer changed (C11): outlined on the canvas while it is hovered. */
-  historyHover: readonly string[];
-  /** The History step being viewed (V3-10 / SF-10): its step number, time ("13:30"), turns ago count, and touched frame ids. */
-  historyViewing: { n: number; at: string; turnsAgo?: number; frames?: readonly string[]; restorable?: boolean } | null;
-  /**
-   * The Viewing banner's Restore to here (V3-10 Anatomy › Viewing banner): the viewed step that History should restore
-   * to, or null. History owns the restore (its plan, the toast with Undo restore), so the banner only asks.
-   */
-  historyRestoreAsk: number | null;
+  /** The History step being viewed (0: when the design was made), when that was in words, and the frames it changed. */
+  historyViewing: { n: number; at: string; frames: readonly string[] } | null;
 }
 
 export interface ViewState extends ViewData {
@@ -166,10 +154,11 @@ export interface ViewState extends ViewData {
   selectedNotes: readonly string[];
   /** Selects image notes; `keepFrames` leaves the frame selection as it is (the marquee adds both). */
   setSelectedNotes: (ids: readonly string[], keepFrames?: boolean) => void;
-  /** C: comment pins and threads are drawn on the canvas. A plain visibility toggle; on by default, kept across reloads. */
+  /** Comment pins and threads are drawn on the canvas: on by default, kept across reloads. */
   showComments: boolean;
-  toggleComments: () => void;
   setShowComments: (on: boolean) => void;
+  /** Takes a tool in hand, leaving Draw. Comment shows the comments; another tool drops the comment being written. */
+  setTool: (tool: Tool) => void;
   /** The object a new comment is being written on (the inline box), or null. Opening one turns the comments on. */
   commentTarget: CommentTarget | null;
   openComment: (t: CommentTarget | null) => void;
@@ -205,8 +194,6 @@ export interface ViewState extends ViewData {
   /** ⇧C: shows the connector and flow arrows, or hides them. */
   toggleConnectors: () => void;
   setHoveredFrame: (id: string | null) => void;
-  /** Outlines these frames for the hovered History entry, or none with an empty list. */
-  setHistoryHover: (ids: readonly string[]) => void;
   setDragging: (d: { id: string; x: number; y: number } | null) => void;
   selectConnector: (id: string | null) => void;
   /** Hides a connector (and clears its selection). */
@@ -215,20 +202,13 @@ export interface ViewState extends ViewData {
   showHiddenConnectors: () => void;
   /** Picks a flow, or none. Picking the picked one again puts it down. */
   pickFlow: (id: string | null) => void;
-  /** Plays a flow from step `at`, moves to another step, or (null) stops playing. */
-  play: (p: { flow: string; at: number } | null) => void;
-  /** Opens a tool sheet (closing any popover), or closes it with null. */
-  openTool: (t: ToolRequest | null) => void;
   /** Opens History and changes (C11) on the entry of step `at` (the latest when left out), and marks it seen. */
   openHistory: (at?: number | null) => void;
   /** ⇧H: opens History on the latest entry, or closes it when it is open. */
+  closeHistory: () => void;
   toggleHistory: () => void;
   /** Previews the app at step `v` in place without closing History in the right slot, or returns to now with null. */
-  viewStep: (v: { n: number; at: string; turnsAgo?: number; frames?: readonly string[]; restorable?: boolean } | null) => void;
-  /** The Viewing banner's Restore to here: asks History to restore to the viewed step when it can (`restorable`). */
-  restoreViewing: () => void;
-  /** History took the ask (or dropped it): clears `historyRestoreAsk`. */
-  takeRestoreAsk: () => void;
+  viewStep: (v: ViewData["historyViewing"]) => void;
 }
 
 export type ViewStore = StoreApi<ViewState>;
@@ -255,12 +235,17 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     selected: null,
     focusedFrame: null,
     selectedNotes: [],
-    showComments: readComments(),
-    toggleComments: () =>
+    tool: "move",
+    setTool: (tool) =>
       set((s) => {
-        writeComments(!s.showComments);
-        return { showComments: !s.showComments, commentTarget: null };
+        if (tool === "comment" && !s.showComments) writeComments(true);
+        return {
+          ...(s.draw !== null ? leaveDraw(s) : {}),
+          tool,
+          ...(tool === "comment" ? { showComments: true } : { commentTarget: null }),
+        };
       }),
+    showComments: readComments(),
     setShowComments: (on) =>
       set((s) => {
         if (s.showComments === on) return s;
@@ -297,7 +282,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
         drawSelection: layers,
       })),
     reducedMotion: readReducedMotion(),
-    minimap: false,
+    minimap: true,
     chromeHidden: false,
     depth: "repo",
     allConnectors: readConnectors(),
@@ -306,13 +291,9 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     selectedConnector: null,
     hiddenConnectors: [],
     flow: null,
-    playing: null,
-    tool: null,
+    historyOpen: false,
     historyAt: null,
-    historySeenAt: Date.now(),
-    historyHover: [],
     historyViewing: null,
-    historyRestoreAsk: null,
     ...init,
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
@@ -347,9 +328,9 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
     toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
     setDepth: (d) => set((s) => (s.depth === d ? s : { depth: d })),
-    openHistory: (at) => set({ sheet: "history", popover: null, historyAt: at ?? null, historySeenAt: Date.now() }),
-    toggleHistory: () =>
-      set((s) => (s.sheet === "history" ? { sheet: null } : { sheet: "history", popover: null, historyAt: null, historySeenAt: Date.now() })),
+    openHistory: (at) => set({ historyOpen: true, popover: null, historyAt: at ?? null }),
+    closeHistory: () => set((s) => (s.historyOpen ? { historyOpen: false } : s)),
+    toggleHistory: () => set((s) => (s.historyOpen ? { historyOpen: false } : { historyOpen: true, popover: null, historyAt: null })),
     openSheet: (id, section, focus) =>
       set((s) => (id ? { sheet: id, popover: null, settingsSection: section ?? s.settingsSection, settingsFocus: focus ?? null } : { sheet: null })),
     clearSettingsFocus: () => set((s) => (s.settingsFocus === null ? s : { settingsFocus: null })),
@@ -361,10 +342,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
         return { allConnectors: !s.allConnectors };
       }),
     setHoveredFrame: (id) => set((s) => (s.hoveredFrame === id ? s : { hoveredFrame: id })),
-    viewStep: (v) => set(() => (v ? { historyViewing: v, historyHover: [] } : { historyViewing: null })),
-    restoreViewing: () => set((s) => (s.historyViewing?.restorable ? { historyRestoreAsk: s.historyViewing.n } : s)),
-    takeRestoreAsk: () => set((s) => (s.historyRestoreAsk === null ? s : { historyRestoreAsk: null })),
-    setHistoryHover: (ids) => set((s) => (!ids.length && !s.historyHover.length ? s : { historyHover: ids })),
+    viewStep: (v) => set({ historyViewing: v }),
     setDragging: (d) => set((s) => (!d && !s.dragging ? s : { dragging: d })),
     selectConnector: (id) =>
       set((s) =>
@@ -377,7 +355,5 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
       })),
     showHiddenConnectors: () => set((s) => (s.hiddenConnectors.length ? { hiddenConnectors: [] } : s)),
     pickFlow: (id) => set((s) => ({ flow: id === s.flow ? null : id })),
-    openTool: (t) => set((s) => (t ? { tool: t, popover: null } : s.tool ? { tool: null } : s)),
-    play: (p) => set((s) => (p === null ? (s.playing ? { playing: null } : s) : { playing: { ...p }, flow: p.flow })),
   }));
 }

@@ -43,14 +43,9 @@
     },
     "./fidelity.css": "./fidelity.css",
     "./options.css": "./options.css",
-    "./flow-options.css": "./flow-options.css",
     "./fidelity": {
       "types": "./fidelity.d.ts",
       "default": "./fidelity.js"
-    },
-    "./follow": {
-      "types": "./follow.d.ts",
-      "default": "./follow.js"
     },
     "./wireframe.css": "./wireframe.css",
     "./wireframe": {
@@ -60,7 +55,6 @@
     "./people.css": "./people.css",
     "./drag.css": "./drag.css",
     "./handoff.css": "./handoff.css",
-    "./import.css": "./import.css",
     "./motion-assets.css": "./motion-assets.css",
     "./surface.css": "./surface.css",
     "./surface": {
@@ -95,18 +89,14 @@
     "reorder.d.ts",
     "fidelity.css",
     "options.css",
-    "flow-options.css",
     "fidelity.js",
     "fidelity.d.ts",
-    "follow.js",
-    "follow.d.ts",
     "wireframe.css",
     "wireframe.js",
     "wireframe.d.ts",
     "people.css",
     "drag.css",
     "handoff.css",
-    "import.css",
     "motion-assets.css",
     "surface.css",
     "surface.js",

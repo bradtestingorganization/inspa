@@ -15,17 +15,15 @@
  */
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Frame } from "../doc.js";
-import type { ElementRef } from "../overlay/selection.js";
+import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
 import type { MotionInfo, MotionPatch, MotionState } from "./commands.js";
 import type { DesignTarget } from "./designModel.js";
-import { Fold } from "./Fold.js";
 import {
   curvePath,
   EASING_PRESETS,
   easingLabel,
   MOTION_STATES,
-  motionSummary,
   parseMs,
   reducedNote,
   STATE_PROPS,
@@ -102,21 +100,7 @@ function TextRow({
   );
 }
 
-export function MotionSection({
-  el,
-  frame,
-  target,
-  open,
-  onToggle,
-  onEdited,
-}: {
-  el: ElementRef;
-  frame: Frame | null;
-  target: DesignTarget;
-  open: boolean;
-  onToggle: () => void;
-  onEdited: () => void;
-}) {
+export function MotionSection({ el, frame, target }: { el: ElementRef; frame: Frame | null; target: DesignTarget }) {
   const commands = useCommands();
   const [info, setInfo] = useState<MotionInfo | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -128,19 +112,22 @@ export function MotionSection({
   const forceRef = useRef(target.forceState);
   forceRef.current = target.forceState;
 
+  const rev = useOverlay((s) => s.rev);
+  useEffect(() => {
+    setInfo(null);
+    setFailed(null);
+  }, [commands, el.src]);
   useEffect(() => {
     if (!commands.readMotion) return;
     let live = true;
-    setInfo(null);
-    setFailed(null);
     commands.readMotion(el.src).then(
-      (i) => live && setInfo(i),
+      (i) => live && (setFailed(null), setInfo(i)),
       (e: unknown) => live && setFailed(e instanceof Error ? e.message : String(e)),
     );
     return () => {
       live = false;
     };
-  }, [commands, el.src]);
+  }, [commands, el.src, rev]);
 
   // A pin is for preview only: it lets go when the selection moves on or the inspector closes.
   useEffect(
@@ -154,7 +141,6 @@ export function MotionSection({
 
   const write = async (patch: MotionPatch) => {
     if (!commands.writeMotion) return;
-    onEdited();
     setBusy(true);
     try {
       const next = await commands.writeMotion({
@@ -198,7 +184,8 @@ export function MotionSection({
   const reduced = info ? reducedNote(info) : null;
 
   return (
-    <Fold section="motion" title="Motion" summary={motionSummary(info)} open={open} onToggle={onToggle}>
+    <div className="v-sec">
+      <span className="v-sh">Motion</span>
       <div data-testid="editor-motion">
         {!info && !failed && (
           <p className="v-note" role="status" data-testid="editor-motion-loading">
@@ -384,6 +371,6 @@ export function MotionSection({
           </p>
         )}
       </div>
-    </Fold>
+    </div>
   );
 }

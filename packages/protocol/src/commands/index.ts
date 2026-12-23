@@ -17,35 +17,34 @@ import { inspectorWriteCommands } from "./inspector-writes.js";
 import { inspectorAssetCommands } from "./inspector-assets.js";
 import { intentionalCommands } from "./intentional.js";
 import { launcherCommands } from "./launcher.js";
-import { presenceCommands } from "./presence.js";
+import { selectionCommands } from "./selection.js";
 import { projectCommands } from "./project.js";
-import { clientWorkspacesCommands } from "./client-workspaces.js";
 import { runsCommands } from "./runs.js";
+import { chatsCommands } from "./chats.js";
 import { runQuestionsCommands } from "./run-questions.js";
 import { daemonRunQueueCommands } from "./run-queue.js";
 import { questionCommands } from "./questions.js";
 import { coordinationCommands } from "./coordination.js";
-import { guestCommands } from "./guests.js";
 import { proposalsCommands } from "./proposals.js";
 import { exploreCommands } from "./explore.js";
 import { scratchImageCommands } from "./scratch-images.js";
 import { sessionCommands } from "./session.js";
 import { setupCommands } from "./setup.js";
 import { systemCommands } from "./system.js";
-import { ticketsCommands } from "./tickets.js";
 import { tokensCommands } from "./tokens.js";
 import { variantsCommands } from "./variants.js";
 import { appViewportsCommands } from "./app.js";
-import { shareCommands } from "./share.js";
 import { sketchDraftsCommands } from "./sketch-drafts.js";
-import { staticExportCommands } from "./static-export.js";
 import { decisionsCommands } from "./decisions.js";
 import { fixturesCommands } from "./fixtures.js";
 import { dataCommands } from "./data.js";
 import { homeCommands } from "./home.js";
 import { connectorsCommands } from "./connectors.js";
+import { designsCommands } from "./designs.js";
+import { libraryCommands } from "./library.js";
 import { designSystemCommands } from "./design-system.js";
 import { blankDraftsCommands } from "./blank-drafts.js";
+import { prototypeDocCommands } from "./prototype-doc.js";
 import { exploreDraftsCommands } from "./explore-drafts.js";
 import { draftSceneCommands } from "./draft-scene.js";
 
@@ -63,18 +62,16 @@ export * from "./variants.js";
 export * from "./plan-shapes.js";
 export * from "./direct-edits.js";
 export * from "./inspector-writes.js";
-export * from "./presence.js";
+export * from "./selection.js";
 export * from "./project.js";
-export * from "./client-workspaces.js";
 export * from "./compare-main.js";
-export * from "./tickets.js";
 export * from "./system.js";
 export * from "./agent-edit.js";
 export * from "./inspector-assets.js";
 export * from "./intentional.js";
 export * from "./runs.js";
+export * from "./chats.js";
 export * from "./run-questions.js";
-export * from "./guests.js";
 export * from "./run-follow-up.js";
 export * from "./run-queue.js";
 export * from "./questions.js";
@@ -85,16 +82,17 @@ export * from "./scratch-images.js";
 export * from "./events.js";
 export * from "./frames.js";
 export * from "./app.js";
-export * from "./share.js";
 export * from "./sketch-drafts.js";
-export * from "./static-export.js";
 export * from "./home.js";
 export * from "./blank-drafts.js";
+export * from "./prototype-doc.js";
 export * from "./explore-drafts.js";
 export * from "./draft-scene.js";
 export * from "./decisions.js";
 export * from "./connectors.js";
+export * from "./designs.js";
 export * from "./design-system.js";
+export * from "./library.js";
 export * from "./fixtures.js";
 
 export const COMMANDS: readonly Command[] = [
@@ -108,21 +106,21 @@ export const COMMANDS: readonly Command[] = [
   ...variantsCommands,
   ...directEditCommands,
   ...inspectorWriteCommands,
-  ...presenceCommands,
+  ...selectionCommands,
   ...projectCommands,
-  ...clientWorkspacesCommands,
   ...compareMainCommands,
-  ...ticketsCommands,
+  ...designsCommands,
+  ...libraryCommands,
   ...systemCommands,
   ...agentEditCommands,
   ...inspectorAssetCommands,
   ...intentionalCommands,
   ...runsCommands,
+  ...chatsCommands,
   ...runQuestionsCommands,
   ...daemonRunQueueCommands,
   ...questionCommands,
   ...coordinationCommands,
-  ...guestCommands,
   ...proposalsCommands,
   ...exploreCommands,
   ...scratchImageCommands,
@@ -131,12 +129,11 @@ export const COMMANDS: readonly Command[] = [
   ...appViewportsCommands,
   ...frameStatusCommands,
   ...frameStateCommands,
-  ...shareCommands,
   ...sketchDraftsCommands,
-  ...staticExportCommands,
   ...homeCommands,
   ...connectorsCommands,
   ...blankDraftsCommands,
+  ...prototypeDocCommands,
   ...exploreDraftsCommands,
   ...draftSceneCommands,
   ...decisionsCommands,

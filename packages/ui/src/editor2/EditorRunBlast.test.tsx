@@ -1,8 +1,7 @@
-// The blast radius of an agent's run (#918, P0-8 on E11's plan and approval cards and the Run context), in a real
-// Editor under jsdom: three live screens report the srcs on their page (`inspa:page-srcs`); StatusPill renders on two
-// of them. A Plan first run whose plan names StatusPill.tsx shows "Changes 2 screens" with those two screens' snapshot
-// tiles, on its card and in the run inspector; a held step (approval) does the same from its files. A plan whose file
-// renders on one screen only shows nothing, and no strip names a file.
+// The blast radius of an agent's run (P0-8 on the approval card), in a real Editor under jsdom: three live screens
+// report the srcs on their page (`inspa:page-srcs`); StatusPill renders on two of them. A held step that changes
+// StatusPill.tsx shows "Changes 2 screens" with those two screens' snapshot tiles; one whose file renders on one screen
+// only shows no strip, and no strip names a file.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createDocStore, createFakeSnapshotSource, createRunsStore, createSessionStore, createViewStore, Editor, type Frame, type Run } from "@inspa/editor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,7 +18,7 @@ beforeEach(() => {
   vi.stubGlobal("CSS", undefined);
   vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1440);
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(900);
-  // jsdom has no Web Animations: the stack line's morph into its card asks for them.
+  // jsdom has no Web Animations.
   const proto = Element.prototype as unknown as Record<string, unknown>;
   if (!proto.getAnimations) proto.getAnimations = () => [];
 });
@@ -32,8 +31,15 @@ afterEach(() => {
 
 const send = (win: Window, data: unknown) => window.dispatchEvent(new MessageEvent("message", { data, origin: ORIGIN, source: win }));
 
-const plan = (files: string[]): Run["plan"] => ({ steps: ["Give StatusPill a new background"], files, components: ["StatusPill"], tokens: [], questions: [] });
-const planRun = (files: string[]): Run => ({ id: "r1", prompt: "make the pill warmer", state: "queued", by: "solo", agent: "fake", at: 1, plan: plan(files) });
+const heldRun = (files: string[]): Run => ({
+  id: "r1",
+  prompt: "make the pill warmer",
+  state: "running",
+  by: "solo",
+  agent: "fake",
+  at: 1,
+  needs: { kind: "approval", id: "r1", reasons: ["behaviour"], files },
+});
 
 async function mount(runs: Run[], reporting: readonly string[] = ["inv", "over", "cust"]) {
   const snapshots = createFakeSnapshotSource();
@@ -43,13 +49,7 @@ async function mount(runs: Run[], reporting: readonly string[] = ["inv", "over",
   const store = createRunsStore({ runs });
   const wins: Record<string, Window> = {};
   render(
-    <Editor
-      session={session}
-      doc={doc}
-      view={view}
-      snapshots={snapshots}
-      runs={{ store, commands: { runPlan: vi.fn(), cancel: vi.fn(), approve: vi.fn(), skip: vi.fn() } }}
-    />,
+    <Editor session={session} doc={doc} view={view} snapshots={snapshots} runs={{ store, commands: { cancel: vi.fn(), approve: vi.fn(), skip: vi.fn() } }} />,
   );
   for (const f of FRAMES) {
     const win = document.querySelector<HTMLIFrameElement>(`[data-frame="${f.id}"] iframe`)!.contentWindow!;
@@ -66,7 +66,7 @@ async function mount(runs: Run[], reporting: readonly string[] = ["inv", "over",
     await act(async () => send(win, { type: "inspa:ready", version: 1, url: "x" }));
   }
   await act(async () => new Promise((r) => setTimeout(r, 0)));
-  return { snapshots, view, store, wins };
+  return { view, wins };
 }
 
 const titles = (el: HTMLElement) =>
@@ -75,64 +75,28 @@ const titles = (el: HTMLElement) =>
     .map((t) => t.getAttribute("title"));
 
 describe("a run's blast radius (#918, P0-8)", () => {
-  it("Plan first: the card and the Run tab show the two screens StatusPill is on, with snapshots and no file names", async () => {
-    const { view, store } = await mount([planRun(["src/components/StatusPill.tsx"])]);
-    // The stack line opens into the plan card.
-    fireEvent.click(await screen.findByTestId("run-line-open"));
-    const card = await screen.findByTestId("run-plan");
+  it("a held step shows the two screens StatusPill is on, with snapshots and no file names", async () => {
+    const { view } = await mount([heldRun(["src/components/StatusPill.tsx"])]);
+    const card = await screen.findByTestId("run-approval");
     const strip = within(card).getByTestId("run-blast");
     expect(titles(strip)).toEqual(["Invoices", "Overdue"]);
-    expect(
-      within(strip)
-        .getAllByTestId("run-blast-screen")
-        .every((t) => t.classList.contains("hit")),
-    ).toBe(true);
     expect(within(strip).getAllByTestId("run-blast-thumb")).toHaveLength(2);
     expect(within(card).getByTestId("run-blast-changes").textContent).toBe("Changes 2 screens");
     expect(strip.textContent).not.toMatch(/\.tsx|src\//);
-    // A tile flies the camera there and selects nothing: the plan card stays open with its steps.
+    // A tile flies the camera there and selects nothing: the card stays.
     const before = view.getState().camera;
     fireEvent.click(within(strip).getAllByTestId("run-blast-screen")[1]!);
     expect(view.getState().selected).toBeFalsy();
     expect(view.getState().camera).not.toEqual(before);
-    expect(screen.getByTestId("run-plan")).toBeTruthy();
-
-    // The Run tab (the run inspector) shows the same screens under the plan.
-    act(() => store.getState().inspect("r1"));
-    const insp = await screen.findByTestId("run-inspector-blast");
-    expect(titles(insp)).toEqual(["Invoices", "Overdue"]);
-    expect(screen.getByTestId("run-inspector-blast-changes").textContent).toBe("Changes 2 screens");
+    expect(screen.getByTestId("run-approval")).toBeTruthy();
   });
 
-  it("a held step (approval): its files' screens on the card before it is allowed", async () => {
-    const held: Run = {
-      id: "r2",
-      prompt: "sort overdue first",
-      state: "running",
-      by: "solo",
-      agent: "fake",
-      at: 1,
-      needs: { kind: "approval", id: "r2", reasons: ["behaviour"], files: ["src/components/StatusPill.tsx", "src/billing/InvoiceTable.tsx"] },
-    };
-    const { store } = await mount([held]);
-    fireEvent.click(await screen.findByTestId("run-line-open"));
+  it("a file on one screen only shows no strip; a second screen's report brings it", async () => {
+    const { wins } = await mount([heldRun(["src/billing/InvoiceTable.tsx"])]);
     const card = await screen.findByTestId("run-approval");
-    expect(titles(within(card).getByTestId("run-blast"))).toEqual(["Invoices", "Overdue"]);
-    expect(within(card).getByTestId("run-blast-changes").textContent).toBe("Changes 2 screens");
-    act(() => store.getState().inspect("r2"));
-    expect(titles(await screen.findByTestId("run-inspector-blast"))).toEqual(["Invoices", "Overdue"]);
-  });
-
-  it("a plan whose file renders on one screen only shows no strip; a second screen's report brings it", async () => {
-    const { store, wins } = await mount([planRun(["src/billing/InvoiceTable.tsx"])]);
-    fireEvent.click(await screen.findByTestId("run-line-open"));
-    const card = await screen.findByTestId("run-plan");
     expect(within(card).queryByTestId("run-blast")).toBeNull();
-    act(() => store.getState().inspect("r1"));
-    await screen.findByTestId("run-inspector");
-    expect(screen.queryByTestId("run-inspector-blast")).toBeNull();
-    // The Customers screen now renders the table too (its page reported again): the plan changes two screens.
+    // The Customers screen now renders the table too (its page reported again).
     await act(async () => send(wins.cust!, { type: "inspa:page-srcs", version: 1, url: `${ORIGIN}/customers`, srcs: [HEADER, TABLE] }));
-    expect(titles(screen.getByTestId("run-inspector-blast"))).toEqual(["Invoices", "Customers"]);
+    expect(titles(within(card).getByTestId("run-blast"))).toEqual(["Invoices", "Customers"]);
   });
 });

@@ -8,8 +8,8 @@ import { frameBounds, type Box, type Camera } from "./doc.js";
 import { isTextField } from "./keys.js";
 
 /** The minimap's size on screen (V3-05: a 220 × 140 card under the share island) and its padding; no caption row. */
-export const MAP_W = 220;
-export const MAP_H = 140;
+export const MAP_W = 164;
+export const MAP_H = 110;
 export const MAP_PAD = 8;
 export const MAP_CAPTION = 0;
 export const MAP_GAP = 0;

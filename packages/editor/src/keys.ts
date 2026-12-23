@@ -27,13 +27,7 @@ export function isTextField(t: EventTarget | null): boolean {
 /** Whether Hand off can fire: wired, available and something ready. */
 export function canHandOff(session: SessionReader, commands: EditorCommands): boolean {
   const { handoff } = session.getState();
-  return (!!commands.handOff || !!commands.loadHandoff) && handoff.available && handoff.ready > 0;
-}
-
-/** Send to dev: the sheet when the host has one, else its own command. */
-export function openHandoff(view: ViewStore, commands: EditorCommands): void {
-  if (commands.loadHandoff) view.getState().openSheet("handoff");
-  else commands.handOff?.();
+  return !!commands.loadHandoff && handoff.available && handoff.ready > 0;
 }
 
 /** The keys this editor registers, as the Keyboard shortcuts section lists them (⌘ is Ctrl on Windows and Linux). */
@@ -47,7 +41,7 @@ export const SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> = [
   { keys: "⌘P", label: "Go to a screen" },
   { keys: "⌘\\", label: "Hide or show all chrome" },
   { keys: "⇧H", label: "History" },
-  { keys: "⌘⇧↵", label: "Send to dev" },
+  { keys: "⌘⇧↵", label: "Create PR" },
   { keys: "M", label: "Minimap" },
   { keys: "⇧C", label: "Show connectors" },
   { keys: "N", label: "Add a note" },
@@ -65,11 +59,10 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{
     title: "Tools",
     region: "canvas",
     rows: [
-      { label: "Select", keys: ["V"] },
-      { label: "Interact", keys: ["I"] },
-      { label: "Draft frame", keys: ["D"] },
-      { label: "Sketch", keys: ["P"] },
-      { label: "Show or hide comments", keys: ["C"] },
+      { label: "Move", keys: ["V"] },
+      { label: "Edit", keys: ["E"] },
+      { label: "Comment", keys: ["C"] },
+      { label: "Draw", keys: ["D"] },
       { label: "Note", keys: ["N"] },
       { label: "Pan (hold)", keys: ["Space"] },
     ],
@@ -112,12 +105,11 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{
     rows: [
       { label: "Composer", keys: ["⌘K"] },
       { label: "Go to", keys: ["⌘P"] },
-      { label: "Send · ×3", keys: ["↵", "⌘↵"] },
+      { label: "Send · three versions", keys: ["↵", "⌘↵"] },
       { label: "New line", keys: ["⇧↵"] },
-      { label: "Runs tray", keys: ["⌘J"] },
       { label: "Stop my runs", keys: ["⌘."] },
       { label: "Stop all (host)", keys: ["⌘⇧."] },
-      { label: "Send to dev", keys: ["⌘⇧↵"] },
+      { label: "Create PR", keys: ["⌘⇧↵"] },
       { label: "Paste as a reference", keys: ["⌘⇧V"] },
     ],
   },
@@ -127,7 +119,7 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{
     rows: [
       { label: "Hide all chrome", keys: ["⌘\\"] },
       { label: "Close side panel", keys: ["\\"] },
-      { label: "Rail panels", keys: ["⌘1", "to", "⌘5"] },
+      { label: "Chat · Pages · History · Library", keys: ["⌘1", "to", "⌘4"] },
       { label: "History", keys: ["⇧H"] },
       { label: "Next region", keys: ["F6"] },
       { label: "Home · Settings", keys: ["⌘⇧H", "⌘,"] },
@@ -193,7 +185,7 @@ export function useEditorKeys(view: ViewStore, session: SessionReader, commands:
         // ⌘⇧↵ is the primary action: in a draft that is Make it real (link it to a repo), never the hand-off
         // (Decisions › Words). The picker drops from the primary button, so it shows with the draft off-screen.
         if (view.getState().depth === "draft") return makeItReal(document.querySelector('[data-testid="editor-handoff"]'));
-        if (canHandOff(session, commands)) openHandoff(view, commands);
+        if (canHandOff(session, commands)) view.getState().openSheet("handoff");
       }
     };
     document.addEventListener("keydown", onKey);

@@ -35,7 +35,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { configDir, type Env } from "../cloud-auth.js";
+import { configDir, type Env } from "../config-dir.js";
 import { askpassPath, cloneRepo, CloneError, parseFullName, resolveDestination, type CloneRun, type CloneStep } from "./clone.js";
 import { listRecents } from "./recents.js";
 
@@ -123,7 +123,8 @@ export function parsePullLink(body: unknown): PullLink {
     link.headSha = b.headSha.toLowerCase();
   }
   if (b.confirmedSha !== undefined && b.confirmedSha !== null && b.confirmedSha !== "") {
-    if (typeof b.confirmedSha !== "string" || !SHA.test(b.confirmedSha.toLowerCase())) throw new PullError(400, "That request's confirmed commit is not a full git commit id.");
+    if (typeof b.confirmedSha !== "string" || !SHA.test(b.confirmedSha.toLowerCase()))
+      throw new PullError(400, "That request's confirmed commit is not a full git commit id.");
     link.confirmedSha = b.confirmedSha.toLowerCase();
   }
   if (link.pr === undefined && link.branch === undefined) throw new PullError(400, "That link names neither a pull request nor a branch.");
@@ -152,7 +153,11 @@ export function normaliseRemote(url: string): string | null {
     host = u.hostname;
     rest = u.pathname;
   }
-  const parts = rest.replace(/^\/+/, "").replace(/\/+$/, "").replace(/\.git$/i, "").split("/");
+  const parts = rest
+    .replace(/^\/+/, "")
+    .replace(/\/+$/, "")
+    .replace(/\.git$/i, "")
+    .split("/");
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
   return `${host.toLowerCase()}/${parts[0].toLowerCase()}/${parts[1].toLowerCase()}`;
 }
@@ -343,7 +348,12 @@ export async function readPull(link: PullLink, deps: GithubDeps): Promise<PullIn
     return fromLink(link, "Inspa could not reach GitHub to check this pull request.");
   }
   if (res.status === 404 || res.status === 403 || res.status === 401) {
-    return fromLink(link, deps.token ? "GitHub says you can't see this pull request with the account you signed in with." : "GitHub did not show this pull request: it may be private. Sign in with GitHub to open it.");
+    return fromLink(
+      link,
+      deps.token
+        ? "GitHub says you can't see this pull request with the account you signed in with."
+        : "GitHub did not show this pull request: it may be private. Sign in with GitHub to open it.",
+    );
   }
   // GitHub's pull request object: only the fields read below, each checked where it is read.
   interface GithubPull {
@@ -519,8 +529,16 @@ export async function inspectPullFolder(folder: string, clone: string | null): P
     return { state: "free" };
   }
   const untouched = "Inspa did not touch it.";
-  if (stat.isSymbolicLink()) return { state: "refused", message: `${folder} is a link to another place, not a folder Inspa made. ${untouched} Remove the link, then open the pull request again.` };
-  if (!stat.isDirectory()) return { state: "refused", message: `${folder} is a file, where the pull request's folder should be. ${untouched} Move or remove it, then open the pull request again.` };
+  if (stat.isSymbolicLink())
+    return {
+      state: "refused",
+      message: `${folder} is a link to another place, not a folder Inspa made. ${untouched} Remove the link, then open the pull request again.`,
+    };
+  if (!stat.isDirectory())
+    return {
+      state: "refused",
+      message: `${folder} is a file, where the pull request's folder should be. ${untouched} Move or remove it, then open the pull request again.`,
+    };
   let hasGit = true;
   try {
     lstatSync(path.join(folder, ".git"));
@@ -529,7 +547,10 @@ export async function inspectPullFolder(folder: string, clone: string | null): P
   }
   if (!hasGit) {
     if (readdirSync(folder).length === 0) return { state: "free" };
-    return { state: "refused", message: `${folder} already exists and holds files Inspa did not put there. ${untouched} Move or remove that folder, then open the pull request again.` };
+    return {
+      state: "refused",
+      message: `${folder} already exists and holds files Inspa did not put there. ${untouched} Move or remove that folder, then open the pull request again.`,
+    };
   }
   if (clone) {
     if (await isWorktreeOf(folder, clone)) return { state: "worktree" };
@@ -600,11 +621,13 @@ const short = (sha: string) => sha.slice(0, 7);
 
 function fetchFailure(r: GitResult, token: string | null): string {
   const out = token ? `${r.stderr}\n${r.stdout}`.split(token).join("***") : `${r.stderr}\n${r.stdout}`;
-  if (/couldn't find remote ref|not our ref|no such ref/i.test(out)) return "GitHub no longer has this branch: the pull request may have been closed and its branch deleted.";
+  if (/couldn't find remote ref|not our ref|no such ref/i.test(out))
+    return "GitHub no longer has this branch: the pull request may have been closed and its branch deleted.";
   if (/Authentication failed|could not read (Username|Password)|Repository not found|terminal prompts disabled|returned error: 40[134]/i.test(out)) {
     return "GitHub did not let Inspa download this branch. Sign in with GitHub with an account that can see the repository, then try again.";
   }
-  if (/Could not resolve host|unable to access|Failed to connect|timed out|Network is unreachable/i.test(out)) return "Can't reach GitHub. Check your internet connection and try again.";
+  if (/Could not resolve host|unable to access|Failed to connect|timed out|Network is unreachable/i.test(out))
+    return "Can't reach GitHub. Check your internet connection and try again.";
   return "Inspa could not download this pull request's branch. Try again, and if it keeps happening, show the details to a developer on the team.";
 }
 
@@ -650,7 +673,11 @@ export async function preparePull(opts: PrepareOptions): Promise<PullStep> {
       const result = await run.result;
       off();
       if (!result.ok) {
-        return fail(result.error === "no-access" && !opts.token ? "GitHub did not let Inspa download this project. If it is private, sign in with GitHub first." : result.message);
+        return fail(
+          result.error === "no-access" && !opts.token
+            ? "GitHub did not let Inspa download this project. If it is private, sign in with GitHub first."
+            : result.message,
+        );
       }
       const top = await topLevel(result.path);
       if (!top) return fail("The project was downloaded but git does not see it. Try again.");
@@ -683,7 +710,8 @@ export async function preparePull(opts: PrepareOptions): Promise<PullStep> {
     let folder: string;
     if (opts.mode === "checkout") {
       // 3a. The designer asked for their own checkout: only when nothing in it would be lost.
-      if (await isDirty(clone)) return fail(`${clone} has changes that are not committed. Inspa will not touch them: open the pull request in a separate folder instead.`);
+      if (await isDirty(clone))
+        return fail(`${clone} has changes that are not committed. Inspa will not touch them: open the pull request in a separate folder instead.`);
       onStep({ phase: "checkout", text: `Switching ${path.basename(clone)} to the pull request` });
       const co = await git(["checkout", "-B", branch, ref], { cwd: clone });
       if (co.code !== 0) return fail("Inspa could not switch the project to this branch. Open the pull request in a separate folder instead.");
@@ -695,14 +723,20 @@ export async function preparePull(opts: PrepareOptions): Promise<PullStep> {
         onStep({ phase: "worktree", text: "Updating the pull request's folder" });
         // Never reset: a fast-forward only, so the designer's unsent work there is kept.
         const ff = await git(["merge", "--ff-only", "--quiet", ref], { cwd: folder });
-        if (ff.code !== 0) notes.push("This pull request's folder has work of yours that is not handed off, so Inspa kept it as it was instead of moving it to the newest commit.");
+        if (ff.code !== 0)
+          notes.push(
+            "This pull request's folder has work of yours that is not handed off, so Inspa kept it as it was instead of moving it to the newest commit.",
+          );
       } else {
         onStep({ phase: "worktree", text: "Making a folder for the pull request" });
         // Nothing is ever removed here: `place` said the path is free (absent, or an empty folder).
         mkdirSync(path.dirname(folder), { recursive: true, mode: 0o700 });
         await git(["worktree", "prune"], { cwd: clone });
         const add = await git(["worktree", "add", "--quiet", "-B", branch, folder, ref], { cwd: clone });
-        if (add.code !== 0) return fail("Inspa could not make a folder for this pull request. Try again, and if it keeps happening, show the details to a developer on the team.");
+        if (add.code !== 0)
+          return fail(
+            "Inspa could not make a folder for this pull request. Try again, and if it keeps happening, show the details to a developer on the team.",
+          );
       }
     }
 
@@ -716,7 +750,8 @@ export async function preparePull(opts: PrepareOptions): Promise<PullStep> {
     await setConfig("inspaPushTo", pushTo);
     await setConfig("inspaPushBranch", info.branch);
     await setConfig("inspaBaseBranch", info.baseBranch);
-    if (pushTo === "none" && info.fork) notes.push("This pull request comes from a fork Inspa can't push to, so a hand-off goes on a new branch of the repository instead.");
+    if (pushTo === "none" && info.fork)
+      notes.push("This pull request comes from a fork Inspa can't push to, so a hand-off goes on a new branch of the repository instead.");
 
     const head = await git(["rev-parse", "HEAD"], { cwd: folder });
     const sha = head.stdout;
@@ -726,13 +761,18 @@ export async function preparePull(opts: PrepareOptions): Promise<PullStep> {
     const confirmed = link.confirmedSha ?? null;
     const changed = !!confirmed && tip.stdout !== confirmed;
     if (changed) {
-      notes.unshift(`This pull request changed after you confirmed it: the confirmation showed commit ${short(confirmed)}, and GitHub now has ${short(tip.stdout)}. Nothing has been installed or run yet.`);
-    } else if (moved && sha === tip.stdout) notes.unshift(`This pull request has new commits since the link was made: Inspa opened the newest one (${short(sha)}).`);
+      notes.unshift(
+        `This pull request changed after you confirmed it: the confirmation showed commit ${short(confirmed)}, and GitHub now has ${short(tip.stdout)}. Nothing has been installed or run yet.`,
+      );
+    } else if (moved && sha === tip.stdout)
+      notes.unshift(`This pull request has new commits since the link was made: Inspa opened the newest one (${short(sha)}).`);
     else if (moved) notes.unshift(`This folder is at ${short(sha)}, not the commit the link named (${short(expected!)}).`);
     else if (!confirmed && !expected) {
       // No commit could be shown beforehand (GitHub was not asked or did not answer): say which one came,
       // before anything of it runs.
-      notes.unshift(`The confirmation could not show which commit this is${info.checked ? "" : ", because Inspa could not check with GitHub"}. Inspa downloaded commit ${short(tip.stdout)}. Nothing has been installed or run yet.`);
+      notes.unshift(
+        `The confirmation could not show which commit this is${info.checked ? "" : ", because Inspa could not check with GitHub"}. Inspa downloaded commit ${short(tip.stdout)}. Nothing has been installed or run yet.`,
+      );
     }
     const done: PullStep = { phase: "done", text: "Ready", path: folder, sha, moved, ...(notes.length ? { notes } : {}) };
     onStep(done);

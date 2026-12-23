@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { escEndsViewing, type ViewingEscState } from "./viewingKeys.js";
 
-const viewing: ViewingEscState = { viewing: { n: 3, at: "13:30" }, sheet: null, popover: null, toolSheet: null, surfaceOpen: false };
+const viewing: ViewingEscState = { viewing: { n: 3, at: "13:30" }, sheet: null, popover: null, surfaceOpen: false };
 const on = (tagName: string, isContentEditable = false) => ({ tagName, isContentEditable }) as unknown as EventTarget;
 
 describe("Esc while viewing a History step (SF-6)", () => {
@@ -18,9 +18,8 @@ describe("Esc while viewing a History step (SF-6)", () => {
   });
 
   it("leaves Esc to whatever is above the banner: a sheet, popover, tool sheet or menu closes first", () => {
-    expect(escEndsViewing("Escape", { ...viewing, sheet: "history" }, null)).toBe(false);
+    expect(escEndsViewing("Escape", { ...viewing, sheet: "settings" }, null)).toBe(false);
     expect(escEndsViewing("Escape", { ...viewing, popover: "share" }, null)).toBe(false);
-    expect(escEndsViewing("Escape", { ...viewing, toolSheet: { kind: "export" } }, null)).toBe(false);
     expect(escEndsViewing("Escape", { ...viewing, surfaceOpen: true }, null)).toBe(false);
   });
 

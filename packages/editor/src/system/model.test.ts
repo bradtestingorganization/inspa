@@ -1,20 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aliasOf, editTarget, editTargetLine, newTokenName, pickerHex } from "./model.js";
-
-describe("pickerHex (TK-2 colour picker)", () => {
-  it("takes six-digit hex as is, lower case", () => {
-    expect(pickerHex("#2F4AC0")).toBe("#2f4ac0");
-  });
-  it("widens three-digit hex and drops alpha from eight-digit hex", () => {
-    expect(pickerHex("#abc")).toBe("#aabbcc");
-    expect(pickerHex("#2f4ac080")).toBe("#2f4ac0");
-  });
-  it("is null for values a native picker cannot hold", () => {
-    expect(pickerHex("oklch(0.6 0.2 260)")).toBeNull();
-    expect(pickerHex("var(--color-brand-600)")).toBeNull();
-    expect(pickerHex("")).toBeNull();
-  });
-});
+import { aliasOf, contrast, editTarget, expand, libraryStyles, newTokenName, pxOf, textName, words } from "./model.js";
 
 describe("aliasOf and newTokenName (TK-2 add and alias)", () => {
   it("reads the token a bare var() points at", () => {
@@ -32,7 +17,7 @@ describe("aliasOf and newTokenName (TK-2 add and alias)", () => {
   });
 });
 
-describe("editTarget and editTargetLine (TK-2 line 7, 'Edits go to <file>' from TK-4's model)", () => {
+describe("editTarget (TK-2 line 7, 'Edits go to <file>' from TK-4's model)", () => {
   const json = { file: "tokens/tokens.json", mode: "dark", editable: true as const };
   const built = { file: "src/tokens.css", mode: "dark", generatedFrom: "tokens/tokens.json", editable: true as const };
   const refused = {
@@ -57,26 +42,42 @@ describe("editTarget and editTargetLine (TK-2 line 7, 'Edits go to <file>' from 
     expect(editTarget(undefined, "base")).toBeNull();
     expect(editTarget([], "base")).toBeNull();
   });
-  it("reads one file once, names the built file, and splits modes that land in different files", () => {
-    const t = { file: "tokens/tokens.json", generated: "src/tokens.css" };
-    expect(
-      editTargetLine([
-        { label: "Light", target: t },
-        { label: "Dark", target: t },
-      ]),
-    ).toBe("Edits go to tokens/tokens.json. src/tokens.css is generated from it.");
-    expect(editTargetLine([{ label: "Value", target: { file: "src/app.css" } }])).toBe("Edits go to src/app.css");
-    expect(
-      editTargetLine([
-        { label: "Light", target: { file: "a.css" } },
-        { label: "Dark", target: { file: "b.css" } },
-      ]),
-    ).toBe("Light edits go to a.css · Dark edits go to b.css");
-    expect(
-      editTargetLine([
-        { label: "Value", target: { refused: "no" } },
-        { label: "Dark", target: null },
-      ]),
-    ).toBeNull();
+});
+
+describe("what the library lists", () => {
+  const t = (name: string, value: string, file = "src/theme.css") => ({ name, value, file });
+
+  it("writes values out and adds lengths up", () => {
+    const all = [t("--radius", "0.625rem"), t("--loop", "var(--loop)")];
+    expect(expand("calc(var(--radius) - 4px)", all)).toBe("calc(0.625rem - 4px)");
+    expect(pxOf("calc(0.625rem - 4px)")).toBe(6);
+    expect(expand("var(--loop)", all)).toBeNull();
+    expect(pxOf("50%")).toBeNull();
+  });
+
+  it("shows a color written twice once, and the project's own spaces over Tailwind's", () => {
+    const tokens = [
+      t("--color-primary", "var(--primary)"),
+      t("--primary", "oklch(0.2 0.04 265)"),
+      t("--space-gutter", "24px"),
+      t("--spacing-4", "1rem", "tailwind"),
+      t("--text-sm", "0.875rem", "tailwind"),
+      t("--text-lg", "1.125rem", "tailwind"),
+    ];
+    const s = libraryStyles(tokens, { "--text-sm": 1 });
+    expect(s.colors.map((c) => [c.label, c.token.name])).toEqual([["primary", "--primary"]]);
+    expect(s.spacing.map((x) => x.px)).toEqual([24]);
+    expect(s.text.map((x) => x.label)).toEqual(["sm"]);
+  });
+
+  it("says names in words", () => {
+    expect(words("iconSize")).toBe("Icon size");
+    expect(words("ContentBlock2")).toBe("Content block 2");
+    expect(textName("sm")).toBe("Small");
+    expect(textName("2xl")).toBe("2x large");
+  });
+
+  it("measures contrast", () => {
+    expect(contrast([0, 0, 0], [255, 255, 255])).toBeCloseTo(21);
   });
 });

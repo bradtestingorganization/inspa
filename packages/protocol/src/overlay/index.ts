@@ -23,12 +23,10 @@ import { CanvasToOverlayMessageSchema, CanvasToUiMessageSchema } from "./canvas.
 import { CoreToOverlayMessageSchema, CoreToUiMessageSchema } from "./core.js";
 import { DrawToOverlayMessageSchema, DrawToUiMessageSchema } from "./draw.js";
 import { EditsToOverlayMessageSchema, EditsToUiMessageSchema } from "./edits.js";
-import { DataGapsToUiMessageSchema } from "./data-gaps.js";
 import { DataWritesToOverlayMessageSchema, DataWritesToUiMessageSchema } from "./data-writes.js";
 import { FrameErrorToUiMessageSchema } from "./frame-error.js";
 import { LayersToOverlayMessageSchema, LayersToUiMessageSchema } from "./layers.js";
 import { FidelityToOverlayMessageSchema } from "./fidelity.js";
-import { PresenceToOverlayMessageSchema, PresenceToUiMessageSchema } from "./presence.js";
 import { RequestsToOverlayMessageSchema, RequestsToUiMessageSchema } from "./requests.js";
 import { RoutesToOverlayMessageSchema, RoutesToUiMessageSchema } from "./routes.js";
 import { SelectionToOverlayMessageSchema, SelectionToUiMessageSchema } from "./selection.js";
@@ -58,10 +56,8 @@ export * from "./canvas.js";
 export * from "./audit.js";
 export * from "./tokens.js";
 export * from "./anchors.js";
-export * from "./presence.js";
 export * from "./draw.js";
 export * from "./frame-error.js";
-export * from "./data-gaps.js";
 export * from "./data-writes.js";
 
 /** Every message the overlay posts to the editor (app → UI). */
@@ -79,10 +75,8 @@ export const OverlayToUiMessageSchema = z.discriminatedUnion("type", [
   AuditToUiMessageSchema,
   TokensToUiMessageSchema,
   AnchorsToUiMessageSchema,
-  PresenceToUiMessageSchema,
   DrawToUiMessageSchema,
   FrameErrorToUiMessageSchema,
-  DataGapsToUiMessageSchema,
   DataWritesToUiMessageSchema,
   StateRecipeToUiMessageSchema,
 ]);
@@ -105,7 +99,6 @@ export const UiToOverlayMessageSchema = z.discriminatedUnion("type", [
   AuditToOverlayMessageSchema,
   TokensToOverlayMessageSchema,
   AnchorsToOverlayMessageSchema,
-  PresenceToOverlayMessageSchema,
   DrawToOverlayMessageSchema,
   StateRecipeToOverlayMessageSchema,
   DataWritesToOverlayMessageSchema,

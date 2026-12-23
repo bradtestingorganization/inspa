@@ -81,7 +81,7 @@ export function checkWord(check: StepCheck): string {
   return check.marked ? "Needs a look" : "Checked";
 }
 
-/** A score chip as History and Send to dev draw it (the kit's .v-score; `miss` adds .v-score--miss). */
+/** A score chip as History draws it (the kit's .v-score; `miss` adds .v-score--miss). */
 export interface ScoreChip {
   text: string;
   miss: boolean;
@@ -114,7 +114,7 @@ export function sumScores(scores: readonly OnSystemScore[]): OnSystemScore {
   return total ? { ...sum, share: (sum.tokens + sum.components) / total } : sum;
 }
 
-/** RN-12 in Send to dev's summary: the ticked steps' score summed, how many were checked and how many need a look. */
+/** RN-12: the steps' score summed, how many were checked and how many need a look. */
 export interface HandoffScore {
   chip: ScoreChip;
   /** "3 checked steps · 1 needs a look". */
@@ -123,7 +123,7 @@ export interface HandoffScore {
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** Nothing when no ticked step was checked. A draft file (SY-3) gets "Checked" or "Needs a look", no score. */
+/** Nothing when no step was checked. A draft file (SY-3) gets "Checked" or "Needs a look", no score. */
 export function handoffScore(checks: readonly (StepCheck | undefined)[], simple: boolean): HandoffScore | null {
   const checked = checks.filter((c): c is StepCheck => !!c);
   if (!checked.length) return null;

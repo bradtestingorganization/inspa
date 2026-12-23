@@ -53,17 +53,7 @@ export function inspectorCommands(api: InspectorHostApi): Partial<EditorCommands
       return { message: r.message, src: r.src };
     };
   }
-  if (a.sessionDiff) {
-    out.fileDiff = async (file) => {
-      const diffs = await a.sessionDiff!({ exclude: [] });
-      // The component's own files too: a style edit lands in `PageHeader.css` beside `PageHeader.tsx`.
-      const stem = (f: string) => f.replace(/\.[^./]+$/, "");
-      return diffs
-        .filter((d) => stem(d.file) === stem(file))
-        .map((d) => `# ${d.file}\n${d.diff}`)
-        .join("\n");
-    };
-  }
+  if (a.sessionDiff) out.sourceDiffs = () => a.sessionDiff!({ exclude: [] });
   // MO-1 (#1507): the Motion section over MO-2's /api/motion. A refusal the agent can do (no rule it can find for
   // certain, an ambiguous one, a className it can't edit) goes to the agent as a motion instruction, as a style edit does.
   if (a.motionRead && a.motionWrite) {
@@ -140,7 +130,6 @@ function scopeLine(req: DesignWrite): string | null {
 /** An edit the daemon can't write directly (an instance's, or a className it can't find): the agent makes it. */
 function sendToAgent(req: DesignWrite): void {
   const name = req.name ?? "";
-  const reach = req.appliesTo === "like" ? `Apply it to every <${name}> like this one on this screen (same props).` : null;
   const group = {
     key: `${req.src}|${req.usage ?? ""}`,
     src: req.src,
@@ -153,7 +142,7 @@ function sendToAgent(req: DesignWrite): void {
       ...(c.token ? { token: c.token } : {}),
     })),
   };
-  const lead = [reach, scopeLine(req)].filter(Boolean).join(" ");
+  const lead = scopeLine(req);
   const sel = {
     src: req.src,
     source: null,
@@ -176,39 +165,50 @@ function sendToAgent(req: DesignWrite): void {
   window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
 }
 
+let last: Promise<unknown> = Promise.resolve();
+/** Hand edits and their undos one after another: the daemon refuses a write while one is running, and that edit would be lost. */
+export function inTurn<T>(write: () => Promise<T>): Promise<T> {
+  const next = last.then(write);
+  last = next.catch(() => undefined);
+  return next;
+}
+
 /**
- * IN-13's write (#547): the element's own style, no agent, as one History step (`/api/style-edit`, or
- * `/api/tailwind-edit` in a Tailwind project). An instance's edit (This one, Like this), or one the daemon refuses with a
- * reason the agent can take (`directNeedsAgent`: a className that isn't a plain string, a shared class), goes to the
- * agent as a run, as classic's Inspector did; the field then keeps its value while the run lands. Other refusals reject.
+ * A Design-tab edit as one History step, with no agent: the element's own rule, or its Tailwind classes. "Only here" is
+ * written where the component is used and never in the component. What the daemon refuses for a reason the agent can
+ * take (`directNeedsAgent`) goes to the agent as a run; the field keeps its value while it lands. Other refusals reject.
  */
 export async function writeDesign(api: Pick<InspaApi, "styleEdit" | "tailwindEdit">, styling: string | null, req: DesignWrite): Promise<boolean> {
-  if (req.appliesTo === "one" || req.appliesTo === "like") {
-    sendToAgent(req);
-    return true;
-  }
   const tailwind = /tailwind/i.test(styling ?? "");
+  const here = req.appliesTo === "one" && req.usage ? req.usage : null;
   try {
     if (tailwind && api.tailwindEdit) {
-      await api.tailwindEdit({
-        items: [{ src: req.src, changes: tailwindChanges(req) }],
-        ...(req.route ? { route: req.route } : {}),
-      });
+      const changes = tailwindChanges(req);
+      await inTurn(() =>
+        api.tailwindEdit!({
+          items: [here ? { src: here, definition: req.src, changes } : { src: req.src, changes }],
+          ...(req.title ? { title: req.title } : {}),
+          ...(req.route ? { route: req.route } : {}),
+        }),
+      );
     } else if (api.styleEdit) {
-      // IN-3: the scope chip's media query and themes (#703); left out, the element's own rule.
-      await api.styleEdit({
-        src: req.src,
-        // #995: an overlay resize on an instance with a computed className lands at its call site. Other writes
-        // (the inspector's Component edits among them) never send it: those are the definition's.
-        ...(req.callSite && req.usage ? { usage: req.usage } : {}),
-        changes: req.changes,
-        ...(req.media ? { media: req.media } : {}),
-        ...(req.themes?.length ? { themes: req.themes } : {}),
-        ...(req.route ? { route: req.route } : {}),
-      });
+      await inTurn(() =>
+        api.styleEdit!({
+          src: req.src,
+          // A resize on the canvas sends the call site too, for a component whose className is computed.
+          ...(here ? { usage: here, only: true } : req.callSite && req.usage ? { usage: req.usage } : {}),
+          changes: req.changes,
+          ...(req.title ? { title: req.title } : {}),
+          ...(req.media ? { media: req.media } : {}),
+          ...(req.themes?.length ? { themes: req.themes } : {}),
+          ...(req.route ? { route: req.route } : {}),
+        }),
+      );
     } else return false;
     return true;
   } catch (e) {
+    // The code says so already: nothing to write, and nothing for an agent to do.
+    if (e instanceof ApiError && e.reason === "unchanged") return true;
     if (e instanceof ApiError && directNeedsAgent(e.reason)) {
       sendToAgent(req);
       return true;

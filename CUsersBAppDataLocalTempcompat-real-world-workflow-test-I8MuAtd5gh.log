@@ -1,0 +1,2 @@
+gh api "repos//issues" -f "title=" -F "body=@" -f "labels[]=bug" -f "labels[]=todo" -f "labels[]=P2" -f "labels[]=lane:" --jq .html_url
+gh api --paginate repos//issues?state=open&labels=bug&per_page=100 --jq [.[] | select(.pull_request == null) | {number, title}]

@@ -9,6 +9,7 @@ import { createRevertElementApi } from "./revert-element-api.js";
 import { createSelectionColoursApi } from "./selection-colours-api.js";
 import { createTokenRenameApi } from "./token-rename-api.js";
 import { createStyleEditApi } from "./style-edit-api.js";
+import { createLibraryApi } from "./library-api.js";
 import { createMotionApi } from "./motion-api.js";
 import { createTailwindApi } from "./tailwind-api.js";
 import { createNewTokenApi } from "./token-new-api.js";
@@ -33,7 +34,6 @@ import { createTokensEditApi } from "./edit-routes/tokens.js";
 import { createUsagesApi } from "./edit-routes/usages.js";
 import { createUndoApi } from "./edit-routes/undo.js";
 import { guardEditRoutes } from "./source-rev.js";
-import { serveGuestDirectEdits } from "./guest-runs.js";
 
 /** A route handler: returns true when it handled (answered) the request. */
 export type EditRoute = (req: IncomingMessage, res: ServerResponse, path: string) => boolean;
@@ -88,6 +88,7 @@ export const EDIT_ROUTES: readonly EditRouteFactory[] = [
   createExploreDraftsApi, // Explore drafts on refs/inspa/explore: /api/explore-drafts (#656)
   createDecisionsApi, // Decision memory: GET /api/decisions (#657)
   createRouteWireApi, // Add a route to the app's router: POST /api/routes/add (SR-5, #1141)
+  createLibraryApi, // The project's own library: /api/library/*
   createDraftSceneApi, // A draft's drawing in its canvas document: /api/draft-scene (#1150)
 ];
 
@@ -99,8 +100,5 @@ export const EDIT_ROUTES: readonly EditRouteFactory[] = [
  * added to the registry is inside it without doing anything.
  */
 export function createEditRoutes(opts: EditApiOptions, factories: readonly EditRouteFactory[] = EDIT_ROUTES): EditRoute {
-  const all = guardEditRoutes(factories.map((make) => make(opts)));
-  // #198: a guest's direct edit, relayed to /api/guest/command, goes to these same routes (guest-runs.ts).
-  serveGuestDirectEdits(opts, all);
-  return all;
+  return guardEditRoutes(factories.map((make) => make(opts)));
 }

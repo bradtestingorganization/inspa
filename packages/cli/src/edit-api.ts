@@ -12,7 +12,7 @@
  *   `images?: [{ mediaType: "image/png" | "image/jpeg" | "image/webp", data: <base64>, name? } | { ref: "t3/0" }]`
  *   (#269): reference images for this edit, passed to the agent (Claude: image content blocks). At most
  *   MAX_EDIT_IMAGES, each at most MAX_EDIT_IMAGE_BYTES decoded; `ref` reuses an earlier thread entry's image
- *   (Retry / Edit and rerun). Kept in memory only, see thread.ts.
+ *   (Retry / Edit and rerun). Kept with the chat, see thread.ts.
  *   `marks?: [{ n, kind: "pen" | "box" | "arrow" | "note", text?, src?, component?, tag?, rect? }]` (#734, Draw
  *   on the page): the marks the designer drew, each with the element under it; added to the agent context
  *   as `marks` (at most MAX_DRAWN_MARKS). The annotated screenshot comes as an ordinary reference image.
@@ -34,8 +34,7 @@
  *
  *   `mode?: "ask" | "visual" | "auto" | { visualOnly?, approval?: { maxFiles? } }` (#1009, E10 › CM-3e): the run's
  *   leash. It is over `.inspa/controls.json` for this run only (the prompt's Visual only rule and the Ask first hold
- *   below follow it) and is never written to disk; left out, the project's controls apply. A guest's run ignores it:
- *   the host's controls always hold a guest.
+ *   below follow it) and is never written to disk; left out, the project's controls apply.
  *
  * `route` (here and on /api/text-edit and /api/prop-edit, #264) is the app path the
  * designer was on; the session step records it so History can reopen that page.
@@ -64,13 +63,14 @@
  * isn't delayed; `GET /api/session/shots` waits for them. Without a screenshot browser
  * the edit runs as usual and the step records why it has no screenshots.
  *
- * Prompt thread (#256): every edit is also an entry of the session's thread, with its
- * progress lines and result, for the UI's Prompt tab (see thread.ts):
+ * Chats (#256): every edit is also a message in one of the design's chats, with its
+ * steps and result, for the chat panel (see thread.ts, chats-api.ts). Send `chat: <id>` to say
+ * which; the agent then gets that chat's earlier messages as its history. All of them:
  *
  *   GET /api/session/thread → { session, entries }
  *
- * The NDJSON stream starts with `{ type: "thread", id }` (the entry's id) and the JSON answer
- * carries `thread: id`. Send `replaces: <entry id>` with an edit ("Edit and rerun") to mark
+ * The NDJSON stream starts with `{ type: "thread", id, chat }` (the entry's id and its chat's) and
+ * the JSON answer carries `thread: id` and `chat`. Send `replaces: <entry id>` with an edit ("Edit and rerun") to mark
  * that entry as replaced by this one.
  *
  * The other edit routes (#957) live in `edit-routes/` and are registered in edit-routes.ts:
@@ -102,14 +102,19 @@ import { pinnedRecipes } from "./pinned-state.js";
 import { describeIssues } from "./command-check.js";
 import { RunDesk, type DeskItem } from "./runs-desk.js";
 import type { SessionState } from "./session-state.js";
-import { progressLine, Thread } from "./thread.js";
+import { ChatError, progressLine, Thread, type ChatPage } from "./thread.js";
+import { CHAT_STATUS, createChatsApi } from "./chats-api.js";
+import { staticPageRoutes } from "./routes/app-routes.js";
+import { isStaticProject } from "./static/project.js";
 import {
   afterPrototypeRun,
+  changeTarget,
   draftImportWarning,
   draftPromptLibrary,
   listPrototypes,
   MAX_PROTOTYPE_NAME,
   nameFromPrompt,
+  prototypeChangePrompt,
   prototypeImportWarning,
   prototypePrompt,
   prototypeSeed,
@@ -119,6 +124,7 @@ import {
   prototypeTarget,
   queuePrototypeShot,
   recordPrototypeAsk,
+  reloadTailwind,
   type DraftImportWarning,
   type PrototypeAsk,
   type PrototypeInfo,
@@ -126,8 +132,10 @@ import {
   parseSketchBlocks,
   sketchFile,
 } from "./prototypes.js";
+import type { PrototypeDoc } from "@inspa/protocol";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join as joinPath, relative } from "node:path";
+import { installPackages } from "./library-add.js";
 import {
   startStepShots,
   sharedStepShooter,
@@ -144,6 +152,11 @@ import {
   pruneHeldEditSteps,
   type CheckpointInput,
   promotionTarget,
+  makeSelectionToken,
+  MAX_EDIT_IMAGES,
+  readPrototypeDoc,
+  settlePrototypeDoc,
+  validPromotionRoute,
   EditHistory,
   AssetError,
   assetImportHint,
@@ -153,6 +166,8 @@ import {
   TokenWriteError,
   type EditImage,
   DRAFTS_PATH,
+  discoverRoutes,
+  labelFromPath,
   isDraftName,
   screenDraftSlugs,
   getAgentFor,
@@ -162,7 +177,6 @@ import {
   splitSelectionToken,
   isRuntimeSession,
   type ScreenScope,
-  getGuestAgent,
   DEFAULT_MODEL,
   historyStep,
   isEditRunning,
@@ -190,7 +204,9 @@ import {
 } from "@inspa/core";
 import {
   checkpointAlso,
+  parseChatId,
   parseEditRequest,
+  parseDrawnMarks,
   parseRequestImages,
   parseRoute,
   parseShotView,
@@ -202,7 +218,6 @@ import {
 } from "./edit-routes/request.js";
 import { BadRequest, editState, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { failure } from "./scope-refusal.js";
-import { createGuestRuns, guestDirectEditRoutes, type GuestStart } from "./guest-runs.js";
 
 // Moved in #957; re-exported so existing imports keep working.
 export { BadRequest } from "./edit-routes/shared.js";
@@ -229,14 +244,10 @@ export interface EditApiOptions {
   root: string;
   /** The agent, or a factory called per edit. Defaults to `getAgentFor(root, "edit")` (#524: `.inspa/settings.json` + env). */
   agent?: AgentAdapter | (() => AgentAdapter);
-  /**
-   * #198: the adapter for a guest's run, from the agent the guest chose (`command.agent`). Default: core
-   * `getGuestAgent` (that agent on the host's machine; `INSPA_AGENT` pins it), or `agent` when one was given here
-   * (an injected agent runs every edit, guests' too). A guest run that names no agent runs the host's.
-   */
-  guestAgent?: (name: string) => AgentAdapter;
   /** Passed to `runEdit` (default 5 minutes). */
   timeoutMs?: number;
+  /** Installs what package.json lists once a change to it landed (for tests; default `installPackages`). */
+  install?: (root: string) => Promise<string | null>;
   /**
    * The design session (#204): each successful edit that changed files is recorded as a
    * `prompt` step. Best effort: when the session can't start (e.g. no commits yet), edits
@@ -254,6 +265,8 @@ export interface EditApiOptions {
    * only once it is ready). Unset: no shots.
    */
   shots?: { url: string; screenshot?: Screenshotter; browserStatus?: () => BrowserStatus; timeoutMs?: number; warm?: StepShooter["warm"] };
+  /** The app's own dev server (`shots.url` may be the proxy in front of it): where the Library's previews load parts from. */
+  devUrl?: string;
   /**
    * The event socket's bus (#12): each edit's stream is published on it as `run.*` events (core `editRunEvents`),
    * after the edit route has dealt with each item (so a landed run's `step.added` comes before its `run.state`).
@@ -269,6 +282,8 @@ export interface EditApiOptions {
   checkPass?: CheckPassOptions | true;
   /** RN-6, RN-7: what runs ask the designer (`ask_designer`) and the merge cards; made from `root` and `events` when unset. */
   desk?: RunDesk;
+  /** The chats, shared with the variants API so options are messages of a chat too. Default: this project's. */
+  chats?: Thread;
 }
 
 export const NDJSON = "application/x-ndjson";
@@ -333,6 +348,21 @@ function selectionScreenTake(root: string, src: string): { slug: string; take: s
 export const OPEN_PLAN_SHOT_WAIT_MS = 3000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref?.());
 
+/** The pages a change is on: the one the designer was on (or the plan named), and every page whose own file it changed. */
+export function changedPages(root: string, files: readonly string[], route: string | undefined): ChatPage[] {
+  if (!files.length) return [];
+  const at = route?.replace(/[?#].*$/, "");
+  // Named by route, not by the route's label: that is whatever text a link to it has ("email settings" for `/`).
+  const all: ChatPage[] = isStaticProject(root)
+    ? staticPageRoutes(root)
+        .routes.filter((r) => r.path === at || files.includes(r.file))
+        .map((r) => ({ route: r.path, name: r.label }))
+    : discoverRoutes(root)
+        .routes.filter((r) => r.path === at || (r.page && files.includes(r.page.file)))
+        .map((r) => ({ route: r.path, name: labelFromPath(r.path) }));
+  return at && !all.some((r) => r.route === at) ? [{ route: at }, ...all] : all;
+}
+
 /** Creates the request handler for `/api/edit`, its cancel, `/api/prototypes` and the thread. Returns true when it handled the request. */
 /**
  * An open run's context (#1133). With Plan first approved (#1308, OP-3), the approved plan's files are its plan: the
@@ -350,7 +380,10 @@ export function createEditApi(opts: EditApiOptions) {
   let current: EditJob | undefined;
   /** The jobs going, parked ones too (a run waiting on a question lets another start): Stop reaches the newest. */
   const live = new Set<EditJob>();
-  const desk = opts.desk ?? new RunDesk(opts.root, opts.events);
+  /** The chats of the project's designs (#256): every prompt edit is a message in one. */
+  const thread = opts.chats ?? new Thread(opts.root);
+  const chatsApi = createChatsApi(opts.root, thread, opts.session);
+  const desk = opts.desk ?? new RunDesk(opts.root, opts.events, thread);
   /**
    * RN-10 cleanup (#443): failure cards live only in this daemon, so a held step left by an earlier one has no card
    * any more and no one can pick on it. Drop those now; the session never moved onto them, so no file changes.
@@ -358,37 +391,36 @@ export function createEditApi(opts: EditApiOptions) {
   void pruneHeldEditSteps(opts.root, (runId) => desk.hasFailure(runId)).catch(() => []);
   /** Cancels an edit that is still being set up (before `current` exists). */
   let setup: AbortController | undefined;
-  /** Prompt thread (#256): this server run's prompt edits. */
-  const thread = new Thread();
   /** #361 (#305, #138): queue the shot of take `take` of screen `slug`, for a run that finished (`done`) on a server that takes shots. */
   const shootTake = (slug: string, take: string, status: string | undefined) => {
     if (status === "done" && opts.shots?.url) queuePrototypeShot(opts.root, slug, opts.shots.url, opts.shots.screenshot, [take]);
   };
 
-  /** Guest runs on host files (#198): a guest's admitted `runs.enqueue` runs through `handleEdit` below. */
-  const guests = createGuestRuns({
-    root: opts.root,
-    ...(opts.session ? { session: opts.session } : {}),
-    busy: () => st.busy || isEditRunning(opts.root) || !!opts.session?.isBusy(),
-    start: (req, res, g) => handleEdit(req, res, g),
-    routes: () => guestDirectEditRoutes(opts),
-  });
-  st.guestsLeave = guests.hostLeaves;
-
   const resolveAgent = (): AgentAdapter => (typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"))); // #524: settings, read per edit
-  /** #198: a guest run's adapter: the agent the guest chose (see `EditApiOptions.guestAgent`), else the host's. */
-  const resolveGuestAgent = (guest: GuestStart): AgentAdapter => {
-    const name = guest.author.agent;
-    if (!name) return resolveAgent();
-    if (opts.guestAgent) return opts.guestAgent(name);
-    return opts.agent ? resolveAgent() : getGuestAgent(opts.root, name);
+
+  /** Answers for a message to a chat that can't take it: no such chat, a damaged file, another design's. True when it did. */
+  async function refusedChat(res: ServerResponse, chat: string | undefined): Promise<boolean> {
+    if (!chat) return false;
+    await opts.session?.ready();
+    try {
+      thread.assertIn(chat, opts.session?.current()?.id);
+      return false;
+    } catch (e) {
+      if (!(e instanceof ChatError)) throw e;
+      sendJson(res, CHAT_STATUS[e.reason], { ok: false, error: e.message, reason: e.reason });
+      return true;
+    }
+  }
+
+  /** What landed may ask for packages that aren't there yet; a failed install is said in the page's own error. */
+  const addPackages = async (files: readonly string[]) => {
+    if (!files.some((f) => /(^|\/)package\.json$/.test(f))) return;
+    const why = await (opts.install ?? installPackages)(opts.root);
+    if (why) console.warn(`inspa: the packages could not be installed. ${why}`);
   };
 
-  /**
-   * `POST /api/edit`, and a guest's admitted `runs.enqueue` (#198, guest-runs.ts): `guest` then gives the request body
-   * (the command's input) and the run's credit and sandbox, and the run goes through this same path.
-   */
-  async function handleEdit(req: IncomingMessage, res: ServerResponse, guest?: GuestStart): Promise<void> {
+  /** `POST /api/edit`. */
+  async function handleEdit(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const queuedAt = Date.now(); // #1372: the edit's time is counted from here
     let input: ReturnType<typeof parseEditRequest>;
     let agent: AgentAdapter;
@@ -396,7 +428,7 @@ export function createEditApi(opts: EditApiOptions) {
     let asset: PreparedAsset | undefined;
     let screenScoped: ScreenScope | undefined;
     try {
-      input = parseEditRequest(guest ? guest.body : await readBody(req, MAX_EDIT_BODY));
+      input = parseEditRequest(await readBody(req, MAX_EDIT_BODY));
       // Open run (#1133): nothing selected; the run is anchored on the app's entry (runJob gives it the screens). The
       // anchor is a selection token the server makes itself, as a screen run's is (#1387), so a zero-config app takes it.
       if (input.target) {
@@ -446,8 +478,7 @@ export function createEditApi(opts: EditApiOptions) {
     } catch (e) {
       return sendJson(res, 400, { ok: false, error: (e as Error).message, reason: "invalid-request" });
     }
-    // RN-10 `fix`: a guest never starts from the host's held step.
-    if (guest && input.fromHeldStep) return sendJson(res, 400, { ok: false, error: "A guest run can't start from a held step.", reason: "invalid-request" });
+    if (await refusedChat(res, input.chat)) return;
     // Make token (#409): refuse a duplicate name or a missing tokens file before a job starts.
     if (input.token) {
       try {
@@ -472,7 +503,7 @@ export function createEditApi(opts: EditApiOptions) {
       });
     }
     try {
-      agent = guest ? resolveGuestAgent(guest) : resolveAgent();
+      agent = resolveAgent();
     } catch (e) {
       return sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "agent-failed" }));
     }
@@ -508,14 +539,18 @@ export function createEditApi(opts: EditApiOptions) {
       entry = thread.start({
         prompt: input.prompt,
         selection: input.selection,
+        kind: selectionDraft(opts.root, input.selection.src) ? "prototype" : "app",
         ...(session ? { session: session.id } : {}),
+        ...(input.chat ? { chat: input.chat } : {}),
+        ...(input.route ? { route: input.route } : {}),
+        ...(input.marks ? { marks: input.marks } : {}),
+        ...(input.fresh ? { fresh: true } : {}),
         ...(input.replaces ? { replaces: input.replaces } : {}),
         ...(images.length ? { images } : {}),
       });
-      // CM-3e (#1009): a guest's run is always held by the host's controls; its `mode` is not the guest's to loosen.
       const { asset: _upload, fromHeldStep: _held, leash: asked, ...rest } = input;
-      const leash = guest ? undefined : asked;
-      const as = guest ? { author: guest.author, sandbox: guest.sandbox, onJob: guest.onJob } : {};
+      const leash = asked;
+      const as = {};
       const landed = await runJob(
         req,
         res,
@@ -559,6 +594,13 @@ export function createEditApi(opts: EditApiOptions) {
     let sketch: { image: EditImage; blocks: PrototypeSketch["blocks"] } | undefined;
     /** More takes (#138): `slug` names the screen draft that gets one more take (the next letter) from this ask. */
     let moreOf: string | undefined;
+    /** Keep changing: the prototype the message is about. */
+    let change: string | undefined;
+    let over: string | undefined;
+    let chat: string | undefined;
+    /** What was attached to the message, and drawn over the pages. */
+    let attached: EditImage[];
+    let marks: ReturnType<typeof parseDrawnMarks>;
     try {
       const raw = JSON.parse(await readBody(req, MAX_EDIT_BODY)) as Record<string, unknown>;
       if (!raw || typeof raw !== "object") throw new BadRequest("Body must be a JSON object");
@@ -566,9 +608,18 @@ export function createEditApi(opts: EditApiOptions) {
         if (typeof raw.slug !== "string") throw new BadRequest("slug must be the screen draft's name");
         moreOf = raw.slug;
       }
+      if (raw.change !== undefined) {
+        if (typeof raw.change !== "string" || !listPrototypes(opts.root).some((p) => p.slug === raw.change))
+          throw new BadRequest("That prototype isn't here any more");
+        change = raw.change;
+      }
+      if (typeof raw.over === "string" && validPromotionRoute(raw.over)) over = raw.over;
+      chat = parseChatId(raw.chat);
       if (typeof raw.prompt !== "string" || !raw.prompt.trim()) throw new BadRequest("Describe the screen (prompt is required)");
       description = raw.prompt;
       name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, MAX_PROTOTYPE_NAME) : nameFromPrompt(description);
+      attached = parseRequestImages(raw.images).filter((i): i is EditImage => !("ref" in i));
+      marks = parseDrawnMarks(raw.marks);
       if (raw.sketch !== undefined) {
         const s = (raw.sketch && typeof raw.sketch === "object" ? raw.sketch : {}) as Record<string, unknown>;
         if ("ref" in s) throw new BadRequest("sketch must carry its image's bytes");
@@ -584,6 +635,7 @@ export function createEditApi(opts: EditApiOptions) {
       const error = e instanceof BadRequest ? e.message : "Body must be JSON: { prompt, name?, sketch? }";
       return sendJson(res, 400, { ok: false, error, reason: "invalid-request" });
     }
+    if (await refusedChat(res, chat)) return;
     if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
       return sendJson(res, 409, { ok: false, error: "Another edit is still running. Wait for it to finish or cancel it.", reason: "busy" });
     }
@@ -594,11 +646,16 @@ export function createEditApi(opts: EditApiOptions) {
       return sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "agent-failed" }));
     }
     // One take by default (a new screen's A); with `slug`, the next take of that draft, or a plain refusal past Z (#138).
-    const target = prototypeTarget(opts.root, name, moreOf);
+    const target = change !== undefined ? changeTarget(opts.root, change) : prototypeTarget(opts.root, name, moreOf);
     if (!("slug" in target)) return sendJson(res, target.reason === "invalid-request" ? 400 : 422, target);
     const { slug, file, take } = target;
     const seed = prototypeSeed(name);
-    const selection: Selection = { src: seed.src(file), component: "Prototype" };
+    // The server's own place in a file it wrote or read, so it proves it itself (a runtime session takes no other).
+    const selection: Selection = {
+      src: change !== undefined ? screenSelectionSrc(opts.root, { page: { file, line: 1 } }) : makeSelectionToken(seed.src(file), seed.content, 6, 5)!,
+      component: "Prototype",
+    };
+    const before = change !== undefined || moreOf !== undefined ? readPrototypeDoc(opts.root, slug) : null;
     // The sketch is kept beside the job (git-ignored), so it can be looked at again after the run.
     let kept: PrototypeSketch | undefined;
     if (sketch) {
@@ -613,20 +670,29 @@ export function createEditApi(opts: EditApiOptions) {
     }
     const sketchInfo = sketch ? (kept ?? { file: "(not saved)", blocks: sketch.blocks }) : undefined;
     const prompt =
-      moreOf === undefined
-        ? prototypePrompt(file, description, sketchInfo, draftPromptLibrary(opts.root))
-        : prototypeTakePrompt(file, description, take, target.others, sketchInfo, draftPromptLibrary(opts.root));
+      change !== undefined
+        ? prototypeChangePrompt(slug, description, before)
+        : moreOf === undefined
+          ? prototypePrompt(file, description, sketchInfo, draftPromptLibrary(opts.root), { slug, over })
+          : prototypeTakePrompt(file, description, take, target.others, sketchInfo, draftPromptLibrary(opts.root));
     const route = target.route;
     st.lastEdit = undefined;
     st.busy = true;
     const controller = new AbortController();
     setup = controller;
     const session = await opts.session?.ensure().catch(() => undefined);
-    const images = sketch ? [sketch.image] : [];
+    const images = [...(sketch ? [sketch.image] : []), ...attached].slice(0, MAX_EDIT_IMAGES);
     const entry = thread.start({
-      prompt: moreOf === undefined ? `New screen: ${description.trim()}` : `Take ${take} of ${slug}: ${description.trim()}`,
+      prompt:
+        change !== undefined
+          ? description.trim()
+          : moreOf === undefined
+            ? `New screen: ${description.trim()}`
+            : `Take ${take} of ${slug}: ${description.trim()}`,
       selection,
+      kind: "prototype",
       ...(session ? { session: session.id } : {}),
+      ...(chat ? { chat } : {}),
       ...(images.length ? { images } : {}),
     });
     // #564: what was asked, for the draft's intent.md.
@@ -635,7 +701,17 @@ export function createEditApi(opts: EditApiOptions) {
       const landed = await runJob(
         req,
         res,
-        { selection, prompt, route, images, seed: { path: file, content: seed.content }, prototype: { slug, file, route }, ask },
+        {
+          selection,
+          prompt,
+          route,
+          images,
+          ...(marks.length ? { marks } : {}),
+          ...(chat ? { chat } : {}),
+          ...(change === undefined ? { seed: { path: file, content: seed.content } } : {}),
+          prototype: { slug, file, route },
+          ask: { ...ask, doc: { title: name, over, before } },
+        },
         agent,
         controller,
         session,
@@ -665,11 +741,7 @@ export function createEditApi(opts: EditApiOptions) {
       seed?: { path: string; content: string };
       prototype?: PrototypeInfo;
       /** #564: the new screen's ask, written to its intent.md before its step is recorded. */
-      ask?: PrototypeAsk;
-      /** A guest's run (#198): its credit (never the host's), its sandbox, and who wants to know the job once it exists. */
-      author?: GuestStart["author"];
-      sandbox?: GuestStart["sandbox"];
-      onJob?: GuestStart["onJob"];
+      ask?: PrototypeAsk & { doc: { title: string; over?: string; before: PrototypeDoc | null } };
       /** RN-10 `fix` (#443): start from this failed run's held step (the desk had a fix pick for it). */
       fix?: { runId: string; error?: string };
       /** Screen run (#1138): the screen the prompt is aimed at, as `screenScope` resolved it. */
@@ -735,7 +807,9 @@ export function createEditApi(opts: EditApiOptions) {
     }
 
     if (input.fresh) history.clear();
-    const steps = history.forAgent();
+    // A message in a chat follows that chat's earlier ones; a request that names no chat, this server run's edits.
+    const chatId = thread.get(threadId)!.chat;
+    const { history: steps, followsRun } = input.chat ? await thread.context(threadId, session) : { history: history.forAgent(), followsRun: undefined };
     const started = Date.now(); // #524: the step's elapsed time, shown in History
     agentStarted = true;
     /** #1595: set when someone else saved files while the agent ran; their change is recorded as its own step. */
@@ -778,8 +852,6 @@ export function createEditApi(opts: EditApiOptions) {
       ...(input.selection.count ? { count: input.selection.count } : {}),
       ...(input.route ? { route: input.route } : {}),
       model: agent.model ?? DEFAULT_MODEL,
-      // #198: a guest's held run keeps the guest's credit when the host approves it.
-      ...(input.author ? { author: { ...input.author, agent: agent.name } } : {}),
     };
     const job = runEdit({
       root: opts.root,
@@ -801,11 +873,15 @@ export function createEditApi(opts: EditApiOptions) {
         : {}),
       ...(input.screenScope ? { screen: input.screenScope } : {}),
       ...(steps.length ? { history: steps } : {}),
+      ...(followsRun ? { followsRun } : {}),
+      ...(input.chat ? { chat: input.chat } : {}),
       ...(input.images.length ? { images: input.images } : {}),
       ...(input.token ? { token: input.token } : {}),
       ...(input.marks?.length ? { marks: input.marks } : {}),
       ...(input.plan ? { plan: input.plan } : {}),
       ...(input.oneFix ? { oneFix: true } : {}),
+      // One run for elements in several files: a run per file could not make what they share, and failed there.
+      parallel: 1,
       ...(input.leash ? { leash: input.leash } : {}),
       ...(input.asset
         ? {
@@ -819,7 +895,6 @@ export function createEditApi(opts: EditApiOptions) {
       ...(input.seed ? { seed: input.seed } : {}),
       ...(input.fix ? { fromHeldStep: input.fix } : {}),
       queuedAt,
-      ...(input.sandbox ? { sandbox: input.sandbox } : {}),
       onSplit: (x) => (split = x),
       ...(checkPass ? { checkPass } : {}),
       // Ask first (#142): what the session step records if the run is held and then approved.
@@ -831,8 +906,8 @@ export function createEditApi(opts: EditApiOptions) {
     });
     current = job;
     live.add(job);
+    thread.run(threadId, job.id);
     const held = desk.begin(job.id, input.selection.src, (reason) => job.cancel(reason));
-    input.onJob?.(job);
     void job.result.finally(() => {
       if (current === job) current = undefined;
       live.delete(job);
@@ -853,8 +928,18 @@ export function createEditApi(opts: EditApiOptions) {
     const remember = async (last: EditEvent) => {
       if (last.type === "done" && !last.needsApproval) {
         landed = true;
+        await addPackages(last.files);
         // #564: the intent record is part of the new screen's step, so Undo of the create takes it too.
-        if (input.prototype && input.ask) recordPrototypeAsk(opts.root, input.prototype.slug, input.ask);
+        if (input.prototype && input.ask) {
+          reloadTailwind(opts.root);
+          recordPrototypeAsk(opts.root, input.prototype.slug, input.ask);
+          settlePrototypeDoc(
+            opts.root,
+            input.prototype.slug,
+            { title: input.ask.doc.title, over: input.ask.doc.over, chat: thread.get(threadId)?.chat },
+            input.ask.doc.before,
+          );
+        }
         const draft = input.prototype ? undefined : selectionDraft(opts.root, input.selection.src);
         draftImports = input.prototype
           ? prototypeImportWarning(opts.root, input.prototype.slug, "done")
@@ -864,8 +949,13 @@ export function createEditApi(opts: EditApiOptions) {
       }
       const line = progressLine(last as Parameters<typeof progressLine>[0]);
       if (line) thread.progress(threadId, line);
+      if (last.type === "agent-output") thread.step(threadId, last.event);
       // #1372: a hot reload seen from the first write on belongs to this edit.
-      if (last.type === "agent-output" && last.event.type === "file-changed") st.timings.wrote(tracked);
+      if (last.type === "agent-output" && last.event.type === "file-changed") {
+        st.timings.wrote(tracked);
+        // The event can come just before the file is written; the check pass looks at the page after it.
+        if (input.prototype) setTimeout(reloadTailwind, 1000, opts.root);
+      }
       // RN-10: a step held back has a failure card; the designer picks on it with runs.resolve.
       // A card pushed out by newer ones can't be picked on any more: its held step goes (RN-10 cleanup).
       if (last.type === "error" && last.failure)
@@ -881,7 +971,7 @@ export function createEditApi(opts: EditApiOptions) {
         } else desk.keepFix(input.fix.runId, last.message);
       }
       if (last.type === "done" || last.type === "error") {
-        thread.finish(threadId, last);
+        thread.finish(threadId, last, last.type === "done" ? changedPages(opts.root, last.files, stepRoute) : undefined);
         // #1371: the designer is likely to send another edit: keep (or get) an agent warm for it.
         prepareEditAgent(opts);
       }
@@ -932,8 +1022,7 @@ export function createEditApi(opts: EditApiOptions) {
           ...(stepRoute ? { route: stepRoute } : {}),
           model: agent.model ?? DEFAULT_MODEL,
           // #141: the adapter that ran; the session adds the person.
-          // #198: a guest's run is credited to the guest (and the adapter that ran), never the host.
-          author: input.author ? { ...input.author, agent: agent.name } : (last.author ?? { agent: agent.name }),
+          author: last.author ?? { agent: agent.name },
           elapsedMs: Date.now() - started,
           ...(last.usage ? { usage: last.usage } : {}),
           ...(last.timing ? { timing: last.timing } : {}),
@@ -967,18 +1056,16 @@ export function createEditApi(opts: EditApiOptions) {
     };
 
     // #12: the run on the event socket. A run event the bus refuses is a daemon bug, but it never fails the edit.
-    // RN-5: a guest's run is the guest's on its card, and its approval card names the guest and the sandbox.
     const toRunEvents = opts.events
       ? editRunEvents({
           ...(input.plan?.steps.length ? { plan: input.plan.steps } : {}),
-          ...(input.author && input.sandbox ? { person: input.author.person, guest: { person: input.author.person, sandbox: input.sandbox } } : {}),
         })
       : undefined;
     const publishRun = (event: EditEvent) => {
       if (!opts.events || !toRunEvents) return;
       try {
         // core's EditEvent is the stream item protocol describes; its context types just lack zod's index signatures.
-        for (const e of toRunEvents(event as EditStreamItem, new Date().toISOString())) opts.events.publish(e);
+        for (const e of toRunEvents(event as EditStreamItem, new Date().toISOString())) opts.events.publish({ ...e, chatId });
       } catch (e) {
         console.error("inspa: a run event was not sent:", e instanceof Error ? e.message : e);
       }
@@ -995,7 +1082,7 @@ export function createEditApi(opts: EditApiOptions) {
       const send = (o: unknown) => {
         if (!gone && !res.destroyed) res.write(JSON.stringify(o) + "\n");
       };
-      send({ type: "thread", id: threadId });
+      send({ type: "thread", id: threadId, chat: chatId });
       const unlisten = held.listen((item: DeskItem) => send(item));
       res.on("close", unlisten);
       if (input.prototype) send({ type: "prototype", ...input.prototype });
@@ -1033,6 +1120,7 @@ export function createEditApi(opts: EditApiOptions) {
         durationMs: last.durationMs,
         history: steps.length,
         thread: threadId,
+        chat: chatId,
         ...(input.prototype ? { prototype: input.prototype } : {}),
         ...(draftImports ? { draftImports } : {}),
       });
@@ -1081,8 +1169,6 @@ export function createEditApi(opts: EditApiOptions) {
     } catch (e) {
       return sendJson(res, 400, { ok: false, error: e instanceof BadRequest ? e.message : "Body must be JSON: { id }", reason: "invalid-request" });
     }
-    // #198: a guest run waiting for the host before it starts.
-    if (await guests.hostDecides(req, res, id, action)) return;
     const refused = (e: unknown) => {
       if (e instanceof HeldRunError) {
         const status = e.reason === "not-found" ? 404 : e.reason === "conflict" ? 409 : 400;
@@ -1092,8 +1178,16 @@ export function createEditApi(opts: EditApiOptions) {
     };
     // #12: the held run's card (`run.state` waiting, from its edit's `done`) ends here. A held run's id is its job id.
     const runEnded = (state: "landed" | "stopped", message?: string) => {
+      const chatId = thread.chatOf(id);
       try {
-        opts.events?.publish({ type: "run.state", runId: id, at: new Date().toISOString(), state, ...(message ? { message } : {}) });
+        opts.events?.publish({
+          type: "run.state",
+          ...(chatId ? { chatId } : {}),
+          runId: id,
+          at: new Date().toISOString(),
+          state,
+          ...(message ? { message } : {}),
+        });
       } catch (e) {
         console.error("inspa: a run event was not sent:", e instanceof Error ? e.message : e);
       }
@@ -1104,6 +1198,7 @@ export function createEditApi(opts: EditApiOptions) {
         // #879: History keeps the skipped change (its turn shows it skipped, with "Run it now").
         const session = opts.session?.current();
         if (session) await recordSkipped(session, info).catch(() => undefined);
+        thread.decided(id, "rejected");
         runEnded("stopped", "Rejected: it did not land.");
         return sendJson(res, 200, { ok: true, id });
       } catch (e) {
@@ -1139,6 +1234,8 @@ export function createEditApi(opts: EditApiOptions) {
       );
       st.lastEdit = undefined;
       const cp = session ? await checkpoint(session, step).catch(() => undefined) : undefined;
+      await addPackages(landed.files);
+      thread.decided(id, "approved", cp?.at);
       runEnded("landed");
       return sendJson(res, 200, { ok: true, id, files: landed.files, ...(cp && session ? { step: session.cur } : {}) });
     } finally {
@@ -1220,7 +1317,7 @@ export function createEditApi(opts: EditApiOptions) {
   }
 
   const handle = function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
-    if (guests.handle(req, res, path)) return true;
+    if (chatsApi(req, res, path)) return true;
     if (path === "/api/runs/held") {
       if (req.method !== "GET") {
         res.writeHead(405, { allow: "GET", "content-type": "application/json" });
@@ -1304,14 +1401,14 @@ export function createEditApi(opts: EditApiOptions) {
       return true;
     }
     if (path === "/api/session/thread/image") {
-      // Reference images (#269): an entry's attached image, from memory.
+      // Reference images (#269): an entry's attached image, from its chat's folder.
       const q = new URL(req.url ?? "/", "http://x").searchParams;
       const img = req.method === "GET" ? thread.image(`${q.get("entry") ?? ""}/${q.get("i") ?? ""}`) : undefined;
       if (req.method !== "GET") {
         res.writeHead(405, { allow: "GET", "content-type": "application/json" });
         res.end(JSON.stringify({ error: "Use GET" }));
       } else if (!img) {
-        sendJson(res, 404, { error: "No such image (it may have been dropped to save memory)" });
+        sendJson(res, 404, { error: "No such image (it may have been dropped to save space)" });
       } else {
         res.writeHead(200, { "content-type": img.mediaType, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" });
         res.end(Buffer.from(img.data, "base64"));
@@ -1381,6 +1478,5 @@ export function createEditApi(opts: EditApiOptions) {
     }
     return false;
   };
-  /** #198: the host left the shared session; every guest run stops. */
-  return Object.assign(handle, { hostLeftGuests: guests.hostLeft });
+  return handle;
 }

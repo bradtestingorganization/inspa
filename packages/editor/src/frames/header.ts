@@ -2,15 +2,14 @@
  * The frame header's rules (FR-2, FR-9; master doc › E04 Frames), pure so they test without a DOM: what the header
  * shows at a given on-screen frame width and zoom, and where a viewport-edge drag snaps (FR-1).
  *
- * "Under 200 px of frame the route hides; under 260 px every chip but the state chip hides; under 15% zoom only the
- * name." The route truncates before the name does (V3-02 header lane, AU-1 #1190; this replaces E04's "the name
+ * "Under 120 px of frame the route hides; under 260 px every chip but the state chip hides; under 15% zoom every chip." The route truncates before the name does (V3-02 header lane, AU-1 #1190; this replaces E04's "the name
  * truncates first"), which frame-parts.css draws. Simple (SY-3) shows the page name only, never the route. A draft (FR-9)
  * shows its file in place of a route.
  */
 import type { AppViewports } from "./facts.js";
 
 /** Under this many on-screen px of frame width, the route hides. */
-export const ROUTE_MIN_PX = 200;
+export const ROUTE_MIN_PX = 120;
 /** Under this many on-screen px of frame width, every chip but the state chip hides. */
 export const CHIPS_MIN_PX = 260;
 /**
@@ -28,8 +27,8 @@ export const CHIPS_ALL_MIN_PX = 440;
 export const STATE_BADGE_MIN_PX = 200;
 /** Under this many on-screen px of frame width even the badge doesn't fit beside the name: only the name shows. */
 export const BADGE_MIN_PX = 64;
-/** Under this zoom only the name shows. */
-export const NAME_ONLY_ZOOM = 0.15;
+/** Under this zoom no chip shows. */
+export const NO_CHIPS_ZOOM = 0.15;
 
 // ---- The header lane (V3-02 › Anatomy, "Header lane"; T-CV-03) ----
 
@@ -38,8 +37,8 @@ export const HEADER_H = 24;
 /** ... and sits 4 px above the frame's top edge: frame y − 28 at 100%. */
 export const HEADER_GAP = 4;
 
-/** How much the header is scaled to keep its size on screen: 1 / zoom, held from 15% down (it hides below that). */
-export const headerScale = (zoom: number) => 1 / Math.max(zoom, NAME_ONLY_ZOOM);
+/** How much the header is scaled to keep its size on screen: 1 / zoom, held from 15% down. */
+export const headerScale = (zoom: number) => 1 / Math.max(zoom, NO_CHIPS_ZOOM);
 
 /** The lane above `f` in world (canvas) px at `zoom`: as wide as the frame, 24 px tall on screen, 4 px above it. */
 export function headerLane(f: { x: number; y: number; w: number }, zoom: number): { x: number; y: number; w: number; h: number } {
@@ -67,17 +66,18 @@ export interface HeaderMode {
 
 /** What the header shows for a frame `screenWidth` px wide on screen, at `zoom`. */
 export function headerMode(screenWidth: number, zoom: number, simple: boolean): HeaderMode {
-  if (zoom < NAME_ONLY_ZOOM) return { route: false, chips: "none" };
   const chips: ChipsShown =
-    screenWidth >= CHIPS_ALL_MIN_PX
-      ? "all"
-      : screenWidth >= CHIPS_MIN_PX
-        ? "compact"
-        : screenWidth >= STATE_BADGE_MIN_PX
-          ? "state"
-          : screenWidth >= BADGE_MIN_PX
-            ? "badge"
-            : "none";
+    zoom < NO_CHIPS_ZOOM
+      ? "none"
+      : screenWidth >= CHIPS_ALL_MIN_PX
+        ? "all"
+        : screenWidth >= CHIPS_MIN_PX
+          ? "compact"
+          : screenWidth >= STATE_BADGE_MIN_PX
+            ? "state"
+            : screenWidth >= BADGE_MIN_PX
+              ? "badge"
+              : "none";
   return { route: !simple && screenWidth >= ROUTE_MIN_PX, chips };
 }
 

@@ -94,7 +94,10 @@ describe("rewriteJsxInsert", () => {
   });
 
   it("before a child, without an import when the file already has it", () => {
-    const code = PAGE.replace('import { Header } from "./Header.js";', 'import { Header } from "./Header.js";\nimport { Button } from "./components/Button.js";');
+    const code = PAGE.replace(
+      'import { Header } from "./Header.js";',
+      'import { Header } from "./Header.js";\nimport { Button } from "./components/Button.js";',
+    );
     const r = insert(code, "<main>", "before", IMP);
     expect(r.imported).toBe(false);
     expect(r.code).toBe(code.replace("      <main>\n", `      ${BTN}\n      <main>\n`));
@@ -196,6 +199,17 @@ describe("importSpecifier / isDefaultExport", () => {
 });
 
 describe("insertJsxElement (on disk)", () => {
+  it("uses the alias the page already imports the component by", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "inspa-insert-alias-"));
+    await mkdir(join(dir, "src/ui"), { recursive: true });
+    await writeFile(join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }));
+    await writeFile(join(dir, "src/ui/button.tsx"), "export const Button = () => null;\n");
+    await writeFile(join(dir, "src/Page.tsx"), 'import { Button } from "@/ui/button";\nexport const Page = () => <main><Button /></main>;\n');
+    const r = await insertJsxElement(dir, { target: "src/Page.tsx:2:33", where: "after", component: { name: "Button", file: "src/ui/button.tsx" } });
+    expect(r.imported).toBe(false);
+    await rm(dir, { recursive: true, force: true });
+  });
+
   let root = "";
   afterEach(async () => {
     if (root) await rm(root, { recursive: true, force: true });
@@ -227,8 +241,8 @@ describe("insertJsxElement (on disk)", () => {
     root = await mkdtemp(join(tmpdir(), "inspa-insert-"));
     await mkdir(join(root, "src"), { recursive: true });
     await writeFile(join(root, "src", "Page.tsx"), PAGE);
-    await expect(
-      insertJsxElement(root, { target: "src/Page.tsx:6:7", where: "after", component: { name: "Button", file: "src/Nope.tsx" } }),
-    ).rejects.toThrow(InsertEditError);
+    await expect(insertJsxElement(root, { target: "src/Page.tsx:6:7", where: "after", component: { name: "Button", file: "src/Nope.tsx" } })).rejects.toThrow(
+      InsertEditError,
+    );
   });
 });

@@ -1,9 +1,8 @@
 // Playwright project `editor-discovery-camera` (derived from this file, see e2e/projects.mjs): discovery never moves
 // the camera (#1230; product on #1526, CS-1; master doc › V3-02, E03 Canvas SH-3 live from 40%). A fresh Ledgerly
 // whose routes are cut to one page (/invoices), behind ?editor=2, INSPA_AGENT=fake, in a 1280 × 800 window.
-// 1. Cold first open: the first open fits the one screen at a live zoom, and the first-open link scan (which saves the
-//    layout again seconds later) leaves the camera exactly where the person first saw it. With one route the scan
-//    usually finds no new screen, so step 2 is the one that adds a screen.
+// 1. Cold first open: the first open fits the one screen at a live zoom, and what the canvas loads after
+//    leaves the camera exactly where the person first saw it.
 // 2. A screen arrives mid-session with the camera untouched (SR-6, `inspa:routes-added`): the camera does not move,
 //    Invoices stays live, the new screen is on the canvas. ⇧1, the person's own fit, still takes both in.
 import type { ChildProcess } from "node:child_process";
@@ -53,12 +52,6 @@ test("a cold first open fits once; a screen found later never moves the camera; 
       const t = `${z} ${getComputedStyle(w).transform}`;
       if (seen[seen.length - 1] !== t) seen.push(t);
     };
-    // The first-open link scan's hidden frame (hostPages.ts scanLinks): removed once the scan is done.
-    const flags = window as unknown as { __scanDone?: boolean };
-    new MutationObserver((records) => {
-      for (const r of records)
-        for (const n of Array.from(r.removedNodes)) if (n instanceof HTMLIFrameElement && n.getAttribute("aria-hidden") === "true") flags.__scanDone = true;
-    }).observe(document, { subtree: true, childList: true });
     new MutationObserver(read).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style"] });
   });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
@@ -66,16 +59,14 @@ test("a cold first open fits once; a screen found later never moves the camera; 
   const invoices = frameOf(page, /^\/invoices$/);
   await expect(invoices).toHaveCount(1, { timeout: 30_000 });
   await expect(invoices.getByTestId("editor-frame-body")).toHaveAttribute("data-detail", "live", { timeout: 15_000 });
-  // 1. The person sees the first open's camera; the link scan (6 s at most for one page) then saves again.
+  // 1. The person sees the first open's camera.
   const firstSeen = await cameraOf(page);
   const firstZoom = await zoomOf(page);
   expect(firstZoom).toBeGreaterThanOrEqual(0.4);
   const before = (await page.evaluate(() => (window as unknown as { __cams: string[] }).__cams)).length;
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __scanDone?: boolean }).__scanDone === true), { timeout: 20_000 }).toBe(true);
-  // The scan's save, its mirror and any fit it asked for land within a frame or two.
-  await page.waitForTimeout(800);
-  const afterScan = (await page.evaluate(() => (window as unknown as { __cams: string[] }).__cams)).slice(before - 1);
-  expect(afterScan.length, `cameras after the first open: ${afterScan.join(" | ")}`).toBeLessThanOrEqual(1);
+  await page.waitForTimeout(900);
+  const after = (await page.evaluate(() => (window as unknown as { __cams: string[] }).__cams)).slice(before - 1);
+  expect(after.length, `cameras after the first open: ${after.join(" | ")}`).toBeLessThanOrEqual(1);
   expect(await cameraOf(page)).toBe(firstSeen);
 
   // 2. A screen arrives mid-session, the camera untouched.

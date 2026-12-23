@@ -4,10 +4,10 @@
  *
  * | Zoom          | A frame shows                                                         | Live frames |
  * | ------------- | --------------------------------------------------------------------- | ----------- |
- * | below 15%     | a white block with the screen's name                                  | 0           |
- * | 15 to 40%     | its snapshot tile from the last load (a block while it has none)      | 0           |
+ * | below 40%     | its picture from the last load (a skeleton until it has one)          | 0           |
  * | 40% and up    | the live app, for frames inside the camera plus one screen of margin  | 8 at most   |
- * | focused (F)   | the focused screen live, the screens it links to preloaded            | 1 + 4 warm  |
+ * | picked        | the picked screen live, the screens it links to preloaded             | 1 + 4 warm  |
+ * | open alone (F)| only that screen live                                                 | 1           |
  *
  * "One screen of margin" is read as one frame: a frame is in reach when it is within its own width (and height) of
  * the camera's edge. Over the budget, the frames nearest the window's centre win. A live frame that leaves the camera
@@ -19,11 +19,9 @@
  */
 import type { Camera } from "./doc.js";
 
-/** What a frame shows: a named white block, its snapshot tile, or the live app. */
+/** What a frame shows: a block (nothing to show yet), its snapshot tile, or the live app. */
 export type Detail = "block" | "snapshot" | "live";
 
-/** Below this zoom frames are blocks. */
-export const BLOCK_BELOW = 0.15;
 /** From this zoom up the frames in reach are live. */
 export const LIVE_FROM = 0.4;
 /** The live-frame budget (SY-6: 60 fps with 40 frames on the canvas and 8 live). */
@@ -51,9 +49,7 @@ export function tierChange(from: Detail, to: Detail): TierChange | null {
 
 /** The tier a zoom asks for, before the budget, the camera and the snapshots have their say. */
 export function zoomTier(zoom: number): Detail {
-  if (zoom < BLOCK_BELOW) return "block";
-  if (zoom < LIVE_FROM) return "snapshot";
-  return "live";
+  return zoom < LIVE_FROM ? "snapshot" : "live";
 }
 
 /** A frame as the policy sees it, in canvas px. */
@@ -80,8 +76,10 @@ export interface LodInput {
   /** The window, in screen px. */
   vw: number;
   vh: number;
-  /** The focused screen (F), or null. */
+  /** The picked or open screen, or null: live at any zoom. */
   focused?: string | null;
+  /** It is open alone: nothing else runs. */
+  alone?: boolean;
   /** When each frame was last live and wanted (in reach, or focused or warm), in ms on the same clock as `now`. */
   seen?: ReadonlyMap<string, number>;
   now?: number;
@@ -132,8 +130,8 @@ export function planDetail(input: LodInput): LodPlan {
   // reach, nearest the window's centre first.
   const wanted: string[] = [];
   const focused = input.focused && runnable(input.focused) ? input.focused : null;
-  if (focused) wanted.push(focused, ...warmFrames(focused, arrows, runnable));
-  if (tier === "live") {
+  if (focused) wanted.push(focused, ...(input.alone ? [] : warmFrames(focused, arrows, runnable)));
+  if (tier === "live" && !input.alone) {
     const rect = cameraRect(camera, vw, vh);
     const cx = (rect.x0 + rect.x1) / 2;
     const cy = (rect.y0 + rect.y1) / 2;
@@ -147,7 +145,7 @@ export function planDetail(input: LodInput): LodPlan {
 
   // Then the ones that left less than KEEP_ALIVE_MS ago, the most recent first, in what is left of the budget.
   const kept: string[] = [];
-  if (tier === "live") {
+  if (tier === "live" && !input.alone) {
     const recent = frames
       .filter((f) => f.runnable && !live.includes(f.id) && seen.has(f.id) && now - seen.get(f.id)! < KEEP_ALIVE_MS)
       .sort((a, b) => seen.get(b.id)! - seen.get(a.id)!);
@@ -161,7 +159,7 @@ export function planDetail(input: LodInput): LodPlan {
   const on = new Set([...live, ...kept]);
   for (const f of frames) {
     if (on.has(f.id)) detail.set(f.id, "live");
-    else if (tier !== "block" && (f.snapshot || f.draft)) detail.set(f.id, "snapshot");
+    else if (f.snapshot || f.draft) detail.set(f.id, "snapshot");
     else detail.set(f.id, "block");
   }
   let wakeAt: number | null = null;

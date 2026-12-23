@@ -1,6 +1,4 @@
-// The composer's Comment toggle and the Space hand (#609, master doc › E10 Composer CM-2), mounted in a real Editor under
-// jsdom. Comment C is a toggle that calls the rail's C handler (comments shown or hidden on the canvas), shown
-// only while the host can add a comment; Space held over the canvas shows the hand in the active tool's slot.
+// The bottom tool bar, mounted in a real Editor under jsdom.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createDocStore, createSessionStore, createViewStore, Editor, NO_SNAPSHOTS, type EditorCommands, type Frame } from "@inspa/editor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,38 +31,32 @@ const canComment: EditorCommands = {
   panels: { loadNotes: async () => [], addNote: async () => ({ id: "n1", n: 1, text: "", resolved: false }) },
 } as unknown as EditorCommands;
 
-describe("the composer's Comment toggle and hand (E10 CM-2)", () => {
-  it("is left out while the host can't add a comment", () => {
+describe("the bottom tool bar", () => {
+  it("has no Comment while the host can't add one", () => {
     mount({} as EditorCommands);
-    expect(screen.queryByTestId("composer-tool-select")).toBeTruthy();
+    expect(screen.queryByTestId("composer-tool-move")).toBeTruthy();
     expect(screen.queryByTestId("composer-tool-comment")).toBeNull();
   });
 
-  it("comes last, reads 'Show comments (C)', and is a switch (never pressed beside the tool) that toggles the comments like C (on by default)", async () => {
+  it("holds one tool at a time, by click or by key, and Comment opens the comments", async () => {
     mount(canComment);
-    const comment = screen.getByTestId("composer-tool-comment");
-    expect(comment.getAttribute("data-tip")).toBe("Show comments");
-    expect(comment.getAttribute("role")).toBe("switch");
-    expect(comment.hasAttribute("aria-pressed")).toBe(false);
-    expect(screen.getByTestId("composer-tools").querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
-    expect(comment.getAttribute("data-tip-key")).toBe("C");
-    const ids = [...screen.getByTestId("composer-tools").querySelectorAll("button")].map((b) => b.dataset.testid);
-    expect(ids.at(-1)).toBe("composer-tool-comment");
-    expect(comment.getAttribute("aria-checked")).toBe("true");
-    await act(async () => fireEvent.click(comment));
-    expect(screen.getByTestId("composer-tool-comment").getAttribute("aria-checked")).toBe("false");
-    await act(async () => fireEvent.keyDown(document.body, { key: "c", code: "KeyC" }));
-    expect(screen.getByTestId("composer-tool-comment").getAttribute("aria-checked")).toBe("true");
+    const pressed = () => [...screen.getByTestId("composer-tools").querySelectorAll<HTMLElement>('[aria-pressed="true"]')].map((b) => b.dataset.testid);
+    expect(pressed()).toEqual(["composer-tool-move"]);
+    await act(async () => fireEvent.click(screen.getByTestId("composer-tool-comment")));
+    expect(pressed()).toEqual(["composer-tool-comment"]);
+    expect(screen.getByTestId("comments-tab")).toBeTruthy();
+    await act(async () => fireEvent.keyDown(document.body, { key: "d", code: "KeyD" }));
+    expect(pressed()).toEqual(["composer-tool-draw"]);
+    await act(async () => fireEvent.keyDown(document.body, { key: "v", code: "KeyV" }));
+    expect(pressed()).toEqual(["composer-tool-move"]);
   });
 
-  it("shows the hand in the active tool's slot while Space is held over the canvas", async () => {
+  it("shows the hand on the tool in use while Space is held over the canvas", async () => {
     mount(canComment);
-    const select = screen.getByTestId("composer-tool-select");
-    expect(select.getAttribute("aria-label")).toBe("Select");
+    const move = screen.getByTestId("composer-tool-move");
     await act(async () => fireEvent.keyDown(document.body, { key: " ", code: "Space" }));
-    expect(select.getAttribute("aria-label")).toBe("Hand");
-    expect(select.dataset.hand).toBe("");
+    expect(move.dataset.hand).toBe("");
     await act(async () => fireEvent.keyUp(document.body, { key: " ", code: "Space" }));
-    expect(select.getAttribute("aria-label")).toBe("Select");
+    expect(move.dataset.hand).toBeUndefined();
   });
 });

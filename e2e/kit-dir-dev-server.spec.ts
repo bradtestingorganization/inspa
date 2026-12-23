@@ -79,7 +79,7 @@ test.beforeAll(() => {
 });
 
 test.afterAll(() => {
-  if (app) rmSync(app, { recursive: true, force: true });
+  if (app) rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 test("the launcher's dev server gets INSPA_KIT_DIR, and a draft importing the kit renders", async ({ page }) => {

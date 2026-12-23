@@ -95,8 +95,7 @@ describe("@inspa/kit Neutral light, tokens-neutral.css (#463)", () => {
       if (GROUNDS.includes(k)) continue;
       expect(v, k).toBe(lightProps.get(k));
     }
-    // --float is the dark block's var(--raised); in neutral it is light's var(--paper), the neutral paper.
-    expect(neutral.get("--float")).toBe("var(--paper)");
+    expect(neutral.get("--float")).toBe("#ffffff");
   });
 
   it("takes E14's canvas and islands as drawn, in :root too; every other ground is the grey of its old warm value's lightness", () => {

@@ -345,6 +345,60 @@ describe("a session opened from a pull request (#1668)", () => {
   });
 });
 
+describe("only the session's changes", () => {
+  it.each(["fetched before", "never fetched"])(
+    "leaves out commits the user has not pushed and work that was unsaved when the session started (base %s)",
+    async (fetched) => {
+      if (fetched === "never fetched") sh(root, "update-ref", "-d", "refs/remotes/origin/main");
+      sh(root, "checkout", "--quiet", "--", "src"); // the template session's own changes
+      write("src/mine.ts", "export const mine = 1;\n");
+      sh(root, "add", "src/mine.ts");
+      sh(root, "commit", "--quiet", "-m", "my own commit");
+      write("src/Button.tsx", "export const Button = () => <button>My unsaved words</button>;\n");
+      const own = await createSession(root, { name: "Own work" });
+      write("src/Header.tsx", "export const Header = () => <h1>Every invoice</h1>;\n");
+      await checkpoint(own, { kind: "inspector", summary: "Header text", src: "src/Header.tsx:1:29" });
+      const { run } = mockRunner();
+      const progress: unknown[] = [];
+      const res = await handoffSession(own, { baseRef: "main", run, onProgress: (p) => progress.push(p) });
+      expect(sh(bare, "log", "--format=%s", `main..${res.branch}`)).toBe("Own work");
+      expect(sh(bare, "diff", "--name-only", "main", res.branch)).toBe("src/Header.tsx");
+      expect(read("src/Button.tsx")).toContain("My unsaved words");
+      expect(sh(root, "log", "-1", "--format=%s")).toBe("my own commit");
+      expect(progress).toContainEqual({ step: "check", lines: 1 });
+      expect(progress.at(-1)).toEqual({ step: "open" });
+    },
+  );
+
+  it("refuses when the design builds on work the remote does not have", async () => {
+    write("src/Header.tsx", "export const Header = () => <h1>My draft</h1>;\n");
+    const own = await createSession(root, { name: "On top" });
+    write("src/Header.tsx", "export const Header = () => <h1>My draft, bolder</h1>;\n");
+    await checkpoint(own, { kind: "inspector", summary: "Header text" });
+    await expect(handoffSession(own, { baseRef: "main", run: mockRunner().run })).rejects.toThrow(/src\/Header.tsx isn't on origin yet/);
+    expect(sh(bare, "for-each-ref", "--format=%(refname)")).toBe("refs/heads/main");
+  });
+
+  it("a branch that was pushed before is added to, and a PR that can't be opened leaves it there", async () => {
+    const { run } = mockRunner();
+    const first = await handoffSession(s, { baseRef: "main", run, push: true, exclude: [3] });
+    const failing: CommandRunner = async (cmd, args, opts) => (args[1] === "create" ? { code: 1, stdout: "", stderr: "no" } : run(cmd, args, opts));
+    const res = await handoffSession(s, { baseRef: "main", run: failing });
+    expect(res.prUrl).toBeNull();
+    expect(sh(bare, "rev-parse", `${res.branch}^`)).toBe(first.commits[0]);
+  });
+
+  it("draft: false opens it ready for review; pictures: false takes none", async () => {
+    const { run, prCreates } = mockRunner();
+    const shoot = async () => {
+      throw new Error("no pictures were asked for");
+    };
+    await handoffSession(s, { baseRef: "main", run, draft: false, pictures: false, beforeUrl: "http://b/", afterUrl: "http://a/", screenshot: shoot });
+    expect(prCreates()[0]!.args).not.toContain("--draft");
+    expect(prCreates()[0]!.body).toContain("Screenshots were skipped: the designer left them out.");
+  });
+});
+
 describe("push only (#1067)", () => {
   const ghCalls = (calls: Call[]) => calls.filter((c) => c.cmd === "gh");
   const remoteTip = () => sh(bare, "rev-parse", "refs/heads/inspa/invoice-polish");
@@ -461,8 +515,20 @@ describe("session handoff helpers", () => {
     expect(stepElement({})).toBeUndefined();
     expect(srcSelector("src/H.tsx:3:5")).toBe('[data-inspa-src="src/H.tsx:3:5"]');
     expect(srcSelector("src/H.tsx:3")).toBe('[data-inspa-src^="src/H.tsx:3:"]');
-    const shots = sessionShots([{ src: "a.tsx:1:1" }, { src: "a.tsx:1:1" }, {}, { src: "b.tsx:2:1", component: "B" }], "u1", "u2");
+    const shots = sessionShots([{ src: "a.tsx:1:1" }, { src: "a.tsx:1:1" }, {}, { src: "b.tsx:2:1", component: "B" }], "http://b/", "http://a/");
     expect(shots.map((x) => x.label)).toEqual(["Page", "a.tsx:1:1", "B · b.tsx:2:1"]);
+    // Each page the steps were made on, and each element on its own page.
+    const paged = sessionShots(
+      [{ src: "a.tsx:1:1", route: "/invoices?state=empty" }, { route: "/settings" }, { src: "b.tsx:2:1", route: "/invoices" }],
+      "http://b/",
+      "http://a/",
+    );
+    expect(paged.map((x) => [x.label, x.beforeUrl, x.afterUrl])).toEqual([
+      ["Page `/invoices`", "http://b/invoices", "http://a/invoices"],
+      ["Page `/settings`", "http://b/settings", "http://a/settings"],
+      ["a.tsx:1:1", "http://b/invoices", "http://a/invoices"],
+      ["b.tsx:2:1", "http://b/invoices", "http://a/invoices"],
+    ]);
   });
 
   it("shoots prototype steps at their prototype route, after only (#915)", () => {

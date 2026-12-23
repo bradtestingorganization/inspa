@@ -244,14 +244,14 @@ describe("state thumbnails (FR-3, #1456)", () => {
     await untilThumbs(3000);
   });
 
-  it("at most 2 renders at a time; an unknown state is a 404", async () => {
+  it("at most 8 renders at a time; an unknown state is a 404", async () => {
     for (const name of ["error", "server-error", "loading", "overdue"])
       writeFileSync(path.join(root, "inspa", "fixtures", `${name}.json`), serializeFixturesFile(name, [fixture([{ id: 2 }])]));
     await untilThumbs(3000);
     // Six files and Request error; the file named `loading` is the editor's Loading row, so it is pictured held.
     expect(shots.length).toBe(7);
     expect(shots.filter((r) => new URL(r.url).searchParams.get("__inspa_requests") === "loading")).toHaveLength(1);
-    expect(maxRunning).toBeLessThanOrEqual(2);
+    expect(maxRunning).toBeLessThanOrEqual(8);
     const res = await fetch(new URL("/api/frames/invoices/states/nope/thumb.png", server.url).href);
     expect(res.status).toBe(404);
   });

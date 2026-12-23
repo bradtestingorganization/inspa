@@ -52,6 +52,9 @@ export const peopleApi = {
   async resolve(id: string, resolved: boolean, by?: string): Promise<PinNote[]> {
     return notesOf(await call("/api/session/notes/update", { id, resolved, ...(by ? { resolvedBy: by } : {}) }));
   },
+  async sent(id: string): Promise<PinNote[]> {
+    return notesOf(await call("/api/session/notes/update", { id, sent: true }));
+  },
   async remove(id: string): Promise<PinNote[]> {
     return notesOf(await call("/api/session/notes/delete", { id }));
   },

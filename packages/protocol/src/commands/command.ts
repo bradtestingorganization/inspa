@@ -22,6 +22,7 @@ export const CommandGroupSchema = z.enum([
   "launcher",
   "edit",
   "session",
+  "designs",
   "components",
   "canvas",
   "variants",
@@ -36,6 +37,7 @@ export const CommandGroupSchema = z.enum([
   "app",
   "share",
   "fixtures",
+  "chats",
 ]);
 export type CommandGroup = z.infer<typeof CommandGroupSchema>;
 

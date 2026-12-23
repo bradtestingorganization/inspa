@@ -42,11 +42,6 @@ export function inspected(
   return frame ? { kind: "frame", frame } : { kind: "none" };
 }
 
-/** IN-1: it opens from the selection; a pin keeps it open with nothing selected. */
-export function isOpen(what: Inspected, pinned: boolean): boolean {
-  return pinned || what.kind !== "none";
-}
-
 /** The frame an edit of this selection lands in (the scope chip's size and theme are that frame's). */
 export function frameOf(what: Inspected): Frame | null {
   return what.kind === "none" ? null : what.frame;
@@ -129,4 +124,20 @@ export function plainName(name: string, isComponent: boolean): string {
 export function sourceLabel(src: string): string {
   const m = /^(.+?):(\d+)(?::\d+)?$/.exec(src.trim());
   return m ? `${m[1]}:${m[2]}` : src.trim();
+}
+
+/**
+ * The file a page is written in: of the files only this page draws from, the one named like its route or name. Null
+ * when nothing on the page says so.
+ */
+export function pageFile(frame: Pick<Frame, "id" | "name" | "route">, srcs: Readonly<Record<string, readonly string[]>>): string | null {
+  const filesOf = (id: string) => [...new Set((srcs[id] ?? []).map((s) => s.replace(/:\d+(:\d+)?$/, "")))];
+  const others = new Set(Object.keys(srcs).flatMap((id) => (id === frame.id ? [] : filesOf(id))));
+  const own = filesOf(frame.id).filter((f) => !others.has(f));
+  const words = `${frame.route ?? ""} ${frame.name}`
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 2);
+  const score = (f: string) => words.filter((w) => f.toLowerCase().includes(w)).length + (/page|route|screen|view|index/i.test(f) ? 1 : 0);
+  return own.sort((a, b) => score(b) - score(a) || a.length - b.length)[0] ?? null;
 }

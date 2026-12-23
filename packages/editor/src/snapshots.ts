@@ -12,9 +12,13 @@ export interface SnapshotSource {
   get(frameId: string): string | null;
   /** Calls `listener` with a frame's id whenever its tile changes. Returns the unsubscribe. */
   subscribe(listener: (frameId: string) => void): () => void;
+  /** Whether the frame's tile could not be made (listeners hear of it too): the frame says so rather than wait on. */
+  failed?(frameId: string): boolean;
+  /** The app changed: every tile is out of date. */
+  refresh?(): void;
 }
 
-/** No snapshots at all (the host's default until the engine's source lands, #314): frames show blocks instead. */
+/** No snapshots at all: frames show blocks instead. */
 export const NO_SNAPSHOTS: SnapshotSource = Object.freeze({
   get: () => null,
   subscribe: () => () => undefined,

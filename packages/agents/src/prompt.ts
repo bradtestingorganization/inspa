@@ -5,7 +5,7 @@
  */
 import { formatSourceLabel } from "@inspa/protocol";
 import type { EditContext, EditTask, SessionPrimer } from "./adapter.js";
-import { scopedInstructions, WIDER_MARKER, widerInstructions, type WiderRetry } from "./mode.js";
+import { scopedInstructions, widerInstructions, type WiderRetry } from "./mode.js";
 import { describeOpenPlan, describeOpenRun } from "./open-run.js";
 import { describeScreen } from "./screen.js";
 import { describeApprovedPlan, describeContextFiles, describeDirection, describeElementContext, describeHouseRules } from "./prompt-parts.js";
@@ -30,6 +30,12 @@ export function describeScope(scope: EditTask["context"]["scope"]): string[] {
     return [
       `Scope: the selected element is a USE of the component ${name}${scope.instance ? `, at ${scope.instance}` : ""}. ${why[0]!.toUpperCase()}${why.slice(1)}, so it cannot be edited here.`,
       `Change only this use: its props, children or className at the call site. Do not edit any file outside this project, and do not edit an element around the use instead.`,
+    ];
+  }
+  if (scope.kind === "instance" && scope.uses === 1 && scope.definition) {
+    return [
+      `Scope: the designer selected ${name}${scope.instance ? `, used at ${scope.instance}` : ""} and defined at ${scope.definition}. This is its only use, so nothing else changes with it:`,
+      `make the change in the component where it belongs, without asking whether you may.`,
     ];
   }
   if (scope.kind === "instance") {
@@ -159,30 +165,10 @@ export function describeMarks(marks: EditTask["context"]["marks"]): string[] {
 }
 
 /**
- * Build from a Figma frame (#738): where to read the design (the Figma MCP server, or the
- * attached image) and the component inventory to build it with. Empty for ordinary edits.
+ * Build from a reference image (#738): the component inventory to build it with. Empty for ordinary edits.
  */
 export function describeDesignReference(task: EditTask): string[] {
   const lines: string[] = [];
-  const f = task.figma;
-  if (f) {
-    const frame = f.nodeId ? `frame ${f.nodeId} of Figma file ${f.fileKey}` : `Figma file ${f.fileKey}`;
-    lines.push("", `The designer linked a Figma design: ${f.url} (${frame}).`);
-    if (f.mcp) {
-      lines.push(
-        `Read it with the "${f.mcp.server}" Figma MCP server's read-only tools (e.g. mcp__${f.mcp.server}__get_design_context` +
-          `${f.nodeId ? ` with nodeId "${f.nodeId}"` : ""}, and mcp__${f.mcp.server}__get_screenshot to see it) before editing.`,
-        "Treat its generated code as a description of the design, not code to paste: rebuild it with this project's components and tokens.",
-      );
-    } else if (task.images?.length) {
-      lines.push("No Figma MCP server is configured for this project, so work from the attached image of the frame instead.");
-    } else {
-      lines.push(
-        "No Figma MCP server is configured for this project and no image of the frame is attached, so you cannot see the design.",
-        "Do what the request text describes, and say in your summary that a frame image (or the Figma MCP server) is needed to match it exactly.",
-      );
-    }
-  }
   if (task.components?.length) {
     const total = task.componentsTotal ?? task.components.length;
     lines.push(
@@ -194,16 +180,6 @@ export function describeDesignReference(task: EditTask): string[] {
     );
   }
   return lines;
-}
-
-/**
- * #738: only Claude Code loads the project's MCP servers (`.mcp.json`), so other adapters
- * (OpenAI Codex, Cursor) drop the Figma MCP hint and work from the attached frame image.
- */
-export function withoutFigmaMcp(task: EditTask): EditTask {
-  if (!task.figma?.mcp) return task;
-  const { mcp: _mcp, ...figma } = task.figma;
-  return { ...task, figma };
 }
 
 /** How one run's prompt differs from the plain edit prompt (#1370, #1371). All optional. */
@@ -227,9 +203,11 @@ export interface EditPromptOptions {
 
 /** The standing instructions every edit starts with (and a warm session is primed with once). */
 const INTRO = [
-  "You are editing a React app on behalf of a designer using Inspa.",
+  "You are editing an app on behalf of a designer using Inspa.",
   "Make the requested change in the real source code, using the project's existing components and design tokens.",
-  "Do not invent new colours, spacing or font sizes when a token exists. Keep the change small and focused. Do not run commands.",
+  "Do not invent new colours, spacing or font sizes when a token exists. Do not run commands.",
+  "Do all that was asked: a small request gets a small change; a request for a new screen, a feature or a whole app gets built in full and working, with the files, state, sample data and interactions it needs, never a placeholder.",
+  "Prefer what the project already has. When the request truly needs a package it doesn't have, add it to package.json: Inspa installs it.",
 ];
 
 /** The shared components a warm session is primed with (#1371), unless the task lists them itself. */
@@ -264,7 +242,7 @@ function describeElementBlock(context: EditContext): string[] {
     label!,
     ...head,
     ...describeScope(context.scope),
-    ...describeScreen(context.screen, context.target.file, WIDER_MARKER),
+    ...describeScreen(context.screen, context.target.file),
     ...describeElementSource(context),
     ...tail,
     ...describeAlso(context.also),

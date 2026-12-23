@@ -18,6 +18,7 @@
  * words in its tooltip.
  */
 import type { Frame } from "../doc.js";
+import { keyText } from "../keyText.js";
 import { useDoc, useView } from "../stores.js";
 import { COMING_SOON } from "./commands.js";
 import { useFrameCommands, useFrameFacts, type FrameStateFact } from "./facts.js";
@@ -59,7 +60,7 @@ function ActionRow({ id, label, keys, run }: { id: string; label: string; keys?:
       <span>{label}</span>
       {keys && (
         <span className="k2">
-          <kbd>{keys}</kbd>
+          <kbd>{keyText(keys)}</kbd>
         </span>
       )}
     </div>

@@ -2,49 +2,17 @@
 // open file (T-ISL-01, T-ISL-02), the app status chip's states and their words (SH-10), presence folding to three then
 // +n (SH-14), and the view store's ⌘\ chrome switch and the open file's depth (SY-3).
 import { describe, expect, it, vi } from "vitest";
-import { projectIslandModel, shareIslandModel, statusKind } from "./islands.js";
+import { shareIslandModel, statusKind } from "./islands.js";
 import { isTextField } from "./keys.js";
 import { appStatus, IDLE_MS, isIdle, MAX_AVATARS, personLine, presence, RELOAD_SHOW_MS, type AppState } from "./session.js";
 import { createViewStore } from "./view.js";
 
-describe("T-ISL-01: projectIslandModel", () => {
-  it("a repo file has the mark, the project, the app status and History", () => {
-    expect(projectIslandModel({ file: "repo", history: 12 })).toEqual({
-      mark: true,
-      project: true,
-      appStatus: true,
-      draftChip: false,
-      branch: false,
-      history: { count: 12, showCount: true },
-    });
-  });
-
-  it("a draft file has no app status; it shows the Draft chip instead", () => {
-    const m = projectIslandModel({ file: "draft", history: 4 });
-    expect(m.appStatus).toBe(false);
-    expect(m.draftChip).toBe(true);
-    expect(m.history).toEqual({ count: 4, showCount: true });
-  });
-
-  it("the branch chip only with I ship code, and only in a repo file", () => {
-    expect(projectIslandModel({ file: "repo", shipCode: true }).branch).toBe(true);
-    expect(projectIslandModel({ file: "repo", shipCode: false }).branch).toBe(false);
-    expect(projectIslandModel({ file: "draft", shipCode: true }).branch).toBe(false);
-  });
-
-  it("zero changes hides the count: History shows the clock only, never 0", () => {
-    expect(projectIslandModel({ file: "repo", history: 0 }).history).toEqual({ count: 0, showCount: false });
-    expect(projectIslandModel({ file: "repo", history: -1 }).history).toEqual({ count: 0, showCount: false });
-    expect(projectIslandModel({ file: "repo" }).history.showCount).toBe(false);
-  });
-});
-
 describe("T-ISL-02: shareIslandModel", () => {
-  it("a repo file with nothing ready: Send to dev is off and says why", () => {
+  it("a repo file with nothing ready: Create PR is off and says why", () => {
     expect(shareIslandModel({ file: "repo", ready: 0 }).send).toEqual({ enabled: false, reason: "Nothing to send yet: make a change first" });
   });
 
-  it("a repo file with three ready: Send to dev is on with the count", () => {
+  it("a repo file with three ready: Create PR is on with the count", () => {
     expect(shareIslandModel({ file: "repo", ready: 3 }).send).toEqual({ enabled: true, count: 3 });
   });
 
@@ -147,7 +115,7 @@ describe("presence (SH-14)", () => {
 describe("view store: chrome and depth", () => {
   it("⌘\\ hides all chrome and closes the open popover; again brings it back", () => {
     const view = createViewStore({ reducedMotion: false });
-    view.getState().open("session");
+    view.getState().open("designs");
     view.getState().toggleChrome();
     expect(view.getState()).toMatchObject({ chromeHidden: true, popover: null });
     view.getState().toggleChrome();

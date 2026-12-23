@@ -19,7 +19,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { configDir, type Env } from "../cloud-auth.js";
+import { configDir, type Env } from "../config-dir.js";
 import { LIFELINE_IMPORT, withoutLifeline } from "./owned.js";
 
 export interface LauncherInfo {
@@ -29,6 +29,9 @@ export interface LauncherInfo {
 }
 
 export const launcherInfoPath = (env: Env = process.env) => path.join(configDir(env), "launcher.json");
+
+/** Set for a project Home opened: the Home it goes back to. */
+export const HOME_URL_ENV = "INSPA_HOME_URL";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
@@ -193,6 +196,8 @@ export function createLauncherReach(deps: LauncherReachDeps = {}): LauncherReach
 
   async function find(): Promise<string> {
     if (own) return own.url;
+    const home = launcherUrlOf(process.env[HOME_URL_ENV]);
+    if (home && (await check(home))) return home;
     const info = readLauncherInfo(deps.infoFile ?? launcherInfoPath());
     if (info && (await check(info.url))) return info.url;
     const started = await start();

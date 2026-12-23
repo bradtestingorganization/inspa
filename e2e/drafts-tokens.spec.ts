@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type APIRequestContext, type Page, test } from "@playwright/test";
 import { checkBranch, defaultRunner, type Finding } from "@inspa/core";
-import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, git, killTree, makeDemoCopy, openDesign, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = { schemaVersion: 2, screens: [], flows: [] };
 const OFF_TOKEN = new Set<Finding["kind"]>(["color", "spacing", "font-size", "radius"]);
@@ -42,7 +42,7 @@ test.beforeAll(async () => {
   seedWorkspace(app, WORKSPACE);
   const started = await startInspa(app);
   inspa = started.child;
-  baseUrl = started.url;
+  baseUrl = await openDesign(started.url);
 });
 
 test.afterAll(async () => {
@@ -115,7 +115,7 @@ test("Make it real snaps near-token values and lists each one it could not snap"
     ]),
   );
   expect(left.map((f) => `${f.file} ${f.kind} ${f.value}`)).toEqual([`${take} color ${FAR}`]);
-  const written = readFileSync(join(app, "inspa/drafts/plans", take), "utf8");
+  const written = readFileSync(join(designDir(app), "inspa/drafts/plans", take), "utf8");
   expect(written).toContain('color: "var(--color-accent)"');
   expect(written).toContain('padding: "var(--space-4)"');
   expect(written).toContain(FAR);

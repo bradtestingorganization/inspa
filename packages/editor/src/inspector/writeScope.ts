@@ -7,7 +7,7 @@
 import { createContext, useContext, useMemo } from "react";
 import type { Frame } from "../doc.js";
 import { useSession } from "../stores.js";
-import { BASE, defaultScope, isTailwind, namedBreakpoints, sizeAt, validScope, type Scope, type SizeAt, type Theme } from "./scope.js";
+import { BASE, isTailwind, namedBreakpoints, sizeAt, validScope, type Scope, type SizeAt, type Theme } from "./scope.js";
 import { chosenScope, useInspector } from "./store.js";
 import { cssScope, tailwindStates, type CssScope } from "./write.js";
 
@@ -30,15 +30,8 @@ export interface WriteScope {
   css: CssScope;
 }
 
-/**
- * The default scope. The board's is the frame's size and up. A CSS project that declares no width breakpoints has no
- * sizes of its own (the chip names Tailwind's default screens only so it never says nothing), so its default is All
- * sizes: an edit doesn't write a `@media (min-width: 1280px)` the project never had. Picking a size still does.
- */
-export function defaultWriteScope(size: SizeAt, tailwind: boolean, breakpoints: readonly number[] | undefined): Scope {
-  if (!tailwind && !breakpoints?.length) return { size: "all", theme: "only" };
-  return defaultScope(size);
-}
+/** An edit changes every size and this theme, unless More says otherwise. */
+const EVERY_SIZE: Scope = { size: "all", theme: "only" };
 
 const NO_SIZE: SizeAt = { name: BASE, width: 0, next: null };
 
@@ -52,7 +45,7 @@ export function useWriteScope(frame: Frame | null): WriteScope {
   return useMemo(() => {
     const tailwind = isTailwind(styling);
     const size = w === null ? NO_SIZE : sizeAt(w, namedBreakpoints(breakpoints));
-    const scope = validScope(chosen ?? defaultWriteScope(size, tailwind, breakpoints), size, tailwind);
+    const scope = validScope(chosen ?? EVERY_SIZE, size, tailwind);
     return { size, theme, scope, tailwind, states: tailwindStates(scope, size, theme), css: cssScope(scope, size, theme) };
   }, [w, theme, breakpoints, styling, chosen]);
 }

@@ -32,7 +32,7 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PASS_URL_HINT, type ConnectDeps } from "../attach/connect.js";
-import { configDir, type Env } from "../cloud-auth.js";
+import { configDir, type Env } from "../config-dir.js";
 import { detectProject, type ProjectFramework } from "../detect/index.js";
 import { nodeWorkspaceFs } from "./node-fs.js";
 import { findWorkspace, listApps, NX_DEV_TARGETS, parseJsonc, type Workspace, type WorkspaceApp, type WorkspaceFs } from "./workspace.js";
@@ -61,7 +61,7 @@ export type ResolvedApp =
       /** "cwd": the folder itself; "flag": `--app`; "inside": cwd is inside it; "only": the workspace's one app. */
       how: "cwd" | "flag" | "inside" | "only";
     }
-  | { kind: "choose"; workspace: Workspace; apps: WorkspaceApp[]; /** The app chosen last time, when it is still there. */ remembered: WorkspaceApp | null };
+  | { kind: "choose"; workspace: Workspace; apps: WorkspaceApp[] /** The app chosen last time, when it is still there. */; remembered: WorkspaceApp | null };
 
 export interface PickOptions extends ResolveOptions {
   /** Asks one question and resolves with the typed line. Undefined when there is no terminal. */
@@ -290,7 +290,11 @@ const INSTALL: Record<Workspace["packageManager"], string> = { npm: "npm install
  * - Anything else: `{}` (the project's own dev script, or the usual messages).
  * Nothing here runs anything; `cannotStart` is only shown when no dev server is found running.
  */
-export function devStartFor(picked: Pick<PickedApp, "dir" | "app" | "workspace">, fs: WorkspaceFs = nodeWorkspaceFs, platform: NodeJS.Platform = process.platform): Pick<ConnectDeps, "run" | "cannotStart"> {
+export function devStartFor(
+  picked: Pick<PickedApp, "dir" | "app" | "workspace">,
+  fs: WorkspaceFs = nodeWorkspaceFs,
+  platform: NodeJS.Platform = process.platform,
+): Pick<ConnectDeps, "run" | "cannotStart"> {
   const { app, workspace } = picked;
   const exists = (p: string): boolean => {
     try {

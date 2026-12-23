@@ -25,7 +25,8 @@ import { useEffect, useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
 import { isPinId, screenRoute, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { type DataStates, parseDataStates } from "../protocol.js";
-import { STATES_CHANGED } from "./hostDataGaps.js";
+import { STATES_CHANGED } from "./dataCommands.js";
+import { EVENTS_CLOSED } from "./designsHost.js";
 import { reloadFrame } from "./hostFrameMenu.js";
 
 /** The layout with screen `id` in data state `state` ("" for the live data). Null when there is no such screen. */
@@ -277,15 +278,26 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
       }
     };
     let socket: WebSocket | null = null;
-    try {
-      socket = typeof WebSocket === "undefined" ? null : new WebSocket(new URL("/api/events", location.href.replace(/^http/, "ws")));
-      socket?.addEventListener("message", (e) => {
-        const changed = statesChangedOf(e.data);
-        if (changed) takeThumbs(changed.frameId, changed.report);
-      });
-    } catch {
-      socket = null;
-    }
+    let closed = false;
+    let retry = 0;
+    const connect = () => {
+      try {
+        socket = typeof WebSocket === "undefined" ? null : new WebSocket(new URL("/api/events", location.href.replace(/^http/, "ws")));
+        socket?.addEventListener("message", (e) => {
+          const changed = statesChangedOf(e.data);
+          if (changed) takeThumbs(changed.frameId, changed.report);
+        });
+        // The daemon closes it when another design opens; the next one is that design's.
+        socket?.addEventListener("close", () => {
+          if (closed) return;
+          window.dispatchEvent(new Event(EVENTS_CLOSED));
+          retry = window.setTimeout(connect, 1000);
+        });
+      } catch {
+        socket = null;
+      }
+    };
+    connect();
     window.addEventListener("message", onMessage);
     window.addEventListener(STATES_CHANGED, readExtra);
     const wait = window.setTimeout(() => {
@@ -313,6 +325,8 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
       window.clearTimeout(wait);
       window.removeEventListener("message", onMessage);
       window.removeEventListener(STATES_CHANGED, readExtra);
+      closed = true;
+      window.clearTimeout(retry);
       socket?.close();
       off();
       offDoc();

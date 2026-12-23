@@ -39,7 +39,7 @@ describe("the component boundary (OV-10)", () => {
     const inside = boundary.getState().inside!;
     expect(inside.name).toBe("InvoiceTable");
     expect(inside.file).toBe("src/InvoiceTable.tsx");
-    expect(insideChip(inside)).toBe("◇ InvoiceTable · inside");
+    expect(insideChip(inside)).toBe("InvoiceTable · inside");
     boundary.getState().leave();
     expect(boundary.getState().inside).toBeNull();
   });

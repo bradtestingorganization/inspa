@@ -141,7 +141,6 @@ describe("V3-01 / V3-09 / V3-10 Done when: one-off ed-* keyframes are gone", () 
   const GONE = [
     "ed-f-in",
     "ed-f-spring",
-    "ed-fd-in",
     "ed-sbar-in",
     "ed-strip-in",
     "ed-tools-in",

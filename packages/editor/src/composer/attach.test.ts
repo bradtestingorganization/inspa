@@ -1,6 +1,6 @@
 // Text attached to the composer from the canvas (master doc › E05 Flow, FR-16: a note's Turn into a prompt).
 import { describe, expect, it, vi } from "vitest";
-import { attachToComposer, composerListening, onComposerAttach, watchComposerListening, withAttached } from "./attach.js";
+import { attachToComposer, composerListening, onComposerAttach, opensComposer, watchComposerListening, withAttached } from "./attach.js";
 
 describe("attach to the composer", () => {
   it("goes on a new line after what is typed, or alone", () => {
@@ -19,6 +19,18 @@ describe("attach to the composer", () => {
     expect(attachToComposer("  Check totals \n")).toBe(true);
     expect(got).toHaveBeenCalledExactlyOnceWith("Check totals");
     off();
+    expect(composerListening()).toBe(false);
+  });
+
+  it("opens the chat for text that comes while it is closed, once", () => {
+    const got = vi.fn();
+    let off = () => undefined as void;
+    const gone = opensComposer(() => void (off = onComposerAttach(got)));
+    expect(composerListening()).toBe(true);
+    expect(attachToComposer("Fix this")).toBe(true);
+    expect(got).toHaveBeenCalledExactlyOnceWith("Fix this");
+    off();
+    gone();
     expect(composerListening()).toBe(false);
   });
 

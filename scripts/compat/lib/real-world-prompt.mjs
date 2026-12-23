@@ -114,15 +114,14 @@ export function judgePrompts(seen, targets) {
 
 /** The report cell for one app: "pass" or what failed, per prompt. */
 /**
- * The run card's failure as one line: its lines joined, without the card's own buttons and the
- * prompt line (the report already names the prompt).
+ * A failed message's reason as one line: its lines joined, without the card's own title and buttons.
  */
 export function failureText(text) {
-  const chrome = /^(?:!|Fix it|Retry from last good step|See error|This step didn't land|Nothing changed\..*)$/;
+  const chrome = /^(?:Fix it|Try again|See error|That didn't work\.|Nothing changed\.)$/;
   return text
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => l && !chrome.test(l) && !/ · You · /.test(l))
+    .filter((l) => l && !chrome.test(l))
     .join(" ")
     .replace(/\s+/g, " ");
 }
@@ -137,14 +136,10 @@ export function promptCell(verdict, { max = 55 } = {}) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** The runs stack's landed and failed counts (`data-landed`, `data-failed` on runs-stack). */
+/** How many messages of the open chat landed, and how many failed. */
 async function runCounts(page) {
-  const stack = page.locator('[data-testid="runs-stack"]').first();
-  const read = async (attr) => Number((await stack.getAttribute(attr, { timeout: 1000 }).catch(() => null)) ?? 0) || 0;
-  return {
-    landed: await read("data-landed"),
-    failed: await read("data-failed"),
-  };
+  const count = (...states) => page.locator(states.map((x) => `[data-testid="chat-entry"][data-status="${x}"]`).join(", ")).count();
+  return { landed: await count("landed", "done"), failed: await count("failed", "error") };
 }
 
 /** Wait until one more run than `base` landed, or one more failed; returns the failure text or null. */

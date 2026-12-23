@@ -44,7 +44,9 @@ test.afterAll(async () => {
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"] iframe.ed-app`);
 
 async function open(page: Page) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  test.setTimeout(120_000);
+  // Wide enough that every page fits beside the panels at 40% or more, so all are live (lod.ts LIVE_FROM).
+  await page.setViewportSize({ width: 2200, height: 1000 });
   await page.addInitScript(() => {
     localStorage.setItem("inspa.editor.welcomed", "1");
     localStorage.removeItem("inspa:last-selection");
@@ -58,6 +60,7 @@ async function open(page: Page) {
   // Both frames fit the window (about 50%); let the camera settle.
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   await page.waitForTimeout(400);
+  await page.keyboard.press("e");
 }
 
 /**
@@ -132,7 +135,7 @@ test("a click on the blank area of Invoices selects the screen, not the app's <m
   await settle(page);
   await clickAt(page, await blankOf(page, "main.app__main"), true);
   await expect(page.getByTestId("editor-sel")).toHaveCount(1);
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("main · on every screen");
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Main area · on every screen");
 });
 
 test("a click on a table row still selects the row's element", async ({ page }, info) => {

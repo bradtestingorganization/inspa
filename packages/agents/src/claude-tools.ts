@@ -7,7 +7,6 @@
  * `claude.ts` re-exports the public names, so existing imports keep working.
  */
 import { resolve } from "node:path";
-import { isFigmaReadTool } from "./figma-tools.js";
 import { GUEST_DISALLOWED_TOOLS, guestToolRefusal, type RunSandbox } from "./guest-sandbox.js";
 import { WIDER_MARKER } from "./mode.js";
 import { isInside, resolveInside } from "./paths.js";
@@ -47,17 +46,10 @@ export interface ToolScope {
 /**
  * Decide whether the agent may run `toolName` with `input` inside `cwd`.
  * With `scope` (a scoped run), only its tools on its files. With `sandbox: "guest"` (#240), also only the
- * guest tools, never a secret file (`guestToolRefusal`), and no Figma MCP server (it reaches the network).
+ * guest tools and never a secret file (`guestToolRefusal`).
  * Pure apart from following symlinks, so it is unit-tested without calling any AI.
  */
-export function checkToolUse(
-  toolName: string,
-  input: Record<string, unknown>,
-  cwd: string,
-  figmaServer?: string,
-  scope?: ToolScope,
-  sandbox?: RunSandbox,
-): ToolDecision {
+export function checkToolUse(toolName: string, input: Record<string, unknown>, cwd: string, scope?: ToolScope, sandbox?: RunSandbox): ToolDecision {
   // RN-6: the designer question is not a file tool; it never edits anything.
   if (toolName === "mcp__inspa__ask_designer" && sandbox !== "guest") return { behavior: "allow", updatedInput: input };
   if (sandbox === "guest") {
@@ -65,8 +57,6 @@ export function checkToolUse(
     if (refusal) return { behavior: "deny", message: refusal };
     if (toolName.startsWith("mcp__")) return { behavior: "allow", updatedInput: input }; // inspa's own read tools
   }
-  // Build from a Figma frame (#738): the project's Figma MCP server, read-only tools only.
-  if (figmaServer && sandbox !== "guest" && isFigmaReadTool(toolName, figmaServer)) return { behavior: "allow", updatedInput: input };
   if (scope && !scope.tools.includes(toolName)) {
     return {
       behavior: "deny",
@@ -112,7 +102,6 @@ export class EditGuard {
       cwd: string;
       emit: (event: AgentEvent) => void;
       stopped: () => boolean;
-      figmaServer?: string | undefined;
       scope?: ToolScope | undefined;
       /** Guest runs (#240): every tool call, also the ones that never ask for permission, goes through the guest checks. */
       sandbox?: RunSandbox | undefined;
@@ -127,7 +116,7 @@ export class EditGuard {
   permit(toolName: string, input: Record<string, unknown>): ToolDecision {
     // Stop (#1177): a tool call still in flight when the designer pressed Stop must not edit.
     if (this.o.stopped()) return { behavior: "deny", message: "The designer stopped this run; do not change anything." };
-    const decision = checkToolUse(toolName, input, this.o.cwd, this.o.figmaServer, this.o.scope, this.o.sandbox);
+    const decision = checkToolUse(toolName, input, this.o.cwd, this.o.scope, this.o.sandbox);
     if (decision.behavior === "deny") {
       if (this.o.scope) this.refused.push(this.describe(toolName, input));
       return decision;
@@ -155,7 +144,7 @@ export class EditGuard {
       if (WRITE_TOOLS.has(toolName) && typeof input.file_path === "string") this.announce(toolName, input, input.file_path);
       return undefined;
     }
-    const decision = checkToolUse(toolName, input, this.o.cwd, this.o.figmaServer, this.o.scope, this.o.sandbox);
+    const decision = checkToolUse(toolName, input, this.o.cwd, this.o.scope, this.o.sandbox);
     if (decision.behavior !== "deny") {
       // #1592: also a write the project's own settings allow without asking (`permit` is then never called).
       if (WRITE_TOOLS.has(toolName) && typeof input.file_path === "string") this.announce(toolName, input, input.file_path);

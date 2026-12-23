@@ -1,6 +1,6 @@
 /**
  * The inspector store (master doc › E09 Inspector, IN-1, IN-3, IN-12): per person and per window, never synced. It
- * holds the pin that keeps the inspector open with nothing selected, the open tab (Design or Code), the inspector's
+ * holds whether the person hid it, the open tab (Design, Comments or Code), the inspector's
  * width (296 px, 280 to 420 by dragging its edge) and the scope chip's choice for the frame it was made on. What is
  * selected is not here: that is the overlay store's elements and the view's frame (overlay/selection.ts), and the
  * inspector reads both.
@@ -12,11 +12,10 @@ import { createContext, useContext } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ViewStore } from "../view.js";
-import type { SectionId } from "./designModel.js";
 import type { FieldValue } from "./fieldModel.js";
 import type { Scope } from "./scope.js";
 
-export type InspectorTab = "design" | "code";
+export type InspectorTab = "design" | "link" | "comments" | "code";
 
 /** IN-1: 296 px, 280 to 420 by dragging. */
 export const INSPECTOR_WIDTH = 296;
@@ -26,55 +25,45 @@ export const INSPECTOR_MAX = 420;
 export const clampWidth = (w: number) => Math.round(Math.min(INSPECTOR_MAX, Math.max(INSPECTOR_MIN, w)));
 
 export interface InspectorData {
-  pinned: boolean;
+  /** Hide panel: away until another tool or selection. */
+  hidden: boolean;
   tab: InspectorTab;
   width: number;
   /** IN-3: the scope chosen in the chip's menu, and the frame it was chosen on. On another frame the default applies. */
   scope: { frameId: string; scope: Scope } | null;
   /** Copy style: the field values of the element copied, by field id, and its name; Paste style writes them. */
   clip: { source: string; values: Record<string, FieldValue> } | null;
-  /**
-   * V3-07 MO-INS-5: Applies to is Like this, so the canvas rings every element written where the selection is (on its
-   * frame, at its source and call site). Null otherwise.
-   */
-  like: { frameId: string; src: string; usage?: string } | null;
-  /** V3-07 › Sections: the section of the field edited last; it opens by default on the next selection. */
-  lastSection: SectionId | null;
+  /** The Design tab's More is open; it stays so from one selection to the next. */
+  more: boolean;
 }
 
 export interface InspectorState extends InspectorData {
-  setPinned: (on: boolean) => void;
+  setHidden: (on: boolean) => void;
   setTab: (tab: InspectorTab) => void;
   setWidth: (w: number) => void;
   /** Records the scope chip's choice for `frameId`. */
   setScope: (frameId: string, scope: Scope) => void;
   setClip: (clip: InspectorData["clip"]) => void;
-  setLike: (like: InspectorData["like"]) => void;
-  setLastSection: (id: SectionId | null) => void;
+  setMore: (on: boolean) => void;
 }
 
 export type InspectorStore = StoreApi<InspectorState>;
 
 export function createInspectorStore(view: ViewStore, init: Partial<InspectorData> = {}): InspectorStore {
   const store = createStore<InspectorState>((set) => ({
-    pinned: false,
+    hidden: false,
     tab: "design",
     width: INSPECTOR_WIDTH,
     scope: null,
     clip: null,
-    like: null,
-    lastSection: null,
+    more: false,
     ...init,
-    setPinned: (on) => set((s) => (s.pinned === on ? s : { pinned: on })),
+    setHidden: (on) => set((s) => (s.hidden === on ? s : { hidden: on })),
     setTab: (tab) => set((s) => (s.tab === tab ? s : { tab })),
     setWidth: (w) => set((s) => (s.width === clampWidth(w) ? s : { width: clampWidth(w) })),
     setScope: (frameId, scope) => set({ scope: { frameId, scope } }),
     setClip: (clip) => set({ clip }),
-    setLastSection: (id) => set((s) => (s.lastSection === id ? s : { lastSection: id })),
-    setLike: (like) =>
-      set((s) =>
-        s.like === like || (s.like && like && s.like.frameId === like.frameId && s.like.src === like.src && s.like.usage === like.usage) ? s : { like },
-      ),
+    setMore: (on) => set((s) => (s.more === on ? s : { more: on })),
   }));
   view.subscribe((v, prev) => {
     if (v.depth !== prev.depth && v.depth === "draft") store.getState().setTab("design");

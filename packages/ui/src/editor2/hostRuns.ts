@@ -1,12 +1,10 @@
 /**
- * The new editor's runs, from the host (#610, master doc › Canvas screens › E11 Runs, RN-1 to RN-3): it keeps the
- * editor's runs store and carries out each run with `POST /api/edit` (NDJSON progress). The local server runs one edit
- * at a time (a second one is 409 busy), so the queue is here: a prompt sent while a run is going waits as a queued
- * card and goes when the one before it ends, unless the queue is paused.
+ * The editor's runs, from the host: it keeps the runs store and carries out each run with `POST /api/edit` (NDJSON
+ * progress), `/api/variants` or `/api/prototypes`, each as a message of a chat (hostChats.ts). The local server runs
+ * one edit at a time, so the queue is here: a prompt sent while a run is going waits and goes when it ends.
  *
- * Until the composer (#609) sends prompts itself, a prompt reaches the host as a window event, {@link PROMPT_EVENT},
- * `{ detail: { prompt, selection } }`, as the agent mark's `inspa:agent` does: the composer can call `send` instead.
- * One prompt over many targets is one event per target, one card each.
+ * A prompt reaches the host as a window event, {@link PROMPT_EVENT}, `{ detail: { prompt, selection } }`. One prompt
+ * over many targets is one event per target.
  *
  * What today's stream carries: the thread id, progress lines (the card's activity), `done` (landed) and `error`
  * (failed, or stopped when `reason` is `cancelled`), and on `done` the check pass and on-system score when the server
@@ -19,14 +17,15 @@ import {
   createRunsStore,
   flipPick,
   keepOptions,
-  keptCount,
-  explorePileStore,
-  setExplorePiles,
   fixPrompt,
   TRYING_FIX,
   parseApproval,
+  prototypeOfChat,
+  prototypes,
+  saidText,
   SOLO,
   type Approval,
+  type ChatMessage,
   type DocStore,
   type Run,
   type RunOption,
@@ -39,8 +38,11 @@ import { StepCheckSchema } from "@inspa/protocol";
 import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi, OpenEditTarget } from "../api.js";
 import { optionHunks } from "../combine.js";
-import { DATA_RUN_EVENT, type DataRunDetail, generateAsRun } from "./hostDataGaps.js";
+import { DATA_RUN_EVENT, type DataRunDetail, generateAsRun } from "./dataCommands.js";
 import { createVariantsClient, type VariantInfo, type VariantsClient } from "../variantsApi.js";
+import { STALE_SOURCE } from "../api/http.js";
+import type { PrototypeInfo } from "../api/prototypes.js";
+import { createHostChats, type HostChats } from "./hostChats.js";
 import { addedRoutes, type ListedRoute } from "../modes/screenPages.js";
 
 /** The window event a prompt arrives on until the composer sends it (#609). */
@@ -70,17 +72,10 @@ export interface PromptDetail {
   images?: EditRequest["images"];
   /** CM-6 (#1515): the marks drawn over the screen the prompt is about (`POST /api/edit { marks }`). */
   marks?: EditRequest["marks"];
-  /** Plan first: ask the agent for a plan and wait for the designer's Run plan before anything is edited. */
-  plan?: boolean;
-  /** The plan the designer approved; the agent carries it out. */
-  approved?: {
-    steps: string[];
-    answers?: Array<{ question: string; answer: string }>;
-    /** An open run's plan (#1270): the files the agent proposed; the approved run edits only these (#1308). */
-    files?: string[];
-  };
   /** CM-7: ask for three options (`/api/variants`) instead of one edit. */
   x3?: boolean;
+  /** Try it as a prototype (`POST /api/prototypes`): nothing goes in the app. */
+  prototype?: boolean;
   /** The run is itself a fix (a frame's Fix it, FR-8): it never tries another fix by itself. */
   isFix?: boolean;
   /**
@@ -145,13 +140,13 @@ export const HELD_STEP_GONE = "It couldn't start from the step that broke: that 
 
 /**
  * Whether a run's edit asks the server for the agent's one fix (`POST /api/edit { oneFix: true }`, #443; E11 RN-10 and
- * E04 FR-8, Simple; Decisions › Reliability, "one automatic retry"): only on a draft file, and not for ×3 options, a
- * plan, or a run that is already a fix. The server sends a broken step back to the agent once, in the same step, and
+ * E04 FR-8, Simple; Decisions › Reliability, "one automatic retry"): only on a draft file, and not for ×3 options or a
+ * run that is already a fix. The server sends a broken step back to the agent once, in the same step, and
  * only when the agent ran (an agent that couldn't run at all gets no fix try); the card shows a failure only after that,
  * with `failure.triedFix`. The host never sends a second edit itself.
  */
 export function asksOneFix(draftFile: boolean, p: Pending | undefined): boolean {
-  return draftFile && !!p && !p.isFix && !p.x3 && !p.plan;
+  return draftFile && !!p && !p.isFix && !p.x3;
 }
 
 /** The status line core sends when the agent's step failed and it tries one fix itself (core `tryOneFix`). */
@@ -228,10 +223,12 @@ async function routesNow(api: InspaApi): Promise<ListedRoute[] | null> {
 export async function announceAddedRoutes(
   api: InspaApi,
   before: readonly ListedRoute[],
+  planned: readonly string[] = [],
   target: EventTarget | undefined = globalThis.window,
 ): Promise<string[]> {
   const after = await routesNow(api);
-  const added = after ? addedRoutes(before, after) : [];
+  // An app that switches its pages by hand lists no routes: the pages its agent said it would make count too.
+  const added = [...new Set([...(after ? addedRoutes(before, after) : []), ...planned.filter((r) => /^\/[^*[]*$/.test(r))])];
   if (added.length && target) target.dispatchEvent(new CustomEvent(ROUTES_ADDED_EVENT, { detail: { routes: added } }));
   return added;
 }
@@ -257,17 +254,6 @@ async function postJson(path: string, body: unknown): Promise<void> {
   throw new Error(b.error || `${res.status}`);
 }
 
-/** RN-8 Mix sections: an option's change split into the sections the combine request takes (same keys as the server). */
-export function sectionsOf(v: Parameters<typeof optionHunks>[0]): Pick<RunOption, "sections"> {
-  const sections = optionHunks(v).map((h) => ({
-    key: h.key,
-    file: h.file,
-    label: h.label,
-    ...(h.oldStart !== undefined ? { start: h.oldStart, end: h.oldEnd ?? h.oldStart } : {}),
-  }));
-  return sections.length ? { sections } : {};
-}
-
 /** An option's check-pass numbers (protocol OptionMetrics) for its card; what the engine didn't measure is left out. */
 function metricsOf(raw: unknown): {
   metrics?: NonNullable<RunOption["metrics"]>;
@@ -278,11 +264,26 @@ function metricsOf(raw: unknown): {
   const metrics = {
     ...n("onSystem"),
     ...n("contrastIssues"),
-    ...n("a11yFindings"),
     ...n("bundleDeltaBytes"),
   };
   return Object.keys(metrics).length ? { metrics } : {};
 }
+
+/** A prototype was made: the editor host puts it on the canvas. */
+export const PROTOTYPE_MADE_EVENT = "inspa:prototype-made";
+
+/** The message whose versions were last set aside with Keep it as it is. */
+const CLOSED_KEY = "inspa.versions.closed";
+const closed = () => {
+  try {
+    return localStorage.getItem(CLOSED_KEY);
+  } catch {
+    return null;
+  }
+};
+
+/** What a version is called: its direction's name, else the agent's own line. "Option A" says nothing. */
+const nameOf = (v: VariantInfo) => (v.direction && !/^Option [A-Z]$/.test(v.direction.name) ? v.direction.name : (v.headline ?? v.summary));
 
 export interface RunsController extends RunsHost {
   /** Queue a prompt as a new run; it starts when nothing else is running and the queue isn't paused. */
@@ -327,6 +328,7 @@ export function createRunsController(
   variants: VariantsClient = createVariantsClient(),
   /** The open file is a draft (no repo, E14 SY-3): its edits ask the server for the agent's one fix (`oneFix`). */
   draftFile: () => boolean = () => false,
+  chats?: HostChats,
 ): RunsController {
   const pending = new Map<string, Pending>();
   /** The runs going. One at a time, except that a run waiting on the designer (RN-6, RN-7) lets the next one start. */
@@ -343,11 +345,16 @@ export function createRunsController(
 
   /** The sample-data runs the daemon started (DA-4), by id: the keys that didn't pass, which Retry runs again. */
   const dataRuns = new Map<string, string[]>();
+  /** Messages that were going when this window opened (a reload, another window), by their run here. */
+  const adopted = new Set<string>();
   const you = () => session.getState().you;
   const patch = (id: string, p: Partial<Run>) => store.getState().patch(id, p);
+  const plannedOf = (id: string) => store.getState().runs.find((r) => r.id === id)?.planned?.screens;
 
+  /** The server is busy with something this window didn't send (an undo, another window): asked again in a second. */
+  let busy = false;
   const pump = () => {
-    if (disposed || !idle() || store.getState().paused) return;
+    if (disposed || !idle() || busy) return;
     const next = store.getState().runs.find((r) => r.state === "queued");
     if (next) void start(next);
   };
@@ -384,36 +391,6 @@ export function createRunsController(
     });
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent: agentProduct(agent) });
-    if (p.plan && !p.approved && (p.selection || p.target)) {
-      // Plan first (#736): the agent proposes, nothing is edited. The card waits for Run plan (or Cancel).
-      // #1270: with nothing selected the plan is asked for the open target (`POST /api/edit-plan { prompt, target }`).
-      patch(run.id, { activity: "Planning the change…" });
-      try {
-        const plan = await variants.planEdit!({
-          prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt,
-          ...(p.selection ? { selection: p.selection } : { target: p.target! }),
-        });
-        // ⌘. while planning: there is no edit to cancel, so the plan is dropped and the card is Stopped (Resume plans again).
-        if (stopping.has(run.id)) patch(run.id, { state: "stopped", endedAt: Date.now(), activity: undefined });
-        else {
-          patch(run.id, { plan, activity: undefined });
-          store.getState().say(`${run.prompt} needs you`);
-        }
-      } catch (err) {
-        patch(run.id, {
-          state: "failed",
-          endedAt: Date.now(),
-          activity: undefined,
-          error: `Couldn't plan the change: ${(err as Error).message}`,
-        });
-      } finally {
-        // A stop left behind here would stop the same run at once when Run plan starts it.
-        stopping.delete(run.id);
-        going.delete(run.id);
-        pump();
-      }
-      return;
-    }
     let approval = null as Approval | null;
     let triedFix = false;
     /** The daemon's id for this run when its failed step was held back (RN-10 Fix it starts from it). */
@@ -421,8 +398,8 @@ export function createRunsController(
     /** The edit said `done` or `error`: nothing more goes Landing. */
     let settled = false;
     const oneFix = asksOneFix(draftFile(), p);
-    // SR-6 (#1386): an open run may add pages; the routes before it are what its new pages are told apart from.
-    const routesAsked = p.target?.kind === "open" ? routesNow(api) : Promise.resolve(null);
+    // SR-6 (#1386): a run may add pages; the routes before it are what its new pages are told apart from.
+    const routesAsked = routesNow(api);
     const stepsBefore = await lastStep(api);
     const routesBefore = await routesAsked;
     if (p.mode)
@@ -430,16 +407,36 @@ export function createRunsController(
         leash: { ask: "Ask before edits", visual: "Visual only", auto: "Auto" }[p.mode],
       });
     try {
+      const chat = run.chat ?? (await chats?.forNext());
+      if (chat) patch(run.id, { chat });
       // ⌘. between the card going running and the edit being posted: the server has no edit to cancel yet, so the
       // stop is honoured here and nothing is sent (a stop lost in that window used to land the run).
       if (stopping.has(run.id)) throw Object.assign(new Error("Stopped"), { reason: "cancelled" });
       // #1270: ×3 with nothing selected asks for three open options, each planning its own screens and files.
       if (p.x3 && (p.selection || p.target)) {
-        await makeOptions(run, p);
+        await makeOptions({ ...run, ...(chat ? { chat } : {}) }, p);
+        return;
+      }
+      if (p.prototype) {
+        if (!api.newPrototype) throw new Error("Prototypes can't be made here.");
+        const proto = prototypeOfChat(prototypes.getState().list, chat ?? null);
+        const made = await api.newPrototype({
+          prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt,
+          ...(chat ? { chat } : {}),
+          // A chat that made a prototype keeps changing it.
+          ...(proto ? { change: proto.slug } : {}),
+          ...(p.route && !p.route.startsWith("/__inspa") ? { over: p.route } : {}),
+          ...(p.images?.length ? { images: p.images } : {}),
+          ...(p.marks?.length ? { marks: p.marks } : {}),
+        });
+        window.dispatchEvent(new CustomEvent(PROTOTYPE_MADE_EVENT, { detail: made satisfies PrototypeInfo }));
+        patch(run.id, { state: "landed", endedAt: Date.now(), activity: undefined });
+        store.getState().say(`${run.prompt} landed`);
         return;
       }
       await api.edit(
         {
+          ...(chat ? { chat } : {}),
           prompt: [run.prompt, p.clash, p.context].filter(Boolean).join("\n\n"),
           ...(p.selection ? { selection: p.selection } : {}),
           // #1134: an open run is sent open every time (Retry and Resume too): the agent plans afresh.
@@ -449,7 +446,6 @@ export function createRunsController(
           ...(p.view ? { view: p.view } : {}),
           ...(p.images?.length ? { images: p.images } : {}),
           ...(p.marks?.length ? { marks: p.marks } : {}),
-          ...(p.approved ? { plan: p.approved } : {}),
           // RN-10: on a draft file the server sends a broken step back to the agent once before the failure card.
           ...(oneFix ? { oneFix: true } : {}),
           ...(p.fromHeldStep ? { fromHeldStep: p.fromHeldStep } : {}),
@@ -458,6 +454,15 @@ export function createRunsController(
         },
         {
           onEvent: (e) => {
+            if (e.type === "thread") {
+              const { id, chat: at } = e as { id?: string; chat?: string };
+              patch(run.id, { ...(id ? { message: id } : {}), ...(at ? { chat: at } : {}) });
+              // The design's first change made its chat: the new chat that is open is that one now.
+              if (at && !chat) {
+                for (const q of store.getState().runs) if (q.state === "queued" && !q.chat) patch(q.id, { chat: at });
+                chats?.joined(at);
+              }
+            }
             // V3-09 RN-3: the step segments and the agent tag's "step n of m" follow the edit's events, never back.
             const cur = store.getState().runs.find((x) => x.id === run.id)?.step;
             const step = stepAfter(cur, e);
@@ -567,7 +572,7 @@ export function createRunsController(
           question: undefined,
         });
         store.getState().say(`${run.prompt} landed`);
-        if (routesBefore) void announceAddedRoutes(api, routesBefore);
+        if (routesBefore) void announceAddedRoutes(api, routesBefore, plannedOf(run.id));
         // The run's History step: the first step the session has beyond what it had when the run began (runs go one at a time).
         void api.getSession?.().then(
           (s) => {
@@ -593,12 +598,34 @@ export function createRunsController(
           question: undefined,
           needsError: undefined,
         });
+      } else if (reason === "busy") {
+        // It waits its turn, as behind a message of this window.
+        pending.set(run.id, p);
+        patch(run.id, { state: "queued", activity: undefined });
+        busy = true;
+        setTimeout(() => {
+          busy = false;
+          pump();
+        }, 1000);
+      } else if (reason === STALE_SOURCE && p.route && p.selection) {
+        // The place can't be proved (the page isn't running yet, or its file changed since it was picked): the agent is
+        // told the page and what was picked, and finds the place itself.
+        const { selection, screen, ...rest } = pending.get(run.id) ?? p;
+        const picked = !screen && selection ? `Picked: ${selection.label} (${selection.src.split("#")[0]})` : undefined;
+        pending.set(run.id, {
+          ...rest,
+          ...(picked ? { context: [rest.context, picked].filter(Boolean).join("\n") } : {}),
+          target: { kind: "open", visible: [p.route], focus: p.route },
+        });
+        again.add(run.id);
       } else {
         // RN-10: the error, the agent's one-line fix when it couldn't run, and what it changed before it stopped.
         const { hint, files } = err as { hint?: unknown; files?: unknown };
         // A held step's files are already back: the session is on the last good step, nothing is left over.
         const changed = Array.isArray(files) && !heldJob ? files.filter((f): f is string => typeof f === "string") : [];
         if (heldJob) heldSteps.set(run.id, heldJob);
+        // The chat is gone, or of another design: trying again goes to the one that is open.
+        if (reason === "no-chat" || reason === "other-design") patch(run.id, { chat: undefined });
         const refused = !!p.fromHeldStep && heldStepRefused(err);
         const error = refused ? HELD_STEP_GONE : (err as Error).message || "The edit failed";
         patch(run.id, {
@@ -622,54 +649,42 @@ export function createRunsController(
     }
   };
 
-  /** RN-8: three options from `/api/variants`, drawn as frames right of the original; the card waits for a pick. */
   /** The sets of options by run, for Combine. */
   const sets = new Map<string, VariantInfo[]>();
-  /** Draws a run's options as frames right of the original (replacing the ones drawn before) and returns the card's items. */
+  /** Draws a run's versions on the canvas (only one set is live at a time: it replaces the one drawn before) and returns the card's items. */
   const showOptions = (runId: string, set: VariantInfo[], route: string | undefined, open = false): RunOption[] => {
     sets.set(runId, set);
+    for (const old of store.getState().runs) if (old.id !== runId && old.options && !old.options.picked) store.getState().remove(old.id);
     const items: RunOption[] = set.map((v, i) => ({
       id: v.id,
       letter: (v.letter ?? String.fromCharCode(97 + i)).toUpperCase(),
       frameId: `option-${v.id}`,
-      ...(v.headline || v.summary ? { headline: v.headline ?? v.summary } : {}),
+      ...(nameOf(v) ? { headline: nameOf(v)! } : {}),
       ...(v.findings?.length ? { findings: v.findings.length } : {}),
       ...(v.changedFiles?.length ? { files: v.changedFiles.length } : {}),
       ...(v.state === "failed" ? { failed: v.error ?? "it failed" } : {}),
-      ...sectionsOf(v),
       ...metricsOf((v as { metrics?: unknown }).metrics),
     }));
-    const orig = doc?.getState().frames.find((f) => f.route && f.route === route);
-    if (open && !route && doc) {
-      // OP-3: an open run's option shows on every screen it changed, in a row under the canvas's screens.
-      const placed = openOptionFrames(doc.getState().frames, set, items);
-      const mine = new Set(items.flatMap((it) => it.frameIds ?? [it.frameId]));
-      const had = new Set(doc.getState().frames.map((f) => f.id));
-      doc.getState().mirror({ frames: [...doc.getState().frames.filter((f) => !mine.has(f.id)), ...placed] });
-      arriveOptions(placed.filter((f) => !had.has(f.id)).map((f) => f.id));
-    } else if (orig && doc) {
-      const mine = new Set(items.map((it) => it.frameId));
-      const frames = items
-        .map((it, i) => ({ it, v: set[i]! }))
-        .filter(({ it }) => !it.failed)
-        .map(({ it, v }, k) => ({
-          id: it.frameId,
-          name: `Option ${it.letter}`,
-          route: orig.route,
-          x: orig.x + (orig.w + 80) * (k + 1),
-          y: orig.y,
-          w: orig.w,
-          h: orig.h,
-          src: new URL(orig.route, v.url.endsWith("/") ? v.url : `${v.url}/`).toString(),
-        }));
-      const had = new Set(doc.getState().frames.map((f) => f.id));
-      doc.getState().mirror({
-        frames: [...doc.getState().frames.filter((f) => !mine.has(f.id)), ...frames],
-      });
-      // RN-8: the options that are new on the canvas rise and fade in, 40 ms apart.
-      arriveOptions(frames.filter((f) => !had.has(f.id)).map((f) => f.id));
-    }
+    if (!doc) return items;
+    const frames = doc.getState().frames;
+    // An open run about one page is that page's versions; one over several pages shows each version on all of them.
+    const planned = [...new Set(set.flatMap((v) => v.openPlan?.screens ?? []))];
+    const at = route ?? (planned.length === 1 && planned[0] !== "*" ? planned[0] : undefined);
+    // A page with no screen of its own (a link or a redirect led to it) is drawn at the first screen's size.
+    const own = frames.filter(isAppScreen).find((f) => f.route === at);
+    const first = frames.find(isAppScreen);
+    const orig = own ?? (at && first ? { ...first, route: at, src: null } : undefined);
+    if (orig) patch(runId, { route: orig.route });
+    const placed = orig ? versionFrames(frames, orig, set, items) : open ? openOptionFrames(frames, set, items) : [];
+    const had = new Set(frames.map((f) => f.id));
+    doc.getState().mirror({ frames: [...frames.filter((f) => !f.id.startsWith("option-")), ...placed] });
+    arriveOptions(placed.filter((f) => !had.has(f.id)).map((f) => f.id));
     return items;
+  };
+
+  const clearOptions = () => {
+    const d = doc?.getState();
+    d?.mirror({ frames: d.frames.filter((f) => !f.id.startsWith("option-")) });
   };
 
   const makeOptions = async (run: Run, p: Pending) => {
@@ -682,6 +697,7 @@ export function createRunsController(
           .filter(Boolean)
           .slice(0, 8)
       : [];
+    patch(run.id, { activity: "Making three versions at once. This takes a few minutes" });
     const set = await variants.create({
       ...(criteria.length ? { criteria } : {}),
       prompt: p.context
@@ -691,7 +707,8 @@ ${p.context}`
         : run.prompt,
       ...(p.selection ? { selection: p.selection } : { target: p.target! }),
       n: 3,
-      ...(p.approved ? { plan: p.approved } : {}),
+      ...(run.chat ? { chat: run.chat } : {}),
+      ...(p.route ? { route: p.route } : {}),
       // CM-3e (#1019): the set keeps the run's leash; the pick is held by its rules, not the project's.
       ...(p.mode ? { mode: p.mode } : {}),
     });
@@ -704,7 +721,7 @@ ${p.context}`
       state: "running",
       endedAt: undefined,
     });
-    store.getState().say(`${run.prompt}: ${items.length} options ready`);
+    store.getState().say(`${run.prompt} needs you: ${items.length} versions ready`);
   };
 
   const queue = ({ prompt, ...rest }: PromptDetail & Pick<Pending, "isFix" | "fromHeldStep">): string => {
@@ -721,10 +738,18 @@ ${p.context}`
       by: me?.id ?? SOLO,
       ...(me?.name ? { byName: me.name } : {}),
       ...where,
+      ...(chats?.store.getState().openId ? { chat: chats.store.getState().openId! } : {}),
       ...(rest.route ? { route: rest.route } : {}),
       at: Date.now(),
     });
     pump();
+    // One that waits its turn goes to the chat it was sent from, whichever is open when it starts.
+    const waiting = store.getState().runs.find((r) => r.id === id);
+    if (waiting?.state === "queued" && !waiting.chat)
+      chats?.forNext().then(
+        (chat) => chat && patch(id, { chat }),
+        () => undefined, // Asked again when it starts.
+      );
     return id;
   };
 
@@ -736,6 +761,7 @@ ${p.context}`
     store.getState().add({
       ...r,
       state: "queued",
+      message: undefined,
       error: undefined,
       hint: undefined,
       left: undefined,
@@ -803,19 +829,9 @@ ${p.context}`
         },
       );
     },
-    runPlan: (id, approved) => {
-      const r = store.getState().runs.find((x) => x.id === id);
-      const p = pending.get(id);
-      if (!r?.plan || !p) return;
-      // #1270: an open run's approval names the files its plan proposed; the server edits only those (#1308).
-      const files = p.target && !p.selection ? r.plan.files : undefined;
-      pending.set(id, { ...p, approved: files?.length ? { ...approved, files: [...files] } : approved });
-      patch(id, { plan: undefined });
-      requeue(id);
-    },
     cancel: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
-      if (r?.state !== "queued" && !r?.plan) return;
+      if (r?.state !== "queued") return;
       store.getState().remove(id);
       pending.delete(id);
     },
@@ -823,7 +839,6 @@ ${p.context}`
     // A card for a prompt the composer refused has no pending entry: the composer sends that prompt again.
     retry: (id) => {
       if (dataRuns.has(id)) return retryData(id);
-      if (!pending.has(id)) return void window.dispatchEvent(new CustomEvent("inspa:retry-prompt", { detail: { id } }));
       // RN-10: a step the server held back takes one pick on its failure card. Retry picks retry-from-last-good, then
       // runs the prompt again from the last good step (the held step's files are already back, so it goes either way).
       const job = heldSteps.get(id);
@@ -834,9 +849,6 @@ ${p.context}`
         () => requeue(id),
       );
     },
-    // SR-3 / SR-6 Make it a page on a card for a screen with no page of its own: the composer host asks the daemon
-    // (hostComposer's MAKE_PAGE_EVENT), as Retry on the composer's own refusals does.
-    makePage: (id) => void window.dispatchEvent(new CustomEvent("inspa:make-page", { detail: { id } })),
     // RN-10 Fix it: a new run on the same element, its prompt carrying the error; the failed card stays as it was.
     fix: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
@@ -858,19 +870,8 @@ ${p.context}`
         () => void queue({ ...rest, prompt: fixPrompt(r), isFix: true }),
       );
     },
-    // RN-3 Follow up ("tighter"): a new run on the same element and route as the landed run, with the new words only.
-    // A plain edit: the landed run's ×3, plan, approved plan and fix don't carry over.
-    followUp: (id, prompt) => {
-      const r = store.getState().runs.find((x) => x.id === id);
-      const p = pending.get(id);
-      const text = prompt.trim();
-      if (r?.state !== "landed" || !p || !text) return;
-      const { isFix: _i, x3: _x, plan: _p, approved: _a, ...rest } = p;
-      queue({ ...rest, prompt: text });
-    },
-    // RN-8 Combine (#472): the chosen options' changes as one more option. Mix sections: an option `sections` names
-    // sends only those sections; the others go whole, every change of each.
-    combine: (id, optionIds, sections) => {
+    // Mix: the chosen versions' changes as one more version.
+    combine: (id, optionIds) => {
       const r = store.getState().runs.find((x) => x.id === id);
       const o = r?.options;
       const set = sets.get(id);
@@ -878,11 +879,11 @@ ${p.context}`
       patch(id, { options: { ...o, busy: true, error: undefined } });
       const picks = optionIds.map((oid) => ({
         id: oid,
-        hunks: sections?.[oid] ? [...sections[oid]] : optionHunks(set.find((v) => v.id === oid) ?? {}).map((h) => h.key),
+        hunks: optionHunks(set.find((v) => v.id === oid) ?? {}).map((h) => h.key),
       }));
       variants.combine!(picks).then(
         (res) => {
-          const items = showOptions(id, res.variants, pending.get(id)?.route, pending.get(id)?.target?.kind === "open");
+          const items = showOptions(id, res.variants, r.route, pending.get(id)?.target?.kind === "open");
           patch(id, {
             options: {
               items,
@@ -890,7 +891,7 @@ ${p.context}`
               ...(o.criteria ? { criteria: o.criteria } : {}),
             },
           });
-          store.getState().say(`${r.prompt}: combined option ready`);
+          store.getState().say(`${r.prompt}: mixed version ready`);
         },
         (err) =>
           patch(id, {
@@ -902,18 +903,23 @@ ${p.context}`
           }),
       );
     },
-    // V3-08 Esc while deciding (#1732): every option stays on the canvas as an explore draft and the run settles.
+    // Keep it as it is: the versions leave the canvas, and a reload doesn't bring them back.
     keep: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
       if (!r?.options || r.options.busy) return;
       const settled = keepOptions(r);
       if (!settled.options) return;
+      clearOptions();
       patch(id, settled);
-      const n = keptCount(r);
-      store.getState().say(`${r.prompt}: kept ${n} ${n === 1 ? "option" : "options"} as explore drafts`);
+      try {
+        if (r.message) localStorage.setItem(CLOSED_KEY, r.message);
+      } catch {
+        // Blocked storage: a reload offers them again.
+      }
+      store.getState().say(`${r.prompt}: kept as it is`);
     },
     // RN-8: Pick makes the option the session's step; the other frames stay as drafts, marked Rejected.
-    pick: (id, optionId, reason) => {
+    pick: (id, optionId) => {
       const r = store.getState().runs.find((x) => x.id === id);
       const o = r?.options;
       const p = pending.get(id);
@@ -927,19 +933,14 @@ ${p.context}`
         body: JSON.stringify({
           id: optionId,
           holdForApproval: true, // #848: a pick over the ask-first rules waits for Allow, as an edit does
-          ...(p?.route ? { route: p.route } : {}),
+          ...(r.route ? { route: r.route } : {}),
           // RN-11 / RN-8: the step's before / after are shot at the run frame's size (and forced theme), as an edit's are.
           ...pickView(p?.view),
           keepRejected: true,
           ...(o.criteria?.length ? { criteria: o.criteria } : {}),
           ...(winner
             ? {
-                votes: [
-                  {
-                    letter: winner.letter,
-                    ...(reason?.trim() ? { reason: reason.trim() } : {}),
-                  },
-                ],
+                votes: [{ letter: winner.letter }],
               }
             : {}),
         }),
@@ -956,15 +957,7 @@ ${p.context}`
           // RN-8: the winner moves onto the original (320 ms FLIP), the others fold and fade; then the frames go.
           // Held by the house rules, nothing landed yet, so nothing moves.
           if (!held && winner) {
-            const orig = doc?.getState().frames.find((f) => f.route && f.route === p?.route && !f.id.startsWith("option-"));
-            const losers = o.items.filter((i) => i.id !== optionId).map((i) => i.frameId);
-            // DX-8: the original's explore pile chip is there before the losers fly into it (the drafts reload then
-            // reads the real pile from the explore ref).
-            if (orig && losers.length) {
-              const piles = explorePileStore.getState().piles;
-              setExplorePiles({ ...piles, [orig.id]: [...(piles[orig.id] ?? []), ...losers] });
-              await new Promise<void>((resolve) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => resolve()) : resolve()));
-            }
+            const orig = doc?.getState().frames.find((f) => f.route && f.route === r.route && !f.id.startsWith("option-"));
             // The step has landed: motion that can't play never turns that into an error.
             await flipPick(
               winner.frameId,
@@ -977,10 +970,7 @@ ${p.context}`
         .then(
           (held) => {
             // The option frames go: the winner is in the files now, the losers are explore drafts (the drafts reload).
-            const fs = doc?.getState();
-            fs?.mirror({
-              frames: fs.frames.filter((f) => !o.items.some((i) => (i.frameIds ?? [i.frameId]).includes(f.id))),
-            });
+            clearOptions();
             window.dispatchEvent(new Event("inspa:drafts-changed"));
             if (held) {
               // #848: held by the house rules; the files are as they were until Allow.
@@ -1015,27 +1005,34 @@ ${p.context}`
       const prompt = r.prompt;
       // CM-9: an allowed behaviour change keeps its flag (a held run read back after a reload knows it from its reasons).
       const behaviour = r.behaviour || r.needs.reasons.includes("behaviour");
-      held.approve(r.needs.id).then(
-        () => {
-          patch(id, {
-            state: "landed",
-            ...(behaviour ? { behaviour } : {}),
-            needs: undefined,
-            needsError: undefined,
-            endedAt: Date.now(),
-          });
-          void api.getSession?.().then(
-            (ss) =>
-              ss &&
-              patch(id, {
-                stepN: Math.max(0, ...ss.steps.map((x) => x.n)) || undefined,
-              }),
-            () => undefined,
-          );
-          store.getState().say(`${prompt} landed`);
-        },
-        (err) => patch(id, { needsError: heldErrorText(err) }),
-      );
+      const routes = routesNow(api);
+      const approved = r.needs.id;
+      void routes
+        .then(() => held.approve(approved))
+        .then(
+          () => {
+            void routes.then((before) => before && announceAddedRoutes(api, before, plannedOf(id)));
+            store.getState().say(`${prompt} landed`);
+            // A step held before this window opened: its chat's saved message says how it went.
+            if (!r.message && id.startsWith("held-")) return store.getState().remove(id);
+            patch(id, {
+              state: "landed",
+              ...(behaviour ? { behaviour } : {}),
+              needs: undefined,
+              needsError: undefined,
+              endedAt: Date.now(),
+            });
+            void api.getSession?.().then(
+              (ss) =>
+                ss &&
+                patch(id, {
+                  stepN: Math.max(0, ...ss.steps.map((x) => x.n)) || undefined,
+                }),
+              () => undefined,
+            );
+          },
+          (err) => patch(id, { needsError: heldErrorText(err) }),
+        );
     },
     skip: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
@@ -1046,6 +1043,19 @@ ${p.context}`
           store.getState().remove(id);
           pending.delete(id);
           store.getState().say(`${prompt} skipped`);
+        },
+        (err) => patch(id, { needsError: heldErrorText(err) }),
+      );
+    },
+    lookOnly: (id) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      const p = pending.get(id);
+      if (!r?.needs || !p) return;
+      held.reject(r.needs.id).then(
+        () => {
+          store.getState().remove(id);
+          pending.delete(id);
+          queue({ ...p, prompt: r.prompt, context: ["Only change how it looks. Leave how it works as it is.", p.context].filter(Boolean).join("\n\n") });
         },
         (err) => patch(id, { needsError: heldErrorText(err) }),
       );
@@ -1148,34 +1158,108 @@ ${p.context}`
     void generateAsRun(keys).catch(() => undefined);
   };
 
-  // Un-pausing the queue starts the next run.
+  /**
+   * The saved messages of the open chat, matched to this window's runs. One that was going, or whose versions still
+   * wait, when this window opened gets a run here, so Stop, an answer and Keep this work after a reload.
+   */
+  const sync = async (chat: string, messages: readonly ChatMessage[]) => {
+    const runs = () => store.getState().runs;
+    const asking = (m: ChatMessage): Pick<Run, "question" | "state"> => {
+      const q = m.questions?.find((x) => x.answer === undefined);
+      return q ? { question: { ...q, id: q.questionId }, state: "waiting" } : { question: undefined, state: "running" };
+    };
+    for (const m of messages) {
+      const run = runs().find((r) => r.message === m.id);
+      if (run) {
+        if (!adopted.has(run.id) || run.options) continue;
+        if (m.status === "running") {
+          const now = asking(m);
+          if (now.question?.id !== run.question?.id) patch(run.id, now);
+          continue;
+        }
+        adopted.delete(run.id);
+        going.delete(run.id);
+        serverIds.delete(run.id);
+        store.getState().remove(run.id);
+        if (m.approval && !m.approval.decision) loadHeld();
+        pump();
+        continue;
+      }
+      const held = m.approval && runs().find((r) => r.needs?.id === m.approval!.id);
+      if (held) {
+        patch(held.id, { message: m.id, chat, ...(m.route ? { route: m.route } : {}) });
+        continue;
+      }
+      const said = saidText(m);
+      const started = Date.parse(m.startedAt);
+      const mine = runs().find(
+        (r) => !r.message && r.state !== "queued" && !r.needs && r.at <= started + 1000 && saidText({ prompt: r.prompt, kind: m.kind }) === said,
+      );
+      if (mine) {
+        if (m.runId && going.has(mine.id)) serverIds.set(mine.id, m.runId);
+        patch(mine.id, { message: m.id, chat });
+        continue;
+      }
+      const card: Run = {
+        id: `chat-${m.id}`,
+        chat,
+        message: m.id,
+        prompt: said,
+        by: SOLO,
+        at: started,
+        state: "running",
+        ...(m.route ? { route: m.route } : {}),
+      };
+      // A run of this window that isn't named yet could be this message: wait for the next read.
+      if (m.status === "running" && m.runId && ![...going].some((id) => !runs().find((r) => r.id === id)?.message)) {
+        adopted.add(card.id);
+        going.add(card.id);
+        serverIds.set(card.id, m.runId);
+        store.getState().add({ ...card, src: m.selection.src, ...asking(m) });
+      }
+      if (m.options && !m.kept && m.id !== closed() && m === messages.filter((x) => x.options).at(-1)) {
+        const set = await variants.list().catch(() => []);
+        const same =
+          set.length >= m.options.length &&
+          m.options.every((o, i) => o.letter.toUpperCase() === set[i]!.letter?.toUpperCase() && o.files.join() === (set[i]!.changedFiles ?? []).join());
+        if (!same || runs().some((r) => r.message === m.id || r.options)) continue;
+        store.getState().add(card);
+        patch(card.id, { options: { items: showOptions(card.id, set, m.route, !m.route) } });
+      }
+    }
+  };
   const unsub = store.subscribe((s, prev) => {
-    if (prev.paused && !s.paused) pump();
+    if (s.runs !== prev.runs) chats?.poke();
+  });
+  const unsubChats = chats?.store.subscribe((s, prev) => {
+    if (s.messages !== prev.messages && s.openId) void sync(s.openId, s.messages);
   });
 
-  // RN-5: the steps the server already holds (sent before this tab opened, or from another tab) need you too. They
-  // have no `src` here, so they wait in the tray only, never pinned at a guessed place.
-  void held
-    .list?.()
-    .then((list) => {
-      if (disposed) return;
-      for (const h of list) {
-        const approval = parseApproval(h);
-        const o = h as { prompt?: unknown; at?: unknown };
-        if (!approval || typeof o.prompt !== "string") continue;
-        if (store.getState().runs.some((r) => r.needs?.id === approval.id)) continue;
-        const at = typeof o.at === "string" ? Date.parse(o.at) : NaN;
-        store.getState().add({
-          id: `held-${approval.id}`,
-          prompt: o.prompt,
-          state: "running",
-          by: SOLO,
-          needs: approval,
-          at: Number.isFinite(at) ? at : Date.now(),
-        });
-      }
-    })
-    .catch(() => undefined);
+  // RN-5: the steps the server already holds (sent before this tab opened, or from another tab) need you too. The
+  // chat's message says which one each belongs to.
+  const loadHeld = () =>
+    void held
+      .list?.()
+      .then((list) => {
+        if (disposed) return;
+        for (const h of list) {
+          const approval = parseApproval(h);
+          const o = h as { prompt?: unknown; at?: unknown };
+          if (!approval || typeof o.prompt !== "string") continue;
+          if (store.getState().runs.some((r) => r.needs?.id === approval.id)) continue;
+          const at = typeof o.at === "string" ? Date.parse(o.at) : NaN;
+          store.getState().add({
+            id: `held-${approval.id}`,
+            prompt: o.prompt,
+            state: "running",
+            by: SOLO,
+            needs: approval,
+            at: Number.isFinite(at) ? at : Date.now(),
+          });
+        }
+      })
+      .catch(() => undefined);
+  loadHeld();
 
   return {
     store,
@@ -1184,6 +1268,7 @@ ${p.context}`
     dispose: () => {
       disposed = true;
       unsub();
+      unsubChats?.();
       if (typeof window !== "undefined") window.removeEventListener(DATA_RUN_EVENT, onDataRun);
     },
   };
@@ -1221,10 +1306,34 @@ export function pickView(v: PromptDetail["view"] | undefined): { view?: { width:
   return { view: { width: v.width, height: v.height, ...(typeof v.theme === "string" ? { theme: v.theme } : {}) } };
 }
 
+/**
+ * A page's versions in one block under everything on the canvas, two in a row: the page as it is now, then each version.
+ */
+export function versionFrames(
+  frames: readonly CanvasFrame[],
+  orig: CanvasFrame & { route: string },
+  set: readonly VariantInfo[],
+  items: readonly RunOption[],
+): Array<{ id: string; name: string; route: string; x: number; y: number; w: number; h: number; src: string | null }> {
+  const bottom = Math.max(...frames.filter((f) => !f.id.startsWith("option-")).map((f) => f.y + f.h));
+  const place = (k: number) => ({ x: orig.x + (k % 2) * (orig.w + 80), y: bottom + 160 + Math.floor(k / 2) * (orig.h + 120), w: orig.w, h: orig.h });
+  const shown = items.map((it, i) => ({ it, v: set[i]! })).filter(({ it }) => !it.failed);
+  return [
+    { id: "option-now", name: "Now", route: orig.route, ...place(0), src: orig.src ?? null },
+    ...shown.map(({ it, v }, k) => ({
+      id: it.frameId,
+      name: `Version ${it.letter.charCodeAt(0) - 64}`,
+      route: orig.route,
+      ...place(k + 1),
+      src: new URL(orig.route, v.url.endsWith("/") ? v.url : `${v.url}/`).toString(),
+    })),
+  ];
+}
+
 /** OP-3: at most this many screens per option are drawn (each is a live frame, and ×3 makes three rows of them). */
 export const OPEN_OPTION_SCREENS = 4;
 
-type CanvasFrame = { id: string; route?: string; draft?: unknown; stateOf?: unknown; x: number; y: number; w: number; h: number };
+type CanvasFrame = { id: string; route?: string; src?: string | null; draft?: unknown; stateOf?: unknown; x: number; y: number; w: number; h: number };
 
 /**
  * A screen of the app on the canvas: an app route (`/…`), not a draft, an option, a take (`~`), a screen's spread or
@@ -1236,8 +1345,8 @@ export const isAppScreen = (f: CanvasFrame): f is CanvasFrame & { route: string 
 
 /**
  * OP-3 (#1270): the frames of an open run's options. Each option shows on every screen its plan changed
- * (`openPlan.screens`, `*`: every screen; none: the first screen), one row per option under the canvas's screens, each
- * frame in its screen's column, so nothing covers a screen. Sets `frameIds` on each item (the first is its `frameId`).
+ * (`openPlan.screens`, `*`: every screen; none: the first screen), one row per option under the canvas's screens, side by
+ * side (the screens themselves can stand in a grid, two in a column), so nothing covers a screen. Sets `frameIds` on each item (the first is its `frameId`).
  */
 export function openOptionFrames(
   frames: readonly CanvasFrame[],
@@ -1248,13 +1357,16 @@ export function openOptionFrames(
   if (!screens.length) return [];
   // Under everything already on the canvas (screens, their states, drafts), so an option row covers nothing.
   const bottom = Math.max(...frames.filter((f) => !f.id.startsWith("option-")).map((f) => f.y + f.h));
+  const left = Math.min(...screens.map((f) => f.x));
   const rowH = Math.max(...screens.map((f) => f.h));
   const out: ReturnType<typeof openOptionFrames> = [];
   let row = 0;
   items.forEach((it, i) => {
     const v = set[i]!;
     const planned = v.openPlan?.screens ?? [];
-    const on = planned.includes("*") ? screens : screens.filter((f) => planned.includes(f.route));
+    // A page the version itself added has no screen yet: it is drawn at the first one's size. A shared file (`*`) beside named pages is about those.
+    const named = planned.filter((r) => /^\/[^\s,:*]*$/.test(r)).map((route) => screens.find((f) => f.route === route) ?? { ...screens[0]!, id: route, route });
+    const on = named.length || !planned.includes("*") ? named : screens;
     const shown = (on.length ? on : screens.slice(0, 1)).slice(0, OPEN_OPTION_SCREENS);
     const ids = shown.map((f, k) => (k === 0 ? it.frameId : `${it.frameId}~${k}`));
     it.frameId = ids[0]!;
@@ -1262,18 +1374,20 @@ export function openOptionFrames(
     if (it.failed) return;
     row += 1;
     const base = v.url.endsWith("/") ? v.url : `${v.url}/`;
-    shown.forEach((f, k) =>
+    let x = left;
+    shown.forEach((f, k) => {
       out.push({
         id: ids[k]!,
-        name: `Option ${it.letter}`,
+        name: `Version ${it.letter.charCodeAt(0) - 64}`,
         route: f.route,
-        x: f.x,
+        x,
         y: bottom + 120 + (rowH + 120) * (row - 1),
         w: f.w,
         h: f.h,
         src: new URL(f.route, base).toString(),
-      }),
-    );
+      });
+      x += f.w + 80;
+    });
   });
   return out;
 }
@@ -1298,7 +1412,10 @@ export function screenOf(v: unknown): { screen: NonNullable<PromptDetail["screen
 }
 
 export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<DocStore, "getState">, draftFile?: () => boolean): RunsHost {
-  const [controller] = useState(() => createRunsController(api, session, undefined, undefined, doc, undefined, draftFile));
+  const [controller] = useState(() => {
+    const chats = createHostChats(session);
+    return { ...createRunsController(api, session, undefined, undefined, doc, undefined, draftFile, chats), chats };
+  });
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<unknown>).detail as Partial<PromptDetail> | null;
@@ -1313,7 +1430,7 @@ export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<Doc
         ...(screenOf(d.screen) ?? {}),
         ...(d.mode === "ask" || d.mode === "visual" || d.mode === "auto" ? { mode: d.mode } : {}),
         ...(d.x3 ? { x3: true } : {}),
-        ...(d.plan ? { plan: true } : {}),
+        ...(d.prototype ? { prototype: true } : {}),
         ...(d.isFix ? { isFix: true } : {}),
         ...(Array.isArray(d.images) && d.images.length ? { images: d.images } : {}),
         ...(Array.isArray(d.marks) && d.marks.length ? { marks: d.marks } : {}),
@@ -1325,5 +1442,5 @@ export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<Doc
   }, [controller]);
   // No dispose on unmount: StrictMode's double mount would leave the kept controller disposed. Its subscription is to
   // its own store, so both go together.
-  return useMemo(() => ({ store: controller.store, commands: controller.commands }), [controller]);
+  return useMemo(() => ({ store: controller.store, commands: controller.commands, chats: controller.chats }), [controller]);
 }

@@ -11,6 +11,8 @@ playwright/.cache/
 .data/
 # Temp demo copies made by e2e/edit-loop.spec.ts
 examples/.e2e-*/
+# Temp demo copies for trying the app (makeDemoCopy "local-")
+examples/local-*/
 .build-lock/
 # examples/ledgerly/scripts/build-plugin.mjs: when the plugin was last built (#176)
 .build-stamp

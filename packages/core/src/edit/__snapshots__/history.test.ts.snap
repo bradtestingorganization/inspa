@@ -1,9 +1,11 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`history in the agent prompt > the Claude prompt has the 'Earlier in this design session' block 1`] = `
-"You are editing a React app on behalf of a designer using Inspa.
+"You are editing an app on behalf of a designer using Inspa.
 Make the requested change in the real source code, using the project's existing components and design tokens.
-Do not invent new colours, spacing or font sizes when a token exists. Keep the change small and focused. Do not run commands.
+Do not invent new colours, spacing or font sizes when a token exists. Do not run commands.
+Do all that was asked: a small request gets a small change; a request for a new screen, a feature or a whole app gets built in full and working, with the files, state, sample data and interactions it needs, never a placeholder.
+Prefer what the project already has. When the request truly needs a package it doesn't have, add it to package.json: Inspa installs it.
 
 Designer's request: a bit less
 

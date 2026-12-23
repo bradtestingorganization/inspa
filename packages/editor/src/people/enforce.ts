@@ -10,6 +10,7 @@ import { can, type Role } from "./roles.js";
 
 /** Commands that change the design or the canvas without an agent: direct edits (Editor and Host only). */
 const EDITS = [
+  "libraryEdits",
   "writeStyle",
   "setAttr",
   "revertElement",
@@ -48,12 +49,11 @@ const EDITS = [
   "undo",
   "redo",
   "gotoStep",
-  "resetToMain",
 ] as const;
 /** Picking an option, a take or an explore draft over its peers (Editor and Host only). */
 const PICKS = ["pickTake", "pickExplore", "bringBack"] as const;
-/** Send to dev. */
-const HANDOFFS = ["loadHandoff", "sendHandoff", "handOff", "draftTicket", "loadHandoffCheck", "loadExport", "runExport"] as const;
+/** Create PR. */
+const HANDOFFS = ["loadHandoff", "sendHandoff", "connectGithub", "sendToEngineers"] as const;
 /** Library and Layers writes through the rail. */
 const PANEL_EDITS = ["moveElement", "insertComponent", "addVariant"] as const;
 /** Overlay direct edits. */

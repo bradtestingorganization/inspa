@@ -43,7 +43,6 @@ if (!existsSync(join(uiDir, "index.html"))) {
   process.exit(1);
 }
 
-
 function git(cwd, ...a) {
   const r = spawnSync("git", ["-c", "user.name=perf", "-c", "user.email=perf@example.com", ...a], { cwd, encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${a.join(" ")} failed: ${r.stderr}`);
@@ -65,7 +64,7 @@ function makeCopy() {
 function startInspa(cwd) {
   let log = "";
   // stdin stays an open pipe: the CLI stops when its stdin closes.
-  const child = spawn(process.execPath, [cliBin, "--no-open", "--port", "0"], {
+  const child = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0"], {
     cwd,
     env: { ...process.env, INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_UI_DIR: uiDir },
     stdio: ["pipe", "pipe", "pipe"],
@@ -252,9 +251,15 @@ async function gesture(page, box) {
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
   // ~60 Ctrl+wheel events over ~1.5 s: in, then back out (a trackpad pinch).
-  await wheels(page, Array.from({ length: 60 }, (_, i) => [0, i < 30 ? -4 : 4, true, 25]));
+  await wheels(
+    page,
+    Array.from({ length: 60 }, (_, i) => [0, i < 30 ? -4 : 4, true, 25]),
+  );
   // Wheel pans (two-finger scroll), ~30 events.
-  await wheels(page, Array.from({ length: 30 }, (_, i) => [i < 15 ? 30 : -30, i % 2 ? 12 : -12, false, 16]));
+  await wheels(
+    page,
+    Array.from({ length: 30 }, (_, i) => [i < 15 ? 30 : -30, i % 2 ? 12 : -12, false, 16]),
+  );
   // A drag pan on empty canvas, there and back (real pointer input).
   await page.mouse.move(cx, box.y + box.height - 20);
   await page.mouse.down();
@@ -263,7 +268,10 @@ async function gesture(page, box) {
   await page.mouse.up();
   await page.mouse.move(cx, cy);
   // Zoom out past the live threshold (to see everything) and straight back in (no settle in between).
-  await wheels(page, Array.from({ length: 40 }, (_, i) => [0, i < 20 ? 8 : -8, true, 16]));
+  await wheels(
+    page,
+    Array.from({ length: 40 }, (_, i) => [0, i < 20 ? 8 : -8, true, 16]),
+  );
 }
 
 /**
@@ -275,9 +283,15 @@ async function deepZoom(page) {
   const pinch = (dy, n) => Array.from({ length: n }, () => [0, dy, true, 16]);
   await wheels(page, pinch(-6, 20)); // in ~3.3x
   await sleep(400);
-  await wheels(page, Array.from({ length: 20 }, () => [60, 0, false, 16])); // pan one screen over
+  await wheels(
+    page,
+    Array.from({ length: 20 }, () => [60, 0, false, 16]),
+  ); // pan one screen over
   await sleep(400);
-  await wheels(page, Array.from({ length: 20 }, () => [-60, 0, false, 16])); // and back
+  await wheels(
+    page,
+    Array.from({ length: 20 }, () => [-60, 0, false, 16]),
+  ); // and back
   await wheels(page, pinch(6, 20)); // back out
   await sleep(400);
   await wheels(page, pinch(8, 15)); // past the live threshold
@@ -307,7 +321,18 @@ async function main() {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Performance.enable");
     await page.addInitScript(instrument);
-    const net = { shots: 0, saves: 0, navigations: 0, pending: [], reset() { this.shots = 0; this.saves = 0; this.navigations = 0; this.pending = []; } };
+    const net = {
+      shots: 0,
+      saves: 0,
+      navigations: 0,
+      pending: [],
+      reset() {
+        this.shots = 0;
+        this.saves = 0;
+        this.navigations = 0;
+        this.pending = [];
+      },
+    };
     page.on("request", (r) => {
       const u = r.url();
       if (u.includes("/api/canvas/shot")) net.shots++;
@@ -365,13 +390,23 @@ async function main() {
       results.push(await window_(page, cdp, net, `after${n} (2 s)`, () => sleep(2000)));
       results.push(await window_(page, cdp, net, `zoom keys${n}`, () => zoomKeys(page)));
       // A mouse wheel with no key held: 8 notches in, 8 out (zooms where the build tells a mouse from a trackpad).
-      results.push(await window_(page, cdp, net, `mouse wheel${n}`, () => wheels(page, Array.from({ length: 16 }, (_, i) => [0, i < 8 ? -100 : 100, false, 60]))));
+      results.push(
+        await window_(page, cdp, net, `mouse wheel${n}`, () =>
+          wheels(
+            page,
+            Array.from({ length: 16 }, (_, i) => [0, i < 8 ? -100 : 100, false, 60]),
+          ),
+        ),
+      );
       results.push(await window_(page, cdp, net, `after${n} (2 s)`, () => sleep(2000)));
     }
     const live1 = await page.locator("iframe.ip-screen-frame").count();
     console.log(`live frames after: ${live1}`);
     // The dev server reloading every page by itself (Vite optimising dependencies it met for the first time) is not the canvas.
-    const devReloads = inspa.log().split(/\r?\n/).filter((l) => /optimized dependencies changed|reloading/i.test(l));
+    const devReloads = inspa
+      .log()
+      .split(/\r?\n/)
+      .filter((l) => /optimized dependencies changed|reloading/i.test(l));
     if (devReloads.length) console.log(`dev server reloads seen in the log:\n  ${devReloads.join("\n  ")}`);
     console.table(results);
     const out = opt("json", "");

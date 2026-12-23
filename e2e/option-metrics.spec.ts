@@ -40,7 +40,6 @@ const call = (page: Page, method: string, path: string, body?: unknown): Promise
 
 interface Metrics {
   onSystem?: number;
-  a11yFindings?: number;
   contrastIssues?: number;
   bundleDeltaBytes?: number;
   lcpDeltaMs?: number;
@@ -51,7 +50,7 @@ interface Option {
   metrics?: Metrics;
 }
 
-test("×3 on Ledgerly: every option carries onSystem, contrastIssues, a11yFindings and bundleDeltaBytes, on create and on list", async ({ page }) => {
+test("×3 on Ledgerly: every option carries onSystem, contrastIssues and bundleDeltaBytes, on create and on list", async ({ page }) => {
   test.setTimeout(300_000);
   // A page on the daemon's origin that is not the editor. The editor's canvas tiles, frame shots and state thumbs
   // launch the process's shared screenshot browser even with the browser check skipped (a cold first open shoots its
@@ -82,7 +81,6 @@ test("×3 on Ledgerly: every option carries onSystem, contrastIssues, a11yFindin
     expect(m!.onSystem).toBeGreaterThanOrEqual(0);
     expect(m!.onSystem).toBeLessThanOrEqual(1);
     expect(typeof m!.contrastIssues).toBe("number");
-    expect(typeof m!.a11yFindings).toBe("number");
     // Ledgerly is a Vite app: its build is measured, so the size change is a number (an integer of bytes).
     expect(Number.isInteger(m!.bundleDeltaBytes), `option ${v.letter} bundleDeltaBytes ${m!.bundleDeltaBytes}`).toBe(true);
     // This inspa runs without its screenshot browser (the e2e default), so no LCP is measured: absent, never 0.

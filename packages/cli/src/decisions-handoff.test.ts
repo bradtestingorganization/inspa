@@ -1,6 +1,6 @@
 // Decision memory, engine half (#686; master doc › E15 › RN-13 Option criteria, PN-10 Decisions, P1-12): a ×3 pick
 // made through the daemon's routes carries its criteria, the votes with their reasons, the pick's time and its History
-// step; Send to dev (`POST /api/session/handoff`, the real handoffSession) lists the decision in the summary; and
+// step; Create PR (`POST /api/session/handoff`, the real handoffSession) lists the decision in the summary; and
 // `GET /api/decisions` shows the criteria, the vote and the step. Real git, the fake agent, a mocked gh and preview.
 import { execFileSync } from "node:child_process";
 import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -97,7 +97,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-it("a ×3 pick with criteria and a vote reason, then Send to dev: the summary lists the decision; /api/decisions has criteria, vote and step", async () => {
+it("a ×3 pick with criteria and a vote reason, then Create PR: the summary lists the decision; /api/decisions has criteria, vote and step", async () => {
   await start();
   // The composer's criteria, set before ×3 runs (E15 › RN-13).
   const made = await post("/api/variants", { prompt: "Make the summary pop", context, n: 3, criteria: ["scannability", "fewer clicks"] });
@@ -144,7 +144,7 @@ it("a ×3 pick with criteria and a vote reason, then Send to dev: the summary li
   // Search finds it by a word of a vote's reason (PN-10).
   expect(((await (await fetch(`${base}/api/decisions?q=fastest`)).json()) as { decisions: Decision[] }).decisions).toHaveLength(1);
 
-  // Send to dev: the summary carries a Decisions section, in the designer's words, with no git words.
+  // Create PR: the summary carries a Decisions section, in the designer's words, with no git words.
   const handed = await post("/api/session/handoff", {});
   expect(handed.status).toBe(200);
   const result = (await handed.json()) as { handoff: { decisions?: Decision[]; prUrl: string | null } };

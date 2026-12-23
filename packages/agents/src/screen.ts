@@ -51,11 +51,11 @@ export function describeSharedFiles(shared: readonly SharedScreenFile[]): string
 }
 
 /**
- * The prompt lines of a screen run (beside `describeScope`): change this screen only, the shared files are read-only.
+ * The prompt lines of a screen run (beside `describeScope`): which screen it is, and which files others share.
  * `target` is the selected element's file: an element outside the screen's own files (a shell element the designer
  * chose, SR-4) keeps its own path, and is only warned that the screens sharing its file all change.
  */
-export function describeScreen(screen: ScreenScope | undefined, target?: string, marker = "NEEDS_WIDER_SEARCH"): string[] {
+export function describeScreen(screen: ScreenScope | undefined, target?: string): string[] {
   if (!screen) return [];
   if (target && target !== screen.page.file && !screen.own.includes(target)) {
     const uses = screen.shared.find((s) => s.file === target)?.uses;
@@ -65,15 +65,11 @@ export function describeScreen(screen: ScreenScope | undefined, target?: string,
   }
   const drawn = `${screen.page.component ? `${screen.page.component} (${screen.page.file})` : screen.page.file}`;
   const lines = [
-    `Scope: the designer selected the SCREEN ${screen.route}${screen.pattern && screen.pattern !== screen.route ? ` (route ${screen.pattern})` : ""}, drawn by ${drawn}. Change this screen only.`,
+    `Scope: the designer selected the SCREEN ${screen.route}${screen.pattern && screen.pattern !== screen.route ? ` (route ${screen.pattern})` : ""}, drawn by ${drawn}. The request is about this screen; it may need new files.`,
   ];
   if (screen.shared.length) {
-    const all = screen.shared.every((s) => s.uses >= screen.screens) && screen.screens > 1;
     lines.push(
-      all
-        ? `${describeSharedFiles(screen.shared)} ${screen.shared.length === 1 ? "is" : "are"} shared by all ${screen.screens} screens: don't edit ${screen.shared.length === 1 ? "it" : "them"}.`
-        : `${describeSharedFiles(screen.shared)} ${screen.shared.length === 1 ? "is" : "are"} shared with other screens: don't edit ${screen.shared.length === 1 ? "it" : "them"}.`,
-      `If the change truly needs ${screen.shared.length === 1 ? "it" : "them"}, change nothing and reply ${marker}.`,
+      `${describeSharedFiles(screen.shared)} ${screen.shared.length === 1 ? "is" : "are"} shared with other screens: a change there shows on all of them, so make it there only when the request needs it.`,
     );
   }
   return lines;

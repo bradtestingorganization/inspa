@@ -42,7 +42,7 @@
  * V3-05 › Motion. MO-ISL-1: when the editor opens the left island, then the right one 40 ms later, rise 8 px and fade
  * in on soft (opacity only, 120 ms, under reduced motion). MO-ISL-2: ⌘\ sends every island toward its nearest edge (12
  * px) on one 120 ms exit fade, all at once. MO-ISL-3: ⌘\ again brings them back on glide, 24 ms apart (top-left,
- * top-right, side, composer); a second ⌘\ mid-way retargets from where each one is (CSS transitions). Reduced motion:
+ * top-right, side); a second ⌘\ mid-way retargets from where each one is (CSS transitions). Reduced motion:
  * opacity only, 120 ms.
  */
 @keyframes v3-isl-in { from { opacity: 0; transform: translateY(-8px); } }
@@ -51,28 +51,25 @@
 .ed-isl--top.e-tr { animation-delay: var(--stagger); }
 .ed .ed-isl--top { --e-from: translateY(-12px); }
 .ed .ed-rail[data-hidden] { transform: translateX(-12px); }
-.ed .ed-compwrap[data-hidden] { opacity: 0; transform: translateY(12px); visibility: hidden; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   .ed .ed-isl--top,
-  .ed .ed-rail,
-  .ed .ed-compwrap {
+  .ed .ed-rail {
     transition: transform var(--dur-glide) var(--spring-glide), opacity var(--dur-glide) var(--spring-glide), visibility 0s;
   }
   .ed .ed-isl--top.e-tr { transition-delay: 24ms; }
   .ed .ed-rail { transition-delay: 48ms; }
-  .ed .ed-compwrap { transition-delay: 72ms; }
-  .ed :is(.ed-isl--top, .ed-rail, .ed-compwrap)[data-hidden] {
+  .ed :is(.ed-isl--top, .ed-rail)[data-hidden] {
     transition: transform var(--dur-fade) var(--ease-exit), opacity var(--dur-fade) var(--ease-exit), visibility 0s var(--dur-fade);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .ed-isl--top { animation: v3-isl-fade-in var(--dur-fade) linear backwards; }
-  .ed :is(.ed-isl--top, .ed-rail, .ed-compwrap),
-  .ed :is(.ed-isl--top, .ed-rail, .ed-compwrap)[data-hidden] {
+  .ed :is(.ed-isl--top, .ed-rail),
+  .ed :is(.ed-isl--top, .ed-rail)[data-hidden] {
     transform: none;
     transition: opacity var(--dur-fade) linear, visibility 0s;
   }
-  .ed :is(.ed-isl--top, .ed-rail, .ed-compwrap)[data-hidden] { transition: opacity var(--dur-fade) linear, visibility 0s var(--dur-fade); }
+  .ed :is(.ed-isl--top, .ed-rail)[data-hidden] { transition: opacity var(--dur-fade) linear, visibility 0s var(--dur-fade); }
 }
 
 /* V3-05 state 12: the ⌘\ hint, an ink pill above the composer's place; it arrives on soft and leaves after 2 s. */
@@ -260,8 +257,6 @@
 /* SH-11: the session chip. Behind main shows a small count; a conflict turns it amber. */
 .ed-session .ed-mono { color: var(--muted); }
 .ed-behind { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.ed-session[data-conflict] { background: var(--warn-soft); }
-.ed-session[data-conflict] :is(.ed-ic, .ed-mono, .ed-behind) { color: var(--warn); }
 
 /* SH-12, V3-05: History, the clock and its count in mono 12 --muted (none at zero). MO-ISL-6: a count rolls: the
    old number rises 8 px and fades out, the new one comes up from 8 px on snap; reduced motion crossfades. */
@@ -311,29 +306,15 @@
 .ed-av--more { background: var(--fill-on); color: var(--ink-2); }
 .ed-av--sm { width: 22px; height: 22px; box-shadow: none; }
 
-/* SH-15: the depth switch (v-seg). */
-.ed-seg { display: inline-flex; gap: 2px; padding: 2px; margin: 0 2px; border-radius: var(--r-3); background: var(--fill); flex: none; }
-.ed-seg > button {
-  appearance: none;
-  border: 0;
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 6px;
-  background: transparent;
-  font: var(--fw-medium) 12px / 1 var(--sans);
-  color: var(--muted);
-  cursor: pointer;
-}
-.ed-seg > button:hover { color: var(--ink); }
-.ed-seg > button[aria-checked="true"] { background: var(--paper); color: var(--ink); font-weight: var(--fw-semibold); box-shadow: var(--sh-1); }
-
 /* SH-16, V3-05: Share is a fill button. */
+.ed-isl .ed-tb { font-weight: var(--fw-medium); border-radius: 9px; }
+.ed-isl .ed-tb:is(.ed-home, .ed-agents, .ed-project) { color: var(--ink-2); }
+.ed-agents { width: 32px; padding: 0; justify-content: center; }
+.ed-agents svg { width: 16px; height: 16px; }
+.ed-session b { overflow: hidden; max-width: 220px; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
 .ed-fillbtn { background: var(--fill); padding: 0 12px; font-weight: var(--fw-medium); }
 
-/* SH-17, V3-05: Send to dev, ink, the one primary in the window, with its count in mono; with nothing to send it is
+/* SH-17, V3-05: Create PR, ink, the one primary in the window, with its count in mono; with nothing to send it is
    the fill and muted, and its tooltip says why. MO-ISL-7: becoming ready crossfades fill → ink and pulses once on
    soft (1 → 1.04 → 1); going back has no pulse; reduced motion changes colour only. */
 .ed-handoff { position: relative; isolation: isolate; appearance: none; border: 0; margin: 0; padding: 0 12px; font: inherit; font-weight: var(--fw-semibold); background: var(--ink); color: var(--on-ink); cursor: pointer; }
@@ -399,7 +380,6 @@
 .ed-thumb { width: 26px; height: 18px; flex: none; border-radius: 3px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ed-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ed-col { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
-[data-testid="editor-session-list"].ed-col { margin: 0; }
 .ed-grow { flex: 1; min-width: 0; }
 .ed-self-start { align-self: flex-start; }
 .ed-log { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--fill); font: 11px / 16px var(--mono); color: var(--muted); white-space: pre-wrap; }
@@ -474,11 +454,10 @@
 /* Selected: a 3 px blue outline at any zoom (--ed-px is 1 screen px). Focused (flown to with a double-click or F): the same outline, and the other frames dim (FR-1). */
 .ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
 /* C11: the frames the hovered History entry changed, outlined through the sheet's scrim. */
-.ed-fr[data-hist-hover] > .ed-frame { box-shadow: 0 0 0 calc(2 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
 /*
  * Level of detail (SH-3, lod.ts; FrameBody.tsx sets data-detail on .ed-frame). Shielded in this slice: the pointer
  * and the wheel are the canvas's, never the app's.
- *   block     the app's white; below 15% with the screen's name, 13 px on screen at any zoom, and no headers
+ *   block     nothing to show yet: a skeleton, or a line saying why
  *   snapshot  the tile from the frame's last load, edge to edge
  *   live      the app, hidden until it has loaded, then a 120 ms linear crossfade over the snapshot (or, with no
  *             snapshot, over the skeleton that shows only after 300 ms): never a white flash. Opacity only, so the
@@ -502,25 +481,28 @@
   user-select: none;
   -webkit-user-drag: none;
 }
-.ed-frame[data-detail="block"] { display: flex; align-items: center; justify-content: center; }
-.ed-block-name {
-  max-width: 90%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* Why a frame has nothing to show, and the question an opened page with parameters asks: its size on screen at any zoom. */
+.ed-frame-note {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max-content;
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  transform: translate(-50%, -50%) scale(calc(1 / var(--k-zoom, 1)));
   color: var(--ink-2);
-  font: var(--fw-semibold) calc(13 * var(--ed-px, 1px)) / 1.3 var(--sans);
+  font: var(--fw-regular) 13px / 1.4 var(--sans);
 }
-/* Below 15% (data-lod, the zoom's tier) the block carries the name and the headers go; from 15% a block with nothing to
-   show yet (no snapshot, off the live budget) is plain white under its header. */
-.ed-canvas[data-lod="block"] .ed-fh { visibility: hidden; }
-.ed-canvas:not([data-lod="block"]) .ed-block-name { display: none; }
+.ed-frame-note label { display: grid; gap: 6px; }
+.ed-frame-note [role="alert"] { position: absolute; top: 100%; margin-top: 6px; }
 /* SH-3, SH-6 (#1419): the first tile of a frame, while the engine is still rendering it, leaves the paper (never the
    app's white); from 300 ms the skeleton holds the frame and the tile is held back (data-pending), then crossfades in
    over the skeleton in 120 ms, linear, when it loads. Opacity only, so it stays with reduced motion (SY-2). A tile that
    loads within 300 ms shows at once. */
 .ed-frame[data-detail="snapshot"]:has(> .ed-snap--tile[data-pending]),
-.ed-frame[data-detail="snapshot"]:has(> .ed-skel) { background: var(--paper); }
+.ed-frame:is([data-detail="block"], [data-detail="snapshot"]):has(> .ed-skel),
+.ed-frame:has(> .ed-frame-note) { background: var(--paper); }
 .ed-snap--tile { transition: opacity 120ms linear; }
 .ed-snap--tile[data-pending] { opacity: 0; }
 /* The skeleton of a frame still loading with no snapshot: the page's rough layout in kit skeleton bars, on paper. */
@@ -779,17 +761,15 @@
 .ed-kbd { margin-left: auto; font: 11px var(--mono); color: var(--muted); }
 .ed-sep { height: 1px; background: var(--line); margin: 4px 6px; flex: none; }
 
-/* The minimap (SH-5, V3-05 › Minimap): a 220 × 140 card under the share island (8 px gap, right edges aligned), radius
-   14, the map scaled to the whole content box; it never scrolls. liquid moves it (a morph out of the zoom menu's row,
-   an enter, the exit fade), so the kit's island transition is off for it. */
+/* The minimap: bottom right, beside the right panel when it is open. liquid moves it, so it has no transition of its own. */
 .ed-mapcard { display: contents; }
 .ed .ed-minimap {
   position: absolute;
   right: 12px;
-  top: calc(12px + 44px + 8px);
+  bottom: 12px;
   box-sizing: border-box;
-  width: 220px;
-  height: 140px;
+  width: 164px;
+  height: 110px;
   padding: 8px;
   display: flex;
   flex-direction: column;
@@ -797,12 +777,15 @@
   border-radius: var(--r-isl, 14px);
   background: var(--float);
   box-shadow: var(--sh-isl, var(--sh-3));
-  transform-origin: 100% 0;
+  transform-origin: 100% 100%;
   transition: none;
 }
-.ed:has(.ed-insp:not([data-hidden])) .ed-minimap {
+.ed:has(.ed-insp:not([data-hidden])) .ed-minimap,
+.ed:has(.ed-la) .ed-minimap {
   right: calc(12px + var(--ed-insp-cur, 296px) + 12px);
 }
+/* The library covers the canvas, so there is nothing to map. */
+.ed:has(.ed-stage) .ed-minimap { display: none; }
 .ed[data-size="lg"]:has(.ed-insp:not([data-hidden])) .ed-minimap,
 .ed[data-size="md"]:has(.ed-insp:not([data-hidden])) .ed-minimap {
   right: calc(12px + 280px + 12px);
@@ -811,7 +794,7 @@
 .ed-map { position: relative; flex: none; overflow: hidden; contain: strict; border-radius: 4px; cursor: pointer; touch-action: none; }
 .ed-map[data-dragging] { cursor: grabbing; }
 .ed-map > span { position: absolute; left: 0; top: 0; box-sizing: border-box; border-radius: 2px; pointer-events: none; }
-.ed-map-fr { background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ed-map-fr { background: var(--fill-on); }
 .ed-map-fr[data-draft] { background: repeating-linear-gradient(135deg, var(--fill) 0 3px, var(--white) 3px 6px); }
 .ed-map-fr[data-crashed] { box-shadow: inset 0 0 0 1.5px var(--danger); }
 .ed-map-view { border: 1.5px solid var(--sel); }
@@ -850,45 +833,6 @@
 .ed-empty-x:hover { color: var(--ink); }
 .ed-empty-a { display: flex; gap: 6px; flex-wrap: wrap; }
 
-/* The first-edit hint (ON-5, FirstEditHint.tsx): one quiet line near the top of the canvas on a project's first open,
-   under the banners; it enters on soft (liquid.enter) and leaves after the first edit lands or Got it. Only Got it
-   takes the pointer: a click on its words reaches the app under it, so the hint never stands in the way of the edit
-   it suggests. Centred by its insets and auto margins, not a transform: liquid writes the element's transform while it
-   enters, so a translateX(-50%) here was dropped for the whole enter and the card jumped left when it settled. */
-.ed-first-hint {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  top: 60px;
-  width: fit-content;
-  margin-inline: auto;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 6px 6px 12px;
-  border-radius: 10px;
-  background: var(--paper);
-  box-shadow: var(--sh-2);
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--ink-2);
-  z-index: 3;
-  pointer-events: none;
-}
-.ed-first-hint button { pointer-events: auto; }
-/* Its line turns from "go in" to "edit" when a screen is entered: the new words fade in on --dur-1, linear, like a
-   chip label's crossfade (POL-Motion); the card's width changes at once, never squashing text. */
-.ed-first-hint-t { animation: ed-first-hint-t var(--dur-1) linear; }
-@keyframes ed-first-hint-t { from { opacity: 0; } }
-/* First run's "Add N more" bar (72 px from the top) steps down under the hint rather than being covered by it (a click
-   on the hint's words would reach the hidden button); it glides back up when the hint leaves. translate, not top, so
-   only a transform moves. */
-.ed-pages-bar { transition: translate var(--dur-3) var(--ease-out); }
-/* Stepped down under a top-centre banner (below), the bar also steps under the first-run hint (60 px from the top). */
-.ed:has(.ed-interact-banner, .ed-section-note, .ed-build-banner, .ed-chrome-notice) .ed-canvas:has(> .ed-first-hint) > .ed-pages-bar { translate: 0 36px; }
-@media (prefers-reduced-motion: reduce) { .ed-pages-bar { transition: none; } }
-
 /* First open (V3-02 MO-CV-5; EmptyCanvas.tsx useCanvasArrival): each frame waits, hidden, for its first paint, then
    rises 12 px (on screen) and fades in on soft, 40 ms after the one before; a camera move lets the rest go at once.
    Reduced motion: opacity only, 120 ms, together. */
@@ -921,141 +865,23 @@
 .ed-sheet-layer > .e-sheet[data-motion], .v-confirm[data-motion] { transition: none; }
 /* Full keeps the islands above it (12 px inset, 40 px tall): its header starts below them, so Close and the title stay reachable. */
 .ed-sheet-layer[data-size="full"] > .e-sheet--full { box-sizing: border-box; padding-top: 56px; }
-/* Home is its own top level (the islands are hidden): nothing to clear at the top, the sheet starts at the edge. */
-.ed[data-home] .ed-sheet-layer[data-size="full"] > .e-sheet--full { padding-top: 0; }
 .ed-sheet-layer[inert] > * { pointer-events: none; }
 /* A liquid sheet (History): liquid owns its transform and opacity on every frame, so the kit's sheet transition stays off. */
 .ed-sheet-layer > .e-sheet[data-motion] { transition: visibility 0s; }
 .ed-sheet-x { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-3); color: var(--muted); }
 
-/* Settings (C10): a left nav and the section beside it. */
-.e-sheet-b:has(> .ed-set) { padding: 0; display: flex; min-height: 0; }
-.ed-set { display: flex; flex: 1; min-height: 0; }
-.ed-set-nav { display: flex; flex-direction: column; gap: 2px; flex: none; width: 168px; padding: 12px 8px; border-right: 1px solid var(--line); }
-.ed-set-tab { display: flex; align-items: center; justify-content: flex-start; height: 30px; padding: 0 10px; border-radius: var(--r-3); text-align: left; font-size: 13px; color: var(--ink-2); }
-.ed-set-tab[aria-current="page"] { color: var(--ink); font-weight: var(--fw-semibold); }
-/* V3-11 MO-SF-12: the current section's fill is one pill (data-glide=nav-thumb) that glides between the tabs on snap. */
-.ed-set-nav { position: relative; }
-.ed-set-nav > .ed-set-tab { position: relative; z-index: 1; }
-.ed-nav-thumb { position: absolute; left: 0; top: 0; width: 152px; height: 30px; z-index: 0; border-radius: var(--r-3); background: var(--fill-on); opacity: 0; pointer-events: none; }
-.ed-nav-thumb[data-on] { opacity: 1; }
-.ed-set-body { flex: 1; min-width: 0; overflow: auto; padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 20px; }
+/* Small controls of the sheets. */
 .ed-set-sec { display: flex; flex-direction: column; gap: 6px; }
 .ed-set-h { margin: 0 0 2px; font-size: 13px; line-height: 18px; font-weight: var(--fw-semibold); color: var(--ink); display: flex; gap: 8px; align-items: baseline; }
-.ed-set-hd { font-weight: var(--fw-regular); font-size: var(--fs-small); color: var(--muted); }
 .ed-set-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 10px; border-radius: var(--r-3); background: var(--fill); text-align: left; font: inherit; color: inherit; width: 100%; box-sizing: border-box; margin: 0; }
-.ed-set-row--sub { min-height: 28px; background: transparent; font-size: var(--fs-small); }
 .ed-set-row[role="radio"][aria-checked="true"] { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
 .ed-set-row[aria-disabled="true"] > * { opacity: 0.6; }
 .ed-set-n { display: flex; flex-direction: column; flex: 1; min-width: 0; color: var(--ink); }
 .ed-set-n b { font-weight: var(--fw-semibold); }
-.ed-set-d { color: var(--ink-2); font-size: var(--fs-small); line-height: var(--lh-small); margin: 0; }
-.ed-set-av { flex: none; width: 26px; height: 26px; border-radius: var(--r-3); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); display: inline-flex; align-items: center; justify-content: center; font: var(--fw-semibold) 11px var(--sans); color: var(--ink-2); }
-.ed-set-tag { flex: none; font-size: 11px; font-weight: var(--fw-semibold); color: var(--muted); }
-.ed-set-tag--on { color: var(--live-text); }
-.ed-set-cap { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); font-size: var(--fs-small); }
-.ed-set-in { width: 64px; height: 28px; box-sizing: border-box; padding: 0 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: 12px var(--mono); text-align: right; }
 .ed-set-keys { margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .ed-set-keys dd { margin: 0; }
-.ed-btn { flex: none; height: 28px; padding: 0 12px; border-radius: var(--r-pill); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 12px; font-weight: var(--fw-semibold); color: var(--ink); }
-.ed-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
-.ed-switch { flex: none; width: 16px; height: 16px; accent-color: var(--sel); }
-
-/* Home (C02, #586): a Full sheet with a left nav (search, folders, projects, drafts) and the body beside it. Minimal
-   until kit draws Home's classes (#636). */
-.e-sheet-b:has(> .ed-home) { padding: 0; display: flex; min-height: 0; }
-.ed-home { display: flex; flex: 1; min-height: 0; }
-.ed-home-nav { display: flex; flex-direction: column; gap: 2px; flex: none; width: 232px; padding: 12px 8px; border-right: 1px solid var(--line); overflow: auto; }
-.ed-home-brand { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 12px; }
-.ed-home-logo { display: block; height: 28px; width: auto; align-self: flex-start; }
-.ed-logo-word { fill: var(--ink); }
-.ed-home-tag { font-family: var(--sans); font-size: var(--fs-small); color: var(--muted); }
-.ed-home-tag em { font-family: var(--serif, "Instrument Serif", serif); font-size: 1.15em; color: var(--sel); }
-.ed-home-search:focus-within { box-shadow: inset 0 0 0 1px var(--sel); }
-.ed-home-search { flex: none; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; margin-bottom: 8px; border-radius: var(--r-3); background: var(--fill); }
-.ed .ed-home-search input:focus-visible { box-shadow: none; }
-.ed-home-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; outline: none; }
-.ed-home-h { flex: none; margin: 12px 10px 4px; font-size: var(--fs-small); font-weight: var(--fw-semibold); color: var(--muted); display: flex; gap: 6px; align-items: baseline; }
-.ed-home-hd { font-weight: var(--fw-regular); font-size: var(--fs-small); color: var(--muted); }
-.ed-home-list { display: flex; flex-direction: column; gap: 2px; }
-.ed-home-folder { display: flex; align-items: center; border-radius: var(--r-3); }
-.ed-home-folder { position: relative; }
-.ed-home-folder > .ed-home-row { flex: 1; }
-/* Delete folder: shown on hover and keyboard focus, at the row's right edge over its count; reduced motion keeps no fade. */
-.ed-home-del { position: absolute; top: 50%; right: 4px; translate: 0 -50%; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: var(--fill-on); color: var(--muted); opacity: 0; pointer-events: none; transition: opacity var(--dur-fade) var(--ease-out); }
-.ed-home-del svg { width: 12px; height: 12px; }
-.ed-home-folder:hover > .ed-home-del, .ed-home-folder:focus-within > .ed-home-del { opacity: 1; pointer-events: auto; }
-.ed-home-del:hover { color: var(--ink); }
-@media (hover: none) { .ed-home-del { opacity: 1; pointer-events: auto; } }
-@media (prefers-reduced-motion: reduce) { .ed-home-del { transition: none; } }
-.ed-home-folder[data-over] { box-shadow: inset 0 0 0 1px var(--sel); background: var(--sel-soft); }
-.ed-home-row { display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex: none; min-width: 0; height: 30px; padding: 0 10px; border-radius: var(--r-3); text-align: left; font-size: 13px; color: var(--ink-2); }
-.ed-home-row[aria-current="page"] { background: var(--fill-on); color: var(--ink); font-weight: var(--fw-semibold); }
-.ed-home-row-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ed-home-n { flex: none; font-size: var(--fs-small); color: var(--muted); font-weight: var(--fw-regular); }
-/* Folders heading with its + (C02): the heading keeps .ed-home-h's spacing; the + is a 22 px .v-ib at the right. */
-.ed-home-gh { flex: none; display: flex; align-items: center; margin-right: 4px; }
-.ed-home-gh > .ed-home-h { flex: 1; }
-/* min-height, padding, border and the resting fill undo the base :where(button) control, which loads after .v-ib's reset. */
-.v-ib.ed-home-add { width: 22px; height: 22px; min-height: 0; padding: 0; border: 0; margin-top: 8px; border-radius: 6px; }
-.v-ib.ed-home-add:not(:hover, :active) { background: transparent; }
-.v-ib.ed-home-add svg { width: 13px; height: 13px; }
-/* Drawn at C02's 22 px, hit at 24 px. */
-.v-ib.ed-home-add::after { content: ""; position: absolute; inset: -1px; }
-.ed-home-name { height: 30px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: var(--r-3); background: var(--paper); box-shadow: inset 0 0 0 1px var(--sel); color: var(--ink); font: inherit; font-size: 13px; }
-.ed-home-body { flex: 1; min-width: 0; overflow: auto; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 24px; }
-.ed-home-sec { display: flex; flex-direction: column; gap: 10px; }
-.ed-home-sec h3 { margin: 0; font-size: 15px; line-height: 20px; font-weight: var(--fw-semibold); color: var(--ink); }
-.ed-home-sec-h { display: flex; align-items: center; gap: 12px; }
-.ed-home-sec-h > div:first-child { flex: 1; display: flex; gap: 8px; align-items: baseline; }
-.ed-home-ctx { font-size: var(--fs-small); color: var(--ink-2); padding: 2px 8px; border-radius: 999px; background: var(--fill); }
-.ed-home-seg { display: inline-flex; padding: 2px; border-radius: var(--r-3); background: var(--fill); }
-.ed-home-seg > button { height: 24px; padding: 0 10px; border-radius: var(--r-2, 6px); font-size: var(--fs-small); color: var(--ink-2); }
-.ed-home-seg > button[aria-checked="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
-.ed-home-cards, .ed-home-start { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-.ed-home-rows { display: flex; flex-direction: column; }
-.ed-home-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px; border-radius: var(--r-4, 10px); background: var(--fill); text-align: left; font-size: 13px; color: var(--ink); min-height: 72px; }
-.ed-home-line { display: grid; grid-template-columns: 2fr 2fr 1fr 1fr; gap: 12px; align-items: center; height: 36px; padding: 0 10px; border-top: 1px solid var(--line); text-align: left; font-size: 13px; color: var(--ink); }
-.ed-home-card[draggable="true"], .ed-home-line { cursor: grab; }
-.ed-home-card-t { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
-.ed-home-card-d { font-size: var(--fs-small); color: var(--muted); min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ed-home-start .ed-home-card-d { white-space: normal; }
-.ed-home-kind { font-size: var(--fs-small); color: var(--muted); font-weight: var(--fw-regular); }
-.ed-home-empty { margin: 0; font-size: 13px; color: var(--muted); }
-.ed-home-drop { padding: 16px; border-radius: var(--r-4, 10px); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.ed-home-modes { display: flex; flex-wrap: wrap; gap: 6px; }
-.ed-home-explore-from { flex-basis: 100%; font-size: 13px; color: var(--muted); }
-.ed-home-chip { height: 28px; padding: 0 10px; border-radius: var(--r-3); background: var(--fill); font-size: 13px; color: var(--ink); }
-.ed-home-chip[aria-pressed="true"] { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
 .ed-home-form { display: flex; gap: 6px; }
-.ed-home-form--doc { flex-direction: column; align-items: flex-start; }
 .ed-home-form input, .ed-home-form textarea, .ed-home-form select { min-width: 280px; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; }
-/* A draft's card menu, inline rename and Recently thrown away (#1258). The ⋯ sits in the card's corner, shown on hover or focus. */
-.ed-home-item { position: relative; display: flex; flex-direction: column; min-width: 0; }
-.ed-home-item > .ed-home-card { flex: 1; }
-/* The card being renamed is a div, not a button: size it the way a button is sized, so the row keeps its height. */
-.ed-home-item > div.ed-home-card, .ed-home-item > div.ed-home-line { box-sizing: border-box; }
-.ed-home-more { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-2, 6px); color: var(--ink-2); opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
-.ed-home-rows .ed-home-more { top: 6px; }
-.ed-home-item:hover .ed-home-more, .ed-home-more:focus-visible, .ed-home-item[data-menu-open] .ed-home-more { opacity: 1; }
-.ed-home-more:hover, .ed-home-more[aria-expanded="true"] { background: var(--paper); color: var(--ink); }
-.ed-home-menu { position: absolute; top: 36px; right: 8px; z-index: 5; min-width: 160px; display: flex; flex-direction: column; padding: 4px; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--sh-2), 0 0 0 1px var(--line); animation: ed-home-menu-in var(--dur-1) var(--ease-out); }
-.ed-home-menu > button { display: flex; align-items: center; justify-content: flex-start; height: 28px; background: transparent; padding: 0 10px; border-radius: var(--r-2, 6px); text-align: left; font-size: 13px; color: var(--ink); }
-.ed-home-menu > button:hover, .ed-home-menu > button:focus-visible { background: var(--fill); outline: none; }
-.ed-home-menu > .ed-home-menu-danger { color: var(--danger); }
-@keyframes ed-home-menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .ed-home-menu { animation: none; } }
-/* The rename field takes the name's own line, so the card doesn't grow while it is open. */
-.ed-home-item .ed-home-card-t { align-self: stretch; }
-.ed-home-card .ed-home-name, .ed-home-line .ed-home-name { flex: 1; width: 100%; min-width: 0; height: 18px; margin: -1px -6px; padding: 0 6px; border-radius: var(--r-2, 6px); line-height: 18px; }
-.ed-home-item .ed-home-card-t:has(> .ed-home-name) { align-items: center; }
-.ed-home-gone { display: grid; grid-template-columns: 2fr 2fr 1fr auto; gap: 12px; align-items: center; min-height: 40px; padding: 0 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
-.ed-home-gone > b { font-weight: var(--fw-semibold); color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ed-home-err { margin: 0; font-size: var(--fs-small); color: var(--danger); }
-/* The link just added (#1216): its page's title, then "Added…" or the one plain sentence when the page couldn't be read. */
-.ed-home-ctxrow { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--r-2, 6px); background: var(--fill); animation: v3-isl-fade-in var(--dur-fade) linear backwards; }
-.ed-home-ctxrow-title { font-size: 13px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ed-home-ctxrow-note { font-size: var(--fs-small); color: var(--muted); }
 
 /* Canvas notes (E05 FR-16): stickies over the frames, in the world layer, so they pan and zoom with the canvas. */
 .ed-notes { position: absolute; left: 0; top: 0; }
@@ -1072,10 +898,6 @@
 .ed-note-img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; }
 
 /* Flows (E05 FR-14). A picked flow dims the frames outside it to 30% and numbers its steps in ink. */
-/* E04 FR-1, focus: one frame is the subject, the rest step back (no tint over it). A dimmed frame stays clickable (a click
-   focuses it); only its live app stops taking the pointer. :where keeps this under the picked flow's 30% just below. */
-.ed-canvas[data-focused-any] .ed-fr:where(:not([data-focused])) { opacity: 0.55; }
-.ed-canvas[data-focused-any] .ed-fr:where(:not([data-focused])) .ed-app { pointer-events: none; }
 /* Later and as specific as a stopped app's 0.6, so a picked flow still dims to 30%. */
 .ed-canvas .ed-fr[data-dim] { opacity: 0.3; }
 .ed-fr { transition: opacity var(--dur-2, 160ms) var(--ease-out), scale var(--dur-snap) var(--spring-snap); }
@@ -1140,7 +962,7 @@
 .ed-record { position: absolute; top: 52px; left: 50%; translate: -50% 0; z-index: 30; display: flex; align-items: center; gap: 8px; }
 .ed-record .ed-flows-name { margin: 0; min-width: 180px; }
 /* The pages bar steps down under a top-centre quiet banner (12 px from the top) rather than meet it... */
-.ed:has(.ed-interact-banner, .ed-section-note, .ed-build-banner, .ed-chrome-notice) .ed-pages-bar { top: 72px; }
+.ed:has(.ed-section-note, .ed-build-banner, .ed-chrome-notice) .ed-pages-bar { top: 72px; }
 /* ...and further under the Record a flow bar. */
 .ed-canvas:has(> .ed-record) > .ed-pages-bar { top: 100px; }
 .ed-record-dot { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--danger); }
@@ -1155,7 +977,7 @@
 .ed-play-empty b { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .ed-fr { transition: none; } }
 
-/* The pages bar ("Add N more", "… needs an example", #1884): in the islands' row, top centre between them, vertically
+/* The pages bar ("Add N more", #1884): in the islands' row, top centre between them, vertically
    centred on the 44 px islands. That row is outside every fit's safe area, so the bar never covers a fitted screen,
    though it arrives seconds after the first open and discovery never moves the camera (CS-1). */
 .ed-pages-bar {
@@ -1172,19 +994,12 @@
   box-shadow: var(--sh-2);
   font-size: 12.5px;
   color: var(--ink-2);
-  /* Between the top islands, never under them: the left island (12 + 260 px) and a 16 px gap on each side. At md
-     (1024 px) that leaves 448 px, so the wide "… needs an example" form shortens its route instead of meeting the
-     island or wrapping onto a second line. */
+  /* Between the top islands, never under them: the left island (12 + 260 px) and a 16 px gap on each side. */
   box-sizing: border-box;
   max-width: calc(100% - 2 * 288px);
   white-space: nowrap;
 }
 .ed-pages-bar > button { flex: none; }
-.ed-pages-ex { display: flex; min-width: 0; }
-.ed-pages-ex label { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.ed-pages-ex code { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ed-pages-ex input { flex: 0 1 160px; min-width: 72px; }
-
 .ed-pin-dialog {
   position: absolute;
   left: 50%;
@@ -1214,38 +1029,6 @@
   .ed-keys .ed-set-sec { animation: ed-sec-in var(--dur-snap) var(--spring-snap) calc(var(--stagger-i, 0) * 24ms) backwards; }
 }
 
-/* Home is its own top level: the open project stays loaded behind it, but everything of the project (canvas, headers, pins,
-   islands with the project's name, Share and Send to dev, panels, composer, runs, toasts) is out of sight and out of
-   reach. One rule on the shell: only the sheet layer, which holds Home, is left. */
-.ed[data-home] > :not(.ed-sheet-layer, .ed-confirm-scrim),
-.ed[data-home] > .ed-chrome > *,
-.ed[data-home] .ed-toasts { visibility: hidden; pointer-events: none; }
-
-/* A card of the project that is open: the live "Open" mark (opening it resumes where the person was). */
-.ed-home-open { margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--sel-soft); color: var(--sel-text); font-size: 10.5px; font-weight: 600; vertical-align: 1px; }
-
-/* Upload a file on Home (home/FileDrop.tsx): a dashed drop zone, the kinds in small type, one row per file. */
-.ed-home-drop[data-over] { box-shadow: inset 0 0 0 2px var(--sel); background: var(--sel-soft); }
-.ed-fd { display: flex; flex-direction: column; gap: 8px; }
-.ed-fd-zone { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--line-strong); background: var(--paper); color: var(--ink-2); cursor: default; }
-.ed-fd-zone svg { grid-row: span 2; }
-.ed-fd-zone:hover { background: var(--fill-hover); }
-.ed-fd-zone:focus-visible { box-shadow: inset 0 0 0 1.5px var(--sel), var(--focus-ring); }
-.ed-fd-zone[data-over] { background: var(--sel-soft); box-shadow: inset 0 0 0 2px var(--sel); color: var(--sel-text); }
-.ed-fd-zone:disabled { opacity: 0.5; }
-.ed-fd-t { font-size: var(--fs-small); font-weight: 600; color: var(--ink); }
-.ed-fd-d { font-size: 11px; color: var(--muted); }
-.ed-fd-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.ed-fd-row { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; border-radius: 6px; font-size: 12px; animation: k-fade var(--dur-fade) linear both; }
-.ed-fd-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
-.ed-fd-s { flex: none; font-size: 10.5px; color: var(--muted); }
-.ed-fd-st { flex: none; color: var(--muted); }
-.ed-fd-ok { color: var(--ok); }
-.ed-fd-err { color: var(--danger); }
-.ed-fd-row[data-state="uploading"] .ed-fd-st { animation: ed-fd-pulse 1.2s var(--ease-in-out) infinite alternate; }
-.ed-fd-clear { align-self: flex-start; }
-@keyframes ed-fd-pulse { from { opacity: 0.5; } }
-@media (prefers-reduced-motion: reduce) { .ed-fd-row, .ed-fd-row[data-state="uploading"] .ed-fd-st { animation: none; } .ed-home-drop[data-over], .ed-fd-zone { transition: none; } }
 /* SY-8 Cloud UI slots (#953). Empty slots render nothing; filled ones take no room the editor's own chrome uses. */
 /* The canvas layer: a zero-size box at the world's origin, so the bundle draws in canvas px and catches no pointer
    unless its own elements ask for it. Above the frames (later in the world), under the selection and overlay. */
@@ -1259,7 +1042,7 @@
   pointer-events: none;
 }
 /* The avatar spot: just left of the top-right island, out of its flow, so filling or emptying it never moves zoom,
-   Share or Send to dev (the island would otherwise grow leftwards). */
+   Share or Create PR (the island would otherwise grow leftwards). */
 .ed-slot-avatar { position: absolute; right: calc(100% + 8px); top: 0; bottom: 0; display: flex; align-items: center; justify-content: flex-end; white-space: nowrap; }
 .ed-slot-icon { display: contents; }
 .ed-slot-pan { overflow: auto; }
@@ -1294,7 +1077,7 @@
   .ed .k-agent::before,
   .ed .k-agent::after { animation: none; }
   .ed :is(.ed-isl, .ed-side, .ed-insp, .ed-comp, .e-sheet, [data-surface="menu"], [data-surface="popover"], [data-surface="toast"]) { border: 1px solid CanvasText; }
-  .ed :is([aria-expanded="true"], [aria-pressed="true"], [aria-checked="true"]):is(.v-ib, .v-tb, .v-filter, .v-set-theme) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .ed :is([aria-expanded="true"], [aria-pressed="true"], [aria-checked="true"]):is(.v-ib, .v-tb, .v-filter) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .ed .ed-rail-hl,
   .ed .ed-filter-hl { display: none; }
   .ed iframe.ed-app { forced-color-adjust: none; }

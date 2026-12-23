@@ -1,72 +1,37 @@
 /**
- * The panel store (master doc › E08 Panels, PN-1 and PN-2): which rail panel is open and how wide the panel frame is.
- * Per person and per window, never synced. It is its own store, not the view store (as the overlay store is,
- * overlay/selection.ts), joined to the view store: when the depth turns Simple, a panel Simple doesn't show closes.
- *
- * The width is remembered per person in this browser's storage, best effort: a private window or blocked storage
- * just starts at 248 px next time (V3-06 › Anatomy: 248 by default, 220 to 360, a soft detent at 248).
+ * The panel store: which of the left panel's four parts is open and how wide it is. Per person and per window, never
+ * synced; the width and the open part are remembered in this browser's storage, best effort. History is also the view
+ * store's `historyOpen` (runs, toasts and ⇧H open it on a step), so the two are kept the same here.
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { Depth } from "../session.js";
 import type { ViewStore } from "../view.js";
-import type { ScreenFilter } from "./screens.js";
 
-/**
- * The rail's five panels, in rail order (V3-06; Flows is FR-14, drawn on E05). Comments is a Cloud extension
- * (Decisions, 30 Nov): it lives in the extension's rail slot, never here. There is no Decisions panel (master doc ›
- * Decisions log, "Picks in History", which supersedes V3-06's PN-10 and ⌘6): a pick is a History step with a Why view.
- */
-export type PanelId = "screens" | "flows" | "layers" | "library" | "checks";
+export type PanelId = "chat" | "screens" | "history" | "library";
 
 export interface PanelDef {
   id: PanelId;
-  /** Its name in Pro. */
   label: string;
-  /** Its name in Simple, when it differs (SY-3: Screens are Pages). */
-  simpleLabel?: string;
-  /** ⌘1 to ⌘5 (SY-1). */
-  key: 1 | 2 | 3 | 4 | 5;
+  /** ⌘1 to ⌘4. */
+  key: 1 | 2 | 3 | 4;
 }
 
+/** In rail order. */
 export const PANELS: readonly PanelDef[] = Object.freeze([
-  { id: "screens", label: "Screens", simpleLabel: "Pages", key: 1 },
-  { id: "flows", label: "Flows", key: 2 },
-  { id: "layers", label: "Layers", key: 3 },
-  { id: "library", label: "Library", key: 4 },
-  { id: "checks", label: "Checks", key: 5 },
+  { id: "chat", label: "Chat", key: 1 },
+  { id: "screens", label: "Pages", key: 2 },
+  { id: "history", label: "History", key: 3 },
+  { id: "library", label: "Your library", key: 4 },
 ]);
-
-/**
- * The panels a draft shows (E08, "Simple: Rail shows Screens (as Pages), Library and Comments"; Comments is the Cloud
- * slot's and there is no Decisions panel, so neither is here). Flows (#881) is in Simple too: before it had its own tab it was a section of Pages, which Simple shows,
- * and E08's Simple line predates the tab. Layers too (#722): Decisions › "Files, not modes" (29 Nov) says a draft
- * shows "frames, layers, the Library and the wireframe kit", and MODE-Drafts says "Layers: shown: designers expect
- * layers in every file", later than E08's line. One place to change.
- */
-export const SIMPLE_PANELS: ReadonlySet<PanelId> = new Set<PanelId>(["screens", "flows", "layers", "library"]);
-
-/** The rail's buttons at `depth`, in rail order. */
-export function panelsFor(depth: Depth): readonly PanelDef[] {
-  return depth === "draft" ? PANELS.filter((p) => SIMPLE_PANELS.has(p.id)) : PANELS;
-}
-
-export function shownAt(id: PanelId, depth: Depth): boolean {
-  return depth !== "draft" || SIMPLE_PANELS.has(id);
-}
-
-export function panelLabel(p: PanelDef, depth: Depth): string {
-  return depth === "draft" && p.simpleLabel ? p.simpleLabel : p.label;
-}
 
 export function panelDef(id: PanelId): PanelDef {
   return PANELS.find((p) => p.id === id)!;
 }
 
-/** V3-06 › Anatomy: 248 px, 220 to 360 by dragging the edge. */
-export const PANEL_WIDTH = 248;
-export const PANEL_MIN = 220;
-export const PANEL_MAX = 360;
-/** Let go within this many px of 248 and the panel glides to 248 (MO-LS-14). */
+/** 340 px, 280 to 440 by dragging the edge. */
+export const PANEL_WIDTH = 340;
+export const PANEL_MIN = 280;
+export const PANEL_MAX = 440;
+/** Let go within this many px of the default and the panel lands on it. */
 export const PANEL_DETENT = 8;
 
 export function clampWidth(w: number): number {
@@ -74,13 +39,13 @@ export function clampWidth(w: number): number {
   return Math.round(Math.min(PANEL_MAX, Math.max(PANEL_MIN, w)));
 }
 
-/** The width a drag ends at: clamped, and 248 when it is within the detent. */
+/** The width a drag ends at: clamped, and the default when it is within the detent. */
 export function snapWidth(w: number): number {
   const c = clampWidth(w);
   return Math.abs(c - PANEL_WIDTH) <= PANEL_DETENT ? PANEL_WIDTH : c;
 }
 
-export const WIDTH_KEY = "inspa.editor.panelWidth";
+export const WIDTH_KEY = "inspa.editor.leftWidth";
 
 type Storage2 = Pick<Storage, "getItem" | "setItem">;
 
@@ -93,7 +58,7 @@ function storageOr(storage?: Storage2 | null): Storage2 | null {
   }
 }
 
-/** The width this person left the panel at, or 248 (never resized here, storage blocked, or a bad value). */
+/** The width this person left the panel at, or the default (never resized here, storage blocked, or a bad value). */
 export function loadWidth(storage?: Storage2 | null): number {
   try {
     const raw = storageOr(storage)?.getItem(WIDTH_KEY);
@@ -113,13 +78,31 @@ export function saveWidth(w: number, storage?: Storage2 | null): void {
   }
 }
 
+const OPEN_KEY = "inspa:open-panel";
+
+/** The part this person left open; Chat the first time, and after History (which moves the camera when it opens). */
+function loadOpen(storage?: Storage2 | null): PanelId | null {
+  try {
+    const raw = storageOr(storage)?.getItem(OPEN_KEY);
+    return raw === "none" ? null : raw === "screens" || raw === "library" ? raw : "chat";
+  } catch {
+    return "chat";
+  }
+}
+
+function saveOpen(id: PanelId | null, storage?: Storage2 | null): void {
+  try {
+    storageOr(storage)?.setItem(OPEN_KEY, id ?? "none");
+  } catch {
+    // Private window or storage full: the open part just isn't remembered.
+  }
+}
+
 export interface PanelData {
   /** The open panel, or null: one at a time. */
   open: PanelId | null;
-  /** The panel frame's width in px, 220 to 360. */
+  /** The panel frame's width in px. */
   width: number;
-  /** The Screens panel's filter (PN-3), kept while the panel is closed: Drafts also decides what the canvas shows. */
-  screensFilter: ScreenFilter;
   /**
    * The panel the fold order put away (V3-12, 1024 to 1279: the inspector opened), brought back when the inspector
    * closes. Null when nothing is folded; `open` is null while it is.
@@ -128,7 +111,7 @@ export interface PanelData {
 }
 
 export interface PanelState extends PanelData {
-  /** Opens `id`, or closes it when it is the one open. A panel the depth hides never opens. */
+  /** Opens `id`, or closes it when it is the one open. */
   toggle: (id: PanelId) => void;
   /** Opens `id` (closing any other), or closes everything with null. */
   setOpen: (id: PanelId | null) => void;
@@ -136,7 +119,6 @@ export interface PanelState extends PanelData {
   close: () => void;
   /** Sets the width (clamped) and remembers it. */
   setWidth: (w: number) => void;
-  setScreensFilter: (f: ScreenFilter) => void;
   /** The fold order (layout/foldOrder.ts) sets what shows and what it folded; the person's own toggles clear the fold. */
   setFold: (open: PanelId | null, folded: PanelId | null) => void;
 }
@@ -144,33 +126,42 @@ export interface PanelState extends PanelData {
 export type PanelStore = StoreApi<PanelState>;
 
 export interface PanelStoreOptions {
-  /** Where the width is remembered; by default this browser's localStorage. */
+  /** Where the width and the open part are remembered; by default this browser's localStorage. */
   storage?: Storage2 | null;
 }
 
 /** The panel store of one editor window, joined to its view store. */
 export function createPanelStore(view: ViewStore, opts: PanelStoreOptions = {}): PanelStore {
-  const depth = () => view.getState().depth;
   const store = createStore<PanelState>((set) => ({
-    open: null,
+    open: loadOpen(opts.storage),
     width: loadWidth(opts.storage),
-    screensFilter: "all",
     folded: null,
-    toggle: (id) => set((s) => (s.open === id ? { open: null, folded: null } : shownAt(id, depth()) ? { open: id, folded: null } : s)),
-    setOpen: (id) => set((s) => (s.open === id || (id && !shownAt(id, depth())) ? s : { open: id, folded: null })),
+    toggle: (id) => set((s) => ({ open: s.open === id ? null : id, folded: null })),
+    setOpen: (id) => set((s) => (s.open === id ? s : { open: id, folded: null })),
     close: () => set((s) => (s.open === null && s.folded === null ? s : { open: null, folded: null })),
-    setFold: (open, folded) => set((s) => (s.open === open && s.folded === folded ? s : { open: open && shownAt(open, depth()) ? open : null, folded })),
+    setFold: (open, folded) => set((s) => (s.open === open && s.folded === folded ? s : { open, folded })),
     setWidth: (w) => {
       const width = clampWidth(w);
       set((s) => (s.width === width ? s : { width }));
       saveWidth(width, opts.storage);
     },
-    setScreensFilter: (f) => set((s) => (s.screensFilter === f ? s : { screensFilter: f })),
   }));
+  // Closing History (Esc) goes back to the part it covered.
+  let before: PanelId | null = "chat";
   view.subscribe((v, prev) => {
-    if (v.depth === prev.depth) return;
-    const open = store.getState().open;
-    if (open && !shownAt(open, v.depth)) store.setState({ open: null });
+    if (v.historyOpen === prev.historyOpen) return;
+    const { open, setOpen } = store.getState();
+    if (v.historyOpen) setOpen("history");
+    else if (open === "history") setOpen(before);
+  });
+  store.subscribe((s, prev) => {
+    if (s.open === prev.open) return;
+    if (prev.open !== "history" && s.open === "history") before = prev.open;
+    // A part the fold order put away is still the person's open one.
+    if (!s.folded) saveOpen(s.open, opts.storage);
+    const v = view.getState();
+    if (s.open === "history" && !v.historyOpen) v.openHistory();
+    else if (s.open !== "history") v.closeHistory();
   });
   return store;
 }

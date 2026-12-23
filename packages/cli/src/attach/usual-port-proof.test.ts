@@ -145,7 +145,17 @@ describe.skipIf(!posix)("the usual ports: a Vite server must serve this checkout
       repo: () => null,
       starting: async () => [],
       find: (proj, o) => findRunningDevServer(proj, { ...o, ports: [server.port], hosts: ["127.0.0.1"] }),
-      start: async () => ({ kind: "started", owned: true, url: "http://localhost:5199", pid: 1, readyBy: "banner", command: "npm run dev", child: undefined as never, output: () => "", stop: async () => {} }),
+      start: async () => ({
+        kind: "started",
+        owned: true,
+        url: "http://localhost:5199",
+        pid: 1,
+        readyBy: "banner",
+        command: "npm run dev",
+        child: undefined as never,
+        output: () => "",
+        stop: async () => {},
+      }),
     });
     const dev = await plan.connect();
     expect(dev.how).toBe("started");
@@ -186,11 +196,14 @@ describe.skipIf(!posix)("the usual ports: a Vite server must serve this checkout
   // ... and the wrong checkouts still are not, on either kind of port.
   const wrong: [string, (base: string, here: string, copy: string) => { cwd: string; root: string }][] = [
     ["`vite ../APP-COPY` run from APP", (_b, here, copy) => ({ cwd: here, root: copy })],
-    ["a nested git worktree of APP", (_b, here) => {
-      const wt = app(path.join(here, ".claude", "worktrees", "feat"), "shop");
-      writeFileSync(path.join(wt, ".git"), "gitdir: ../../../.git/worktrees/feat\n");
-      return { cwd: wt, root: wt };
-    }],
+    [
+      "a nested git worktree of APP",
+      (_b, here) => {
+        const wt = app(path.join(here, ".claude", "worktrees", "feat"), "shop");
+        writeFileSync(path.join(wt, ".git"), "gitdir: ../../../.git/worktrees/feat\n");
+        return { cwd: wt, root: wt };
+      },
+    ],
     ["a sibling copy of APP", (_b, _h, copy) => ({ cwd: copy, root: copy })],
   ];
   for (const [name, where] of wrong) {
@@ -252,7 +265,9 @@ describe.skipIf(!posix)("the usual ports: a Vite server must serve this checkout
         : await findRunningDevServer(p, { fs: nodeDetectFs });
       expect(found.server).toBeNull();
       const why = found.unconfirmed?.[0]?.why ?? found.checked.map((c) => c.reason).join(" ");
-      expect(why).toContain("hands out this folder's package.json by its path, but the folder it serves is not this folder or a folder that is part of this project");
+      expect(why).toContain(
+        "hands out this folder's package.json by its path, but the folder it serves is not this folder or a folder that is part of this project",
+      );
       expect(why).not.toContain("workspace"); // only what was seen
     });
     it(`in a workspace, package a's own server is attached to, on ${usual ? "a usual" : "an unusual"} port`, async (ctx) => {
@@ -273,7 +288,9 @@ describe.skipIf(!posix)("the usual ports: a Vite server must serve this checkout
     if (!server || !(await lookup!.listeners(server.port)).some((l) => l.pid === server.pid)) return ctx.skip();
     const found = await findRunningDevServer(project(a, { port: server.port }), { ports: [server.port], hosts: ["127.0.0.1"], fs: nodeDetectFs });
     expect(found.server).toBeNull();
-    expect(found.unconfirmed?.[0]?.why ?? "").toContain("hands out this folder's src/main.tsx by its path, but the folder it serves is not this folder or a folder that is part of this project");
+    expect(found.unconfirmed?.[0]?.why ?? "").toContain(
+      "hands out this folder's src/main.tsx by its path, but the folder it serves is not this folder or a folder that is part of this project",
+    );
   });
 
   it("a server whose root is the folder above (the workspace's own app) is not attached to from package a", async (ctx) => {
@@ -287,7 +304,7 @@ describe.skipIf(!posix)("the usual ports: a Vite server must serve this checkout
     expect(found.unconfirmed?.[0]?.why ?? "").toContain(`the folder it serves is ${top}, above this folder`);
   });
 
-  it("`root: \"client\"`: a server whose root is a folder of this project below it is still attached to", async (ctx) => {
+  it('`root: "client"`: a server whose root is a folder of this project below it is still attached to', async (ctx) => {
     const base = realpathSync(mkdtempSync(path.join(tmpdir(), "inspa-1662-")));
     dirs.push(base);
     const here = path.join(base, "APP");
@@ -317,12 +334,29 @@ describe.skipIf(!posix)("the usual ports: a Vite server must serve this checkout
   const seq = (n: number, f: (i: number) => string) => Array.from({ length: n }, (_, i) => f(i + 1));
   const two = (i: number) => String(i).padStart(2, "0");
   const layouts: [string, string, string[], string | null][] = [
-    ["three levels down (`root: \"src/main/frontend\"`)", "src/main/frontend", [], 'export default { root: "src/main/frontend" };\n'],
-    ["`root: \"zclient\"` beside 45 other top-level folders", "zclient", seq(45, (i) => `a${two(i)}`), 'export default { root: "zclient" };\n'],
-    ["`root: \"web/client\"` after 45 second-level folders", "web/client", ["assets", "docs", "lib"].flatMap((d) => seq(15, (i) => `${d}/m${two(i)}`)), 'export default { root: "web/client" };\n'],
-    ["a root the config computes, not names (no plain string), three levels down", "src/main/frontend", seq(45, (i) => `a${two(i)}`), 'export default { root: ["src", "main", "front" + "end"].join("/") };\n'],
+    ['three levels down (`root: "src/main/frontend"`)', "src/main/frontend", [], 'export default { root: "src/main/frontend" };\n'],
+    ['`root: "zclient"` beside 45 other top-level folders', "zclient", seq(45, (i) => `a${two(i)}`), 'export default { root: "zclient" };\n'],
+    [
+      '`root: "web/client"` after 45 second-level folders',
+      "web/client",
+      ["assets", "docs", "lib"].flatMap((d) => seq(15, (i) => `${d}/m${two(i)}`)),
+      'export default { root: "web/client" };\n',
+    ],
+    [
+      "a root the config computes, not names (no plain string), three levels down",
+      "src/main/frontend",
+      seq(45, (i) => `a${two(i)}`),
+      'export default { root: ["src", "main", "front" + "end"].join("/") };\n',
+    ],
     ["six levels down, no config file", "a/b/c/d/e/frontend", [], null],
-    ["in a wide tree (300 folders in three levels), last in every order", "zz/zz/zclient", seq(10, (i) => `d${two(i)}`).flatMap((d) => seq(10, (i) => `${d}/e${two(i)}`)).flatMap((d) => [d, `${d}/f01`, `${d}/f02`]), null],
+    [
+      "in a wide tree (300 folders in three levels), last in every order",
+      "zz/zz/zclient",
+      seq(10, (i) => `d${two(i)}`)
+        .flatMap((d) => seq(10, (i) => `${d}/e${two(i)}`))
+        .flatMap((d) => [d, `${d}/f01`, `${d}/f02`]),
+      null,
+    ],
   ];
   for (const [name, rel, others, configText] of layouts) {
     for (const usual of [true, false]) {
@@ -335,7 +369,9 @@ describe.skipIf(!posix)("the usual ports: a Vite server must serve this checkout
           ? await findRunningDevServer({ ...p, port: server.port }, { ports: [server.port], hosts: ["127.0.0.1"], fs: nodeDetectFs })
           : await findRunningDevServer(p, { fs: nodeDetectFs });
         expect(found.server, found.unconfirmed?.[0]?.why ?? found.reason).toMatchObject({ port: server.port, pid: server.pid });
-        expect(found.checked.find((c) => c.verdict === "accepted")?.reason).toContain(`the folder it serves is this project's ${rel.split("/").join(path.sep)}`);
+        expect(found.checked.find((c) => c.verdict === "accepted")?.reason).toContain(
+          `the folder it serves is this project's ${rel.split("/").join(path.sep)}`,
+        );
       });
     }
   }
@@ -345,7 +381,11 @@ describe.skipIf(!posix)("the usual ports: a Vite server must serve this checkout
     rmSync(path.join(root, "index.html"));
     const server = await serve(here, root, "vite", { workspace: here });
     if (!server || !(await lookup!.listeners(server.port)).some((l) => l.pid === server.pid)) return ctx.skip();
-    const found = await findRunningDevServer(project(here, { port: server.port, framework: "astro" }), { ports: [server.port], hosts: ["127.0.0.1"], fs: nodeDetectFs });
+    const found = await findRunningDevServer(project(here, { port: server.port, framework: "astro" }), {
+      ports: [server.port],
+      hosts: ["127.0.0.1"],
+      fs: nodeDetectFs,
+    });
     expect(found.server, found.unconfirmed?.[0]?.why ?? found.reason).toMatchObject({ port: server.port, pid: server.pid });
   });
 

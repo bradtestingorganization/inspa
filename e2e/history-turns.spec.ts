@@ -52,6 +52,12 @@ test("each landed run is a turn with an entry event; reverting a change, then a 
 
   // The event socket, from the editor's origin.
   await page.goto(started.url);
+  await expect(page.getByTestId("editor-session")).toHaveText("Original app", { timeout: 30_000 });
+  // In a design from the start: opening one closes the event socket.
+  expect((await request.post(url("/api/designs"), { headers, data: { name: "Headers" } })).status()).toBe(200);
+  expect((await request.post(url("/api/designs/open"), { headers, data: { slug: "headers" }, timeout: 60_000 })).status()).toBe(200);
+  await page.reload();
+  await expect(page.getByTestId("editor-session")).toHaveText("Headers", { timeout: 30_000 });
   const appUrl = await page.evaluate(async () => ((await (await fetch("/api/health")).json()) as { appUrl: string }).appUrl);
   await page.evaluate(() => {
     const w = window as unknown as { frames_: Array<{ f: unknown; t: number }>; ws_: WebSocket };

@@ -9,8 +9,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
-import { startLauncher, type E2eLauncher } from "./launcher-helpers";
+import { designDir, makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
+import { openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers";
 
 const FILE = "src/screens/HomePage.tsx";
 
@@ -59,7 +59,7 @@ test("a project without the build plugin: selecting a heading shows Replace text
       },
     ],
   });
-  expect(readFileSync(join(dir, FILE), "utf8")).toContain(">Home<");
+  expect(readFileSync(join(designDir(dir), FILE), "utf8")).toContain(">Home<");
 
   launcher = await startLauncher();
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -71,14 +71,12 @@ test("a project without the build plugin: selecting a heading shows Replace text
     }
   });
   await page.goto(launcher.url);
-  const field = page.getByLabel("Folder path");
-  await field.fill(dir);
   const launcherOrigin = new URL(launcher.url).origin;
   const onEditor = page.waitForURL((to) => to.origin !== launcherOrigin, {
     timeout: 240_000,
     waitUntil: "commit",
   });
-  await field.press("Enter");
+  await openFolder(page, dir);
   await onEditor;
 
   // Every answer of the inspector's text read, to show what went.
@@ -97,6 +95,7 @@ test("a project without the build plugin: selecting a heading shows Replace text
   // No build plugin: the page runs on locations read from React, so the server needs a token for each.
   expect(await doc.locator("body").evaluate(() => (window as unknown as { __INSPA__?: { runtimeSource?: boolean } }).__INSPA__?.runtimeSource)).toBe(true);
 
+  await page.keyboard.press("e"); // the starting tool is Move
   const p = await appPoint(page, "h1");
   await page.mouse.move(p.x, p.y);
   await expect(page.getByTestId("editor-hover")).toBeVisible({
@@ -110,9 +109,10 @@ test("a project without the build plugin: selecting a heading shows Replace text
   await expect(page.getByTestId("editor-sel")).toHaveCount(1, {
     timeout: 15_000,
   });
-  await expect(page.getByRole("complementary", { name: "Inspector" })).toContainText("h1", { timeout: 15_000 });
+  await expect(page.getByRole("complementary", { name: "Inspector" })).toContainText("Heading", { timeout: 15_000 });
 
   // IN-5: the Design tab's Replace text, with the heading's words.
+  await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
   const replace = page.getByTestId("editor-design-text").getByLabel("Replace text");
   await expect(replace).toBeVisible({ timeout: 20_000 });
   await expect(replace).toHaveValue("Home");
@@ -128,6 +128,6 @@ test("a project without the build plugin: selecting a heading shows Replace text
   const written = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/text-edit");
   await replace.press("Enter");
   expect((await written).status()).toBe(200);
-  await expect.poll(() => readFileSync(join(dir, FILE), "utf8"), { timeout: 15_000 }).toContain(">Welcome<");
+  await expect.poll(() => readFileSync(join(designDir(dir), FILE), "utf8"), { timeout: 15_000 }).toContain(">Welcome<");
   await expect(heading).toHaveText("Welcome", { timeout: 15_000 });
 });

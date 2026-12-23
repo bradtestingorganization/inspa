@@ -2,9 +2,8 @@
 import { cleanup, fireEvent, render, screen as page, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LauncherApi } from "../../api.js";
-import { useLauncher } from "../../context.js";
 import { Launcher } from "../../Launcher.js";
-import type { LauncherScreen } from "../../screens/index.js";
+import { withHome } from "../../test-home.js";
 import { steps } from "../index.js";
 import { askMessage, step } from "./index.js";
 import { fakeSecret } from "../../../../test-secrets.js";
@@ -18,7 +17,13 @@ const KEYS = [
   { key: "DATABASE_URL", comment: null, hasDefault: false, set: false },
   { key: "VITE_TITLE", comment: null, hasDefault: true, set: true },
 ];
-const statusOf = (missing: string[]) => ({ status: missing.length ? "missing" : "ready", file: ".env.local", exampleFiles: [".env.example"], keys: KEYS, missing });
+const statusOf = (missing: string[]) => ({
+  status: missing.length ? "missing" : "ready",
+  file: ".env.local",
+  exampleFiles: [".env.example"],
+  keys: KEYS,
+  missing,
+});
 
 type Handler = (body: Record<string, unknown>) => unknown;
 function fakeApi(routes: Record<string, Handler>) {
@@ -31,19 +36,12 @@ function fakeApi(routes: Record<string, Handler>) {
   return { api: { get: vi.fn(), post, open } as unknown as LauncherApi, post, open };
 }
 
-const home: LauncherScreen = { id: "home", Component: () => null };
-
 /** Open PATH in a launcher that has only this step, and wait for what it shows first. */
 async function openWith(routes: Record<string, Handler>) {
   const fake = fakeApi(routes);
   const navigate = vi.fn();
-  let opener!: (path: string) => void;
-  const Home = () => {
-    opener = useLauncher().open;
-    return null;
-  };
-  render(<Launcher screens={[{ ...home, Component: Home }]} steps={[step]} api={fake.api} navigate={navigate} pickFolder={null} />);
-  opener(PATH);
+  render(<Launcher steps={[step]} api={withHome(fake.api)} navigate={navigate} pickFolder={async () => PATH} />);
+  fireEvent.click(page.getByRole("button", { name: "Open a project" }));
   return { ...fake, navigate };
 }
 
@@ -105,7 +103,8 @@ describe("env step", () => {
   });
 
   it("shows git's refusal with the exact line to add, and offers no way to edit .gitignore", async () => {
-    const message = ".env.local is not ignored by git, so it could be committed and shared by mistake. Nothing was written. Add this line to .gitignore first: .env.local";
+    const message =
+      ".env.local is not ignored by git, so it could be committed and shared by mistake. Nothing was written. Add this line to .gitignore first: .env.local";
     const { post } = await openWith({
       "/api/launcher/env/status": () => statusOf(["STRIPE_KEY"]),
       "/api/launcher/env/save": () => ({ ok: false, reason: "not-ignored", message, ignoreLine: ".env.local", missing: ["STRIPE_KEY"] }),
@@ -119,7 +118,7 @@ describe("env step", () => {
     expect(field("STRIPE_KEY").value).toBe(SECRET);
     expect(page.getByRole("button", { name: "Copy the line" })).toBeTruthy();
     expect(page.queryByRole("button", { name: /gitignore/i })).toBeNull();
-    expect(post.mock.calls.map(([route]) => route).filter((route) => !route.startsWith("/api/launcher/env/"))).toEqual([]);
+    expect(post.mock.calls.map(([route]) => route).filter((route) => route !== "/api/launcher/recents" && !route.startsWith("/api/launcher/env/"))).toEqual([]);
   });
 
   it("imports a file, and asks before saving keys the example does not name", async () => {
@@ -151,7 +150,16 @@ describe("env step", () => {
 
   it("takes a dropped file the same way", async () => {
     const text = "STRIPE_KEY=abc\n";
-    const imported = vi.fn<Handler>(() => ({ ok: true, file: ".env.local", set: ["STRIPE_KEY"], skipped: [], unknown: [], empty: [], rejected: [], missing: [] }));
+    const imported = vi.fn<Handler>(() => ({
+      ok: true,
+      file: ".env.local",
+      set: ["STRIPE_KEY"],
+      skipped: [],
+      unknown: [],
+      empty: [],
+      rejected: [],
+      missing: [],
+    }));
     const { navigate } = await openWith({ "/api/launcher/env/status": () => statusOf(["STRIPE_KEY"]), "/api/launcher/env/import": imported });
     await waitFor(() => field("STRIPE_KEY"));
     const file = new File([text], ".env");
@@ -181,7 +189,7 @@ describe("env step", () => {
     const { navigate, open } = await openWith({ "/api/launcher/env/status": () => statusOf(["STRIPE_KEY"]), "/api/launcher/env/save": save });
     fireEvent.click(await page.findByRole("button", { name: "Skip for now" }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
-    expect(open).toHaveBeenCalledWith(PATH, undefined);
+    expect(open).toHaveBeenCalledWith(PATH, undefined, undefined);
     expect(save).not.toHaveBeenCalled();
   });
 });

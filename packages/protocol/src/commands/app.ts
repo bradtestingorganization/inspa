@@ -91,5 +91,15 @@ export const appStatusCommand = defineCommand({
   response: AppStatusSchema,
 });
 
+export const fileSourceCommand = defineCommand({
+  name: "app.fileSource",
+  group: "app",
+  method: "GET",
+  path: "/api/file-source",
+  summary: "One source file's text (`?file=`, inside the project; never settings or dot folders), for the Code tab.",
+  request: z.object({ file: z.string().min(1) }),
+  response: z.object({ file: z.string(), code: z.string() }),
+});
+
 /** The app commands, for `COMMANDS`. */
-export const appViewportsCommands = [appViewportsCommand, appStatusCommand];
+export const appViewportsCommands = [appViewportsCommand, appStatusCommand, fileSourceCommand];

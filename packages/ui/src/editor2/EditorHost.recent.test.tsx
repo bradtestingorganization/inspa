@@ -1,12 +1,11 @@
 // Recent projects in the new editor (#1087, master doc › E07 SH-9, C02 Home): the host fills the project popover's
 // Switch to from the launcher's recent projects (`GET /api/home/recents`), leaving out the open project and folders
 // that are gone. Picking one sends this tab to the launcher with `?open=<its folder>`, which opens it fresh; Open a
-// folder with no desktop dialog lands on the launcher's folder field. A daemon without the route lists none.
+// folder with no desktop dialog goes to Home. A daemon without the route lists none.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createSessionStore } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InspaApi } from "../api.js";
-import type { PresenceRoom, PresenceState } from "../app/usePresence.js";
 import { EditorHost } from "./EditorHost.js";
 
 afterEach(() => {
@@ -15,8 +14,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const EMPTY_PRESENCE: PresenceState = { peers: [], you: null, off: null, room: null, moved: new Map(), idleMs: 10_000 };
-const room = { subscribe: () => () => undefined, get: () => EMPTY_PRESENCE, where: () => undefined, pointer: () => undefined } as unknown as PresenceRoom;
 const LAUNCHER = "http://127.0.0.1:4100/";
 
 const api = {
@@ -40,7 +37,7 @@ function stubDaemon(recents: object[] | null) {
 function mount() {
   const go = vi.fn();
   const store = createSessionStore();
-  render(<EditorHost api={api} room={room} go={go} store={store} search="?editor=2" />);
+  render(<EditorHost api={api} go={go} store={store} search="?editor=2" />);
   return { go, store };
 }
 
@@ -80,12 +77,12 @@ describe("recent projects in the project popover (#1087)", () => {
     expect(to.searchParams.get("open")).toBe("/work/acme console");
   });
 
-  it("Open a folder in a browser (no desktop dialog) lands on the launcher's folder field", async () => {
+  it("Open a folder in a browser (no desktop dialog) goes to Home", async () => {
     stubDaemon(RECENTS);
     const { go } = mount();
     const pop = await openProject();
     fireEvent.click(within(pop).getByRole("button", { name: "Open a folder" }));
-    await waitFor(() => expect(go).toHaveBeenCalledWith(`${LAUNCHER}?focus=open`));
+    await waitFor(() => expect(go).toHaveBeenCalledWith(LAUNCHER));
   });
 
   it("a daemon without the route: No other projects yet", async () => {

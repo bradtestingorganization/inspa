@@ -13,7 +13,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { git, designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -70,7 +70,7 @@ const items = (page: Page) =>
     .evaluateAll((els) => els.map((el) => el.getAttribute("data-item")));
 
 async function open(page: Page) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
     timeout: 30_000,
@@ -191,7 +191,7 @@ test("⌘R reloads only the selected frame, not its neighbour or the editor", as
   await page.evaluate(() => ((window as unknown as { __editor: number }).__editor = 1));
   await header(page, "s2").hover();
   await more(page, "s2").click();
-  await expect(menu(page).locator('[data-item="reload"]')).toContainText("⌘R");
+  await expect(menu(page).locator('[data-item="reload"]')).toContainText(/⌘R|Ctrl\+R/);
   await page.keyboard.press("Escape");
   // Select the frame on its name (the header's middle can be a chip, which opens its own menu instead).
   const h = await header(page, "s2").boundingBox();
@@ -212,30 +212,8 @@ test("⌘R reloads only the selected frame, not its neighbour or the editor", as
   expect(await page.evaluate(() => (window as unknown as { __editor?: number }).__editor)).toBe(1);
 });
 
-test("Interact in the frame menu selects that frame and turns Interact on; V turns it off", async ({ page }) => {
-  await open(page);
-  await expect(page.getByTestId("editor-interact-banner")).toHaveCount(0);
-  await header(page, "s2").hover();
-  await more(page, "s2").click();
-  const row = menu(page).locator('[data-item="interact"]');
-  await expect(row).not.toHaveAttribute("aria-disabled", "true");
-  await expect(row).toContainText("I");
-  await row.click();
-  await expect(menu(page)).toHaveCount(0);
-  await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
-  await expect(frame(page, "s1")).not.toHaveAttribute("data-selected", "");
-  const banner = page.getByTestId("editor-interact-banner");
-  await expect(banner).toBeVisible();
-  await expect(banner).toContainText("Interact · clicks go to the app · ⌘-click selects");
-  await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-interact", "");
-  // V (SY-1) goes back to Select.
-  await page.keyboard.press("v");
-  await expect(banner).toHaveCount(0);
-  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-interact", "");
-});
-
 const status = (dir: string) => git(dir, "status", "--porcelain", "--untracked-files=all");
-test("an explore draft: Explore badge, Screens › Drafts lists it, Make it real in Drafts moves it out of Explore", async ({ page, request }, info) => {
+test("an explore draft: Pages lists it, Make it real in Drafts makes it a page", async ({ page, request }, info) => {
   test.setTimeout(120_000);
   const before = status(app);
   const made = await request.post(new URL("/api/explore-drafts", baseUrl).toString(), {
@@ -260,25 +238,18 @@ test("an explore draft: Explore badge, Screens › Drafts lists it, Make it real
   // An explore draft lives outside the files until Make it real (E15).
   expect(status(app)).toBe(before);
 
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   const draft = frame(page, "explore:plans");
   await expect(draft).toHaveCount(1, { timeout: 30_000 });
-  await expect(draft.getByTestId("editor-frame-explore")).toHaveText("Explore");
 
-  // Screens › Drafts lists the explore drafts (V3-06 has no Explore pill, #1256: explore drafts are drafts, Terms).
-  await page.mouse.click(720, 880);
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.getByTestId("rail-screens").click();
   const panel = page.getByTestId("editor-panel");
-  await expect(panel).toHaveAttribute("data-panel", "screens");
-  await panel.getByTestId("screens-filter-drafts").click();
-  await expect(panel.getByTestId("screens-filter-drafts")).toHaveAttribute("aria-pressed", "true");
   await expect(panel.getByTestId("screens-row").filter({ hasText: "plans" })).toHaveCount(1);
-  const draftRows = await panel.getByTestId("screens-row").count();
   await info.attach("explore-filter.png", { body: await page.screenshot(), contentType: "image/png" });
 
   // The frame menu offers both places, with no git words. (The panel closes first: it covers the explore row.)
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.getByTestId("rail-screens").click();
   await expect(panel).toHaveCount(0);
   await draft.scrollIntoViewIfNeeded();
   await draft.getByTestId("editor-frame-header").click({ button: "right", position: { x: 8, y: 10 } });
@@ -294,8 +265,8 @@ test("an explore draft: Explore badge, Screens › Drafts lists it, Make it real
   // It lands in inspa/drafts/plans/ and leaves the explore row.
   // Poll for the file, not the folder: the write is atomic (a temp file, then a rename), so plans/ exists a moment
   // before A.tsx does (#1315).
-  const plans = join(app, "inspa", "drafts", "plans");
-  await expect.poll(() => (existsSync(plans) ? readdirSync(plans) : []), { timeout: 30_000 }).toContain("A.tsx");
+  const plans = () => join(designDir(app), "inspa", "drafts", "plans");
+  await expect.poll(() => (existsSync(plans()) ? readdirSync(plans()) : []), { timeout: 30_000 }).toContain("A.tsx");
   await expect(draft).toHaveCount(0, { timeout: 30_000 });
   // It is a draft frame now, where the explore frame was: its file in the header (no Draft chip, E16).
   const drafted = page.getByTestId("editor-frame").filter({ has: page.getByTestId("editor-frame-file").filter({ hasText: "inspa/drafts/plans/A.tsx" }) });
@@ -310,19 +281,15 @@ test("an explore draft: Explore badge, Screens › Drafts lists it, Make it real
   // It stays on the canvas: the layout holds it.
   await page.reload();
   await expect(drafted).toHaveCount(1, { timeout: 30_000 });
-  await page.keyboard.press("ControlOrMeta+1");
-  await expect(panel).toHaveAttribute("data-panel", "screens");
-  await panel.getByTestId("screens-filter-drafts").click();
-  await expect(panel.getByTestId("screens-filter-drafts")).toHaveAttribute("aria-pressed", "true");
-  // The explore row left Drafts (the made-real frame is a screen now, E16): one row fewer, and no explore:plans row.
-  await expect(panel.getByTestId("screens-row")).toHaveCount(draftRows - 1);
+  await page.getByTestId("rail-screens").click();
+  await expect(panel.getByTestId("screens-row").first()).toBeVisible();
   await expect(panel.locator('[data-testid="screens-row"][data-frame-id="explore:plans"]')).toHaveCount(0);
   await info.attach("explore-made-real.png", { body: await page.screenshot(), contentType: "image/png" });
   // Undo takes the step back: the explore draft returns and the Draft frame leaves the canvas (nothing points at a
   // folder that is gone). History's Undo is this same call.
   const undo = await request.post(new URL("/api/session/undo", baseUrl).toString(), { headers: { origin: new URL(baseUrl).origin }, data: {} });
   expect(undo.status(), await undo.text()).toBe(200);
-  expect(existsSync(join(app, "inspa", "drafts", "plans"))).toBe(false);
+  expect(existsSync(plans())).toBe(false);
   await page.reload();
   await expect(draft).toHaveCount(1, { timeout: 30_000 });
   await expect(page.locator('[data-testid="editor-frame"][aria-label$="/__inspa/proto/plans"]')).toHaveCount(0);

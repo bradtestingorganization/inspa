@@ -1,6 +1,6 @@
 // Design tokens: list, where used, make, new, edit value, rename (`/api/tokens*`, `/api/make-token`).
 import type { Token } from "../tokens.js";
-import { parseFixPlan, parseSystemAudit, type SystemAudit, type SystemFix, type SystemFixPlan } from "../systemHealthModel.js";
+import { parseFixPlan, parseSystemAudit, type SystemAudit, type SystemFix, type SystemFixPlan } from "../systemAudit.js";
 import { parseTokenRefs, type TokenRef } from "../tokenUsage.js";
 import { ApiError, type Http } from "./http.js";
 
@@ -134,16 +134,25 @@ export interface TokensApi {
 }
 
 export function tokensApi({ call }: Http): TokensApi {
+  let inflightTokens: Promise<{ files: string[]; tokens: Token[] }> | null = null;
   return {
-    async getTokens() {
-      const body = await call<{ files?: unknown; tokens?: unknown }>("/api/tokens");
-      const files = Array.isArray(body.files) ? body.files.filter((f): f is string => typeof f === "string") : [];
-      const tokens = Array.isArray(body.tokens)
-        ? (body.tokens as Array<Record<string, unknown>>)
-            .filter((t): t is Record<string, unknown> & Token => !!t && typeof t.name === "string" && typeof t.value === "string" && typeof t.file === "string")
-            .map(({ name, value, file, themes }) => ({ name, value, file, ...themesOf(themes) }))
-        : [];
-      return { files, tokens };
+    getTokens() {
+      if (inflightTokens) return inflightTokens;
+      inflightTokens = (async () => {
+        const body = await call<{ files?: unknown; tokens?: unknown }>("/api/tokens");
+        const files = Array.isArray(body.files) ? body.files.filter((f): f is string => typeof f === "string") : [];
+        const tokens = Array.isArray(body.tokens)
+          ? (body.tokens as Array<Record<string, unknown>>)
+              .filter(
+                (t): t is Record<string, unknown> & Token => !!t && typeof t.name === "string" && typeof t.value === "string" && typeof t.file === "string",
+              )
+              .map(({ name, value, file, themes }) => ({ name, value, file, ...themesOf(themes) }))
+          : [];
+        return { files, tokens };
+      })().finally(() => {
+        inflightTokens = null;
+      });
+      return inflightTokens;
     },
     async getTokenRefs(name: string) {
       return parseTokenRefs(await call<unknown>(`/api/tokens/usage?name=${encodeURIComponent(name)}`));

@@ -48,10 +48,8 @@ import { EDIT_RUN_REFUSALS } from "./edit-routes/request.js";
 import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
 import { EXPLORE_REFUSALS } from "./explore-drafts-api.js";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
-import { GUEST_REFUSALS } from "./guest-runs.js";
 import { HANDOFF_REFUSALS } from "./handoff-body.js";
-import { HOME_FOLDER_REFUSALS } from "./home-api.js";
-import { stashBody, type StashedBody } from "./http.js";
+import { stashBody, takeStashedBody, type StashedBody } from "./http.js";
 import { PICK_TAKE_REFUSALS } from "./pick-take-body.js";
 import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
 import { REPLACE_IMAGE_BODY_MAX, REPLACE_IMAGE_REFUSALS } from "./replace-image-body.js";
@@ -87,8 +85,7 @@ const SESSION_WRITES = [
  * `guardEditRoutes` takes the stash and feeds it on). Each has a limit at or under {@link MAX_CHECKED_BODY}, and
  * its schema accepts every body its tests send. A write whose route reads more than the cap is read up to that route's
  * own limit ({@link CHECKED_BODY_LIMITS}). Not yet here: areas whose schema is stricter than the route's own reply, which need a decision per
- * area (`handoff.fileTicket`, whose draft schema is stricter than core on purpose: core cuts a long field and keeps the
- * first 30 findings, so the check would refuse a ticket that files today; the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
+ * area (the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
  * keyed by what was sent, where a refusal would name a sent key (#1572): a blank draft's `props` and a new explore
  * draft's `files` (also up to 100 MB, over the cap). An explore pick's `reasons`, a shared selection's `revs`
@@ -140,15 +137,6 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // the stash). An empty body is still the handler's `{ to: "draft" }`; a JSON `null`, which the handler read the
   // same way, is now refused. No client sends one (#12).
   "canvas.makeExploreDraftReal",
-  // Starting a session from an issue (#12): its schema holds the same rules as routes/tickets.ts `start`, so the same
-  // bodies are refused with the same 400 `invalid-request`. Only the words change, to the check's
-  // `handoff.startFromTicket: invalid request: …`. The editor sends the issue's own number, title and url.
-  "handoff.startFromTicket",
-  // Home folders (#12): make one, rename one or file an item (home-api.ts reads with edit-routes/shared.ts `readBody`,
-  // which takes the stash). A refusal is the route's own, through ROUTE_REFUSALS. The DELETE takes its `id` from the
-  // query, so it is not here.
-  "project.createHomeFolder",
-  "project.updateHomeFolder",
   // Saving a recipe and where drafts live (#12): routes/recipes.ts and routes/drafts-location.ts read with http.ts
   // `readJsonBody`. A refusal is the route's own, through ROUTE_REFUSALS, so the bodies drafts-sync.test.ts and
   // recipes-api.integration.test.ts send get the same replies. POST to drafts-location, the route's alias, is no command.
@@ -160,20 +148,10 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // used to ignore are refused now: a non-string `name` on new and fork, `id` on rename and fork, and `component` on
   // a note. No client sends one. A range the schema can't know (a step past the last one) is still the handler's.
   ...SESSION_WRITES,
-  // Saying where you are in the presence room (routes/presence.ts reads with http.ts `readJsonBody`, 20,000 bytes,
-  // empty as `{}`) (#12). The schema is stricter than the relay on purpose (protocol's presence.ts): a malformed
-  // `cursor`, `view` or `focus`, which the relay passed on for Cloud to ignore, is now refused 400; and a body without
-  // a `relay` string (an empty one, `{}`, `null`), which the relay answered 410 "reconnect", is now the check's 400.
-  // The UI posts only once `hello` gave it a relay, with the shapes the schema describes. An unknown relay is still
-  // the relay's 410.
-  "presence.update",
-  // Publishing a share-link snapshot (share-snapshot-api.ts reads with http.ts `readJsonBody`, 256 KiB, then parses
-  // with this same schema), so only the words change, from `share.snapshot.publish: …` to the check's (#12).
-  "share.snapshot.publish",
   // Sharing the selected element (selection-api.ts reads with http.ts `readJsonBody`, 64 KiB; an empty body is its
   // BAD_JSON_MESSAGE, so it is not on EMPTY_AS_OBJECT) (#12). Its schema's `revs` is keyed by the file names sent, so a
   // refusal is the route's own, through ROUTE_REFUSALS (`SELECTION_REFUSALS`): the same bodies get the same 400
-  // `{ ok: false, error }` in one of the route's fixed sentences, and no sent file name. POST, the route's alias, is no command.
+  // `{ ok: false, error }` in one of the route's fixed sentences, and no sent file name.
   "presence.select",
   // The run cards' verbs (#12): approve or reject a held run, answer a run's question, pick on a merge or failure card
   // (edit-api.ts reads all four with edit-routes/shared.ts `readBody`, which takes the stash; an empty body as `{}`).
@@ -188,12 +166,6 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // A run's question to the designer (MCP `ask_designer`; edit-api.ts reads it with the run cards' verbs, an empty body
   // as `{}`, and parses it with this same schema), so a refusal is the route's own, through RUN_REFUSALS (#12).
   "runs.ask",
-  // A guest's command, relayed by Cloud (guest-runs.ts reads with edit-routes/shared.ts `readBody`, up to
-  // MAX_EDIT_BODY for a run's reference images, an empty body as `{}`, and parses with this same schema). A refusal is
-  // the route's own 400 `bad-envelope`, through ROUTE_REFUSALS (`GUEST_REFUSALS`), and its body is read up to the
-  // route's own limit ({@link CHECKED_BODY_LIMITS}) (#12). Not here: `runs.guestHostLeft`, whose route reads no body
-  // (checking it would only refuse bodies it ignores), and `runs.followUp`, which has no route yet (not in COMMANDS).
-  "runs.guestCommand",
   // Storing a Scratch reference image (routes/scratch-images.ts reads with http.ts `readJsonBody`, up to
   // SCRATCH_IMAGE_BODY_MAX for an 8 MB image in base64, an empty body as `{}`). Its body is read up to the route's own
   // limit ({@link CHECKED_BODY_LIMITS}). A refusal is the route's own, through ROUTE_REFUSALS (`SCRATCH_IMAGE_REFUSALS`):
@@ -393,15 +365,11 @@ export const SAME_SCHEMA_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
 export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; body: unknown } | undefined;
 
 /**
- * The checked writes that refuse in their route's words: Home folders (home-api.ts `HOME_FOLDER_REFUSALS`: 400
- * `{ ok: false, error: "invalid-request", reason: <sentence> }`, and a body with `context` left to the route's 422
- * `context-on-folder`), recipes (routes/recipes.ts `RECIPE_REFUSALS`: 400 `{ error: '"name" is required' }` or the
+ * The checked writes that refuse in their route's words: recipes (routes/recipes.ts `RECIPE_REFUSALS`: 400 `{ error: '"name" is required' }` or the
  * prompt's, and a bad `scope` or `checks` left to core's words) and where drafts live (routes/drafts-location.ts
  * `DRAFTS_LOCATION_REFUSALS`: 400 `{ error: "Pick where drafts live: …" }`) and sharing a selection (selection-api.ts
  * `SELECTION_REFUSALS`: 400 `{ ok: false, error: <the route's sentence> }`) and the run cards' verbs ({@link RUN_REFUSALS}:
- * 400 `{ ok: false, error, reason: "invalid-request" }` in edit-api.ts's words) and a guest's command (guest-runs.ts
- * `GUEST_REFUSALS`: 400 `{ ok: false, code: "bad-envelope", error: "Not a guest command: …", reason: "invalid-request" }`)
- * and storing a Scratch image (routes/scratch-images.ts `SCRATCH_IMAGE_REFUSALS`: 400 `{ error: <the route's sentence> }`)
+ * 400 `{ ok: false, error, reason: "invalid-request" }` in edit-api.ts's words) and storing a Scratch image (routes/scratch-images.ts `SCRATCH_IMAGE_REFUSALS`: 400 `{ error: <the route's sentence> }`)
  * and Replace image (replace-image-body.ts `REPLACE_IMAGE_REFUSALS`: 400 `{ ok: false, error, reason: "invalid-request" }`)
  * and Add font (edit-routes/font-body.ts `ADD_FONT_REFUSALS`: the same 400, in core's `parseAddFont` words)
  * and Add asset (edit-routes/asset-body.ts `ADD_ASSET_REFUSALS`: 400 `{ ok: false, error }`, in core's `parseAssetUpload` words)
@@ -416,12 +384,10 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * "invalid-request", error: "<command>: <issues>" }`, the words of the routes, which parse with the same schemas).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
-  ...HOME_FOLDER_REFUSALS,
   ...RECIPE_REFUSALS,
   ...DRAFTS_LOCATION_REFUSALS,
   ...SELECTION_REFUSALS,
   ...RUN_REFUSALS,
-  ...GUEST_REFUSALS,
   ...SCRATCH_IMAGE_REFUSALS,
   ...REPLACE_IMAGE_REFUSALS,
   ...ADD_FONT_REFUSALS,
@@ -438,7 +404,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
 
 /**
  * The checked writes whose handlers read an empty (or whitespace-only) body as `{}` (http.ts `readJsonBody` with
- * `empty: {}`: command-routes.ts's project writes, routes/tickets.ts, routes/presence.ts;
+ * `empty: {}`: command-routes.ts's project writes,
  * session-state.ts `readJson` for the session writes). The check judges their
  * empty body as `{}`, so an empty `PUT /api/workspace` is refused like any body without `screens`. A command whose
  * handler starts or stops reading an empty body as `{}` joins or leaves this list in the same change.
@@ -447,23 +413,16 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "project.saveSettings",
   "project.saveControls",
   "project.saveWorkspace",
-  "handoff.startFromTicket",
-  // home-api.ts `jsonBody` reads an empty body as `{}`.
-  "project.createHomeFolder",
-  "project.updateHomeFolder",
   // routes/recipes.ts and routes/drafts-location.ts read with `readJsonBody(…, { empty: {} })`.
   "project.saveRecipe",
   "project.saveDraftsLocation",
   ...SESSION_WRITES,
-  "presence.update",
   // edit-api.ts reads the run cards' bodies as `JSON.parse(raw || "{}")`.
   "runs.approve",
   "runs.reject",
   "runs.answer",
   "runs.resolve",
   "runs.ask",
-  // guest-runs.ts reads the envelope as `JSON.parse(raw || "{}")`.
-  "runs.guestCommand",
   // routes/scratch-images.ts reads with `readJsonBody(…, { empty: {} })`.
   "canvas.addScratchImage",
   // api.ts `readJson` reads an empty body as `{}`.
@@ -488,9 +447,9 @@ export const MAX_CHECKED_BODY = 1024 * 1024;
 
 /**
  * The checked writes whose route reads more than {@link MAX_CHECKED_BODY}: the check reads their body up to the
- * route's own limit, so a body the route takes is never cut short by the check. A guest envelope carries an
- * `/api/edit` body, reference images included (MAX_EDIT_BODY); edit-api.ts reads a run's question and the run cards'
- * verbs (approve, reject, answer, resolve) with the same limit; a Scratch reference image is up to 8 MB in base64;
+ * route's own limit, so a body the route takes is never cut short by the check. edit-api.ts reads a run's question
+ * and the run cards' verbs (approve, reject, answer, resolve) with MAX_EDIT_BODY; a Scratch reference image is up to
+ * 8 MB in base64;
  * Replace image's upload is up to 2 MB in base64; Add font's local file is up to 5 MB in base64; Add asset's file (up to
  * 2 MB, in base64) is read up to MAX_EDIT_BODY, as is an agent edit's body with its reference images.
  * A checked write whose route reads more than the cap joins this map in the same change. A route with a smaller limit
@@ -498,7 +457,6 @@ export const MAX_CHECKED_BODY = 1024 * 1024;
  * session hand-off).
  */
 export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([
-  ["runs.guestCommand", MAX_EDIT_BODY],
   ["runs.ask", MAX_EDIT_BODY],
   ["runs.approve", MAX_EDIT_BODY],
   ["runs.reject", MAX_EDIT_BODY],
@@ -590,6 +548,9 @@ export function checkedWrite(method: string, url: URL, checked: ReadonlySet<stri
 
 /** The whole body as bytes, or `{ over: true }` once more than `cap` bytes arrive (the rest is drained). */
 export function collectBody(req: IncomingMessage, cap: number): Promise<StashedBody> {
+  // Read already, by the daemon that passed the request on to a design (designs-api.ts).
+  const passed = takeStashedBody(req);
+  if (passed) return Promise.resolve(passed);
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;

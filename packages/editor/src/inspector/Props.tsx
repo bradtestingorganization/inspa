@@ -8,7 +8,7 @@
  * Shown for one component instance only (IN-15: several things show no props).
  */
 import { useEffect, useState, type KeyboardEvent } from "react";
-import type { ElementRef } from "../overlay/selection.js";
+import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands, type EditorCommands } from "../stores.js";
 import type { InstanceProps, PropInput, PropRow } from "./propsCommands.js";
 import { VariantForm } from "./VariantForm.js";
@@ -34,6 +34,7 @@ export interface PropsPanelProps {
 export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [version, setVersion] = useState(0);
+  const rev = useOverlay((s) => s.rev);
   // Optimistic rows by name, until the next read.
   const [pending, setPending] = useState<Record<string, PropRow>>({});
   const [note, setNote] = useState<string | null>(null);
@@ -53,7 +54,7 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
     return () => {
       live = false;
     };
-  }, [getProps, el.name, el.usage, version]);
+  }, [getProps, el.name, el.usage, version, rev]);
 
   // Another instance: drop the last one's rows at once, so nothing is written at its call site meanwhile.
   useEffect(() => {

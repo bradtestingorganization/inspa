@@ -26,6 +26,7 @@
  */
 
 import { z } from "zod";
+import { PrototypeDocSchema } from "./prototype-doc.js";
 import { base64Of } from "../base64.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { SessionStepTimingSchema } from "./session.js";
@@ -42,7 +43,7 @@ import {
   ReadyContextSchema,
   SourceLocationSchema,
 } from "./shapes.js";
-import { NeedsApprovalSchema, RunFailureSchema, RunIdSchema, RunLeashSchema } from "./runs.js";
+import { ChatIdSchema, NeedsApprovalSchema, RunFailureSchema, RunIdSchema, RunLeashSchema } from "./runs.js";
 import { StepCheckSchema } from "../check.js";
 import { NewTokenSchema } from "./tokens.js";
 import { ApprovedEditPlanSchema } from "./variants.js";
@@ -203,6 +204,8 @@ export const PrototypeInfoSchema = z.object({
     .string()
     .regex(/^[A-Z]$/)
     .optional(),
+  /** Its steps and links. */
+  doc: PrototypeDocSchema.optional(),
 });
 
 /** One progress event of the agent, passed through (core `AgentEvent`). */
@@ -334,7 +337,8 @@ export type EditErrorEvent = z.infer<typeof ErrorEventSchema>;
 
 /** One line of the NDJSON answer: the thread entry's id first, then a new screen's prototype, then the edit's events. */
 export const EditStreamLineSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("thread"), id: z.string() }),
+  /** `chat`: the chat the message went to. */
+  z.object({ type: z.literal("thread"), id: z.string(), chat: ChatIdSchema.optional() }),
   PrototypeInfoSchema.extend({ type: z.literal("prototype") }),
   ...EditEventSchemas,
   /** `history`: how many earlier steps the agent was given. */
@@ -365,8 +369,9 @@ export const EditReplySchema = z.object({
   durationMs: z.number(),
   /** How many earlier steps the agent was given. */
   history: z.number(),
-  /** The thread entry. */
+  /** The thread entry, and the chat it is in. */
   thread: z.string(),
+  chat: ChatIdSchema.optional(),
   prototype: PrototypeInfoSchema.optional(),
   /** As on the stream's `done` line: the draft crosses the import boundary (#392); absent when clean. */
   draftImports: DraftImportWarningSchema.optional(),
@@ -439,6 +444,8 @@ export const runEditCommand = defineCommand({
       fresh: z.boolean().optional(),
       /** RN-10 (#443): when the agent's step fails, send it back once with the error before the failure card shows. */
       oneFix: z.boolean().optional(),
+      /** The chat this message goes to; the agent gets that chat's earlier messages. Default: the design's most recent chat. */
+      chat: ChatIdSchema.optional(),
       /** "Edit and rerun": the thread entry this one replaces. */
       replaces: z.string().max(64).optional(),
       images: z.array(EditImageSchema).max(MAX_EDIT_IMAGES).optional(),
@@ -511,6 +518,15 @@ export const newPrototypeCommand = defineCommand({
      * from this prompt instead of a new screen; 422 `not-found` (no such screen) or `full` (past take Z).
      */
     slug: z.string().optional(),
+    /** Keep changing: the prototype this message is about. Its screens, steps and links change; the app doesn't. */
+    change: z.string().optional(),
+    /** The page it is about: a new prototype starts there. */
+    over: z.string().optional(),
+    /** What was attached to the message, and drawn over the pages. */
+    images: z.array(EditImageBytesSchema).max(MAX_EDIT_IMAGES).optional(),
+    marks: z.array(DrawnMarkSchema).max(MAX_DRAWN_MARKS).optional(),
+    /** The chat this message goes to, as for `POST /api/edit`. */
+    chat: ChatIdSchema.optional(),
     /** Build from a sketch: the drawing, checked as a reference image, and its numbered boxes. */
     sketch: EditImageBytesSchema.extend({ blocks: z.array(SketchBlockSchema).max(MAX_SKETCH_BLOCKS).optional() }).optional(),
   }),

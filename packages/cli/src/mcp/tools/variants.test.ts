@@ -135,12 +135,11 @@ describe("make_options MCP tool (was variants)", () => {
     for (const v of variants) {
       expect(typeof v.metrics?.onSystem).toBe("number");
       expect(v.metrics?.contrastIssues).toBe(0);
-      expect(v.metrics?.a11yFindings).toBe(0);
       // The fixture has no Vite installed: it can't be built, so the size change is left out, never 0.
       expect("bundleDeltaBytes" in v.metrics!).toBe(false);
       expect(out).toContain(`${v.id} (branch ${v.branch})`);
     }
-    expect(out).toMatch(/on-system \d+% · contrast 0 issues · a11y 0 findings\)/);
+    expect(out).toMatch(/on-system \d+% · contrast 0 issues\)/);
     expect(out).not.toMatch(/bundle/);
   });
 
@@ -165,9 +164,7 @@ describe("make_options MCP tool (was variants)", () => {
 
   it("metricsLine says only what was measured", () => {
     expect(metricsLine(undefined)).toBe("");
-    expect(metricsLine({ onSystem: 0.94, contrastIssues: 1, a11yFindings: 2, bundleDeltaBytes: 2867 })).toBe(
-      "on-system 94% · contrast 1 issue · a11y 2 findings · bundle +2.8 KB",
-    );
+    expect(metricsLine({ onSystem: 0.94, contrastIssues: 1, bundleDeltaBytes: 2867 })).toBe("on-system 94% · contrast 1 issue · bundle +2.8 KB");
     expect(metricsLine({ contrastIssues: 0, bundleDeltaBytes: -77 })).toBe("contrast 0 issues · bundle -77 B");
     expect(metricsLine({ bundleDeltaBytes: 0, lcpDeltaMs: 12.4 })).toBe("bundle ±0 B · LCP +12 ms");
   });

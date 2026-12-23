@@ -52,7 +52,7 @@ const headers = () => ({ origin: new URL(baseUrl).origin });
 
 /** Opens the editor with both frames loaded and switched to the dark theme. */
 async function open(page: Page) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(url("/"));
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   for (const id of FRAMES) {

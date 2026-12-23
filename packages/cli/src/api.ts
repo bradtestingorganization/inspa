@@ -72,21 +72,12 @@
  *
  * `handleApiRequest` returns true when it handled the request, so the server
  * (#42) can mount it in front of its own routes. The board view UI calls these.
- *
- * Design check before handing off (#452): the same design-system check the session handoff
- * writes into the PR body, for the ticked steps (`exclude` = unticked), without handing off:
- *   GET /api/session/check?exclude=1,3 → { check: { findings: [{ file, line, kind, value, suggestion?, src? }],
- *                                                    contrast?: [{ file, line, foreground, background, ratio, required, large, suggestion?, src? }] } | { error } }
- * `file` is repo-relative (as in the PR body); `src` (`file:line`, app-root-relative) is the
- * JSX element the finding sits in, in the working tree, for selecting it on the canvas.
- * `explored` (DX-15, only when there is one): each explore pick the ticked steps make real, for the sheet:
- *   [{ name, picked, takes, by?, criteria, why?, notPicked: [{ option, reasons }], metric? }]
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, realpath, rm } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { join, relative, sep } from "node:path";
+import { join } from "node:path";
 import * as core from "@inspa/core";
 import type {
   AgentAdapter,
@@ -105,16 +96,18 @@ import type {
   VariantPlan,
 } from "@inspa/core";
 import { frameworkDevServer } from "./devserver.js";
-import { sessionExplored } from "./explored-sheet.js";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 import { handoffIdProblem } from "./handoff-body.js";
+import { createHandoffStatus } from "./handoff-status.js";
 import { readSessionHandoffBody, SessionHandoffBodyError, type SessionHandoffBody } from "./session-handoff-body.js";
-import { parseOpenTarget, parsePlanFiles, parseRoute, parseShotView, shotConditions, shotUrl, type OpenTarget } from "./edit-routes/request.js";
+import { parseChatId, parseOpenTarget, parsePlanFiles, parseRoute, parseShotView, shotConditions, shotUrl, type OpenTarget } from "./edit-routes/request.js";
 import { pickReasons } from "./proposals-api.js";
 import { refreshDesignSystemSite } from "./routes/design-system.js";
-import { readDesignSystemUrl } from "./share-snapshot-api.js";
+import { changedPages } from "./edit-api.js";
+import { CHAT_STATUS } from "./chats-api.js";
 import { publicSession, type SessionState } from "./session-state.js";
+import { ChatError, type Thread } from "./thread.js";
 import { inEditRequest } from "./source-rev.js";
 
 /** What POST /api/session/handoff passes to `handoffSession()` (tests pass a mock). */
@@ -178,14 +171,16 @@ export interface VariantsApiOptions {
   session?: SessionState;
   /** Session handoff implementation (#221). Default: `handoffSession` from @inspa/core. */
   sessionHandoff?: SessionHandoffFn;
-  /** After a hand-off succeeds (#1509): republish the design-system site, not awaited. Default: nothing. */
-  afterSessionHandoff?: () => void;
   /** Preview of the session's base for "before" screenshots (#221). Default: a dev server on a detached worktree. */
   basePreview?: BasePreviewFn;
+  /** Reads the state of a session's PR for Create PR. Default: `gh`; null never asks. */
+  prReader?: core.PrReader | null;
   /** Branch the session handoff PR targets. Default: the checked-out branch, else `main`. */
   baseRef?: string;
   /** Chain-editing history (#207), shared with the edit API: a continued option becomes an earlier step for follow-ups. */
   history?: EditHistory;
+  /** The chats, shared with the edit API: a set of options is a message in one. Unset: options are in no chat. */
+  chats?: Thread;
   /** Usage close-ups for component previews (#260). Default: Playwright via the shared screenshot browser. */
   screenshot?: Screenshotter;
   /**
@@ -193,11 +188,7 @@ export interface VariantsApiOptions {
    * `inspa.config.json`, else `main`. Its dev server uses `startDevServer`.
    */
   compareRef?: string;
-  /**
-   * Review packet (#671): on Continue, screenshot every option of the set into the new step
-   * (only when the shared screenshot browser is ready, unless `screenshot` is given), so
-   * `inspa share` shows all of them. Unset: no option shots.
-   */
+  /** On a pick, take the app's before and after pictures for the step. Unset: none. */
   optionShots?: { screenshot?: Screenshotter; browserStatus?: () => core.BrowserStatus; timeoutMs?: number };
 }
 
@@ -355,15 +346,10 @@ export function worktreePreview(start: DevServerStarter = frameworkDevServer()):
     const dir = join(root, ".inspa", "worktrees", `session-base-${commit.slice(0, 10)}-${process.pid}`);
     await core.ensureScratchDir(root);
     await mkdir(join(root, ".inspa", "worktrees"), { recursive: true });
-    if (existsSync(dir)) await gitOut(root, ["worktree", "remove", "--force", dir]);
+    if (existsSync(dir)) await core.removeWorktree(root, dir);
     const add = await gitOut(root, ["worktree", "add", "--detach", dir, commit]);
     if (add.code !== 0) throw new Error(`git worktree add failed for ${commit}`);
-    const remove = async () => {
-      // A successful remove unregisters the worktree itself; prune only after a failed one (#657).
-      if ((await gitOut(root, ["worktree", "remove", "--force", dir])).code === 0) return;
-      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-      await gitOut(root, ["worktree", "prune"]);
-    };
+    const remove = () => core.removeWorktree(root, dir).catch(() => undefined);
     try {
       const server = await start({ cwd: prefix ? join(dir, prefix) : dir, port: await core.getFreePort() });
       return {
@@ -424,6 +410,22 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
    */
   let lastOptionSet: string | undefined;
   let lastOptionSetError: string | undefined;
+  /** The chat message that offers the live set. */
+  let lastMessage: string | undefined;
+
+  /** The live set as its message shows it, after it was made, retried or combined. */
+  const offerInChat = (): void => {
+    if (!lastMessage) return;
+    opts.chats?.offer(
+      lastMessage,
+      variants.map((v) => ({
+        letter: v.letter,
+        ...((v.headline ?? v.direction?.name) ? { name: v.headline ?? v.direction?.name } : {}),
+        ...(v.summary ? { summary: v.summary } : {}),
+        files: v.changedFiles,
+      })),
+    );
+  };
 
   /**
    * Keep the live open options as explore draft sets (#1309), replacing the set's earlier drafts (after a Retry or a
@@ -538,6 +540,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     variants = [];
     lastPlan = undefined;
     if (old.length) await core.cleanupVariants({ root: opts.root, variants: old });
+    handoffStatus.close();
     await closePreview();
     compareState = "off";
     await compareBase.stop();
@@ -652,7 +655,41 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     core.assertSourceAtCommit(opts.root, from, [context.target, ...(context.also ?? []).map((a) => a.target)]);
   }
 
+  /** `POST /api/variants`: a message in a chat, whatever becomes of its options. */
   async function postVariants(body: Record<string, unknown>) {
+    const { chats } = opts;
+    let chat: string | undefined;
+    let message: ReturnType<Thread["start"]> | undefined;
+    try {
+      const made = await makeVariants(body, async (prompt, context) => {
+        const session = chats && (await opts.session?.ensure().catch(() => undefined));
+        try {
+          chat = parseChatId(body["chat"]);
+          if (chat) chats?.assertIn(chat, session?.id);
+        } catch (e) {
+          throw new HttpError(e instanceof ChatError ? CHAT_STATUS[e.reason] : 400, (e as Error).message);
+        }
+        message = chats?.start({
+          prompt,
+          selection: { src: sourceSrc(context.target), ...(context.target.component ? { component: context.target.component } : {}) },
+          ...(session ? { session: session.id } : {}),
+          ...(chat ? { chat } : {}),
+          ...(typeof body["route"] === "string" ? { route: body["route"] } : {}),
+        });
+      });
+      if (!chats || !message) return made;
+      lastMessage = message.id;
+      offerInChat();
+      chats.finish(message.id, { type: "done", files: [] });
+      return { ...made, chat: message.chat };
+    } catch (e) {
+      if (message) chats?.finish(message.id, { type: "error", message: (e as Error).message, reason: "agent-failed" });
+      throw e;
+    }
+  }
+
+  /** `begin` is told once the request is known to be good, before anything runs. */
+  async function makeVariants(body: Record<string, unknown>, begin: (prompt: string, context: EditContext) => Promise<void>) {
     let leash: core.RunLeash | undefined;
     try {
       leash = core.parseRunLeash(body["mode"]);
@@ -674,6 +711,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       const files = readPlanFiles(body);
       if (files.length) openRun = { ...openRun, plan: { items: files.map((file) => ({ file })) } };
     }
+    await begin(prompt, context);
     let plan: VariantPlan;
     if (openRun && !approved && body["directions"] === undefined) {
       // No element to plan directions for: each option is its own take, planned in its own sandbox.
@@ -787,6 +825,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       if (Object.keys(r.replaced).length) publishMeasured(mode === "retry" ? "retried" : "more");
       // OP-3 drafts (#1309): the open set's explore drafts follow the replaced options.
       if (Object.keys(r.replaced).length) await keepOpenSet();
+      offerInChat();
       return {
         variants: variants.map(publicVariant),
         replaced: r.replaced,
@@ -831,12 +870,20 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       });
       variants = r.variants;
       publishMeasured("combined");
+      offerInChat();
       await keepOpenSet();
       return { variants: variants.map(publicVariant), combined: r.combined, plan: publicPlan(lastPlan), ...(await optionSetField()) };
     } catch (e) {
       if (e instanceof core.CombineError) throw new HttpError(400, e.message);
       throw e;
     }
+  }
+
+  /** The pick, on the message that offered the set: it is that message's change now. */
+  function keepInChat(picked: Variant, route: string | undefined, how: { stepAt?: string; approval?: Parameters<Thread["keep"]>[2]["approval"] }): void {
+    if (lastMessage)
+      opts.chats?.keep(lastMessage, picked.letter, { files: picked.changedFiles, pages: changedPages(opts.root, picked.changedFiles, route), ...how });
+    lastMessage = undefined;
   }
 
   async function postContinue(body: Record<string, unknown>) {
@@ -886,6 +933,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         });
         variants = [];
         lastPlan = undefined;
+        keepInChat(picked, pickRoute, { approval: needsApproval });
         const note = await keepPickNote(session, picked, str(body, "notes"));
         return { ok: true, needsApproval, session: publicSession(session), ...(note ? { note } : {}) };
       }
@@ -913,7 +961,6 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
           : {}),
         ...(lastSource ? { src: `${lastSource.file}:${lastSource.line}` } : {}),
         ...(lastSource?.component ? { component: lastSource.component } : {}),
-        ...(opts.optionShots ? { shots: opts.optionShots } : {}),
         // Before / after (#1369): the main app before and after the pick, like a prompt step.
         ...(opts.optionShots && opts.beforeUrl
           ? {
@@ -941,6 +988,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       variants = [];
       lastPlan = undefined;
       lastCriteria = undefined;
+      keepInChat(picked, pickRoute, { stepAt: step.at });
       if (openSet) {
         // OP-3 drafts (#1309): the pick landed as one step; its explore draft goes, the others stay Rejected with the
         // criteria and reasons, and the pick's record lists every take. Best effort: the pick already happened.
@@ -1115,60 +1163,52 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     // Pinned designer notes (#290): all ticked by default; `excludeNotes` lists unticked note ids.
     const skipNotes = new Set(read.excludeNotes);
     const pinnedNotes = (await core.listNotes(session)).filter((x) => !skipNotes.has(x.id));
-    // A session opened from a pull request (#1668, launcher/pull-request.ts) adds to that PR's branch.
-    const fromPr = await pullRequestOfBranch();
-    const baseRef = fromPr?.baseBranch && !fromPr.existingPr ? fromPr.baseBranch : await sessionBaseRef();
+    const { fromPr, baseRef } = await handoffTarget();
     const preview = opts.basePreview ?? worktreePreview(opts.startDevServer);
     let before: BasePreview | undefined;
-    try {
-      before = await preview(opts.root, session.base);
-    } catch {
-      before = undefined; // No "before" preview: the handoff goes ahead and the PR says screenshots were skipped.
-    }
+    // No "before" preview: the handoff goes ahead and the PR says screenshots were skipped.
+    const beforeUrl = async () => (before = await preview(opts.root, session.base).catch(() => undefined))?.url;
     const afterUrl = opts.beforeUrl; // the live app: the session's current state
     const handoff = opts.sessionHandoff ?? core.handoffSession;
-    const closes = core.closesIssue(await core.readTickets(opts.root), session.id);
-    // Design-system site (#1509 AC 2): rebuilt from the tokens being handed off when it was built before, and the
-    // hand-off links to its published snapshot when it has one.
+    // Design-system site (#1509 AC 2): rebuilt from the tokens being handed off when it was built before.
     const designSystem = await refreshDesignSystemSite(opts.root);
-    const designSystemUrl = readDesignSystemUrl(opts.root);
-    const withLink = designSystemUrl ? `${notes ? `${notes}\n\n` : ""}Design system: ${designSystemUrl}` : notes;
+    const status = handoffStatus.begin(session, read);
     try {
       const result = await handoff(session, {
         baseRef,
-        ...(withLink ? { notes: withLink } : {}),
+        onProgress: status.progress,
+        ...(read.title ? { title: read.title } : {}),
+        ...(read.draft ? {} : { draft: false }),
+        ...(read.pictures ? {} : { pictures: false }),
+        ...(notes ? { notes } : {}),
         ...(pinnedNotes.length ? { pinnedNotes } : {}),
         ...(flowReports.length ? { flowReports } : {}),
         exclude,
         ...(read.commitPerStep ? { commitPerStep: true } : {}),
         ...(read.push ? { push: true } : {}),
         ...(prototypes.length ? { prototypes } : {}),
-        ...(before && afterUrl ? { beforeUrl: before.url, afterUrl } : {}),
-        // Tickets (#1359): a session started from an issue says `Closes #n` in its PR.
-        ...(closes !== undefined ? { closes } : {}),
+        ...(afterUrl ? { beforeUrl, afterUrl } : {}),
         ...(fromPr?.existingPr ? { existingPr: fromPr.existingPr } : {}),
       });
       if (fromPr && !fromPr.existingPr && !result.warning) {
         result.warning = "This pull request comes from a fork Inspa can't push to, so your changes went on a new branch of the repository instead.";
       }
-      // Design-system site (#1509 AC 2): a published one is published again at its link, in the background.
-      if (designSystemUrl) opts.afterSessionHandoff?.();
-      if (read.push) {
+      if (read.push && result.pushed) {
         // Push (#1067): a branch handed off with a PR before was added to, so that PR has the changes now.
         const openPr = session.handoff?.branch === result.branch ? session.handoff.prUrl : undefined;
         if (result.pushed && openPr && !result.addedToPr) {
           delete result.compareUrl;
           Object.assign(result, { prUrl: openPr, addedToPr: openPr });
         }
-        // Only a push that happened is a hand-off: a failed one leaves the card as it was.
-        if (result.pushed) await core.recordHandoff(session, { branch: result.branch, prUrl: result.prUrl }).catch(() => undefined);
-        return { handoff: result, kept: result.branch, ...(designSystem ? { designSystem: { ...designSystem, url: designSystemUrl } } : {}) };
       }
       // Sessions view (#1378): the session remembers its handoff (branch, PR, step), so its status
       // is read from that and the PR, never typed. A failed write only leaves the card on "Draft".
-      await core.recordHandoff(session, { branch: result.branch, prUrl: result.prUrl }).catch(() => undefined);
-      return { handoff: result, kept: result.branch, ...(designSystem ? { designSystem: { ...designSystem, url: designSystemUrl } } : {}) };
+      // Only a hand-off that reached the remote is one: a failed one leaves the card as it was.
+      if (core.reachedRemote(result)) await core.recordHandoff(session, { branch: result.branch, prUrl: result.prUrl }).catch(() => undefined);
+      await status.done(result);
+      return { handoff: result, kept: result.branch, ...(designSystem ? { designSystem } : {}) };
     } catch (e) {
+      status.failed(e instanceof Error ? e.message : String(e));
       if (e instanceof core.SessionConflictError) throw new ConflictError(e.message, e.files);
       if (e instanceof core.HandoffError) throw new HttpError(400, e.message);
       throw e;
@@ -1199,72 +1239,24 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     return baseBranch ? { baseBranch } : {};
   }
 
+  /** Where a session handoff goes: a session opened from a pull request (#1668, launcher/pull-request.ts) adds to that PR's branch. */
+  async function handoffTarget() {
+    const fromPr = await pullRequestOfBranch();
+    return { fromPr, baseRef: fromPr?.baseBranch && !fromPr.existingPr ? fromPr.baseBranch : await sessionBaseRef() };
+  }
+
+  const handoffStatus = createHandoffStatus({
+    root: opts.root,
+    session: () => opts.session?.current() ?? undefined,
+    into: async () => (await handoffTarget()).baseRef,
+    prReader: opts.prReader === undefined ? core.ghPrReader() : opts.prReader,
+  });
+
   /** The base branch a session handoff targets: `opts.baseRef`, else the checked-out branch, else `main`. */
   async function sessionBaseRef(): Promise<string> {
     if (opts.baseRef) return opts.baseRef;
     const head = await gitOut(opts.root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
     return head.code === 0 && head.out ? head.out : "main";
-  }
-
-  /** GET /api/session/check?exclude=1,3 (#452): the PR body's design check for the ticked steps. */
-  async function getSessionCheck(query: URLSearchParams) {
-    const state = opts.session;
-    if (!state) throw new HttpError(501, "Design sessions aren't available on this server");
-    await state.ready();
-    const session = state.current();
-    if (!session || session.cur < 1) throw new HttpError(409, "This session has no steps yet; make an edit before handing off.");
-    const raw = (query.get("exclude") ?? "")
-      .split(",")
-      .map((x) => x.trim())
-      .filter(Boolean);
-    if (raw.some((x) => !/^\d+$/.test(x) || Number(x) < 1 || Number(x) > session.cur))
-      throw new HttpError(400, `exclude lists steps 1..${session.cur} (comma-separated).`);
-    let check: core.DesignCheck;
-    try {
-      check = await core.sessionDesignCheck(session, { baseRef: await sessionBaseRef(), exclude: raw.map(Number) });
-    } catch (e) {
-      if (e instanceof core.SessionConflictError) throw new ConflictError(e.message, e.files);
-      if (e instanceof core.HandoffError) throw new HttpError(400, e.message);
-      throw e;
-    }
-    // DX-15 (#1602): the explore picks the ticked steps make real, as the PR body's Explored section says them.
-    const picks = await sessionExplored(session, raw.map(Number));
-    const explored = picks.length ? { explored: picks } : {};
-    if ("error" in check) return { check, ...explored };
-    const top = await gitOut(opts.root, ["rev-parse", "--show-toplevel"]);
-    const findings = await Promise.all(
-      check.findings.map(async (f) => {
-        const src = top.code === 0 ? await findingSrc(join(top.out, f.file), f.line) : undefined;
-        return src ? { ...f, src } : f;
-      }),
-    );
-    const contrast = await Promise.all(
-      (check.contrast ?? []).map(async (f) => {
-        const src = top.code === 0 ? await findingSrc(join(top.out, f.file), f.line) : undefined;
-        return src ? { ...f, src } : f;
-      }),
-    );
-    return { check: { findings, ...(contrast.length ? { contrast } : {}) }, ...explored };
-  }
-
-  /**
-   * `file:line` (app-root-relative) of the JSX element a finding at `line` sits in: the nearest
-   * opening tag at or above it in the working tree (what the canvas renders). CSS files and
-   * files outside the app have none.
-   */
-  async function findingSrc(abs: string, line: number): Promise<string | undefined> {
-    if (!/\.[jt]sx$/.test(abs)) return undefined;
-    // `abs` is under git's resolved toplevel; resolve the app root too (macOS /var -> /private/var).
-    const root = await realpath(opts.root).catch(() => opts.root);
-    const rel = relative(root, abs);
-    if (!rel || rel.startsWith("..")) return undefined;
-    const text = await readFile(abs, "utf8").catch(() => undefined);
-    if (text === undefined) return undefined;
-    const lines = text.split("\n");
-    for (let n = Math.min(line, lines.length); n >= 1 && n > line - 30; n--) {
-      if (/<[A-Za-z]/.test(lines[n - 1]!)) return `${rel.split(sep).join("/")}:${n}`;
-    }
-    return undefined;
   }
 
   /** The public shape of the component preview: no absolute paths; close-ups as URLs. */
@@ -1427,16 +1419,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       await sendShot(path, res);
       return true;
     }
-    if (path === "/api/session/check") {
-      try {
-        if (req.method !== "GET") throw new HttpError(405, "Use GET");
-        send(res, 200, await getSessionCheck(new URL(req.url ?? "/", "http://x").searchParams));
-      } catch (e) {
-        if (e instanceof ConflictError) send(res, 409, { ok: false, reason: "conflict", error: e.message, files: e.files });
-        else send(res, e instanceof HttpError ? e.status : 500, { error: e instanceof Error ? e.message : String(e) });
-      }
-      return true;
-    }
+    if (await handoffStatus.handle(req, res, path)) return true;
     const handlers: Record<string, (body: Record<string, unknown>) => Promise<unknown>> = {
       "/api/session/handoff": postSessionHandoff,
       "/api/variants": postVariants,

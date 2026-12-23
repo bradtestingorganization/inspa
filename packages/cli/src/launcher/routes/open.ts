@@ -24,6 +24,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { PickError, rememberApp, rememberedAppsPath, resolveApp } from "../../workspace/pick.js";
 import type { LauncherRoute } from "../server.js";
+import { closeOthers } from "./devserver.js";
 import { openNote } from "../../support-note.js";
 import { checkSessionCa, OpenError } from "../session.js";
 
@@ -100,6 +101,7 @@ export const route: LauncherRoute = {
       if (e instanceof OpenError && (e as { askUrl?: boolean }).askUrl) return { status: e.status, body: { error: e.message, askUrl: true } };
       throw e;
     }
+    void closeOthers(launcher, session.root).catch(() => undefined);
     // What the support matrix says about the app's stack (#1532): the same note the CLI prints on start, none when supported.
     const note = isFolder(target) ? openNote(realpathSync(target)) : null;
     return { body: { editorUrl: session.editorUrl, ...(target === folder ? {} : { root: target }), ...(note ? { note } : {}) } };

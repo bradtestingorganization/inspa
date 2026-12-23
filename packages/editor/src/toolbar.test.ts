@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { chatWords } from "./panels/ChatPanel.js";
+import { toolForKey } from "./ToolBar.js";
+import { createViewStore, toolOf } from "./view.js";
+
+const press = (key: string, init: Partial<KeyboardEvent> = {}) => toolForKey({ key, target: null, ...init } as KeyboardEvent);
+
+describe("the tool in hand", () => {
+  it("V, E, C and D pick a tool; a modifier, a held key or a text field doesn't", () => {
+    expect(["v", "e", "C", "d", "x"].map((k) => press(k))).toEqual(["move", "edit", "comment", "draw", null]);
+    expect(press("e", { metaKey: true })).toBeNull();
+    expect(press("e", { repeat: true })).toBeNull();
+    expect(press("e", { target: { closest: () => null, tagName: "TEXTAREA" } as unknown as EventTarget })).toBeNull();
+  });
+
+  it("starts at Move; Draw covers the tool until another is picked", () => {
+    const v = createViewStore();
+    expect(toolOf(v.getState())).toBe("move");
+    v.getState().setTool("edit");
+    v.getState().setDraw("pencil");
+    expect(toolOf(v.getState())).toBe("draw");
+    v.getState().setTool("move");
+    expect(toolOf(v.getState())).toBe("move");
+    expect(v.getState().draw).toBeNull();
+  });
+});
+
+describe("what Chat says", () => {
+  const frames = [
+    { id: "a", name: "Invoices" },
+    { id: "b", name: "Customers" },
+  ];
+  const at = (s: Partial<Parameters<typeof chatWords>[0]>) => chatWords({ frames, focused: null, selection: [], drawing: false, ...s });
+  it("follows the canvas: nothing picked, pages picked, one page open, drawing", () => {
+    expect(at({}).title).toBe("Your app is on the canvas");
+    expect(at({}).suggestions.map((x) => x.text)).toEqual(["Try three versions of Invoices", "Tidy the spacing on Customers"]);
+    expect(at({ frames: [] }).suggestions).toEqual([]);
+    expect(at({ selection: ["b"] }).title).toBe("Only Customers");
+    expect(at({ selection: ["a", "b"] }).title).toBe("2 pages picked");
+    expect(at({ selection: ["b"], focused: "a" }).title).toBe("Only Invoices is open");
+    expect(at({ focused: "a", drawing: true }).title).toBe("Show Claude what you mean");
+  });
+});

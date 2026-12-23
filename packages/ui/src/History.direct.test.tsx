@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseSession, type SessionInfo } from "./api.js";
-import { HistoryPanel } from "./History.js";
+import { HistoryPanel, formatElapsed, runLabel } from "./History.js";
 
 afterEach(cleanup);
 
@@ -35,5 +35,15 @@ describe("History: direct write steps (#1373)", () => {
     expect(screen.queryByTestId("history-run-2")).toBeNull();
     // The typed request is the row's headline.
     expect(screen.getByTestId("history-step-2").textContent).toContain("more padding");
+  });
+});
+
+describe("runLabel / formatElapsed (#524)", () => {
+  it("formats the tile's model and time", () => {
+    expect(formatElapsed(48_200)).toBe("48s");
+    expect(formatElapsed(125_000)).toBe("2m 05s");
+    expect(runLabel("B", "sonnet", 48_000)).toBe("B · sonnet · 48s");
+    expect(runLabel(undefined, "opus", undefined)).toBe("opus");
+    expect(runLabel("A", undefined, undefined)).toBeNull();
   });
 });

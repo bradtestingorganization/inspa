@@ -1,0 +1,61 @@
+/** What Settings and Agents read and change: packages/cli/src/launcher/setup.ts, on Home and in a project alike. */
+export interface ProjectSetup {
+  path: string;
+  name: string;
+  /** The package.json script that starts the app; null: Inspa serves its files. */
+  start: { script: string; choices: Array<{ script: string; command: string }> } | null;
+  /** The branch pull requests go into; null without git. */
+  base: { branch: string; choices: string[] } | null;
+  /** A change that adds a package waits for a yes before it is installed. */
+  askPackages: boolean;
+}
+
+export type OwnAgent = "claude" | "codex" | "cursor";
+
+export interface AgentsSetup {
+  /** The agent the chat runs. */
+  chat: { name: string; state: "ready" | "sign-in" | "missing"; detail: string; fix?: string };
+  github: "connected" | "sign-in" | "missing";
+  own: Array<{ id: OwnAgent; state: "added" | "found" | "missing" }>;
+  /** Connects any other agent. */
+  command: string;
+  /** What the person still pastes, after adding an agent whose settings are in their home folder. */
+  paste?: { file: string; text: string };
+}
+
+export interface LicenseEntry {
+  name: string;
+  version: string;
+  license: string;
+}
+
+export interface SetupApi {
+  project(): Promise<{ project: ProjectSetup | null }>;
+  save(patch: { script?: string; branch?: string; askPackages?: boolean }): Promise<{ project: ProjectSetup }>;
+  agents(): Promise<AgentsSetup>;
+  addAgent(agent: OwnAgent): Promise<AgentsSetup>;
+  licenses(): Promise<{ packages: LicenseEntry[] }>;
+}
+
+/** `project`: the folder to ask Home about. In a project's own editor there is one, so none is named. */
+export function createSetupApi(project?: string | null, fetchImpl: typeof fetch = (...a) => fetch(...a)): SetupApi {
+  const call = async <T>(action: string, body?: unknown): Promise<T> => {
+    const query = project ? `?path=${encodeURIComponent(project)}` : "";
+    const res = await fetchImpl(
+      `/api/launcher/setup${action}${query}`,
+      body === undefined ? undefined : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+    ).catch(() => {
+      throw new Error("Inspa isn't answering. Quit Inspa and start it again.");
+    });
+    const reply = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+    if (!res.ok || !reply) throw new Error(reply?.error ?? `Something went wrong (${res.status}). Try again.`);
+    return reply;
+  };
+  return {
+    project: () => call(""),
+    save: (patch) => call("", patch),
+    agents: () => call("/agents"),
+    addAgent: (agent) => call("/agents", { agent }),
+    licenses: () => call("/licenses"),
+  };
+}

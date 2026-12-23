@@ -18,7 +18,8 @@ export function projectName(root: string | undefined): string | undefined {
   } catch {
     // no package.json
   }
-  name = (name || basename(root)).trim();
+  // A design's folder is inside the project's.
+  name = (name || basename(root.split(/[\\/]\.inspa[\\/]/)[0]!)).trim();
   return name ? name[0]!.toUpperCase() + name.slice(1) : undefined;
 }
 

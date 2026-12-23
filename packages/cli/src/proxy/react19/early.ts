@@ -24,10 +24,44 @@ export const EARLY_TAG = `<script src="${EARLY_PATH}"></script>`;
 /** The built overlay module that holds `installCapture`, relative to the overlay folder. */
 export const CAPTURE_MODULE = "runtime-source/react19/capture.js";
 
+/** What {@link reloadWhenRebuilt} uses of the page's window (this package has no DOM types). */
+interface PageWindow {
+  parent: unknown;
+  location: { href: string; origin: string; reload(): void };
+  addEventListener(type: "error", on: (e: { target: unknown }) => void, capture: true): void;
+  fetch(url: string, init: { cache: "no-store" }): Promise<{ ok: boolean; text(): Promise<string> }>;
+}
+
+/**
+ * A page on the canvas whose own script is gone loads again. An app that names its scripts by their content (webpack's
+ * `[contenthash]`) was built again between the page and its script, so the page waited for a file that no longer exists
+ * and stayed blank, with nothing running in it to hear of the next build. Only when the page as it is now asks for another
+ * script: one that is simply missing is the app's own mistake. Runs in the page, as source text.
+ */
+export function reloadWhenRebuilt(w: PageWindow): void {
+  if (w.parent === w) return;
+  w.addEventListener(
+    "error",
+    (e) => {
+      const s = e.target as { tagName?: string; async?: boolean; getAttribute(name: string): string | null } | null;
+      const src = s?.tagName === "SCRIPT" && !s.async ? s.getAttribute("src") : null;
+      if (!src || new URL(src, w.location.href).origin !== w.location.origin) return;
+      void w
+        .fetch(w.location.href, { cache: "no-store" })
+        .then((r) => (r.ok ? r.text() : src))
+        .then((html) => {
+          if (!html.includes(src)) w.location.reload();
+        })
+        .catch(() => undefined);
+    },
+    true,
+  );
+}
+
 /** The classic script that runs `installCapture` (given as a function, or as its source text). */
 export function earlySource(installCapture: { toString(): string }): string {
   // Whatever happens in there, the page's own scripts must still run.
-  return `try {\n  (${installCapture.toString()})(window);\n} catch {}\n`;
+  return [installCapture, reloadWhenRebuilt].map((run) => `try {\n  (${run.toString()})(window);\n} catch {}\n`).join("");
 }
 
 /** The early script for the overlay build in `overlayDir`, or null when that build has no capture module. */

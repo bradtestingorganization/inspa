@@ -18,20 +18,31 @@ import { Fragment, isValidElement, useContext, useState, type ReactNode } from "
 import { groupChanges, type ChangeGroup } from "./changeScope.js";
 import { ChangeGroupHead, ChangeUndoToast, ScreenTitlesContext, undoableSteps, UndoChangeButton, useChangeUndo } from "./ChangeUndo.js";
 import { parseFindings, type Finding } from "./api.js";
-import { showScreenCheck, useLiveCheck } from "./designCheckBus.js";
 import { designHeadline } from "./design.js";
 import { findingText, isClientBoundary } from "./diff.js";
 import { Icon } from "./Icon.js";
 import { useDepthFlags } from "./modes/index.js";
 import type { IconName } from "./icons.js";
 import { Menu } from "./shell/Menu.js";
-import { runLabel } from "./Settings.js";
 import { timingTotalMs } from "@inspa/core/timing";
 import { ChangeTiming, ChangeTotal, SessionTiming, StepTiming } from "./ChangeTiming.js";
 import type { SessionAction, SessionActionResult, SessionInfo, SessionStep, SessionSummary } from "./api.js";
 import { headlineOf, ViewMore } from "./ViewMore.js";
 import { plainName, requestHoldOf } from "./protocol.js";
 import { StarForm, StarMark } from "./StarChange.js"; // #1378: starred changes
+
+/** `48s`, `2m 05s`; under a second rounds up to `1s` (0 = `0s`). */
+export function formatElapsed(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}s`;
+  return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+}
+
+/** "B · sonnet · 48s" (any part missing is left out); null when there is neither model nor time. */
+export function runLabel(letter: string | undefined, model: string | undefined, elapsedMs: number | undefined): string | null {
+  if (!model && elapsedMs === undefined) return null;
+  return [letter, model, elapsedMs === undefined ? undefined : formatElapsed(elapsedMs)].filter(Boolean).join(" · ");
+}
 
 /** Forced request states (#307): `Loading state` / `Request error state` when the step's route carried one. */
 export function forcedStateOf(route: string | undefined): string | null {
@@ -232,12 +243,29 @@ function tierTime(step: SessionStep): string | null {
   return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
 }
 
-export function HistoryPanel({ session, busy, note, onGoto, onDrop, onViewDiff: viewDiff, currentRoute, onOpenRoute, sessions, onSwitch, onFork, detailOf, currentExtra, onStar, shotsOf, findingsOf, onAct, titles: titlesProp }: HistoryPanelProps) {
+export function HistoryPanel({
+  session,
+  busy,
+  note,
+  onGoto,
+  onDrop,
+  onViewDiff: viewDiff,
+  currentRoute,
+  onOpenRoute,
+  sessions,
+  onSwitch,
+  onFork,
+  detailOf,
+  currentExtra,
+  onStar,
+  shotsOf,
+  findingsOf,
+  onAct,
+  titles: titlesProp,
+}: HistoryPanelProps) {
   // Simple hides diffs (#53): no Diff / View diff on a step; and file paths (#31): no file:line, no changed-file list.
   const { diff, filePaths } = useDepthFlags();
   const onViewDiff = diff ? viewDiff : undefined;
-  // #1495: the screen's check, for a row's "Show on page".
-  const liveCheck = useLiveCheck();
   // Older changes are one line each; a row opens to show its details. The current one is always open.
   const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
   // #1378: the change whose one-line star reason is being typed.
@@ -261,7 +289,10 @@ export function HistoryPanel({ session, busy, note, onGoto, onDrop, onViewDiff: 
   const start = steps.filter((s) => s.n === 0);
   type Listed = { key: string; group: ChangeGroup<SessionStep> | null; steps: SessionStep[] };
   const groups: Listed[] = byPage
-    ? [...groupChanges(steps, titles ? { titles } : {}).map((g) => ({ key: g.key, group: g, steps: g.steps })), ...(start.length ? [{ key: "start", group: null, steps: start }] : [])]
+    ? [
+        ...groupChanges(steps, titles ? { titles } : {}).map((g) => ({ key: g.key, group: g, steps: g.steps })),
+        ...(start.length ? [{ key: "start", group: null, steps: start }] : []),
+      ]
     : [{ key: "all", group: null, steps }];
   const cur = session?.cur ?? 0;
   /** Undo one change: through the list's undo when the host gave one, else (the current one only) a History move. */
@@ -290,11 +321,7 @@ export function HistoryPanel({ session, busy, note, onGoto, onDrop, onViewDiff: 
         </label>
       )}
       {note && (
-        <div
-          className={`ip-history-note ip-history-note--${note.kind}`}
-          role={note.kind === "info" ? "status" : "alert"}
-          data-testid="history-note"
-        >
+        <div className={`ip-history-note ip-history-note--${note.kind}`} role={note.kind === "info" ? "status" : "alert"} data-testid="history-note">
           <p>{note.text}</p>
           {note.files && note.files.length > 0 && (
             <ul className="ip-history-files">
@@ -310,381 +337,418 @@ export function HistoryPanel({ session, busy, note, onGoto, onDrop, onViewDiff: 
       {session && <SessionTiming steps={session.steps} cur={session.cur} />}
       {!session || session.steps.length <= 1 ? (
         <>
-        {currentExtra}
-        <div className="ip-placeholder">
-          <strong>No changes yet</strong>
-          <span className="ip-px ip-px-history" aria-hidden="true" />
-          <p>Every edit you make becomes a step here. Click a step to jump back to it; ⌘/Ctrl+Z undoes, ⌘/Ctrl+Shift+Z redoes.</p>
-        </div>
+          {currentExtra}
+          <div className="ip-placeholder">
+            <strong>No changes yet</strong>
+            <span className="ip-px ip-px-history" aria-hidden="true" />
+            <p>Every edit you make becomes a step here. Click a step to jump back to it; ⌘/Ctrl+Z undoes, ⌘/Ctrl+Shift+Z redoes.</p>
+          </div>
         </>
       ) : (
         <>
-        {steps.length > 1 && (
-          <div className="ip-seg ip-seg--sm ip-history-order" role="group" aria-label="Group changes">
-            <button type="button" aria-pressed={byPage} onClick={() => setByPage(true)} title="Changes grouped by where they apply: the design system, then each screen">
-              By screen
-            </button>
-            <button type="button" aria-pressed={!byPage} onClick={() => setByPage(false)} title="Every change in the order it was made">
-              By time
-            </button>
-          </div>
-        )}
-        <ol className="ip-history-list" aria-label="Session steps">
-          {groups.map((g) => (
-          <Fragment key={g.key}>
-          {g.group && (
-            <li className="ip-history-group" data-testid="history-group" data-scope={g.group.scope.kind} aria-label={`${g.group.label}: ${g.steps.length} change${g.steps.length === 1 ? "" : "s"}`}>
-              <ChangeGroupHead
-                group={g.group}
-                open={!closed.has(g.key)}
-                onToggle={() =>
-                  setClosed((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(g.key)) next.delete(g.key);
-                    else next.add(g.key);
-                    return next;
-                  })
-                }
-                undoable={undoableSteps(g.group, cur).length}
-                {...(onAct ? { onUndoAll: () => undo.undoGroup(g.group!) } : {})}
-                {...(g.group.scope.kind === "screen" && onOpenRoute && g.group.scope.route !== currentRoute
-                  ? { onOpenScreen: () => onOpenRoute((g.group!.scope as { route: string }).route) }
-                  : {})}
-                disabled={busy || !undo.can}
-              />
-            </li>
-          )}
-          {(g.group && closed.has(g.key) ? [] : g.steps).map((step) => {
-            const current = step.n === session.cur;
-            const undone = step.n > session.cur;
-            const chip = stepElements(step, filePaths);
-            const elsewhere = !!step.route && !!currentRoute && step.route !== currentRoute;
-            const forced = forcedStateOf(step.route);
-            const detail = detailOf?.(step.n);
-            const open = current || opened.has(step.n) || starring === step.n;
-            // #1495: what this change introduced, as stored when its edit ran.
-            const stored = step.n > 0 ? (findingsOf ? findingsOf(step.n) : storedFindings(detail)) : undefined;
-            const check = stored ? changeCheck(stored) : null;
-            const off = check?.off.length ?? 0;
-            const values = off === 1 ? "value" : "values";
-            // A prompt carries the mark (the agent made it); other changes carry the icon of how they were made.
-            const also = g.group?.also.get(step.n);
-            const canUndoThis = step.n > 0 && !undone && (onAct ? undo.can : current);
-            const glyph =
-              step.n > 0 && step.kind === "prompt" ? (
-                <Icon name="check" />
-              ) : (
-                <Icon name={step.n === 0 ? "screen" : (KIND_ICON[step.kind] ?? "design")} />
-              );
-            return (
-              <li
-                key={step.n}
-                className="ip-history-step"
-                data-current={current || undefined}
-                data-undone={undone || undefined}
-                data-open={open || undefined}
-                data-details={details.has(step.n) || undefined}
-                data-testid={`history-step-${step.n}`}
+          {steps.length > 1 && (
+            <div className="ip-seg ip-seg--sm ip-history-order" role="group" aria-label="Group changes">
+              <button
+                type="button"
+                aria-pressed={byPage}
+                onClick={() => setByPage(true)}
+                title="Changes grouped by where they apply: the design system, then each screen"
               >
-                <div className="ip-history-row">
-                {step.n > 0 && !current ? (
-                  <button
-                    type="button"
-                    className="ip-history-toggle"
-                    aria-expanded={open}
-                    aria-label={`Details of change ${step.n}`}
-                    onClick={() =>
-                      setOpened((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(step.n)) next.delete(step.n);
-                        else next.add(step.n);
-                        return next;
-                      })
-                    }
+                By screen
+              </button>
+              <button type="button" aria-pressed={!byPage} onClick={() => setByPage(false)} title="Every change in the order it was made">
+                By time
+              </button>
+            </div>
+          )}
+          <ol className="ip-history-list" aria-label="Session steps">
+            {groups.map((g) => (
+              <Fragment key={g.key}>
+                {g.group && (
+                  <li
+                    className="ip-history-group"
+                    data-testid="history-group"
+                    data-scope={g.group.scope.kind}
+                    aria-label={`${g.group.label}: ${g.steps.length} change${g.steps.length === 1 ? "" : "s"}`}
                   >
-                    {glyph}
-                  </button>
-                ) : (
-                  <span className="ip-history-toggle ip-history-toggle--static" aria-hidden="true">
-                    {glyph}
-                  </span>
+                    <ChangeGroupHead
+                      group={g.group}
+                      open={!closed.has(g.key)}
+                      onToggle={() =>
+                        setClosed((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(g.key)) next.delete(g.key);
+                          else next.add(g.key);
+                          return next;
+                        })
+                      }
+                      undoable={undoableSteps(g.group, cur).length}
+                      {...(onAct ? { onUndoAll: () => undo.undoGroup(g.group!) } : {})}
+                      {...(g.group.scope.kind === "screen" && onOpenRoute && g.group.scope.route !== currentRoute
+                        ? { onOpenScreen: () => onOpenRoute((g.group!.scope as { route: string }).route) }
+                        : {})}
+                      disabled={busy || !undo.can}
+                    />
+                  </li>
                 )}
-                <button
-                  type="button"
-                  className="ip-history-jump"
-                  aria-current={current ? "step" : undefined}
-                  disabled={busy || current}
-                  title={current ? "The files are at this step" : `Jump to step ${step.n}: the files on disk go back or forward to it`}
-                  onClick={() => onGoto(step.n)}
-                >
-                  <span className="ip-history-head">
-                    <span className="ip-history-n">{step.n}</span>
-                    <span className="ip-history-title">{stepTitle(step, { filePaths })}</span>
-                    <ChangeTotal step={step} />
-                    {current && <span className="ip-history-current">current</span>}
-                    {undone && <span className="ip-history-undone">undone</span>}
-                  </span>
-                  {(chip || step.at || step.route) && (
-                    <span className="ip-history-meta">
-                      {chip && (
-                        <code className="ip-history-chip" data-testid={`history-element-${step.n}`} title={chip.title}>
-                          {chip.text}
-                        </code>
-                      )}
-                      {step.route && (
-                        <code className="ip-history-chip ip-history-route" data-testid={`history-route-${step.n}`} title="The page this step was made on">
-                          {step.route}
-                        </code>
-                      )}
-                      {forced && (
-                        <code className="ip-history-chip ip-history-forced" data-testid={`history-forced-${step.n}`} title="Made with this request state forced on the page">
-                          {forced}
-                        </code>
-                      )}
-                      {step.n > 0 && step.kind !== "prompt" && <span>{KIND_LABEL[step.kind] ?? step.kind}</span>}
-                      {runLabel(undefined, step.model, step.timing ? undefined : step.elapsedMs) && (
-                        <span className="ip-history-run" data-testid={`history-run-${step.n}`} title="The model the agent ran on, and how long it took">
-                          {runLabel(undefined, step.model, step.timing ? undefined : step.elapsedMs)}
-                        </span>
-                      )}
-                      {step.n > 0 && (
-                        <span className="ip-history-tier" data-testid={`history-tier-${step.n}`} title="Which path ran this change, and how long it took">
-                          {step.direct ? "Direct" : step.kind === "prompt" ? "Agent" : (KIND_LABEL[step.kind] ?? step.kind)}
-                          {/* The time is the row's own (its total, beside the title), unless it has none. */}
-                          {!step.timing && tierTime(step) ? ` · ${tierTime(step)}` : ""}
-                        </span>
-                      )}
-                      {step.direct && (
-                        <span className="ip-history-run" data-testid={`history-direct-${step.n}`} title="Inspa wrote this change itself: no agent, no model">
-                          Direct write
-                        </span>
-                      )}
-                      {also && (
-                        <span className="ip-change-also" data-testid={`history-also-${step.n}`}>
-                          {also}
-                        </span>
-                      )}
-                      <span className="ip-history-time">{time(step.at)}</span>
-                    </span>
-                  )}
-                </button>
-                {/* #1495: quiet when the change was on system (a check mark); a change that added off-system values carries a
-                    short chip, the warn mark and the count, which opens the row where they are listed in words. */}
-                {check &&
-                  (off > 0 ? (
-                    <button
-                      type="button"
-                      className="ip-history-check"
-                      data-state="warn"
-                      data-testid={`history-check-${step.n}`}
-                      aria-expanded={open}
-                      aria-label={changeBadge(off)}
-                      title={`${changeBadge(off)}: this change added ${off} off-system ${values} when it was made. Open the row to see ${off === 1 ? "it" : "them"}.`}
-                      onClick={() => setOpened((prev) => new Set(prev).add(step.n))}
+                {(g.group && closed.has(g.key) ? [] : g.steps).map((step) => {
+                  const current = step.n === session.cur;
+                  const undone = step.n > session.cur;
+                  const chip = stepElements(step, filePaths);
+                  const elsewhere = !!step.route && !!currentRoute && step.route !== currentRoute;
+                  const forced = forcedStateOf(step.route);
+                  const detail = detailOf?.(step.n);
+                  const open = current || opened.has(step.n) || starring === step.n;
+                  // #1495: what this change introduced, as stored when its edit ran.
+                  const stored = step.n > 0 ? (findingsOf ? findingsOf(step.n) : storedFindings(detail)) : undefined;
+                  const check = stored ? changeCheck(stored) : null;
+                  const off = check?.off.length ?? 0;
+                  const values = off === 1 ? "value" : "values";
+                  // A prompt carries the mark (the agent made it); other changes carry the icon of how they were made.
+                  const also = g.group?.also.get(step.n);
+                  const canUndoThis = step.n > 0 && !undone && (onAct ? undo.can : current);
+                  const glyph =
+                    step.n > 0 && step.kind === "prompt" ? <Icon name="check" /> : <Icon name={step.n === 0 ? "screen" : (KIND_ICON[step.kind] ?? "design")} />;
+                  return (
+                    <li
+                      key={step.n}
+                      className="ip-history-step"
+                      data-current={current || undefined}
+                      data-undone={undone || undefined}
+                      data-open={open || undefined}
+                      data-details={details.has(step.n) || undefined}
+                      data-testid={`history-step-${step.n}`}
                     >
-                      {/* A short chip, so it fits beside the title in a row of the row height: the mark and the number.
-                          Its name and tooltip say it in words, and so does the opened row. */}
-                      <Icon name="warn" />
-                      <span aria-hidden="true">{off}</span>
-                    </button>
-                  ) : (
-                    <span className="ip-history-check" data-state="ok" data-testid={`history-check-${step.n}`} title="On system: everything this change added used your tokens and components.">
-                      {/* Only the mark shows (history.css); the words are its tooltip and stay for screen readers. */}
-                      <Icon name="ok" />
-                      <span className="ip-history-check-text">{changeBadge(0)}</span>
-                    </span>
-                  ))}
-                {/* #1378: a starred change carries a star; its reason is its title and is read out. */}
-                {step.star && <StarMark n={step.n} reason={step.star} />}
-                {canUndoThis && !current && <UndoChangeButton n={step.n} onUndo={undoChange} disabled={busy || undo.running} />}
-                <Menu label={`Actions for change ${step.n}`} testId={`history-menu-${step.n}`} plain align="end" closeOnSelect triggerClass="ip-icon-btn ip-history-more-btn" value={<Icon name="more" />}>
-                {/* #1378: Star asks for a one-line reason in the row; Remove star takes it off. */}
-                {canUndoThis && (
-                  <button
-                    type="button"
-                    className="ip-history-drop"
-                    data-testid={`history-undo-change-${step.n}`}
-                    disabled={busy || undo.running}
-                    title={current ? "Undo this change (⌘/Ctrl+Z); Redo brings it back" : `Undo change ${step.n} and keep the later changes`}
-                    onClick={() => undoChange(step.n)}
-                  >
-                    Undo this change
-                  </button>
-                )}
-                {step.n > 0 && onStar && (
-                  <button
-                    type="button"
-                    className="ip-history-drop"
-                    data-testid={`history-star-toggle-${step.n}`}
-                    disabled={busy}
-                    title={step.star ? `Remove the star from change ${step.n}` : `Star change ${step.n} with a one-line reason; it shows on the session's card`}
-                    onClick={() => {
-                      if (step.star) onStar(step.n, null);
-                      else setStarring(step.n);
-                    }}
-                  >
-                    {step.star ? "Remove star" : "Star"}
-                  </button>
-                )}
-                {!current && elsewhere && onOpenRoute && (
-                  <button
-                    type="button"
-                    className="ip-history-drop"
-                    data-testid={`history-open-${step.n}`}
-                    title={`Open ${step.route} on the canvas`}
-                    aria-label={`Open page of step ${step.n}`}
-                    onClick={() => onOpenRoute(step.route!)}
-                  >
-                    Open page
-                  </button>
-                )}
-                {step.n > 0 && onViewDiff && (
-                  <button
-                    type="button"
-                    className="ip-history-drop"
-                    data-testid={`history-diff-${step.n}`}
-                    title={`What step ${step.n} changed`}
-                    aria-label={`View diff of step ${step.n}`}
-                    onClick={() => onViewDiff(step.n)}
-                  >
-                    Diff
-                  </button>
-                )}
-                {onFork && (
-                  <button
-                    type="button"
-                    className="ip-history-drop"
-                    data-testid={`history-fork-${step.n}`}
-                    disabled={busy}
-                    title={`Start a new session from step ${step.n}; this session is kept and you can switch back`}
-                    aria-label={`Fork from here (step ${step.n})`}
-                    onClick={() => onFork(step.n)}
-                  >
-                    Fork from here
-                  </button>
-                )}
-                {step.n > 0 && (
-                  <button
-                    type="button"
-                    className="ip-history-drop"
-                    disabled={busy}
-                    title={`Remove step ${step.n} and keep the others`}
-                    aria-label={`Drop step ${step.n}`}
-                    onClick={() => onDrop(step.n)}
-                  >
-                    Drop
-                  </button>
-                )}
-                </Menu>
-                </div>
-                <div className="ip-history-body">
-                {step.n > 0 && !undone && shotsOf?.(step.n)}
-                {/* #1378: the star's reason, or the one-line form that asks for it. */}
-                {starring === step.n && onStar ? (
-                  <StarForm
-                    n={step.n}
-                    disabled={busy}
-                    onSave={(reason) => {
-                      setStarring(null);
-                      onStar(step.n, reason);
-                    }}
-                    onCancel={() => setStarring(null)}
-                  />
-                ) : (
-                  step.star && (
-                    <p className="ip-history-star-reason" data-testid={`history-star-reason-${step.n}`}>
-                      {step.star}
-                    </p>
-                  )
-                )}
-                <ChangeTiming step={step} />
-                {/* #1495: the findings as they were when the change was made. Fixing is the screen check's: Show on page opens it. */}
-                {check && off + check.other.length > 0 && (
-                  <div className="ip-history-findings" data-testid={`history-findings-${step.n}`}>
-                    {off > 0 && (
-                      <p className="ip-history-findings-note">
-                        When it was made, this change added {off} off-system {values}. {off === 1 ? "It" : "Some"} may have been fixed since.
-                      </p>
-                    )}
-                    <ul aria-label={`What change ${step.n} introduced`}>
-                      {[...check.off, ...check.other].map((f, i) => (
-                        <li key={i} data-testid={isClientBoundary(f) ? "history-finding-other" : "history-finding"}>
-                          {filePaths && (
-                            <>
-                              <code>
-                                {f.file}:{f.line}
-                              </code>{" "}
-                            </>
+                      <div className="ip-history-row">
+                        {step.n > 0 && !current ? (
+                          <button
+                            type="button"
+                            className="ip-history-toggle"
+                            aria-expanded={open}
+                            aria-label={`Details of change ${step.n}`}
+                            onClick={() =>
+                              setOpened((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(step.n)) next.delete(step.n);
+                                else next.add(step.n);
+                                return next;
+                              })
+                            }
+                          >
+                            {glyph}
+                          </button>
+                        ) : (
+                          <span className="ip-history-toggle ip-history-toggle--static" aria-hidden="true">
+                            {glyph}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="ip-history-jump"
+                          aria-current={current ? "step" : undefined}
+                          disabled={busy || current}
+                          title={current ? "The files are at this step" : `Jump to step ${step.n}: the files on disk go back or forward to it`}
+                          onClick={() => onGoto(step.n)}
+                        >
+                          <span className="ip-history-head">
+                            <span className="ip-history-n">{step.n}</span>
+                            <span className="ip-history-title">{stepTitle(step, { filePaths })}</span>
+                            <ChangeTotal step={step} />
+                            {current && <span className="ip-history-current">current</span>}
+                            {undone && <span className="ip-history-undone">undone</span>}
+                          </span>
+                          {(chip || step.at || step.route) && (
+                            <span className="ip-history-meta">
+                              {chip && (
+                                <code className="ip-history-chip" data-testid={`history-element-${step.n}`} title={chip.title}>
+                                  {chip.text}
+                                </code>
+                              )}
+                              {step.route && (
+                                <code
+                                  className="ip-history-chip ip-history-route"
+                                  data-testid={`history-route-${step.n}`}
+                                  title="The page this step was made on"
+                                >
+                                  {step.route}
+                                </code>
+                              )}
+                              {forced && (
+                                <code
+                                  className="ip-history-chip ip-history-forced"
+                                  data-testid={`history-forced-${step.n}`}
+                                  title="Made with this request state forced on the page"
+                                >
+                                  {forced}
+                                </code>
+                              )}
+                              {step.n > 0 && step.kind !== "prompt" && <span>{KIND_LABEL[step.kind] ?? step.kind}</span>}
+                              {runLabel(undefined, step.model, step.timing ? undefined : step.elapsedMs) && (
+                                <span className="ip-history-run" data-testid={`history-run-${step.n}`} title="The model the agent ran on, and how long it took">
+                                  {runLabel(undefined, step.model, step.timing ? undefined : step.elapsedMs)}
+                                </span>
+                              )}
+                              {step.n > 0 && (
+                                <span
+                                  className="ip-history-tier"
+                                  data-testid={`history-tier-${step.n}`}
+                                  title="Which path ran this change, and how long it took"
+                                >
+                                  {step.direct ? "Direct" : step.kind === "prompt" ? "Agent" : (KIND_LABEL[step.kind] ?? step.kind)}
+                                  {/* The time is the row's own (its total, beside the title), unless it has none. */}
+                                  {!step.timing && tierTime(step) ? ` · ${tierTime(step)}` : ""}
+                                </span>
+                              )}
+                              {step.direct && (
+                                <span
+                                  className="ip-history-run"
+                                  data-testid={`history-direct-${step.n}`}
+                                  title="Inspa wrote this change itself: no agent, no model"
+                                >
+                                  Direct write
+                                </span>
+                              )}
+                              {also && (
+                                <span className="ip-change-also" data-testid={`history-also-${step.n}`}>
+                                  {also}
+                                </span>
+                              )}
+                              <span className="ip-history-time">{time(step.at)}</span>
+                            </span>
                           )}
-                          {findingText(f)}
-                        </li>
-                      ))}
-                    </ul>
-                    {off > 0 && !undone && liveCheck && !elsewhere && (
-                      <button
-                        type="button"
-                        data-testid={`history-show-${step.n}`}
-                        title="Open the design check of the screen on the canvas: each off-system value that is there now is outlined on the page, with its token to use"
-                        onClick={() => showScreenCheck(liveCheck)}
-                      >
-                        Show on page
-                      </button>
-                    )}
-                  </div>
-                )}
-                {/* #334: the technical part (full summary, files) behind View more. */}
-                {detail && <StepTiming timing={step.timing}>{detail}</StepTiming>}
-                {!detail && ((step.summary && (step.prompt || headlineOf(step.summary) !== step.summary.trim())) ||
-                  (filePaths && step.files && step.files.length > 0)) && (
-                  <ViewMore className="ip-history-more" testId={`history-more-${step.n}`}>
-                    {step.summary && <p className="ip-history-summary">{step.summary}</p>}
-                    {filePaths && step.files && step.files.length > 0 && (
-                      <p className="ip-history-meta ip-history-changed">{step.files.join(", ")}</p>
-                    )}
-                  </ViewMore>
-                )}
-                {current && elsewhere && onOpenRoute && (
-                  <p className="ip-history-offer" role="note" data-testid={`history-offer-${step.n}`}>
-                    Made on <code>{step.route}</code>.{" "}
-                    <button type="button" className="ip-history-drop" onClick={() => onOpenRoute(step.route!)}>
-                      Open {step.route}
-                    </button>
-                  </p>
-                )}
-                {current && currentExtra}
-                {step.n > 0 && (current || open) && (
-                  <div className="ip-history-actions" {...(current ? { "data-testid": "history-current-actions" } : {})}>
-                    {onViewDiff && (
-                      <button type="button" onClick={() => onViewDiff(step.n)}>
-                        View diff
-                      </button>
-                    )}
-                    {current && (
-                      <button type="button" className="ip-history-undo" disabled={busy || undo.running} title="Go back one step (⌘/Ctrl+Z)" aria-label="Undo this change" onClick={() => undoChange(step.n)}>
-                        <Icon name="undo" />
-                        Undo
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="ip-history-details-btn"
-                      data-testid={`history-details-${step.n}`}
-                      aria-expanded={details.has(step.n)}
-                      title="Timing, before and after, the agent's log and the files"
-                      onClick={() => toggleDetails(step.n)}
-                    >
-                      {details.has(step.n) ? "Hide details" : "Details"}
-                    </button>
-                  </div>
-                )}
-                </div>
-              </li>
-            );
-          })}
-          </Fragment>
-          ))}
-        </ol>
-        <ChangeUndoToast toast={undo.toast} onDismiss={undo.dismiss} busy={busy || undo.running} />
+                        </button>
+                        {/* #1495: quiet when the change was on system (a check mark); a change that added off-system values carries a
+                    short chip, the warn mark and the count, which opens the row where they are listed in words. */}
+                        {check &&
+                          (off > 0 ? (
+                            <button
+                              type="button"
+                              className="ip-history-check"
+                              data-state="warn"
+                              data-testid={`history-check-${step.n}`}
+                              aria-expanded={open}
+                              aria-label={changeBadge(off)}
+                              title={`${changeBadge(off)}: this change added ${off} off-system ${values} when it was made. Open the row to see ${off === 1 ? "it" : "them"}.`}
+                              onClick={() => setOpened((prev) => new Set(prev).add(step.n))}
+                            >
+                              {/* A short chip, so it fits beside the title in a row of the row height: the mark and the number.
+                          Its name and tooltip say it in words, and so does the opened row. */}
+                              <Icon name="warn" />
+                              <span aria-hidden="true">{off}</span>
+                            </button>
+                          ) : (
+                            <span
+                              className="ip-history-check"
+                              data-state="ok"
+                              data-testid={`history-check-${step.n}`}
+                              title="On system: everything this change added used your tokens and components."
+                            >
+                              {/* Only the mark shows (history.css); the words are its tooltip and stay for screen readers. */}
+                              <Icon name="ok" />
+                              <span className="ip-history-check-text">{changeBadge(0)}</span>
+                            </span>
+                          ))}
+                        {/* #1378: a starred change carries a star; its reason is its title and is read out. */}
+                        {step.star && <StarMark n={step.n} reason={step.star} />}
+                        {canUndoThis && !current && <UndoChangeButton n={step.n} onUndo={undoChange} disabled={busy || undo.running} />}
+                        <Menu
+                          label={`Actions for change ${step.n}`}
+                          testId={`history-menu-${step.n}`}
+                          plain
+                          align="end"
+                          closeOnSelect
+                          triggerClass="ip-icon-btn ip-history-more-btn"
+                          value={<Icon name="more" />}
+                        >
+                          {/* #1378: Star asks for a one-line reason in the row; Remove star takes it off. */}
+                          {canUndoThis && (
+                            <button
+                              type="button"
+                              className="ip-history-drop"
+                              data-testid={`history-undo-change-${step.n}`}
+                              disabled={busy || undo.running}
+                              title={current ? "Undo this change (⌘/Ctrl+Z); Redo brings it back" : `Undo change ${step.n} and keep the later changes`}
+                              onClick={() => undoChange(step.n)}
+                            >
+                              Undo this change
+                            </button>
+                          )}
+                          {step.n > 0 && onStar && (
+                            <button
+                              type="button"
+                              className="ip-history-drop"
+                              data-testid={`history-star-toggle-${step.n}`}
+                              disabled={busy}
+                              title={
+                                step.star
+                                  ? `Remove the star from change ${step.n}`
+                                  : `Star change ${step.n} with a one-line reason; it shows on the session's card`
+                              }
+                              onClick={() => {
+                                if (step.star) onStar(step.n, null);
+                                else setStarring(step.n);
+                              }}
+                            >
+                              {step.star ? "Remove star" : "Star"}
+                            </button>
+                          )}
+                          {!current && elsewhere && onOpenRoute && (
+                            <button
+                              type="button"
+                              className="ip-history-drop"
+                              data-testid={`history-open-${step.n}`}
+                              title={`Open ${step.route} on the canvas`}
+                              aria-label={`Open page of step ${step.n}`}
+                              onClick={() => onOpenRoute(step.route!)}
+                            >
+                              Open page
+                            </button>
+                          )}
+                          {step.n > 0 && onViewDiff && (
+                            <button
+                              type="button"
+                              className="ip-history-drop"
+                              data-testid={`history-diff-${step.n}`}
+                              title={`What step ${step.n} changed`}
+                              aria-label={`View diff of step ${step.n}`}
+                              onClick={() => onViewDiff(step.n)}
+                            >
+                              Diff
+                            </button>
+                          )}
+                          {onFork && (
+                            <button
+                              type="button"
+                              className="ip-history-drop"
+                              data-testid={`history-fork-${step.n}`}
+                              disabled={busy}
+                              title={`Start a new session from step ${step.n}; this session is kept and you can switch back`}
+                              aria-label={`Fork from here (step ${step.n})`}
+                              onClick={() => onFork(step.n)}
+                            >
+                              Fork from here
+                            </button>
+                          )}
+                          {step.n > 0 && (
+                            <button
+                              type="button"
+                              className="ip-history-drop"
+                              disabled={busy}
+                              title={`Remove step ${step.n} and keep the others`}
+                              aria-label={`Drop step ${step.n}`}
+                              onClick={() => onDrop(step.n)}
+                            >
+                              Drop
+                            </button>
+                          )}
+                        </Menu>
+                      </div>
+                      <div className="ip-history-body">
+                        {step.n > 0 && !undone && shotsOf?.(step.n)}
+                        {/* #1378: the star's reason, or the one-line form that asks for it. */}
+                        {starring === step.n && onStar ? (
+                          <StarForm
+                            n={step.n}
+                            disabled={busy}
+                            onSave={(reason) => {
+                              setStarring(null);
+                              onStar(step.n, reason);
+                            }}
+                            onCancel={() => setStarring(null)}
+                          />
+                        ) : (
+                          step.star && (
+                            <p className="ip-history-star-reason" data-testid={`history-star-reason-${step.n}`}>
+                              {step.star}
+                            </p>
+                          )
+                        )}
+                        <ChangeTiming step={step} />
+                        {/* #1495: the findings as they were when the change was made. Fixing is the screen check's: Show on page opens it. */}
+                        {check && off + check.other.length > 0 && (
+                          <div className="ip-history-findings" data-testid={`history-findings-${step.n}`}>
+                            {off > 0 && (
+                              <p className="ip-history-findings-note">
+                                When it was made, this change added {off} off-system {values}. {off === 1 ? "It" : "Some"} may have been fixed since.
+                              </p>
+                            )}
+                            <ul aria-label={`What change ${step.n} introduced`}>
+                              {[...check.off, ...check.other].map((f, i) => (
+                                <li key={i} data-testid={isClientBoundary(f) ? "history-finding-other" : "history-finding"}>
+                                  {filePaths && (
+                                    <>
+                                      <code>
+                                        {f.file}:{f.line}
+                                      </code>{" "}
+                                    </>
+                                  )}
+                                  {findingText(f)}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {/* #334: the technical part (full summary, files) behind View more. */}
+                        {detail && <StepTiming timing={step.timing}>{detail}</StepTiming>}
+                        {!detail &&
+                          ((step.summary && (step.prompt || headlineOf(step.summary) !== step.summary.trim())) ||
+                            (filePaths && step.files && step.files.length > 0)) && (
+                            <ViewMore className="ip-history-more" testId={`history-more-${step.n}`}>
+                              {step.summary && <p className="ip-history-summary">{step.summary}</p>}
+                              {filePaths && step.files && step.files.length > 0 && (
+                                <p className="ip-history-meta ip-history-changed">{step.files.join(", ")}</p>
+                              )}
+                            </ViewMore>
+                          )}
+                        {current && elsewhere && onOpenRoute && (
+                          <p className="ip-history-offer" role="note" data-testid={`history-offer-${step.n}`}>
+                            Made on <code>{step.route}</code>.{" "}
+                            <button type="button" className="ip-history-drop" onClick={() => onOpenRoute(step.route!)}>
+                              Open {step.route}
+                            </button>
+                          </p>
+                        )}
+                        {current && currentExtra}
+                        {step.n > 0 && (current || open) && (
+                          <div className="ip-history-actions" {...(current ? { "data-testid": "history-current-actions" } : {})}>
+                            {onViewDiff && (
+                              <button type="button" onClick={() => onViewDiff(step.n)}>
+                                View diff
+                              </button>
+                            )}
+                            {current && (
+                              <button
+                                type="button"
+                                className="ip-history-undo"
+                                disabled={busy || undo.running}
+                                title="Go back one step (⌘/Ctrl+Z)"
+                                aria-label="Undo this change"
+                                onClick={() => undoChange(step.n)}
+                              >
+                                <Icon name="undo" />
+                                Undo
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="ip-history-details-btn"
+                              data-testid={`history-details-${step.n}`}
+                              aria-expanded={details.has(step.n)}
+                              title="Timing, before and after, the agent's log and the files"
+                              onClick={() => toggleDetails(step.n)}
+                            >
+                              {details.has(step.n) ? "Hide details" : "Details"}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </Fragment>
+            ))}
+          </ol>
+          <ChangeUndoToast toast={undo.toast} onDismiss={undo.dismiss} busy={busy || undo.running} />
         </>
       )}
     </div>

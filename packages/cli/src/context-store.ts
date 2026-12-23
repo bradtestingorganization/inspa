@@ -7,7 +7,6 @@
  *   folder (`~/Inspa/<name>`, `projectsRoot()`) with no repo, so its context is `<draft folder>/inspa/context/`
  *   ({@link draftContextDir}). When Make it real links the draft to a repo, {@link moveDraftContextToProject} moves it
  *   into that project's `inspa/context/` and it is gone from the draft (#722).
- * - Folders never hold context (`home-folders.ts`).
  *
  * How each kind is stored, by name (the kind is read back from the name):
  * - `link`: `<slug>.link.md`, a small Markdown file with the title and the URL. Added from Home it is fetched once
@@ -88,7 +87,7 @@ export const projectContextDir = (root: string) => path.join(path.resolve(root),
 /**
  * A draft's own context: `<draft folder>/inspa/context/`, where `draftsRoot` is the folder that holds the drafts (the
  * projects folder, `projectsRoot()`) and `draft` the draft's folder name. Callers take `draft` from the drafts listing
- * (`drafts-home.ts` `findDraft`), so it is never a path.
+ * (`drafts-home.ts` `isDraft`), so it is never a path.
  */
 export const draftContextDir = (draftsRoot: string, draft: string) => projectContextDir(path.join(path.resolve(draftsRoot), draft));
 

@@ -10,7 +10,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -41,7 +41,7 @@ test.afterAll(async () => {
 
 type SavedPin = { id: string; name: string; kind: string; route: string; recipe: { route: string; state: string | null; steps: unknown[] } };
 const savedPins = (id: string): SavedPin[] => {
-  const doc = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ id: string; pinned?: SavedPin[] }> };
+  const doc = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ id: string; pinned?: SavedPin[] }> };
   return doc.screens.find((s) => s.id === id)?.pinned ?? [];
 };
 
@@ -74,7 +74,8 @@ test("pin Invoices' current state: a named frame beside it, kept by the daemon a
   await page
     .locator('[data-frame="s2"]')
     .getByTestId("editor-frame-header")
-    .hover({ position: { x: 4, y: 12 } });
+    .click({ position: { x: 4, y: 12 } }); // a picked page is live, so it can say what is open
+  await expect(page.locator('[data-frame="s2"] iframe.ed-app')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await page.locator('[data-frame="s2"]').getByTestId("editor-frame-state").click();
   await page.getByTestId("editor-frame-state-menu").getByText("Pin the app's current state").click();
   const dialog = page.getByTestId("editor-pin-dialog");

@@ -25,8 +25,8 @@ import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.
 import { useLiquid } from "../useLiquid.js";
 import { useGlidePill } from "./useGlidePill.js";
 import { useLeaving } from "./useLeaving.js";
+import { useGoBack } from "../history/goBack.js";
 import { escEndsViewing } from "../history/viewingKeys.js";
-import { openFeedbackSheet } from "../feedback/FeedbackSheet.js";
 import { BUILD_SIMPLE_TEXT, buildLine, fixBuildText, pickBanner, sessionSignals } from "./banners.js";
 import { useBuildFact } from "../frames/facts.js";
 import { attachToComposer, useComposerListening } from "../composer/attach.js";
@@ -34,7 +34,6 @@ import { bannerMove } from "./bannerMorph.js";
 import { filterItems, menuItems, stepIndex, submenuItems, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
 import { toasts } from "./toasts.js";
-import { toastsPlace } from "./toastPlace.js";
 import { tip } from "./tips.js";
 import { ConfirmDialog, DropOverlay, SystemNotifications } from "./Overlays.js";
 import { Tooltips } from "./Tooltips.js";
@@ -110,15 +109,8 @@ function BannerSlot() {
   const restarting = app === "starting" && stoppedBefore.current;
   const appState = restarting ? "stopped" : app;
   const following = useSession((s) => s.people.find((p) => p.id === s.following)?.name ?? null);
-  // Viewing a History step (V3-10 / SF-10): "Viewing 1 turn ago · read-only" (or "Viewing 13:30").
-  const viewingObj = useView((s) => s.historyViewing);
-  const viewingLabel = viewingObj
-    ? viewingObj.turnsAgo !== undefined && viewingObj.turnsAgo > 0
-      ? viewingObj.turnsAgo === 1
-        ? "1 turn ago · read-only"
-        : `${viewingObj.turnsAgo} turns ago · read-only`
-      : viewingObj.at
-    : null;
+  const viewing = useView((s) => s.historyViewing);
+  const goBack = useGoBack(viewing?.n ?? null);
   const view = useViewApi();
   // FR-8 / SF-6 (#1728): a broken build from the frames' facts is the build banner's line (after SF-8's inspa gone and app stopped).
   const build = useBuildFact();
@@ -127,7 +119,7 @@ function BannerSlot() {
   const banner = pickBanner({
     ...sessionSignals({ banners: signals, app: { state: appState, managed } }, following, route),
     ...(line ? { build: line } : {}),
-    ...(viewingLabel ? { viewing: viewingLabel } : {}),
+    ...(viewing ? { viewing: viewing.at } : {}),
   });
   // Esc while viewing (SF-6): Back to now, only while the Viewing banner is the one showing (a build broken or Following
   // banner outranks it and keeps its own Esc), and unless a sheet, popover or menu is above it or you are typing. It is
@@ -142,14 +134,13 @@ function BannerSlot() {
         viewing: s.historyViewing,
         sheet: s.sheet,
         popover: s.popover,
-        toolSheet: s.tool,
         surfaceOpen: surfaces.top() !== null,
       };
       if (e.defaultPrevented || !escEndsViewing(e.key, state, e.target)) return;
       e.preventDefault();
       e.stopPropagation();
       s.viewStep(null);
-      document.querySelector<HTMLElement>('[data-testid="editor-steps"]')?.focus();
+      document.querySelector<HTMLElement>('[data-testid="history-entry"][aria-current]')?.focus();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -205,7 +196,24 @@ function BannerSlot() {
             </i>
           ) : null}
           {b.kind === "viewing" ? (
-            <BannerText text={b.text} testId={closing ? undefined : "history-viewing"} />
+            <>
+              <svg
+                viewBox="0 0 16 16"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M8 2.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zM8 5v3.2l2 1.3" />
+              </svg>
+              <span data-testid={closing ? undefined : "history-viewing"}>
+                You're looking at <b>{viewing?.at}</b>
+              </span>
+            </>
           ) : b.kind === "build" && depth === "draft" ? (
             BUILD_SIMPLE_TEXT
           ) : (
@@ -223,15 +231,6 @@ function BannerSlot() {
               {restarting ? "Restarting" : "Restart app"}
             </button>
           )}
-          {b.kind === "disconnected" && commands.loadFeedback && !closing && (
-            <button
-              type="button"
-              onClick={() => openFeedbackSheet(view, { doing: "inspa stopped answering (the editor lost its connection)." })}
-              data-testid="editor-banner-report"
-            >
-              Send report
-            </button>
-          )}
           {b.kind === "viewing" && (
             <button
               type="button"
@@ -243,10 +242,9 @@ function BannerSlot() {
               Back to now
             </button>
           )}
-          {/* V3-10 Anatomy › Viewing banner: "Back to now (Esc), Restore to here". History restores (one new turn). */}
-          {b.kind === "viewing" && !closing && viewingObj?.restorable && (
-            <button type="button" className="p" onClick={() => view.getState().restoreViewing()} data-testid="history-banner-restore">
-              Restore to here
+          {b.kind === "viewing" && !closing && goBack && (
+            <button type="button" className="p" disabled={goBack.busy} onClick={goBack.run} data-testid="history-banner-restore">
+              Go back to this
             </button>
           )}
         </Soft>
@@ -326,50 +324,6 @@ function BuildDetail({ build }: { build: ReturnType<typeof useBuildFact> }) {
 }
 
 /**
- * The Viewing banner's words (V3-10 MO-HI-5): when the distance changes, the new words are keyed in and the old ones
- * stay over them, out of flow, fading out on the 120 ms fade (V3-01: "crossfades of text that changes in place") until
- * their animationend, while the new ones fade in. Out of flow, so the banner takes the new width in the same frame and
- * the slot's width morph carries it. The words are a `[data-counter]`, so they never stretch during the morph. The fade
- * is opacity only, so it stays under reduced motion (M8); the width morph is instant there (liquid). Words that appear
- * with the banner do not fade on their own: the banner's enter brings them.
- */
-function BannerText({ text, testId }: { text: string; testId: string | undefined }) {
-  const [state, setState] = useState<{ key: number; text: string; out: { key: number; text: string } | null }>(() => ({
-    key: 0,
-    text,
-    out: null,
-  }));
-  if (state.text !== text) {
-    // Derived during render: the new words and the old ones' exit land in the same commit (no frame of the old width).
-    setState({ key: state.key + 1, text, out: { key: state.key, text: state.text } });
-  }
-  useEffect(() => {
-    if (!state.out) return;
-    // In case animationend never comes (the banner was hidden, the animation cancelled).
-    const t = setTimeout(() => setState((s) => (s.out ? { ...s, out: null } : s)), 240);
-    return () => clearTimeout(t);
-  }, [state.out]);
-  return (
-    <span className="ed-banner-text" data-counter>
-      {state.out && (
-        <span
-          key={`out-${state.out.key}`}
-          className="ed-banner-text-out"
-          aria-hidden="true"
-          data-testid="history-viewing-out"
-          onAnimationEnd={() => setState((s) => ({ ...s, out: null }))}
-        >
-          {state.out.text}
-        </span>
-      )}
-      <span key={`in-${state.key}`} className={state.key > 0 ? "ed-banner-text-in" : undefined} data-testid={testId}>
-        {state.text}
-      </span>
-    </span>
-  );
-}
-
-/**
  * A surface that arrives on its own (V3-01 › soft: a toast, the banner): a span that enters on liquid's soft spring when
  * it mounts and, once its store drops it (the toast timer and the banner signal own its life), leaves on the 120 ms
  * fade while `closing` (useLeaving keeps it that long): inert, hidden from assistive tech, under a `-leaving` test id
@@ -415,7 +369,7 @@ function Toasts() {
   const list = useLeaving(now, (t) => t.id);
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; startY: number; dy: number; el: HTMLSpanElement } | null>(null);
-  useClearOfComposer(ref, list.length > 0);
+  useClearOfTools(ref, list.length > 0);
   if (!list.length) return null;
   const activeIds = now.map((t) => t.id);
   return (
@@ -486,36 +440,24 @@ function Toasts() {
   );
 }
 
-function useClearOfComposer(ref: { current: HTMLDivElement | null }, shown: boolean) {
+function useClearOfTools(ref: { current: HTMLDivElement | null }, shown: boolean) {
   useLayoutEffect(() => {
     const stack = ref.current;
     if (!shown || !stack) return;
     const host = (stack.offsetParent as HTMLElement | null) ?? stack.parentElement;
     if (!host) return;
-    const boxOf = (selector: string) => {
-      const r = host.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
-      return r && r.width > 0 && r.height > 0 ? { left: r.left, right: r.right, top: r.top } : null;
-    };
     const place = () => {
+      const tools = host.querySelector('[data-testid="editor-tools"]')?.getBoundingClientRect();
+      if (!tools?.width) return;
       const hr = host.getBoundingClientRect();
-      const s = stack.getBoundingClientRect();
-      const p = toastsPlace({
-        host: { width: hr.width, height: hr.height, bottom: hr.bottom, left: hr.left },
-        stackSize: { width: s.width || 240, height: s.height || 40 },
-        composer: boxOf('[data-testid="composer"]'),
-        card: boxOf('[data-testid="composer-sugg"]'),
-        runStack: boxOf('[data-testid="runs-stack"]:not([data-empty])'),
-      });
-      stack.style.setProperty("--ed-toasts-x", `${p.centerX}px`);
-      stack.style.setProperty("--ed-toasts-y", `${-p.bottom}px`);
+      stack.style.setProperty("--ed-toasts-x", `${tools.left + tools.width / 2 - hr.left}px`);
+      stack.style.setProperty("--ed-toasts-y", `${tools.top - hr.bottom - 8}px`);
     };
     place();
     const watch = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
     watch?.observe(stack);
-    for (const id of ["composer", "composer-wrap", "runs-stack"]) {
-      const el = host.querySelector(`[data-testid="${id}"]`);
-      if (el) watch?.observe(el);
-    }
+    const tools = host.querySelector('[data-testid="editor-tools"]');
+    if (tools) watch?.observe(tools);
     const mo = typeof MutationObserver === "function" ? new MutationObserver(place) : null;
     mo?.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-empty", "data-open", "data-state"] });
     window.addEventListener("resize", place);

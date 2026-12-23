@@ -6,7 +6,7 @@ import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const CSS = "src/layout/Sidebar.css";
 let app = "";
@@ -29,7 +29,7 @@ test.afterAll(async () => {
 
 const url = (p: string) => new URL(p, baseUrl).toString();
 const headers = () => ({ origin: new URL(baseUrl).origin });
-const read = (f: string) => readFileSync(join(app, f), "utf8");
+const read = (f: string) => readFileSync(join(designDir(app), f), "utf8");
 
 /** Ledgerly's help toggle, `<button className="sidebar__toggle">`, as `file:line:col`. */
 function toggleSrc(): string {

@@ -21,7 +21,7 @@ describe("the session mirror is read-only to the editor (#16)", () => {
   it("no component writes it: only session.ts calls mirror", () => {
     const files = sources(SRC);
     // The scan reads the real package: session.ts and the components that read the mirror are in it.
-    expect(files.map((f) => relative(SRC, f))).toEqual(expect.arrayContaining(["session.ts", "stores.tsx", "PeerCursors.tsx"]));
+    expect(files.map((f) => relative(SRC, f))).toEqual(expect.arrayContaining(["session.ts", "stores.tsx"]));
     const writers = files
       .filter((file) => relative(SRC, file) !== "session.ts")
       // A call of the session's writer (`session.getState().mirror(...)`); the doc and frames stores' own `mirror` are

@@ -1,47 +1,27 @@
-// The composer's pure parts (#609, master doc › E10 Composer): the store (CM-3e permission mode, CM-7 ×3, drafts and
+// The composer's pure parts (#609, master doc › E10 Composer): the store (what the agent may do, where it goes, drafts and
 // the last prompt), the command list (CM-3b) and the suggestions (CM-11, SY-6 under 50 ms), and no git words.
 import { describe, expect, it } from "vitest";
 import type { Frame } from "../doc.js";
 import { BUILT_IN_COMMANDS, commandList, registerCommand } from "./commands.js";
-import { createComposerStore, nextMode, PERMISSION_LABEL, promptAgent } from "./store.js";
+import { createComposerStore, asksForVersions, PERMISSION_LABEL, promptAgent } from "./store.js";
 import { activeIndex, GIT_WORDS, MAX_ROWS, suggestions } from "./suggest.js";
 import { inputKey } from "./useComposerKeys.js";
 import { AGENTS, agentName, dropQuery, MAX_MENTIONS, mentionables, mentionQuery, mentionRows } from "./mentions.js";
-import { composerRect, setComposerRect } from "./anchor.js";
-import {
-  chipLabel,
-  NO_TARGET_PLACEHOLDER,
-  offlineNote,
-  placeholderFor,
-  SECTION_PLACEHOLDER,
-  targetsFor,
-  type ComposerPrompt,
-  type PromptTarget,
-} from "./Composer.js";
+import { chipLabel, offlineNote, placeholderFor, SECTION_PLACEHOLDER, targetsFor, type ComposerPrompt, type PromptTarget } from "./Composer.js";
 import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 import type { ElementRef } from "../overlay/selection.js";
-import { activeTool, TOOLS } from "./tools.js";
 
 const frame = (id: string, name: string, route = `/${id}`): Frame => ({ id, name, route, x: 0, y: 0, w: 100, h: 100, src: null });
 const FRAMES = [frame("inv", "Invoices"), frame("ovd", "Invoices · Overdue"), frame("set", "Settings")];
 
 describe("the composer store", () => {
-  it("starts on Visual only with ×3 off (Decisions 29 Nov, Defaults; P0-3)", () => {
-    const s = createComposerStore().getState();
-    expect(s.mode).toBe("visual");
-    expect(s.x3).toBe(false);
+  it("starts on Auto, in the app", () => {
+    expect(createComposerStore().getState()).toMatchObject({ mode: "auto", where: "app" });
   });
 
-  it("⇧Tab cycles Ask → Visual only → Auto → Ask, and Auto reverts after its run (CM-3e)", () => {
-    expect([nextMode("ask"), nextMode("visual"), nextMode("auto")]).toEqual(["visual", "auto", "ask"]);
-    const st = createComposerStore();
-    st.getState().cycleMode();
-    expect(st.getState().mode).toBe("auto");
-    st.getState().afterRun();
-    expect(st.getState().mode).toBe("visual");
-    st.getState().setMode("ask");
-    st.getState().afterRun();
-    expect(st.getState().mode).toBe("ask");
+  it("asks for versions in words", () => {
+    for (const t of ["Try three versions of Invoices", "3 options for the header", "show me three different takes"]) expect(asksForVersions(t)).toBe(true);
+    for (const t of ["Add three columns", "Make it louder"]) expect(asksForVersions(t)).toBe(false);
   });
 
   it("sending clears the input and remembers the prompt; blur keeps the draft", () => {
@@ -130,12 +110,12 @@ describe("the input's keys", () => {
   const k = (key: string, mods: Partial<KeyboardEvent> = {}, text = "x", atStart = false) =>
     inputKey({ key, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, ...mods }, text, atStart);
 
-  it("↵ sends, ⇧↵ is a new line, ⌘↵ sends as ×3, ⇧Tab is the next mode, ↑ in an empty input recalls", () => {
+  it("↵ sends, ⇧↵ is a new line, ⌘↵ asks for three versions, ⇧Tab is the browser's, ↑ in an empty input recalls", () => {
     expect(k("Enter")).toBe("send");
     expect(k("Enter", { shiftKey: true })).toBe("newline");
     expect(k("Enter", { metaKey: true })).toBe("send-x3");
     expect(k("Enter", { ctrlKey: true })).toBe("send-x3");
-    expect(k("Tab", { shiftKey: true })).toBe("mode");
+    expect(k("Tab", { shiftKey: true })).toBeNull();
     expect(k("Tab")).toBe("accept");
     expect(k("ArrowUp", {}, "")).toBe("recall");
     expect(k("ArrowUp")).toBe("up");
@@ -208,15 +188,6 @@ describe("the @ list (CM-3c, CM-5) and the agents (CM-8)", () => {
   });
 });
 
-describe("the composer anchor (CM-1, for RN-1)", () => {
-  it("publishes the rect and reads it back", () => {
-    setComposerRect({ left: 10, top: 20, width: 440, height: 48 });
-    expect(composerRect()).toEqual({ left: 10, top: 20, width: 440, height: 48 });
-    setComposerRect(null);
-    expect(composerRect()).toBeNull();
-  });
-});
-
 describe("the target chip (CM-4)", () => {
   const el = (frameId: string, name: string, src: string, usage?: string): ElementRef => ({
     frameId,
@@ -246,6 +217,11 @@ describe("the target chip (CM-4)", () => {
   it("with the element chip taken off, the prompt goes to the element's screen", () => {
     const t = targetsFor(["inv"], FRAMES, [el("inv", "StatusPill", "a.tsx:1:1"), el("inv", "td", "a.tsx:2:1")], true);
     expect(t).toEqual([{ frameId: "inv", name: "Invoices" }]);
+  });
+
+  it("a version is about its page: it is not in the app until it is kept", () => {
+    const version = { ...frame("option-a", "Version 1", "/inv"), src: "http://localhost:1/inv" };
+    expect(targetsFor(["option-a"], [...FRAMES, version])).toEqual([{ frameId: "inv", name: "Invoices" }]);
   });
 
   it("an element on a frame that is gone is not a target", () => {
@@ -299,20 +275,6 @@ describe("offline (CM-1, CM-10)", () => {
     expect(offlineNote(false, 0)).toBe("");
     for (const n of [0, 1, 3]) expect(offlineNote(true, n)).not.toMatch(GIT_WORDS);
   });
-});
-
-describe("tools (CM-2)", () => {
-  it("are Select V and Interact I, the ones with a handler (Draw has its own strip); Comment waits for its own", () => {
-    expect(TOOLS.map((t) => `${t.name} ${t.key}`)).toEqual(["Select V", "Interact I"]);
-  });
-
-  it("make Interact the active tool while it is on, else Select", () => {
-    expect(activeTool(false)).toBe("select");
-    expect(activeTool(true)).toBe("interact");
-  });
-
-  // V3-08 (1 Dec) replaces E10 #883's folding island (hover to open, fold after 300 ms) with a segment of the composer
-  // that steps aside inside the card; its behaviour is e2e: v3-composer.spec.ts T-CM-06/07.
 });
 
 describe("the reviewer's composer (E10, No agent yet / reviewer; PP-7)", () => {
@@ -380,12 +342,5 @@ describe("a shared section as the target (#1413, C07)", () => {
   it("an element of the page keeps the plain placeholder", () => {
     const { section: _s, ...plain } = el;
     expect(placeholderFor(targetsFor(["p"], frames, [{ ...plain, src: "pricing.html:9:3" }]), true)).toBe("Describe a change");
-  });
-});
-
-describe("placeholder with a chip in the row (#1793)", () => {
-  it("shortens to whole words when a chip is present and nothing is selected", () => {
-    expect(placeholderFor([], true, false, true)).toBe("Describe a change");
-    expect(placeholderFor([], true, false, false)).toBe(NO_TARGET_PLACEHOLDER);
   });
 });

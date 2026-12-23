@@ -12,6 +12,7 @@
  * second Esc is the canvas's own (it clears the selection).
  */
 import { commentTargetOf } from "../people/target.js";
+import { keyText } from "../keyText.js";
 import { compose } from "../composer/compose.js";
 import "@inspa/kit/menu.css";
 import "./selection-bar.css";
@@ -33,8 +34,9 @@ import { useCommands, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
 import type { OverlayCommands } from "../overlay/commands.js";
 import { isLocked } from "../overlay/locks.js";
-import { MakeThisButton, useMakeThisCommand } from "../drafts/MakeThisButton.js";
-import { sharedName, useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
+import { AddToMessage } from "../scene/DrawingBar.js";
+import { drawings } from "../scene/message.js";
+import { useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
 import {
   ALIGN_MANY,
   FALLBACK_TYPE_STYLES,
@@ -52,7 +54,6 @@ import {
   parentLabel,
   placeBar,
   tabFrom,
-  tagPlacement,
   RETURN_MS,
   type Rect,
 } from "./barModel.js";
@@ -70,10 +71,8 @@ export interface SelectionBarProps {
   typing: boolean;
   /** The canvas root: the bar is placed inside it. */
   root: () => HTMLElement | null | undefined;
-  /** Visible matching elements for "Like this · n" and docking under the lowest like-ring. */
+  /** Visible matching elements, for docking under the lowest like-ring. */
   likeMatches?: readonly ElementRef[];
-  /** The one like-this count (#1191): every instance on the screen a Like this edit changes, the selection included. Defaults to `likeMatches.length`. */
-  likeCount?: number;
   /** Shared ring lifecycle state (entering | open | closing). */
   ringState?: "entering" | "open" | "closing";
   /** Commits live inline text editing when Done is pressed. */
@@ -146,7 +145,7 @@ function anchorOf(
 }
 
 export function SelectionBar(props: SelectionBarProps) {
-  const { store, frames, commands, locks, parentOf, structure, typing, root, likeMatches = [], likeCount, ringState, onDoneText } = props;
+  const { store, frames, commands, locks, parentOf, structure, typing, root, likeMatches = [], ringState, onDoneText } = props;
   const view = useViewApi();
   const editorCommands = useCommands();
   const drawSel = useView((s) => s.drawSelection);
@@ -164,7 +163,6 @@ export function SelectionBar(props: SelectionBarProps) {
     return () => doc.off("afterTransaction", sync);
   }, [doc]);
   const drawIds = useMemo(() => drawSel.map((r) => r.id), [drawSel]);
-  useMakeThisCommand(scene, drawIds, frames);
   const [tokens, setTokens] = useState<readonly Token[]>([]);
   useEffect(() => {
     let live = true;
@@ -218,7 +216,6 @@ export function SelectionBar(props: SelectionBarProps) {
   // hand; while drawn text is typed into the item; and under 15% zoom (placement). Inline live-text editing keeps
   // the bar visible as Text controls (V3-03 MO-SEL-9).
   const bar = useRef<HTMLDivElement>(null);
-  const tag = useRef<HTMLDivElement>(null);
   const lastTargetRef = useRef<Target | null>(null);
   if (target) lastTargetRef.current = target;
   const activeTarget = target ?? (ringState === "closing" ? lastTargetRef.current : null);
@@ -241,7 +238,7 @@ export function SelectionBar(props: SelectionBarProps) {
     if (!el) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const set = (on: boolean) => {
-      for (const n of [bar.current, tag.current]) if (n) n.toggleAttribute("data-suppressed", on);
+      bar.current?.toggleAttribute("data-suppressed", on);
     };
     const down = (e: PointerEvent) => {
       const t = e.target as Element | null;
@@ -361,14 +358,6 @@ export function SelectionBar(props: SelectionBarProps) {
       else delete b.dataset.below;
       // V3-03 DOM contract: which side of the selection the bar is on.
       b.dataset.side = p.below ? "below" : "above";
-      const n = tag.current;
-      if (n) {
-        n.hidden = !p.visible || t.source !== "scene";
-        const q = tagPlacement(a, { h: n.offsetHeight || 18 }, frame?.y);
-        n.style.transform = `translate(${Math.round(q.x)}px, ${Math.round(q.y)}px)`;
-        if (q.inside) n.dataset.inside = "";
-        else delete n.dataset.inside;
-      }
     };
     const request = () => {
       if (!raf) raf = requestAnimationFrame(draw);
@@ -542,16 +531,19 @@ export function SelectionBar(props: SelectionBarProps) {
   const t = activeTarget;
   const first = t.layers[0];
   const rect = first?.kind === "rect";
-  const liveMatches = t.source === "live" && t.els.length === 1 ? (likeCount ?? likeMatches.length) : 0;
   const allLike = !!likeAll && t.source === "live" && t.els.length === 1;
-  const ids = controlsFor(t.kind, {
-    hasParent: t.count === 1 && !!t.parentName,
-    rectangle: rect,
-    matches: liveMatches,
-    allLike,
-    editingText: typing,
-  });
   const scn = t.source === "scene";
+  // A drawing says what you mean: it goes in the message. Its look is in the right panel, from More.
+  const ids: readonly ControlId[] =
+    scn && !typing
+      ? ["more"]
+      : controlsFor(t.kind, {
+          hasParent: t.count === 1 && !!t.parentName,
+          rectangle: rect,
+          live: t.source === "live",
+          allLike,
+          editingText: typing,
+        });
   const sameParent = new Set(t.layers.map((l) => l.parent)).size === 1;
   const tl = scn && first?.kind === "text" ? first : undefined;
   const pickerLabel = (c: ControlId): string =>
@@ -572,32 +564,10 @@ export function SelectionBar(props: SelectionBarProps) {
     const live = t.source === "live";
     const can = live ? !!editorCommands.writeStyle : true;
     switch (id) {
-      case "likeThis":
-        return (
-          <button
-            type="button"
-            className="ed-sbar-btn ed-sbar-like"
-            data-ctl
-            data-testid="editor-selbar-like"
-            title="All like this  ⌘⇧A"
-            onClick={() => {
-              const e = t.els[0];
-              if (!e) return;
-              store.getState().setLikeAll({
-                frameId: e.frameId,
-                src: e.src,
-                ...(e.usage ? { usage: e.usage } : {}),
-                count: liveMatches,
-              });
-            }}
-          >
-            {`Like this · ${liveMatches > 40 ? "40+" : liveMatches}`}
-          </button>
-        );
       case "likeCount":
         return (
           <span className="ed-sbar-count" data-testid="editor-selbar-like-count">
-            {`${likeAll?.count ?? liveMatches} ${t.name}`}
+            {`${likeAll?.count} ${t.name}`}
           </span>
         );
       case "justThisOne":
@@ -771,7 +741,7 @@ export function SelectionBar(props: SelectionBarProps) {
           <Btn
             id={id}
             label={css[2]!.split("  ")[0]!}
-            title={st.why ?? css[2]!}
+            title={st.why ?? keyText(css[2]!)}
             pressed={tl ? !!tl[id] : undefined}
             disabled={!st.enabled}
             onClick={() => (tl ? toggleText(tl, id) : void writeLive(css[0]!, css[1]!))}
@@ -787,7 +757,7 @@ export function SelectionBar(props: SelectionBarProps) {
             <Btn
               id={id}
               label="Link"
-              title={st.why ?? "Link  ⌘K"}
+              title={st.why ?? keyText("Link  ⌘K")}
               pressed={tl ? !!tl.href : undefined}
               disabled={!st.enabled}
               onClick={() => setLinkOpen((o) => !o)}
@@ -952,10 +922,11 @@ export function SelectionBar(props: SelectionBarProps) {
             text="⋯"
             icon
             options={[
+              ...(scn ? [{ id: "style", label: "Change how it looks", value: "" }] : []),
               { id: "duplicate", label: "Duplicate", value: "⌘D" },
               { id: "delete", label: "Delete", value: "⌫" },
             ]}
-            onPick={(c) => (c.id === "duplicate" ? duplicate() : remove())}
+            onPick={(c) => (c.id === "style" ? drawings.setState({ styling: true }) : c.id === "duplicate" ? duplicate() : remove())}
           />
         );
       default:
@@ -1045,7 +1016,7 @@ export function SelectionBar(props: SelectionBarProps) {
         ref={bar}
         className="ed-sbar"
         role="toolbar"
-        aria-label={typing ? "Text" : allLike ? `Selection, ${likeAll?.count ?? liveMatches}` : `${t.name} styling`}
+        aria-label={typing ? "Text" : allLike ? `Selection, ${likeAll?.count}` : `${t.name} styling`}
         aria-orientation="horizontal"
         data-testid="editor-selbar"
         data-kind={t.kind}
@@ -1059,8 +1030,7 @@ export function SelectionBar(props: SelectionBarProps) {
         <Roving>
           {ids.map((id) => (
             <Fragment key={id}>
-              {/* Make this sits before the bar's fixed tail (ask, comment, lock, more), so More stays last. */}
-              {id === "ask" && scn && !typing && <MakeThisButton scene={scene} layers={t.layers} frames={frames} />}
+              {id === "more" && scn && <AddToMessage scene={scene} ids={drawIds} />}
               <span className="ed-sbar-slot" data-control={id}>
                 {control(id)}
               </span>
@@ -1073,12 +1043,6 @@ export function SelectionBar(props: SelectionBarProps) {
           </span>
         )}
       </div>
-      {/* A drawn layer's name tab. A live element's is the overlay's (SelectionChip.tsx): one tab per selection (#1191). */}
-      {scn && (
-        <div ref={tag} className="k-selchip ed-sbar-tag" data-testid="editor-selbar-tag" aria-hidden="true" hidden={hidden}>
-          {t.count > 1 ? `${t.count} layers` : t.els[0]?.shared ? sharedName(t.name) : t.name}
-        </div>
-      )}
     </>
   );
 }
@@ -1295,7 +1259,7 @@ function Pick({
             >
               {o.swatch && <i className="ed-sbar-sw ed-sbar-sw--opt" style={{ background: o.swatch }} aria-hidden="true" />}
               {o.label}
-              {id === "more" && o.value && <span className="k2">{o.value}</span>}
+              {id === "more" && o.value && <span className="k2">{keyText(o.value)}</span>}
             </button>
           ))}
         </div>

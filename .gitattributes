@@ -1,3 +1,5 @@
+# LF in every checkout, on Windows too: tests and Biome compare file contents.
+* text=auto eol=lf
 # Line-list files: one independent line per entry, and nothing else.
 # The union driver keeps both sides' added lines instead of raising a conflict,
 # so parallel branches that each add a line merge cleanly. Only list files that

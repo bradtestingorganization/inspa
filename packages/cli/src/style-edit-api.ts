@@ -53,11 +53,13 @@ export function createStyleEditApi(opts: EditApiOptions) {
     let edit: StyleRuleEditRequest;
     let route: string | undefined;
     let direct: string | undefined;
+    let title: string | undefined;
     try {
       const raw = (await readJsonBody(req, { maxBytes: MAX_BODY })) as Record<string, unknown>;
       edit = parseStyleRuleEdit(raw);
       route = parseRoute(raw.route);
       direct = parseDirect(raw.direct);
+      title = parseDirect(raw.title);
     } catch (e) {
       return sendJson(res, bodyErrorStatus(e), { ok: false, error: (e as Error).message, reason: "invalid" });
     }
@@ -90,7 +92,7 @@ export function createStyleEditApi(opts: EditApiOptions) {
         throw e;
       }
       const message = styleRuleEditSummary(result);
-      const prompt = direct ?? message;
+      const prompt = direct ?? title ?? message;
       const src = edit.src.trim();
       opts.history?.add(historyStep({ prompt, src, summary: message, files: result.files, diffs: result.diffs }));
       let step: number | undefined;

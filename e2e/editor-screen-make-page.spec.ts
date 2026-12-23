@@ -9,7 +9,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const fixture = join(product, "e2e", "fixtures", "react-router-app");
 const PAGE = "src/pages/Pricing.tsx";
@@ -44,7 +44,7 @@ const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 
 test("Make it real on a new screen makes it a routed page, live where it was; âŒ˜Z takes both back", async ({ page }, info) => {
   test.setTimeout(180_000);
-  const appBefore = readFileSync(join(app, "src/App.tsx"), "utf8");
+  const appBefore = readFileSync(join(designDir(app), "src/App.tsx"), "utf8");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => {
     try {
@@ -74,6 +74,7 @@ test("Make it real on a new screen makes it a routed page, live where it was; âŒ
   // Its header proposes the route from its name, and the designer can change it there (Escape keeps the old one).
   const proposed = draft.getByTestId("editor-frame-proposed-route");
   await expect(proposed).toHaveText("/pricing");
+  await page.keyboard.press("Escape"); // a selected page's header leaves its route out
   await proposed.click();
   const input = draft.getByTestId("editor-frame-proposed-route-input");
   await input.fill("Pricing plans");
@@ -88,6 +89,7 @@ test("Make it real on a new screen makes it a routed page, live where it was; âŒ
   await input.fill("/pricing");
   await input.press("Enter");
   await expect(proposed).toHaveText("/pricing");
+  await page.keyboard.press("Escape"); // a selected page's header leaves its route out
   await draft.getByTestId("editor-frame-header").click({ button: "right" });
   const menu = page.getByTestId("editor-frame-menu");
   await expect(menu).toBeVisible();
@@ -99,8 +101,8 @@ test("Make it real on a new screen makes it a routed page, live where it was; âŒ
   await row.click();
 
   // The page and its route are written, and a live screen for /pricing is where the draft was.
-  await expect.poll(() => existsSync(join(app, PAGE)), { timeout: 30_000 }).toBe(true);
-  await expect.poll(() => readFileSync(join(app, "src/App.tsx"), "utf8"), { timeout: 10_000 }).toContain('<Route path="pricing"');
+  await expect.poll(() => existsSync(join(designDir(app), PAGE)), { timeout: 30_000 }).toBe(true);
+  await expect.poll(() => readFileSync(join(designDir(app), "src/App.tsx"), "utf8"), { timeout: 10_000 }).toContain('<Route path="pricing"');
   const toast = page.getByTestId("editor-toast").filter({ hasText: "Made Pricing a page at /pricing" });
   await expect(toast).toBeVisible({ timeout: 15_000 });
   expect(await toast.innerText()).not.toMatch(GIT_WORDS);
@@ -109,7 +111,7 @@ test("Make it real on a new screen makes it a routed page, live where it was; âŒ
   await expect(live).toHaveCount(1, { timeout: 15_000 });
   const box = await live.boundingBox();
   expect(box).not.toBeNull();
-  const ws = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+  const ws = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as {
     screens: Array<{ route: string; x: number; y: number; w: number; h: number; label?: string }>;
     blankDrafts?: unknown[];
   };
@@ -151,14 +153,14 @@ test("Make it real on a new screen makes it a routed page, live where it was; âŒ
   ).toBeVisible({ timeout: 15_000 });
   await page.keyboard.press("ControlOrMeta+z");
   await expect(page.getByTestId("editor-toast").filter({ hasText: /Undid/ })).toBeVisible({ timeout: 15_000 });
-  await expect.poll(() => existsSync(join(app, PAGE)), { timeout: 15_000 }).toBe(false);
-  expect(readFileSync(join(app, "src/App.tsx"), "utf8")).toBe(appBefore);
+  await expect.poll(() => existsSync(join(designDir(app), PAGE)), { timeout: 15_000 }).toBe(false);
+  expect(readFileSync(join(designDir(app), "src/App.tsx"), "utf8")).toBe(appBefore);
   // #1517: the canvas follows: no live /pricing frame is left showing the app's Not found, and the drawn draft is back
   // at its x/y/w/h, in the layout too.
   await expect(live).toHaveCount(0, { timeout: 15_000 });
   await expect(draft).toHaveCount(1, { timeout: 15_000 });
   const layout = () =>
-    JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+    JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as {
       screens: Array<{ route: string }>;
       blankDrafts?: Array<{ id: string; x: number; y: number; w: number; h: number }>;
     };
@@ -177,7 +179,7 @@ test("Make it real on a new screen makes it a routed page, live where it was; âŒ
   // The Undid toast's Undo (History's redo of an Undo turn) brings the page, the route and the live screen back where
   // the draft was.
   await page.getByTestId("editor-toast").filter({ hasText: /Undid/ }).getByRole("button", { name: "Undo", exact: true }).click();
-  await expect.poll(() => existsSync(join(app, PAGE)), { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => existsSync(join(designDir(app), PAGE)), { timeout: 15_000 }).toBe(true);
   await expect(live).toHaveCount(1, { timeout: 15_000 });
   await expect(draft).toHaveCount(0, { timeout: 15_000 });
   expect(layout().screens.find((s) => s.route === "/pricing")).toMatchObject({ x: DRAFT.x, y: DRAFT.y, w: DRAFT.w, h: DRAFT.h });

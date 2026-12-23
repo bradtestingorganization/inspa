@@ -28,7 +28,9 @@ import {
 } from "./editingFrames.js";
 import { newlyLanded, washTargets } from "./landed.js";
 import { MAX_RIPPLES_PER_FRAME, RIPPLE_MS, RIPPLE_REDUCED_MS, RIPPLE_STAGGER_MS, rippleBoxes } from "./ripple.js";
-import { openRun, type RunsHost } from "./Runs.js";
+import { panelLink } from "../panels/panelLink.js";
+import type { RunsHost } from "./cards.js";
+import { Versions } from "./Versions.js";
 import { SOLO, type Run } from "./store.js";
 import { useStore } from "zustand";
 
@@ -74,7 +76,12 @@ export function RunsCanvas({ host }: { host: RunsHost }) {
   youRef.current = useSession((s) => s.you?.id ?? SOLO);
 
   useEffect(() => {
-    setOpenRunHandler((id) => openRun(host, id));
+    // "Claude editing this page" opens the chat it works in.
+    setOpenRunHandler((id) => {
+      const chat = host.store.getState().runs.find((r) => r.id === id)?.chat;
+      if (chat) host.chats?.open(chat);
+      panelLink(view)?.getState().setOpen("chat");
+    });
     return () => {
       setOpenRunHandler(null);
       for (const t of drainTimers.current.values()) clearTimeout(t);
@@ -189,7 +196,7 @@ export function RunsCanvas({ host }: { host: RunsHost }) {
     // Update per-frame skeletons over elements being rewritten.
     const nextSkels: Record<string, FrameBox[]> = {};
     // Only a run that is rewriting now: one waiting on the designer (approval, question, plan, options) is not.
-    const liveRuns = currentRuns.filter((r) => (r.state === "running" || r.state === "landing") && !r.needs && !r.question && !r.plan && !r.options);
+    const liveRuns = currentRuns.filter((r) => (r.state === "running" || r.state === "landing") && !r.needs && !r.question && !r.options);
     for (const a of nextAuras) {
       const f = frames.find((fr) => fr.id === a.frameId);
       if (!f) continue;
@@ -364,5 +371,5 @@ export function RunsCanvas({ host }: { host: RunsHost }) {
     };
   }, [doc, view, syncActive, releaseHold]);
 
-  return null;
+  return <Versions host={host} />;
 }

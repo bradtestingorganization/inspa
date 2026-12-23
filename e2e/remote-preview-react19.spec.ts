@@ -85,7 +85,7 @@ test.beforeAll(async () => {
 
   // The CA goes in as `--ca`; NODE_EXTRA_CA_CERTS is cleared so nothing else could be what trusts it.
   const { NODE_EXTRA_CA_CERTS: _unused, ...env } = process.env;
-  inspa = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", "--url", previewUrl, "--ca", tls.certFile], {
+  inspa = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0", "--url", previewUrl, "--ca", tls.certFile], {
     cwd: clone,
     env: { ...env, INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1" },
     stdio: ["ignore", "pipe", "pipe"],
@@ -167,7 +167,9 @@ test("inspa --url https://… of a React 19 dev build, in a clone: a selection r
   const heading = app.getByRole("heading", { name: "Invoices" });
   await expect(heading).toBeVisible();
   // The overlay's root is the clone, and the page runs React 19 (no `_debugSource` to read).
-  expect(await app.locator("body").evaluate(() => (window as unknown as { __INSPA__: { root: string } }).__INSPA__.root)).toBe(clone);
+  expect(await app.locator("body").evaluate(() => (window as unknown as { __INSPA__: { root: string } }).__INSPA__.root.replaceAll("\\", "/"))).toBe(
+    clone.replaceAll("\\", "/"),
+  );
   expect(await app.locator("body").evaluate(() => typeof (window as unknown as { __INSPA_R19__?: unknown }).__INSPA_R19__)).toBe("object");
   const versions = await app
     .locator("body")

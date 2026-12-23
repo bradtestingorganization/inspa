@@ -4,7 +4,7 @@ import { watchLandings } from "./EditorHost.js";
 
 const run = (id: string, state: Run["state"]): Run => ({ id, prompt: `prompt ${id}`, state, by: "me", at: 1000 });
 
-// #1147 (T-PAR-03 landed): the session's steps are read the moment a run lands, so History's count and Send to dev
+// #1147 (T-PAR-03 landed): the session's steps are read the moment a run lands, so History's count and Create PR
 // change with the Landed card instead of up to one poll (SESSION_POLL_MS) later.
 describe("watchLandings", () => {
   it("calls back once per run that lands, not for runs that had landed before it started", () => {

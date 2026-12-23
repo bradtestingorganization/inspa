@@ -162,7 +162,13 @@ describe("GET /api/session/overview (#1378)", () => {
     });
 
     let [card] = await overview();
-    expect(card).toMatchObject({ status: "in-review", label: "In review", branch: "inspa/design-session", pr: { number: 9, url: "https://github.com/acme/app/pull/9" }, changedSinceHandoff: false });
+    expect(card).toMatchObject({
+      status: "in-review",
+      label: "In review",
+      branch: "inspa/design-session",
+      pr: { number: 9, url: "https://github.com/acme/app/pull/9" },
+      changedSinceHandoff: false,
+    });
     expect(ghCalls.at(-1)?.slice(0, 4)).toEqual(["pr", "view", "https://github.com/acme/app/pull/9", "--json"]);
 
     pr = { state: "OPEN", reviewDecision: "APPROVED" };
@@ -178,13 +184,13 @@ describe("GET /api/session/overview (#1378)", () => {
     expect(card).toMatchObject({ status: "shipped", label: "Shipped", pr: { number: 9 } });
   });
 
-  it("without gh a handed-off session reads Handed off", async () => {
+  it("without gh nothing was sent, so the session stays a draft", async () => {
     await start();
     await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
     const res = await fetch(`${base}/api/session/handoff`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     expect(((await res.json()) as { handoff: { prUrl: string | null } }).handoff.prUrl).toBeNull();
     const [card] = await overview();
-    expect(card).toMatchObject({ status: "handed-off", label: "Handed off", branch: "inspa/design-session", changedSinceHandoff: false });
+    expect(card).toMatchObject({ status: "draft", label: "Draft", changedSinceHandoff: false });
     expect(card).not.toHaveProperty("pr");
   });
 

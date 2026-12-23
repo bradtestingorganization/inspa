@@ -9,7 +9,7 @@ import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 let app = "";
 let inspa: ChildProcess | undefined;
@@ -57,14 +57,13 @@ test("'Add a pricing page' with nothing selected adds a Pricing frame", async ({
   await page.keyboard.type("Add a pricing page");
   await page.keyboard.press("Enter");
 
-  const stack = page.getByTestId("runs-stack");
-  await expect(stack).toHaveAttribute("data-landed", /[1-9]/, { timeout: 90_000 });
+  await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 90_000 });
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 15_000 });
   const pricing = page.locator("[data-frame]").filter({ has: page.getByTestId("editor-frame-route").filter({ hasText: /^\/pricing$/ }) });
   await expect(pricing).toHaveCount(1);
   await expect(pricing.getByTestId("editor-frame-header")).toContainText("Pricing");
-  const ws = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ route: string; label?: string }> };
+  await expect(pricing).toBeInViewport({ ratio: 0.9 }); // the canvas goes to it
+  const ws = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ route: string }> };
   expect(ws.screens.map((s) => s.route)).toEqual(["/dashboard", "/invoices", "/pricing"]);
-  expect(ws.screens.find((s) => s.route === "/pricing")?.label).toBe("Pricing");
   await page.screenshot({ path: info.outputPath("pricing-frame-added.png") });
 });

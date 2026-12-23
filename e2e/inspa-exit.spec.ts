@@ -24,7 +24,7 @@ const CRASH_ON_USR2 = `data:text/javascript,${encodeURIComponent(
 /** Start `inspa` in the copy; resolve with the process, its output and the dev server's address once it runs. */
 function startInspa(): Promise<{ child: ChildProcess; log: () => string; devUrl: string; how: "started" | "attached" }> {
   let log = "";
-  const child = spawn(process.execPath, ["--import", CRASH_ON_USR2, cliBin, "--no-open", "--port", "0"], {
+  const child = spawn(process.execPath, ["--import", CRASH_ON_USR2, cliBin, "canvas", "--no-open", "--port", "0"], {
     cwd: tmp,
     env: { ...process.env, INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1" },
     stdio: ["ignore", "pipe", "pipe"],
@@ -97,7 +97,12 @@ for (const how of ["SIGHUP", "SIGINT", "SIGTERM", "crash", "SIGKILL"]) {
 test("a dev server inspa attached to outlives every way inspa ends", async () => {
   test.setTimeout(240_000);
   // The developer's own server, started before `inspa`.
-  const dev = spawn("npm", ["run", "dev"], { cwd: tmp, stdio: ["ignore", "pipe", "pipe"], detached: true, env: { ...process.env, BROWSER: "none", NO_COLOR: "1", FORCE_COLOR: "0" } });
+  const dev = spawn("npm", ["run", "dev"], {
+    cwd: tmp,
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
+    env: { ...process.env, BROWSER: "none", NO_COLOR: "1", FORCE_COLOR: "0" },
+  });
   running.push(dev);
   let out = "";
   dev.stdout!.on("data", (b: Buffer) => (out += b.toString()));

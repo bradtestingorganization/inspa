@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { holdRun, landHeldRun, listHeldRuns, runEdit, type AgentAdapter } from "../index.js";
+import { holdRun, landHeldRun, listHeldRuns, runEdit, writeAgentControls, type AgentAdapter } from "../index.js";
 
 const FIXTURE = fileURLToPath(new URL("../../test/fixtures/basic", import.meta.url));
 const LOG = ".next/dev/logs/next-development.log";
@@ -78,6 +78,7 @@ describe("dev-server output is not part of a run (#1715)", () => {
   });
 
   it("a run held for another reason (6 files) holds only its own files, and Allow lands after the log moved on", async () => {
+    writeAgentControls(dir, { approval: { maxFiles: 5 } });
     const done = await runEdit({
       root: dir,
       selection,

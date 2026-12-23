@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { openNote, renderOpenNote } from "./support-note.js";
-import { acquireProjectLock, EditHistory, ProjectLockedError, type ProjectLock } from "@inspa/core";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { acquireProjectLock, EditHistory, getFreePort, ProjectLockedError, type DesignInfo, type ProjectLock } from "@inspa/core";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,6 @@ import { askYesNo, runInit } from "./init.js";
 import { runCheck } from "./check.js";
 import { runLogin, runLogout, runWhoami, type CloudDeps } from "./cloud-auth.js";
 import { runRemovedProjectHosting } from "./no-project-hosting.js";
-import { runShare } from "./share.js";
 import { clearsCrashOnFileChange, openApp, readCaFile, type OpenedApp } from "./app-proxy.js";
 import { parseArgs, UsageError, type CliOptions } from "./args.js";
 import { onExitSignal } from "./attach/cleanup.js";
@@ -20,7 +19,7 @@ import { ConnectError, planDevServer, type ConnectDeps, type ConnectedDevServer,
 import { findViteConfig, type DevServer } from "./devserver.js";
 import { listenToViteHmr } from "./vite-hmr-listener.js";
 import { createVariantsApi } from "./api.js";
-import { createSessionState } from "./session-state.js";
+import { createSessionState, type SessionState } from "./session-state.js";
 import { publishStepEvents } from "./session-events.js";
 import { createEventBus } from "./event-bus.js";
 import { configSignInRoutes, createFrameStatus, probeTcp } from "./frame-status.js";
@@ -31,17 +30,18 @@ import { createAppControlApi } from "./app-control-api.js";
 import { closeCheckRenderBrowser } from "./check-render.js";
 import { createSkillsApi } from "./skills-api.js";
 import { createAgentAsksApi } from "./agent-asks-api.js";
+import { createDesignsApi } from "./designs-api.js";
+import { httpProbe } from "./attach/probe.js";
+import { startDevServer } from "./attach/start.js";
+import { Thread } from "./thread.js";
 import { createBranchApi } from "./branch-api.js";
 import { createDataApi } from "./data-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
 import { handleHomeApi } from "./home-api.js";
-import { createFigmaApi } from "./figma-api.js";
-import { createImportProjectApi } from "./import-project-api.js";
 import { createDataFixtureApi } from "./data-fixture-api.js";
 import { createDataStateApi } from "./data-state-api.js";
 import { createSampleDataApi } from "./sample-data-api.js";
 import { createHmrEvents } from "./hmr-events.js";
-import { createShareSnapshotApi } from "./share-snapshot-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 import { writeServerInfo } from "./selection-api.js";
 import type { EditApiOptions } from "./edit-api.js";
@@ -49,18 +49,8 @@ import { startSetup, type SetupOptions } from "./setup.js";
 import { createAgentSignIn } from "./agent-sign-in.js";
 import { isStaticProject } from "./static/project.js";
 import { startStaticServer } from "./static/server.js";
+import type { DesktopDeps } from "./launcher/index.js";
 import { askLine, devStartFor, pickApp, PickError } from "./workspace/pick.js";
-import { feedbackRedactor, installCrashCapture } from "./feedback.js";
-import { doctorRedactor } from "./doctor-project.js";
-import { nodeWorkspaceFs } from "./workspace/index.js";
-
-const isFolder = (p: string) => {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-};
 
 // Re-exports: one line per module, sorted by path. Insert new ones in sorted position.
 export {
@@ -138,28 +128,14 @@ export {
   type SetupInfo,
   type SetupOptions,
 } from "./setup.js";
-export {
-  parseShareArgs,
-  runShare,
-  SHARE_HELP,
-  type ShareOptions,
-} from "./share.js";
-export {
-  buildPacketUpload,
-  packetUploadFromReviewData,
-  PACKET_LIMITS,
-  writePacketUpload,
-  type PacketUpload,
-  type PacketUploadBody,
-} from "./share-packet.js";
 
 export const HELP = `Usage: inspa [options]
+       inspa canvas [options]
        inspa init [--dry-run] [--yes] [--agent [claude|cursor|codex]] [--write-agents-md] [--remove]
        inspa doctor [--app <name|path>] [--json] [--deep] [--fail-on error|warn|never] | doctor --timings
        inspa mcp [--root <dir>]
        inspa where [--json]
        inspa check [--base <ref>] [--format text|json|markdown] [--fail-on error|warn|never]
-       inspa share [--session <id>] [--out <file>] [--dry-run]
        inspa login [--cloud <url>] | logout | whoami
        inspa desktop [--port <port>] [--no-open] [--json]
        inspa open <github pull request url> [--port <port>] [--no-open]
@@ -169,16 +145,18 @@ export const HELP = `Usage: inspa [options]
        inspa eval [--agent fake|claude|openai|cursor] [--fake-mode <mode>] [--out <dir>] [--baseline <file>]  (inspa eval --help)
        inspa eval compare <runA> <runB> [--json]  (two eval runs side by side; exit 1 on a landed or typecheck regression)
 
-Run it from your React app's folder (Vite, Next.js and other common setups are detected),
-or from a folder of HTML and CSS (an index.html, no build step), which Inspa serves itself.
-In a monorepo, run it from an app's folder, or from anywhere else in the repo to choose
-one of its apps (--app names it up front).
-Attaches to your dev server when it is already running and leaves it running on exit;
-otherwise starts it with your project's own dev script and package manager, and stops it
-on exit. --url names the dev server yourself. Then serves the Inspa UI on
-http://127.0.0.1:4400 and opens it in your browser.
+Opens Inspa's Home, your projects, on http://127.0.0.1:4400 in your browser. Run it anywhere;
+from your app's folder that project comes first in the list, one click from its canvas.
+React apps (Vite, Next.js and other common setups are detected) and folders of HTML and CSS
+(an index.html, no build step) open. In a monorepo, run it from an app's folder, or from
+anywhere else in the repo to choose one of its apps (--app names it up front).
+Opening a project attaches to your dev server when it is already running and leaves it running
+on exit; otherwise it starts it with your project's own dev script and package manager, and
+stops it on exit. --url names the dev server yourself.
 
 Commands:
+  canvas         Serve this folder's canvas alone, without Home: what Home runs for a project you open.
+                 It takes the options below
   init           Optional fallback: add Inspa's build plugin to this project's build config,
                  for setups where Inspa can't find an element's source file without it.
                  The change is shown as a diff and confirmed first: --yes skips the question,
@@ -203,8 +181,6 @@ Commands:
                  (this project only) or none, with the line that runs it (--json for scripts)
   check          Design Check: flag hard-coded colours/spacing on added lines that bypass your
                  design tokens (inspa check --help for options)
-  share          Write one self-contained, read-only HTML review file of a design session
-                 (screenshots inlined, no code) to send to a reviewer (inspa share --help)
   login          Sign this computer in to Inspa Cloud in your browser (inspa login --help)
   logout         Revoke this computer's Inspa Cloud token and delete it
   whoami         Show the Inspa Cloud account and workspaces you are signed in as
@@ -291,11 +267,8 @@ export interface RunOptions {
   askApp?: (question: string) => Promise<string>;
   /** Where the last app chosen per workspace is remembered (tests inject it; default: the per-user config folder). */
   rememberedAppsFile?: string;
-  /**
-   * Record an uncaught daemon error, redacted, for the editor to offer as a crash report once (#1506, ./feedback.ts).
-   * Only the `inspa` bin sets it: a handler that exits the process has no place inside a test runner.
-   */
-  captureCrashes?: boolean;
+  /** Home's browser opener and start hook (tests stop it through them). */
+  home?: DesktopDeps;
 }
 
 /** Locate the built @inspa/ui (its dist/ folder). INSPA_UI_DIR overrides. */
@@ -322,7 +295,27 @@ export interface StartOptions extends CliOptions {
   setup?: Omit<SetupOptions, "out">;
   /** Overrides for finding or starting the dev server (tests inject detection). See ./attach/connect.ts. */
   devServer?: ConnectDeps;
+  /** `cwd` is this design's worktree: its daemon runs inside the project's (./designs-api.ts). */
+  design?: DesignInfo;
+  /** A design's daemon shares the project's chats: they are saved under the user's folder, not in the worktree. */
+  chats?: Thread;
 }
+
+/** A design's dev server: always its own, on a free port. The project's may be running, and looks the same from outside. */
+const designDevServer: ConnectDeps = {
+  find: () => Promise.resolve({ server: null, reason: "a design has its own server", checked: [] }),
+  starting: () => Promise.resolve([]),
+  silent: () => Promise.resolve([]),
+  start: async (project, o) => {
+    const port = await getFreePort();
+    const cra = project.framework === "cra";
+    return startDevServer(
+      // npm finds the project's own tools in the folders above the worktree; pnpm and yarn look in the worktree only.
+      { ...project, packageManager: "npm" },
+      { ...o, probe: httpProbe, ports: [port], ...(cra ? { env: { PORT: String(port) } } : { args: ["--port", String(port)] }) },
+    );
+  },
+};
 
 export interface Session {
   url: string;
@@ -332,6 +325,8 @@ export interface Session {
   dev?: DevServer;
   /** How the dev server was reached. */
   devServer: ConnectedDevServer["how"];
+  /** The design session's History. */
+  session: SessionState;
   /** Stop the Inspa server and the dev server Inspa started. A server it attached to keeps running. */
   stop: () => Promise<void>;
 }
@@ -539,20 +534,22 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // History (#205): the previous run's session is picked up again, and every move through
   // it rebuilds the chain-editing history.
   const history = new EditHistory();
-  const session = createSessionState(opts.cwd, { history, events });
+  const session = createSessionState(opts.cwd, { history, events, ...(opts.design ? { baseRef: opts.design.baseRef } : {}) });
+  // The chats of the designs (./chats.ts), under the project's own folder: prompt edits and sets of options are messages in them.
+  const chats = opts.chats ?? new Thread(opts.cwd);
   const stopStepEvents = publishStepEvents(events, opts.cwd);
   // Visual compare (#214): screenshot the app before and after each prompt step.
   const shots = { url: appUrl };
-  // Send to dev republishes a published design-system site (#1509); the share API is made below.
-  const designSystemHook: { republish?: () => void } = {};
+  // Create PR rebuilds the design-system site from the tokens (#1509).
   const variantsApi = createVariantsApi({
     root: opts.cwd,
     beforeUrl: appUrl,
-    afterSessionHandoff: () => designSystemHook.republish?.(),
     session,
     history,
+    chats,
     optionShots: {},
     events,
+    ...(opts.design ? { baseRef: opts.design.baseRef } : {}),
     ...(app.startDevServer ? { startDevServer: app.startDevServer } : {}),
   });
   // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).
@@ -607,49 +604,6 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     root: opts.cwd,
     control: () => app.fixtures,
   });
-  // Share-link snapshots (FR-17, #445): build, scan and push to the repo's inspa-pages branch (./share-snapshot-api.ts).
-  // Options (#633): a picture of each option of the open set, from the option shot endpoint below (current set only).
-  const shareSnapshotApi = createShareSnapshotApi({
-    root: opts.cwd,
-    options: () =>
-      variantsApi.current().map((v) => ({
-        id: v.id,
-        name: `Option ${v.letter.toUpperCase()}${v.headline ? ` · ${v.headline}` : ""}`,
-      })),
-    shootOption: async (id, shot) => {
-      if (!late.inspa) throw new Error("Inspa isn't running yet.");
-      const q = new URLSearchParams({
-        option: id,
-        route: shot.route,
-        w: String(shot.width),
-        h: String(shot.height),
-      });
-      const res = await fetch(new URL(`/api/canvas/shot?${q}`, late.inspa.url), {
-        headers: { "x-inspa-token": late.inspa.token },
-        signal: AbortSignal.timeout(90_000),
-      });
-      if (!res.ok) throw new Error(`The option shot answered ${res.status}.`);
-      return Buffer.from(await res.arrayBuffer());
-    },
-    // Draft frames (DX-3, #1197): a picture of the draft's harness page on the app, from the same shot endpoint.
-    shootDraft: async (shot) => {
-      if (!late.inspa) throw new Error("Inspa isn't running yet.");
-      const q = new URLSearchParams({
-        route: shot.route,
-        w: String(shot.width),
-        h: String(shot.height),
-      });
-      const res = await fetch(new URL(`/api/canvas/shot?${q}`, late.inspa.url), {
-        headers: { "x-inspa-token": late.inspa.token },
-        signal: AbortSignal.timeout(90_000),
-      });
-      if (!res.ok) throw new Error(`The draft shot answered ${res.status}.`);
-      return Buffer.from(await res.arrayBuffer());
-    },
-  });
-  designSystemHook.republish = () => void shareSnapshotApi.republishDesignSystem();
-  const figmaApi = createFigmaApi({ root: opts.cwd, session });
-  const importProjectApi = createImportProjectApi();
   const dataFixtureApi = createDataFixtureApi({ root: opts.cwd });
   const dataStateApi = createDataStateApi({ root: opts.cwd });
   const sampleDataApi = createSampleDataApi({
@@ -668,9 +622,32 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         }
       : {}),
   });
+  const designs = opts.design
+    ? undefined
+    : createDesignsApi({
+        root: opts.cwd,
+        originalUrl: () => appUrl,
+        removed: (s) => chats.deleteChatsOf(s.id),
+        start: (s) =>
+          start(
+            {
+              ...opts,
+              cwd: s.root,
+              url: undefined,
+              port: 0,
+              open: false,
+              design: s.design!,
+              chats,
+              // An Nx target starts from the workspace's root, not from the design's folder.
+              devServer: { ...designDevServer, cannotStart: "Designs need a dev script in the app's package.json, and this app has none." },
+            },
+            { ...io, out: () => {} },
+          ),
+      });
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({
+      ...(designs ? { designs } : { nested: true }),
       uiDir,
       appUrl,
       port: opts.port,
@@ -680,7 +657,9 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         root: opts.cwd,
         session,
         history,
+        chats,
         shots,
+        devUrl,
         events,
         // #444: the check pass runs after every run; INSPA_CHECK_PASS=0 turns it off.
         ...(process.env.INSPA_CHECK_PASS !== "0" ? { checkPass: true as const } : {}),
@@ -698,10 +677,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         (await dataStateApi(req, res)) ||
         (await sampleDataApi(req, res)) ||
         (await fixturesApi(req, res)) ||
-        (await shareSnapshotApi(req, res)) ||
         (await handleHomeApi(req, res, { root: opts.cwd })) ||
-        (await figmaApi(req, res)) ||
-        (await importProjectApi(req, res)) ||
         (await localFrame.handle(req, res)) ||
         (await setup.handle(req, res)) ||
         variantsApi.handle(req, res),
@@ -745,7 +721,14 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   let stopping: Promise<void> | undefined;
   // Stopping (incl. Ctrl+C) also stops variant dev servers and removes unpicked worktrees/branches.
   const stop = () =>
-    (stopping ??= Promise.all([inspa.close(), stopDev(), variantsApi.close(), localFrame.close(), app.close(), closeCheckRenderBrowser()]).then(() => {
+    (stopping ??= Promise.all([
+      designs?.close().then(closeCheckRenderBrowser),
+      inspa.close(),
+      stopDev(),
+      variantsApi.close(),
+      localFrame.close(),
+      app.close(),
+    ]).then(() => {
       stopStepEvents();
       stopCrashClearing();
       stateThumbs.close();
@@ -755,7 +738,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       setup.close();
       unlock();
     }));
-  return { url: inspa.url, appUrl, inspa, dev, devServer: connected.how, stop };
+  return { url: inspa.url, appUrl, inspa, dev, devServer: connected.how, session, stop };
 }
 
 /**
@@ -773,12 +756,10 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
   // The agent hooks `init --agent` installs (#1380). Lazy: only a hook run loads the module.
   if (argv[0] === "hook") return (await import("./agent-hooks.js")).runHook(argv.slice(1), io, cwd);
   // Inspa no longer hosts whole projects (https://inspa.app/docs/no-project-hosting.html): `inspa share <folder>` and `inspa pull` say so.
-  if (argv[0] === "share" && argv[1] && !argv[1].startsWith("-") && isFolder(resolvePath(cwd, argv[1]))) return runRemovedProjectHosting("share <folder>", io);
-  if (argv[0] === "share") return runShare(argv.slice(1), io, cwd);
+  if (argv[0] === "share") return runRemovedProjectHosting("share", io);
   if (argv[0] === "pull") return runRemovedProjectHosting("pull", io);
   if (argv[0] === "desktop") return (await import("./launcher/index.js")).runDesktop(argv.slice(1), io); // the desktop launcher (#1464)
   if (argv[0] === "handoff") return (await import("./static/handoff-cli.js")).runHandoff(argv.slice(1), io, cwd); // HTML/CSS hand-off (the HTML/CSS workflow docs page)
-  if (argv[0] === "export") return (await import("./static/export-cli.js")).runExport(argv.slice(1), io, cwd); // HTML/CSS Export → Zip (#381)
   if (argv[0] === "open") return (await import("./launcher/open-pr.js")).runOpen(argv.slice(1), io); // Open in Inspa (#1670)
   if (argv[0] === "login") return runLogin(argv.slice(1), io, { openBrowser, ...runOptions.cloud });
   if (argv[0] === "logout") return runLogout(argv.slice(1), io, runOptions.cloud);
@@ -847,6 +828,7 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
 
   let session: Session;
   try {
+    if (opts.command !== "canvas") return await runHome(opts, io, cwd, runOptions);
     // Monorepos (#1440): the app's folder is the project root for everything below. ./workspace/pick.ts.
     const ask = runOptions.askApp ?? (process.stdin.isTTY && process.stdout.isTTY ? askLine : undefined);
     const picked = await pickApp({
@@ -856,8 +838,6 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
       out: io.out,
       ...(runOptions.rememberedAppsFile ? { file: runOptions.rememberedAppsFile } : {}),
     });
-    // #1506: an uncaught daemon error is recorded (redacted, never sent) for the editor to offer once.
-    if (runOptions.captureCrashes) installCrashCapture(picked.dir, feedbackRedactor(doctorRedactor(picked.dir, nodeWorkspaceFs, process.env)));
     // A project with no dev script of its own (an Nx target): the workspace's own binary, or a plain reason why not.
     const devStart = devStartFor(picked);
     session = await start(
@@ -898,6 +878,32 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
     // The dev server exiting on its own does not stop inspa (#1356): the editor shows it stopped, with Restart app.
     const offSignals = onExitSignal(onSignal);
   });
+}
+
+/** `inspa`: Home, with the project in this folder first. Nothing is started until it is opened there. */
+async function runHome(opts: CliOptions, io: CliIO, cwd: string, runOptions: RunOptions): Promise<number> {
+  const { serveHome } = await import("./launcher/index.js");
+  const { projectFramework } = await import("./launcher/session.js");
+  const ask = runOptions.askApp ?? (process.stdin.isTTY && process.stdout.isTTY ? askLine : undefined);
+  let dir: string | undefined;
+  try {
+    dir = (await pickApp({ cwd, app: opts.app, ask, out: io.out, ...(runOptions.rememberedAppsFile ? { file: runOptions.rememberedAppsFile } : {}) })).dir;
+  } catch (e) {
+    // Home can still open another project. What the person named has to be right.
+    if (!(e instanceof PickError) || opts.app !== undefined) throw e;
+    io.out(`${e.message}\n`);
+  }
+  if (dir && !opts.url && projectFramework(dir) === "unknown") dir = undefined;
+  const args = [
+    ...(opts.proxy === undefined ? [] : [opts.proxy ? "--proxy" : "--no-proxy"]),
+    ...(opts.keepHeaders ? ["--keep-headers"] : []),
+    ...(opts.fixtures ? ["--fixtures", opts.fixtures] : []),
+    ...(opts.fixturesName ? ["--fixtures-name", opts.fixturesName] : []),
+  ];
+  const project = dir
+    ? { root: realpathSync(dir), args, ...(opts.url ? { url: opts.url } : {}), ...(opts.ca ? { ca: resolvePath(cwd, opts.ca) } : {}) }
+    : undefined;
+  return serveHome({ port: opts.port, open: opts.open, json: false, ...(project ? { project } : {}) }, io, runOptions.home);
 }
 
 export { createVariantsApi };

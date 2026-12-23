@@ -94,12 +94,12 @@ describe("createDetailStore", () => {
     tick();
     expect(f0).not.toHaveBeenCalled();
     expect(f15).not.toHaveBeenCalled();
-    // Zooming out past 15% turns every frame into a block: each hears of it once.
+    // Zooming out past 40% turns every live frame into its snapshot: each hears of it once, the others not at all.
     view.getState().setCamera(at(0.1, 700, 200), "user");
     tick();
-    expect(detail.get("f0")).toBe("block");
+    expect(detail.get("f0")).toBe("snapshot");
     expect(f0).toHaveBeenCalledTimes(1);
-    expect(f15).toHaveBeenCalledTimes(1);
+    expect(f15).not.toHaveBeenCalled();
   });
 
   it("a live frame that leaves the camera stays live 10 s, then drops back by itself", () => {
@@ -116,21 +116,24 @@ describe("createDetailStore", () => {
     expect(detail.get("f0")).toBe("snapshot");
   });
 
-  it("focus (F) makes the focused screen live with its linked screens warm, anywhere on the canvas", () => {
+  it("a picked screen is live with its linked screens warm; open alone (F), nothing else runs", () => {
     const { view, doc, detail, tick, advance } = setup();
     doc.getState().mirror({ arrows: [{ from: "f9", to: "f10" }] });
-    view.getState().setCamera(at(0.1, 30000, 30000), "user");
-    tick();
-    expect(detail.get("f9")).toBe("block");
-    advance(STILL_MS);
-    detail.focus("f9");
-    tick();
-    expect(detail.focused()).toBe("f9");
-    expect(detail.get("f9")).toBe("live");
-    expect(detail.get("f10")).toBe("live");
-    detail.focus(null);
-    tick();
-    expect(detail.get("f9")).toBe("block");
+    expect(detail.get("f0")).toBe("live");
+    const settle = () => {
+      tick();
+      advance(STILL_MS);
+      tick();
+    };
+    view.getState().select("f9");
+    settle();
+    expect([detail.get("f0"), detail.get("f9"), detail.get("f10")]).toEqual(["live", "live", "live"]);
+    view.getState().focusFrame("f9");
+    settle();
+    expect([detail.get("f0"), detail.get("f9"), detail.get("f10")]).toEqual(["snapshot", "live", "snapshot"]);
+    view.getState().focusFrame(null);
+    settle();
+    expect(detail.get("f0")).toBe("live");
   });
 
   it("a frame goes live only once the camera is still: a flight holds it at its snapshot until STILL_MS after the last move (#933)", () => {
@@ -245,7 +248,7 @@ describe("createDetailStore", () => {
     expect(detail.get("f0")).toBe("live");
     // Connecting again plans at once from where things are now.
     detail.connect();
-    expect(detail.get("f0")).toBe("block");
+    expect(detail.get("f0")).toBe("snapshot");
   });
 });
 

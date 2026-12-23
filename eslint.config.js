@@ -12,8 +12,6 @@ const BOUNDARY_ALLOW = [
   { file: "e2e/proxy-hmr.spec.ts", import: "../packages/cli/src/proxy/index" },
   { file: "e2e/proxy-webpack-hmr.spec.ts", import: "../packages/cli/src/proxy/index" },
   { file: "e2e/runtime-source.spec.ts", import: "../packages/cli/src/proxy/index" },
-  // The snapshot data packaging (DA-8) is the cli's; the e2e builds a snapshot with it directly.
-  { file: "e2e/data-snapshot.spec.ts", import: "../packages/cli/src/share-snapshot-data" },
   // The demo app's unit tests stamp JSX from source so they run without a build (`@inspa/vite-plugin/transform`
   // resolves to dist/).
   { file: "examples/ledgerly/vitest.config.ts", import: "../../packages/vite-plugin/src/transform.js" },
@@ -35,7 +33,19 @@ const BOUNDARY_ALLOW = [
 
 export default tseslint.config(
   {
-    ignores: ["**/node_modules/**", "**/dist/**", "**/.inspa/**", "**/.worktrees/**", "**/test-results/**", "**/playwright-report/**", "**/test/fixtures/**"],
+    ignores: [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/.inspa/**",
+      "**/.worktrees/**",
+      "**/.claude/worktrees/**",
+      "**/src-tauri/target/**",
+      "**/examples/.e2e-*/**",
+      "**/examples/local-*/**",
+      "**/test-results/**",
+      "**/playwright-report/**",
+      "**/test/fixtures/**",
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

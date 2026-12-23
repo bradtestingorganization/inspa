@@ -57,7 +57,7 @@ interface Started {
 /** Like helpers.startInspa (same flags and env), but timestamps each output chunk as it arrives. */
 function startTimed(cwd: string, t0: number): Promise<Started> {
   const chunks: Array<{ at: number; text: string }> = [];
-  const child = spawn(process.execPath, [cliBin, "--no-open", "--port", "0"], {
+  const child = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0"], {
     cwd,
     env: { ...process.env, INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0" },
     stdio: ["ignore", "pipe", "pipe"],

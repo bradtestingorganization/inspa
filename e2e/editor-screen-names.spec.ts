@@ -9,7 +9,7 @@ import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const headers = (page: Page) => page.getByTestId("editor-frame-header");
 
@@ -72,8 +72,7 @@ test.describe("a fresh Ledgerly (no saved canvas)", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(new URL("/?editor=2", baseUrl).toString());
     await expect(headers(page).first()).toBeVisible({ timeout: 30_000 });
-    // The first paint is one "Home /" frame (the app lands it on /invoices); the route scan then lays out a frame per
-    // route. Wait for that layout, by the route chip alone: exactly one screen is /invoices.
+    // A frame per route, from the first paint: exactly one screen is /invoices.
     await expect(page.getByTestId("editor-frame-route").filter({ hasText: /^\/invoices$/ })).toHaveCount(1, { timeout: 30_000 });
     // ...and the Home frame's landing does not outlive it: no header says it shows another page (SR-3), so no
     // header carries a second route.
@@ -103,13 +102,13 @@ test.describe("a fresh Ledgerly (no saved canvas)", () => {
     expect(fonts.route.toLowerCase()).toContain("mono");
 
     // Screens panel: rows say the name.
-    await page.keyboard.press("ControlOrMeta+1");
-    const rows = page.getByRole("listbox", { name: "Screens" }).getByRole("option");
+    await page.getByTestId("rail-screens").click();
+    const rows = page.getByTestId("screens-row");
     await expect(rows.filter({ hasText: "Invoices" }).first()).toBeVisible();
-    const rowNames = await rows.evaluateAll((els) => els.map((e) => (e.querySelector("b, .v-li-name, [data-name]") ?? e).textContent ?? ""));
+    const rowNames = await rows.evaluateAll((els) => els.map((e) => e.querySelector(".pl-name")!.textContent ?? ""));
     expect(rowNames.some((t) => t.startsWith("Invoices"))).toBe(true);
     expect(rowNames.every((t) => !t.trim().startsWith("/"))).toBe(true);
-    await page.keyboard.press("ControlOrMeta+1");
+    await page.getByTestId("rail-screens").click();
 
     // ⌘P (go to a screen) lists it by its name.
     const id = inv.id!;
@@ -128,9 +127,9 @@ test.describe("a fresh Ledgerly (no saved canvas)", () => {
     await expect
       .poll(
         () =>
-          (JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ id: string; label?: string }> }).screens.find(
-            (s) => s.id === id,
-          )?.label,
+          (
+            JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ id: string; label?: string }> }
+          ).screens.find((s) => s.id === id)?.label,
         // The save is a server round trip, like the first layout: the same budget under CI load.
         { timeout: 30_000 },
       )
@@ -176,7 +175,7 @@ test.describe("an old canvas whose labels are routes", () => {
     await expect(s2.locator("b")).toHaveText("Invoices");
     await expect(s2.getByTestId("editor-frame-route")).toHaveText("/invoices");
     // The saved file is not rewritten: the readable name is the default, not a migration.
-    const saved = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ label?: string }> };
+    const saved = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ label?: string }> };
     expect(saved.screens.map((s) => s.label)).toEqual(["/dashboard", "/invoices"]);
 
     // 24%: every header's name is whole (AC 1).
@@ -217,6 +216,7 @@ test.describe("an old canvas whose labels are routes", () => {
     await s2.click({ position: { x: 4, y: 12 } });
     await page.keyboard.press("f");
     await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+    await page.keyboard.press("e");
     const live = page.frameLocator('[data-frame="s2"] iframe.ed-app');
     await expect(live.locator(".pill").first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
@@ -240,6 +240,8 @@ test.describe("an old canvas whose labels are routes", () => {
     await expect(page.getByTestId("editor-overlay-live")).not.toContainText("/invoices");
     expect(squeezed.routeW).toBeLessThan(squeezed.routeFull);
 
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
     // A chip fading out after a hover collapses in place: it never jumps onto the name (frame-parts.css).
     await s2.hover({ position: { x: 4, y: 10 } });
     // At 24% a 1280 frame's chips are compact, the state chip and ⋯ (AU-4 #1193).

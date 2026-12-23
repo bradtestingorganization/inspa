@@ -1,0 +1,59 @@
+/* The bottom tool bar: centred between the left panel's edge (--ed-side) and the right panel's (--ed-insp-cur). */
+.ed-tools {
+  position: absolute;
+  left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2);
+  bottom: 16px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+}
+.ed-tools-row {
+  display: flex;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 14px;
+  background: var(--float);
+  box-shadow: var(--sh-isl);
+  white-space: nowrap;
+}
+.ed-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-2);
+  font: var(--fw-medium) 13px / 1 var(--sans);
+  cursor: default;
+}
+.ed-tool svg { width: 16px; height: 16px; flex: none; }
+.ed-tool:hover { background: var(--fill); }
+.ed-tool[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+.ed-tools :is(.ed-tool, .v-ib):focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-tools-draw .v-ib { position: relative; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); }
+.ed-tools-draw .v-ib:hover { background: var(--fill); }
+.ed-tools-draw .v-ib[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+.ed-tools-draw .v-ib svg { width: 16px; height: 16px; }
+.ed-tools-draw i { align-self: center; width: 1px; height: 18px; margin: 0 5px; background: var(--line); }
+.ed-tools-draw b { display: block; width: 16px; height: 16px; margin: auto; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 45%, transparent); }
+.ed-tools .ed-draw-done { height: 32px; margin-left: 4px; padding: 0 12px; border-radius: 9px; background: var(--fill); color: var(--ink); }
+.ed-tools .ed-draw-done:hover { background: var(--fill-hover); }
+.ed-ink { position: relative; display: inline-flex; }
+.ed-inks { position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); }
+.ed-inks .v-ib[aria-checked="true"] { background: var(--fill); box-shadow: inset 0 0 0 1.5px var(--ink); }
+/* A locked tool: a small dot in the corner of its key. */
+.ed-tools-draw .v-ib[data-locked]::after { content: ""; position: absolute; right: 4px; top: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--on-ink); }
+.ed-tools[data-hidden] { opacity: 0; transform: translate(-50%, 12px); visibility: hidden; }
+.ed:has(> .ed-chrome > .ed-tools[data-tool="comment"]) .ed-canvas { cursor: crosshair; }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-tools { transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s; }
+  .ed-tools[data-hidden] { transition: transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit), visibility 0s var(--dur-1); }
+}

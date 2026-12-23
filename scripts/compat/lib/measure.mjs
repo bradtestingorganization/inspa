@@ -250,7 +250,7 @@ export function startInspa(cwd, { args = [], env = {}, timeoutMs = 120_000, bin 
   let log = "";
   const t0 = Date.now();
   // `bin`: this repo's built CLI by default; an installed copy for the tarball runs (from-tarballs.mjs).
-  const child = spawn(process.execPath, [bin, "--no-open", "--port", "0", ...args], {
+  const child = spawn(process.execPath, [bin, "canvas", "--no-open", "--port", "0", ...args], {
     cwd,
     env: cleanEnv({ INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1", ...env }),
     stdio: ["ignore", "pipe", "pipe"],

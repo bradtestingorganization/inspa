@@ -1,6 +1,6 @@
 // IN-3 (#547): the Design tab's writes go where the scope chip says, in a real Editor under jsdom. The frame is 900 px
-// wide (md between 768 and 1024): the default "md and up" writes under `md`, "md only" under `md:max-lg`, All sizes
-// the plain class, and "Light and dark" the plain class and its `dark:` twin.
+// wide (md between 768 and 1024): All sizes (the default) writes
+// the plain class, "md and up" writes under `md`, "md only" under `md:max-lg`, and "Light and dark" the plain class and its `dark:` twin.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createDocStore, createSessionStore, createViewStore, Editor, NO_SNAPSHOTS, type DesignWrite, type EditorCommands, type Frame } from "@inspa/editor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,7 +31,7 @@ async function mount(styling: string | null, breakpoints: readonly number[] | un
       return true;
     },
   };
-  const view = createViewStore({ reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
+  const view = createViewStore({ tool: "edit", reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
   const doc = createDocStore({ frames: [INV], loaded: true });
   const session = createSessionStore({ app: { state: "running", url: ORIGIN } });
   session.getState().mirror({ facts: { ...session.getState().facts, styling } });
@@ -57,9 +57,6 @@ async function mount(styling: string | null, breakpoints: readonly number[] | un
 
 /** ↑ then ↵ on Padding X: one write. */
 async function stepPaddingX() {
-  // V3-07 Sections: only Applies to, Props and the last edited section start open; Spacing may be folded.
-  const head = await screen.findByTestId("editor-design-spacing-head");
-  if (head.getAttribute("aria-expanded") !== "true") act(() => head.click());
   const input = await screen.findByRole("textbox", { name: "Padding X" });
   act(() => input.focus());
   fireEvent.keyDown(input, { key: "ArrowUp" });
@@ -69,15 +66,21 @@ async function stepPaddingX() {
   });
 }
 
-function pick(row: string) {
-  fireEvent.click(screen.getByTestId("editor-inspector-scope"));
+const scope = async () => {
+  if (!screen.queryByTestId("editor-inspector-scope")) fireEvent.click(await screen.findByText("More"));
+  return screen.findByTestId("editor-inspector-scope");
+};
+
+async function pick(row: string) {
+  fireEvent.click(await scope());
   fireEvent.click(screen.getByTestId(row));
 }
 
 describe("Design writes follow the scope chip (IN-3)", () => {
-  it("the default, md and up, writes under md", async () => {
+  it("md and up writes under md", async () => {
     const writes = await mount("Tailwind v4");
-    expect(screen.getByTestId("editor-inspector-scope").textContent).toBe("md · light");
+    await pick("editor-scope-size-up");
+    expect((await scope()).textContent).toBe("md · light");
     await stepPaddingX();
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({ src: "src/components/StatusPill.tsx:3:10", route: "/invoices", states: ["md"] });
@@ -97,15 +100,14 @@ describe("Design writes follow the scope chip (IN-3)", () => {
 
   it("md only writes under md:max-lg", async () => {
     const writes = await mount("Tailwind v4");
-    pick("editor-scope-size-only");
-    expect(screen.getByTestId("editor-inspector-scope").textContent).toBe("md only · light");
+    await pick("editor-scope-size-only");
+    expect((await scope()).textContent).toBe("md only · light");
     await stepPaddingX();
     expect(writes.map((w) => w.states)).toEqual([["md:max-lg"]]);
   });
 
-  it("All sizes writes the plain class: no states", async () => {
+  it("the default, all sizes, writes the plain class: no states", async () => {
     const writes = await mount("Tailwind v4");
-    pick("editor-scope-size-all");
     await stepPaddingX();
     expect(writes).toHaveLength(1);
     expect(writes[0]!.states).toBeUndefined();
@@ -113,9 +115,9 @@ describe("Design writes follow the scope chip (IN-3)", () => {
 
   it("Light and dark writes the class and its dark: twin", async () => {
     const writes = await mount("Tailwind v4");
-    pick("editor-scope-size-all");
-    pick("editor-scope-theme-both");
-    expect(screen.getByTestId("editor-inspector-scope").textContent).toBe("all sizes · light + dark");
+    await pick("editor-scope-size-all");
+    await pick("editor-scope-theme-both");
+    expect((await scope()).textContent).toBe("all sizes · light + dark");
     await stepPaddingX();
     expect(writes.map((w) => w.states)).toEqual([["", "dark"]]);
   });
@@ -126,9 +128,10 @@ describe("Design writes follow the scope chip (IN-3)", () => {
 describe("CSS writes follow the scope chip (IN-3)", () => {
   const CSS = "CSS tokens";
 
-  it("the default, md and up, writes into (min-width: 768px)", async () => {
+  it("md and up writes into (min-width: 768px)", async () => {
     const writes = await mount(CSS);
-    expect(screen.getByTestId("editor-inspector-scope").textContent).toBe("md · light");
+    await pick("editor-scope-size-up");
+    expect((await scope()).textContent).toBe("md · light");
     await stepPaddingX();
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({ src: "src/components/StatusPill.tsx:3:10", route: "/invoices", media: "(min-width: 768px)" });
@@ -137,14 +140,13 @@ describe("CSS writes follow the scope chip (IN-3)", () => {
 
   it("md only writes into md's range", async () => {
     const writes = await mount(CSS);
-    pick("editor-scope-size-only");
+    await pick("editor-scope-size-only");
     await stepPaddingX();
     expect(writes.map((w) => w.media)).toEqual(["(min-width: 768px) and (max-width: 1023px)"]);
   });
 
-  it("All sizes writes the element's own rule: no media, no themes", async () => {
+  it("the default, all sizes, writes the element's own rule: no media, no themes", async () => {
     const writes = await mount(CSS);
-    pick("editor-scope-size-all");
     await stepPaddingX();
     expect(writes).toHaveLength(1);
     expect(writes[0]!.media).toBeUndefined();
@@ -153,27 +155,22 @@ describe("CSS writes follow the scope chip (IN-3)", () => {
 
   it("Light and dark sends both themes", async () => {
     const writes = await mount(CSS);
-    pick("editor-scope-size-all");
-    pick("editor-scope-theme-both");
+    await pick("editor-scope-size-all");
+    await pick("editor-scope-theme-both");
     await stepPaddingX();
     expect(writes.map((w) => w.themes)).toEqual([["light", "dark"]]);
     expect(writes[0]!.media).toBeUndefined();
   });
 
-  it("a CSS project that declares no breakpoints defaults to All sizes; picking a size still writes its media query", async () => {
+  it("a CSS project that declares no breakpoints: picking a size still writes its media query", async () => {
     const writes = await mount(CSS, []);
-    expect(screen.getByTestId("editor-inspector-scope").textContent).toBe("all sizes · light");
+    expect((await scope()).textContent).toBe("all sizes · light");
     await stepPaddingX();
     expect(writes[0]!.media).toBeUndefined();
     // Tailwind's default screens name the sizes: 900 px is md.
-    pick("editor-scope-size-up");
-    expect(screen.getByTestId("editor-inspector-scope").textContent).toBe("md · light");
+    await pick("editor-scope-size-up");
+    expect((await scope()).textContent).toBe("md · light");
     await stepPaddingX();
     expect(writes[1]!.media).toBe("(min-width: 768px)");
-  });
-
-  it("a Tailwind project with no breakpoints keeps the board's default, its size and up", async () => {
-    await mount("Tailwind v4", []);
-    expect(screen.getByTestId("editor-inspector-scope").textContent).toBe("md · light");
   });
 });

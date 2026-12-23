@@ -86,7 +86,7 @@ const pluginLink = (dir) => join(dir, "node_modules", "@inspa", "vite-plugin");
 function startInspa(cwd) {
   let log = "";
   // stdin stays an open pipe: the CLI stops when its stdin closes. Port 0: a free port, never the founder's.
-  const child = spawn(process.execPath, [cliBin, "--no-open", "--port", "0"], {
+  const child = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0"], {
     cwd,
     env: { ...process.env, INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_UI_DIR: uiDir },
     stdio: ["pipe", "pipe", "pipe"],
@@ -358,8 +358,14 @@ async function main() {
 
     results.push(
       await measure(page, cdp, "canvas pan/zoom", async () => {
-        await wheels(page, Array.from({ length: 40 }, (_, i) => [0, i < 20 ? -4 : 4, true, 25]));
-        await wheels(page, Array.from({ length: 30 }, (_, i) => [i < 15 ? 30 : -30, i % 2 ? 12 : -12, false, 16]));
+        await wheels(
+          page,
+          Array.from({ length: 40 }, (_, i) => [0, i < 20 ? -4 : 4, true, 25]),
+        );
+        await wheels(
+          page,
+          Array.from({ length: 30 }, (_, i) => [i < 15 ? 30 : -30, i % 2 ? 12 : -12, false, 16]),
+        );
         await page.mouse.move(cx, box.y + box.height - 20);
         await page.mouse.down();
         for (let i = 0; i < 20; i++) await page.mouse.move(cx + i * 15, box.y + box.height - 20 - i * 5);
@@ -398,7 +404,11 @@ async function main() {
         }
         const hov = await appFrame.evaluate(() => performance.getEntriesByName("inspa:hover").map((e) => e.duration));
         hov.sort((a, b) => a - b);
-        return { hoverOutlines: hov.length, hoverP50: Math.round(hov[Math.floor(hov.length / 2)] ?? 0), hoverP95: Math.round(hov[Math.floor(hov.length * 0.95)] ?? 0) };
+        return {
+          hoverOutlines: hov.length,
+          hoverP50: Math.round(hov[Math.floor(hov.length / 2)] ?? 0),
+          hoverP95: Math.round(hov[Math.floor(hov.length * 0.95)] ?? 0),
+        };
       }),
     );
 
@@ -408,9 +418,17 @@ async function main() {
     results.push(
       await measure(page, cdp, "select elements", async () => {
         for (let i = 0; i < n; i++) {
-          const before = await page.getByTestId("selection-chip").textContent().catch(() => "");
-          await targets.nth(i * 2).click({ timeout: 3000 }).catch(() => {});
-          await page.waitForFunction((b) => document.querySelector('[data-testid="selection-chip"]')?.textContent !== b, before, { timeout: 5000, polling: 100 }).catch(() => {});
+          const before = await page
+            .getByTestId("selection-chip")
+            .textContent()
+            .catch(() => "");
+          await targets
+            .nth(i * 2)
+            .click({ timeout: 3000 })
+            .catch(() => {});
+          await page
+            .waitForFunction((b) => document.querySelector('[data-testid="selection-chip"]')?.textContent !== b, before, { timeout: 5000, polling: 100 })
+            .catch(() => {});
           await sleep(400);
         }
       }),
@@ -484,13 +502,28 @@ async function main() {
     results.push(
       await measure(page, cdp, "exit focus", async () => {
         await page.getByTestId("exit-focus").click();
-        await page.getByTestId("exit-focus").waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
+        await page
+          .getByTestId("exit-focus")
+          .waitFor({ state: "detached", timeout: 15_000 })
+          .catch(() => {});
         await sleep(1200);
       }),
     );
     const end = await metrics(cdp);
     console.log(`end: heap ${Math.round(end.heap / 1e5) / 10} MB, ${end.nodes} DOM nodes`);
-    const perFrame = await Promise.all(page.frames().map(async (f) => `${f === page.mainFrame() ? "top" : (await f.frameElement().then((e) => e.getAttribute("title")).catch(() => "?"))}: ${await f.evaluate(() => document.querySelectorAll("*").length).catch(() => "?")}`));
+    const perFrame = await Promise.all(
+      page.frames().map(
+        async (f) =>
+          `${
+            f === page.mainFrame()
+              ? "top"
+              : await f
+                  .frameElement()
+                  .then((e) => e.getAttribute("title"))
+                  .catch(() => "?")
+          }: ${await f.evaluate(() => document.querySelectorAll("*").length).catch(() => "?")}`,
+      ),
+    );
     console.log(`elements per frame: ${perFrame.join(", ")}`);
     console.table(results);
     const out = opt("json", "");

@@ -14,7 +14,6 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { AppState } from "./session.js";
-import { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
@@ -190,7 +189,6 @@ function EmptyCard({
           {depth === "draft" ? "Point at a page" : "Point at a route"}
         </button>
       </div>
-      <ExploreProjectCard />
     </div>
   );
 }
