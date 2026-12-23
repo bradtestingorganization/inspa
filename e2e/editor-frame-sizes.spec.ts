@@ -262,6 +262,9 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     // (Not `open`: at the whole row's fit the neighbour's header chips are too small to show.)
     await expect(frame(page, "s1")).toBeVisible({ timeout: 30_000 });
     await expect(sizes).toHaveCount(bps.length, { timeout: 30_000 });
+    // The camera is back where it was too, close to the frame, and Collapse is at the far end of the row.
+    await page.keyboard.press("Shift+!");
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
     await bracket.getByTestId("editor-spread-collapse").click();
     await expect(page.locator('[data-frame^="s1~"]')).toHaveCount(0);
     await expect.poll(s2Left).toBe(s2Before.x);
