@@ -635,18 +635,20 @@ async function visibleClickMs(page: Page, what: string): Promise<number> {
 async function takeTool(page: Page, id: "move" | "edit") {
   await page.keyboard.press(id === "edit" ? "e" : "v");
   await expect(page.getByTestId("editor-tools")).toHaveAttribute("data-tool", id);
+  // The page moves over once the inspector is in, which can be some frames after the tool is taken: still for three looks.
   let last = "";
+  let looks = 0;
   await expect
     .poll(
       async () => {
         const now = await worldTransform(page);
-        const still = now === last;
+        looks = now === last ? looks + 1 : 0;
         last = now;
-        return still;
+        return looks;
       },
       { intervals: [150] },
     )
-    .toBe(true);
+    .toBeGreaterThanOrEqual(3);
 }
 
 async function centre(l: Locator) {
