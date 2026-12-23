@@ -89,7 +89,13 @@ export function StylePanel({ name }: { name: string }) {
   const ink = fill && (partner?.value ?? (contrast(fill, [255, 255, 255]) >= contrast(fill, [0, 0, 0]) ? "white" : "black"));
   const where = groupUses(use?.files ?? [], parts ?? []);
   return (
-    <Aside label={label} tabs={[color ? "Color" : "Style", "Code"]} tab={tab === "Code" ? "Code" : color ? "Color" : "Style"} onTab={setTab} testId="library-style">
+    <Aside
+      label={label}
+      tabs={[color ? "Color" : "Style", "Code"]}
+      tab={tab === "Code" ? "Code" : color ? "Color" : "Style"}
+      onTab={setTab}
+      testId="library-style"
+    >
       <div className="ed-la-sec ed-la-name">
         <h3>{label}</h3>
         <code>
@@ -125,7 +131,13 @@ export function StylePanel({ name }: { name: string }) {
             {color && (
               <div className="ed-la-sec ed-la-swatch">
                 <label style={{ background: shown }} data-off={can ? undefined : ""}>
-                  <input type="color" aria-label={`Pick ${label}`} disabled={!can || busy} value={fill ? hexOf(shown).slice(0, 7) : hexOf("black")} onChange={(e) => change(e.target.value)} />
+                  <input
+                    type="color"
+                    aria-label={`Pick ${label}`}
+                    disabled={!can || busy}
+                    value={fill ? hexOf(shown).slice(0, 7) : hexOf("black")}
+                    onChange={(e) => change(e.target.value)}
+                  />
                 </label>
               </div>
             )}
@@ -163,7 +175,9 @@ export function StylePanel({ name }: { name: string }) {
                 </p>
               )}
               {refused && <p className="ed-la-note">{refused}</p>}
-              {now.mode !== "base" && next !== null && <p className="ed-la-note">Your pages are showing their light colors, so this one shows after you save it.</p>}
+              {now.mode !== "base" && next !== null && (
+                <p className="ed-la-note">Your pages are showing their light colors, so this one shows after you save it.</p>
+              )}
             </div>
             {fill && ink && (
               <div className="ed-la-sec">
@@ -216,7 +230,16 @@ function groupUses(files: ReadonlyArray<{ file: string; n: number }>, parts: Rea
   const stem = (f: string) => f.replace(/(\.module)?\.\w+$/, "");
   const out = new Map<string, number>();
   for (const f of files) {
-    const label = parts.filter((p) => stem(p.file) === stem(f.file)).sort((a, b) => b.uses - a.uses)[0]?.name ?? words(stem(f.file.replace(/\/index(?=\.\w+$)/, "").split("/").pop()!));
+    const label =
+      parts.filter((p) => stem(p.file) === stem(f.file)).sort((a, b) => b.uses - a.uses)[0]?.name ??
+      words(
+        stem(
+          f.file
+            .replace(/\/index(?=\.\w+$)/, "")
+            .split("/")
+            .pop()!,
+        ),
+      );
     out.set(label, (out.get(label) ?? 0) + f.n);
   }
   return [...out].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n);

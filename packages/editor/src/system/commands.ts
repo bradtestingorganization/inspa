@@ -73,7 +73,12 @@ export interface LibraryApi {
 
 export interface LibraryEdits {
   /** Makes a component from the first site and swaps every one of them for it, as one step. */
-  makeComponent: (req: { sites: string[]; name: string; fields: string[]; route?: string }) => Promise<{ message: string; name: string; componentFile: string }>;
+  makeComponent: (req: {
+    sites: string[];
+    name: string;
+    fields: string[];
+    route?: string;
+  }) => Promise<{ message: string; name: string; componentFile: string }>;
   notComponent: (id: string) => Promise<void>;
   setNote: (id: string, text: string) => Promise<void>;
   add: (id: string) => Promise<{ message: string }>;

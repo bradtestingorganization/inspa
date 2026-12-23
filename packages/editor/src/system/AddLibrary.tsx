@@ -33,8 +33,7 @@ export function AddLibrary() {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; err?: boolean } | null>(null);
   const close = () => api.setState({ adding: false });
-  const read = () =>
-    library!.libraries().then(setKnown, (e: unknown) => setSaid({ text: e instanceof Error ? e.message : String(e), err: true }));
+  const read = () => library!.libraries().then(setKnown, (e: unknown) => setSaid({ text: e instanceof Error ? e.message : String(e), err: true }));
   useEffect(() => {
     const el = ref.current;
     const from = document.activeElement;
@@ -67,7 +66,13 @@ export function AddLibrary() {
     setSaid(null);
   };
   const name = lib?.name ?? own;
-  const lines = lib ? (lib.inUse ? ["Already in this project"] : lib.blocked ? [] : lib.plan) : [`${parts} ${parts === 1 ? "component" : "components"}, already in use`];
+  const lines = lib
+    ? lib.inUse
+      ? ["Already in this project"]
+      : lib.blocked
+        ? []
+        : lib.plan
+    : [`${parts} ${parts === 1 ? "component" : "components"}, already in use`];
   return (
     <dialog
       ref={ref}
@@ -154,7 +159,12 @@ export function AddLibrary() {
               {said && !said.err ? "Done" : "Cancel"}
             </button>
             {known && lib && !lib.inUse && !lib.blocked && (
-              <button type="button" className="ed-lib-btn ed-lib-btn--ink" disabled={busy} onClick={() => work(libraryEdits!.add(lib.id), `${lib.name} is in your project. You can undo this in History.`)}>
+              <button
+                type="button"
+                className="ed-lib-btn ed-lib-btn--ink"
+                disabled={busy}
+                onClick={() => work(libraryEdits!.add(lib.id), `${lib.name} is in your project. You can undo this in History.`)}
+              >
                 Add {lib.name}
               </button>
             )}

@@ -17,7 +17,7 @@ import { AddLibrary } from "./AddLibrary.js";
 import type { LibraryPart } from "./commands.js";
 import { bytesOf, hexOf, useLibrary, useLibraryApi, usePart, useStyles } from "./libraryView.js";
 import { MakeComponent } from "./MakeComponent.js";
-import { kindTitle, textName, words, type LibraryStyle } from "./model.js";
+import { kindTitle, textName, usual, words, type LibraryStyle } from "./model.js";
 import { Previews, Tile, type PreviewCell, type PreviewLook } from "./Previews.js";
 import { RepeatScreen } from "./RepeatScreen.js";
 import { StylePanel } from "./StylePanel.js";
@@ -82,7 +82,21 @@ export function LibraryStage() {
   );
 }
 
-function Card({ title, line, children, className, testId, id }: { title: string; line?: string; children: ReactNode; className?: string; testId?: string; id?: string }) {
+function Card({
+  title,
+  line,
+  children,
+  className,
+  testId,
+  id,
+}: {
+  title: string;
+  line?: string;
+  children: ReactNode;
+  className?: string;
+  testId?: string;
+  id?: string;
+}) {
   return (
     <section className={`ed-lc${className ? ` ${className}` : ""}`} aria-label={title} data-testid={testId} data-section={id}>
       <header>
@@ -114,7 +128,13 @@ function Glance({ section }: { section?: string }) {
         <Card title="Colors" line="Click one to change it everywhere" testId="library-colors-card" id="colors">
           <div className="ed-lc-colors">
             {colors.map((c) => (
-              <button key={c.token.name} type="button" onClick={() => go({ at: "style", name: c.token.name })} data-testid="library-color" data-name={c.token.name}>
+              <button
+                key={c.token.name}
+                type="button"
+                onClick={() => go({ at: "style", name: c.token.name })}
+                data-testid="library-color"
+                data-name={c.token.name}
+              >
                 <span style={{ background: c.value }} />
                 <b>{c.label}</b>
                 <code>{hexOf(c.value)}</code>
@@ -164,7 +184,7 @@ function Glance({ section }: { section?: string }) {
           <Previews className="ed-lc-parts">
             {data.parts.map((p) => (
               <button key={p.id} type="button" onClick={() => go({ at: "component", id: p.id })} data-testid="library-part" data-name={p.name}>
-                <Tile cell={{ key: p.id, id: p.id }} />
+                <Tile cell={{ key: p.id, id: p.id, props: usual(p) }} />
                 <span>
                   <b>{p.name}</b>
                   <small>{usesLine(p.uses)}</small>
@@ -198,7 +218,17 @@ const STATES: ReadonlyArray<{ label: string; state?: PreviewCell["state"] }> = [
   { label: "Off", state: "disabled" },
 ];
 
-export function Seg<T extends string>({ label, options, value, onPick }: { label: string; options: ReadonlyArray<{ id: T; label: string }>; value: T | undefined; onPick: (id: T) => void }) {
+export function Seg<T extends string>({
+  label,
+  options,
+  value,
+  onPick,
+}: {
+  label: string;
+  options: ReadonlyArray<{ id: T; label: string }>;
+  value: T | undefined;
+  onPick: (id: T) => void;
+}) {
   return (
     <div className="v-seg ed-lib-seg" role="group" aria-label={label} data-many={options.length > 3 ? "" : undefined}>
       {options.map((o) => (
@@ -257,7 +287,7 @@ function Component({ id }: { id: string }) {
       </div>
     );
   }
-  const props = Object.fromEntries(part.kinds.flatMap((k) => ((picked[k.prop] ?? k.default) ? [[k.prop, (picked[k.prop] ?? k.default)!]] : [])));
+  const props = { ...usual(part), ...picked };
   const main = part.kinds.find((k) => kindTitle(k.prop) === "Kind") ?? part.kinds[0];
   const wide = (main?.values.length ?? 0) > 3;
   const said = text ?? part.words;
@@ -288,7 +318,13 @@ function Component({ id }: { id: string }) {
                     ...(main?.values ?? [""]).map((v) => (
                       <Tile
                         key={`${s.label}/${v}`}
-                        cell={{ key: `${s.label}/${v}`, id, ...(main ? { props: { [main.prop]: v } } : {}), ...(s.state ? { state: s.state } : {}), ...(part.words !== null && main?.values.length ? { words: "Label" } : {}) }}
+                        cell={{
+                          key: `${s.label}/${v}`,
+                          id,
+                          ...(main ? { props: { [main.prop]: v } } : {}),
+                          ...(s.state ? { state: s.state } : {}),
+                          ...(part.words !== null && main?.values.length ? { words: "Label" } : {}),
+                        }}
                         alone=""
                       />
                     )),
@@ -348,7 +384,14 @@ function WhenToUse({ part }: { part: LibraryPart }) {
             );
           }}
         >
-          <textarea autoFocus rows={5} aria-label="When to use it, a line each" placeholder={`One ${part.name} per page.`} value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <textarea
+            autoFocus
+            rows={5}
+            aria-label="When to use it, a line each"
+            placeholder={`One ${part.name} per page.`}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
           {problem && (
             <p className="ed-lib-err" role="alert">
               {problem}
@@ -406,10 +449,28 @@ function WhereUsed({ part }: { part: LibraryPart }) {
 
 function Thumb({ id }: { id: string }) {
   const tile = useThumb(id);
-  return <span className="ed-lc-thumb">{tile && <img src={tile} alt="" draggable={false} decoding="async" onError={(e) => (e.currentTarget.style.display = "none")} />}</span>;
+  return (
+    <span className="ed-lc-thumb">
+      {tile && <img src={tile} alt="" draggable={false} decoding="async" onError={(e) => (e.currentTarget.style.display = "none")} />}
+    </span>
+  );
 }
 
-export function Aside({ label, tabs, tab, onTab, children, testId }: { label: string; tabs: readonly string[]; tab: string; onTab: (t: string) => void; children: ReactNode; testId?: string }) {
+export function Aside({
+  label,
+  tabs,
+  tab,
+  onTab,
+  children,
+  testId,
+}: {
+  label: string;
+  tabs: readonly string[];
+  tab: string;
+  onTab: (t: string) => void;
+  children: ReactNode;
+  testId?: string;
+}) {
   return (
     <aside className="ed-la" aria-label={label} data-testid={testId}>
       <div className="ed-la-tabs" role="tablist" aria-label={label}>
@@ -496,7 +557,13 @@ function PartAside({
           <Diamond />
           {part.name}
         </h3>
-        <button type="button" className="ed-la-src" disabled={!openSource} title="Open it in your code editor" onClick={() => openSource?.(`${part.file}:${part.line}`)}>
+        <button
+          type="button"
+          className="ed-la-src"
+          disabled={!openSource}
+          title="Open it in your code editor"
+          onClick={() => openSource?.(`${part.file}:${part.line}`)}
+        >
           {part.file}
         </button>
       </div>
@@ -508,7 +575,12 @@ function PartAside({
             {part.kinds.map((k) => (
               <div key={k.prop} className="ed-la-sec">
                 <h4>{kindTitle(k.prop)}</h4>
-                <Seg label={kindTitle(k.prop)} options={k.values.map((v) => ({ id: v, label: words(v) }))} value={picked[k.prop] ?? k.default} onPick={(v) => onPick(k.prop, v)} />
+                <Seg
+                  label={kindTitle(k.prop)}
+                  options={k.values.map((v) => ({ id: v, label: words(v) }))}
+                  value={picked[k.prop] ?? k.default}
+                  onPick={(v) => onPick(k.prop, v)}
+                />
               </div>
             ))}
             {said !== null && (
@@ -553,7 +625,11 @@ function PartAside({
           </div>
           {libraryEdits && (
             <div className="ed-la-foot">
-              <p>{part.uses ? `Changes here reach all ${part.uses === 1 ? "1 place" : `${part.uses} places`}. You'll see each page before you send it.` : "It isn't on a page yet."}</p>
+              <p>
+                {part.uses
+                  ? `Changes here reach all ${part.uses === 1 ? "1 place" : `${part.uses} places`}. You'll see each page before you send it.`
+                  : "It isn't on a page yet."}
+              </p>
               {first ? (
                 <button type="button" className="ed-lib-btn ed-lib-btn--ink" onClick={() => openPage(first, part.places)}>
                   Edit by hand
@@ -595,7 +671,11 @@ function NewComponent({ ask, before, since }: { ask: string; before: readonly st
       <div className="ed-stage-in" data-testid="library-new-screen">
         <header className="ed-lc-top">
           <h2>New component</h2>
-          <span role="status">{mine.length ? "Claude finished without a new component. Its answer is in the chat." : "Claude is on it. The component shows here when it's written."}</span>
+          <span role="status">
+            {mine.length
+              ? "Claude finished without a new component. Its answer is in the chat."
+              : "Claude is on it. The component shows here when it's written."}
+          </span>
           <button type="button" className="ed-lib-btn" onClick={() => go({ at: "everything" })}>
             Back to your library
           </button>

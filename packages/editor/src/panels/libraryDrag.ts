@@ -63,7 +63,8 @@ export function layoutOf(boxes: readonly Box[]): "col" | "row" | "free" {
 }
 
 /** The line's words, when what it is beside has a name a person would know: a component on the page. */
-const beside = (b: MarkBox, where: "before" | "after") => (b.usage && b.component ? { beside: `${where === "before" ? "Before" : "After"} ${b.component}` } : {});
+const beside = (b: MarkBox, where: "before" | "after") =>
+  b.usage && b.component ? { beside: `${where === "before" ? "Before" : "After"} ${b.component}` } : {};
 
 const BAR = 2;
 /** The insertion bar at `edge` across `box`, along the stack's axis. */
@@ -100,7 +101,16 @@ export function spotFrom(tree: BoxTree, frameId: string, x: number, y: number): 
     const k = kids.findIndex((c) => p < (kaxis === "x" ? c.x + c.width / 2 : c.y + c.height / 2));
     const c = kids[k >= 0 ? k : kids.length - 1]!;
     const edge = k >= 0 ? (kaxis === "x" ? c.x : c.y) : kaxis === "x" ? c.x + c.width : c.y + c.height;
-    return { frameId, site: site(c), where: k >= 0 ? "before" : "after", name, container: rectOf(b), line: bar(c, edge, kaxis), marker: null, ...beside(c, k >= 0 ? "before" : "after") };
+    return {
+      frameId,
+      site: site(c),
+      where: k >= 0 ? "before" : "after",
+      name,
+      container: rectOf(b),
+      line: bar(c, edge, kaxis),
+      marker: null,
+      ...beside(c, k >= 0 ? "before" : "after"),
+    };
   }
   return { frameId, site: site(b), where: "inside", name, container: rectOf(b), line: null, marker: { x, y } };
 }

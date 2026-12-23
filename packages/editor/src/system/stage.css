@@ -152,7 +152,7 @@ button.ed-lc-style:hover code { color: var(--ink); }
 .ed-lib-ask, .ed-lib-make { position: absolute; z-index: 4; box-sizing: border-box; background: var(--float); color: var(--ink); box-shadow: var(--sh-3); font: 400 13px / 19px var(--sans); }
 .ed-lib-ask { top: 108px; left: calc(50% + (var(--ed-side, 396px) - 308px) / 2); display: flex; align-items: center; gap: 14px; max-width: min(520px, calc(100% - var(--ed-side, 396px) - 40px)); padding: 9px 10px 9px 14px; border-radius: 14px; transform: translateX(-50%); }
 .ed:has(.ed-lib-make) .ed-sbar { visibility: hidden; }
-.ed-lib-make { display: flex; flex-direction: column; gap: 14px; width: 344px; max-height: calc(100% - 84px); padding: 18px; border-radius: 18px; overflow: auto; }
+.ed-lib-make { display: flex; flex-direction: column; gap: 14px; width: 344px; padding: 18px; border-radius: 18px; overflow: auto; }
 .ed-lib-make h2 { margin: 0; font: 600 16px / 22px var(--sans); }
 .ed-lib-make > p { margin: -12px 0 0; color: var(--muted); font-size: 12.5px; }
 .ed-lib-make > p.ed-lib-err { margin: 0; color: var(--danger); }

@@ -81,7 +81,8 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
     const part = parts().find((p) => p.id === id);
     if (!part) return null;
     const kinds = Object.fromEntries(part.kinds.map((k) => [k.prop, k.default]));
-    if (part.example && !plain) return { code: part.example.code, imports: await urls(part.example.imports, part.example.src.replace(/(:\d+){2}$/, "")), kinds };
+    if (part.example && !plain)
+      return { code: part.example.code, imports: await urls(part.example.imports, part.example.src.replace(/(:\d+){2}$/, "")), kinds };
     // A part made of parts (a dialog, a table) is nothing with only its name inside.
     if (!part.props0 || part.with.length) return null;
     return {

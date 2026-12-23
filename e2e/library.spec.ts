@@ -96,7 +96,10 @@ test("a color changes on the page before it is saved, saving writes one line, an
   await expect.poll(changed).toEqual([]);
 
   // Dark is its own line, and says it shows after it is saved.
-  await panel.getByRole("radio", { name: "Dark" }).or(panel.getByRole("button", { name: "Dark" })).click();
+  await panel
+    .getByRole("radio", { name: "Dark" })
+    .or(panel.getByRole("button", { name: "Dark" }))
+    .click();
   await value.fill("#99f6e4");
   await expect(panel).toContainText("shows after you save it");
   await panel.getByRole("button", { name: "Save" }).click();

@@ -71,7 +71,13 @@ export function LibraryPanel() {
         </header>
       )}
       <PanelSearch value={query} onChange={setQuery} label={insert ? "Find a component" : "Find a component or style"} testid="library-search" />
-      {!data ? <Skeleton label="Your library" thumb={false} /> : insert ? <InsertView query={query} /> : <Everything at={at} query={query} parts={data.parts} />}
+      {!data ? (
+        <Skeleton label="Your library" thumb={false} />
+      ) : insert ? (
+        <InsertView query={query} />
+      ) : (
+        <Everything at={at} query={query} parts={data.parts} />
+      )}
       {!insert && (
         <div className="ed-lib-foot">
           <RepeatCard />
@@ -98,7 +104,11 @@ function Everything({ at, query, parts }: { at: LibraryAt; query: string; parts:
   const styles = useStyles();
   const uses = useLibrary((s) => s.data!.uses);
   const q = query.trim().toLowerCase();
-  const by: Record<Exclude<LibrarySection, "components">, LibraryStyle[]> = { colors: styles.colors, text: styles.text, spacing: [...styles.spacing, ...styles.corners] };
+  const by: Record<Exclude<LibrarySection, "components">, LibraryStyle[]> = {
+    colors: styles.colors,
+    text: styles.text,
+    spacing: [...styles.spacing, ...styles.corners],
+  };
   const current = at.at === "style" ? at.name : at.at === "component" ? at.id : null;
   const holds = (id: LibrarySection) =>
     at.at === "everything"
@@ -246,7 +256,15 @@ function NewButton() {
         New
       </button>
       {open && (
-        <Popover key={open} anchor={() => button.current} label="Add to your library" role={open === "menu" ? "menu" : "dialog"} onClose={close} className="ed-lib-pop" keepOpenOn="[data-testid=library-new]">
+        <Popover
+          key={open}
+          anchor={() => button.current}
+          label="Add to your library"
+          role={open === "menu" ? "menu" : "dialog"}
+          onClose={close}
+          className="ed-lib-pop"
+          keepOpenOn="[data-testid=library-new]"
+        >
           {open === "menu" ? (
             <>
               {item("Ask for a component", "Claude builds it from your styles", () => setOpen("ask"))}
@@ -333,11 +351,19 @@ function StyleForm({ onDone }: { onDone: () => void }) {
         if (!typed) return setProblem("Start the name with a letter. Letters, numbers and dashes work.");
         // A name in the project's own style: Tailwind reads colors as --color-*, and sizes as --text-*.
         const own = tokens.filter((t) => t.file !== "tailwind");
-        const prefix = kind === "color" ? (own.some((t) => t.name.startsWith("--color-")) ? "color-" : "") : own.some((t) => t.name.startsWith("--font-size-")) ? "font-size-" : "text-";
+        const prefix =
+          kind === "color"
+            ? own.some((t) => t.name.startsWith("--color-"))
+              ? "color-"
+              : ""
+            : own.some((t) => t.name.startsWith("--font-size-"))
+              ? "font-size-"
+              : "text-";
         const full = `--${prefix}${typed.slice(2).replace(new RegExp(`^${prefix || "$^"}`), "")}`;
         if (tokens.some((t) => t.name === full)) return setProblem("There is one with that name already.");
         const v = kind === "text" && /^\d+$/.test(value.trim()) ? `${value.trim()}px` : value.trim();
-        if (!CSS.supports(kind === "color" ? "color" : "font-size", v)) return setProblem(kind === "color" ? "That isn't a color. Try #4f46e5." : "That isn't a size. Try 14.");
+        if (!CSS.supports(kind === "color" ? "color" : "font-size", v))
+          return setProblem(kind === "color" ? "That isn't a color. Try #4f46e5." : "That isn't a size. Try 14.");
         setBusy(true);
         panels.addToken!({ name: full, value: v }).then(
           () => {
@@ -366,7 +392,12 @@ function StyleForm({ onDone }: { onDone: () => void }) {
         <b>{kind === "color" ? "Color" : "Size"}</b>
         <span className="ed-lib-pair">
           {kind === "color" && (
-            <input type="color" aria-label="Pick the color" value={/^#[0-9a-f]{6}$/.test(hexOf(value)) ? hexOf(value) : hexOf("black")} onChange={(e) => setValue(e.target.value)} />
+            <input
+              type="color"
+              aria-label="Pick the color"
+              value={/^#[0-9a-f]{6}$/.test(hexOf(value)) ? hexOf(value) : hexOf("black")}
+              onChange={(e) => setValue(e.target.value)}
+            />
           )}
           <input value={value} placeholder={kind === "color" ? "#4f46e5" : "14"} spellCheck={false} onChange={(e) => setValue(e.target.value)} />
         </span>

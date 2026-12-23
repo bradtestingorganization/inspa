@@ -31,7 +31,10 @@ beforeEach(async () => {
   dir = mkdtempSync(path.join(tmpdir(), "inspa-library-api-"));
   mkdirSync(path.join(dir, "src/components"), { recursive: true });
   writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { react: "^19.0.0", antd: "^6.0.0" } }));
-  writeFileSync(path.join(dir, "src/components/Card.tsx"), `export function Card({ children }: { children: React.ReactNode }) {\n  return <section>{children}</section>;\n}\n`);
+  writeFileSync(
+    path.join(dir, "src/components/Card.tsx"),
+    `export function Card({ children }: { children: React.ReactNode }) {\n  return <section>{children}</section>;\n}\n`,
+  );
   writeFileSync(path.join(dir, "src/Page.tsx"), PAGE);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: dir });
   git("init", "-q", "-b", "main");

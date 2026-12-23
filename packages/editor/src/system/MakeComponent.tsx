@@ -85,7 +85,8 @@ function Form({ el, src, repeat, onDone }: { el: ElementRef; src: string; repeat
   // Beside what is picked: under it, its right edges together, and always whole on the screen.
   const x = (frame ? camera.x + (frame.x + el.box.x + el.box.width) * camera.zoom : innerWidth) - WIDTH - 40;
   const y = frame ? camera.y + (frame.y + el.box.y + el.box.height) * camera.zoom + 10 : 80;
-  const place = { left: Math.max(410, Math.min(x, innerWidth - WIDTH - 24)), top: Math.max(72, Math.min(y, innerHeight - 480)) };
+  const top = Math.max(72, Math.min(y, innerHeight - 480));
+  const place = { left: Math.max(410, Math.min(x, innerWidth - WIDTH - 24)), top, maxHeight: innerHeight - top - 16 };
   // What only this one use says can stay as it is; what the page gives it, or what differs, has to be given.
   const needed = (at: string) => {
     const f = repeat.fields.find((q) => q.at === at)!;
@@ -94,16 +95,18 @@ function Form({ el, src, repeat, onDone }: { el: ElementRef; src: string; repeat
   const make = () => {
     setBusy(true);
     setProblem(null);
-    libraryEdits!.makeComponent({ sites: [src, ...(swap ? others.map((s) => s.src) : [])], name: tag!, fields: [...on], ...(frame ? { route: frame.route } : {}) }).then(
-      (r) => {
-        onDone();
-        api.getState().go({ at: "component", id: `${r.componentFile}#${r.name}` });
-      },
-      (e: unknown) => {
-        setBusy(false);
-        setProblem(e instanceof Error ? e.message : String(e));
-      },
-    );
+    libraryEdits!
+      .makeComponent({ sites: [src, ...(swap ? others.map((s) => s.src) : [])], name: tag!, fields: [...on], ...(frame ? { route: frame.route } : {}) })
+      .then(
+        (r) => {
+          onDone();
+          api.getState().go({ at: "component", id: `${r.componentFile}#${r.name}` });
+        },
+        (e: unknown) => {
+          setBusy(false);
+          setProblem(e instanceof Error ? e.message : String(e));
+        },
+      );
   };
   return (
     <form

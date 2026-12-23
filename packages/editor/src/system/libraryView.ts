@@ -101,5 +101,10 @@ export function bytesOf(css: string): [number, number, number, number] | null {
 /** A color as `#rrggbb`, or as it is written when it is see-through. */
 export function hexOf(css: string): string {
   const c = bytesOf(css);
-  return !c || c[3] < 255 ? css : `#${c.slice(0, 3).map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+  return !c || c[3] < 255
+    ? css
+    : `#${c
+        .slice(0, 3)
+        .map((n) => n.toString(16).padStart(2, "0"))
+        .join("")}`;
 }

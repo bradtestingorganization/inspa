@@ -287,7 +287,9 @@ function propNames(sites: readonly Site[]): Map<string, string> {
       if (out.has(h.at)) continue;
       const tag = s.tags[h.element]!;
       const base = h.attr
-        ? camel(h.attr)
+        ? h.attr === "d"
+          ? "icon"
+          : camel(h.attr)
         : /^h\d$|Title$/.test(tag)
           ? "title"
           : /^p$|Description$/.test(tag)
@@ -303,6 +305,9 @@ function propNames(sites: readonly Site[]): Map<string, string> {
   }
   return out;
 }
+
+/** The parts of a drawing: how it is drawn is nobody's choice, unless it differs from use to use. */
+const DRAWN = /^(svg|g|path|circle|ellipse|rect|line|polyline|polygon|defs|mask|clipPath)$/;
 
 const NAMES: Record<string, string> = { button: "ActionButton", a: "TextLink", input: "TextInput", textarea: "TextArea", select: "SelectInput", span: "Tag" };
 
@@ -341,12 +346,14 @@ function describe(shape: Shape, name: string): Repeat {
         differs: [...names].filter(([at]) => shown(mine.get(at)) !== shown(base.get(at))).map(([at, n]) => ({ name: n, value: shown(mine.get(at)) })),
       };
     }),
-    fields: [...names].map(([at, n]) => ({
-      at,
-      name: n,
-      value: shown(base.get(at)),
-      needed: shape.sites.some((s) => shown(values(s).get(at)) !== shown(base.get(at)) || values(s).get(at)?.fixed === false),
-    })),
+    fields: [...names]
+      .map(([at, n]) => ({
+        at,
+        name: n,
+        value: shown(base.get(at)),
+        needed: shape.sites.some((s) => shown(values(s).get(at)) !== shown(base.get(at)) || values(s).get(at)?.fixed === false),
+      }))
+      .filter((f) => f.needed || !DRAWN.test(first.tags[base.get(f.at)?.element ?? -1] ?? "")),
   };
 }
 

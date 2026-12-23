@@ -3,6 +3,7 @@
  * a value comes to, and where an edit of one goes.
  */
 import type { LibToken, LibTokenDefinition } from "../panels/commands.js";
+import type { LibraryPart } from "./commands.js";
 import { lengthPx, tokenKind, tokenLabel } from "../panels/library.js";
 
 /** Every mode a token is declared in: Light (base), then each theme. */
@@ -49,13 +50,17 @@ export function editTarget(defs: readonly LibTokenDefinition[] | undefined, mode
 export function expand(value: string, tokens: readonly Pick<LibToken, "name" | "value">[]): string | null {
   const by = new Map(tokens.map((t) => [t.name, t.value]));
   let v = value;
-  for (let i = 0; i < 8 && v.includes("var("); i++) v = v.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (all, name: string, other?: string) => by.get(name) ?? other ?? all);
+  for (let i = 0; i < 8 && v.includes("var("); i++)
+    v = v.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (all, name: string, other?: string) => by.get(name) ?? other ?? all);
   return v.includes("var(") ? null : v.trim();
 }
 
 /** A length in px, sums included: `calc(0.625rem - 4px)` is 6. */
 export function pxOf(value: string): number | null {
-  const terms = value.replace(/calc|[()]/g, " ").trim().split(/\s+(?=[+-]\s)/);
+  const terms = value
+    .replace(/calc|[()]/g, " ")
+    .trim()
+    .split(/\s+(?=[+-]\s)/);
   let sum = 0;
   for (const t of terms) {
     const n = lengthPx(t.replace(/^\+\s*/, "").replace(/^-\s+/, "-"));
@@ -113,15 +118,31 @@ export function libraryStyles(tokens: readonly LibToken[], uses: Readonly<Record
   const corners = of(own, "radius");
   return {
     colors: of(own, "color"),
-    text: (text.length ? text : of(given.filter((t) => uses[t.name]), "type")).sort((a, b) => b.px! - a.px!),
+    text: (text.length
+      ? text
+      : of(
+          given.filter((t) => uses[t.name]),
+          "type",
+        )
+    ).sort((a, b) => b.px! - a.px!),
     spacing: (spacing.length ? spacing : of(given, "spacing").filter((s) => [4, 8, 12, 16, 24, 32].includes(s.px!))).sort((a, b) => a.px! - b.px!),
-    corners: (corners.length ? corners : of(given.filter((t) => uses[t.name]), "radius")).sort((a, b) => a.px! - b.px!),
+    corners: (corners.length
+      ? corners
+      : of(
+          given.filter((t) => uses[t.name]),
+          "radius",
+        )
+    ).sort((a, b) => a.px! - b.px!),
   };
 }
 
 /** `iconSize` or `icon-size` as words: "Icon size". */
 export function words(name: string): string {
-  const w = name.replace(/([a-z0-9])([A-Z])|([A-Za-z]{2})(\d)/g, "$1$3 $2$4").replace(/[-_]+/g, " ").trim().toLowerCase();
+  const w = name
+    .replace(/([a-z0-9])([A-Z])|([A-Za-z]{2})(\d)/g, "$1$3 $2$4")
+    .replace(/[-_]+/g, " ")
+    .trim()
+    .toLowerCase();
   return w.charAt(0).toUpperCase() + w.slice(1);
 }
 
@@ -131,6 +152,10 @@ export const textName = (label: string): string => SIZES[label] ?? words(label.r
 
 /** What a kind's row is called: `variant` picks the kind, the rest are their own name. */
 export const kindTitle = (prop: string): string => (/^(variant|kind|tone|intent|type|appearance)$/.test(prop) ? "Kind" : words(prop));
+
+/** A part's usual kinds, given outright: the use it is drawn from may be another kind. */
+export const usual = (part: Pick<LibraryPart, "kinds">): Record<string, string> =>
+  Object.fromEntries(part.kinds.flatMap((k) => (k.default ? [[k.prop, k.default]] : [])));
 
 /** WCAG contrast of two colors' bytes. */
 export function contrast(a: readonly number[], b: readonly number[]): number {

@@ -13,7 +13,13 @@ export function componentName(typed: string): string | null {
   return /^[A-Z][A-Za-z0-9]{0,59}$/.test(n) ? n : null;
 }
 
-const fileWord = (file: string) => words(file.split("/").pop()!.replace(/\.[jt]sx?$/, ""));
+const fileWord = (file: string) =>
+  words(
+    file
+      .split("/")
+      .pop()!
+      .replace(/\.[jt]sx?$/, ""),
+  );
 
 export function RepeatScreen({ id }: { id?: string }) {
   const repeat = useLibrary((s) => s.repeats?.find((r) => r.id === id));
@@ -116,7 +122,8 @@ function Places({ repeat }: { repeat: Repeat }) {
             <div className="ed-la-sec">
               <h4>After this</h4>
               <p>
-                {sites.length} {sites.length === 1 ? "place" : "places"} in {files} {files === 1 ? "file" : "files"} of {project ?? "your project"} use one {name.trim() || "component"}.
+                {sites.length} {sites.length === 1 ? "place" : "places"} in {files} {files === 1 ? "file" : "files"} of {project ?? "your project"} use one{" "}
+                {name.trim() || "component"}.
                 <br />
                 They look the same as now.
               </p>
@@ -136,7 +143,9 @@ function Places({ repeat }: { repeat: Repeat }) {
               disabled={busy || !tag || !sites.length}
               onClick={() =>
                 run(
-                  libraryEdits.makeComponent({ sites: sites.map((s) => s.src), name: tag!, fields: [] }).then((r) => api.getState().go({ at: "component", id: `${r.componentFile}#${r.name}` })),
+                  libraryEdits
+                    .makeComponent({ sites: sites.map((s) => s.src), name: tag!, fields: [] })
+                    .then((r) => api.getState().go({ at: "component", id: `${r.componentFile}#${r.name}` })),
                   () => undefined,
                 )
               }

@@ -15,6 +15,7 @@ import { sceneDrop } from "../scene/sceneDrop.js";
 import { useCommands, useDocApi, useViewApi } from "../stores.js";
 import type { LibraryPart } from "../system/commands.js";
 import { useLibrary } from "../system/libraryView.js";
+import { usual } from "../system/model.js";
 import { Previews, Tile } from "../system/Previews.js";
 import type { LibComponent } from "./commands.js";
 import { useFrameBridge } from "./frameBridge.js";
@@ -51,7 +52,8 @@ export function InsertView({ query }: { query: string }) {
   // screen. A leaf (an image, a line of text) can't hold it, so it goes after that element instead. Esc cancels.
   const insertInto = (c: LibraryPart, el: ElementRef) => {
     const target = el.usage ?? el.src;
-    const put = (where: "inside" | "after") => panels!.insertComponent!({ target, where, component: { name: c.name, file: c.file }, props: cardProps(c), ...(c.words ? { children: c.words } : {}) });
+    const put = (where: "inside" | "after") =>
+      panels!.insertComponent!({ target, where, component: { name: c.name, file: c.file }, props: cardProps(c), ...(c.words ? { children: c.words } : {}) });
     put("inside")
       .catch((e: unknown) => (/void|inside|not allowed|can't hold|leaf/i.test(reasonOf(e)) ? put("after") : Promise.reject(e)))
       .then(
@@ -106,7 +108,13 @@ export function InsertView({ query }: { query: string }) {
   /** Writes the component at `spot`, then selects the new layer in its frame and pulses its outline once. */
   const commit = (c: LibraryPart, spot: DropSpot, frame: Frame) => {
     const put = (where: "before" | "after" | "inside") =>
-      panels!.insertComponent!({ target: spot.site, where, component: { name: c.name, file: c.file }, props: cardProps(c), ...(c.words ? { children: c.words } : {}) });
+      panels!.insertComponent!({
+        target: spot.site,
+        where,
+        component: { name: c.name, file: c.file },
+        props: cardProps(c),
+        ...(c.words ? { children: c.words } : {}),
+      });
     put(spot.where)
       .catch((err: unknown) => (spot.where === "inside" && /void|inside|can't hold|leaf/i.test(reasonOf(err)) ? put("after") : Promise.reject(err)))
       .then(
@@ -289,7 +297,9 @@ export function InsertView({ query }: { query: string }) {
   return (
     <>
       <div className="ed-lib-scroll" ref={list} data-testid="library-components">
-        {parts && !shown.length && <p className="ed-lib-hint">{q ? `No component matches "${query.trim()}".` : "This project has no components of its own yet."}</p>}
+        {parts && !shown.length && (
+          <p className="ed-lib-hint">{q ? `No component matches "${query.trim()}".` : "This project has no components of its own yet."}</p>
+        )}
         <Previews className="ed-lib-tiles">
           {shown.map((c) => {
             const on = placing?.id === c.id || (!placing && at === c.id);
@@ -330,7 +340,7 @@ export function InsertView({ query }: { query: string }) {
                   void placeByKey(c, e.currentTarget);
                 }}
               >
-                <Tile cell={{ key: c.id, id: c.id }} />
+                <Tile cell={{ key: c.id, id: c.id, props: usual(c) }} />
                 <b>
                   <Marked text={c.name} query={query} />
                 </b>
@@ -342,7 +352,7 @@ export function InsertView({ query }: { query: string }) {
       {lifted &&
         createPortal(
           <Previews>
-            <Tile cell={{ key: "ghost", id: lifted.c.id }} alone="" />
+            <Tile cell={{ key: "ghost", id: lifted.c.id, props: usual(lifted.c) }} alone="" />
           </Previews>,
           lifted.into,
         )}

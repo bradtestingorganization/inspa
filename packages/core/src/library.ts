@@ -532,7 +532,12 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
     let best = Infinity;
     for (const s of sites.slice(0, 40)) {
       const e = standalone(s.file, source(s.file), s, root, resolve);
-      const at = e ? rank(e, s.props.some((p) => kinds.some((k) => k.prop === p.name && k.default !== p.value))) : Infinity;
+      const at = e
+        ? rank(
+            e,
+            s.props.some((p) => kinds.some((k) => k.prop === p.name && k.default !== p.value)),
+          )
+        : Infinity;
       if (at < best) [example, best] = [e, at];
     }
     // A type that allows children says little (every HTML element's does): a part nobody puts anything in takes nothing.
