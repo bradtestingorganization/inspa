@@ -40,6 +40,13 @@ describe("the open chat", () => {
       [undefined, "r4"],
     ]);
   });
+  it("a new chat starts empty: a step held before this window opened is another chat's", () => {
+    const held = run("held-1");
+    expect(chatItems([], [held], null, 1)).toEqual([]);
+    expect(chatItems([], [held], "c", 1)).toHaveLength(1);
+    expect(chatItems([], [held], null, 0)).toHaveLength(1);
+    expect(chatItems([], [run("sent-now")], null, 1)).toHaveLength(1);
+  });
 });
 
 describe("a row of the list", () => {

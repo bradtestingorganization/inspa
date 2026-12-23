@@ -36,7 +36,7 @@ export function AddToApp({ proto, closing }: { proto: Prototype; closing: boolea
   const waiting = proto.takes && proto.takes.length > 1 && !proto.picked;
   const some = !!plan?.parts.some((p) => !p.problem);
   const left = plan?.pretend.filter((p) => !now.includes(p.what)) ?? [];
-  const ask = (text: string) => prompt?.({ text, target: { frameId: null, name: "" }, mode: "visual", x3: false, agent: "claude", mentions: [], images: [] });
+  const ask = (text: string) => prompt?.({ text, target: { frameId: null, name: "" }, mode: "auto", x3: false, agent: "claude", mentions: [], images: [] });
   const add = async () => {
     if (!cmd || !plan) return;
     if (plan.byAgent) {

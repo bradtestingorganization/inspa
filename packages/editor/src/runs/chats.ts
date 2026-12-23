@@ -48,7 +48,7 @@ export interface ChatItem {
 }
 
 /** The open chat, oldest first: its saved messages, then what this window sent that has no message yet. */
-export function chatItems(messages: readonly ChatMessage[], runs: readonly Run[], openId: string | null): ChatItem[] {
+export function chatItems(messages: readonly ChatMessage[], runs: readonly Run[], openId: string | null, chats = 0): ChatItem[] {
   const saved = messages
     .filter((m) => !m.replacedBy)
     .map((message): ChatItem => {
@@ -56,7 +56,9 @@ export function chatItems(messages: readonly ChatMessage[], runs: readonly Run[]
       return { key: message.id, message, ...(run ? { run } : {}) };
     });
   const known = new Set(messages.map((m) => m.id));
-  const rest = runs.filter((r) => (!r.message || !known.has(r.message)) && (!r.chat || r.chat === openId)).map((run): ChatItem => ({ key: run.id, run }));
+  // A step held before this window opened is some chat's, not known yet which: it never starts a new one.
+  const here = (r: Run) => (r.chat ? r.chat === openId : openId !== null || !chats || !r.id.startsWith("held-"));
+  const rest = runs.filter((r) => (!r.message || !known.has(r.message)) && here(r)).map((run): ChatItem => ({ key: run.id, run }));
   return [...saved, ...rest];
 }
 

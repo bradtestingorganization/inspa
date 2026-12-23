@@ -8,11 +8,11 @@
  *    selection is locked is refused before the agent starts; every other edit is told to leave them alone.
  *  - `askFirst`: the editor holds each landed change for Keep or Discard (the UI's part; stored here so it sticks).
  *    `true` holds everything, as before; old files with only this boolean keep working.
- *  - `visualOnly` (#239, default true): every edit prompt carries the Visual only rule (`describeHouseRules` in
+ *  - `visualOnly` (#239, default false): on, every edit prompt carries the Visual only rule (`describeHouseRules` in
  *    `rules.ts`), and each step's change is checked for logic (`guardrails/visual-only.ts`): a step that changes
  *    behaviour is held for approval like an `approval` one (reason `"behaviour"`), and so is a picked option or a kept
- *    component preview that changes behaviour (`edit/hold-step.ts`). False turns the rule and the hold
- *    off; the step is still flagged "Behaviour change" in the hand-off.
+ *    component preview that changes behaviour (`edit/hold-step.ts`). Off, there is no rule and
+ *    no hold; the step is still flagged "Behaviour change" in the hand-off.
  *  - `approval` (#142, master doc › Ask first): which agent runs stop for approval before they land: more than
  *    `maxFiles` files changed, a new dependency in `package.json`, a change to a locked element, or (with
  *    `visualOnly`) a change to behaviour. Such a run is
@@ -38,7 +38,7 @@ export interface AgentControls {
   /** Locked elements, as `file:line` (root-relative, forward slashes). */
   locks: string[];
   askFirst: boolean;
-  /** Visual only (#239): agent changes are kept to classNames, styles, tokens and JSX structure. Default true. */
+  /** Visual only (#239): agent changes are kept to classNames, styles, tokens and JSX structure. Default false. */
   visualOnly: boolean;
   /** Ask first (#142): when a run stops for approval instead of landing. */
   approval: AskFirstRules;
@@ -54,7 +54,7 @@ export interface AskFirstRules {
   lockedElements: boolean;
 }
 
-export const DEFAULT_ASK_FIRST: AskFirstRules = { maxFiles: 5, newDependencies: true, lockedElements: true };
+export const DEFAULT_ASK_FIRST: AskFirstRules = { maxFiles: 20, newDependencies: true, lockedElements: true };
 
 /** The highest `maxFiles` a write takes. */
 export const MAX_ASK_FIRST_FILES = 1000;
@@ -63,7 +63,7 @@ export const DEFAULT_CONTROLS: AgentControls = {
   scope: "component",
   locks: [],
   askFirst: false,
-  visualOnly: true,
+  visualOnly: false,
   approval: { ...DEFAULT_ASK_FIRST },
 };
 
@@ -114,7 +114,7 @@ function clean(raw: unknown): AgentControls {
     scope,
     locks,
     askFirst: o.askFirst === true,
-    visualOnly: o.visualOnly !== false,
+    visualOnly: o.visualOnly === true,
     approval: cleanApproval(o.approval),
   };
 }

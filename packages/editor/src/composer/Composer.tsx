@@ -462,15 +462,13 @@ export function Composer({
 
   // Several targets: one run each, sent in turn until the server-side queue (#556) lands.
   const run = useCallback(
-    async (ps: readonly ComposerPrompt[], revert = true) => {
+    async (ps: readonly ComposerPrompt[]) => {
       if (!ps.length || !commands.prompt) return;
       setBusy((n) => n + 1);
       try {
         for (const p of ps) await commands.prompt(p);
       } finally {
         setBusy((n) => n - 1);
-        // Auto is this prompt only; a flushed queue already reverted when it was queued.
-        if (revert) store.getState().afterRun();
       }
     },
     [store, commands],
@@ -593,7 +591,6 @@ export function Composer({
       if (commands.offline) {
         // CM-1 / CM-10 offline: prompts queue locally and go, in order, once the connection is back.
         st.enqueue(ps);
-        st.afterRun();
         return;
       }
       launch(words, to[0]!);
@@ -605,7 +602,7 @@ export function Composer({
   // Back online: the queue goes, in the order it was sent. takeQueued empties it first, so a re-render can't send twice.
   useEffect(() => {
     if (commands.offline || !commands.prompt || !s.queued.length) return;
-    void run(store.getState().takeQueued(), false);
+    void run(store.getState().takeQueued());
   }, [commands.offline, commands.prompt, s.queued.length, store, run]);
 
   const pick = useCallback(

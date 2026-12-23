@@ -1000,8 +1000,14 @@ ${p.context}`
       const prompt = r.prompt;
       // CM-9: an allowed behaviour change keeps its flag (a held run read back after a reload knows it from its reasons).
       const behaviour = r.behaviour || r.needs.reasons.includes("behaviour");
-      held.approve(r.needs.id).then(
+      const routes = routesNow(api);
+      const approved = r.needs.id;
+      void routes.then(() => held.approve(approved)).then(
         () => {
+          void routes.then((before) => before && announceAddedRoutes(api, before));
+          store.getState().say(`${prompt} landed`);
+          // A step held before this window opened: its chat's saved message says how it went.
+          if (!r.message && id.startsWith("held-")) return store.getState().remove(id);
           patch(id, {
             state: "landed",
             ...(behaviour ? { behaviour } : {}),
@@ -1017,7 +1023,6 @@ ${p.context}`
               }),
             () => undefined,
           );
-          store.getState().say(`${prompt} landed`);
         },
         (err) => patch(id, { needsError: heldErrorText(err) }),
       );

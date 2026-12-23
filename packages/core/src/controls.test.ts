@@ -58,7 +58,7 @@ describe("readAgentControls / writeAgentControls", () => {
       scope: "element",
       locks: [],
       askFirst: true,
-      visualOnly: true,
+      visualOnly: false,
       approval: DEFAULT_ASK_FIRST,
       guests: DEFAULT_GUEST_SETTINGS,
     });
@@ -98,8 +98,8 @@ describe("readAgentControls / writeAgentControls", () => {
 });
 
 describe("ask first rules (#142)", () => {
-  it("default to 5 files, new dependencies and locked elements", () => {
-    expect(DEFAULT_ASK_FIRST).toEqual({ maxFiles: 5, newDependencies: true, lockedElements: true });
+  it("default to 20 files, new dependencies and locked elements", () => {
+    expect(DEFAULT_ASK_FIRST).toEqual({ maxFiles: 20, newDependencies: true, lockedElements: true });
     expect(readAgentControls(dir).approval).toEqual(DEFAULT_ASK_FIRST);
   });
 
@@ -110,7 +110,7 @@ describe("ask first rules (#142)", () => {
       scope: "screen",
       locks: ["src/A.tsx:3"],
       askFirst: true,
-      visualOnly: true,
+      visualOnly: false,
       approval: DEFAULT_ASK_FIRST,
       guests: DEFAULT_GUEST_SETTINGS,
     });
@@ -123,7 +123,7 @@ describe("ask first rules (#142)", () => {
     expect(writeAgentControls(dir, { approval: { lockedElements: false } }).approval).toEqual({ maxFiles: 2, newDependencies: true, lockedElements: false });
     expect(JSON.parse(readFileSync(path.join(dir, CONTROLS_FILE), "utf8")).approval).toEqual({ maxFiles: 2, newDependencies: true, lockedElements: false });
     writeFileSync(path.join(dir, CONTROLS_FILE), JSON.stringify({ approval: { maxFiles: "many", newDependencies: false } }));
-    expect(readAgentControls(dir).approval).toEqual({ maxFiles: 5, newDependencies: false, lockedElements: true });
+    expect(readAgentControls(dir).approval).toEqual({ maxFiles: 20, newDependencies: false, lockedElements: true });
   });
 });
 
@@ -180,15 +180,14 @@ describe("controls in an edit (runEdit)", () => {
     expect(seen[0]!.rules).toContain("- Cards never get a shadow.");
     expect(seen[0]!.rules).toContain("Change only the selected element");
     expect(seen[0]!.rules).toContain("src/Other.tsx:4");
-    // #239: Visual only is on by default; the prompt carries its rule (see rules.test.ts).
-    expect(seen[0]!.visualOnly).toBe(true);
+    expect(seen[0]!.visualOnly).toBe(false);
   });
 
-  it("passes Visual only off to the agent when the project turned it off (#239)", async () => {
-    writeAgentControls(dir, { visualOnly: false });
+  it("passes Visual only on to the agent when the project turned it on (#239)", async () => {
+    writeAgentControls(dir, { visualOnly: true });
     const seen: EditTask[] = [];
     await runEdit({ root: dir, selection, prompt: "make it pop", agent: spy(seen) }).result;
-    expect(seen[0]!.visualOnly).toBe(false);
+    expect(seen[0]!.visualOnly).toBe(true);
   });
   it("a run's leash (#1009, CM-3e) is over the project's Visual only for that run, and nothing is written", async () => {
     writeAgentControls(dir, { visualOnly: true });
@@ -205,10 +204,10 @@ describe("controls in an edit (runEdit)", () => {
 });
 
 describe("a run's leash (#1009, E10 › CM-3e)", () => {
-  it("leashFor: Ask holds every file, Visual only is the house rules at 5 files, Auto drops the behaviour hold", () => {
+  it("leashFor: Ask holds every file, Visual only is the house rules at 20 files, Auto drops the behaviour hold", () => {
     expect(leashFor("ask")).toEqual({ visualOnly: true, approval: { maxFiles: 0 } });
-    expect(leashFor("visual")).toEqual({ visualOnly: true, approval: { maxFiles: 5 } });
-    expect(leashFor("auto")).toEqual({ visualOnly: false, approval: { maxFiles: 5 } });
+    expect(leashFor("visual")).toEqual({ visualOnly: true, approval: { maxFiles: 20 } });
+    expect(leashFor("auto")).toEqual({ visualOnly: false, approval: { maxFiles: 20 } });
   });
 
   it("parseRunLeash: a mode, or the controls' shape; anything else throws with the reason", () => {

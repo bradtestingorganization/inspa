@@ -189,7 +189,7 @@ export function useHostFrameOps(
           selection: screenSelection(at || f.route, f),
           context: `${crash}\n\n${promptContext(f, [])}`,
           route: f.route,
-          mode: "visual",
+          mode: "auto",
           isFix: true,
         };
         window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));

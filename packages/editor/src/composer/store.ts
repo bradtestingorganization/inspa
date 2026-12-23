@@ -17,7 +17,7 @@ export type QueuedPrompt = ComposerPrompt;
 /** Which composer menu is open above it (CM-3a +, CM-3c @, CM-8 agent); one at a time. */
 export type ComposerMenu = "plus" | "mention" | "where" | "agent" | null;
 
-/** CM-3e: the run's leash. Visual only is the default (P0-3). */
+/** CM-3e: the run's leash. Auto is the default: a design is apart from the app and every change in it can be undone. */
 export type PermissionMode = "ask" | "visual" | "auto";
 
 export const PERMISSION_MODES: readonly PermissionMode[] = Object.freeze(["ask", "visual", "auto"] as const);
@@ -102,8 +102,6 @@ export interface ComposerState extends ComposerData {
   setActive: (i: number) => void;
   /** Sending clears the input and remembers the prompt. */
   sent: (prompt: string) => void;
-  /** After a run: Auto applies to that prompt only, so Visual only comes back. */
-  afterRun: () => void;
   /** After a pick: the text goes, or in Go to mode the query goes and the draft comes back. */
   clear: () => void;
   addAttachment: (a: Attachment) => void;
@@ -163,7 +161,7 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     text: "",
     open: false,
     goTo: false,
-    mode: "visual",
+    mode: "auto",
     targetCleared: false,
     active: -1,
     lastPrompt: "",
@@ -212,7 +210,6 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
         skill: null,
         menu: null,
       }),
-    afterRun: () => set((s) => (s.mode === "auto" ? { mode: "visual" } : s)),
     clear: () => set((s) => (s.goTo ? { goTo: false, text: s.stash, stash: "", active: -1 } : { text: "", active: -1 })),
     addAttachment: (a) => set((s) => ({ attachments: [...s.attachments, a] })),
     patchAttachment: (id, p) =>

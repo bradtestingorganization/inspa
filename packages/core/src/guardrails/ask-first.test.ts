@@ -149,6 +149,7 @@ describe("the edit runner holds a step that needs approval (runEdit, askFirst)",
     git("init", "-q");
     git("add", ".");
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+    writeAgentControls(dir, { visualOnly: true, approval: { maxFiles: 5 } });
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -158,7 +159,7 @@ describe("the edit runner holds a step that needs approval (runEdit, askFirst)",
     expect(done.type).toBe("done");
     if (done.type !== "done") return;
     expect(done.files).toHaveLength(6);
-    // Six new code files: over maxFiles, and new logic too (Visual only, #239, is on by default).
+    // Six new code files: over maxFiles, and new logic too (Visual only, #239, is on).
     expect(done.needsApproval).toMatchObject({ id: done.jobId, ref: `refs/inspa/runs/${done.jobId}`, reasons: ["files", "behaviour"], maxFiles: 5 });
     expect(done.summary).toContain("Held for your approval");
     expect(status()).toBe(""); // the working tree is as before

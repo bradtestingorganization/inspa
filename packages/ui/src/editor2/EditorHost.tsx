@@ -567,6 +567,16 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "draft", agentConnected(agentSetup));
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
   useEffect(() => store.subscribe((s, prev) => void ((s.cur !== prev.cur || s.steps.length !== prev.steps.length) && snapshots.refresh?.())), [store, snapshots]);
+  // The agent's change to a canvas with no page on it (the last one was removed) brings its page back, or it can't be seen.
+  useEffect(
+    () =>
+      store.subscribe((s, prev) => {
+        const step = s.steps.length === prev.steps.length + 1 ? s.steps.at(-1) : undefined;
+        const { loaded, frames: shown } = doc.getState();
+        if (step?.kind === "prompt" && loaded && !shown.some((f) => f.src && !f.draft)) commands.addPages?.([step.route ?? "/"]);
+      }),
+    [store, doc, commands],
+  );
   const breakpoints = useBreakpoints(api);
   const overlay = useHostEdits(api, doc, useHostMeasure(api, useHostLocks(api)));
 

@@ -100,7 +100,7 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
     if (said.text) announce(said.text, /\bneeds you\b/i.test(said.text));
   }, [said.n, said.text]);
 
-  const items = chatItems(data.messages, live, data.openId);
+  const items = chatItems(data.messages, live, data.openId, data.list.length);
   // The message box starts where this chat is working; a chat still being made keeps what you picked.
   const lastSaved = items.flatMap((i) => i.message ?? []).pop();
   const trying = !!about || lastSaved?.kind === "prototype";

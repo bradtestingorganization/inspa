@@ -15,18 +15,8 @@ const frame = (id: string, name: string, route = `/${id}`): Frame => ({ id, name
 const FRAMES = [frame("inv", "Invoices"), frame("ovd", "Invoices · Overdue"), frame("set", "Settings")];
 
 describe("the composer store", () => {
-  it("starts on Visual only, in the app", () => {
-    expect(createComposerStore().getState()).toMatchObject({ mode: "visual", where: "app" });
-  });
-
-  it("Auto reverts after its run; Ask stays", () => {
-    const st = createComposerStore();
-    st.getState().setMode("auto");
-    st.getState().afterRun();
-    expect(st.getState().mode).toBe("visual");
-    st.getState().setMode("ask");
-    st.getState().afterRun();
-    expect(st.getState().mode).toBe("ask");
+  it("starts on Auto, in the app", () => {
+    expect(createComposerStore().getState()).toMatchObject({ mode: "auto", where: "app" });
   });
 
   it("asks for versions in words", () => {
