@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { BY_HAND_NOTE } from "@inspa/editor";
 import { ApiError } from "../api.js";
 import type { MotionReadResponse } from "../api/motion.js";
 import { motionApi } from "../api/motion.js";
@@ -74,7 +75,7 @@ describe("MO-1 host: the Motion section over /api/motion", () => {
     };
     const out = inspectorCommands(api as never);
     const seen: string[] = [];
-    const on = (e: Event) => seen.push((e as CustomEvent<{ prompt: string }>).detail.prompt);
+    const on = (e: Event) => seen.push((e as CustomEvent<{ prompt: string; context: string }>).detail.prompt, (e as CustomEvent<{ prompt: string; context: string }>).detail.context);
     window.addEventListener(PROMPT_EVENT, on);
     const req = {
       src: "src/A.tsx:1:1",
@@ -91,7 +92,8 @@ describe("MO-1 host: the Motion section over /api/motion", () => {
       },
     };
     expect(await out.writeMotion!(req)).toBeNull();
-    expect(seen).toEqual([motionPrompt("button", req.patch)]);
+    // The chat shows a title; what the agent reads stays out of it.
+    expect(seen).toEqual(["button · Motion", `${BY_HAND_NOTE}${motionPrompt("button", req.patch)}`]);
     reason = "library";
     await expect(out.writeMotion!(req)).rejects.toThrow("no rule");
     window.removeEventListener(PROMPT_EVENT, on);

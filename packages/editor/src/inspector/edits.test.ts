@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Step } from "../session.js";
-import { editTitle, handEdits, undoAllSteps } from "./edits.js";
+import { BY_HAND_NOTE, editTitle, handEdits, undoAllSteps } from "./edits.js";
 
 const step = (n: number, over: Partial<Step>): Step => ({ n, label: "", kind: "inspector", route: "/invoices", ...over });
 const page = (r: string) => (r === "/invoices" ? "Invoices" : undefined);
@@ -38,5 +38,11 @@ describe("Your edits", () => {
   it("Undo all takes the undos back with the edits, and never a chat's change", () => {
     const later = [...steps, step(7, { kind: "revert", reverts: [3] }), step(8, { kind: "revert", reverts: [2] })];
     expect(undoAllSteps(later, 8, [1, 4])).toEqual([1, 3, 4, 7]);
+  });
+
+  it("has the edits by hand that the agent made, so Undo all takes them back", () => {
+    const later = [...steps, step(7, { kind: "prompt", prompt: `${editTitle("Button, all uses", "Weight", "500", "700")}\n\n${BY_HAND_NOTE}Restyle every Button.` })];
+    expect(handEdits(later, 7, page).find((g) => g.title.startsWith("Button, all uses"))?.edits).toEqual([{ steps: [7], label: "Weight", before: "500", after: "700" }]);
+    expect(undoAllSteps([...later, step(8, { kind: "revert", reverts: [7] })], 8, [1])).toEqual([1, 7, 8]);
   });
 });

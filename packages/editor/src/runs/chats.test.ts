@@ -22,6 +22,11 @@ describe("a message as you wrote it", () => {
     expect(saidText({ kind: "app", prompt: "Like this\n\nDrawn on the canvas, selected:\nBox" })).toBe("Like this");
     expect(saidText({ kind: "prototype", prompt: "New screen: A kanban board" })).toBe("A kanban board");
   });
+  it("shows a hand edit the agent makes as what was edited, never the instructions", () => {
+    const prompt = "Button, all uses · Weight · 500 → 700\n\nEdited by hand. Restyle every <Button> in src/ui/button.tsx";
+    expect(saidText({ kind: "app", prompt })).toBe("Button, all uses: weight 500 to 700");
+    expect(saidText({ kind: "app", prompt: "Make it bold\n\nOnly change this place. Leave alone: Button" })).toBe("Make it bold");
+  });
   it("keeps your own paragraphs", () => {
     expect(saidText({ kind: "app", prompt: "First\n\nThen this" })).toBe("First\n\nThen this");
   });

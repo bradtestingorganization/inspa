@@ -291,6 +291,13 @@ describe("sessionScreens / routePath", () => {
     expect(routePath("nope")).toBeUndefined();
     expect(routePath(undefined)).toBeUndefined();
   });
+
+  it("counts every page a step shows on, until it is taken back", () => {
+    const step = (over: object) => ({ sha: "", at: "", ...over }) as Session["checkpoints"][number];
+    const all = [step({}), step({ route: "/invoices/7", pages: ["/invoices/:id", "/customers"] }), step({ route: "/about" }), step({ route: "/about", reverts: [1] })];
+    expect(sessionScreens({ checkpoints: all, cur: 2 })).toEqual(["/invoices/7", "/customers", "/about"]);
+    expect(sessionScreens({ checkpoints: all, cur: 3 })).toEqual(["/about"]);
+  });
 });
 
 describe("discardSession", () => {

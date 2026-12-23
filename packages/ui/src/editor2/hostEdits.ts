@@ -124,7 +124,7 @@ export function useHostEdits<T extends OverlayCommands>(api: InspaApi, doc: DocS
   return useMemo(() => withEdits(api, doc, base), [api, doc, base]);
 }
 
-function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base: T): T {
+export function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base: T): T {
   const route = (frameId: string) => {
     const r = doc.getState().frames.find((f) => f.id === frameId)?.route;
     return r ? { route: r } : {};
