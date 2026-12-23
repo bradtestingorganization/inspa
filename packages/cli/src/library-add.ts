@@ -11,8 +11,8 @@ import { type DesignLibrary, libraryById, readLibrarySettings, resolveDraftImpor
 import { runInstall } from "./launcher/install.js";
 import { type DetectedPackageManager, detectPackageManager, ensurePackageManager, MANAGER_NAMES, spawnLines } from "./launcher/package-manager.js";
 
-/** What shadcn/ui's documentation installs before its parts are copied in. */
-const SHADCN_PACKAGES = ["shadcn", "class-variance-authority", "cn", "lucide-react", "tw-animate-css"];
+/** What shadcn/ui's documentation installs before its parts are copied in, and what the `base-nova` style they come in is built on. */
+const SHADCN_PACKAGES = ["@base-ui/react", "shadcn", "class-variance-authority", "cn", "lucide-react", "tw-animate-css"];
 /** The parts copied in to start with; the rest are one `shadcn add` away. */
 const SHADCN_PARTS = ["button", "card", "input", "label", "badge", "dialog", "select", "table", "tabs"];
 
@@ -196,7 +196,7 @@ export async function addLibrary(root: string, id: string, runner: Runner = run)
         const field = pm.name === "npm" || pm.name === "bun" ? "overrides" : "resolutions";
         write(manifest, `${JSON.stringify({ ...pkg, [field]: { ...(pkg[field] as object | undefined), "react-is": react } }, null, 2)}\n`);
       }
-      ok(await runner({ pm, packages: [...lib.packages, ...(react ? [`react-is@${react}`] : [])], cwd: root }));
+      ok(await runner({ pm, packages: [...lib.packages], cwd: root }));
     }
     writeLibrarySettings(root, { ...readLibrarySettings(root), newScreens: lib.id });
     return { name: lib.name };

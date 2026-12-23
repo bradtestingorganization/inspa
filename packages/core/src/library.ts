@@ -130,6 +130,7 @@ export const DESIGN_LIBRARIES: readonly DesignLibrary[] = [
     packages: ["@mantine/core", "@mantine/hooks"],
     marker: "@mantine/core",
     docs: "https://mantine.dev/getting-started/",
+    needs: { react: 19 },
     setup: `Each new screen imports "@mantine/core/styles.css" and wraps its content in <MantineProvider> from "@mantine/core".`,
   },
   {

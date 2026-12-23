@@ -41,7 +41,7 @@ describe("adding a library", () => {
   it("installs what its guide says and makes it what new screens use", async () => {
     const { asked, run } = fake();
     await addLibrary(dir, "mui", run);
-    expect(asked).toEqual([expect.stringMatching(/^npm @mui\/material .*react-is@\^18\.3\.1$/)]);
+    expect(asked).toEqual(["npm @mui/material @emotion/react @emotion/styled"]);
     expect(JSON.parse(read("package.json")).overrides).toEqual({ "react-is": "^18.3.1" });
     expect(readLibrarySettings(dir).newScreens).toBe("mui");
   });
