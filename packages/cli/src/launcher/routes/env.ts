@@ -7,6 +7,8 @@
  * - `POST /api/launcher/env/save {path, values: {KEY: "value"}, defaults?}`: write pasted values to
  *   `.env.local`: `{ ok: true, file, written, skipped, rejected, missing }`. `defaults: true` also writes
  *   the example file's own value for every key that is still unset.
+ * - `POST /api/launcher/env/open {path}`: open the project's own env file (`openable` above, and no other file) in the
+ *   computer's text editor: `{ ok }`.
  * - `POST /api/launcher/env/import {path, text, include?}`: take the text of an env file an engineer sent:
  *   `{ ok: true, file, set, skipped, unknown, empty, rejected, missing }`. Keys the example does not name
  *   are only listed in `unknown`; a second call that names them in `include` writes them.
@@ -22,6 +24,7 @@
  * read from the URL. An existing value is never replaced: these routes do not pass `overwrite`.
  */
 import path from "node:path";
+import { openText } from "../../export-save.js";
 import { ENV_TARGET, envStatus, importEnv, writeEnv, type EnvRefusal } from "../env.js";
 import type { LauncherRoute } from "../server.js";
 
@@ -66,7 +69,7 @@ export const routes: LauncherRoute[] = [
       const folder = folderOf(await bodyOf(json));
       // What the example already answers is not asked: the person sees only what has to come from somebody.
       if (envStatus(folder).keys.some((k) => k.hasDefault && !k.set)) writeEnv(folder, {}, { defaults: true });
-      const { status, exampleFiles, keys, missing } = envStatus(folder);
+      const { status, exampleFiles, keys, missing, envFiles } = envStatus(folder);
       return {
         body: {
           status,
@@ -74,8 +77,18 @@ export const routes: LauncherRoute[] = [
           exampleFiles,
           keys: keys.map(({ key, comment, hasDefault, set }) => ({ key, comment, hasDefault, set })),
           missing,
+          openable: envFiles[0] ?? null,
         },
       };
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/launcher/env/open",
+    async handle({ json }) {
+      const folder = folderOf(await bodyOf(json));
+      const file = envStatus(folder).envFiles[0];
+      return { body: { ok: !!file && (await openText(path.join(folder, file))) } };
     },
   },
   {

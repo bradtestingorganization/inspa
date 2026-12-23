@@ -49,7 +49,14 @@ describe("launcher set-up step commands", () => {
       log: ["Progress: resolved 412"],
     };
     expect(response.safeParse(running).success).toBe(true);
-    const failed = { ...none, status: "failed", manager: "npm", phase: "failed", text: "The install was stopped.", failure: { kind: "cancelled", what: "The install was stopped.", fix: "Start it again when you are ready." } };
+    const failed = {
+      ...none,
+      status: "failed",
+      manager: "npm",
+      phase: "failed",
+      text: "The install was stopped.",
+      failure: { kind: "cancelled", what: "The install was stopped.", fix: "Start it again when you are ready." },
+    };
     expect(response.safeParse(failed).success).toBe(true);
     expect(response.safeParse({ ...running, phase: "unpacking" }).success).toBe(false);
     expect(response.safeParse({ ...none, status: "queued" }).success).toBe(false);
@@ -65,7 +72,9 @@ describe("launcher set-up step commands", () => {
     expect(save.request.safeParse({ path: folder, values: { PORT: 3000 } }).success, "every value is text").toBe(false);
     expect(save.request.safeParse({ path: folder, values: ["x"] }).success).toBe(false);
     expect(save.request.safeParse({ path: folder, values: {}, defaults: "yes" }).success).toBe(false);
-    expect(save.response.safeParse({ ok: true, file: ".env.local", written: ["STRIPE_KEY"], skipped: [], rejected: [], missing: ["DATABASE_URL"] }).success).toBe(true);
+    expect(
+      save.response.safeParse({ ok: true, file: ".env.local", written: ["STRIPE_KEY"], skipped: [], rejected: [], missing: ["DATABASE_URL"] }).success,
+    ).toBe(true);
     const refusal = { ok: false, reason: "not-ignored", message: "Git would commit .env.local.", ignoreLine: ".env.local", missing: [] };
     expect(save.response.safeParse(refusal).success).toBe(true);
     expect(save.response.safeParse({ ...refusal, reason: "nope" }).success).toBe(false);
@@ -73,15 +82,32 @@ describe("launcher set-up step commands", () => {
     const imported = cmd("POST", "/api/launcher/env/import");
     expect(imported.request.safeParse({ path: folder, text: "A=1\nB=2", include: ["B"] }).success).toBe(true);
     expect(imported.request.safeParse({ path: folder, text: "A=1", include: "B" }).success).toBe(false);
-    expect(imported.response.safeParse({ ok: true, file: ".env.local", set: ["A"], skipped: [], unknown: ["B"], empty: [], rejected: [], missing: [] }).success).toBe(true);
+    expect(
+      imported.response.safeParse({ ok: true, file: ".env.local", set: ["A"], skipped: [], unknown: ["B"], empty: [], rejected: [], missing: [] }).success,
+    ).toBe(true);
 
     const status = cmd("POST", "/api/launcher/env/status").response;
-    expect(status.safeParse({ status: "missing", file: ".env.local", exampleFiles: [".env.example"], keys: [{ key: "STRIPE_KEY", comment: "The payments key", hasDefault: false, set: false }], missing: ["STRIPE_KEY"] }).success).toBe(true);
+    expect(
+      status.safeParse({
+        status: "missing",
+        file: ".env.local",
+        exampleFiles: [".env.example"],
+        keys: [{ key: "STRIPE_KEY", comment: "The payments key", hasDefault: false, set: false }],
+        missing: ["STRIPE_KEY"],
+        openable: ".env.local",
+      }).success,
+    ).toBe(true);
   });
 
   it("check the git step", () => {
     const check = cmd("POST", "/api/launcher/git/check").response;
-    const fine = { ok: true, platform: "linux", git: { state: "ok", version: "2.43.0", minVersion: "2.23" }, identity: { state: "ok", name: "Dana", email: "dana@example.com", inRepo: true }, problem: null };
+    const fine = {
+      ok: true,
+      platform: "linux",
+      git: { state: "ok", version: "2.43.0", minVersion: "2.23" },
+      identity: { state: "ok", name: "Dana", email: "dana@example.com", inRepo: true },
+      problem: null,
+    };
     expect(check.safeParse(fine).success).toBe(true);
     const noGit = {
       ...fine,
@@ -89,7 +115,13 @@ describe("launcher set-up step commands", () => {
       platform: "mac",
       git: { state: "apple-tools", version: null, minVersion: "2.23" },
       identity: { state: "skipped", name: null, email: null, inRepo: false },
-      problem: { code: "apple-tools", title: "Git needs Apple's developer tools.", message: "Install them.", action: { kind: "apple-install", label: "Install" }, blocking: true },
+      problem: {
+        code: "apple-tools",
+        title: "Git needs Apple's developer tools.",
+        message: "Install them.",
+        action: { kind: "apple-install", label: "Install" },
+        blocking: true,
+      },
     };
     expect(check.safeParse(noGit).success).toBe(true);
     expect(check.safeParse({ ...noGit, problem: { ...noGit.problem, action: { kind: "link", label: "Get git" } } }).success, "a link has its url").toBe(false);
@@ -105,10 +137,20 @@ describe("launcher set-up step commands", () => {
   });
 
   it("check the GitHub sign-in, which never carries the token", () => {
-    expect(cmd("POST", "/api/launcher/github/login").response.safeParse({ userCode: "WDJB-MJHT", verificationUri: "https://github.com/login/device", expiresIn: 900, interval: 5 }).success).toBe(true);
+    expect(
+      cmd("POST", "/api/launcher/github/login").response.safeParse({
+        userCode: "WDJB-MJHT",
+        verificationUri: "https://github.com/login/device",
+        expiresIn: 900,
+        interval: 5,
+      }).success,
+    ).toBe(true);
     const status = cmd("GET", "/api/launcher/github/login").response;
     expect(status.safeParse({ signedIn: true, login: "dana", avatarUrl: "https://avatars.example/dana", pending: false }).success).toBe(true);
-    expect(status.safeParse({ signedIn: false, login: null, avatarUrl: null, pending: true, error: "slow-down", message: "GitHub asked Inspa to check less often." }).success).toBe(true);
+    expect(
+      status.safeParse({ signedIn: false, login: null, avatarUrl: null, pending: true, error: "slow-down", message: "GitHub asked Inspa to check less often." })
+        .success,
+    ).toBe(true);
     expect(status.safeParse({ signedIn: false, login: null, avatarUrl: null, pending: false, error: "kaput" }).success).toBe(false);
     expect(cmd("POST", "/api/launcher/github/logout").response.safeParse({ signedIn: false, login: null, avatarUrl: null, pending: false }).success).toBe(true);
   });

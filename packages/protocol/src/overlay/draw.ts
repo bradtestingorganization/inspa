@@ -9,6 +9,8 @@ export const MarkBoxSchema = z.object({
   tag: z.string(),
   component: z.string().optional(),
   usage: z.string().optional(),
+  /** Which of the elements written at `src` it is, counting those out of sight too (a list's rows); absent for the first. */
+  copy: z.number().int().optional(),
   x: z.number(),
   y: z.number(),
   width: z.number(),

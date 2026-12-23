@@ -73,6 +73,7 @@ g[data-picked] > .pt-link { stroke-width: calc(3 * var(--ed-px, 1px)); }
 :is(.pt-select, .pt-field) :is(select, input) { flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; outline: none; background: transparent; box-shadow: none; color: var(--ink); font: var(--fw-regular) 13px / 1 var(--sans); }
 .ed .pt-link-panel :is(select, input):focus-visible { outline: none; box-shadow: none; }
 .pt-link-panel option { background: var(--float); color: var(--ink); }
+.pt-field b { overflow: hidden; margin-left: auto; color: var(--ink); font: var(--fw-regular) 13px / 18px var(--sans); text-overflow: ellipsis; white-space: nowrap; }
 .pt-field input { appearance: textfield; }
 .pt-field input::-webkit-inner-spin-button { display: none; }
 .pt-link-panel section > :is(.pt-select, .pt-field) { flex: none; }

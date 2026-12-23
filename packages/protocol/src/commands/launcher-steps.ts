@@ -138,7 +138,19 @@ export const envStatusCommand = defineCommand({
     exampleFiles: z.array(z.string()),
     keys: z.array(z.object({ key: z.string(), comment: z.string().nullable(), hasDefault: z.boolean(), set: z.boolean() })),
     missing: z.array(z.string()),
+    /** The env file the project already has, which `launcher.envOpen` opens. */
+    openable: z.string().nullable(),
   }),
+});
+
+export const envOpenCommand = defineCommand({
+  name: "launcher.envOpen",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/env/open",
+  summary: "Open the project's own env file (`openable` in the status, and no other file) in the computer's text editor. `ok` is false when it could not.",
+  request: FolderRequest,
+  response: z.object({ ok: z.boolean() }),
 });
 
 export const envSaveCommand = defineCommand({
@@ -334,6 +346,7 @@ export const launcherStepCommands = [
   installStatusCommand,
   installCancelCommand,
   envStatusCommand,
+  envOpenCommand,
   envSaveCommand,
   envImportCommand,
   gitCheckCommand,
