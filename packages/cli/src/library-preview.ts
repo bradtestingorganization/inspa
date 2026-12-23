@@ -34,6 +34,9 @@ export interface PreviewPart {
   kinds: Record<string, string | undefined>;
 }
 
+// allow-raw-hex: the dark ground a project's own part is shown on, on a page with none of our tokens
+const DARK = "background:#18181b;color:#fafafa";
+
 /** Vite's file name for a package it bundled ahead: `@radix-ui/react-slot` → `@radix-ui_react-slot`. */
 const depFile = (spec: string) => spec.replace(/\//g, "_").replace(/\./g, "__");
 
@@ -168,7 +171,7 @@ function previewPage(app: string, css: string[]): string {
 html,body{margin:0!important;padding:0!important;background:transparent!important;min-height:0!important;overflow:hidden!important}
 #cells{position:relative}
 .ip-cell{position:absolute;overflow:hidden;contain:strict;display:flex;align-items:center;justify-content:center;border-radius:10px}
-.ip-cell[data-dark]{background:#18181b;color:#fafafa}
+.ip-cell[data-dark]{${DARK}}
 .ip-fit{width:max-content;max-width:420px;flex:none;transform-origin:center;transform:translateZ(0)}
 </style></head>
 <body><div id="cells"></div>

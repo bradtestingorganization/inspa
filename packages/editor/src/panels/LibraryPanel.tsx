@@ -16,6 +16,9 @@ import { panelLink } from "./panelLink.js";
 import { InsertView } from "./libraryInsert.js";
 import { Marked, PanelError, PanelSearch, PanelState, Skeleton } from "./PanelParts.js";
 
+// allow-raw-hex: an example of what to type, not a style
+const EXAMPLE_COLOR = "#4f46e5";
+
 export function LibraryPanel() {
   const api = useLibraryApi();
   const at = useLibrary((s) => s.at);
@@ -363,7 +366,7 @@ function StyleForm({ onDone }: { onDone: () => void }) {
         if (tokens.some((t) => t.name === full)) return setProblem("There is one with that name already.");
         const v = kind === "text" && /^\d+$/.test(value.trim()) ? `${value.trim()}px` : value.trim();
         if (!CSS.supports(kind === "color" ? "color" : "font-size", v))
-          return setProblem(kind === "color" ? "That isn't a color. Try #4f46e5." : "That isn't a size. Try 14.");
+          return setProblem(kind === "color" ? `That isn't a color. Try ${EXAMPLE_COLOR}.` : "That isn't a size. Try 14.");
         setBusy(true);
         panels.addToken!({ name: full, value: v }).then(
           () => {
@@ -399,7 +402,7 @@ function StyleForm({ onDone }: { onDone: () => void }) {
               onChange={(e) => setValue(e.target.value)}
             />
           )}
-          <input value={value} placeholder={kind === "color" ? "#4f46e5" : "14"} spellCheck={false} onChange={(e) => setValue(e.target.value)} />
+          <input value={value} placeholder={kind === "color" ? EXAMPLE_COLOR : "14"} spellCheck={false} onChange={(e) => setValue(e.target.value)} />
         </span>
       </label>
       {problem && (

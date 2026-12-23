@@ -281,7 +281,7 @@ export async function visitLibrary(page: Page, errors: PageErrors): Promise<numb
     if ((await tile.getAttribute("data-status")) === "drawn") drawn++;
   }
   errors.step = "after the Library";
-  return count;
+  return drawn;
 }
 
 /**
