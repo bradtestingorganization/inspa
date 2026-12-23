@@ -5,9 +5,9 @@
  * Every change is one step in Your edits and one undo (`POST /api/motion`, through the host's `writeMotion`). Replay
  * writes nothing: it plays the motion again on the page.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Frame } from "../doc.js";
-import { useOverlay, type ElementRef } from "../overlay/selection.js";
+import { OverlayContext, useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
 import type { HoverPreset, MotionAnim, MotionInfo, MotionPatch, MotionPreset, MotionTarget } from "./commands.js";
 import type { DesignTarget } from "./designModel.js";
@@ -187,6 +187,7 @@ export function MotionSection({
   what: string;
 }) {
   const commands = useCommands();
+  const overlay = useContext(OverlayContext);
   const [info, setInfo] = useState<MotionInfo | null>(null);
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -269,6 +270,8 @@ export function MotionSection({
       if (latest.current.key !== key) return;
       setInfo(next ?? info);
       if (!next) return say("Sent to chat.");
+      // The same element, further down its page: it stays picked.
+      if (next.movedTo && overlay) overlay.setState((s) => ({ selection: s.selection.map((e) => (e.src === el.src && e.frameId === el.frameId ? { ...e, src: next.movedTo! } : e)) }));
       target.refresh();
       if (replays && !lessMotion()) later(() => play(replays, next), SHOWN_MS);
     } catch (e) {

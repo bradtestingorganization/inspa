@@ -158,6 +158,8 @@ export interface MotionInfo {
   exit: MotionExit;
   /** `others`: a colour or a shadow changes under the pointer too. */
   hover: { preset: HoverPreset | "custom" | "none"; others: boolean };
+  /** After a write: where the element starts now, when its lines moved. */
+  movedTo?: string;
   transition: MotionTransition[];
   states: Partial<Record<MotionState, MotionDecl[]>>;
   /** `file:line` where it is written. */

@@ -140,8 +140,8 @@ export interface MotionEditResult {
   diffs: FileDiff[];
   system: MotionSystem;
   tag: string;
-  /** What the element's motion reads as after the write. */
-  after: MotionRead;
+  /** What the element's motion reads as after the write. `movedTo`: where the element starts now, when its lines moved. */
+  after: MotionRead & { movedTo?: string };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -780,7 +780,7 @@ export async function editMotion(root: string, req: MotionEditRequest): Promise<
     pl.system === "tailwind"
       ? { writes: tailwindWrites(root, pl as Extract<Plan, { system: "tailwind" }>, patch), moved: 0 }
       : cssWrites(root, pl as Extract<Plan, { system: "css" }>, patch);
-  const changed = writes.filter((w) => w.before !== w.after);
+  const changed = writes.filter((w) => w.before !== w.after).map(sameLineEnds);
   if (!changed.length) throw new MotionError("unchanged", "It already moves like that.");
   assertInDesignerScope(
     root,
@@ -790,10 +790,12 @@ export async function editMotion(root: string, req: MotionEditRequest): Promise<
   if (own) commitSource(p.loc, own.after, true);
   for (const w of changed) if (w !== own) await writeFileAtomic(w.abs, w.after, "utf8");
   // A page's own style sits above the element: more of it moves the element down.
+  let movedTo: string | undefined;
   if (own && moved) {
     const start = p.open.getStart(p.sf) + moved;
-    const above = own.after.slice(0, start).split("\n");
+    const above = writes.find((w) => w.abs === own.abs)!.after.slice(0, start).split("\n");
     seen.get(req.src)!.loc = Object.create(p.loc, { line: { value: above.length }, column: { value: above.at(-1)!.length + 1 } }) as ResolvedSource;
+    movedTo = `${p.loc.file}:${above.length}:${above.at(-1)!.length + 1}`;
   }
   for (const at of seen.values()) at.code = changed.find((w) => w.abs === at.loc.abs)?.after ?? at.code;
   return {
@@ -801,9 +803,12 @@ export async function editMotion(root: string, req: MotionEditRequest): Promise<
     diffs: await diffsOf(changed),
     system: pl.system,
     tag: p.tag,
-    after: (await plan(root, req, seen)).read,
+    after: { ...(await plan(root, req, seen)).read, ...(movedTo ? { movedTo } : {}) },
   };
 }
+
+/** A file whose lines end the Windows way keeps them. */
+const sameLineEnds = (w: Write): Write => (/\r\n/.test(w.before) && !/(^|[^\r])\n/.test(w.before) ? { ...w, after: w.after.replace(/\r?\n/g, "\r\n") } : w);
 
 function tailwindWrites(root: string, pl: Extract<Plan, { system: "tailwind" }>, patch: MotionPatch): Write[] {
   const { p, setup, entry } = pl;

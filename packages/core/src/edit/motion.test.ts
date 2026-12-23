@@ -194,12 +194,24 @@ describe("plain pages", () => {
     const src = await at("index.html", "<h1");
     const r = await editMotion(root, { src, patch: { enter: { preset: "fade", ...slow } } });
     const page = await get("index.html");
+    expect(r.after.movedTo).toBe(await at("index.html", "<h1"));
     expect(page).toContain(`<h1 class="big bold h1-motion" data-x=1>`);
     expect(page.indexOf("@keyframes appear-fade")).toBeLessThan(page.indexOf("</style>"));
     expect(r.after.enter.preset).toBe("fade");
     // The element moved down with its style: its place is read again.
     await editMotion(root, { src: await at("index.html", "<h1"), patch: { enter: null } });
     expect(await get("index.html")).toBe(PAGE);
+  });
+
+  it("Windows line ends stay, there and back", async () => {
+    const page = PAGE.replace(/\n/g, "\r\n");
+    await put("index.html", page);
+    const src = await at("index.html", "<h1");
+    const r = await editMotion(root, { src, patch: { enter: { preset: "fade", ...slow } } });
+    expect(await get("index.html")).not.toMatch(/[^\r]\n/);
+    expect(r.after.movedTo).toBe(await at("index.html", "<h1"));
+    await editMotion(root, { src: r.after.movedTo!, patch: { enter: null } });
+    expect(await get("index.html")).toBe(page);
   });
 
   it("an element with no class, a linked stylesheet, and a page with no style yet", async () => {

@@ -64,6 +64,8 @@ export interface MotionReadResponse {
   enter: MotionAnimWire;
   exit: MotionExitWire;
   hover: MotionHoverWire;
+  /** After a write: where the element starts now, when its lines moved. */
+  movedTo?: string;
 }
 
 export interface MotionWriteRequest {
@@ -120,6 +122,7 @@ export function motionFrom(body: Record<string, unknown>): MotionReadResponse {
     enter: { ...NO_ANIM, ...(body.enter as Partial<MotionAnimWire> | undefined) },
     exit: { ...NO_ANIM, supported: false, ...(body.exit as Partial<MotionExitWire> | undefined) },
     hover: { preset: "none", others: false, ...(body.hover as Partial<MotionHoverWire> | undefined) },
+    ...(typeof body.movedTo === "string" ? { movedTo: body.movedTo } : {}),
   };
 }
 

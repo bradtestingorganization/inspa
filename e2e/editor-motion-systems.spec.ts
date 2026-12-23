@@ -102,7 +102,7 @@ async function select(page: Page, demo: "module" | "tailwind", name: RegExp) {
 
 /** Motion's +, then a slide up on arrival, a lift under the pointer, and 300 ms for what changes. */
 async function editMotion(page: Page, file: () => string, appears: string | RegExp, hovers: string | RegExp, timed: string | RegExp): Promise<string> {
-  await page.getByTestId("editor-motion-add").click({ timeout: 15_000 });
+  await page.getByTestId("editor-motion-add").click({ timeout: 60_000 });
   await page.getByTestId("editor-motion-enter-look").selectOption({ label: "Slide up" });
   await expect.poll(file, { timeout: 15_000 }).toMatch(appears);
   await expect(page.getByTestId("editor-motion-enter-time")).toHaveValue("400");

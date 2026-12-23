@@ -94,6 +94,7 @@ test("the dialog appears at load and on opening, leaves on closing, and undoes",
 
   await send({ enter: { preset: "slide-up", duration: 220, easing: "ease-out" } });
   await expect.poll(() => dialog.evaluate((el) => getComputedStyle(el).animation), { timeout: 30_000 }).toContain("appear-slide-up");
+  await expect(page.getByTestId("editor-your-edits-count")).toHaveText("1 change", { timeout: 30_000 });
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.mouse.move(5, 5);
   await page.keyboard.press("ControlOrMeta+z");
