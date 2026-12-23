@@ -37,13 +37,16 @@ export function useHostDesigns(api: InspaApi, store: SessionStore, doc: DocStore
     const refresh = async () => {
       const next = await read().catch(() => null);
       if (!live || !next || leaving) return;
-      const was = store.getState().designs?.open;
+      let was = store.getState().designs?.open;
       // Nothing is open yet, or inspa started again: changes would go into the user's folder. The original app is
       // opened, which protects it, or the design this page is on.
       if (next.open === null && !next.unavailable) {
         const slug = was ?? ORIGINAL_APP;
-        await http.postJson("/api/designs/open", { slug });
-        next.open = slug;
+        const { open } = await http.postJson<{ open: string }>("/api/designs/open", { slug, ifNone: true });
+        // A change that was sent before this made a design: the page follows it there, as for any first change.
+        if (open !== slug) Object.assign(next, await read());
+        next.open = open;
+        was = slug;
       }
       if (!live || leaving) return;
       if (was && next.open !== was) {

@@ -15,7 +15,8 @@ import { useRole, useYou } from "./useRole.js";
 
 /** The comments as the chat reads them: what each is on, where that is in the code, and what was said. */
 export function commentsPrompt(notes: readonly PinNote[], where: (n: PinNote) => string): string {
-  const one = (n: PinNote) => [`${where(n)}${onElement(n) ? ` (${n.src})` : ""}: ${n.text}`, ...(n.replies ?? []).map((r) => `${r.author}: ${r.text}`)].join("\n   ");
+  const one = (n: PinNote) =>
+    [`${where(n)}${onElement(n) ? ` (${n.src})` : ""}: ${n.text}`, ...(n.replies ?? []).map((r) => `${r.author}: ${r.text}`)].join("\n   ");
   return notes.length === 1 ? `Comment on ${one(notes[0]!)}` : ["Comments:", ...notes.map((n, i) => `${i + 1}. ${one(n)}`)].join("\n");
 }
 

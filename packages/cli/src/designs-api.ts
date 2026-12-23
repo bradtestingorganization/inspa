@@ -63,7 +63,7 @@ export interface DesignDaemon {
 export interface DesignsApi {
   routes: CommandRoute[];
   /** Answer a request that is the open design's, or that the original app must not get. False: it is this daemon's own. */
-  take: (req: IncomingMessage, res: ServerResponse) => boolean;
+  take: (req: IncomingMessage, res: ServerResponse) => boolean | Promise<boolean>;
   /** The same for an event socket. */
   takeUpgrade: (req: IncomingMessage, socket: Duplex, head: Buffer) => boolean;
   /** Stop every design. */
@@ -177,7 +177,7 @@ export function createDesignsApi(o: {
     return going;
   }
 
-  async function openDesign(slug: string): Promise<string> {
+  async function openDesign(slug: string, ifNone = false): Promise<string> {
     let url: string;
     if (slug === ORIGINAL_APP) {
       const unavailable = await core.designsUnavailable(root);
@@ -188,6 +188,7 @@ export function createDesignsApi(o: {
       url = d.appUrl;
       await core.touchSession(d.session.current()!);
     }
+    if (ifNone && open !== null) return running.get(open)?.appUrl ?? o.originalUrl();
     if (open !== slug) {
       open = slug;
       // The client connects again, and gets the events of what is open now.
@@ -320,7 +321,7 @@ export function createDesignsApi(o: {
       );
       return { ok: true, design: await publicDesign(s) };
     }),
-    designRoute(openDesignCommand, async ({ slug }: { slug: string }) => ({ ok: true, url: await openDesign(slug), open: slug })),
+    designRoute(openDesignCommand, async ({ slug, ifNone }: { slug: string; ifNone?: boolean }) => ({ ok: true, url: await openDesign(slug, ifNone), open })),
     designRoute(startDesignCommand, async ({ slug }: { slug: string }) => ({
       ok: true,
       url: slug === ORIGINAL_APP ? o.originalUrl() : (await run(slug)).appUrl,
@@ -361,7 +362,7 @@ export function createDesignsApi(o: {
     }),
   ];
 
-  return {
+  const designs: DesignsApi = {
     routes,
     take(req, res) {
       const path = (req.url ?? "/").split("?")[0]!;
@@ -385,7 +386,16 @@ export function createDesignsApi(o: {
         sendShot(slug, query, res).catch((e: unknown) => refuse(res, e));
         return true;
       }
-      if (open === null || !path.startsWith("/api/") || SHARED.test(path)) return false;
+      if (!path.startsWith("/api/") || SHARED.test(path)) return false;
+      if (open === null) {
+        if (reads || (KEEPS_FILES.test(path) && path !== "/api/chats") || NEEDS_CHANGES.test(path)) return false;
+        // A change before the page has opened anything never goes into the user's folder: it is one on the original app,
+        // and so is its chat.
+        return openDesign(ORIGINAL_APP, true).then(
+          () => designs.take(req, res),
+          () => false, // No designs here (no git): changes go to the project's own files.
+        );
+      }
       if (open !== ORIGINAL_APP) {
         if (ONE_SESSION.test(path)) refuse(res, new Refusal(409, "design", "A design is one session: use the designs commands."));
         else answerFrom(running.get(open)!, req, res);
@@ -425,4 +435,5 @@ export function createDesignsApi(o: {
       await Promise.all([...stopping.values(), ...[...running.keys()].map(stop)]);
     },
   };
+  return designs;
 }

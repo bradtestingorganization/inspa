@@ -89,7 +89,8 @@ export const openDesignCommand = defineCommand({
   method: "POST",
   path: "/api/designs/open",
   summary: "Start a design (or `original`) and point every other route at it. Answers once its app serves.",
-  request: OneDesign,
+  /** `ifNone`: only when nothing is open yet; the answer says what is. */
+  request: OneDesign.extend({ ifNone: z.boolean().optional() }),
   response: z.object({ ok: z.literal(true), open: z.string(), url: z.string() }),
 });
 

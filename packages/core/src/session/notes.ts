@@ -112,7 +112,8 @@ function cleanText(text: unknown): string {
 const isWhole = (src: string): boolean => /^(frame|layer):[^\s:]+$/.test(src);
 
 function cleanSrc(src: unknown): string {
-  if (typeof src !== "string" || !(isWhole(src) || /^[^\s:][^:]*:\d+(:\d+)?$/.test(src))) throw new NoteError("Click the part of the page this is about, then add the comment.");
+  if (typeof src !== "string" || !(isWhole(src) || /^[^\s:][^:]*:\d+(:\d+)?$/.test(src)))
+    throw new NoteError("Click the part of the page this is about, then add the comment.");
   return src;
 }
 
@@ -247,7 +248,11 @@ export function designerNotesSection(all: Pick<DesignerNote, "n" | "src" | "comp
   const esc = (t: string) => t.replace(/\|/g, "\\|");
   lines.push("| # | Element | Where | Note |", "| --- | --- | --- | --- |");
   for (const note of notes) {
-    const where = isWhole(note.src) ? (note.route ? `\`${note.route}\`` : "On the canvas") : `\`${noteLocation(note.src)}\`${note.detached ? " (detached)" : ""}`;
+    const where = isWhole(note.src)
+      ? note.route
+        ? `\`${note.route}\``
+        : "On the canvas"
+      : `\`${noteLocation(note.src)}\`${note.detached ? " (detached)" : ""}`;
     lines.push(`| ${note.n} | ${note.component ? esc(oneLine(note.component)) : "_element_"} | ${where} | ${esc(oneLine(note.text))} |`);
   }
   lines.push("");
