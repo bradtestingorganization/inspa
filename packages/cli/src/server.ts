@@ -140,9 +140,11 @@ function listen(server: Server, port: number, host: string): Promise<number> {
   });
 }
 
-/** The pages the canvas opens on, shot as the daemon starts: a first open's grid (packages/ui hostPages.ts), else just `/`. */
+/** The pages the canvas opens on, shot as the daemon starts: a first open's grid (packages/ui hostPages.ts), then what was left on it. */
 async function firstPages(root: string | undefined): Promise<string[]> {
-  if (!root || !(await loadWorkspace(root)).fresh) return ["/"];
+  if (!root) return ["/"];
+  const { fresh, workspace } = await loadWorkspace(root);
+  if (!fresh) return [...new Set(["/", ...workspace.screens.map((s) => s.route)])].slice(0, 24);
   const { routes } = await appRoutes(root);
   const pages = routes.filter((r) => !r.dynamic).map((r) => r.path);
   return pages.length ? pages.slice(0, 24) : ["/"];
