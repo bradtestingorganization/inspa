@@ -30,7 +30,7 @@
 .hm-empty > .st-line { flex-wrap: wrap; justify-content: center; margin-top: 14px; }
 .hm-error { padding-top: 16px; }
 section[aria-busy="true"] { opacity: 0.5; pointer-events: none; }
-.hm-toasts { position: fixed; z-index: 2; bottom: 16px; left: 50%; align-items: center; translate: -50% 0; }
+.v-toasts.hm-toasts { position: fixed; z-index: 2; bottom: 16px; left: 50%; align-items: center; translate: -50% 0; }
 .st-home > .ed-confirm-scrim { position: fixed; }
 
 .hm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 196px), 1fr)); gap: 18px; }

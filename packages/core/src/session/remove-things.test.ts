@@ -67,6 +67,19 @@ describe("a page", () => {
     expect(read(root, "src/App.tsx")).toContain('import { Team } from "./pages/Team";');
   });
 
+  it("goes when it is loaded later, inside a Suspense", async () => {
+    const root = app();
+    const router = ROUTER.replace('import { Plans } from "./pages/Plans";\n', "")
+      .replace('import { Nav } from "./Nav";\n', 'import { Nav } from "./Nav";\n\nconst Plans = lazy(() => import("./pages/Plans"));\n')
+      .replace("import { Route", 'import { lazy, Suspense } from "react";\nimport { Route')
+      .replace("element={<Plans />}", "element={<Suspense fallback={<p>Wait</p>}><Plans /></Suspense>}");
+    writeFileSync(path.join(root, "src/App.tsx"), router);
+    writeFileSync(path.join(root, "src/pages/Plans.tsx"), "export default function Plans() {\n  return <p>Plans</p>;\n}\n");
+    expect(planPageRemoval(root, "/plans", discoverRoutes(root))).toMatchObject({ links: ["/"], menu: true });
+    expect(await removePage(root, "/plans", discoverRoutes(root))).toEqual(["src/App.tsx", "src/pages/Plans.tsx"]);
+    expect(read(root, "src/App.tsx")).not.toMatch(/Plans|lazy|Suspense/);
+  });
+
   it("is taken out of route objects and routes.ts", async () => {
     const objects = project({
       "src/router.tsx": `import { createBrowserRouter } from "react-router-dom";\nimport { lazy } from "react";\nimport Home from "./Home";\nconst Plans = lazy(() => import("./Plans"));\nexport const router = createBrowserRouter([\n  { path: "/", element: <Home /> }, // the start\n  { path: "/plans", element: <Plans /> },\n]);\n`,
@@ -75,7 +88,7 @@ describe("a page", () => {
     });
     await removePage(objects, "/plans", discoverRoutes(objects));
     expect(read(objects, "src/router.tsx")).toBe(
-      `import { createBrowserRouter } from "react-router-dom";\nimport { lazy } from "react";\nimport Home from "./Home";\nexport const router = createBrowserRouter([\n  { path: "/", element: <Home /> }, // the start\n]);\n`,
+      `import { createBrowserRouter } from "react-router-dom";\nimport Home from "./Home";\nexport const router = createBrowserRouter([\n  { path: "/", element: <Home /> }, // the start\n]);\n`,
     );
     expect(existsSync(path.join(objects, "src/Plans.tsx"))).toBe(false);
 

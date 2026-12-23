@@ -48,7 +48,7 @@ async function say(page: Page, text: string) {
 
 test("a page goes from a new design, not from the app, and Undo brings it back where it stood", async ({ page }) => {
   await page.getByTestId("rail-screens").click();
-  const row = page.locator('[data-testid="screens-row"]', { hasText: "/reports" });
+  const row = page.locator('[data-testid="screens-row"][title$="/reports"]');
   await row.hover();
   await row.locator("xpath=..").getByTestId("screens-more").click();
   await page.getByRole("menuitem", { name: "Delete page" }).click();

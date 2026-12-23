@@ -68,7 +68,7 @@ function pageRoute(found: RouteDiscovery, asked: string): AppRoute {
   const route = found.routes.find((r) => r.path === at) ?? found.routes.find((r) => r.source !== "link" && routeMatches(r.path, at));
   if (!route) throw new RemoveError("This page isn't in the app any more.");
   if (route.path === "/") throw new RemoveError("This is the first page people see, so the app needs it. You can take it off the canvas instead.");
-  if (route.source === "link" || !(route.page ?? route.source === "file"))
+  if (route.source === "link")
     throw new RemoveError("This page is written together with other parts of the app, so it can't be deleted on its own. Ask for it in the chat.");
   return route;
 }
@@ -76,7 +76,8 @@ function pageRoute(found: RouteDiscovery, asked: string): AppRoute {
 /** What {@link removePage} would do. Only reads. */
 export function planPageRemoval(root: string, asked: string, found: RouteDiscovery): PageRemoval {
   const route = pageRoute(found, asked);
-  const file = route.source === "file" ? route.file : route.page!.file;
+  // A page wrapped in something else (`<Suspense>`) isn't followed to its file: what is taken out is in the router's.
+  const file = route.source === "file" ? route.file : (route.page?.file ?? route.file);
   const under = found.routes.filter((r) => r !== route && r.path.startsWith(`${route.path}/`));
   if (route.source === "file" && under.length && /<Outlet\b/.test(read(root, file)))
     throw new RemoveError(`The pages under ${route.path} are drawn inside this one. Delete those first.`);

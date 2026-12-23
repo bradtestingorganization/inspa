@@ -683,5 +683,7 @@ function withoutUnused(file: string, text: string, names: ReadonlySet<string>): 
     if (!left.length && !name) line(st);
     else if (left.length) edits.push({ at: b.getStart(sf), end: b.getEnd(), insert: `{ ${left.map((e) => e.getText(sf)).join(", ")} }` });
   }
-  return { text: edits.length ? apply(text, edits) : text, ...(lazy ? { lazy } : {}) };
+  const after = edits.length ? apply(text, edits) : text;
+  // With the last `lazy(...)` gone, its own import is unused too.
+  return lazy ? { text: names.has("lazy") ? after : withoutUnused(file, after, new Set(["lazy"])).text, lazy } : { text: after };
 }
