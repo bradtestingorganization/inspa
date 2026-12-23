@@ -23,6 +23,9 @@ describe("withPages", () => {
     expect(withPages(start, ["/team"], ROUTES)).toBe(start);
   });
   it("an example fills its route's box in place; a second one is a page of its own", () => {
+    // Named after its component: "7" says nothing.
+    const detail = [...ROUTES.filter((r) => r.path !== "/invoices/:id"), { path: "/invoices/:id", page: { component: "InvoiceDetailPage" } }];
+    expect(withPages(start, ["/invoices/7"], detail).screens.find((s) => s.route === "/invoices/7")).toMatchObject({ label: "Invoice detail" });
     const one = withPages(start, ["/invoices/7"], ROUTES);
     expect(one.screens).toEqual(start.screens.map((s) => (s.id === "s3" ? { ...s, route: "/invoices/7" } : s)));
     expect(withPages(one, ["/invoices/8"], ROUTES).screens).toHaveLength(5);

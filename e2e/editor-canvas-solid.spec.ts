@@ -217,7 +217,6 @@ test("SH-5: the minimap jumps where it is clicked and pans when its view box is 
   await open(page);
   await cameraStill(page);
   await page.getByTestId("editor-canvas").click({ position: { x: 1430, y: 450 } });
-  await page.keyboard.press("m");
   const map = page.getByTestId("editor-minimap");
   await expect(map).toBeVisible();
   const m = (await map.boundingBox())!;

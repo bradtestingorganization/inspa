@@ -37,6 +37,7 @@ import { ignoreFrameWindow } from "../api/source-rev.js";
 import { newId, type WorkspaceDoc } from "../canvasModel.js";
 import { parsePageLinks, PROTOCOL_VERSION } from "../protocol.js";
 import type { ListedRoute } from "../modes/screenPages.js";
+import { nameFromComponent } from "../screenName.js";
 import { docOf } from "./EditorHost.js";
 import { ROUTES_ADDED_EVENT } from "./hostRuns.js";
 
@@ -45,6 +46,7 @@ export const SCAN_SETTLE_MS = 300;
 /** Loading page after page for their links would slow the pages' own pictures down: the scan waits this long per page. */
 export const SCAN_WAIT_PER_PAGE_MS = 700;
 
+type ListedPage = RouteRef & { page?: { component?: string } };
 type Box = { x: number; y: number; w: number; h: number };
 
 /** The first open's layout: every page on a grid with `cols` columns. */
@@ -67,12 +69,15 @@ export function withPages(ws: WorkspaceDoc, paths: readonly string[], routes: re
     const query = raw.includes("?");
     if (!route.startsWith("/") || screens.some((s) => (query ? s.route === raw : routePath(s.route) === route) && !s.branch)) continue;
     const pattern = routeFor(routes, route)?.path;
+    // `/orders/1005` is "Order detail", as its component says, not "1005".
+    const name = pattern && needsExample(pattern) && nameFromComponent((routes as readonly ListedPage[]).find((r) => r.path === pattern)?.page?.component);
+    const label = name ? { label: name } : {};
     const waiting = screens.find((s) => needsExample(s.route) && routePath(s.route) === pattern);
     screens = waiting
-      ? screens.map((s) => (s === waiting ? { ...s, route: raw } : s))
+      ? screens.map((s) => (s === waiting ? { ...label, ...s, route: raw } : s))
       : [
           ...screens,
-          { id: newId(screens), route: query ? raw : route, viewport: "desktop", ...nextPlace(screens, [...screens, ...taken]), w: PAGE_W, h: PAGE_H },
+          { id: newId(screens), route: query ? raw : route, ...label, viewport: "desktop", ...nextPlace(screens, [...screens, ...taken]), w: PAGE_W, h: PAGE_H },
         ];
   }
   return screens === ws.screens ? ws : { ...ws, screens };

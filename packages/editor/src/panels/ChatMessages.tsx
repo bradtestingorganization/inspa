@@ -3,6 +3,7 @@ import { ApprovalCard, ClashCard, FailureCard, QuestionCard, useFlyTo, VersionsC
 import { saidText, spoken, versionName, type ChatItem, type ChatMessage } from "../runs/chats.js";
 import { canResend, isLive, needsYou, optionsDecided, type RunsCommands } from "../runs/store.js";
 import { AddedCard, PrototypeCard } from "../drafts/PrototypeCard.js";
+import { matchRoute, needsExample } from "../flow/routes.js";
 import { drawnIn } from "../scene/message.js";
 import { useCommands, useDoc, useSession } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
@@ -80,7 +81,7 @@ function Changes({ m }: { m: ChatMessage }) {
       </header>
       {pages.length
         ? pages.map((p) => {
-            const frame = frames.find((f) => f.route === p.route && !f.id.startsWith("option-"));
+            const frame = frames.find((f) => (f.route === p.route || (!!f.route && needsExample(p.route) && matchRoute(p.route, f.route))) && !f.id.startsWith("option-"));
             const name = frame?.name ?? p.name ?? p.route;
             return (
               <div key={p.route} className="r">
