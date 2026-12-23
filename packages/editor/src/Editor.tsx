@@ -23,6 +23,7 @@ import { type OverlayCommands, OverlayCommandsContext } from "./overlay/commands
 import { useEditorKeys } from "./keys.js";
 import { useFirstRun, useShellCommands } from "./shellCommands.js";
 import { useWindowSize } from "./windowSize.js";
+import { LibraryStage } from "./system/LibraryStage.js";
 import { Rail } from "./panels/Rail.js";
 import { OpenPageBar } from "./frames/OpenPage.js";
 import { ToolBar } from "./ToolBar.js";
@@ -45,7 +46,8 @@ import { readShipCode } from "./settings/shipCode.js";
 import { watchOsThemeCrossfade } from "./settings/theme.js";
 import { useOpenAt, type OpenAt } from "./home/openAt.js";
 import { Sheets } from "./sheets/Sheets.js";
-import type { SnapshotSource } from "./snapshots.js";
+import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
+import { ThumbsContext } from "./inspector/thumbs.js";
 import { YourEdits } from "./inspector/YourEdits.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
@@ -148,6 +150,9 @@ export function Editor({
                 <FrameDeleteKey />
                 <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
               </div>
+              <ThumbsContext.Provider value={snapshots ?? NO_SNAPSHOTS}>
+                <LibraryStage />
+              </ThumbsContext.Provider>
               <Popovers />
               <Sheets />
               <Surfaces />

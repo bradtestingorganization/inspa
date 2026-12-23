@@ -122,7 +122,13 @@ export function checkDraftImports(root: string, options: CheckDraftImportsOption
  * writes and the check that reads it agree.
  */
 export function resolveDraftImport(root: string, specifier: string, fromDir: string): string | undefined {
-  return resolveTarget(specifier, fromDir, readAliases(path.resolve(root)));
+  return draftImportResolver(root)(specifier, fromDir);
+}
+
+/** {@link resolveDraftImport} for many imports of one project: its aliases are read once. */
+export function draftImportResolver(root: string): (specifier: string, fromDir: string) => string | undefined {
+  const aliases = readAliases(path.resolve(root));
+  return (specifier, fromDir) => resolveTarget(specifier, fromDir, aliases);
 }
 
 /** True when `p` is `dir` or inside it. */

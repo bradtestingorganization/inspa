@@ -192,7 +192,7 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
             ) : shown === "history" ? (
               <HistoryPanel />
             ) : (
-              <LibraryPanel title="Your library" />
+              <LibraryPanel />
             )}
           </PanelFrame>
         )}

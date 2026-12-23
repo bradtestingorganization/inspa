@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LibToken } from "./commands.js";
-import { groupTokens, swatches, tokenKind } from "./library.js";
+import { swatches, tokenKind } from "./library.js";
 
 // The tokens-cssvars fixture's tokens (e2e/fixtures/tokens-cssvars/src/tokens.css), as the model sends them.
 const tok = (name: string, value: string, dark?: string): LibToken => ({ name, value, file: "src/tokens.css", ...(dark ? { themes: { dark } } : {}) });
@@ -50,26 +50,6 @@ describe("tokenKind: type and shadow", () => {
     ["--space-gutter", "1.5rem", "spacing"],
   ])("%s: %s is %s", (name, value, kind) => {
     expect(tokenKind({ name, value })).toBe(kind);
-  });
-});
-
-describe("groupTokens", () => {
-  it("orders the groups Colour, Type, Spacing, Radius, Shadow, Other", () => {
-    const kinds = groupTokens([...ALL, tok("--radius-card", "0.75rem"), tok("--shadow-md", "0 1px 2px rgb(0 0 0 / 0.1)")], ALL).map((g) => g.kind);
-    expect(kinds).toEqual(["color", "type", "spacing", "radius", "shadow", "other"]);
-  });
-
-  it("puts alias-only colour tokens under Colour", () => {
-    const colour = groupTokens(ALL)
-      .find((g) => g.kind === "color")!
-      .tokens.map((t) => t.name);
-    expect(colour).toEqual(expect.arrayContaining(["--color-accent", "--button-bg"]));
-  });
-
-  it("reads a filtered list's aliases through the whole list", () => {
-    const shown = [by("--color-accent")];
-    expect(groupTokens(shown)[0]!.kind).toBe("other");
-    expect(groupTokens(shown, ALL)[0]!.kind).toBe("color");
   });
 });
 

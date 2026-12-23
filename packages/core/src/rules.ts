@@ -14,6 +14,7 @@
  * Reading never writes and never uses the network. A missing or unreadable file means "no house
  * rules", never an error.
  */
+import { LIBRARY_FILE, libraryRules } from "./library.js";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { writeFileAtomicSync } from "./atomic-write.js";
@@ -81,7 +82,11 @@ export function parseHouseRules(source: string, file: string = HOUSE_RULES_FILE)
  * does not exist ({@link houseRulesFile}). Undefined when there are none (or the file is empty or unreadable).
  */
 export function readHouseRules(root: string): HouseRules | undefined {
-  return readProjectHouseRules(root);
+  const rules = readProjectHouseRules(root);
+  // What the designer said in the Library (when to use a part, what new screens are built with) is followed the same way.
+  const library = libraryRules(root);
+  if (!library) return rules;
+  return rules ? { ...rules, text: `${rules.text}\n\n${library}` } : { file: LIBRARY_FILE, text: library, truncated: false, allow: [] };
 }
 
 /** The project's own house rules file ({@link houseRulesFile}), whatever client workspace it is under: what the House rules dialog edits. */

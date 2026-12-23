@@ -780,9 +780,12 @@
   transform-origin: 100% 100%;
   transition: none;
 }
-.ed:has(.ed-insp:not([data-hidden])) .ed-minimap {
+.ed:has(.ed-insp:not([data-hidden])) .ed-minimap,
+.ed:has(.ed-la) .ed-minimap {
   right: calc(12px + var(--ed-insp-cur, 296px) + 12px);
 }
+/* The library covers the canvas, so there is nothing to map. */
+.ed:has(.ed-stage) .ed-minimap { display: none; }
 .ed[data-size="lg"]:has(.ed-insp:not([data-hidden])) .ed-minimap,
 .ed[data-size="md"]:has(.ed-insp:not([data-hidden])) .ed-minimap {
   right: calc(12px + 280px + 12px);

@@ -268,3 +268,14 @@ export async function openChangeDetailsFirst(page: Page, n: number): Promise<voi
   await btn.waitFor({ state: "visible", timeout: 30_000 });
   if ((await btn.getAttribute("aria-expanded")) !== "true") await btn.click();
 }
+
+/** The Library's tiles for putting a component on a page (⌘4 › Button › Put it on a page); resolves with Button's tile. */
+export async function openInsert(page: Page): Promise<Locator> {
+  await page.keyboard.press("ControlOrMeta+4");
+  await page.getByTestId("library-components").first().click();
+  await page.locator('[data-testid="library-row"][data-name="Button"]').click();
+  await page.getByRole("button", { name: "Put it on a page" }).click();
+  const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  return card;
+}

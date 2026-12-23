@@ -252,6 +252,8 @@ export interface EditApiOptions {
    * only once it is ready). Unset: no shots.
    */
   shots?: { url: string; screenshot?: Screenshotter; browserStatus?: () => BrowserStatus; timeoutMs?: number; warm?: StepShooter["warm"] };
+  /** The app's own dev server (`shots.url` may be the proxy in front of it): where the Library's previews load parts from. */
+  devUrl?: string;
   /**
    * The event socket's bus (#12): each edit's stream is published on it as `run.*` events (core `editRunEvents`),
    * after the edit route has dealt with each item (so a landed run's `step.added` comes before its `run.state`).

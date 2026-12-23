@@ -74,7 +74,7 @@ import { useHostLocks } from "./hostLocks.js";
 import { type AgentSetup, agentConnected, useHostComposer } from "./hostComposer.js";
 import { useHostFrameFix } from "./hostFrameFix.js";
 import { panelsCommands } from "./panelsHost.js";
-import { systemCommands } from "./hostSystem.js";
+import { libraryCommands } from "./hostSystem.js";
 import { homeCommands, loadRecent } from "./homeHost.js";
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
@@ -489,8 +489,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ...homeCommands(),
       // The Library, Checks and Comments panels, and Layers' reorder (#741, #548).
       ...panelsCommands(api),
-      // The Design system sheet: live variant grids, Add to canvas, one-click fixes.
-      ...systemCommands(api, doc, store),
+      ...libraryCommands(api, store),
       // Canvas notes (FR-16): the layout's Scratch notes.
       ...notesCommands(api, doc),
       // SF-8: an image dropped on empty canvas is a layout picture, stored outside the repo.

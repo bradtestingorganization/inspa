@@ -10,6 +10,7 @@ import { can, type Role } from "./roles.js";
 
 /** Commands that change the design or the canvas without an agent: direct edits (Editor and Host only). */
 const EDITS = [
+  "libraryEdits",
   "writeStyle",
   "setAttr",
   "revertElement",

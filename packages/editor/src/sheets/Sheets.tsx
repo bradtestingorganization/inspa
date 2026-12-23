@@ -4,7 +4,6 @@
  */
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { HandoffSheet } from "./HandoffSheet.js";
-import { SystemSheet } from "../system/SystemSheet.js";
 import { Compare } from "../designs/Compare.js";
 import { NewDesign } from "../designs/NewDesign.js";
 import { PreviewUrlSheet, RouteSheet } from "../import/StartSheets.js";
@@ -72,6 +71,5 @@ export function Sheets() {
   if (sheet === "compare") return <Compare onClose={close} />;
   if (shown === "route") return <RouteSheet onClose={close} closing={closing} />;
   if (shown === "preview") return <PreviewUrlSheet onClose={close} closing={closing} />;
-  if (shown === "system") return <SystemSheet onClose={close} closing={closing} />;
   return null;
 }

@@ -9,6 +9,7 @@ import { createRevertElementApi } from "./revert-element-api.js";
 import { createSelectionColoursApi } from "./selection-colours-api.js";
 import { createTokenRenameApi } from "./token-rename-api.js";
 import { createStyleEditApi } from "./style-edit-api.js";
+import { createLibraryApi } from "./library-api.js";
 import { createMotionApi } from "./motion-api.js";
 import { createTailwindApi } from "./tailwind-api.js";
 import { createNewTokenApi } from "./token-new-api.js";
@@ -87,6 +88,7 @@ export const EDIT_ROUTES: readonly EditRouteFactory[] = [
   createExploreDraftsApi, // Explore drafts on refs/inspa/explore: /api/explore-drafts (#656)
   createDecisionsApi, // Decision memory: GET /api/decisions (#657)
   createRouteWireApi, // Add a route to the app's router: POST /api/routes/add (SR-5, #1141)
+  createLibraryApi, // The project's own library: /api/library/*
   createDraftSceneApi, // A draft's drawing in its canvas document: /api/draft-scene (#1150)
 ];
 
