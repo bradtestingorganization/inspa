@@ -9,6 +9,7 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { createCameraTrace, traceNow, type CameraMove, type CameraRequest } from "./cameraRequest.js";
 import type { Camera } from "./doc.js";
+import { sizeClass } from "./layout/safeArea.js";
 import { endGesture, enterDraw, leaveDraw, toggleLock } from "./scene/mode.js";
 import type { Depth } from "./session.js";
 
@@ -108,7 +109,7 @@ export interface ViewData {
   focusedFrame: string | null;
   /** `prefers-reduced-motion`, read once when the editor opens (docs/polish.md). */
   reducedMotion: boolean;
-  /** The minimap above the navigator (SH-5): open until M or the zoom menu closes it. */
+  /** The minimap (SH-5): open until M or the zoom menu closes it; closed at first in a narrow window, where it covers a page. */
   minimap: boolean;
   /** ⌘\ hid all chrome (master doc › E14 System, SY-1): the islands, the navigator and the minimap read it. */
   chromeHidden: boolean;
@@ -282,7 +283,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
         drawSelection: layers,
       })),
     reducedMotion: readReducedMotion(),
-    minimap: true,
+    minimap: typeof window === "undefined" || sizeClass(window.innerWidth) !== "md",
     chromeHidden: false,
     depth: "repo",
     allConnectors: readConnectors(),

@@ -49,6 +49,7 @@ import { useWriteScope } from "./writeScope.js";
 import { MotionSection } from "./Motion.js";
 import { Seg } from "./Seg.js";
 import { editTitle, unsaved } from "./edits.js";
+import { tip } from "../surfaces/tips.js";
 
 const NO_TOKENS: readonly Token[] = [];
 
@@ -192,7 +193,7 @@ function Toggle({ on, what, onClick }: { on: boolean; what: string; onClick: () 
       type="button"
       className="n ed-plus"
       aria-label={label}
-      title={label}
+      {...tip(label)}
       data-testid={`editor-design-${what.toLowerCase()}-${on ? "remove" : "add"}`}
       onClick={onClick}
     >
@@ -874,7 +875,7 @@ function Swatches({ colours, value, onPick }: { colours: readonly Token[]; value
             key={t.name}
             type="button"
             aria-label={label}
-            title={label}
+            {...tip(label)}
             aria-pressed={on}
             style={{ background: t.value }}
             onClick={() => !on && onPick(t)}

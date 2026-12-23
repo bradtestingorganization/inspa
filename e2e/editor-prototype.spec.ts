@@ -42,7 +42,7 @@ test("draw, ask for a prototype, play it, add it to the app, undo", async ({ pag
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(baseUrl);
   const frame = page.locator('[data-frame="s1"]');
-  await expect(frame.locator("iframe")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await expect(frame.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
 
   // A box on the page goes with the message.
   const box = (await frame.boundingBox())!;

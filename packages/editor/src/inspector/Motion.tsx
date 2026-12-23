@@ -30,6 +30,7 @@ import {
   smoothTiming,
   timingPatch,
 } from "./motionModel.js";
+import { tip } from "../surfaces/tips.js";
 
 const NOTE = "Couldn't save that. It's back as it was.";
 const REDUCED = "Your computer is set to show less motion, so nothing plays here.";
@@ -396,7 +397,7 @@ export function MotionSection({
             type="button"
             className="n ed-plus"
             aria-label={shown ? "Remove motion" : "Add motion"}
-            title={shown ? "Remove motion" : "Add motion"}
+            {...tip(shown ? "Remove motion" : "Add motion")}
             data-testid={`editor-motion-${shown ? "remove" : "add"}`}
             onClick={() => (moving ? remove() : setOpen(!open))}
           >

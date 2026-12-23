@@ -166,7 +166,7 @@ async function headerLinkRect(page: Page, frameId: string) {
   const r = await page
     .frameLocator(sel)
     .locator(".site-header nav a")
-    .last()
+    .first()
     .evaluate((el) => {
       const b = el.getBoundingClientRect();
       return { x: b.left, y: b.top, width: b.width, height: b.height };
@@ -182,7 +182,7 @@ test("a press inside the header on pricing.html selects the section: the chip re
   await pricing.click();
   await page.keyboard.press("e");
   await expect(page.locator(`[data-frame="${id}"] iframe.ed-app`)).toBeVisible();
-  await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".site-header nav a").last()).toBeVisible({ timeout: 20_000 });
+  await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".site-header nav a").first()).toBeVisible({ timeout: 20_000 });
   await expect
     .poll(
       async () => {

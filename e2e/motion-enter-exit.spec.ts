@@ -86,7 +86,7 @@ test("the dialog appears at load and on opening, leaves on closing, and undoes",
   const opened = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/designs/open");
   await page.goto(baseUrl);
   await opened;
-  const frame = page.locator('[data-frame="s1"] iframe');
+  const frame = page.locator('[data-frame="s1"] iframe.ed-app');
   await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const dialog = frame.contentFrame().locator(".invoice-dialog");
   await expect(dialog).toBeVisible({ timeout: 60_000 });
@@ -138,7 +138,7 @@ test("the dialog appears at load and on opening, leaves on closing, and undoes",
   });
   await page.evaluate((src) => {
     document
-      .querySelector<HTMLIFrameElement>('[data-frame="s1"] iframe')
+      .querySelector<HTMLIFrameElement>('[data-frame="s1"] iframe.ed-app')
       ?.contentWindow?.postMessage({ type: "inspa:motion-replay", version: 1, which: "exit", src, ms: 140 }, "*");
   }, src);
   await expect(dialog).toHaveAttribute("data-left", /opacity|display|overlay/);

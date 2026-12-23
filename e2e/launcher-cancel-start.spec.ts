@@ -164,7 +164,8 @@ test("Cancel while the app is starting stops the dev server it started, and Home
     expect(listeners(port)).toBe("");
     await expect.poll(async () => (await servers(launcher)).map((s) => s.path), { timeout: 10_000 }).not.toContain(dir);
     // On the list, as every project that was opened, and not running.
-    const card = page.getByRole("region", { name });
+    // Home says a project's name as words: "never-listens" is "Never listens".
+    const card = page.getByRole("region", { name: name.replace("-", " ") });
     await expect(card).toBeVisible();
     await expect(card.getByText(/Running|Opening/)).toHaveCount(0);
     expect(alive(launcher.pid)).toBe(true);
@@ -195,7 +196,7 @@ test("Cancel leaves an app the step did not start", async ({ page }) => {
 
   // A cancel's stop is sent as the step closes, before Home reads its projects again: none was asked for.
   await expect(page.getByTestId("launcher-setup")).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "already-starting" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "already starting" })).toBeVisible();
   expect(stops).toEqual([]);
   expect(processesOf([dev, child])).toEqual([dev, child]);
   expect(listeners(port)).toBe(String(dev));

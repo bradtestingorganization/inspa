@@ -156,11 +156,13 @@ function partOf(r: Reach, c: Component): SharedPart {
   const sites = sitesOf(r, c);
   const own = routesOf(r, c);
   const pages = new Set(own.map((x) => x.path));
+  // A page a hand-written router picks is on its own route, though that router is on all.
+  const drawnOn = r.pagesOfFile(c.file);
   // Where the router names it is not a use on every page the router draws.
   const inRouter = (file: string) => own.filter((x) => x.file === file).length >= sites.filter((s) => s.file === file).length;
-  for (const s of sites) if (!inRouter(s.file)) for (const p of pagesOfSite(r, s)) pages.add(p);
+  for (const s of sites) if (!inRouter(s.file)) for (const p of pagesOfSite(r, s)) if (drawnOn.has(p)) pages.add(p);
   // A page, or a layout the router names, has no call site.
-  if (!sites.length && !own.length) for (const p of r.pagesOfFile(c.file)) pages.add(p);
+  if (!sites.length && !own.length) for (const p of drawnOn) pages.add(p);
   return { name: c.name, file: c.file, places: placesOf(r, c, sites, pages.size), pages: [...pages].sort() };
 }
 

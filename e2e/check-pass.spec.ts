@@ -27,7 +27,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, git, killTree, makeDemoCopy, openDesign, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { cliBin, demo } from "./inspa-process";
 
 const REL = "src/components/StateMessage.tsx";
@@ -93,12 +93,14 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
     return (await res.json()) as Reply;
   };
 
+  // In a design from the start, as the canvas is once a change was made: each design knows its own frames.
+  await openDesign(started.url);
   // The canvas shows this route in a second frame, a phone in dark mode: the frame's snapshot query tells the daemon so.
   // Its first snapshot also starts the screenshot browser the check pass renders with (it never starts one itself).
   const phone = url("/api/frames/phone/snapshot?route=/&w=390&h=844&scheme=dark");
   await expect.poll(async () => (await request.get(phone)).status(), { timeout: 60_000 }).toBe(200);
 
-  const fixed = await edit(`make the title red\n- color: ${RED}`);
+  const fixed = await edit(`make the title red everywhere\n- color: ${RED}`);
   expect(fixed.files).toEqual([REL]);
   expect(fixed.check).toMatchObject({
     retried: true,
@@ -124,7 +126,7 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   // RN-11 › Render, states: the request names the frame's other states on the canvas (a pin the workspace doesn't hold is left out).
   // RN-11 › Render, Used on (IN-11): the request names another screen the component is on (`/customers`); the run's own
   // route (`/`) named again is not rendered twice.
-  const stubborn = await edit(`make the title red again fake:stubborn\n- color: ${RED}`, {
+  const stubborn = await edit(`make the title red everywhere again fake:stubborn\n- color: ${RED}`, {
     width: 1280,
     height: 800,
     states: ["broken", "pin-x"],
@@ -174,7 +176,7 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   const res = await request.post(url("/api/edit"), {
     headers,
     data: {
-      prompt: `make these blue\n- color: ${BLUE}`,
+      prompt: `make these blue everywhere\n- color: ${BLUE}`,
       selection: { ...SELECTION, also: [{ src: `${PILL}:${pillLine}:10`, component: "StatusPill", tag: "span" }] },
       view: { width: 1280, height: 800 },
     },
@@ -207,7 +209,10 @@ test("the check renders the frame's states on a proxied app, each as that state 
     mkdirSync(join(copy, "inspa", "fixtures"), { recursive: true });
     const failing = { method: "GET", urlPattern: "/api/invoices", status: 500, headers: { "content-type": "application/json" }, body: { error: "down" } };
     const fixtures = { version: 1, name: "broken", fixtures: [{ ...failing, recordedAt: new Date().toISOString(), from: "e2e" }] };
-    writeFileSync(join(designDir(copy), "inspa", "fixtures", "broken.json"), JSON.stringify(fixtures));
+    writeFileSync(join(copy, "inspa", "fixtures", "broken.json"), JSON.stringify(fixtures));
+    // A design is made from what is committed.
+    git(copy, "add", "-A");
+    git(copy, "commit", "-qm", "a broken state", "--no-gpg-sign");
     // The proxy answers a frame state from its fixtures; Ledgerly's Vite plugin alone would not, so ask for it.
     child = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0", "--proxy"], {
       cwd: copy,
@@ -239,7 +244,7 @@ test("the check renders the frame's states on a proxied app, each as that state 
 
     const res = await request.post(url("/api/edit"), {
       headers,
-      data: { prompt: `make the title red\n- color: ${RED}`, selection: SELECTION, view: { width: 1280, height: 800, states: ["broken"] } },
+      data: { prompt: `make the title red everywhere\n- color: ${RED}`, selection: SELECTION, view: { width: 1280, height: 800, states: ["broken"] } },
       timeout: 120_000,
     });
     expect(res.status(), await res.text()).toBe(200);
@@ -303,7 +308,11 @@ test("the check renders the frame's pinned states by replaying their recipe; a p
 
     const res = await request.post(url("/api/edit"), {
       headers,
-      data: { prompt: `make the title red\n- color: ${RED}`, selection: SELECTION, view: { width: 1280, height: 800, states: [PIN, GONE, "pin-unknown"] } },
+      data: {
+        prompt: `make the title red everywhere\n- color: ${RED}`,
+        selection: SELECTION,
+        view: { width: 1280, height: 800, states: [PIN, GONE, "pin-unknown"] },
+      },
       timeout: 120_000,
     });
     expect(res.status(), await res.text()).toBe(200);
@@ -366,12 +375,12 @@ test("a step that changes the layout outside the selection is advice on the step
     const shifts = (r: Reply) => (r.check!.result.findings as Finding[]).filter((f) => f.kind === "layout-shift");
 
     // A colour on a token: nothing outside the pill changes size.
-    const recolour = await edit("make the pill red\n- color: var(--color-danger)");
+    const recolour = await edit("make the pill red everywhere\n- color: var(--color-danger)");
     expect(recolour.check).toMatchObject({ retried: false, marked: false, result: { passed: true } });
     expect(shifts(recolour)).toEqual([]);
 
     // Wider pills (on tokens, so nothing else is found): the status column grows and the table's other columns give way.
-    const wider = await edit("make the pill roomier\n- padding-left: var(--space-7)\n- padding-right: var(--space-7)");
+    const wider = await edit("make the pill roomier everywhere\n- padding-left: var(--space-7)\n- padding-right: var(--space-7)");
     expect(readFileSync(join(designDir(copy), PILL), "utf8")).toContain("var(--space-7)");
     // Advice, not a failed check: never sent back for it, never marked.
     expect(wider.check).toMatchObject({ retried: false, marked: false, result: { passed: true, score: { share: 1 } } });
@@ -419,10 +428,10 @@ test("a step that breaks the types is sent back once with the compiler's message
 
     // Warm-up: a clean step on the same file pays the compiler's cold first look (about 3 s, near the 4 s budget under a
     // loaded CI worker, which would make the look below a non-blocking "couldn't check types"). Asserted looks run warm.
-    await edit("make the title darker\n- color: var(--color-ink)");
+    await edit("make the title darker everywhere\n- color: var(--color-ink)");
 
     // On a token, so the type error is the only thing found: sent back once, and the retry takes it out.
-    const fixed = await edit("make the title quieter fake:type-error\n- color: var(--color-ink-muted)");
+    const fixed = await edit("make the title quieter everywhere fake:type-error\n- color: var(--color-ink-muted)");
     expect(fixed.check).toMatchObject({ retried: true, marked: false, first: { attempt: 1, passed: false }, result: { attempt: 2, passed: true } });
     expect(typeFindings(fixed.check!.first)).toEqual([
       expect.objectContaining({
@@ -437,7 +446,7 @@ test("a step that breaks the types is sent back once with the compiler's message
     console.log(`type check: first look ${fixed.check!.first?.durationMs} ms, retry look ${fixed.check!.result.durationMs} ms`);
 
     // An agent that keeps the error: retried once, never a loop, and it lands marked with the compiler's finding.
-    const stubborn = await edit("make the title darker fake:type-error fake:stubborn\n- color: var(--color-ink)");
+    const stubborn = await edit("make the title darker everywhere fake:type-error fake:stubborn\n- color: var(--color-ink)");
     expect(stubborn.check).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false } });
     expect(typeFindings(stubborn.check!.result)).toEqual([expect.objectContaining({ blocking: true, file: REL })]);
     expect(read()).toContain(TYPE_ERROR);

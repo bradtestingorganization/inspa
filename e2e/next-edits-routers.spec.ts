@@ -46,8 +46,8 @@ const doc = (page: Page) => page.locator('[data-frame="s1"] iframe.ed-app').cont
 const source = (file: string) => readFileSync(join(designDir(app), file), "utf8");
 const writtenIn = (el: Locator, file: RegExp) => expect(el).toHaveAttribute("data-inspa-src", file, { timeout: 60_000 });
 
-async function retype(page: Page, el: Locator, words: string) {
-  await el.dblclick();
+async function retype(page: Page, el: Locator, words: string, position?: { x: number; y: number }) {
+  await el.dblclick(position ? { position } : {});
   await expect(doc(page).locator("[contenteditable]")).toHaveCount(1, { timeout: 20_000 });
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type(words);
@@ -58,7 +58,8 @@ test("server and client components are edited one change after another", async (
   await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
   const openHome = async () => {
     await page.goto(baseUrl);
-    await page.getByTestId("rail-screens").click();
+    // The Pages panel stays open over a reload, and its button would close it.
+    if ((await page.getByTestId("rail-screens").getAttribute("aria-expanded")) !== "true") await page.getByTestId("rail-screens").click();
     await page.locator('[data-testid="screens-row"]').first().dblclick();
   };
   const heading = doc(page).getByRole("heading", { level: 1 });
@@ -67,6 +68,8 @@ test("server and client components are edited one change after another", async (
   await writtenIn(heading, /^app\/page\.tsx:7:/);
   await writtenIn(button, /^components\/Counter\.tsx:6:/);
 
+  // This page has no background: the picture of how it was, under it, must not show through.
+  await expect(page.locator('[data-frame="s1"] iframe.ed-app')).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await page.keyboard.press("e");
   // The words make the file longer or shorter, so everything after them moves in the chunk.
   for (const words of ["A much longer heading than the page had before it was changed", "Short"]) {
@@ -77,7 +80,8 @@ test("server and client components are edited one change after another", async (
     await writtenIn(doc(page).locator("section > p"), /^app\/page\.tsx:8:/);
     await writtenIn(button, /^components\/Counter\.tsx:6:/);
   }
-  await retype(page, doc(page).locator("section > p"), "Overdue: two");
+  // Between the heading's name and its bar, which sit over the middle and the start of the line below it.
+  await retype(page, doc(page).locator("section > p"), "Overdue: two", { x: 90, y: 4 });
   await expect.poll(() => source("app/page.tsx"), { timeout: 30_000 }).toContain("<p>Overdue: two</p>");
   expect(git(app, "status", "--short")).toBe("");
 

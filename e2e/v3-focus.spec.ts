@@ -207,7 +207,7 @@ test("T-FO-06: with a draft and the frame selected, Esc closes the frame menu fi
   await expect(draft).toHaveValue(DRAFT);
 });
 
-test("T-FO-09: '?' opens Keyboard shortcuts with the focused region's group first; 'fit' filters; Esc returns focus to the canvas", async ({ page }) => {
+test("T-FO-09: '?' opens Keyboard shortcuts with the focused region's group first; 'pages' filters; Esc returns focus to the canvas", async ({ page }) => {
   await open(page);
   await f6ToCanvas(page);
   await page.keyboard.press("?");
@@ -216,10 +216,10 @@ test("T-FO-09: '?' opens Keyboard shortcuts with the focused region's group firs
   await expect(sheet.locator("section").first()).toHaveAttribute("data-group-region", "canvas");
   const filter = sheet.getByRole("searchbox", { name: "Filter shortcuts" });
   await expect(filter).toBeFocused();
-  await page.keyboard.type("fit");
+  await page.keyboard.type("pages");
   const rows = sheet.locator(".ed-set-row");
   await expect(rows).not.toHaveCount(0);
-  for (const t of await rows.locator("dt").allTextContents()) expect(t.toLowerCase()).toContain("fit");
+  for (const t of await rows.locator("dt").allTextContents()) expect(t.toLowerCase()).toContain("pages");
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
   await expect.poll(() => focusedRegion(page)).toBe("canvas");

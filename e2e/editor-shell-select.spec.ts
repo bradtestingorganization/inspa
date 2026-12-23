@@ -138,24 +138,24 @@ test("a click on the blank area of Invoices selects the screen, not the app's <m
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Main area · on every screen");
 });
 
-test("a click on a table row still selects the row's element", async ({ page }, info) => {
+test("a click in a table cell selects what is under it, not the screen", async ({ page }, info) => {
   await open(page);
   await clickAt(page, await inApp(page, "tbody tr td"));
   await expect(page.getByTestId("editor-sel")).toHaveCount(1);
-  // The row's element as the page shows it now: the press lands right as the pointer comes into the frame, while its
+  // The cell as the page shows it now (a plain element's chip names its screen): the press lands right as the pointer comes into the frame, while its
   // boxes (still from the page's loading state) are being asked again, and is pressed again on the answer (#1476).
-  await expect(page.getByTestId("composer-target")).toHaveText("InvoiceTable");
-  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "InvoiceTable");
+  await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
+  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "div");
   await expect(page.getByTestId("editor-selbar-tag")).not.toContainText("on every screen");
-  await page.screenshot({ path: info.outputPath("2-row-selects-element.png") });
-  // After a screen selection on the same page, a row click still targets the row.
+  await page.screenshot({ path: info.outputPath("2-cell-selected.png") });
+  // After a screen selection on the same page, a click still picks the cell.
   await settle(page);
   await clickAt(page, await blankOf(page, "main.app__main"));
   await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
   await settle(page);
   await clickAt(page, await inApp(page, "tbody tr td"));
-  await expect(page.getByTestId("composer-target")).toHaveText("InvoiceTable");
-  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "InvoiceTable");
+  await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
+  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "div");
 });
 
 test("the Sidebar: a plain click selects the screen; ⌘-click selects it, 'on every screen'", async ({ page }, info) => {

@@ -176,9 +176,9 @@ test("Make it real on a new screen makes it a routed page, live where it was; âŒ
   }
   await page.screenshot({ path: info.outputPath("undone.png") });
 
-  // The Undid toast's Undo (History's redo of an Undo turn) brings the page, the route and the live screen back where
+  // The Undid toast's Redo (History's redo of an Undo turn) brings the page, the route and the live screen back where
   // the draft was.
-  await page.getByTestId("editor-toast").filter({ hasText: /Undid/ }).getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByTestId("editor-toast").filter({ hasText: /Undid/ }).getByRole("button", { name: "Redo", exact: true }).click();
   await expect.poll(() => existsSync(join(designDir(app), PAGE)), { timeout: 15_000 }).toBe(true);
   await expect(live).toHaveCount(1, { timeout: 15_000 });
   await expect(draft).toHaveCount(0, { timeout: 15_000 });

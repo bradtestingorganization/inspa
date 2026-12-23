@@ -48,8 +48,8 @@ test("a hover colour and a 200 ms ease-out land in Sidebar.css, show live, and â
   await page.goto(baseUrl);
   await opened;
   const frame = page.locator('[data-frame="s1"]');
-  await expect(frame.locator("iframe")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
-  const doc = frame.locator("iframe").contentFrame();
+  await expect(frame.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  const doc = frame.locator("iframe.ed-app").contentFrame();
   const toggle = doc.locator(".sidebar__toggle");
   await expect(toggle).toBeVisible({ timeout: 60_000 });
   const style = () =>
