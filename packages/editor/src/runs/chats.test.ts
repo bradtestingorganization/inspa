@@ -25,6 +25,8 @@ describe("a message as you wrote it", () => {
   it("shows a hand edit the agent makes as what was edited, never the instructions", () => {
     const prompt = "Button, all uses · Weight · 500 → 700\n\nEdited by hand. Restyle every <Button> in src/ui/button.tsx";
     expect(saidText({ prompt })).toBe("Button, all uses: weight 500 to 700");
+    const here = "Link · Fill · None → destructive\n\nOnly change this place. Leave alone: Link\n\nEdited by hand. Restyle the <Link>";
+    expect(saidText({ prompt: here })).toBe("Link: fill None to destructive");
     expect(saidText({ prompt: "Make it bold\n\nOnly change this place. Leave alone: Button" })).toBe("Make it bold");
   });
   it("keeps your own paragraphs", () => {
@@ -54,7 +56,7 @@ describe("the open chat", () => {
   it("a new chat starts empty: a step held before this window opened is another chat's", () => {
     const held = run("held-1");
     expect(chatItems([], [held], null, 1)).toEqual([]);
-    expect(chatItems([], [held], "c", 1)).toHaveLength(1);
+    expect(chatItems([], [held], "c", 1)).toEqual([]);
     expect(chatItems([], [held], null, 0)).toHaveLength(1);
     expect(chatItems([], [run("sent-now")], null, 1)).toHaveLength(1);
   });
@@ -66,6 +68,7 @@ describe("a row of the list", () => {
     expect(chatLine(chat({ pages: [{ route: "/invoices", name: "Invoices" }] }))).toBe("Changed Invoices");
     expect(chatLine(chat({ kept: { letter: "b" }, pages: [{ route: "/" }] }))).toBe("Kept version 2");
     expect(chatLine(chat({ status: "waiting", pages: [{ route: "/" }] }))).toBe("Needs you");
+    expect(chatLine(chat({ pages: [{ route: "/__inspa/proto/a-form" }] }))).toBe("Made a prototype");
     expect(chatLine(chat({ messages: 0 }))).toBe("No messages yet");
   });
   it("says when", () => {

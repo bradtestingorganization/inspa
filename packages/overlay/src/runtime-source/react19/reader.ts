@@ -55,7 +55,9 @@
  * Every answer for an element is settled once its map and its module's check are in: a list of
  * 3,000 refused rows costs one lookup each per stamper pass (#1713).
  *
- * Not captured at all: elements made by `createElement`, `cloneElement` or a prebuilt library.
+ * Not captured at all: elements made by `createElement`, `cloneElement` or a prebuilt library. One case is still
+ * placed: the child a slot was handed and drew with props added (`<Button asChild><Link/></Button>`), which is where
+ * that child is written ({@link handedOver}).
  *
  * ## Next: the source argument (#1530)
  * On webpack and Turbopack the JSX transform's source argument is exact (the ADR's measurements),
@@ -575,6 +577,21 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     return { file, line: at.line, column: at.column, ...(at.mark ? { mark: at.mark } : {}) };
   }
 
+  /**
+   * The call that made the child a slot drew a clone of: the slot still holds the element it was handed. Null unless the
+   * clone has everything that element has; a slot adds classes, styles and handlers of its own.
+   */
+  function handedOver(fiber: FiberLike, props: unknown, capture: Capture, hints?: ReadHints): CapturedCall | undefined {
+    const slot = parentOf(fiber, hints)?.memoizedProps;
+    const given = isObject(slot) ? slot.children : null;
+    if (!isObject(given) || given.type !== fiber.type || !isObject(given.props) || !isObject(props)) return undefined;
+    for (const [name, value] of Object.entries(given.props)) {
+      if (props[name] !== value && !/^(?:className|style|ref|on[A-Z].*)$/.test(name)) return undefined;
+    }
+    const call = capture.lookup(given.props);
+    return call && isObject(call.element) ? call : undefined;
+  }
+
   /** A host fiber of a React 19 development build: a tag name as type, `_debugOwner` and no `_debugSource`. */
   function isHost19(fiber: unknown): fiber is FiberLike {
     return isObject(fiber) && typeof fiber.type === "string" && "_debugOwner" in fiber && !("_debugSource" in fiber);
@@ -584,11 +601,14 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     fiber: FiberLike,
     root: string,
     hints?: ReadHints,
-  ): { outcome: Outcome; capture: Capture | null; versions: SourceVersions | null; server?: true } {
+  ): { outcome: Outcome; capture: Capture | null; versions: SourceVersions | null; server?: true; owner?: unknown } {
     const props = domProps(fiber.stateNode);
     const { capture, versions, win } = pageOf(fiber.stateNode);
     const call = capture && props !== undefined ? capture.lookup(props) : undefined;
     if (call && isObject(call.element)) return { outcome: locateCall(call, capture!, root), capture, versions };
+    const given = capture ? handedOver(committedHost(fiber, hints, true), props, capture, hints) : undefined;
+    // A clone can be owned by the slot: what wrote it is the owner of the element it was made from.
+    if (given) return { outcome: locateCall(given, capture!, root), capture, versions, owner: (given.element as { _owner?: unknown })._owner };
     if (!isServerElement(fiber)) return { outcome: "no-capture", capture, versions };
     return { outcome: locateServer(fiber, win, root, hints), capture, versions, server: true };
   }
@@ -596,14 +616,15 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
   function read(fiber: unknown, root: string, hints?: ReadHints): RuntimeSource | StaleSource | null {
     try {
       if (!isHost19(fiber)) return null;
-      const { outcome, capture, versions, server } = outcomeOf(fiber, root, hints);
+      const { outcome, capture, versions, server, owner: writer } = outcomeOf(fiber, root, hints);
       if (typeof outcome === "string" || (!capture && !server)) return null;
       const where = check(outcome, root, versions, server);
       if (where === null || where === "pending") return null;
       if (where === "stale") return "stale";
       const { mark, ...at } = where;
       const host = committedHost(fiber, hints, true);
-      const owner = isObject(host._debugOwner) && typeof (host._debugOwner as FiberLike).tag === "number" ? (host._debugOwner as FiberLike) : null;
+      const made = writer ?? host._debugOwner;
+      const owner = isObject(made) && typeof made.tag === "number" ? (made as FiberLike) : null;
       // #1372: a Server Component's element is owned by the server's description of the component (`{ name, env }`).
       const serverOwner = server && isObject(host._debugOwner) && typeof host._debugOwner.name === "string" ? host._debugOwner.name : "";
       const component = (owner && componentName(owner.type)) || serverOwner || fileBaseName(where.file);
@@ -660,7 +681,7 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
         host,
         hints,
         (instance) => {
-          const call = capture.lookup(instance.memoizedProps);
+          const call = capture.lookup(instance.memoizedProps) ?? handedOver(instance, instance.memoizedProps, capture, hints);
           if (!call || !isObject(call.element)) return null;
           const at = locateCall(call, capture, root); // by its argument on webpack and Turbopack (#1530)
           if (at === "pending") return "pending";

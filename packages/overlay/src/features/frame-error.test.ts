@@ -318,6 +318,25 @@ describe("errors a React error boundary caught (FR-8, #442)", () => {
     expect(posted[1]!.message).toMatchObject({ type: "inspa:frame-error", via: "boundary" });
   });
 
+  it("loads the page again when a hot update leaves it crashed, and tells only a crash that comes back", async () => {
+    const unframe = framed();
+    const reload = vi.fn();
+    install({ reload });
+    window.dispatchEvent(new Event(HOT_UPDATE_EVENT));
+    reactCaught(typeError());
+    await flush();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(posted).toEqual([]);
+    // The page that load makes.
+    dispose?.();
+    install({ reload });
+    reactCaught(typeError());
+    await flush();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(posted.map((p) => p.message.type)).toEqual(["inspa:frame-error"]);
+    unframe();
+  });
+
   it("posts once when the window already reported the same error (React 18 in development)", async () => {
     install();
     uncaught(typeError());

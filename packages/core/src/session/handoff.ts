@@ -223,9 +223,12 @@ export function stepElement(cp: Pick<Checkpoint, "component" | "src">): string |
   return cp.src ?? cp.component ?? undefined;
 }
 
+/** An element's place without the mark Inspa finds it by (`…:15:5#80ecc`). */
+const place = (element: string) => element.replace(/#\w+$/, "");
+
 /** The steps as a commit message lists them. */
 function stepList(steps: readonly SessionStep[]): string {
-  return steps.map((s, i) => `${i + 1}. ${s.text}${s.element ? ` (${s.element})` : ""}`).join("\n");
+  return steps.map((s, i) => `${i + 1}. ${s.text}${s.element ? ` (${place(s.element)})` : ""}`).join("\n");
 }
 
 function oneLine(text: string): string {
@@ -458,7 +461,7 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
       const behaviour = behaviourChangeLine(s);
       if (behaviour) lines.push(`   - ${behaviour}`);
       if (s.kind === "tokens") lines.push("   - **Design-system change:** edits the shared tokens, so it affects every screen that uses them.");
-      if (s.element) lines.push(`   - Element: \`${s.element}\``);
+      if (s.element) lines.push(`   - Element: \`${place(s.element)}\``);
       const check = stepCheckLine(s);
       if (check) lines.push(`   - Check: ${check}`);
       const credit = stepCreditLine(s);

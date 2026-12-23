@@ -84,3 +84,42 @@ it("reads the rule a changed line of css is in, through a media query", () => {
   const css = ".a {\n  color: red;\n}\n@media (min-width: 1px) {\n  .b .c {\n    gap: 0;\n  }\n}\n";
   expect(changedSelectors(css, [2, 6])).toEqual([".a", ".b .c"]);
 });
+
+it("keeps a page written beside the routes to its own route, with the parts it draws", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "inspa-shared-one-"));
+  mkdirSync(path.join(dir, "src"));
+  writeFileSync(path.join(dir, "package.json"), '{ "dependencies": { "react-router-dom": "7" } }');
+  writeFileSync(
+    path.join(dir, "src/App.tsx"),
+    `import { Route, Routes } from "react-router-dom";
+export default function App() {
+  return (
+    <Shell>
+      <Routes>
+        <Route path="/" element={<Customers />} />
+        <Route path="/customers/:id" element={<Detail />} />
+      </Routes>
+    </Shell>
+  );
+}
+function Shell({ children }) {
+  return <div>{children}</div>;
+}
+function Customers() {
+  return <main><Row /></main>;
+}
+function Detail() {
+  return <main>one</main>;
+}
+function Row() {
+  return <p>a</p>;
+}
+`,
+  );
+  const pages = (line: number) => partAt(dir, "src/App.tsx", line)?.pages;
+  expect(pages(16)).toEqual(["/"]);
+  expect(pages(22)).toEqual(["/"]);
+  expect(pages(13)).toEqual(["/", "/customers/:id"]);
+  expect(partsToAsk(changedParts(dir, at("src/App.tsx", 16)), { route: "/", element: true })).toEqual([]);
+  rmSync(dir, { recursive: true, force: true });
+});

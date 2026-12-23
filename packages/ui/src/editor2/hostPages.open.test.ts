@@ -38,4 +38,21 @@ describe("usePagesHost on an open with a saved layout", () => {
     expect(doc.getState().frames.find((f) => f.id === "s2")).toMatchObject({ x: 1360, y: 0 });
     expect(saveWorkspace).not.toHaveBeenCalled();
   });
+
+  it("shows the design's pages when a design opened while the app's pages were being laid out", async () => {
+    const doc = createDocStore();
+    let appUrl = "http://localhost:5175";
+    const api = {
+      getConfig: vi.fn(async () => ({ appUrl })),
+      getWorkspace: vi.fn(async () => ({ workspace: WS, fresh: true })),
+      saveWorkspace: vi.fn(async (ws: WorkspaceDoc) => {
+        appUrl = "http://localhost:6001";
+        return ws;
+      }),
+      getRoutes: vi.fn(async () => ({ routes: [{ path: "/dashboard" }] })),
+    } as unknown as InspaApi;
+    renderHook(() => usePagesHost(api, doc, ""));
+    await waitFor(() => expect(doc.getState().loaded).toBe(true));
+    expect(doc.getState().frames.map((f) => f.src)).toEqual(["http://localhost:6001/dashboard"]);
+  });
 });

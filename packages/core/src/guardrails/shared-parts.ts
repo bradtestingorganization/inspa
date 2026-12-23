@@ -133,11 +133,30 @@ function placesOf(r: Reach, c: Component, sites: { file: string; line: number }[
   return pages < 2 && [...places].every((p) => p.includes(":in ")) ? 1 : places.size;
 }
 
+/** The routes whose page `c` is, as the router names it. */
+const routesOf = (r: Reach, c: Component) => r.routes.routes.filter((x) => x.page?.component === c.name && x.page.file === c.file);
+
+/** The pages a use shows on. A page written in a file with other pages (an `App.tsx` with its routes) is on its own only. */
+function pagesOfSite(r: Reach, site: { file: string; line: number }): Iterable<string> {
+  if (r.routes.routes.some((x) => x.page?.file === site.file)) {
+    const sf = ts.createSourceFile(site.file, r.read(site.file), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const at = sf.getLineStarts()[site.line - 1] ?? 0;
+    const st = sf.statements.find((x) => at < x.getEnd());
+    const own = st && declaredNames(st).flatMap((name) => routesOf(r, { name, file: site.file }));
+    if (own?.length) return own.map((x) => x.path);
+  }
+  return r.pagesOfFile(site.file);
+}
+
 function partOf(r: Reach, c: Component): SharedPart {
   const sites = sitesOf(r, c);
-  const pages = new Set(sites.flatMap((s) => [...r.pagesOfFile(s.file)]));
+  const own = routesOf(r, c);
+  const pages = new Set(own.map((x) => x.path));
+  // Where the router names it is not a use on every page the router draws.
+  const inRouter = (file: string) => own.filter((x) => x.file === file).length >= sites.filter((s) => s.file === file).length;
+  for (const s of sites) if (!inRouter(s.file)) for (const p of pagesOfSite(r, s)) pages.add(p);
   // A page, or a layout the router names, has no call site.
-  if (!sites.length) for (const p of r.pagesOfFile(c.file)) pages.add(p);
+  if (!sites.length && !own.length) for (const p of r.pagesOfFile(c.file)) pages.add(p);
   return { name: c.name, file: c.file, places: placesOf(r, c, sites, pages.size), pages: [...pages].sort() };
 }
 
