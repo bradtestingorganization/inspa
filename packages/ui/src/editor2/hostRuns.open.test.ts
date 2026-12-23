@@ -168,6 +168,9 @@ describe("open runs from the editor (#1134)", () => {
     const set = [{ id: "v1", url: "http://localhost:5001", openPlan: { screens: ["*"], items: [] } }] as unknown as Parameters<typeof openOptionFrames>[1];
     const out = openOptionFrames(grid, set, [{ id: "v1", letter: "A", frameId: "option-v1" }]);
     expect(out.map((f) => f.x)).toEqual([0, 1360, 2720, 4080]);
+    // The page it changed, not every page because it also touched a shared file; one it added too.
+    const own = [{ ...set[0]!, openPlan: { screens: ["*", "/s2", "/new"], files: [], items: [] } }] as unknown as typeof set;
+    expect(openOptionFrames(grid, own, [{ id: "v1", letter: "A", frameId: "option-v1" }]).map((f) => f.route)).toEqual(["/s2", "/new"]);
   });
 
   it("openOptionFrames: explore drafts, takes, states and drafts are not screens; the rows go under them (#1803)", () => {

@@ -56,7 +56,7 @@ export function describeElementContext(context: EditContext): string[] {
 }
 
 /** "Try three versions of the home page" reaches each of the three runs, and each would otherwise build three. */
-const ONE_OPTION =
+export const ONE_OPTION =
   "The other options are being made separately, each in its own copy of the app, and inspa shows them side by side. " +
   "So build this one only, even if the request asks for several: change the page itself where it is, and add no switcher, comparison, " +
   "A/B/C copies or extra routes. Describe what this one does, not the set.";

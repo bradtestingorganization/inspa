@@ -117,6 +117,9 @@ describe("planOpenRun", () => {
 
   it("describes an app with no router by its entry and what it imports", () => {
     const prompt = buildOpenPlanPrompt({ prompt: "x", openRun: { screens: [], entry: ["src/main.tsx", "src/App.tsx"] } });
+    expect(prompt).not.toContain("This is option");
+    // One of three plans its own version, not all three.
+    expect(buildOpenPlanPrompt({ prompt: "try three versions", variant: 1, variantCount: 3 })).toContain("This is option 2 of 3. The other options are being made separately");
     expect(prompt).toContain("This app has no routes yet: its entry is src/main.tsx, which imports src/App.tsx.");
     expect(prompt).toContain("a new screen gets its own route");
     expect(prompt).toContain("PLAN: <file> | | <why, a few words>");

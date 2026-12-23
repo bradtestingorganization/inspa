@@ -1357,7 +1357,11 @@ export function openOptionFrames(
   items.forEach((it, i) => {
     const v = set[i]!;
     const planned = v.openPlan?.screens ?? [];
-    const on = planned.includes("*") ? screens : screens.filter((f) => planned.includes(f.route));
+    // A page the version itself added has no screen yet: it is drawn at the first one's size. A shared file (`*`) beside named pages is about those.
+    const named = planned
+      .filter((r) => /^\/[^\s,:*]*$/.test(r))
+      .map((route) => screens.find((f) => f.route === route) ?? { ...screens[0]!, id: route, route });
+    const on = named.length || !planned.includes("*") ? named : screens;
     const shown = (on.length ? on : screens.slice(0, 1)).slice(0, OPEN_OPTION_SCREENS);
     const ids = shown.map((f, k) => (k === 0 ? it.frameId : `${it.frameId}~${k}`));
     it.frameId = ids[0]!;

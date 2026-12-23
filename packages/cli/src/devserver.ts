@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { npmDevServer, type DevServerStarter } from "@inspa/core";
 import { detectProject, nodeDetectFs } from "./detect/index.js";
 import { kitEnv } from "./kit-dir.js";
+import { nextRootEnv } from "./next-root.js";
 import { recordGroup } from "./launcher/owned.js";
 
 const VITE_CONFIGS = ["ts", "mts", "cts", "js", "mjs", "cjs"].map((ext) => `vite.config.${ext}`);
@@ -124,7 +125,7 @@ export function spawnDevServer(opts: SpawnOptions): Promise<DevServer> {
     shell: isWindows,
     windowsHide: true,
     // INSPA_KIT_DIR (#713): where inspa's wireframe kit is, for drafts that import it (./kit-dir.ts).
-    env: { ...process.env, ...kitEnv(), FORCE_COLOR: "0" },
+    env: { ...process.env, ...kitEnv(), ...nextRootEnv(opts.cwd), FORCE_COLOR: "0" },
   });
   recordGroup(child, after, "dev server");
 
