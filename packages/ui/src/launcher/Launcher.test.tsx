@@ -99,12 +99,33 @@ describe("Home", () => {
     fireEvent.click(page.getByRole("button", { name: "Round" }));
     fireEvent.click(page.getByRole("button", { name: "Create project" }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
-    expect(post).toHaveBeenCalledWith("/api/launcher/new", {
-      name: "Client portal",
-      folder: "/work/portal",
-      look: { color: "green", corners: "round", lettering: "plain" },
-    });
+    expect(post).toHaveBeenCalledWith(
+      "/api/launcher/new",
+      { name: "Client portal", folder: "/work/portal", look: { color: "green", corners: "round", lettering: "plain" } },
+      expect.any(AbortSignal),
+    );
     expect(open).toHaveBeenCalledWith("/work/portal", undefined, undefined);
+  });
+
+  it("opens nothing when New project is closed while it is being made", async () => {
+    let made = (_: { path: string }) => {};
+    let signal: AbortSignal | undefined;
+    const post = vi.fn((path: string, _body?: unknown, s?: AbortSignal) => {
+      if (path !== "/api/launcher/new") return Promise.resolve({} as never);
+      signal = s;
+      return new Promise<never>((ok) => (made = ok as unknown as typeof made));
+    });
+    const { open } = draw({ post });
+    fireEvent.click(page.getByRole("button", { name: "New project" }));
+    fireEvent.change(page.getByLabelText("Name"), { target: { value: "Client portal" } });
+    fireEvent.change(page.getByLabelText("Folder"), { target: { value: "/work/portal" } });
+    fireEvent.click(page.getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(signal).toBeDefined());
+    fireEvent.click(page.getByRole("button", { name: "Cancel" }));
+    expect(signal!.aborted).toBe(true);
+    made({ path: "/work/portal" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(open).not.toHaveBeenCalled();
   });
 
   it("opens the folder an address names, once, and asks for one where there is no folder dialog", async () => {

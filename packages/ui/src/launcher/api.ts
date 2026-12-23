@@ -59,8 +59,8 @@ export class ChooseAppError extends LauncherApiError {
 
 export interface LauncherApi {
   get<T = unknown>(path: string): Promise<T>;
-  /** POST a JSON body (default `{}`). */
-  post<T = unknown>(path: string, body?: unknown): Promise<T>;
+  /** POST a JSON body (default `{}`). `signal` gives the request up. */
+  post<T = unknown>(path: string, body?: unknown, signal?: AbortSignal): Promise<T>;
   /**
    * `POST /api/launcher/open`: start (or find) the project's session. `url` attaches to a dev server that is already running.
    * `app` names one app of a workspace (a name, or a folder from the list). Without it, a folder that holds several apps
@@ -98,8 +98,8 @@ export function createLauncherApi(base = "", fetchImpl: typeof fetch = (...args)
       throw new LauncherApiError(res.status, typeof body?.error === "string" && body.error ? body.error : `Something went wrong (${res.status}). Try again.`);
     return body as T;
   }
-  const post = <T>(path: string, body: unknown = {}) =>
-    call<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const post = <T>(path: string, body: unknown = {}, signal?: AbortSignal) =>
+    call<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
   return {
     get: (path) => call(path),
     post,

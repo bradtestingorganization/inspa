@@ -387,21 +387,19 @@ function commit(dir: string, name: string): void {
 /** Write a new project into `dir` and commit it. `add` puts shadcn/ui's parts in (for tests; default `addLibrary`). */
 export async function createProject(dir: string, name: string, start: { look?: Look; library?: string } = {}, add = addLibrary): Promise<NewProject> {
   const slug = projectSlug(name);
-  for (const [file, text] of Object.entries(starterFiles(name, slug, start.look, start.library))) {
-    const at = path.join(dir, file);
-    mkdirSync(path.dirname(at), { recursive: true });
-    writeFileSync(at, text, "utf8");
-  }
-  if (start.library === "shadcn") {
-    try {
-      await add(dir, "shadcn");
-    } catch (e) {
-      rmSync(dir, { recursive: true, force: true }); // it was new or empty
-      throw e;
-    }
-  }
   const title = name.trim() || slug;
-  commit(dir, title);
+  try {
+    for (const [file, text] of Object.entries(starterFiles(name, slug, start.look, start.library))) {
+      const at = path.join(dir, file);
+      mkdirSync(path.dirname(at), { recursive: true });
+      writeFileSync(at, text, "utf8");
+    }
+    if (start.library === "shadcn") await add(dir, "shadcn");
+    commit(dir, title);
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true }); // it was new or empty
+    throw e;
+  }
   return { path: dir, name: title, slug };
 }
 

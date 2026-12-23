@@ -294,6 +294,7 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
         if (step.phase === "done" || step.phase === "failed") return;
         setPhase((p) => (p.kind === "cloning" && !p.stopping ? { ...p, text: step.text, percent: step.percent } : p));
       });
+      if (closed.current) return;
       if (last?.phase === "done" && last.path) {
         const path = last.path;
         back(() => {});
@@ -301,10 +302,23 @@ export function OpenRepo({ pollMs = POLL_MS, searchDelayMs = SEARCH_DELAY_MS }: 
       } else if (stopping.current || last?.error === "cancelled") back(() => setNote(last?.message ?? STOPPED));
       else back(() => setListError(last?.message ?? last?.text ?? INTERRUPTED));
     } catch (e) {
+      if (closed.current) return;
       if (signedOut(e)) toSignedOut(sentence(e));
       else back(() => setListError(sentence(e)));
     }
   };
+
+  // Closed while it downloads: it stops, and nothing opens by itself later.
+  const cloning = useRef<string | null>(null);
+  cloning.current = phase.kind === "cloning" ? phase.repo.fullName : null;
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      if (cloning.current) void request("DELETE", CLONE, { fullName: cloning.current }).catch(() => undefined);
+    };
+  }, []);
 
   const stopClone = async () => {
     if (phase.kind !== "cloning" || phase.stopping) return;
