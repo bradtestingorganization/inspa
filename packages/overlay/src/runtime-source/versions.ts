@@ -54,6 +54,8 @@ export interface SourceVersions {
   validSince(file: string): number;
   /** How many hot updates the page has had: the capture's count, 0 without a capture. */
   clock(): number;
+  /** How many times the dev server said that it renders the page's Server Components again. */
+  renders?(): number;
   /** Something may have changed: forget every answer and ask again. Listeners are told at once. */
   invalidate(): void;
   /** Called when answers were forgotten, and when new ones are in. Returns the unsubscribe function. */
@@ -72,6 +74,8 @@ interface Entry {
 }
 
 const CAPTURE = "__INSPA_R19__";
+/** The window event the proxy's early script fires for that (packages/cli/src/proxy/hot-update-tap.ts). */
+export const SERVER_UPDATE_EVENT = "inspa:server-update";
 /** Files asked about per request: keeps the URL well under any server's limit. */
 const BATCH = 40;
 /** How often the files the page has stamps from are asked about again with no hot update. */
@@ -98,6 +102,7 @@ export function createSourceVersions(win: Window, options: SourceVersionsOptions
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
   let generation = 0;
+  let renders = 0;
   let asking = false;
   let queued = false;
   /** Requests that failed in a row; after a few, asking stops until the next hot update or new file. */
@@ -284,6 +289,7 @@ export function createSourceVersions(win: Window, options: SourceVersionsOptions
       return entries.get(file)?.validSince ?? clock();
     },
     clock,
+    renders: () => renders,
     invalidate() {
       generation++;
       failures = 0;
@@ -296,6 +302,11 @@ export function createSourceVersions(win: Window, options: SourceVersionsOptions
     },
   };
 
+  // Server Components come back with no hot update.
+  win.addEventListener?.(SERVER_UPDATE_EVENT, () => {
+    renders++;
+    versions.invalidate();
+  });
   // Each hot update puts every location in question, before React renders it.
   try {
     captureOf(win)?.onRefresh(() => versions.invalidate());

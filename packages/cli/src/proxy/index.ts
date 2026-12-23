@@ -315,6 +315,8 @@ const DECODERS: Record<string, () => Duplex> = {
   br: () => zlib.createBrotliDecompress(),
 };
 
+/** `/_next/...` and `/__nextjs_font/...`, under any basePath. */
+const NEXT_DEV_FILE = /^[^?#]*\/(?:_next\/|__nextjs)/;
 const FRAME_DESTS = new Set(["document", "iframe", "frame", "embed", "object"]);
 
 /** Raw header pairs as a map that keeps the sender's casing and repeated headers, minus the dropped names. */
@@ -710,6 +712,10 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
           setHeader(headers, "referer", undefined);
         }
       }
+    } else if (NEXT_DEV_FILE.test(url)) {
+      // Next's dev server answers 403 for its own files when the page that asks is at 127.0.0.1 and not localhost.
+      const host = checkedHost(first(req.headers.host), (server.address() as AddressInfo).port);
+      if (host !== null && first(req.headers.origin).toLowerCase() === `http://${host}`) setHeader(headers, "origin", undefined);
     }
     let upstream: http.ClientRequest;
     try {

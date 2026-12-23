@@ -16,6 +16,7 @@
  * - Next with Turbopack (the same socket, once it said `turbopack-connected`): a `turbopack-message` with updates,
  *   which the page applies as it comes; its `building`/`built` come for every compile and fire nothing (Next 15.5's
  *   dist/server/dev/hot-reloader-turbopack.js, dist/client/dev/hot-reloader/app/hot-reloader-app.js).
+ * - Next's `serverComponentChanges` on either: the page asks the server for its Server Components again.
  * - webpack-dev-server (`/ws`, `/sockjs-node`): `invalid`, then `ok` or `warnings`, on the same socket (`still-ok`:
  *   nothing new was emitted, so nothing ran).
  *
@@ -29,24 +30,27 @@
 /** The window event the overlay hears (packages/overlay/src/style-sync.ts `HOT_UPDATE_EVENT`). */
 export const HOT_UPDATE_EVENT = "inspa:hot-update";
 
+/** The window event the overlay hears when the server is about to send the page again (packages/overlay/src/runtime-source/versions.ts `SERVER_UPDATE_EVENT`). */
+export const SERVER_UPDATE_EVENT = "inspa:server-update";
+
 /** The classic-script source that installs {@link tapHotUpdates} in a page served by the proxy. */
 export function hotUpdateTapSource(): string {
-  return `;(${tapHotUpdates.toString()})(window, ${JSON.stringify(HOT_UPDATE_EVENT)});\n`;
+  return `;(${tapHotUpdates.toString()})(window, ${JSON.stringify(HOT_UPDATE_EVENT)}, ${JSON.stringify(SERVER_UPDATE_EVENT)});\n`;
 }
 
 /**
  * Runs in the page (as source text: nothing outside its body may be used). Wraps `WebSocket` and `EventSource` so a
- * hot-reload channel's rebuilds fire `eventName` on `win`.
+ * hot-reload channel's rebuilds fire `eventName` on `win`, and Next's re-renders of Server Components fire `serverEventName`.
  */
-export function tapHotUpdates(win: object, eventName: string): void {
+export function tapHotUpdates(win: object, eventName: string, serverEventName: string): void {
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const w = win as any;
     if (w.__inspaHotUpdateTap || typeof Proxy !== "function") return;
     w.__inspaHotUpdateTap = true;
-    const fire = (): void => {
+    const fire = (name = eventName): void => {
       try {
-        w.dispatchEvent(new w.Event(eventName));
+        w.dispatchEvent(new w.Event(name));
       } catch {
         /* the page goes on */
       }
@@ -82,7 +86,13 @@ export function tapHotUpdates(win: object, eventName: string): void {
           if (msg.type === "update") fire();
           return;
         }
-        const what = kind === "next" ? msg.action : msg.type;
+        // Next 16 names it `type`, as the others do.
+        const what = kind === "next" ? (msg.action ?? msg.type) : msg.type;
+        if (kind === "next" && what === "serverComponentChanges") {
+          fire(serverEventName);
+          if (turbopack) fire();
+          return;
+        }
         if (kind === "next" && what === "turbopack-connected") turbopack = true;
         if (turbopack) {
           if (what === "turbopack-message" && Array.isArray(msg.data) && msg.data.length > 0) fire();

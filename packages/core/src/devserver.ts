@@ -92,6 +92,8 @@ export interface NpmDevServerOptions {
   args?: string[];
   /** Default 60s. */
   timeoutMs?: number;
+  /** Extra environment for the server in `cwd`. */
+  env?: (cwd: string) => Record<string, string>;
 }
 
 /**
@@ -207,7 +209,7 @@ export function npmDevServer(options: NpmDevServerOptions = {}): DevServerStarte
       detached: !isWindows,
       shell: isWindows,
       windowsHide: true,
-      env: { ...process.env, FORCE_COLOR: "0", BROWSER: "none" },
+      env: { ...process.env, ...options.env?.(cwd), FORCE_COLOR: "0", BROWSER: "none" },
     });
     recordDevServer(child, after);
     let output = "";

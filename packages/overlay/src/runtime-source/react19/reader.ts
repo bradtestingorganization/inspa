@@ -429,8 +429,17 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
    */
   const serverTried = new Map<string, WeakSet<object>>();
 
-  function fetchServerMap(mapUrl: string, fetchUrl: string): void {
+  /**
+   * On Turbopack a map is a whole chunk's, and an edit to one file moves the lines of the others in it: a stack read
+   * through another build's map is a place in some other file. So a stack is only read through a map of its own render
+   * (`SourceVersions.renders`): the render that each stack was first seen in, and that each map was asked for in.
+   */
+  const stackRender = new WeakMap<object, number>();
+  const mapRender = new Map<string, number>();
+
+  function fetchServerMap(mapUrl: string, fetchUrl: string, render: number): void {
     serverMaps.set(mapUrl, "loading");
+    mapRender.set(mapUrl, render);
     const done = (m: DecodedSourceMap | null) => {
       serverMaps.set(mapUrl, m);
       notify();
@@ -491,30 +500,42 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     } catch {
       return settle("server");
     }
+    const versions = sourceVersionsOf(win);
+    const render = versions.renders?.() ?? 0;
+    const seen = stackRender.get(holder) ?? render;
+    stackRender.set(holder, seen);
     const map = serverMaps.get(mapUrl);
     if (map === undefined) {
-      fetchServerMap(mapUrl, mapUrl);
+      fetchServerMap(mapUrl, mapUrl, render);
       return "pending";
     }
     if (map === "loading") {
       serverTried.get(mapUrl)?.add(holder);
       return "pending";
     }
+    const mapped = mapRender.get(mapUrl)!;
+    if (mapped < seen) {
+      fetchServerMap(mapUrl, `${mapUrl}&v=${render}`, render);
+      return "pending";
+    }
     const at = map && positionIn(map, frame.line, frame.column);
+    // The page has been rendered again since: its new elements are on their way.
+    if (at && mapped > seen) return { ...at, contentHash: null };
     if (!at) return settle("server");
+    // Not where this element is written: the map is another build's.
+    if (/\.[cm]?[jt]sx?$/.test(at.source.split("?")[0]!) && !(at.mark && tagFits(at.mark.tag, host.type))) return settle("server");
     // The map's URL names the module, not its version. A position is settled only through a map of
     // the file's text now; through a map of another text it is given unsettled (and `check` calls it
     // stale), and a stack not seen at the last fetch has the map fetched again: the server has sent
     // the page again since, so its module was built again.
-    const versions = sourceVersionsOf(win);
     const file = relativeToRoot(at.source, root);
-    if (versions?.available && file) {
+    if (versions.available && file) {
       const now = versions.current(file);
       if (now === undefined) return "pending";
       if (now !== null && now !== at.contentHash) {
         if (serverTried.get(mapUrl)?.has(holder)) return at;
         serverTried.set(mapUrl, new WeakSet([holder]));
-        fetchServerMap(mapUrl, `${mapUrl}&v=${encodeURIComponent(now)}`);
+        fetchServerMap(mapUrl, `${mapUrl}&v=${encodeURIComponent(now)}`, render);
         return "pending";
       }
     }

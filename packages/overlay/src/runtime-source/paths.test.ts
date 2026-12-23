@@ -41,6 +41,12 @@ describe("relativeToRoot on Turbopack's names (#1530)", () => {
     expect(relativeToRoot("[project]/node_modules/next/dist/client/index.js", ROOT)).toBeNull();
     expect(relativeToRoot("[project]/../other/A.tsx", ROOT)).toBeNull();
   });
+  it("in a design, whose Turbopack root is the project above it", () => {
+    const design = `${ROOT}/.inspa/worktrees/designs/new-design`;
+    expect(relativeToRoot("[project]/.inspa/worktrees/designs/new-design/ui/Tabs.tsx", design)).toBe("ui/Tabs.tsx");
+    expect(relativeToRoot(`[project]/apps/web/.inspa/worktrees/designs/new-design/apps/web/ui/Tabs.tsx`, "/r/apps/web/.inspa/worktrees/designs/new-design/apps/web")).toBe("ui/Tabs.tsx");
+    expect(relativeToRoot("[project]/node_modules/next/dist/client/index.js", design)).toBeNull();
+  });
 });
 
 describe("outsideFile: a file that is not one of the project's own (#1611)", () => {
