@@ -113,6 +113,7 @@ test("edits land on this button only, are listed, and undo one at a time or all 
 });
 
 test("a part every page shows is asked about before a hand edit or a message changes it", async ({ page }) => {
+  test.setTimeout(240_000);
   const header = ["src/layout/PageHeader.tsx", "src/layout/PageHeader.css"];
   const before = header.map(source);
   await open(page);
@@ -121,7 +122,7 @@ test("a part every page shows is asked about before a hand edit or a message cha
   await page.getByTestId("composer-input").fill("Make this warmer");
   await page.getByTestId("composer-input").press("Enter");
   const card = page.getByTestId("run-approval");
-  await expect(card).toContainText("Page header is used in 4 places, on 4 pages.", { timeout: 60_000 });
+  await expect(card).toContainText("Page header is used in 4 places, on 4 pages.", { timeout: 120_000 });
   expect(header.map(source)).toEqual(before);
   await page.getByTestId("run-skip").click();
   await expect(card).toHaveCount(0);

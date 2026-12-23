@@ -103,12 +103,42 @@ function sitesOf(r: Reach, c: Component): { file: string; line: number }[] {
   return own.length ? own : all;
 }
 
+/**
+ * What one function returns whole is one place, however many of its returns draw it: a page's loading, empty and filled
+ * states are `return <InvoicesPage …/>` each.
+ */
+function placesOf(r: Reach, c: Component, sites: { file: string; line: number }[]): number {
+  if (sites.length < 2) return sites.length;
+  const places = new Set<string>();
+  for (const file of new Set(sites.map((s) => s.file))) {
+    const lines = new Set(sites.filter((s) => s.file === file).map((s) => s.line));
+    const sf = ts.createSourceFile(file, r.read(file), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const seen = new Set<number>();
+    const visit = (n: ts.Node): void => {
+      if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && n.tagName.getText(sf).split(".")[0] === c.name) {
+        const line = sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+        if (lines.has(line)) {
+          seen.add(line);
+          let up: ts.Node = ts.isJsxOpeningElement(n) ? n.parent.parent : n.parent;
+          while (ts.isParenthesizedExpression(up) || ts.isConditionalExpression(up) || ts.isBinaryExpression(up) || ts.isReturnStatement(up)) up = up.parent;
+          while (ts.isBlock(up) || ts.isIfStatement(up) || ts.isSwitchStatement(up) || ts.isCaseBlock(up) || ts.isCaseOrDefaultClause(up)) up = up.parent;
+          places.add(`${file}:${ts.isFunctionLike(up) ? `in ${up.pos}` : n.pos}`);
+        }
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    for (const l of lines) if (!seen.has(l)) places.add(`${file}:line ${l}`);
+  }
+  return places.size;
+}
+
 function partOf(r: Reach, c: Component): SharedPart {
   const sites = sitesOf(r, c);
   const pages = new Set(sites.flatMap((s) => [...r.pagesOfFile(s.file)]));
   // A page, or a layout the router names, has no call site.
   if (!sites.length) for (const p of r.pagesOfFile(c.file)) pages.add(p);
-  return { name: c.name, file: c.file, places: sites.length, pages: [...pages].sort() };
+  return { name: c.name, file: c.file, places: placesOf(r, c, sites), pages: [...pages].sort() };
 }
 
 /** `sidebar-data.ts` → `Sidebar data`. */

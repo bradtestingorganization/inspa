@@ -19,7 +19,8 @@ const FILES: Record<string, string> = {
   "src/ui/Button.css": `.btn {\n  color: red;\n}\n:root {\n  --ink: black;\n}\n`,
   "src/features/sign-in.tsx": `import { Button } from "@/ui/Button";\nexport function SignIn() {\n  return <Button />;\n}\n`,
   "src/features/Tasks.tsx": `import { Button } from "@/ui/Button";\nexport function Tasks() {\n  return <main><Row /><Button /></main>;\n}\nfunction Row() {\n  return <p>one</p>;\n}\n`,
-  "src/features/Users.tsx": `export function Users() {\n  return <main>users</main>;\n}\n`,
+  "src/features/Users.tsx": `import { Roster } from "./Roster";\nexport function Users({ busy }: { busy: boolean }) {\n  if (busy) return <Roster busy />;\n  return (\n    <Roster />\n  );\n}\n`,
+  "src/features/Roster.tsx": `export function Roster() {\n  return <main>users</main>;\n}\n`,
 };
 const at = (file: string, line: number) => [{ file, diff: `@@ -${line} +${line} @@\n-was\n+is` }];
 const names = (file: string, line: number) => changedParts(root, at(file, line)).map((p) => [p.name, p.places, p.pages]);
@@ -38,6 +39,9 @@ describe("changedParts", () => {
     expect(names("src/ui/Button.tsx", 8)).toEqual([["Button", 2, ["/sign-in", "/tasks"]]]);
     expect(names("src/layout/Shell.tsx", 6)).toEqual([["NavItem", 1, ["/tasks", "/users"]]]);
     expect(names("src/features/Tasks.tsx", 6)).toEqual([["Row", 1, ["/tasks"]]]);
+  });
+  it("counts a page drawn whole for each of its states as one place", () => {
+    expect(names("src/features/Roster.tsx", 2)).toEqual([["Roster", 1, ["/users"]]]);
   });
   it("follows a stylesheet's rule and a plain list to what shows them", () => {
     expect(names("src/ui/Button.css", 2)).toEqual([["Button", 2, ["/sign-in", "/tasks"]]]);
