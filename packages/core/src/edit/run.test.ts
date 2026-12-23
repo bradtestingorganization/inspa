@@ -209,6 +209,7 @@ describe("runEdit", () => {
       async run(_task, opts) {
         opts.beforeWrite?.(file);
         await writeFile(file, was.replace("<section", '<section data-half="1"'));
+        opts.afterWrite?.(file);
         wrote();
         return await new Promise<never>((_, reject) => opts.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
       },
