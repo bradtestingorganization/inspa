@@ -18,7 +18,7 @@
 //      width in its rule; double-clicking the edge writes Hug (fit-content); ⌘Z undoes each. The same on the New
 //      invoice button (Button, a computed className): written at its call site (#995).
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type Response } from "@playwright/test";
 import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
