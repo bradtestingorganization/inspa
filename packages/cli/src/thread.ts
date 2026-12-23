@@ -508,6 +508,8 @@ export class Thread {
       this.entries().find((e) => e.approval?.id === runId),
       (e) => {
         e.approval!.decision = decision;
+        // The summary ends with why it waited (core `askFirstNote`): it no longer does.
+        if (e.summary) e.summary = e.summary.replace(/\s*Held for your approval before it lands: [^\n]*$/, "");
         if (at) e.stepAt = at;
       },
     );

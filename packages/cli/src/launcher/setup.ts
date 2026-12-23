@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentDataDir, findAgentExecutable, nodeFindAgentDeps } from "@inspa/agents";
-import { branchBase, nodeDoctorDeps, selectedAgent, userConfigDir, writeSettings } from "@inspa/core";
+import { branchBase, nodeDoctorDeps, readAgentControls, selectedAgent, userConfigDir, writeAgentControls, writeSettings } from "@inspa/core";
 import { devCommand } from "../attach/start.js";
 import { detectProject, nodeDetectFs } from "../detect/index.js";
 import { AGENTS, codexToml, isAgentName, mcpServerEntry, planAgent, runInitAgent, type AgentName } from "../init-agent.js";
@@ -57,13 +57,15 @@ async function projectSettings(root: string) {
     // An HTML project has no command: Inspa serves its files.
     start: devScript ? { script: devScript.name, choices: scriptsOf(root).map((script) => ({ script, command: command(script) })) } : null,
     base: base ? { branch: base, choices: all.includes(base) ? all : [base, ...all] } : null,
+    askPackages: readAgentControls(root).approval.newDependencies,
   };
 }
 
 async function save(root: string, body: Record<string, unknown>) {
-  const { script, branch } = body;
+  const { script, branch, askPackages } = body;
   if (script !== undefined && !scriptsOf(root).includes(String(script))) throw new OpenError(400, "This project's package.json has no such script.");
   if (branch !== undefined && !(await branches(root)).includes(String(branch))) throw new OpenError(400, "This project has no such branch.");
+  if (askPackages !== undefined) writeAgentControls(root, { approval: { newDependencies: askPackages } });
   await writeSettings(root, { ...(script !== undefined ? { devScript: script } : {}), ...(branch !== undefined ? { baseBranch: branch } : {}) });
   return projectSettings(root);
 }

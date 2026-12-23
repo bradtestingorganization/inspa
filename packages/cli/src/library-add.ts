@@ -5,7 +5,7 @@
  *
  * Everything written is put back when a step fails, so a project is never left half set up.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type DesignLibrary, libraryById, readLibrarySettings, resolveDraftImport, writeLibrarySettings } from "@inspa/core";
 import { runInstall } from "./launcher/install.js";
@@ -37,7 +37,22 @@ const run: Runner = async (cmd) => {
 };
 
 /** Installs what `root`'s package.json lists, after a change to it landed; resolves with why it failed, or null. */
-export const installPackages = (root: string): Promise<string | null> => run({ pm: detectPackageManager(root), packages: [], cwd: root });
+export async function installPackages(root: string, install: Runner = run): Promise<string | null> {
+  const why = await install({ pm: detectPackageManager(root), packages: [], cwd: root });
+  if (!why) restartBundler(root);
+  return why;
+}
+
+/**
+ * The running app still knows the packages where they were (a design shares its project's until its first install), so a
+ * page would load two Reacts. Vite and Next restart, on the same address, when their config file is touched.
+ * shortcut: an app without a config file, or on another bundler, needs Restart app; use the app control for those.
+ */
+function restartBundler(root: string): void {
+  rmSync(path.join(root, "node_modules/.vite"), { recursive: true, force: true });
+  const now = new Date();
+  for (const f of readdirSync(root)) if (/^(vite|next)\.config\.[cm]?[jt]s$/.test(f)) utimesSync(path.join(root, f), now, now);
+}
 
 const readJson = (file: string): Record<string, unknown> => JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
 
@@ -202,6 +217,7 @@ export async function addLibrary(root: string, id: string, runner: Runner = run)
       ok(await runner({ pm, packages: [...lib.packages], cwd: root }));
     }
     writeLibrarySettings(root, { ...readLibrarySettings(root), newScreens: lib.id });
+    restartBundler(root);
     return { name: lib.name };
   } catch (e) {
     for (const [file, was] of before) {

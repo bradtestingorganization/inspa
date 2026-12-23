@@ -51,7 +51,7 @@ const NEEDS_CHANGES = /^\/api\/(undo|handoff|static\/handoff|runs\/approve|sessi
 const ONE_SESSION = /^\/api\/session\/(new|fork|switch|discard|catch-up)$/;
 /** Always answered for the user's folder: designs, the projects, and Inspa's settings (designs get a copy). */
 const SHARED = /^\/api\/(designs|home|launcher|settings|controls)(\/|$)/;
-const SETTINGS = /^\/api\/(settings|controls)(\/|$)/;
+const SETTINGS = /^\/api\/(settings|controls|launcher\/setup)(\/|$)/;
 
 /** A design's daemon, as index.ts `start` returns it. */
 export interface DesignDaemon {

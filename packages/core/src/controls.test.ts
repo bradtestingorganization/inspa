@@ -99,7 +99,7 @@ describe("readAgentControls / writeAgentControls", () => {
 
 describe("ask first rules (#142)", () => {
   it("default to 20 files, new dependencies and locked elements", () => {
-    expect(DEFAULT_ASK_FIRST).toEqual({ maxFiles: 20, newDependencies: true, lockedElements: true });
+    expect(DEFAULT_ASK_FIRST).toEqual({ maxFiles: 20, newDependencies: false, lockedElements: true });
     expect(readAgentControls(dir).approval).toEqual(DEFAULT_ASK_FIRST);
   });
 
@@ -119,11 +119,11 @@ describe("ask first rules (#142)", () => {
   });
 
   it("merges one rule at a time and keeps the others; a broken saved rule reads as its default", () => {
-    expect(writeAgentControls(dir, { approval: { maxFiles: 2 } }).approval).toEqual({ maxFiles: 2, newDependencies: true, lockedElements: true });
-    expect(writeAgentControls(dir, { approval: { lockedElements: false } }).approval).toEqual({ maxFiles: 2, newDependencies: true, lockedElements: false });
-    expect(JSON.parse(readFileSync(path.join(dir, CONTROLS_FILE), "utf8")).approval).toEqual({ maxFiles: 2, newDependencies: true, lockedElements: false });
-    writeFileSync(path.join(dir, CONTROLS_FILE), JSON.stringify({ approval: { maxFiles: "many", newDependencies: false } }));
-    expect(readAgentControls(dir).approval).toEqual({ maxFiles: 20, newDependencies: false, lockedElements: true });
+    expect(writeAgentControls(dir, { approval: { maxFiles: 2 } }).approval).toEqual({ maxFiles: 2, newDependencies: false, lockedElements: true });
+    expect(writeAgentControls(dir, { approval: { lockedElements: false } }).approval).toEqual({ maxFiles: 2, newDependencies: false, lockedElements: false });
+    expect(JSON.parse(readFileSync(path.join(dir, CONTROLS_FILE), "utf8")).approval).toEqual({ maxFiles: 2, newDependencies: false, lockedElements: false });
+    writeFileSync(path.join(dir, CONTROLS_FILE), JSON.stringify({ approval: { maxFiles: "many", newDependencies: true } }));
+    expect(readAgentControls(dir).approval).toEqual({ maxFiles: 20, newDependencies: true, lockedElements: true });
   });
 });
 

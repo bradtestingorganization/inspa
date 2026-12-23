@@ -6,6 +6,8 @@ export interface ProjectSetup {
   start: { script: string; choices: Array<{ script: string; command: string }> } | null;
   /** The branch pull requests go into; null without git. */
   base: { branch: string; choices: string[] } | null;
+  /** A change that adds a package waits for a yes before it is installed. */
+  askPackages: boolean;
 }
 
 export type OwnAgent = "claude" | "codex" | "cursor";
@@ -29,7 +31,7 @@ export interface LicenseEntry {
 
 export interface SetupApi {
   project(): Promise<{ project: ProjectSetup | null }>;
-  save(patch: { script?: string; branch?: string }): Promise<{ project: ProjectSetup }>;
+  save(patch: { script?: string; branch?: string; askPackages?: boolean }): Promise<{ project: ProjectSetup }>;
   agents(): Promise<AgentsSetup>;
   addAgent(agent: OwnAgent): Promise<AgentsSetup>;
   licenses(): Promise<{ packages: LicenseEntry[] }>;

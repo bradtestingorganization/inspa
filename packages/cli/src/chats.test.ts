@@ -142,7 +142,7 @@ describe("chats of a design", () => {
       { letter: "a", name: "Warning", files: ["a.tsx"] },
       { letter: "b", name: "Big number", files: ["b.tsx"] },
     ]);
-    t.finish(m.id, { type: "done", files: [] });
+    t.finish(m.id, { type: "done", files: [], summary: "Two takes.\n\nHeld for your approval before it lands: it changes how the app behaves. Approve to keep it, or reject to drop it." });
     const approval = { id: "held-1", ref: "refs/inspa/runs/held-1", reasons: ["behaviour" as const], maxFiles: 5 };
     t.keep(m.id, "b", { files: ["b.tsx"], pages: [{ route: "/" }], approval });
     const list = () => new Thread(root).chatsOf("s1", undefined).chats[0]!;
@@ -150,6 +150,7 @@ describe("chats of a design", () => {
     expect(list().kept).toBeUndefined();
     t.decided("held-1", "approved", "x");
     expect(list()).toMatchObject({ status: "done", pages: [{ route: "/" }], kept: { letter: "b", name: "Big number" } });
+    expect(t.get(m.id)!.summary).toBe("Two takes.");
   });
 
   it("a damaged file is reported and kept, and the other chats still work", () => {

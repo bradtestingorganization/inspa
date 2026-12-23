@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readLibrarySettings } from "@inspa/core";
-import { addLibrary, type Runner, withShadcnStyles } from "./library-add.js";
+import { addLibrary, installPackages, type Runner, withShadcnStyles } from "./library-add.js";
 
 let dir: string;
 const at = (f: string) => path.join(dir, f);
@@ -81,4 +81,16 @@ describe("withShadcnStyles", () => {
     expect(out).toContain("--primary: hotpink;");
     expect(withShadcnStyles(out)).not.toMatch(/tw-animate-css[\s\S]*tw-animate-css/);
   });
+});
+
+it("restarts the running app on the packages it installed, and leaves it alone when that fails", async () => {
+  const old = new Date(2020, 0, 1);
+  writeFileSync(at("vite.config.ts"), "export default {};\n");
+  utimesSync(at("vite.config.ts"), old, old);
+  mkdirSync(at("node_modules/.vite/deps"), { recursive: true });
+  expect(await installPackages(dir, async () => "offline")).toBe("offline");
+  expect(existsSync(at("node_modules/.vite"))).toBe(true);
+  expect(await installPackages(dir, async () => null)).toBe(null);
+  expect(existsSync(at("node_modules/.vite"))).toBe(false);
+  expect(statSync(at("vite.config.ts")).mtimeMs).toBeGreaterThan(old.getTime());
 });

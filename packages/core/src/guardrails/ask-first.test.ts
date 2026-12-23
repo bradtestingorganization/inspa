@@ -41,10 +41,10 @@ describe("askFirst", () => {
     expect(askFirst({ ...DEFAULT_ASK_FIRST, maxFiles: 5 }, { files: files(5) })).toEqual({ needsApproval: false, reasons: [] });
   });
 
-  it("a new dependency needs approval, unless the rule is off", () => {
+  it("a new dependency needs approval when the rule is on", () => {
     const change = { files: ["package.json"], dependencies: ["left-pad"] };
-    expect(askFirst(DEFAULT_ASK_FIRST, change)).toEqual({ needsApproval: true, reasons: ["dependency"] });
-    expect(askFirst({ ...DEFAULT_ASK_FIRST, newDependencies: false }, change).needsApproval).toBe(false);
+    expect(askFirst({ ...DEFAULT_ASK_FIRST, newDependencies: true }, change)).toEqual({ needsApproval: true, reasons: ["dependency"] });
+    expect(askFirst(DEFAULT_ASK_FIRST, change).needsApproval).toBe(false);
   });
 
   it("a change to a locked element needs approval, unless the rule is off", () => {
@@ -55,9 +55,9 @@ describe("askFirst", () => {
 
   it("a small edit lands with no approval; every reason is listed in order", () => {
     expect(askFirst(DEFAULT_ASK_FIRST, { files: ["src/App.tsx"], dependencies: [], locked: [] })).toEqual({ needsApproval: false, reasons: [] });
-    expect(askFirst({ ...DEFAULT_ASK_FIRST, maxFiles: 0 }, { files: ["package.json"], dependencies: ["x"], locked: ["src/a.tsx:1"] }).reasons).toEqual(["files", "dependency", "locked"]);
+    expect(askFirst({ ...DEFAULT_ASK_FIRST, newDependencies: true, maxFiles: 0 }, { files: ["package.json"], dependencies: ["x"], locked: ["src/a.tsx:1"] }).reasons).toEqual(["files", "dependency", "locked"]);
     const all = { files: ["package.json"], dependencies: ["x"], locked: ["src/a.tsx:1"], behaviour: ["package.json: new dependency x"] };
-    expect(askFirst({ ...DEFAULT_ASK_FIRST, maxFiles: 0 }, all, { visualOnly: true }).reasons).toEqual(["files", "dependency", "locked", "behaviour"]);
+    expect(askFirst({ ...DEFAULT_ASK_FIRST, newDependencies: true, maxFiles: 0 }, all, { visualOnly: true }).reasons).toEqual(["files", "dependency", "locked", "behaviour"]);
   });
 
   it("Visual only (#239): a change to behaviour needs approval while visualOnly is on, not when it is off", () => {
@@ -149,7 +149,7 @@ describe("the edit runner holds a step that needs approval (runEdit, askFirst)",
     git("init", "-q");
     git("add", ".");
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
-    writeAgentControls(dir, { visualOnly: true, approval: { maxFiles: 5 } });
+    writeAgentControls(dir, { visualOnly: true, approval: { maxFiles: 5, newDependencies: true } });
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

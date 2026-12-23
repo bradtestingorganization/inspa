@@ -43,7 +43,7 @@ export function SettingsDialog({ api, onClose, onAgents }: { api: SetupApi; onCl
     api.agents().then(setAgents, (e) => setFailed(message(e)));
   }, [api]);
 
-  const save = (patch: { script?: string; branch?: string }, said: string) => {
+  const save = (patch: Parameters<SetupApi["save"]>[0], said: string) => {
     setFailed(null);
     setSaved(null);
     api.save(patch).then(
@@ -132,6 +132,19 @@ export function SettingsDialog({ api, onClose, onAgents }: { api: SetupApi; onCl
         ) : null}
         <section>
           <h3 className="st-h3">Agent</h3>
+          {project ? (
+            <Row title="Before installing packages" line="File edits can always be undone">
+              <Segments
+                label="Before installing packages"
+                value={project.askPackages ? "ask" : "run"}
+                choices={[
+                  { id: "ask", label: "Ask me" },
+                  { id: "run", label: "Just run" },
+                ]}
+                onChange={(v) => save({ askPackages: v === "ask" }, "Saved.")}
+              />
+            </Row>
+          ) : null}
           <Row title="Agents and GitHub" line={agentsLine(agents)}>
             <button type="button" className="st-btn" onClick={onAgents}>
               Set up

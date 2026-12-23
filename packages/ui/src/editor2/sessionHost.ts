@@ -48,8 +48,8 @@ export function sessionCommands(
   };
   return {
     ...appCommands,
-    undo: () => void act("undo"),
-    redo: () => void act("redo"),
+    undo: () => void act("undo", undefined, "Undid the last change"),
+    redo: () => void act("redo", undefined, "Brought the change back"),
     gotoStep: (n) => void act("goto", { n }),
     // History's Revert this change / this turn (C11): one new step that undoes them, the later steps kept.
     // `quiet`: the caller shows its own toast (Restore to here, ⌘Z's "Undid …"), so there is one toast per action.

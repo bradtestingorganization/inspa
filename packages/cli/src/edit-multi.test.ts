@@ -21,6 +21,7 @@ let server: Server;
 let base: string;
 let state: SessionState;
 let agent: AgentAdapter;
+let installed: string[];
 
 type Ev = Record<string, unknown> & { type: string };
 type Step = { n: number; kind: string; prompt?: string; summary?: string; src?: string; files?: string[]; also?: unknown[]; timing?: { groups?: Array<{ file: string; ok: boolean }> } };
@@ -55,7 +56,8 @@ beforeEach(async () => {
   git(repo, "commit", "-q", "-m", "init");
   state = createSessionState(repo, { resume: false });
   agent = new FakeAgent();
-  const handle = createEditApi({ root: repo, agent: () => agent, session: state });
+  installed = [];
+  const handle = createEditApi({ root: repo, agent: () => agent, session: state, install: async (root) => (installed.push(root), null) });
   server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
     if (!handle(req, res, url.pathname) && !state.handle(req, res)) res.writeHead(404).end();
@@ -77,6 +79,25 @@ describe("POST /api/edit with elements in several files (#1367)", () => {
     const s = await session();
     expect(s.cur).toBe(1);
     expect(s.steps.find((st) => st.n === 1)!.also).toHaveLength(3);
+    expect(installed).toEqual([]);
+  });
+
+  it("installs the packages of a change that adds one", async () => {
+    await writeFile(path.join(repo, "package.json"), '{ "name": "app", "dependencies": {} }\n');
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "package");
+    const fake = new FakeAgent();
+    agent = {
+      name: fake.name,
+      run: async (task, opts) => {
+        const result = await fake.run(task, opts);
+        await writeFile(path.join(opts.cwd, "package.json"), '{ "name": "app", "dependencies": { "recharts": "^3.0.0" } }\n');
+        return { ...result, changedFiles: [...result.changedFiles, "package.json"] };
+      },
+    };
+    const events = await edit({ selection: { src: "src/App.tsx:6:7", component: "App" }, prompt: "add a chart" });
+    expect(events.at(-1)).toMatchObject({ type: "done" });
+    expect(installed).toEqual([repo]);
   });
 });
 

@@ -54,7 +54,7 @@ export interface AskFirstRules {
   lockedElements: boolean;
 }
 
-export const DEFAULT_ASK_FIRST: AskFirstRules = { maxFiles: 20, newDependencies: true, lockedElements: true };
+export const DEFAULT_ASK_FIRST: AskFirstRules = { maxFiles: 20, newDependencies: false, lockedElements: true };
 
 /** The highest `maxFiles` a write takes. */
 export const MAX_ASK_FIRST_FILES = 1000;

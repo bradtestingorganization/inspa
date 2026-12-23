@@ -76,16 +76,17 @@ test("History shows an earlier point, and goes back to it in one new step", asyn
   await expect(page.getByTestId("screens-changed")).toHaveCount(1);
 });
 
-test("a design of one picked page opens with only that page; switching mixes nothing; Compare shows both", async ({ page }) => {
+test("a design of picked pages opens with only those pages; switching mixes nothing; Compare shows both", async ({ page }) => {
   await open(page, "New design");
   const all = await page.getByTestId("editor-frame").count();
   await page.getByTestId("rail-screens").click();
   await row(page, "Customers").click();
+  await row(page, "Invoices").click({ modifiers: ["Shift"] });
   await page.getByTestId("pick-design").click();
   await page.getByTestId("new-design-name").fill("Shorter list");
   await page.getByRole("button", { name: "Create design" }).click();
   await expect(crumb(page)).toHaveText("Shorter list", { timeout: 90_000 });
-  await expect(page.getByTestId("editor-frame")).toHaveCount(1);
+  await expect(page.getByTestId("editor-frame")).toHaveCount(2);
   await crumb(page).click();
   await page.locator('[data-design="new-design"]').click();
   await expect(crumb(page)).toHaveText("New design", { timeout: 60_000 });
@@ -101,13 +102,12 @@ test("pages are picked with their checkboxes, and one opens alone while the othe
   await open(page, "New design");
   await page.getByTestId("rail-screens").click();
   await row(page, "Invoices").click();
-  await expect(page.getByTestId("pick-bar")).toContainText("Invoices");
+  await expect(page.getByTestId("pick-bar")).toHaveCount(0); // one page has its own header for that
   await row(page, "Customers").click({ modifiers: ["Shift"] });
   await expect(page.getByTestId("pick-bar")).toContainText("2 pages");
   await expect(page.locator('[data-testid="editor-frame-pick"][aria-checked="true"]')).toHaveCount(2);
   await page.getByTestId("pick-clear").click();
-  await row(page, "Invoices").click();
-  await page.getByTestId("pick-focus").click();
+  await row(page, "Invoices").dblclick();
   await expect(page.getByTestId("open-page-bar")).toBeVisible();
   await expect(page.locator("iframe.ed-app")).toHaveCount(1);
   await page.getByTestId("open-page-size").getByRole("radio", { name: "Phone" }).click();

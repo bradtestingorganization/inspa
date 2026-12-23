@@ -74,6 +74,8 @@ describe("Settings", () => {
   const send = (body: unknown) => setupReply(root, "POST", "", async () => body);
   it("keeps a script and branch the project has, and refuses others", async () => {
     expect(await send({ script: "start", branch: "main" })).toMatchObject({ body: { project: { start: { script: "start", choices: [{ script: "dev" }, { script: "start" }] }, base: { branch: "main" } } } });
+    expect(await send({})).toMatchObject({ body: { project: { askPackages: false } } });
+    expect(await send({ askPackages: true })).toMatchObject({ body: { project: { askPackages: true } } });
     await expect(send({ script: "rm" })).rejects.toMatchObject({ status: 400 });
     await expect(send({ branch: "gone" })).rejects.toMatchObject({ status: 400 });
     await expect(setupReply(root, "POST", "/agents", async () => ({ agent: "nope" }))).rejects.toMatchObject({ status: 400 });
