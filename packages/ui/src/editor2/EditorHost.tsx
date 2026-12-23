@@ -274,7 +274,7 @@ function takeSession(store: SessionStore, s: SessionInfo | null): void {
 export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
   if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
   const steps: Step[] = session.steps.filter((s) => s.n > 0).map(stepOf);
-  const ready = changesInApp(session.steps, session.cur);
+  const ready = session.changes?.length ?? changesInApp(session.steps, session.cur);
   return { steps, cur: session.cur, session: session.name || null, handoff: { ready, available: true } };
 }
 

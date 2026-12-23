@@ -100,6 +100,11 @@ afterEach(async () => {
 
 describe("POST /api/session/handoff (#221)", () => {
   it("hands off both steps on one branch, with manual steps when gh is missing; files untouched", async () => {
+    // Without a remote there is nowhere to send it, and no pictures are taken.
+    const bare = path.join(dir, "remote.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+    git(repo, "remote", "add", "origin", bare);
+    git(repo, "push", "-q", "origin", "main");
     await start();
     await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
     await step("src/Button.tsx", "export const Button = () => <button>Two</button>;\n", "relabel the button");
@@ -387,6 +392,18 @@ describe("GET /api/session/handoff", () => {
     expect(done.progress!.lines).toBeGreaterThan(0);
     await step("src/Button.tsx", "export const Button = () => <button>Two</button>;\n", "second");
     expect(await status()).toMatchObject({ pr: { changed: true }, progress: null });
+  });
+
+  it("no remote: plain words with nothing git printed, and the changes to save", async () => {
+    gh = "ok";
+    await start();
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "first");
+    expect((await post("/api/session/handoff", {})).status).toBe(200);
+    const { result } = (await status()).progress!;
+    expect(result).toMatchObject({ pushed: false, problem: "no-remote" });
+    expect(result!.reason).toMatch(/isn't on GitHub yet/);
+    expect(result!.details).toBeUndefined();
+    expect(result!.patch).toContain("App.tsx");
   });
 
   it("GitHub not connected: nothing is sent or recorded, and the changes come as a patch that applies", async () => {

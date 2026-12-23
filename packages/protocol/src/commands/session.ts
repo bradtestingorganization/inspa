@@ -100,6 +100,8 @@ export const SessionSnapshotSchema = z.object({
   name: z.string(),
   cur: StepNumber,
   steps: z.array(SessionStepSchema),
+  /** The steps still in the app, which is what a pull request holds (core `designContents`). */
+  changes: z.array(StepNumber).optional(),
 });
 
 /**
