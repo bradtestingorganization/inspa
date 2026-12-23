@@ -117,7 +117,12 @@ export function designCommands(api: InspaApi, store: SessionStore): DesignComman
     },
     remove: async (slug, stop) => {
       const { open: was, designs } = store.getState().designs ?? {};
-      const { open } = await post<{ open: string | null }>("/delete", { slug, ...(stop ? { stop } : {}) });
+      // The daemon closes the page's socket while it deletes the open one: this loads the page, not that.
+      leaving = slug === was;
+      const { open } = await post<{ open: string | null }>("/delete", { slug, ...(stop ? { stop } : {}) }).catch((e: unknown) => {
+        leaving = false;
+        throw e;
+      });
       if (open === was) return refresh();
       leaving = true;
       sessionStorage.setItem(SAID_KEY, `Deleted ${designs?.find((d) => d.slug === slug)?.name ?? "the design"}`);
