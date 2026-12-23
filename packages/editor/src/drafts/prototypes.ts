@@ -17,7 +17,7 @@ export interface Prototype {
 /** What can be done with a prototype. Each rejects with a sentence. */
 export interface PrototypeCommands {
   save(slug: string, doc: PrototypeDoc): Promise<void>;
-  plan(slug: string): Promise<{ parts: PrototypePart[]; pretend: PrototypeDoc["pretend"] }>;
+  plan(slug: string): Promise<{ parts: PrototypePart[]; pretend: PrototypeDoc["pretend"]; byAgent: boolean }>;
   add(slug: string): Promise<{ parts: PrototypePart[]; files: string[]; pages: { route: string; name: string }[] }>;
   /** Two more versions, to pick from three. */
   versions(slug: string): Promise<void>;

@@ -43,7 +43,7 @@
 .ed-tools-draw .v-ib[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
 .ed-tools-draw .v-ib svg { width: 16px; height: 16px; }
 .ed-tools-draw i { align-self: center; width: 1px; height: 18px; margin: 0 5px; background: var(--line); }
-.ed-tools-draw b { display: block; width: 16px; height: 16px; margin: auto; border-radius: 50%; box-shadow: 0 0 0 1px var(--line-strong); }
+.ed-tools-draw b { display: block; width: 16px; height: 16px; margin: auto; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 45%, transparent); }
 .ed-tools .ed-draw-done { height: 32px; margin-left: 4px; padding: 0 12px; border-radius: 9px; background: var(--fill); color: var(--ink); }
 .ed-tools .ed-draw-done:hover { background: var(--fill-hover); }
 .ed-ink { position: relative; display: inline-flex; }

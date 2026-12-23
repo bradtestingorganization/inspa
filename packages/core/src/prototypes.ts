@@ -663,6 +663,9 @@ export function draftPageSource(component: string, title: string): string {
   ].join("\n");
 }
 
+/** Whether a new page's route can be written here: the app has a router Inspa edits, not pages switched by hand. */
+export const takesNewPages = (root: string): boolean => reactRouterFileRoutes(root) || !["links", "none"].includes(discoverRoutes(root).router);
+
 /**
  * Make it real on a new screen (SR-6): writes its page at {@link promotionTarget} (the draft's code re-pointed for
  * its new place, or a placeholder titled with the name) and wires its route with SR-5's `addRouteDeclaration`. Both

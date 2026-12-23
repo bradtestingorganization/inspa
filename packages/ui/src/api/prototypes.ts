@@ -65,7 +65,7 @@ export interface PrototypesApi {
   /** Save its steps and links. */
   savePrototype?(slug: string, doc: PrototypeDoc): Promise<void>;
   /** Where each part would go in the app. */
-  planPrototype?(slug: string): Promise<{ parts: PrototypePart[]; pretend: PrototypeDoc["pretend"] }>;
+  planPrototype?(slug: string): Promise<{ parts: PrototypePart[]; pretend: PrototypeDoc["pretend"]; byAgent: boolean }>;
   /** Turn it into the app's own code. */
   addPrototype?(slug: string, chat?: string): Promise<{ parts: PrototypePart[]; files: string[]; pages: { route: string; name: string }[] }>;
 }

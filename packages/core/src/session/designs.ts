@@ -7,6 +7,8 @@
  * Dependencies are not installed or linked: the worktree is inside the project, so Node finds the project's own
  * `node_modules` by walking up. HEAD stays detached so that the session's base is always HEAD, as it is in a plain session.
  */
+import type { PrototypeDoc } from "@inspa/protocol";
+import { partsOf, readPrototypeDoc } from "../draft-prototype.js";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, writeFile } from "node:fs/promises";
@@ -183,7 +185,9 @@ export async function newPrototypes(s: Session): Promise<string[]> {
   const slugs = screenDraftSlugs(s.root);
   if (!slugs.length) return [];
   const had = new Set(lines((await git(s.root, ["ls-tree", "--name-only", `${s.base}:./${DRAFTS_PATH}`])).out));
-  return slugs.filter((d) => !had.has(d));
+  // A screen of another prototype is one of its steps.
+  const parts = partsOf(new Map(slugs.flatMap((d) => [[d, readPrototypeDoc(s.root, d)] as const]).filter((x): x is readonly [string, PrototypeDoc] => !!x[1])));
+  return slugs.filter((d) => !had.has(d) && !parts.has(d));
 }
 
 export interface DesignUpdates {

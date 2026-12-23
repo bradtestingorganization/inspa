@@ -53,7 +53,10 @@ export const PrototypeDocSchema = z.object({
   steps: z.array(PrototypeStepSchema).min(1).max(20),
   links: z.array(PrototypeLinkSchema).max(60).default([]),
   /** What only looks as if it works, and why. */
-  pretend: z.array(z.object({ what: z.string().trim().min(1).max(120), why: z.string().trim().max(200).optional() })).max(12).default([]),
+  pretend: z
+    .array(z.object({ what: z.string().trim().min(1).max(120), why: z.string().trim().max(200).optional() }))
+    .max(12)
+    .default([]),
 });
 export type PrototypeDoc = z.infer<typeof PrototypeDocSchema>;
 export type PrototypeStep = z.infer<typeof PrototypeStepSchema>;
@@ -85,9 +88,9 @@ export const prototypePlanCommand = defineCommand({
   group: "edit",
   method: "GET",
   path: "/api/drafts/:name/add",
-  summary: "Where each part of a prototype would go in the app. Writes nothing.",
+  summary: "Where each part of a prototype would go in the app. Writes nothing. `byAgent`: the app switches its pages by hand, so only an agent can add it.",
   request: NoRequestSchema,
-  response: z.object({ parts: z.array(PartSchema), pretend: PrototypeDocSchema.shape.pretend }),
+  response: z.object({ parts: z.array(PartSchema), pretend: PrototypeDocSchema.shape.pretend, byAgent: z.boolean() }),
 });
 
 export const addPrototypeCommand = defineCommand({
@@ -95,7 +98,8 @@ export const addPrototypeCommand = defineCommand({
   group: "edit",
   method: "POST",
   path: "/api/drafts/:name/add",
-  summary: "Turn a prototype into the app's own code: each screen a page with its route, each link a real one, as one session step. The prototype goes; undo brings it back.",
+  summary:
+    "Turn a prototype into the app's own code: each screen a page with its route, each link a real one, as one session step. The prototype goes; undo brings it back.",
   request: z.object({ chat: ChatIdSchema.optional() }),
   response: z.object({
     ok: z.literal(true),

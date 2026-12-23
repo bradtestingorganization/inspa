@@ -84,6 +84,7 @@ import {
   WIREFRAME_KIT_CSS,
   WIREFRAME_KIT_IMPORT,
   writeBlankDraft,
+  takesNewPages,
   writePrototypeDoc,
   type BlankDraftStyling,
   type DraftPickReasons,
@@ -1197,7 +1198,7 @@ export function createBlankDraftApi(opts: EditApiOptions) {
         files: [writePrototypeDoc(opts.root, slug, { ...clean, ...(doc.chat ? { chat: doc.chat } : {}) })],
       }));
     }
-    if (req.method === "GET") return sendJson(res, 200, { parts: planPrototype(opts.root, doc), pretend: doc.pretend });
+    if (req.method === "GET") return sendJson(res, 200, { parts: planPrototype(opts.root, doc), pretend: doc.pretend, byAgent: !takesNewPages(opts.root) });
     if (req.method !== "POST") return methodNotAllowed(res, "GET, POST");
     const asked = (await body(req, {})) as { chat?: unknown };
     const chat = typeof asked?.chat === "string" ? asked.chat : doc.chat;

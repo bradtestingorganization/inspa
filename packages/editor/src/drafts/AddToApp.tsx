@@ -16,7 +16,7 @@ export function AddToApp({ proto, closing }: { proto: Prototype; closing: boolea
   const { prototypes: cmd, prompt } = useCommands() as ReturnType<typeof useCommands> & ComposerCommands;
   const project = useSession((s) => s.project);
   const design = useSession((s) => s.designs?.designs.find((d) => d.slug === s.designs?.open)?.name);
-  const [plan, setPlan] = useState<{ parts: PrototypePart[]; pretend: PrototypeDoc["pretend"] } | null>(null);
+  const [plan, setPlan] = useState<{ parts: PrototypePart[]; pretend: PrototypeDoc["pretend"]; byAgent: boolean } | null>(null);
   const [now, setNow] = useState<readonly string[]>([]);
   const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const docs = useDocApi();
@@ -36,8 +36,20 @@ export function AddToApp({ proto, closing }: { proto: Prototype; closing: boolea
   const waiting = proto.takes && proto.takes.length > 1 && !proto.picked;
   const some = !!plan?.parts.some((p) => !p.problem);
   const left = plan?.pretend.filter((p) => !now.includes(p.what)) ?? [];
+  const ask = (text: string) => prompt?.({ text, target: { frameId: null, name: "" }, mode: "visual", x3: false, agent: "claude", mentions: [], images: [] });
   const add = async () => {
     if (!cmd || !plan) return;
+    if (plan.byAgent) {
+      close();
+      return void ask(
+        [
+          `Add ${doc.title} to my app, from the prototype in inspa/drafts/${slug}/.`,
+          ...plan.parts.map((p) => `- ${p.name}: ${p.where}`),
+          ...plan.pretend.map((p) => (now.includes(p.what) ? `- Build for real: ${p.what}` : `- Leave for a developer, in a comment: ${p.what}`)),
+          `Then delete ${[...new Set([slug, ...doc.steps.flatMap((s) => s.screen ?? [])])].map((s) => `inspa/drafts/${s}/`).join(" and ")}.`,
+        ].join("\n"),
+      );
+    }
     setState({ busy: true, error: null });
     try {
       // What is built now is no longer pretend, so no developer is told of it.
@@ -53,16 +65,7 @@ export function AddToApp({ proto, closing }: { proto: Prototype; closing: boolea
       if (!look()) {
         const off = docs.subscribe(() => look() && off());
       }
-      if (now.length)
-        prompt?.({
-          text: `In "${doc.title}", which is now in the app, build this for real: ${now.join("; ")}.`,
-          target: { frameId: null, name: "" },
-          mode: "visual",
-          x3: false,
-          agent: "claude",
-          mentions: [],
-          images: [],
-        });
+      if (now.length) ask(`In "${doc.title}", which is now in the app, build this for real: ${now.join("; ")}.`);
     } catch (e) {
       setState({ busy: false, error: why(e, "It wasn't added") });
     }
@@ -79,7 +82,13 @@ export function AddToApp({ proto, closing }: { proto: Prototype; closing: boolea
         <>
           <span className="ds-note" role={state.error ? "alert" : undefined} data-error={state.error ? "" : undefined}>
             {state.error ??
-              (waiting ? "Pick one of its versions first." : design ? `Goes into ${design}. You can undo it.` : "Starts a new design. You can undo it.")}
+              (waiting
+                ? "Pick one of its versions first."
+                : plan?.byAgent
+                  ? "This app switches its pages by hand, so Claude adds it. You can undo it."
+                  : design
+                    ? `Goes into ${design}. You can undo it.`
+                    : "Starts a new design. You can undo it.")}
           </span>
           <button type="button" className="ip-kit-btn" onClick={close}>
             Cancel
@@ -109,11 +118,15 @@ export function AddToApp({ proto, closing }: { proto: Prototype; closing: boolea
             <tr key={`${p.name} ${p.file}`} data-testid="add-to-app-part" data-problem={p.problem ? "" : undefined}>
               <th scope="row">{p.name}</th>
               <td>{p.problem ?? p.where}</td>
-              <td title={p.file}>
-                <code>
-                  {p.file.split("/").pop()}
-                  {p.isNew ? ", new" : ""}
-                </code>
+              <td title={plan?.byAgent && p.isNew ? undefined : p.file}>
+                {plan?.byAgent && p.isNew ? (
+                  "Claude picks"
+                ) : (
+                  <code>
+                    {p.file.split("/").pop()}
+                    {p.isNew ? ", new" : ""}
+                  </code>
+                )}
               </td>
             </tr>
           ))}
