@@ -114,7 +114,7 @@ export function App() {
         "tsconfig.json",
         "vite.config.ts",
       ]);
-      expect(JSON.parse(readFileSync(path.join(to, "package.json"), "utf8")).name).toBe("the-copy");
+      expect(JSON.parse(readFileSync(path.join(to, "package.json"), "utf8"))).toMatchObject({ name: "the-copy", productName: "The copy" });
     }
   });
 });

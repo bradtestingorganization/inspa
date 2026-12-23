@@ -18,8 +18,7 @@ import { compose } from "./composer/compose.js";
 import type { AppState } from "./session.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
-import { canvasScene } from "./scene/canvasScene.js";
-import { readScene } from "./scene/yscene.js";
+import { canvasScene, drawnBoxes } from "./scene/canvasScene.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
 import { useLiquid } from "./useLiquid.js";
 import { liquid } from "@inspa/kit/motion";
@@ -68,7 +67,7 @@ export const riseTotal = (n: number) => (n > 0 ? riseDelay(n - 1) + RISE_MS : 0)
 /** What is drawn on the canvas itself: a card in the middle of it would be in the way. */
 function useDrawn(): boolean {
   const { doc } = canvasScene();
-  const read = useCallback(() => Object.keys(readScene(doc).layers).length > 0, [doc]);
+  const read = useCallback(() => drawnBoxes().length > 0, []);
   const [drawn, setDrawn] = useState(read);
   useEffect(() => {
     const sync = () => setDrawn(read());

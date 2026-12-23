@@ -97,6 +97,15 @@ test("it opens empty with the chat ready; a ready-made page becomes /; undo and 
   await expect(frames(page)).toHaveCount(0);
   await expect(page.getByTestId("composer-input")).toBeFocused();
   await expect(page.getByTestId("chat-body")).toContainText("Describe your first page");
+  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe your first page");
+  // The Library covers the canvas, and an empty canvas has no minimap.
+  await page.getByTestId("rail-library").click();
+  await expect(card(page)).toBeHidden();
+  await page.getByTestId("rail-chat").click();
+  await expect(card(page)).toBeVisible();
+  await page.getByTestId("editor-canvas").click({ position: { x: 700, y: 60 } });
+  await page.keyboard.press("m");
+  await expect(page.getByTestId("editor-minimap")).toHaveCount(0);
 
   await page.getByTestId("first-page-dashboard").click();
   await expect(home(page).getByRole("heading", { name: "Dashboard" })).toBeVisible({ timeout: 90_000 });

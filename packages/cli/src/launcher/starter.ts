@@ -144,6 +144,7 @@ export function starterFiles(name: string, slug: string, look: Look = DEFAULT_LO
   return {
     "package.json": json({
       name: slug,
+      productName: title,
       version: "0.0.0",
       private: true,
       type: "module",
@@ -420,7 +421,7 @@ export function copyProject(from: string, dir: string, name: string): NewProject
     if (files) for (const f of new Set(files)) if (!LEFT.test(f) && existsSync(path.join(from, f))) cpSync(path.join(from, f), path.join(dir, f));
     if (!files) cpSync(from, dir, { recursive: true, filter: (at) => !LEFT.test(path.relative(from, at)) });
     const manifest = path.join(dir, "package.json");
-    if (existsSync(manifest)) writeFileSync(manifest, json({ ...(JSON.parse(readFileSync(manifest, "utf8")) as object), name: slug }), "utf8");
+    if (existsSync(manifest)) writeFileSync(manifest, json({ ...(JSON.parse(readFileSync(manifest, "utf8")) as object), name: slug, productName: name.trim() || slug }), "utf8");
     commit(dir, name.trim() || slug);
   } catch (e) {
     rmSync(dir, { recursive: true, force: true }); // it was new or empty

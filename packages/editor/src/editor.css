@@ -808,7 +808,7 @@
 /* The empty canvas (SH-6, .v-card): one card centred on the canvas, never a blank window. */
 .ed-empty-card {
   position: absolute;
-  left: 50%;
+  left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2);
   top: 50%;
   transform: translate(-50%, -50%);
   box-sizing: border-box;

@@ -61,9 +61,10 @@ test("first open of an app with no routes: its one screen, with the no-routes ca
   await expect(card).toContainText(/One page found in /);
   await expect(card).toContainText("the page your app opens on");
   for (const name of ["Draw on the canvas", "Open another page", "Close"]) await expect(card.getByRole("button", { name })).toBeVisible();
-  // Centred on the canvas.
+  // Centred on the free canvas, as the tools are.
   const box = (await card.boundingBox())!;
-  expect(Math.abs(box.x + box.width / 2 - 720)).toBeLessThan(80);
+  const tools = (await page.locator(".ed-tools").boundingBox())!;
+  expect(Math.abs(box.x + box.width / 2 - (tools.x + tools.width / 2))).toBeLessThan(4);
   // The frame is still there under it.
   await expect(page.getByTestId("editor-frame")).toHaveCount(1);
   await expect(page.locator("iframe.ed-app").first()).toHaveAttribute("data-loaded", "", { timeout: 90_000 });

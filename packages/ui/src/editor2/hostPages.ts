@@ -17,6 +17,7 @@
 import {
   AUTO_LAYOUT_CAP,
   canvasFreeArea,
+  drawnBoxes,
   examplesFromLinks,
   gridAt,
   gridColumns,
@@ -307,7 +308,8 @@ export function usePagesHost(
       const had = new Set(doc.getState().frames.map((f) => f.id));
       await save(
         (ws) => {
-          const next = withPages(ws, routes, all, doc.getState().frames);
+          const frames = doc.getState().frames;
+          const next = withPages(ws, routes, all, frames.length ? frames : drawnBoxes());
           return next === ws ? ws : { ...next, screens: next.screens.map((s) => (ws.screens.includes(s) ? s : { ...s, ...stood.get(s.route) })) };
         },
         url,

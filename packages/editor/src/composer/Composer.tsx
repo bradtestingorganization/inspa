@@ -273,6 +273,8 @@ export function Composer({
   const commands = useCommands() as EditorCommands & ComposerCommands;
   const view = useViewApi();
   const frames = useDoc((d) => d.frames);
+  /** A new project with no pages yet. */
+  const blank = useDoc((d) => d.pages.blank === true && d.frames.length === 0);
   const selection = useView((v) => v.selection);
   // SR-3: the focused screen is the prompt's scope; its chip names the route.
   const focused = useView((v) => v.focusedFrame);
@@ -1170,7 +1172,9 @@ export function Composer({
                       ? viewingPlaceholder(viewingAt)
                       : about && s.where === "prototype" && canPrompt
                         ? "Ask for a change"
-                        : placeholderFor(targets, canPrompt, reviewer, talking)
+                        : blank && canPrompt && !reviewer && !talking
+                          ? "Describe your first page"
+                          : placeholderFor(targets, canPrompt, reviewer, talking)
                 }
                 data-testid="composer-input"
                 onFocus={() => store.getState().setOpen(true)}

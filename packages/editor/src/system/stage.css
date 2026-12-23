@@ -6,7 +6,7 @@
  */
 .ed-stage { position: absolute; inset: 0; z-index: 1; overflow: hidden auto; background-color: var(--canvas); background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px); background-size: 20px 20px; color: var(--ink); font: 400 13px / 19px var(--sans); }
 /* A screen of its own: the page tools and the bars about the pages have nothing to act on here. */
-.ed:has(.ed-stage) :is(.ed-tools, .e-tr, .ed-insp, .ed-first-hint) { visibility: hidden; }
+.ed:has(.ed-stage) :is(.ed-tools, .e-tr, .ed-insp, .ed-first-hint, .ed-empty-card) { visibility: hidden; }
 .ed-stage-in { box-sizing: border-box; min-height: 100%; padding: 72px 24px 16px calc(var(--ed-side, 396px) + 74px); display: flex; flex-direction: column; gap: 14px; }
 .ed-stage-in--aside { padding-right: 320px; }
 @media (max-width: 1240px) { .ed-stage-in { padding-left: calc(var(--ed-side, 396px) + 16px); } }
