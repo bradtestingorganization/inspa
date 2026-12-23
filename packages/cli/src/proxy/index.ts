@@ -117,7 +117,7 @@ import { viteRuntimeRequest, wrapperModule } from "./react19/vite-runtime.js";
 import { fileRev } from "../source-rev.js";
 import { BUILD_ROOT_PATH, buildRootOf } from "./build-root.js";
 import { socketRewriteSource } from "./socket.js";
-import { forwardUpgrades, isEventStream } from "./upgrade.js";
+import { DEV_SERVER_CONNECT, forwardUpgrades, isEventStream } from "./upgrade.js";
 import { createIntegrityWatch, createWebpackRuntimeTransform, warmUpRuntimeParser } from "./webpack-runtime.js";
 import { createSourceTextService, fetchFromTarget, serveSourceText, SOURCE_TEXT_PATH } from "./source-text.js";
 import { adjustFramingHeaders, createMetaCspRewriter, frameAncestorsFor, isLoopbackTarget, withNonce, type HeaderMap } from "./headers.js";
@@ -544,7 +544,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   const target = targetUrl.origin;
   const overlayDir = options.overlayDir ?? defaultOverlayDir();
   const ca = secure && options.ca ? { ca: [...tls.rootCertificates, options.ca] } : {};
-  const agent: http.Agent = secure ? new https.Agent({ keepAlive: true, ...ca }) : new http.Agent({ keepAlive: true });
+  const agent: http.Agent = secure ? new https.Agent({ keepAlive: true, ...ca }) : new http.Agent({ keepAlive: true, ...DEV_SERVER_CONNECT });
   /** #1704: the parses of `GET /__inspa/jsx-uses`, off this event loop. */
   const uses = createUsesPool();
   /** The early script (#1422), read once before the proxy listens; null when this overlay build has none. */

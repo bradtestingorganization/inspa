@@ -700,7 +700,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
           reason: stopped ? "cancelled" : "agent-failed",
           ...(stopped ? {} : { agentErrorKind: core.classifyAgentError("claude", e).kind }),
         });
-      throw e;
+      // However far it had got, a set the designer stopped was stopped, it didn't fail.
+      throw stopped ? new HttpError(499, "Stopped") : e;
     } finally {
       making = undefined;
     }

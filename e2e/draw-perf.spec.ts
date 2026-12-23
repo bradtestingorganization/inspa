@@ -170,8 +170,18 @@ test("draw perf budgets at 2,000 drawn layers (DR-11)", async ({ browser }, info
       const z = (await box(page, `f${ROWS - 1}-${COLS - 1}`))!;
       return { a, z, fits: a.x >= 0 && a.y >= 0 && z.x + z.width <= vp.width && z.y + z.height <= vp.height };
     };
+    // On a slow machine a wheel shows some frames after it is sent: wait for the drawing to move, then to stand still.
+    const place = async () => JSON.stringify([await box(page, "f0-0"), await box(page, `f${ROWS - 1}-${COLS - 1}`)]);
+    const moved = async (from: string) => {
+      await expect.poll(place, { message: "the wheel moves the drawing" }).not.toBe(from);
+      for (let last = "", now = await place(); now !== last; ) {
+        await settle(page);
+        [last, now] = [now, await place()];
+      }
+    };
     // Centre the drawing (a plain wheel pans), then ⌘-zoom out about the window's centre until it fits.
     for (let i = 0; i < 80 && !(await fitted()).fits; i++) {
+      const from = await place();
       const { a, z } = await fitted();
       const dx = (a.x + z.x + z.width) / 2 - vp.width / 2;
       const dy = (a.y + z.y + z.height) / 2 - vp.height / 2;
@@ -183,7 +193,7 @@ test("draw perf budgets at 2,000 drawn layers (DR-11)", async ({ browser }, info
         await page.mouse.wheel(0, 10);
         await page.keyboard.up("Control");
       }
-      await settle(page);
+      await moved(from);
     }
     expect((await fitted()).fits, "all 2,000 drawn layers are on screen").toBe(true);
 

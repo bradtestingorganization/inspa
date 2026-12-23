@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import dns from "node:dns";
 import http, { type IncomingHttpHeaders, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { SCRIPT_TAG, startProxy, type ProxyHandle } from "./index.js";
 import { isEventStream, quietDesignReloads, upgradeHead } from "./upgrade.js";
 
@@ -315,6 +316,30 @@ describe("WebSocket upgrades through the proxy", () => {
     expect(reply.status).toBe(101);
     expect(dev.upgrades[before]!.headers.host).toBe(`127.0.0.1:${dev.port}`);
     expect(dev.upgrades[before]!.headers.origin).toBe(dev.origin);
+  });
+
+  it("connects to a dev server at `localhost` while the process is too busy to notice for a moment", async () => {
+    const local = await startProxy({ target: `http://localhost:${dev.port}` });
+    // `localhost` has two addresses and the dev server is on the first; the process is busy right after connecting.
+    const lookup = vi.spyOn(dns, "lookup").mockImplementation(((_host: string, _options: unknown, done: (e: null, all: dns.LookupAddress[]) => void) => {
+      setImmediate(() => {
+        done(null, [
+          { address: "127.0.0.1", family: 4 },
+          { address: "::1", family: 6 },
+        ]);
+        const until = Date.now() + 500;
+        while (Date.now() < until);
+      });
+    }) as unknown as typeof dns.lookup);
+    try {
+      const reply = await upgrade(local.url, "/raw");
+      toClose.push(reply.socket!);
+      expect(lookup).toHaveBeenCalled();
+      expect(reply.status).toBe(101);
+    } finally {
+      lookup.mockRestore();
+      await local.close();
+    }
   });
 
   it("does not vouch for another site's WebSocket: its Origin and Host reach the dev server as sent", async () => {
