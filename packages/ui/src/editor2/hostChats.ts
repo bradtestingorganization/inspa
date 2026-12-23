@@ -117,6 +117,20 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
     void refresh();
   };
 
+  let making: Promise<string | undefined> | undefined;
+  const next = async (): Promise<string | undefined> => {
+    const { openId } = store.getState();
+    if (openId) return openId;
+    try {
+      const { chat } = await read<{ chat: ChatSummary }>("/api/chats", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      open(chat.id);
+      return chat.id;
+    } catch (e) {
+      if ((e as { reason?: string }).reason === "no-design") return undefined;
+      throw e;
+    }
+  };
+
   session.subscribe((s, prev) => {
     if (s.steps !== prev.steps || s.cur !== prev.cur || s.session !== prev.session) poke();
   });
@@ -134,18 +148,8 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
       if (store.getState().openId === null) open(id);
       else poke();
     },
-    forNext: async () => {
-      const { openId } = store.getState();
-      if (openId) return openId;
-      try {
-        const { chat } = await read<{ chat: ChatSummary }>("/api/chats", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-        open(chat.id);
-        return chat.id;
-      } catch (e) {
-        if ((e as { reason?: string }).reason === "no-design") return undefined;
-        throw e;
-      }
-    },
+    // Messages sent together from a new chat share the one chat.
+    forNext: () => (making ??= next().finally(() => (making = undefined))),
     poke: () => poke(),
   };
 }

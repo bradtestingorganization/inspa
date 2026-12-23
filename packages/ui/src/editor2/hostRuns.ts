@@ -443,7 +443,8 @@ export function createRunsController(
             if (e.type === "thread") {
               const { id, chat: at } = e as { id?: string; chat?: string };
               patch(run.id, { ...(id ? { message: id } : {}), ...(at ? { chat: at } : {}) });
-              if (at) {
+              // The design's first change made its chat: the new chat that is open is that one now.
+              if (at && !chat) {
                 for (const q of store.getState().runs) if (q.state === "queued" && !q.chat) patch(q.id, { chat: at });
                 chats?.joined(at);
               }
@@ -722,6 +723,13 @@ ${p.context}`
       at: Date.now(),
     });
     pump();
+    // One that waits its turn goes to the chat it was sent from, whichever is open when it starts.
+    const waiting = store.getState().runs.find((r) => r.id === id);
+    if (waiting?.state === "queued" && !waiting.chat)
+      chats?.forNext().then(
+        (chat) => chat && patch(id, { chat }),
+        () => undefined, // Asked again when it starts.
+      );
     return id;
   };
 
