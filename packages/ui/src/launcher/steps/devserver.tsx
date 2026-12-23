@@ -11,7 +11,7 @@
  * ran or was already starting when the step opened is left alone, and so is one whose editor is open: the
  * launcher server refuses that (`POST /api/launcher/devserver/cancel`).
  *
- * A crash while settings are still missing (the env step was skipped) offers **Fill in .env.local**: it opens
+ * A crash while settings are still missing (the env step was skipped) offers **Add the missing settings**: it opens
  * the folder again, which runs only what is still needed, so the env step comes up and this one after it (#1484).
  * Cancel while the editor is being started stops that editor too (`cancel` with `session: true`).
  *
@@ -116,6 +116,11 @@ function StartApp({ path, onDone, report }: LauncherStepProps) {
     };
   }, [lacksSettings, api, path]);
 
+  const askSettings = () => {
+    started.current = true; // Leaving drops this crash, also one from an earlier open, so the app starts afresh with them.
+    open(path, { settings: true });
+  };
+
   const lines = useDevServerLog(path);
   if (!stuck) return <AppLog lines={lines.slice(-3)} />;
   return (
@@ -127,7 +132,7 @@ function StartApp({ path, onDone, report }: LauncherStepProps) {
       busy={polled.acting !== null}
       onRetry={() => void act("restart")}
       onUrl={(url) => open(path, { url })}
-      {...(lacksSettings && unset ? { onSettings: () => open(path) } : {})}
+      {...(lacksSettings && unset ? { onSettings: askSettings } : {})}
     />
   );
 }

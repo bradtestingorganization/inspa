@@ -40,15 +40,16 @@ const oneLine = (s: string, max = MAX_NOTE_CHARS) => {
 
 function parseNotes(v: unknown): WireNote[] {
   if (!Array.isArray(v)) return [];
-  return v.filter(
-    (x): x is WireNote =>
-      !!x && typeof x === "object" && typeof (x as WireNote).text === "string" && typeof (x as WireNote).src === "string",
-  );
+  return v.filter((x): x is WireNote => !!x && typeof x === "object" && typeof (x as WireNote).text === "string" && typeof (x as WireNote).src === "string");
 }
 
 export function noteLine(note: WireNote): string {
-  const src = clip(note.src, QUOTE_MAX);
-  const where = [note.component ? `${clip(note.component, QUOTE_MAX)} at ${src}` : src, note.route ? `route ${clip(note.route, QUOTE_MAX)}` : ""]
+  // A note about a whole page or a drawing (`frame:s2`, `layer:l1`) has no place in the code.
+  const src = /^(frame|layer):/.test(note.src) ? (note.src.startsWith("frame:") ? "the whole page" : "a drawing") : clip(note.src, QUOTE_MAX);
+  const where = [
+    note.component ? `${clip(note.component, QUOTE_MAX)}${src.includes(":") ? " at " : ", "}${src}` : src,
+    note.route ? `route ${clip(note.route, QUOTE_MAX)}` : "",
+  ]
     .filter(Boolean)
     .join(", ");
   let line = `${typeof note.n === "number" ? `#${note.n}` : "-"} ${oneLine(note.text)} (${where})`;
@@ -59,9 +60,7 @@ export function noteLine(note: WireNote): string {
 export function formatNotes(notes: WireNote[], src?: string): string {
   const sorted = [...notes].sort((a, b) => (b.n ?? 0) - (a.n ?? 0));
   const shown = sorted.slice(0, MAX_NOTES);
-  const head = src
-    ? `Designer notes pinned to ${clip(src, QUOTE_MAX)} (${notes.length}), newest first:`
-    : `Designer notes (${notes.length}), newest first:`;
+  const head = src ? `Designer notes pinned to ${clip(src, QUOTE_MAX)} (${notes.length}), newest first:` : `Designer notes (${notes.length}), newest first:`;
   const lines = [head, ...shown.map(noteLine)];
   if (sorted.length > shown.length) lines.push(`… ${sorted.length - shown.length} older note(s) not shown (cap ${MAX_NOTES}).`);
   return lines.join("\n");
@@ -72,7 +71,7 @@ export const tool: McpTool = protocolTool({
   description:
     "Get the comments (notes) the designer left in Inspa, each pinned to a UI element (its `data-inspa-src` file:line:col, " +
     "component and route), newest first. Treat them as tasks or constraints from the designer: call it when asked to " +
-    "\"do what the designer noted\" or before changing UI they have been reviewing. Pass `src` to only get the notes " +
+    '"do what the designer noted" or before changing UI they have been reviewing. Pass `src` to only get the notes ' +
     "pinned to one element. Read-only. Says so in plain text when Inspa isn't running or there are no notes.",
   async run(args, ctx) {
     const src = args.src;

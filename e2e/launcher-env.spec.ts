@@ -1,14 +1,14 @@
 // The launcher's env step (#1478): a project whose `.env.example` names keys that no env file sets.
+//   - the app is tried first; when it stops for want of a setting, its screen offers to add them
 //   - the missing keys are a form: the key, the example's comment, a password field with a Show toggle
 //   - Ask an engineer copies the key names, never a value
 //   - git does not ignore `.env.local` yet: Save is refused with the exact line to add, and nothing is written
 //   - with the line added, Save writes `.env.local` (0600), and importing the file an engineer sent fills the rest
 //   - opened again with nothing missing, the step is not shown
-//   - Skip for now moves on without writing
+//   - Skip for now tries the app again without writing
 //   - no value comes back in a reply, appears in a URL, or reaches the launcher's log
 // The spec starts the launcher (launcher-helpers.ts) and stops it, with the project it opened, at the end.
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { git, isWindows, makeDemoCopy, removeDir } from "./helpers.js";
@@ -27,16 +27,19 @@ test.describe.configure({ mode: "serial" });
 let launcher: E2eLauncher | undefined;
 let url = "";
 let project = "";
-let notes = "";
 
 test.beforeAll(async () => {
   project = makeDemoCopy(".e2e-launcher-env-"); // a dot name: not matched by the `examples/*` npm workspace glob
   writeFileSync(join(project, ".env.example"), EXAMPLE);
+  // An app that will not start without its first setting.
+  const pkg = join(project, "package.json");
+  writeFileSync(pkg, readFileSync(pkg, "utf8").replace('"dev": "vite"', '"dev": "node needs-setting.mjs && vite"'));
+  writeFileSync(
+    join(project, "needs-setting.mjs"),
+    'import { existsSync } from "node:fs";\nif (!existsSync(".env.local")) {\n  console.error("Error: Missing required environment variable: VITE_STRIPE_KEY");\n  process.exit(1);\n}\n',
+  );
   git(project, "add", "-A");
   git(project, "commit", "-q", "-m", "name the env keys", "--no-gpg-sign");
-  // Not a git repo and not a project: the step runs before the folder is opened, so Skip can be shown cheaply.
-  notes = mkdtempSync(join(tmpdir(), "inspa-launcher-env-"));
-  writeFileSync(join(notes, ".env.example"), "API_KEY=\n");
 
   // Its own config folder and git config (launcher-helpers.ts): nothing is shared with the person's real ones or with another launcher spec.
   launcher = await startLauncher();
@@ -46,7 +49,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await launcher?.close();
   if (project) await removeDir(project);
-  if (notes) await removeDir(notes);
 });
 
 /** Every request the page makes to the launcher and every reply it gets, to search for values afterwards. */
@@ -72,6 +74,19 @@ async function open(page: Page, folder: string) {
 
 const envFile = () => join(project, ".env.local");
 
+test("Skip for now tries the app again without writing anything", async ({ page }) => {
+  test.setTimeout(120_000);
+  await open(page, project);
+  // The app is tried first. It stops for want of a setting, and that is when they are asked for.
+  await page.getByTestId("devserver-settings").click({ timeout: 60_000 });
+  const step = page.getByTestId("launcher-env");
+  await expect(step.getByRole("button", { name: "Skip for now" })).toBeInViewport();
+  await step.getByRole("button", { name: "Skip for now" }).click();
+  await expect(page.getByTestId("devserver-settings")).toBeVisible({ timeout: 60_000 });
+  await expect(step).toHaveCount(0);
+  expect(existsSync(envFile())).toBe(false);
+});
+
 test("missing keys are pasted or imported into .env.local, and no value comes back or is logged", async ({ page }) => {
   test.setTimeout(240_000);
   // The page's clipboard writes are kept in the page, not sent to the system clipboard: every spec and every
@@ -83,6 +98,8 @@ test("missing keys are pasted or imported into .env.local, and no value comes ba
   });
   const seen = record(page);
   await open(page, project);
+
+  await page.getByTestId("devserver-settings").click({ timeout: 60_000 });
 
   // The missing keys, each with the example's comment and a password field.
   await expect(page.locator('[data-step="env"][aria-current]')).toBeVisible();
@@ -185,15 +202,4 @@ test("missing keys are pasted or imported into .env.local, and no value comes ba
     for (const requested of seen.urls) expect(decodeURIComponent(requested), "a value in a URL").not.toContain(secret);
     expect(launcher!.output(), "a value in the launcher's log").not.toContain(secret);
   }
-});
-
-test("Skip for now moves on without writing anything", async ({ page }) => {
-  await open(page, notes);
-  const step = page.getByTestId("launcher-env");
-  await expect(step.getByLabel("API_KEY", { exact: true })).toBeVisible();
-  await step.getByRole("button", { name: "Skip for now" }).click();
-  // The launcher went on: the env step is gone, and the next step or the launcher's answer about the folder is there.
-  await expect(step).toHaveCount(0);
-  await expect(page.locator('[data-step]:not([data-step="env"]), [role="alert"]').first()).toBeVisible();
-  expect(existsSync(join(notes, ".env.local"))).toBe(false);
 });

@@ -241,7 +241,7 @@ export function noteLocation(src: string): string {
 const oneLine = (t: string) => t.replace(/\s+/g, " ").trim();
 
 /** The PR body's "Designer notes" section; empty when there are no notes. */
-export function designerNotesSection(all: Pick<DesignerNote, "n" | "src" | "component" | "text" | "detached" | "resolved">[]): string[] {
+export function designerNotesSection(all: Pick<DesignerNote, "n" | "src" | "component" | "route" | "text" | "detached" | "resolved">[]): string[] {
   // A note resolved in Review (Ink v8) is done: the engineer doesn't need it.
   const notes = all.filter((n) => !n.resolved);
   if (!notes.length) return [];
@@ -249,7 +249,8 @@ export function designerNotesSection(all: Pick<DesignerNote, "n" | "src" | "comp
   const esc = (t: string) => t.replace(/\|/g, "\\|");
   lines.push("| # | Element | Where | Note |", "| --- | --- | --- | --- |");
   for (const note of notes) {
-    const where = `\`${noteLocation(note.src)}\`${note.detached ? " (detached)" : ""}`;
+    const place = ON_CANVAS.test(note.src) ? note.route : noteLocation(note.src);
+    const where = place ? `\`${place}\`${note.detached ? " (detached)" : ""}` : "On the canvas";
     lines.push(`| ${note.n} | ${note.component ? esc(oneLine(note.component)) : "_element_"} | ${where} | ${esc(oneLine(note.text))} |`);
   }
   lines.push("");

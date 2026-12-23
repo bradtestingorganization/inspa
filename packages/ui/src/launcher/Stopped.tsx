@@ -101,17 +101,17 @@ export function Stopped({
         {fix ? ` ${fix}` : ""}
       </p>
       <div className="st-line hm-ways">
-        <button type="button" className="st-btn st-btn--primary" disabled={busy} onClick={onRetry}>
+        {onSettings ? (
+          <button type="button" className="st-btn st-btn--primary" data-testid="devserver-settings" onClick={onSettings}>
+            Add the missing settings
+          </button>
+        ) : null}
+        <button type="button" className={onSettings ? "st-btn" : "st-btn st-btn--primary"} disabled={busy} onClick={onRetry}>
           Try again
         </button>
         <button type="button" className="st-btn" onClick={() => void ask()}>
           Copy for your agent
         </button>
-        {onSettings ? (
-          <button type="button" className="st-btn" data-testid="devserver-settings" onClick={onSettings}>
-            Fill in .env.local
-          </button>
-        ) : null}
       </div>
       <p className="st-muted st-small" role="status">
         {copied}

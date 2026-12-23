@@ -133,7 +133,12 @@ test("a design: the patch applies to the app, the folder has the change, and nei
 
   await done.getByTestId("export-again").click();
   await page.getByTestId("export-pr").click();
-  await expect(page.getByTestId("handoff").getByRole("heading")).toHaveText("Create a pull request", { timeout: 30_000 });
+  await expect(page.getByTestId("handoff").getByRole("heading")).toHaveText("This project isn't on GitHub yet", { timeout: 30_000 });
+  await page.screenshot({ path: test.info().outputPath("no-github.png") });
+  await page.getByTestId("handoff-other-ways").click();
+  await expect(page.getByTestId("export-patch")).toBeVisible();
+  await page.getByTestId("export-pr").click();
+  await expect(page.getByTestId("handoff-other-ways")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("editor-handoff")).toBeFocused();
 });

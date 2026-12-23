@@ -105,7 +105,7 @@ async function startFakeGithub(dir: string): Promise<FakeGithub> {
   for (const { full_name } of REPOS) {
     const work = mkdtempSync(join(dir, "work-"));
     git(work, "init", "-q", "-b", "main");
-    // An example env file and no package.json: once cloned, the first set-up step it needs is the env step, which waits.
+    // An example env file and no package.json: once cloned, Inspa says why it can't start it, and waits there.
     writeFileSync(join(work, ".env.example"), "# The key the map uses\nVITE_MAP_TOKEN=\n");
     writeFileSync(join(work, "README.md"), `# ${full_name}\n`);
     git(work, "add", ".");
@@ -245,17 +245,16 @@ test("sign in with a code, search, cancel one download, then clone a private rep
   const setup = page.getByTestId("launcher-setup");
   await expect(setup).toBeVisible({ timeout: 60_000 });
   await expect(setup).toContainText("private-notes");
-  await expect(setup.locator('[data-step="env"][aria-current]')).toBeVisible({ timeout: 30_000 });
-  await expect(setup).toContainText("VITE_MAP_TOKEN");
+  await expect(setup.getByRole("alert")).toBeVisible({ timeout: 30_000 });
   expect(existsSync(join(dest, ".git"))).toBe(true);
   expect(existsSync(join(dest, ".env.example"))).toBe(true);
 
   // Back on the home, the project is marked as on this computer, and picking it again opens it without a download.
-  await setup.getByRole("button", { name: "Cancel" }).click();
+  await setup.getByRole("button", { name: "Back to Home" }).click();
   await page.getByRole("button", { name: "Clone from GitHub" }).click();
   await expect(options.filter({ hasText: "ana/private-notes" })).toContainText("On this computer");
   await options.filter({ hasText: "ana/private-notes" }).click();
-  await expect(setup.locator('[data-step="env"][aria-current]')).toBeVisible({ timeout: 30_000 });
+  await expect(setup.getByRole("alert")).toBeVisible({ timeout: 30_000 });
 
   // Nothing sensitive reached the page: not the token, not the code GitHub's servers use.
   for (const body of await Promise.all(replies)) {

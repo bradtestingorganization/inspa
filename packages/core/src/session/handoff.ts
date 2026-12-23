@@ -371,7 +371,7 @@ export interface SessionPrBodyInput extends PrBodyParts {
   notes?: string;
   /** Flow reports (#1379) of the flows the session touched. */
   flowReports?: FlowReportInput[];
-  pinnedNotes?: Pick<DesignerNote, "n" | "src" | "component" | "text" | "detached">[];
+  pinnedNotes?: Pick<DesignerNote, "n" | "src" | "component" | "route" | "text" | "detached">[];
   shots: SessionShot[];
   branch: string;
   /** Prototype screens promoted to real pages (#437). */

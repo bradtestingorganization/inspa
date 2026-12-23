@@ -179,7 +179,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
     <div ref={box} className={`${draft ? "ed-frame ed-draft" : "ed-frame"}${status ? ` ${status}` : ""}`} data-detail={detail} data-testid="editor-frame-body">
       {asks && <ExampleAsk frame={f} />}
       {detail === "block" && failed && <div className="ed-frame-note">This page came up empty. Open it to check</div>}
-      {snapSkeleton && <FrameSkeleton />}
+      {snapSkeleton && <FrameSkeleton opening={live} />}
       {snap && (
         <img
           ref={snapImg}
@@ -203,6 +203,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           frame={f}
           src={f.src}
           snapshot={!!snap}
+          covered={!!held}
           onPaint={() => {
             markPainted();
             // Off the skeleton once the app has crossfaded in over it.
@@ -314,13 +315,30 @@ function ExampleAsk({ frame: f }: { frame: Frame }) {
   );
 }
 
-/** The skeleton of a frame with nothing to show yet: the page's rough layout in the kit's skeleton bars, on paper. */
-function FrameSkeleton() {
+/** How long an opened page may take before its skeleton says why. */
+const STARTING_MS = 5000;
+
+/**
+ * The skeleton of a frame with nothing to show yet: the page's rough layout in the kit's skeleton bars, on paper. A page
+ * being opened (`opening`) says in words what it is waiting for once that takes long.
+ */
+function FrameSkeleton({ opening }: { opening: boolean }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!opening) return setSlow(false);
+    const t = setTimeout(() => setSlow(true), STARTING_MS);
+    return () => clearTimeout(t);
+  }, [opening]);
   return (
-    <div className="ed-skel" aria-hidden="true" data-testid="editor-frame-skeleton">
+    <div className="ed-skel" data-testid="editor-frame-skeleton">
       <span className="k-skel ed-skel-side" />
       <span className="k-skel ed-skel-head" />
       <span className="k-skel ed-skel-body" />
+      {slow && (
+        <div className="ed-frame-note ed-skel-words" role="status">
+          Starting this page. The first time can take a minute.
+        </div>
+      )}
     </div>
   );
 }
@@ -358,6 +376,8 @@ function movedApp(from: string, to: string): boolean {
 
 /** How long a page has to ask for its data before it counts as one that asks for none. */
 const REQUESTS_WAIT_MS = 1500;
+/** How long a loaded page may take to say what it drew before it is shown anyway: a page with no stamps never says. */
+const DRAW_WAIT_MS = 5000;
 /** The request state the page's address forces (`__inspa_requests`, the overlay's requests.ts), if any. */
 function forcedRequests(src: string): string | null {
   return /[?&]__inspa_requests=([a-z]+)/.exec(src)?.[1] ?? null;
@@ -369,6 +389,7 @@ function LiveApp({
   src,
   snapshot,
   held,
+  covered,
   onPaint,
 }: {
   frame: Frame;
@@ -376,6 +397,8 @@ function LiveApp({
   snapshot: boolean;
   /** The app the page was in before: only looked at. */
   held?: boolean;
+  /** The app it takes over from is still shown over it. */
+  covered?: boolean;
   onPaint: () => void;
 }) {
   const [loaded, setLoaded] = useState(false);
@@ -404,6 +427,28 @@ function LiveApp({
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
   }, [f.id, f.recipe]);
+  const appears = () => {
+    setLoaded(true);
+    onPaint();
+  };
+  const appear = useRef(appears);
+  appear.current = appears;
+  // The page is there once it says what it drew: its `load` waits for every image and script, however slow or stuck.
+  useEffect(() => {
+    if (loaded) return;
+    const on = (e: MessageEvent) => {
+      if (e.source && e.source === ref.current?.contentWindow && (e.data as { type?: unknown } | null)?.type === "inspa:page-srcs") appear.current();
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, [loaded]);
+  // Under the page it takes over from it has time to draw: many load first and draw a second later, white until then.
+  const [landed, setLanded] = useState(false);
+  useEffect(() => {
+    if (!landed || loaded) return;
+    const t = setTimeout(() => appear.current(), DRAW_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [landed, loaded]);
   // A forced Loading or Error shows only where the page made a request it could hold or fail.
   const forced = forcedRequests(src);
   const [caught, setCaught] = useState(false);
@@ -436,7 +481,7 @@ function LiveApp({
   };
   return (
     <>
-      {skeleton && <FrameSkeleton />}
+      {skeleton && <FrameSkeleton opening />}
       <iframe
         ref={ref}
         className={held ? "ed-held" : "ed-app"}
@@ -447,10 +492,7 @@ function LiveApp({
         width={f.w}
         height={f.h}
         data-loaded={loaded ? "" : undefined}
-        onLoad={() => {
-          setLoaded(true);
-          onPaint();
-        }}
+        onLoad={covered ? () => setLanded(true) : appears}
       />
       {forced && !held && waited && !caught && (
         <div className="v-fstat ed-foot" role="note" data-testid="editor-frame-same">

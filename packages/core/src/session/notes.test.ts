@@ -49,6 +49,14 @@ describe("session note store (#290)", () => {
     expect(await listNotes({ root, id: "other-session" })).toEqual([]);
   });
 
+  it("a note on a whole page: kept, never detached, and in the PR by its address", async () => {
+    await addNote(s(), { src: "frame:s2", component: "Invoices", route: "/invoices", text: "Too busy" });
+    const [n] = await syncNotes(s(), [], "/invoices");
+    expect(n).toMatchObject({ src: "frame:s2", text: "Too busy" });
+    expect(n!.detached).toBeUndefined();
+    expect(designerNotesSection([n!]).join("\n")).toContain("| 1 | Invoices | `/invoices` | Too busy |");
+  });
+
   it("rejects empty text, a missing element and unknown ids", async () => {
     await expect(addNote(s(), { src: "src/App.tsx:3:1", text: "  " })).rejects.toBeInstanceOf(NoteError);
     await expect(addNote(s(), { src: "", text: "x" })).rejects.toBeInstanceOf(NoteError);

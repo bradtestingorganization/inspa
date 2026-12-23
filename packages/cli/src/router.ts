@@ -30,7 +30,7 @@ export interface DaemonRouterOptions {
   /** The existing routes, in today's order: the registries, the API fallback and the built UI's files. */
   handle: NodeHandler;
   /** Answers a request ahead of every route here (true), when it is an open design's (designs-api.ts). */
-  take?: (req: IncomingMessage, res: ServerResponse) => boolean;
+  take?: (req: IncomingMessage, res: ServerResponse) => boolean | Promise<boolean>;
   /**
    * The commands the router serves itself, as Hono handlers given the request body (command-routes.ts, #12). Each
    * answers its command's path and methods ahead of `handle`; everything else still falls through to `handle`.
@@ -60,12 +60,16 @@ export function createDaemonRouter(opts: DaemonRouterOptions): Hono<NodeEnv> {
     const [status, body] = await route.handle(c);
     return c.body(JSON.stringify(body), status as ContentfulStatusCode, JSON_HEADERS);
   };
-  app.all("*", (c) => {
-    if (opts.take?.(c.env.incoming, c.env.outgoing)) return RESPONSE_ALREADY_SENT;
-    const route = commands.length ? commandFor(commands, c.req.method, c.req.path) : undefined;
-    if (route) return serve(route, c);
-    opts.handle(c.env.incoming, c.env.outgoing);
-    return RESPONSE_ALREADY_SENT;
+  app.all("*", (c): Response | Promise<Response> => {
+    const answer = (taken: boolean | undefined): Response | Promise<Response> => {
+      if (taken) return RESPONSE_ALREADY_SENT;
+      const route = commands.length ? commandFor(commands, c.req.method, c.req.path) : undefined;
+      if (route) return serve(route, c);
+      opts.handle(c.env.incoming, c.env.outgoing);
+      return RESPONSE_ALREADY_SENT;
+    };
+    const taken = opts.take?.(c.env.incoming, c.env.outgoing);
+    return taken instanceof Promise ? taken.then(answer) : answer(taken);
   });
   // A handler that throws before answering gets a JSON 500 (on bare node:http it took the process down).
   app.onError((e, c) => {

@@ -165,6 +165,18 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
     );
   }
 
+  if (status && !status.hosted && changes)
+    return frame(
+      "This project isn't on GitHub yet",
+      null,
+      <>
+        <p>A pull request goes to a project's own page on GitHub, and this one has none. You can still send your changes to a developer as a file.</p>
+        <button type="button" className="ip-kit-btn ip-kit-btn--primary v-pr-go" onClick={otherWays} data-testid="handoff-other-ways">
+          Export the changes
+        </button>
+      </>,
+    );
+
   if (p?.state === "failed" || (p?.result && !p.result.pushed)) {
     const r = p.result;
     const github = r?.needsGithub;
@@ -213,60 +225,45 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
               Try again
             </button>
           </>
-        ) : r?.problem === "no-remote" && r.patch ? (
-          <button
-            type="button"
-            className="ip-kit-btn ip-kit-btn--primary v-pr-go"
-            onClick={() => savePatch(p.branch, r.patch!)}
-            data-testid="handoff-save-first"
-          >
-            Save the changes as a file
-          </button>
         ) : (
           <button type="button" className="ip-kit-btn ip-kit-btn--primary v-pr-go" onClick={() => void send()} data-testid="handoff-again">
             Try again
           </button>
         )}
-        {r?.problem === "no-remote" ? (
-          <button type="button" className="ip-kit-btn" onClick={() => void send()} data-testid="handoff-again">
-            Try again
-          </button>
-        ) : (
-          (r?.patch || github) && (
-            <div className="v-pr-card" role="group" aria-label="Send it another way">
-              <div className="h">Send it another way</div>
-              {r?.patch && (
-                <>
-                  <div className="r">
-                    <span>Copy the changes as a patch</span>
-                    <Copy text={r.patch} what="the patch" />
-                  </div>
-                  <div className="r">
-                    <span>Save the patch as a file</span>
-                    <button type="button" className="ip-kit-btn v-pr-sm" onClick={() => savePatch(p.branch, r.patch!)} data-testid="handoff-save">
-                      Save
-                    </button>
-                  </div>
-                </>
-              )}
-              {c.exports && (
+        {(r?.patch || github) && (
+          <div className="v-pr-card" role="group" aria-label="Send it another way">
+            <div className="h">Send it another way</div>
+            {r?.patch && (
+              <>
                 <div className="r">
-                  <span>Save a picture or the code</span>
-                  <button type="button" className="ip-kit-btn v-pr-sm" onClick={otherWays} data-testid="handoff-other-ways">
-                    Export
+                  <span>Copy the changes as a patch</span>
+                  <Copy text={r.patch} what="the patch" />
+                </div>
+                <div className="r">
+                  <span>Save the patch as a file</span>
+                  <button type="button" className="ip-kit-btn v-pr-sm" onClick={() => savePatch(p.branch, r.patch!)} data-testid="handoff-save">
+                    Save
                   </button>
                 </div>
-              )}
-              {github && (
-                <div className="r">
-                  <span>Only push the branch</span>
-                  <button type="button" className="ip-kit-btn v-pr-sm" onClick={() => void send({ push: true })} data-testid="handoff-push">
-                    Push
-                  </button>
-                </div>
-              )}
-            </div>
-          )
+              </>
+            )}
+            {c.exports && (
+              <div className="r">
+                <span>Save a picture or the code</span>
+                <button type="button" className="ip-kit-btn v-pr-sm" onClick={otherWays} data-testid="handoff-other-ways">
+                  Export
+                </button>
+              </div>
+            )}
+            {github && (
+              <div className="r">
+                <span>Only push the branch</span>
+                <button type="button" className="ip-kit-btn v-pr-sm" onClick={() => void send({ push: true })} data-testid="handoff-push">
+                  Push
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </>,
     );
