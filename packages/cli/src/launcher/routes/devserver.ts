@@ -46,7 +46,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ENV_TARGET } from "../env.js";
 import { findRunningDevServer } from "../../attach/find.js";
-import { detectProject, nodeDetectFs } from "../../detect/index.js";
+import { detectProject, nodeDetectFs, portArgs } from "../../detect/index.js";
 import { openNote } from "../../support-note.js";
 import { createRedactor, diagnoseStartFailure, nodeProjectFiles } from "../../diagnose/index.js";
 import { createDevServerManager, devCommand, type DevServerManager, type DevServerStatus } from "../devserver-manager.js";
@@ -157,7 +157,7 @@ export function launcherDevCommand(root: string, pm: Parameters<typeof devComman
       `This project's package.json has no "dev" script (nor a "start" script that runs its dev server), so Inspa does not know how to start the app.`,
     );
   }
-  return devCommand(pm, project.devScript.name, project.framework === "cra" ? [] : ["--port", "{port}"]);
+  return devCommand(pm, project.devScript.name, portArgs(project, "{port}", nodeDetectFs));
 }
 
 /** Why it crashed, without quoting the output (see the file header). */

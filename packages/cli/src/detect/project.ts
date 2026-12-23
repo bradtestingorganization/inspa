@@ -179,6 +179,35 @@ function findDevCommand(script: string, scripts: Json, seen: readonly string[] =
   return null;
 }
 
+/** The arguments that give this project's dev script its port. None where they would not reach it: it has `PORT`, and says where it runs. */
+export function portArgs(project: Pick<DetectedProject, "dir" | "framework" | "devScript">, port: string, fs: DetectFs): string[] {
+  if (project.framework === "cra") return [];
+  try {
+    const { scripts } = JSON.parse(fs.readFile(join(project.dir, "package.json")) ?? "{}") as { scripts?: Record<string, unknown> };
+    if (project.devScript && !scriptTakesPort(project.devScript.name, scripts ?? {})) return [];
+  } catch {
+    /* as any other script */
+  }
+  return ["--port", port];
+}
+
+/**
+ * Whether arguments added to a script reach its dev server: they go to its last command, which may be another script. In
+ * `build && pnpm run "/^dev:/"` or `concurrently "vite" "tsc -w"` they would go to something that stops at a `--port`.
+ */
+export function scriptTakesPort(name: string, scripts: Readonly<Record<string, unknown>>, seen: readonly string[] = []): boolean {
+  const script = scripts[name];
+  if (typeof script !== "string" || seen.includes(name)) return true;
+  const last = script.split(/&&|\|\||[;|&]/).pop()!;
+  const argv = splitScript(last)[0] ?? [];
+  if (/["']\s*$/.test(last) || argv.some((w) => /^(concurrently|run-p|run-s|npm-run-all|turbo)$/.test(basename(w)))) return false;
+  const run = argv.findIndex((w) => /^(npm|pnpm|yarn|bun)$/.test(w));
+  const next = run < 0 ? undefined : argv.slice(run + 1).find((w) => w !== "run" && !w.startsWith("-"));
+  if (next === undefined || typeof scripts[next] !== "string") return true;
+  // npm keeps a `--port` for itself unless a `--` stands before it.
+  return (argv[run] !== "npm" || argv.includes("--")) && scriptTakesPort(next, scripts, [...seen, name]);
+}
+
 /** `--port 3001`, `--port=3001`, `-p 3001` or `PORT=3001` in one command. */
 function portInArgv(argv: string[]): number | null {
   for (let i = 0; i < argv.length; i++) {

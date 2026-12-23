@@ -3,7 +3,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { detectFramework } from "../devserver.js";
-import { detectProject, nodeDetectFs, portInConfig, splitScript, type DetectFs, type DetectedProject } from "./index.js";
+import { detectProject, nodeDetectFs, portInConfig, scriptTakesPort, splitScript, type DetectFs, type DetectedProject } from "./index.js";
 
 const FIXTURES = fileURLToPath(new URL("./test/fixtures", import.meta.url));
 
@@ -409,4 +409,17 @@ describe("dev scripts that are not called dev", () => {
     expect(find({ dev: 'node build.mjs && pnpm run --parallel "/^dev:/"', "dev:next": "next dev" }, { next: "^16" })).toEqual(["next", "dev"]);
     expect(find({ start: "npm run start" }, { vite: "^6" })).toEqual(["vite", undefined]);
   });
+});
+
+describe("scriptTakesPort", () => {
+  it.each([
+    [{ dev: "vite" }, true],
+    [{ dev: "prisma generate && next dev" }, true],
+    [{ dev: "node server.ts" }, true],
+    [{ dev: "npm run web --", web: "vite" }, true],
+    [{ dev: "npm run web", web: "vite" }, false],
+    [{ dev: "yarn web", web: "vite" }, true],
+    [{ dev: 'concurrently "vite" "tsc -w"' }, false],
+    [{ dev: 'build && pnpm run --parallel "/^dev:/"', "dev:next": "next dev" }, false],
+  ])("%j", (scripts, takes) => expect(scriptTakesPort("dev", scripts)).toBe(takes));
 });
