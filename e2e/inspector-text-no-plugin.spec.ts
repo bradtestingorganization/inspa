@@ -95,6 +95,7 @@ test("a project without the build plugin: selecting a heading shows Replace text
   // No build plugin: the page runs on locations read from React, so the server needs a token for each.
   expect(await doc.locator("body").evaluate(() => (window as unknown as { __INSPA__?: { runtimeSource?: boolean } }).__INSPA__?.runtimeSource)).toBe(true);
 
+  await page.keyboard.press("e"); // the starting tool is Move
   const p = await appPoint(page, "h1");
   await page.mouse.move(p.x, p.y);
   await expect(page.getByTestId("editor-hover")).toBeVisible({

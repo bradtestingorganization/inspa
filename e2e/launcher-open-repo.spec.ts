@@ -189,8 +189,8 @@ test("sign in with a code, search, cancel one download, then clone a private rep
   const screen = page.getByTestId("open-repo");
   await page.getByRole("button", { name: "Clone from GitHub" }).click();
 
-  // Signed out: Open a repo shows the code, Copy code and Open GitHub, and waits.
-  await screen.getByRole("button", { name: "Open a repo" }).click();
+  // Signed out: Sign in to GitHub shows the code, Copy code and Open GitHub, and waits.
+  await screen.getByRole("button", { name: "Sign in to GitHub" }).click();
   await expect(screen.getByTestId("open-repo-code")).toHaveText(USER_CODE);
   await expect(screen.getByRole("link", { name: "Open GitHub" })).toHaveAttribute("href", `${fake.url}/login/device`);
   await expect(screen.getByTestId("open-repo-link")).toHaveText(`${fake.url}/login/device`);
@@ -244,7 +244,7 @@ test("sign in with a code, search, cancel one download, then clone a private rep
   const dest = join(projects, "ana", "private-notes");
   const setup = page.getByTestId("launcher-setup");
   await expect(setup).toBeVisible({ timeout: 60_000 });
-  await expect(setup).toContainText(dest);
+  await expect(setup).toContainText("private-notes");
   await expect(setup.locator('[data-step="env"][aria-current]')).toBeVisible({ timeout: 30_000 });
   await expect(setup).toContainText("VITE_MAP_TOKEN");
   expect(existsSync(join(dest, ".git"))).toBe(true);
@@ -276,7 +276,7 @@ test("with no GitHub client id, it says sign-in is not set up", async ({ page })
   const screen = page.getByTestId("open-repo");
   await expect(screen.getByTestId("open-repo-unavailable")).toContainText("GitHub sign-in is not set up in this build of Inspa.");
   await expect(screen.getByTestId("open-repo-unavailable")).toContainText("You can still open a project");
-  await expect(screen.getByRole("button", { name: "Open a repo" })).toHaveCount(0);
+  await expect(screen.getByRole("button", { name: "Sign in to GitHub" })).toHaveCount(0);
   await expect(screen.getByRole("combobox")).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });

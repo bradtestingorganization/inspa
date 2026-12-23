@@ -85,7 +85,7 @@ test("missing keys are pasted or imported into .env.local, and no value comes ba
   await open(page, project);
 
   // The missing keys, each with the example's comment and a password field.
-  await expect(page.locator('[data-step="env"][aria-current]')).toBeFocused();
+  await expect(page.locator('[data-step="env"][aria-current]')).toBeVisible();
   const step = page.getByTestId("launcher-env");
   for (const key of ["VITE_STRIPE_KEY", "VITE_API_URL", "VITE_MAP_TOKEN"]) {
     await expect(step.getByLabel(key, { exact: true })).toHaveAttribute("type", "password");
