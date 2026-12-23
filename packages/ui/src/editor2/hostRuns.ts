@@ -1338,8 +1338,8 @@ export const isAppScreen = (f: CanvasFrame): f is CanvasFrame & { route: string 
 
 /**
  * OP-3 (#1270): the frames of an open run's options. Each option shows on every screen its plan changed
- * (`openPlan.screens`, `*`: every screen; none: the first screen), one row per option under the canvas's screens, each
- * frame in its screen's column, so nothing covers a screen. Sets `frameIds` on each item (the first is its `frameId`).
+ * (`openPlan.screens`, `*`: every screen; none: the first screen), one row per option under the canvas's screens, side by
+ * side (the screens themselves can stand in a grid, two in a column), so nothing covers a screen. Sets `frameIds` on each item (the first is its `frameId`).
  */
 export function openOptionFrames(
   frames: readonly CanvasFrame[],
@@ -1350,6 +1350,7 @@ export function openOptionFrames(
   if (!screens.length) return [];
   // Under everything already on the canvas (screens, their states, drafts), so an option row covers nothing.
   const bottom = Math.max(...frames.filter((f) => !f.id.startsWith("option-")).map((f) => f.y + f.h));
+  const left = Math.min(...screens.map((f) => f.x));
   const rowH = Math.max(...screens.map((f) => f.h));
   const out: ReturnType<typeof openOptionFrames> = [];
   let row = 0;
@@ -1364,18 +1365,20 @@ export function openOptionFrames(
     if (it.failed) return;
     row += 1;
     const base = v.url.endsWith("/") ? v.url : `${v.url}/`;
-    shown.forEach((f, k) =>
+    let x = left;
+    shown.forEach((f, k) => {
       out.push({
         id: ids[k]!,
         name: `Version ${it.letter.charCodeAt(0) - 64}`,
         route: f.route,
-        x: f.x,
+        x,
         y: bottom + 120 + (rowH + 120) * (row - 1),
         w: f.w,
         h: f.h,
         src: new URL(f.route, base).toString(),
-      }),
-    );
+      });
+      x += f.w + 80;
+    });
   });
   return out;
 }

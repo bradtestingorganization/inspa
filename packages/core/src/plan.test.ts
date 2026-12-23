@@ -171,6 +171,7 @@ describe("prompts", () => {
   it("without a direction (the fallback), a variant is still asked for a distinct take", () => {
     const p = buildClaudePrompt({ prompt: "x", context, variant: 1, variantCount: 3, direction: { name: "Option B", changes: [] } });
     expect(p).toContain("This is option 2 of 3. Make it a distinct take on the request");
+    expect(p).toContain("build this one only, even if the request asks for several");
   });
 });
 

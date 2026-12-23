@@ -55,6 +55,12 @@ export function describeElementContext(context: EditContext): string[] {
   return parts;
 }
 
+/** "Try three versions of the home page" reaches each of the three runs, and each would otherwise build three. */
+const ONE_OPTION =
+  "The other options are being made separately, each in its own copy of the app, and inspa shows them side by side. " +
+  "So build this one only, even if the request asks for several: change the page itself where it is, and add no switcher, comparison, " +
+  "A/B/C copies or extra routes. Describe what this one does, not the set.";
+
 /** The prompt lines that give one variant run its direction and keep it in scope. */
 export function describeDirection(task: EditTask): string[] {
   if (task.variant === undefined) return [];
@@ -82,6 +88,7 @@ export function describeDirection(task: EditTask): string[] {
     return [
       "",
       `This is option ${task.variant + 1} of ${n}. Make it a distinct take on the request, different from the other options.`,
+      ONE_OPTION,
       ...retry,
       ...scopeLines(task.context),
     ];

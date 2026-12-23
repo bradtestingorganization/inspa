@@ -163,6 +163,13 @@ describe("open runs from the editor (#1134)", () => {
     expect(cs[0]!.y).toBe(out.find((f) => f.name === "Version 1")!.y + 300 + 120);
   });
 
+  it("openOptionFrames: a version's pages never cover each other when the canvas's pages stand in a grid", () => {
+    const grid = [0, 1, 2, 3].map((i) => ({ id: `s${i}`, route: `/s${i}`, x: (i % 2) * 1360, y: Math.floor(i / 2) * 920, w: 1280, h: 800 }));
+    const set = [{ id: "v1", url: "http://localhost:5001", openPlan: { screens: ["*"], items: [] } }] as unknown as Parameters<typeof openOptionFrames>[1];
+    const out = openOptionFrames(grid, set, [{ id: "v1", letter: "A", frameId: "option-v1" }]);
+    expect(out.map((f) => f.x)).toEqual([0, 1360, 2720, 4080]);
+  });
+
   it("openOptionFrames: explore drafts, takes, states and drafts are not screens; the rows go under them (#1803)", () => {
     const screens = [
       { id: "s1", route: "/dashboard", x: 0, y: 0, w: 1280, h: 800 },
