@@ -126,6 +126,17 @@ describe("what asks for the pictures again (#1925, E03 SH-6)", () => {
       }),
     ).toBe(2);
   });
+  it("the history moving does, once for a burst, with no live frame to report it", async () => {
+    const snaps = createDaemonSnapshots(createDocStore(layout("/a")));
+    snaps.subscribe(() => undefined);
+    asked[0]!.answer();
+    await flush();
+    snaps.refresh();
+    snaps.refresh();
+    await vi.advanceTimersByTimeAsync(RELOAD_TILE_DELAY_MS + 1);
+    expect(routes()).toEqual(["/a", "/a"]);
+    snaps.dispose();
+  });
   it("a hot update always does, even before any frame said ready", async () => {
     expect(await asks(() => post(HOT_UPDATE_MESSAGE, frameWindow()))).toBe(2);
   });

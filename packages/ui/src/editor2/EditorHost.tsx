@@ -566,6 +566,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
   useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "draft", agentConnected(agentSetup));
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
+  useEffect(() => store.subscribe((s, prev) => void ((s.cur !== prev.cur || s.steps.length !== prev.steps.length) && snapshots.refresh?.())), [store, snapshots]);
   const breakpoints = useBreakpoints(api);
   const overlay = useHostEdits(api, doc, useHostMeasure(api, useHostLocks(api)));
 

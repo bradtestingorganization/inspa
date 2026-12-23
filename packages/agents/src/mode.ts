@@ -33,7 +33,7 @@ export const OPEN_MAX_TURNS = 30;
 /** What the agent replies when it cannot make the change inside the named files. */
 export const WIDER_MARKER = "NEEDS_WIDER_SEARCH";
 /** The line added to the summary of an edit that ran again as the open task. */
-export const WIDENED_NOTE = "Needed a wider search: the first, scoped run could not finish inside the named files, so the edit ran again on the whole project.";
+export const WIDENED_NOTE = "Needed a wider search: the change took a second try, looking across the whole project.";
 /** At most this many stylesheets are taken from one file's imports. */
 const MAX_STYLESHEETS = 4;
 

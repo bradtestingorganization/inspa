@@ -102,6 +102,12 @@ function Changes({ m }: { m: ChatMessage }) {
   );
 }
 
+/** What the agent said, with its `code` and **bold** drawn. */
+export function Said({ text }: { text: string }) {
+  const parts = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/);
+  return <>{parts.map((p, i) => (i % 2 === 0 ? p : p.startsWith("`") ? <code key={i}>{p.slice(1, -1)}</code> : <b key={i}>{p.slice(2, -2)}</b>))}</>;
+}
+
 /** What it came to, once nothing is going and nothing waits. */
 function Outcome({ m }: { m: ChatMessage }) {
   if (m.status === "error")
@@ -119,7 +125,7 @@ function Outcome({ m }: { m: ChatMessage }) {
         Made {m.options.length} versions: {m.options.map((o) => o.name ?? versionName(o.letter)).join(", ")}. None was kept.
       </p>
     );
-  return <p className="ed-said">{m.kept ? `Kept ${versionName(m.kept).toLowerCase()}.` : (m.summary ?? m.headline ?? "Done.")}</p>;
+  return <p className="ed-said">{m.kept ? `Kept ${versionName(m.kept).toLowerCase()}.` : <Said text={m.summary ?? m.headline ?? "Done."} />}</p>;
 }
 
 export function ChatEntry({ item, commands, last = false }: { item: ChatItem; commands: RunsCommands; last?: boolean }) {

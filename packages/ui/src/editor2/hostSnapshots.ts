@@ -2,7 +2,8 @@
  * The frames' pictures from the daemon's `GET /api/canvas/shot`. Every frame's picture is fetched as soon as the frame
  * is on the canvas, a few at a time (the daemon holds a request until its picture is taken, and a browser has six
  * connections to it), and `get` hands it out once it is here, so a frame never points at a picture still being taken.
- * A hot reload in any frame asks for every picture again; the old one stays until the new one is in. A frame's first
+ * A hot reload in any frame, or `refresh` (the history moved: with every page a picture, no frame is there to report
+ * one), asks for every picture again; the old one stays until the new one is in. A frame's first
  * `inspa:ready` is its first load, not a reload (#1925). The hidden page-scan frame's messages (`ignoreFrameWindow`)
  * are not a tile's frame at all.
  */
@@ -19,7 +20,7 @@ export const MAX_ASKED = 3;
 export const RETRY_MS = 2000;
 export const MAX_TRIES = 5;
 
-export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base = ""): SnapshotSource & { dispose(): void } {
+export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base = ""): SnapshotSource & { refresh(): void; dispose(): void } {
   const listeners = new Set<(id: string) => void>();
   const tell = (id: string) => [...listeners].forEach((l) => l(id));
   /** By frame id: the picture it has, and the address it came from. */
@@ -81,6 +82,13 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
     }
   };
 
+  const refresh = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      reloads++;
+      next();
+    }, RELOAD_TILE_DELAY_MS);
+  };
   const loaded = new WeakSet<object>();
   const NO_SOURCE = {};
   const onMessage = (e: MessageEvent) => {
@@ -89,11 +97,7 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
       const from = (e.source as object | null) ?? NO_SOURCE;
       if (!loaded.has(from)) return void loaded.add(from);
     }
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      reloads++;
-      next();
-    }, RELOAD_TILE_DELAY_MS);
+    refresh();
   };
   /** Set once somebody listens: a source nobody draws from asks for nothing. */
   let stops: Array<(() => void) | undefined> | undefined;
@@ -109,6 +113,7 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
       }
       return () => void listeners.delete(l);
     },
+    refresh,
     dispose() {
       gone.abort();
       clearTimeout(timer);

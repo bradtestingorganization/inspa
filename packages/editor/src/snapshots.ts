@@ -14,6 +14,8 @@ export interface SnapshotSource {
   subscribe(listener: (frameId: string) => void): () => void;
   /** Whether the frame's tile could not be made (listeners hear of it too): the frame says so rather than wait on. */
   failed?(frameId: string): boolean;
+  /** The app changed: every tile is out of date. */
+  refresh?(): void;
 }
 
 /** No snapshots at all: frames show blocks instead. */
