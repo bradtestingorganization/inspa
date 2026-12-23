@@ -562,3 +562,25 @@ test("OV-13: with ⌘ (Ctrl) held, the same drag does not snap and shows no guid
   await page.keyboard.up("Control");
   await expect.poll(() => Math.abs(savedAny("d1").x - 3)).toBeLessThanOrEqual(1);
 });
+
+test("a slow page says it is starting, and shows once it has drawn, though one of its images never answers", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("https://stuck.example/**", () => {});
+  await page.route("**/api/canvas/shot**", (route) => route.abort());
+  await page.route(/\/invoices(\?|$)/, async (route) => {
+    if (route.request().resourceType() !== "document") return route.continue();
+    await held;
+    const answer = await route.fetch();
+    const body = (await answer.text()).replace("</body>", '<img src="https://stuck.example/a.png" alt=""></body>');
+    await route.fulfill({ response: answer, body });
+  });
+  await open(page);
+  const frame = page.locator('[data-frame="s2"]');
+  await frame.locator(".ed-frame").dblclick();
+  await expect(frame.getByTestId("editor-frame-skeleton")).toHaveText("Starting this page. The first time can take a minute.", { timeout: 15_000 });
+  await page.screenshot({ path: test.info().outputPath("starting.png") });
+  release();
+  await expect(frame.locator("iframe.ed-app")).toHaveCSS("opacity", "1", { timeout: 20_000 });
+  await expect(frame.getByTestId("editor-frame-skeleton")).toHaveCount(0);
+});

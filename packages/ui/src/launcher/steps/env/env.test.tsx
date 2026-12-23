@@ -1,10 +1,12 @@
 // The env step (#1478): missing keys as password fields, save, import, ask an engineer, the git refusal, skip.
 import { cleanup, fireEvent, render, screen as page, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useEffect } from "react";
 import type { LauncherApi } from "../../api.js";
+import { useLauncher } from "../../context.js";
 import { Launcher } from "../../Launcher.js";
 import { withHome } from "../../test-home.js";
-import { steps } from "../index.js";
+import { steps, type LauncherStep } from "../index.js";
 import { askMessage, step } from "./index.js";
 import { fakeSecret } from "../../../../test-secrets.js";
 
@@ -36,11 +38,30 @@ function fakeApi(routes: Record<string, Handler>) {
   return { api: { get: vi.fn(), post, open } as unknown as LauncherApi, post, open };
 }
 
-/** Open PATH in a launcher that has only this step, and wait for what it shows first. */
+/** The app that stopped for want of a setting: its way on asks for them. */
+function stopped(): LauncherStep {
+  let tried = false;
+  return {
+    id: "devserver",
+    title: "Starting your app",
+    order: 90,
+    needed: () => !tried,
+    Component: ({ path }) => {
+      const { open } = useLauncher();
+      useEffect(() => {
+        tried = true;
+        open(path, { settings: true });
+      }, [open, path]);
+      return null;
+    },
+  };
+}
+
+/** Open PATH in a launcher that has this step and an app that stops, and wait for what it shows first. */
 async function openWith(routes: Record<string, Handler>) {
   const fake = fakeApi(routes);
   const navigate = vi.fn();
-  render(<Launcher steps={[step]} api={withHome(fake.api)} navigate={navigate} pickFolder={async () => PATH} />);
+  render(<Launcher steps={[step, stopped()]} api={withHome(fake.api)} navigate={navigate} pickFolder={async () => PATH} />);
   fireEvent.click(page.getByRole("button", { name: "Open a project" }));
   return { ...fake, navigate };
 }
@@ -53,6 +74,15 @@ describe("env step", () => {
     const { navigate, post } = await openWith({ "/api/launcher/env/status": () => statusOf([]) });
     await waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(post).toHaveBeenCalledWith("/api/launcher/env/status", { path: PATH });
+    expect(page.queryByTestId("launcher-env")).toBeNull();
+  });
+
+  it("asks nothing of an app that starts without its settings", async () => {
+    const { api } = fakeApi({ "/api/launcher/env/status": () => statusOf(["STRIPE_KEY"]) });
+    const navigate = vi.fn();
+    render(<Launcher steps={[step]} api={withHome(api)} navigate={navigate} pickFolder={async () => PATH} />);
+    fireEvent.click(page.getByRole("button", { name: "Open a project" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(page.queryByTestId("launcher-env")).toBeNull();
   });
 

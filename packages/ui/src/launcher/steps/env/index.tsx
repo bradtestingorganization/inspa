@@ -1,5 +1,7 @@
 /**
- * The launcher's env step (#1478): a project whose example file names keys that no env file sets.
+ * The launcher's env step (#1478): a project whose example file names keys that no env file sets, and whose app would
+ * not start without them. Most apps run without all of theirs, so the app is tried first and this runs only when
+ * asked for (`open(path, { settings: true })`).
  * The person pastes the values, imports the file an engineer sent, or asks an engineer for them.
  * Server: packages/cli/src/launcher/routes/env.ts.
  *
@@ -349,7 +351,7 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
           {note}
         </p>
 
-        <div className="ipl-env-actions">
+        <div className="ipl-env-actions ipl-env-foot">
           {missing.length ? (
             <button type="submit" className="st-btn st-btn--primary" disabled={busy}>
               Save
@@ -363,7 +365,7 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
               Ask an engineer
             </button>
           ) : null}
-          <button type="button" className="st-btn st-btn--ghost" onClick={onDone}>
+          <button type="button" className="st-btn" onClick={onDone}>
             {missing.length ? "Skip for now" : "Continue"}
           </button>
         </div>

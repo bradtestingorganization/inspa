@@ -504,6 +504,7 @@
 .ed-skel-side { left: 0; top: 0; bottom: 0; width: 18%; border-radius: 0; }
 .ed-skel-head { left: 22%; top: 5%; width: 74%; height: 9%; }
 .ed-skel-body { left: 22%; top: 19%; width: 74%; height: 74%; }
+.ed-skel-words { padding: 8px 12px; background: var(--paper); border-radius: var(--r-3); color: var(--ink); }
 
 /* The frame header: name and route (or a Draft badge), the same size on screen at any zoom, as wide as the frame. */
 .ed-fh {

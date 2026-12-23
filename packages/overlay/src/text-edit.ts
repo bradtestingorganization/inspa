@@ -69,7 +69,7 @@ export function createTextEdit(host: TextEditHost) {
     post({ type: "inspa:text-request", version: PROTOCOL_VERSION, src, ...(usage ? { usage } : {}), text, count: Math.max(1, count) }, parentOrigin);
   }
 
-  /** `typed`: words already typed, carried over from an element a hot update replaced. */
+  /** `typed`: words already typed, before this element could take them or in one a hot update replaced. */
   function beginText(src: string, typed?: string) {
     if (editing || textAsked !== src) return;
     textAsked = null;
@@ -231,7 +231,9 @@ export function createTextEdit(host: TextEditHost) {
       if (typeof data.src === "string" && el && el.isConnected && el.getAttribute(SRC_ATTRIBUTE) === data.src) requestText(el);
     },
     "inspa:text-begin": (data) => {
-      if (typeof data.src === "string" && !host.textLocked()) beginText(data.src);
+      if (typeof data.src !== "string" || host.textLocked()) return;
+      beginText(data.src, typeof data.typed === "string" ? data.typed : undefined);
+      if (data.done === true) commitText();
     },
     "inspa:text-revert": (data) => {
       if (typeof data.src === "string") revertText(data.src);
