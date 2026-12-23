@@ -109,40 +109,7 @@ describe("continueWithVariant (#208)", () => {
     expect(s.checkpoints[s.cur]!.behaviourChange).toEqual(sorted[1]!.behaviourChange);
   });
 
-  it("screenshots every option into the new step before removing them (#671)", async () => {
-    const variants = await make();
-    const b = variants[1]!;
-    const urls: string[] = [];
-    const cp1 = await continueWithVariant({
-      session: s,
-      variant: b,
-      variants,
-      prompt: task.prompt,
-      shots: {
-        screenshot: async (reqs) => {
-          for (const r of reqs) {
-            // The option's worktree is still there while it is shot.
-            expect(variants.some((v) => v.url === r.url && existsSync(v.worktree))).toBe(true);
-            urls.push(r.url);
-            await writeFile(r.pageFile, "png");
-          }
-          return reqs.map((r) => r.pageFile);
-        },
-      },
-    });
-    expect(urls).toEqual(variants.map((v) => v.url));
-    const [m] = await readStepShots(s);
-    expect(m).toMatchObject({ n: 1, sha: cp1.sha });
-    expect(m!.options!.map((o) => [o.letter, o.label, o.page, !!o.picked])).toEqual([
-      ["a", "Option A", "1-option-a.png", false],
-      ["b", "Option B", "1-option-b.png", true],
-      ["c", "Option C", "1-option-c.png", false],
-    ]);
-    expect(m!.options![0]!.summary).toBeTruthy();
-    for (const v of variants) expect(existsSync(v.worktree)).toBe(false);
-  });
-
-  it("a picked option gets the main app's before and after shots too, beside the options (#1369)", async () => {
+  it("a picked option gets the main app's before and after shots (#1369)", async () => {
     const variants = await make();
     const b = variants[1]!;
     const original = await read(repo);
@@ -153,12 +120,6 @@ describe("continueWithVariant (#208)", () => {
       variant: b,
       variants,
       prompt: task.prompt,
-      shots: {
-        screenshot: async (reqs) => {
-          for (const r of reqs) await writeFile(r.pageFile, "option");
-          return reqs.map((r) => r.pageFile);
-        },
-      },
       stepShots: {
         url: "http://main/invoices",
         selector: '[data-inspa-src^="src/App.tsx:7:"]',
@@ -184,26 +145,6 @@ describe("continueWithVariant (#208)", () => {
       after: { page: "1-after-page.png" },
       conditions: { width: 1280, height: 800, route: "/invoices" },
     });
-    // The option shots are still there.
-    expect(m!.options!.map((o) => o.page)).toEqual(["1-option-a.png", "1-option-b.png", "1-option-c.png"]);
-  });
-
-  it("a failing option screenshot never fails the pick (#671)", async () => {
-    const variants = await make();
-    await continueWithVariant({
-      session: s,
-      variant: variants[0]!,
-      variants,
-      prompt: task.prompt,
-      shots: {
-        screenshot: async () => {
-          throw new Error("no browser");
-        },
-      },
-    });
-    expect(s.cur).toBe(1);
-    const [m] = await readStepShots(s);
-    expect(m!.options!.every((o) => !o.page && o.skipped?.includes("no browser"))).toBe(true);
   });
 
   it("options on a prototype screen (#436): each worktree serves the uncommitted draft (#28), and Continue applies its edit", async () => {

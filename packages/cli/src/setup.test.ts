@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DOWNLOAD_MESSAGE, type BrowserStatus } from "@inspa/core";
-import { SIGN_IN_LINE, startSetup, type BrowserProbe } from "./setup.js";
+import { startSetup, type BrowserProbe } from "./setup.js";
 
 const noFiles = { readFile: () => undefined, homeDir: "/home/d" };
 
@@ -32,75 +32,52 @@ function probe(): BrowserProbe & { onDemand: boolean; listeners: number; use(...
 }
 
 describe("startSetup (#184)", () => {
-  it("prints nothing about sign-in at startup, and serves the status to the UI (#1453)", () => {
+  it("prints nothing about sign-in at startup, and serves it to the UI (#1453)", async () => {
     let out = "";
-    const s = startSetup({ deps: { env: {}, ...noFiles }, browser: false, out: (t) => (out += t) });
+    const none = { findDeps: { env: {}, platform: "linux", homeDir: "/home/d", isFile: () => false, readDir: () => [] }, bundled: () => undefined };
+    const s = startSetup({ deps: { env: { INSPA_AGENT: "claude" }, ...noFiles }, ...none, browser: false, out: (t) => (out += t) });
+    expect(await s.info()).toMatchObject({
+      agent: "claude",
+      signIn: { signedIn: false, fix: expect.stringContaining("claude") },
+      install: { state: "not-installed" },
+    });
+    const fake = startSetup({ deps: { env: { INSPA_AGENT: "fake" }, ...noFiles }, browser: false, out: (t) => (out += t) });
+    expect(await fake.info()).toMatchObject({ agent: "fake", signIn: null });
     expect(out).toBe("");
-    expect(SIGN_IN_LINE).toContain("`claude`");
-    expect(s.info()).toMatchObject({ agent: "claude", signIn: { signedIn: false, fix: expect.stringContaining("claude") } });
   });
 
-  it("reads sign-in again on every request: signing in after startup shows without a restart (#1453)", () => {
+  it("names the cloud provider the agent runs through, and a misconfigured one gets its own fix (#241)", async () => {
     const files: Record<string, string> = {};
     const readFile = (p: string): string | undefined => files[p.replace(/\\/g, "/")];
-    const s = startSetup({ deps: { env: {}, readFile, homeDir: "/home/d", platform: "linux" }, browser: false, out: () => {} });
-    expect(s.info().signIn).toMatchObject({ signedIn: false });
-    files["/home/d/.claude/.credentials.json"] = JSON.stringify({ claudeAiOauth: { accessToken: "x" } });
-    expect(s.info().signIn).toMatchObject({ signedIn: true });
-  });
-
-  it("serves signed in, or no sign-in for the fake agent, and prints nothing", () => {
-    let out = "";
-    const a = startSetup({ deps: { env: { ANTHROPIC_API_KEY: "sk" }, ...noFiles }, browser: false, out: (t) => (out += t) });
-    expect(a.info().signIn).toMatchObject({ signedIn: true });
-    const b = startSetup({ deps: { env: { INSPA_AGENT: "fake" }, ...noFiles }, browser: false, out: (t) => (out += t) });
-    expect(b.info()).toMatchObject({ agent: "fake", signIn: null });
-    expect(out).toBe("");
-  });
-
-  it("checks OpenAI Codex sign-in when INSPA_AGENT=openai (#530), without a startup line", () => {
-    let out = "";
-    const a = startSetup({ deps: { env: { INSPA_AGENT: "openai" }, ...noFiles }, browser: false, out: (t) => (out += t) });
-    expect(a.info()).toMatchObject({ agent: "openai", signIn: { signedIn: false, fix: expect.stringContaining("codex login") } });
-    const b = startSetup({ deps: { env: { INSPA_AGENT: "openai", OPENAI_API_KEY: "sk" }, ...noFiles }, browser: false, out: (t) => (out += t) });
-    expect(b.info().signIn).toMatchObject({ signedIn: true });
-    expect(out).toBe("");
-  });
-
-  it("names the cloud provider the agent runs through, and a misconfigured one gets its own fix (#241)", () => {
-    const files: Record<string, string> = {};
-    const readFile = (p: string): string | undefined => files[p.replace(/\\/g, "/")];
-    const deps = { env: { INSPA_CONFIG_DIR: "/cfg" }, readFile, homeDir: "/home/d", platform: "linux" };
+    const deps = { env: { INSPA_CONFIG_DIR: "/cfg", INSPA_AGENT: "claude" }, readFile, homeDir: "/home/d", platform: "linux" };
     files["/cfg/settings.json"] = JSON.stringify({ agentProvider: { kind: "bedrock", region: "eu-west-1" } });
-    const s = startSetup({ deps, browser: false, out: () => {} });
-    expect(s.info().signIn).toEqual({ signedIn: true, message: "Claude Code is signed in through Amazon Bedrock (eu-west-1)." });
+    const start = () => startSetup({ deps, bundled: () => "/never/run", browser: false, out: () => {} });
+    expect((await start().info()).signIn).toEqual({ signedIn: true, message: "Signed in through Amazon Bedrock (eu-west-1)" });
     files["/cfg/settings.json"] = JSON.stringify({ agentProvider: { kind: "vertex", region: "us-east5" } });
-    const off = s.info().signIn;
-    expect(off).toMatchObject({ signedIn: false, message: expect.stringContaining('"projectId"'), fix: expect.stringContaining("Google Cloud project id") });
-    expect(off?.fix).not.toContain("`claude`");
+    expect((await start().info()).signIn).toMatchObject({ signedIn: false, message: expect.stringMatching(/"projectId".*Google Cloud project id/s) });
   });
 
-  it("does no browser work at startup: the browser is unknown until a screenshot resolves it (#1451)", () => {
+  it("does no browser work at startup: the browser is unknown until a screenshot resolves it (#1451)", async () => {
     let out = "";
     const p = probe();
     const s = startSetup({ deps: { env: { INSPA_AGENT: "fake" }, ...noFiles }, browser: p, out: (t) => (out += t) });
-    expect(s.info().browser).toEqual({ state: "unknown" });
+    expect((await s.info()).browser).toEqual({ state: "unknown" });
     expect(out).toBe("");
     // Step shots may resolve it at their first screenshot.
     expect(p.onDemand).toBe(true);
     s.close();
   });
 
-  it("prints the one download line when the first screenshot has to download the browser", () => {
+  it("prints the one download line when the first screenshot has to download the browser", async () => {
     let out = "";
     const p = probe();
     const s = startSetup({ deps: { env: { INSPA_AGENT: "fake" }, ...noFiles }, browser: p, out: (t) => (out += t) });
     p.use({ state: "checking" }, { state: "downloading", message: DOWNLOAD_MESSAGE });
     expect(out).toBe(`${DOWNLOAD_MESSAGE}\n`);
-    expect(s.info().browser).toEqual({ state: "downloading", message: DOWNLOAD_MESSAGE });
+    expect((await s.info()).browser).toEqual({ state: "downloading", message: DOWNLOAD_MESSAGE });
     p.use({ state: "ready", browser: "Playwright's Chromium" });
     expect(out).toBe(`${DOWNLOAD_MESSAGE}\n`);
-    expect(s.info().browser).toEqual({ state: "ready", browser: "Playwright's Chromium" });
+    expect((await s.info()).browser).toEqual({ state: "ready", browser: "Playwright's Chromium" });
     s.close();
     expect(p.listeners).toBe(0);
   });
@@ -113,8 +90,8 @@ describe("startSetup (#184)", () => {
     expect(out).toBe("! Handoffs will skip screenshots: downloading the screenshot browser failed (offline).\n");
   });
 
-  it("leaves the browser alone with INSPA_SKIP_BROWSER_CHECK=1", () => {
+  it("leaves the browser alone with INSPA_SKIP_BROWSER_CHECK=1", async () => {
     const s = startSetup({ deps: { env: { INSPA_AGENT: "fake", INSPA_SKIP_BROWSER_CHECK: "1" }, ...noFiles }, out: () => {} });
-    expect(s.info().browser).toEqual({ state: "unknown" });
+    expect((await s.info()).browser).toEqual({ state: "unknown" });
   });
 });

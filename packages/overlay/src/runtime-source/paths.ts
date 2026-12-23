@@ -47,6 +47,20 @@ export function relativeToRoot(fileName: string, root: string): string | null {
   return at && at.inside ? at.path : null;
 }
 
+/**
+ * In a design, Turbopack's root is the person's own project, above the design (packages/cli/src/next-root.ts):
+ * `.inspa/worktrees/designs/new-design/app/page.tsx` is the design's `app/page.tsx`.
+ */
+function withoutDesignFolder(file: string, base: string): string {
+  const parts = base.split("/");
+  for (let i = 0; i < parts.length; i++) {
+    const tail = parts.slice(i).join("/");
+    if (!tail.includes(".inspa/worktrees/")) return file;
+    if (file.startsWith(`${tail}/`)) return file.slice(tail.length + 1);
+  }
+  return file;
+}
+
 /** `fileName` as a path: relative to `root` when it is under it (`inside`), else absolute, or as written when it was relative. */
 function locate(fileName: string, root: string): { path: string; inside: boolean } | null {
   if (!fileName || !root) return null;
@@ -55,9 +69,11 @@ function locate(fileName: string, root: string): { path: string; inside: boolean
   // Turbopack names files from its root as `[project]/src/A.tsx` (#1530). That root is the folder
   // Next runs in unless the app is in a workspace; a file named from another root is not found there,
   // or has another text, and the version check (../versions.ts) then gives it no location.
-  if (file.startsWith("[project]/")) file = file.slice("[project]/".length);
+  const project = file.startsWith("[project]/");
+  if (project) file = file.slice("[project]/".length);
   file = lowerDrive(toPosix(file));
   const base = lowerDrive(toPosix(root)).replace(/\/+$/, "");
+  if (project) file = withoutDesignFolder(file, base);
   if (/^https?:\/\//i.test(file)) {
     const served = fromServerUrl(file, base);
     if (served === null) return null;
@@ -96,7 +112,13 @@ export function outsideFile(fileName: string, root: string): OutsideFile | null 
     const name = first.startsWith("@") && parts[modules + 2] ? `${first}/${parts[modules + 2]}` : first;
     if (name && !name.startsWith(".")) return { from: "package", name };
     // Vite's pre-bundled dependencies: `node_modules/.vite/deps/some-ui.js`.
-    const bundled = first === ".vite" && parts[modules + 2] === "deps" ? parts.slice(modules + 3).join("/").replace(/\.[cm]?js$/, "") : "";
+    const bundled =
+      first === ".vite" && parts[modules + 2] === "deps"
+        ? parts
+            .slice(modules + 3)
+            .join("/")
+            .replace(/\.[cm]?js$/, "")
+        : "";
     if (bundled) return { from: "package", name: bundled };
   }
   if (!isAbsolute(at.path)) return { from: "outside", path: at.path };

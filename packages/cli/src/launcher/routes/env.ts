@@ -3,6 +3,7 @@
  *
  * - `POST /api/launcher/env/status {path}`: which keys the project's example file names and which no env
  *   file sets: `{ status, file, exampleFiles, keys: [{ key, comment, hasDefault, set }], missing }`.
+ *   Values the example file gives itself (not placeholders such as `your-api-key`) are written first, where git ignores the file.
  * - `POST /api/launcher/env/save {path, values: {KEY: "value"}, defaults?}`: write pasted values to
  *   `.env.local`: `{ ok: true, file, written, skipped, rejected, missing }`. `defaults: true` also writes
  *   the example file's own value for every key that is still unset.
@@ -63,6 +64,8 @@ export const routes: LauncherRoute[] = [
     path: "/api/launcher/env/status",
     async handle({ json }) {
       const folder = folderOf(await bodyOf(json));
+      // What the example already answers is not asked: the person sees only what has to come from somebody.
+      if (envStatus(folder).keys.some((k) => k.hasDefault && !k.set)) writeEnv(folder, {}, { defaults: true });
       const { status, exampleFiles, keys, missing } = envStatus(folder);
       return {
         body: {

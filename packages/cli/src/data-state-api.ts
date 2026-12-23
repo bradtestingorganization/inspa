@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { createFixtureSet, fixtureStem, parseFixtureName, SIGNED_OUT } from "@inspa/data";
-import { fixturesDirOf, hasDataLayout, readFixtureDir, writeFixtureDir } from "@inspa/data/node";
+import { fixturesDirOf, hasDataLayout, readFixtureDir, sampleDirOf, sampleOn, writeFixtureDir } from "@inspa/data/node";
 import { FIXTURE_STATE_FOLDERS, FIXTURES_MANIFEST_FILE, FixtureStateFolderSchema } from "@inspa/protocol";
 import { BodyTooLargeError, bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 
@@ -21,6 +21,12 @@ export const DATA_SAVE_STATE_PATH = "/api/data/save-state";
 export const DATA_STATES_PATH = "/api/data/states";
 const ENVELOPE_KEYS = ["status", "headers", "delay", "body"];
 const label = (id: string): string => id.charAt(0).toUpperCase() + id.slice(1).replace(/[-_]/g, " ");
+
+/** What a page looks like with nothing in it, and with too much: only while sample data answers it (proxy/sample-data.ts). */
+const SAMPLE_STATES = [
+  { id: "sample-empty", label: "Empty" },
+  { id: "sample-lots", label: "Lots of data" },
+];
 
 /**
  * The states the frame menu adds to the app's own (DA-7): every other folder of `inspa/fixtures` (saved states), and
@@ -34,7 +40,8 @@ export function savedDataStates(root: string): { id: string; label: string }[] {
     for (const e of set.entries) if (!(FIXTURE_STATE_FOLDERS as readonly string[]).includes(e.state)) ids.add(e.state);
     if (set.manifest.auth) ids.add(SIGNED_OUT);
   }
-  return [...ids].sort().map((id) => ({ id, label: label(id) }));
+  const sample = sampleOn(sampleDirOf(root)) ? SAMPLE_STATES : [];
+  return [...sample, ...[...ids].sort().map((id) => ({ id, label: label(id) }))];
 }
 
 export function createDataStateApi(opts: { root: string }) {

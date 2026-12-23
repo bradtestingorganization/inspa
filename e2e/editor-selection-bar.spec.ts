@@ -153,7 +153,7 @@ test("what is on the page gets Ask, Comment, Lock and More: its styles are in th
   await open(page);
   for (const [css, deep, kind] of [
     [".page-header__title", true, "text"],
-    [".page-header__title", false, "component"],
+    [".page-header", false, "component"],
     [".invoice-table__customer", true, "box"],
   ] as const) {
     await click(page, css, { deep });

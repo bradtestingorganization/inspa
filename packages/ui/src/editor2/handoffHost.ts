@@ -4,7 +4,7 @@
  * project. None of it writes the project's files.
  */
 import type { EditorCommands } from "@inspa/editor";
-import type { DesignSchema, HandoffStatus } from "@inspa/protocol";
+import { stepsInApp, type DesignSchema, type HandoffStatus } from "@inspa/protocol";
 import type { InspaApi } from "../api.js";
 import type { Infer } from "../api/infer.js";
 import { stepTitle } from "../History.js";
@@ -42,7 +42,8 @@ export function handoffCommands(api: InspaApi): Pick<EditorCommands, Keys> {
   return {
     loadHandoff: async () => {
       const [session, fixed] = await Promise.all([api.getSession!(), api.getStaticHandoff?.().catch(() => undefined)]);
-      const steps = (session?.steps ?? []).filter((s) => s.n > 0 && s.n <= session!.cur);
+      const inIt = new Set(session?.changes ?? stepsInApp(session?.steps ?? [], session?.cur ?? 0));
+      const steps = (session?.steps ?? []).filter((s) => inIt.has(s.n));
       return {
         name: session?.name || "Your changes",
         changes: steps.map((s) => changeRow(stepTitle(s, { filePaths: false }))),

@@ -4,11 +4,12 @@
  * source names them (a token when the value is one), and the frame previews (`inspa:style-preview`). Pure helpers
  * are unit tested; `useDesignTarget` is the frame's side.
  */
-import { PROTOCOL_VERSION } from "@inspa/protocol";
+import { ORIGINAL_APP, PROTOCOL_VERSION } from "@inspa/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
 import { useOverlay, type ElementRef } from "../overlay/selection.js";
+import { useSessionApi } from "../stores.js";
 import type { A11yLite } from "./contrast.js";
 import { cssValue, fieldValueFrom, isMixed, normColour, parseLength, sharedValue, type FieldValue, type Token } from "./fieldModel.js";
 
@@ -90,6 +91,18 @@ export function sideChange(
   const value = SIDES.map((k) => (k === side ? cssOf(v) : cssOf(asField(f[k], tokens, "space")))).join(" ");
   const preview = SIDES.map((k) => (k === side ? previewOf(v) : f[k])).join(" ");
   return { prop: box, value, from: boxFrom(s, box), preview };
+}
+
+/** The same write in Tailwind: only the sides that change have a class to write (`px-10`, `pt-2`). */
+export function tailwindSides(
+  s: Record<string, string | undefined>,
+  box: Box,
+  sides: "inline" | "block" | Side,
+  v: FieldValue,
+): { prop: string; value: string; from: string } {
+  const f = boxFour(s, box);
+  const [a, b] = sides === "inline" ? [f.left, f.right] : sides === "block" ? [f.top, f.bottom] : [f[sides], f[sides]];
+  return { prop: `${box}-${sides}`, value: cssOf(v), from: a === b ? a : `${a} ${b}` };
 }
 
 /** What a field value writes in CSS: `var(--space-3)` for a token, the raw value else. */
@@ -232,6 +245,8 @@ export interface DesignTarget {
   settle: () => void;
   /** MO-1: pin an interaction state on the selection for preview (`inspa:force-state`; null lets it go). Writes nothing. */
   forceState: (state: "hover" | "active" | "focus-visible" | null) => void;
+  /** Plays how the selection appears or leaves again on the frame. Writes nothing. */
+  replay: (which: "enter" | "exit", ms: number, hiddenClass?: string) => void;
 }
 
 /** V3-01 / docs/polish.md --dur-settle: how long the frame's hot update gets before the preview steps aside. */
@@ -250,6 +265,13 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
   const key = els.map((e) => `${e.src}#${e.nth}`).join("|");
   const src = frame?.src ?? null;
   const id = frame?.id ?? null;
+  // A first change is written in a new design, never in the original app: that page keeps the preview until it is swapped.
+  const session = useSessionApi();
+  const original = useRef(false);
+  useEffect(() => {
+    const d = session.getState().designs;
+    original.current = !!d && (!d.open || d.open === ORIGINAL_APP);
+  }, [session, src]);
   useEffect(() => {
     if (!id || !src) return;
     const origin = frameOrigin(src, location.href);
@@ -297,11 +319,23 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
       // Names the element (#1685): the editor keeps the selection, so the overlay has none of its own to force.
       forceState: (state: "hover" | "active" | "focus-visible" | null) =>
         bridge.current?.post({ type: "inspa:force-state", version: PROTOCOL_VERSION, state, ...(targets.at(-1) ?? {}) }),
+      replay: (which: "enter" | "exit", ms: number, hiddenClass?: string) =>
+        targets.length &&
+        bridge.current?.post({
+          type: "inspa:motion-replay",
+          version: PROTOCOL_VERSION,
+          which,
+          ms: Math.min(ms, 10_000),
+          ...(hiddenClass ? { hiddenClass } : {}),
+          ...targets.at(-1)!,
+          nth: els.at(-1)!.nth,
+        }),
       refresh: () => setTick((n) => n + 1),
       settle: () => {
         // The file has the value now and the frame's hot update follows: once it has (--dur-settle), the preview steps
         // aside, so the frame shows the code again (an undo that follows is seen), with nothing moving. A newer
         // preview in the meantime keeps it.
+        if (original.current) return;
         const at = seq.current;
         setTimeout(() => {
           if (seq.current === at) preview([]);

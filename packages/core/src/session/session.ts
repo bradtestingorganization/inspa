@@ -36,6 +36,7 @@ import { repoPaths } from "../edit/git.js";
 import { threeWay } from "../agent/scheduler.js";
 import { onlyAddsClass, undoWords } from "./undo-words.js";
 import { isEditRunning } from "../edit/run.js";
+import { changedParts } from "../guardrails/shared-parts.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
 import type { AgentUsage } from "@inspa/agents";
 import type { EditTiming } from "../edit/timing.js";
@@ -133,8 +134,14 @@ export interface CheckpointInput {
   timing?: EditTiming;
   /** #879: the run (edit job) that made the step. A run's steps are one prompt turn in History (`turns.ts`). */
   runId?: string;
+  /** Every page the step's change shows on (`changedParts`), filled in when it is recorded. */
+  pages?: string[];
   /** #879: a `revert` step: the steps it took back, so History marks those changes reverted. */
   reverts?: number[];
+  /** Copied from another design (Compare): the times of the steps it is, and of this design's own that it took the place of. */
+  copied?: { at: string[]; over: string[] };
+  /** Add to app: what still only looks as if it works, for the pull request to list. */
+  pretend?: Array<{ what: string; why?: string }>;
 }
 
 export interface Checkpoint extends CheckpointInput {
@@ -808,12 +815,24 @@ export async function checkpoint(s: Session, step: CheckpointInput): Promise<Che
   const n = s.cur + 1;
   const sha = await commitTree(s.root, await worktreeTree(s.root, parent), parent, message(n, input));
   await git(s.root, ["update-ref", s.ref, sha]);
-  const cp: Checkpoint = { ...input, sha, at: new Date().toISOString() };
+  const pages = await stepPages(s.root, parent, sha);
+  const cp: Checkpoint = { ...input, ...(pages.length ? { pages } : {}), sha, at: new Date().toISOString() };
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
   await save(s);
   stepAdded(s, n);
   return cp;
+}
+
+/** The pages the change from `parent` to `sha` shows on. A step is recorded whether or not they can be told. */
+async function stepPages(root: string, parent: string, sha: string): Promise<string[]> {
+  const text = await gitText(root, ["diff", "--no-color", "--no-ext-diff", "--no-renames", "--relative", "-U0", parent, sha]).catch(() => "");
+  const changes = text.split(/^diff --git /m).flatMap((d) => {
+    const file = /^\+\+\+ b\/(.+)$/m.exec(d)?.[1];
+    const at = d.indexOf("\n@@");
+    return file && at >= 0 ? [{ file, diff: d.slice(at + 1) }] : [];
+  });
+  return [...new Set(changedParts(root, changes).flatMap((p) => p.pages))];
 }
 
 /**
@@ -1073,6 +1092,14 @@ export async function stepDiff(s: Session, n: number): Promise<FileDiff[]> {
   return diff(s, n - 1, n);
 }
 
+/** Step `n` as a patch {@link applyStep} takes; `back`: the one that takes it out again. */
+export async function stepPatch(s: Session, n: number, back = false): Promise<Buffer> {
+  checkIndex(s, n, 1);
+  const pair = [shaOf(s.checkpoints, n - 1), shaOf(s.checkpoints, n)];
+  const { top } = await repoOf(s.root);
+  return (await git(top, ["diff", "--binary", "--no-renames", "--no-color", "--no-ext-diff", ...(back ? pair.reverse() : pair)])).out;
+}
+
 /**
  * Remove step `n` (1..last): every later checkpoint is rebuilt with step n's change
  * reverse-applied (`git apply -R --3way` on a temporary index), and the working tree
@@ -1227,20 +1254,23 @@ function patchPaths(patch: Buffer): string[] {
  *    step, so the new step holds only the patch's change.
  * 3. Only the files the patch changed are written. The step is checkpointed with `input`.
  *
- * Like {@link checkpoint}, this drops the redo tail after an undo. Returns the new checkpoint.
+ * Several patches are applied one after another, as one step: all of them or none. Like {@link checkpoint}, this drops
+ * the redo tail after an undo. Returns the new checkpoint.
  */
-export async function applyStep(s: Session, patch: Buffer, step: CheckpointInput): Promise<Checkpoint> {
-  if (!patch.length) throw new Error("Nothing to apply: that option didn't change any files.");
+export async function applyStep(s: Session, patch: Buffer | Buffer[], step: CheckpointInput): Promise<Checkpoint> {
+  const patches = [patch].flat().filter((p) => p.length);
+  if (!patches.length) throw new Error("Nothing to apply: that option didn't change any files.");
   const input = await credited(s.root, step);
   const repo = await repoOf(s.root);
   const cur = shaOf(s.checkpoints, s.cur);
   const tree = await worktreeTree(s.root, cur);
   const next = await withTempIndex(async (env) => {
     await git(repo.top, ["read-tree", tree], { env });
-    const res = await git(repo.top, ["apply", "--cached", "--3way", "-"], { env, input: patch, ok: [0, 1] });
-    if (res.code !== 0) {
+    for (const input of patches) {
+      const res = await git(repo.top, ["apply", "--cached", "--3way", "-"], { env, input, ok: [0, 1] });
+      if (res.code === 0) continue;
       const unmerged = await unmergedPaths(repo.top, env);
-      const files = (unmerged.length ? unmerged : patchPaths(patch)).map((p) => rel(repo, p)).sort();
+      const files = (unmerged.length ? unmerged : patchPaths(input)).map((p) => rel(repo, p)).sort();
       throw new SessionConflictError(
         files,
         `Can't apply it: ${files.join(", ")} changed since the options were made, in the same places. ` +

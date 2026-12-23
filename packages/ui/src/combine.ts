@@ -46,11 +46,6 @@ export function optionHunks(v: { diffs?: FileDiff[]; changedFiles?: string[] }):
   return out;
 }
 
-/** "Combined from B + C". */
-export function combinedLabel(letters: string[]): string {
-  return `Combined from ${[...new Set(letters.map((l) => l.toUpperCase()))].sort().join(" + ")}`;
-}
-
 export interface UiConflict {
   /** `optionId|hunkKey` of both sides. */
   keys: [string, string];
@@ -58,10 +53,7 @@ export interface UiConflict {
 }
 
 /** Ticked hunks (`optionId → keys`) from different options that overlap in the same file. */
-export function findConflicts(
-  options: { id: string; letter: string; hunks: UiHunk[] }[],
-  ticked: Record<string, string[]>,
-): UiConflict[] {
+export function findConflicts(options: { id: string; letter: string; hunks: UiHunk[] }[], ticked: Record<string, string[]>): UiConflict[] {
   const list = options.flatMap((o) => o.hunks.filter((h) => ticked[o.id]?.includes(h.key)).map((h) => ({ o, h })));
   const out: UiConflict[] = [];
   for (let i = 0; i < list.length; i++) {

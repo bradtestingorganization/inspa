@@ -223,6 +223,8 @@ export interface SessionInfo {
   /** The step the files are at. Steps after it are undone (redo brings them back). */
   cur: number;
   steps: SessionStep[];
+  /** The steps still in the app, which is what a pull request holds. */
+  changes?: number[];
 }
 
 export interface SessionActionResult {
@@ -290,7 +292,13 @@ export function parseSession(v: unknown): SessionInfo | null {
       at: typeof r.at === "string" ? r.at : "",
     });
   }
-  return { id: o.id, name: typeof o.name === "string" ? o.name : "Design session", cur: o.cur, steps };
+  return {
+    id: o.id,
+    name: typeof o.name === "string" ? o.name : "Design session",
+    cur: o.cur,
+    steps,
+    ...(Array.isArray(o.changes) ? { changes: o.changes.filter((n): n is number => typeof n === "number") } : {}),
+  };
 }
 
 /** One side of a step: image URLs, or why there are none. Mirrors the CLI's session-state. */

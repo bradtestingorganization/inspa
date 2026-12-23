@@ -1,6 +1,6 @@
 /** New project: a React app with its own parts in a look you choose, with another project's, or on a library. */
 import { Dialog, Segments } from "@inspa/editor/settings";
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import type { LauncherApi } from "./api.js";
 import { folderName } from "./context.js";
 import { ORIGINAL, pictureUrl, type HomeProject } from "./projects.js";
@@ -83,6 +83,10 @@ export function NewProject({
     );
   }, [api]);
 
+  // Closed while it is being made: the server takes away what it wrote, and nothing opens.
+  const making = useRef<AbortController | null>(null);
+  useEffect(() => () => making.current?.abort(), []);
+
   const folder = typedFolder ?? (root ? `${root}${root.includes("\\") ? "\\" : "/"}${slug(name)}` : "");
   const elsewhere = from !== "" && !others.some((p) => p.path === from);
   const create = async (e: FormEvent) => {
@@ -90,10 +94,15 @@ export function NewProject({
     if (busy) return;
     setBusy(true);
     setError(null);
+    const { signal } = (making.current = new AbortController());
     try {
       const start = way === "own" ? { look: { color, corners, lettering } } : way === "library" ? { library } : { copyOf: from };
-      onMade((await api.post<{ path: string }>("/api/launcher/new", { name: name.trim(), folder: folder.trim(), ...start })).path);
+      const made = await api.post<{ path: string }>("/api/launcher/new", { name: name.trim(), folder: folder.trim(), ...start }, signal);
+      if (signal.aborted) return;
+      making.current = null;
+      onMade(made.path);
     } catch (err) {
+      if (signal.aborted) return;
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
     }

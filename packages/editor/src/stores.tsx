@@ -10,6 +10,7 @@ import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
 import { fileDepth, type FileDepth, type SessionData, type SessionReader, type SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
+import type { DeleteCommands } from "./deletes/deletes.js";
 import type { PrototypeCommands } from "./drafts/prototypes.js";
 import type { StepShotsView } from "./history/turns.js";
 
@@ -42,6 +43,8 @@ export interface EditorCommands {
   startApp?: () => void;
   restartApp?: () => void;
   openTerminal?: () => void;
+  /** Deleting a page, a prototype, a component or a chat. */
+  deletes?: DeleteCommands;
   /** The designs menu, New design and Compare. Each rejects with a sentence. */
   designs?: DesignCommands;
   /** Prototypes: save their steps and links, more versions, and into the app. */
@@ -63,6 +66,8 @@ export interface EditorCommands {
   follow?: (id: string) => void;
   /** Presence (PP-4): stop following (Esc, a wheel or press on the canvas, a click that flies to someone). */
   unfollow?: () => void;
+  /** Export: the ways to take the work out besides a pull request. */
+  exports?: ExportCommands;
   /** Create PR (⌘⇧↵): what the open design would send, or to whom for an HTML/CSS project. */
   loadHandoff?: () => Promise<HandoffInfo>;
   /** Where the pull request goes, how far the one being created is and what came of it; the daemon keeps it. */
@@ -89,6 +94,9 @@ export interface EditorCommands {
   listContext?: () => Promise<ContextItem[]>;
   /** First run (SH-6): put pages of the app on the canvas ("Add N more"), or a real URL for a route with parameters. */
   addPages?: (paths: readonly string[]) => void;
+  /** A new project's ready-made first pages, and starting from one: it resolves once the page is on the canvas. */
+  firstPages?: () => Promise<Array<{ id: string; name: string }>>;
+  addFirstPage?: (id: string) => Promise<void>;
   /** SH-6 (#1543): close the no-routes card over a first open's one screen, for good (the layout is saved). */
   dismissNoRoutes?: () => void;
   /**
@@ -130,13 +138,53 @@ export interface DesignCommands {
   /** Opens it: the canvas loads again on its app. */
   open: (slug: string) => Promise<void>;
   rename: (slug: string, name: string) => Promise<void>;
-  remove: (slug: string) => Promise<void>;
+  /** Rejects with `reason: "busy"` while the agent works in it, unless `stop`. */
+  remove: (slug: string, stop?: boolean) => Promise<void>;
   /** New commits on the branch it started from. */
   updates: (slug: string) => Promise<DesignUpdates>;
   update: (slug: string) => Promise<void>;
   /** Its app's address, started next to the open one. */
   start: (slug: string) => Promise<string>;
   compare: (a: string, b: string) => Promise<DesignComparison>;
+  /** Puts a change of one design into another, in the place of that one's own `over`. */
+  copy: (d: { from: string; to: string; steps: number[]; over?: number[] }) => Promise<void>;
+}
+
+export interface ExportInfo {
+  /** What a file or folder with the project in it is called. */
+  name: string;
+  /** The person's Downloads folder. */
+  downloads: string;
+}
+
+/** `path`: where it was saved. Without one the browser downloaded it, and only it knows where. */
+export interface SavedExport {
+  name: string;
+  path?: string;
+}
+
+export interface ExportPicture {
+  /** The file's name, before its size. */
+  name: string;
+  route: string;
+  width: number;
+  height: number;
+  element?: { src: string; usage?: string };
+  scale: 1 | 2;
+}
+
+/** Each rejects with a sentence. */
+export interface ExportCommands {
+  info: () => Promise<ExportInfo>;
+  picture: (p: ExportPicture) => Promise<SavedExport>;
+  patch: () => Promise<SavedExport>;
+  zip: () => Promise<SavedExport>;
+  /** The code in a new folder inside `into`. */
+  folder: (into: string) => Promise<SavedExport>;
+  /** The computer's own folder dialog, in the desktop app: null when it was cancelled. */
+  pickFolder?: () => Promise<string | null>;
+  /** Shows what was saved in the computer's file manager. */
+  show: (path: string) => Promise<void>;
 }
 
 export interface HandoffInfo {

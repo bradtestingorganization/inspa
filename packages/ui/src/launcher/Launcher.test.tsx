@@ -61,13 +61,61 @@ describe("Home", () => {
     expect(shop.getByText("Running")).toBeTruthy();
     expect(shop.getByText("As it is on main")).toBeTruthy();
     const gone = within(page.getByRole("region", { name: "Gone" }));
-    expect(gone.getByText("This folder is no longer here.")).toBeTruthy();
+    expect(gone.getByText("This folder was moved or deleted. If you moved it, open it from where it is now.")).toBeTruthy();
     expect(gone.queryByRole("button", { name: "New design" })).toBeNull();
     fireEvent.click(shop.getByRole("button", { name: /Calmer header.*3 changes, not sent/ }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(EDITOR));
     // It goes to the top of the list.
     expect(post).toHaveBeenCalledWith("/api/launcher/recents", { path: "/work/shop" });
     expect(post).toHaveBeenCalledWith("/api/launcher/home/design", { path: "/work/shop", slug: "calmer" });
+  });
+
+  it("takes a project off Home with an Undo, and asks before it deletes its folder or a design", async () => {
+    const post = vi.fn(async (path: string) => {
+      if (path.endsWith("design/delete") && post.mock.calls.filter(([p]) => p === path).length === 1) throw new LauncherApiError(409, "busy");
+      return { removed: { lastOpened: "2026-12-01T10:00:00Z" } } as never;
+    }) as ReturnType<typeof vi.fn> & LauncherApi["post"];
+    draw({ post, projects: [project({ running: true, designs: [design({ changes: 3, pr: { number: 47 } })] })] });
+    const choose = async (more: string, item: string) => {
+      fireEvent.click(await page.findByRole("button", { name: more }));
+      fireEvent.click(page.getByRole("menuitem", { name: item }));
+    };
+    await choose("More for Shop", "Remove from Home");
+    fireEvent.click(await page.findByRole("button", { name: "Undo" }));
+    expect(post).toHaveBeenCalledWith("/api/launcher/recents", { path: "/work/shop", lastOpened: "2026-12-01T10:00:00Z" });
+
+    await choose("More for Shop", "Delete the folder…");
+    const ask = () => within(page.getByRole("alertdialog"));
+    expect(ask().getByText(/^\/work\/shop moves to the Trash.*stops first/)).toBeTruthy();
+    fireEvent.click(ask().getByRole("button", { name: "Cancel" }));
+    expect(post).not.toHaveBeenCalledWith("/api/launcher/home/trash", expect.anything());
+
+    await choose("More for Calmer header", "Delete design");
+    expect(ask().getByText(/3 changes.*Pull request 47 stays on GitHub/)).toBeTruthy();
+    fireEvent.click(ask().getByRole("button", { name: "Delete design" }));
+    fireEvent.click(await page.findByRole("button", { name: "Stop and delete" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/launcher/home/design/delete", { path: "/work/shop", slug: "calmer", stop: true }));
+  });
+
+  it("shows only the ways to get a project when there is none, and Try again when the list can't be read", async () => {
+    draw();
+    expect(await page.findByText("No projects yet")).toBeTruthy();
+    expect(page.queryByLabelText("Find a design or page")).toBeNull();
+    expect(page.getByRole("button", { name: "Open a project" })).toBeTruthy();
+    cleanup();
+    const api: LauncherApi = {
+      get: vi
+        .fn()
+        .mockRejectedValueOnce(new LauncherApiError(0, NO_ANSWER))
+        .mockResolvedValue({ projects: [project({})] }),
+      post: vi.fn(),
+      open: vi.fn(),
+    };
+    render(<Launcher steps={[]} api={api} />);
+    expect(await page.findByRole("alert")).toHaveProperty("textContent", NO_ANSWER);
+    fireEvent.click(page.getByRole("button", { name: "Try again" }));
+    expect(await page.findByRole("region", { name: "Shop" })).toBeTruthy();
+    expect(page.queryByRole("alert")).toBeNull();
   });
 
   it("says how a design stands", () => {
@@ -99,12 +147,33 @@ describe("Home", () => {
     fireEvent.click(page.getByRole("button", { name: "Round" }));
     fireEvent.click(page.getByRole("button", { name: "Create project" }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
-    expect(post).toHaveBeenCalledWith("/api/launcher/new", {
-      name: "Client portal",
-      folder: "/work/portal",
-      look: { color: "green", corners: "round", lettering: "plain" },
-    });
+    expect(post).toHaveBeenCalledWith(
+      "/api/launcher/new",
+      { name: "Client portal", folder: "/work/portal", look: { color: "green", corners: "round", lettering: "plain" } },
+      expect.any(AbortSignal),
+    );
     expect(open).toHaveBeenCalledWith("/work/portal", undefined, undefined);
+  });
+
+  it("opens nothing when New project is closed while it is being made", async () => {
+    let made = (_: { path: string }) => {};
+    let signal: AbortSignal | undefined;
+    const post = vi.fn((path: string, _body?: unknown, s?: AbortSignal) => {
+      if (path !== "/api/launcher/new") return Promise.resolve({} as never);
+      signal = s;
+      return new Promise<never>((ok) => (made = ok as unknown as typeof made));
+    });
+    const { open } = draw({ post });
+    fireEvent.click(page.getByRole("button", { name: "New project" }));
+    fireEvent.change(page.getByLabelText("Name"), { target: { value: "Client portal" } });
+    fireEvent.change(page.getByLabelText("Folder"), { target: { value: "/work/portal" } });
+    fireEvent.click(page.getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(signal).toBeDefined());
+    fireEvent.click(page.getByRole("button", { name: "Cancel" }));
+    expect(signal!.aborted).toBe(true);
+    made({ path: "/work/portal" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(open).not.toHaveBeenCalled();
   });
 
   it("opens the folder an address names, once, and asks for one where there is no folder dialog", async () => {

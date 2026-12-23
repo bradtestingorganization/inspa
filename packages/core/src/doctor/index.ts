@@ -10,7 +10,7 @@ import { AGENT_NAMES } from "../agent/index.js";
 import { CURSOR_BINS } from "@inspa/agents";
 import { CURSOR_INSTALL_HINT, signInHint } from "@inspa/agents";
 import { providerEnv, providerFor, providerLabel, ProviderConfigError } from "@inspa/agents";
-import { readAgentProvider, type ProviderSetting } from "../user-settings.js";
+import { readAgentChoice, readAgentProvider, type ProviderSetting } from "../user-settings.js";
 import { SCREENSHOT_BROWSER_FIX, type BrowserStatus } from "../screenshot-browser.js";
 
 /** Result of one check. `ok: false` with `severity: "warning"` never fails the run. */
@@ -215,7 +215,7 @@ export function checkGh(cwd: string, deps: DoctorDeps): CheckResult {
  */
 export function checkAgent(cwd: string, deps: DoctorDeps, moduleDirs: readonly string[] = []): CheckResult {
   const raw = deps.env.INSPA_AGENT;
-  const name = (raw ?? "").trim().toLowerCase() || "claude";
+  const name = agentInUse(deps);
   if (!KNOWN_AGENTS.includes(name)) {
     return {
       id: "agent",
@@ -383,12 +383,19 @@ export function selectedAgent(env: Record<string, string | undefined>): string {
   return (env.INSPA_AGENT ?? "").trim().toLowerCase() || "claude";
 }
 
+/** The agent Inspa runs: `INSPA_AGENT`, else the one the person chose (user-settings.ts), else `claude`. */
+export function agentInUse(deps: Pick<DoctorDeps, "env" | "readFile" | "platform" | "homeDir">): string {
+  if (deps.env.INSPA_AGENT?.trim()) return selectedAgent(deps.env);
+  const home = deps.homeDir ?? deps.env.HOME ?? deps.env.USERPROFILE;
+  return readAgentChoice({ env: deps.env, readFile: deps.readFile, platform: deps.platform ?? "linux", ...(home ? { home } : {}) }) ?? "claude";
+}
+
 /**
  * Sign-in check: for the claude, openai and cursor agents; a warning (never blocks), with the exact fix.
  * `cwd` is where the cursor agent's `status` command runs (default: the home directory).
  */
 export function checkSignIn(deps: DoctorDeps, cwd?: string): CheckResult {
-  const agent = selectedAgent(deps.env);
+  const agent = agentInUse(deps);
   if (agent === "cursor") {
     const dir = cwd ?? deps.homeDir ?? deps.env.HOME ?? deps.env.USERPROFILE ?? ".";
     const c = cursorSignInStatus(deps, dir);

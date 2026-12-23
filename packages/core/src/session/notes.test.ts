@@ -64,6 +64,15 @@ describe("session note store (#290)", () => {
   });
 });
 
+describe("notes about a whole page or a drawing", () => {
+  it("are kept without a line of code, and never lose their place", async () => {
+    const a = await addNote(s(), { src: "frame:screen-1", text: "Too busy", route: "/" });
+    const b = await addNote(s(), { src: "layer:ab_12", text: "This one" });
+    expect(markDetached([a, b], [], "/").map((n) => n.detached)).toEqual([undefined, undefined]);
+    await expect(addNote(s(), { src: "frame:../x", text: "x" })).rejects.toThrow("Click something on a page");
+  });
+});
+
 describe("detached notes (#290)", () => {
   const note = (n: number, src: string, route?: string): DesignerNote => ({ id: `id${n}`, n, src, text: `t${n}`, at: "", ...(route ? { route } : {}) });
 

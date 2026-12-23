@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { npmDevServer, type DevServerStarter } from "@inspa/core";
 import { detectProject, nodeDetectFs } from "./detect/index.js";
 import { kitEnv } from "./kit-dir.js";
-import { nextRootEnv } from "./next-root.js";
+import { nextEnv } from "./next-root.js";
 import { recordGroup } from "./launcher/owned.js";
 
 const VITE_CONFIGS = ["ts", "mts", "cts", "js", "mjs", "cjs"].map((ext) => `vite.config.${ext}`);
@@ -40,13 +40,29 @@ export function detectFramework(cwd: string): Framework | null {
   return detectProject(cwd, nodeDetectFs).framework === "next" ? "next" : null;
 }
 
+/** Whether arguments added to the `dev` script reach `next`: not when the script runs other programs beside it. */
+function devScriptIsNext(cwd: string): boolean {
+  const script = nodeDetectFs.readFile(join(cwd, "package.json"));
+  try {
+    const dev = (JSON.parse(script ?? "{}") as { scripts?: { dev?: string } }).scripts?.dev ?? "";
+    return /\bnext\b/.test(dev.split(/&&|;|\|/).pop()!) && !/--parallel|concurrently|run-p|npm-run-all/.test(dev);
+  } catch {
+    return true;
+  }
+}
+
 /**
- * Per-worktree starter for a Next.js app (#1083): `npm run dev -- --port <p>`, i.e. `next dev --port <p>`.
- * Vite's `--strictPort` is left out because `next dev` rejects unknown flags. Each option worktree is its
- * own directory, so each server gets its own `.next` build dir.
+ * Per-worktree starter for a Next.js app (#1083): `npm run dev -- --port <p>`, i.e. `next dev --port <p>`, or `PORT=<p>`
+ * alone when the script would hand the flag to another program too. Vite's `--strictPort` is left out because `next dev`
+ * rejects unknown flags. Each option worktree is its own directory, so each server gets its own `.next` build dir.
  */
-export function nextDevServer(timeoutMs?: number): DevServerStarter {
-  return npmDevServer({ args: ["--port", "{port}"], ...(timeoutMs ? { timeoutMs } : {}) });
+export function nextDevServer(timeoutMs = 120_000): DevServerStarter {
+  return (opts) =>
+    npmDevServer({
+      args: devScriptIsNext(opts.cwd) ? ["--port", "{port}"] : [],
+      env: (cwd) => ({ ...nextEnv(cwd), PORT: String(opts.port) }),
+      timeoutMs,
+    })(opts);
 }
 
 export interface FrameworkStarters {
@@ -125,7 +141,7 @@ export function spawnDevServer(opts: SpawnOptions): Promise<DevServer> {
     shell: isWindows,
     windowsHide: true,
     // INSPA_KIT_DIR (#713): where inspa's wireframe kit is, for drafts that import it (./kit-dir.ts).
-    env: { ...process.env, ...kitEnv(), ...nextRootEnv(opts.cwd), FORCE_COLOR: "0" },
+    env: { ...process.env, ...kitEnv(), ...nextEnv(opts.cwd), FORCE_COLOR: "0" },
   });
   recordGroup(child, after, "dev server");
 

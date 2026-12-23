@@ -110,17 +110,9 @@
   min-width: 180px;
 }
 
-/* SF-7: the confirm dialog (the kit's .v-confirm, 420 px), centred over a 20% ink scrim. SF-8: the drop overlay
+/* SF-8: the drop overlay
    covers the window and takes no input, so the element under the pointer still says where a drop lands. SF-5: the
    one tooltip, placed by Tooltips.tsx, above everything and never in the way. */
-.ed-confirm-scrim {
-  position: absolute;
-  inset: 0;
-  z-index: 70;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--ink) 20%, transparent);
-}
 .ed-drop {
   position: absolute;
   inset: 0;
@@ -202,9 +194,6 @@
 .v-menu:has(> .ed-list-hl) :is(button, a, [role^="menuitem"]).v-li:hover,
 .v-menu:has(> .ed-list-hl) .v-li[data-highlighted] { background: transparent; }
 @media (prefers-reduced-motion: no-preference) {
-  .ed-confirm-scrim {
-    animation: k-fade var(--dur-fade) linear;
-  }
   .ed-drop-box {
     transition: opacity var(--dur-1) var(--ease-out);
   }

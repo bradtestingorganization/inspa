@@ -7,7 +7,7 @@
 import { createContext, useContext } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { plainName } from "../inspector/context.js";
+import { calledOf } from "../inspector/context.js";
 import type { ViewStore } from "../view.js";
 import { ON_EVERY_SCREEN } from "./shell.js";
 
@@ -22,6 +22,8 @@ export interface ElementRef {
   /** As the code names it: the component for an instance, else the tag. */
   name: string;
   isComponent: boolean;
+  /** What people call it, when the component's name doesn't say (a TooltipTrigger that is a link: "Link"). */
+  label?: string;
   /** Its `data-inspa-usage`, when the page stamps one: where the instance is used (IN-5 Props reads it). */
   usage?: string;
   /** SR-4: part of the app's shell, drawn on every screen (reached by ⌘-click): the chip says "on every screen". */
@@ -141,7 +143,7 @@ export function sharedName(name: string): string {
 export function chipText(sel: readonly ElementRef[], likeCount = 0): string {
   const first = sel[0];
   if (!first) return "";
-  const name = first.isComponent ? first.name : plainName(first.name, false);
+  const name = calledOf(first);
   // V3-03 (#1191 AC2): a multi-selection's tab counts its layers, "2 elements".
   if (sel.length > 1) return `${sel.length} elements`;
   if (likeCount > 1) return `${name} · ${likeCount > 40 ? "40+" : likeCount}`;
@@ -207,7 +209,7 @@ export function nextRing(prev: RingModel | null, sel: readonly ElementRef[]): Ri
 export function announceText(sel: readonly ElementRef[], frameName: string | undefined, likeThis = 0, frame: readonly string[] = []): string {
   const first = sel[0];
   if (!first) return "Selection cleared";
-  const what = first.isComponent ? `${first.name}, component` : first.name;
+  const what = first.isComponent ? `${first.name}, component` : calledOf(first);
   const on = frameName ? `, on ${[frameName, ...frame].join(", ")}` : "";
   const base = sel.length > 1 ? `${sel.length} selected: ${what}${on}` : `${what}${on}`;
   return likeThis > 1 ? `${base}. ${likeThis} like this.` : base;

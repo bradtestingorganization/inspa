@@ -1,16 +1,11 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ScreenshotsUnavailableError, SCREENSHOT_BROWSER_FIX } from "@inspa/core";
-import {
-  createExportImageApi,
-  ExportNotFoundError,
-  parseExportRequest,
-  pngSize,
-  type ExportShooter,
-  type ExportShot,
-} from "./export-image-api.js";
+import { createExportImageApi, ExportNotFoundError, parseExportRequest, pngSize, type ExportShooter, type ExportShot } from "./export-image-api.js";
 
 const listen = (s: Server) => new Promise<string>((r) => s.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${(s.address() as AddressInfo).port}`)));
 const close = (s: Server) => new Promise<void>((r) => s.close(() => r()));
@@ -47,7 +42,9 @@ afterEach(async () => {
 
 describe("parseExportRequest", () => {
   it("builds the shot: route on the app origin, canvas size, the element's selector", () => {
-    expect(parseExportRequest(JSON.stringify({ scale: 2, route: "/invoices?state=empty", src: "src/A.tsx:4:7", width: 390, height: 844 }), "http://127.0.0.1:5173/")).toEqual({
+    expect(
+      parseExportRequest(JSON.stringify({ scale: 2, route: "/invoices?state=empty", src: "src/A.tsx:4:7", width: 390, height: 844 }), "http://127.0.0.1:5173/"),
+    ).toEqual({
       url: "http://127.0.0.1:5173/invoices?state=empty",
       width: 390,
       height: 844,
@@ -56,7 +53,9 @@ describe("parseExportRequest", () => {
     });
   });
   it("prefers the instance's call site, defaults to 1280×800 and the whole page", () => {
-    expect(parseExportRequest(JSON.stringify({ scale: 3, src: "src/Button.tsx:3:5", usage: "src/Page.tsx:9:11" }), "http://h/").selector).toBe('[data-inspa-usage="src/Page.tsx:9:11"]');
+    expect(parseExportRequest(JSON.stringify({ scale: 3, src: "src/Button.tsx:3:5", usage: "src/Page.tsx:9:11" }), "http://h/").selector).toBe(
+      '[data-inspa-usage="src/Page.tsx:9:11"]',
+    );
     const whole = parseExportRequest(JSON.stringify({ scale: 1 }), "http://h/");
     expect(whole).toEqual({ url: "http://h/", width: 1280, height: 800, scale: 1 });
   });
@@ -81,6 +80,19 @@ describe("POST /api/export-image (fake shooter)", () => {
     expect(res.headers.get("x-inspa-width")).toBe("200");
     expect(pngSize(new Uint8Array(await res.arrayBuffer()))).toEqual({ width: 200, height: 80 });
     expect(shots).toEqual([{ url: "http://127.0.0.1:5173/settings", width: 800, height: 600, scale: 2, selector: '[data-inspa-src="src/A.tsx:1:1"]' }]);
+  });
+  it("saveAs: saved in Downloads, whatever folder the name asks for", async () => {
+    const home = mkdtempSync(join(tmpdir(), "inspa-export-image-"));
+    vi.stubEnv("HOME", home).stubEnv("USERPROFILE", home);
+    try {
+      const base = await startApi("http://h/", async () => fakePng(1, 1));
+      const { path } = (await (await post(base, { scale: 2, saveAs: "../../Pay now@2x.png" })).json()) as { path: string };
+      expect(path).toBe(join(home, "Downloads", "Pay-now@2x.png"));
+      expect(pngSize(readFileSync(path))).toEqual({ width: 1, height: 1 });
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    }
   });
   it("no screenshot browser → 503 with the install hint the handoff uses", async () => {
     const base = await startApi("http://h/", async () => {

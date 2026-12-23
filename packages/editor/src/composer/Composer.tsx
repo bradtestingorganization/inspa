@@ -39,7 +39,9 @@ import { flyDrop } from "./flight.js";
 import { chipsFor } from "./chip.js";
 import { onComposerAttach, onComposerFiles, withAttached } from "./attach.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
-import { AgentMenu, MentionChip, MentionMenu, PlusMenu, WhereMenu, type PlusItem } from "./menus.js";
+import { SignIn } from "../settings/Accounts.js";
+import { createSetupApi } from "../settings/setupApi.js";
+import { AgentMenu, useModel, MentionChip, MentionMenu, PlusMenu, WhereMenu, type PlusItem } from "./menus.js";
 import { can } from "../people/roles.js";
 import { peopleApi } from "../people/api.js";
 import { useThreads } from "../people/threads.js";
@@ -104,17 +106,12 @@ export interface ComposerCommands {
   prompt?: (p: ComposerPrompt) => Promise<void> | void;
   /** The connected agent's name (CM-8), "Claude Code" when the host doesn't say. */
   agentName?: string;
-  /** CM-8: the connected agents' ids; left out, every agent is offered. */
-  connectedAgents?: readonly string[];
-  /** The agent's own sign-in hint when it is signed out (`signInHint`), said verbatim in the no-agent row (ON-4). */
-  signInFix?: string;
-  /** Read the agent's sign-in again ("Check again" after signing in). */
+  /** CM-8: the agent in use ("claude", "codex"). */
+  agent?: string;
+  /** The agent in use is signed out: sending a message offers to sign in, in place, and then sends it. */
+  signedOut?: boolean;
+  /** Read again which agent is in use and whether it can run, after signing in or switching. */
   recheckAgent?: () => void;
-  /**
-   * Sign in (#1442): the daemon runs the agent's own login (or gives it `apiKey` to store); resolves once it ended and
-   * the sign-in was read again, so the composer connects with no reload. Left out when the host can't sign in.
-   */
-  signIn?: (apiKey?: string) => Promise<void>;
   /** CM-3b: this project's skills, then the team's, listed after the built-in commands when / is typed. */
   skills?: ReadonlyArray<{
     name: string;
@@ -167,7 +164,7 @@ export function targetsFor(selection: readonly string[], frames: readonly Frame[
   if (live.length && !screens) {
     return live.map((e) => ({
       frameId: e.frameId,
-      name: e.section ?? e.name,
+      name: e.section ?? e.label ?? e.name,
       ...(e.section ? { section: e.section } : {}),
       element: {
         src: e.src,
@@ -238,6 +235,10 @@ export function placeholderFor(targets: readonly PromptTarget[], canPrompt: bool
   return talking ? "Add to this, or ask something else" : "Describe a change";
 }
 
+const SIGN_IN_EVENT = "inspa:sign-in";
+/** Open signing in over the message box, from anywhere in the editor: a message that failed because the agent was signed out. */
+export const askToSignIn = (): void => void window.dispatchEvent(new Event(SIGN_IN_EVENT));
+
 const NO_ELEMENTS: readonly ElementRef[] = Object.freeze([]);
 const noSubscribe = () => () => {};
 
@@ -273,6 +274,8 @@ export function Composer({
   const commands = useCommands() as EditorCommands & ComposerCommands;
   const view = useViewApi();
   const frames = useDoc((d) => d.frames);
+  /** A new project with no pages yet. */
+  const blank = useDoc((d) => d.pages.blank === true && d.frames.length === 0);
   const selection = useView((v) => v.selection);
   // SR-3: the focused screen is the prompt's scope; its chip names the route.
   const focused = useView((v) => v.focusedFrame);
@@ -303,7 +306,16 @@ export function Composer({
   // Esc on the @ list closes it for that @word (its start); typing another @ opens it again.
   const [dismissed, setDismissed] = useState(-1);
 
-  const canPrompt = !!commands.prompt;
+  const canPrompt = !!commands.prompt || !!commands.signedOut;
+  const signedIn = useRef(false);
+  // Signing in, over the message box: opened by a message sent signed out (`x3` is how it was sent), or by `askToSignIn`.
+  const [signingIn, setSigningIn] = useState<{ send: boolean; x3: boolean; refused?: boolean } | null>(null);
+  const setup = useMemo(() => createSetupApi(), []);
+  useEffect(() => {
+    const ask = () => setSigningIn((now) => now ?? { send: false, x3: false, refused: true });
+    window.addEventListener(SIGN_IN_EVENT, ask);
+    return () => window.removeEventListener(SIGN_IN_EVENT, ask);
+  }, []);
   // A reviewer in a shared session can't prompt: what they write is a comment, and @agent proposes a change (PP-7).
   const role = useRole();
   const you = useYou();
@@ -551,7 +563,8 @@ export function Composer({
       const st = store.getState();
       const typed = st.text.trim();
       if (typed && reviewer) return void comment(typed);
-      if (!typed || !commands.prompt || viewingAt) return;
+      if (!typed || viewingAt) return;
+      if (!commands.prompt) return void (commands.signedOut && setSigningIn({ send: true, x3 }));
       const said = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
       // E16: the drawn layers selected ride with the prompt, as an element selected would.
       const scene = readScene(canvasScene().doc);
@@ -582,7 +595,7 @@ export function Composer({
       // MO-CM-10: where the words are on screen when they leave (the drop starts there).
       const words = inputRef.current?.getBoundingClientRect() ?? null;
       setComposeTarget(null);
-      st.sent(text);
+      st.sent(typed);
       if (with_.length) {
         drawingsSent(with_);
         view.getState().leaveDraw();
@@ -598,6 +611,17 @@ export function Composer({
     },
     [store, commands, targets, run, overlay, frames, reviewer, comment, viewingAt, launch, draftFile],
   );
+
+  // Signed in: the message that was waiting for it goes.
+  useEffect(() => {
+    if (!signingIn || !commands.prompt || commands.signedOut || !signedIn.current) return;
+    signedIn.current = false;
+    setSigningIn(null);
+    if (signingIn.send) void send(signingIn.x3);
+  }, [signingIn, commands.prompt, commands.signedOut, send]);
+  useEffect(() => {
+    if (commands.agent) store.getState().setAgent(commands.agent);
+  }, [commands.agent, store]);
 
   // Back online: the queue goes, in the order it was sent. takeQueued empties it first, so a re-render can't send twice.
   useEffect(() => {
@@ -658,9 +682,6 @@ export function Composer({
     if (commands.connections) commands.connections();
     else view.getState().openSheet("settings", "connections");
   }, [commands, view]);
-  // ON-4: "Sign in to Claude" opens Settings › Agents with its Sign in row focused (C10).
-  const openSignIn = useCallback(() => view.getState().openSheet("settings", "agents", "signin"), [view]);
-
   // CM-6: images from +, ⌘U, paste or drop are read here; a host `attach` (other kinds of file) can still take over.
   const fileRef = useRef<HTMLInputElement>(null);
   const attachFiles = useCallback(
@@ -915,9 +936,8 @@ export function Composer({
   const hasText = s.text.trim().length > 0;
   const runsWith = promptAgent(s);
   const agent = runsWith === "claude" && commands.agentName ? commands.agentName : agentName(runsWith);
+  const [model, setModel] = useModel(commands.agent);
   const toggleMenu = (m: "plus" | "where" | "agent") => store.getState().setMenu(menu === m ? null : m);
-  // No agent connected: the picker lists every agent as not connected; each opens Connections (CM-8, "none").
-  const connected = canPrompt ? (commands.connectedAgents ?? null) : [];
   const plusButton = (
     <button
       type="button"
@@ -951,7 +971,7 @@ export function Composer({
       {...tip("Which agent runs it")}
       onClick={() => toggleMenu("agent")}
     >
-      <b>{canPrompt ? agent : "No agent"}</b>
+      <b>{model ?? agent}</b>
       {CHEVRON}
     </button>
   );
@@ -989,6 +1009,31 @@ export function Composer({
           suggestions and menus too, so focus there is still the composer's. */}
       <div className="ed-ccol" role="region" aria-label="Composer" data-region="composer">
         {open && mention && <MentionMenu rows={mention.rows} kind={mention.kind} active={mentionActive} onPick={pickMention} />}
+        {signingIn && (
+          <div className="ed-signin">
+            <SignIn
+              api={setup}
+              refused={!!signingIn.refused}
+              line={
+                signingIn.refused
+                  ? "You were signed out. Sign in, then try your message again."
+                  : signingIn.send
+                    ? "Your message goes as soon as you are signed in."
+                    : "Inspa's chat runs on Claude Code or Codex, on your own plan."
+              }
+              onReady={() => {
+                signedIn.current = true;
+                if (!commands.recheckAgent) return setSigningIn(null);
+                commands.recheckAgent();
+              }}
+              onClose={() => {
+                setSigningIn(null);
+                commands.recheckAgent?.();
+                inputRef.current?.focus();
+              }}
+            />
+          </div>
+        )}
         {open && menu === "plus" && <PlusMenu items={plusItems} tools={commands.mcpTools ?? []} onConnect={closeThen(openConnections)} />}
         {open && menu === "where" && (
           <WhereMenu
@@ -1002,15 +1047,14 @@ export function Composer({
         )}
         {open && menu === "agent" && (
           <AgentMenu
-            agent={canPrompt ? s.agent : ""}
-            connected={connected}
+            setup={setup}
             spend={commands.agentSpend}
-            onPick={(id) => {
-              store.getState().setAgent(id);
+            onSwitched={commands.recheckAgent}
+            onModel={setModel}
+            onSignIn={() => {
               store.getState().setMenu(null);
-              inputRef.current?.focus();
+              setSigningIn({ send: false, x3: false });
             }}
-            onConnect={closeThen(openConnections)}
             {...(canPrompt
               ? {
                   mode: s.mode,
@@ -1170,7 +1214,9 @@ export function Composer({
                       ? viewingPlaceholder(viewingAt)
                       : about && s.where === "prototype" && canPrompt
                         ? "Ask for a change"
-                        : placeholderFor(targets, canPrompt, reviewer, talking)
+                        : blank && canPrompt && !reviewer && !talking
+                          ? "Describe your first page"
+                          : placeholderFor(targets, canPrompt, reviewer, talking)
                 }
                 data-testid="composer-input"
                 onFocus={() => store.getState().setOpen(true)}
@@ -1225,24 +1271,6 @@ export function Composer({
                   <svg viewBox="0 0 14 14" aria-hidden="true">
                     <path d="M7 11.5V2.5M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
-                </button>
-              </div>
-            )}
-            {!canPrompt && !reviewer && (
-              <div className="v-cctl ed-noagent" data-testid="composer-noagent">
-                {plusButton}
-                {agentButton}
-                <span className="v-chint" data-testid="composer-signin-fix">
-                  {commands.signInFix ?? "Commands and search work. To prompt, connect an agent."}
-                </span>
-                <span className="v-csp" />
-                {commands.recheckAgent && (
-                  <button type="button" className="v-mod v-mod--agent" data-testid="composer-recheck" onClick={commands.recheckAgent}>
-                    <b>Check again</b>
-                  </button>
-                )}
-                <button type="button" className="v-mod v-mod--agent" data-testid="composer-signin" onClick={openSignIn}>
-                  <b>Sign in to Claude</b>
                 </button>
               </div>
             )}
@@ -1325,8 +1353,8 @@ const CHEVRON = (
 
 /** CM-1 / CM-10: what the composer says while offline, and while a queue it took offline is going. */
 export function offlineNote(offline: boolean, queued: number): string {
-  if (!offline) return queued ? `Sending ${queued} queued` : "";
-  return queued ? `Offline · ${queued} queued` : "Offline · prompts queue";
+  if (!offline) return queued ? "Sending" : "";
+  return queued ? `Offline. ${queued === 1 ? "1 message waits" : `${queued} messages wait`}` : "Offline. Messages will wait";
 }
 
 function rowKey(row: Suggestion): string {

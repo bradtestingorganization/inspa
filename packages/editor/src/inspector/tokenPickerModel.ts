@@ -8,7 +8,8 @@
  *   order; each group keeps the project's order (nearness reorders).
  * - An off-token value (a raw value on a field that has tokens) gets "Suggested: nearest (value)" first.
  * - After the tokens: "Use a raw value…" (flagged by Checks) and "Propose a new token…" (disabled until drafts carry
- *   it, MODE-Drafts). ↑ ↓ move through the enabled rows; ↵ applies the highlighted one.
+ *   it, MODE-Drafts). ↑ ↓ move through the enabled rows; ↵ applies the highlighted one: the value itself when a search
+ *   is one that no token has.
  */
 import { normColour } from "./designModel.js";
 import { colourDistance, isMixed, isOffToken, nearestToken, parseLength, pxOf, scaleOf, type FieldValue, type Token } from "./fieldModel.js";
@@ -110,6 +111,17 @@ export function suggestFor(v: FieldValue, tokens: readonly Token[]): Token | nul
   return best?.t ?? null;
 }
 
+/** The value a search is ("#c00", "10"), else null. */
+const typedIn = (q: string): string | null => (q && (parseLength(q) !== null || rgb(q)) ? (/^-?\d*\.?\d+$/.test(q) ? `${q}px` : q) : null);
+
+/** Whether the search is a value no token has: ↵ then takes it as typed, never the nearest token. */
+export function isOwnValue(tokens: readonly Token[], query: string): boolean {
+  const v = typedIn(query.trim());
+  if (v === null) return false;
+  const px = parseLength(v);
+  return !tokens.some((t) => (px !== null ? pxOf({ token: t }) === px : normColour(t.value) === normColour(v)));
+}
+
 /** The picker's rows for a field holding `value`, its tokens and the search. */
 export function pickerModel(tokens: readonly Token[], value: FieldValue, query: string, fallbackGroup: string): PickerModel {
   const found = searchTokens(tokens, query);
@@ -122,7 +134,7 @@ export function pickerModel(tokens: readonly Token[], value: FieldValue, query: 
     g.tokens.push(t);
   }
   const q = query.trim();
-  const typedValue = q && (parseLength(q) !== null || rgb(q)) ? (/^-?\d*\.?\d+$/.test(q) ? `${q}px` : q) : null;
+  const typedValue = typedIn(q);
   const own = !isMixed(value) && "raw" in value && value.raw ? value.raw : null;
   const raw = typedValue ?? own;
   const rows: PickerRow[] = [

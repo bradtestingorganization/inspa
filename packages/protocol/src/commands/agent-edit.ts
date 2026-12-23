@@ -43,7 +43,7 @@ import {
   ReadyContextSchema,
   SourceLocationSchema,
 } from "./shapes.js";
-import { ChatIdSchema, NeedsApprovalSchema, RunFailureSchema, RunIdSchema, RunLeashSchema } from "./runs.js";
+import { ChatIdSchema, NeedsApprovalSchema, ReachSchema, RunFailureSchema, RunIdSchema, RunLeashSchema } from "./runs.js";
 import { StepCheckSchema } from "../check.js";
 import { NewTokenSchema } from "./tokens.js";
 import { ApprovedEditPlanSchema } from "./variants.js";
@@ -244,6 +244,8 @@ const DoneEventShape = {
   partial: z.boolean().optional(),
   /** Ask first: the step did not land; it is held for approval (`runs.approve` / `runs.reject`). */
   needsApproval: NeedsApprovalSchema.optional(),
+  /** Every page the change shows on, as far as the code tells. */
+  pages: z.array(z.string()).optional(),
   /** The check pass (#444): what the step lands with, when it ran. */
   check: StepCheckSchema.optional(),
   /** A new screen's or a draft's edit whose draft now crosses the import boundary (#392, cli edit-api); absent when clean. */
@@ -312,7 +314,7 @@ const ErrorEventSchema = z.object({
   reason: EditErrorReasonSchema,
   message: z.string(),
   /** With `agent-failed`: what kind of failure, when the adapter could tell (core `AgentErrorKind`). */
-  agentErrorKind: z.enum(["not-installed", "auth", "rate-limited", "model-unavailable", "other"]).optional(),
+  agentErrorKind: z.enum(["not-installed", "auth", "no-credit", "rate-limited", "model-unavailable", "offline", "other"]).optional(),
   /** A one-line fix the UI shows. */
   hint: z.string().optional(),
   /** Files changed before it failed. */
@@ -464,6 +466,8 @@ export const runEditCommand = defineCommand({
       fromHeldStep: RunIdSchema.optional(),
       /** CM-3e (#1009): this run's leash, over the project's controls for this run only (never saved). Ignored on a guest's run. */
       mode: RunLeashSchema.optional(),
+      /** What a change to a shared part may reach. Left out, one is held until the person says. */
+      reach: ReachSchema.optional(),
     })
     .refine((r) => r.selection !== undefined || r.target?.kind === "open", "a selection, or target kind open"),
   response: EditReplySchema,

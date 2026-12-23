@@ -3,9 +3,10 @@
  * Detach instance and the Code tab's diff, each over the daemon's direct-edit endpoints (no agent). Each is one History
  * step the daemon records itself; a refusal rejects with the daemon's own words.
  */
-import type { DesignWrite, EditorCommands, MotionPatch } from "@inspa/editor";
+import { BY_HAND_NOTE, toast, type DesignWrite, type EditorCommands, type MotionPatch } from "@inspa/editor";
 import { ApiError, type InspaApi } from "../api.js";
-import { designPrompt } from "../design.js";
+import { STALE_SOURCE } from "../api/http.js";
+import { designHeadline, designPrompt } from "../design.js";
 import { directNeedsAgent } from "../directWrite.js";
 import { editTarget, type Selection } from "../protocol.js";
 import { tailwindChanges } from "./designWrites.js";
@@ -57,12 +58,15 @@ export function inspectorCommands(api: InspectorHostApi): Partial<EditorCommands
   // MO-1 (#1507): the Motion section over MO-2's /api/motion. A refusal the agent can do (no rule it can find for
   // certain, an ambiguous one, a className it can't edit) goes to the agent as a motion instruction, as a style edit does.
   if (a.motionRead && a.motionWrite) {
-    out.readMotion = (src) => a.motionRead!(src);
+    out.readMotion = (target) => a.motionRead!(target);
     out.writeMotion = async (req) => {
       try {
         return (
           await a.motionWrite!({
             sel: req.src,
+            ...(req.definition ? { definition: req.definition } : {}),
+            ...(req.all ? { all: true } : {}),
+            ...(req.title ? { title: req.title } : {}),
             patch: req.patch,
             ...(req.route ? { route: req.route } : {}),
           })
@@ -93,6 +97,18 @@ export function motionPrompt(name: string, patch: MotionPatch): string {
     for (const d of decls ?? [])
       parts.push(d.value ? `${d.prop}: ${d.value} ${words[state as keyof typeof words]}` : `no ${d.prop} ${words[state as keyof typeof words]}`);
   }
+  for (const [kind, says] of [
+    ["enter", "appears"],
+    ["exit", "leaves"],
+  ] as const) {
+    const anim = patch[kind];
+    if (anim === null) parts.push(`no animation when it ${says}`);
+    else if (anim)
+      parts.push(
+        `${anim.preset ? `a ${anim.preset} animation` : "the same animation"} when it ${says}, ${anim.duration} ms, easing ${anim.easing}${anim.delay ? `, delay ${anim.delay} ms` : ""}`,
+      );
+  }
+  if (patch.hover !== undefined) parts.push(patch.hover ? `a small ${patch.hover} effect on hover` : "no movement on hover");
   return `Give <${name || "this element"}> ${parts.join("; ")}. Write it in the styling this element already uses (its CSS rule, CSS module or Tailwind classes), and respect prefers-reduced-motion.`;
 }
 
@@ -109,7 +125,8 @@ function sendMotionToAgent(req: { src: string; patch: MotionPatch; route?: strin
     text: "",
   } as unknown as Selection;
   const detail: PromptDetail = {
-    prompt: motionPrompt(name, req.patch),
+    prompt: `${name || "Element"} · Motion`,
+    context: `${BY_HAND_NOTE}${motionPrompt(name, req.patch)}`,
     selection: editTarget(sel, "instance"),
     ...(req.route ? { route: req.route } : {}),
   };
@@ -127,8 +144,11 @@ function scopeLine(req: DesignWrite): string | null {
   return parts.length ? `Only at: ${parts.join("; ")}.` : null;
 }
 
-/** An edit the daemon can't write directly (an instance's, or a className it can't find): the agent makes it. */
-function sendToAgent(req: DesignWrite): void {
+/**
+ * An edit the daemon can't write directly (an instance's, or a className it can't find): the agent makes it. `here`:
+ * what it is told to leave alone, for a change to one place of a part others use.
+ */
+export function sendToAgent(req: DesignWrite, here?: string): void {
   const name = req.name ?? "";
   const group = {
     key: `${req.src}|${req.usage ?? ""}`,
@@ -154,13 +174,16 @@ function sendToAgent(req: DesignWrite): void {
     text: "",
     ...(req.usage ? { usage: req.usage } : {}),
   } as unknown as Selection;
+  const what = designPrompt([group], {
+    ...(req.appliesTo === "component" ? { component: { key: group.key } } : {}),
+    ...(lead ? { lead } : {}),
+  });
   const detail: PromptDetail = {
-    prompt: designPrompt([group], {
-      ...(req.appliesTo === "component" ? { component: { key: group.key } } : {}),
-      ...(lead ? { lead } : {}),
-    }),
+    prompt: req.title ?? designHeadline(what)?.text ?? "Change the look",
+    context: `${BY_HAND_NOTE}${here ? `${here}\n\n` : ""}${what}`,
     selection: editTarget(sel, req.appliesTo === "component" ? "component" : "instance"),
     ...(req.route ? { route: req.route } : {}),
+    reach: here ? "here" : "all",
   };
   window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
 }
@@ -181,12 +204,15 @@ export function inTurn<T>(write: () => Promise<T>): Promise<T> {
 export async function writeDesign(api: Pick<InspaApi, "styleEdit" | "tailwindEdit">, styling: string | null, req: DesignWrite): Promise<boolean> {
   const tailwind = /tailwind/i.test(styling ?? "");
   const here = req.appliesTo === "one" && req.usage ? req.usage : null;
+  // A drag on the canvas is about the one in hand too.
+  const site = here ?? (req.callSite && req.usage ? req.usage : null);
+  const width = req.width ? { width: req.width } : {};
   try {
     if (tailwind && api.tailwindEdit) {
       const changes = tailwindChanges(req);
       await inTurn(() =>
         api.tailwindEdit!({
-          items: [here ? { src: here, definition: req.src, changes } : { src: req.src, changes }],
+          items: [site ? { src: site, definition: req.src, ...width, changes } : { src: req.src, ...width, changes }],
           ...(req.title ? { title: req.title } : {}),
           ...(req.route ? { route: req.route } : {}),
         }),
@@ -213,6 +239,8 @@ export async function writeDesign(api: Pick<InspaApi, "styleEdit" | "tailwindEdi
       sendToAgent(req);
       return true;
     }
+    // What was picked can be gone by now, and the field that would say this with it.
+    toast(e instanceof ApiError && e.reason === STALE_SOURCE ? `Couldn't save that change. ${e.message}` : "Couldn't save that change. It's back as it was.");
     throw e;
   }
 }

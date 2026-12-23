@@ -236,7 +236,7 @@ test.describe("motion assets (#726)", () => {
       const ms = await page.evaluate((t) => getComputedStyle(document.documentElement).getPropertyValue(t!).trim(), token);
       await expect(page.locator("#f-dur .u")).toHaveText(ms);
       await expect(page.locator(`#pick .o[data-token="${token}"]`)).toHaveClass(/\bon\b/);
-      // Two tokens share a value (--dur-4 and --dur-snap are both 320 ms): the pick is the token, so only one is on
+      // Two tokens share a value (--dur-3 and --dur-glide are both 220 ms): the pick is the token, so only one is on
       await expect(page.locator('#pick .o[data-kind="duration"].on')).toHaveCount(1);
       await expect(page.locator("#f-dur")).not.toHaveClass(/v-f--warn/);
     }

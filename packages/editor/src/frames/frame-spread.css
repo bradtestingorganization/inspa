@@ -2,3 +2,6 @@
    in the world layer above the frames and their headers, and lets the line itself pass clicks to the canvas. */
 .ed-spread { z-index: 3; pointer-events: none; }
 .ed-spread > button { pointer-events: auto; }
+/* Collapse sits by the label, over the page itself: at the far end of a wide row it was off the screen. */
+.ed-spread { display: flex; gap: calc(6 * var(--v-px)); padding-left: calc(10 * var(--v-px)); }
+.ed-spread > :is(.t, button) { position: relative; left: auto; right: auto; flex: none; white-space: nowrap; }

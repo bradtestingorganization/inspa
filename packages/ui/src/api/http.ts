@@ -52,7 +52,8 @@ export function createHttp(base: string, rawFetch: typeof fetch): Http {
     if (!res.ok) {
       const msg = typeof body.error === "string" ? body.error : `${res.status} ${res.statusText}`.trim();
       // #1754: a location the server refused as out of date says so, so its pending change is not kept for it.
-      throw new ApiError(msg, res.status, body.reason === STALE_SOURCE ? STALE_SOURCE : undefined);
+      // "busy": something is still running there, so the caller can ask before it stops that.
+      throw new ApiError(msg, res.status, body.reason === STALE_SOURCE || body.reason === "busy" ? body.reason : undefined);
     }
     return body as T;
   }

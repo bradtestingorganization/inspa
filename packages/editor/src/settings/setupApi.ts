@@ -12,9 +12,33 @@ export interface ProjectSetup {
 
 export type OwnAgent = "claude" | "codex" | "cursor";
 
+/** An agent the chat can run (packages/cli/src/agent-sign-in.ts `AgentAccount`). */
+export interface AgentAccount {
+  id: "claude" | "codex" | "fake";
+  name: string;
+  /** The chat runs this one. */
+  inUse: boolean;
+  state: "missing" | "getting" | "signed-out" | "waiting" | "ready" | "unknown";
+  /** One line: who is signed in, what is going on, or what is wrong. */
+  detail: string;
+  /** The last sign-in or download didn't work, or was cancelled. */
+  problem?: string;
+  /** `waiting`: the sign-in page. */
+  url?: string;
+  /** `waiting`: the page may show a code, which goes here. */
+  takesCode?: boolean;
+  /** `missing`: Inspa can get it; else `link` is where to. */
+  canGet?: boolean;
+  link?: string;
+  canSignOut?: boolean;
+}
+
+export type AccountAction = "sign-in" | "code" | "cancel" | "sign-out" | "use" | "get";
+
 export interface AgentsSetup {
   /** The agent the chat runs. */
-  chat: { name: string; state: "ready" | "sign-in" | "missing"; detail: string; fix?: string };
+  chat: { name: string; state: "ready" | "sign-in" | "missing"; detail: string };
+  accounts: AgentAccount[];
   github: "connected" | "sign-in" | "missing";
   own: Array<{ id: OwnAgent; state: "added" | "found" | "missing" }>;
   /** Connects any other agent. */
@@ -35,6 +59,8 @@ export interface SetupApi {
   agents(): Promise<AgentsSetup>;
   addAgent(agent: OwnAgent): Promise<AgentsSetup>;
   licenses(): Promise<{ packages: LicenseEntry[] }>;
+  accounts(): Promise<AgentAccount[]>;
+  onAccount(action: AccountAction, agent: AgentAccount["id"], code?: string): Promise<AgentAccount[]>;
 }
 
 /** `project`: the folder to ask Home about. In a project's own editor there is one, so none is named. */
@@ -57,5 +83,7 @@ export function createSetupApi(project?: string | null, fetchImpl: typeof fetch 
     agents: () => call("/agents"),
     addAgent: (agent) => call("/agents", { agent }),
     licenses: () => call("/licenses"),
+    accounts: () => call<{ accounts: AgentAccount[] }>("/accounts").then((r) => r.accounts),
+    onAccount: (action, agent, code) => call<{ accounts: AgentAccount[] }>(`/accounts/${action}`, { agent, ...(code ? { code } : {}) }).then((r) => r.accounts),
   };
 }

@@ -25,9 +25,11 @@ import type { Frame } from "../doc.js";
 import { useFrameCommands } from "../frames/facts.js";
 import { useOverlay } from "../overlay/selection.js";
 import { usePresence } from "../sheets/Sheet.js";
+import { panelLink } from "../panels/panelLink.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
-import { frameOf, inspected, multiSummary, multiTitle, plainName, sourceLabel, type Inspected } from "./context.js";
+import { calledOf, frameOf, inspected, multiSummary, multiTitle, sourceLabel, type Inspected } from "./context.js";
 import { Seg } from "./Seg.js";
+import { answer, everywhereWords, isShared, reachWords, setPick, useReach, type PartUse } from "./reach.js";
 import { DesignSections } from "./Design.js";
 import { DrawContext } from "./Draw.js";
 import { PropsSection } from "./Props.js";
@@ -43,7 +45,6 @@ import { viewingNote } from "../history/readOnly.js";
 import { LinkPanel, useLinkTab } from "../drafts/LinkPanel.js";
 import { drawings, useDrawings } from "../scene/message.js";
 import { CommentsTab } from "../people/CommentsTab.js";
-import { panelLink } from "../panels/panelLink.js";
 import { useThreads } from "../people/threads.js";
 import { useLiquid } from "../useLiquid.js";
 import { useFoldOrder } from "../windowSize.js";
@@ -89,19 +90,40 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   // Comment shows the comments; leaving it for another tool goes back to Design. Another tool or pick undoes Hide panel.
   const whoKey = selection.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join() || selected;
   useEffect(() => store.getState().setHidden(false), [store, tool, whoKey]);
-  // A narrow window has room for one side panel: this one opening closes the left one (surfaces.css is the other way).
+  // An edit moves the lines under it, so the same thing is known by its file, not its line.
+  const pick = selection.map((e) => `${e.frameId} ${e.src.replace(/(:\d+){1,2}(#.*)?$/, "")} ${e.name} ${e.nth}`).join();
   useEffect(() => {
-    if (showing && document.querySelector<HTMLElement>(".ed")?.dataset.size === "md") panelLink(view)?.getState().close();
-  }, [showing, view]);
+    if (pick) return setPick(pick);
+    // The page loading again after an edit lets go of the pick for a moment: that is not another pick.
+    const t = setTimeout(() => setPick(""), 1500);
+    return () => clearTimeout(t);
+  }, [pick]);
+  const asking = useReach((s) => s.asking);
+  useEffect(() => {
+    if (!asking) return;
+    store.getState().setHidden(false);
+    store.getState().setTab("design");
+  }, [store, asking]);
   const wasComment = useRef(false);
   useEffect(() => {
     if (tool === "comment") store.getState().setTab("comments");
     else if (wasComment.current && store.getState().tab === "comments") store.getState().setTab("design");
     wasComment.current = tool === "comment";
   }, [store, tool]);
-  const open = showing && !chromeHidden;
   // V3-12 fold order: from 1024 to 1279 the right slot opening folds the rail panel, and closing brings it back.
   useFoldOrder(view, showing);
+  // Code is wide: the left panel steps back into its rail while it shows, and comes back after.
+  const reading = useInspector((s) => s.tab === "code") && showing;
+  useEffect(() => {
+    const panels = panelLink(view);
+    const was = panels?.getState().open;
+    if (!reading || !panels || !was || window.innerWidth >= 1680) return;
+    panels.getState().setFold(null, was);
+    return () => {
+      const { open, folded, setFold } = panels.getState();
+      if (!open && folded) setFold(folded, null);
+    };
+  }, [view, reading]);
   // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted.
   const { shown: present, closing } = usePresence(showing ? true : null);
 
@@ -114,7 +136,9 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   const code = useInspector((s) => s.tab === "code");
   const wasOpen = useRef(0);
   useEffect(() => {
-    const now = open ? (code ? 2 : 1) : 0;
+    // The panels hidden with ⌘\ come back where they were, over the same camera.
+    if (chromeHidden) return;
+    const now = showing ? (code ? 2 : 1) : 0;
     const grew = now > wasOpen.current;
     wasOpen.current = now;
     if (!grew) return;
@@ -132,23 +156,25 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
       const right = Math.max(safe.right, vw - panel.left + CLEAR);
       const r = frameRect(page, cam);
       if (r.x >= safe.left - CLEAR - 1 && r.x + r.width <= vw && r.width > vw - safe.left - right) {
-        glide(view, fitFrames([page], vw, vh, { ...safe, right }));
+        glide(view, fitFrames([page], vw, vh, { ...safe, right }), undefined, "fit");
         return;
       }
     }
+    // Never under what is open on the left either: the start of what was picked stays in sight.
+    const edge = Math.max(RAIL_EDGE, canvasSafeArea(canvas!).left - CLEAR / 2);
     let dx: number;
     if (what.kind === "frame") {
       // Every selected frame, not only the first (#1157): the canvas yields when any of them is covered.
       const ids = new Set(v.selection);
       ids.add(what.frame.id);
       const rects = frames.filter((f) => ids.has(f.id)).map((f) => frameRect(f, cam));
-      dx = clearShiftAll(rects.length ? rects : [frameRect(what.frame, cam)], panel, RAIL_EDGE);
+      dx = clearShiftAll(rects.length ? rects : [frameRect(what.frame, cam)], panel, edge);
     } else {
       const r = selectionRect(what, cam);
-      dx = r ? clearShift(r, panel, RAIL_EDGE) : 0;
+      dx = r ? clearShift(r, panel, edge) : 0;
     }
     if (dx) glide(view, { ...cam, x: cam.x + dx });
-  }, [open, code, what, view, store, frames]);
+  }, [showing, chromeHidden, code, what, view, store, frames]);
 
   if (!present) return null;
   return <RightSlotSheet content={content} linked={linked} closing={closing} hidden={chromeHidden} breakpoints={breakpoints} snapshots={snapshots} />;
@@ -360,12 +386,15 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
   // An HTML site's shared section: every page that has it changes.
   const sections = useDoc((s) => s.sections);
   const section = one?.section ? (sections?.find((x) => x.name === one.section) ?? null) : null;
-  const name = !one ? multiTitle(els.length) : section ? `<${section.name}>` : one.isComponent ? one.name : plainName(one.name, false);
+  const name = !one ? multiTitle(els.length) : section ? `<${section.name}>` : calledOf(one);
   // Another selection keeps the panel's shape; its name and source crossfade in place.
   const who = one ? `${one.frameId}|${one.src}|${one.nth}` : `multi:${els.length}`;
-  const [everyUse, setEveryUse] = useState<string | null>(null);
   const usage = one?.isComponent && !section && commands.writeStyle ? one.usage : undefined;
-  const reach = everyUse === one?.src ? "all" : "here";
+  const said = useReach((s) => (one ? s.answers[one.name] : undefined));
+  const reach = said ?? "here";
+  const asking = useReach((s) => s.asking);
+  const part = usePart(one && !section && !usage && commands.writeStyle ? one.src : null);
+  const partSaid = useReach((s) => (part ? s.answers[part.name] : undefined));
   const uses = useUses(one?.isComponent && !section && commands.writeStyle ? one.name : null);
   const route = frame?.route ? { route: frame.route } : {};
   return (
@@ -388,7 +417,7 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
         ) : (
           <SourceLine key={who} src={usage && reach === "here" ? usage : one.src} open={commands.openSource} />
         )}
-        {usage && (
+        {usage && uses !== 1 && (
           <Seg
             label="Applies to"
             testId="editor-applies"
@@ -397,14 +426,22 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
               { id: "all", label: uses && uses > 1 ? `All ${uses} uses` : "All uses" },
             ]}
             value={reach}
-            onChange={(next) => setEveryUse(next === "all" ? one!.src : null)}
+            onChange={(next) => answer(one!.name, next)}
           />
         )}
-        {!usage && uses !== null && uses > 1 && (
-          <span className="w" data-testid="editor-applies-every">
-            Changes all {uses} uses
-          </span>
+        {part && asking?.part.name !== part.name && (
+          <Seg
+            label="Applies to"
+            testId="editor-applies"
+            options={[
+              { id: "here", label: "Only here" },
+              { id: "all", label: everywhereWords(part) },
+            ]}
+            value={partSaid ?? null}
+            onChange={(next) => answer(part.name, next)}
+          />
         )}
+        {asking && <ReachQuestion part={asking.part} />}
       </div>
       <div className="ed-insp-body" role="tabpanel" id={`${ids}-panel`} aria-label="Design">
         <DesignSections frame={frame} els={els} onlyHere={reach === "here"} scopeChip={frame && !section && <ScopeChip frame={frame} />}>
@@ -418,6 +455,45 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
       </div>
     </>
   );
+}
+
+/** Asked before the edit is made, where the choice always sits. */
+function ReachQuestion({ part }: { part: PartUse }) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => root.current?.querySelector("button")?.focus({ preventScroll: true }), [part]);
+  return (
+    <div ref={root} className="ed-ask ed-reach" role="group" aria-label="Only here, or everywhere?" data-testid="editor-reach">
+      <p>
+        <b>Only here, or everywhere?</b> {reachWords(part)}
+      </p>
+      <div className="a">
+        <button type="button" className="v-act v-act--primary" data-testid="editor-reach-here" onClick={() => answer(part.name, "here")}>
+          Only here
+        </button>
+        <button type="button" className="v-act" data-testid="editor-reach-all" onClick={() => answer(part.name, "all")}>
+          Everywhere
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The part of the app `src` is written in, when other places show it too. */
+function usePart(src: string | null): PartUse | null {
+  const { partAt } = useCommands();
+  const [part, setPart] = useState<{ src: string; part: PartUse | null } | null>(null);
+  useEffect(() => {
+    if (!partAt || !src) return;
+    let gone = false;
+    partAt(src).then(
+      (p) => !gone && setPart({ src, part: p }),
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+    };
+  }, [partAt, src]);
+  return part && part.src === src && part.part && isShared(part.part) ? part.part : null;
 }
 
 /** How many places in the code use `component`; null until known. */

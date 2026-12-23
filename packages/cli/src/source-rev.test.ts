@@ -299,7 +299,7 @@ describe("a session with the plugin, or opened directly", () => {
     write(PAIR, `// one\n// two\n${PAIR_TEXT}`); // 9:7 is <Tile title="second card" /> now
     const answer = await postWith("/api/text-edit", { src: `${PAIR}:9:7`, text: "CHANGED" }, { [`${PAIR}:9:7`]: stale });
     expect(refused(answer)).toEqual([409, "stale-source", "rev"]);
-    expect(answer.body.error).toMatch(/preview is behind/);
+    expect(answer.body.error).toMatch(/caught up/);
     expect(read(PAIR)).toBe(`// one\n// two\n${PAIR_TEXT}`);
   });
 
@@ -319,7 +319,7 @@ describe("a session with the plugin, or opened directly", () => {
     const selection = { [`${PAIR}:10:7`]: tokenIn(read(PAIR), `${PAIR}:10:7`) };
     const answer = await postWith("/api/text-edit", { src: `${PAIR}:9:7`, text: "CHANGED" }, selection);
     expect(refused(answer)).toEqual([409, "stale-source", "no-token"]);
-    expect(answer.body.error).toMatch(/Select the element again/);
+    expect(answer.body.error).toMatch(/Click it again/);
     expect(read(PAIR)).toBe(`// one\n${PAIR_TEXT}`);
     // The same request without the header (an MCP tool, a script): taken as it is in a plugin project.
     expect((await post("/api/text-edit", { src: `${PAIR}:10:7`, text: "CHANGED" })).status).toBe(200);

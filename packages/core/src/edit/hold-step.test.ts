@@ -136,7 +136,7 @@ describe("holdBehaviourStep", () => {
 });
 
 describe("optionAskFirst (#848)", () => {
-  const controls = { approval: DEFAULT_ASK_FIRST, locks: [] as string[], visualOnly: true };
+  const controls = { approval: { ...DEFAULT_ASK_FIRST, newDependencies: true }, locks: [] as string[], visualOnly: true };
   const PKG = JSON.stringify({ name: "app", dependencies: { react: "^19.0.0" } }, null, 2) + "\n";
   const sortFlag = { reasons: ['src/Button.tsx: sorting/logic: "const sorted = …"'] };
 
@@ -256,4 +256,18 @@ describe("fileChangesOf / behaviourChangeOf", () => {
     expect(flag!.reasons.some((r) => r.includes(".css"))).toBe(false);
     expect(behaviourChangeOf(root, ["src/New.css"], contents)).toBeUndefined();
   });
+});
+
+it("a picked version that changes a part used elsewhere too waits for only here or everywhere", async () => {
+  writeFileSync(path.join(root, "src/App.tsx"), 'import { Button } from "./Button";\nexport const App = () => <p><Button /><Button /></p>;\n');
+  git(top, "add", "-A");
+  git(top, "commit", "-q", "-m", "two uses");
+  const baseCommit = git(top, "rev-parse", "HEAD").trim();
+  patchTo("src/Button.tsx", BUTTON.replace('"btn"', '"btn big"'));
+  const v = { baseCommit, branch: "option", changedFiles: ["src/Button.tsx"] };
+  const rules = { approval: DEFAULT_ASK_FIRST, locks: [], visualOnly: true };
+  const asked = await optionAskFirst(root, v, rules, { element: true });
+  expect(asked.verdict.reasons).toEqual(["shared"]);
+  expect(asked.change.shared).toMatchObject([{ name: "Button", places: 2 }]);
+  expect((await optionAskFirst(root, v, rules)).verdict.needsApproval).toBe(false);
 });

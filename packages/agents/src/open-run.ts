@@ -54,6 +54,8 @@ export interface OpenRunContext {
   shells?: OpenShellFile[];
   /** An app with no router: its entry file and the project files it imports, root-relative, entry first. */
   entry?: string[];
+  /** A new project with no pages yet: the file whose `<Routes>` is empty. */
+  emptyRouter?: string;
   /** The plan the run stated before editing; its files are the edit scope. */
   plan?: OpenPlan;
 }
@@ -95,6 +97,12 @@ export function describeOpenRun(ctx: OpenRunContext): string[] {
       lines.push(`- ${s.route}${s.name ? ` (${s.name})` : ""}: ${file}${tags.length ? ` [${tags.join(", ")}]` : ""}`);
     }
     if (ctx.screens.length > MAX_LISTED_SCREENS) lines.push(`- and ${ctx.screens.length - MAX_LISTED_SCREENS} more`);
+  } else if (ctx.emptyRouter) {
+    lines.push(
+      `This project is new and has no pages yet: <Routes> in ${ctx.emptyRouter} is empty, and the designer sees an empty canvas.`,
+      `Make its first page: a component file in src/pages, with its <Route path="/"> in ${ctx.emptyRouter}. It goes at / whatever the page is, because that is what the app opens on. Make further pages only when the request asks for them.`,
+      "Build it from the components and styles the project already has, with believable content.",
+    );
   } else if (ctx.entry?.length) {
     lines.push(`This app has no routes yet: its entry is ${ctx.entry[0]}${ctx.entry.length > 1 ? `, which imports ${ctx.entry.slice(1).join(", ")}` : ""}.`);
   }
@@ -105,7 +113,9 @@ export function describeOpenRun(ctx: OpenRunContext): string[] {
     lines.push("A change those screens share (a footer, the navigation) goes in their shared file once, not in each page file.");
   lines.push(
     "The designer sees each screen at its own address, so a new screen gets its own route" +
-      (ctx.screens.length ? "." : ": when the app can't show different screens at different addresses yet, add that too, with `/` still working."),
+      (ctx.screens.length || ctx.emptyRouter
+        ? "."
+        : ": when the app can't show different screens at different addresses yet, add that too, with `/` still working."),
   );
   if (ctx.focus) lines.push(`The designer is looking at ${ctx.focus}: prefer it when the request could mean several screens.`);
   lines.push("");
@@ -117,7 +127,7 @@ export function openPlanInstructions(ctx: OpenRunContext): string[] {
   return [
     ...describeOpenRun(ctx),
     "Before you edit anything, state your plan: the files you will change, one line each, exactly like this:",
-    ctx.screens.length
+    ctx.screens.length || ctx.emptyRouter
       ? `${OPEN_PLAN_MARKER}: <file> | <screen route, or * for every screen> | <why, a few words>`
       : `${OPEN_PLAN_MARKER}: <file> | | <why, a few words>`,
     "New files count too. For a new screen, name its route.",

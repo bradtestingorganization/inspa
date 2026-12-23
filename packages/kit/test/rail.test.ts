@@ -164,7 +164,7 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(decl(rule(".v-pstate--err b"), "color")).toBe("var(--danger)");
     expect(decl(rule(".v-li--skel .v-thumb"), "background")).toBe("var(--fill)");
     expect(decl(rule(".v-skel"), "background")).toBe("var(--fill)");
-    expect(decl(rule('.v-list[aria-busy="true"] > .v-li--skel'), "animation")).toBe("v-skel-in 120ms linear 300ms backwards");
+    expect(decl(rule('.v-list[aria-busy="true"] > .v-li--skel'), "animation")).toBe("v-skel-in var(--dur-fade) linear 300ms backwards");
   });
 
   it('no Decisions row: there is no Decisions panel (master doc › Decisions log, "Picks in History")', () => {

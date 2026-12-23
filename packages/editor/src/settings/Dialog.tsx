@@ -1,6 +1,9 @@
 /** A dialog of Home and Settings: the browser's own, so focus stays in it, Esc closes it and what is behind it waits. */
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
+/** When the last dialog closed: one that takes its place keeps what is behind it dimmed. */
+let closed = -Infinity;
+
 export function Dialog({
   label,
   top,
@@ -26,10 +29,15 @@ export function Dialog({
   useLayoutEffect(() => {
     const el = ref.current!;
     if (hidden) return;
+    el.toggleAttribute("data-swap", performance.now() - closed < 50);
     // jsdom has no showModal.
     if (typeof el.showModal === "function") el.showModal();
     else el.setAttribute("open", "");
-    return () => (typeof el.showModal === "function" ? el.close() : el.removeAttribute("open"));
+    return () => {
+      closed = performance.now();
+      if (typeof el.showModal === "function") el.close();
+      else el.removeAttribute("open");
+    };
   }, [hidden]);
   return (
     <dialog

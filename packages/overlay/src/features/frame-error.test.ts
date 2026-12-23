@@ -5,7 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayContext } from "../context.js";
 import type { OverlayToUiMessage } from "../protocol.js";
 import { HOT_UPDATE_EVENT } from "../style-sync.js";
-import { appFrame, type FrameErrorOptions, installFrameErrorWith, MAX_FRAME_ERRORS, SOURCE_LOOKUP_MS, WAIT_FOR_HELLO_MAX_MS } from "./frame-error.js";
+import {
+  appFrame,
+  type FrameErrorOptions,
+  installFrameErrorWith,
+  MAX_FRAME_ERRORS,
+  SOURCE_LOOKUP_MS,
+  STILL_SHOWN_MS,
+  WAIT_FOR_HELLO_MAX_MS,
+} from "./frame-error.js";
 
 const ORIGIN = "http://localhost:5173";
 const EDITOR = "http://localhost:4400";
@@ -53,6 +61,7 @@ function framed(): () => void {
 beforeEach(() => {
   posted = [];
   parentOrigin = EDITOR;
+  document.body.textContent = "";
   vi.useRealTimers();
 });
 afterEach(() => {
@@ -62,6 +71,24 @@ afterEach(() => {
 });
 
 describe("the page crashed (FR-8, #442)", () => {
+  it("posts nothing for an error the page survives, and says when a crashed page shows its screen again", async () => {
+    vi.useFakeTimers();
+    const unframe = framed();
+    install();
+    document.body.textContent = "Save";
+    uncaught(typeError());
+    await vi.advanceTimersByTimeAsync(STILL_SHOWN_MS + 1);
+    expect(posted).toEqual([]);
+    document.body.textContent = "";
+    uncaught(typeError());
+    await vi.advanceTimersByTimeAsync(SOURCE_LOOKUP_MS + STILL_SHOWN_MS);
+    expect(posted.map((p) => p.message.type)).toEqual(["inspa:frame-error"]);
+    document.body.textContent = "Invoices";
+    await vi.advanceTimersByTimeAsync(STILL_SHOWN_MS + 1);
+    expect(posted.map((p) => p.message.type)).toEqual(["inspa:frame-error", "inspa:frame-shown"]);
+    unframe();
+  });
+
   it("posts one inspa:frame-error for a TypeError thrown in a click handler", async () => {
     install();
     const button = document.createElement("button");

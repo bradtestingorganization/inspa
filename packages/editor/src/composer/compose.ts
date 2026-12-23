@@ -12,6 +12,8 @@ export interface ComposeRequest {
   mentions?: readonly Mention[];
   target?: PromptTarget;
   where?: Where;
+  /** In a new chat. */
+  newChat?: true;
 }
 
 const subs = new Set<(r: ComposeRequest) => void>();

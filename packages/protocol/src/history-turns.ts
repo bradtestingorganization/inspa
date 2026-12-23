@@ -155,16 +155,25 @@ export const SessionHistorySchema = z.object({
 export type SessionHistory = z.infer<typeof SessionHistorySchema>;
 
 /**
- * How many steps up to `cur` changed the app and still do, which is what a pull request would hold. A step that was
- * undone and the step that undid it don't count, nor does work only in Inspa's own folder: a prototype isn't in the app.
+ * The steps up to `cur` that changed the app and still do, in order. A step that was undone and the step that undid it
+ * don't count, nor does work outside the app (`inApp`; by default Inspa's own folder: a prototype isn't in the app).
  */
-export function changesInApp(steps: ReadonlyArray<{ n: number; files?: readonly string[]; reverts?: readonly number[] }>, cur: number): number {
+export function stepsInApp(
+  steps: ReadonlyArray<{ n: number; files?: readonly string[]; reverts?: readonly number[] }>,
+  cur: number,
+  inApp: (file: string) => boolean = (f) => !f.startsWith("inspa/"),
+): number[] {
   const undone = new Set<number>();
-  let count = 0;
+  const out: number[] = [];
   for (const s of steps.filter((x) => x.n > 0 && x.n <= cur).sort((a, b) => b.n - a.n)) {
     if (undone.has(s.n)) continue;
     if (s.reverts?.length) s.reverts.forEach((n) => undone.add(n));
-    else if (!s.files || s.files.some((f) => !f.startsWith("inspa/"))) count++;
+    else if (!s.files || s.files.some(inApp)) out.unshift(s.n);
   }
-  return count;
+  return out;
+}
+
+/** How many {@link stepsInApp}. */
+export function changesInApp(steps: Parameters<typeof stepsInApp>[0], cur: number): number {
+  return stepsInApp(steps, cur).length;
 }

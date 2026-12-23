@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+import { toasts } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { BY_HAND_NOTE } from "@inspa/editor";
 import { ApiError } from "../api.js";
 import type { MotionReadResponse } from "../api/motion.js";
 import { motionApi } from "../api/motion.js";
@@ -7,6 +9,17 @@ import { inspectorCommands, motionPrompt, writeDesign } from "./hostInspector.js
 import { PROMPT_EVENT } from "./hostRuns.js";
 
 const read: MotionReadResponse = {
+  enter: { preset: "fade", duration: 400, easing: "ease-out", delay: 0, writable: true },
+  exit: {
+    preset: "none",
+    duration: 0,
+    easing: "ease",
+    delay: 0,
+    writable: false,
+    supported: false,
+    reason: "Nothing on this page hides this, so it never leaves.",
+  },
+  hover: { preset: "none", others: true },
   transition: [
     {
       property: "background-color",
@@ -47,7 +60,7 @@ describe("MO-1 host: the Motion section over /api/motion", () => {
     }) as typeof fetch;
     const api = motionApi({ base: "", fetchImpl } as never);
     const out = inspectorCommands(api as never);
-    expect(await out.readMotion!("src/layout/Sidebar.tsx:53:9")).toEqual(read);
+    expect(await out.readMotion!({ src: "src/layout/Sidebar.tsx:53:9" })).toEqual(read);
     expect(calls[0]!.url).toBe("/api/motion?sel=src%2Flayout%2FSidebar.tsx%3A53%3A9");
     const patch = { states: { active: [{ prop: "scale", value: "0.97" }] } };
     expect(
@@ -74,7 +87,8 @@ describe("MO-1 host: the Motion section over /api/motion", () => {
     };
     const out = inspectorCommands(api as never);
     const seen: string[] = [];
-    const on = (e: Event) => seen.push((e as CustomEvent<{ prompt: string }>).detail.prompt);
+    const on = (e: Event) =>
+      seen.push((e as CustomEvent<{ prompt: string; context: string }>).detail.prompt, (e as CustomEvent<{ prompt: string; context: string }>).detail.context);
     window.addEventListener(PROMPT_EVENT, on);
     const req = {
       src: "src/A.tsx:1:1",
@@ -91,7 +105,8 @@ describe("MO-1 host: the Motion section over /api/motion", () => {
       },
     };
     expect(await out.writeMotion!(req)).toBeNull();
-    expect(seen).toEqual([motionPrompt("button", req.patch)]);
+    // The chat shows a title; what the agent reads stays out of it.
+    expect(seen).toEqual(["button · Motion", `${BY_HAND_NOTE}${motionPrompt("button", req.patch)}`]);
     reason = "library";
     await expect(out.writeMotion!(req)).rejects.toThrow("no rule");
     window.removeEventListener(PROMPT_EVENT, on);
@@ -155,4 +170,11 @@ it("writes a second edit after the first one is done, and still after a refused 
   const r = await Promise.allSettled([write("color"), write("width")]);
   expect(r.map((x) => x.status)).toEqual(["rejected", "fulfilled"]);
   expect(log).toEqual(["start color", "end color", "start width", "end width"]);
+});
+
+it("a change that can't be saved says so, and why when the page is behind the file", async () => {
+  const styleEdit = vi.fn().mockRejectedValue(new ApiError("Wait a moment, then try again.", 409, "stale-source"));
+  const req = { src: "a.tsx:1:1", changes: [{ prop: "color", value: "red", from: "" }], name: "p", isComponent: false };
+  await expect(writeDesign({ styleEdit } as never, null, req)).rejects.toThrow();
+  expect(toasts.list().at(-1)?.text).toBe("Couldn't save that change. Wait a moment, then try again");
 });

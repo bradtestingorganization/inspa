@@ -9,7 +9,7 @@ import type { OverlayContext } from "@inspa/overlay/context";
 import { installFrameErrorWith } from "@inspa/overlay/features/frame-error";
 import type { OverlayToUiMessage } from "@inspa/overlay/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { HOT_UPDATE_EVENT, hotUpdateTapSource } from "./hot-update-tap.js";
+import { HOT_UPDATE_EVENT, hotUpdateTapSource, SERVER_UPDATE_EVENT } from "./hot-update-tap.js";
 
 const ORIGIN = "http://127.0.0.1:53586";
 
@@ -131,6 +131,19 @@ describe("inspa:hot-update in proxy mode (FR-8, #950)", () => {
     sse.receive({ action: "building" });
     sse.receive({ action: "built", errors: [] });
     expect(hotUpdates).toBe(3);
+  });
+
+  it("Next 16: messages name their kind `type`, and Server Components rendered again are told apart", () => {
+    const heard: string[] = [];
+    const hear = (e: Event) => void heard.push(e.type);
+    for (const name of [HOT_UPDATE_EVENT, SERVER_UPDATE_EVENT]) window.addEventListener(name, hear);
+    const ws = open("ws://127.0.0.1:53586/_next/webpack-hmr");
+    ws.receive({ type: "turbopack-connected", data: { sessionId: 1 } });
+    ws.receive({ type: "turbopack-message", data: [{ type: "partial" }] });
+    expect(heard).toEqual([HOT_UPDATE_EVENT]);
+    ws.receive({ type: "serverComponentChanges", hash: "2" });
+    expect(heard).toEqual([HOT_UPDATE_EVENT, SERVER_UPDATE_EVENT, HOT_UPDATE_EVENT]);
+    for (const name of [HOT_UPDATE_EVENT, SERVER_UPDATE_EVENT]) window.removeEventListener(name, hear);
   });
 
   it("Turbopack: a turbopack-message makes an identical throw post again, once; building, built and sync fire nothing", async () => {

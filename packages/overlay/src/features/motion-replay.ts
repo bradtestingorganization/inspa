@@ -4,9 +4,9 @@
  * good: the element is back as it was when the replay ends.
  *
  * - Enter: the element is hidden (`display: none`, inline, `!important`) for one style flush and shown again, so the
- *   browser starts it from its `@starting-style` values.
- * - Exit: it is hidden the way CSS hides it (a `<dialog>` closes, a popover hides, `hidden` is set), and shown again
- *   after `ms`. Elements hidden some other way (a class the app toggles) don't replay an exit.
+ *   browser starts its animation (or `@starting-style`) over.
+ * - Exit: it is hidden the way CSS hides it (a `<dialog>` closes, a popover hides, `data-state` says
+ *   closed, the class the app hides it with or `hidden` is set), and shown again after `ms`.
  */
 import type { OverlayContext } from "../context.js";
 import type { OverlayFeature } from "../features.js";
@@ -23,7 +23,7 @@ export function replayEnter(el: HTMLElement, win: Window): void {
 }
 
 /** Hide `el` the way CSS hides it; returns how to show it again, or null when nothing CSS can see hides it. */
-export function hideForExit(el: HTMLElement): (() => void) | null {
+export function hideForExit(el: HTMLElement, hiddenClass?: string): (() => void) | null {
   if (el.tagName === "DIALOG") {
     const d = el as HTMLDialogElement;
     if (!d.open) return null;
@@ -39,6 +39,19 @@ export function hideForExit(el: HTMLElement): (() => void) | null {
     if (!el.matches(":popover-open")) return null;
     el.hidePopover();
     return () => el.showPopover();
+  }
+  // Radix and the like mark what they close, and remove it once it has left.
+  const state = el.dataset.state;
+  if (state === "open") {
+    el.dataset.state = "closed";
+    return () => {
+      el.dataset.state = state;
+    };
+  }
+  if (hiddenClass) {
+    if (el.classList.contains(hiddenClass)) return null;
+    el.classList.add(hiddenClass);
+    return () => el.classList.remove(hiddenClass);
   }
   if (!el.hidden) {
     el.hidden = true;
@@ -61,12 +74,13 @@ export function installMotionReplay({ win, doc }: OverlayContext): OverlayFeatur
           ...(str(data.usage) ? { usage: str(data.usage) } : {}),
           ...(str(data.component) ? { component: str(data.component) } : {}),
           ...(str(data.tag) ? { tag: str(data.tag) } : {}),
+          ...(typeof data.nth === "number" ? { nth: data.nth } : {}),
         });
         // An element from the app's own window (the overlay may run in a frame), with inline styles to set.
         if (!el || !("style" in el) || typeof (el as HTMLElement).style?.setProperty !== "function") return;
         const h = el as HTMLElement;
         if (data.which === "enter") return replayEnter(h, win);
-        const show = hideForExit(h);
+        const show = hideForExit(h, str(data.hiddenClass));
         if (!show) return;
         const ms = typeof data.ms === "number" && Number.isFinite(data.ms) ? Math.min(Math.max(data.ms, 0), 10_000) : 400;
         const t = setTimeout(() => {

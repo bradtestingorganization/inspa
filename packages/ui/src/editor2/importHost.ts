@@ -2,16 +2,17 @@
  * The host side of Home's starts: a prompt as explore drafts over `/api/explore-drafts`, the composer chips' context
  * over `/api/context`, and the sample-data read (SampleChip).
  */
-import { setSampleData, type ContextItem, type EditorCommands } from "@inspa/editor";
+import { setSampleData, setSamplePages, type ContextItem, type DocStore, type EditorCommands } from "@inspa/editor";
 import { createHttp } from "../api/http.js";
 
-/** Ask the daemon whether the app returns no data (so frames offer sample data) and whether sample data is on. */
-export function readSampleData(fetchImpl: typeof fetch = (...a) => fetch(...a)): Promise<void> {
+/** Whether sample data is on, and which pages are missing their data. */
+export function readSampleData(doc: DocStore, fetchImpl: typeof fetch = (...a) => fetch(...a)): Promise<void> {
   return fetchImpl("/api/fixtures/sample").then(
     async (r) => {
       if (!r.ok) return;
-      const b = (await r.json()) as { empty?: boolean | null; active?: boolean };
-      setSampleData({ empty: b.empty === true, active: b.active === true });
+      const b = (await r.json()) as { on?: boolean; onServer?: boolean; pages?: Record<string, unknown> };
+      setSampleData({ on: b.on === true, onServer: b.onServer === true });
+      setSamplePages(b.pages ?? {}, doc.getState().frames);
     },
     () => undefined,
   );

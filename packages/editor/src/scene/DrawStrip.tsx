@@ -84,10 +84,10 @@ export function DrawStrip() {
           ref={dot}
           type="button"
           className="v-ib"
-          aria-label={`Colour: ${INKS.find((k) => k.hex === ink)?.name}`}
+          aria-label={`Color: ${INKS.find((k) => k.hex === ink)?.name}`}
           aria-haspopup="true"
           aria-expanded={colours}
-          {...tip("Colour")}
+          {...tip("Color")}
           data-testid="composer-draw-colour"
           onClick={() => setColours(!colours)}
         >
@@ -97,7 +97,7 @@ export function DrawStrip() {
           <span
             className="ed-tools-row ed-inks"
             role="radiogroup"
-            aria-label="Colour"
+            aria-label="Color"
             onKeyDown={(e) => {
               const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
               if (e.key === "Escape") {

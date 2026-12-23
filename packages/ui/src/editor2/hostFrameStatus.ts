@@ -8,7 +8,7 @@
  * every few seconds while the page is visible. The layout feed (hostFrames.ts) rewrites the facts with every frame
  * live, so the statuses are put back whenever the frames change.
  */
-import type { FrameFacts, FramesData, FramesStore, SessionData, SessionStore } from "@inspa/editor";
+import type { FrameFacts, FramesData, FramesStore, SessionData, SessionStore, SnapshotSource } from "@inspa/editor";
 import { useEffect } from "react";
 
 type Status = FrameFacts["status"];
@@ -118,21 +118,36 @@ async function fetchStatus(): Promise<unknown> {
 }
 
 /** Keeps the store's frame statuses and build in step with the daemon's. */
-export function useHostFrameStatus(store: FramesStore, read: () => Promise<unknown> = fetchStatus, every: number = STATUS_POLL_MS): void {
+export function useHostFrameStatus(
+  store: FramesStore,
+  read: () => Promise<unknown> = fetchStatus,
+  every: number = STATUS_POLL_MS,
+  snapshots?: SnapshotSource,
+): void {
   useEffect(() => {
     let live = true;
     let last: StatusRead = { statuses: {}, build: { ok: true } };
+    /** Bumped by every change a page reports: an answer the daemon gave before it is out of date. */
+    let heard = 0;
     const apply = () => {
       const s = store.getState();
       const frames = withStatuses(s.frames, last.statuses);
       s.mirror({ ...(frames !== s.frames ? { frames } : {}), build: last.build });
     };
     // The overlay's `inspa:frame-error` (a crash) and `inspa:ready` (loaded again) are relayed to the daemon (FR-8, #442).
-    const post = (frameId: string, status: unknown) =>
-      void fetch("/api/frames/status", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ frameId, status }) }).then(
-        () => undefined,
-        () => undefined,
-      );
+    // One after another, so a crash right after a load is never overtaken by it.
+    let posting: Promise<void> = Promise.resolve();
+    const post = (frameId: string, status: unknown) => {
+      posting = posting.then(() => send(frameId, status));
+    };
+    const send = (frameId: string, status: unknown) =>
+      fetch("/api/frames/status", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ frameId, status }) })
+        // Read to the end, so the connection is free for the next request.
+        .then((r) => r.text?.())
+        .then(
+          () => undefined,
+          () => undefined,
+        );
     // The frame is found from the page, not from the facts store's ids: a frame's iframe can load (and its page
     // crash) before the layout feed has filled the store. A crash for a frame the store doesn't list yet is kept in
     // `last.statuses` and posted to the daemon; the store subscription below puts it on the frame when the frame
@@ -143,16 +158,18 @@ export function useHostFrameStatus(store: FramesStore, read: () => Promise<unkno
     };
     const onMessage = (e: MessageEvent) => {
       const m = e.data as { type?: unknown; message?: unknown; stack?: unknown; source?: unknown } | null;
-      if (!m || (m.type !== "inspa:frame-error" && m.type !== "inspa:ready")) return;
+      if (!m || (m.type !== "inspa:frame-error" && m.type !== "inspa:ready" && m.type !== "inspa:frame-shown")) return;
       const id = frameOf(e.source);
       if (!id) return;
-      if (m.type === "inspa:ready") {
+      heard++;
+      if (m.type !== "inspa:frame-error") {
         // The overlay posts a page's errors only to a parent that said hello.
-        (e.source as Window).postMessage({ type: "inspa:hello", version: 1 }, "*");
+        if (m.type === "inspa:ready") (e.source as Window).postMessage({ type: "inspa:hello", version: 1 }, "*");
+        // Told even when no crash is known here: the daemon may hold one from before this window opened.
+        post(id, { kind: "live" });
         if (last.statuses[id]?.kind !== "crashed") return;
         delete last.statuses[id];
         apply();
-        post(id, { kind: "live" });
         return;
       }
       const st = statusFact({ kind: "crashed", message: m.message, stack: m.stack, source: m.source });
@@ -162,6 +179,15 @@ export function useHostFrameStatus(store: FramesStore, read: () => Promise<unkno
       post(id, { kind: "crashed", message: st.message, ...(st.stack ? { stack: st.stack } : {}), ...(st.source ? { source: st.source } : {}) });
     };
     window.addEventListener("message", onMessage);
+    // A page that is only a picture can't say it is back: its new picture does.
+    const offPictures = snapshots?.subscribe((id) => {
+      if (last.statuses[id]?.kind !== "crashed" || !snapshots.sound?.(id)) return;
+      if ([...document.querySelectorAll<HTMLElement>("[data-frame]")].some((el) => el.dataset.frame === id && el.querySelector("iframe"))) return;
+      heard++;
+      post(id, { kind: "live" });
+      delete last.statuses[id];
+      apply();
+    });
     // The layout feed rewrites every frame as live: put the statuses back (mirror ignores a write that changes nothing).
     const unsub = store.subscribe((s, prev) => {
       if (s.frames !== prev.frames && withStatuses(s.frames, last.statuses) !== s.frames) apply();
@@ -170,11 +196,12 @@ export function useHostFrameStatus(store: FramesStore, read: () => Promise<unkno
     const tick = () => {
       if (!live) return;
       const visible = typeof document === "undefined" || document.visibilityState !== "hidden";
+      const asked = heard;
       const next = visible ? read() : Promise.reject(new Error("hidden"));
       next
         .then(
           (body) => {
-            if (!live) return;
+            if (!live || asked !== heard) return;
             last = readStatus(body);
             apply();
           },
@@ -189,9 +216,10 @@ export function useHostFrameStatus(store: FramesStore, read: () => Promise<unkno
       live = false;
       window.removeEventListener("message", onMessage);
       unsub();
+      offPictures?.();
       if (timer) clearTimeout(timer);
     };
-  }, [store, read, every]);
+  }, [store, snapshots, read, every]);
 }
 
 /**

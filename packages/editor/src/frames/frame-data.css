@@ -91,3 +91,48 @@
 }
 .ed-gap-input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--sel); }
 .ed-gap-input[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--danger); }
+
+/* Sample data: always in the header, at rest too, so made-up data never passes as real; the project's bar and the table to change it. */
+.ed-canvas:not([data-focused-any]) .v-fh .v-chip.ed-samplechip.ed-samplechip.ed-samplechip.ed-samplechip.ed-samplechip.ed-samplechip.ed-samplechip {
+  flex: none;
+  visibility: visible;
+  opacity: 1;
+  overflow: visible;
+  pointer-events: auto;
+  background: var(--fill);
+  color: var(--sel-text);
+}
+.ed-sample-note { max-width: 240px; padding: 6px 8px; }
+.ed-samplebar { position: absolute; top: 12px; left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2); display: flex; transform: translateX(-50%); padding: 6px; }
+.ed:has(.ed-samplebar) .ed-pages-bar, .ed:has(.ed-section-note, .ed-build-banner, .ed-chrome-notice) .ed-samplebar { top: 72px; }
+.ed-samplebar > b { max-width: none; }
+.ed-sampletable {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(880px, calc(100vw - 48px));
+  max-height: min(620px, calc(100vh - 96px));
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--float);
+  box-shadow: var(--sh-isl);
+  transform: translate(-50%, -50%);
+  font-size: 13px;
+}
+.ed-sampletable:focus { outline: none; }
+.ed-sampletable header { display: flex; align-items: center; gap: 6px; }
+.ed-sampletable header > b { font-weight: var(--fw-semibold); }
+.ed-sample-gap { flex: 1; }
+.ed-sample-scroll { overflow: auto; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); }
+.ed-sampletable table { width: 100%; border-collapse: collapse; }
+.ed-sampletable th { position: sticky; top: 0; z-index: 1; padding: 8px 10px; background: var(--raised); color: var(--muted); font-weight: var(--fw-regular); font-size: 12px; text-align: left; white-space: nowrap; }
+.ed-sampletable td { padding: 0; border-top: 1px solid var(--line); }
+.ed-sampletable :is(td input, td select) { box-sizing: border-box; width: 100%; min-width: 120px; height: 32px; padding: 0 10px; border: 0; background: transparent; color: var(--ink); font: inherit; text-overflow: ellipsis; }
+.ed-sampletable td option { background: var(--float); color: var(--ink); }
+.ed-sampletable :is(td input, td select):hover { background: var(--fill); }
+.ed-sampletable :is(td input, td select):focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--sel); }

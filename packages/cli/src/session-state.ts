@@ -94,7 +94,7 @@ import { createReadStream, existsSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as core from "@inspa/core";
 import type { EditHistory, Session, SideShots } from "@inspa/core";
-import { changesInApp, type DaemonEvent, type SessionHistory } from "@inspa/protocol";
+import { type DaemonEvent, type SessionHistory } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 
@@ -139,7 +139,7 @@ export interface SessionStateOptions {
 }
 
 /** The History actions that leave the files at another step, or in another session (#12, `step.moved`). */
-const MOVES = new Set(["undo", "redo", "goto", "drop", "fork", "switch", "new", "discard", "update"]);
+const MOVES = new Set(["undo", "redo", "goto", "drop", "fork", "switch", "new", "discard", "update", "copy"]);
 /** `step.moved.files` is at most this long; a client that needs more reads `GET /api/session`. */
 const MAX_EVENT_FILES = 1000;
 
@@ -424,18 +424,15 @@ export async function stepFiles(s: Session): Promise<Array<string[] | undefined>
   return out;
 }
 
-/** The changes a pull request of `s` would hold. */
+/** How many changes a pull request of `s` would hold. */
 export async function changesOf(s: Session): Promise<number> {
-  const files = await stepFiles(s);
-  return changesInApp(
-    s.checkpoints.map((c, n) => ({ n, files: files[n], reverts: c.reverts })),
-    s.cur,
-  );
+  return (await core.designContents(s)).steps.length;
 }
 
-/** `publicSession` with each step's files filled in. */
+/** `publicSession` with each step's files filled in, and the steps that are still in the app. */
 export async function publicSessionWithFiles(s: Session) {
-  return publicSession(s, await stepFiles(s));
+  const [files, contents] = await Promise.all([stepFiles(s), core.designContents(s).catch(() => undefined)]);
+  return { ...publicSession(s, files), ...(contents ? { changes: contents.steps } : {}) };
 }
 
 class ActionError extends Error {
@@ -902,10 +899,14 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
       };
     }
     if (action === "revert") return revert(s, body);
-    // Only for the designs API: SESSION_ACTIONS leaves it out, so no session route reaches it.
-    if (action === "update") {
+    // Only for the designs API: SESSION_ACTIONS leaves them out, so no session route reaches them.
+    if (action === "update" || action === "copy") {
       try {
-        const files = await core.updateDesign(s);
+        let files: string[];
+        if (action === "copy") {
+          await core.copyChange(s, body as unknown as core.CopyChange);
+          files = await core.changedFiles(s, s.cur - 1, s.cur);
+        } else files = await core.updateDesign(s);
         await syncHistory(s);
         return { status: 200, body: { ok: true, files, session: await publicSessionWithFiles(s) } };
       } catch (e) {

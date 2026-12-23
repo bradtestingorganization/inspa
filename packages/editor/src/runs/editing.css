@@ -172,13 +172,13 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .ed-aura {
-    transition: opacity 320ms var(--ease-out), transform 320ms var(--ease-out);
+    transition: opacity var(--dur-4) var(--ease-out), transform var(--dur-4) var(--ease-out);
   }
   .ed-aura[data-state="open"]::before {
     animation-duration: var(--ed-aura-dur, 3200ms);
   }
   .ed-run-skel {
-    transition: transform var(--dur-snap) var(--spring-snap), opacity 120ms linear;
+    transition: transform var(--dur-snap) var(--spring-snap), opacity var(--dur-fade) linear;
   }
   .ed-run-skel::before {
     animation: ed-skel-sweep 1.8s linear infinite;
@@ -188,7 +188,7 @@
     animation-delay: inherit;
   }
   .ed-snap--hold {
-    transition: opacity 120ms linear;
+    transition: opacity var(--dur-fade) linear;
   }
   .ed-rainbow-dot::before {
     animation: v3-wind 1s linear infinite;

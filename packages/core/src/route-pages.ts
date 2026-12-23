@@ -63,11 +63,47 @@ export class PageResolver {
         }
         return this.exportOf(to, imp.imported, 1);
       }
+      const lazy = this.lazyOf(p.sf, name);
+      if (lazy) return this.resolve(file, lazy);
       const decl = this.declOf(p.sf, name);
       return decl ? { file, line: decl, component: name } : undefined;
     } catch {
       return undefined;
     }
+  }
+
+  /** The text of a path constant (`paths.home.path`) as `file` sees it, and the file it is written in. */
+  constant(file: string, names: readonly string[]): { value: string; file: string } | undefined {
+    const [head, ...rest] = names;
+    const imp = this.parse(file)?.imports.get(head!);
+    const at = imp ? this.resolveSpec(file, imp.spec) : file;
+    const name = imp ? (imp.imported === "*" ? rest.shift() : imp.imported) : head;
+    const sf = at ? this.parse(at)?.sf : undefined;
+    let value = sf?.statements
+      .flatMap((st) => (ts.isVariableStatement(st) ? [...st.declarationList.declarations] : []))
+      .find((d) => ts.isIdentifier(d.name) && d.name.text === name)?.initializer;
+    const plain = (e: ts.Expression | undefined) => {
+      while (e && (ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isParenthesizedExpression(e))) e = e.expression;
+      return e;
+    };
+    for (const key of rest) {
+      const object = plain(value);
+      const prop = object && ts.isObjectLiteralExpression(object) ? object.properties.find((p) => p.name?.getText().replace(/["']/g, "") === key) : undefined;
+      value = prop && ts.isPropertyAssignment(prop) ? prop.initializer : undefined;
+    }
+    const text = plain(value);
+    return at && text && ts.isStringLiteralLike(text) ? { value: text.text, file: at } : undefined;
+  }
+
+  /** `const Page = lazy(() => import("./Page"))`: the file it loads. */
+  private lazyOf(sf: ts.SourceFile, name: string): RouteTarget | undefined {
+    const init = sf.statements
+      .flatMap((st) => (ts.isVariableStatement(st) ? [...st.declarationList.declarations] : []))
+      .find((d) => ts.isIdentifier(d.name) && d.name.text === name)?.initializer;
+    if (!init || !ts.isCallExpression(init)) return undefined;
+    const spec = /\bimport\(\s*(?:\/\*[^]*?\*\/\s*)?["']([^"']+)["']/.exec(init.getText(sf))?.[1];
+    const named = /\bdefault\s*:\s*\w+\.(\w+)/.exec(init.getText(sf))?.[1];
+    return spec ? { kind: "import", spec, ...(named ? { name: named } : {}) } : undefined;
   }
 
   private parse(rel: string): Parsed | null {

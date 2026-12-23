@@ -6,6 +6,8 @@
 
 /* The card sits over the live content and takes the pointer; the app under it stays shielded. */
 .ed-frame > .v-fstat { z-index: 2; pointer-events: auto; }
+/* A word about the page as it is, at its foot so the page can still be read. */
+.ed-frame > .ed-foot { top: auto; bottom: calc(14 * var(--v-px)); translate: -50% 0; pointer-events: none; }
 .ed-fstat-line { display: block; overflow-wrap: anywhere; }
 
 /* RN-8, FR-9: an option that lost a pick is drawn at 60%, as a snapshot is; its header and Rejected chip stay full. */
@@ -15,7 +17,7 @@
 
 /* Opacity only, 120 ms linear, so going to or from Snapshot or Build broken crossfades; at once with reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
-  .ed-frame { transition: opacity 120ms linear; }
+  .ed-frame { transition: opacity var(--dur-fade) linear; }
 }
 
 /* The polite live region: read, never seen. */

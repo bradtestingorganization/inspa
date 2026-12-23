@@ -14,6 +14,7 @@ import * as core from "@inspa/core";
 import type { Session } from "@inspa/core";
 import {
   compareDesignsCommand,
+  copyDesignChangeCommand,
   createDesignCommand,
   deleteDesignCommand,
   designUpdatesCommand,
@@ -41,9 +42,12 @@ const MAX_RUNNING = 3;
  */
 const TOUCH_AGAIN_MS = [1000, 3000, 8000];
 
+/** 200 ms apart. */
+const STOP_TRIES = 75;
+
 /** On the original app: writes that leave the project's files alone. Any other write makes a design, so a new route is safe by default. */
 const KEEPS_FILES =
-  /^\/api\/(agents|agent-provider|app|chats|cloud|compare-main|coordination|design-system\/publish|edit-plan|export-image|fixtures\/mode|frame-updates|frames|guest\/host-left|presence|questions|selection|setup|share|static\/export|timing|workspace|workspaces|edit\/cancel|intentional\/list|session\/(notes|shots)|variants\/plan|runs\/(answer|ask|cancel|edit|pause|reject|reorder|resolve|resume|stop-all))(\/|$)/;
+  /^\/api\/(agents|agent-provider|app|chats|cloud|compare-main|coordination|design-system\/publish|edit-plan|export|export-image|fixtures\/(mode|sample)|frame-updates|frames|guest\/host-left|presence|questions|selection|setup|share|static\/export|timing|workspace|workspaces|edit\/cancel|intentional\/list|session\/(notes|shots)|variants\/plan|runs\/(answer|ask|cancel|edit|pause|reject|reorder|resolve|resume|stop-all))(\/|$)/;
 /** On the original app: actions on changes, and it has none. */
 const NEEDS_CHANGES = /^\/api\/(undo|handoff|static\/handoff|runs\/approve|session\/[^/]+)$/;
 /** In a design: a design is one session, so these have a designs command instead. */
@@ -136,6 +140,20 @@ export function createDesignsApi(o: {
       !!d && !!s && (core.isEditRunning(s.root) || d.session.isBusy() || !!d.inspa.runs?.scheduler.list().some((r) => ACTIVE_RUN_STATES.includes(r.state)))
     );
   };
+
+  /** Stops what the agent does in a design, and waits until it has. */
+  async function stopWork(slug: string): Promise<void> {
+    for (let n = 0; n < STOP_TRIES && busy(slug); n++) {
+      const d = running.get(slug)!;
+      d.inspa.runs?.scheduler.stopAll();
+      await fetch(`http://127.0.0.1:${d.inspa.port}/api/edit/cancel`, {
+        method: "POST",
+        headers: { "content-type": "application/json", [TOKEN_HEADER]: d.inspa.token },
+        body: "{}",
+      }).catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
 
   function stop(slug: string): Promise<void> {
     const d = running.get(slug);
@@ -331,10 +349,11 @@ export function createDesignsApi(o: {
       await core.renameSession(s, name);
       return { ok: true, design: await publicDesign(s) };
     }),
-    designRoute(deleteDesignCommand, ({ slug }: { slug: string }) =>
+    designRoute(deleteDesignCommand, ({ slug, stop: first }: { slug: string; stop?: boolean }) =>
       inTurn(async () => {
         await starting.get(slug)?.catch(() => undefined);
         const s = await find(slug);
+        if (first) await stopWork(slug);
         if (busy(slug)) throw new core.SessionBusyError();
         if (open === slug) await openDesign(ORIGINAL_APP);
         await stop(slug);
@@ -360,6 +379,24 @@ export function createDesignsApi(o: {
       const side = (slug: string) => (slug === ORIGINAL_APP ? undefined : find(slug));
       return core.compareDesigns(await side(a), await side(b));
     }),
+    designRoute(copyDesignChangeCommand, ({ from, to, steps, over }: { from: string; to: string; steps: number[]; over: number[] }) =>
+      inTurn(async () => {
+        const change = { from: await find(from), steps, over };
+        const s = await find(to);
+        if (busy(to)) throw new core.SessionBusyError();
+        const d = running.get(to);
+        const taken = () => new Refusal(409, "conflict", `${s.name} changed the same part in another way, so it wasn't copied.`);
+        if (!d) {
+          await core.copyChange(s, change).catch((e: unknown) => {
+            throw e instanceof core.SessionConflictError ? taken() : e;
+          });
+          return { ok: true };
+        }
+        const { status, body } = await d.session.act("copy", change);
+        if (status === 200) return { ok: true };
+        throw body.reason === "conflict" ? taken() : new Refusal(status, String(body.reason), String(body.error));
+      }),
+    ),
   ];
 
   const designs: DesignsApi = {

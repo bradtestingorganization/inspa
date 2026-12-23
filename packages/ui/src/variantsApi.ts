@@ -244,6 +244,8 @@ export interface VariantsClient {
   plan?(req: PlanRequest): Promise<PlanResponse>;
   /** Plan first (#736): a numbered plan plus up to 3 questions for a broad prompt, nothing edited. */
   planEdit?(req: EditPlanRequest): Promise<EditPlanInfo>;
+  /** Stop the ones being made now. */
+  cancel?(): Promise<void>;
   list(): Promise<VariantInfo[]>;
   handoff(req: HandoffRequest): Promise<HandoffResponse>;
   /**
@@ -398,6 +400,9 @@ export function createVariantsClient(base = "", fetchImpl: typeof fetch = (...a)
   return {
     async create(req) {
       return asVariants(await post("/api/variants", req));
+    },
+    async cancel() {
+      await post("/api/variants/cancel", {});
     },
     async list() {
       return asVariants(await call("/api/variants"));

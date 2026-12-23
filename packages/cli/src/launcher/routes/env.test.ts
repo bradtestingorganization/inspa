@@ -23,7 +23,11 @@ function project(): string {
 
 /** POST as a non-browser client; returns the status and the raw reply text (so a test can search all of it). */
 async function post(route: string, body: unknown, headers: Record<string, string> = { "x-inspa-token": server.token }) {
-  const res = await fetch(new URL(route, server.url), { method: "POST", headers: { "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) });
+  const res = await fetch(new URL(route, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
   const text = await res.text();
   return { status: res.status, text, json: JSON.parse(text) as Record<string, unknown> };
 }
@@ -47,8 +51,21 @@ describe("launcher env routes", () => {
     expect(text).not.toContain(SECRET);
   });
 
+  it("uses the values the example gives itself, and asks only for the rest", async () => {
+    writeFileSync(path.join(dir, ".env.example"), "VITE_TITLE=Shop\nVITE_MOCKS=true\nAPI_KEY=your-api-key\nDATABASE_URL=postgresql://***\n");
+    const { json } = await post("/api/launcher/env/status", { path: dir });
+    expect(json).toMatchObject({ missing: ["API_KEY", "DATABASE_URL"] });
+    expect(readFileSync(path.join(dir, ".env.local"), "utf8")).toBe("VITE_TITLE=Shop\nVITE_MOCKS=true\n");
+  });
+
   it("saves pasted values to .env.local (0600) and answers with key names only", async () => {
-    const log = [vi.spyOn(console, "log"), vi.spyOn(console, "error"), vi.spyOn(console, "warn"), vi.spyOn(process.stdout, "write"), vi.spyOn(process.stderr, "write")];
+    const log = [
+      vi.spyOn(console, "log"),
+      vi.spyOn(console, "error"),
+      vi.spyOn(console, "warn"),
+      vi.spyOn(process.stdout, "write"),
+      vi.spyOn(process.stderr, "write"),
+    ];
     const { status, json, text } = await post("/api/launcher/env/save", { path: dir, values: { STRIPE_KEY: SECRET } });
     expect(status).toBe(200);
     expect(json).toMatchObject({ ok: true, file: ".env.local", written: ["STRIPE_KEY"], missing: ["DATABASE_URL", "VITE_TITLE"] });

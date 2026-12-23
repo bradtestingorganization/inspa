@@ -42,6 +42,8 @@ export const RequestsMessageSchema = z.object({
   held: z.number(),
   /** Same-origin request paths (path + query) this page made, newest last, at most 20: suggestions for the filter. */
   seen: z.array(z.string()),
+  /** How many requests the forced state has held or failed on this page; absent while none is forced. */
+  caught: z.number().optional(),
 });
 export type RequestsMessage = z.infer<typeof RequestsMessageSchema>;
 

@@ -9,6 +9,7 @@
  * most, like every overlay mark (docs/polish.md). V3-03's ⌘⇧A rings (MO-SEL-5) can draw through this component too.
  */
 import "./likeRings.css";
+import { dur } from "@inspa/kit/motion";
 import { useContext, useEffect, useRef } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
@@ -23,7 +24,7 @@ const MAX_RINGS = 40;
 /** How long to wait for the frame's boxes before giving up on the rings. */
 const WAIT_MS = 4000;
 /** Reverse exit bloom duration before clearing DOM nodes. */
-const EXIT_MS = 120;
+const EXIT_MS = dur.fade;
 
 const NO_OVERLAY = createStore<Pick<OverlayState, "likeAll" | "selection">>(() => ({ likeAll: null, selection: [] }));
 

@@ -12,13 +12,13 @@ interface TauriGlobal {
 }
 
 /** The desktop app's native folder dialog (Tauri's dialog plugin), or null in a browser. */
-export function nativeFolderPicker(win: object = window): (() => Promise<string | null>) | null {
+export function nativeFolderPicker(win: object = window, title = "Open a folder"): (() => Promise<string | null>) | null {
   const tauri = (win as { __TAURI__?: TauriGlobal }).__TAURI__;
   const open = tauri?.dialog?.open;
   const invoke = tauri?.core?.invoke;
   if (!open && !invoke) return null;
   return async () => {
-    const options = { directory: true, multiple: false, title: "Open a folder" };
+    const options = { directory: true, multiple: false, title };
     const picked = open ? await open(options) : await invoke!("plugin:dialog|open", { options });
     return typeof picked === "string" && picked ? picked : null;
   };

@@ -223,3 +223,24 @@ it("keeps a design's chats in the user's folder, apart from the other designs', 
   await api("POST", "/api/designs/delete", { slug: "one" });
   expect(files()).toHaveLength(1);
 });
+
+it("deletes a page in a design only, as a step Undo brings back", { timeout: 60_000 }, async () => {
+  writeFileSync(join(root, "plans.html"), page("Plans"));
+  writeFileSync(join(root, "index.html"), page('<a href="plans.html">Plans</a>'));
+  git("add", "-A");
+  git("commit", "-qm", "plans");
+  await launch();
+  await api("POST", "/api/designs/open", { slug: "original" });
+  const before = users();
+  const { routes } = (await api<{ routes: { path: string }[] }>("GET", "/api/routes")).body;
+  const route = routes.find((r) => r.path.startsWith("/plans"))!.path;
+  expect((await api("GET", `/api/remove/page?route=${encodeURIComponent(route)}`)).body).toEqual({ file: "plans.html", links: ["/"], menu: false });
+  const gone = await api<{ step: number; message: string }>("POST", "/api/remove", { page: route, name: "Plans" });
+  expect(gone).toMatchObject({ status: 200, design: "new-design", body: { step: 1, message: "Deleted the page Plans" } });
+  const copy = join(root, ".inspa/worktrees/designs/new-design/site/plans.html");
+  expect([existsSync(copy), existsSync(join(root, "plans.html"))]).toEqual([false, true]);
+  expect(await api("POST", "/api/remove", { page: "/" })).toMatchObject({ status: 422 });
+  expect((await api("POST", "/api/session/undo", {})).status).toBe(200);
+  expect(existsSync(copy)).toBe(true);
+  expect(users()).toEqual(before);
+});

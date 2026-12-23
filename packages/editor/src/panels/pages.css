@@ -25,3 +25,6 @@
 .pl-head { padding: 12px 8px 4px; color: var(--muted); font-size: 12px; }
 .pl-list > .pl-head:hover { background: none; }
 .pl-foot { flex: none; margin: 0; padding: 10px 14px 12px; color: var(--muted); font-size: 12px; line-height: 16px; }
+/* The ⋯ takes the address's place while the row is pointed at. */
+.pl-list > li > .ed-more { position: absolute; right: 4px; }
+.pl-list > li:is(:hover, :has(> .ed-more:is(:focus-visible, [aria-expanded="true"]))) > .pl-route { padding-right: 34px; }

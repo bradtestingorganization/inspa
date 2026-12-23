@@ -1,5 +1,5 @@
 /** HTML/CSS projects: the template scaffold, detection, and the built-in static server (stamps, live reload, safety). */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -90,6 +90,10 @@ describe("the HTML/CSS template", () => {
     expect(isStaticProject(dir)).toBe(true);
     writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts: { dev: "vite" } }));
     expect(isStaticProject(dir)).toBe(false);
+    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts: { start: "webpack serve" } }));
+    expect(isStaticProject(dir)).toBe(false);
+    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts: { start: "gulp watch" } }));
+    expect(isStaticProject(dir)).toBe(true);
     rmSync(path.join(dir, "package.json"));
     writeFileSync(path.join(dir, "vite.config.ts"), "export default {}");
     expect(isStaticProject(dir)).toBe(false);
@@ -188,6 +192,13 @@ describe("the static server", () => {
     await new Promise((r) => setTimeout(r, 100));
     writeFileSync(path.join(dir, "index.html"), readFileSync(path.join(dir, "index.html"), "utf8") + "\n");
     expect(await next("index.html")).toContain(`"type":"reload"`);
+    // Saved by replacing the file, as Inspa's own edits are: every save is heard, not only the first.
+    for (let i = 0; i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      writeFileSync(path.join(dir, "index.new"), `<h1>${i}</h1>\n`);
+      renameSync(path.join(dir, "index.new"), path.join(dir, "index.html"));
+      expect(await next("index.html")).toContain(`"type":"reload"`);
+    }
     await reader.cancel();
   });
 });

@@ -18,6 +18,7 @@ import {
   type ChangedFile,
   type StepChangeSet,
 } from "../guardrails/ask-first.js";
+import { changedParts, partsToAsk, type ReachChange, type SharedPart } from "../guardrails/shared-parts.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
 import { SessionConflictError, type CheckpointInput } from "../session/session.js";
 import type { NeedsApproval } from "./events.js";
@@ -97,6 +98,18 @@ export async function optionChangeSet(root: string, v: OptionChange, locks: read
   };
 }
 
+/** The parts an option changes. Read against the files as they are now, which don't hold its change: the diff backwards. */
+export async function optionParts(root: string, v: OptionChange): Promise<SharedPart[]> {
+  const changes: ReachChange[] = [];
+  for (const file of v.changedFiles) {
+    const { out } = await git(root, ["diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0", `refs/heads/${v.branch}`, v.baseCommit, "--", file]);
+    const at = out.indexOf("\n@@");
+    // A new file: nothing else shows it yet.
+    if (at >= 0 && !/^\n@@ \S+ \+0,0 /.test(out.slice(at))) changes.push({ file, diff: out.slice(at + 1) });
+  }
+  return changedParts(root, changes);
+}
+
 /**
  * Ask first for a picked option or a kept preview (#848): the same rules as an agent run (`askFirst`: more than
  * `maxFiles` files, a new dependency, a changed locked element, and with Visual only on a change to behaviour).
@@ -105,8 +118,11 @@ export async function optionAskFirst(
   root: string,
   v: OptionChange,
   controls: Pick<AgentControls, "approval" | "locks" | "visualOnly">,
+  /** What it was picked on, when a part other places use is to be asked about. */
+  reach?: { route?: string; element: boolean },
 ): Promise<{ verdict: AskFirstVerdict; change: StepChangeSet }> {
-  const change = await optionChangeSet(root, v, controls.locks);
+  const shared = reach ? partsToAsk(await optionParts(root, v), reach) : [];
+  const change = { ...(await optionChangeSet(root, v, controls.locks)), ...(shared.length ? { shared } : {}) };
   return { verdict: askFirst(controls.approval, change, { visualOnly: controls.visualOnly }), change };
 }
 
@@ -124,6 +140,7 @@ export async function holdBehaviourStep(opts: HoldStepOptions): Promise<NeedsApp
   const extra = {
     ...(change.locked?.length ? { locked: [...change.locked] } : {}),
     ...(change.dependencies?.length ? { dependencies: [...change.dependencies] } : {}),
+    ...(change.shared?.length ? { shared: [...change.shared] } : {}),
   };
   try {
     const { ref } = await holdPatch(

@@ -21,7 +21,7 @@ export interface DesignerNote {
   id: string;
   /** 1-based marker number, stable for the note's life (never reused within a session). */
   n: number;
-  /** `data-inspa-src` of the element: repo-relative `file:line:col` (or `file:line`); `frame:<id>` for a whole page, `layer:<id>` for a drawing. */
+  /** `data-inspa-src` of the element: repo-relative `file:line:col` (or `file:line`). */
   src: string;
   /** Component name, when known. */
   component?: string;
@@ -108,12 +108,12 @@ function cleanText(text: unknown): string {
   return text.trim().slice(0, MAX_TEXT);
 }
 
-/** A note about a whole page or a drawing has no place in the code. */
-const isWhole = (src: string): boolean => /^(frame|layer):[^\s:]+$/.test(src);
+/** A note about a whole page or a drawing, which no line of code is behind: `frame:<id>`, `layer:<id>`. */
+const ON_CANVAS = /^(frame|layer):[\w-]{1,120}$/;
 
 function cleanSrc(src: unknown): string {
-  if (typeof src !== "string" || !(isWhole(src) || /^[^\s:][^:]*:\d+(:\d+)?$/.test(src)))
-    throw new NoteError("Click the part of the page this is about, then add the comment.");
+  if (typeof src !== "string" || !(ON_CANVAS.test(src) || /^[^\s:][^:]*:\d+(:\d+)?$/.test(src)))
+    throw new NoteError("Click something on a page to comment on it.");
   return src;
 }
 
@@ -217,7 +217,8 @@ function matches(noteSrc: string, present: string): boolean {
 export function markDetached(notes: DesignerNote[], present: Iterable<string>, route?: string): DesignerNote[] {
   const srcs = [...present];
   return notes.map((note) => {
-    if (isWhole(note.src) || (route !== undefined && note.route !== undefined && note.route !== route)) return note;
+    if (ON_CANVAS.test(note.src)) return note;
+    if (route !== undefined && note.route !== undefined && note.route !== route) return note;
     const there = srcs.some((p) => matches(note.src, p));
     const { detached: _d, ...rest } = note;
     return there ? rest : { ...rest, detached: true };
@@ -248,11 +249,8 @@ export function designerNotesSection(all: Pick<DesignerNote, "n" | "src" | "comp
   const esc = (t: string) => t.replace(/\|/g, "\\|");
   lines.push("| # | Element | Where | Note |", "| --- | --- | --- | --- |");
   for (const note of notes) {
-    const where = isWhole(note.src)
-      ? note.route
-        ? `\`${note.route}\``
-        : "On the canvas"
-      : `\`${noteLocation(note.src)}\`${note.detached ? " (detached)" : ""}`;
+    const place = ON_CANVAS.test(note.src) ? note.route : noteLocation(note.src);
+    const where = place ? `\`${place}\`${note.detached ? " (detached)" : ""}` : "On the canvas";
     lines.push(`| ${note.n} | ${note.component ? esc(oneLine(note.component)) : "_element_"} | ${where} | ${esc(oneLine(note.text))} |`);
   }
   lines.push("");

@@ -60,6 +60,8 @@ Every night the harness installs and starts each app and checks that its routes 
 | [shadcn-admin](https://github.com/satnaing/shadcn-admin) | Vite + React | MIT |
 | [forge42-base-stack](https://github.com/forge42dev/base-stack) | React Router 7 | MIT |
 | [next-app-router-playground](https://github.com/vercel/next-app-router-playground) | Next.js app router | MIT |
+| [patternfly-seed](https://github.com/patternfly/patternfly-react-seed) | webpack + React | MIT |
+| [bulletproof-react-vite](https://github.com/alan2207/bulletproof-react) (`apps/react-vite`) | Vite + React | MIT |
 
 ## Install
 

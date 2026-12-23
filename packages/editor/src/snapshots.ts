@@ -14,6 +14,10 @@ export interface SnapshotSource {
   subscribe(listener: (frameId: string) => void): () => void;
   /** Whether the frame's tile could not be made (listeners hear of it too): the frame says so rather than wait on. */
   failed?(frameId: string): boolean;
+  /** Whether the app answered that this page does not exist (its picture is the app's own "not found"). */
+  missing?(frameId: string): boolean;
+  /** Whether the frame's newest picture shows its page as it should be: drawn, found, not crashed. */
+  sound?(frameId: string): boolean;
   /** The app changed: every tile is out of date. */
   refresh?(): void;
 }

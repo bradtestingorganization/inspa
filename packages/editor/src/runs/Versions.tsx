@@ -45,9 +45,18 @@ export function Versions({ host }: { host: RunsHost }) {
     const frames = ids ? versions : theirs.length ? theirs : pages;
     routes.current = versions.map((f) => f.route);
     if (!canvas?.clientWidth || !frames.length) return;
-    glide(view, fitFrames(frames, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)));
+    glide(view, fitFrames(frames, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)), undefined, "focus");
   }, [ids, doc, view]);
   return null;
+}
+
+/** Deletes the version a canvas frame shows. */
+export function deleteVersion(frameId: string): void {
+  const host = link.getState().host;
+  const holds = (i: { frameId: string; frameIds?: readonly string[] }) => (i.frameIds ?? [i.frameId]).includes(frameId);
+  const run = host?.store.getState().runs.find((r) => r.options && !optionsDecided(r) && r.options.items.some(holds));
+  const option = run?.options?.items.find(holds);
+  if (run && option) host!.commands.drop?.(run.id, option.id);
 }
 
 function KeepChip({ frame }: { frame: Frame }) {

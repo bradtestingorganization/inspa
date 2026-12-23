@@ -1,33 +1,11 @@
 // The top islands' logic (#404, master doc › E07 Islands; V3-05 Islands, #1089 P1): what each island holds for the
-// open file (T-ISL-01, T-ISL-02), the app status chip's states and their words (SH-10), presence folding to three then
+// open file (T-ISL-01), the app status chip's states and their words (SH-10), presence folding to three then
 // +n (SH-14), and the view store's ⌘\ chrome switch and the open file's depth (SY-3).
 import { describe, expect, it, vi } from "vitest";
-import { shareIslandModel, statusKind } from "./islands.js";
+import { statusKind } from "./islands.js";
 import { isTextField } from "./keys.js";
 import { appStatus, IDLE_MS, isIdle, MAX_AVATARS, personLine, presence, RELOAD_SHOW_MS, type AppState } from "./session.js";
 import { createViewStore } from "./view.js";
-
-describe("T-ISL-02: shareIslandModel", () => {
-  it("a repo file with nothing ready: Create PR is off and says why", () => {
-    expect(shareIslandModel({ file: "repo", ready: 0 }).send).toEqual({ enabled: false, reason: "Nothing to send yet: make a change first" });
-  });
-
-  it("a repo file with three ready: Create PR is on with the count", () => {
-    expect(shareIslandModel({ file: "repo", ready: 3 }).send).toEqual({ enabled: true, count: 3 });
-  });
-
-  it("a draft file makes it real instead", () => {
-    expect(shareIslandModel({ file: "draft", ready: 3 }).send).toEqual({ action: "make-real" });
-  });
-
-  it("people over three: three avatars, then +n", () => {
-    const m = shareIslandModel({ file: "repo", ready: 0, people: ["a", "b", "c", "d", "e"] });
-    expect(m.avatars).toEqual(["a", "b", "c"]);
-    expect(m.more).toBe(2);
-    expect(m.moreLabel).toBe("+2");
-    expect(shareIslandModel({ file: "repo", ready: 0, people: ["a"] })).toMatchObject({ avatars: ["a"], more: 0, moreLabel: null });
-  });
-});
 
 describe("V3-05: the app status chip's three kinds (data-status)", () => {
   it("running, starting or stopped", () => {

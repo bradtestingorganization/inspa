@@ -1,10 +1,10 @@
-// Playwright project `editor-discovery-camera` (derived from this file, see e2e/projects.mjs): discovery never moves
-// the camera (#1230; product on #1526, CS-1; master doc › V3-02, E03 Canvas SH-3 live from 40%). A fresh Ledgerly
+// Playwright project `editor-discovery-camera` (derived from this file, see e2e/projects.mjs): opening never moves
+// the camera twice (#1230; product on #1526, CS-1; master doc › V3-02, E03 Canvas SH-3 live from 40%). A fresh Ledgerly
 // whose routes are cut to one page (/invoices), behind ?editor=2, INSPA_AGENT=fake, in a 1280 × 800 window.
 // 1. Cold first open: the first open fits the one screen at a live zoom, and what the canvas loads after
 //    leaves the camera exactly where the person first saw it.
-// 2. A screen arrives mid-session with the camera untouched (SR-6, `inspa:routes-added`): the camera does not move,
-//    Invoices stays live, the new screen is on the canvas. ⇧1, the person's own fit, still takes both in.
+// 2. A run adds a screen mid-session (SR-6, `inspa:routes-added`): the canvas pans to it once and keeps the zoom. ⇧1,
+//    the person's own fit, still takes both in.
 import type { ChildProcess } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, startInspa } from "./helpers";
@@ -31,7 +31,7 @@ test.afterAll(async () => {
   removeDir(app);
 });
 
-test("a cold first open fits once; a screen found later never moves the camera; ⇧1 still fits all", async ({ page }) => {
+test("a cold first open fits once; a screen a run adds comes into view at the same zoom; ⇧1 still fits all", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.route("**/api/routes", async (route) => {
@@ -69,16 +69,15 @@ test("a cold first open fits once; a screen found later never moves the camera; 
   expect(after.length, `cameras after the first open: ${after.join(" | ")}`).toBeLessThanOrEqual(1);
   expect(await cameraOf(page)).toBe(firstSeen);
 
-  // 2. A screen arrives mid-session, the camera untouched.
+  // 2. A run adds a screen mid-session: the canvas goes to it once, at the same zoom.
   const frames = await page.locator("[data-frame]").count();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("inspa:routes-added", { detail: { routes: ["/customers"] } })));
   await expect(page.locator("[data-frame]")).toHaveCount(frames + 1, { timeout: 15_000 });
   await page.waitForTimeout(800);
   const all = await page.evaluate(() => (window as unknown as { __cams: string[] }).__cams);
-  expect(all.slice(before - 1).length, `cameras: ${all.join(" | ")}`).toBeLessThanOrEqual(1);
-  expect(await cameraOf(page)).toBe(firstSeen);
+  expect(all.slice(before - 1).length, `cameras: ${all.join(" | ")}`).toBeLessThanOrEqual(2);
+  await expect(frameOf(page, /^\/customers$/)).toBeInViewport({ ratio: 0.9 });
   expect(await zoomOf(page)).toBe(firstZoom);
-  await expect(invoices.getByTestId("editor-frame-body")).toHaveAttribute("data-detail", "live", { timeout: 15_000 });
 
   // The person's own fit (⇧1) still takes every screen in.
   await page.locator("[data-testid=editor-canvas]").click({ position: { x: 8, y: 400 } });

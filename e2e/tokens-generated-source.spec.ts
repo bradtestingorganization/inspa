@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, openDesign, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -32,7 +32,7 @@ test.beforeAll(async () => {
   seedWorkspace(app, WORKSPACE);
   const started = await startInspa(app);
   inspa = started.child;
-  baseUrl = started.url;
+  baseUrl = await openDesign(started.url);
 });
 
 test.afterAll(async () => {
@@ -40,7 +40,7 @@ test.afterAll(async () => {
   if (app) await removeDir(app);
 });
 
-const git = (...args: string[]) => execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
+const git = (...args: string[]) => execFileSync("git", args, { cwd: designDir(app), stdio: "pipe" }).toString();
 const url = (path: string) => new URL(path, baseUrl).toString();
 const headers = () => ({ origin: new URL(baseUrl).origin });
 const changed = (file: string) =>
@@ -93,7 +93,7 @@ test("a dark-mode edit goes to tokens/tokens.json, the built CSS follows live, t
 
   // The team's token build (`npm run tokens`) afterwards keeps the new value: the built file is already what it writes.
   const diff = git("diff");
-  execFileSync(process.execPath, ["build-tokens.mjs"], { cwd: app });
+  execFileSync(process.execPath, ["build-tokens.mjs"], { cwd: designDir(app) });
   expect(git("diff")).toBe(diff);
 
   // One Undo takes both files back.
@@ -117,7 +117,7 @@ test("the model marks the built CSS as generated from tokens/tokens.json; a buil
   );
 
   // A token only the built file declares (hand-added to the output, no source): refused, and nothing is written.
-  const css = join(app, "src", "tokens.css");
+  const css = join(designDir(app), "src", "tokens.css");
   writeFileSync(css, readFileSync(css, "utf8").replace("  --radius-card: 0.75rem;\n", "  --radius-card: 0.75rem;\n  --shadow-card: none;\n"));
   git("commit", "-qam", "built-only token");
   const res = await request.post(url("/api/tokens/value"), { headers: headers(), data: { name: "--shadow-card", value: "0 1px 2px #0003" } });

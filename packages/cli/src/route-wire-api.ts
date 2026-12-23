@@ -11,12 +11,20 @@
  * `unnamed-param`, 409 `duplicate` or `busy`, 422 `no-router` / `unsupported` / `no-export` /
  * `name-taken`, each `{ ok: false, reason, error }`.
  *
+ * And a new project's first page (launcher/first-pages.ts), at `/`, the same way: one step, with the page and its route.
+ *
+ *   GET  /api/routes/first            →  { pages: [{ id, name }] }, none when the project has pages already
+ *   POST /api/routes/first { page }   →  { ok: true, route: "/", file, message, step? }
+ *
  * Kept out of edit-api.ts: `edit-routes.ts` registers it with one line.
  */
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { addRouteDeclaration, checkpoint, handEditedFiles, historyStep, isEditRunning, RouteWireError } from "@inspa/core";
+import path from "node:path";
+import { addRouteDeclaration, checkpoint, discoverRoutes, handEditedFiles, historyStep, isEditRunning, RouteWireError } from "@inspa/core";
 import type { EditApiOptions } from "./edit-api.js";
 import { readBody } from "./http.js";
+import { firstPageCode, firstPages } from "./launcher/first-pages.js";
 
 const MAX_BODY = 4 * 1024;
 
@@ -44,6 +52,24 @@ interface AddRouteBody {
   component: string;
 }
 
+/** Writes first page `page` and its route; the page's file goes again when the route can't be added. */
+function addFirstPage(root: string, page: unknown) {
+  if (!discoverRoutes(root).emptyRouter) throw new RouteWireError("This project has a page already. Ask for another one in the chat.", "duplicate");
+  const code = typeof page === "string" ? firstPageCode(root, page) : undefined;
+  if (!code) throw new RouteWireError("Inspa doesn't have that page for this project.", "invalid");
+  const file = "src/pages/Home.tsx";
+  const abs = path.join(root, file);
+  if (existsSync(abs)) throw new RouteWireError(`There is a ${file} already, so the page wasn't added. Ask for it in the chat.`, "name-taken");
+  mkdirSync(path.dirname(abs), { recursive: true });
+  writeFileSync(abs, code, "utf8");
+  try {
+    return { result: addRouteDeclaration(root, "/", file, "Home"), file };
+  } catch (e) {
+    rmSync(abs, { force: true });
+    throw e;
+  }
+}
+
 function parseBody(raw: unknown): AddRouteBody {
   const o = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : undefined;
   const str = (k: string) => (typeof o?.[k] === "string" ? (o[k] as string).trim() : "");
@@ -57,8 +83,8 @@ export function createRouteWireApi(opts: EditApiOptions) {
   let busy = false;
   opts.session?.alsoBusyWhen(() => busy);
 
-  async function apply(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    let body: AddRouteBody;
+  async function apply(req: IncomingMessage, res: ServerResponse, first: boolean): Promise<void> {
+    let body: AddRouteBody & { page?: unknown };
     try {
       let raw: unknown;
       try {
@@ -66,7 +92,7 @@ export function createRouteWireApi(opts: EditApiOptions) {
       } catch {
         throw new RouteWireError("Body must be JSON: { route, file, component }", "invalid");
       }
-      body = parseBody(raw);
+      body = first ? { route: "/", file: "", component: "Home", page: (raw as { page?: unknown } | null)?.page } : parseBody(raw);
     } catch (e) {
       return sendJson(res, 400, { ok: false, error: (e as Error).message, reason: "invalid" });
     }
@@ -85,7 +111,11 @@ export function createRouteWireApi(opts: EditApiOptions) {
       }
       let result;
       try {
-        result = addRouteDeclaration(opts.root, body.route, body.file, body.component);
+        if (first) {
+          const made = addFirstPage(opts.root, body.page);
+          result = made.result;
+          body.file = made.file;
+        } else result = addRouteDeclaration(opts.root, body.route, body.file, body.component);
       } catch (e) {
         if (!(e instanceof RouteWireError)) throw e;
         return sendJson(res, STATUS[e.reason], { ok: false, error: e.message, reason: e.reason });
@@ -93,9 +123,10 @@ export function createRouteWireApi(opts: EditApiOptions) {
       if (!result.changed || !result.file) {
         return sendJson(res, 200, { ok: true, ...result, message: `${body.route} is already a route: the app takes it from ${body.file}` });
       }
-      const prompt = `Route ${body.route}: draws ${body.component} (${body.file})`;
-      const summary = `Added the route ${body.route} to ${result.file}`;
-      opts.history?.add(historyStep({ prompt, files: [result.file], summary }));
+      const name = first ? firstPages(opts.root).find((p) => p.id === body.page)?.name : undefined;
+      const prompt = first ? `Start from ${name}` : `Route ${body.route}: draws ${body.component} (${body.file})`;
+      const summary = first ? `Added the first page, ${name}` : `Added the route ${body.route} to ${result.file}`;
+      opts.history?.add(historyStep({ prompt, files: first ? [body.file, result.file] : [result.file], summary }));
       let step: number | undefined;
       if (session) {
         try {
@@ -105,22 +136,27 @@ export function createRouteWireApi(opts: EditApiOptions) {
           /* the file is changed; it just isn't a step */
         }
       }
-      return sendJson(res, 200, { ok: true, ...result, message: summary, ...(step !== undefined ? { step } : {}) });
+      return sendJson(res, 200, { ok: true, ...(first ? { route: "/", file: body.file } : result), message: summary, ...(step !== undefined ? { step } : {}) });
     } finally {
       busy = false;
     }
   }
 
   return (req: IncomingMessage, res: ServerResponse, path: string): boolean => {
-    if (path !== "/api/routes/add") return false;
+    const first = path === "/api/routes/first";
+    if (path !== "/api/routes/add" && !first) return false;
+    if (first && req.method === "GET") {
+      sendJson(res, 200, { pages: discoverRoutes(opts.root).emptyRouter ? firstPages(opts.root) : [] });
+      return true;
+    }
     if (req.method === "POST") {
-      apply(req, res).catch((e: unknown) => {
+      apply(req, res, first).catch((e: unknown) => {
         if (!res.headersSent) sendJson(res, 500, { ok: false, error: (e as Error).message, reason: "add-route-failed" });
       });
       return true;
     }
-    res.writeHead(405, { allow: "POST", "content-type": "application/json" });
-    res.end(JSON.stringify({ error: "Use POST" }));
+    res.writeHead(405, { allow: first ? "GET, POST" : "POST", "content-type": "application/json" });
+    res.end(JSON.stringify({ error: first ? "Use GET or POST" : "Use POST" }));
     return true;
   };
 }

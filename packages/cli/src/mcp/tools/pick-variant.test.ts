@@ -110,6 +110,7 @@ describe("pick_option MCP tool (was pick_variant)", () => {
   });
 
   it("with Visual only on, holds an option that changes behaviour for approval and leaves the working tree as it was (#239)", async () => {
+    writeAgentControls(repo, { visualOnly: true });
     const r0 = await variantsTool.run({ prompt: "Overdue rows first fake:sort", src: "src/App.tsx:7:7", count: 2 }, { root: repo });
     expect(r0.isError, text(r0)).toBeFalsy();
     made = JSON.parse(r0.content[1]!.text!).variants as McpVariant[];
@@ -143,7 +144,7 @@ describe("pick_option MCP tool (was pick_variant)", () => {
     const app = readFileSync(path.join(repo, "src/App.tsx"), "utf8");
     const pkg = readFileSync(path.join(repo, "package.json"), "utf8");
     // Visual only also counts a package.json change as behaviour; off, the dependency rule alone holds it.
-    writeAgentControls(repo, { visualOnly: false });
+    writeAgentControls(repo, { visualOnly: false, approval: { newDependencies: true } });
     const r = await tool.run({ branch: made[1]!.branch }, { root: repo });
     expect(r.isError, text(r)).toBeFalsy();
     expect(text(r)).toContain("Held option B");
@@ -152,7 +153,7 @@ describe("pick_option MCP tool (was pick_variant)", () => {
     expect(out).toMatchObject({
       ok: true,
       files: ["package.json", "src/App.tsx"],
-      needsApproval: { reasons: ["dependency"], dependencies: ["inspa-fake-dep"], maxFiles: 5 },
+      needsApproval: { reasons: ["dependency"], dependencies: ["inspa-fake-dep"], maxFiles: 20 },
     });
     expect(out.step).toBeUndefined();
     expect(readFileSync(path.join(repo, "src/App.tsx"), "utf8")).toBe(app);

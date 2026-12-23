@@ -62,12 +62,14 @@ describe("detectFramework", () => {
 
 describe("parseLocalUrl: Next.js ready lines", () => {
   it("Next 15", () => {
-    const out = "\n> app@0.1.0 dev\n> next dev\n\n   ▲ Next.js 15.0.3\n   - Local:        http://localhost:3000\n   - Network:      http://192.168.1.4:3000\n\n ✓ Starting...\n ✓ Ready in 1234ms\n";
+    const out =
+      "\n> app@0.1.0 dev\n> next dev\n\n   ▲ Next.js 15.0.3\n   - Local:        http://localhost:3000\n   - Network:      http://192.168.1.4:3000\n\n ✓ Starting...\n ✓ Ready in 1234ms\n";
     expect(parseLocalUrl(out)).toBe("http://localhost:3000");
   });
 
   it("Next 15 with Turbopack and colours", () => {
-    const out = "   \u001b[1m\u001b[38;2;173;127;168m▲ Next.js 15.1.0\u001b[39m\u001b[22m (Turbopack)\n   - Local:        \u001b[36mhttp://localhost:3001\u001b[39m\n";
+    const out =
+      "   \u001b[1m\u001b[38;2;173;127;168m▲ Next.js 15.1.0\u001b[39m\u001b[22m (Turbopack)\n   - Local:        \u001b[36mhttp://localhost:3001\u001b[39m\n";
     expect(parseLocalUrl(out)).toBe("http://localhost:3001");
   });
 
@@ -78,9 +80,7 @@ describe("parseLocalUrl: Next.js ready lines", () => {
 
   it("older Next (12/13) 'ready - started server on' line", () => {
     expect(parseLocalUrl("ready - started server on 0.0.0.0:3000, url: http://localhost:3000\n")).toBe("http://localhost:3000");
-    expect(parseLocalUrl("\u001b[32mready\u001b[39m - started server on [::]:3002, url: http://localhost:3002\n")).toBe(
-      "http://localhost:3002",
-    );
+    expect(parseLocalUrl("\u001b[32mready\u001b[39m - started server on [::]:3002, url: http://localhost:3002\n")).toBe("http://localhost:3002");
   });
 
   it("nothing before the ready line", () => {
@@ -90,10 +90,12 @@ describe("parseLocalUrl: Next.js ready lines", () => {
 });
 
 describe("frameworkDevServer: per-worktree starter for options (#1083, next)", () => {
-  const fake = (name: string, calls: string[]) => async ({ cwd }: { cwd: string }) => {
-    calls.push(`${name}:${cwd}`);
-    return { url: name, stop: async () => undefined };
-  };
+  const fake =
+    (name: string, calls: string[]) =>
+    async ({ cwd }: { cwd: string }) => {
+      calls.push(`${name}:${cwd}`);
+      return { url: name, stop: async () => undefined };
+    };
 
   it("starts next for a Next worktree and vite otherwise", async () => {
     const calls: string[] = [];
@@ -129,6 +131,21 @@ fs.mkdirSync(path.join(process.cwd(), ".next"), { recursive: true });
 http.createServer((q, r) => r.end("next:" + process.cwd())).listen(port, () => console.log("  - Local: http://localhost:" + port));
 `;
 
+  it("gives the port as PORT when the dev script starts other programs next to next", async () => {
+    // A stand-in for a script that hands its arguments to each program it starts: one of them takes none.
+    writeFileSync(
+      join(dir, "dev.cjs"),
+      `if (process.argv.length > 3) process.exit(1);\nrequire("node:http").createServer((q, r) => r.end("up")).listen(Number(process.env.PORT));\n`,
+    );
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "app", scripts: { dev: "node dev.cjs --parallel" }, dependencies: { next: "16.0.0" } }));
+    const server = await frameworkDevServer()({ cwd: dir, port: await getFreePort() });
+    try {
+      expect(await (await fetch(server.url)).text()).toBe("up");
+    } finally {
+      await server.stop();
+    }
+  });
+
   it("two Next option worktrees get two next dev servers on distinct ports, both reachable, stopped on cleanup", async () => {
     // realpath: on macOS tmpdir() is under /var, a symlink to /private/var, and the server reports its real cwd (#1276).
     const roots = [0, 1].map(() => realpathSync(mkdtempSync(join(tmpdir(), "inspa-next-opt-"))));
@@ -136,10 +153,7 @@ http.createServer((q, r) => r.end("next:" + process.cwd())).listen(port, () => c
     try {
       for (const r of roots) {
         writeFileSync(join(r, "fake-next.cjs"), FAKE_NEXT);
-        writeFileSync(
-          join(r, "package.json"),
-          JSON.stringify({ name: "next-app", scripts: { dev: "node fake-next.cjs" }, dependencies: { next: "15.0.0" } }),
-        );
+        writeFileSync(join(r, "package.json"), JSON.stringify({ name: "next-app", scripts: { dev: "node fake-next.cjs" }, dependencies: { next: "15.0.0" } }));
       }
       const start = frameworkDevServer();
       const ports = [await getFreePort(), await getFreePort()];
