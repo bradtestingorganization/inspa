@@ -31,7 +31,7 @@ describe("extractConnectors", () => {
         "    <div>",
         "      <Link to={`/invoices/${id}`}>Globex row</Link>",
         '      <a href="https://example.com/x">Out</a>',
-        '      <a href="/help?topic=a#b">Help</a>',
+        '      <a href="/help?topic=a#b">Help &rarr;</a>',
         '      <form action="/search"><input /></form>',
         "    </div>",
         "  );",
@@ -42,7 +42,7 @@ describe("extractConnectors", () => {
     expect(found).toEqual([
       { kind: "link", href: "/dashboard", text: "Dashboard", file: "src/Row.tsx", line: 2, col: 21 },
       { kind: "link", href: "/invoices/:param", text: "Globex row", file: "src/Row.tsx", line: 6, col: 7 },
-      { kind: "link", href: "/help", text: "Help", file: "src/Row.tsx", line: 8, col: 7 },
+      { kind: "link", href: "/help", text: "Help →", file: "src/Row.tsx", line: 8, col: 7 },
       { kind: "link", href: "/search", file: "src/Row.tsx", line: 9, col: 7 },
     ]);
   });

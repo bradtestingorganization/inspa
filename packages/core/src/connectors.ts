@@ -23,6 +23,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { walkProjectFiles } from "./context.js";
+import { renderedJsxText } from "./edit/text.js";
 import { discoverRoutes, type AppRoute, type RouteDiscovery } from "./routes.js";
 
 export type ConnectorKind = "link" | "redirect";
@@ -111,7 +112,7 @@ function jsxAttr(attrs: ts.JsxAttributes, name: string): ts.JsxAttribute | undef
 function staticText(el: ts.JsxElement): string | undefined {
   const parts: string[] = [];
   for (const c of el.children) {
-    if (ts.isJsxText(c)) parts.push(c.text);
+    if (ts.isJsxText(c)) parts.push(renderedJsxText(c.text));
     else return undefined;
   }
   const t = parts.join(" ").replace(/\s+/g, " ").trim();
