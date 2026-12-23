@@ -190,6 +190,7 @@ test("T-ISL-05: the project menu, and arrow keys glide its one highlight pill", 
 const FIVE = ["project-island", "people-island", "editor-rail", "editor-inspector", "composer-wrap"];
 
 async function selectFrame(page: Page) {
+  await page.keyboard.press("e"); // the starting tool is Move
   await page
     .locator('[data-frame="s1"]')
     .getByTestId("editor-frame-header")

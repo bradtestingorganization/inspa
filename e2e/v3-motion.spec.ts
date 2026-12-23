@@ -82,6 +82,7 @@ async function open(page: Page) {
 
 /** Selects frame s1 from its header, which opens the inspector on it. */
 async function selectFrame(page: Page) {
+  await page.keyboard.press("e"); // the starting tool is Move
   await page
     .locator('[data-frame="s1"]')
     .getByTestId("editor-frame-header")
@@ -712,6 +713,7 @@ function rectSettled(page: Page, selector: string) {
  * raw fill because the selection was the row, not the token-coloured pill).
  */
 async function selectPill(page: Page) {
+  await page.keyboard.press("e"); // the starting tool is Move
   const pill = page.frameLocator('[data-frame="s2"] iframe.ed-app').locator(".pill").first();
   const sel = page.getByTestId("editor-sel");
   await expect(pill).toBeVisible({ timeout: 30_000 });
