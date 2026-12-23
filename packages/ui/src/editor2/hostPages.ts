@@ -7,6 +7,9 @@
  * app's screens are then asked for their links in one hidden frame, and a real URL found for it fills that frame.
  * Pages left out are offered as "Add N more" (doc.pages.missing).
  *
+ * A new project has no page yet (`GET /api/routes` says `emptyRouter`): the canvas stays empty (doc.pages.blank) until the
+ * first page is made, and is empty again when that is undone.
+ *
  * A first run that finds no pages (an app with no router, #1543) keeps the default layout's one `/` screen and says so:
  * doc.pages.noRoutes puts the no-routes card over it. Closing the card (dismissNoRoutes) saves the layout, so the
  * next open is no longer a first run and the card stays closed.
@@ -91,11 +94,11 @@ export function withPages(ws: WorkspaceDoc, paths: readonly string[], routes: re
   return screens === ws.screens ? ws : { ...ws, screens };
 }
 
-/** The layout without the pages at `gone`, nor those under them (`/orders/ORD-1`). Never empty. */
-export function withoutPages(ws: WorkspaceDoc, gone: readonly string[]): WorkspaceDoc {
+/** The layout without the pages at `gone`, nor those under them (`/orders/ORD-1`). Never empty, unless the app has no page (`blank`). */
+export function withoutPages(ws: WorkspaceDoc, gone: readonly string[], blank = false): WorkspaceDoc {
   const at = (route: string) => gone.some((g) => routePath(route) === g || (g !== "/" && routePath(route).startsWith(`${g}/`)));
   const screens = ws.screens.filter((s) => s.branch || !at(s.route));
-  return screens.length && screens.length < ws.screens.length ? { ...ws, screens } : ws;
+  return (screens.length || blank) && screens.length < ws.screens.length ? { ...ws, screens } : ws;
 }
 
 /** History moved: an undone change takes the pages it added off the canvas, and a redone one brings them back. */
@@ -170,7 +173,13 @@ interface SaveOptions {
   keep?: boolean;
 }
 
-export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<EditorCommands, "addPages" | "dismissNoRoutes"> {
+export function usePagesHost(
+  api: InspaApi,
+  doc: DocStore,
+  query: string,
+): Pick<EditorCommands, "addPages" | "dismissNoRoutes" | "firstPages" | "addFirstPage"> {
+  /** At the last look, the app was a new project with no page yet. */
+  const blank = useRef(false);
   const save = useMemo(() => {
     let queue: Promise<unknown> = Promise.resolve();
     // Each write reads the layout fresh and saves; the doc store follows the saved layout.
@@ -193,6 +202,7 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
               // SR-4: the routes' shared layout files, the editor's shell until two frames report their page's sources.
               layouts: [...new Set(routes.flatMap((r) => r.layouts ?? []))],
               ...(noRoutes ? { noRoutes: true } : {}),
+              ...(blank.current ? { blank: true } : {}),
             },
           });
         });
@@ -248,8 +258,9 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       if (!live) return;
       const routes = list?.routes ?? [];
       if (list) known.current = routes;
+      blank.current = list?.empty === true;
       // A canvas whose last page was removed opens with the app's pages again: with none there is nothing to work on.
-      const emptied = !first && !workspace.screens.length;
+      const emptied = !first && !workspace.screens.length && !blank.current;
       const fresh = first || emptied;
       const listed = fresh ? pagesOf(routes) : [];
       const pages = emptied && !listed.length ? ["/"] : listed;
@@ -257,14 +268,23 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       const shown = (pages.every(needsExample) && pages.length ? ["/", ...pages] : pages).slice(0, AUTO_LAYOUT_CAP);
       // #1543: a first run of an app with no routes keeps the default layout's `/` screen, with the no-routes card over
       // it.
-      const noRoutes = first === true && list?.routes.length === 0;
+      const noRoutes = first === true && list?.routes.length === 0 && !blank.current;
       try {
-        await save((ws) => (shown.length ? pageGrid(ws, shown, gridColumns(shown.length, canvasFreeArea() ?? { w: 16, h: 10 })) : ws), appUrl, routes, {
-          noRoutes,
-        });
+        // A new project has no page, so its canvas starts empty.
+        const change = (ws: WorkspaceDoc) =>
+          blank.current
+            ? withoutPages(
+                ws,
+                ws.screens.map((s) => routePath(s.route)),
+                true,
+              )
+            : shown.length
+              ? pageGrid(ws, shown, gridColumns(shown.length, canvasFreeArea() ?? { w: 16, h: 10 }))
+              : ws;
+        await save(change, appUrl, routes, { noRoutes });
       } catch {
         // The layout could not be saved: the canvas still opens, on the one it read.
-        if (live && fresh) doc.getState().mirror({ ...docOf(workspace, appUrl), loaded: true });
+        if (live && !doc.getState().loaded) doc.getState().mirror({ ...docOf(workspace, appUrl), loaded: true });
         return;
       }
       if (appUrl && live) await fillExamples(shown, routes, appUrl, () => live);
@@ -302,8 +322,9 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       if (url && routes.some(needsExample)) await fillExamples([...routes, ...others], all, url, () => live);
     };
     const look = async (then: (list: ListedRoute[], was: ListedRoute[] | null, url: string | null) => Promise<void>) => {
-      const [{ routes }, url] = await Promise.all([api.getRoutes!(), resolveAppUrl(api, query)]);
+      const [{ routes, empty }, url] = await Promise.all([api.getRoutes!(), resolveAppUrl(api, query)]);
       const was = known.current;
+      blank.current = empty === true;
       known.current = routes;
       await then(routes, was, url);
     };
@@ -317,7 +338,7 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       void look(async (list, was, url) => {
         if (!was) return;
         const gone = was.filter((r) => !list.some((l) => l.path === r.path)).map((r) => r.path);
-        if (gone.length) await save((ws) => withoutPages(ws, gone), url, list);
+        if (gone.length) await save((ws) => withoutPages(ws, gone, blank.current), url, list);
         const back = list
           .filter((r) => !was.some((w) => w.path === r.path))
           .flatMap((r) => [r.path, ...[...stood.keys()].filter((s) => s.startsWith(`${r.path}/`))]);
@@ -337,6 +358,16 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
     () =>
       api.getRoutes && api.getWorkspace && api.saveWorkspace
         ? {
+            ...(api.getFirstPages && api.addFirstPage
+              ? {
+                  firstPages: () => api.getFirstPages!(),
+                  // The canvas shows it the way it shows a page an agent made.
+                  addFirstPage: async (id: string) => {
+                    await api.addFirstPage!(id);
+                    window.dispatchEvent(new CustomEvent(ROUTES_ADDED_EVENT, { detail: { routes: ["/"] } }));
+                  },
+                }
+              : {}),
             addPages: (paths: readonly string[]) => {
               void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)]).then(([list, url]) =>
                 save((ws) => withPages(ws, paths, list.routes, doc.getState().frames), url, list.routes),

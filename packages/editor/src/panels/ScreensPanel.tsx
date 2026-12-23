@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Keyboa
 import { fitFrames } from "../camera.js";
 import { canvasSafeArea } from "../canvasCamera.js";
 import { PrototypeRows } from "../drafts/PrototypePanel.js";
+import { compose } from "../composer/compose.js";
 import { bare } from "../designs/model.js";
 import type { Frame } from "../doc.js";
 import { onOverlayLink, overlayLink } from "../layers/overlayLink.js";
@@ -34,6 +35,7 @@ export function ScreensPanel({ camera, snapshots = NO_SNAPSHOTS }: { camera: Pan
   // A prototype's steps are listed with it, not as pages.
   const frames = useMemo(() => all.filter((f) => !f.id.startsWith("proto:")), [all]);
   const loaded = useDoc((s) => s.loaded);
+  const blank = useDoc((s) => s.pages.blank === true);
   const sections = useDoc((s) => s.sections);
   const selection = useView((s) => s.selection);
   const design = useSession((s) => s.designs?.designs.find((d) => d.slug === s.designs?.open));
@@ -114,10 +116,12 @@ export function ScreensPanel({ camera, snapshots = NO_SNAPSHOTS }: { camera: Pan
         <div className="v-list">
           <div className="v-pstate" data-testid={frames.length ? "screens-none" : "screens-empty"}>
             <b>{frames.length ? `No pages match “${query.trim()}”` : "No pages yet"}</b>
-            {!frames.length && <span>Inspa shows each page it finds in your app.</span>}
-            {!frames.length && addPage && (
-              <button type="button" className="v-tb v-tb--fill" onClick={() => addPage()}>
-                Add a page
+            {!frames.length && (
+              <span>{blank ? "Describe your first page in the chat, or start from one on the canvas." : "Inspa shows each page it finds in your app."}</span>
+            )}
+            {!frames.length && (blank || addPage) && (
+              <button type="button" className="v-tb v-tb--fill" onClick={() => (blank ? compose({ where: "app" }) : addPage?.())}>
+                {blank ? "Describe a page" : "Add a page"}
               </button>
             )}
           </div>

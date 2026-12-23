@@ -133,6 +133,7 @@ export function openRunContext(root: string, view: { visible?: string[]; focus?:
     ...(screens.length && shellFiles.length ? { shell: shellFiles } : {}),
     ...(screens.length && shells.length ? { shells } : {}),
     ...(!screens.length && walked.length ? { entry: walked } : {}),
+    ...(discovery.emptyRouter ? { emptyRouter: discovery.emptyRouter } : {}),
   };
   const anchorFile = walked[0] ?? discovery.routes[0]?.file ?? ["index.html", "package.json"].find((f) => existsSync(join(root, f)));
   return { openRun, ...(anchorFile ? { anchor: `${anchorFile}:1` } : {}) };

@@ -7,6 +7,7 @@
  * - **react-router JSX**: a `<Route path element={<X />} />` beside its siblings, plus `X`'s import;
  * - **react-router route objects**: a `{ path, element: <X /> }` entry in the siblings' array, plus the import;
  * - **React Router 7 `routes.ts`** (`@react-router/dev/routes`): a `route("x", "routes/x.tsx")` entry;
+ * - **an empty `<Routes>`** (a new project, with no pages yet): its first `<Route>`;
  * - **file routers** (pages/, app/ routes, Next): nothing to write, the file is the route already.
  *
  * It is a text splice, not a reprint: only the new lines are added, written the way Prettier's defaults
@@ -19,7 +20,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { discoverRoutes, joinRoute, type RouteDiscovery } from "./routes.js";
+import { discoverRoutes, emptyRoutesElement, joinRoute, type RouteDiscovery } from "./routes.js";
 
 export type RouteWireReason =
   | "invalid"
@@ -392,6 +393,25 @@ function objectRoute(
   return `{\n${props.map((p, i) => `${indent}${u}${p}${i < props.length - 1 || trailing ? "," : ""}`).join("\n")}\n${indent}}`;
 }
 
+/** The first `<Route>` of an empty `<Routes>`, and `Route`'s import when the file doesn't have it. */
+function firstRoute(text: string, sf: ts.SourceFile, routes: ts.JsxElement | ts.JsxSelfClosingElement, route: string, component: string): Edit[] {
+  const indent = indentOf(text, sf, routes);
+  const line = `\n${indent}${unitOf(indent)}<Route path="${route}" element={<${component} />} />\n${indent}`;
+  const edits: Edit[] = [];
+  if (ts.isJsxElement(routes)) {
+    const end = routes.closingElement.getStart(sf);
+    edits.push({ at: text.slice(0, end).trimEnd().length, end, insert: line });
+  } else edits.push({ at: routes.getStart(sf), end: routes.getEnd(), insert: `<Routes>${line}</Routes>` });
+  for (const st of sf.statements) {
+    const names = ts.isImportDeclaration(st) ? st.importClause?.namedBindings : undefined;
+    if (!names || !ts.isNamedImports(names)) continue;
+    const has = (n: string) => names.elements.find((e) => e.name.text === n);
+    const at = has("Routes");
+    if (at && !has("Route")) edits.push({ at: at.getStart(sf), insert: "Route, " });
+  }
+  return edits;
+}
+
 /**
  * The change {@link addRouteDeclaration} would make, without writing it. Throws {@link RouteWireError}.
  */
@@ -409,7 +429,7 @@ export function planRouteDeclaration(root: string, route: string, file: string, 
   if (found.router === "links" || found.router === "none")
     throw new RouteWireError("This app has no router config inspa can read (its pages are switched by hand), so the route wasn't added", "no-router");
   if (same.length) throw new RouteWireError(`${p} is already a route, declared in ${same[0]!.file}:${same[0]!.line}`, "duplicate");
-  const files = [...new Set(found.routes.filter((r) => r.source === "router").map((r) => r.file))];
+  const files = found.emptyRouter ? [found.emptyRouter] : [...new Set(found.routes.filter((r) => r.source === "router").map((r) => r.file))];
   if (files.length !== 1)
     throw new RouteWireError(`Routes are declared in ${files.length} files (${files.join(", ")}), so inspa can't tell where the new one goes`, "unsupported");
   const routerFile = files[0]!;
@@ -442,6 +462,13 @@ export function planRouteDeclaration(root: string, route: string, file: string, 
     throw new RouteWireError("TanStack Router code routes aren't supported yet, so the route wasn't added", "unsupported");
   } else {
     if (!COMPONENT.test(component)) throw new RouteWireError("The component's name starts with a capital letter, e.g. Pricing", "invalid");
+    const empty = found.emptyRouter ? emptyRoutesElement(sf) : undefined;
+    if (empty) {
+      edits.push(...firstRoute(before, sf, empty, p, component));
+      const imp = importEdit(abs, routerFile, sf, page, component);
+      if (imp) edits.push(imp);
+      return { router: found.router, changed: true, file: routerFile, before, after: apply(before, edits) };
+    }
     const c = pickContainer(routerContainers(sf), p);
     const anchor = anchorOf(c);
     const indent = indentOf(before, sf, anchor);

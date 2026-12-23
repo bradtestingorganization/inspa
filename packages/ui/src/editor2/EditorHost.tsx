@@ -323,14 +323,15 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   const query = search ?? window.location.search;
   const [agentSetup, setAgentSetup] = useState<AgentSetup | null>(null);
 
-  // The canvas layout, once the app's URL is known (the frames load the app). A first open has none yet: usePagesHost
+  // The canvas layout, once the app's URL is known (the frames load the app). A first open has none yet, and one left empty depends on
+  // the app's pages: usePagesHost
   // lays the app's pages out and shows them.
   useEffect(() => {
     let live = true;
     void Promise.all([resolveAppUrl(api, query), api.getWorkspace ? api.getWorkspace() : null]).then(
       ([url, r]) =>
         live &&
-        !(r?.fresh && api.getRoutes && api.saveWorkspace) &&
+        !(r && (r.fresh || !r.workspace.screens.length) && api.getRoutes && api.saveWorkspace) &&
         doc.getState().mirror({ ...(r ? docOf(r.workspace, url) : { frames: [], arrows: [], notes: [], flows: [] }), loaded: true }),
       () => live && doc.getState().mirror({ loaded: true }),
     );

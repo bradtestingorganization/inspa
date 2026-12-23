@@ -34,7 +34,8 @@ describe("what Chat says", () => {
   it("follows the canvas: nothing picked, pages picked, one page open, drawing", () => {
     expect(at({}).title).toBe("Your app is on the canvas");
     expect(at({}).suggestions.map((x) => x.text)).toEqual(["Try three versions of Invoices", "Tidy the spacing on Customers"]);
-    expect(at({ frames: [] }).suggestions).toEqual([]);
+    expect(at({ frames: [] }).title).toBe("No pages on the canvas");
+    expect(at({ frames: [], blank: true }).title).toBe("Describe your first page");
     expect(at({ selection: ["b"] }).title).toBe("Only Customers");
     expect(at({ selection: ["a", "b"] }).title).toBe("2 pages picked");
     expect(at({ selection: ["b"], focused: "a" }).title).toBe("Only Invoices is open");

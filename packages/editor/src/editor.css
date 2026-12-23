@@ -832,6 +832,18 @@
 .ed-empty-x { width: 24px; height: 24px; margin: -4px -6px -4px 0; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-3); color: var(--muted); }
 .ed-empty-x:hover { color: var(--ink); }
 .ed-empty-a { display: flex; gap: 6px; flex-wrap: wrap; }
+/* A new project: the ready-made first pages, each with a small sketch of it. */
+.ed-empty-card[data-card="first-page"] { width: 460px; padding: 16px; gap: 12px; border-radius: 16px; }
+.ed-empty-card[data-card="first-page"] .ed-empty-h { min-height: 0; margin-bottom: -8px; }
+.ed-empty-card[data-card="first-page"] .ed-empty-t { font-size: 15px; }
+.ed-first { display: grid; grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); gap: 8px; }
+.ed-first button { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 6px 6px 8px; border: 0; border-radius: 10px; background: var(--fill); color: var(--ink); font: var(--fw-medium) 12.5px / 16px var(--sans); text-align: center; cursor: default; }
+.ed-first button:hover:not(:disabled) { background: var(--fill-hover); }
+.ed-first button:disabled:not([aria-busy="true"]) { opacity: 0.5; }
+.ed-first svg { display: block; width: 100%; max-width: 130px; margin: 0 auto; border-radius: 6px; background: var(--float); fill: none; stroke: var(--line-strong); stroke-width: 2; stroke-linecap: round; }
+.ed-first svg rect { stroke-width: 1; }
+.ed-first svg [data-on] { fill: var(--sel); stroke: none; }
+.ed-first-bad { color: var(--danger); }
 
 /* First open (V3-02 MO-CV-5; EmptyCanvas.tsx useCanvasArrival): each frame waits, hidden, for its first paint, then
    rises 12 px (on screen) and fades in on soft, 40 ms after the one before; a camera move lets the rest go at once.

@@ -1,21 +1,25 @@
 /**
  * The empty and first-load canvas (master doc › E03 Canvas, SH-6). Never a blank window:
  *
- * - **No screens**: a card centred on the canvas, "No screens found in <project>", with three ways in (Add a preview
- *   URL, Start a draft, Point at a route). Simple depth words it without routes: "No pages found yet".
- * - **No routes** (#1543): the first open of an app inspa found no routes in (a single-page app with no router) shows
- *   the app's one screen, `/`, with the same card centred over it, saying so: "No routes found in <project>". Close
- *   (or Esc, or any of its ways in) puts it away for good; it also goes once a second screen is on the canvas.
+ * - **A new project** has no page yet: a card in the middle of the canvas with the ways to make the first one (describe
+ *   it, start from a ready-made page, draw it), and the chat has the keys.
+ * - **Every page taken off**: a card that brings them back.
+ * - **One page** (#1543): the first open of an app inspa found no routes in (a single-page app with no router) shows
+ *   the app's one screen, `/`, with a card over it, saying so. Close (or Esc, or any of its ways in) puts it away for
+ *   good; it also goes once a second screen is on the canvas.
  * - **First open** (V3-02 MO-CV-5): each frame rises 12 px and fades in on soft after its first paint, 40 ms apart in
  *   flow order, once (useCanvasArrival). Reduced motion: opacity only, 120 ms, together. Frames added later enter
  *   where they land (MO-CV-11). The empty card enters on soft with its buttons staggered (MO-CV-12).
  * - **App stopped**: the frames stay, at 60% opacity, as the blocks or snapshots they last showed, and the app status
  *   on the project island says Stopped.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { compose } from "./composer/compose.js";
 import type { AppState } from "./session.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
+import { canvasScene } from "./scene/canvasScene.js";
+import { readScene } from "./scene/yscene.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
 import { useLiquid } from "./useLiquid.js";
 import { liquid } from "@inspa/kit/motion";
@@ -30,37 +34,27 @@ export function canvasState(loaded: boolean, frames: number, app: AppState): Can
 }
 
 /**
- * Which SH-6 card the canvas shows: "empty" (no screen at all), "no-routes" (a first open of an app with no routes,
- * over its one screen, until closed or a second screen arrives) or none.
+ * Which card the canvas shows: "first-page" (a new project, with no page yet), "empty" (every page was taken off it),
+ * "no-routes" (a first open of an app with one page, over it, until closed or a second page arrives) or none.
  */
-export type CanvasCard = "empty" | "no-routes" | null;
+export type CanvasCard = "first-page" | "empty" | "no-routes" | null;
 
-export function canvasCard(loaded: boolean, frames: number, app: AppState, noRoutes: boolean): CanvasCard {
+export function canvasCard(loaded: boolean, frames: number, app: AppState, pages: { noRoutes?: boolean; blank?: boolean } = {}): CanvasCard {
   const state = canvasState(loaded, frames, app);
-  if (state === "empty") return "empty";
-  return state !== "loading" && noRoutes && frames === 1 ? "no-routes" : null;
+  if (state === "empty") return pages.blank ? "first-page" : "empty";
+  return state !== "loading" && pages.noRoutes && frames === 1 ? "no-routes" : null;
 }
 
-/** The open file's depth (SY-3): "draft" or "repo". It follows the file; there is no switch. */
-export type { Depth } from "./session.js";
-import type { Depth } from "./session.js";
-
-/** The empty card's words; `card` "no-routes" words it for the app's one screen under it. */
-export function emptyWords(project: string | null, depth: Depth, card: CanvasCard = "empty"): { title: string; body: string } {
-  if (card === "no-routes") {
-    const app = project ?? "this app";
-    if (depth === "draft")
-      return { title: "Only one page found", body: `inspa opened ${app}'s start page. Pick another way in, or close this and design on it.` };
+/** The card's words. */
+export function emptyWords(project: string | null, card: Exclude<CanvasCard, null>): { title: string; body: string } {
+  if (card === "first-page")
+    return { title: "Make your first page", body: "Describe it in the chat, start from one of these, or draw it. It becomes the page your app opens on." };
+  if (card === "no-routes")
     return {
-      title: `No routes found in ${app}`,
-      body: "inspa opened the app's one screen, at /. Pick another way in, or close this and design on it.",
+      title: `One page found in ${project ?? "this app"}`,
+      body: "It is the page your app opens on. Close this to work on it, or ask for another page in the chat.",
     };
-  }
-  if (depth === "draft") return { title: "No pages found yet", body: "inspa couldn't find a page of this app to show. Pick a way in." };
-  return {
-    title: `No screens found in ${project ?? "this project"}`,
-    body: "inspa looked for routes in this app and found none it could open. Pick a way in.",
-  };
+  return { title: "No pages on the canvas", body: "Your app still has its pages. They are only off the canvas." };
 }
 
 /** First open: each frame rises for RISE_MS, RISE_GAP_MS after the one before it. */
@@ -71,69 +65,216 @@ export const riseDelay = (i: number) => i * RISE_GAP_MS;
 /** When the last of `n` frames has risen. */
 export const riseTotal = (n: number) => (n > 0 ? riseDelay(n - 1) + RISE_MS : 0);
 
-export function EmptyCanvas({ depth = "repo" }: { depth?: Depth }) {
+/** What is drawn on the canvas itself: a card in the middle of it would be in the way. */
+function useDrawn(): boolean {
+  const { doc } = canvasScene();
+  const read = useCallback(() => Object.keys(readScene(doc).layers).length > 0, [doc]);
+  const [drawn, setDrawn] = useState(read);
+  useEffect(() => {
+    const sync = () => setDrawn(read());
+    sync();
+    doc.on("update", sync);
+    return () => doc.off("update", sync);
+  }, [doc, read]);
+  return drawn;
+}
+
+export function EmptyCanvas() {
   const loaded = useDoc((s) => s.loaded);
   const count = useDoc((s) => s.frames.length);
-  const noRoutes = useDoc((s) => s.pages.noRoutes === true);
+  const pages = useDoc((s) => s.pages);
   const app = useSession((s) => s.app.state);
   const project = useSession((s) => s.project);
-  const { addPreviewUrl, pointAtRoute, dismissNoRoutes } = useCommands();
+  const { pointAtRoute, dismissNoRoutes, addPages, firstPages, addFirstPage } = useCommands();
   // Closed here at once (acknowledged in the same frame); the host saves the layout so it stays closed.
   const [closed, setClosed] = useState(false);
-  // A new draft is the empty canvas itself (E16): Draw puts a tool in hand and you draw on it, no frame needed.
+  const drawing = useView((s) => s.draw !== null);
+  const drawn = useDrawn();
   const view = useViewApi();
-  const startDraw = can(useRole(), "edit") ? () => view.getState().setDraw("rect") : undefined;
-  const card = canvasCard(loaded, count, app, noRoutes && !closed);
-  if (!card) return null;
-  if (card === "empty") return <EmptyCard depth={depth} project={project} addPreviewUrl={addPreviewUrl} pointAtRoute={pointAtRoute} startDraw={startDraw} />;
+  const edits = can(useRole(), "edit");
+  const card = canvasCard(loaded, count, app, { ...pages, noRoutes: pages.noRoutes === true && !closed });
+  // A new project opens ready to type in. After that the keys stay where they are (undo can empty the canvas again).
+  const met = useRef(false);
+  useEffect(() => {
+    if (!loaded || met.current) return;
+    met.current = true;
+    if (card === "first-page") compose({});
+  }, [loaded, card]);
+  if (!card || (card !== "no-routes" && (drawing || drawn))) return null;
+  const draw = edits ? () => view.getState().setDraw("rect") : undefined;
+  if (card === "first-page")
+    return (
+      <EmptyCard card={card} project={project}>
+        {edits && firstPages && addFirstPage ? <FirstPages load={firstPages} add={addFirstPage} /> : null}
+        <div className="ed-empty-a">
+          <button type="button" data-stagger="" className="ip-kit-btn ip-kit-btn--primary ip-kit-btn--sm" onClick={() => compose({ where: "app" })}>
+            Describe it
+          </button>
+          {draw && <Quiet onClick={draw}>Draw it</Quiet>}
+        </div>
+      </EmptyCard>
+    );
+  if (card === "empty")
+    return (
+      <EmptyCard card={card} project={project}>
+        <div className="ed-empty-a">
+          {addPages && (
+            <button
+              type="button"
+              data-stagger=""
+              className="ip-kit-btn ip-kit-btn--primary ip-kit-btn--sm"
+              onClick={() => addPages(pages.missing.length ? pages.missing : ["/"])}
+            >
+              Bring them back
+            </button>
+          )}
+          {draw && <Quiet onClick={draw}>Draw on the canvas</Quiet>}
+        </div>
+      </EmptyCard>
+    );
   const close = () => {
     setClosed(true);
     dismissNoRoutes?.();
   };
   // Any way in also puts the card away: what it opens (a tool in hand, a sheet) needs the canvas.
-  const then = (go: (() => void) | undefined) =>
-    go &&
-    (() => {
-      close();
-      go();
-    });
+  const then = (go: () => void) => () => {
+    close();
+    go();
+  };
   return (
-    <EmptyCard
-      card="no-routes"
-      depth={depth}
-      project={project}
-      addPreviewUrl={then(addPreviewUrl)}
-      pointAtRoute={then(pointAtRoute)}
-      startDraw={then(startDraw)}
-      onClose={close}
-    />
+    <EmptyCard card={card} project={project} onClose={close}>
+      <div className="ed-empty-a">
+        {draw && <Quiet onClick={then(draw)}>Draw on the canvas</Quiet>}
+        {pointAtRoute && <Quiet onClick={then(pointAtRoute)}>Open another page</Quiet>}
+      </div>
+    </EmptyCard>
+  );
+}
+
+function Quiet({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" data-stagger="" className="ip-kit-btn ip-kit-btn--sm" onClick={onClick}>
+      {children}
+    </button>
+  );
+}
+
+/** A small sketch of each ready-made first page. */
+const SKETCH: Record<string, ReactNode> = {
+  landing: (
+    <>
+      <path d="M8 10h12M56 10h8M8 24h34M8 30h24" />
+      <rect x="8" y="35" width="12" height="4" rx="1" data-on="" />
+      <path d="M8 46h16M28 46h16M48 46h16" />
+    </>
+  ),
+  dashboard: (
+    <>
+      <path d="M8 10h18" />
+      <rect x="54" y="8" width="10" height="4" rx="1" data-on="" />
+      <rect x="8" y="16" width="16" height="9" rx="1.5" />
+      <rect x="28" y="16" width="16" height="9" rx="1.5" />
+      <rect x="48" y="16" width="16" height="9" rx="1.5" />
+      <path d="M8 32h56M8 38h56M8 44h56" />
+    </>
+  ),
+  "sign-in": (
+    <>
+      <rect x="22" y="7" width="28" height="36" rx="2.5" />
+      <path d="M27 14h12" />
+      <rect x="27" y="19" width="18" height="4.5" rx="1" />
+      <rect x="27" y="26.5" width="18" height="4.5" rx="1" />
+      <rect x="27" y="35" width="18" height="4" rx="1" data-on="" />
+    </>
+  ),
+  settings: (
+    <>
+      <path d="M16 9h14" />
+      <rect x="16" y="14" width="40" height="11" rx="1.5" />
+      <rect x="16" y="28" width="40" height="9" rx="1.5" />
+      <rect x="16" y="41" width="12" height="4" rx="1" data-on="" />
+    </>
+  ),
+  simple: (
+    <>
+      <path d="M20 15h20" />
+      <rect x="20" y="21" width="32" height="5" rx="1" />
+      <rect x="20" y="31" width="14" height="4.5" rx="1" data-on="" />
+    </>
+  ),
+};
+
+function FirstPages({ load, add }: { load: () => Promise<Array<{ id: string; name: string }>>; add: (id: string) => Promise<void> }) {
+  const [pages, setPages] = useState<Array<{ id: string; name: string }>>([]);
+  const [adding, setAdding] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    load().then(
+      (p) => live && setPages(p),
+      () => undefined, // the other ways in are still there
+    );
+    return () => {
+      live = false;
+    };
+  }, [load]);
+  if (!pages.length) return null;
+  const pick = (id: string) => {
+    setAdding(id);
+    setError(null);
+    // The card goes when the page is on the canvas.
+    add(id).catch((e: unknown) => {
+      setAdding(null);
+      setError(e instanceof Error && e.message ? e.message : "The page wasn't made. Try again.");
+    });
+  };
+  return (
+    <>
+      <div className="ed-first" role="group" aria-label="Start from">
+        {pages.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            data-stagger=""
+            disabled={adding !== null}
+            aria-busy={adding === p.id}
+            data-testid={`first-page-${p.id}`}
+            onClick={() => pick(p.id)}
+          >
+            <svg viewBox="0 0 72 50" aria-hidden="true">
+              {SKETCH[p.id]}
+            </svg>
+            {adding === p.id ? "Adding…" : p.name}
+          </button>
+        ))}
+      </div>
+      {error && (
+        <span className="ed-first-bad" role="alert">
+          {error}
+        </span>
+      )}
+    </>
   );
 }
 
 /**
- * The empty card (V3-02 design 8, MO-CV-12): it enters on soft from scale .96 and 6 px down (liquid.enter, which sets
+ * The card (V3-02 design 8, MO-CV-12): it enters on soft from scale .96 and 6 px down (liquid.enter, which sets
  * data-state), and its buttons fade up after it, 24 ms apart (`data-stagger`). Reduced motion: opacity only.
  */
 function EmptyCard({
-  card = "empty",
-  depth,
+  card,
   project,
-  addPreviewUrl,
-  pointAtRoute,
-  startDraw,
   onClose,
+  children,
 }: {
-  card?: "empty" | "no-routes";
-  depth: Depth;
+  card: Exclude<CanvasCard, null>;
   project: string | null;
-  addPreviewUrl: (() => void) | undefined;
-  pointAtRoute: (() => void) | undefined;
-  startDraw: (() => void) | undefined;
   onClose?: () => void;
+  children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLiquid(ref, false, { spring: "soft" });
-  const words = emptyWords(project, depth, card);
+  const words = emptyWords(project, card);
   // Esc closes the no-routes card, unless something nearer (a menu, a sheet) took the key first.
   useEffect(() => {
     if (!onClose) return;
@@ -164,31 +305,7 @@ function EmptyCard({
         ) : null}
       </span>
       <span>{words.body}</span>
-      <div className="ed-empty-a">
-        <button
-          type="button"
-          data-stagger=""
-          className="ip-kit-btn ip-kit-btn--primary ip-kit-btn--sm"
-          disabled={!addPreviewUrl}
-          title={addPreviewUrl ? undefined : "Arrives with Connections (#312)"}
-          onClick={addPreviewUrl}
-        >
-          Add a preview URL
-        </button>
-        <button type="button" data-stagger="" className="ip-kit-btn ip-kit-btn--sm" disabled={!startDraw} onClick={startDraw}>
-          Draw on the canvas
-        </button>
-        <button
-          type="button"
-          data-stagger=""
-          className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
-          disabled={!pointAtRoute}
-          title={pointAtRoute ? undefined : "Arrives with the Screens panel (#312)"}
-          onClick={pointAtRoute}
-        >
-          {depth === "draft" ? "Point at a page" : "Point at a route"}
-        </button>
-      </div>
+      {children}
     </div>
   );
 }

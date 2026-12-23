@@ -2,8 +2,8 @@
 // no routes (#1543, master doc › E03 Canvas SH-6, "No routes: the card, centred on the canvas. Never a blank window").
 // examples/ledgerly with no saved canvas, and `GET /api/routes` answered as a single-page app with no router
 // ({ router: "none", routes: [] }, what /api/routes says for e2e/fixtures/no-router-app):
-//   1. The app's one screen, `/`, is on the canvas, and the no-routes card is centred over it: "No routes found in …",
-//      its three ways in and Close.
+//   1. The app's one screen, `/`, is on the canvas, and the no-routes card is centred over it: "One page found in …",
+//      its ways in and Close.
 //   2. Close puts it away at once and saves the layout: a reload is not a first open, so the card stays away and the
 //      one frame is still there.
 //   3. Esc closes it too (a fresh first open again, the saved layout removed).
@@ -58,9 +58,9 @@ test("first open of an app with no routes: its one screen, with the no-routes ca
   const card = page.getByTestId("editor-canvas-empty");
   await expect(card).toBeVisible({ timeout: 30_000 });
   await expect(card).toHaveAttribute("data-card", "no-routes");
-  await expect(card).toContainText(/No routes found in /);
-  await expect(card).toContainText("inspa opened the app's one screen");
-  for (const name of ["Add a preview URL", "Draw on the canvas", "Point at a route", "Close"]) await expect(card.getByRole("button", { name })).toBeVisible();
+  await expect(card).toContainText(/One page found in /);
+  await expect(card).toContainText("the page your app opens on");
+  for (const name of ["Draw on the canvas", "Open another page", "Close"]) await expect(card.getByRole("button", { name })).toBeVisible();
   // Centred on the canvas.
   const box = (await card.boundingBox())!;
   expect(Math.abs(box.x + box.width / 2 - 720)).toBeLessThan(80);

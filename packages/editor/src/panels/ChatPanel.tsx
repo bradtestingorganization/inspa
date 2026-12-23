@@ -28,7 +28,7 @@ import "./chat.css";
 export interface ChatWords {
   title: string;
   lines: string[];
-  suggestions: Array<{ text: string; page: Pick<Frame, "id" | "name"> }>;
+  suggestions: Array<{ text: string; page?: Pick<Frame, "id" | "name"> }>;
 }
 
 export function chatWords(s: {
@@ -38,6 +38,8 @@ export function chatWords(s: {
   drawing: boolean;
   /** The original is open: the next change starts a design. */
   original?: boolean;
+  /** A new project with no page yet. */
+  blank?: boolean;
 }): ChatWords {
   if (s.drawing)
     return {
@@ -64,18 +66,24 @@ export function chatWords(s: {
       suggestions: [],
     };
   const [first, second] = s.frames;
+  if (!first)
+    return s.blank
+      ? {
+          title: "Describe your first page",
+          lines: ["Say who it is for and what should be on it. It is built with your own components, and becomes the page your app opens on."],
+          suggestions: [{ text: "A landing page for a neighborhood bakery" }, { text: "A dashboard for the projects my team is working on" }],
+        }
+      : { title: "No pages on the canvas", lines: ["Bring your pages back to change them, or describe a new one."], suggestions: [] };
   return {
     title: "Your app is on the canvas",
     lines: [
       "Every page here is live. Describe what you want changed, pick Edit and change it by hand, or ask for a prototype of something new.",
       s.original ? "Your first change starts a new design. The original stays as it is." : "Your changes stay in this design. The original stays as it is.",
     ],
-    suggestions: first
-      ? [
-          { text: `Try three versions of ${first.name}`, page: first },
-          { text: `Tidy the spacing on ${(second ?? first).name}`, page: second ?? first },
-        ]
-      : [],
+    suggestions: [
+      { text: `Try three versions of ${first.name}`, page: first },
+      { text: `Tidy the spacing on ${(second ?? first).name}`, page: second ?? first },
+    ],
   };
 }
 
@@ -177,11 +185,14 @@ function NewChat({ onNew }: { onNew: () => void }) {
 
 function Empty({ original, prototype }: { original: boolean; prototype: boolean }) {
   const frames = useDoc((d) => d.frames);
+  const blank = useDoc((d) => d.pages.blank === true);
+  const loaded = useDoc((d) => d.loaded);
   const focused = useView((v) => v.focusedFrame);
   const selection = useView((v) => v.selection);
   const drawing = useView((v) => v.draw !== null || v.drawSelection.length > 0);
   if (prototype && !drawing) return <NewPrototype frames={frames} />;
-  const words = chatWords({ frames, focused, selection, drawing, original });
+  if (!loaded) return null;
+  const words = chatWords({ frames, focused, selection, drawing, original, blank });
   return (
     <>
       <b>{words.title}</b>
@@ -196,7 +207,7 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
               type="button"
               className="ed-chat-s"
               data-testid="chat-suggestion"
-              onClick={() => compose({ text, target: { frameId: page.id, name: page.name } })}
+              onClick={() => compose({ text, ...(page ? { target: { frameId: page.id, name: page.name } } : {}) })}
             >
               {text}
             </button>
