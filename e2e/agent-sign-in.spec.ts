@@ -1,12 +1,12 @@
 // Signing in to Claude Code or Codex with no terminal: from Home, from Agents, and at the message box. The two programs
-// are stand-ins (packages/cli/test/fake-agents.ts), never the real ones, and "Get it" runs an installer from a local server.
+// are stand-ins (./fake-agents.ts), never the real ones, and "Get it" runs an installer from a local server.
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { fakeAgents, FAKE_PAGE, type FakeAgents } from "../packages/cli/test/fake-agents.js";
+import { fakeAgents, FAKE_PAGE, type FakeAgents } from "./fake-agents.js";
 import { makeDemoCopy, removeDir } from "./helpers.js";
 import { startLauncher, type E2eLauncher } from "./launcher-helpers.js";
 

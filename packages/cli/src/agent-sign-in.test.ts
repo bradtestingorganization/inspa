@@ -1,4 +1,4 @@
-// Signing in to the agents, with stand-ins for their programs (../test/fake-agents.ts), never the real ones.
+// Signing in to the agents, with stand-ins for their programs (../../../e2e/fake-agents.ts), never the real ones.
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getAgentFor, readAgentChoice, resolveAgentSettings, writeSettings } from "@inspa/core";
-import { fakeAgents, FAKE_PAGE, type FakeAgents } from "../test/fake-agents.js";
+import { fakeAgents, FAKE_PAGE, type FakeAgents } from "../../../e2e/fake-agents.js";
 import { createAgentAccounts, type AccountId, type AgentAccount, type AgentAccounts, type AgentAccountsOptions } from "./agent-sign-in.js";
 import { createAgentSignInRoutes } from "./routes/agent-sign-in.js";
 
