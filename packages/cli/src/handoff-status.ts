@@ -7,12 +7,53 @@
  * - `POST /api/session/handoff/connect`: GitHub's own sign-in (`gh auth login`). Its code and address are in the status;
  *   `gh` keeps the login, Inspa never sees a token.
  */
-import { execFile } from "node:child_process";
+import { execFile, spawn as nodeSpawn } from "node:child_process";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as core from "@inspa/core";
 import type { HandoffStatus } from "@inspa/protocol";
-import { spawnLogin, type LoginRunner } from "./agent-sign-in.js";
 import { sendJson } from "./http.js";
+
+/** One run of a login command: its exit code and what it printed. Tests pass a stub. */
+export type LoginRunner = (
+  cmd: { bin: string; args: string[]; stdin?: string },
+  onLine: (line: string) => void,
+  /** Aborted when the login took too long: the login is stopped. */
+  signal?: AbortSignal,
+) => Promise<{ code: number | null }>;
+
+/** Spawn the login with no shell; stdout and stderr line by line; stdin closed after the key (if any). */
+export const spawnLogin: LoginRunner = (cmd, onLine, signal) =>
+  new Promise((resolve) => {
+    let child;
+    try {
+      child = nodeSpawn(cmd.bin, cmd.args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, ...(signal ? { signal } : {}) });
+    } catch (e) {
+      onLine((e as Error).message);
+      resolve({ code: null });
+      return;
+    }
+    let buf = "";
+    const feed = (chunk: Buffer) => {
+      buf += chunk.toString("utf8");
+      let at;
+      while ((at = buf.indexOf("\n")) >= 0) {
+        onLine(buf.slice(0, at));
+        buf = buf.slice(at + 1);
+      }
+    };
+    child.stdout.on("data", feed);
+    child.stderr.on("data", feed);
+    child.on("error", (e) => {
+      onLine(e.message);
+      resolve({ code: null });
+    });
+    child.on("close", (code) => {
+      if (buf) onLine(buf);
+      resolve({ code });
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(cmd.stdin ?? "");
+  });
 
 export const HANDOFF_PATH = "/api/session/handoff";
 const LOGIN = { bin: "gh", args: ["auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"] };

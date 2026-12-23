@@ -55,7 +55,7 @@ describe("classifyAgentError (#1222)", () => {
   it("gives each provider its own fix", () => {
     expect(classifyAgentError("claude", "Please run /login").hint).toBe("You are signed out of Claude Code. Sign in, then try again.");
     expect(classifyAgentError("openai", "401 Unauthorized").hint).toBe("You are signed out of Codex. Sign in, then try again.");
-    expect(classifyAgentError("cursor", "401 Unauthorized").hint).toMatch(/cursor-agent login/);
+    expect(classifyAgentError("cursor", "401 Unauthorized").hint).toMatch(/signed out of Cursor/);
     expect(classifyAgentError("cursor", "not installed").hint).toMatch(/cursor\.com\/install/);
   });
 
