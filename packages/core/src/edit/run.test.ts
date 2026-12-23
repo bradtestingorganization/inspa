@@ -201,6 +201,27 @@ describe("runEdit", () => {
     expect(result).toMatchObject({ type: "error", reason: "cancelled", message: "Cancelled: designer pressed stop" });
   });
 
+  it("takes back what the agent had already changed when it is stopped", async () => {
+    const file = join(dir, "src/App.tsx");
+    const was = await readFile(file, "utf8");
+    let wrote = () => {};
+    const written = new Promise<void>((done) => (wrote = done));
+    const agent: AgentAdapter = {
+      name: "half-way",
+      async run(_task, opts) {
+        opts.beforeWrite?.(file);
+        await writeFile(file, was.replace("<section", '<section data-half="1"'));
+        wrote();
+        return await new Promise<never>((_, reject) => opts.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+      },
+    };
+    const job = runEdit({ root: dir, selection, prompt: "x", agent });
+    await written;
+    job.cancel();
+    expect(await job.result).toMatchObject({ type: "error", reason: "cancelled" });
+    expect(await readFile(file, "utf8")).toBe(was);
+  });
+
   it("is cancelled by job.cancel(), even if the agent ignores the signal", async () => {
     const job = runEdit({ root: dir, selection, prompt: "x", agent: new HangingAgent(false), cancelGraceMs: 10 });
     setTimeout(() => job.cancel(), 20);

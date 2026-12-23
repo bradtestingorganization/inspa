@@ -1264,7 +1264,7 @@ export function createRunsController(
           ...asking(m),
         });
       }
-      if (ended) {
+      if (ended && !runs().some((r) => r.id === card.id || r.replaces === m.id)) {
         // An instruction Inspa wrote goes again whole; what you wrote, with its notes after it.
         const sent = m.prompt.replace(/^New screen: /, "");
         const own = sent.startsWith(said);
