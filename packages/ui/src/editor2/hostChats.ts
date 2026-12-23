@@ -123,7 +123,9 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
     if (openId) return openId;
     try {
       const { chat } = await read<{ chat: ChatSummary }>("/api/chats", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-      open(chat.id);
+      // Another chat may have been opened meanwhile: it stays open.
+      if (store.getState().openId === null) open(chat.id);
+      else poke();
       return chat.id;
     } catch (e) {
       if ((e as { reason?: string }).reason === "no-design") return undefined;

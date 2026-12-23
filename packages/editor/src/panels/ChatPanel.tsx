@@ -93,8 +93,13 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
   }, [said.n, said.text]);
 
   const items = chatItems(data.messages, live, data.openId);
-  // Another chat opened from elsewhere (a frame's "Claude editing this page"): show it.
-  useEffect(() => setListing(false), [data.openId]);
+  // Another chat opened from elsewhere (a frame's "Claude editing this page"): show it. A new chat that is saved with
+  // its first message is still the same chat: the list stays.
+  const shown = useRef(data.openId);
+  useEffect(() => {
+    if (shown.current !== null) setListing(false);
+    shown.current = data.openId;
+  }, [data.openId]);
   // A message sent or an answer to give is never below the fold.
   const body = useRef<HTMLDivElement>(null);
   const last = items[items.length - 1];
