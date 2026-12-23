@@ -9,7 +9,7 @@ import { useCommands, useDoc } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
 import { useLookAt } from "./lookAt.js";
 import { usePageBoxes } from "./pageBoxes.js";
-import { KEY_WORD, linkBoxes, linkWord, plainSrc, prototypes, sameLine, stepFrameId, stepOfFrame, usePrototypes, type Prototype } from "./prototypes.js";
+import { KEY_WORD, linkBoxes, linkWord, plainSrc, prototypes, rowOf, sameLine, stepFrameId, stepOfFrame, usePrototypes, type Prototype } from "./prototypes.js";
 import "./prototypes.css";
 
 /** The link the panel is about: the one from the element picked on a step, else the one picked on the canvas. */
@@ -71,6 +71,7 @@ export function LinkPanel() {
   const here = linkBoxes({ src }, page.boxes);
   const words = textOf(page.tree, src, link?.nth ?? about.el?.nth);
   const same = link ? linkBoxes({ src, text: link.text ?? words }, page.boxes, page.tree).length : 0;
+  const row = link ? rowOf((about.el && here[about.el.nth]) ?? linkBoxes(link, page.boxes, page.tree)[0], page.tree) : {};
   const to = link && doc.steps.find((s) => s.id === link.to);
 
   const save = (next: PrototypeDoc) => {
@@ -247,6 +248,16 @@ export function LinkPanel() {
               </label>
             </div>
           )}
+        </Part>
+      )}
+      {to?.screen && Object.keys(row).length > 0 && (
+        <Part title="Bring along">
+          {Object.entries(row).map(([name, value]) => (
+            <div key={name} className="pt-field" data-testid="link-bring">
+              {name}
+              <b>{value}</b>
+            </div>
+          ))}
         </Part>
       )}
       <p className="pt-foot">Links belong to the prototype. Your app doesn't change until you add it.</p>

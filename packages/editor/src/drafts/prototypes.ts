@@ -90,6 +90,60 @@ const lineOf = (loc: string | undefined) => /^(.*?:\d+)(?::\d+)?$/.exec(plain(lo
 export const sameLine = (a: string | undefined, b: string | undefined): boolean => !!lineOf(a) && lineOf(a) === lineOf(b);
 export const plainSrc = plain;
 
+/** The tree's node for a box, then everything it is in. The tree has the rows that are scrolled out of sight too. */
+function pathOf(box: MarkBox, tree: readonly LayerNode[]): LayerNode[] {
+  let left = box.copy ?? 0;
+  const find = (nodes: readonly LayerNode[]): LayerNode[] | null => {
+    for (const n of nodes) {
+      if (plain(n.src) === plain(box.src) && left-- === 0) return [n];
+      const inside = find(n.children);
+      if (inside) return [...inside, n];
+    }
+    return null;
+  };
+  return find(tree) ?? [];
+}
+
+/** What a cell says: its first line, when it is written as several ("Stark" over "INV-1047"). */
+function firstLine(cell: LayerNode): string | undefined {
+  const [first, second] = cell.children;
+  return first?.text && second?.text && cell.text?.startsWith(first.text + second.text.slice(0, 1)) ? firstLine(first) : cell.text?.trim();
+}
+
+/**
+ * What the row a link starts from says, by its columns' names (`{ Customer: "Stark" }`): the prototype screen it opens is
+ * about that row. Empty when the element isn't in a row, or nothing names its columns.
+ */
+export function rowOf(box: MarkBox | undefined, tree: readonly LayerNode[]): Record<string, string> {
+  const path = box ? pathOf(box, tree) : [];
+  const at = path.findIndex(
+    (n, i) => n.children.length > 1 && (n.tag === "tr" || (path[i + 1]?.children.filter((c) => sameLine(c.src, n.src)).length ?? 0) > 1),
+  );
+  const row = path[at];
+  if (!row) return {};
+  const names = (nodes: readonly LayerNode[]): LayerNode | undefined => {
+    for (const n of nodes) {
+      if (!sameLine(n.src, row.src) && n.children.length === row.children.length && n.children.every((c) => !c.children.some((d) => d.children.length)))
+        return n;
+      const inside = sameLine(n.src, row.src) ? undefined : names(n.children);
+      if (inside) return inside;
+    }
+    return undefined;
+  };
+  // The nearest thing round the row that has a line of names in it: its table.
+  for (const round of path.slice(at + 1)) {
+    const head = names(round.children);
+    if (!head) continue;
+    return Object.fromEntries(
+      row.children.flatMap((c, i) => {
+        const [name, value] = [firstLine(head.children[i]!), firstLine(c)];
+        return name && value ? [[name, value]] : [];
+      }),
+    );
+  }
+  return {};
+}
+
 /** The boxes on a page that a link starts from: the one row it names, or every one written there with its words. */
 export function linkBoxes(link: Pick<PrototypeLink, "src" | "nth" | "text">, boxes: readonly MarkBox[], tree: readonly LayerNode[] = []): MarkBox[] {
   if (!link.src) return [];
@@ -97,17 +151,6 @@ export function linkBoxes(link: Pick<PrototypeLink, "src" | "nth" | "text">, box
   if (link.nth !== undefined) return here[link.nth] ? [here[link.nth]!] : [];
   const want = link.text?.trim().toLowerCase();
   if (!want || here.length < 2) return here;
-  const rows: LayerNode[] = [];
-  const walk = (nodes: readonly LayerNode[]) => {
-    for (const n of nodes) {
-      if (n.hidden) continue;
-      if (sameLine(n.src, link.src) || sameLine(n.usage, link.src)) rows.push(n);
-      walk(n.children);
-    }
-  };
-  walk(tree);
-  // A row of the tree is a box only while every one of them shows.
-  if (rows.length !== here.length) return here;
-  const named = here.filter((_, i) => rows[i]!.text?.trim().toLowerCase() === want);
+  const named = here.filter((b) => pathOf(b, tree)[0]?.text?.trim().toLowerCase() === want);
   return named.length ? named : here;
 }

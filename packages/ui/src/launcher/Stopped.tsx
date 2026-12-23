@@ -55,6 +55,8 @@ export function Stopped({
   onRetry,
   onUrl,
   onSettings,
+  envFile,
+  onOpenEnv,
 }: {
   project: string;
   reason: string;
@@ -67,10 +69,13 @@ export function Stopped({
   onUrl: (url: string) => void;
   /** There are settings without a value: ask for them. */
   onSettings?: () => void;
+  /** The file its settings are in, and opening it in a text editor. */
+  envFile?: string;
+  onOpenEnv?: () => Promise<boolean>;
 }) {
   const [text, setText] = useState(url ?? "");
   const [invalid, setInvalid] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -87,10 +92,14 @@ export function Stopped({
     ];
     try {
       await navigator.clipboard.writeText(question.filter(Boolean).join("\n\n"));
-      setCopied("Copied. Paste it to your coding agent in this project. Check it for passwords first.");
+      setSaid("Copied. Paste it to your coding agent in this project. Check it for passwords first.");
     } catch {
-      setCopied("It couldn't be copied. Select the text above instead.");
+      setSaid("It couldn't be copied. Select the text above instead.");
     }
+  };
+  const openEnv = async () => {
+    const opened = await onOpenEnv!().catch(() => false);
+    setSaid(opened ? `Opened ${envFile}. Save it, then try again.` : `${envFile} couldn't be opened. It is in the project's folder.`);
   };
 
   return (
@@ -112,9 +121,14 @@ export function Stopped({
         <button type="button" className="st-btn" onClick={() => void ask()}>
           Copy for your agent
         </button>
+        {envFile && onOpenEnv ? (
+          <button type="button" className="st-btn" data-testid="devserver-open-env" onClick={() => void openEnv()}>
+            Open {envFile}
+          </button>
+        ) : null}
       </div>
       <p className="st-muted st-small" role="status">
-        {copied}
+        {said}
       </p>
       <form className="hm-running" onSubmit={submit} noValidate data-testid="launcher-ask-url">
         <label className="st-lab">

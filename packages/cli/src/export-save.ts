@@ -32,9 +32,22 @@ export function showSaved(path: string): boolean {
       : process.platform === "win32"
         ? ["explorer.exe", [`/select,"${path}"`]]
         : ["xdg-open", [dirname(path)]];
+  void start(cmd, args);
+  return true;
+}
+
+/** Opens a text file in the computer's own text editor; false when there is none to open it with. */
+export function openText(path: string): Promise<boolean> {
+  if (process.platform === "darwin") return start("open", ["-t", path]);
+  return process.platform === "win32" ? start("notepad.exe", [`"${path}"`]) : start("xdg-open", [path]);
+}
+
+function start(cmd: string, args: string[]): Promise<boolean> {
   // Explorer reads its own command line, so Node must not quote it again.
   const child = spawn(cmd, args, { stdio: "ignore", detached: true, windowsVerbatimArguments: true });
-  child.on("error", () => undefined);
   child.unref();
-  return true;
+  return new Promise((resolve) => {
+    child.once("error", () => resolve(false));
+    child.once("spawn", () => resolve(true));
+  });
 }

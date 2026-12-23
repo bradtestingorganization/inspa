@@ -151,8 +151,11 @@ export function prototypeModuleSource(info: PrototypeModuleInfo): string {
       static getDerivedStateFromError(error) { return { error }; }
       render() { return this.state.error ? h("p", { role: "alert", "data-testid": "prototype-error" }, "Prototype " + SLUG + " failed to render: " + errText(this.state.error)) : this.props.children; }
     }
+    // The row it was opened from, by its columns' names (\`?row=\`).
+    let row;
+    try { row = JSON.parse(new URLSearchParams(location.search).get("row")) ?? undefined; } catch {}
     const body = typeof Page === "function"
-      ? h(Boundary, null, h(Wrapper, null, h(Page)))
+      ? h(Boundary, null, h(Wrapper, null, h(Page, { row })))
       : h("p", { role: "alert", "data-testid": "prototype-missing" }, ${JSON.stringify(missing)});
     // Over a page of the app: it is drawn behind the screen (\`?over=/invoices\`), and \`?motion=\` says how the screen comes in.
     // The proxy does the same for apps without this plugin (cli proxy/prototype.ts).

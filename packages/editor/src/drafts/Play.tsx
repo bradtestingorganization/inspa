@@ -6,16 +6,17 @@ import { PROTOCOL_VERSION, type PrototypeLink } from "@inspa/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDoc, useView } from "../stores.js";
 import { usePageBoxes } from "./pageBoxes.js";
-import { linkBoxes, linkHint, prototypes, stepFrameId, usePrototypes, type Prototype } from "./prototypes.js";
+import { linkBoxes, linkHint, prototypes, rowOf, stepFrameId, usePrototypes, type Prototype } from "./prototypes.js";
 import "./prototypes.css";
 
 const EASE = { soft: "cubic-bezier(.22,1,.36,1)", quick: "cubic-bezier(.2,0,0,1)", even: "linear" } as const;
 const FROM = { fade: {}, rise: { transform: "translateY(24px)" }, slide: { transform: "translateX(48px)" } } as const;
 
-/** A step's page, coming in as its link says when it is a screen that moves by itself. */
-export function stepUrl(src: string, link: PrototypeLink | null): string {
-  if (!link || link.motion === "none") return src;
+/** A screen's page: about the row it was opened from, and coming in as its link says. */
+export function stepUrl(src: string, link: PrototypeLink | null, row: Record<string, string> = {}): string {
   const u = new URL(src);
+  if (Object.keys(row).length) u.searchParams.set("row", JSON.stringify(row));
+  if (!link || link.motion === "none") return u.href;
   u.searchParams.set("motion", link.motion);
   u.searchParams.set("ms", String(link.ms));
   u.searchParams.set("feel", link.feel);
@@ -35,40 +36,42 @@ export function Play() {
 interface Visit {
   at: number;
   link: PrototypeLink | null;
+  /** What the row it was opened from says; the steps after it are about that row too. */
+  row: Record<string, string>;
 }
 
 function Player({ proto: { slug, doc } }: { proto: Prototype }) {
   const frames = useDoc((s) => s.frames);
   const reduced = useView((s) => s.reducedMotion);
-  const [visits, setVisits] = useState<readonly Visit[]>([{ at: 0, link: null }]);
+  const [visits, setVisits] = useState<readonly Visit[]>([{ at: 0, link: null, row: {} }]);
   const [news, setNews] = useState(false);
   const page = useRef<HTMLIFrameElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const close = () => prototypes.setState({ playing: null });
 
-  const { at, link } = visits.at(-1)!;
+  const { at, link, row } = visits.at(-1)!;
   const step = doc.steps[at] ?? doc.steps[0]!;
   const links = doc.links.filter((l) => l.from === step.id);
   const src = frames.find((f) => f.id === stepFrameId(slug, step.id))?.src ?? null;
-  const url = src && step.screen && !reduced ? stepUrl(src, link) : src;
+  const url = src && step.screen ? stepUrl(src, reduced ? null : link, row) : src;
   const visit = `${visits.length} ${step.id}`;
 
   const go = useCallback(
-    (l: PrototypeLink) => {
+    (l: PrototypeLink, from?: Record<string, string>) => {
       const to = doc.steps.findIndex((s) => s.id === l.to);
-      if (to >= 0) setVisits((v) => [...v, { at: to, link: l }]);
+      if (to >= 0) setVisits((v) => [...v, { at: to, link: l, row: { ...v.at(-1)!.row, ...from } }]);
       root.current?.focus();
     },
     [doc],
   );
   const next = links[0] ?? null;
-  const forward = () => (next ? go(next) : at + 1 < doc.steps.length && setVisits((v) => [...v, { at: at + 1, link: null }]));
+  const forward = () => (next ? go(next, rowFrom(next)) : at + 1 < doc.steps.length && setVisits((v) => [...v, { at: at + 1, link: null, row }]));
   const back = () => setVisits((v) => (v.length > 1 ? v.slice(0, -1) : v));
   const canGo = !!next || at + 1 < doc.steps.length;
 
   const onKey = (key: string): boolean => {
     const l = links.find((x) => x.when === "key" && x.key === key);
-    if (l) go(l);
+    if (l) go(l, rowFrom(l));
     else if (key === "Escape") close();
     else if (key === "ArrowRight") forward();
     else if (key === "ArrowLeft") back();
@@ -89,6 +92,8 @@ function Player({ proto: { slug, doc } }: { proto: Prototype }) {
       if (type === "inspa:key") key.current((m as { key: string }).key);
     },
   );
+
+  const rowFrom = (l: PrototypeLink, b = linkBoxes(l, shown.boxes, shown.tree)[0]) => rowOf(b, shown.tree);
 
   useEffect(() => root.current?.focus(), []);
   useEffect(() => {
@@ -144,8 +149,8 @@ function Player({ proto: { slug, doc } }: { proto: Prototype }) {
             aria-label={linkHint(l)}
             data-testid="prototype-spot"
             style={{ left: b.x, top: b.y, width: b.width, height: b.height }}
-            onClick={() => go(l)}
-            onPointerEnter={() => l.when === "hover" && go(l)}
+            onClick={() => go(l, rowFrom(l, b))}
+            onPointerEnter={() => l.when === "hover" && go(l, rowFrom(l, b))}
           />
         ))}
         {news && spots[0] && (
@@ -171,7 +176,7 @@ function Player({ proto: { slug, doc } }: { proto: Prototype }) {
           <span className="pt-sq" aria-hidden="true" />
           {news ? "Hide what's new" : "Show what's new"}
         </button>
-        <button type="button" className="ip-kit-btn" data-testid="prototype-player-restart" onClick={() => setVisits([{ at: 0, link: null }])}>
+        <button type="button" className="ip-kit-btn" data-testid="prototype-player-restart" onClick={() => setVisits([{ at: 0, link: null, row: {} }])}>
           Restart
         </button>
         <button type="button" className="ip-kit-btn ip-kit-btn--primary" onClick={() => prototypes.setState({ playing: null, adding: slug })}>
