@@ -60,17 +60,19 @@ describe("first-edit hint", () => {
     expect(hint.getAttribute("data-step")).toBe("step-in");
     expect(hint.textContent).toContain("Double-click a screen, or click it and press F, to go in.");
     expect(hint.textContent).not.toContain("inspector");
-    // Double-click or F focuses the screen: the same card now says how to edit.
+    // A page open alone has its own bar there.
     act(() => view.getState().focusFrame(FRAME.id));
-    expect(screen.getByTestId(HINT)).toBe(hint);
-    expect(hint.getAttribute("data-step")).toBe("edit");
-    expect(hint.textContent).toContain("Pick Edit, then click anything in your app to change it.");
-    // Leaving focus at a far zoom asks to go in again; it is still the one hint until an edit lands.
-    act(() => view.getState().focusFrame(null));
-    expect(hint.getAttribute("data-step")).toBe("step-in");
-    // Zooming in to where the frames are live (40%) is in a screen too.
+    expect(screen.queryByTestId(HINT)).toBeNull();
+    // Leaving it, with nothing picked, at a far zoom asks to go in again.
+    act(() => {
+      view.getState().focusFrame(null);
+      view.getState().select(null);
+    });
+    expect(screen.getByTestId(HINT).getAttribute("data-step")).toBe("step-in");
+    // Zooming in to where the frames are live (40%): now it says how to edit.
     act(() => view.getState().setCamera({ x: 0, y: 0, zoom: 0.5 }, "user"));
-    expect(hint.getAttribute("data-step")).toBe("edit");
+    expect(screen.getByTestId(HINT).getAttribute("data-step")).toBe("edit");
+    expect(screen.getByTestId(HINT).textContent).toContain("Pick Edit, then click anything in your app to change it.");
     act(() => session.getState().mirror({ steps: [{ n: 1, label: "Changed text", direct: true }], cur: 1 }));
     expect(screen.queryByTestId(HINT)).toBeNull();
   });

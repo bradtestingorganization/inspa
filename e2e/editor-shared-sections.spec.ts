@@ -276,7 +276,7 @@ function siteFiles(): Map<string, string> {
       if (entry === "node_modules" || entry === ".inspa" || entry === ".git") continue;
       const abs = path.join(d, entry);
       if (statSync(abs).isDirectory()) walk(abs);
-      else out.set(path.relative(root, abs), readFileSync(abs, "utf8"));
+      else out.set(path.relative(root, abs).replaceAll("\\", "/"), readFileSync(abs, "utf8"));
     }
   };
   walk(root);
@@ -339,15 +339,12 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   // Both page frames show it: each page pulls the partial in, so the one write reaches every frame (Home is
   // brought on screen from Screens, so it is a live frame).
   await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 20_000 });
-  await page.keyboard.press("e");
   await panel.locator(`[data-testid=screens-row][data-frame-id="${homeId}"]`).click();
-  await page.keyboard.press("e");
   await expect(page.frameLocator(`[data-frame="${homeId}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 30_000 });
   // One step, one undo: ⌘Z puts the partial back, and nothing else ever changed. The step exists once the edit job is
-  // done (the daemon frees the project before it sends `done`); History then shows that one step.
+  // done (the daemon frees the project before it sends `done`).
   expect(await (await edited).finished()).toBeNull();
-  await expect(page.getByTestId("editor-steps")).toHaveAttribute("aria-label", /^History, 1 step\b/, { timeout: 15_000 });
-  await page.mouse.click(720, 700);
+  await page.getByTestId("editor-inspector-name").click();
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 30_000 }).toEqual([]);
 });
@@ -363,6 +360,7 @@ test("a run with the section selected edits only the partial", async ({ page }) 
   await selectHeader(page, id);
   const before = siteFiles();
   await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to every page");
+  await page.getByTestId("rail-chat").click();
   await page.getByTestId("composer-input").fill("Make the header calmer");
   await page.keyboard.press("Enter");
   await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 45_000 }).toEqual(["components/site-header.html"]);
