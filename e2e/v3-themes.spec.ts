@@ -93,7 +93,10 @@ async function focusInvoices(page: Page) {
   // The first open's own fit (CS-1) can land after an early ⇧2 and leave the Status column past the window's edge:
   // ⇧2 again until the camera has settled with the whole frame inside the window.
   await expect(async () => {
-    await frame.getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });
+    // The camera the last open left can have the frame out of the window: ⇧1 brings every page in.
+    await page.keyboard.press("Shift+Digit1");
+    await expect(canvas).not.toHaveAttribute("data-flying", "", { timeout: 5000 });
+    await frame.getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 }, timeout: 5000 });
     await expect(frame).toHaveAttribute("data-selected", "", { timeout: 3000 });
     await page.keyboard.press("Shift+Digit2");
     await expect(canvas).not.toHaveAttribute("data-flying", "", { timeout: 5000 });

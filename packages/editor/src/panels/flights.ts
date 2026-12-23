@@ -70,7 +70,8 @@ export function createPanelCamera(view: ViewStore, size: () => { w: number; h: n
     },
     shift: (to) => {
       const s = view.getState();
-      play(shiftFlight(s.camera, to, s.reducedMotion), "panel");
+      // Room for the panel is a pan; when the pages no longer fit beside it, it is their fit.
+      play(shiftFlight(s.camera, to, s.reducedMotion), to.zoom === s.camera.zoom ? "panel" : "fit");
     },
     stop,
   };

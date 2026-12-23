@@ -486,7 +486,7 @@ function useSafeAreaCamera(
       if (keep.length) moved = moved ? { ...moved, after: to } : null;
       else moved = { before: moved?.before ?? cam, from: moved?.from ?? prev, after: to };
       // After the open's frame (#1447): that frame holds the panel's mount; the room's first move lands in the next.
-      motion.glideTo(to, "glide", { afterFrame: true });
+      motion.glideTo(to, "glide", { afterFrame: true, ...(to.zoom === cam.zoom ? {} : { kind: "fit" as const }) });
     };
     const check = () => {
       const s = safe();
@@ -539,7 +539,7 @@ function useSafeAreaCamera(
         // canvas never moved for) keeps the camera, and keeps the way back for the panel's own close.
         if (moved && !near(cam, moved.after)) moved = null;
         else if (moved && Math.abs(s.left - moved.from.left) < 0.5 && Math.abs(s.right - moved.from.right) < 0.5) {
-          motion.glideTo(moved.before, "glide", { afterFrame: true });
+          motion.glideTo(moved.before, "glide", { afterFrame: true, ...(moved.before.zoom === cam.zoom ? {} : { kind: "fit" as const }) });
           moved = null;
         }
         if (dl <= 0 && dr <= 0) return;

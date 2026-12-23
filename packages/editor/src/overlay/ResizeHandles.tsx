@@ -141,6 +141,8 @@ export function ResizeHandles() {
     try {
       const ok = await write({
         src: sel.src,
+        name: sel.name,
+        isComponent: sel.isComponent,
         // #995: an instance whose className is computed (Button) is sized at its call site.
         ...(sel.usage ? { usage: sel.usage, callSite: true } : {}),
         changes: changes.map((c) => ({ prop: c.prop, value: c.value, from: c.from })),

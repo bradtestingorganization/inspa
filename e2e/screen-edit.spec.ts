@@ -7,7 +7,7 @@ import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, openDesign, product, removeDir, startInspa } from "./helpers";
 
 const fixture = join(product, "e2e", "fixtures", "react-router-app");
 const PAGE = "src/screens/ProjectsPage.tsx";
@@ -21,7 +21,7 @@ test.beforeAll(async () => {
   app = makeDemoCopy(".e2e-screen-edit-", fixture);
   const started = await startInspa(app);
   inspa = started.child;
-  baseUrl = started.url;
+  baseUrl = await openDesign(started.url);
 });
 
 test.afterAll(async () => {
@@ -29,7 +29,7 @@ test.afterAll(async () => {
   if (app) await removeDir(app);
 });
 
-const git = (...args: string[]) => execFileSync("git", args, { cwd: app, stdio: "pipe" }).toString();
+const git = (...args: string[]) => execFileSync("git", args, { cwd: designDir(app), stdio: "pipe" }).toString();
 /** The files the run changed since the baseline, from git. */
 const changed = () =>
   git("status", "--porcelain", "--untracked-files=all", "--", "src")

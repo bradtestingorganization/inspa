@@ -592,19 +592,18 @@ test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into anoth
   await page.keyboard.press("ControlOrMeta+k");
   // The list shows a few rows at a time: each command is found by typing its name.
   for (const [name, keys] of [
-    ["align-left", "⌥A"],
-    ["distribute-across", "⌃⌥H"],
-    ["bring-to-front", "⌥⌘]"],
-    ["group-layers", "⌘G"],
-    ["duplicate-layers", "⌘D"],
-    ["paste-layers", "⌘V"],
+    ["align-left", "Alt+A"],
+    ["distribute-across", "Ctrl+Alt+H"],
+    ["bring-to-front", "Alt+Ctrl+]"],
+    ["group-layers", "Ctrl+G"],
+    ["duplicate-layers", "Ctrl+D"],
+    ["paste-layers", "Ctrl+V"],
   ]) {
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type(`/${name}`);
     const row = page.getByTestId(`composer-row-command-${name}`);
-    const key = keys!.replace("⌘", "Ctrl+");
-    await expect(row).toContainText(key);
-    await expect(row).toHaveAttribute("title", new RegExp(`\\(${key.replace(/[[\]+]/g, "\\$&")}\\)$`));
+    await expect(row).toContainText(keys!);
+    await expect(row).toHaveAttribute("title", new RegExp(`\\(${keys!.replace(/[[\]+]/g, "\\$&")}\\)$`));
   }
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("/align");

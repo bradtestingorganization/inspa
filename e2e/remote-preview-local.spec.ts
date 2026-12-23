@@ -16,7 +16,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { selfSigned, type SelfSigned } from "./self-signed";
-import { cliBin, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
+import { cliBin, designDir, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
 
 let tls: SelfSigned | undefined;
 let preview: https.Server | undefined;
@@ -115,7 +115,7 @@ function place(file: string, needle: string): { line: number; column: number } {
   return { line: line + 1, column: lines[line]!.indexOf(needle) + 1 };
 }
 
-test("a clone that can run here: nothing starts until asked; then its dev server shows edits at once", async ({ page }) => {
+test("a clone that can run here: nothing starts until asked; then its dev server runs, and an edit shows in its design", async ({ page }) => {
   test.setTimeout(180_000);
   // At startup: the preview is fronted, no dev server is started, and the log names the command the clone could run.
   expect(log).toContain(`Attaching to dev server at ${previewUrl}`);
@@ -155,15 +155,25 @@ test("a clone that can run here: nothing starts until asked; then its dev server
   await expect(heading).toHaveAttribute("data-inspa-src", `src/layout/PageHeader.tsx:${h1.line}:${h1.column}`);
   await expect(heading).not.toHaveAttribute("data-inspa-edit");
 
-  // An edit (the fake agent, through the daemon): written to the clone, and shown there without a reload.
+  // An edit (the fake agent, through the daemon): written to a design, and shown there.
   const res = await page.request.post(`${baseUrl}/api/edit`, {
     headers: { origin: new URL(baseUrl).origin },
-    data: { prompt: "make the title stand out", selection: { src: `src/layout/PageHeader.tsx:${h1.line}:${h1.column}`, component: "PageHeader", tag: "h1" } },
+    data: {
+      prompt: "make the title stand out on every page",
+      selection: { src: `src/layout/PageHeader.tsx:${h1.line}:${h1.column}`, component: "PageHeader", tag: "h1" },
+    },
     timeout: 90_000,
   });
   expect(res.status(), await res.text()).toBe(200);
-  expect(readFileSync(join(clone, "src/layout/PageHeader.tsx"), "utf8")).toMatch(/<h1 data-inspa-edit="a"/);
-  await expect(heading).toHaveAttribute("data-inspa-edit", "a", { timeout: 30_000 });
+  expect(readFileSync(join(designDir(clone), "src/layout/PageHeader.tsx"), "utf8")).toMatch(/<h1 data-inspa-edit="a"/);
+  // The design is open now, with a dev server of its own.
+  const design = (await page.evaluate(async () => (await fetch("/api/health")).json())) as { appUrl: string };
+  expect(design.appUrl).not.toBe(health.appUrl);
+  await frame(page, design.appUrl);
+  await expect(heading).toHaveAttribute("data-inspa-edit", "a", { timeout: 60_000 });
+  // Back to the original app, for the next test.
+  const opened = await page.request.post(`${baseUrl}/api/designs/open`, { headers: { origin: new URL(baseUrl).origin }, data: { slug: "original" } });
+  expect(opened.status(), await opened.text()).toBe(200);
 });
 
 test("the clone's dev server answers the API from the same fixtures as the preview, in the mode set while it runs", async ({ page }) => {

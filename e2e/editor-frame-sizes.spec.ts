@@ -137,8 +137,8 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     await sizeChip(page, "s2").click();
     const rows = await menuRows(page, "editor-frame-size-menu");
     expect(rows.map((r) => r.id)).toEqual([...bps.map((b) => `bp:${b.name ?? b.width}`), "preset:Phone", "preset:Tablet", "preset:Desktop", "custom"]);
-    // 1280 is no row, so Custom is the one marked.
-    expect(rows.filter((r) => r.on).map((r) => r.id)).toEqual(["custom"]);
+    // A desktop frame keeps its own size, so 1280 is Desktop.
+    expect(rows.filter((r) => r.on).map((r) => r.id)).toEqual(["preset:Desktop"]);
     await expect(page.getByTestId("editor-frame-size-menu").locator(".v-gh")).toHaveText(["Breakpoints", "Devices"]);
 
     const sm = bps[0]!;

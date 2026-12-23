@@ -432,9 +432,9 @@ test("T-ISL-10: a draft file has no app status and no Export, but Make it real; 
       .evaluate((n) => [n.textContent, ...Array.from(n.querySelectorAll("[aria-label]")).map((e) => e.getAttribute("aria-label"))].join(" "));
     expect(text, id).not.toMatch(GIT_WORDS);
   }
-  // A repo file without "I ship code" has no git words either; with it, the branch chip appears.
+  // A repo file names the open design, and has no git words either.
   await open(page);
-  await expect(page.getByTestId("editor-session")).toHaveCount(0);
+  await expect(page.getByTestId("editor-session")).toHaveText("Original app");
   for (const id of ["project-island", "people-island"]) {
     const text = await page
       .getByTestId(id)

@@ -44,6 +44,27 @@ async function box(target: Locator) {
   return b;
 }
 
+/** Waits until the camera is still: the world layer's transform is the same for ten frames running. */
+async function cameraStill(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const w = document.querySelector<HTMLElement>("[data-world]");
+        let last = "";
+        let same = 0;
+        const t0 = performance.now();
+        const tick = () => {
+          const t = w?.style.transform ?? "";
+          same = t === last ? same + 1 : 0;
+          last = t;
+          if (same >= 10 || performance.now() - t0 > 5000) return resolve();
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+}
+
 async function open(page: Page, theme: "light" | "dark" = "light", opts: { noAgent?: boolean } = {}) {
   // No agent: the default agent, signed out (the fake agent the server runs is always connected).
   if (opts.noAgent)
@@ -352,7 +373,7 @@ test("a screen focused with F is the composer's target; its chip names the route
   await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
 });
 
-// SR-3 (#1140): with Interact on (the frame's menu), a link clicked inside a frame navigates it. The header shows the page it landed on
+// SR-3 (#1140): with its page open, a link clicked inside a frame navigates it. The header shows the page it landed on
 // with "Keep /customers", the next prompt carries the landed route, and Keep makes it the screen's route.
 test("a frame that followed a link: the prompt carries the landed route, and Keep rewrites the screen's route", async ({ page }, info) => {
   test.setTimeout(120_000);
@@ -361,14 +382,12 @@ test("a frame that followed a link: the prompt carries the landed route, and Kee
     .locator('[data-frame="s2"]')
     .getByTestId("editor-frame-header")
     .click({ position: { x: 30, y: 8 } });
+  // F opens the page alone, and with Move in hand it works as in a browser.
   await page.keyboard.press("f");
-  await expect(page.locator('[data-frame="s2"] iframe')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
-  const inv = page.frameLocator('[data-frame="s2"] iframe');
+  await expect(page.locator('[data-frame="s2"] iframe.ed-app')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  const inv = page.frameLocator('[data-frame="s2"] iframe.ed-app');
   await expect(inv.locator("h1")).toHaveText("Invoices", { timeout: 30_000 });
-  await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").click({ button: "right" });
-  await page.getByTestId("editor-frame-menu").locator('[data-item="interact"]').click();
-  await expect(page.getByTestId("editor-frame-menu")).toHaveCount(0);
-  const iframe = page.locator('[data-frame="s2"] iframe');
+  const iframe = page.locator('[data-frame="s2"] iframe.ed-app');
   const f = await iframe.evaluate((el: HTMLIFrameElement) => {
     const r = el.getBoundingClientRect();
     return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
@@ -382,19 +401,13 @@ test("a frame that followed a link: the prompt carries the landed route, and Kee
     });
   await page.mouse.click(f.x + r.x * f.k, f.y + r.y * f.k);
   await expect(inv.locator("h1")).toHaveText("Customers");
-  const header = page.locator('[data-frame="s2"]').getByTestId("editor-frame-header");
-  await expect(header.getByTestId("editor-frame-landed")).toHaveText("→ /customers");
-  await expect(header.getByTestId("editor-frame-keep")).toHaveText("Keep /customers");
-  await page.keyboard.press("Escape");
-  await page.screenshot({ path: info.outputPath("drift-header.png") });
-  if (process.env.INSPA_SHOTS) await page.screenshot({ path: `${process.env.INSPA_SHOTS}/drift-header.png` });
   // The next prompt is about the page the frame shows now.
   let sent: { route?: string; selection: { src: string }; screen?: { route: string; page?: string } } | null = null;
   await page.route("**/api/edit", (rt) => {
     sent = rt.request().postDataJSON() as typeof sent;
     return rt.fulfill({ status: 400, json: { ok: false, error: "held by the test", reason: "test" } });
   });
-  // Still focused: the chip names the page the frame shows now.
+  // The page is still open: the chip names the page the frame shows now.
   await expect(page.getByTestId("composer-target")).toHaveText("Invoices · /customers");
   // The app's frame has the keyboard after the click inside it: take it back by clicking the composer.
   await page.getByTestId("composer-input").click();
@@ -404,8 +417,14 @@ test("a frame that followed a link: the prompt carries the landed route, and Kee
   expect(sent!.route).toBe("/customers");
   expect(sent!.screen?.route).toBe("/customers");
   expect(sent!.selection.src).toMatch(/^src\/customers\/CustomersPage\.tsx:\d+/);
-  // Keep: the screen's route becomes /customers (saved to the layout), and the drift is gone.
+  // Back with every page, its header says where it landed.
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const header = page.locator('[data-frame="s2"]').getByTestId("editor-frame-header");
+  await expect(header.getByTestId("editor-frame-landed")).toHaveText("→ /customers");
+  await expect(header.getByTestId("editor-frame-keep")).toHaveText("Keep /customers");
+  await page.screenshot({ path: info.outputPath("drift-header.png") });
+  // Keep: the screen's route becomes /customers (saved to the layout), and the drift is gone.
   // The response, not the request (#1368): the server writes the layout before it answers, so the reseed in
   // `finally` comes after that write. Waiting on the request alone let the write land after the reseed, and the next
   // test in this worker found the Invoices screen on /customers.
@@ -506,6 +525,9 @@ test("two selected screens and one prompt start two runs", async ({ page }) => {
   await withRouter(page);
   await open(page);
   const frames = page.getByTestId("editor-frame");
+  // The pages make room for an open Chat first.
+  await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-placed", "", { timeout: 15_000 });
+  await cameraStill(page);
   const a = await box(frames.nth(0));
   const b = await box(frames.nth(1));
   await page.mouse.move(a.x + 10, a.y + a.height + 40);
@@ -583,7 +605,7 @@ for (const theme of ["light", "dark"] as const) {
     expect(body.selection.src).toMatch(new RegExp(`StatusPill\\.tsx:${line}:\\d+$`));
     expect(body.selection.component).toBe("StatusPill");
     expect(body.route).toBe("/invoices");
-    expect(body.prompt).toBe("Softer pill\n\nScreen: Invoices (/invoices)");
+    expect(body.prompt).toBe(`Softer pill\n\nScreen: Invoices (/invoices)\nElement: StatusPill (${body.selection.src})`);
     await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
     // ⌫ at the start of an empty input: the element chip goes, the screen is the target.
     await page.keyboard.press("ControlOrMeta+k");

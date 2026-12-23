@@ -3,9 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CheckFindingSchema } from "@inspa/protocol";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import ts from "typescript";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkStep, retryNote } from "./check-pass.js";
-import { checkTypes, newErrors, TYPE_CHECK_NAME, typeCheck } from "./check-types.js";
+import { checkTypes, newErrors, readTypes, TYPE_CHECK_NAME, typeCheck } from "./check-types.js";
 
 /** The built module: only it has the worker file beside it. */
 const BUILT = new URL("../../dist/edit/check-types.js", import.meta.url);
@@ -121,6 +122,16 @@ describe("checkTypes (#1143, QH-1)", () => {
     expect(r.passed).toBe(false);
     expect(retryNote(r)).toContain("src/total.ts line 4: Type error TS2322");
     expect(retryNote(r)).toContain("(from typescript)");
+  });
+
+  it("types read when a run starts are not read again by its check", async () => {
+    await writeFile(join(root, "tsconfig.json"), TSCONFIG);
+    await writeFile(join(root, "src/total.ts"), GOOD);
+    readTypes(root, "src/total.ts");
+    const read = vi.spyOn(ts.sys, "readFile");
+    expect(checkTypes(step("src/total.ts", GOOD, `${GOOD}// Rounded up.\n`))).toEqual([]);
+    expect(read.mock.calls.filter(([file]) => file.endsWith(".d.ts"))).toEqual([]);
+    read.mockRestore();
   });
 
   it("type-checks the same step once when it is looked at twice", async () => {

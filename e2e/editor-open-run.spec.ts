@@ -161,7 +161,7 @@ test("AC5: a fresh links-only app (Ledgerly), nothing selected: 'Make the overdu
 
 test("#1270 AC1: an app with no routes at all, nothing selected: 'Make the overdue rows louder' runs and lands", async ({ page }) => {
   test.setTimeout(180_000);
-  // A fresh copy whose sidebar links nowhere: no router config and no links, so the app declares no routes at all.
+  // A fresh copy whose sidebar links nowhere and which shows one page: no router config and no links, so the app declares no routes at all.
   const fresh = makeDemoCopy(".e2e-editor-open-run-noroutes-");
   let child: ChildProcess | undefined;
   try {
@@ -170,6 +170,14 @@ test("#1270 AC1: an app with no routes at all, nothing selected: 'Make the overd
     const stripped = src.replace(/export const navItems: NavItem\[\] = \[[\s\S]*?\];/, "export const navItems: NavItem[] = [];");
     expect(stripped).not.toBe(src);
     writeFileSync(sidebar, stripped);
+    // The hand-rolled router's `path === "/customers"` declares routes too.
+    const appFile = join(fresh, "src/App.tsx");
+    const one = readFileSync(appFile, "utf8").replace(
+      /\{path === "\/dashboard"[\s\S]*?<InvoicesRoute state=\{pageState\} \/>\s*\)\}/,
+      "<InvoicesRoute state={pageState} />",
+    );
+    expect(one).not.toContain("path ===");
+    writeFileSync(appFile, one);
     const started = await startInspa(fresh);
     child = started.child;
     const routes = (await (await fetch(new URL("/api/routes", started.url))).json()) as { router: string; routes: unknown[] };
