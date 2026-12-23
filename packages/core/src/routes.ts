@@ -87,10 +87,14 @@ export function labelFromPath(p: string): string {
 
 const isDynamic = (p: string) => /(^|\/)(:|\*)/.test(p);
 
-/** A link target inside the app: `/x`, not `//host`; query and hash dropped. */
+/** What a link can point at that is no page: an icon, a feed, a download, the app's own API. */
+const NOT_A_PAGE = /\.(?:png|jpe?g|gif|svg|webp|avif|ico|css|json|xml|txt|csv|pdf|zip|mp[34]|webmanifest)$|^\/(?:api\/.*|index)$/i;
+
+/** A page inside the app a link points at: `/x`, not `//host`; query and hash dropped, TanStack's `$id` as `:id`. */
 function linkPath(v: string): string | null {
   if (!/^\/(?![/\\])/.test(v)) return null;
-  const p = v.replace(/[?#].*$/, "");
+  const p = v.replace(/[?#].*$/, "").replace(/\/\$(?=[A-Za-z_])/g, "/:");
+  if (NOT_A_PAGE.test(p)) return null;
   return p.length > 1 ? p.replace(/\/+$/, "") || "/" : p;
 }
 
@@ -137,6 +141,8 @@ interface Found {
   parents?: RouteTarget[];
   page?: AppRoute["page"];
   layouts?: string[];
+  /** A file route of a framework that serves its page files and nothing else. */
+  fileRouter?: boolean;
 }
 
 const stripExpr = (node: ts.Node | undefined): ts.Node | undefined => {
@@ -144,10 +150,15 @@ const stripExpr = (node: ts.Node | undefined): ts.Node | undefined => {
   return node;
 };
 
-/** The component tag of a JSX element expression: `<Invoices />` → `Invoices`. */
+/** The component tag of a JSX element expression: `<Invoices />` → `Invoices`, also inside a guard or a `<Suspense>`. */
 function jsxTag(node: ts.Node | undefined): string | undefined {
   node = stripExpr(node);
   if (!node) return undefined;
+  if (ts.isJsxElement(node)) {
+    const inside = node.children.filter((c) => !ts.isJsxText(c) || c.text.trim());
+    const only = inside.length === 1 ? jsxTag(inside[0]) : undefined;
+    if (only) return only;
+  }
   const open = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : undefined;
   if (!open) return undefined;
   const t = open.tagName.getText();
@@ -209,8 +220,39 @@ function elementTarget(name: string, init: ts.Node | undefined): RouteTarget | u
   return undefined;
 }
 
+/** What a path constant such as `paths.home.path` or `ROUTES.USERS` holds: its names in, its text out. */
+type ConstantReader = (names: string[]) => string | undefined;
+
+/** The text of a path written as a string, a constant or a mix of them (`${ROUTES.users}/:id`). */
+function pathText(node: ts.Node | undefined, constant: ConstantReader): string | undefined {
+  node = stripExpr(node);
+  if (!node) return undefined;
+  const plain = stringValue(node);
+  if (plain !== undefined) return plain;
+  if (ts.isTemplateExpression(node)) {
+    let out = node.head.text;
+    for (const span of node.templateSpans) {
+      const v = pathText(span.expression, constant);
+      if (v === undefined) return undefined;
+      out += v + span.literal.text;
+    }
+    return out;
+  }
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const [a, b] = [pathText(node.left, constant), pathText(node.right, constant)];
+    return a === undefined || b === undefined ? undefined : a + b;
+  }
+  const names: string[] = [];
+  let at: ts.Node = node;
+  while (ts.isPropertyAccessExpression(at)) {
+    names.unshift(at.name.text);
+    at = at.expression;
+  }
+  return ts.isIdentifier(at) ? constant([at.text, ...names]) : undefined;
+}
+
 /** Routes declared with react-router in one file (JSX `<Route>`s and route objects). */
-export function extractRouterRoutes(text: string, file = "routes.tsx"): Found[] {
+export function extractRouterRoutes(text: string, file = "routes.tsx", constant: ConstantReader = () => undefined): Found[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const out: Found[] = [];
   const lineOf = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
@@ -231,7 +273,7 @@ export function extractRouterRoutes(text: string, file = "routes.tsx"): Found[] 
     if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
       const open = ts.isJsxElement(node) ? node.openingElement : node;
       if (/(^|\.)Route$/.test(tagName(open))) {
-        const p = stringValue(jsxAttr(open.attributes, "path")?.initializer);
+        const p = pathText(jsxAttr(open.attributes, "path")?.initializer, constant);
         const index = !!jsxAttr(open.attributes, "index");
         let target: RouteTarget | undefined;
         for (const k of ["element", "Component", "component", "lazy"]) target ??= elementTarget(k, jsxAttr(open.attributes, k)?.initializer);
@@ -252,15 +294,17 @@ export function extractRouterRoutes(text: string, file = "routes.tsx"): Found[] 
       let p: string | undefined;
       let index = false;
       let hasElement = false;
+      let answersData = false;
       let hasChildren = false;
       let target: RouteTarget | undefined;
       for (const prop of node.properties) {
         if (!ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop)) continue;
         const name = propName(prop.name);
-        if (name === "path" && ts.isPropertyAssignment(prop)) p = stringValue(prop.initializer);
+        if (name === "path" && ts.isPropertyAssignment(prop)) p = pathText(prop.initializer, constant);
         if (name === "index" && ts.isPropertyAssignment(prop) && prop.initializer.kind === ts.SyntaxKind.TrueKeyword) index = true;
         if (name === "element" || name === "Component" || name === "component" || name === "lazy" || name === "children") hasElement = true;
         if (name === "children") hasChildren = true;
+        if (name === "action" || name === "loader") answersData = true;
         if (name === "element" || name === "Component" || name === "component" || name === "lazy") {
           target ??= ts.isPropertyAssignment(prop)
             ? elementTarget(name, prop.initializer)
@@ -271,7 +315,8 @@ export function extractRouterRoutes(text: string, file = "routes.tsx"): Found[] 
       }
       if (p !== undefined || (index && hasElement) || (hasChildren && target)) {
         const next = p !== undefined ? joinRoute(base, p) : base;
-        if (p !== undefined && (hasElement || p.startsWith("/"))) add(next, node, target, parents);
+        // `{ path: "/" }` on its own is a cookie's or a request's options; in a list it is a route.
+        if (p !== undefined && (hasElement || (p.startsWith("/") && !answersData && ts.isArrayLiteralExpression(node.parent)))) add(next, node, target, parents);
         else if (index) add(base, node, target, parents);
         const inner = target && hasChildren ? [...parents, target] : parents;
         node.forEachChild((c) => visit(c, next, inner));
@@ -429,7 +474,8 @@ export function extractLinks(text: string, file = "App.tsx"): Found[] {
   const visit = (node: ts.Node): void => {
     if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
       const open = ts.isJsxElement(node) ? node.openingElement : node;
-      for (const attrName of ["href", "to"]) {
+      const notAPage = tagName(open) === "link" || !!jsxAttr(open.attributes, "download"); // a stylesheet, an icon, a download
+      for (const attrName of notAPage ? [] : ["href", "to"]) {
         const v = stringValue(jsxAttr(open.attributes, attrName)?.initializer);
         const p = v === undefined ? null : linkPath(v);
         if (p) {
@@ -445,6 +491,10 @@ export function extractLinks(text: string, file = "App.tsx"): Found[] {
         const name = propName(prop.name);
         const v = stringValue(prop.initializer);
         if (v === undefined || !name) continue;
+        if (name === "rel") {
+          p = null; // `{ rel: "icon", href: "/x" }`: a tag of the page's head
+          break;
+        }
         if (name === "href" || name === "to") p = linkPath(v);
         else if (LABEL_KEYS.has(name) && v.trim()) label ??= v.trim();
       }
@@ -474,15 +524,19 @@ export function fileRoutePath(rel: string): string | null {
   // #1894: a `_` segment is pathless (TanStack `_authenticated/`, Remix `_auth.login`) and `_index` is its folder's
   // index route. A file that is itself a `_` name (`__root`, `_layout`, `_app`, `_document`, `_auth.tsx`), or the
   // `route` file of a pathless folder, is a layout, not a page.
-  const flat = (raw: string) => (/^\[.*\]$/.test(raw) ? [raw] : raw.split("."));
+  const flat = (raw: string) => (/^\[[^\]]*\]$/.test(raw) ? [raw] : raw.split("."));
+  // `[.]` writes a dot that is part of the address: `sitemap[.]xml` is a file the app serves, not a page.
+  if (parts.some((p) => p.includes("[.]") || p.startsWith("+") || p.startsWith("-"))) return null;
   const last = flat(parts[parts.length - 1]!);
+  if (last.length > 1 && last[last.length - 1] === "lazy") last.pop();
   const stem = last[last.length - 1]!;
-  if (stem.startsWith("_") && stem !== "_index") return null;
+  if ((stem.startsWith("_") && stem !== "_index") || (last.length > 1 && /^(?:server|client)$/.test(stem))) return null;
   if (stem === "route" && parts.length > 1 && parts[parts.length - 2]!.startsWith("_")) return null;
-  for (const raw of parts) {
+  for (const [i, raw] of parts.entries()) {
     if (/^\(.*\)$/.test(raw)) continue; // (group) folders
-    // Remix flat routes: `invoices.$id` → `invoices/$id`.
-    for (const s of flat(raw)) {
+    // Remix flat routes: `invoices.$id` → `invoices/$id`; `$id_` leaves its layout and `users+` is a plain folder.
+    for (const piece of i === parts.length - 1 ? last : flat(raw)) {
+      const s = piece.length > 1 ? piece.replace(/[_+]$/, "") : piece;
       if (s === "index" || s === "_index" || s === "route" || s === "" || s.startsWith("_")) continue;
       const param = /^\[(.+)\]$/.exec(s)?.[1];
       if (param) segs.push(param.startsWith("...") ? "*" : `:${param}`);
@@ -606,6 +660,15 @@ export function fileRouteLayouts(root: string, rel: string, next: boolean): stri
   return out.filter((f) => LAYOUT_FILE.test(f.split("/").pop()!));
 }
 
+/** Whether a route file has a component to show. */
+function drawsPage(abs: string): boolean {
+  try {
+    return /\bexport\s+default\b|\bas\s+default\b|\bcreateFileRoute\b/.test(readFileSync(abs, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
 /** The component a TanStack file route's `component:` names, resolved to where it is written; undefined otherwise. */
 function fileRouteComponent(abs: string, rel: string, resolver: PageResolver): AppRoute["page"] | undefined {
   if (!/\.[jt]sx?$/.test(rel)) return undefined;
@@ -660,7 +723,15 @@ function scanRouteFile(abs: string, f: string, rel: string, dep: (p: string) => 
     return out;
   }
   try {
-    if (ROUTER_IMPORT.test(text)) out.router.push(...extractRouterRoutes(text, rel));
+    if (ROUTER_IMPORT.test(text)) {
+      const resolver = new PageResolver(abs);
+      const constant: ConstantReader = (names) => {
+        const found = resolver.constant(rel, names);
+        if (found && found.file !== rel) dep(path.join(abs, found.file));
+        return found?.value;
+      };
+      out.router.push(...extractRouterRoutes(text, rel, constant));
+    }
     else if (RR_DEV_IMPORT.test(text)) {
       const dir = path.posix.dirname(rel);
       const candidates = ["tsx", "jsx", "ts", "js"].map((e) => (dir === "." ? `root.${e}` : `${dir}/root.${e}`));
@@ -707,6 +778,37 @@ export async function warmRouteScan(root: string, sliceMs = 8): Promise<void> {
   }
 }
 
+/** What the addresses of a route look like. A root catch-all of a file router other than Next's is its "not found" page. */
+function routePattern(route: string): RegExp {
+  const parts = route.split("/").filter(Boolean);
+  const body = parts.map((s) => (s === "*" ? "/.+" : s.startsWith(":") ? "/[^/]+" : `/${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`)).join("");
+  return new RegExp(`^${body || "/"}$`);
+}
+
+/**
+ * `<Route path="account/*" element={<Account />}>` whose page has `<Routes>` of its own: those start at `/account`. A
+ * splat with none is one page at its own address.
+ */
+function mountDescendants(router: Found[]): void {
+  const splats = router.filter((r) => r.path.endsWith("/*"));
+  if (!splats.length) return;
+  const own = new Map<string, Found[]>();
+  for (const r of router) own.set(r.file, [...(own.get(r.file) ?? []), r]);
+  const inside = new Set(splats.flatMap((s) => (s.page && s.page.file !== s.file ? (own.get(s.page.file) ?? []) : [])));
+  const out: Found[] = router.filter((r) => !inside.has(r) && !splats.includes(r));
+  const mount = (s: Found, base: string, depth: number) => {
+    const at = joinRoute(base, s.path).slice(0, -2) || "/";
+    const kids = s.page && s.page.file !== s.file && depth < 5 ? (own.get(s.page.file) ?? []) : [];
+    if (!kids.length) out.push({ ...s, path: at });
+    for (const k of kids) {
+      if (k.path.endsWith("/*")) mount(k, at, depth + 1);
+      else out.push({ ...k, path: joinRoute(at, k.path.slice(1)) });
+    }
+  };
+  for (const s of splats) if (!inside.has(s)) mount(s, "/", 0);
+  router.splice(0, router.length, ...out);
+}
+
 /**
  * Find the app's routes under `root` (see the module doc). Never throws on a file it
  * can't parse; returns `{ router: "none", routes: [] }` when nothing is found.
@@ -726,12 +828,12 @@ export function discoverRoutes(root: string): RouteDiscovery {
     if (next && !SKIP_FILE.test(rel)) {
       const nextDir = NEXT_DIRS.find(([d]) => rel.startsWith(d));
       const p = nextDir?.[1](rel.slice(nextDir[0].length));
-      if (p) files.push({ path: p, source: "file", file: rel, line: 1 });
+      if (p && !NOT_A_PAGE.test(p)) files.push({ path: p, source: "file", file: rel, line: 1 });
     }
     // #1894: Astro pages (`src/pages/**/*.astro`) are file routes too; a React island is not the screen's page.
     if (!next && rel.startsWith("src/pages/") && rel.endsWith(".astro")) {
       const p = fileRoutePath(rel.slice("src/pages/".length));
-      if (p) files.push({ path: p, source: "file", file: rel, line: 1 });
+      if (p && !NOT_A_PAGE.test(p)) files.push({ path: p, source: "file", file: rel, line: 1, fileRouter: true });
     }
     if (!isRouteSource(rel)) continue;
     seen.add(f);
@@ -743,7 +845,8 @@ export function discoverRoutes(root: string): RouteDiscovery {
     const dir = next ? undefined : fileDirs.find((d) => rel.startsWith(d));
     if (dir && /\.(?:tsx|jsx)$/.test(rel)) {
       const p = fileRoutePath(rel.slice(dir.length));
-      if (p) files.push({ path: p, source: "file", file: rel, line: 1 });
+      // A root splat is these routers' "not found" page, and a Remix or React Router file with no component answers data.
+      if (p && p !== "/*" && !(dir === "app/routes/" && !drawsPage(f))) files.push({ path: p, source: "file", file: rel, line: 1 });
     }
   }
 
@@ -765,10 +868,14 @@ export function discoverRoutes(root: string): RouteDiscovery {
   for (const r of files) {
     // #1894: a TanStack file route names its component (`createFileRoute("/")({ component: Dashboard })`), often
     // imported from a feature folder: that component's file draws the screen, not the route file.
-    r.page = fileRouteComponent(abs, r.file, resolver) ?? { file: r.file, line: 1 };
+    const tanstack = fileRouteComponent(abs, r.file, resolver);
+    if (tanstack) r.fileRouter = true;
+    r.page = tanstack ?? { file: r.file, line: 1 };
     const layouts = fileRouteLayouts(abs, r.file, next);
     if (layouts.length) r.layouts = layouts;
   }
+
+  mountDescendants(router);
 
   // A layout route and its index child share a path (`/` with `<Root>` and `index <Home>`):
   // the page is the deepest one's, so the shell is never a screen's page. The first
@@ -789,6 +896,12 @@ export function discoverRoutes(root: string): RouteDiscovery {
   }
 
   const primary = router.length ? router : files;
+  // Where the framework makes a page of each file and of nothing else, a link that fits none of them is broken or leads
+  // outside the app.
+  const complete = !router.length && files.length > 0 && (next || files.some((r) => r.fileRouter));
+  const patterns = complete ? files.map((r) => routePattern(r.path)) : [];
+  const leads = links.filter((l) => !primary.some((r) => r.path === l.path) && !l.path.includes(":"));
+  const pages = complete ? leads.filter((l) => patterns.some((re) => re.test(l.path))) : leads;
   const kind: RouteDiscovery["router"] = router.length ? "react-router" : files.length ? "file-routes" : links.length ? "links" : "none";
   const byPath = new Map<string, AppRoute>();
   const put = (r: Found) => {
@@ -810,7 +923,7 @@ export function discoverRoutes(root: string): RouteDiscovery {
     });
   };
   for (const r of primary) put(r);
-  for (const r of links) put(r);
+  for (const r of links) if (byPath.has(r.path) || pages.includes(r)) put(r);
   const routes = [...byPath.values()].sort((a, b) => (a.path === "/" ? -1 : b.path === "/" ? 1 : a.path.localeCompare(b.path)));
   return { router: kind, routes };
 }

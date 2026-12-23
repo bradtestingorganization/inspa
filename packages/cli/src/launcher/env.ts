@@ -224,6 +224,9 @@ interface Example {
   defaults: Record<string, string>;
 }
 
+/** An example value that only shows where the real one goes: `your-api-key`, `<token>`, `sk_test_***`, `changeme`. */
+const PLACEHOLDER_RE = /\*{2,}|\.{3}|x{4,}|^<.*>$|^\[.*\]$|\b(?:your|change|replace|insert|enter|add)[-_ ]?(?:me|this|here|[-_ ]\w+)\b|\bplaceholder\b|\btodo\b/i;
+
 function readExample(root: string): Example {
   const files: string[] = [];
   const keys = new Map<string, { key: string; comment: string | null; from: string }>();
@@ -236,7 +239,7 @@ function readExample(root: string): Example {
       const seen = keys.get(entry.key);
       if (!seen) keys.set(entry.key, { key: entry.key, comment: entry.comment, from: name });
       else if (!seen.comment && entry.comment) seen.comment = entry.comment;
-      if (entry.value !== '' && !(entry.key in defaults)) defaults[entry.key] = entry.value;
+      if (entry.value !== '' && !PLACEHOLDER_RE.test(entry.value) && !(entry.key in defaults)) defaults[entry.key] = entry.value;
     }
   }
   return { files, keys: [...keys.values()], defaults };

@@ -35,6 +35,12 @@ const FIXTURES: Record<string, string> = {
     console.log("pid " + process.pid);
     console.log("warming up");
     setTimeout(() => http.createServer((_q, r) => r.end("ok")).listen(Number(process.env.PORT)), Number(process.env.SLOW_MS));`,
+  // Loses the port it was given and says where it is; its first page takes longer than a second, and only the first request counts.
+  "elsewhere.cjs": `
+    const http = require("node:http");
+    console.log("pid " + process.pid);
+    let asked = 0;
+    const s = http.createServer((_q, r) => { if (++asked === 1) setTimeout(() => r.end("ok"), 1500); }).listen(0, () => console.log("  Local:   http://localhost:" + s.address().port + "/"));`,
   // Alive, but never listens.
   "never.cjs": `console.log("pid " + process.pid); setInterval(() => {}, 1000);`,
   // Prints a lot, then listens.
@@ -230,6 +236,13 @@ describe("createDevServerManager", () => {
     expect(await started).toEqual({ state: "running", url: `http://localhost:${m.port()}/` });
   });
 
+  it("goes where the app says it runs, and waits for a slow first page without asking again", async () => {
+    const m = manager("elsewhere.cjs");
+    const status = await m.start();
+    const said = m.logs().find((l) => l.includes("Local:"))!.trim().split(/\s+/)[1];
+    expect(status).toEqual({ state: "running", url: said });
+  });
+
   it("stop() while starting leaves it stopped, with no process", async () => {
     const m = manager("slow.cjs", { env: { SLOW_MS: "60000" } });
     const started = m.start();
@@ -246,7 +259,7 @@ describe("createDevServerManager", () => {
     expect(status).toEqual({
       state: "crashed",
       kind: "timeout",
-      reason: `The dev server did not answer on port ${m.port()} within 1 seconds.`,
+      reason: "Your app started but showed no page within 1 seconds.",
     });
     expect(isAlive(pidsOf(m)[0])).toBe(false);
   });

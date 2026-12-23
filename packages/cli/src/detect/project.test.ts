@@ -392,3 +392,21 @@ describe("helpers", () => {
     expect(portInConfig("export default { server: { port: 3000 } }", "devServer")).toBeNull();
   });
 });
+
+describe("dev scripts that are not called dev", () => {
+  const find = (scripts: Record<string, string>, devDependencies: Record<string, string>, files: Record<string, string> = {}) => {
+    const { framework, devScript } = detectProject("/app", memFs({ "/app/package.json": pkgJson({ scripts, devDependencies }), ...files }));
+    return [framework, devScript?.name];
+  };
+
+  it("a webpack app that has vite for its tests, whose dev server is `start:dev`", () => {
+    const scripts = { start: "sirv dist", "start:dev": "webpack serve --config webpack.dev.js", test: "vitest run" };
+    expect(find(scripts, { vite: "^6", vitest: "^4", webpack: "^5" }, { "/app/webpack.dev.js": "" })).toEqual(["webpack", "start:dev"]);
+  });
+
+  it("a script that calls the one that runs the dev server, by name or by pattern", () => {
+    expect(find({ start: "npm run webapp:dev --", "webapp:dev": "vite" }, { vite: "^6" })).toEqual(["vite", "start"]);
+    expect(find({ dev: 'node build.mjs && pnpm run --parallel "/^dev:/"', "dev:next": "next dev" }, { next: "^16" })).toEqual(["next", "dev"]);
+    expect(find({ start: "npm run start" }, { vite: "^6" })).toEqual(["vite", undefined]);
+  });
+});

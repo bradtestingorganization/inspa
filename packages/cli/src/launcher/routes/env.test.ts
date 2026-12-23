@@ -47,6 +47,13 @@ describe("launcher env routes", () => {
     expect(text).not.toContain(SECRET);
   });
 
+  it("uses the values the example gives itself, and asks only for the rest", async () => {
+    writeFileSync(path.join(dir, ".env.example"), "VITE_TITLE=Shop\nVITE_MOCKS=true\nAPI_KEY=your-api-key\nDATABASE_URL=postgresql://***\n");
+    const { json } = await post("/api/launcher/env/status", { path: dir });
+    expect(json).toMatchObject({ missing: ["API_KEY", "DATABASE_URL"] });
+    expect(readFileSync(path.join(dir, ".env.local"), "utf8")).toBe("VITE_TITLE=Shop\nVITE_MOCKS=true\n");
+  });
+
   it("saves pasted values to .env.local (0600) and answers with key names only", async () => {
     const log = [vi.spyOn(console, "log"), vi.spyOn(console, "error"), vi.spyOn(console, "warn"), vi.spyOn(process.stdout, "write"), vi.spyOn(process.stderr, "write")];
     const { status, json, text } = await post("/api/launcher/env/save", { path: dir, values: { STRIPE_KEY: SECRET } });

@@ -184,7 +184,10 @@ export function resolveApp(opts: ResolveOptions): ResolvedApp {
   const fs = opts.fs ?? nodeWorkspaceFs;
   const cwd = opts.cwd;
   const workspace = findWorkspace(cwd, fs);
-  const apps = listApps(workspace, fs).filter((a) => workspace.single || a.path !== "." || rootIsApp(a, fs));
+  const all = listApps(workspace, fs).filter((a) => workspace.single || a.path !== "." || rootIsApp(a, fs));
+  // A package Inspa can't place (an Expo app, an email previewer) is not offered beside ones it can open.
+  const placed = all.filter((a) => a.framework !== "unknown");
+  const apps = placed.length && opts.app === undefined ? placed : all;
   /** At the root of a workspace with apps, the root is never taken without asking. */
   const silent = (a: WorkspaceApp): boolean => workspace.single || a.path !== "." || apps.length === 1;
 

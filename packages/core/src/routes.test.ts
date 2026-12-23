@@ -358,3 +358,78 @@ describe("route scan cache (#1285)", () => {
     await expect(warmRouteScan(path.join(root, "missing"))).resolves.toBeUndefined();
   });
 });
+
+describe("routers as real apps write them", () => {
+  const paths = (files: Record<string, string>) => discoverRoutes(project({ "package.json": "{}", ...files })).routes.map((r) => r.path);
+  const page = "export default function Page() { return <h1>Page</h1>; }";
+
+  it("reads paths kept in constants, and the page behind a guard or a lazy import", () => {
+    const root = project({
+      "package.json": "{}",
+      "src/paths.ts": `export const paths = { home: { path: "/" }, users: "/users" } as const;`,
+      "src/router.tsx": `
+        import { lazy } from "react";
+        import { createBrowserRouter } from "react-router";
+        import { paths } from "./paths";
+        const Users = lazy(() => import("./Users"));
+        export const router = createBrowserRouter([
+          { path: paths.home.path, element: <Guard><Home /></Guard> },
+          { path: paths.users, element: <Suspense><Users /></Suspense> },
+          { path: \`\${paths.users}/:id\`, element: <Users /> },
+          { path: paths.users + "/remove", action: remove },
+        ]);
+        function Home() { return <h1>Home</h1>; }`,
+      "src/Users.tsx": page,
+    });
+    const { routes } = discoverRoutes(root);
+    expect(routes.map((r) => [r.path, r.page?.file])).toEqual([
+      ["/", "src/router.tsx"],
+      ["/users", "src/Users.tsx"],
+      ["/users/:id", "src/Users.tsx"],
+    ]);
+  });
+
+  it("puts a page's own <Routes> under the address it is shown at", () => {
+    expect(
+      paths({
+        "src/routes.tsx": `import { Routes, Route } from "react-router";
+          import Accounts from "./Accounts";
+          export default () => <Routes><Route path="/" element={<Home />} /><Route path="account/*" element={<Accounts />} /><Route path="help/*" element={<Help />} /></Routes>;`,
+        "src/Accounts.tsx": `import { Routes, Route } from "react-router";
+          export default () => <Routes><Route index element={<List />} /><Route path="new" element={<Edit />} /><Route path=":id"><Route path="edit" element={<Edit />} /></Route></Routes>;`,
+      }),
+    ).toEqual(["/", "/account", "/account/:id", "/account/:id/edit", "/account/new", "/help"]);
+  });
+
+  it("React Router's flat file routes: data files, helpers and the not-found splat are no pages, a cookie is no route", () => {
+    expect(
+      paths({
+        "app/routes.ts": `import { type RouteConfig } from "@react-router/dev/routes"; import { autoRoutes } from "react-router-auto-routes"; export default autoRoutes() satisfies RouteConfig;`,
+        "app/session.server.ts": `import { redirect } from "react-router"; export const options = cookie.serialize("theme", "dark", { path: "/", maxAge: 1 });`,
+        "app/root.tsx": `import { Link } from "react-router"; export default () => <><link rel="icon" href="/favicon.ico" /><Link to="/about">About us</Link></>;`,
+        "app/routes/index.tsx": page,
+        "app/routes/$.tsx": page,
+        "app/routes/_info+/about.tsx": page,
+        "app/routes/users/$id_.edit.tsx": page,
+        "app/routes/users/+shared/card.tsx": page,
+        "app/routes/resources/health.tsx": "export const loader = () => null;",
+        "app/routes/_seo/sitemap[.]xml.tsx": page,
+      }),
+    ).toEqual(["/", "/about", "/users/:id/edit"]);
+  });
+
+  it("TanStack file routes: links to files, the API and pages that are not there are left out", () => {
+    const route = (p: string) => `import { createFileRoute, Link } from "@tanstack/react-router";
+      export const Route = createFileRoute("${p}")({ component: Page });
+      function Page() { return <><Link to="/posts/$postId">One</Link><Link to="/posts/first">First</Link><a href="/api/users">data</a><Link to="/gone">x</Link></>; }`;
+    expect(
+      paths({
+        "src/routes/__root.tsx": `export const head = { links: [{ rel: "manifest", href: "/site.webmanifest" }, { rel: "x", href: "/x" }] };`,
+        "src/routes/index.tsx": route("/"),
+        "src/routes/posts.lazy.tsx": route("/posts"),
+        "src/routes/posts.$postId.tsx": route("/posts/$postId"),
+        "src/routes/posts_.$postId.deep.tsx": route("/posts_/$postId/deep"),
+      }),
+    ).toEqual(["/", "/posts", "/posts/:postId", "/posts/:postId/deep", "/posts/first"]);
+  });
+});

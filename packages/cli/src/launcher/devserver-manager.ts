@@ -7,6 +7,7 @@
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { createServer } from "node:net";
 import { getFreePort, waitForHttp } from "@inspa/core";
+import { parseReadyBanner } from "../attach/start.js";
 import { kitEnv } from "../kit-dir.js";
 import { ENV_TARGET } from "./env.js";
 import { recordGroup } from "./owned.js";
@@ -34,7 +35,7 @@ export interface DevServerManagerOptions {
   command?: string[];
   /** Port to use. Default: a free port picked at the first start. Either way it is kept across restarts. */
   port?: number;
-  /** How long a start may take before it counts as failed. Default 60s. */
+  /** How long a start may take before it counts as failed. Default 2 minutes. */
   timeoutMs?: number;
   /** Lines of output kept. Default 2,000. */
   maxLines?: number;
@@ -187,7 +188,7 @@ interface Run {
 
 export function createDevServerManager(options: DevServerManagerOptions): DevServerManager {
   const pm = options.pm ?? "npm";
-  const timeoutMs = options.timeoutMs ?? 60_000;
+  const timeoutMs = options.timeoutMs ?? 120_000;
   const maxLines = options.maxLines ?? 2000;
 
   let status: DevServerStatus = { state: "stopped" };
@@ -281,6 +282,9 @@ export function createDevServerManager(options: DevServerManagerOptions): DevSer
       env: { ...process.env, ...kitEnv(), FORCE_COLOR: "0", BROWSER: "none", PORT: String(port), ...options.env },
     };
     const after = Date.now();
+    let said = "";
+    const listen = (line: string) => void (said = `${said}${line}\n`.slice(-64 * 1024));
+    lineListeners.add(listen);
     const child: ChildProcess = spawn(viaShell && /\s/.test(bin) ? `"${bin}"` : bin, argv.slice(1), spawnOptions);
     recordGroup(child, after, "dev server");
     lineReader(child.stdout);
@@ -321,17 +325,30 @@ export function createDevServerManager(options: DevServerManagerOptions): DevSer
       else crash();
     });
 
-    const url = `http://localhost:${port}/`;
+    let url = `http://localhost:${port}/`;
+    // A script that starts its server through another one can lose the port on the way: go where the app says it is.
+    const elsewhere = () => {
+      const at = parseReadyBanner(said);
+      return at && (!at.startsWith("http:") || new URL(at).port !== String(port)) ? `${at}/` : undefined;
+    };
+    const gone = () => (run !== me || me.stopping ? "gone" : undefined);
     try {
-      await waitForHttp(url, timeoutMs, () => (run !== me || me.stopping ? "gone" : undefined));
+      await waitForHttp(url, timeoutMs, () => gone() ?? elsewhere()).catch(async (e: unknown) => {
+        const at = elsewhere();
+        if (gone() || !at) throw e;
+        url = at;
+        if (at.startsWith("http:")) await waitForHttp(at, timeoutMs, gone);
+      });
     } catch {
       if (run === me && !me.stopping) {
         // Still alive but never answered.
         await killRun(me);
         if (run === me) run = undefined;
-        crash("timeout", `The dev server did not answer on port ${port} within ${Math.round(timeoutMs / 1000)} seconds.`);
+        crash("timeout", `Your app started but showed no page within ${Math.round(timeoutMs / 1000)} seconds.`);
       }
       return status;
+    } finally {
+      lineListeners.delete(listen);
     }
     if (run === me && !me.stopping) setStatus({ state: "running", url });
     return status;

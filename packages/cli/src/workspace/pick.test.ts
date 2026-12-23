@@ -259,6 +259,29 @@ describe("picking the app in a monorepo (#1440)", () => {
       expect(await pickApp({ cwd: `${R}/packages/ui`, fs, file, out })).toMatchObject({ dir: R, how: "only" });
     });
 
+    it("apps in folders no workspace names: the list, or the only one", () => {
+      const fs = memFs({
+        [`${R}/.git/HEAD`]: "",
+        [`${R}/package.json`]: json({ name: "monorepo", scripts: { prepare: "husky" } }),
+        [`${R}/apps/web/package.json`]: reactApp("web"),
+        [`${R}/apps/admin/package.json`]: reactApp("admin"),
+      });
+      const resolved = resolveApp({ cwd: R, fs, file });
+      expect(resolved.kind === "choose" && resolved.apps.map((a) => a.path)).toEqual(["apps/admin", "apps/web"]);
+      const beside = memFs({ [`${R}/.git/HEAD`]: "", [`${R}/backend/main.py`]: "", [`${R}/frontend/package.json`]: reactApp("frontend") });
+      expect(resolveApp({ cwd: R, fs: beside, file })).toMatchObject({ kind: "dir", dir: `${R}/frontend`, how: "only" });
+    });
+
+    it("a package Inspa can't place is not offered beside an app it can open", () => {
+      const fs = memFs({
+        [`${R}/.git/HEAD`]: "",
+        [`${R}/package.json`]: json({ workspaces: ["frontend", "packages/*"] }),
+        [`${R}/frontend/package.json`]: reactApp("frontend"),
+        [`${R}/packages/emails/package.json`]: json({ name: "emails", scripts: { dev: "email dev" }, dependencies: { react: "^19" } }),
+      });
+      expect(resolveApp({ cwd: R, fs, file })).toMatchObject({ kind: "dir", dir: `${R}/frontend` });
+    });
+
     it("an Nx integrated root (react and vite in the root package.json, apps with project.json): the list", async () => {
       const project = (name: string) => json({ name, projectType: "application", targets: { serve: { executor: "@nx/vite:dev-server" } } });
       const fs = memFs({
