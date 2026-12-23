@@ -318,6 +318,15 @@ const DECODERS: Record<string, () => Duplex> = {
 
 /** `/_next/...` and `/__nextjs_font/...`, under any basePath. */
 const NEXT_DEV_FILE = /^[^?#]*\/(?:_next\/|__nextjs)/;
+
+/**
+ * An app can listen before it can answer: one that makes its content as it starts (Contentlayer) says "not found" to
+ * every page until that is there, and a page on the canvas would keep saying it. Until a first page has shown, a page it
+ * can't find or make is asked for again.
+ */
+const START_RETRIES = 3;
+const START_RETRY_MS = 1000;
+
 const FRAME_DESTS = new Set(["document", "iframe", "frame", "embed", "object"]);
 
 /** Raw header pairs as a map that keeps the sender's casing and repeated headers, minus the dropped names. */
@@ -592,6 +601,9 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
 
   const sample = createSampleHandler(typeof options.root === "string" && path.isAbsolute(options.root) ? options.root : undefined);
 
+  /** The app has shown a page since it was last found stopped. */
+  let started = false;
+
   const requestTimeout = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const server = http.createServer(
     {
@@ -723,95 +735,114 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
       const host = checkedHost(first(req.headers.host), (server.address() as AddressInfo).port);
       if (host !== null && first(req.headers.origin).toLowerCase() === `http://${host}`) setHeader(headers, "origin", undefined);
     }
-    let upstream: http.ClientRequest;
-    try {
-      upstream = (secure ? https : http).request({
-        agent,
-        hostname: targetUrl.hostname.replace(/^\[|\]$/g, ""),
-        port: targetUrl.port || (secure ? 443 : 80),
-        ...(secure && !/^[\d.]+$|:/.test(targetUrl.hostname) ? { servername: targetUrl.hostname } : {}),
-        method: req.method,
-        path: url,
-        headers: headers as OutgoingHttpHeaders,
-        setHost: false,
-      });
-    } catch (err) {
-      // Node refused to build the request (a header or path it will not send): nothing went up.
-      answerFailure(res, err, 502, log);
-      return;
-    }
-
+    const page = req.method === "GET" && FRAME_DESTS.has(first(req.headers["sec-fetch-dest"]));
+    let upstream: http.ClientRequest | undefined;
     let answered = false;
-    upstream.on("error", (err: NodeJS.ErrnoException) => {
-      if (answered || res.headersSent) {
-        res.destroy();
-        return;
-      }
-      answered = true;
-      const why = err.code ?? err.message;
-      if (err.code === "ECONNREFUSED" || err.code === "ECONNRESET") safeSignal(options.onAppSignal, { kind: "unreachable", code: err.code });
-      if (fixtureMode === "fallback") {
-        const hit = fixtureFor();
-        if (hit) {
-          sendFixture(req, res, hit, fixtures!.file);
-          return;
-        }
-      }
-      if (fixtureMode === "replay" || fixtureMode === "fallback") {
-        const asked = `${req.method ?? "GET"} ${url.split("#")[0]}`;
-        sendText(res, 502, `Inspa proxy: no fixture matched ${asked}, and the dev server at ${target} could not be reached (${why}).\n`);
-        return;
-      }
-      sendText(res, 502, `Inspa proxy: could not reach the dev server at ${target} (${why}). Is it still running?\n`);
-    });
-    // The browser went away: stop the upstream request too.
+    // The browser went away, or its upload broke off: the upstream request goes too.
     res.on("close", () => {
-      if (!res.writableEnded) upstream.destroy();
+      if (!res.writableEnded) upstream?.destroy();
     });
-
-    upstream.on("response", (up) => {
-      if (answered) {
-        up.destroy();
+    req.on("error", () => upstream?.destroy());
+    const ask = (again: number): void => {
+      try {
+        upstream = (secure ? https : http).request({
+          agent,
+          hostname: targetUrl.hostname.replace(/^\[|\]$/g, ""),
+          port: targetUrl.port || (secure ? 443 : 80),
+          ...(secure && !/^[\d.]+$|:/.test(targetUrl.hostname) ? { servername: targetUrl.hostname } : {}),
+          method: req.method,
+          path: url,
+          headers: headers as OutgoingHttpHeaders,
+          setHost: false,
+        });
+      } catch (err) {
+        // Node refused to build the request (a header or path it will not send): nothing went up.
+        answerFailure(res, err, 502, log);
         return;
       }
-      answered = true;
-      // Fixtures (#242): in fallback, a 5xx from the target is answered from a fixture when one matches.
-      if (fixtureMode === "fallback" && (up.statusCode ?? 0) >= 500) {
-        const hit = fixtureFor();
-        if (hit) {
-          up.resume();
-          sendFixture(req, res, hit, fixtures!.file);
+
+      const asked = upstream;
+      asked.on("error", (err: NodeJS.ErrnoException) => {
+        if (answered || res.headersSent) {
+          res.destroy();
           return;
         }
-      }
-      if (fixtureMode === "record") recordResponse(req, url, up, fixtures!, target, log);
-      try {
-        const port = (server.address() as AddressInfo).port;
-        // One check of `Host` for both sign-in rules (./session.ts): a `Host` that fails it never reaches a
-        // `Location`, and that response's cookies pass through byte for byte.
-        const checked = checkedHost(first(req.headers.host), port);
-        const hop: SessionHop = { browserHost: checked ?? `${HOST}:${port}`, targetHostname: targetUrl.hostname, cookies: adjustsHeaders && checked !== null };
-        respond(
-          req,
-          res,
-          up,
-          target,
-          early === null ? SCRIPT_TAG : EARLY_TAG + SCRIPT_TAG,
-          framing(proxyHost(req, port)),
-          hop,
-          early === null ? null : runtimeEditing,
-        );
-        if (options.onAppSignal) signalResponse(options.onAppSignal, req, up, target, hop.browserHost);
-      } catch (err) {
-        // Relaying this response threw (e.g. a status line or header Node will not send on): 502 for it alone.
-        up.destroy();
-        answerFailure(res, err, 502, log);
-      }
-    });
+        answered = true;
+        const why = err.code ?? err.message;
+        if (err.code === "ECONNREFUSED") started = false;
+        if (err.code === "ECONNREFUSED" || err.code === "ECONNRESET") safeSignal(options.onAppSignal, { kind: "unreachable", code: err.code });
+        if (fixtureMode === "fallback") {
+          const hit = fixtureFor();
+          if (hit) {
+            sendFixture(req, res, hit, fixtures!.file);
+            return;
+          }
+        }
+        if (fixtureMode === "replay" || fixtureMode === "fallback") {
+          const asked = `${req.method ?? "GET"} ${url.split("#")[0]}`;
+          sendText(res, 502, `Inspa proxy: no fixture matched ${asked}, and the dev server at ${target} could not be reached (${why}).\n`);
+          return;
+        }
+        sendText(res, 502, `Inspa proxy: could not reach the dev server at ${target} (${why}). Is it still running?\n`);
+      });
+      asked.on("response", (up) => {
+        if (answered) {
+          up.destroy();
+          return;
+        }
+        const status = up.statusCode ?? 0;
+        if (page && status < 300) started = true;
+        if (page && !started && again > 0 && (status === 404 || status >= 500)) {
+          up.resume();
+          setTimeout(() => {
+            if (!res.destroyed) ask(again - 1);
+          }, START_RETRY_MS);
+          return;
+        }
+        answered = true;
+        // Fixtures (#242): in fallback, a 5xx from the target is answered from a fixture when one matches.
+        if (fixtureMode === "fallback" && (up.statusCode ?? 0) >= 500) {
+          const hit = fixtureFor();
+          if (hit) {
+            up.resume();
+            sendFixture(req, res, hit, fixtures!.file);
+            return;
+          }
+        }
+        if (fixtureMode === "record") recordResponse(req, url, up, fixtures!, target, log);
+        try {
+          const port = (server.address() as AddressInfo).port;
+          // One check of `Host` for both sign-in rules (./session.ts): a `Host` that fails it never reaches a
+          // `Location`, and that response's cookies pass through byte for byte.
+          const checked = checkedHost(first(req.headers.host), port);
+          const hop: SessionHop = {
+            browserHost: checked ?? `${HOST}:${port}`,
+            targetHostname: targetUrl.hostname,
+            cookies: adjustsHeaders && checked !== null,
+          };
+          respond(
+            req,
+            res,
+            up,
+            target,
+            early === null ? SCRIPT_TAG : EARLY_TAG + SCRIPT_TAG,
+            framing(proxyHost(req, port)),
+            hop,
+            early === null ? null : runtimeEditing,
+          );
+          if (options.onAppSignal) signalResponse(options.onAppSignal, req, up, target, hop.browserHost);
+        } catch (err) {
+          // Relaying this response threw (e.g. a status line or header Node will not send on): 502 for it alone.
+          up.destroy();
+          answerFailure(res, err, 502, log);
+        }
+      });
 
-    // The browser's upload broke off (or its socket failed): the upstream request goes too.
-    req.on("error", () => upstream.destroy());
-    req.pipe(upstream);
+      // Asked again, the request (a page's GET) has no body left to send.
+      if (req.readableEnded) asked.end();
+      else req.pipe(asked);
+    };
+    ask(START_RETRIES);
   };
 
   // Hot reload over WebSocket (#1425): upgrades go to the dev server as raw sockets.
@@ -954,6 +985,20 @@ function respond(
     if (next !== location) setHeader(headers, "location", next);
   }
   if (hop.cookies) adjustSetCookieHeaders(headers, { targetHostname: hop.targetHostname, browserHostname: hostnameOf(hop.browserHost) });
+
+  if (status >= 500 && !up.headers["content-type"] && req.method === "GET" && FRAME_DESTS.has(first(req.headers["sec-fetch-dest"]))) {
+    // A server that broke answers with a bare line and still says "not in a frame": the browser would draw a grey box.
+    // The page throws instead, once the overlay listens, which reads that as a crash, and the canvas says so (FR-8).
+    up.resume();
+    const words = `Your app's server answered with an error (${status}) instead of this page`;
+    sendText(
+      res,
+      status,
+      `<!doctype html><html><head>${tag}</head><body><script>const t = setInterval(() => { if (!document.querySelector("[data-inspa-overlay]")) return; clearInterval(t); throw new Error(${JSON.stringify(words)}) }, 100)</script></body></html>`,
+      "text/html; charset=utf-8",
+    );
+    return;
+  }
 
   const hasBody = req.method !== "HEAD" && status !== 204 && status !== 304 && status >= 200;
   const isHtml = /^text\/html\s*(;|$)/i.test(first(up.headers["content-type"]).trim());

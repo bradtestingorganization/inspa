@@ -178,3 +178,12 @@ it("a change that can't be saved says so, and why when the page is behind the fi
   await expect(writeDesign({ styleEdit } as never, null, req)).rejects.toThrow();
   expect(toasts.list().at(-1)?.text).toBe("Couldn't save that change. Wait a moment, then try again");
 });
+
+it("a change whose new design can't start says how to start it, without the command's output", async () => {
+  const words =
+    "`npm run dev` exited (code 1).\nWhat happened: A setting is missing.\nFix: Add `DATABASE_URL` to `.env.local`, then start again. Ask a developer.\n\nFrom its output:\n  Error: x";
+  const styleEdit = vi.fn().mockRejectedValue(new ApiError(words, 502, "not-started"));
+  const req = { src: "a.tsx:1:1", changes: [{ prop: "color", value: "red", from: "" }], name: "p", isComponent: false };
+  await expect(writeDesign({ styleEdit } as never, null, req)).rejects.toThrow();
+  expect(toasts.list().at(-1)?.text).toBe("Couldn't save that change. The new design's app can't start. Add DATABASE_URL to .env.local, then start again");
+});
