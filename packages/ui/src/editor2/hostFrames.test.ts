@@ -66,6 +66,21 @@ function setup(api: Partial<InspaApi>) {
   return { doc, result, at };
 }
 
+describe("useHostFrames facts", () => {
+  it("follows the pages a first open lays out after its first read", async () => {
+    let ws: WorkspaceDoc = { ...WS, screens: WS.screens.slice(0, 1), scratch: [] };
+    const getWorkspace = vi.fn(async () => ({ workspace: ws }) as Awaited<ReturnType<NonNullable<InspaApi["getWorkspace"]>>>);
+    const doc: DocStore = createDocStore(docOf(ws, "http://localhost:5173"));
+    const { result } = renderHook(() => useHostFrames({ getWorkspace } as Partial<InspaApi> as InspaApi, doc, async () => DEFAULT_VIEWPORTS));
+    const facts = () => Object.keys(result.current.store!.getState().frames);
+    await waitFor(() => expect(facts()).toEqual(["s1"]));
+    ws = WS;
+    act(() => doc.getState().mirror(docOf(ws, "http://localhost:5173")));
+    await waitFor(() => expect(facts().sort()).toEqual(["d1", "s1", "s2"]));
+    expect(getWorkspace).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("useHostFrames writes", () => {
   it("moves the frame at once and saves the layout with it", async () => {
     const saveWorkspace = vi.fn(async (d: WorkspaceDoc) => d);

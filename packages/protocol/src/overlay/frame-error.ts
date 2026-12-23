@@ -25,6 +25,10 @@ export const FrameErrorMessageSchema = z.object({
 });
 export type FrameErrorMessage = z.infer<typeof FrameErrorMessageSchema>;
 
+/** App → UI: the page that crashed shows its screen again, with no new load (a retry, a hot update, another route). */
+export const FrameShownMessageSchema = z.object({ type: z.literal("inspa:frame-shown"), version: VersionSchema });
+export type FrameShownMessage = z.infer<typeof FrameShownMessageSchema>;
+
 /** This family's messages by direction: `./index.ts` builds `OverlayToUiMessage` from this. */
-export const FrameErrorToUiMessageSchema = FrameErrorMessageSchema;
+export const FrameErrorToUiMessageSchema = z.discriminatedUnion("type", [FrameErrorMessageSchema, FrameShownMessageSchema]);
 export type FrameErrorToUiMessage = z.infer<typeof FrameErrorToUiMessageSchema>;

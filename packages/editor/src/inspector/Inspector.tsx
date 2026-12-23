@@ -147,16 +147,18 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
         return;
       }
     }
+    // Never under what is open on the left either: the start of what was picked stays in sight.
+    const edge = Math.max(RAIL_EDGE, canvasSafeArea(canvas!).left - CLEAR / 2);
     let dx: number;
     if (what.kind === "frame") {
       // Every selected frame, not only the first (#1157): the canvas yields when any of them is covered.
       const ids = new Set(v.selection);
       ids.add(what.frame.id);
       const rects = frames.filter((f) => ids.has(f.id)).map((f) => frameRect(f, cam));
-      dx = clearShiftAll(rects.length ? rects : [frameRect(what.frame, cam)], panel, RAIL_EDGE);
+      dx = clearShiftAll(rects.length ? rects : [frameRect(what.frame, cam)], panel, edge);
     } else {
       const r = selectionRect(what, cam);
-      dx = r ? clearShift(r, panel, RAIL_EDGE) : 0;
+      dx = r ? clearShift(r, panel, edge) : 0;
     }
     if (dx) glide(view, { ...cam, x: cam.x + dx });
   }, [showing, chromeHidden, code, what, view, store, frames]);
