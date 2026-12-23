@@ -44,11 +44,11 @@ async function post(page: Page, path: string, body: object): Promise<Record<stri
   return reply;
 }
 
-/** One step: two options for the table, and the first is kept. */
-async function step(page: Page, prompt: string): Promise<void> {
+/** One step: two options for the table, and `pick` is kept. */
+async function step(page: Page, prompt: string, pick: number): Promise<void> {
   const context = { target: { file: TABLE, line: 14, component: "InvoiceTable" } };
   const { variants } = (await post(page, "/api/variants", { prompt, context, n: 2 })) as { variants: Array<{ id: string }> };
-  await post(page, "/api/variants/continue", { id: variants[0]!.id });
+  await post(page, "/api/variants/continue", { id: variants[pick]!.id });
 }
 
 /** Presses `row` in the menu, and reads the file the browser saves. */
@@ -87,8 +87,8 @@ test("a design: the patch applies to the app, the folder has the change, and nei
   test.setTimeout(240_000);
   await openDesign(url);
   await page.goto(url);
-  await step(page, "Louder header");
-  await step(page, "Quieter header");
+  await step(page, "Louder header", 0);
+  await step(page, "Quieter header", 1);
   await post(page, "/api/session/undo", {});
   const kept = readFileSync(join(app, ".inspa", "worktrees", "designs", "e2e-design", TABLE), "utf8");
   await page.reload();
