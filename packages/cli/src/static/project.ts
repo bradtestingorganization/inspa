@@ -24,6 +24,9 @@ function freeFolder(root: string, slug: string): string {
   throw new Error(`Too many projects named ${slug} in ${root}`);
 }
 
+/** A `start` script that serves the app itself: its index.html is only the bundler's input. */
+const BUNDLER = /\b(webpack|parcel|vite|rsbuild|astro|next|react-scripts)\b/;
+
 /** True for a folder Inspa serves as plain HTML/CSS (see the file header). */
 export function isStaticProject(dir: string): boolean {
   if (!existsSync(path.join(dir, "index.html"))) return false;
@@ -31,6 +34,7 @@ export function isStaticProject(dir: string): boolean {
   try {
     const pkg = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as { scripts?: Record<string, unknown> };
     if (typeof pkg.scripts?.dev === "string" && pkg.scripts.dev.trim()) return false;
+    if (BUNDLER.test(String(pkg.scripts?.start ?? ""))) return false;
   } catch {
     /* no package.json (or not one Inspa can read): nothing else would serve it */
   }

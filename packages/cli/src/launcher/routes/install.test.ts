@@ -150,6 +150,16 @@ describe.skipIf(process.platform === "win32")("launcher install routes", () => {
     expect(checkInstall(inner)).toEqual({ needed: true, reason: "no-node-modules" });
   });
 
+  it("does not ask for the build tools of an HTML/CSS project whose pages use no packages", () => {
+    const site = path.join(tmp, "site");
+    mkdirSync(site);
+    writeFileSync(path.join(site, "package.json"), JSON.stringify({ scripts: { start: "gulp watch" }, devDependencies: { gulp: "4.0.2" } }));
+    writeFileSync(path.join(site, "index.html"), "<h1>Hi</h1>");
+    expect(checkInstall(site)).toEqual({ needed: false, reason: "not-used" });
+    writeFileSync(path.join(site, "index.html"), '<link href="node_modules/bootstrap/dist/css/bootstrap.css">');
+    expect(checkInstall(site)).toMatchObject({ needed: true });
+  });
+
   it("installs with progress in plain words, keeps the raw output for Details, and is not needed afterwards", async () => {
     const packages: Record<string, unknown> = { "": { name: "app" }, "node_modules/is-odd": {}, "node_modules/is-number": {} };
     writeFileSync(path.join(project, "package-lock.json"), JSON.stringify({ lockfileVersion: 3, packages }));

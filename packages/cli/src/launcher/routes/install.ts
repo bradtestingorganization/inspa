@@ -3,7 +3,7 @@
  * asks these; the work itself is ../package-manager.ts and ../install.ts (#1475).
  *
  * - `POST /api/launcher/install/check {path}` answers `{ needed, reason }`. `needed` is false when the packages are
- *   in place (`needsInstall`), when the folder has no package.json (opening it then says what is wrong), and when the
+ *   in place (`needsInstall`), when an HTML/CSS project's pages use none, when the folder has no package.json (opening it then says what is wrong), and when the
  *   folder has no node_modules of its own but every package it names is found in a folder above it (a package inside
  *   a larger repository that installs from its top). It is true while an install of that project is running.
  * - `POST /api/launcher/install/start {path}` starts the install and answers its state (below). One install runs per
@@ -26,8 +26,9 @@
  *
  * Every install still running when the launcher closes is stopped with it.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { isStaticProject } from "../../static/project.js";
 import { runInstall, scrubSecrets, type InstallPhase, type InstallRun } from "../install.js";
 import { detectPackageManager, ensurePackageManager, installState, MANAGER_NAMES, toolsDir, type PackageManager } from "../package-manager.js";
 import { projectToolchain, toolchainView, type ToolchainView } from "../runtime.js";
@@ -117,6 +118,10 @@ const isFolder = (dir: string): boolean => {
   }
 };
 
+/** Do an HTML/CSS project's pages load anything from node_modules? Without that, its packages are only for its own build. */
+const pagesUsePackages = (dir: string): boolean =>
+  readdirSync(dir).some((f) => /\.html?$/i.test(f) && readFileSync(path.join(dir, f), "utf8").includes("node_modules/"));
+
 /**
  * Is every package the folder's package.json names found in a node_modules at or above it? That is how Node
  * itself looks them up, so a package that sits inside a repository installed from its top needs nothing more.
@@ -140,6 +145,7 @@ export function dependenciesResolvable(dir: string): boolean {
 /** Does the project in `dir` need the Install step? */
 export function checkInstall(dir: string, jobs?: ReadonlyMap<string, Job>): { needed: boolean; reason: string } {
   if (!isFolder(dir) || !existsSync(path.join(dir, "package.json"))) return { needed: false, reason: "not-a-package" };
+  if (isStaticProject(dir) && !pagesUsePackages(dir)) return { needed: false, reason: "not-used" };
   const state = installState(dir);
   if (jobs?.get(state.root)?.status === "running") return { needed: true, reason: "installing" };
   if (!state.needed) return { needed: false, reason: state.reason };
