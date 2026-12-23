@@ -21,7 +21,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type Response } from "@playwright/test";
-import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, longTasks, makeDemoCopy, removeDir, seedWorkspace, startInspa, watchLongTasks } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -189,24 +189,14 @@ test("OV-3 / OV-4: a click selects a StatusPill (StatusPill), ⇧-click adds a s
 test("SY-6: hovering across 20 elements runs no main-thread task over 50 ms", async ({ page }) => {
   await open(page);
   await zoomTo(page, 0.5);
-  await page.evaluate(() => {
-    const w = window as unknown as { __long: number[] };
-    w.__long = [];
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) w.__long.push(e.duration);
-    }).observe({ type: "longtask" });
-  });
+  await watchLongTasks(page);
   const f = await page.locator("iframe.ed-app").boundingBox();
   if (!f) throw new Error("no frame");
   for (let i = 0; i < 20; i++) {
     await page.mouse.move(f.x + 40 + i * ((f.width - 80) / 19), f.y + 120 + (i % 5) * ((f.height - 200) / 4), { steps: 3 });
   }
   await expect(page.getByTestId("editor-hover")).toBeVisible();
-  const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
-  expect(
-    long.filter((d) => d > 50),
-    `long tasks ${long.join(", ")}`,
-  ).toEqual([]);
+  expect(await longTasks(page)).toEqual([]);
 });
 
 /** Selects the first StatusPill with a click, and waits for the camera to settle (the inspector may ease it clear). */
@@ -458,13 +448,7 @@ test("OV-8: dragging the selected header button past its neighbour shows the ins
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Button");
   const next = await middle(page, ".page-header__actions > :nth-child(2)");
   // SY-6: no main-thread task over 50 ms during the drag.
-  await page.evaluate(() => {
-    const w = window as unknown as { __long: number[] };
-    w.__long = [];
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) w.__long.push(e.duration);
-    }).observe({ type: "longtask" });
-  });
+  await watchLongTasks(page);
   await page.mouse.move(m.x, m.y);
   await page.mouse.down();
   await page.mouse.move(m.x + 12, m.y, { steps: 3 });
@@ -488,11 +472,7 @@ test("OV-8: dragging the selected header button past its neighbour shows the ins
   await page.mouse.up();
   await expect(line).toBeHidden();
   await expect.poll(exportLast, { timeout: 15_000 }).toBe(true);
-  const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
-  expect(
-    long.filter((d) => d > 50),
-    `long tasks ${long.join(", ")}`,
-  ).toEqual([]);
+  expect(await longTasks(page)).toEqual([]);
   await undoAfter(page, moved);
   await expect.poll(source, { timeout: 15_000 }).toBe(before);
 });
@@ -971,29 +951,7 @@ async function inApp(page: Page, selector: string, n = 0): Promise<{ css: Rect; 
   return { css, screen: { x: f.x + css.x * f.k, y: f.y + css.y * f.k, width: css.width * f.k, height: css.height * f.k } };
 }
 
-/**
- * Watches the page's main thread from now on (SY-6); `longTasks` reads the tasks that worked over 50 ms, in ms.
- * From Chrome's trace, the smaller of a task's elapsed and CPU time. A `longtask` entry is elapsed time only, so it also
- * counts the wait for a CPU on a shard two workers share (52 and 55 ms in CI for tasks that take 10 to 17); and some
- * virtual machines count CPU time in lumps, so a 1 ms task can read 52.
- */
-async function watchLongTasks(page: Page) {
-  await page
-    .context()
-    .browser()!
-    .startTracing(page, { categories: ["disabled-by-default-devtools.timeline"] });
-}
-async function longTasks(page: Page): Promise<number[]> {
-  const trace = JSON.parse((await page.context().browser()!.stopTracing()).toString()) as {
-    traceEvents: { name: string; pid: number; tid: number; dur?: number; tdur?: number; args?: { name?: string } }[];
-  };
-  const mains = new Set(trace.traceEvents.filter((e) => e.name === "thread_name" && e.args?.name === "CrRendererMain").map((e) => `${e.pid}:${e.tid}`));
-  const tasks = trace.traceEvents.filter((e) => e.name === "RunTask" && e.tdur !== undefined && mains.has(`${e.pid}:${e.tid}`));
-  expect(tasks.length, "the trace has the main thread's tasks").toBeGreaterThan(0);
-  return tasks.map((e) => Math.min(e.dur ?? 0, e.tdur!) / 1000).filter((ms) => ms > 50);
-}
-
-test("SY-6: a task that works 80 ms is seen, one that only waits is not", async ({ page }) => {
+test("SY-6: a task that works too long is seen, one that only waits is not", async ({ page }) => {
   await page.goto("about:blank");
   await watchLongTasks(page);
   await page.evaluate(() => new Promise((r) => setTimeout(r, 80)));
@@ -1001,7 +959,7 @@ test("SY-6: a task that works 80 ms is seen, one that only waits is not", async 
   await watchLongTasks(page);
   await page.evaluate(() => {
     const t = performance.now();
-    while (performance.now() - t < 80);
+    while (performance.now() - t < 400); // by the clock: over 50 ms of work even on a small share of a CPU
   });
   expect((await longTasks(page)).length).toBe(1);
 });
