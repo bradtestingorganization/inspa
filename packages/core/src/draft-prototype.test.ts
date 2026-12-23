@@ -62,7 +62,10 @@ it("keeps a Next page in its group, and adds a next/link", async () => {
   write("package.json", JSON.stringify({ dependencies: { next: "15" } }));
   write("app/layout.tsx", `export default ({ children }) => children;\n`);
   write("app/(shop)/layout.tsx", `export default ({ children }) => children;\n`);
-  write("app/(shop)/tasks/page.tsx", `export default function Page() {\n  return (\n    <main>\n      <h1>Tasks</h1>\n      <button className="b">Invite</button>\n    </main>\n  );\n}\n`);
+  write(
+    "app/(shop)/tasks/page.tsx",
+    `export default function Page() {\n  return (\n    <main>\n      <h1>Tasks</h1>\n      <button className="b">Invite</button>\n    </main>\n  );\n}\n`,
+  );
   write("inspa/drafts/invite/A.tsx", `export default function Screen() {\n  return <main>Invite</main>;\n}\n`);
   await addPrototype(root, "invite", { ...doc, links: [{ ...doc.links[0]!, src: "app/(shop)/tasks/page.tsx:5" }] });
   expect(read("app/(shop)/write-an-invite/page.tsx")).toContain("Invite");

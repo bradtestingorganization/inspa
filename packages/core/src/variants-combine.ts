@@ -2,7 +2,7 @@
  * Combine options (#472): the designer ticks parts ("hunks") of two or more options on the
  * variant board and gets one new option built from just those parts. Everything here is pure
  * (no fs, no git): splitting an option's per-file diffs into hunks, detecting conflicting picks
- * (two options changing the same lines), the "Combined from B + C" label, and the agent
+ * (two options changing the same lines), the "Mix of 2 and 3" name, and the agent
  * instruction that lists only the ticked hunks, labelled by option. `combineVariants` in
  * `variants.ts` runs that instruction as a new option on the same board.
  */
@@ -98,9 +98,10 @@ function L(letter: string): string {
   return letter.toUpperCase();
 }
 
-/** The new tile's label: "Combined from B + C" (in the order the picks list the options' letters, sorted). */
+/** The new version's name: "Mix of 2 and 3". People see the versions by number, a is 1. */
 export function combinedLabel(letters: string[]): string {
-  return `Combined from ${[...new Set(letters.map(L))].sort().join(" + ")}`;
+  const numbers = [...new Set(letters.map(L))].sort().map((l) => l.charCodeAt(0) - 64);
+  return `Mix of ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
 }
 
 interface Picked {

@@ -368,7 +368,16 @@ export async function copyChange(to: Session, { from, steps, over }: CopyChange)
     for (const n of ns) if (!Number.isInteger(n) || n < 1 || n > s.cur) throw new DesignError("failed", "That change isn't there any more.");
     return ns.map((n) => s.checkpoints[n]!);
   };
-  const [picked, replaced] = [at(from, [...steps].sort((x, y) => x - y)), at(to, [...over].sort((x, y) => y - x))];
+  const [picked, replaced] = [
+    at(
+      from,
+      [...steps].sort((x, y) => x - y),
+    ),
+    at(
+      to,
+      [...over].sort((x, y) => y - x),
+    ),
+  ];
   const patches = [];
   for (const c of replaced) patches.push(await stepPatch(to, to.checkpoints.indexOf(c), true));
   for (const c of picked) patches.push(await stepPatch(from, from.checkpoints.indexOf(c)));

@@ -28,5 +28,10 @@ test("a design's line says its pull request, else what is in it", () => {
 });
 
 test("a difference is named in words", () => {
-  expect(["h1", "StatusPill", "Main button", "Make it calmer"].map((what) => whatOf({ what }))).toEqual(["Heading", "Status pill", "Main button", "Make it calmer"]);
+  expect(["h1", "StatusPill", "Main button", "Make it calmer"].map((what) => whatOf({ what }))).toEqual([
+    "Heading",
+    "Status pill",
+    "Main button",
+    "Make it calmer",
+  ]);
 });

@@ -39,7 +39,14 @@ export function Seg<T extends string>({
     e.currentTarget.querySelector<HTMLElement>(`[data-id="${next.id}"]`)?.focus();
   };
   return (
-    <div ref={track} className={className ? `v-iseg ed-seg ${className}` : "v-iseg ed-seg"} role="radiogroup" aria-label={label} data-testid={testId} onKeyDown={onKey}>
+    <div
+      ref={track}
+      className={className ? `v-iseg ed-seg ${className}` : "v-iseg ed-seg"}
+      role="radiogroup"
+      aria-label={label}
+      data-testid={testId}
+      onKeyDown={onKey}
+    >
       <SegThumb />
       {options.map((o, i) => (
         <button

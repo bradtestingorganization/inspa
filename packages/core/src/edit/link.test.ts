@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkJsxElement, validLinkHref } from "./link.js";
+import { linkJsxElement, routerLink, validLinkHref } from "./link.js";
 
 const code = [
   `import { Link } from "react-router-dom";`,
@@ -65,7 +65,13 @@ describe("linkJsxElement (#437)", () => {
     const wrapped = (line: string) => linkJsxElement(`const x = (\n${line}\n);`, "P.tsx", 2, 1, "/x").code.split("\n")[1];
     expect(wrapped(`<h2>Go</h2>`)).toBe(`<a href="/x"><h2>Go</h2></a>`);
     expect(wrapped(`<td>Go</td>`)).toBe(`<td><a href="/x">Go</a></td>`);
-    expect(wrapped(`<TableRow><TableCell>Go</TableCell><TableCell /></TableRow>`)).toBe(`<TableRow><TableCell><a href="/x">Go</a></TableCell><TableCell /></TableRow>`);
+    expect(wrapped(`<TableRow><TableCell>Go</TableCell><TableCell /></TableRow>`)).toBe(
+      `<TableRow><TableCell><a href="/x">Go</a></TableCell><TableCell /></TableRow>`,
+    );
+  });
+  it("uses the router the file already imports when the app's package.json doesn't list one", () => {
+    expect(routerLink("/nowhere", `import { Link } from 'react-router';`)).toEqual({ tag: "Link", prop: "to", from: { module: "react-router", named: true } });
+    expect(routerLink("/nowhere", `import x from "x";`).tag).toBe("a");
   });
   it("refuses bad hrefs and missing elements", () => {
     expect(validLinkHref("javascript:alert(1)")).toBe(false);

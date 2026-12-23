@@ -54,7 +54,14 @@ export function pretendSection(steps: readonly { pretend?: ReadonlyArray<{ what:
   const all = new Map(steps.flatMap((s) => s.pretend ?? []).map((p) => [p.what, p.why]));
   if (!all.size) return [];
   const say = (t: string) => safeText(clipText(t.replace(/\s+/g, " ").trim(), 300));
-  return ["## Still pretend", "", "These look finished but do nothing yet:", "", ...[...all].map(([what, why]) => `- ${say(what)}${why ? ` (${say(why)})` : ""}`), ""];
+  return [
+    "## Still pretend",
+    "",
+    "These look finished but do nothing yet:",
+    "",
+    ...[...all].map(([what, why]) => `- ${say(what)}${why ? ` (${say(why)})` : ""}`),
+    "",
+  ];
 }
 
 /**

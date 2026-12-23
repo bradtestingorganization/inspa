@@ -57,8 +57,13 @@ export interface LinkTag {
 }
 const PLAIN_LINK: LinkTag = { tag: "a", prop: "href" };
 
-/** The link of the app's own router, which goes to a page without loading the app again. */
-export function routerLink(root: string): LinkTag {
+const ROUTERS = ["@tanstack/react-router", "react-router-dom", "react-router"];
+
+/**
+ * The link of the app's own router, which goes to a page without loading the app again. In a monorepo the app may not
+ * list its router itself: then the one `source`, the file that gets the link, already imports.
+ */
+export function routerLink(root: string, source = ""): LinkTag {
   let deps: Record<string, unknown> = {};
   try {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as Record<string, Record<string, unknown>>;
@@ -66,8 +71,9 @@ export function routerLink(root: string): LinkTag {
   } catch {
     /* no package.json */
   }
-  if (deps.next) return { tag: "Link", prop: "href", from: { module: "next/link", named: false } };
-  const module = ["@tanstack/react-router", "react-router-dom", "react-router"].find((m) => deps[m]);
+  const imports = (m: string) => source.includes(`from "${m}"`) || source.includes(`from '${m}'`);
+  if (deps.next || imports("next/link")) return { tag: "Link", prop: "href", from: { module: "next/link", named: false } };
+  const module = ROUTERS.find((m) => deps[m]) ?? ROUTERS.find(imports);
   return module ? { tag: "Link", prop: "to", from: { module, named: true } } : PLAIN_LINK;
 }
 
@@ -272,7 +278,8 @@ function slotIn(root: string, file: string, code: string): (tag: string) => Link
     const name = tag.split(".")[0]!;
     const spec = new RegExp(`import[^;]*?\\b${name}\\b[^;]*?from\\s*["']([^"']+)["']`).exec(code)?.[1];
     const at = spec && resolveDraftImport(root, spec, join(root, dirname(file)));
-    const found = at && ["", ".tsx", ".jsx", ".ts", ".js", "/index.tsx", "/index.ts"].map((x) => at + x).find((f) => statSync(f, { throwIfNoEntry: false })?.isFile());
+    const found =
+      at && ["", ".tsx", ".jsx", ".ts", ".js", "/index.tsx", "/index.ts"].map((x) => at + x).find((f) => statSync(f, { throwIfNoEntry: false })?.isFile());
     const source = found ? readFileSync(found, "utf8") : "";
     return /\basChild\b/.test(source) ? "asChild" : /@base-ui/.test(source) ? "render" : undefined;
   };
@@ -284,7 +291,7 @@ export async function linkElement(root: string, opts: { src: string; href: strin
   const abs = loc.abs;
   const before = await readResolved(loc);
   const next = linkJsxElement(before, loc.file, loc.line, loc.column ?? 1, opts.href, {
-    ...(opts.router ? { link: routerLink(root) } : {}),
+    ...(opts.router ? { link: routerLink(root, before) } : {}),
     slotOf: slotIn(root, loc.file, before),
   });
   assertInDesignerScope(root, [abs]);

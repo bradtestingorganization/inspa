@@ -46,7 +46,12 @@ describe("session PR body size cap (#1294)", () => {
     element: "Card · src/Card.tsx:4:2",
     files: ["src/Card.tsx"],
   }));
-  const pinnedNotes = Array.from({ length: 100 }, (_, i) => ({ n: i + 1, src: "src/Card.tsx:4:2", component: "Card", text: `note ${i + 1} ${"n".repeat(300)}` }));
+  const pinnedNotes = Array.from({ length: 100 }, (_, i) => ({
+    n: i + 1,
+    src: "src/Card.tsx:4:2",
+    component: "Card",
+    text: `note ${i + 1} ${"n".repeat(300)}`,
+  }));
   const input = {
     name: "Long session",
     steps,
@@ -129,7 +134,12 @@ describe("designer text can't break the PR body (#1294)", () => {
 });
 
 it("lists what is still pretend", () => {
-  const step: SessionStep = { kind: "manual", text: "Added Invite to the app", files: [], pretend: [{ what: "Sending the email", why: "No email service found" }] };
+  const step: SessionStep = {
+    kind: "manual",
+    text: "Added Invite to the app",
+    files: [],
+    pretend: [{ what: "Sending the email", why: "No email service found" }],
+  };
   const body = sessionPrBody({ ...shotsInput, name: "Invite", steps: [step], excluded: [], branch: "b" });
   expect(body).toContain("## Still pretend");
   expect(body).toContain("- Sending the email (No email service found)");
