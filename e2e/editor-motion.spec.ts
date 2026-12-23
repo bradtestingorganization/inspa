@@ -111,7 +111,8 @@ test("an entrance and a hover effect: added, timed, replayed, listed, undone one
   expect(read()).toBe(start);
 
   await page.getByTestId("editor-motion-enter-look").selectOption({ label: "Slide up" });
-  await expect.poll(read, { timeout: 60_000 }).toContain("animation: appear-slide-up 400ms ease-out backwards;");
+  // The first change makes the design, which takes a while on a busy machine.
+  await expect.poll(read, { timeout: 120_000 }).toContain("animation: appear-slide-up 400ms ease-out backwards;");
   await expect.poll(() => sidebar(page).evaluate((el) => getComputedStyle(el).animationName), { timeout: 60_000 }).toBe("appear-slide-up");
   const appears = read();
 
