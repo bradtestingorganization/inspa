@@ -24,7 +24,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import { isMixed, resolvedText, sameValue, tokenLabel, type FieldValue, type Token } from "./fieldModel.js";
 import { placeThumb } from "./segThumb.js";
 import { hexForInput, tokenEditValue, type TokenChange, type TokenEditTarget } from "./tokenEdit.js";
-import { canLand, moveRow, moveSwatch, pickerModel, rowValue, startRow, swatchAt, swatchGrid, type PickerRow } from "./tokenPickerModel.js";
+import { canLand, isOwnValue, moveRow, moveSwatch, pickerModel, rowValue, startRow, swatchAt, swatchGrid, type PickerRow } from "./tokenPickerModel.js";
 
 export interface TokenPickerProps {
   /** The field it opened from: the picker grows out of it and focus goes back to it. */
@@ -111,7 +111,10 @@ export function TokenPicker({
     }
     if (started.current === key) return;
     started.current = key;
-    if (sw) setAt(query ? 0 : startSwatch(sw));
+    const own = isOwnValue(tokens, query);
+    // -1: no swatch, the typed value below them.
+    if (sw) setAt(own ? -1 : query ? 0 : startSwatch(sw));
+    else if (own) setAt(model.rows.findIndex((r) => r.kind === "raw"));
     else setAt(startRow(model.rows, query ? { raw: "" } : value));
   }, [query, listKey]);
 
@@ -159,6 +162,7 @@ export function TokenPicker({
     const g = grid.current;
     const ring = g?.querySelector<HTMLElement>('[data-glide="swatch-ring"]');
     const on = g?.querySelectorAll<HTMLElement>('[role="option"]')[at];
+    if (ring && at < 0) ring.hidden = true;
     if (!ring || !on) return;
     ring.hidden = false;
     placeThumb(ring, on, ringAt.current !== null && ringAt.current !== at && !reduced, reduced);
@@ -199,7 +203,7 @@ export function TokenPicker({
       e.preventDefault();
       if (sw) {
         const t = swatchAt(sw, at);
-        apply(t ? { token: t } : null);
+        apply(t ? { token: t } : at < 0 && model.raw ? { raw: model.raw } : null);
       } else applyRow(model.rows[at]);
     } else if (e.key === "Escape") {
       e.preventDefault();
@@ -211,6 +215,7 @@ export function TokenPicker({
   let i = 0;
   const option = (r: PickerRow, label: React.ReactNode, right: React.ReactNode, extra: { swatch?: string; dim?: boolean; testId: string }) => {
     const n = i++;
+    const on = sw ? at < 0 && r.kind === "raw" : n === at;
     const disabled = !canLand(r) && !(r.kind === "propose" && makeValue !== null);
     return (
       <div
@@ -218,9 +223,9 @@ export function TokenPicker({
         id={`${id}-o${n}`}
         role="option"
         className={["o", extra.dim && "dim", r.kind === "token" && r.token.name === current && !r.suggested && "on"].filter(Boolean).join(" ")}
-        aria-selected={!sw && n === at}
+        aria-selected={on}
         aria-disabled={disabled || undefined}
-        data-highlighted={!sw && n === at ? "" : undefined}
+        data-highlighted={on ? "" : undefined}
         data-token={r.kind === "token" ? r.token.name : undefined}
         data-testid={extra.testId}
         onPointerEnter={() => {
@@ -372,7 +377,7 @@ export function TokenPicker({
             role="combobox"
             aria-expanded="true"
             aria-controls={`${id}-list`}
-            aria-activedescendant={sw ? `${id}-s${at}` : `${id}-o${at}`}
+            aria-activedescendant={sw && at >= 0 ? `${id}-s${at}` : `${id}-o${Math.max(at, 0)}`}
             aria-label="Search tokens"
             placeholder="Search tokens"
             spellCheck={false}
