@@ -4,7 +4,7 @@
  */
 import { spawn as nodeSpawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
 import type { DetectedProject, PackageManager } from "../detect/index.js";
-import { dataEnv } from "../data-env.js";
+import { dataEnv, sampleEnv } from "../data-env.js";
 import { kitEnv } from "../kit-dir.js";
 import { nextRootEnv } from "../next-root.js";
 import { killOnExit } from "./cleanup.js";
@@ -175,6 +175,7 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
   const before = await Promise.all(watched.map(answers));
   const urls = watched.filter((_, i) => !before[i]);
 
+  const data = dataEnv(project.dir);
   let child: ChildProcess;
   const spawnedAfter = Date.now();
   try {
@@ -187,7 +188,7 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
       shell: windows,
       windowsHide: true,
       // INSPA_KIT_DIR (#713): where inspa's wireframe kit is, for drafts that import it (../kit-dir.ts).
-      env: { ...process.env, ...kitEnv(), ...nextRootEnv(project.dir), ...dataEnv(project.dir), BROWSER: "none", FORCE_COLOR: "0", ...opts.env },
+      env: { ...process.env, ...kitEnv(), ...nextRootEnv(project.dir), ...data, ...sampleEnv(project.dir, { ...process.env, ...data }), BROWSER: "none", FORCE_COLOR: "0", ...opts.env },
     });
   } catch (e) {
     throw new DevServerStartError(`Could not run \`${commandLine}\`: ${(e as Error).message}`, "spawn-failed", commandLine, "");

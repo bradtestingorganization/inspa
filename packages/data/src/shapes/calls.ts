@@ -12,6 +12,8 @@ import { objectOf, type Shape, unionOf } from "../shape.js";
 import type { ShapeSource } from "@inspa/protocol";
 
 export interface Candidate {
+  /** Only the address's own name says so (`/api/invoices` -> `Invoice`): anything written at a call wins. */
+  byName?: boolean;
   kind: ShapeSource["kind"];
   shape: Shape;
   ref: string;
@@ -27,12 +29,15 @@ const SOURCE = /\.(?:tsx?|jsx?|mjs)$/;
 const TEST = /\.(?:test|spec)\.|[\\/]__tests__[\\/]/;
 const VERBS = new Set(["get", "post", "put", "patch", "delete", "head"]);
 const WRAPPERS = new Set(["useQuery", "useSuspenseQuery", "useInfiniteQuery", "useMutation", "useSWR", "useSWRImmutable", "useSWRInfinite"]);
+/** A name for something that makes requests: `apiFetch`, `http`, `axiosInstance`, `request`. */
+const CLIENT = /(?:fetch|axios|request|api|http|client|^ky)/i;
 const ANY: Shape = { type: "any" };
 const rel = (root: string, f: string) => path.relative(root, f).split(path.sep).join("/");
 
 export function createProjectProgram(root: string): ts.Program {
   const files = walkProjectFiles(root).filter((f) => SOURCE.test(f) && !/\.d\.ts$/.test(f));
-  return ts.createProgram(files, {
+  const options: ts.CompilerOptions = {
+    ...aliasesOf(root),
     allowJs: true,
     jsx: ts.JsxEmit.Preserve,
     noEmit: true,
@@ -42,7 +47,29 @@ export function createProjectProgram(root: string): ts.Program {
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     types: [],
-  });
+  };
+  // The project's own types say what it expects; its libraries' (React, a component kit) only take time to read. The
+  // ones a project writes its types with are kept.
+  const host = ts.createCompilerHost(options);
+  const cache = ts.createModuleResolutionCache(root, (f) => f, options);
+  host.resolveModuleNameLiterals = (names, from) =>
+    names.map((n) => {
+      const r = ts.resolveModuleName(n.text, from, options, host, cache);
+      const lib = r.resolvedModule?.isExternalLibraryImport && r.resolvedModule.resolvedFileName.includes("/node_modules/");
+      return lib && !/^(?:zod|valibot|@trpc\/|@graphql-typed-document-node)/.test(n.text) && !/node_modules\/(?:zod|valibot|@trpc)\//.test(from) ? { resolvedModule: undefined } : r;
+    });
+  return ts.createProgram(files, options, host);
+}
+
+/** The project's import aliases (`@/types`), from its own tsconfig, so a type behind one is found. */
+function aliasesOf(root: string): ts.CompilerOptions {
+  for (const name of ["tsconfig.app.json", "tsconfig.json", "jsconfig.json"]) {
+    const file = path.join(root, name);
+    if (!ts.sys.fileExists(file)) continue;
+    const { paths, baseUrl, pathsBasePath } = ts.parseJsonConfigFileContent(ts.readConfigFile(file, ts.sys.readFile).config ?? {}, ts.sys, root).options;
+    if (paths || baseUrl) return { ...(paths ? { paths } : {}), ...(baseUrl ? { baseUrl } : {}), ...(pathsBasePath ? { pathsBasePath } : {}) };
+  }
+  return {};
 }
 
 /** `Invoice` -> `Invoice`, `Invoice[]` -> element, `Promise<X>` -> X: the symbol worth naming as the source. */
@@ -294,33 +321,103 @@ export function readFields(files: ts.SourceFile[], name: string): Shape | null {
 }
 const ARRAY_METHODS = new Set(["map", "filter", "length", "forEach", "find", "some", "every", "reduce", "slice", "join"]);
 
+/** The words the app compares a field to or labels it by: `invoice.status === "paid"` gives `status: ["paid"]`. */
+export function comparedWords(files: ts.SourceFile[]): Record<string, string[]> {
+  const out = new Map<string, Set<string>>();
+  const nameOf = (e: ts.Expression) => (ts.isPropertyAccessExpression(e) ? e.name.text : ts.isIdentifier(e) ? e.text : "");
+  const add = (e: ts.Expression, word: string) => {
+    const k = nameOf(e);
+    if (!/(?:status|state|type|role|kind|priority|category|plan|tier|severity|stage)$/i.test(k) || !word || word.length > 30 || word === "all") return;
+    (out.get(k) ?? out.set(k, new Set()).get(k)!).add(word);
+  };
+  const visit = (n: ts.Node) => {
+    if (ts.isBinaryExpression(n) && /^[!=]==?$/.test(n.operatorToken.getText())) {
+      if (ts.isStringLiteralLike(n.right)) add(n.left, n.right.text);
+    } else if (ts.isSwitchStatement(n)) {
+      for (const cl of n.caseBlock.clauses) if (ts.isCaseClause(cl) && ts.isStringLiteralLike(cl.expression)) add(n.expression, cl.expression.text);
+    }
+    ts.forEachChild(n, visit);
+  };
+  for (const sf of files) visit(sf);
+  return Object.fromEntries([...out].map(([k, v]) => [k, [...v]]));
+}
+
 // -- calls ---------------------------------------------------------------------------------------------------------
 
-function urlOf(c: ts.TypeChecker, e: ts.Expression | undefined): string | null {
-  if (!e) return null;
-  let url: string | null = null;
-  if (ts.isStringLiteralLike(e)) url = e.text;
-  else if (ts.isTemplateExpression(e)) {
-    url = e.head.text;
-    for (const span of e.templateSpans) {
-      const lit = c.getTypeAtLocation(span.expression);
-      const name = ts.isIdentifier(span.expression)
-        ? span.expression.text
-        : ts.isPropertyAccessExpression(span.expression)
-          ? span.expression.name.text
-          : "param";
-      url += (lit.flags & ts.TypeFlags.StringLiteral ? (lit as ts.StringLiteralType).value : `[${name}]`) + span.literal.text;
-    }
-  } else {
-    const t = c.getTypeAtLocation(e);
-    if (t.flags & ts.TypeFlags.StringLiteral) url = (t as ts.StringLiteralType).value;
+/** The function a call names, when it is in the project (`getUsersUrl(params)`). */
+function calledFn(c: ts.TypeChecker, e: ts.CallExpression): ts.FunctionLikeDeclaration | null {
+  let sym = c.getSymbolAtLocation(e.expression);
+  if (sym && sym.flags & ts.SymbolFlags.Alias) sym = c.getAliasedSymbol(sym);
+  const d = sym?.valueDeclaration;
+  if (d && ts.isFunctionDeclaration(d)) return d;
+  const init = d && ts.isVariableDeclaration(d) ? d.initializer : undefined;
+  return init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) ? init : null;
+}
+
+/** What a function returns: its expression body, or its last `return`. */
+function returned(fn: ts.FunctionLikeDeclaration): ts.Expression | undefined {
+  const body = fn.body;
+  if (!body || !ts.isBlock(body)) return body;
+  let out: ts.Expression | undefined;
+  for (const st of body.statements) if (ts.isReturnStatement(st) && st.expression) out = st.expression;
+  return out;
+}
+
+/** An address as written, each unknown part as `[name]`: a template, a sum, `new URL(path, base)`, a constant or a helper's result. */
+function rawUrl(c: ts.TypeChecker, e: ts.Expression | undefined, depth = 0): string | null {
+  if (!e || depth > 5) return null;
+  if (ts.isStringLiteralLike(e)) return e.text;
+  if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e)) return rawUrl(c, e.expression, depth + 1);
+  const part = (x: ts.Expression): string => {
+    const t = c.getTypeAtLocation(x);
+    if (t.flags & ts.TypeFlags.StringLiteral) return (t as ts.StringLiteralType).value;
+    let n = x;
+    while (ts.isNonNullExpression(n) || ts.isAsExpression(n) || (ts.isCallExpression(n) && n.arguments.length === 1)) n = ts.isCallExpression(n) ? n.arguments[0]! : n.expression;
+    return `[${ts.isIdentifier(n) ? n.text : ts.isPropertyAccessExpression(n) ? n.name.text : "param"}]`;
+  };
+  if (ts.isTemplateExpression(e)) return e.head.text + e.templateSpans.map((s) => part(s.expression) + s.literal.text).join("");
+  if (ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const side = (x: ts.Expression) => (ts.isStringLiteralLike(x) || ts.isBinaryExpression(x) || ts.isTemplateExpression(x) ? rawUrl(c, x, depth + 1) : null) ?? part(x);
+    return side(e.left) + side(e.right);
   }
+  if (ts.isConditionalExpression(e)) return rawUrl(c, e.whenFalse, depth + 1) ?? rawUrl(c, e.whenTrue, depth + 1);
+  if (ts.isNewExpression(e) && e.expression.getText() === "URL") return rawUrl(c, e.arguments?.[0], depth + 1);
+  if (ts.isCallExpression(e)) {
+    const fn = calledFn(c, e);
+    return fn ? rawUrl(c, returned(fn), depth + 1) : null;
+  }
+  const t = c.getTypeAtLocation(e);
+  if (t.flags & ts.TypeFlags.StringLiteral) return (t as ts.StringLiteralType).value;
+  if (ts.isIdentifier(e)) {
+    const d = c.getSymbolAtLocation(e)?.valueDeclaration;
+    if (d && ts.isVariableDeclaration(d) && d.initializer) return rawUrl(c, d.initializer, depth + 1);
+  }
+  return null;
+}
+
+/** The path of an address: no origin (written out, or `${API_URL}` in front), no query. `loose`: `customers` counts as `/customers`. */
+function urlOf(c: ts.TypeChecker, e: ts.Expression | undefined, loose = false): string | null {
+  let url = rawUrl(c, e);
   if (!url) return null;
   url = url
     .replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "")
+    .replace(/^\[[^\]]*\](?=\/[^/])/, "")
     .split(/[?#]/)[0]!
+    // `/customers${query}`: a name stuck to the end of a segment is the query, not a parameter.
+    .replace(/([\w-])\[[^\]]*\](?=\/|$)/g, "$1")
     .replace(/:([A-Za-z_]\w*)/g, "[$1]");
+  if (loose && /^[\w-]+(?:\/|$)/.test(url)) url = `/${url}`;
   return url.startsWith("/") ? url.replace(/\/+$/, "") || "/" : null;
+}
+
+/** `{ data, status, headers }` typed by a generated client: the answer itself is `data` (of the 200 one). */
+function unwrapped(c: ts.TypeChecker, t: ts.Type): ts.Type {
+  const parts = t.isUnion() ? t.types : [t];
+  const own = parts.filter((p) => p.getProperty("data") && p.getProperty("status") && c.getPropertiesOfType(p).every((x) => /^(?:data|status|statusText|headers|config|request|ok)$/.test(x.name)));
+  if (!own.length || own.length !== parts.length) return t;
+  const typeOf = (p: ts.Type, name: string) => c.getTypeOfSymbol(p.getProperty(name)!);
+  const good = own.find((p) => /^20\d$/.test(c.typeToString(typeOf(p, "status")))) ?? own[0]!;
+  return typeOf(good, "data");
 }
 
 const isFn = (n: ts.Node): n is ts.FunctionLikeDeclaration => ts.isFunctionLike(n) && !ts.isTypeNode(n as ts.Node);
@@ -351,8 +448,35 @@ function typeCandidates(c: ts.TypeChecker, call: ts.CallExpression, ancestors: t
     };
     visit(fn);
     push(fn.type, true);
+    for (const n of setterTypes(c, call, ancestors, fn)) push(n);
   }
-  return out;
+  return out.map((t) => unwrapped(c, t));
+}
+
+/** `.then(setCustomers)` or `setCustomers(await res.json())`, where `setCustomers` is from `useState<Customer[]>()`: that type. */
+function setterTypes(c: ts.TypeChecker, call: ts.CallExpression, ancestors: ts.Node[], fn: ts.Node): ts.TypeNode[] {
+  const typeOfSetter = (e: ts.Node): ts.TypeNode | undefined => {
+    if (!ts.isIdentifier(e)) return undefined;
+    const d = c.getSymbolAtLocation(e)?.valueDeclaration;
+    const v = d && ts.isBindingElement(d) && ts.isArrayBindingPattern(d.parent) && d.parent.elements[1] === d ? d.parent.parent : undefined;
+    const init = v && ts.isVariableDeclaration(v) ? v.initializer : undefined;
+    return init && ts.isCallExpression(init) && /useState$/.test(init.expression.getText()) ? init.typeArguments?.[0] : undefined;
+  };
+  const inside = (root: ts.Node): ts.TypeNode[] => {
+    const out: ts.TypeNode[] = [];
+    const visit = (n: ts.Node) => {
+      if (ts.isCallExpression(n)) for (const x of [n.expression, ...n.arguments]) out.push(...[typeOfSetter(x)].filter((t) => !!t));
+      ts.forEachChild(n, visit);
+    };
+    visit(root);
+    return out.filter((t) => isUsable(typeToShape(c, c.getTypeFromTypeNode(t))));
+  };
+  // The call's own statement first (`fetch(…).then(…)`), then the whole function when this is its only setter.
+  const statement = [...ancestors].reverse().find((a) => ts.isStatement(a) && !ts.isBlock(a)) ?? call;
+  const near = inside(statement);
+  if (near.length) return near;
+  const all = [...new Set(inside(fn))];
+  return all.length === 1 ? all : [];
 }
 
 /** Everything the program's calls say: one `FoundCall` per call (the same endpoint called twice is two). */
@@ -401,6 +525,16 @@ export function findCalls(root: string, program: ts.Program = createProjectProgr
     }
     let method = "GET";
     let urlArg: ts.Expression | undefined;
+    let loose = false;
+    let given: ts.TypeNode | undefined;
+    const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : "";
+    const base = ts.isPropertyAccessExpression(callee) ? callee.expression.getText() : "";
+    const firstArg = call.arguments[0];
+    const prop = (o: ts.Expression | undefined, key: string): ts.Expression | undefined => {
+      if (!o || !ts.isObjectLiteralExpression(o)) return undefined;
+      const p = o.properties.find((x) => x.name && ts.isIdentifier(x.name) && x.name.text === key);
+      return p && ts.isPropertyAssignment(p) ? p.initializer : undefined;
+    };
     if (ts.isIdentifier(callee) && /^(?:fetch|\$fetch|ofetch|axios|ky)$/.test(callee.text)) urlArg = call.arguments[0];
     else if (
       ts.isPropertyAccessExpression(callee) &&
@@ -410,18 +544,35 @@ export function findCalls(root: string, program: ts.Program = createProjectProgr
     )
       urlArg = call.arguments[0];
     else if (ts.isPropertyAccessExpression(callee) && VERBS.has(callee.name.text) && call.arguments.length > 0) {
+      // A mock server's or a server's own handler (`http.get("/customers", () => …)`) is an answer, not a call.
+      if (/^(?:http|rest|app|router|server)$/.test(base) && call.arguments[1] && (ts.isArrowFunction(call.arguments.at(-1)!) || ts.isFunctionExpression(call.arguments.at(-1)!))) return null;
       method = callee.name.text.toUpperCase();
       urlArg = call.arguments[0];
+      loose = CLIENT.test(base);
+    } else if (/^(?:query|mutation)$/.test(name) && prop(firstArg, "query")) {
+      // RTK Query: builder.query<Customer[], void>({ query: () => "/customers" })
+      const q = prop(firstArg, "query")!;
+      let r = ts.isArrowFunction(q) || ts.isFunctionExpression(q) ? returned(q) : undefined;
+      while (r && ts.isParenthesizedExpression(r)) r = r.expression;
+      urlArg = prop(r, "url") ?? r;
+      const m = prop(r, "method");
+      method = m && ts.isStringLiteralLike(m) ? m.text.toUpperCase() : "GET";
+      given = call.typeArguments?.[0];
+      loose = true;
+    } else if (WRAPPERS.has(name) && firstArg && !ts.isObjectLiteralExpression(firstArg)) {
+      urlArg = firstArg; // useSWR<Customer[]>("/api/customers", fetcher)
+    } else if (CLIENT.test(name) && !/route|link|navigate|redirect/i.test(name)) {
+      urlArg = firstArg; // the project's own wrapper: apiFetch<Customer[]>("/customers")
     } else return null;
-    const path0 = urlOf(c, urlArg);
-    if (!path0) return null;
-    const init = call.arguments[1];
-    if (ts.isIdentifier(callee) && init && ts.isObjectLiteralExpression(init)) {
-      const m = init.properties.find((p) => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "method") as
-        | ts.PropertyAssignment
-        | undefined;
-      if (m && ts.isStringLiteralLike(m.initializer)) method = m.initializer.text.toUpperCase();
+    if (urlArg && ts.isObjectLiteralExpression(urlArg)) {
+      const m = prop(urlArg, "method");
+      if (m && ts.isStringLiteralLike(m)) method = m.text.toUpperCase();
+      urlArg = prop(urlArg, "url");
     }
+    const path0 = urlOf(c, urlArg, loose);
+    if (!path0) return null;
+    const m = prop(call.arguments[1], "method");
+    if (!VERBS.has(name) && m && ts.isStringLiteralLike(m)) method = m.text.toUpperCase();
     const key = fixtureStem({ kind: "rest", method, path: path0.replace(/\{([^}]+)\}/g, "[$1]") });
     const candidates: Candidate[] = [];
     // zod / valibot: a schema the response goes through
@@ -446,7 +597,7 @@ export function findCalls(root: string, program: ts.Program = createProjectProgr
         candidates.push({ kind: "zod", shape: z.shape, ref: here });
       }
     }
-    for (const t of typeCandidates(c, call, ancestors)) {
+    for (const t of [...(given ? [c.getTypeFromTypeNode(given)] : []), ...typeCandidates(c, call, ancestors)]) {
       const shape = typeToShape(c, t);
       if (isUsable(shape)) {
         candidates.push({ kind: "typescript", shape, ref: refOf(root, c, t, here) });
@@ -466,7 +617,7 @@ export function findCalls(root: string, program: ts.Program = createProjectProgr
         const t = c.getDeclaredTypeOfSymbol(hit.symbol);
         const one = typeToShape(c, t);
         const list = singular(last) !== last && !/\]$/.test(path0);
-        if (isUsable(one)) candidates.push({ kind: "typescript", shape: list ? { type: "array", items: one } : one, ref: `${rel(root, hit.file)}#${name}` });
+        if (isUsable(one)) candidates.push({ kind: "typescript", shape: list ? { type: "array", items: one } : one, byName: true, ref: `${rel(root, hit.file)}#${name}` });
       }
     }
     return { key, file, candidates };
