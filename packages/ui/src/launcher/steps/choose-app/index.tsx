@@ -78,7 +78,8 @@ export async function look(path: string, api: LauncherApi): Promise<Looked> {
   if (picked.has(path)) return { choice: null, root: path, app: path };
   // The folder itself is the app chosen last time: that is what opening it means, with no question.
   const last = choice.apps.find((a) => a.path === choice.remembered);
-  if (last && (last.path === "." || last.path === "") && (path === last.dir || path === choice.workspace)) return { choice: null, root: last.dir, app: last.dir };
+  if (last && (last.path === "." || last.path === "") && (path === last.dir || path === choice.workspace))
+    return { choice: null, root: last.dir, app: last.dir };
   return { choice, root: null };
 }
 

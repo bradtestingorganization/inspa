@@ -28,4 +28,8 @@ export function useLauncher(): LauncherContextValue {
 }
 
 /** The folder's own name: the last part of its path. */
-export const folderName = (path: string): string => path.split(/[\\/]+/).filter(Boolean).pop() ?? path;
+export const folderName = (path: string): string =>
+  path
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .pop() ?? path;

@@ -79,7 +79,12 @@ export function GitStep({ path, onDone, report, pollMs = POLL_MS }: LauncherStep
         const next = await api.post<GitCheck>(CHECK, { path });
         if (!live.current) return;
         take(next);
-        if (!quiet && next.problem?.blocking) setNote(next.problem.code === "apple-tools" ? "Apple's developer tools aren't there yet. If the installer is still open, let it finish." : `Checked again: ${next.problem.title.charAt(0).toLowerCase()}${next.problem.title.slice(1)}.`);
+        if (!quiet && next.problem?.blocking)
+          setNote(
+            next.problem.code === "apple-tools"
+              ? "Apple's developer tools aren't there yet. If the installer is still open, let it finish."
+              : `Checked again: ${next.problem.title.charAt(0).toLowerCase()}${next.problem.title.slice(1)}.`,
+          );
       } catch (e) {
         if (live.current && !quiet) setError(errorText(e));
       } finally {
@@ -212,13 +217,36 @@ export function GitStep({ path, onDone, report, pollMs = POLL_MS }: LauncherStep
             <label className="ip-t-label" htmlFor="ipl-git-name">
               Your name
             </label>
-            <input ref={nameField} id="ipl-git-name" className="st-in" type="text" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={(error !== null && !/email/i.test(error)) || undefined} aria-describedby={error ? errorId : undefined} autoFocus />
+            <input
+              ref={nameField}
+              id="ipl-git-name"
+              className="st-in"
+              type="text"
+              autoComplete="name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              aria-invalid={(error !== null && !/email/i.test(error)) || undefined}
+              aria-describedby={error ? errorId : undefined}
+              autoFocus
+            />
           </div>
           <div className="ipl-git-field">
             <label className="ip-t-label" htmlFor="ipl-git-email">
               Your email
             </label>
-            <input ref={emailField} id="ipl-git-email" className="st-in" type="email" autoComplete="email" autoCapitalize="off" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={(error !== null && /email/i.test(error)) || undefined} aria-describedby={error ? errorId : undefined} />
+            <input
+              ref={emailField}
+              id="ipl-git-email"
+              className="st-in"
+              type="email"
+              autoComplete="email"
+              autoCapitalize="off"
+              spellCheck={false}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              aria-invalid={(error !== null && /email/i.test(error)) || undefined}
+              aria-describedby={error ? errorId : undefined}
+            />
           </div>
           <div className="ipl-git-actions">
             <button type="submit" className="st-btn st-btn--primary" disabled={busy}>

@@ -136,7 +136,12 @@ export function InstallProgress({ path, onDone, report, pollMs = POLL_MS }: Laun
     };
   }, [api, settle, path, pollMs, attempt]);
 
-  const failure = problem !== null ? { kind: "launcher", what: problem, fix: "Try again." } : view && (view.status === "failed" || view.status === "cancelled") ? (view.failure ?? null) : null;
+  const failure =
+    problem !== null
+      ? { kind: "launcher", what: problem, fix: "Try again." }
+      : view && (view.status === "failed" || view.status === "cancelled")
+        ? (view.failure ?? null)
+        : null;
   const hasFailed = failure !== null;
   // The list of steps above says it too (#1484).
   useEffect(() => report?.(hasFailed ? "failed" : "running"), [hasFailed, report]);
@@ -157,7 +162,9 @@ export function InstallProgress({ path, onDone, report, pollMs = POLL_MS }: Laun
   }, [attempt]);
 
   const copy = async () => {
-    setCopied((await copyText(detailsText(path, { manager: view?.manager ?? null, failure: failure ?? undefined, toolchain: view?.toolchain }, log))) ? "yes" : "no");
+    setCopied(
+      (await copyText(detailsText(path, { manager: view?.manager ?? null, failure: failure ?? undefined, toolchain: view?.toolchain }, log))) ? "yes" : "no",
+    );
   };
 
   const counted = !hasFailed && view?.done !== undefined && view.total !== undefined && view.total > 0;

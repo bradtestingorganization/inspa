@@ -17,8 +17,21 @@ afterEach(() => {
 
 const PATH = "/work/shop";
 const RAW = "npm http fetch GET 200 https://registry.npmjs.org/is-odd 12ms";
-const view = (over: Partial<InstallView>): InstallView => ({ status: "running", manager: "npm", phase: "preparing", text: "Getting ready", logStart: 0, logLength: 0, log: [], ...over });
-const OFFLINE = { kind: "offline", what: "The packages could not be downloaded: this computer could not reach the package registry (registry.npmjs.org).", fix: "Check the internet connection (and any VPN or proxy), then try again." };
+const view = (over: Partial<InstallView>): InstallView => ({
+  status: "running",
+  manager: "npm",
+  phase: "preparing",
+  text: "Getting ready",
+  logStart: 0,
+  logLength: 0,
+  log: [],
+  ...over,
+});
+const OFFLINE = {
+  kind: "offline",
+  what: "The packages could not be downloaded: this computer could not reach the package registry (registry.npmjs.org).",
+  fix: "Check the internet connection (and any VPN or proxy), then try again.",
+};
 
 /** A launcher server whose install answers are scripted: each status call takes the next view; the last one stays. */
 function fakeServer(script: { needed?: boolean; start?: InstallView[]; status?: InstallView[] }) {
@@ -107,13 +120,16 @@ describe("launcher install step", () => {
     expect(page.queryByRole("log")).toBeNull();
 
     expect(navigate).not.toHaveBeenCalled();
-    (server.api.get as ReturnType<typeof vi.fn>).mockImplementation(async () => view({ status: "done", phase: "done", text: "Done in 3 s", logStart: 2, logLength: 2 }));
+    (server.api.get as ReturnType<typeof vi.fn>).mockImplementation(async () =>
+      view({ status: "done", phase: "done", text: "Done in 3 s", logStart: 2, logLength: 2 }),
+    );
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("http://127.0.0.1:4600/"));
     expect(server.count("POST /api/launcher/install/cancel")).toBe(0);
   });
 
   it("says what is fetched and where it goes when the package manager is missing", async () => {
-    const note = "pnpm is the tool this project installs its packages with, and it is not on this computer yet. Inspa is downloading it into its own folder (/Users/dana/.config/inspa/tools). Nothing else on this computer is changed.";
+    const note =
+      "pnpm is the tool this project installs its packages with, and it is not on this computer yet. Inspa is downloading it into its own folder (/Users/dana/.config/inspa/tools). Nothing else on this computer is changed.";
     start(fakeServer({ start: [view({ manager: "pnpm", text: "Getting pnpm", note })], status: [view({ manager: "pnpm", text: "Getting pnpm", note })] }));
     await waitFor(() => expect(page.getByTestId("install-now").textContent).toBe("Getting pnpm"));
     expect(page.getByTestId("install-note").textContent).toBe(note);
@@ -170,7 +186,9 @@ describe("launcher install step", () => {
 
   it("says so when the launcher itself stops answering, and Retry is still there", async () => {
     const server = fakeServer({});
-    (server.api.get as ReturnType<typeof vi.fn>).mockImplementation(async () => Promise.reject(new LauncherApiError(0, "Inspa isn't answering. Quit Inspa and start it again.")));
+    (server.api.get as ReturnType<typeof vi.fn>).mockImplementation(async () =>
+      Promise.reject(new LauncherApiError(0, "Inspa isn't answering. Quit Inspa and start it again.")),
+    );
     start(server);
     expect((await page.findByRole("alert")).textContent).toContain("Inspa isn't answering");
     expect(page.getByRole("button", { name: "Retry" })).toBeTruthy();
@@ -179,7 +197,11 @@ describe("launcher install step", () => {
 
 describe("the install's toolchain (#1469)", () => {
   it("is in the details for an engineer", () => {
-    const text = detailsText("/p", { manager: "npm", failure: undefined, toolchain: { node: "24.22.2", nodeSource: "inspa", manager: "npm", managerVersion: "11.19.1", note: "A note." } }, []);
+    const text = detailsText(
+      "/p",
+      { manager: "npm", failure: undefined, toolchain: { node: "24.22.2", nodeSource: "inspa", manager: "npm", managerVersion: "11.19.1", note: "A note." } },
+      [],
+    );
     expect(text).toContain("Ran with: Node.js 24.22.2 (comes with Inspa) · npm 11.19.1");
     expect(text).toContain("A note.");
   });

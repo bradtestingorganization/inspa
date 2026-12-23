@@ -52,7 +52,8 @@ export const devServerCommand = defineCommand({
   group: "launcher",
   method: "GET",
   path: "/api/launcher/devserver",
-  summary: "The project's dev server; without `path`, `{ servers }`: every dev server this launcher was asked to run. 409 for an HTML/CSS project, which needs none.",
+  summary:
+    "The project's dev server; without `path`, `{ servers }`: every dev server this launcher was asked to run. 409 for an HTML/CSS project, which needs none.",
   request: z.object({ path: LauncherFolderSchema.optional() }),
   response: z.union([DevServerViewSchema, z.object({ servers: z.array(DevServerViewSchema) })]),
 });
@@ -102,7 +103,8 @@ export const devServerSessionCommand = defineCommand({
   group: "launcher",
   method: "POST",
   path: "/api/launcher/devserver/session",
-  summary: "Make sure the dev server runs, then start the project's editor on it. 409 when the app does not start; a failed editor stops an app started only for it.",
+  summary:
+    "Make sure the dev server runs, then start the project's editor on it. 409 when the app does not start; a failed editor stops an app started only for it.",
   request: FolderRequest,
   response: z.object({ editorUrl: z.string(), server: DevServerViewSchema }),
 });
@@ -245,7 +247,8 @@ export const setupProjectCommand = defineCommand({
   group: "launcher",
   method: "GET",
   path: "/api/launcher/setup",
-  summary: "Settings of the project at `path` (on Home; a project's own editor answers for itself): the script that starts it and the branch its pull requests go into.",
+  summary:
+    "Settings of the project at `path` (on Home; a project's own editor answers for itself): the script that starts it and the branch its pull requests go into.",
   request: SetupRequest,
   response: z.object({ project: ProjectSetupSchema.nullable() }),
 });
@@ -293,7 +296,10 @@ export const licensesCommand = defineCommand({
 // ── the designer's repositories ──
 
 /** `owner/name` of a GitHub repository (cli `parseFullName`). */
-const NamePart = z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/).refine((s) => !s.startsWith(".") && !s.startsWith("-"), "not a repository name");
+const NamePart = z
+  .string()
+  .regex(/^[A-Za-z0-9_.-]{1,100}$/)
+  .refine((s) => !s.startsWith(".") && !s.startsWith("-"), "not a repository name");
 export const RepoFullNameSchema = z.string().refine((s) => {
   const parts = s.split("/");
   return parts.length === 2 && parts.every((p) => NamePart.safeParse(p).success);
@@ -374,15 +380,22 @@ const PullLinkShape = {
   owner: z.string(),
   repo: z.string(),
   /** A number, or its digits as the link spelled them. */
-  pr: z.union([z.number().int().min(1).max(999_999_999), z.string().regex(/^\d{1,9}$/).refine((s) => Number(s) >= 1)]).optional(),
+  pr: z
+    .union([
+      z.number().int().min(1).max(999_999_999),
+      z
+        .string()
+        .regex(/^\d{1,9}$/)
+        .refine((s) => Number(s) >= 1),
+    ])
+    .optional(),
   branch: z
     .string()
     .min(1)
     .max(200)
     .regex(/^[A-Za-z0-9._/+-]+$/)
     .refine(
-      (b) =>
-        !/^[-/]|\/$|\.$|\.lock$/.test(b) && !b.includes("..") && !b.includes("//") && b !== "HEAD" && b.split("/").every((p) => !p.startsWith(".")),
+      (b) => !/^[-/]|\/$|\.$|\.lock$/.test(b) && !b.includes("..") && !b.includes("//") && b !== "HEAD" && b.split("/").every((p) => !p.startsWith(".")),
       "a branch name git can check out",
     )
     .optional(),
@@ -392,10 +405,7 @@ const PullLinkShape = {
 };
 const isRepo = (l: { owner: string; repo: string }) => RepoFullNameSchema.safeParse(`${l.owner}/${l.repo}`).success;
 const namesPullOrBranch = (l: { pr?: unknown; branch?: unknown }) => l.pr !== undefined || l.branch !== undefined;
-const PullLinkRequest = z
-  .object(PullLinkShape)
-  .refine(isRepo, "names a GitHub repository")
-  .refine(namesPullOrBranch, "names a pull request or a branch");
+const PullLinkRequest = z.object(PullLinkShape).refine(isRepo, "names a GitHub repository").refine(namesPullOrBranch, "names a pull request or a branch");
 
 /** What the confirmation shows (cli `Description`): the pull request as GitHub has it, the clone it would use, and which warning. */
 export const PullDescriptionSchema = z.object({
@@ -471,7 +481,9 @@ export const trustPullRepoCommand = defineCommand({
   method: "POST",
   path: "/api/launcher/pull/trust",
   summary: "Trust this repository (or stop), only when the person chose it: its pull requests then get the short warning.",
-  request: z.object({ host: z.literal("github.com").optional(), owner: z.string(), repo: z.string(), trusted: z.boolean() }).refine(isRepo, "names a GitHub repository"),
+  request: z
+    .object({ host: z.literal("github.com").optional(), owner: z.string(), repo: z.string(), trusted: z.boolean() })
+    .refine(isRepo, "names a GitHub repository"),
   response: z.object({ trusted: z.boolean() }),
 });
 
@@ -482,7 +494,8 @@ export const openLauncherCommand = defineCommand({
   group: "setup",
   method: "POST",
   path: "/api/launcher",
-  summary: "The editor's Inspa logo: the launcher's address, reusing a running launcher or starting one with this CLI. 502 when it can't start; 405 for any other method.",
+  summary:
+    "The editor's Inspa logo: the launcher's address, reusing a running launcher or starting one with this CLI. 502 when it can't start; 405 for any other method.",
   request: NoRequestSchema,
   response: z.object({ url: z.string() }),
 });

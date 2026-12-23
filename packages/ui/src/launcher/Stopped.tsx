@@ -45,7 +45,17 @@ export function AppLog({ lines }: { lines: readonly string[] }) {
   );
 }
 
-export function Stopped({ project, reason, fix, lines = [], url, busy, onRetry, onUrl, onSettings }: {
+export function Stopped({
+  project,
+  reason,
+  fix,
+  lines = [],
+  url,
+  busy,
+  onRetry,
+  onUrl,
+  onSettings,
+}: {
   project: string;
   reason: string;
   fix?: string | null;
@@ -70,7 +80,11 @@ export function Stopped({ project, reason, fix, lines = [], url, busy, onRetry, 
   };
   // No chat runs without a canvas, so the question goes with the person to their own agent.
   const ask = async () => {
-    const question = [`My project "${project}" does not start. ${reason}${fix ? ` ${fix}` : ""}`, lines.length ? `It printed:\n\n${lines.slice(-40).join("\n")}` : "", "Find out why and fix it."];
+    const question = [
+      `My project "${project}" does not start. ${reason}${fix ? ` ${fix}` : ""}`,
+      lines.length ? `It printed:\n\n${lines.slice(-40).join("\n")}` : "",
+      "Find out why and fix it.",
+    ];
     try {
       await navigator.clipboard.writeText(question.filter(Boolean).join("\n\n"));
       setCopied("Copied. Paste it to your coding agent in this project. Check it for passwords first.");

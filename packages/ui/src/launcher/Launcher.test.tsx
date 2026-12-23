@@ -18,10 +18,33 @@ afterEach(() => {
 
 const EDITOR = "http://127.0.0.1:4555/";
 const NOT_A_PROJECT = "/tmp/notes doesn't look like an app Inspa can open.";
-const design = (over: Partial<HomeDesign>): HomeDesign => ({ slug: "calmer", name: "Calmer header", changes: 0, prototypes: 0, status: "draft", picture: null, lastUsed: "2026-12-01T10:00:00Z", ...over });
-const project = (over: Partial<HomeProject>): HomeProject => ({ path: "/work/shop", name: "Shop", missing: false, running: false, branch: "main", picture: null, designs: [], ...over });
+const design = (over: Partial<HomeDesign>): HomeDesign => ({
+  slug: "calmer",
+  name: "Calmer header",
+  changes: 0,
+  prototypes: 0,
+  status: "draft",
+  picture: null,
+  lastUsed: "2026-12-01T10:00:00Z",
+  ...over,
+});
+const project = (over: Partial<HomeProject>): HomeProject => ({
+  path: "/work/shop",
+  name: "Shop",
+  missing: false,
+  running: false,
+  branch: "main",
+  picture: null,
+  designs: [],
+  ...over,
+});
 
-function draw({ projects = [], open = async () => ({ editorUrl: EDITOR }), post = vi.fn(async () => ({}) as never), ...props }: Partial<LauncherProps> & { projects?: HomeProject[]; open?: LauncherApi["open"]; post?: LauncherApi["post"] } = {}) {
+function draw({
+  projects = [],
+  open = async () => ({ editorUrl: EDITOR }),
+  post = vi.fn(async () => ({}) as never),
+  ...props
+}: Partial<LauncherProps> & { projects?: HomeProject[]; open?: LauncherApi["open"]; post?: LauncherApi["post"] } = {}) {
   const navigate = vi.fn();
   const api: LauncherApi = { get: vi.fn(), post, open: vi.fn(open) };
   render(<Launcher steps={[]} navigate={navigate} pickFolder={async () => "/work/shop"} api={withHome(api, { projects })} {...props} />);
@@ -76,7 +99,11 @@ describe("Home", () => {
     fireEvent.click(page.getByRole("button", { name: "Round" }));
     fireEvent.click(page.getByRole("button", { name: "Create project" }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
-    expect(post).toHaveBeenCalledWith("/api/launcher/new", { name: "Client portal", folder: "/work/portal", look: { color: "green", corners: "round", lettering: "plain" } });
+    expect(post).toHaveBeenCalledWith("/api/launcher/new", {
+      name: "Client portal",
+      folder: "/work/portal",
+      look: { color: "green", corners: "round", lettering: "plain" },
+    });
     expect(open).toHaveBeenCalledWith("/work/portal", undefined, undefined);
   });
 
@@ -108,7 +135,12 @@ describe("opening a project", () => {
 
   it("runs the steps it needs, one at a time, then goes to its canvas", async () => {
     const { navigate, open } = draw({
-      steps: [stepOf("one", { needed: () => true }), stepOf("skipped", { needed: async () => false }), stepOf("broken", { needed: () => Promise.reject(new Error("no such folder")) }), stepOf("two")],
+      steps: [
+        stepOf("one", { needed: () => true }),
+        stepOf("skipped", { needed: async () => false }),
+        stepOf("broken", { needed: () => Promise.reject(new Error("no such folder")) }),
+        stepOf("two"),
+      ],
     });
     openShop();
     await page.findByText("Step one");
@@ -217,7 +249,12 @@ describe("opening a project", () => {
 
 describe("launcher helpers", () => {
   it("the steps are what their folder holds, by `order` then id, helpers skipped, and one id is one step", () => {
-    const mods = { "./b/index.tsx": { step: { id: "b" } }, "./a/index.tsx": { step: { id: "a" } }, "./z.tsx": { step: { id: "z", order: 1 } }, "./helper.tsx": { useThing: () => 1 } };
+    const mods = {
+      "./b/index.tsx": { step: { id: "b" } },
+      "./a/index.tsx": { step: { id: "a" } },
+      "./z.tsx": { step: { id: "z", order: 1 } },
+      "./helper.tsx": { useThing: () => 1 },
+    };
     expect(collect(mods, "step").map((s) => s.id)).toEqual(["z", "a", "b"]);
     expect(() => collect({ ...mods, "./again.tsx": { step: { id: "a" } } }, "step")).toThrow(/"a" is defined twice/);
     expect(() => collect({ "./x.tsx": { step: {} } }, "step")).toThrow(/needs an id/);

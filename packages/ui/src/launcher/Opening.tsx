@@ -17,9 +17,9 @@ export interface OpenFailure {
 type RowState = StepState | "running";
 const SAID: Record<RowState, string> = { pending: "Not started", running: "Now", done: "Done", "needs-you": "Waiting for you", failed: "Stopped" };
 
-function Row({ title, state, detail, children }: { title: string; state: RowState; detail?: string; children?: ReactNode }) {
+function Row({ id, title, state, detail, children }: { id?: string; title: string; state: RowState; detail?: string; children?: ReactNode }) {
   return (
-    <li data-state={state} aria-current={state === "pending" || state === "done" ? undefined : "step"}>
+    <li data-step={id} data-state={state} aria-current={state === "pending" || state === "done" ? undefined : "step"}>
       <span className="hm-mark-step" role="img" aria-label={SAID[state]}>
         {state === "done" ? <CheckIcon /> : state === "failed" || state === "needs-you" ? "!" : null}
       </span>
@@ -30,7 +30,18 @@ function Row({ title, state, detail, children }: { title: string; state: RowStat
   );
 }
 
-export function Opening({ path, name, progress, step, pages, failure, hidden, onCancel, onHide, onRetry }: {
+export function Opening({
+  path,
+  name,
+  progress,
+  step,
+  pages,
+  failure,
+  hidden,
+  onCancel,
+  onHide,
+  onRetry,
+}: {
   path: string;
   name?: string;
   progress: OpenProgress;
@@ -68,11 +79,11 @@ export function Opening({ path, name, progress, step, pages, failure, hidden, on
         {items
           .filter((i) => i.id !== "devserver")
           .map((i) => (
-            <Row key={i.id} title={i.title} state={i.state}>
+            <Row key={i.id} id={i.id} title={i.title} state={i.state}>
               {i.id === current && phase === "step" ? step : null}
             </Row>
           ))}
-        <Row title="Starting your app" state={app}>
+        <Row id="devserver" title="Starting your app" state={app}>
           {current === "devserver" && phase === "step" ? step : null}
         </Row>
         {crashed ? null : (

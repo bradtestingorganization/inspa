@@ -131,7 +131,9 @@ export const routes: LauncherRoute[] = [
     async handle({ url, launcher }) {
       const prs = url.searchParams.get("prs") === "1";
       const projects = await Promise.all(
-        listRecents(recentsFile(launcher)).map((r) => projectOf(launcher, r, prs).catch(() => ({ ...r, running: false, branch: null, picture: null, designs: [] }))),
+        listRecents(recentsFile(launcher)).map((r) =>
+          projectOf(launcher, r, prs).catch(() => ({ ...r, running: false, branch: null, picture: null, designs: [] })),
+        ),
       );
       return { body: { projects } };
     },

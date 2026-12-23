@@ -899,7 +899,9 @@ async function runHome(opts: CliOptions, io: CliIO, cwd: string, runOptions: Run
     ...(opts.fixtures ? ["--fixtures", opts.fixtures] : []),
     ...(opts.fixturesName ? ["--fixtures-name", opts.fixturesName] : []),
   ];
-  const project = dir ? { root: realpathSync(dir), args, ...(opts.url ? { url: opts.url } : {}), ...(opts.ca ? { ca: resolvePath(cwd, opts.ca) } : {}) } : undefined;
+  const project = dir
+    ? { root: realpathSync(dir), args, ...(opts.url ? { url: opts.url } : {}), ...(opts.ca ? { ca: resolvePath(cwd, opts.ca) } : {}) }
+    : undefined;
   return serveHome({ port: opts.port, open: opts.open, json: false, ...(project ? { project } : {}) }, io, runOptions.home);
 }
 

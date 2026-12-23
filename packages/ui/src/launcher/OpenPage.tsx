@@ -76,11 +76,22 @@ export function OpenPage({ api, project, onOpen, onClose }: { api: LauncherApi; 
             {error}
           </p>
         ) : null}
-        {pages && !found.length ? <p role="status">{q ? "No page matches that." : "Inspa found no pages in this project's code. Type an address instead."}</p> : null}
+        {pages && !found.length ? (
+          <p role="status">{q ? "No page matches that." : "Inspa found no pages in this project's code. Type an address instead."}</p>
+        ) : null}
         <div id="hm-pages" role="listbox" aria-label={`Pages in ${project.name}`} aria-busy={!pages && !error}>
           {rows.map((path, i) => (
             // Keyboard: the field above owns the list, as in any combobox.
-            <div key={path} id={`hm-page-${i}`} role="option" aria-selected={path === chosen} className="hm-page" onMouseMove={() => i !== active && setActive(i)} onClick={() => setActive(i)} onDoubleClick={() => open(true, path)}>
+            <div
+              key={path}
+              id={`hm-page-${i}`}
+              role="option"
+              aria-selected={path === chosen}
+              className="hm-page"
+              onMouseMove={() => i !== active && setActive(i)}
+              onClick={() => setActive(i)}
+              onDoubleClick={() => open(true, path)}
+            >
               <b>{i < found.length ? found[i]!.label : "Open this address"}</b>
               <span className="st-mono st-muted">{path}</span>
               <span className="grow" />

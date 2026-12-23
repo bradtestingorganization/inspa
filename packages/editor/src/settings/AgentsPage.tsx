@@ -28,7 +28,12 @@ const Done = ({ children }: { children: string }) => (
   </span>
 );
 
-export function AgentsPage({ api, project, doneLabel, onDone }: {
+export function AgentsPage({
+  api,
+  project,
+  doneLabel,
+  onDone,
+}: {
   api: SetupApi;
   /** The project an agent is added to; null: none is open, so there is nothing to add one to. */
   project: string | null;
@@ -50,7 +55,11 @@ export function AgentsPage({ api, project, doneLabel, onDone }: {
     heading.current?.focus();
     void ask(api.agents());
     // Signed in or installed in another window: say so when they come back.
-    const again = () => void api.agents().then((a) => setAgents((now) => ({ ...a, ...(now?.paste ? { paste: now.paste } : {}) })), () => undefined);
+    const again = () =>
+      void api.agents().then(
+        (a) => setAgents((now) => ({ ...a, ...(now?.paste ? { paste: now.paste } : {}) })),
+        () => undefined,
+      );
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, [api, ask]);
@@ -99,7 +108,12 @@ export function AgentsPage({ api, project, doneLabel, onDone }: {
                 </button>
               ) : null}
             </Agent>
-            <Agent name="GitHub" line={agents?.github === "missing" ? "For creating pull requests. It needs GitHub's own tool, gh, from cli.github.com" : "For creating pull requests"}>
+            <Agent
+              name="GitHub"
+              line={
+                agents?.github === "missing" ? "For creating pull requests. It needs GitHub's own tool, gh, from cli.github.com" : "For creating pull requests"
+              }
+            >
               {agents?.github === "connected" ? <Done>Connected</Done> : null}
               {agents?.github === "sign-in" && !connecting ? (
                 <button type="button" className="st-btn" onClick={() => setConnecting(true)}>

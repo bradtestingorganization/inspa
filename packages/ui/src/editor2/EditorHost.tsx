@@ -24,7 +24,6 @@ import {
   Editor,
   needsExample,
   NO_SNAPSHOTS,
-  compose,
   type Arrow,
   type DocData,
   type Depth,

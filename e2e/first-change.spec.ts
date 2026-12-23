@@ -36,7 +36,7 @@ import { expect, test, type Page } from "@playwright/test";
 // @ts-expect-error the compat harness is plain .mjs with no declarations
 import * as compat from "../scripts/compat/lib/prepare.mjs";
 import { makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
-import { startLauncher, type E2eLauncher } from "./launcher-helpers";
+import { openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers";
 import { conclude, config as rules, type MachineReading, readMachine, type Result } from "./perf-fitness";
 import { allowedMs, finalVerdict } from "./perf-stats.mjs";
 
@@ -203,8 +203,6 @@ for (const s of STACKS) {
         });
       });
       await page.goto(launcher.url);
-      const field = page.getByLabel("Folder path");
-      await field.fill(dir);
       const launcherOrigin = new URL(launcher.url).origin;
       const onEditor = page.waitForURL((to) => to.origin !== launcherOrigin, {
         timeout: 240_000,
@@ -217,7 +215,7 @@ for (const s of STACKS) {
         if (r.request().method() === "POST" && /^\/api\/launcher\/(open|devserver\/session)$/.test(new URL(r.url()).pathname) && r.ok())
           openAnswers.push(r.json().catch(() => null));
       });
-      await field.press("Enter");
+      await openFolder(page, dir);
       const refused = page.getByText(/doesn.t look like an app/i);
       const started = page.getByRole("heading", { name: "Starting your app" });
       await expect(started.or(refused).first()).toBeVisible({

@@ -44,7 +44,12 @@ describe("launcher project commands", () => {
     expect(response.safeParse({ ...stopped, url: undefined }).success).toBe(false);
 
     const session = cmd("POST", "/api/launcher/devserver/session").response;
-    expect(session.safeParse({ editorUrl: "http://127.0.0.1:4000/", server: { ...stopped, state: "running", url: "http://localhost:5173/", editorUrl: "http://127.0.0.1:4000/" } }).success).toBe(true);
+    expect(
+      session.safeParse({
+        editorUrl: "http://127.0.0.1:4000/",
+        server: { ...stopped, state: "running", url: "http://localhost:5173/", editorUrl: "http://127.0.0.1:4000/" },
+      }).success,
+    ).toBe(true);
     const cancel = cmd("POST", "/api/launcher/devserver/cancel").request;
     expect(cancel.safeParse({ path: folder, session: true, app: false }).success).toBe(true);
     expect(cancel.safeParse({ path: folder, session: "yes" }).success).toBe(false);
@@ -70,7 +75,17 @@ describe("launcher project commands", () => {
     const repos = cmd("GET", "/api/launcher/repos");
     expect(repos.request.safeParse({ q: "site", page: "2", perPage: "30" }).success).toBe(true);
     expect(repos.request.safeParse({ page: "two" }).success).toBe(false);
-    const repo = { fullName: "acme/site", owner: "acme", name: "site", private: true, description: null, pushedAt: "2026-11-27T10:00:00Z", defaultBranch: "main", cloned: false, path: folder };
+    const repo = {
+      fullName: "acme/site",
+      owner: "acme",
+      name: "site",
+      private: true,
+      description: null,
+      pushedAt: "2026-11-27T10:00:00Z",
+      defaultBranch: "main",
+      cloned: false,
+      path: folder,
+    };
     expect(repos.response.safeParse({ repos: [repo], page: 1, hasMore: false, root: "/Users/dana/Inspa" }).success).toBe(true);
 
     const clone = cmd("POST", "/api/launcher/clone");
@@ -136,13 +151,32 @@ describe("launcher project commands", () => {
     };
     const { response } = cmd("POST", "/api/launcher/pull/describe");
     expect(response.safeParse(description).success).toBe(true);
-    const unchecked = { ...description, title: null, author: null, url: null, state: null, checked: false, notice: "Inspa could not ask GitHub.", local: null, warning: "full" };
+    const unchecked = {
+      ...description,
+      title: null,
+      author: null,
+      url: null,
+      state: null,
+      checked: false,
+      notice: "Inspa could not ask GitHub.",
+      local: null,
+      warning: "full",
+    };
     expect(response.safeParse(unchecked).success).toBe(true);
     expect(response.safeParse({ ...description, warning: "none" }).success).toBe(false);
 
     const step = cmd("POST", "/api/launcher/pull/prepare").response;
     expect(step.safeParse({ phase: "fetch", text: "Getting the pull request's commits", percent: 30 }).success).toBe(true);
-    expect(step.safeParse({ phase: "done", text: "Ready", path: "/Users/dana/.inspa/pull-requests/acme/site/pr-12", sha, moved: true, notes: ["The pull request has new commits since the link."] }).success).toBe(true);
+    expect(
+      step.safeParse({
+        phase: "done",
+        text: "Ready",
+        path: "/Users/dana/.inspa/pull-requests/acme/site/pr-12",
+        sha,
+        moved: true,
+        notes: ["The pull request has new commits since the link."],
+      }).success,
+    ).toBe(true);
     expect(step.safeParse({ phase: "failed", text: "Could not open it", message: "Something else is in the pull request's folder." }).success).toBe(true);
     expect(step.safeParse({ phase: "install", text: "Installing" }).success).toBe(false);
   });

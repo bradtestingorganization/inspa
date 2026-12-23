@@ -51,12 +51,14 @@ export interface Target {
   alone?: boolean;
 }
 
-export const readHome = (api: LauncherApi, prs = false) => api.get<{ projects: HomeProject[] }>(`/api/launcher/home${prs ? "?prs=1" : ""}`).then((r) => r.projects);
+export const readHome = (api: LauncherApi, prs = false) =>
+  api.get<{ projects: HomeProject[] }>(`/api/launcher/home${prs ? "?prs=1" : ""}`).then((r) => r.projects);
 export const readPages = (api: LauncherApi, path: string): Promise<ProjectPages> =>
   api
     .get<{ stack: string[]; pages: Array<Omit<HomePage, "label">> }>(`/api/launcher/home/pages?path=${encodeURIComponent(path)}`)
     .then(({ stack, pages }) => ({ stack, pages: pages.map((p) => ({ ...p, label: nameFromRoute(p.path) })) }));
-export const pictureUrl = (path: string, slug: string, at: number) => `/api/launcher/home/picture?path=${encodeURIComponent(path)}&slug=${encodeURIComponent(slug)}&at=${at}`;
+export const pictureUrl = (path: string, slug: string, at: number) =>
+  `/api/launcher/home/picture?path=${encodeURIComponent(path)}&slug=${encodeURIComponent(slug)}&at=${at}`;
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 

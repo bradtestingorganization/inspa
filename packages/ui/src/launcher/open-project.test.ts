@@ -28,10 +28,30 @@ function world(disk: { git?: boolean; installed?: boolean; env?: boolean; signed
     finish,
   });
   const steps = [
-    step("git", 5, () => !d.git, () => (d.git = true)),
-    step("install", 10, () => !d.installed, () => (d.installed = true)),
-    step("env", 20, () => !d.env, () => (d.env = true)),
-    step("devserver", 90, () => !d.running, () => (d.running = true)),
+    step(
+      "git",
+      5,
+      () => !d.git,
+      () => (d.git = true),
+    ),
+    step(
+      "install",
+      10,
+      () => !d.installed,
+      () => (d.installed = true),
+    ),
+    step(
+      "env",
+      20,
+      () => !d.env,
+      () => (d.env = true),
+    ),
+    step(
+      "devserver",
+      90,
+      () => !d.running,
+      () => (d.running = true),
+    ),
   ];
   const open = vi.fn(async () => ({ editorUrl: EDITOR }));
   const run = (all: LauncherStep[] = steps): Promise<OpenResult> =>
@@ -176,7 +196,12 @@ describe("openProject (#1484)", () => {
 
   it("takes a step it has never heard of (agent sign-in, #1482) in its place in the order", async () => {
     const w = world({ installed: true, env: true, signedIn: false });
-    const signIn = w.step("agent-sign-in", 30, () => !w.d.signedIn, () => (w.d.signedIn = true));
+    const signIn = w.step(
+      "agent-sign-in",
+      30,
+      () => !w.d.signedIn,
+      () => (w.d.signedIn = true),
+    );
     const result = w.run([...w.steps.slice(0, 3), signIn, w.steps[3]!]);
     const first = await w.screen("agent-sign-in");
     expect(states(w.last())).toEqual(["agent-sign-in:running", "devserver:pending"]);
@@ -192,5 +217,4 @@ describe("openProject (#1484)", () => {
     (await w.screen("always")).finish();
     expect(await result).toMatchObject({ kind: "opened" });
   });
-
 });

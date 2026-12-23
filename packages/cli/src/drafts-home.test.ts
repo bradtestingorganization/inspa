@@ -13,7 +13,16 @@ it("a draft is a folder under the projects folder without a remote, and nothing 
   for (const name of ["plain", "local", "pushed"]) mkdirSync(path.join(root, name));
   for (const name of ["local", "pushed"]) execFileSync("git", ["init", "-q"], { cwd: path.join(root, name) });
   execFileSync("git", ["remote", "add", "origin", "https://example.test/x.git"], { cwd: path.join(root, "pushed") });
-  expect(["plain", "local", "pushed", "gone", "..", ".", "", `..${path.sep}x`].map((id) => isDraft(id, root))).toEqual([true, true, false, false, false, false, false, false]);
+  expect(["plain", "local", "pushed", "gone", "..", ".", "", `..${path.sep}x`].map((id) => isDraft(id, root))).toEqual([
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+  ]);
 });
 
 it("reads the name a draft was given (#1258)", () => {

@@ -14,7 +14,10 @@ describe("inspa in a monorepo with several apps", () => {
     for (const dir of ["apps/web", "apps/admin"]) mkdirSync(path.join(root, dir), { recursive: true });
     write("package.json", JSON.stringify({ name: "acme", private: true, workspaces: ["apps/*"] }));
     for (const app of ["web", "admin"]) {
-      write(`apps/${app}/package.json`, JSON.stringify({ name: app, scripts: { dev: "vite" }, dependencies: { react: "^19.0.0" }, devDependencies: { vite: "^6.0.0" } }));
+      write(
+        `apps/${app}/package.json`,
+        JSON.stringify({ name: app, scripts: { dev: "vite" }, dependencies: { react: "^19.0.0" }, devDependencies: { vite: "^6.0.0" } }),
+      );
       write(`apps/${app}/vite.config.ts`, "export default {};\n");
     }
   });

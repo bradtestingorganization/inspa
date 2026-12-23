@@ -17,7 +17,13 @@ const KEYS = [
   { key: "DATABASE_URL", comment: null, hasDefault: false, set: false },
   { key: "VITE_TITLE", comment: null, hasDefault: true, set: true },
 ];
-const statusOf = (missing: string[]) => ({ status: missing.length ? "missing" : "ready", file: ".env.local", exampleFiles: [".env.example"], keys: KEYS, missing });
+const statusOf = (missing: string[]) => ({
+  status: missing.length ? "missing" : "ready",
+  file: ".env.local",
+  exampleFiles: [".env.example"],
+  keys: KEYS,
+  missing,
+});
 
 type Handler = (body: Record<string, unknown>) => unknown;
 function fakeApi(routes: Record<string, Handler>) {
@@ -97,7 +103,8 @@ describe("env step", () => {
   });
 
   it("shows git's refusal with the exact line to add, and offers no way to edit .gitignore", async () => {
-    const message = ".env.local is not ignored by git, so it could be committed and shared by mistake. Nothing was written. Add this line to .gitignore first: .env.local";
+    const message =
+      ".env.local is not ignored by git, so it could be committed and shared by mistake. Nothing was written. Add this line to .gitignore first: .env.local";
     const { post } = await openWith({
       "/api/launcher/env/status": () => statusOf(["STRIPE_KEY"]),
       "/api/launcher/env/save": () => ({ ok: false, reason: "not-ignored", message, ignoreLine: ".env.local", missing: ["STRIPE_KEY"] }),
@@ -143,7 +150,16 @@ describe("env step", () => {
 
   it("takes a dropped file the same way", async () => {
     const text = "STRIPE_KEY=abc\n";
-    const imported = vi.fn<Handler>(() => ({ ok: true, file: ".env.local", set: ["STRIPE_KEY"], skipped: [], unknown: [], empty: [], rejected: [], missing: [] }));
+    const imported = vi.fn<Handler>(() => ({
+      ok: true,
+      file: ".env.local",
+      set: ["STRIPE_KEY"],
+      skipped: [],
+      unknown: [],
+      empty: [],
+      rejected: [],
+      missing: [],
+    }));
     const { navigate } = await openWith({ "/api/launcher/env/status": () => statusOf(["STRIPE_KEY"]), "/api/launcher/env/import": imported });
     await waitFor(() => field("STRIPE_KEY"));
     const file = new File([text], ".env");

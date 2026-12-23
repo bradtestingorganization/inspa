@@ -7,13 +7,13 @@ import { ORIGINAL, pictureUrl, type HomeProject } from "./projects.js";
 
 // The values are the server's (packages/cli/src/launcher/starter.ts); here they draw the preview.
 const COLORS = [
-  { id: "ink", label: "Ink", hex: "#18181b" },
-  { id: "indigo", label: "Indigo", hex: "#4f46e5" },
-  { id: "blue", label: "Blue", hex: "#1d6fd8" },
-  { id: "green", label: "Green", hex: "#15803d" },
-  { id: "teal", label: "Teal", hex: "#0f766e" },
-  { id: "orange", label: "Orange", hex: "#c2410c" },
-  { id: "pink", label: "Pink", hex: "#be185d" },
+  { id: "ink", label: "Ink", hex: "#18181b" }, // allow-raw-hex: a colour the new project is made in
+  { id: "indigo", label: "Indigo", hex: "#4f46e5" }, // allow-raw-hex: a colour the new project is made in
+  { id: "blue", label: "Blue", hex: "#1d6fd8" }, // allow-raw-hex: a colour the new project is made in
+  { id: "green", label: "Green", hex: "#15803d" }, // allow-raw-hex: a colour the new project is made in
+  { id: "teal", label: "Teal", hex: "#0f766e" }, // allow-raw-hex: a colour the new project is made in
+  { id: "orange", label: "Orange", hex: "#c2410c" }, // allow-raw-hex: a colour the new project is made in
+  { id: "pink", label: "Pink", hex: "#be185d" }, // allow-raw-hex: a colour the new project is made in
 ] as const;
 const CORNERS = [
   { id: "square", label: "Square", px: 2 },
@@ -26,13 +26,13 @@ const LETTERING = [
   { id: "technical", label: "Technical", font: "ui-monospace, Consolas, monospace" },
 ] as const;
 const LIBRARIES = [
-  { id: "mui", name: "Material UI", line: "Google's Material look", color: "#1976d2", radius: 4 },
-  { id: "radix", name: "Radix Themes", line: "Quiet and accessible", color: "#3e63dd", radius: 6 },
-  { id: "mantine", name: "Mantine", line: "A big set, good for dashboards", color: "#1c7ed6", radius: 4 },
-  { id: "chakra", name: "Chakra UI", line: "Simple parts you can restyle", color: "#27272a", radius: 4 },
-  { id: "heroui", name: "HeroUI", line: "Rounded and friendly", color: "#006fee", radius: 12 },
-  { id: "antd", name: "Ant Design", line: "Compact, made for business apps", color: "#1677ff", radius: 6 },
-  { id: "react-aria", name: "React Aria", line: "No look of its own, so it takes yours", color: "#4f46e5", radius: 7 },
+  { id: "mui", name: "Material UI", line: "Google's Material look", color: "#1976d2", radius: 4 }, // allow-raw-hex: a colour the new project is made in
+  { id: "radix", name: "Radix Themes", line: "Quiet and accessible", color: "#3e63dd", radius: 6 }, // allow-raw-hex: a colour the new project is made in
+  { id: "mantine", name: "Mantine", line: "A big set, good for dashboards", color: "#1c7ed6", radius: 4 }, // allow-raw-hex: a colour the new project is made in
+  { id: "chakra", name: "Chakra UI", line: "Simple parts you can restyle", color: "#27272a", radius: 4 }, // allow-raw-hex: a colour the new project is made in
+  { id: "heroui", name: "HeroUI", line: "Rounded and friendly", color: "#006fee", radius: 12 }, // allow-raw-hex: a colour the new project is made in
+  { id: "antd", name: "Ant Design", line: "Compact, made for business apps", color: "#1677ff", radius: 6 }, // allow-raw-hex: a colour the new project is made in
+  { id: "react-aria", name: "React Aria", line: "No look of its own, so it takes yours", color: "#4f46e5", radius: 7 }, // allow-raw-hex: a colour the new project is made in
 ] as const;
 
 const WAYS = [
@@ -48,7 +48,13 @@ const slug = (name: string) =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 40) || "new-project";
 
-export function NewProject({ api, projects, pickFolder, onMade, onClose }: {
+export function NewProject({
+  api,
+  projects,
+  pickFolder,
+  onMade,
+  onClose,
+}: {
   api: LauncherApi;
   projects: HomeProject[];
   pickFolder: (() => Promise<string | null>) | null;
@@ -93,6 +99,7 @@ export function NewProject({ api, projects, pickFolder, onMade, onClose }: {
   };
 
   const look = {
+    "--np-ink": COLORS[0].hex,
     "--np-color": COLORS.find((c) => c.id === color)!.hex,
     "--np-radius": `${CORNERS.find((c) => c.id === corners)!.px}px`,
     "--np-font": LETTERING.find((c) => c.id === lettering)!.font,
@@ -108,7 +115,16 @@ export function NewProject({ api, projects, pickFolder, onMade, onClose }: {
         <div className="np-two">
           <label className="st-lab">
             Name
-            <input className="st-in" autoFocus required maxLength={80} value={name} placeholder="Client portal" autoComplete="off" onChange={(e) => setName(e.target.value)} />
+            <input
+              className="st-in"
+              autoFocus
+              required
+              maxLength={80}
+              value={name}
+              placeholder="Client portal"
+              autoComplete="off"
+              onChange={(e) => setName(e.target.value)}
+            />
           </label>
           <label className="st-lab">
             Folder
@@ -134,7 +150,15 @@ export function NewProject({ api, projects, pickFolder, onMade, onClose }: {
                   <legend>Main color</legend>
                   <div className="np-colors">
                     {COLORS.map((c) => (
-                      <button key={c.id} type="button" aria-label={c.label} title={c.label} aria-pressed={color === c.id} style={{ background: c.hex }} onClick={() => setColor(c.id)} />
+                      <button
+                        key={c.id}
+                        type="button"
+                        aria-label={c.label}
+                        title={c.label}
+                        aria-pressed={color === c.id}
+                        style={{ background: c.hex }}
+                        onClick={() => setColor(c.id)}
+                      />
                     ))}
                   </div>
                 </fieldset>
@@ -146,7 +170,9 @@ export function NewProject({ api, projects, pickFolder, onMade, onClose }: {
                   Lettering
                   <Segments label="Lettering" value={lettering} choices={LETTERING} onChange={setLettering} />
                 </div>
-                <p className="st-muted st-small">Comes with 8 simple parts, like a button, field and table. They live in your code, so change or delete any of them.</p>
+                <p className="st-muted st-small">
+                  Comes with 8 simple parts, like a button, field and table. They live in your code, so change or delete any of them.
+                </p>
               </div>
               <div className="np-preview" style={look} role="img" aria-label="How it will look">
                 <strong>Your projects</strong>
@@ -188,7 +214,14 @@ export function NewProject({ api, projects, pickFolder, onMade, onClose }: {
               ) : (
                 <label className="st-lab">
                   Somewhere else? Type its folder
-                  <input className="st-in" value={elsewhere ? from : ""} placeholder="The full path" autoComplete="off" spellCheck={false} onChange={(e) => setFrom(e.target.value)} />
+                  <input
+                    className="st-in"
+                    value={elsewhere ? from : ""}
+                    placeholder="The full path"
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(e) => setFrom(e.target.value)}
+                  />
                 </label>
               )}
               <p className="st-muted st-small">This makes a copy, its pages too, so the two projects can change separately.</p>

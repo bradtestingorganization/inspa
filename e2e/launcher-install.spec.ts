@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { isWindows, removeDir } from "./helpers.js";
-import { startLauncher, type E2eLauncher } from "./launcher-helpers.js";
+import { currentStep, openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers.js";
 
 const FAKE_NPM = `#!${process.execPath}
 const fs = require("node:fs");
@@ -38,8 +38,19 @@ fs.appendFileSync("fake-pids.txt", process.pid + "\\n");
 `;
 
 const tgz = (name: string) => `npm http fetch GET 200 https://registry.npmjs.org/${name}/-/${name}-1.0.0.tgz 12ms`;
-const OK_LINES = ["npm info using npm@10.9.9", "npm http fetch GET 200 https://registry.npmjs.org/is-odd 12ms", tgz("is-odd"), tgz("is-number"), tgz("kind-of"), "added 3 packages in 2s"];
-const OFFLINE_LINES = ["npm info using npm@10.9.9", "npm error code ENOTFOUND", "npm error network request to https://registry.npmjs.org/is-odd failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org"];
+const OK_LINES = [
+  "npm info using npm@10.9.9",
+  "npm http fetch GET 200 https://registry.npmjs.org/is-odd 12ms",
+  tgz("is-odd"),
+  tgz("is-number"),
+  tgz("kind-of"),
+  "added 3 packages in 2s",
+];
+const OFFLINE_LINES = [
+  "npm info using npm@10.9.9",
+  "npm error code ENOTFOUND",
+  "npm error network request to https://registry.npmjs.org/is-odd failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org",
+];
 const TITLE = "Installing what this project needs";
 const NOT_AN_APP = "doesn't look like an app Inspa can open";
 
@@ -65,7 +76,8 @@ function fixture(name: string, plan: Plan): string {
   return dir;
 }
 const setPlan = (dir: string, plan: Plan) => writeFileSync(join(dir, "fake-install.json"), JSON.stringify(plan));
-const pids = (dir: string) => (existsSync(join(dir, "fake-pids.txt")) ? readFileSync(join(dir, "fake-pids.txt"), "utf8").split("\n").filter(Boolean).map(Number) : []);
+const pids = (dir: string) =>
+  existsSync(join(dir, "fake-pids.txt")) ? readFileSync(join(dir, "fake-pids.txt"), "utf8").split("\n").filter(Boolean).map(Number) : [];
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -75,13 +87,6 @@ const alive = (pid: number) => {
   }
 };
 
-/** Type a folder into the home's path field and open it. */
-async function open(page: Page, dir: string) {
-  const field = page.getByLabel("Folder path");
-  await field.fill(dir);
-  await field.press("Enter");
-}
-
 /** Record, from now on, every text the page shows in the places this spec cares about. */
 async function watch(page: Page) {
   await page.evaluate(() => {
@@ -89,7 +94,7 @@ async function watch(page: Page) {
     (window as unknown as { __seen: typeof seen }).__seen = seen;
     const read = () => {
       const text = (sel: string) => document.querySelector(sel)?.textContent ?? "";
-      if (text("#ipl-setup-title")) seen.headings.add(text("#ipl-setup-title"));
+      if (text('li[aria-current="step"] > span:nth-child(2)')) seen.headings.add(text('li[aria-current="step"] > span:nth-child(2)'));
       if (text('[data-testid="install-count"]')) seen.counts.add(text('[data-testid="install-count"]'));
       if (text('[data-testid="install-now"]')) seen.now.add(text('[data-testid="install-now"]'));
     };
@@ -124,10 +129,9 @@ test("a project that needs an install shows the step, progress advances, Details
   const project = fixture("fresh", { lines: OK_LINES, pause: 700 });
   await page.goto(url);
   await watch(page);
-  await open(page, project);
+  await openFolder(page, project);
 
-  await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
-  await expect(page.getByRole("heading", { name: TITLE })).toBeFocused();
+  await expect(currentStep(page)).toContainText(TITLE);
   // The current step, in plain words, with a count that moves.
   await expect(page.getByTestId("install-now")).toHaveText("Getting 3 packages");
   const bar = page.getByRole("progressbar", { name: "Packages" });
@@ -156,7 +160,7 @@ test("a project that needs an install shows the step, progress advances, Details
   // The same project again: its packages are installed, so the step is never drawn.
   await page.reload();
   await watch(page);
-  await open(page, project);
+  await openFolder(page, project);
   await expect(page.getByTestId("launcher-error")).toContainText(NOT_AN_APP, { timeout: 30_000 });
   const second = await seen(page);
   expect(second.headings).not.toContain(TITLE);
@@ -168,14 +172,14 @@ test("a failing install says why in plain words, with Retry and Copy details for
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const project = fixture("broken", { lines: OFFLINE_LINES, exit: 1 });
   await page.goto(url);
-  await open(page, project);
+  await openFolder(page, project);
 
   const failure = page.getByTestId("install-failure");
   await expect(failure).toContainText("this computer could not reach the package registry (registry.npmjs.org)", { timeout: 30_000 });
   await expect(failure).toContainText("Check the internet connection");
   await expect(failure).toHaveAttribute("role", "alert");
   await expect(failure).not.toContainText("ENOTFOUND");
-  await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+  await expect(currentStep(page)).toContainText(TITLE);
   const retry = page.getByRole("button", { name: "Retry" });
   await expect(retry).toBeFocused();
   await page.screenshot({ path: test.info().outputPath("install-failed.png") });
@@ -203,8 +207,8 @@ test("a failing install says why in plain words, with Retry and Copy details for
 test("Cancel stops the install and leaves no process", async ({ page }) => {
   const project = fixture("slow", { lines: OK_LINES.slice(0, 3), hang: true });
   await page.goto(url);
-  await open(page, project);
-  await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+  await openFolder(page, project);
+  await expect(currentStep(page)).toContainText(TITLE);
   // The manager and a child of its own are running.
   await expect.poll(() => pids(project).length, { timeout: 30_000 }).toBe(2);
   expect(pids(project).every(alive)).toBe(true);

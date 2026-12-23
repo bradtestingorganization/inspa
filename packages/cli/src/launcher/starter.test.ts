@@ -21,7 +21,11 @@ describe("starter", () => {
 
   it("writes a React app with eight parts in the look that was chosen, and commits it", () => {
     const dir = path.join(root, "portal");
-    expect(createProject(dir, "Client portal", { look: { color: "indigo", corners: "round", lettering: "bookish" } })).toEqual({ path: dir, name: "Client portal", slug: "client-portal" });
+    expect(createProject(dir, "Client portal", { look: { color: "indigo", corners: "round", lettering: "bookish" } })).toEqual({
+      path: dir,
+      name: "Client portal",
+      slug: "client-portal",
+    });
     const tokens = readFileSync(path.join(dir, "src/tokens.css"), "utf8");
     expect(tokens).toMatch(/--color-accent: #4f46e5;[^]*--radius-md: 18px;[^]*--font: Georgia/);
     expect(readdirSync(path.join(dir, "src/components"))).toHaveLength(8);

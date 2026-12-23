@@ -64,7 +64,7 @@ describe("credential-shaped literals (#1578)", () => {
 
   it("reads tests, fixtures, source, scripts, docs and env examples, itself included", () => {
     const files = scannedFiles(PRODUCT);
-    for (const f of ["scripts/credential-literals.test.mjs", "e2e/test-secrets.ts", "e2e/launcher-devserver.spec.ts", "packages/cli/src/http.ts", "SECURITY.md"]) expect(files).toContain(f);
+    for (const f of ["scripts/credential-literals.test.mjs", "e2e/test-secrets.ts", "e2e/home.spec.ts", "packages/cli/src/http.ts", "SECURITY.md"]) expect(files).toContain(f);
     expect(files.some((f) => f.includes("/fixtures/"))).toBe(true);
     expect(files.some((f) => f.includes("node_modules/") || f.includes("/dist/"))).toBe(false);
     expect(files.some((f) => f.startsWith(".") && f.includes("/"))).toBe(false);

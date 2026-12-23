@@ -41,7 +41,6 @@ function fakeServer(answer: AppChoice | null = choice(), root: string | null = n
   return { api, asked };
 }
 
-
 /** A later step that is always needed: it records the folder it was run for, and finishes at once. */
 function recorder() {
   const folders: string[] = [];
@@ -221,7 +220,8 @@ describe("the Choose an app step (#1608)", () => {
 });
 
 describe("api.open and a folder with several apps (#1608)", () => {
-  const reply = (status: number, body: unknown) => vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
+  const reply = (status: number, body: unknown) =>
+    vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
 
   it("a 300 with the list is a ChooseAppError that carries it, and still reads as the server's sentence", async () => {
     const fetchImpl = reply(300, { error: "/work/shop has 2 apps. Choose one: a, b.", chooseApp: choice({ remembered: "apps/web" }) });

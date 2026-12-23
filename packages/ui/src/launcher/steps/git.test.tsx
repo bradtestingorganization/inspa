@@ -15,7 +15,13 @@ afterEach(() => {
 });
 
 const PATH = "/work/shop";
-const OK: GitCheck = { ok: true, platform: "mac", git: { state: "ok", version: "2.39.5", minVersion: "2.23" }, identity: { state: "ok", name: "Dana", email: "dana@example.com", inRepo: true }, problem: null };
+const OK: GitCheck = {
+  ok: true,
+  platform: "mac",
+  git: { state: "ok", version: "2.39.5", minVersion: "2.23" },
+  identity: { state: "ok", name: "Dana", email: "dana@example.com", inRepo: true },
+  problem: null,
+};
 const problem = (code: string, action: NonNullable<GitCheck["problem"]>["action"], title: string, over: Partial<GitCheck> = {}): GitCheck => ({
   ...OK,
   ok: false,
@@ -24,9 +30,16 @@ const problem = (code: string, action: NonNullable<GitCheck["problem"]>["action"
   ...over,
 });
 const APPLE = problem("apple-tools", { kind: "apple-install", label: "Install" }, "Inspa needs Apple's developer tools (about 1 GB)");
-const MISSING = problem("missing", { kind: "link", label: "Get the Git for Windows installer", url: "https://git-scm.com/download/win" }, "Inspa needs git, and it isn't on this computer");
+const MISSING = problem(
+  "missing",
+  { kind: "link", label: "Get the Git for Windows installer", url: "https://git-scm.com/download/win" },
+  "Inspa needs git, and it isn't on this computer",
+);
 // Git works, so the project can open: the name and email are offered, never required.
-const IDENT = problem("identity", { kind: "identity" }, "Git needs your name and email", { ok: true, identity: { state: "missing", name: "Dana Lee", email: null, inRepo: true } });
+const IDENT = problem("identity", { kind: "identity" }, "Git needs your name and email", {
+  ok: true,
+  identity: { state: "missing", name: "Dana Lee", email: null, inRepo: true },
+});
 
 /** A launcher server whose check answers are scripted: each call takes the next one; the last one stays. */
 function fakeServer(checks: GitCheck[], on: { identity?: () => GitCheck; apple?: () => { started: boolean; message: string } } = {}) {
@@ -45,7 +58,6 @@ function fakeServer(checks: GitCheck[], on: { identity?: () => GitCheck; apple?:
   };
   return { api, calls, count: (path: string) => calls.filter((c) => c.startsWith(path)).length };
 }
-
 
 function openWith(server: ReturnType<typeof fakeServer>, pollMs?: number) {
   const navigate = vi.fn();

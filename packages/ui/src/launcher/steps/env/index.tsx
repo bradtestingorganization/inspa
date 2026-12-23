@@ -33,7 +33,9 @@ interface Refusal {
   missing: string[];
 }
 type SaveReply = { ok: true; file: string; written: string[]; skipped: string[]; rejected: string[]; missing: string[] } | Refusal;
-type ImportReply = { ok: true; file: string; set: string[]; skipped: string[]; unknown: string[]; empty: string[]; rejected: string[]; missing: string[] } | Refusal;
+type ImportReply =
+  | { ok: true; file: string; set: string[]; skipped: string[]; unknown: string[]; empty: string[]; rejected: string[]; missing: string[] }
+  | Refusal;
 
 const STATUS = "/api/launcher/env/status";
 const SAVE = "/api/launcher/env/save";
@@ -149,7 +151,9 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
       pendingText.current = extra.length ? text : null;
       setUnknown(extra);
       if (!reply.ok) return settle(reply, 0, "");
-      const said = reply.set.length ? `Filled ${count(reply.set.length, "value", "values")} from the file.` : "That file has no values this project is missing.";
+      const said = reply.set.length
+        ? `Filled ${count(reply.set.length, "value", "values")} from the file.`
+        : "That file has no values this project is missing.";
       settle(reply, extra.length, said);
     } catch (err) {
       setProblem(errorText(err));
@@ -205,7 +209,15 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
     }
   };
   const ask = async () => {
-    const text = askMessage(path.split(/[\\/]+/).filter(Boolean).pop() ?? path, missing, info?.exampleFiles ?? [], file);
+    const text = askMessage(
+      path
+        .split(/[\\/]+/)
+        .filter(Boolean)
+        .pop() ?? path,
+      missing,
+      info?.exampleFiles ?? [],
+      file,
+    );
     // No clipboard (an insecure page, a refused permission): show the message so it can be copied by hand.
     setAskText((await copy(text, "Copied a message with the names of the missing settings. Paste it to an engineer.")) ? null : text);
   };
@@ -235,7 +247,14 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
 
   const named = new Map(info.keys.map((k) => [k.key, k]));
   return (
-    <div className="ipl-env" data-testid="launcher-env" data-dragging={dragging || undefined} onDragOver={onDragOver} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
+    <div
+      className="ipl-env"
+      data-testid="launcher-env"
+      data-dragging={dragging || undefined}
+      onDragOver={onDragOver}
+      onDragLeave={() => setDragging(false)}
+      onDrop={onDrop}
+    >
       <p className="ipl-env-lead">
         {missing.length
           ? `This project reads ${count(missing.length, "setting", "settings")} from a private file that is not shared with the code. Paste each value, or import the file an engineer sent you. They are saved to ${file} in the project folder, on this computer only.`
@@ -248,7 +267,11 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
           {refusal.ignoreLine ? (
             <p className="ipl-env-ignore">
               <code className="ipl-env-code">{refusal.ignoreLine}</code>
-              <button type="button" className="ip-link-btn" onClick={() => void copy(refusal.ignoreLine!, "Copied the line. Add it to .gitignore, then save again.")}>
+              <button
+                type="button"
+                className="ip-link-btn"
+                onClick={() => void copy(refusal.ignoreLine!, "Copied the line. Add it to .gitignore, then save again.")}
+              >
                 Copy the line
               </button>
             </p>
@@ -291,7 +314,13 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
                   data-lpignore="true"
                   aria-describedby={comment ? `${id}-about` : undefined}
                 />
-                <button type="button" className="st-btn" aria-pressed={Boolean(shown[key])} aria-label={`Show ${key}`} onClick={() => setShown((old) => ({ ...old, [key]: !old[key] }))}>
+                <button
+                  type="button"
+                  className="st-btn"
+                  aria-pressed={Boolean(shown[key])}
+                  aria-label={`Show ${key}`}
+                  onClick={() => setShown((old) => ({ ...old, [key]: !old[key] }))}
+                >
                   {shown[key] ? "Hide" : "Show"}
                 </button>
               </div>
@@ -302,7 +331,8 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
         {unknown.length ? (
           <div className="ipl-env-unknown" data-testid="launcher-env-unknown">
             <p>
-              The file also has {count(unknown.length, "setting", "settings")} this project's example does not name: <span className="ipl-env-names">{unknown.join(", ")}</span>. They were not saved.
+              The file also has {count(unknown.length, "setting", "settings")} this project's example does not name:{" "}
+              <span className="ipl-env-names">{unknown.join(", ")}</span>. They were not saved.
             </p>
             <div className="ipl-env-actions">
               <button type="button" className="st-btn" disabled={busy} onClick={includeUnknown}>
@@ -337,14 +367,28 @@ function EnvStep({ path, onDone, report }: LauncherStepProps) {
             {missing.length ? "Skip for now" : "Continue"}
           </button>
         </div>
-        <input ref={picker} className="ipl-env-picker" type="file" tabIndex={-1} aria-label="Env file to import" onChange={onPick} data-testid="launcher-env-file" />
+        <input
+          ref={picker}
+          className="ipl-env-picker"
+          type="file"
+          tabIndex={-1}
+          aria-label="Env file to import"
+          onChange={onPick}
+          data-testid="launcher-env-file"
+        />
         <p className="ipl-env-drop">You can also drop the file anywhere on this form.</p>
       </form>
 
       {askText !== null ? (
         <label className="ipl-env-ask">
           <span className="ip-t-label">Copy this message and send it to an engineer</span>
-          <textarea className="st-in ipl-env-ask-text" readOnly rows={Math.min(12, askText.split("\n").length)} value={askText} onFocus={(e) => e.target.select()} />
+          <textarea
+            className="st-in ipl-env-ask-text"
+            readOnly
+            rows={Math.min(12, askText.split("\n").length)}
+            value={askText}
+            onFocus={(e) => e.target.select()}
+          />
         </label>
       ) : null}
     </div>

@@ -14,12 +14,7 @@
  * 422 `secret`.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import {
-  addContextCommand,
-  listContextCommand,
-  listHomeRecentsCommand,
-  removeContextCommand,
-} from "@inspa/protocol";
+import { addContextCommand, listContextCommand, listHomeRecentsCommand, removeContextCommand } from "@inspa/protocol";
 import { allowHostsFromEnv } from "./link-fetch.js";
 import {
   ContextError,

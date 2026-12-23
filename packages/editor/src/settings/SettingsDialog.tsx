@@ -113,7 +113,12 @@ export function SettingsDialog({ api, onClose, onAgents }: { api: SetupApi; onCl
             ) : null}
             {project.base ? (
               <Row title="Pull requests go into" line="The branch your changes are compared with">
-                <select className="st-in" aria-label="Base branch" value={project.base.branch} onChange={(e) => save({ branch: e.target.value }, "Saved. New designs use it.")}>
+                <select
+                  className="st-in"
+                  aria-label="Base branch"
+                  value={project.base.branch}
+                  onChange={(e) => save({ branch: e.target.value }, "Saved. New designs use it.")}
+                >
                   {project.base.choices.map((b) => (
                     <option key={b}>{b}</option>
                   ))}

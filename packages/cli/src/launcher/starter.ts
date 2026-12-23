@@ -21,7 +21,7 @@ export function projectSlug(name: string): string {
 }
 
 /** The look of a project that starts with its own parts. */
-export const COLORS = { ink: "#18181b", indigo: "#4f46e5", blue: "#1d6fd8", green: "#15803d", teal: "#0f766e", orange: "#c2410c", pink: "#be185d" } as const;
+export const COLORS = { ink: "#18181b", indigo: "#4f46e5", blue: "#1d6fd8", green: "#15803d", teal: "#0f766e", orange: "#c2410c", pink: "#be185d" } as const; // allow-raw-hex: the colours a new project can be made in
 export const CORNERS = { square: "2px", soft: "8px", round: "18px" } as const;
 export const LETTERING = {
   plain: "ui-sans-serif, system-ui, sans-serif",

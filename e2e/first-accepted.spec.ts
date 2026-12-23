@@ -42,7 +42,7 @@ import { expect, test, type Page } from "@playwright/test";
 // @ts-expect-error the compat harness is plain .mjs with no declarations
 import * as compat from "../scripts/compat/lib/prepare.mjs";
 import { makeDemoCopy, product, removeDir, seedWorkspace } from "./helpers";
-import { desktopBundleRuntime, startLauncher, type E2eLauncher } from "./launcher-helpers";
+import { desktopBundleRuntime, openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers";
 import { conclude, config as rules, type MachineReading, readMachine, type Result } from "./perf-fitness";
 import { allowedMs, finalVerdict } from "./perf-stats.mjs";
 
@@ -172,12 +172,10 @@ for (const s of STACKS) {
       await page.goto(launcher.url);
       // A first launch: nothing to reopen, the folder field is the way in.
       await expect(page.getByText(s.fixture)).toHaveCount(0);
-      const field = page.getByLabel("Folder path");
-      await field.fill(dir);
       const launcherOrigin = new URL(launcher.url).origin;
       const onEditor = page.waitForURL((to) => to.origin !== launcherOrigin, { timeout: 240_000, waitUntil: "commit" });
       onEditor.catch(() => {});
-      await field.press("Enter");
+      await openFolder(page, dir);
       await expect(page.getByRole("heading", { name: "Starting your app" })).toBeVisible({ timeout: 60_000 });
       at.open = Date.now();
       await onEditor;

@@ -1,7 +1,16 @@
 /** A dialog of Home and Settings: the browser's own, so focus stays in it, Esc closes it and what is behind it waits. */
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
-export function Dialog({ label, top, width, hidden = false, onClose, testId, className, children }: {
+export function Dialog({
+  label,
+  top,
+  width,
+  hidden = false,
+  onClose,
+  testId,
+  className,
+  children,
+}: {
   label: string;
   top: number;
   width: number;
@@ -54,7 +63,12 @@ export const CheckIcon = () => (
 );
 
 /** One choice of a few, as a row of buttons. */
-export function Segments<T extends string>({ label, value, choices, onChange }: {
+export function Segments<T extends string>({
+  label,
+  value,
+  choices,
+  onChange,
+}: {
   label: string;
   value: T;
   choices: ReadonlyArray<{ id: T; label: string }>;

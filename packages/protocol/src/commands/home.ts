@@ -111,9 +111,4 @@ export const removeContextCommand = defineCommand({
 });
 
 /** The Home folder and context commands, for `COMMANDS`. */
-export const homeCommands = [
-  listHomeRecentsCommand,
-  listContextCommand,
-  addContextCommand,
-  removeContextCommand,
-];
+export const homeCommands = [listHomeRecentsCommand, listContextCommand, addContextCommand, removeContextCommand];

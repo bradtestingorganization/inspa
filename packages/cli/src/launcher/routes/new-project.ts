@@ -33,7 +33,12 @@ export const routes: LauncherRoute[] = [
       }
       if (body.library !== undefined && !isLibrary(body.library)) throw new OpenError(400, "Inspa can't start a project with that library.");
       if (body.look !== undefined && !isLook(body.look)) throw new OpenError(400, "Inspa doesn't have that color, corner or lettering.");
-      return { body: { path: createProject(dir, name, { ...(isLook(body.look) ? { look: body.look } : {}), ...(isLibrary(body.library) ? { library: body.library } : {}) }).path } };
+      return {
+        body: {
+          path: createProject(dir, name, { ...(isLook(body.look) ? { look: body.look } : {}), ...(isLibrary(body.library) ? { library: body.library } : {}) })
+            .path,
+        },
+      };
     },
   },
 ];

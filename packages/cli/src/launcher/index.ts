@@ -15,7 +15,15 @@ import { describeDropped, prepareRuntimeEnv } from "./runtime.js";
 import type { LaunchProject } from "./session.js";
 import { startLauncherServer, type LauncherServer } from "./server.js";
 
-export { startLauncherServer, type LauncherCall, type LauncherContext, type LauncherReply, type LauncherRoute, type LauncherServer, type LauncherServerOptions } from "./server.js";
+export {
+  startLauncherServer,
+  type LauncherCall,
+  type LauncherContext,
+  type LauncherReply,
+  type LauncherRoute,
+  type LauncherServer,
+  type LauncherServerOptions,
+} from "./server.js";
 export { createProjectSessions, OpenError, type ProjectSession, type ProjectSessions, type ProjectSessionsOptions } from "./session.js";
 
 export const DESKTOP_HELP = `Usage: inspa desktop [options]

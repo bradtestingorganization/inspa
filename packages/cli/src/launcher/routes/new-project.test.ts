@@ -34,7 +34,8 @@ describe("POST /api/launcher/new", () => {
 
   it("refuses no name, a relative folder and an unknown library", async () => {
     const folder = path.join(root, "x");
-    for (const body of [{ folder }, { name: "X", folder: "x" }, { name: "X", folder, library: "nope" }]) await expect(call(body)).rejects.toMatchObject({ status: 400 });
+    for (const body of [{ folder }, { name: "X", folder: "x" }, { name: "X", folder, library: "nope" }])
+      await expect(call(body)).rejects.toMatchObject({ status: 400 });
     expect(existsSync(folder)).toBe(false);
   });
 });

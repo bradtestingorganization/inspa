@@ -74,7 +74,10 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
       setProjects((old) => {
         // Until GitHub answers again, a pull request reads as it last did.
         const known = new Map((old ?? []).flatMap((p) => p.designs.map((d) => [`${p.path}\n${d.slug}`, d] as const)));
-        return now.map((p) => ({ ...p, designs: p.designs.map((d) => (d.status === "handed-off" ? { ...d, status: known.get(`${p.path}\n${d.slug}`)?.status ?? d.status } : d)) }));
+        return now.map((p) => ({
+          ...p,
+          designs: p.designs.map((d) => (d.status === "handed-off" ? { ...d, status: known.get(`${p.path}\n${d.slug}`)?.status ?? d.status } : d)),
+        }));
       });
       setError(null);
       if (!now.some((p) => p.designs.some((d) => d.pr))) return;
@@ -272,7 +275,15 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
             >
               <label className="st-lab">
                 Its folder
-                <input className="st-in" name="folder" autoFocus required placeholder="The full path of the project's folder" autoComplete="off" spellCheck={false} />
+                <input
+                  className="st-in"
+                  name="folder"
+                  autoFocus
+                  required
+                  placeholder="The full path of the project's folder"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
               </label>
               <div className="st-line hm-foot">
                 <span className="grow" />

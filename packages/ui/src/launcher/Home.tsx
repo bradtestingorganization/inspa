@@ -19,7 +19,21 @@ const Path = ({ path }: { path: string }) => (
   </span>
 );
 
-function Card({ name, picture, line, tone, testId, onOpen }: { name: string; picture: string | null; line: ReactNode; tone?: string; testId: string; onOpen: () => void }) {
+function Card({
+  name,
+  picture,
+  line,
+  tone,
+  testId,
+  onOpen,
+}: {
+  name: string;
+  picture: string | null;
+  line: ReactNode;
+  tone?: string;
+  testId: string;
+  onOpen: () => void;
+}) {
   return (
     <button type="button" className="hm-card" data-testid={testId} onClick={onOpen}>
       <span className="hm-pic">{picture ? <img src={picture} alt="" loading="lazy" /> : <span className="st-muted st-small">No picture yet</span>}</span>

@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentDataDir, findAgentExecutable, nodeFindAgentDeps } from "@inspa/agents";
-import { branchBase, nodeDoctorDeps, readSettings, selectedAgent, userConfigDir, writeSettings } from "@inspa/core";
+import { branchBase, nodeDoctorDeps, selectedAgent, userConfigDir, writeSettings } from "@inspa/core";
 import { devCommand } from "../attach/start.js";
 import { detectProject, nodeDetectFs } from "../detect/index.js";
 import { AGENTS, codexToml, isAgentName, mcpServerEntry, planAgent, runInitAgent, type AgentName } from "../init-agent.js";

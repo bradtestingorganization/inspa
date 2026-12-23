@@ -68,7 +68,10 @@ export function withPages(ws: WorkspaceDoc, paths: readonly string[], routes: re
     const waiting = screens.find((s) => needsExample(s.route) && routePath(s.route) === pattern);
     screens = waiting
       ? screens.map((s) => (s === waiting ? { ...s, route: raw } : s))
-      : [...screens, { id: newId(screens), route: query ? raw : route, viewport: "desktop", ...nextPlace(screens, [...screens, ...taken]), w: PAGE_W, h: PAGE_H }];
+      : [
+          ...screens,
+          { id: newId(screens), route: query ? raw : route, viewport: "desktop", ...nextPlace(screens, [...screens, ...taken]), w: PAGE_W, h: PAGE_H },
+        ];
   }
   return screens === ws.screens ? ws : { ...ws, screens };
 }
