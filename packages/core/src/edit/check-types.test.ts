@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,6 +6,9 @@ import { CheckFindingSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkStep, retryNote } from "./check-pass.js";
 import { checkTypes, newErrors, TYPE_CHECK_NAME, typeCheck } from "./check-types.js";
+
+/** The built module: only it has the worker file beside it. */
+const BUILT = new URL("../../dist/edit/check-types.js", import.meta.url);
 
 const TSCONFIG = JSON.stringify({
   compilerOptions: { target: "ES2022", module: "ESNext", moduleResolution: "Bundler", strict: true, noEmit: true, skipLibCheck: true, types: [] },
@@ -132,5 +136,22 @@ describe("checkTypes (#1143, QH-1)", () => {
     // A different step is checked again.
     const other = await critic.review({ ...step("src/total.ts", GOOD, `${GOOD}export const z: number = 0;\n`), attempt: 1 });
     expect(other).toEqual([expect.objectContaining({ blocking: false, message: "Couldn't check types: it took over 4 s." })]);
+  });
+
+  it.skipIf(!existsSync(new URL("./check-types-worker.js", BUILT)))("runs in a thread of its own, so the server keeps answering", async () => {
+    await writeFile(join(root, "tsconfig.json"), TSCONFIG);
+    await writeFile(join(root, "src/total.ts"), GOOD);
+    const built = (await import(/* @vite-ignore */ BUILT.href)) as { typeCheck: typeof typeCheck };
+    const critic = built.typeCheck({ budgetMs: 30_000 });
+    let last = performance.now();
+    let longest = 0;
+    const beat = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+    }, 5);
+    const findings = await critic.review({ ...step("src/total.ts", GOOD, `${GOOD}${BAD_LINE}\n`), attempt: 1 });
+    clearInterval(beat);
+    expect(findings).toEqual([expect.objectContaining({ blocking: true, file: "src/total.ts", line: 4 })]);
+    expect(longest).toBeLessThan(150);
   });
 });
