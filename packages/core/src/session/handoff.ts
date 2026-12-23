@@ -678,7 +678,7 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
       },
     );
     if (n === copy.cur) promoted = r.promoted;
-    return (await appTree(root, startTree, r.tree)).tree;
+    return (await appTree(root, startTree, r.tree, contents.notOurs)).tree;
   };
   const sessionTree = await branchTree(copy.cur);
   if (sessionTree === startTree) throw new HandoffError(NOTHING_TO_SEND);

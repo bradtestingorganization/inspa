@@ -52,6 +52,17 @@ it("leaves out prototypes, undone changes, Inspa's folder and what next dev writ
   expect(sh("diff", "--name-only", base, tree)).toBe("app/page.tsx");
 });
 
+it("leaves out a file the app's own build wrote while a prototype was made, not one a change was made in", async () => {
+  write({ "app/tags.json": "{}\n" });
+  await step({ "app/page.tsx": "two\n" });
+  write({ "app/tags.json": '{ "a": 1 }\n', "app/new-tags.json": "[]\n", "app/page.tsx": "three\n", "inspa/drafts/x/A.tsx": "proto\n" });
+  await checkpoint(s, { kind: "prompt", prompt: "The whole prompt", component: "Prototype" });
+  const { steps, files, base, tree } = await designContents(s);
+  expect(steps).toEqual([1]);
+  expect(files.map((f) => f.file)).toEqual(["app/page.tsx", "app/tags.json"]);
+  expect(sh("diff", "--name-only", base, tree).split("\n")).toEqual(["app/page.tsx", "app/tags.json"]);
+});
+
 it("keeps someone's own words in AGENTS.md, and their own tsconfig settings", async () => {
   await step({ "AGENTS.md": `Use tabs.\n${NEXT_BLOCK}`, "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "~/*": ["./*"] } } }) });
   expect((await designContents(s)).files.map((f) => f.file)).toEqual(["AGENTS.md", "tsconfig.json"]);
