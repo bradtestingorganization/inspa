@@ -190,8 +190,9 @@ for (const s of STACKS) {
       await expect(target).toHaveAttribute("data-inspa-src", /:\d+:\d+$/, { timeout: 30_000 });
       // A plain click selects the screen's page component (depth follows the file); ⌘-click (Ctrl) reaches the
       // heading itself, so the prompt is about what the person points at (OverlayLayer: "⌘ reaches the deepest one").
-      const m = await appPoint(page, s.selector);
       await page.keyboard.press("e"); // the starting tool is Move
+      await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open"); // the page moves over for it
+      const m = await appPoint(page, s.selector);
       await page.keyboard.down("ControlOrMeta");
       await page.mouse.move(m.x, m.y);
       await expect(page.getByTestId("editor-hover")).toBeVisible({ timeout: 15_000 });

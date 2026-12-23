@@ -191,7 +191,7 @@ test("⌘R reloads only the selected frame, not its neighbour or the editor", as
   await page.evaluate(() => ((window as unknown as { __editor: number }).__editor = 1));
   await header(page, "s2").hover();
   await more(page, "s2").click();
-  await expect(menu(page).locator('[data-item="reload"]')).toContainText("⌘R");
+  await expect(menu(page).locator('[data-item="reload"]')).toContainText(/⌘R|Ctrl\+R/);
   await page.keyboard.press("Escape");
   // Select the frame on its name (the header's middle can be a chip, which opens its own menu instead).
   const h = await header(page, "s2").boundingBox();

@@ -52,7 +52,7 @@ const appFrame = (page: Page) => page.locator('[data-frame="s2"] iframe.ed-app')
 const appDoc = (page: Page) => page.frameLocator('[data-frame="s2"] iframe.ed-app');
 
 async function open(page: Page, baseUrl: string) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.addInitScript(() => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");

@@ -50,6 +50,21 @@ export function designDir(repo: string): string {
   return last ?? repo;
 }
 
+/** Makes a design and opens it: its address. For specs that call the API, where the original app has nothing to undo or hand off. */
+export async function openDesign(url: string, name = "E2e design"): Promise<string> {
+  const post = async (path: string, body: object) => {
+    const r = await fetch(new URL(path, url), {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: new URL(url).origin },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
+    return (await r.json()) as { url: string; design: { slug: string } };
+  };
+  const { design } = await post("/api/designs", { name });
+  return new URL((await post("/api/designs/open", { slug: design.slug })).url, url).toString();
+}
+
 /** The canvas every project had before the first run laid it out from routes (#1374): `/` at Desktop. */
 export const ONE_SCREEN_WORKSPACE = { schemaVersion: 1, screens: [{ id: "s1", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] };
 

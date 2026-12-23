@@ -17,6 +17,7 @@ import {
   type FrameCommands,
   type FramesProp,
   type SessionStore,
+  keyText,
 } from "@inspa/editor";
 import { setDraftSceneStorage } from "@inspa/editor/scene";
 import { useMemo, useRef } from "react";
@@ -266,7 +267,7 @@ export function useHostFrameOps(
         if (!pinOfFrame(id)) return;
         rerecording = id;
         if (rerecordHint !== null) toasts.dismiss(rerecordHint);
-        rerecordHint = toast("Open the state in this frame, then press ⌘⇧S to record it again");
+        rerecordHint = toast(keyText("Open the state in this frame, then press ⌘⇧S to record it again"));
       },
       pinConfirm: (name) => {
         const c = captured;

@@ -189,7 +189,7 @@ const stripHash = (u: string) => u.replace(/#.*$/, "");
  * states it has (inspa:ready). Returns the screens' ids.
  */
 export async function openCanvas(page: Page, baseUrl: string, count: number): Promise<string[]> {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 2560, height: 1600 });
   await page.addInitScript(() => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");

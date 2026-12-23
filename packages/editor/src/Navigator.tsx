@@ -13,6 +13,7 @@
  * Zooming from here is about the middle of the window. ⌘\ (hide all chrome, SY-1) hides the minimap with the islands.
  */
 import { liquid } from "@inspa/kit/motion";
+import { keyText } from "./keyText.js";
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { readoutStep } from "./camera.js";
 import { fitCamera, zoomAt } from "./doc.js";
@@ -194,7 +195,7 @@ function Row({
         <path d={ICON[icon]} />
       </svg>
       <span className="ed-li-t">{label}</span>
-      <kbd className="ed-kbd">{keys}</kbd>
+      <kbd className="ed-kbd">{keyText(keys)}</kbd>
     </button>
   );
 }

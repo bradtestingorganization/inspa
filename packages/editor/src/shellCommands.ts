@@ -5,6 +5,7 @@
  * row that does nothing.
  */
 import { useEffect } from "react";
+import { keyText } from "./keyText.js";
 import { toast } from "./surfaces/toasts.js";
 import { registerCommand } from "./composer/commands.js";
 import type { SessionStore } from "./session.js";
@@ -54,6 +55,6 @@ export function useFirstRun(): void {
     } catch {
       return;
     }
-    toast("Welcome to inspa: press ⌘K to describe a change, ? for every key");
+    toast(keyText("Welcome to inspa: press ⌘K to describe a change, ? for every key"));
   }, []);
 }

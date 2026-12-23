@@ -366,14 +366,14 @@ test("⌘⇧S pins the selected frame's current state: a Pinned frame that survi
     await expect(lost).toHaveCount(0);
     await expect(pinnedFrame(page)).toHaveAttribute("data-selected", "");
     await expect(pinnedFrame(page)).toHaveAttribute("data-focused", "");
-    await expect(page.getByText("Open the state in this frame, then press ⌘⇧S to record it again")).toBeVisible();
+    await expect(page.getByText(/^Open the state in this frame, then press .+ to record it again$/)).toBeVisible();
     // The designer opens the state again in that frame (Export, as before) and presses ⌘⇧S: no name dialog, the same pin
     // gets the new recipe, and no pin is added.
     await pinnedFrame(page).frameLocator("iframe").getByRole("button", { name: "Export" }).click();
     await page.keyboard.press("ControlOrMeta+Shift+S");
     await expect(page.getByText(/^Re-recorded /)).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("editor-pin-dialog")).toHaveCount(0);
-    await expect(page.getByText("Open the state in this frame, then press ⌘⇧S to record it again")).toHaveCount(0);
+    await expect(page.getByText(/^Open the state in this frame, then press .+ to record it again$/)).toHaveCount(0);
     await expect.poll(() => savedPins("s2")[0]?.recipe.steps[0]?.target?.selector, { timeout: 10_000 }).not.toBe("#gone-from-this-screen");
     const after = savedPins("s2");
     expect(after).toHaveLength(1);

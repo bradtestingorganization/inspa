@@ -16,6 +16,7 @@
  * It joins every header through `registerFrameChip` when this module loads, at order 90 (the last chip).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { keyText } from "../keyText.js";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
@@ -368,7 +369,7 @@ function FrameMenu({
             {item.hint && <span className="r">{item.hint}</span>}
             {item.keys && (
               <span className="k2">
-                <kbd>{item.keys}</kbd>
+                <kbd>{keyText(item.keys)}</kbd>
               </span>
             )}
           </div>

@@ -102,7 +102,7 @@ for (const fx of FIXTURES) {
       expect(pricing?.page?.file ?? pricing?.file, JSON.stringify(routes.routes)).toBe(fx.pricing);
 
       // The Pricing frame loads /pricing live: the new page's heading, not a 404.
-      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.setViewportSize({ width: 1920, height: 1080 });
       await page.addInitScript(() => {
         try {
           localStorage.setItem("inspa.editor.welcomed", "1");

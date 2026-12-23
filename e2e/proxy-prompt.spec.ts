@@ -128,6 +128,7 @@ test("a project without the build plugin, through the proxy: a prompt lands with
   // The runtime session stamps the page from React's fibers (no build plugin stamps).
   await expect(stats).toHaveAttribute("data-inspa-src", new RegExp(`^${PAGE_FILE.replace(/\./g, "\\.")}:\\d+:\\d+$`), { timeout: 30_000 });
 
+  await page.keyboard.press("e"); // the starting tool is Move
   // 1. Selected: a ⌘/Ctrl-press at the element's place (the frames are shielded), then the composer.
   const mod = process.platform === "darwin" ? "Meta" : "Control";
   await expect(async () => {

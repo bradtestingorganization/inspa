@@ -8,6 +8,7 @@
  * to connect, in place. Classes are the kit's (@inspa/kit/composer.css); composer.css only places it.
  */
 import { onCompose } from "./compose.js";
+import { keyText } from "../keyText.js";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { useStore } from "zustand";
@@ -1370,11 +1371,11 @@ function SuggestionRow({
       <div
         {...props}
         data-testid={`composer-row-command-${row.command.name}`}
-        title={row.command.key ? `${row.command.description} (${row.command.key})` : undefined}
+        title={row.command.key ? `${row.command.description} (${keyText(row.command.key)})` : undefined}
       >
         <span>/{row.command.name}</span>
         <span className="ed-sdesc">{row.command.description}</span>
-        {row.command.key && <span className="k2">{row.command.key}</span>}
+        {row.command.key && <span className="k2">{keyText(row.command.key)}</span>}
       </div>
     );
   }

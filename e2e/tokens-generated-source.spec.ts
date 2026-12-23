@@ -56,7 +56,7 @@ const brand = (page: Page) => frameEval(page, () => getComputedStyle(document.do
 
 test("a dark-mode edit goes to tokens/tokens.json, the built CSS follows live, the build keeps it, one Undo reverts both", async ({ page, request }, info) => {
   test.setTimeout(180_000);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(url("/"));
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(`[data-frame="s2"] iframe.ed-app`)).toHaveAttribute("data-loaded", "", { timeout: 60_000 });

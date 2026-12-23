@@ -365,7 +365,7 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
   await expect(bracket).toHaveCount(1);
   await expect(bracket).toHaveAttribute("data-spread", "s2");
   await expect(bracket.locator(".t")).toHaveText(`Spread · Invoices · ${n + 1} states`);
-  await expect(bracket.getByTestId("editor-spread-collapse")).toHaveText("Collapse⇧S");
+  await expect(bracket.getByTestId("editor-spread-collapse")).toHaveText(/^Collapse(⇧|Shift\+)S$/);
   // Fit the whole row in the window with nothing selected (no inspector), so Collapse is clear of the islands.
   await page.keyboard.press("Escape");
   await expect(frame(page, "s2")).not.toHaveAttribute("data-selected", "");

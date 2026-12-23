@@ -4,6 +4,7 @@
  * app's status shows only when it isn't simply running, and a draft says Draft.
  */
 import { liquid } from "@inspa/kit/motion";
+import { keyText } from "./keyText.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { PageCrumb } from "./frames/OpenPage.js";
@@ -280,7 +281,7 @@ function Hint({ closing }: { closing: boolean }) {
   return (
     <div ref={ref} className="ed-chrome-hint" role="status" data-testid="chrome-hint">
       <b>Chrome hidden</b>
-      <kbd className="ed-kbd">⌘\</kbd>
+      <kbd className="ed-kbd">{keyText("⌘\\")}</kbd>
       <span>to bring it back</span>
     </div>
   );

@@ -5,6 +5,7 @@
  * composer owns which is open and what a pick does.
  */
 import { useState, type ReactNode } from "react";
+import { keyText } from "../keyText.js";
 import { PERMISSION_LABEL, PERMISSION_MODES, type PermissionMode, type Where } from "./store.js";
 import { AGENTS, KIND_LABEL, type Mention, type MentionKind } from "./mentions.js";
 
@@ -24,7 +25,7 @@ export function PlusMenu({ items, tools, onConnect }: { items: readonly PlusItem
       {items.map((it) => (
         <button key={it.id} type="button" role="menuitem" className="v-li" data-testid={`composer-plus-${it.id}`} onMouseDown={noBlur} onClick={it.run}>
           <span>{it.label}</span>
-          {it.key && <span className="k2">{it.key}</span>}
+          {it.key && <span className="k2">{keyText(it.key)}</span>}
         </button>
       ))}
       {(tools.length > 0 || onConnect) && <div className="v-sep" role="separator" />}

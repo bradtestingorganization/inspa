@@ -12,6 +12,7 @@ export type {
 } from "./stores.js";
 export { type OpenAt } from "./home/openAt.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
+export { keyText } from "./keyText.js";
 export { SHORTCUTS } from "./keys.js";
 export type { ChatMessage, ChatsData, ChatsHost, ChatSummary } from "./runs/chats.js";
 export { saidText } from "./runs/chats.js";

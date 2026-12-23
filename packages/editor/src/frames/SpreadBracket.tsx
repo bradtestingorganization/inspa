@@ -6,6 +6,7 @@
  * the world layer, so it moves with the frames; `--k-zoom` keeps its line, label and button their size on screen.
  */
 import "@inspa/kit/frame.css";
+import { keyText } from "../keyText.js";
 import "./frame-spread.css";
 import { useMemo } from "react";
 import { useDoc, useView } from "../stores.js";
@@ -42,7 +43,7 @@ export function SpreadBracket() {
             onClick={() => collapse?.(r.screen)}
           >
             {collapseLabel(simple)}
-            {!simple && <kbd>⇧S</kbd>}
+            {!simple && <kbd>{keyText("⇧S")}</kbd>}
           </button>
         </div>
       ))}

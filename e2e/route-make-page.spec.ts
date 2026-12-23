@@ -66,7 +66,7 @@ test("Make it a page on a placeholder screen writes its page, repoints its route
   expect(settings?.page).toBeUndefined();
 
   // The placeholder draws live first: no heading of its own.
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.addInitScript(() => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");

@@ -12,6 +12,7 @@
  * second Esc is the canvas's own (it clears the selection).
  */
 import { commentTargetOf } from "../people/target.js";
+import { keyText } from "../keyText.js";
 import { compose } from "../composer/compose.js";
 import "@inspa/kit/menu.css";
 import "./selection-bar.css";
@@ -740,7 +741,7 @@ export function SelectionBar(props: SelectionBarProps) {
           <Btn
             id={id}
             label={css[2]!.split("  ")[0]!}
-            title={st.why ?? css[2]!}
+            title={st.why ?? keyText(css[2]!)}
             pressed={tl ? !!tl[id] : undefined}
             disabled={!st.enabled}
             onClick={() => (tl ? toggleText(tl, id) : void writeLive(css[0]!, css[1]!))}
@@ -756,7 +757,7 @@ export function SelectionBar(props: SelectionBarProps) {
             <Btn
               id={id}
               label="Link"
-              title={st.why ?? "Link  ⌘K"}
+              title={st.why ?? keyText("Link  ⌘K")}
               pressed={tl ? !!tl.href : undefined}
               disabled={!st.enabled}
               onClick={() => setLinkOpen((o) => !o)}
@@ -1258,7 +1259,7 @@ function Pick({
             >
               {o.swatch && <i className="ed-sbar-sw ed-sbar-sw--opt" style={{ background: o.swatch }} aria-hidden="true" />}
               {o.label}
-              {id === "more" && o.value && <span className="k2">{o.value}</span>}
+              {id === "more" && o.value && <span className="k2">{keyText(o.value)}</span>}
             </button>
           ))}
         </div>

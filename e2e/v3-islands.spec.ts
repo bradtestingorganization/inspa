@@ -212,7 +212,7 @@ test("T-ISL-06: ⌘\\ hides every island (data-hidden, inert), shows the hint, a
   const hint = page.getByTestId("chrome-hint");
   await expect(hint).toBeVisible();
   await expect(hint).toContainText("Chrome hidden");
-  await expect(hint).toContainText("⌘\\");
+  await expect(hint).toContainText(/(⌘|Ctrl\+)\\/);
   // The hint is gone after 2 s.
   await expect(hint).toHaveCount(0, { timeout: 4000 });
   await page.keyboard.press("ControlOrMeta+Backslash");

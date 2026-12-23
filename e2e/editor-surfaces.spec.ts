@@ -101,8 +101,8 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
     return (w.__shown ?? 0) - (w.__over ?? 0);
   });
   expect(waited).toBeGreaterThanOrEqual(290);
-  await expect(tip).toHaveText("History⇧H");
-  await expect(tip.locator("kbd")).toHaveText("⇧H");
+  await expect(tip).toHaveText(/^History(⇧|Shift\+)H$/);
+  await expect(tip.locator("kbd")).toHaveText(/^(⇧|Shift\+)H$/);
   // Below the island, 8 px off, so it is not where the pointer came from.
   const t = await box(tip);
   expect(t.y).toBeGreaterThanOrEqual(s.y + s.height + 6);
@@ -129,7 +129,7 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
   const r = await box(rail);
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
   await expect(tip).toBeVisible({ timeout: 1_500 });
-  await expect(tip.locator("kbd")).toHaveText(/^⌘\d$/);
+  await expect(tip.locator("kbd")).toHaveText(/^(⌘|Ctrl\+)\d$/);
   const rt = await box(tip);
   expect(rt.x).toBeGreaterThanOrEqual(r.x + r.width + 6);
 });
@@ -622,7 +622,7 @@ test("SF-3: a Screens row has its own menu with the row's verbs; typing filters,
   const menu = page.getByTestId("editor-context-menu");
   await expect(menu).toHaveAttribute("data-target", "rail-row");
   await expect(menu).toHaveAccessibleName("Screen menu");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Go to↵", "FocusF", /^(Add to|Remove from) selection⇧ Click$/]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Go to↵", "FocusF", /^(Add to|Remove from) selection(⇧ |Shift\+)Click$/]);
   expect(await menu.innerText()).not.toMatch(GIT_WORDS);
   await page.keyboard.type("foc");
   await expect(menu.getByRole("menuitem")).toHaveText(["FocusF"]);
