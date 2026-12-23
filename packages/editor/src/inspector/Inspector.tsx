@@ -91,7 +91,13 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   const whoKey = selection.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join() || selected;
   useEffect(() => store.getState().setHidden(false), [store, tool, whoKey]);
   // An edit moves the lines under it, so the same thing is known by its file, not its line.
-  useEffect(() => setPick(selection.map((e) => `${e.frameId} ${e.src.replace(/(:\d+){1,2}(#.*)?$/, "")} ${e.name} ${e.nth}`).join() || (selected ?? "")), [selection, selected]);
+  const pick = selection.map((e) => `${e.frameId} ${e.src.replace(/(:\d+){1,2}(#.*)?$/, "")} ${e.name} ${e.nth}`).join();
+  useEffect(() => {
+    if (pick) return setPick(pick);
+    // The page loading again after an edit lets go of the pick for a moment: that is not another pick.
+    const t = setTimeout(() => setPick(""), 1500);
+    return () => clearTimeout(t);
+  }, [pick]);
   const asking = useReach((s) => s.asking);
   useEffect(() => {
     if (!asking) return;

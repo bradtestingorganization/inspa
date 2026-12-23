@@ -417,6 +417,8 @@
 .ed-insp .ed-rh-t[aria-selected="true"] { background: var(--fill); color: var(--ink); font-weight: var(--fw-semibold); }
 .ed-insp :is(.ed-rh-t, .ed-cmts-p, .ed-cmts-r):focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .ed-insp :is(.ed-rh-t, .ed-cmts-p) .n { font: 11px / 1 var(--mono); opacity: 0.7; }
+.ed-insp .ed-reach { margin-top: 4px; }
+.ed-insp .ed-reach p { margin: 0; }
 .ed-insp .ed-insp-none { padding: 14px; }
 
 /* Comments: Open and Resolved, a row for each note and reply, and the ones the chat has not had yet. */
@@ -515,6 +517,7 @@
 
 /* Your edits: a bar over the page, and the list under it. */
 .ed-edits { position: absolute; left: calc((var(--ed-side, 56px) + 100% - var(--ed-insp-cur, 0px)) / 2); top: 12px; z-index: 3; transform: translateX(-50%); color: var(--ink); font: var(--fw-regular) 13px / 18px var(--sans); }
+.ed-edits:has(> .ed-edits-list) { z-index: 4; }
 .ed-edits-bar { display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 44px; padding: 6px 6px 6px 14px; border-radius: 14px; background: var(--float); box-shadow: var(--sh-isl); white-space: nowrap; }
 .ed-edits svg { flex: none; width: 14px; height: 14px; }
 .ed-edits .w { display: inline-flex; align-items: center; gap: 8px; font-weight: var(--fw-medium); }
