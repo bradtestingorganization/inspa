@@ -388,7 +388,8 @@ export async function promotePrototypesInTree(
   const env = { GIT_INDEX_FILE: path.join(dir, "index") };
   try {
     await git(top, ["read-tree", tree], env);
-    if (listed.length) await git(top, ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", draftsDir], env);
+    // Not `git rm --cached`: it refuses files that differ from the checked-out commit, as every new prototype does.
+    if (listed.length) await git(top, ["update-index", "--force-remove", "-z", "--stdin"], env, `${listed.join("\0")}\0`);
     if (baseDrafts) await git(top, ["update-index", "-z", "--index-info"], env, baseDrafts);
     const promoted: PromotedPrototype[] = [];
     for (const p of promote) {
