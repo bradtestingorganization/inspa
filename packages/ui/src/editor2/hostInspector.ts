@@ -3,8 +3,9 @@
  * Detach instance and the Code tab's diff, each over the daemon's direct-edit endpoints (no agent). Each is one History
  * step the daemon records itself; a refusal rejects with the daemon's own words.
  */
-import type { DesignWrite, EditorCommands, MotionPatch } from "@inspa/editor";
+import { toast, type DesignWrite, type EditorCommands, type MotionPatch } from "@inspa/editor";
 import { ApiError, type InspaApi } from "../api.js";
+import { STALE_SOURCE } from "../api/http.js";
 import { designPrompt } from "../design.js";
 import { directNeedsAgent } from "../directWrite.js";
 import { editTarget, type Selection } from "../protocol.js";
@@ -213,6 +214,8 @@ export async function writeDesign(api: Pick<InspaApi, "styleEdit" | "tailwindEdi
       sendToAgent(req);
       return true;
     }
+    // What was picked can be gone by now, and the field that would say this with it.
+    toast(e instanceof ApiError && e.reason === STALE_SOURCE ? `Couldn't save that change. ${e.message}` : "Couldn't save that change. It's back as it was.");
     throw e;
   }
 }

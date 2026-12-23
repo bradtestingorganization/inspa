@@ -21,3 +21,27 @@ export function nextRootEnv(dir: string): Record<string, string> {
   }
   return { NEXT_PRIVATE_OUTPUT_TRACE_ROOT: top };
 }
+
+/** What `next dev` takes for "a coding agent runs me" (its detect-agent). It then writes AGENTS.md and CLAUDE.md into the app. */
+const AGENT_MARKS = [
+  "AI_AGENT",
+  "ANTIGRAVITY_AGENT",
+  "AUGMENT_AGENT",
+  "CLAUDECODE",
+  "CLAUDE_CODE",
+  "CODEX_CI",
+  "CODEX_SANDBOX",
+  "CODEX_THREAD_ID",
+  "COPILOT_ALLOW_ALL",
+  "CURSOR_AGENT",
+  "CURSOR_EXTENSION_HOST_ROLE",
+  "CURSOR_TRACE_ID",
+  "GEMINI_CLI",
+  "OPENCODE_CLIENT",
+  "REPL_ID",
+];
+
+/** What a dev server Inspa starts in `dir` gets on top of `env`: its package root, and no sign of the agent Inspa was opened from. */
+export function nextEnv(dir: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  return { ...Object.fromEntries(AGENT_MARKS.filter((name) => env[name]).map((name) => [name, ""])), ...nextRootEnv(dir) };
+}

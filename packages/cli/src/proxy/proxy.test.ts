@@ -209,6 +209,20 @@ afterAll(async () => {
   rmSync(path.join(overlayDir, "..", "inspa-proxy-secret.js"), { force: true });
 });
 
+describe("Next's own dev files", () => {
+  it("are asked for without the page's Origin, which Next would refuse; anything else keeps it", async () => {
+    const own = { Host: `127.0.0.1:${proxy.port}`, Origin: `http://127.0.0.1:${proxy.port}` };
+    for (const url of ["/__nextjs_font/geist-latin.woff2", "/docs/_next/static/a.js"]) {
+      await call(proxy.url, url, { headers: own });
+      expect(last.headers.origin).toBeUndefined();
+    }
+    await call(proxy.url, "/_next/a.js", { headers: { ...own, Origin: "http://evil.example" } });
+    expect(last.headers.origin).toBe("http://evil.example");
+    await call(proxy.url, "/save?from=/_next/", { headers: own, method: "POST" });
+    expect(last.headers.origin).toBe(own.Origin);
+  });
+});
+
 describe("startProxy", () => {
   it("listens on 127.0.0.1, on a port of its own", () => {
     const address = proxy.server.address() as AddressInfo;

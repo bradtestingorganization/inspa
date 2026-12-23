@@ -107,7 +107,12 @@ export interface React19ReaderOptions {
   served?: ServedTextLoader;
   /** What a module's code does with the JSX runtime (./arguments.ts). Default: the page's proxy. */
   uses?: UsesLoader;
+  /** Default {@link SERVER_WAIT_MS}. */
+  serverWaitMs?: number;
 }
+
+/** How long a Server Component's element whose file changed waits for the server to send it again before it is out of date. */
+const SERVER_WAIT_MS = 30_000;
 
 export function createReact19Reader(options: React19ReaderOptions = {}): SourceReader {
   const loader = options.maps ?? createMapLoader();
@@ -429,8 +434,17 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
    */
   const serverTried = new Map<string, WeakSet<object>>();
 
-  function fetchServerMap(mapUrl: string, fetchUrl: string): void {
+  /**
+   * On Turbopack a map is a whole chunk's, and an edit to one file moves the lines of the others in it: a stack read
+   * through another build's map is a place in some other file. So a stack is only read through a map of its own render
+   * (`SourceVersions.renders`): the render that each stack was first seen in, and that each map was asked for in.
+   */
+  const stackRender = new WeakMap<object, number>();
+  const mapRender = new Map<string, number>();
+
+  function fetchServerMap(mapUrl: string, fetchUrl: string, render: number): void {
     serverMaps.set(mapUrl, "loading");
+    mapRender.set(mapUrl, render);
     const done = (m: DecodedSourceMap | null) => {
       serverMaps.set(mapUrl, m);
       notify();
@@ -491,38 +505,61 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     } catch {
       return settle("server");
     }
+    const versions = sourceVersionsOf(win);
+    const render = versions.renders?.() ?? 0;
+    const seen = stackRender.get(holder) ?? render;
+    stackRender.set(holder, seen);
     const map = serverMaps.get(mapUrl);
     if (map === undefined) {
-      fetchServerMap(mapUrl, mapUrl);
+      fetchServerMap(mapUrl, mapUrl, render);
       return "pending";
     }
     if (map === "loading") {
       serverTried.get(mapUrl)?.add(holder);
       return "pending";
     }
+    const mapped = mapRender.get(mapUrl)!;
+    if (mapped < seen) {
+      fetchServerMap(mapUrl, `${mapUrl}&v=${render}`, render);
+      return "pending";
+    }
     const at = map && positionIn(map, frame.line, frame.column);
+    // The page has been rendered again since: its new elements are on their way.
+    if (at && mapped > seen) return { ...at, contentHash: null };
     if (!at) return settle("server");
+    // Not where this element is written: the map is another build's.
+    if (/\.[cm]?[jt]sx?$/.test(at.source.split("?")[0]!) && !(at.mark && tagFits(at.mark.tag, host.type))) return settle("server");
     // The map's URL names the module, not its version. A position is settled only through a map of
     // the file's text now; through a map of another text it is given unsettled (and `check` calls it
     // stale), and a stack not seen at the last fetch has the map fetched again: the server has sent
     // the page again since, so its module was built again.
-    const versions = sourceVersionsOf(win);
     const file = relativeToRoot(at.source, root);
-    if (versions?.available && file) {
+    if (versions.available && file) {
       const now = versions.current(file);
       if (now === undefined) return "pending";
       if (now !== null && now !== at.contentHash) {
         if (serverTried.get(mapUrl)?.has(holder)) return at;
         serverTried.set(mapUrl, new WeakSet([holder]));
-        fetchServerMap(mapUrl, `${mapUrl}&v=${encodeURIComponent(now)}`);
+        fetchServerMap(mapUrl, `${mapUrl}&v=${encodeURIComponent(now)}`, render);
         return "pending";
       }
     }
     return settle(at);
   }
 
+  const serverWait = new Map<string, { text: string | null; until: number }>();
+  function serverIsComing(file: string, text: string | null): boolean {
+    let wait = serverWait.get(file);
+    if (wait?.text !== text) {
+      const ms = options.serverWaitMs ?? SERVER_WAIT_MS;
+      serverWait.set(file, (wait = { text, until: Date.now() + ms }));
+      if (ms > 0) setTimeout(notify, ms + 50);
+    }
+    return Date.now() < wait!.until;
+  }
+
   /** `at` as a place in the project, if the text it was worked out against is the file's text now. */
-  function check(at: OriginalPosition, root: string, versions: SourceVersions | null): Checked {
+  function check(at: OriginalPosition, root: string, versions: SourceVersions | null, server = false): Checked {
     const file = relativeToRoot(at.source, root);
     if (!file) {
       // A deployed preview built elsewhere (#851): the proxy can tell where from this name (../build-root.ts).
@@ -533,7 +570,7 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
       const now = versions.current(file);
       if (now === undefined) return "pending";
       // A file the proxy cannot read, or a map that does not carry its text: it cannot be checked, so it is not given.
-      if (now === null || at.contentHash === null || now !== at.contentHash) return "stale";
+      if (now === null || at.contentHash === null || now !== at.contentHash) return server && serverIsComing(file, now) ? "pending" : "stale";
     }
     return { file, line: at.line, column: at.column, ...(at.mark ? { mark: at.mark } : {}) };
   }
@@ -561,7 +598,7 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
       if (!isHost19(fiber)) return null;
       const { outcome, capture, versions, server } = outcomeOf(fiber, root, hints);
       if (typeof outcome === "string" || (!capture && !server)) return null;
-      const where = check(outcome, root, versions);
+      const where = check(outcome, root, versions, server);
       if (where === null || where === "pending") return null;
       if (where === "stale") return "stale";
       const { mark, ...at } = where;
@@ -594,9 +631,9 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
   function miss(fiber: unknown, root: string, hints?: ReadHints): MissReason | "pending" | null {
     try {
       if (!isHost19(fiber)) return null;
-      const { outcome, versions } = outcomeOf(fiber, root, hints);
+      const { outcome, versions, server } = outcomeOf(fiber, root, hints);
       if (typeof outcome === "string") return outcome;
-      const where = check(outcome, root, versions);
+      const where = check(outcome, root, versions, server);
       // null: a file outside the project (or in node_modules), which gets no stamp on purpose, so no reason.
       return where === "pending" || where === "stale" ? where : null;
     } catch {
@@ -608,12 +645,12 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
   function usage(fiber: unknown, root: string, hints?: ReadHints, memo?: UsageMemo): UsageSource | NoUsage | "pending" | "stale" | null {
     try {
       if (!isHost19(fiber)) return null;
-      const { outcome, capture, versions } = outcomeOf(fiber, root, hints);
+      const { outcome, capture, versions, server } = outcomeOf(fiber, root, hints);
       if (outcome === "pending") return "pending";
       // #1530: a Server Component wrote it in a server file; a Client Component above it did not use it there.
       if (outcome === "server") return { defined: { from: "unknown" }, reason: "server" };
       // An element that has a place of its own in the project, only not right now: it is never given a usage instead.
-      const mine = typeof outcome === "string" ? null : check(outcome, root, versions);
+      const mine = typeof outcome === "string" ? null : check(outcome, root, versions, server);
       if (mine !== null) return mine === "stale" ? "stale" : "pending";
       const defined: DefinedIn = (typeof outcome !== "string" && outsideFile(outcome.source, root)) || { from: "unknown" };
       const none: NoUsage = { defined, ...(typeof outcome === "string" ? { reason: outcome } : {}) };

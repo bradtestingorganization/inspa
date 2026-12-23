@@ -41,18 +41,32 @@ describe("relativeToRoot on Turbopack's names (#1530)", () => {
     expect(relativeToRoot("[project]/node_modules/next/dist/client/index.js", ROOT)).toBeNull();
     expect(relativeToRoot("[project]/../other/A.tsx", ROOT)).toBeNull();
   });
+  it("in a design, whose Turbopack root is the project above it", () => {
+    const design = `${ROOT}/.inspa/worktrees/designs/new-design`;
+    expect(relativeToRoot("[project]/.inspa/worktrees/designs/new-design/ui/Tabs.tsx", design)).toBe("ui/Tabs.tsx");
+    expect(
+      relativeToRoot(`[project]/apps/web/.inspa/worktrees/designs/new-design/apps/web/ui/Tabs.tsx`, "/r/apps/web/.inspa/worktrees/designs/new-design/apps/web"),
+    ).toBe("ui/Tabs.tsx");
+    expect(relativeToRoot("[project]/node_modules/next/dist/client/index.js", design)).toBeNull();
+  });
 });
 
 describe("outsideFile: a file that is not one of the project's own (#1611)", () => {
   const root = "/Users/dev/repo/apps/web";
   it("a sibling package of the workspace: its path from the project root", () => {
     expect(outsideFile("/Users/dev/repo/packages/ui/src/Button.tsx", root)).toEqual({ from: "outside", path: "../../packages/ui/src/Button.tsx" });
-    expect(outsideFile("http://localhost:5173/@fs/Users/dev/repo/packages/ui/src/Button.tsx?t=1", root)).toEqual({ from: "outside", path: "../../packages/ui/src/Button.tsx" });
+    expect(outsideFile("http://localhost:5173/@fs/Users/dev/repo/packages/ui/src/Button.tsx?t=1", root)).toEqual({
+      from: "outside",
+      path: "../../packages/ui/src/Button.tsx",
+    });
     expect(relativeToRoot("/Users/dev/repo/packages/ui/src/Button.tsx", root)).toBeNull();
   });
   it("node_modules: the package's name, scoped or not, also through a symlinked store", () => {
     expect(outsideFile(`${root}/node_modules/date-kit/dist/Picker.js`, root)).toEqual({ from: "package", name: "date-kit" });
-    expect(outsideFile("/Users/dev/repo/node_modules/.pnpm/@acme+ui@1.0.0/node_modules/@acme/ui/dist/index.js", root)).toEqual({ from: "package", name: "@acme/ui" });
+    expect(outsideFile("/Users/dev/repo/node_modules/.pnpm/@acme+ui@1.0.0/node_modules/@acme/ui/dist/index.js", root)).toEqual({
+      from: "package",
+      name: "@acme/ui",
+    });
     expect(outsideFile("http://localhost:5173/node_modules/.vite/deps/some-ui.js?v=1", root)).toEqual({ from: "package", name: "some-ui" });
   });
   it("a file of the project is not outside", () => {
