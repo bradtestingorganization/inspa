@@ -5,7 +5,7 @@
 //   2. OV-3 / OV-4: a click selects it and the chip reads "StatusPill"; ⇧-click adds a second, "2 elements".
 //   3. SY-6: moving the pointer across 20 elements runs no main-thread task over 50 ms.
 //   4. OV-3: the chip's label crossfades (.k-label-out) when its words change, a click on the chip opens Layers to the
-//      selection, and SY-2 announces the frame's size and theme and "N like this".
+//      selection, and SY-2 announces the frame's size and "N like this".
 //   5. OV-8 (#561): ⌘↓ and a drag (2 px insertion line, no long task) reorder the header's buttons in the JSX; ⌘Z.
 //      Mid-drag the neighbours make room in the frame (#906's inspa:reorder-room, the CSS translate).
 //   6. OV-9 (#561): a double-click on the page title types into the live app and writes the `title` prop at its call
@@ -265,8 +265,8 @@ test("OV-3: the chip's label crossfades when its words change", async ({ page })
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await open(page);
   await zoomTo(page, 0.75);
-  // SY-2 says the frame's size and theme in its header chips' words: wait for the chips (the frame facts) before the
-  // selection that is announced. Ledgerly has a dark mode, so the theme chip shows, reading System.
+  // SY-2 says the frame's size in its header chips' words: wait for the chips (the frame facts) before the
+  // selection that is announced.
   // Its words, not its rendered text: header chips are hidden at rest (V3-02 T-CV-07).
   const sizeChip = ((await page.getByTestId("editor-frame-size").textContent()) ?? "").trim();
   // "Desktop · 1280" says "Desktop" (AU-4 #1193).
@@ -292,9 +292,9 @@ test("OV-3: the chip's label crossfades when its words change", async ({ page })
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("2 elements");
   expect(await page.evaluate(() => (window as unknown as { __out: string[] }).__out)).toEqual(["StatusPill"]);
   await expect(page.locator("[data-testid=editor-selbar-tag] .k-label-out")).toHaveCount(0);
-  // SY-2: the selection is announced with its frame's size and theme, and with how many are like this.
+  // SY-2: the selection is announced with its frame's size, and with how many are like this.
   await expect(page.getByTestId("editor-overlay-live")).toHaveText(
-    new RegExp(`^2 selected: StatusPill, component, on Invoices, ${sizeWord}, system theme\\. \\d+ like this\\.$`),
+    new RegExp(`^2 selected: StatusPill, component, on Invoices, ${sizeWord}\\. \\d+ like this\\.$`),
   );
 });
 
@@ -1242,21 +1242,18 @@ test("OV-11: L locks the PageHeader from agents: grey chip on selection and hove
   }, `${key}:1`);
   expect(refused).toContain("locked from the agent");
 
-  // Hover on it with something else selected: the grey outline and the lock chip.
+  // Hover on it with something else selected: the grey outline.
   await selectPill(page);
   await bringToMiddle(page, ".page-header");
   const head = (await inApp(page, ".page-header")).screen;
   await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2);
   await expect(page.getByTestId("editor-hover")).toHaveClass(/k-hover--lock/);
-  await expect(page.getByTestId("editor-lockchip-hover")).toBeVisible();
-  await expect(page.getByTestId("editor-lockchip-hover")).toHaveText("Locked");
   await page.screenshot({ path: test.info().outputPath("lock-hover.png") });
-  // An unlocked element's hover stays blue, with no lock chip.
+  // An unlocked element's hover stays blue.
   const pill = center((await inApp(page, ".pill", 3)).screen);
   await page.mouse.move(pill.x, pill.y);
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
   await expect(page.getByTestId("editor-hover")).not.toHaveClass(/k-hover--lock/);
-  await expect(page.getByTestId("editor-lockchip-hover")).toBeHidden();
 
   // L again unlocks.
   await selectHeader(page);

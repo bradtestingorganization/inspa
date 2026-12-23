@@ -454,28 +454,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         place(hover, hr);
         hover.dataset.name = s.hover!.name;
       }
-      // OV-11: a locked element's hover is grey, with its lock chip (unless the selection's own chip is on it).
+      // OV-11: a locked element's hover is grey.
       const { locks: lk, keyOf } = locksRef.current;
       const hoverLocked = !!hr && isLocked(lk, s.hover!.src, keyOf);
       hover.classList.toggle("k-hover--lock", hoverLocked);
-      const lockChipEl = el.querySelector<HTMLElement>("[data-testid=editor-lockchip-hover]");
-      if (lockChipEl) {
-        const onSel =
-          hoverLocked &&
-          s.selection.length > 0 &&
-          s.selection[0]!.frameId === s.hover!.frameId &&
-          s.selection[0]!.src === s.hover!.src &&
-          s.selection[0]!.nth === s.hover!.nth;
-        // The chip is display: inline-flex, which [hidden] alone would not hide.
-        lockChipEl.hidden = !hoverLocked || onSel;
-        lockChipEl.style.display = lockChipEl.hidden ? "none" : "";
-        if (hr && hoverLocked && !onSel) {
-          const label = lockChipEl.querySelector<HTMLElement>(".k-label");
-          if (label) label.textContent = lockChip();
-          const p = chipPlacement(hr, lockChipEl.offsetHeight || 20);
-          lockChipEl.style.transform = `translate(${hr.x}px, ${p.y}px)`;
-        }
-      }
       const ringNode = el.querySelector<HTMLElement>("[data-testid=editor-sel]");
       const memberNodes = el.querySelectorAll<HTMLElement>("[data-testid=editor-sel-bounds]");
       let primaryRect: ScreenRect | null = null;
