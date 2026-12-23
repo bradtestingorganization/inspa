@@ -97,6 +97,7 @@ test("a project without the build plugin: selecting a heading shows Replace text
   // No build plugin: the page runs on locations read from React, so the server needs a token for each.
   expect(await doc.locator("body").evaluate(() => (window as unknown as { __INSPA__?: { runtimeSource?: boolean } }).__INSPA__?.runtimeSource)).toBe(true);
 
+  await page.keyboard.press("e");
   const p = await appPoint(page, "h1");
   await page.mouse.move(p.x, p.y);
   await expect(page.getByTestId("editor-hover")).toBeVisible({
@@ -110,9 +111,10 @@ test("a project without the build plugin: selecting a heading shows Replace text
   await expect(page.getByTestId("editor-sel")).toHaveCount(1, {
     timeout: 15_000,
   });
-  await expect(page.getByRole("complementary", { name: "Inspector" })).toContainText("h1", { timeout: 15_000 });
+  await expect(page.getByRole("complementary", { name: "Inspector" })).toContainText("Heading", { timeout: 15_000 });
 
   // IN-5: the Design tab's Replace text, with the heading's words.
+  await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
   const replace = page.getByTestId("editor-design-text").getByLabel("Replace text");
   await expect(replace).toBeVisible({ timeout: 20_000 });
   await expect(replace).toHaveValue("Home");

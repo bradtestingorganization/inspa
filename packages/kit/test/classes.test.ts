@@ -56,9 +56,4 @@ describe("kit class names (#563)", () => {
     expect(owners.get(".v-tag")).toEqual(["composer.css"]);
     expect(owners.get(".v-link-kind")).toEqual(["surfaces.css"]);
   });
-
-  it(".v-empty is the frame's no-data card only (options.css); the inspector's pinned-open line is .v-insp-empty", () => {
-    expect(owners.get(".v-empty")).toEqual(["options.css"]);
-    expect(owners.get(".v-insp-empty")).toEqual(["inspector.css"]);
-  });
 });

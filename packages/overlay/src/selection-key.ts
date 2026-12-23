@@ -1,5 +1,6 @@
 /** Identifying a selected element across hot reloads (see "Keeping the selection" in ./protocol.ts). */
 import { type AnchorCandidate, resolveThreadAnchor } from "./anchors.js";
+import { visibleStamped } from "./boxes.js";
 import { COMPONENT_ATTRIBUTE, MOVED_LINE_WINDOW, OVERLAY_ATTRIBUTE, PIN_TEXT_MAX, SRC_ATTRIBUTE, USAGE_ATTRIBUTE } from "./constants.js";
 import { cssPath, parseSrc, textSnippet } from "./element.js";
 import { type InspaSource, type InspectMessage, type ThreadAnchor } from "./protocol.js";
@@ -64,10 +65,14 @@ export function findThreadElements(
 }
 
 /** An element the UI names by its stamp (`inspa:inspect`, and `inspa:force-state`'s target, #1685). */
-export type ForceTarget = Pick<InspectMessage, "src" | "usage" | "component" | "tag">;
+export type ForceTarget = Pick<InspectMessage, "src" | "usage" | "component" | "tag" | "nth">;
 
-/** The element an `inspa:inspect` asks about: the exact stamp, else the same component + tag nearest its line. */
+/** The element an `inspa:inspect` asks about: the row it names, else the exact stamp, else the same component + tag nearest its line. */
 export function findForInspect(doc: Document, req: ForceTarget): Element | null {
+  if (req.nth !== undefined) {
+    const row = [...visibleStamped(doc)].filter(({ el }) => el.getAttribute(SRC_ATTRIBUTE) === req.src)[req.nth]?.el;
+    if (row && sameStamp(row, req.src, req.usage)) return row;
+  }
   const exact = stampedElements(doc).find((el) => sameStamp(el, req.src, req.usage));
   if (exact) return exact;
   if (!req.component || !req.tag) return null;

@@ -34,6 +34,7 @@ import { writeFileAtomic } from "../atomic-write.js";
 import { ensureScratchDir } from "../scratch.js";
 import { repoPaths } from "../edit/git.js";
 import { threeWay } from "../agent/scheduler.js";
+import { onlyAddsClass, undoWords } from "./undo-words.js";
 import { isEditRunning } from "../edit/run.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
 import type { AgentUsage } from "@inspa/agents";
@@ -1288,14 +1289,17 @@ export async function revertSteps(s: Session, steps: number[], step: CheckpointI
   const cur = shaOf(s.checkpoints, s.cur);
   const tree = await worktreeTree(s.root, cur);
   const next = await withTempIndex(async (env) => {
-    await git(repo.top, ["read-tree", tree], { env });
+    let at = tree;
+    await git(repo.top, ["read-tree", at], { env });
     for (const n of todo) {
+      at = await gitText(repo.top, ["write-tree"], { env });
       const patch = (
         await git(repo.top, ["diff", "--binary", "--no-renames", "--no-color", "--no-ext-diff", shaOf(s.checkpoints, n - 1), shaOf(s.checkpoints, n)])
       ).out;
       if (!patch.length) continue;
       const res = await git(repo.top, ["apply", "--cached", "--3way", "-R", "-"], { env, input: patch, ok: [0, 1] });
       if (res.code !== 0) {
+        if (s.checkpoints[n]!.kind === "inspector" && (await undoInWords(repo, s, n, at, env))) continue;
         const unmerged = await unmergedPaths(repo.top, env);
         const files = (unmerged.length ? unmerged : patchPaths(patch)).map((p) => rel(repo, p)).sort();
         throw new SessionConflictError(
@@ -1324,6 +1328,32 @@ export async function revertSteps(s: Session, steps: number[], step: CheckpointI
   await save(s);
   stepAdded(s, n);
   return cp;
+}
+
+/** Step `n` taken out of the tree `at` word by word, into the index of `env`. False: a later change is on the same words. */
+async function undoInWords(repo: Repo, s: Session, n: number, at: string, env: Record<string, string>): Promise<boolean> {
+  const [a, b] = [shaOf(s.checkpoints, n - 1), shaOf(s.checkpoints, n)];
+  const files: Array<{ path: string; before: string; after: string; done: { text: string; kept: boolean } }> = [];
+  for (const c of await changes(repo, a, b)) {
+    if (c.status !== "M") return false;
+    const [before, after, now] = (await Promise.all([a, b, at].map((t) => blobAt(repo.top, t, c.path).catch(() => null)))).map((x) =>
+      x instanceof Buffer ? x.toString("utf8") : undefined,
+    );
+    if (before === undefined || after === undefined || now === undefined || after.includes("\0")) return false;
+    const done = undoWords(before, after, now);
+    if (!done) return false;
+    files.push({ path: c.path, before, after, done });
+  }
+  const kept = files.some((f) => f.done.kept);
+  const write = kept ? files.filter((f) => f.done.kept) : files;
+  if (files.some((f) => !write.includes(f) && !onlyAddsClass(f.before, f.after))) return false;
+  await git(repo.top, ["read-tree", at], { env });
+  for (const f of write) {
+    const mode = (await gitText(repo.top, ["ls-files", "-s", "--", f.path], { env })).split(" ")[0]!;
+    const sha = (await git(repo.top, ["hash-object", "-w", "--stdin"], { env, input: Buffer.from(f.done.text) })).out.toString().trim();
+    await git(repo.top, ["update-index", "--cacheinfo", `${mode},${sha},${f.path}`], { env });
+  }
+  return true;
 }
 
 /** Thrown when a session switch (or a fork that switches) is asked for while an edit is running (#493). */

@@ -22,13 +22,14 @@ export interface DesignChange {
 export interface DesignWrite {
   src: string;
   changes: DesignChange[];
+  /** What the step is called (./edits.ts `editTitle`), for Your edits and History. */
+  title?: string;
   route?: string;
   /**
-   * IN-4: how far the edit reaches. "one" and "like" are an instance's edit at its call site and "component" the
-   * definition (the default). The host writes a component or element edit directly and sends an instance's edit, or one
-   * the daemon says it can't write, to the agent as a design instruction.
+   * How far a component's edit reaches: "one", the picked use of it, or "component", every use. Left out, the
+   * element's own line. What the daemon says it can't write goes to the agent as a design instruction.
    */
-  appliesTo?: "one" | "like" | "component";
+  appliesTo?: "one" | "component";
   /** The element as the code names it, for that instruction: its call site, its component or tag. */
   usage?: string;
   /**
@@ -99,8 +100,10 @@ declare module "../stores.js" {
     createComponent?: (req: { src: string; name: string; route?: string }) => Promise<StructureResult>;
     /** Detach instance: inline the component's JSX at the call site (`/api/detach`). Rejects with the reason. */
     detachInstance?: (req: { src: string; route?: string }) => Promise<StructureResult>;
-    /** Code tab: the session's diff of one file (`/api/session/diff`), unified hunks; empty when the file is unchanged. */
-    fileDiff?: (file: string) => Promise<string>;
+    /** Code tab: a project file's text as it is on disk now. Rejects with the reason in words. */
+    readSource?: (file: string) => Promise<string>;
+    /** Code tab: every file changed since the start, with its unified hunks. */
+    sourceDiffs?: () => Promise<ReadonlyArray<{ file: string; diff: string }>>;
   }
 }
 

@@ -384,6 +384,8 @@ export const SessionNoteSchema = z.object({
   /** The element is no longer on the page; `src` is where it was last. */
   detached: z.boolean().optional(),
   resolved: z.boolean().optional(),
+  /** Handed to the chat. */
+  sent: z.boolean().optional(),
   at: z.string(),
   updatedAt: z.string().optional(),
 });
@@ -417,7 +419,13 @@ export const updateSessionNoteCommand = defineCommand({
   method: "POST",
   path: "/api/session/notes/update",
   summary: "Change a note's text or element, or resolve it (404 no-note).",
-  request: z.object({ id: z.string().min(1), text: z.string().optional(), src: z.string().optional(), resolved: z.boolean().optional() }),
+  request: z.object({
+    id: z.string().min(1),
+    text: z.string().optional(),
+    src: z.string().optional(),
+    resolved: z.boolean().optional(),
+    sent: z.boolean().optional(),
+  }),
   response: noteReply,
 });
 

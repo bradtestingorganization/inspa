@@ -29,9 +29,7 @@ export interface ClassChange {
   state?: string | null;
 }
 
-export type ClassRewrite =
-  | { ok: true; classes: string; added: string[]; removed: string[]; offSystem: string[] }
-  | { ok: false; prop: string; error: string };
+export type ClassRewrite = { ok: true; classes: string; added: string[]; removed: string[]; offSystem: string[] } | { ok: false; prop: string; error: string };
 
 /** One utility to add and how to recognise the ones it replaces. */
 interface Planned {
@@ -59,8 +57,7 @@ export function splitVariants(cls: string): { variants: string; base: string } {
 
 const fmt = (n: number) => String(Math.round(n * 1000) / 1000);
 const arbitrary = (v: string) => `[${v.trim().replace(/\s+/g, "_")}]`;
-const tokenName = (c: ClassChange): string | undefined =>
-  c.token ?? /^\s*var\(\s*(--[\w.-]+)\s*(?:,[^)]*)?\)\s*$/.exec(c.value)?.[1];
+const tokenName = (c: ClassChange): string | undefined => c.token ?? /^\s*var\(\s*(--[\w.-]+)\s*(?:,[^)]*)?\)\s*$/.exec(c.value)?.[1];
 
 // ---- value → utility suffix -------------------------------------------------------------
 
@@ -174,9 +171,26 @@ function boxPlan(base: "p" | "m", value: string, token: string | undefined, them
     const [t, r = t, b = t, l = r] = parts as [string, string?, string?, string?];
     const [st, sr, sb, sl] = [one(t), one(r!), one(b!), one(l!)];
     const same = (x: typeof st, y: typeof st) => !!x && !!y && x.suffix === y.suffix && x.neg === y.neg;
-    if (same(st, sb) && same(sr, sl)) sides = same(st, sr) ? [["", st]] : [["y", st], ["x", sr]];
-    else if (same(sr, sl)) sides = [["t", st], ["x", sr], ["b", sb]];
-    else sides = [["t", st], ["r", sr], ["b", sb], ["l", sl]];
+    if (same(st, sb) && same(sr, sl))
+      sides = same(st, sr)
+        ? [["", st]]
+        : [
+            ["y", st],
+            ["x", sr],
+          ];
+    else if (same(sr, sl))
+      sides = [
+        ["t", st],
+        ["x", sr],
+        ["b", sb],
+      ];
+    else
+      sides = [
+        ["t", st],
+        ["r", sr],
+        ["b", sb],
+        ["l", sl],
+      ];
   }
   if (sides.some(([, s]) => !s)) return null;
   return {
@@ -209,9 +223,27 @@ const ENUMS: Record<string, { prefix: string; family: RegExp; map: Record<string
   "justify-content": {
     prefix: "justify",
     family: /^justify-(start|end|center|between|around|evenly|stretch|normal)$/,
-    map: { "flex-start": "start", start: "start", center: "center", "flex-end": "end", end: "end", "space-between": "between", "space-around": "around", "space-evenly": "evenly" },
+    map: {
+      "flex-start": "start",
+      start: "start",
+      center: "center",
+      "flex-end": "end",
+      end: "end",
+      "space-between": "between",
+      "space-around": "around",
+      "space-evenly": "evenly",
+    },
   },
-  overflow: { prefix: "overflow", family: /^overflow-(visible|hidden|auto|scroll|clip)$/, map: { visible: "visible", hidden: "hidden", auto: "auto", scroll: "scroll", clip: "clip" } },
+  "border-style": {
+    prefix: "border",
+    family: /^border-(solid|dashed|dotted|double|none)$/,
+    map: { solid: "solid", dashed: "dashed", dotted: "dotted", none: "none" },
+  },
+  overflow: {
+    prefix: "overflow",
+    family: /^overflow-(visible|hidden|auto|scroll|clip)$/,
+    map: { visible: "visible", hidden: "hidden", auto: "auto", scroll: "scroll", clip: "clip" },
+  },
   "text-align": { prefix: "text", family: TEXT_ALIGN, map: { left: "left", center: "center", right: "right", justify: "justify", start: "start", end: "end" } },
 };
 
@@ -236,7 +268,11 @@ export function planChange(c: ClassChange, theme: TailwindTheme): Planned | null
     if (prop === "gap" && parts.length === 2) {
       const [r, cl] = [spacingSuffix(parts[0]!, undefined, theme), spacingSuffix(parts[1]!, undefined, theme)];
       if (!r || !cl) return null;
-      return { add: r.suffix === cl.suffix ? [`gap-${r.suffix}`] : [`gap-y-${r.suffix}`, `gap-x-${cl.suffix}`], replaces: (b) => /^gap-/.test(b), offSystem: r.off || cl.off };
+      return {
+        add: r.suffix === cl.suffix ? [`gap-${r.suffix}`] : [`gap-y-${r.suffix}`, `gap-x-${cl.suffix}`],
+        replaces: (b) => /^gap-/.test(b),
+        offSystem: r.off || cl.off,
+      };
     }
     const s = spacingSuffix(v, token, theme);
     if (!s) return null;
@@ -253,7 +289,18 @@ export function planChange(c: ClassChange, theme: TailwindTheme): Planned | null
     return simple(`${p}-${s.suffix}`, (b) => b.startsWith(`${p}-`) || (!size[1] && b.startsWith("size-")), s.off);
   }
   if (prop === "flex") {
-    const flexKw: Record<string, string> = { "1": "1", "1 1 0": "1", "1 1 0%": "1", "1 1 0px": "1", "none": "none", "0 0 auto": "none", auto: "auto", "1 1 auto": "auto", initial: "initial", "0 1 auto": "initial" };
+    const flexKw: Record<string, string> = {
+      "1": "1",
+      "1 1 0": "1",
+      "1 1 0%": "1",
+      "1 1 0px": "1",
+      none: "none",
+      "0 0 auto": "none",
+      auto: "auto",
+      "1 1 auto": "auto",
+      initial: "initial",
+      "0 1 auto": "initial",
+    };
     const k = flexKw[v.replace(/\s+/g, " ")];
     return simple(k ? `flex-${k}` : `flex-${arbitrary(v)}`, /^flex-(\d+|auto|initial|none|\[.*\])$/);
   }
@@ -307,6 +354,21 @@ export function planChange(c: ClassChange, theme: TailwindTheme): Planned | null
     const s = namedValue(theme.fonts, "--font-", v, token);
     if (!s || s.off) return null; // a raw font stack: the agent knows the project's fonts better
     return simple(`font-${s.suffix}`, (b) => /^font-/.test(b) && !WEIGHTS.test(b));
+  }
+  if (prop === "border-width") {
+    const px = lengthPx(v);
+    if (Number.isNaN(px)) return null;
+    const own = /^border(-\d+|-\[[\d.]+px\])?$/;
+    return simple(px === 1 ? "border" : [0, 2, 4, 8].includes(px) ? `border-${px}` : `border-[${fmt(px)}px]`, own);
+  }
+  if (prop === "box-shadow") {
+    const own = /^shadow(-(2xs|xs|sm|md|lg|xl|2xl|none|\[.*\]))?$/;
+    const named = /^--shadow-([\w-]+)$/.exec(token ?? "")?.[1];
+    return simple(
+      v === "none" ? "shadow-none" : named ? `shadow-${named}` : `shadow-${arbitrary(v)}`,
+      (b) => own.test(b) || b === `shadow-${named}`,
+      !named && v !== "none",
+    );
   }
   if (prop === "opacity") {
     const n = v.endsWith("%") ? parseFloat(v) : parseFloat(v) * 100;

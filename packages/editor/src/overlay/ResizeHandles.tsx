@@ -85,7 +85,7 @@ export function ResizeHandles() {
     bridge.current = b;
     let live = true;
     // The whole target, not the src alone: an element stamped with a call site (`usage`) is only found with it.
-    void b.request({ type: "inspa:inspect", ...targetOf(sel) } as never, "inspa:styles", 4000).then((m) => {
+    void b.request({ type: "inspa:inspect", ...targetOf(sel), nth: sel.nth } as never, "inspa:styles", 4000).then((m) => {
       const styles = (m as { found?: boolean; styles?: Record<string, string> } | null)?.styles;
       if (!live || !styles) return;
       hug.current = { width: isHug(styles["authored-width"]), height: isHug(styles["authored-height"]) };

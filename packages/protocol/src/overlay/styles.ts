@@ -175,6 +175,8 @@ export const InspectMessageSchema = z.object({
   usage: z.string().optional(),
   component: z.string().optional(),
   tag: z.string().optional(),
+  /** Which of the visible elements written at `src` (the rows of a list), counted as `BoxRefSchema` does; the first without it. */
+  nth: z.number().int().min(0).optional(),
 });
 export type InspectMessage = z.infer<typeof InspectMessageSchema>;
 

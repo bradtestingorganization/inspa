@@ -78,6 +78,7 @@ async function open(page: Page) {
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(IFRAME)).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await page.keyboard.press("e");
   await expect(page.frameLocator(IFRAME).locator("[data-demo=tailwind]")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
 }
@@ -102,9 +103,7 @@ async function select(page: Page, demo: "module" | "tailwind", name: RegExp) {
   }).toPass({ timeout: 30_000 });
   await page.mouse.down();
   await page.mouse.up();
-  const head = page.getByTestId("editor-design-motion-head");
-  await expect(head).toBeVisible({ timeout: 15_000 });
-  if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+  await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
 }
 
 /** Add transition, then a colour transition of 200 ms ease-out and a hover fill, all from the inspector. */

@@ -12,7 +12,6 @@ import { createContext, useContext } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ViewStore } from "../view.js";
-import type { SectionId } from "./designModel.js";
 import type { FieldValue } from "./fieldModel.js";
 import type { Scope } from "./scope.js";
 
@@ -34,13 +33,8 @@ export interface InspectorData {
   scope: { frameId: string; scope: Scope } | null;
   /** Copy style: the field values of the element copied, by field id, and its name; Paste style writes them. */
   clip: { source: string; values: Record<string, FieldValue> } | null;
-  /**
-   * V3-07 MO-INS-5: Applies to is Like this, so the canvas rings every element written where the selection is (on its
-   * frame, at its source and call site). Null otherwise.
-   */
-  like: { frameId: string; src: string; usage?: string } | null;
-  /** V3-07 › Sections: the section of the field edited last; it opens by default on the next selection. */
-  lastSection: SectionId | null;
+  /** The Design tab's More is open; it stays so from one selection to the next. */
+  more: boolean;
 }
 
 export interface InspectorState extends InspectorData {
@@ -50,8 +44,7 @@ export interface InspectorState extends InspectorData {
   /** Records the scope chip's choice for `frameId`. */
   setScope: (frameId: string, scope: Scope) => void;
   setClip: (clip: InspectorData["clip"]) => void;
-  setLike: (like: InspectorData["like"]) => void;
-  setLastSection: (id: SectionId | null) => void;
+  setMore: (on: boolean) => void;
 }
 
 export type InspectorStore = StoreApi<InspectorState>;
@@ -63,19 +56,14 @@ export function createInspectorStore(view: ViewStore, init: Partial<InspectorDat
     width: INSPECTOR_WIDTH,
     scope: null,
     clip: null,
-    like: null,
-    lastSection: null,
+    more: false,
     ...init,
     setHidden: (on) => set((s) => (s.hidden === on ? s : { hidden: on })),
     setTab: (tab) => set((s) => (s.tab === tab ? s : { tab })),
     setWidth: (w) => set((s) => (s.width === clampWidth(w) ? s : { width: clampWidth(w) })),
     setScope: (frameId, scope) => set({ scope: { frameId, scope } }),
     setClip: (clip) => set({ clip }),
-    setLastSection: (id) => set((s) => (s.lastSection === id ? s : { lastSection: id })),
-    setLike: (like) =>
-      set((s) =>
-        s.like === like || (s.like && like && s.like.frameId === like.frameId && s.like.src === like.src && s.like.usage === like.usage) ? s : { like },
-      ),
+    setMore: (on) => set((s) => (s.more === on ? s : { more: on })),
   }));
   view.subscribe((v, prev) => {
     if (v.depth !== prev.depth && v.depth === "draft") store.getState().setTab("design");

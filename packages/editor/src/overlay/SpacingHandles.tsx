@@ -152,7 +152,7 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
     const b = bridge.current;
     if (!sel || !b || drag.current) return;
     let live = true;
-    void b.request({ type: "inspa:inspect", ...targetOf(sel) } as never, "inspa:styles", 4000).then((m) => {
+    void b.request({ type: "inspa:inspect", ...targetOf(sel), nth: sel.nth } as never, "inspa:styles", 4000).then((m) => {
       const s = (m as { styles?: Record<string, string> } | null)?.styles;
       if (live && s && !drag.current) setStyles(s);
     });

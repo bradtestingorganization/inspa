@@ -1055,11 +1055,8 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       const pill = live.locator(".invoice-table .pill--overdue").first();
       await pickInApp(pill, "StatusPill");
       await expect(tab.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open", { timeout: 15_000 });
-      const spacingHead = tab.getByTestId("editor-design-spacing-head");
-      await expect(spacingHead).toBeVisible({ timeout: 15_000 });
-      if ((await spacingHead.getAttribute("aria-expanded")) !== "true") await spacingHead.click();
-      await expect(spacingHead).toHaveAttribute("aria-expanded", "true");
       const padX = tab.getByTestId("editor-field-pad-x").locator("input");
+      await expect(padX).toBeVisible({ timeout: 15_000 });
       await padX.focus();
       const appFrame = (await (await iframe.elementHandle())!.contentFrame())!;
       const pillSel = ".invoice-table .pill--overdue";

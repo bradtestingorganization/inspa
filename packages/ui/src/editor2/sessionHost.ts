@@ -5,6 +5,7 @@
 import { START_IT_YOURSELF, toast, type EditorCommands, type SessionStore } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
 import { stepsOf } from "./EditorHost.js";
+import { inTurn } from "./hostInspector.js";
 import { shotsCache } from "./stepShots.js";
 
 export function sessionCommands(
@@ -53,7 +54,7 @@ export function sessionCommands(
     // History's Revert this change / this turn (C11): one new step that undoes them, the later steps kept.
     // `quiet`: the caller shows its own toast (Restore to here, ⌘Z's "Undid …"), so there is one toast per action.
     revertSteps: async (ns, opts) => {
-      const r = await api.sessionAction!("revert", ns.length === 1 ? { n: ns[0] } : { steps: [...ns] });
+      const r = await inTurn(() => api.sessionAction!("revert", ns.length === 1 ? { n: ns[0] } : { steps: [...ns] }));
       store.getState().mirror(stepsOf(r.session));
       if (!opts?.quiet) toast(ns.length === 1 ? "Reverted the change" : `Reverted ${ns.length} changes`);
     },

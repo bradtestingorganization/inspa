@@ -1,73 +1,66 @@
 /**
- * The Design tab's first sections (#547, master doc › E09 Inspector): IN-6 Layout, IN-7 Spacing and IN-9 Colour, each
- * made of IN-13 fields fed by the selected elements' computed values (./designModel.ts) and the project's tokens. Every
- * field previews on the frame as it changes (`inspa:style-preview`) and writes through the host's `writeStyle`; a
- * write that fails springs the field back. Several things selected (IN-15): a value they share, "Mixed" for the rest,
- * and an edit writes to every one. Part 2 adds IN-8 Type, IN-10 Border, radius and effects (folded until used), and
- * IN-14 the token picker (./TokenPicker.tsx) on every field that has tokens: ⌥-click the field, or double-click its
- * token. An off-token value names its nearest token under the field, and Match writes it (IN-9). There is no Simple depth here (Decisions 29 Nov, Files, not modes): every section shows in full.
- * IN-7 Spacing shows padding as X and Y, or its four sides from the header's "4 sides" (the board gives ⌥-click to the
- * token picker as well; the picker keeps it). Uneven padding always shows its four sides, so X and Y never flatten it.
- * Margin sits under its own fold (discouraged, the board says), open by itself when a side is set.
- *
- * IN-4 Applies to sits above these sections, in Inspector.tsx. Writes go to the scope chip's size and theme
- * (./writeScope.ts): in a Tailwind project the class gets `md:` / `md:max-lg:` / `dark:`. Still to come (#547): IN-5
- * Props, and CSS media queries (the direct CSS write can only change the element's own rule today).
+ * The Design tab: what the picked thing looks like, in the order a designer reads it (Layout, Corners, Text, Fill,
+ * Stroke, Shadow), and More for everything used less often. Each value comes from the page (./designModel.ts), shows
+ * on it as it changes, and writes through the host's `writeStyle`; a write that fails puts the page back and says so.
+ * Several things picked: the value they share, "Mixed" for the rest, and an edit writes to each of them.
  */
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePresence } from "../sheets/Sheet.js";
-import { Fold } from "./Fold.js";
 import type { Frame } from "../doc.js";
 import { pickColourFromFrame } from "../overlay/eyedrop.js";
 import { OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
-import { useShortWindow } from "../windowSize.js";
 import type { DesignChange } from "./commands.js";
+import { plainName } from "./context.js";
 import {
   asField,
-  createFoldMemory,
-  defaultOpen,
-  foldSummary,
   boxFour,
-  boxSides,
+  boxFrom,
+  cornerOf,
+  cornerSteps,
   cssOf,
-  paddingFrom,
+  hasShadow,
+  hasStroke,
+  opacityText,
+  placeCss,
+  placeOf,
   previewOf,
+  resolveTokens,
   sharedStyles,
   sideChange,
   SIDES,
+  sizeMode,
   tokensOf,
-  uneven,
   useDesignTarget,
-  type SectionId,
-  type SectionKind,
   type Box,
   type Side,
+  type SizeMode,
 } from "./designModel.js";
-import type { AppliesTo } from "./appliesToModel.js";
 import { ImageSection, SwapSection, TextSection } from "./Structure.js";
 import { AccessibilitySection, ElementActions } from "./Actions.js";
 import { Field } from "./Field.js";
-import { displayValue, isMixed, parseLength, type FieldValue, type Token } from "./fieldModel.js";
+import { hexOf, isMixed, MIXED, normColour, parseLength, shortName, valueText, type FieldValue, type Token } from "./fieldModel.js";
 import { TokenPicker } from "./TokenPicker.js";
 import { tokenEditTarget } from "./tokenEdit.js";
 import { useLiveTokenPreview } from "../system/livePreview.js";
 import { useInspector, useInspectorApi } from "./store.js";
 import { useWriteScope } from "./writeScope.js";
 import { MotionSection } from "./Motion.js";
+import { Seg } from "./Seg.js";
+import { editTitle } from "./edits.js";
 
 const NO_TOKENS: readonly Token[] = [];
 
-/** The project's tokens, once per inspector (the host reads `/api/tokens`). */
-function useTokens(): [readonly Token[], () => void] {
+/** The project's tokens, once per inspector (the host reads `/api/tokens`); null until they are read. */
+function useTokens(): [readonly Token[] | null, () => void] {
   const commands = useCommands();
-  const [tokens, setTokens] = useState<readonly Token[]>(NO_TOKENS);
+  const [tokens, setTokens] = useState<readonly Token[] | null>(commands.getTokens ? null : NO_TOKENS);
   const [rev, setRev] = useState(0);
   useEffect(() => {
     let live = true;
     commands.getTokens?.().then(
       (t) => live && setTokens(t),
-      () => undefined,
+      () => live && setTokens((t) => t ?? NO_TOKENS),
     );
     return () => {
       live = false;
@@ -76,51 +69,16 @@ function useTokens(): [readonly Token[], () => void] {
   return [tokens, () => setRev((n) => n + 1)];
 }
 
-/** The viewer's browser storage, or null where it is blocked (a private window, a sandbox). */
-function storage(): Storage | null {
-  try {
-    return typeof localStorage === "undefined" ? null : localStorage;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * V3-07 › Sections (T-INS-02): which sections are open. Remembered per kind once the viewer folds or unfolds one;
- * until then Applies to, Props and the last edited section (an element: Spacing and the last edited). A section an
- * edit begins in becomes the last edited one and stays open.
- */
-function useFolds(kind: SectionKind) {
-  const memory = useMemo(() => createFoldMemory(storage()), []);
-  const lastEdited = useInspector((s) => s.lastSection);
-  const inspector = useInspectorApi();
-  const short = useShortWindow();
-  const [chosen, setChosen] = useState<Set<SectionId> | null>(() => (short ? new Set<SectionId>() : memory.get(kind)));
-  const prevShort = useRef(short);
-  useEffect(() => {
-    if (short === prevShort.current) return;
-    prevShort.current = short;
-    // V3-12 MO-TH-5: crossing below 760 px tall folds inspector sections to headers; widening back restores defaults.
-    setChosen(short ? new Set<SectionId>() : memory.get(kind));
-  }, [short, kind, memory]);
-  const open = chosen ?? (short ? new Set<SectionId>() : defaultOpen(kind, lastEdited));
-  return {
-    isOpen: (id: SectionId) => open.has(id),
-    toggle: (id: SectionId) => {
-      // V3-12 › Window sizes, height under 760: one section open at a time, so opening one folds the rest.
-      const next = short ? new Set<SectionId>() : new Set(open);
-      if (open.has(id)) next.delete(id);
-      else next.add(id);
-      setChosen(next);
-      if (!short) memory.set(kind, next);
-    },
-    edited: (id: SectionId) => {
-      if (inspector.getState().lastSection !== id) inspector.getState().setLastSection(id);
-    },
-  };
-}
-
 type Styles = Record<string, string>;
+
+/** One declaration to write: its value as the code says it, and as the page can show it before the code is saved. */
+interface Edit {
+  prop: string;
+  value: string;
+  from: string;
+  preview: string;
+  token?: string;
+}
 
 interface FieldSpec {
   id: string;
@@ -128,9 +86,8 @@ interface FieldSpec {
   name: string;
   kind: "space" | "colour" | "raw";
   read: (s: Styles) => FieldValue;
-  /** The CSS change for a new value of this field, given one element's styles. */
-  change: (v: FieldValue, s: Styles) => { prop: string; value: string; from: string; preview: string };
-  swatch?: boolean;
+  /** The change for a new value of this field, given one element's styles. */
+  change: (v: FieldValue, s: Styles) => Edit;
   /** The tokens the picker lists, when they differ from the field's own (shadows: the field doesn't step them). */
   pick?: readonly Token[];
   /** The picker's group for a token with none ("Colour", "Space"). */
@@ -140,46 +97,203 @@ interface FieldSpec {
 /** The tokens whose name matches `re`, with a size when `sized`. */
 const named = (tokens: readonly Token[], re: RegExp, sized: boolean) => tokens.filter((t) => re.test(t.name) && (!sized || parseLength(t.value) !== null));
 
+/** Half a row, or less, has no room for a token's name. */
+const NARROW = new Set(["pad-x", "pad-y", "size", ...["t", "r", "b", "l"].flatMap((k) => [`pad-${k}`, `mar-${k}`]), "radius"]);
+
+/** How Your edits lists a change: "Fill", from "accent" to "ink". */
+interface Said {
+  label: string;
+  before?: string | undefined;
+  after?: string | undefined;
+}
+
+const labelOf = (list: ReadonlyArray<{ id: string; label: string }>, id: string | null) => list.find((o) => o.id === id)?.label ?? "Other";
+
 const NOTE = "Couldn't save that. It's back as it was.";
+const SWATCHES = 7;
+/** Tailwind's own shadows, which a project uses without declaring them. */
+const TAILWIND_SHADOWS: readonly Token[] = [
+  { name: "--shadow-xs", value: "0 1px 2px 0 rgb(0 0 0 / 0.05)" }, // allow-raw-hex: Tailwind shadow data, not a style
+  { name: "--shadow-sm", value: "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)" }, // allow-raw-hex: Tailwind shadow data, not a style
+  { name: "--shadow-md", value: "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)" }, // allow-raw-hex: Tailwind shadow data, not a style
+  { name: "--shadow-lg", value: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)" }, // allow-raw-hex: Tailwind shadow data, not a style
+  { name: "--shadow-xl", value: "0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)" }, // allow-raw-hex: Tailwind shadow data, not a style
+];
+
+const edit = (prop: string, v: FieldValue, from: string | undefined): Edit => ({
+  prop,
+  value: cssOf(v),
+  from: from ?? "",
+  preview: previewOf(v),
+  ...(!isMixed(v) && "token" in v ? { token: v.token.name } : {}),
+});
+const raw = (prop: string, value: string, from: string | undefined): Edit => ({ prop, value, from: from ?? "", preview: value });
+
+const Glyph = ({ d }: { d: string }) => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={d} />
+  </svg>
+);
+
+type Direction = "grid" | "column" | "row";
+const DIRECTIONS = [
+  { id: "grid", label: "Grid", icon: <Glyph d="M2.5 2.5H7V7H2.5zM9 2.5h4.5V7H9zM2.5 9H7v4.5H2.5zM9 9h4.5v4.5H9z" /> },
+  { id: "column", label: "Down", icon: <Glyph d="M8 3v10M4 9l4 4 4-4" /> },
+  { id: "row", label: "Across", icon: <Glyph d="M3 8h10M9 4l4 4-4 4" /> },
+] as const;
+const CORNERS = [
+  { id: "small", label: "Small" },
+  { id: "medium", label: "Medium" },
+  { id: "large", label: "Large" },
+  { id: "full", label: "Full" },
+] as const;
+const WEIGHTS = [
+  { id: "400", label: "Regular" },
+  { id: "500", label: "Medium" },
+  { id: "600", label: "Semi" },
+  { id: "700", label: "Bold" },
+] as const;
+const MODES: ReadonlyArray<{ id: SizeMode; label: string; css: string | null }> = [
+  { id: "hug", label: "Hug", css: "fit-content" },
+  { id: "fill", label: "Fill", css: "100%" },
+  { id: "fixed", label: "Fixed", css: null },
+];
+
+/** The value every element agrees on; null when they differ. */
+function agreed<T>(all: readonly Styles[], read: (s: Styles) => T): T | null {
+  const first = read(all[0] ?? {});
+  const key = JSON.stringify(first);
+  return all.every((s) => JSON.stringify(read(s)) === key) ? first : null;
+}
+
+const directionOf = (s: Styles): Direction | null =>
+  /grid/.test(s.display ?? "") ? "grid" : /flex/.test(s.display ?? "") ? (/^column/.test(s["flex-direction"] ?? "") ? "column" : "row") : null;
+
+/** Padding left and right (or top and bottom) as one field; Mixed when the two sides differ. */
+const PAIR = { x: ["left", "right"], y: ["top", "bottom"] } as const;
+
+function Section({ title, action, children, testId }: { title: string; action?: ReactNode; children?: ReactNode; testId?: string }) {
+  return (
+    <div className="v-sec" data-testid={testId}>
+      <span className="v-sh">
+        {title}
+        {action}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+/** A section's + (add it) or − (take it away). */
+function Toggle({ on, what, onClick }: { on: boolean; what: string; onClick: () => void }) {
+  const label = `${on ? "Remove" : "Add"} ${what.toLowerCase()}`;
+  return (
+    <button
+      type="button"
+      className="n ed-plus"
+      aria-label={label}
+      title={label}
+      data-testid={`editor-design-${what.toLowerCase()}-${on ? "remove" : "add"}`}
+      onClick={onClick}
+    >
+      <Glyph d={on ? "M3 8h10" : "M8 3v10M3 8h10"} />
+    </button>
+  );
+}
+
+const ROWS = ["Top", "Middle", "Bottom"] as const;
+const COLUMNS = ["left", "centre", "right"] as const;
+
+const placeName = (at: { x: number; y: number } | null) => (at ? `${ROWS[at.y]} ${COLUMNS[at.x]}` : "Spread");
+
+/** Where things sit in the box: nine places, picked with a click or the arrow keys. */
+function PlacePad({ at, onPick }: { at: { x: number; y: number } | null; onPick: (x: number, y: number) => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  return (
+    <div
+      ref={root}
+      className="ed-place"
+      role="radiogroup"
+      aria-label="Place"
+      data-testid="editor-design-place"
+      onKeyDown={(e) => {
+        const dx = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+        const dy = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+        if (!dx && !dy) return;
+        e.preventDefault();
+        const x = Math.min(2, Math.max(0, (at?.x ?? 0) + dx));
+        const y = Math.min(2, Math.max(0, (at?.y ?? 0) + dy));
+        onPick(x, y);
+        root.current?.querySelectorAll("button")[y * 3 + x]?.focus();
+      }}
+    >
+      {ROWS.flatMap((row, y) =>
+        COLUMNS.map((column, x) => {
+          const on = at?.x === x && at.y === y;
+          return (
+            <button
+              key={`${x}${y}`}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-label={`${row} ${column}`}
+              tabIndex={on || (!at && x + y === 0) ? 0 : -1}
+              onClick={() => onPick(x, y)}
+            />
+          );
+        }),
+      )}
+    </div>
+  );
+}
 
 export function DesignSections({
   frame,
   els,
-  appliesTo,
-  kind = "element",
+  onlyHere = false,
+  children,
+  scopeChip,
 }: {
   frame: Frame | null;
   els: readonly ElementRef[];
-  appliesTo?: AppliesTo;
-  /** A component instance's open set is remembered apart from an element's (V3-07 › Sections). */
-  kind?: SectionKind;
+  /** A component's edit changes the picked use of it, not the component. */
+  onlyHere?: boolean;
+  /** What a component adds at the top of More (its props and slots). */
+  children?: ReactNode;
+  scopeChip?: ReactNode;
 }) {
   const commands = useCommands();
-  const [tokens, reloadTokens] = useTokens();
-  // TK-2 Edit token: the typed value shows as the token on every live frame before the write (research T5).
+  const [listed, reloadTokens] = useTokens();
+  const tokens = useMemo(() => resolveTokens(listed ?? NO_TOKENS), [listed]);
   const tokenPreview = useLiveTokenPreview();
   const clip = useInspector((s) => s.clip);
+  const more = useInspector((s) => s.more);
   const inspector = useInspectorApi();
-  const target = useDesignTarget(frame, els);
-  const folds = useFolds(kind);
-  // IN-3: the scope chip's size and theme; the plain class (all sizes, light) sends no variants.
+  const target = useDesignTarget(frame, els, !onlyHere);
   const scope = useWriteScope(frame);
   const plain = scope.states.length === 1 && scope.states[0] === "";
   const [picking, setPicking] = useState<string | null>(null);
   const pickPresence = usePresence(picking);
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  // IN-7: four sides instead of X and Y (null follows the styles: uneven padding shows its four sides, so X and Y never
-  // flatten it). Margin folds like every section (V3-07).
-  const [four, setFour] = useState<boolean | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 2400);
+    return () => clearTimeout(t);
+  }, [note]);
   const anchors = useRef(new Map<string, HTMLElement>());
+  const overlayStore = useContext(OverlayContext);
   const space = tokensOf("space", tokens);
   const colour = tokensOf("colour", tokens);
   const radius = named(tokens, /radius|rounded|corner/i, true);
   const type = named(tokens, /(^|-)(text|font-size|fs|type)(-|$)/i, true).filter((t) => !colour.includes(t));
-  const shadow = named(tokens, /shadow|elevation|(^|-)sh-/i, false);
+  const ownShadows = named(tokens, /shadow|elevation|(^|-)sh-/i, false);
+  // Tailwind 3 has no shadow-xs; only 4 has radius-xs.
+  const shadow = ownShadows.length || !scope.tailwind ? ownShadows : TAILWIND_SHADOWS.slice(tokens.some((t) => t.name === "--radius-xs") ? 0 : 1);
+  const weights = named(tokens, /weight/i, false);
   const all = target.styles;
-  // MO-INS-17: reading the component, skeleton rows breathe where the sections will be; they crossfade in when ready.
-  if (!all)
+  // While the values and the tokens are read, rows breathe where the sections will be: a press before the tokens are in
+  // would write a raw value where the project has a name for it.
+  if (!all || !listed)
     return (
       <div className="ed-insp-skel" data-testid="editor-design-loading" role="status" aria-label={`Reading ${els[0]?.name ?? "the styles"}`}>
         {[0, 1, 2, 3].map((i) => (
@@ -187,20 +301,25 @@ export function DesignSections({
         ))}
       </div>
     );
+  const first = all[0] ?? {};
 
   const pad = (side: "x" | "y"): FieldSpec => ({
     id: `pad-${side}`,
     label: side.toUpperCase(),
     name: `Padding ${side.toUpperCase()}`,
     kind: "space",
-    read: (s) => asField(boxSides(s)[side], space, "space"),
+    read: (s) => {
+      const four = boxFour(s, "padding");
+      const [a, b] = PAIR[side];
+      return four[a] === four[b] ? asField(four[a], space, "space") : MIXED;
+    },
     change: (v, s) => {
-      const b = boxSides(s);
-      const y = side === "y" ? cssOf(v) : cssOfComputed(b.y, space);
-      const x = side === "x" ? cssOf(v) : cssOfComputed(b.x, space);
-      const py = side === "y" ? previewOf(v) : b.y;
-      const px = side === "x" ? previewOf(v) : b.x;
-      return { prop: "padding", value: `${y} ${x}`, from: paddingFrom(s), preview: `${py} ${px}` };
+      const four = boxFour(s, "padding");
+      const mine = PAIR[side] as readonly Side[];
+      const code = SIDES.map((k) => cssOf(mine.includes(k) ? v : asField(four[k], space, "space")));
+      const shown = SIDES.map((k) => (mine.includes(k) ? previewOf(v) : four[k]));
+      const short = (p: string[]) => (p[0] === p[2] && p[1] === p[3] ? `${p[0]} ${p[1]}` : p.join(" "));
+      return { ...edit("padding", v, boxFrom(s, "padding")), value: short(code), preview: short(shown) };
     },
   });
   const sideSpec = (box: Box, side: Side): FieldSpec => ({
@@ -209,54 +328,58 @@ export function DesignSections({
     name: `${box === "padding" ? "Padding" : "Margin"} ${side}`,
     kind: "space",
     read: (s) => asField(boxFour(s, box)[side], space, "space"),
-    change: (v, s) => sideChange(s, box, side, v, space),
+    change: (v, s) => ({ ...edit(box, v, undefined), ...sideChange(s, box, side, v, space) }),
   });
-  const simpleProp = (
+  const prop = (
     id: string,
     label: string,
     name: string,
-    prop: string,
+    css: string,
     kind: FieldSpec["kind"],
     list: readonly Token[],
-    swatch = false,
-    read = prop,
+    own: Partial<FieldSpec> & { from?: string } = {},
   ): FieldSpec => ({
     id,
     label,
     name,
     kind,
-    swatch,
-    read: (s) => asField(s[read], list, kind),
-    change: (v, s) => ({ prop, value: cssOf(v), from: s[read] ?? "", preview: previewOf(v) }),
+    read: (s) => asField(s[own.from ?? css], list, kind),
+    change: (v, s) => edit(css, v, s[own.from ?? css]),
+    ...own,
   });
 
-  // IN-3 in a CSS project: the media query, and the themes unless it's light alone (the element's own rule). Only when
-  // the chip reads the project as CSS: an unknown Styling fact reads as Tailwind here, and its chip's default size must
-  // not turn into a media query on the host's CSS write.
+  // The media query and themes a CSS write goes under; left out, the element's own rule.
   const cssFields = scope.tailwind
     ? {}
     : {
         ...(scope.css.media ? { media: scope.css.media } : {}),
         ...(scope.css.themes.length === 1 && scope.css.themes[0] === "light" ? {} : { themes: scope.css.themes }),
       };
-  const write = async (spec: FieldSpec, v: FieldValue) => {
+  const what =
+    els.length > 1
+      ? `${els.length} elements`
+      : `${els[0]?.isComponent ? els[0].name : plainName(els[0]?.name ?? "", false)}${els[0]?.isComponent && els[0].usage && !onlyHere ? ", all uses" : ""}`;
+  /** Writes what `build` says for each picked element, once per place in the code. `said` is how Your edits lists it. */
+  const write = async (build: (s: Styles) => readonly Edit[], said: Said) => {
     if (!commands.writeStyle) return false;
-    const bySrc = new Map<string, { change: DesignChange; el: ElementRef }>();
-    els.forEach((e, i) => {
-      // An instance's edit is at its call site, so two instances of one component are two writes.
-      const key = appliesTo === "component" || !appliesTo ? e.src : `${e.src}|${e.usage ?? ""}`;
-      if (bySrc.has(key)) return;
-      const c = spec.change(v, all[i] ?? {});
-      bySrc.set(key, { el: e, change: { prop: c.prop, value: c.value, from: c.from, ...(!isMixed(v) && "token" in v ? { token: v.token.name } : {}) } });
-    });
-    for (const { change, el } of bySrc.values()) {
+    const done = new Set<string>();
+    for (const [i, el] of els.entries()) {
+      const here = onlyHere && el.isComponent && !!el.usage;
+      const key = here ? `${el.src}|${el.usage}` : el.src;
+      if (done.has(key)) continue;
+      done.add(key);
+      const changes: DesignChange[] = build(all[i] ?? {})
+        .filter((c) => c.value !== c.from)
+        .map(({ preview: _p, ...c }) => c);
+      if (!changes.length) continue;
       const ok = await commands.writeStyle({
         src: el.src,
-        changes: [change],
+        changes,
+        title: editTitle(what, said.label, said.before ?? null, said.after ?? null),
         name: el.name,
         isComponent: el.isComponent,
         ...(el.usage ? { usage: el.usage } : {}),
-        ...(appliesTo ? { appliesTo } : {}),
+        ...(el.isComponent ? { appliesTo: here ? ("one" as const) : ("component" as const) } : {}),
         ...(frame?.route ? { route: frame.route } : {}),
         ...(plain ? {} : { states: scope.states }),
         ...cssFields,
@@ -267,22 +390,21 @@ export function DesignSections({
     target.settle();
     return true;
   };
+  const show = (edits: readonly Edit[]) => target.preview(edits.map((c) => ({ prop: c.prop, value: c.preview })));
+  /** A choice made with one click: on the page at once, then in the code; a failure puts the page back. */
+  const apply = (build: (s: Styles) => readonly Edit[], said: Said) => {
+    show(build(first));
+    const fail = () => {
+      target.preview([]);
+      setNote(NOTE);
+    };
+    void write(build, said).then((ok) => (ok ? undefined : fail()), fail);
+  };
 
   const specs = new Map<string, { spec: FieldSpec; list: readonly Token[] }>();
-  /** A folded header's summary: its fields' values as they show (token names without dashes, px without the unit). */
-  // `labelled`: a raw number reads as its field's key ("W 51 · H 24", never a bare "51 · 24"; AU-6).
-  const sum = (list: readonly FieldSpec[], labelled = false) =>
-    foldSummary(
-      list.map((s) => {
-        const v = sharedStyles(all, s.read);
-        const shown = isMixed(v) ? "Mixed" : displayValue(v).replace(/^(-?\d*\.?\d+)px$/, "$1");
-        return labelled && shown && /^-?\d/.test(shown) ? `${s.label} ${shown}` : shown;
-      }),
-    );
-  const field = (spec: FieldSpec, list: readonly Token[], section: SectionId) => {
+  const field = (spec: FieldSpec, list: readonly Token[] = NO_TOKENS, lead?: ReactNode) => {
     const value = sharedStyles(all, spec.read);
-    const swatch = spec.swatch && !isMixed(value) ? previewOf(value) : null;
-    const pickable = (spec.pick ?? list).length > 0;
+    const isColour = spec.kind === "colour";
     specs.set(spec.id, { spec, list });
     return (
       <div
@@ -293,60 +415,37 @@ export function DesignSections({
           else anchors.current.delete(spec.id);
         }}
       >
-        {swatch !== null && <span className="v-sw ed-design-sw" style={{ background: swatch }} aria-hidden="true" />}
+        {isColour && !isMixed(value) && <span className="v-sw ed-design-sw" style={{ background: previewOf(value) }} aria-hidden="true" />}
         <Field
           label={spec.label}
           name={spec.name}
           value={value}
           tokens={list}
           testId={`editor-field-${spec.id}`}
-          onPreview={(v) => {
-            const c = spec.change(v, all[0] ?? {});
-            target.preview([{ prop: c.prop, value: c.preview }]);
-          }}
+          {...(spec.id === "shadow" ? { note: null } : isColour ? { note: isMixed(value) ? null : opacityText(previewOf(value)) } : {})}
+          {...(lead ? { lead } : {})}
+          narrow={NARROW.has(spec.id)}
+          onPreview={(v) => show([spec.change(v, first)])}
           onRevert={() => target.preview([])}
-          onEdited={() => folds.edited(section)}
-          onCommit={commands.writeStyle ? (v) => write(spec, v) : () => false}
-          {...(pickable ? { onPick: () => setPicking(spec.id) } : {})}
-          {...(list.length ? { onMatch: (t: Token) => picked(spec, { token: t }) } : {})}
+          onCommit={commands.writeStyle ? (v) => write((s) => [spec.change(v, s)], says(spec, v)) : () => false}
+          {...((spec.pick ?? list).length > 0 ? { onPick: () => setPicking(spec.id) } : {})}
         />
-        {notes[spec.id] && (
-          <p className="ed-f-note" role="status" data-testid={`editor-field-${spec.id}-note`}>
-            {notes[spec.id]}
-          </p>
-        )}
       </div>
     );
   };
-
-  const fail = (id: string) => {
-    target.preview([]);
-    setNotes((n) => ({ ...n, [id]: NOTE }));
-    setTimeout(() => setNotes(({ [id]: _gone, ...rest }) => rest), 2400);
-  };
-  /** The picker applies a value as the field would: preview at once, then the write; a failure puts the frame back. */
+  const says = (spec: FieldSpec, v: FieldValue): Said => ({ label: spec.name, before: valueText(sharedStyles(all, spec.read)), after: valueText(v) });
   const picked = (spec: FieldSpec, v: FieldValue) => {
     setPicking(null);
-    const c = spec.change(v, all[0] ?? {});
-    target.preview([{ prop: c.prop, value: c.preview }]);
     anchors.current.get(spec.id)?.querySelector("input")?.focus();
-    void (commands.writeStyle ? write(spec, v) : Promise.resolve(false)).then(
-      (ok) => (ok === false ? fail(spec.id) : undefined),
-      () => fail(spec.id),
-    );
+    apply((s) => [spec.change(v, s)], says(spec, v));
   };
-
-  const first = all[0] ?? {};
-  // Uneven padding always shows its four sides (no "X and Y" to go back to): an X or Y write would flatten it.
-  const unevenPad = all.some((s) => uneven(s, "padding"));
-  const fourOpen = unevenPad || (four ?? false);
-  /** IN-14: the picker for the field it opened from (read after the fields above have registered); it stays for its exit. */
+  /** The picker for the field it opened from (read after the fields above have registered); it stays for its exit. */
   const picker = () => {
     const open = pickPresence.shown ? specs.get(pickPresence.shown) : undefined;
     if (!open) return null;
     const value = sharedStyles(all, open.spec.read);
     // TK-2: a field on a token can change the token itself (every use), in the scope chip's mode, or just this element.
-    const edit = open.spec.kind === "raw" ? null : tokenEditTarget(value, scope.theme);
+    const editing = open.spec.kind === "raw" ? null : tokenEditTarget(value, scope.theme);
     const setTokenValue = commands.panels?.setTokenValue;
     return (
       <TokenPicker
@@ -358,26 +457,25 @@ export function DesignSections({
         kind={open.spec.group ?? (open.spec.kind === "colour" ? "Colour" : "Space")}
         swatches={open.spec.kind === "colour"}
         onPreview={(v) => {
-          const c = open.spec.change(v, all[0] ?? {});
-          target.preview([{ prop: c.prop, value: c.preview }]);
+          show([open.spec.change(v, first)]);
         }}
         onPick={(v) => picked(open.spec, v)}
-        {...(edit && setTokenValue
+        {...(editing && setTokenValue
           ? {
-              edit,
+              edit: editing,
               onPreviewToken: (v: string | null) => {
                 target.preview([]);
-                tokenPreview(edit.token.name, v);
+                tokenPreview(editing.token.name, v);
               },
               onEditToken: async (next: string) => {
-                await setTokenValue(edit.token.name, next, edit.mode);
+                await setTokenValue(editing.token.name, next, editing.mode);
                 const id = open.spec.id;
                 setPicking(null);
                 reloadTokens();
                 anchors.current.get(id)?.querySelector("input")?.focus();
                 // The app's CSS reloads with the new value; until then the frames keep the preview.
                 setTimeout(() => {
-                  tokenPreview(edit.token.name, null);
+                  tokenPreview(editing.token.name, null);
                   target.preview([]);
                   target.refresh();
                 }, 600);
@@ -398,22 +496,28 @@ export function DesignSections({
           const id = open.spec.id;
           setPicking(null);
           target.preview([]);
-          if (edit) tokenPreview(edit.token.name, null);
+          if (editing) tokenPreview(editing.token.name, null);
           anchors.current.get(id)?.querySelector("input")?.focus();
         }}
       />
     );
   };
 
-  const fillSpec = simpleProp("fill", "Fill", "Fill", "background-color", "colour", colour, true);
-  const textSpec = simpleProp("text", "Text", "Text colour", "color", "colour", colour, true);
-  const typeSize: FieldSpec = { ...simpleProp("size", "Size", "Font size", "font-size", "space", type), group: "Type" };
-  const typeWeight = simpleProp("weight", "Wt", "Weight", "font-weight", "raw", NO_TOKENS);
-  const radiusSpec: FieldSpec = { ...simpleProp("radius", "R", "Radius", "border-radius", "space", radius, false, "border-top-left-radius"), group: "Radius" };
-  const shadowSpec: FieldSpec = { ...simpleProp("shadow", "Sh", "Shadow", "box-shadow", "raw", NO_TOKENS), pick: shadow, group: "Shadow" };
-  // The browser's EyeDropper (Chromium): a colour from anywhere on screen, written raw (the picker can then make it a token).
-  // Without it, the frame's own overlay picks (overlay/eyedrop.ts): the colour of the element you click in the page.
-  const overlayStore = useContext(OverlayContext);
+  const fill = prop("fill", "", "Fill", "background-color", "colour", colour);
+  const ink = prop("text", "Colour", "Text colour", "color", "colour", colour);
+  const size: FieldSpec = prop("size", "Size", "Font size", "font-size", "space", type, { group: "Type" });
+  const line = prop("lh", "Line", "Line height", "line-height", "raw", NO_TOKENS, {
+    change: (v, s) => edit("line-height", !isMixed(v) && "raw" in v && /^auto$/i.test(v.raw) ? { raw: "normal" } : v, s["line-height"]),
+  });
+  const corner = prop("radius", "Radius", "Radius", "border-radius", "space", radius, { from: "border-top-left-radius", group: "Radius" });
+  const shade = prop("shadow", "", "Shadow", "box-shadow", "raw", NO_TOKENS, { pick: shadow, group: "Shadow", read: (s) => shadowField(s, shadow) });
+  const strokeColour = prop("bc", "", "Stroke colour", "border-color", "colour", colour, { from: "border-top-color", group: "Colour" });
+  const strokeWidth = prop("bw", "Width", "Stroke width", "border-width", "raw", NO_TOKENS, { from: "border-top-width" });
+  const weight = prop("weight", "Weight", "Weight", "font-weight", "raw", NO_TOKENS);
+  // A weight is a choice, not a field, but Copy style takes it along.
+  specs.set("weight", { spec: weight, list: NO_TOKENS });
+
+  // The browser's EyeDropper takes a colour from anywhere on screen; without it, from the element you click in the page.
   const eyedropper = typeof window !== "undefined" && ("EyeDropper" in window || !!frame?.src);
   const eyedrop = async (spec: FieldSpec) => {
     try {
@@ -429,7 +533,7 @@ export function DesignSections({
       /* Esc: nothing picked */
     }
   };
-  // Copy style / Paste style: every field's value to the inspector's clipboard, then onto the selection as one write.
+  // Copy style and Paste style: every value to the inspector's clipboard, then onto what is picked as one write.
   const copyStyle = () => {
     const values: Record<string, FieldValue> = {};
     for (const [id, { spec }] of specs) {
@@ -438,192 +542,346 @@ export function DesignSections({
     }
     inspector.getState().setClip({ source: els[0]?.name ?? "element", values });
   };
-  const pasteStyle = async () => {
-    if (!clip || !commands.writeStyle) return;
-    const px = clip.values["pad-x"];
-    const py = clip.values["pad-y"];
-    const pad = px && py && !isMixed(px) && !isMixed(py) ? `${cssOf(py)} ${cssOf(px)}` : null;
-    const seen = new Set<string>();
-    for (const [i, e] of els.entries()) {
-      if (seen.has(e.src)) continue;
-      seen.add(e.src);
-      const style = all[i] ?? {};
-      // Each field's own change against this element (its `from` is the computed value the daemon checks it against).
-      const byProp = new Map<string, DesignChange>();
-      for (const [id, v] of Object.entries(clip.values)) {
-        const hit = specs.get(id);
-        if (!hit || id === "pad-x" || id === "pad-y") continue;
-        const c = hit.spec.change(v, style);
-        if (c.from !== "" && c.value !== c.from) byProp.set(c.prop, { prop: c.prop, value: c.value, from: c.from });
-      }
-      if (pad !== null && paddingFrom(style) !== "" && pad !== paddingFrom(style))
-        byProp.set("padding", { prop: "padding", value: pad, from: paddingFrom(style) });
-      const changes = [...byProp.values()];
-      if (!changes.length) continue;
-      const ok = await commands
-        .writeStyle({
-          src: e.src,
-          changes,
-          name: e.name,
-          isComponent: e.isComponent,
-          ...(e.usage ? { usage: e.usage } : {}),
-          ...(appliesTo ? { appliesTo } : {}),
-          ...(frame?.route ? { route: frame.route } : {}),
-          ...(plain ? {} : { states: scope.states }),
-          ...cssFields,
-        })
-        .catch(() => false);
-      if (ok === false) return fail("pad-x");
-    }
-    target.refresh();
+  const pasteStyle = () => {
+    if (!clip) return;
+    const from = clip;
+    apply(
+      (s) => {
+        const byProp = new Map<string, Edit>();
+        for (const [id, v] of Object.entries(from.values)) {
+          const spec = specs.get(id)?.spec;
+          if (!spec || /^(pad|mar)-/.test(id)) continue;
+          const c = spec.change(v, s);
+          if (c.from !== "" && c.preview !== c.from) byProp.set(c.prop, c);
+        }
+        for (const box of ["padding", "margin"] as const) {
+          const four = SIDES.map((k) => from.values[`${box === "padding" ? "pad" : "mar"}-${k[0]}`]);
+          const was = boxFrom(s, box);
+          if (!was || four.some((v) => !v || isMixed(v))) continue;
+          const shown = four.map((v) => previewOf(v!)).join(" ");
+          if (shown !== SIDES.map((k) => boxFour(s, box)[k]).join(" "))
+            byProp.set(box, { prop: box, value: four.map((v) => cssOf(v!)).join(" "), from: was, preview: shown });
+        }
+        return [...byProp.values()];
+      },
+      { label: `Style of ${from.source}` },
+    );
   };
-  const styleClipRow = () => (
-    <div className="v-sec ed-insp-actions" data-testid="editor-design-clip">
-      <button type="button" className="ip-kit-btn ip-kit-btn--sm" data-testid="editor-style-copy" onClick={copyStyle}>
-        Copy style
-      </button>
-      <button
-        type="button"
-        className="ip-kit-btn ip-kit-btn--sm"
-        aria-disabled={clip ? undefined : true}
-        title={clip ? `Paste the style of ${clip.source}` : "Copy a style first"}
-        data-testid="editor-style-paste"
-        onClick={() => void pasteStyle()}
+
+  const sizeField = (side: "width" | "height") => {
+    const mode = agreed(all, (s) => sizeMode(s, side));
+    const label = side === "width" ? "Width" : "Height";
+    return field(
+      prop(side[0]!, side[0]!.toUpperCase(), label, side, "raw", NO_TOKENS),
+      NO_TOKENS,
+      <select
+        className="ed-size-mode"
+        aria-label={`${label}: how it is sized`}
+        data-testid={`editor-design-${side}-mode`}
+        value={mode ?? ""}
+        disabled={!commands.writeStyle}
+        onChange={(e) => {
+          const next = MODES.find((m) => m.id === e.target.value)!;
+          apply((s) => [{ ...raw(side, next.css ?? s[side] ?? "", s[side]), ...(next.css ? {} : { from: "" }) }], {
+            label,
+            before: labelOf(MODES, mode),
+            after: next.label,
+          });
+        }}
       >
-        Paste style
-      </button>
-    </div>
-  );
-  const sizes = [simpleProp("w", "W", "Width", "width", "raw", NO_TOKENS), simpleProp("h", "H", "Height", "height", "raw", NO_TOKENS)];
-  const flex = /flex|grid/.test(first.display ?? "");
+        {mode === null && <option value="">Mixed</option>}
+        {MODES.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.label}
+          </option>
+        ))}
+      </select>,
+    );
+  };
+  const direction = agreed(all, directionOf);
+  const setDirection = (d: Direction) =>
+    apply(
+      (s) => {
+        const inline = /^inline/.test(s.display ?? "") ? "inline-" : "";
+        const box = `${inline}${d === "grid" ? "grid" : "flex"}`;
+        return [
+          ...(s.display === box ? [] : [raw("display", box, s.display)]),
+          ...(d === "grid" || (s["flex-direction"] ?? "row") === d ? [] : [raw("flex-direction", d, s["flex-direction"])]),
+        ];
+      },
+      { label: "Direction", before: direction ? labelOf(DIRECTIONS, direction) : "None", after: labelOf(DIRECTIONS, d) },
+    );
+  const boxed = all.every((s) => /flex|grid/.test(s.display ?? ""));
+  const flex = direction === "row" || direction === "column";
+  const radii = cornerSteps(radius);
+  const rounded = agreed(all, (s) => cornerOf(s["border-top-left-radius"], radii));
+  const heavy = agreed(all, (s) => s["font-weight"] ?? "");
+  const strokes = all.every(hasStroke);
+  const shadows = all.every((s) => hasShadow(s["box-shadow"]));
+  const lines = colour.find((t) => /(^|-)(border|line|stroke|divider)s?$/i.test(t.name));
+  const softShadow: FieldValue = shadow[0] ? { token: shadow.find((t) => t.name === "--shadow-sm") ?? shadow[0] } : { raw: TAILWIND_SHADOWS[1]!.value };
+  const words = !els.every((e) => !e.isComponent && /^(img|svg|video|canvas|hr|picture)$/i.test(e.name));
+  const one = els.length === 1 ? els[0]! : null;
   return (
     <>
-      {els.length === 1 && <TextSection el={els[0]!} frame={frame} onDone={target.refresh} />}
-      <Fold section="layout" title="Layout" summary={sum(sizes, true)} open={folds.isOpen("layout")} onToggle={() => folds.toggle("layout")}>
-        <div className="v-g2">{sizes.map((s) => field(s, NO_TOKENS, "layout"))}</div>
-        {flex && (
-          <div className="v-g3">
-            {[
-              simpleProp("dir", "Dir", "Direction", "flex-direction", "raw", NO_TOKENS),
-              simpleProp("align", "Al", "Align", "align-items", "raw", NO_TOKENS),
-              simpleProp("justify", "Ju", "Justify", "justify-content", "raw", NO_TOKENS),
-            ].map((s) => field(s, NO_TOKENS, "layout"))}
-          </div>
-        )}
-      </Fold>
-      <Fold
-        section="spacing"
-        title="Spacing"
-        summary={sum(fourOpen ? SIDES.map((k) => sideSpec("padding", k)) : [pad("x"), pad("y")])}
-        open={folds.isOpen("spacing")}
-        onToggle={() => folds.toggle("spacing")}
-        actions={
-          !unevenPad && (
-            <button type="button" className="n" aria-pressed={fourOpen} onClick={() => setFour(!fourOpen)} data-testid="editor-design-sides">
-              {fourOpen ? "X and Y" : "4 sides"}
-            </button>
-          )
-        }
-      >
-        {fourOpen ? (
-          // Two to a row (T R, B L): four to a row cuts a token's name short.
-          <div className="v-g2" data-testid="editor-design-padding-sides">
-            {SIDES.map((k) => field(sideSpec("padding", k), space, "spacing"))}
-          </div>
-        ) : (
-          <div className="v-g2">
-            {field(pad("x"), space, "spacing")}
-            {field(pad("y"), space, "spacing")}
-          </div>
-        )}
-        {flex && <div className="v-g2">{field(simpleProp("gap", "Gap", "Gap", "gap", "space", space), space, "spacing")}</div>}
-      </Fold>
-      <Fold
-        section="margin"
-        title="Margin"
-        summary={sum(SIDES.map((k) => sideSpec("margin", k)))}
-        open={folds.isOpen("margin")}
-        onToggle={() => folds.toggle("margin")}
-      >
-        <div className="v-g2">{SIDES.map((k) => field(sideSpec("margin", k), space, "margin"))}</div>
-      </Fold>
-      <Fold section="type" title="Type" summary={sum([typeSize, typeWeight])} open={folds.isOpen("type")} onToggle={() => folds.toggle("type")}>
-        <div className="v-g2">
-          {field(typeSize, type, "type")}
-          {field(simpleProp("lh", "LH", "Line height", "line-height", "raw", NO_TOKENS), NO_TOKENS, "type")}
-          {field(typeWeight, NO_TOKENS, "type")}
-          {field(simpleProp("case", "Case", "Case", "text-transform", "raw", NO_TOKENS), NO_TOKENS, "type")}
-          {field(simpleProp("align", "Align", "Text align", "text-align", "raw", NO_TOKENS), NO_TOKENS, "type")}
-        </div>
-      </Fold>
-      <Fold
-        section="colour"
-        title="Colour"
-        summary={sum([fillSpec, textSpec])}
-        open={folds.isOpen("colour")}
-        onToggle={() => folds.toggle("colour")}
-        actions={
-          eyedropper && (
-            <button
-              type="button"
-              className="n"
-              title="Pick a colour from the screen into Fill"
-              data-testid="editor-design-eyedropper"
-              onClick={() => void eyedrop(fillSpec)}
-            >
-              Pick
-            </button>
-          )
-        }
-      >
-        {/* One to a row: a colour token's name is long ("color-danger-bg"), and V3-07 never cuts a token name. */}
-        <div className="ed-g1">
-          {field(fillSpec, colour, "colour")}
-          {field(textSpec, colour, "colour")}
-        </div>
-      </Fold>
-      <Fold
-        section="border"
-        title="Border and effects"
-        summary={sum([radiusSpec, shadowSpec])}
-        open={folds.isOpen("border")}
-        onToggle={() => folds.toggle("border")}
-      >
-        <div className="v-g2">
-          {field(radiusSpec, radius, "border")}
-          {field(shadowSpec, NO_TOKENS, "border")}
-          {field(simpleProp("opacity", "Op", "Opacity", "opacity", "raw", NO_TOKENS), NO_TOKENS, "border")}
-          {field(simpleProp("blur", "Blur", "Blur", "filter", "raw", NO_TOKENS), NO_TOKENS, "border")}
-          {field(simpleProp("bw", "B", "Border width", "border-width", "raw", NO_TOKENS, false, "border-top-width"), NO_TOKENS, "border")}
-          {field(simpleProp("bs", "Style", "Border style", "border-style", "raw", NO_TOKENS, false, "border-top-style"), NO_TOKENS, "border")}
-          {field(
-            { ...simpleProp("bc", "Col", "Border colour", "border-color", "colour", colour, true, "border-top-color"), group: "Colour" },
-            colour,
-            "border",
-          )}
-        </div>
-      </Fold>
-      {els.length === 1 && (
-        <MotionSection
-          el={els[0]!}
-          frame={frame}
-          target={target}
-          open={folds.isOpen("motion")}
-          onToggle={() => folds.toggle("motion")}
-          onEdited={() => folds.edited("motion")}
-        />
+      {note && (
+        <p className="ed-f-note ed-design-note" role="status" data-testid="editor-design-note">
+          {note}
+        </p>
       )}
-      {els.length === 1 && <AccessibilitySection el={els[0]!} frame={frame} a11y={target.a11y} onDone={target.refresh} />}
-      {els.length === 1 && <ImageSection el={els[0]!} onDone={target.refresh} />}
-      {els.length === 1 && <SwapSection el={els[0]!} frame={frame} onDone={target.refresh} />}
-      {styleClipRow()}
-      {els.length === 1 && <ElementActions el={els[0]!} frame={frame} onDone={target.refresh} />}
+      <Section title="Layout">
+        <Seg
+          label="Direction"
+          testId="editor-design-direction"
+          options={DIRECTIONS}
+          value={direction}
+          onChange={setDirection}
+          disabled={!commands.writeStyle}
+        />
+        <div className="v-g2">
+          {sizeField("width")}
+          {sizeField("height")}
+        </div>
+        <div className={flex ? "ed-place-row" : undefined}>
+          {flex && (
+            <PlacePad
+              at={agreed(all, placeOf)}
+              onPick={(x, y) =>
+                apply(
+                  (s) => {
+                    const to = placeCss(s["flex-direction"], x, y);
+                    return [raw("justify-content", to.justify, s["justify-content"]), raw("align-items", to.align, s["align-items"])];
+                  },
+                  { label: "Place", before: placeName(agreed(all, placeOf)), after: placeName({ x, y }) },
+                )
+              }
+            />
+          )}
+          <div className="ed-g1">
+            {boxed && field(prop("gap", "Gap", "Gap", "gap", "space", space), space)}
+            <div className="v-g2">
+              {field(pad("x"), space)}
+              {field(pad("y"), space)}
+            </div>
+          </div>
+        </div>
+      </Section>
+      <Section title="Corners">
+        <Seg
+          label="Corners"
+          testId="editor-design-corners"
+          options={CORNERS}
+          value={rounded}
+          onChange={(c) =>
+            apply((s) => [corner.change(radii[c], s)], {
+              label: "Corners",
+              before: rounded ? labelOf(CORNERS, rounded) : valueText(sharedStyles(all, corner.read)),
+              after: labelOf(CORNERS, c),
+            })
+          }
+          disabled={!commands.writeStyle}
+        />
+      </Section>
+      {words && (
+        <Section title="Text">
+          <Seg
+            label="Weight"
+            testId="editor-design-weight"
+            options={WEIGHTS}
+            value={WEIGHTS.find((w) => w.id === heavy)?.id ?? null}
+            onChange={(w) => {
+              const token = weights.find((t) => t.value.trim() === w);
+              apply((s) => [weight.change(token ? { token } : { raw: w }, s)], {
+                label: "Weight",
+                before: WEIGHTS.find((x) => x.id === heavy)?.label ?? (heavy || "Mixed"),
+                after: labelOf(WEIGHTS, w),
+              });
+            }}
+            disabled={!commands.writeStyle}
+          />
+          <div className="v-g2">
+            {field(size, type)}
+            {field(line)}
+          </div>
+        </Section>
+      )}
+      <Section title="Fill">
+        <Swatches colours={colour} value={sharedStyles(all, fill.read)} onPick={(token) => apply((s) => [fill.change({ token }, s)], says(fill, { token }))} />
+        {field(fill, colour)}
+      </Section>
+      <Section
+        title="Stroke"
+        action={
+          commands.writeStyle && (
+            <Toggle
+              on={strokes}
+              what="Stroke"
+              onClick={() =>
+                apply(
+                  (s) =>
+                    strokes
+                      ? [raw("border-width", "0px", s["border-top-width"])]
+                      : [
+                          raw("border-width", "1px", s["border-top-width"]),
+                          raw("border-style", "solid", s["border-top-style"]),
+                          strokeColour.change(lines ? { token: lines } : { raw: "currentColor" }, s),
+                        ],
+                  strokes
+                    ? { label: "Stroke", before: valueText(sharedStyles(all, strokeWidth.read)), after: "none" }
+                    : { label: "Stroke", before: "none", after: "1" },
+                )
+              }
+            />
+          )
+        }
+      >
+        {strokes && field(strokeColour, colour)}
+        {strokes && <div className="v-g2">{field(strokeWidth)}</div>}
+      </Section>
+      <Section
+        title="Shadow"
+        action={
+          commands.writeStyle && (
+            <Toggle
+              on={shadows}
+              what="Shadow"
+              onClick={() => {
+                const next: FieldValue = shadows ? { raw: "none" } : softShadow;
+                apply((s) => [edit("box-shadow", next, s["box-shadow"])], says(shade, next));
+              }}
+            />
+          )
+        }
+      >
+        {shadows && field(shade)}
+      </Section>
+      <details className="ed-more" open={more} onToggle={(e) => inspector.getState().setMore(e.currentTarget.open)} data-testid="editor-design-more">
+        <summary>More</summary>
+        {more && (
+          <>
+            {one && <TextSection el={one} frame={frame} onDone={target.refresh} />}
+            {children}
+            <Section title="Padding" testId="editor-design-padding-sides">
+              <div className="v-g2">{SIDES.map((k) => field(sideSpec("padding", k), space))}</div>
+            </Section>
+            <Section title="Margin">
+              <div className="v-g2">{SIDES.map((k) => field(sideSpec("margin", k), space))}</div>
+            </Section>
+            {boxed && (
+              <Section title="Things inside">
+                <div className="v-g2">
+                  {field(prop("justify", "Along", "Along the box", "justify-content", "raw", NO_TOKENS))}
+                  {field(prop("align", "Across", "Across the box", "align-items", "raw", NO_TOKENS))}
+                </div>
+              </Section>
+            )}
+            {words && (
+              <Section title="Words">
+                {field(ink, colour)}
+                <div className="v-g2">
+                  {field(prop("text-align", "Align", "Text align", "text-align", "raw", NO_TOKENS))}
+                  {field(prop("case", "Case", "Case", "text-transform", "raw", NO_TOKENS))}
+                </div>
+              </Section>
+            )}
+            <Section title="Effects">
+              <div className="v-g2">
+                {field(corner, radius)}
+                {field(prop("opacity", "Opacity", "Opacity", "opacity", "raw", NO_TOKENS))}
+                {field(prop("blur", "Blur", "Blur", "filter", "raw", NO_TOKENS))}
+                {field(prop("bs", "Stroke", "Stroke style", "border-style", "raw", NO_TOKENS, { from: "border-top-style" }))}
+              </div>
+            </Section>
+            {one && <MotionSection el={one} frame={frame} target={target} />}
+            {one && <AccessibilitySection el={one} frame={frame} a11y={target.a11y} onDone={target.refresh} />}
+            {one && <ImageSection el={one} onDone={target.refresh} />}
+            {one && <SwapSection el={one} frame={frame} onDone={target.refresh} />}
+            <div className="v-sec ed-insp-actions" data-testid="editor-design-clip">
+              {eyedropper && (
+                <button type="button" className="ip-kit-btn ip-kit-btn--sm" data-testid="editor-design-eyedropper" onClick={() => void eyedrop(fill)}>
+                  Pick a fill from the screen
+                </button>
+              )}
+              <button type="button" className="ip-kit-btn ip-kit-btn--sm" data-testid="editor-style-copy" onClick={copyStyle}>
+                Copy style
+              </button>
+              <button
+                type="button"
+                className="ip-kit-btn ip-kit-btn--sm"
+                disabled={!clip || !commands.writeStyle}
+                title={clip ? `Paste the style of ${clip.source}` : "Copy a style first"}
+                data-testid="editor-style-paste"
+                onClick={pasteStyle}
+              >
+                Paste style
+              </button>
+            </div>
+            {one && <ElementActions el={one} frame={frame} onDone={target.refresh} />}
+            {scopeChip}
+          </>
+        )}
+      </details>
       {picker()}
     </>
   );
 }
 
-/** A computed side as CSS for a write: the token it is, else the value. */
-function cssOfComputed(v: string, space: readonly Token[]): string {
-  return cssOf(asField(v, space, "space"));
+/** A shadow as its token when it is one, else the code's own words. */
+function shadowField(s: Styles, tokens: readonly Token[]): FieldValue {
+  const v = s["box-shadow"] ?? "";
+  const token = tokens.find((t) => shadowKey(t.value) === shadowKey(v));
+  return token ? { token } : { raw: v };
+}
+
+/** A shadow as the numbers in it, the parts you can't see left out: how the browser's words and the code's compare. */
+const shadowKey = (v: string) =>
+  v
+    .split(/,(?![^(]*\))/)
+    .filter((part) => !/rgba\(0, 0, 0, 0\)/.test(part))
+    .map((part) => {
+      const paint = /(?:rgba?|hsla?|oklch)\([^)]*\)|#[0-9a-f]+/i.exec(part)?.[0] ?? "";
+      const sizes = part.replace(paint, "").match(/-?[\d.]+/g) ?? [];
+      return [...(hexOf(paint) ?? paint).matchAll(/[\d.]+|#\w+/g)]
+        .map(String)
+        .concat([...sizes, "0", "0", "0"].slice(0, 4).map((n) => String(Number(n))))
+        .join(" ");
+    })
+    .join();
+
+/** The project's colours to click, the one in use ringed. */
+function Swatches({ colours, value, onPick }: { colours: readonly Token[]; value: FieldValue; onPick: (t: Token) => void }) {
+  const current = isMixed(value) ? null : normColour(previewOf(value));
+  const list = useMemo(() => {
+    const seen = new Set<string>();
+    const unique = [...colours]
+      .sort((a, b) => (b.uses ?? 0) - (a.uses ?? 0))
+      .filter((t) => {
+        const c = normColour(t.value);
+        return seen.has(c) ? false : (seen.add(c), true);
+      });
+    const shown = unique.slice(0, SWATCHES);
+    const mine = unique.find((t) => normColour(t.value) === current);
+    if (mine && !shown.includes(mine)) shown[shown.length - 1] = mine;
+    return shown;
+  }, [colours, current]);
+  if (!list.length) return null;
+  return (
+    <div className="ed-fills" role="group" aria-label="Fill colours" data-testid="editor-design-swatches">
+      {list.map((t) => {
+        const label = shortName(t.name);
+        const on = normColour(t.value) === current;
+        return (
+          <button
+            key={t.name}
+            type="button"
+            aria-label={label}
+            title={label}
+            aria-pressed={on}
+            style={{ background: t.value }}
+            onClick={() => !on && onPick(t)}
+          />
+        );
+      })}
+    </div>
+  );
 }

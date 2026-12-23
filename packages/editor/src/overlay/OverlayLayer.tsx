@@ -151,7 +151,8 @@ function findAgain(tree: BoxTree, e: ElementRef): ElementRef | null {
   let nth = 0;
   for (const n of tree.nodes) {
     if (n.box.src !== e.src) continue;
-    if (nth === e.nth) return { ...refOf(e.frameId, tree, n.i), ...(e.section && { section: e.section }) };
+    // What the press knew and the tree doesn't: the shell ("on every screen") and the shared section it is in.
+    if (nth === e.nth) return { ...refOf(e.frameId, tree, n.i), ...(e.shared && { shared: true }), ...(e.section && { section: e.section }) };
     nth++;
   }
   return null;
@@ -195,6 +196,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const interact = useOverlay((s) => s.interact);
   // The page in use: Move in hand and one page open. Putting Edit down lets go of what it had picked.
   const editing = useView((s) => toolOf(s) === "edit");
+  const commenting = useView((s) => s.tool === "comment");
   const inUse = useView((s) => s.tool === "move" && s.draw === null && s.focusedFrame !== null);
   useEffect(() => store.getState().setInteract(inUse), [store, inUse]);
   useEffect(() => {
@@ -452,28 +454,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         place(hover, hr);
         hover.dataset.name = s.hover!.name;
       }
-      // OV-11: a locked element's hover is grey, with its lock chip (unless the selection's own chip is on it).
+      // OV-11: a locked element's hover is grey.
       const { locks: lk, keyOf } = locksRef.current;
       const hoverLocked = !!hr && isLocked(lk, s.hover!.src, keyOf);
       hover.classList.toggle("k-hover--lock", hoverLocked);
-      const lockChipEl = el.querySelector<HTMLElement>("[data-testid=editor-lockchip-hover]");
-      if (lockChipEl) {
-        const onSel =
-          hoverLocked &&
-          s.selection.length > 0 &&
-          s.selection[0]!.frameId === s.hover!.frameId &&
-          s.selection[0]!.src === s.hover!.src &&
-          s.selection[0]!.nth === s.hover!.nth;
-        // The chip is display: inline-flex, which [hidden] alone would not hide.
-        lockChipEl.hidden = !hoverLocked || onSel;
-        lockChipEl.style.display = lockChipEl.hidden ? "none" : "";
-        if (hr && hoverLocked && !onSel) {
-          const label = lockChipEl.querySelector<HTMLElement>(".k-label");
-          if (label) label.textContent = lockChip();
-          const p = chipPlacement(hr, lockChipEl.offsetHeight || 20);
-          lockChipEl.style.transform = `translate(${hr.x}px, ${p.y}px)`;
-        }
-      }
       const ringNode = el.querySelector<HTMLElement>("[data-testid=editor-sel]");
       const memberNodes = el.querySelectorAll<HTMLElement>("[data-testid=editor-sel-bounds]");
       let primaryRect: ScreenRect | null = null;
@@ -1127,8 +1111,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       .filter((n) => n.box.src === first.src && (n.box.usage ?? "") === (first.usage ?? ""))
       .map((n) => refOf(first.frameId, firstTree, n.i));
   }, [first, multi, firstTree]);
-  // "Like this · n": the one count (every instance on the screen, the selection included), not just the rings drawn.
-  const likeCount = first && !multi ? likeCountOf(first) : 0;
   const showInLayers = useCallback(() => undefined, []);
   const canShow = false;
   const chipLocked = !!first && isLocked(locks, first.src, commands.lockKeyOf);
@@ -1173,7 +1155,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         <BoundaryMark inside={simple ? null : inside} />
         <Measure treeOf={treeOf} />
         <LikeRings treeOf={treeOf} marquee={marqueePreview} />
-        {!typing && (
+        {!typing && !commenting && (
           <>
             <SpacingHandles treeOf={treeOf} />
             <ResizeHandles />
@@ -1214,7 +1196,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             <SelectionChip
               key={chipInside ? "inside" : "chip"}
               className={chipInside ? "k-selchip k-selchip--component ed-ov-at" : "k-selchip ed-ov-at"}
-              text={chipInside ? insideChip(inside) : chipText(activeSel, simple, likeAll?.count)}
+              text={chipInside ? insideChip(inside) : chipText(activeSel, likeAll?.count)}
               instant={reducedMotion}
               onShow={canShow ? showInLayers : null}
               state={ringState}
@@ -1231,20 +1213,21 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           </span>
         )}
       </div>
-      <SelectionBar
-        store={store}
-        frames={frames}
-        commands={commands}
-        locks={locks}
-        parentOf={barParentOf}
-        structure={directEdit.structure}
-        typing={typing}
-        root={barRoot}
-        likeMatches={likeMatches}
-        likeCount={likeCount}
-        ringState={ringState}
-        onDoneText={doneTextEdit}
-      />
+      {!commenting && (
+        <SelectionBar
+          store={store}
+          frames={frames}
+          commands={commands}
+          locks={locks}
+          parentOf={barParentOf}
+          structure={directEdit.structure}
+          typing={typing}
+          root={barRoot}
+          likeMatches={likeMatches}
+          ringState={ringState}
+          onDoneText={doneTextEdit}
+        />
+      )}
       {!interact && <SectionNote store={store} />}
       {notice && (
         <div

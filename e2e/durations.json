@@ -1,7 +1,6 @@
 {
   "e2e/agent-find.spec.ts": 5.5,
   "e2e/agent-sign-in.spec.ts": 23.2,
-  "e2e/blast-radius.spec.ts": 24.0,
   "e2e/camera-solidity.spec.ts": 114.0,
   "e2e/canvas-pinned-states.spec.ts": 7.0,
   "e2e/check-in-chrome.spec.ts": 14.7,
@@ -36,7 +35,6 @@
   "e2e/editor-explore-actions.spec.ts": 45.5,
   "e2e/editor-explore-frame.spec.ts": 73.1,
   "e2e/editor-export-menu.spec.ts": 20.5,
-  "e2e/editor-first-hint.spec.ts": 32.2,
   "e2e/editor-flow-record.spec.ts": 3.8,
   "e2e/editor-frame-chip-words.spec.ts": 8.6,
   "e2e/editor-frame-compact-chips.spec.ts": 10.6,
@@ -146,7 +144,6 @@
   "e2e/v3-focus.spec.ts": 65.7,
   "e2e/v3-history-open-run.spec.ts": 16.9,
   "e2e/v3-history.spec.ts": 463.8,
-  "e2e/v3-inspector.spec.ts": 68.7,
   "e2e/v3-islands-screens.spec.ts": 22.5,
   "e2e/v3-islands.spec.ts": 70.0,
   "e2e/v3-left-sidebar.spec.ts": 117.9,

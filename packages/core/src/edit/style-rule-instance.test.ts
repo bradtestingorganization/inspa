@@ -180,6 +180,23 @@ describe("style edit on a component instance (#995)", () => {
     expect(await readFile(join(root2, "src/pages/Page.tsx"), "utf8")).toBe(PAGE_TSX);
   });
 
+  it("Only here (`only`): a rule that wins over the component's, then every edit in that rule", async () => {
+    const root = await project();
+    const only = (prop: string, value: string, from: string) =>
+      editStyleRule(root, { src: BUTTON, usage: NEW_INVOICE, only: true, changes: [{ prop, value, from }] }, TOKENS);
+    expect((await only("background-color", "#111111", "rgb(36, 72, 216)")).changes[0]).toMatchObject({ selector: ".btn.button-new-invoice", before: null });
+    await only("border-radius", "999px", "8px");
+    await only("border-radius", "4px", "999px");
+    expect(await readFile(join(root, "src/components/Button.css"), "utf8")).toBe(
+      `${BUTTON_CSS}\n.btn.button-new-invoice {\n  background-color: #111111;\n  border-radius: 4px;\n}\n`,
+    );
+    // A component with one plain class can't be changed for one use: never the shared rule.
+    const plain = BUTTON_TSX.replace("className={classes}", 'className="btn"');
+    const root2 = await project({ "src/components/Button.tsx": plain });
+    expect(await reason(editStyleRule(root2, { src: BUTTON, usage: NEW_INVOICE, only: true, changes: width("156px", "116px") }, TOKENS))).toBe("shared");
+    expect(await readFile(join(root2, "src/components/Button.css"), "utf8")).toBe(BUTTON_CSS);
+  });
+
   it("parses `usage` from the API body", () => {
     expect(parseStyleRuleEdit({ src: BUTTON, usage: NEW_INVOICE, changes: width("156px", "116px") }).usage).toBe(NEW_INVOICE);
     expect(() => parseStyleRuleEdit({ src: BUTTON, usage: 3, changes: width("156px", "116px") })).toThrow(StyleRuleError);

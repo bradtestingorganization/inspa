@@ -14,7 +14,7 @@
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
-import { FileDiffSchema } from "./shapes.js";
+import { FileDiffSchema, PngImageSchema } from "./shapes.js";
 
 /** The user's folder, wherever a slug is asked for. No design gets this slug. */
 export const ORIGINAL_APP = "original";
@@ -171,6 +171,16 @@ export const compareDesignsCommand = defineCommand({
   }),
 });
 
+export const designShotCommand = defineCommand({
+  name: "designs.shot",
+  group: "designs",
+  method: "GET",
+  path: "/api/designs/shot",
+  summary: "A picture of a design's page, for the designs menu: taken while its app runs, then the last one kept. 404 `no-shot` when there is none.",
+  request: OneDesign.extend({ route: Page.optional() }),
+  response: PngImageSchema,
+});
+
 export type Design = z.infer<typeof DesignSchema>;
 export type DesignsList = z.infer<typeof listDesignsCommand.response>;
 export type DesignUpdates = z.infer<typeof designUpdatesCommand.response>;
@@ -187,4 +197,5 @@ export const designsCommands = [
   designUpdatesCommand,
   updateDesignCommand,
   compareDesignsCommand,
+  designShotCommand,
 ];

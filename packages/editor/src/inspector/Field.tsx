@@ -1,30 +1,25 @@
 /**
- * IN-13 Field (master doc › E09 Inspector, #547): the kit's `.v-f`, 28 px, the label inside on the left, then the
- * value, then the unit on the right. Its logic is ./fieldModel.ts.
- *
- * - States: rest, focused (real focus on its input), off-token (`.v-f--warn`, "off-token" in the unit) and Mixed
- *   (`.v-f--mixed`).
- * - Drag the label to scrub; ↑ ↓ step token to token, ⇧ by 10 px; ↵ commits, Esc reverts to the value it had when
- *   it took focus. Typing a token name completes it inline (the rest of the name selected, so typing on replaces it).
- * - Optimistic: every step, scrub and completion calls `onPreview` in the same task as the input (the host posts
- *   `inspa:style-preview` to the frame), and ↵ or blur calls `onCommit`. A commit that fails (false, or a rejection)
- *   springs back to the value it had and shows the note.
- * - ⌥-click, or a click on the token, calls `onPick` (the token picker, IN-14). The token is a pill: a plain click on
- *   it while the field isn't focused opens the picker instead of a caret (Tab, a drag or a double-click still edit
- *   the text in place).
- * - IN-9: an off-token value at rest names the nearest token under the field, with Match (`onMatch`) to use it.
- *
- * Layout only in ./field.css; the look is the kit's.
+ * One value of the picked thing: its name on the left, the value (a token's name on a chip, or a number), and a
+ * muted note on the right. Drag the name to scrub; ↑ ↓ step (token to token, or by 1; ⇧ by 10); ↵ writes, Esc puts it
+ * back. Typing completes a token's name. A click on a token opens the token picker. A write that fails springs back
+ * and says so. Its logic is ./fieldModel.ts; the look is the kit's `.v-f`.
  */
 import "./field.css";
 import { liquid, prefersReducedMotion } from "@inspa/kit/motion";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import {
   completeToken,
   createScrub,
-  displayValue,
   isMixed,
-  isOffToken,
   MIXED,
   parseTyped,
   pxOf,
@@ -32,12 +27,13 @@ import {
   sameValue,
   scaleOf,
   stepValue,
+  shortName,
   tokenLabel,
+  valueText,
   type FieldValue,
   type Token,
 } from "./fieldModel.js";
 import { placeThumb } from "./segThumb.js";
-import { suggestFor } from "./tokenPickerModel.js";
 
 export interface FieldProps {
   /** The label inside the field: "X", "W", "Gap". */
@@ -47,8 +43,12 @@ export interface FieldProps {
   value: FieldValue;
   /** The tokens that fit the field (space tokens for padding), for stepping and completion. */
   tokens?: readonly Token[];
-  /** The unit on the right ("px"); an off-token value says "off-token" there instead. */
-  unit?: string;
+  /** The muted note on the right, in place of a token's size ("100%" for a colour). */
+  note?: string | null;
+  /** Too narrow for a token's name: its size in its place. */
+  narrow?: boolean;
+  /** Between the name and the value: a size's Hug, Fill or Fixed. */
+  lead?: ReactNode;
   /** Same frame as the input: show this value on the frame. */
   onPreview?: (v: FieldValue) => void;
   /** Write it. False or a rejection springs the field back with a note. */
@@ -57,16 +57,12 @@ export interface FieldProps {
   onRevert?: () => void;
   /** ⌥-click or a click on the token: open the token picker. */
   onPick?: () => void;
-  /** Snap (IN-9, V3-07 "Nearest is … · Snap"): use the nearest token for an off-token value. Without it the field only warns. */
-  onMatch?: (t: Token) => void;
-  /** An edit began here (its section is the last edited one, V3-07 › Sections). */
-  onEdited?: () => void;
   testId?: string;
 }
 
 const NOTE_MS = 2400;
 
-export function Field({ label, name, value, tokens = [], unit, onPreview, onCommit, onRevert, onPick, onMatch, onEdited, testId }: FieldProps) {
+export function Field({ label, name, value, tokens = [], note: right, lead, narrow = false, onPreview, onCommit, onRevert, onPick, testId }: FieldProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const chipRef = useRef<HTMLSpanElement>(null);
@@ -86,9 +82,6 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
   const pillPress = useRef<{ x: number; y: number } | null>(null);
   const shown = draft ?? value;
   const mixed = isMixed(shown);
-  const off = isOffToken(shown, tokens);
-  // At rest only: mid-edit the field is still moving, so the suggestion would chase it.
-  const match = off && onMatch && draft === null && text === null ? suggestFor(shown, tokens) : null;
 
   useEffect(() => {
     if (!note) return;
@@ -187,8 +180,9 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
     const deleting = typeof native.inputType === "string" && native.inputType.startsWith("delete");
     const done = deleting ? null : completeToken(typed, tokens);
     // The completion is spelled as the field shows names (without the dashes) unless the typing has them.
-    const spelled = done ? (typed.startsWith("--") ? done.name : tokenLabel(done.name)) : "";
-    if (done && spelled.toLowerCase().startsWith(typed.toLowerCase()) && spelled.length > typed.length) {
+    const spellings = done ? (typed.startsWith("--") ? [done.name] : [shortName(done.name), tokenLabel(done.name)]) : [];
+    const spelled = spellings.find((n) => n.toLowerCase().startsWith(typed.toLowerCase())) ?? "";
+    if (done && spelled.length > typed.length) {
       const full = typed + spelled.slice(typed.length);
       setText(full);
       setDraft({ token: done });
@@ -260,17 +254,19 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
     return () => document.removeEventListener("keydown", onKey, true);
   });
 
-  const cls = ["v-f", "ed-f", mixed && "v-f--mixed", off && "v-f--warn"].filter(Boolean).join(" ");
+  const cls = ["v-f", "ed-f", mixed && "v-f--mixed"].filter(Boolean).join(" ");
   const isToken = !isMixed(shown) && "token" in shown;
   const kind = mixed ? "mixed" : isToken ? "token" : "variable" in shown ? "variable" : "raw";
   const typing = text !== null;
-  const resolved = resolvedText(shown);
+  const resolved = right !== undefined ? right : narrow ? null : resolvedText(shown);
   const scale = scaleOf(tokens);
   const at = isToken ? scale.findIndex((t) => t.name === (shown as { token: Token }).token.name) : -1;
   // MO-INS-9: a new value morphs the chip's width to the new name (FLIP on snap; its text counter-scales and
   // crossfades); each keystroke retargets it.
   const chipRect = useRef<DOMRect | null>(null);
-  const shownText = isMixed(shown) ? "" : displayValue(shown);
+  const size = narrow ? pxOf(shown) : null;
+  const shownText = isMixed(shown) ? "" : size !== null ? String(size) : valueText(shown);
+  const chip = size === null && (isToken || kind === "variable");
   useLayoutEffect(() => {
     const c = chipRef.current;
     const before = chipRect.current;
@@ -280,20 +276,15 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
     if (Math.abs(now.width - before.width) < 0.5 || Math.abs(now.top - before.top) > 1) return;
     void liquid.morph(c, { left: now.left, top: now.top, width: before.width, height: now.height }, { spring: "snap", radius: 4 });
   }, [shownText, reduced]);
-  useEffect(() => {
-    if (draft !== null) onEdited?.();
-    // Only when an edit begins.
-  }, [draft !== null]);
   return (
     <div className="ed-f-wrap">
       <label
         className={cls}
         htmlFor={id}
         data-testid={testId}
-        data-state={mixed ? "mixed" : off ? "off-token" : isToken ? "token" : "raw"}
+        data-state={mixed ? "mixed" : isToken ? "token" : "raw"}
         data-value-kind={kind}
         data-token={isToken ? (shown as { token: Token }).token.name : undefined}
-        data-off-token={match ? "" : undefined}
         data-typing={typing ? "" : undefined}
         data-scrubbing={scrubbing ? "" : undefined}
         data-spring={spring ? "" : undefined}
@@ -323,6 +314,7 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
         >
           {label}
         </span>
+        {lead}
         <span
           className="ed-val"
           onPointerDown={(e) => {
@@ -349,11 +341,11 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
           <input
             ref={input}
             id={id}
-            className={isToken || kind === "variable" ? "tk" : undefined}
+            className={chip ? "tk" : undefined}
             aria-label={name ?? label}
             spellCheck={false}
             autoComplete="off"
-            value={text ?? (mixed ? "" : displayValue(shown))}
+            value={text ?? shownText}
             placeholder={mixed ? "Mixed" : undefined}
             onChange={onChange}
             onKeyDown={onKey}
@@ -362,36 +354,21 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
             onBlur={() => (text !== null || draft !== null ? commit(text !== null ? parseTyped(text, tokens) : draft) : undefined)}
             onDoubleClick={isToken && onPick ? onPick : undefined}
           />
-          {!typing && (isToken || kind === "variable") && (
+          {!typing && chip && (
             <span ref={chipRef} className="ed-tok" aria-hidden="true" onDoubleClick={isToken && onPick ? onPick : undefined}>
-              <span key={displayValue(shown)} className="ed-xfade" data-counter="">
-                {displayValue(shown)}
+              <span key={shownText} className="ed-xfade" data-counter="">
+                {shownText}
               </span>
             </span>
           )}
         </span>
-        {off ? (
-          <span className="u">off-token</span>
-        ) : resolved !== null ? (
+        {resolved !== null && (
           <span className="u ed-res" key={resolved}>
             {resolved}
           </span>
-        ) : (
-          unit && <span className="u">{unit}</span>
         )}
         {scrubbing && scale.length > 1 && <Ticks count={scale.length} at={at} reduced={reduced} />}
       </label>
-      {match && onMatch && (
-        <p className="ed-f-match" data-testid={testId ? `${testId}-match` : undefined}>
-          <span className="ed-f-match-n" title={`Nearest is ${tokenLabel(match.name)}`}>
-            Nearest is <span className="tk">{tokenLabel(match.name)}</span>
-            {resolvedText({ token: match }) !== null && <span className="ed-res"> {resolvedText({ token: match })}</span>}
-          </span>
-          <button type="button" className="v-tb v-tb--sm" aria-label={`Snap to ${tokenLabel(match.name)}`} onClick={() => onMatch(match)}>
-            Snap
-          </button>
-        </p>
-      )}
       {note && (
         <p className="ed-f-note" role="status" data-testid={testId ? `${testId}-note` : undefined}>
           {note}

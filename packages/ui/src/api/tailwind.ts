@@ -8,10 +8,15 @@ export interface TailwindInfo {
 }
 
 export interface TailwindEditRequest {
-  /** One per element: its JSX start (`file:line:col`) and the Inspector's changes. */
-  items: Array<{ src: string; changes: Array<{ prop: string; value: string; token?: string; state?: string }> }>;
+  /**
+   * One per element: its JSX start (`file:line:col`) and the Inspector's changes. For one use of a component, `src` is
+   * the call site and `definition` the element inside the component that has to take its className.
+   */
+  items: Array<{ src: string; definition?: string; changes: Array<{ prop: string; value: string; token?: string; state?: string }> }>;
   /** Direct write (#1373): the text the designer typed; the step's headline, marked "Direct write". */
   direct?: string;
+  /** What the step is called: "Button · Fill · brand → ink". */
+  title?: string;
   route?: string;
 }
 

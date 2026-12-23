@@ -32,7 +32,6 @@ import { PinDialog, usePinKey } from "./frames/PinDialog.js";
 import { picking } from "./frames/picking.js";
 import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
-import { FirstEditHint } from "./FirstEditHint.js";
 import { CompareSlider } from "./surfaces/compare.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { BuildBanner } from "./frames/BuildBanner.js";
@@ -310,7 +309,6 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       <OverlayLayer />
       <BuildBanner />
       <EmptyCanvas />
-      <FirstEditHint />
       <PagesBar />
       <PinDialog />
       <Navigator onFit={personFit} onInput={personInput} onSettle={settle} canvas={root} />

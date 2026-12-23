@@ -45,6 +45,7 @@ async function open(page: Page) {
   await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await expect(page.frameLocator(`[data-frame="s1"] iframe.ed-app`).locator(".invoice-table .pill").first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await page.keyboard.press("e");
 }
 
 /** Hovers the first `sel` of frame `id` until the overlay names it `name` (its boxes may still be the loading
@@ -78,15 +79,12 @@ test("TK-2: Edit token changes the token everywhere; Just this one keeps the ele
   const tokensBefore = readFileSync(tokensCss, "utf8");
   const pillBefore = readFileSync(pillCss, "utf8");
   await select(page, "s1", ".invoice-table .pill", "StatusPill");
-  const colour = page.getByTestId("editor-design-colour-head");
-  await expect(colour).toBeVisible({ timeout: 15_000 });
-  if ((await colour.getAttribute("aria-expanded")) !== "true") await colour.click();
   const fill = page.getByTestId("editor-field-fill");
   await expect(fill).toHaveAttribute("data-state", "token", { timeout: 15_000 });
   // The row names the token (never a raw var(--…)).
   const token = (await fill.getAttribute("data-token"))!;
   expect(token).toMatch(/^--color-(success|warning|danger)-bg$/);
-  const label = token.replace(/^--/, "");
+  const label = token.replace(/^--color-/, "");
   await expect(fill.locator("input")).toHaveValue(label);
 
   await fill.locator("input").click({ modifiers: ["Alt"] });
@@ -100,10 +98,10 @@ test("TK-2: Edit token changes the token everywhere; Just this one keeps the ele
   // Edit token: the form names the token and what it will change.
   await page.getByTestId("editor-tokpick-edit").click();
   await expect(page.getByTestId("editor-tokpick-edit")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("editor-tokpick-edit")).toHaveAttribute("title", `Edit token ${label}`);
+  await expect(page.getByTestId("editor-tokpick-edit")).toHaveAttribute("title", `Edit token color-${label}`);
   const form = page.getByTestId("editor-tokpick-editform");
   await expect(form).toBeVisible();
-  await expect(page.getByTestId("editor-tokpick-edit-says")).toHaveText(`Changes ${label} on every screen that uses it.`);
+  await expect(page.getByTestId("editor-tokpick-edit-says")).toHaveText(`Changes color-${label} on every screen that uses it.`);
   const valueInput = page.getByTestId("editor-tokpick-edit-value");
   await expect(valueInput).toBeFocused();
   // An unchanged or unusable value can't be written.
