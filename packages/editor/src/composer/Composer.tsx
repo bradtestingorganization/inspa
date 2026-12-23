@@ -273,7 +273,6 @@ export function Composer({
   const view = useViewApi();
   const frames = useDoc((d) => d.frames);
   const selection = useView((v) => v.selection);
-  const drawn = useView((v) => v.drawSelection);
   // SR-3: the focused screen is the prompt's scope; its chip names the route.
   const focused = useView((v) => v.focusedFrame);
   const focusedLanded = useLandedOf(focused, frames);

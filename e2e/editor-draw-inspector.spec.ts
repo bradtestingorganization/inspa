@@ -1,7 +1,7 @@
 // Playwright project `editor-draw-inspector` (derived from this file, see e2e/projects.mjs): the inspector's Draw section
 // for drawn layers (master doc › E16 › DR-6, PM-Specs-WF › WF-5; #1696) in the editor over the real daemon on
 // examples/ledgerly, with the fake agent.
-//   1. a drawn frame opens the inspector with the Draw section; its fill picked from the colour token list is stored as a
+//   1. More, Change how it looks on a drawn frame opens the Draw section; its fill picked from the colour token list is stored as a
 //      token reference, not a hex;
 //   2. a typed raw #3b82f6 carries the off-token mark; Snap to <token> replaces it with the nearest token, and one ⌘Z
 //      takes the snap back;
@@ -72,6 +72,12 @@ async function drawFrame(page: Page) {
   await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
 }
 
+/** The right panel opens for a drawing only when it is asked for. */
+async function changeLook(page: Page) {
+  await page.getByTestId("editor-selbar-more").click();
+  await page.getByRole("menuitem", { name: "Change how it looks" }).click();
+}
+
 test.beforeEach(async ({ request, page }) => {
   const cleared = await request.put(new URL("/api/draft-scene", baseUrl).toString(), {
     data: { scene: { version: 1, layers: [] } },
@@ -93,6 +99,7 @@ test("Draw section: a token fill is stored as a token reference; a raw hex gets 
 
   await open(page);
   await drawFrame(page);
+  await changeLook(page);
   const draw = page.getByTestId("editor-inspector-draw");
   await expect(draw).toBeVisible();
   await expect(page.getByTestId("editor-inspector-src")).toHaveText("Frame");
@@ -146,6 +153,7 @@ test("Draw section: a token fill is stored as a token reference; a raw hex gets 
   await drag(page, [box!.x + 10, box!.y + 10], [box!.x + box!.width - 10, box!.y + box!.height - 10]);
   const rect = page.locator('[data-layer][data-kind="rect"]');
   await expect(rect).toHaveCount(1);
+  await changeLook(page);
   await expect(page.getByTestId("editor-inspector-src")).toHaveText("Rectangle");
   const rectFill = page.getByTestId("editor-draw-style-fill").locator("input");
   // Focus, not a click: a click on a token value opens the picker (IN-14).

@@ -1,7 +1,8 @@
 // Shared helpers for the specs that start `inspa` themselves (edit-loop, full-loop):
 // a throwaway git copy of the demo, the `inspa` process, and cleanup that works on every OS
 // (those live in inspa-process.ts, re-exported here), plus the Playwright helpers below.
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { APP_FRAME } from "./inspa-process.ts";
 
@@ -267,4 +268,11 @@ export async function openChangeDetailsFirst(page: Page, n: number): Promise<voi
   const btn = page.getByTestId(`history-details-${n}`).first();
   await btn.waitFor({ state: "visible", timeout: 30_000 });
   if ((await btn.getAttribute("aria-expanded")) !== "true") await btn.click();
+}
+
+/** Where the app's changes are: the folder of its one design, which the first change starts, or the app's own before it. */
+export function designDir(app: string): string {
+  const designs = join(app, ".inspa", "worktrees", "designs");
+  const first = existsSync(designs) ? readdirSync(designs)[0] : undefined;
+  return first ? join(designs, first) : app;
 }

@@ -258,6 +258,7 @@ export const newLayerId = (): string => `l${Date.now().toString(36)}${(counter++
  * parent's top-left in the draft. A shape is an outline in `ink`, so what it goes around still shows; the project's own
  * tokens are picked in the right panel.
  */
+// allow-raw-hex: the default ink on a drawing, data and not chrome
 export function createFor(tool: Tool, a: Pt, b: Pt, parent: string | null, origin: Pt, id = newLayerId(), ink = "#3a3932"): SceneOp {
   const drag = Math.abs(a.x - b.x) > 3 || Math.abs(a.y - b.y) > 3;
   const r = drag ? rectBetween(a, b) : { x: a.x, y: a.y, ...CLICK_SIZE[tool] };
@@ -328,6 +329,7 @@ export function smoothPath(pts: readonly Pt[]): Pt[] {
  * The create op for a freehand stroke (E16 Pencil, ⇧P): the smoothed path in a box that just holds it, the points in the
  * box's own coordinates. In `parent`'s coordinates like any layer; a stroke of one point is nothing and gives null.
  */
+// allow-raw-hex: the default ink on a drawing, data and not chrome
 export function pencilOp(path: readonly Pt[], parent: string | null, origin: Pt, id = newLayerId(), ink = "#3a3932"): SceneOp | null {
   if (path.length < 2) return null;
   const pts = smoothPath(path);

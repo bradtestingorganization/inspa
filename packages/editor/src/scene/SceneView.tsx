@@ -259,6 +259,7 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
     ...layout(layer),
     ...(layer.kind === "ellipse" ? { borderRadius: "50%" } : {}),
     ...(layer.kind === "frame" && layer.clip ? { overflow: "hidden" } : {}),
+    // allow-raw-hex: the sticky note's own shadow, as its palette above
     ...(layer.kind === "note" ? { padding: 12, font: "400 13.5px/18px var(--sans)", boxShadow: "0 1px 3px rgb(0 0 0 / 0.14)" } : {}),
     ...(sketch
       ? {

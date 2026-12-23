@@ -261,16 +261,17 @@ export interface ComposerHostDeps {
 /** SR-3: how long a whole-screen prompt waits for its frames to report what they draw (`inspa:page-srcs`). */
 export const SRCS_WAIT_MS = 3000;
 
+const srcsOf = (p: ComposerPrompt): Readonly<Record<string, readonly string[]>> => p.pageSrcsNow?.() ?? p.pageSrcs ?? {};
+
 /**
  * The page srcs for a whole-screen prompt: the live ones when the composer passed a reader, polled until each of `ids`
  * has reported (or `until`); else the snapshot the prompt was sent with.
  */
 async function settledSrcs(p: ComposerPrompt, ids: readonly string[], until: number): Promise<Readonly<Record<string, readonly string[]>>> {
-  const read = () => p.pageSrcsNow?.() ?? p.pageSrcs ?? {};
-  let srcs = read();
+  let srcs = srcsOf(p);
   while (p.pageSrcsNow && Date.now() < until && ids.some((id) => !srcs[id]?.length)) {
     await new Promise((r) => setTimeout(r, 50));
-    srcs = read();
+    srcs = srcsOf(p);
   }
   return srcs;
 }
@@ -366,6 +367,10 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     // The runtime fallback tells the screen's own files from the shell by the other screens': it needs theirs too.
     const fallback = found ? null : ownPage(await settledSrcs(p, live, until), frame.id, live, all, screen);
     const src = found ?? fallback?.src;
+    // A page that is only its picture (zoomed out) says nothing about what it draws: the agent is told which page it is
+    // and finds the file, as with nothing picked.
+    if (!src && !srcsOf(p)[frame.id]?.length)
+      return dispatch({ prompt: p.text, target: openTargetFor(doc.getState().frames), context: promptContext(screen, p.mentions), ...promptExtras(p) });
     if (!src) return fail(p.text, noPageYet(screen), p, screen);
     dispatch({
       prompt: p.text,

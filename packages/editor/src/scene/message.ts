@@ -11,13 +11,12 @@ import { absOrigin, type Rect } from "./draw.js";
 import { applyOp, readScene } from "./yscene.js";
 
 /** The colours a drawing can have. A page and a drawing's paper are light in both themes, so these don't change. */
-// allow-raw-hex: ink on the person's own pages, not editor chrome
 export const INKS = [
-  { name: "Black", hex: "#3a3932" },
-  { name: "Red", hex: "#c2410c" },
-  { name: "Blue", hex: "#1d4ed8" },
-  { name: "Green", hex: "#15803d" },
-  { name: "Violet", hex: "#6d28d9" },
+  { name: "Black", hex: "#3a3932" }, // allow-raw-hex: an ink
+  { name: "Red", hex: "#c2410c" }, // allow-raw-hex: an ink
+  { name: "Blue", hex: "#1d4ed8" }, // allow-raw-hex: an ink
+  { name: "Green", hex: "#15803d" }, // allow-raw-hex: an ink
+  { name: "Violet", hex: "#6d28d9" }, // allow-raw-hex: an ink
 ] as const;
 
 export interface DrawingState {
@@ -138,6 +137,7 @@ export function drawingPicture(scene: Scene, ids: readonly string[]): { mediaTyp
     c.translate(o.x, o.y);
     c.lineWidth = l.style?.strokeWidth ?? 1.5;
     c.strokeStyle = colour(l.style?.stroke, "transparent");
+    // allow-raw-hex: the sticky note in the picture
     c.fillStyle = l.kind === "note" ? "#fde9a8" : l.style?.fill && "value" in l.style.fill ? l.style.fill.value : "transparent";
     c.beginPath();
     if (l.kind === "ellipse") c.ellipse(b.w / 2, b.h / 2, b.w / 2, b.h / 2, 0, 0, Math.PI * 2);

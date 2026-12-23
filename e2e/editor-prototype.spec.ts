@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const PROJECTS = "src/screens/ProjectsPage.tsx";
 let app = "";
@@ -60,8 +60,7 @@ test("draw, ask for a prototype, play it, add it to the app, undo", async ({ pag
   await expect(t("prototype-add").last()).toBeVisible({ timeout: 60_000 });
 
   // It is in the design, not in the user's folder, and nothing is ready for a pull request.
-  const designs = join(app, ".inspa", "worktrees", "designs");
-  const design = join(designs, readdirSync(designs)[0]!);
+  const design = designDir(app);
   const drafts = join(design, "inspa", "drafts");
   const slug = readdirSync(drafts).find((d) => existsSync(join(drafts, d, "prototype.json")))!;
   expect(existsSync(join(app, "inspa", "drafts", slug))).toBe(false);

@@ -587,8 +587,8 @@ export function createEditApi(opts: EditApiOptions) {
     let over: string | undefined;
     let chat: string | undefined;
     /** What was attached to the message, and drawn over the pages. */
-    let attached: EditImage[] = [];
-    let marks: ReturnType<typeof parseDrawnMarks> = [];
+    let attached: EditImage[];
+    let marks: ReturnType<typeof parseDrawnMarks>;
     try {
       const raw = JSON.parse(await readBody(req, MAX_EDIT_BODY)) as Record<string, unknown>;
       if (!raw || typeof raw !== "object") throw new BadRequest("Body must be a JSON object");

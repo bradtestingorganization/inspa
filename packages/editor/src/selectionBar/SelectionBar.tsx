@@ -35,7 +35,7 @@ import type { OverlayCommands } from "../overlay/commands.js";
 import { isLocked } from "../overlay/locks.js";
 import { AddToMessage } from "../scene/DrawingBar.js";
 import { drawings } from "../scene/message.js";
-import { sharedName, useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
+import { useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
 import {
   ALIGN_MANY,
   FALLBACK_TYPE_STYLES,
