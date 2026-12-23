@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "./stage.css";
 import { compose } from "../composer/compose.js";
+import { useDeletes } from "../deletes/deletes.js";
 import type { Frame } from "../doc.js";
 import { useThumb } from "../inspector/thumbs.js";
 import { VariantForm } from "../inspector/VariantForm.js";
@@ -545,6 +546,7 @@ function PartAside({
   const { go } = useLibraryApi().getState();
   const { libraryEdits, addVariant, openSource } = useCommands();
   const frames = useDoc((s) => s.frames);
+  const deletes = useDeletes();
   const openPage = useOpenPage();
   const [tab, setTab] = useState("Component");
   const [adding, setAdding] = useState(false);
@@ -648,6 +650,18 @@ function PartAside({
               >
                 Ask Claude to change it
               </button>
+              {deletes && (
+                <button
+                  type="button"
+                  className="ed-lib-btn ed-la-delete"
+                  disabled={part.uses > 0}
+                  title={part.uses ? "Take it off your pages first" : undefined}
+                  data-testid="library-delete"
+                  onClick={() => void deletes.component(part).then((ok) => ok && go({ at: "everything" }))}
+                >
+                  Delete component
+                </button>
+              )}
             </div>
           )}
         </>

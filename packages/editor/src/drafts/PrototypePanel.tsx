@@ -2,7 +2,9 @@
 import { useState } from "react";
 import type { PrototypeDoc } from "@inspa/protocol";
 import { compose } from "../composer/compose.js";
+import { useDeletes } from "../deletes/deletes.js";
 import { useCommands, useDoc } from "../stores.js";
+import { RowMenu } from "../surfaces/RowMenu.js";
 import { toast } from "../surfaces/toasts.js";
 import { useLookAt } from "./lookAt.js";
 import { appPages, StepTag } from "./PrototypeCard.js";
@@ -30,12 +32,28 @@ export function PrototypeRows() {
     <div className="pt-list" data-testid="prototype-list">
       <h3>Prototypes</h3>
       {list.map((p) => (
-        <button key={p.slug} type="button" data-testid="prototype-row" onClick={() => prototypes.setState({ open: p.slug })}>
-          <span>{p.doc.title}</span>
-          <StepTag ours />
-        </button>
+        <div key={p.slug} className="pt-item">
+          <button type="button" data-testid="prototype-row" onClick={() => prototypes.setState({ open: p.slug })}>
+            <span>{p.doc.title}</span>
+            <StepTag ours />
+          </button>
+          <PrototypeMenu proto={p} quiet />
+        </div>
       ))}
     </div>
+  );
+}
+
+export function PrototypeMenu({ proto, quiet = false }: { proto: Prototype; quiet?: boolean }) {
+  const deletes = useDeletes();
+  if (!deletes) return null;
+  return (
+    <RowMenu
+      label={`More for ${proto.doc.title}`}
+      testId="prototype-more"
+      {...(quiet ? { className: "ed-more--quiet" } : {})}
+      items={[{ id: "delete", label: "Delete prototype", danger: true, run: () => void deletes.prototype(proto) }]}
+    />
   );
 }
 
@@ -56,6 +74,7 @@ export function PrototypePanel({ proto: { slug, doc } }: { proto: Prototype }) {
         <h2 className="ed-ph-t">
           <b>{doc.title}</b>
         </h2>
+        <PrototypeMenu proto={{ slug, doc }} />
       </header>
       <div className="pt-panel-a">
         <button type="button" className="ip-kit-btn ip-kit-btn--primary" onClick={() => prototypes.setState({ playing: slug })}>

@@ -8,6 +8,7 @@ import "./runs.css";
 import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
 import { useDocApi, useView, useViewApi } from "../stores.js";
+import { RowMenu } from "../surfaces/RowMenu.js";
 import { approvalSummary, approvalTitle } from "./approval.js";
 import type { ChatsHost } from "./chats.js";
 import { versionName, versionNumber } from "./chats.js";
@@ -232,18 +233,27 @@ export function VersionsCard({ run, commands }: { run: Run; commands: RunsComman
       </p>
       <div className="ed-versions-list">
         {o.items.map((i) => (
-          <button
-            key={i.id}
-            type="button"
-            className="ed-version"
-            data-testid="run-option"
-            data-option={i.id}
-            aria-pressed={i === shown}
-            disabled={!!i.failed}
-            onClick={() => fly(i.frameId)}
-          >
-            <b>{versionNumber(i.letter)}</b> <span>{i.failed ? "Didn't finish" : (i.headline ?? "Ready")}</span>
-          </button>
+          <div key={i.id} className="ed-version-row">
+            <button
+              type="button"
+              className="ed-version"
+              data-testid="run-option"
+              data-option={i.id}
+              aria-pressed={i === shown}
+              disabled={!!i.failed}
+              onClick={() => fly(i.frameId)}
+            >
+              <b>{versionNumber(i.letter)}</b> <span>{i.failed ? "Didn't finish" : (i.headline ?? "Ready")}</span>
+            </button>
+            {commands.drop && !o.busy && (
+              <RowMenu
+                label={`More for ${versionName(i.letter).toLowerCase()}`}
+                testId="run-option-more"
+                className="ed-more--quiet"
+                items={[{ id: "delete", label: "Delete version", danger: true, run: () => commands.drop!(run.id, i.id) }]}
+              />
+            )}
+          </div>
         ))}
       </div>
       <div className="a">

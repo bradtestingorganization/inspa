@@ -26,10 +26,19 @@
 .hm-head .st-btn, .hm-head .st-pill { flex: none; }
 /* The end of a path tells two folders apart, so the start is what is cut. */
 .hm-path { overflow: hidden; direction: rtl; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
-.hm-empty { padding: 96px 0; text-align: center; }
+.hm-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 96px 0; text-align: center; }
+.hm-empty > .st-line { flex-wrap: wrap; justify-content: center; margin-top: 14px; }
+.hm-error { padding-top: 16px; }
+section[aria-busy="true"] { opacity: 0.5; pointer-events: none; }
+.hm-toasts { position: fixed; z-index: 2; bottom: 16px; left: 50%; align-items: center; translate: -50% 0; }
+.st-home > .ed-confirm-scrim { position: fixed; }
 
 .hm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 196px), 1fr)); gap: 18px; }
 @media (min-width: 1280px) { .hm-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.hm-item { position: relative; display: grid; min-width: 0; }
+.hm-item > .ed-more { position: absolute; top: 8px; right: 8px; background: var(--float); box-shadow: 0 0 0 1px var(--line), var(--sh-1); }
+.hm-item > .ed-more:is(:hover, [aria-expanded="true"]) { background: linear-gradient(var(--fill-hover), var(--fill-hover)), var(--float); }
+.hm-item > .ed-more:focus-visible { box-shadow: var(--focus-ring); }
 .hm-card { display: flex; flex-direction: column; gap: 0; align-items: stretch; justify-content: flex-start; min-width: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; }
 .hm-card:is(:hover, :active) { background: none; }
 .hm-card:focus-visible { outline: 0; }

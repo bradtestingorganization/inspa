@@ -24,6 +24,7 @@ import {
   prototypes,
   saidText,
   SOLO,
+  toast,
   type Approval,
   type ChatMessage,
   type DocStore,
@@ -279,6 +280,24 @@ const closed = () => {
     return localStorage.getItem(CLOSED_KEY);
   } catch {
     return null;
+  }
+};
+
+/** The versions deleted one by one from the newest set, by its message: a reload leaves them out. */
+const DROPPED_KEY = "inspa.versions.dropped";
+const dropped = (message: string | undefined): string[] => {
+  try {
+    const d = JSON.parse(localStorage.getItem(DROPPED_KEY) ?? "null") as { message: string; letters: string[] } | null;
+    return message && d?.message === message ? d.letters : [];
+  } catch {
+    return [];
+  }
+};
+const setDropped = (message: string | undefined, letters: string[]) => {
+  try {
+    if (message) localStorage.setItem(DROPPED_KEY, JSON.stringify({ message, letters }));
+  } catch {
+    // Blocked storage: a reload offers them again.
   }
 };
 
@@ -918,6 +937,48 @@ ${p.context}`
       }
       store.getState().say(`${r.prompt}: kept as it is`);
     },
+    drop: (id, optionId) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      const o = r?.options;
+      const gone = o?.items.find((i) => i.id === optionId);
+      if (!r || !o || !gone || o.busy) return;
+      const put = (items: RunOption[], frames: ReturnType<DocStore["getState"]>["frames"], letters: string[]) => {
+        doc?.getState().mirror({ frames });
+        patch(id, { options: { ...o, items } });
+        setDropped(r.message, letters);
+      };
+      const frames = doc?.getState().frames ?? [];
+      const ids = gone.frameIds ?? [gone.frameId];
+      const left = o.items.filter((i) => i !== gone);
+      const undone = () => {
+        const now = doc?.getState().frames ?? [];
+        // Picked, kept or replaced meanwhile: there is no set to go back to.
+        const run = store.getState().runs.find((x) => x.id === id);
+        if (!run?.options || run.options.picked || (left.length > 0 && run.options.kept)) return;
+        if (!left.length) {
+          patch(id, { state: r.state, endedAt: r.endedAt });
+          try {
+            localStorage.removeItem(CLOSED_KEY);
+          } catch {
+            // It was never written.
+          }
+        }
+        const items = left.length ? [...run.options.items, gone].sort((a, b) => a.letter.localeCompare(b.letter)) : o.items;
+        put(
+          items,
+          [...now, ...frames.filter((f) => ids.includes(f.id) && !now.some((x) => x.id === f.id))],
+          dropped(r.message).filter((l) => l !== gone.letter),
+        );
+      };
+      if (left.length)
+        put(
+          left,
+          frames.filter((f) => !ids.includes(f.id)),
+          [...dropped(r.message), gone.letter],
+        );
+      else commands.keep?.(id);
+      toast(`Deleted version ${gone.letter.charCodeAt(0) - 64}`, { undo: undone });
+    },
     // RN-8: Pick makes the option the session's step; the other frames stay as drafts, marked Rejected.
     pick: (id, optionId) => {
       const r = store.getState().runs.find((x) => x.id === id);
@@ -1224,7 +1285,15 @@ ${p.context}`
           m.options.every((o, i) => o.letter.toUpperCase() === set[i]!.letter?.toUpperCase() && o.files.join() === (set[i]!.changedFiles ?? []).join());
         if (!same || runs().some((r) => r.message === m.id || r.options)) continue;
         store.getState().add(card);
-        patch(card.id, { options: { items: showOptions(card.id, set, m.route, !m.route) } });
+        const items = showOptions(card.id, set, m.route, !m.route);
+        patch(card.id, { options: { items } });
+        const gone = items.filter((i) => dropped(m.id).includes(i.letter));
+        if (gone.length) {
+          const ids = gone.flatMap((i) => i.frameIds ?? [i.frameId]);
+          const d = doc?.getState();
+          d?.mirror({ frames: d.frames.filter((f) => !ids.includes(f.id)) });
+          patch(card.id, { options: { items: items.filter((i) => !gone.includes(i)) } });
+        }
       }
     }
   };

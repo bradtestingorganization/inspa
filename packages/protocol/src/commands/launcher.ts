@@ -132,7 +132,7 @@ export const recordRecentCommand = defineCommand({
   method: "POST",
   path: "/api/launcher/recents",
   summary: "Record that a project is being opened; `replaces` is a missing entry this folder was located for. Answers the new list.",
-  request: z.object({ path: FolderSchema, replaces: FolderSchema.optional() }),
+  request: z.object({ path: FolderSchema, replaces: FolderSchema.optional(), lastOpened: z.string().optional() }),
   response: RecentsReplySchema,
 });
 
@@ -141,9 +141,9 @@ export const removeRecentCommand = defineCommand({
   group: "launcher",
   method: "POST",
   path: "/api/launcher/recents/remove",
-  summary: "Take one project off the recent list; nothing on disk is touched. Answers the new list.",
+  summary: "Take one project off the recent list; nothing on disk is touched. Answers the new list and what was taken off.",
   request: z.object({ path: FolderSchema }),
-  response: RecentsReplySchema,
+  response: RecentsReplySchema.extend({ removed: RecentProjectSchema.nullable() }),
 });
 
 export const launcherCommands = [

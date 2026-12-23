@@ -15,7 +15,8 @@ export async function moveToTrash(
   if (!inside || !(inside.startsWith("..") || path.isAbsolute(inside)))
     throw new OpenError(400, "This folder holds more than the project, so Inspa won't delete it.");
   if (platform === "win32") {
-    const script = "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($env:INSPA_TRASH, 'OnlyErrorDialogs', 'SendToRecycleBin')";
+    const script =
+      "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($env:INSPA_TRASH, 'OnlyErrorDialogs', 'SendToRecycleBin')";
     await promisify(execFile)("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], {
       env: { ...process.env, INSPA_TRASH: folder },
       windowsHide: true,

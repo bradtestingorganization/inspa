@@ -31,7 +31,8 @@ export function createRemoveApi(opts: EditApiOptions) {
     if (!asked.success) return sendJson(res, 400, { error: "Say what to delete: page, prototype or component" });
     const { page, prototype, component, name } = asked.data;
     return step(res, undefined, async () => {
-      if (page !== undefined) return { kind: "manual", message: `Deleted the page ${name ?? page}`, files: await removePage(root, page, await appRoutes(root)) };
+      if (page !== undefined)
+        return { kind: "manual", message: `Deleted the page ${name ?? page}`, files: await removePage(root, page, await appRoutes(root)) };
       if (prototype !== undefined) return { kind: "manual", message: `Deleted the prototype ${name ?? prototype}`, files: removePrototype(root, prototype) };
       const files = removeComponent(root, component!);
       return { kind: "manual", message: `Deleted ${name ?? component!.split("#").pop()!}`, files };

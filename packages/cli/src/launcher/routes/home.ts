@@ -11,7 +11,17 @@
  */
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import path from "node:path";
-import { designsUnavailable, discoverRoutes, ghPrReader, listDesigns, newPrototypes, originalApp, removeDesign, sessionStatus, type Session } from "@inspa/core";
+import {
+  designsUnavailable,
+  discoverRoutes,
+  ghPrReader,
+  listDesigns,
+  newPrototypes,
+  originalApp,
+  removeDesign,
+  sessionStatus,
+  type Session,
+} from "@inspa/core";
 import { ORIGINAL_APP } from "@inspa/protocol";
 import { SHOT_CACHE_DIR } from "../../canvas-shot-api.js";
 import { TOKEN_HEADER } from "../../guard.js";
@@ -72,7 +82,13 @@ async function designOf(s: Session, prs: boolean) {
 
 async function projectOf(launcher: LauncherContext, recent: ReturnType<typeof listRecents>[number], prs: boolean) {
   const { path: root, name, repo, missing } = recent;
-  const project = { path: root, name: projectName(root) ?? name, ...(repo ? { repo } : {}), missing, running: launcher.sessions.list().some((s) => s.root === root) };
+  const project = {
+    path: root,
+    name: projectName(root) ?? name,
+    ...(repo ? { repo } : {}),
+    missing,
+    running: launcher.sessions.list().some((s) => s.root === root),
+  };
   if (missing) return { ...project, branch: null, picture: null, designs: [] };
   const unavailable = await designsUnavailable(root);
   const [original, designs] = unavailable

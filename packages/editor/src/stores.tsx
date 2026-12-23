@@ -10,6 +10,7 @@ import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
 import { fileDepth, type FileDepth, type SessionData, type SessionReader, type SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
+import type { DeleteCommands } from "./deletes/deletes.js";
 import type { PrototypeCommands } from "./drafts/prototypes.js";
 import type { StepShotsView } from "./history/turns.js";
 
@@ -42,6 +43,8 @@ export interface EditorCommands {
   startApp?: () => void;
   restartApp?: () => void;
   openTerminal?: () => void;
+  /** Deleting a page, a prototype, a component or a chat. */
+  deletes?: DeleteCommands;
   /** The designs menu, New design and Compare. Each rejects with a sentence. */
   designs?: DesignCommands;
   /** Prototypes: save their steps and links, more versions, and into the app. */
@@ -130,7 +133,8 @@ export interface DesignCommands {
   /** Opens it: the canvas loads again on its app. */
   open: (slug: string) => Promise<void>;
   rename: (slug: string, name: string) => Promise<void>;
-  remove: (slug: string) => Promise<void>;
+  /** Rejects with `reason: "busy"` while the agent works in it, unless `stop`. */
+  remove: (slug: string, stop?: boolean) => Promise<void>;
   /** New commits on the branch it started from. */
   updates: (slug: string) => Promise<DesignUpdates>;
   update: (slug: string) => Promise<void>;

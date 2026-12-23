@@ -57,3 +57,10 @@ export function saidOf(side: Side): string {
   if (/^Changed the text/.test(side.text)) return text && !/[{}<>=]/.test(text) ? text : "New words";
   return side.text;
 }
+
+/** What deleting a design takes, and what stays. */
+export function deleteWords(d: Pick<Design, "changes" | "prototypes" | "pr">, open: boolean): string {
+  const parts = [...(d.changes ? [plural(d.changes, "change")] : []), ...(d.prototypes ? [plural(d.prototypes, "prototype")] : []), "chats"];
+  const what = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]!;
+  return `Its ${what} go with it and can't be brought back. Your original app stays as it is.${d.pr ? ` Pull request ${d.pr.number} stays on GitHub.` : ""}${open ? " The original app opens." : ""}`;
+}

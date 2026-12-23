@@ -120,7 +120,7 @@ function Pop({
       side={side}
       testId={testId}
       {...(className ? { className } : {})}
-      keepOpenOn=".ed-isl"
+      keepOpenOn=".ed-isl, .ed-more-menu"
       gap={role === "menu" ? 6 : 8}
       liquid
       closing={closing}

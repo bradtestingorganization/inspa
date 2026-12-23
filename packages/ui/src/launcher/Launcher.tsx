@@ -2,12 +2,12 @@
  * Home's page: the projects, the dialogs over them, and opening a project (the set-up steps it needs, then its canvas).
  * Set-up steps come from `steps/`; the order of an open is open-project.ts.
  */
-import { AgentsPage, createSetupApi, Dialog, SettingsDialog } from "@inspa/editor/settings";
+import { AgentsPage, confirm, createSetupApi, deleteWords, Dialog, SettingsDialog, toast } from "@inspa/editor/settings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { nativeFolderPicker } from "../shell/launcherLink.js";
-import { createLauncherApi, type LauncherApi } from "./api.js";
-import { LauncherContext, type LauncherContextValue } from "./context.js";
-import { canvasUrl, readHome, readPages, type HomeProject, type ProjectPages, type Target } from "./projects.js";
+import { createLauncherApi, LauncherApiError, type LauncherApi } from "./api.js";
+import { folderName, LauncherContext, type LauncherContextValue } from "./context.js";
+import { canvasUrl, readHome, readPages, type HomeDesign, type HomeProject, type ProjectPages, type Target } from "./projects.js";
 import { Home } from "./Home.js";
 import { NewProject } from "./NewProject.js";
 import { openProject, type OpenProgress, type StepReport } from "./open-project.js";
@@ -18,6 +18,9 @@ import { steps as foundSteps, type LauncherStep } from "./steps/index.js";
 
 /** The longest another open waits for the steps that were left to stop what they started. */
 export const LEAVE_MS = 5000;
+
+/** What this computer calls the place deleted folders go. */
+const TRASH = typeof navigator !== "undefined" && /win/i.test(navigator.platform) ? "Recycle Bin" : "Trash";
 
 const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
@@ -219,13 +222,45 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
     const picked = await picker();
     if (picked) start(picked);
   };
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const failed = (e: unknown) => void toast(e instanceof Error ? e.message : String(e));
+  /** Off Home only: the folder stays. A folder that is gone can't be put back on it. */
   const forget = async (p: HomeProject) => {
     try {
-      await api.post("/api/launcher/recents/remove", { path: p.path });
+      const { removed } = await api.post<{ removed?: { lastOpened: string } | null }>("/api/launcher/recents/remove", { path: p.path });
+      const undo = () => void api.post("/api/launcher/recents", { path: p.path, lastOpened: removed?.lastOpened }).then(load, failed);
+      toast(p.missing ? `Removed ${p.name} from Home` : `Removed ${p.name} from Home. Its folder stays`, p.missing ? {} : { undo });
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      failed(e);
     }
+  };
+  const trash = async (p: HomeProject, opener: HTMLElement | null) => {
+    const ok = await confirm({
+      title: `Delete the folder ${folderName(p.path)}?`,
+      body: `${p.path} moves to the ${TRASH}: the whole app, its designs, and any changes you haven't sent.${p.running ? " It's running and stops first." : ""} To take only the project off this page, use Remove from Home.`,
+      action: `Move to ${TRASH}`,
+      danger: true,
+      opener,
+    });
+    if (!ok) return;
+    setDeleting(p.path);
+    await api.post("/api/launcher/home/trash", { path: p.path }).then(() => void toast(`Moved ${folderName(p.path)} to the ${TRASH}`), failed);
+    await load();
+    setDeleting(null);
+  };
+  const deleteDesign = async (p: HomeProject, d: HomeDesign, opener: HTMLElement | null) => {
+    if (!(await confirm({ title: `Delete ${d.name}?`, body: deleteWords(d, false), action: "Delete design", danger: true, opener }))) return;
+    const go = (stop: boolean) => api.post("/api/launcher/home/design/delete", { path: p.path, slug: d.slug, ...(stop ? { stop } : {}) });
+    const done = () => void toast(`Deleted ${d.name}`);
+    setDeleting(p.path);
+    await go(false).then(done, async (e: unknown) => {
+      if (!(e instanceof LauncherApiError) || e.status !== 409) return failed(e);
+      const body = "Claude is still working in this design. Deleting it stops that first.";
+      if (await confirm({ title: `Stop and delete ${d.name}?`, body, action: "Stop and delete", danger: true, opener })) await go(true).then(done, failed);
+    });
+    await load();
+    setDeleting(null);
   };
 
   const current = projects?.find((p) => !p.missing);
@@ -244,7 +279,11 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
           onOpen={(p, to) => start(p.path, to)}
           onShowOpening={() => setHidden(false)}
           onOpenPage={(page) => setOver({ page })}
+          deleting={deleting}
           onForget={(p) => void forget(p)}
+          onTrash={(p, opener) => void trash(p, opener)}
+          onDeleteDesign={(p, d, opener) => void deleteDesign(p, d, opener)}
+          onRetry={() => void load()}
           onClone={() => setOver("clone")}
           onNew={() => setOver("new")}
           onOpenFolder={() => void openFolder()}

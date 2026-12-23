@@ -6,12 +6,15 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
 import { fitFrames } from "../camera.js";
 import { canvasSafeArea } from "../canvasCamera.js";
+import { isPage, useDeletes } from "../deletes/deletes.js";
 import { PrototypeRows } from "../drafts/PrototypePanel.js";
 import { bare } from "../designs/model.js";
 import type { Frame } from "../doc.js";
 import { onOverlayLink, overlayLink } from "../layers/overlayLink.js";
+import { useFrameCommands } from "../frames/facts.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
+import { RowMenu } from "../surfaces/RowMenu.js";
 import type { ViewStore } from "../view.js";
 import type { PanelCamera } from "./flights.js";
 import { SearchGlyph } from "./icons.js";
@@ -37,6 +40,8 @@ export function ScreensPanel({ camera, snapshots = NO_SNAPSHOTS }: { camera: Pan
   const sections = useDoc((s) => s.sections);
   const selection = useView((s) => s.selection);
   const design = useSession((s) => s.designs?.designs.find((d) => d.slug === s.designs?.open));
+  const deletes = useDeletes();
+  const takeOff = useFrameCommands().remove;
   const [query, setQuery] = useState("");
   const list = useRef<HTMLUListElement>(null);
 
@@ -162,6 +167,18 @@ export function ScreensPanel({ camera, snapshots = NO_SNAPSHOTS }: { camera: Pan
                 <span className="pl-route" data-problem={problem ? "" : undefined}>
                   <Marked text={detail} query={query} />
                 </span>
+                <RowMenu
+                  label={`More for ${f.name}`}
+                  testId="screens-more"
+                  className="ed-more--quiet"
+                  items={[
+                    { id: "focus", label: "Focus", run: () => view.getState().focusFrame(f.id) },
+                    ...(takeOff ? [{ id: "remove", label: "Remove from canvas", run: () => takeOff(f.id) }] : []),
+                    ...(deletes && isPage(f)
+                      ? [{ id: "delete", label: "Delete page", danger: true, run: (opener: HTMLElement | null) => void deletes.page(f, opener) }]
+                      : []),
+                  ]}
+                />
               </li>
             );
           })}
