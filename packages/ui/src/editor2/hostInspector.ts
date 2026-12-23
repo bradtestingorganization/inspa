@@ -196,6 +196,17 @@ export function inTurn<T>(write: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/** Why a change wasn't saved, where the refusal says what to do about it: the page changed since, or the design's app can't start. */
+function whyNot(e: unknown): string {
+  if (e instanceof ApiError && e.reason === STALE_SOURCE) return e.message;
+  if (e instanceof ApiError && e.reason === "not-started") {
+    // The first step of the start failure's own fix (cli attach/failure.ts), without the command and its output.
+    const fix = /^Fix: (.+?[.!?])(?: |$)/m.exec(e.message)?.[1]?.replaceAll("`", "");
+    return `The new design's app can't start. ${fix ?? "Open the app to see why."}`;
+  }
+  return "It's back as it was.";
+}
+
 /**
  * A Design-tab edit as one History step, with no agent: the element's own rule, or its Tailwind classes. "Only here" is
  * written where the component is used and never in the component. What the daemon refuses for a reason the agent can
@@ -240,7 +251,7 @@ export async function writeDesign(api: Pick<InspaApi, "styleEdit" | "tailwindEdi
       return true;
     }
     // What was picked can be gone by now, and the field that would say this with it.
-    toast(e instanceof ApiError && e.reason === STALE_SOURCE ? `Couldn't save that change. ${e.message}` : "Couldn't save that change. It's back as it was.");
+    toast(`Couldn't save that change. ${whyNot(e)}`);
     throw e;
   }
 }
