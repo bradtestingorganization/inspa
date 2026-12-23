@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import type { ComposerCommands } from "../composer/Composer.js";
 import { Seg } from "../inspector/Seg.js";
 import { Sheet } from "../sheets/Sheet.js";
-import { useFlyTo } from "../runs/cards.js";
 import { useCommands, useDocApi, useSession } from "../stores.js";
+import { useShow } from "./lookAt.js";
 import { prototypes, type Prototype } from "./prototypes.js";
 import "./prototypes.css";
 
@@ -20,7 +20,7 @@ export function AddToApp({ proto, closing }: { proto: Prototype; closing: boolea
   const [now, setNow] = useState<readonly string[]>([]);
   const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const docs = useDocApi();
-  const fly = useFlyTo();
+  const show = useShow();
   const close = () => prototypes.setState({ adding: null });
   useEffect(() => {
     let live = true;
@@ -47,7 +47,7 @@ export function AddToApp({ proto, closing }: { proto: Prototype; closing: boolea
       // The canvas goes to the first new page, as soon as it is there.
       const look = () => {
         const page = docs.getState().frames.find((f) => f.route === pages[0]?.route && !f.id.startsWith("proto:"));
-        if (page) fly(page.id);
+        if (page) show([page]);
         return !!page || !pages.length;
       };
       if (!look()) {

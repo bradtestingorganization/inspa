@@ -7,6 +7,7 @@ import { iframeOf } from "../layers/frameTree.js";
 import { OverlayContext, useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands, useDoc } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
+import { useLookAt } from "./lookAt.js";
 import { usePageBoxes } from "./pageBoxes.js";
 import { KEY_WORD, linkBoxes, linkWord, plainSrc, prototypes, sameLine, stepFrameId, stepOfFrame, usePrototypes, type Prototype } from "./prototypes.js";
 import "./prototypes.css";
@@ -54,6 +55,14 @@ export function LinkPanel() {
   const about = linkAt(list, picked, el);
   const frameId = about ? stepFrameId(about.proto.slug, about.step.id) : "";
   const page = usePageBoxes(frames.find((f) => f.id === frameId)?.src ?? null, () => iframeOf(frameId)?.contentWindow, frameId, 2000);
+  const look = useLookAt();
+  const linked = about && !about.el ? `${about.proto.slug} ${about.at}` : null;
+  // Picked on the canvas: its step moves clear of this panel, after the panel's own shift.
+  useEffect(() => {
+    if (!linked) return;
+    const id = requestAnimationFrame(() => look(about!.proto, about!.step.id));
+    return () => cancelAnimationFrame(id);
+  }, [linked]);
   if (!about) return null;
   const { proto, step, at } = about;
   const { doc, slug } = proto;

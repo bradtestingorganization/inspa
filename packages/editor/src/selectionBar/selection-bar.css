@@ -22,12 +22,10 @@
   white-space: nowrap;
   will-change: transform;
 }
-.ed-sbar[hidden],
-.ed-sbar-tag[hidden] { display: none; }
+.ed-sbar[hidden] { display: none; }
 /* Hidden during a drag, a resize, a stroke, typing, and camera spring (MO-SEL-7); back after settling. */
 .ed-sbar[data-suppressed],
-.ed-sbar[data-cam-moving],
-.ed-sbar-tag[data-suppressed] { opacity: 0; pointer-events: none; }
+.ed-sbar[data-cam-moving] { opacity: 0; pointer-events: none; }
 .ed-sbar-slot { display: inline-flex; align-items: center; }
 /* Hairlines between the groups and Ask / Just this one / Done. */
 .ed-sbar-slot[data-control="ask"]:not(:first-child),
@@ -116,17 +114,6 @@
   background: var(--ink);
   color: var(--on-ink);
   font-size: var(--fs-label);
-}
-
-/* The name tag on the selection's top-left edge, under the bar: the kit's chip (blue means selected only). */
-.ed-sbar-tag {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 2;
-  --k-color: var(--sel);
-  pointer-events: none;
-  will-change: transform;
 }
 
 /* The bar enters once with the first selection (MO-SEL-2), exits on clear (MO-SEL-4), and never replays on moves (T-SEL-07). */

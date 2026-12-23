@@ -1,24 +1,33 @@
-/** The canvas goes to a prototype: every step of it in view, or the one picked with its links. */
+/** The canvas goes to frames, clear of the panels; and to a prototype: every step of it, or the one picked with its links. */
 import { useContext } from "react";
 import { fitFrames } from "../camera.js";
 import { canvasSafeArea } from "../canvasCamera.js";
+import type { Frame } from "../doc.js";
 import { glide } from "../inspector/glide.js";
 import { EditorContext, useDocApi } from "../stores.js";
 import { stepFrameId, type Prototype } from "./prototypes.js";
 
-/** `step`: the one picked. False while the steps are not on the canvas. */
+/** False while there is nothing to show. */
+export function useShow(): (frames: readonly Frame[]) => boolean {
+  const { view } = useContext(EditorContext)!;
+  return (frames) => {
+    const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
+    if (!frames.length || !canvas) return false;
+    glide(view, fitFrames(frames, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)));
+    return true;
+  };
+}
+
+/** `step`: the one picked. */
 export function useLookAt(): (proto: Prototype, step?: string) => boolean {
   const { view } = useContext(EditorContext)!;
   const doc = useDocApi();
+  const show = useShow();
   return ({ slug, doc: { steps } }, step) => {
     const ids = steps.filter((s) => !step || s.id === step).map((s) => stepFrameId(slug, s.id));
     const mine = doc.getState().frames.filter((f) => ids.includes(f.id));
-    const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
-    if (!mine.length || !canvas) return false;
-    if (step) view.getState().select(stepFrameId(slug, step));
+    if (step && mine[0]) view.getState().select(mine[0].id);
     // One step has its links around it: the gap to the next step is in view too.
-    const seen = step ? mine.map((f) => ({ ...f, x: f.x - 140, y: f.y - 140, w: f.w + 280, h: f.h + 280 })) : mine;
-    glide(view, fitFrames(seen, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)));
-    return true;
+    return show(step ? mine.map((f) => ({ ...f, x: f.x - 140, y: f.y - 140, w: f.w + 280, h: f.h + 280 })) : mine);
   };
 }

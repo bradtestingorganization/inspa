@@ -2,11 +2,10 @@
 import { useState } from "react";
 import { compose } from "../composer/compose.js";
 import type { Frame } from "../doc.js";
-import { useFlyTo } from "../runs/cards.js";
 import type { ChatMessage } from "../runs/chats.js";
 import { useCommands, useDoc, useSession } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
-import { useLookAt } from "./lookAt.js";
+import { useLookAt, useShow } from "./lookAt.js";
 import { prototypeOfFiles, prototypes, usePrototypes, type Prototype } from "./prototypes.js";
 import "./prototypes.css";
 
@@ -115,7 +114,7 @@ export function PrototypeCard({ m, last }: { m: ChatMessage; last: boolean }) {
 export function AddedCard({ m }: { m: ChatMessage & { added: NonNullable<ChatMessage["added"]> } }) {
   const { name, files, developer } = m.added;
   const frames = useDoc((d) => d.frames);
-  const fly = useFlyTo();
+  const show = useShow();
   const { openSource, revertSteps } = useCommands();
   const undone = useSession(
     (s) => m.undone || s.steps.some((x) => m.step !== undefined && x.reverts?.includes(m.step) && !s.steps.some((y) => y.reverts?.includes(x.n))),
@@ -148,7 +147,7 @@ export function AddedCard({ m }: { m: ChatMessage & { added: NonNullable<ChatMes
         </header>
         {files.map(({ file, isNew, route }) => {
           const page = pageAt(route);
-          const view = page ? () => fly(page.id) : !isNew && openSource ? () => openSource(`${file}:1`) : null;
+          const view = page ? () => show([page]) : !isNew && openSource ? () => openSource(`${file}:1`) : null;
           return (
             <div key={file} className="r" title={file}>
               <code>{file.split("/").pop()}</code>

@@ -134,24 +134,6 @@ export function placeBar(anchor: Rect, bar: { w: number; h: number }, win: { w: 
 /** A ring whose top is this close (screen px) to its frame's top wears its tab inside (V3-03 › Name tab). */
 export const TAB_TUCK = 26;
 
-/**
- * The name tab (V3-03 › Name tab, T-SEL-02): fused to the ring's top-left, outside above it; inside it (4 px down) when
- * the ring's top is within TAB_TUCK of its frame's top (`frameTop`, on screen), so the frame's header lane stays clear.
- */
-export function tagPlacement(anchor: Rect, tag: { h: number; w?: number }, frameTop?: number, avoid?: TagAvoid): { x: number; y: number; inside: boolean } {
-  const p = placeTag(
-    anchor,
-    { w: tag.w ?? 0, h: tag.h },
-    {
-      ...avoid,
-      ...(frameTop !== undefined ? { frameTop } : {}),
-      gap: 0,
-      top: Number.NEGATIVE_INFINITY,
-    },
-  );
-  return { x: p.x, y: p.y, inside: p.side === "inside" || p.side === "inside-right" };
-}
-
 /** What a tab placed near the frame's top must stay off, besides the header lane (#1793). */
 export interface TagAvoid {
   /** The selected element's own text (and icons) on screen: the tab never covers its first line. */
