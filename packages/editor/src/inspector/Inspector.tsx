@@ -99,7 +99,6 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
     else if (wasComment.current && store.getState().tab === "comments") store.getState().setTab("design");
     wasComment.current = tool === "comment";
   }, [store, tool]);
-  const open = showing && !chromeHidden;
   // V3-12 fold order: from 1024 to 1279 the right slot opening folds the rail panel, and closing brings it back.
   useFoldOrder(view, showing);
   // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted.
@@ -114,7 +113,9 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   const code = useInspector((s) => s.tab === "code");
   const wasOpen = useRef(0);
   useEffect(() => {
-    const now = open ? (code ? 2 : 1) : 0;
+    // The panels hidden with ⌘\ come back where they were, over the same camera.
+    if (chromeHidden) return;
+    const now = showing ? (code ? 2 : 1) : 0;
     const grew = now > wasOpen.current;
     wasOpen.current = now;
     if (!grew) return;
@@ -148,7 +149,7 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
       dx = r ? clearShift(r, panel, RAIL_EDGE) : 0;
     }
     if (dx) glide(view, { ...cam, x: cam.x + dx });
-  }, [open, code, what, view, store, frames]);
+  }, [showing, chromeHidden, code, what, view, store, frames]);
 
   if (!present) return null;
   return <RightSlotSheet content={content} linked={linked} closing={closing} hidden={chromeHidden} breakpoints={breakpoints} snapshots={snapshots} />;

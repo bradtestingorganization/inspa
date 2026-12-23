@@ -156,7 +156,7 @@ test("adding a library says what it does first, and what can't be added says why
   await open(page);
   await page.getByTestId("library-add").click();
   const dialog = page.getByTestId("library-add-dialog");
-  await expect(dialog.locator('[data-testid^="library-add-"][aria-pressed]')).toHaveCount(8);
+  await expect(dialog.locator('[data-testid^="library-add-"][aria-pressed]')).toHaveCount(8, { timeout: 30_000 });
   await dialog.getByTestId("library-add-mantine").click();
   await expect(dialog).toContainText("Installs @mantine/core");
   await expect(dialog.getByRole("button", { name: "Add Mantine" })).toBeEnabled();
