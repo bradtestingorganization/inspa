@@ -135,9 +135,11 @@ function placesOf(r: Reach, c: Component, sites: { file: string; line: number }[
 
 function partOf(r: Reach, c: Component): SharedPart {
   const sites = sitesOf(r, c);
-  const pages = new Set(sites.flatMap((s) => [...r.pagesOfFile(s.file)]));
+  // Of the places' pages, those its own file is drawn on: a page is on its own route, though the router that draws it is on all.
+  const own = r.pagesOfFile(c.file);
+  const pages = new Set(sites.flatMap((s) => [...r.pagesOfFile(s.file)]).filter((p) => own.has(p)));
   // A page, or a layout the router names, has no call site.
-  if (!sites.length) for (const p of r.pagesOfFile(c.file)) pages.add(p);
+  if (!sites.length) for (const p of own) pages.add(p);
   return { name: c.name, file: c.file, places: placesOf(r, c, sites, pages.size), pages: [...pages].sort() };
 }
 

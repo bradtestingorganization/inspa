@@ -973,7 +973,8 @@ async function execute(
     // The check pass (#444): on when the caller asks for it, with #455's critics and the type check (#1143, QH-1) unless
     // the caller names its own (`[]`: none).
     const asked: CheckPassOptions | undefined = opts.checkPass === true ? {} : opts.checkPass || undefined;
-    const checkPass: CheckPassOptions | undefined = asked && !asked.critics ? { ...asked, critics: [typeCheck()] } : asked;
+    const checkPass: CheckPassOptions | undefined =
+      asked && !asked.critics ? { ...asked, critics: [typeCheck({ first: target && { root, file: target.file } })] } : asked;
     /** The check pass's failed first look, when the agent was sent back with it. */
     let firstCheck: CheckResult | undefined;
     /** What the check pass adds to the step's summary. */
@@ -1557,8 +1558,9 @@ async function execute(
       // After a fix (RN-10) the agent has had its one extra call: the check looks, but sends nothing back.
       if (!fixGuard && checkPass && checkPass.retry !== false && baseline) {
         // Only what the step will hold: not files outside the designer scope (put back below), nor someone else's save.
-        const notOurs = new Set([...splits.flatMap((x) => x.outside), ...outOfScope(scope, await changedSoFar())]);
-        const firstFiles = (await changedSoFar()).filter((f) => !notOurs.has(f));
+        const changed = await changedSoFar();
+        const notOurs = new Set([...splits.flatMap((x) => x.outside), ...outOfScope(scope, changed)]);
+        const firstFiles = changed.filter((f) => !notOurs.has(f));
         // A page that uses a package that isn't installed yet can't be drawn, and that is no fault to send back.
         const added = (await stepChangeSet(root, firstFiles, baseline, [])).dependencies?.length;
         const looked = added ? undefined : await lookAt(1, firstFiles, baseline);

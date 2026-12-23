@@ -3,10 +3,16 @@
  * files, which held up every other answer of the local server for seconds.
  */
 import { parentPort } from "node:worker_threads";
-import { checkTypes, type TypeCheckInput } from "./check-types.js";
+import { checkTypes, readTypes, type TypeCheckInput } from "./check-types.js";
 
 const port = parentPort;
-port?.on("message", ({ id, input, budgetMs }: { id: number; input: TypeCheckInput; budgetMs?: number }) => {
+type Message = { first?: { root: string; file: string } } | { id: number; input: TypeCheckInput; budgetMs?: number };
+port?.on("message", (m: Message) => {
+  if (!("id" in m)) {
+    if (m.first) readTypes(m.first.root, m.first.file);
+    return;
+  }
+  const { id, input, budgetMs } = m;
   try {
     port.postMessage({ id, findings: checkTypes(input, { budgetMs }) });
   } catch (err) {

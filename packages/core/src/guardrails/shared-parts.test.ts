@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { changedParts, changedSelectors, onOtherPages, partAt, partsToAsk, saysEverywhere } from "./shared-parts.js";
 
@@ -78,6 +79,12 @@ describe("what is asked about", () => {
 it("finds the part a line belongs to", () => {
   expect(partAt(root, "src/layout/Shell.tsx", 6)).toMatchObject({ name: "NavItem", places: 1, pages: ["/tasks", "/users"] });
   expect(partAt(root, "src/layout/Shell.tsx", 1)).toBeUndefined();
+});
+
+it("a page picked by a hand-written router is on its own route only", () => {
+  const ledgerly = fileURLToPath(new URL("../../../../examples/ledgerly/", import.meta.url));
+  expect(partAt(ledgerly, "src/dashboard/DashboardPage.tsx", 12)).toMatchObject({ name: "DashboardPage", pages: ["/dashboard"] });
+  expect(partAt(ledgerly, "src/layout/PageHeader.tsx", 12)?.pages.length).toBeGreaterThan(1);
 });
 
 it("reads the rule a changed line of css is in, through a media query", () => {

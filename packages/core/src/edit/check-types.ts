@@ -17,7 +17,7 @@
  * its own for it yet; the run card shows them as a critic's finding with the compiler's message).
  */
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -262,6 +262,16 @@ export function checkTypes(input: TypeCheckInput, options: TypeCheckOptions = {}
   }));
 }
 
+/** Checks `file` as it is, for what that leaves read: the next {@link checkTypes} of its project takes a fraction of the first. */
+export function readTypes(root: string, file: string): void {
+  try {
+    const text = readFileSync(resolve(root, file), "utf8");
+    checkTypes({ root, files: [file], before: { [file]: text }, after: { [file]: text } });
+  } catch {
+    // the file is gone: the step's own check says what is wrong
+  }
+}
+
 // ── the type check's thread ──
 
 type Answer = { id: number; findings?: CheckFinding[]; error?: string };
@@ -310,10 +320,10 @@ async function checkTypesInThread(input: TypeCheckInput, options: TypeCheckOptio
  * look before it lands, then the one it lands with) is type-checked once: the last result is kept, keyed by the step's
  * TypeScript files and their contents.
  */
-export function typeCheck(options: TypeCheckOptions = {}): CheckCritic {
+export function typeCheck({ first, ...options }: TypeCheckOptions & { first?: { root: string; file: string } } = {}): CheckCritic {
   let last: { key: string; findings: CheckFinding[] } | undefined;
-  // Started now, so it is ready by the time the agent has written something.
-  if (!options.now) checkerThread();
+  // Started now, on the file the agent is asked about, so the project's types are read by the time it has written something.
+  if (!options.now) checkerThread()?.postMessage({ first });
   return {
     name: TYPE_CHECK_NAME,
     async review(input) {

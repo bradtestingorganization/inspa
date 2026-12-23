@@ -252,7 +252,10 @@ test("camera solidity: a 90 s session moves the camera only as asked", async ({ 
     await page.keyboard.press("ControlOrMeta+k");
     await expect(input).toBeFocused();
     await cameraStill(page);
-    checkRules(`${r} chat open`, await drain(page), ["panel"]);
+    // Every page was in view: when they don't fit beside Chat, it is their fit, zooming out only (MO-CV-3, #1157).
+    const room = await drain(page);
+    checkRules(`${r} chat open`, room, ["panel", "fit"]);
+    for (const m of room) expect(m.to.zoom, `${r} chat open: zoomed in`).toBeLessThanOrEqual(m.from.zoom + 1e-3);
     await input.pressSequentially("Tidy the spacing here", { delay: 60 });
     await cameraStill(page);
     checkRules(`${r} typing`, await drain(page), []);
