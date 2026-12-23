@@ -21,7 +21,7 @@
 .ed-lib-back svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
 .ed-lib-scroll { flex: 1; min-height: 0; overflow: hidden auto; padding: 4px 6px; }
-.ed-lib-row { display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: 100%; height: 34px; margin-bottom: 1px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 500 13px / 18px var(--sans); text-align: left; cursor: pointer; }
+.ed-lib-row { display: flex; align-items: center; justify-content: flex-start; gap: 9px; box-sizing: border-box; width: 100%; height: 34px; margin-bottom: 1px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 500 13px / 18px var(--sans); text-align: left; cursor: pointer; }
 .ed-lib-row--in { height: 30px; padding-left: 24px; font-weight: 400; }
 .ed-lib-row:hover { background: var(--fill); }
 .ed-lib-row[aria-current="true"] { background: var(--sel-soft); color: var(--sel-text); }
@@ -42,7 +42,7 @@
 .ed-lib-rep small { grid-column: 1 / -1; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 
 .ed-lib-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; padding: 6px; }
-.ed-lib-tile { min-width: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink); font: 600 12.5px / 18px var(--sans); text-align: left; cursor: grab; }
+.ed-lib-tile { display: block; min-width: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink); font: 600 12.5px / 18px var(--sans); text-align: left; cursor: grab; }
 .ed-lib-tile .ed-pv { height: 84px; }
 .ed-lib-tile b { display: block; overflow: hidden; padding: 6px 2px 0; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .ed-lib-tile:is(:hover, [aria-pressed="true"]) .ed-pv { box-shadow: 0 0 0 1.5px var(--sel); }
@@ -78,6 +78,7 @@
 @keyframes ed-lg-shadow { from { opacity: 0; } }
 .ed-lg .ed-lib-tile { width: 100%; height: 100%; padding: 0; pointer-events: none; }
 .ed-lg .ed-lib-tile > b { display: none; }
+.ed-lg .ed-lib-tile .ed-pv { box-shadow: none; }
 .ed-lg .ed-pvs, .ed-lg .ed-pvs > .ed-pv { width: 100%; height: 100%; }
 .ed-lg[data-invalid] .ed-lg-in { box-shadow: 0 0 0 1.5px var(--danger), var(--sh-2); }
 /* V3-06 MO-LS-9: the source card dims to 40% while its ghost is out. */

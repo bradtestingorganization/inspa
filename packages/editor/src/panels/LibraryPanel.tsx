@@ -6,17 +6,15 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import "./library.css";
-import { useCommands, useSession } from "../stores.js";
+import { useCommands, useSession, useViewApi } from "../stores.js";
 import { Popover } from "../surfaces/Popover.js";
 import type { LibraryPart, Repeat } from "../system/commands.js";
 import { hexOf, useLibrary, useLibraryApi, useStyles, type LibraryAt, type LibrarySection } from "../system/libraryView.js";
-import { newTokenName, words, type LibraryStyle } from "../system/model.js";
+import { newTokenName, textName, words, type LibraryStyle } from "../system/model.js";
 import "./commands.js";
+import { panelLink } from "./panelLink.js";
 import { InsertView } from "./libraryInsert.js";
 import { Marked, PanelError, PanelSearch, PanelState, Skeleton } from "./PanelParts.js";
-
-/** The project as people say it: the last part of its name, with a capital. */
-const projectWord = (name: string | null) => (name ? words(name.split(/[\\/]/).pop()!) : "Your project");
 
 export function LibraryPanel() {
   const api = useLibraryApi();
@@ -67,7 +65,7 @@ export function LibraryPanel() {
       ) : (
         <header className="v-ph ed-lib-ph">
           <h2 className="ed-ph-t">
-            <b>{projectWord(project)}'s library</b>
+            <b>{project ? `${project}'s` : "Your"} library</b>
           </h2>
           {libraryEdits && <NewButton />}
         </header>
@@ -117,12 +115,12 @@ function Everything({ at, query, parts }: { at: LibraryAt; query: string; parts:
             <Row key={p.id} on={current === p.id} label={p.name} n={p.uses} query={query} onPick={() => go({ at: "component", id: p.id })} mark={<Diamond />} />
           ))
       : by[id]
-          .filter((s) => hit(s.label))
+          .filter((s) => hit(s.label) || (id === "text" && hit(textName(s.label))))
           .map((s) => (
             <Row
               key={s.token.name}
               on={current === s.token.name}
-              label={s.label}
+              label={id === "text" ? textName(s.label) : s.label}
               n={id === "colors" ? (uses[s.token.name]?.n ?? 0) : s.px!}
               query={query}
               onPick={() => go({ at: "style", name: s.token.name })}
@@ -275,6 +273,7 @@ function NewButton() {
 
 function AskForm({ onDone }: { onDone: () => void }) {
   const api = useLibraryApi();
+  const view = useViewApi();
   const { libraryEdits } = useCommands();
   const last = useSession((s) => s.steps.at(-1)?.n ?? 0);
   const [text, setText] = useState("");
@@ -288,6 +287,8 @@ function AskForm({ onDone }: { onDone: () => void }) {
         const before = api.getState().data?.parts.map((p) => p.id) ?? [];
         onDone();
         api.getState().go({ at: "new", ask, before, since: last });
+        // The run is followed in the chat, and the component shows beside it.
+        panelLink(view)?.getState().setOpen("chat");
         libraryEdits!.askForComponent(ask);
       }}
     >

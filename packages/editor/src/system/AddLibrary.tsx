@@ -7,7 +7,6 @@ import { PanelSearch } from "../panels/PanelParts.js";
 import { useCommands, useSession } from "../stores.js";
 import type { KnownLibrary } from "./commands.js";
 import { useLibrary, useLibraryApi } from "./libraryView.js";
-import { words } from "./model.js";
 
 /** How each one is known: its main color and corner, and a line. */
 const KNOWN: Record<string, { color: string; corner: number; line: string }> = {
@@ -46,7 +45,7 @@ export function AddLibrary() {
       if (from instanceof HTMLElement && from.isConnected) from.focus();
     };
   }, []);
-  const own = project ? `${words(project.split(/[\\/]/).pop()!)}'s own` : "Your own";
+  const own = project ? `${project}'s own` : "Your own";
   const q = query.trim().toLowerCase();
   const list = (known?.libraries ?? []).filter((l) => !q || l.name.toLowerCase().includes(q) || l.packages.some((p) => p.includes(q)));
   const lib = known?.libraries.find((l) => l.id === picked);

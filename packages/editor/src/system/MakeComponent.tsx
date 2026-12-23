@@ -7,7 +7,7 @@ import { overlayLink } from "../layers/overlayLink.js";
 import type { ElementRef } from "../overlay/selection.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import type { Repeat } from "./commands.js";
-import { useLibraryApi } from "./libraryView.js";
+import { useLibrary, useLibraryApi } from "./libraryView.js";
 import { words } from "./model.js";
 import { componentName } from "./RepeatScreen.js";
 
@@ -28,7 +28,9 @@ export function MakeComponent() {
     setEl(link.store.getState().selection[0] ?? null);
     return link.store.subscribe((s) => setEl(s.selection[0] ?? null));
   }, [view]);
-  const src = el ? (el.usage ?? el.src) : null;
+  // A component's own insides are its file's business: what is picked is its place on the page, and what is in it there.
+  const parts = useLibrary((s) => s.data?.parts);
+  const src = (el?.usage && parts?.some((p) => el.src?.startsWith(`${p.file}:`)) ? el.usage : el?.src) ?? null;
   useEffect(() => {
     if (!src) return;
     let live = true;
@@ -58,7 +60,7 @@ export function MakeComponent() {
           ? "Pick the part of a page you want to use again."
           : piece?.src !== src
             ? "Looking at it…"
-            : (piece.why ?? (el.isComponent ? `${el.name} is a component already. Pick something else.` : "This part can't be made a component. Pick what's around it."))}
+            : (piece.why ?? "This part can't be a component on its own. Pick what's around it, or something else.")}
         <button type="button" className="ed-lib-btn ed-lib-btn--sm" onClick={stop}>
           Cancel
         </button>
@@ -177,7 +179,7 @@ function Form({ el, src, repeat, onDone }: { el: ElementRef; src: string; repeat
           Cancel
         </button>
         <button type="submit" className="ed-lib-btn ed-lib-btn--ink" disabled={!tag || busy}>
-          Make component
+          {busy ? "Making it…" : "Make component"}
         </button>
       </span>
     </form>

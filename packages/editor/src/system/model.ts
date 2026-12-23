@@ -144,9 +144,13 @@ export function libraryStyles(tokens: readonly LibToken[], uses: Readonly<Record
 
 /** `iconSize` or `icon-size` as words: "Icon size". */
 export function words(name: string): string {
-  const w = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").trim().toLowerCase();
+  const w = name.replace(/([a-z0-9])([A-Z])|([A-Za-z]{2})(\d)/g, "$1$3 $2$4").replace(/[-_]+/g, " ").trim().toLowerCase();
   return w.charAt(0).toUpperCase() + w.slice(1);
 }
+
+const SIZES: Record<string, string> = { xs: "Extra small", sm: "Small", md: "Medium", base: "Body", lg: "Large", xl: "Extra large" };
+/** A text size's name as words: `sm` is "Small", `2xl` "2x large". */
+export const textName = (label: string): string => SIZES[label] ?? words(label.replace(/^(\d)xl$/, "$1x large"));
 
 /** What a kind's row is called: `variant` picks the kind, the rest are their own name. */
 export const kindTitle = (prop: string): string => (/^(variant|kind|tone|intent|type|appearance)$/.test(prop) ? "Kind" : words(prop));

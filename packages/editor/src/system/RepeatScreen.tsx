@@ -116,7 +116,7 @@ function Places({ repeat }: { repeat: Repeat }) {
             <div className="ed-la-sec">
               <h4>After this</h4>
               <p>
-                {sites.length} {sites.length === 1 ? "place" : "places"} in {files} {files === 1 ? "file" : "files"} of {project ? words(project.split(/[\\/]/).pop()!) : "your project"} use one {name.trim() || "component"}.
+                {sites.length} {sites.length === 1 ? "place" : "places"} in {files} {files === 1 ? "file" : "files"} of {project ?? "your project"} use one {name.trim() || "component"}.
                 <br />
                 They look the same as now.
               </p>
@@ -141,7 +141,7 @@ function Places({ repeat }: { repeat: Repeat }) {
                 )
               }
             >
-              Make component
+              {busy ? "Making it…" : "Make component"}
             </button>
             <button
               type="button"

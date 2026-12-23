@@ -3,11 +3,13 @@
  * Save writes the one line in the code, as a step that can be undone. Until then nothing is written.
  */
 import { useEffect, useRef, useState } from "react";
-import { useCommands } from "../stores.js";
+import { zoomCameraTo } from "../camera.js";
+import { LIVE_FROM } from "../lod.js";
+import { useCommands, useViewApi } from "../stores.js";
 import type { LibTokenDefinition, LibTokenRef } from "../panels/commands.js";
 import { bytesOf, hexOf, useLibrary, useLibraryApi, useStyles } from "./libraryView.js";
 import { useLiveTokenPreview } from "./livePreview.js";
-import { contrast, editTarget, modesOf, pxOf } from "./model.js";
+import { contrast, editTarget, modesOf, pxOf, words } from "./model.js";
 import { Aside, Seg } from "./LibraryStage.js";
 
 export function StylePanel({ name }: { name: string }) {
@@ -28,6 +30,13 @@ export function StylePanel({ name }: { name: string }) {
   const [defs, setDefs] = useState<readonly LibTokenDefinition[] | undefined>();
   const [refs, setRefs] = useState<LibTokenRef[] | null>(null);
   const was = useRef<Record<string, string>>({});
+  // Further out than this the pages are pictures, which can't show a color that isn't saved: come close enough.
+  const view = useViewApi();
+  useEffect(() => {
+    const { camera: c, setCamera } = view.getState();
+    if (c.zoom >= LIVE_FROM) return;
+    setCamera(zoomCameraTo(c, LIVE_FROM, (410 + innerWidth - 320) / 2, innerHeight / 2), "fit");
+  }, [view]);
   useEffect(() => {
     panels?.loadTokenModel?.().then(
       (m) => setDefs(m[name]),
@@ -143,12 +152,10 @@ export function StylePanel({ name }: { name: string }) {
                     data-testid="library-value"
                   />
                 </label>
-                {(next !== null || was.current[now.mode]) && (
-                  <div className="ed-la-field">
-                    <span>Was</span>
-                    <output title={was.current[now.mode] ?? now.value}>{was.current[now.mode] ?? now.value}</output>
-                  </div>
-                )}
+                <div className="ed-la-field">
+                  <span>Was</span>
+                  <output title={was.current[now.mode] ?? now.value}>{was.current[now.mode] ?? now.value}</output>
+                </div>
               </div>
               {!valid && (
                 <p className="ed-lib-err" role="alert">
@@ -163,7 +170,7 @@ export function StylePanel({ name }: { name: string }) {
                 <h4>Readable</h4>
                 <div className="ed-la-read">
                   <span style={{ background: shown, color: ink }}>Label</span>
-                  {partner ? `${partner.label} on it` : `${ink === "white" ? "White" : "Black"} text on it`}
+                  {partner ? `${partner.label} text on it` : `${ink === "white" ? "White" : "Black"} text on it`}
                   <code>{(Math.floor(contrast(fill, bytesOf(ink) ?? [0, 0, 0]) * 10) / 10).toString()} to 1</code>
                 </div>
               </div>
@@ -186,7 +193,7 @@ export function StylePanel({ name }: { name: string }) {
             )}
             {next !== null && next !== now.value && (
               <>
-                {!said && <p>{now.mode === "base" ? "Every page shows it. Nothing is saved yet." : "Nothing is saved yet."}</p>}
+                {!said && <p>{now.mode === "base" ? "The pages in view show it. Nothing is saved yet." : "Nothing is saved yet."}</p>}
                 <span className="ed-lib-acts">
                   <button type="button" className="ed-lib-btn" onClick={cancel} disabled={busy}>
                     Cancel
@@ -204,11 +211,12 @@ export function StylePanel({ name }: { name: string }) {
   );
 }
 
-/** The files that use a style, as what they are: a component by its name, a page or a stylesheet by its file's. */
+/** The files that use a style, as what they are: a component by its name (its stylesheet too), the rest by the file's. */
 function groupUses(files: ReadonlyArray<{ file: string; n: number }>, parts: ReadonlyArray<{ name: string; file: string; uses: number }>) {
+  const stem = (f: string) => f.replace(/(\.module)?\.\w+$/, "");
   const out = new Map<string, number>();
   for (const f of files) {
-    const label = parts.filter((p) => p.file === f.file).sort((a, b) => b.uses - a.uses)[0]?.name ?? f.file.split("/").pop()!;
+    const label = parts.filter((p) => stem(p.file) === stem(f.file)).sort((a, b) => b.uses - a.uses)[0]?.name ?? words(stem(f.file.replace(/\/index(?=\.\w+$)/, "").split("/").pop()!));
     out.set(label, (out.get(label) ?? 0) + f.n);
   }
   return [...out].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n);

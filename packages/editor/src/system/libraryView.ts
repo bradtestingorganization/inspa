@@ -6,6 +6,7 @@
 import { useMemo } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
+import { overlayLink } from "../layers/overlayLink.js";
 import type { LibToken } from "../panels/commands.js";
 import { useViewApi } from "../stores.js";
 import type { ViewStore } from "../view.js";
@@ -56,8 +57,11 @@ export function libraryStore(view: ViewStore): StoreApi<LibraryView> {
       repeats: null,
       error: null,
       go: (at) => {
-        // A style and Insert are about the pages, so nothing on one stays picked under them.
-        if (at.at === "style") view.getState().select(null);
+        // Only Insert is about what is picked on a page: elsewhere its bar and panel would lie over this one.
+        if (at.at !== "insert") {
+          overlayLink(view)?.store.getState().select(null);
+          view.getState().select(null);
+        }
         set({ at, making: false });
       },
     }));

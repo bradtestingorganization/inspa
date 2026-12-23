@@ -17,7 +17,7 @@ import { AddLibrary } from "./AddLibrary.js";
 import type { LibraryPart } from "./commands.js";
 import { bytesOf, hexOf, useLibrary, useLibraryApi, usePart, useStyles } from "./libraryView.js";
 import { MakeComponent } from "./MakeComponent.js";
-import { kindTitle, words, type LibraryStyle } from "./model.js";
+import { kindTitle, textName, words, type LibraryStyle } from "./model.js";
 import { Previews, Tile, type PreviewCell, type PreviewLook } from "./Previews.js";
 import { RepeatScreen } from "./RepeatScreen.js";
 import { StylePanel } from "./StylePanel.js";
@@ -56,7 +56,7 @@ export function LibraryStage() {
   return (
     <>
       {covers && ready && (
-        <div className="ed-stage" data-testid="library-stage" data-screen={at.at}>
+        <div className="ed-stage" key={at.at === "component" || at.at === "repeats" ? at.id : at.at} data-testid="library-stage" data-screen={at.at}>
           {at.at === "everything" ? (
             <Glance section={at.section} />
           ) : at.at === "component" ? (
@@ -122,7 +122,7 @@ function Glance({ section }: { section?: string }) {
             <div className="ed-lc-text">
               {text.map((t) => (
                 <StyleButton key={t.token.name} style={t}>
-                  <span style={{ fontSize: Math.min(t.px!, 36), ...(family ? { fontFamily: family } : {}) }}>{words(t.label)}</span>
+                  <span style={{ fontSize: Math.min(t.px!, 36), ...(family ? { fontFamily: family } : {}) }}>{textName(t.label)}</span>
                   <code>{t.px}</code>
                 </StyleButton>
               ))}
@@ -250,7 +250,7 @@ function Component({ id }: { id: string }) {
       </div>
     );
   }
-  const props = Object.fromEntries(part.kinds.flatMap((k) => (picked[k.prop] ? [[k.prop, picked[k.prop]!]] : [])));
+  const props = Object.fromEntries(part.kinds.flatMap((k) => ((picked[k.prop] ?? k.default) ? [[k.prop, (picked[k.prop] ?? k.default)!]] : [])));
   const main = part.kinds.find((k) => kindTitle(k.prop) === "Kind") ?? part.kinds[0];
   const wide = (main?.values.length ?? 0) > 3;
   const said = text ?? part.words;

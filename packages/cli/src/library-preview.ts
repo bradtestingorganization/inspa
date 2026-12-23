@@ -72,7 +72,7 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
   };
 
   /** One part (`file#Name`) or one piece of a page (`file:line:column`), ready to draw. */
-  const partFor = async (id: string): Promise<PreviewPart | null> => {
+  const partFor = async (id: string, plain: boolean): Promise<PreviewPart | null> => {
     const hash = id.indexOf("#");
     if (hash < 0) {
       const e = exampleAt(opts.root, id);
@@ -81,7 +81,7 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
     const part = parts().find((p) => p.id === id);
     if (!part) return null;
     const kinds = Object.fromEntries(part.kinds.map((k) => [k.prop, k.default]));
-    if (part.example) return { code: part.example.code, imports: await urls(part.example.imports, part.example.src.replace(/(:\d+){2}$/, "")), kinds };
+    if (part.example && !plain) return { code: part.example.code, imports: await urls(part.example.imports, part.example.src.replace(/(:\d+){2}$/, "")), kinds };
     // A part made of parts (a dialog, a table) is nothing with only its name inside.
     if (!part.props0 || part.with.length) return null;
     return {
@@ -133,7 +133,7 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
       if (!res.headersSent) res.writeHead(502);
       res.end();
     };
-    if (url.pathname === "/part") return void partFor(url.searchParams.get("id") ?? "").then(json, failed);
+    if (url.pathname === "/part") return void partFor(url.searchParams.get("id") ?? "", url.searchParams.has("plain")).then(json, failed);
     if (url.pathname !== "/") {
       res.writeHead(404);
       return void res.end();
@@ -193,9 +193,10 @@ try {
 }
 const pick = (m, name) => name === "*" ? m : name === "default" ? (m.default?.default ?? m.default ?? m) : (m[name] ?? m.default?.[name]);
 const parts = new Map();
-const load = (id) => {
-  if (!parts.has(id)) parts.set(id, (async () => {
-    const p = await (await fetch(location.origin + "/part?id=" + encodeURIComponent(id))).json();
+const load = (id, plain) => {
+  const at = encodeURIComponent(id) + (plain ? "&plain" : "");
+  if (!parts.has(at)) parts.set(at, (async () => {
+    const p = await (await fetch(location.origin + "/part?id=" + at)).json();
     if (!p) return null;
     const names = {};
     await Promise.all([...p.imports, ...(p.self ? [p.self] : [])].map(async (i) => { names[i.local] = pick(await import(i.url), i.imported); }));
@@ -204,7 +205,7 @@ const load = (id) => {
     const make = new Function("h", "Fragment", ...keys, "return " + p.code);
     return { make: () => make(React.createElement, React.Fragment, ...keys.map((k) => names[k])), kinds: p.kinds };
   })());
-  return parts.get(id);
+  return parts.get(at);
 };
 class Boundary extends React.Component {
   constructor(p) { super(p); this.state = { failed: false }; }
@@ -248,7 +249,9 @@ function cell(key) {
   box.dataset.key = key;
   box.append(fit); host.append(box); seen.observe(box);
   const root = Dom.createRoot(fit, { onCaughtError() {}, onRecoverableError() {} });
-  let spec = null, on = false, said = "", n = 0;
+  let spec = null, on = false, said = "", n = 0, plain = false;
+  // A use from a page that needs the page round it: the part itself, with its defaults, before giving up.
+  const fail = () => { if (plain || !spec.id.includes("#")) return say("alone"); plain = true; draw(); };
   const say = (status, extra) => { const m = JSON.stringify([status, extra]); if (m !== said) { said = m; tell({ key, status, ...extra }); } };
   const measure = (last) => {
     // A part that fills the space it is given has no width of its own: it gets a page column's.
@@ -258,8 +261,9 @@ function cell(key) {
     const w = fit.offsetWidth, h = fit.offsetHeight;
     const target = fit.querySelector("[data-inspa-part]") ?? fit.firstElementChild;
     if (!on || !spec) return;
-    fit.style.transform = "scale(" + Math.min(1, (box.clientWidth - 24) / (w || 1), (box.clientHeight - 20) / (h || 1)) + ")";
-    if (!target || w < 2 || h < 2) return void (last === true && say("alone"));
+    const pad = box.clientHeight < 60 ? 6 : 22;
+    fit.style.transform = "scale(" + Math.min(1, (box.clientWidth - pad) / (w || 1), (box.clientHeight - pad) / (h || 1)) + ")";
+    if (!target || w < 2 || h < 2) return void (last === true && fail());
     if (spec.state && spec.state !== "disabled") target.setAttribute("data-inspa-force", spec.state);
     else target.removeAttribute("data-inspa-force");
     say("drawn", { look: look(target) });
@@ -270,15 +274,15 @@ function cell(key) {
     if (!on || !spec) return;
     const mine = ++n, s = spec;
     let p;
-    try { p = await load(s.id); } catch { p = null; }
+    try { p = await load(s.id, plain); } catch { p = null; }
     if (mine !== n) return;
-    if (!p) return say("alone");
+    if (!p) return fail();
     let el;
-    try { el = p.make(); } catch { return say("alone"); }
+    try { el = p.make(); } catch { return fail(); }
     const props = { ...s.props, ...(s.state === "disabled" ? { disabled: true } : {}) };
     const kids = s.words !== undefined ? [s.words] : [];
     el = React.cloneElement(el, props, ...kids);
-    root.render(React.createElement(Boundary, { key: JSON.stringify([s.id, s.props]), onFail: () => say("alone") }, el));
+    root.render(React.createElement(Boundary, { key: JSON.stringify([s.id, s.props, plain]), onFail: fail }, el));
     setTimeout(() => { force(); measure(); }, 60);
     // Pictures and fonts arrive later; a part that is still nothing by then draws nothing alone.
     setTimeout(() => mine === n && measure(true), 1200);

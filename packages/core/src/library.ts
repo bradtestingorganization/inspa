@@ -517,12 +517,6 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
     const main = exported.find((c) => c.name === base) ?? exported.find((c) => c.name.toLowerCase() === base.toLowerCase()) ?? exported[0]!;
     // A use inside the part's own file is how it is built, not where it is used.
     const sites = (callSites.get(main.name) ?? []).filter((s) => s.file !== file);
-    let example: (PartExample & { size: number; text: boolean }) | null = null;
-    for (const s of sites.slice(0, 40)) {
-      const e = standalone(s.file, source(s.file), s, root, resolve);
-      // A small one that says something reads best at a glance.
-      if (e && (!example || Number(e.text) > Number(example.text) || (e.text === example.text && e.size < example.size))) example = e;
-    }
     const kinds: PartKind[] = [];
     for (const p of main.props) {
       if (p.values && p.values.length > 1 && !p.slot)
@@ -532,7 +526,19 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
     for (const { of, ...k } of cvaKinds(text, file)) {
       if (of.toLowerCase().startsWith(main.name.toLowerCase()) && !kinds.some((x) => x.prop === k.prop)) kinds.push(k);
     }
-    const takesChildren = main.props.some((p) => p.name === "children") || main.extends.some((t) => /HTMLAttributes|PropsWithChildren|ComponentProps/.test(t));
+    // What reads best at a glance: one that says something, of the usual kind, and small.
+    const rank = (e: { text: boolean; size: number }, kind: boolean) => (e.text ? 0 : 1000) + (kind ? 500 : 0) + e.size;
+    let example: ReturnType<typeof standalone> = null;
+    let best = Infinity;
+    for (const s of sites.slice(0, 40)) {
+      const e = standalone(s.file, source(s.file), s, root, resolve);
+      const at = e ? rank(e, s.props.some((p) => kinds.some((k) => k.prop === p.name && k.default !== p.value))) : Infinity;
+      if (at < best) [example, best] = [e, at];
+    }
+    // A type that allows children says little (every HTML element's does): a part nobody puts anything in takes nothing.
+    const takesChildren =
+      main.props.some((p) => p.name === "children") ||
+      (main.extends.some((t) => /HTMLAttributes|PropsWithChildren|ComponentProps/.test(t)) && !(sites.length && sites.every((s) => s.text.endsWith("/>"))));
     const id = `${file}#${main.name}`;
     parts.push({
       id,
@@ -561,11 +567,11 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
 const STYLE_FILE = /\.(tsx|jsx|ts|js|css|scss|html|vue|svelte)$/;
 /** A Tailwind class that names one: `bg-primary`, `hover:text-muted-foreground/80`, `rounded-md`. */
 const STYLE_CLASS =
-  /(?<![\w-])(?:bg|text|border(?:-[xytrblse])?|ring(?:-offset)?|fill|stroke|from|via|to|outline|divide|accent|caret|decoration|shadow|placeholder|rounded(?:-[trblse]{1,2})?|font)-([a-z][\w-]*)(?![\w-]*[:([])/g;
+  /(?<![\w-])(rounded(?:-[trblse]{1,2})?|bg|text|border(?:-[xytrblse])?|ring(?:-offset)?|fill|stroke|from|via|to|outline|divide|accent|caret|decoration|shadow|placeholder|font)-([a-z0-9][\w-]*)(?![\w-]*[:([])/g;
 const styleCaches = new Map<string, FileCache<Map<string, number>>>();
 
 /** A token's name as classes and `var()` share it: `--color-primary` and `--primary` are both `primary`. */
-const styleKey = (name: string) => name.replace(/^--/, "").replace(/^(color|text|radius|font)-(?=.)/, "");
+const styleKey = (name: string) => name.replace(/^--/, "").replace(/^(color|text|font)-(?=.)/, "");
 
 function stylesIn(abs: string): Map<string, number> {
   const out = new Map<string, number>();
@@ -580,7 +586,7 @@ function stylesIn(abs: string): Map<string, number> {
     // A token made from another is one place it is defined, not a use of it.
     if (/^\s*--[\w-]+\s*:/.test(line)) continue;
     for (const m of line.matchAll(/var\(\s*(--[\w-]+)/g)) add(styleKey(m[1]!));
-    for (const m of line.matchAll(STYLE_CLASS)) add(m[1]!);
+    for (const m of line.matchAll(STYLE_CLASS)) add(m[1]!.startsWith("rounded") ? `radius-${m[2]}` : m[2]!);
   }
   return out;
 }

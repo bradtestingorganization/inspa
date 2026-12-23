@@ -17,7 +17,6 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   checkpoint,
-  discoverTokens,
   ExtractComponentError,
   findRepeats,
   handEditedFiles,
@@ -27,7 +26,6 @@ import {
   libraryById,
   libraryParts,
   libraryStatuses,
-  loadConfig,
   makeRepeat,
   readLibrarySettings,
   repeatAt,
@@ -42,6 +40,7 @@ import { parseRoute } from "./edit-routes/request.js";
 import { readJsonBody, sendJson } from "./http.js";
 import { addLibrary, addPlan, LibraryAddError } from "./library-add.js";
 import { createLibraryPreview } from "./library-preview.js";
+import { readTokens } from "./routes/tokens.js";
 import { failure } from "./scope-refusal.js";
 
 const PREFIX = "/api/library";
@@ -159,7 +158,7 @@ export function createLibraryApi(opts: EditApiOptions) {
         })),
         uses: styleUses(
           root,
-          discoverTokens(root, loadConfig(root)).tokens.map((t) => t.name),
+          readTokens(root).tokens.map((t) => t.name),
         ),
         preview: await preview.url(),
         newScreens: readLibrarySettings(root).newScreens ?? null,
