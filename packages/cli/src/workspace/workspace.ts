@@ -179,7 +179,11 @@ export function pnpmWorkspacePatterns(yaml: string): string[] | null {
     if (!head) continue;
     const rest = (head[1] ?? "").replace(/^#.*$/, "").trim();
     if (rest.startsWith("[")) {
-      return rest.replace(/^\[|\].*$/g, "").split(",").map(unquote).filter(Boolean);
+      return rest
+        .replace(/^\[|\].*$/g, "")
+        .split(",")
+        .map(unquote)
+        .filter(Boolean);
     }
     const out: string[] = [];
     for (let j = i + 1; j < lines.length; j++) {
@@ -210,7 +214,10 @@ function segmentsOf(pattern: string): string[] {
 }
 
 function segmentRegExp(segment: string): RegExp {
-  const source = segment.replace(/[.+^$()|[\]\\{}]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]");
+  const source = segment
+    .replace(/[.+^$()|[\]\\{}]/g, "\\$&")
+    .replace(/\*/g, "[^/]*")
+    .replace(/\?/g, "[^/]");
   return new RegExp(`^${source}$`);
 }
 
@@ -467,7 +474,9 @@ function nxExplicitTarget(projectJson: Json | null): NxDev | null {
     const executor = typeof target.executor === "string" ? target.executor : null;
     const options = isObject(target.options) ? target.options : {};
     const first: unknown = Array.isArray(options.commands) ? options.commands[0] : undefined;
-    const command = [target.command, options.command, isObject(first) ? first.command : first].find((c): c is string => typeof c === "string" && c.trim() !== "");
+    const command = [target.command, options.command, isObject(first) ? first.command : first].find(
+      (c): c is string => typeof c === "string" && c.trim() !== "",
+    );
     const framework = NX_DEV_EXECUTORS.find(([re]) => executor !== null && re.test(executor))?.[1] ?? null;
     return { source: "nx-target", name, command: command ?? executor ?? name, framework };
   }

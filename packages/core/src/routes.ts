@@ -316,7 +316,8 @@ export function extractRouterRoutes(text: string, file = "routes.tsx", constant:
       if (p !== undefined || (index && hasElement) || (hasChildren && target)) {
         const next = p !== undefined ? joinRoute(base, p) : base;
         // `{ path: "/" }` on its own is a cookie's or a request's options; in a list it is a route.
-        if (p !== undefined && (hasElement || (p.startsWith("/") && !answersData && ts.isArrayLiteralExpression(node.parent)))) add(next, node, target, parents);
+        if (p !== undefined && (hasElement || (p.startsWith("/") && !answersData && ts.isArrayLiteralExpression(node.parent))))
+          add(next, node, target, parents);
         else if (index) add(base, node, target, parents);
         const inner = target && hasChildren ? [...parents, target] : parents;
         node.forEachChild((c) => visit(c, next, inner));
@@ -731,8 +732,7 @@ function scanRouteFile(abs: string, f: string, rel: string, dep: (p: string) => 
         return found?.value;
       };
       out.router.push(...extractRouterRoutes(text, rel, constant));
-    }
-    else if (RR_DEV_IMPORT.test(text)) {
+    } else if (RR_DEV_IMPORT.test(text)) {
       const dir = path.posix.dirname(rel);
       const candidates = ["tsx", "jsx", "ts", "js"].map((e) => (dir === "." ? `root.${e}` : `${dir}/root.${e}`));
       for (const c of candidates) dep(path.join(abs, c));

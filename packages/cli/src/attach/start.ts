@@ -192,7 +192,17 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
       shell: windows,
       windowsHide: true,
       // INSPA_KIT_DIR (#713): where inspa's wireframe kit is, for drafts that import it (../kit-dir.ts).
-      env: { ...process.env, ...kitEnv(), ...nextRootEnv(project.dir), ...vite, ...dataEnv(project.dir, { ...process.env, ...vite }), ...FOREGROUND, BROWSER: "none", FORCE_COLOR: "0", ...opts.env },
+      env: {
+        ...process.env,
+        ...kitEnv(),
+        ...nextRootEnv(project.dir),
+        ...vite,
+        ...dataEnv(project.dir, { ...process.env, ...vite }),
+        ...FOREGROUND,
+        BROWSER: "none",
+        FORCE_COLOR: "0",
+        ...opts.env,
+      },
     });
   } catch (e) {
     throw new DevServerStartError(`Could not run \`${commandLine}\`: ${(e as Error).message}`, "spawn-failed", commandLine, "");

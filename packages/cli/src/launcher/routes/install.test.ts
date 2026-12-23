@@ -46,7 +46,11 @@ const OK_LINES = [
   "npm http fetch GET 200 https://registry.npmjs.org/is-number/-/is-number-6.0.0.tgz 12ms",
   "added 2 packages in 1s",
 ];
-const OFFLINE_LINES = ["npm info using npm@10.9.9", "npm error code ENOTFOUND", "npm error network request to https://registry.npmjs.org/is-odd failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org"];
+const OFFLINE_LINES = [
+  "npm info using npm@10.9.9",
+  "npm error code ENOTFOUND",
+  "npm error network request to https://registry.npmjs.org/is-odd failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org",
+];
 
 describe.skipIf(process.platform === "win32")("launcher install routes", () => {
   let tmp: string;
@@ -55,9 +59,14 @@ describe.skipIf(process.platform === "win32")("launcher install routes", () => {
   const saved = { PATH: process.env.PATH, INSPA_CONFIG_DIR: process.env.INSPA_CONFIG_DIR };
   const sessions = { open: () => Promise.reject(new Error("unused")), list: () => [], stop: async () => false, closeAll: async () => {} };
 
-  const plan = (p: { lines?: string[]; exit?: number; pause?: number; hang?: boolean }, dir = project) => writeFileSync(path.join(dir, "fake-install.json"), JSON.stringify(p));
+  const plan = (p: { lines?: string[]; exit?: number; pause?: number; hang?: boolean }, dir = project) =>
+    writeFileSync(path.join(dir, "fake-install.json"), JSON.stringify(p));
   const post = async <T = InstallView>(route: string, body: unknown): Promise<T> => {
-    const res = await fetch(new URL(route, server.url), { method: "POST", headers: { "content-type": "application/json", "x-inspa-token": server.token }, body: JSON.stringify(body) });
+    const res = await fetch(new URL(route, server.url), {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-inspa-token": server.token },
+      body: JSON.stringify(body),
+    });
     return (await res.json()) as T;
   };
   const status = async (dir = project, since = 0): Promise<InstallView> =>
@@ -70,7 +79,8 @@ describe.skipIf(process.platform === "win32")("launcher install routes", () => {
     }
     throw new Error(`the install never got there: ${JSON.stringify(await status(dir))}`);
   };
-  const pids = (dir = project) => (existsSync(path.join(dir, "fake-pids.txt")) ? readFileSync(path.join(dir, "fake-pids.txt"), "utf8").split("\n").filter(Boolean).map(Number) : []);
+  const pids = (dir = project) =>
+    existsSync(path.join(dir, "fake-pids.txt")) ? readFileSync(path.join(dir, "fake-pids.txt"), "utf8").split("\n").filter(Boolean).map(Number) : [];
   const alive = (pid: number) => {
     try {
       process.kill(pid, 0);
@@ -114,7 +124,13 @@ describe.skipIf(process.platform === "win32")("launcher install routes", () => {
 
   it("is found by the launcher without being registered", () => {
     const paths = server.routes.map((r) => `${r.method} ${r.path}`);
-    for (const route of ["POST /api/launcher/install/check", "POST /api/launcher/install/start", "GET /api/launcher/install/status", "POST /api/launcher/install/cancel"]) expect(paths).toContain(route);
+    for (const route of [
+      "POST /api/launcher/install/check",
+      "POST /api/launcher/install/start",
+      "GET /api/launcher/install/status",
+      "POST /api/launcher/install/cancel",
+    ])
+      expect(paths).toContain(route);
   });
 
   it("says whether a project needs the step", async () => {
@@ -130,7 +146,9 @@ describe.skipIf(process.platform === "win32")("launcher install routes", () => {
     // Not a package, or not there: nothing to install; opening it says what is wrong.
     expect(await post("/api/launcher/install/check", { path: tmp })).toMatchObject({ needed: false });
     expect(await post("/api/launcher/install/check", { path: path.join(tmp, "nowhere") })).toMatchObject({ needed: false });
-    expect(await post<{ error: string }>("/api/launcher/install/check", { path: "relative/folder" })).toMatchObject({ error: expect.stringContaining("full path") });
+    expect(await post<{ error: string }>("/api/launcher/install/check", { path: "relative/folder" })).toMatchObject({
+      error: expect.stringContaining("full path"),
+    });
     expect(await post<{ error: string }>("/api/launcher/install/check", {})).toMatchObject({ error: expect.stringContaining('"path"') });
   });
 
@@ -191,7 +209,11 @@ describe.skipIf(process.platform === "win32")("launcher install routes", () => {
     expect(failed).toMatchObject({
       status: "failed",
       phase: "failed",
-      failure: { kind: "offline", what: expect.stringContaining("could not reach the package registry"), fix: expect.stringContaining("Check the internet connection") },
+      failure: {
+        kind: "offline",
+        what: expect.stringContaining("could not reach the package registry"),
+        fix: expect.stringContaining("Check the internet connection"),
+      },
     });
     expect(failed.log).toEqual(expect.arrayContaining(OFFLINE_LINES));
     expect(await post("/api/launcher/install/check", { path: project })).toMatchObject({ needed: true });
@@ -225,7 +247,10 @@ describe.skipIf(process.platform === "win32")("launcher install routes", () => {
   });
 
   it("a missing package manager is fetched into Inspa's own folder, and the note says so", async () => {
-    writeFileSync(path.join(project, "package.json"), JSON.stringify({ name: "app", private: true, packageManager: "pnpm@9.15.4", dependencies: { "is-odd": "^3.0.1" } }));
+    writeFileSync(
+      path.join(project, "package.json"),
+      JSON.stringify({ name: "app", private: true, packageManager: "pnpm@9.15.4", dependencies: { "is-odd": "^3.0.1" } }),
+    );
     plan({ lines: ["Lockfile is up to date, resolution step is skipped", "Packages: +2", "Progress: resolved 2, reused 0, downloaded 2, added 2, done"] });
     expect((await post("/api/launcher/install/start", { path: project })).manager).toBe("pnpm");
     const done = await until((v) => v.status !== "running");

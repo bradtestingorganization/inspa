@@ -10,30 +10,30 @@
 // - An existing value is kept unless the caller passes `overwrite: true`.
 // - In a git repo the target must be untracked and ignored, or the write is refused with
 //   the ignore line to add.
-import { execFileSync } from 'node:child_process';
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 
 /** Example files that name the keys a project needs, in the order they are read. */
 export const ENV_EXAMPLE_FILES = [
-  '.env.example',
-  '.env.sample',
-  '.env.template',
-  '.env.local.example',
-  '.env.local.sample',
-  '.env.local.template',
-  '.env.development.example',
-  '.env.dist',
-  'env.example',
-  'example.env',
+  ".env.example",
+  ".env.sample",
+  ".env.template",
+  ".env.local.example",
+  ".env.local.sample",
+  ".env.local.template",
+  ".env.development.example",
+  ".env.dist",
+  "env.example",
+  "example.env",
 ] as const;
 
 /** Real env files a dev server loads (Vite and Next.js conventions). Later files win. */
-export const ENV_REAL_FILES = ['.env', '.env.development', '.env.local', '.env.development.local'] as const;
+export const ENV_REAL_FILES = [".env", ".env.development", ".env.local", ".env.development.local"] as const;
 
 /** The file `writeEnv` writes unless told otherwise. */
-export const ENV_TARGET = '.env.local';
+export const ENV_TARGET = ".env.local";
 
 const MAX_BYTES = 1024 * 1024;
 const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -66,21 +66,20 @@ export interface ParsedEnv {
 // The grammar dotenv reads: `KEY=value`, `export KEY=value`, `KEY: value`; single, double
 // or backtick quotes (a quoted value may span lines); `#` starts a comment outside quotes.
 // Unlike dotenv, whitespace here never crosses a line end.
-const LINE_RE =
-  /^[ \t]*(export[ \t]+)?([\w.-]+)(?:[ \t]*=[ \t]*|:[ \t]+)('(?:\\'|[^'])*'|"(?:\\"|[^"])*"|`(?:\\`|[^`])*`|[^#\n]+)?[ \t]*(#.*)?$/gm;
+const LINE_RE = /^[ \t]*(export[ \t]+)?([\w.-]+)(?:[ \t]*=[ \t]*|:[ \t]+)('(?:\\'|[^'])*'|"(?:\\"|[^"])*"|`(?:\\`|[^`])*`|[^#\n]+)?[ \t]*(#.*)?$/gm;
 
 function normalise(text: string): string {
-  return (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/\r\n?/g, '\n');
+  return (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/\r\n?/g, "\n");
 }
 
 function commentText(line: string): string {
-  return line.replace(/^[ \t]*#+[ \t]?/, '').trim();
+  return line.replace(/^[ \t]*#+[ \t]?/, "").trim();
 }
 
 /** Parse the text of an env file. Never throws. */
 export function parseEnv(text: string): ParsedEnv {
   const src = normalise(text);
-  const lines = src.split('\n');
+  const lines = src.split("\n");
   const lineStarts: number[] = [];
   let offset = 0;
   for (const line of lines) {
@@ -102,19 +101,19 @@ export function parseEnv(text: string): ParsedEnv {
   const values: Record<string, string> = Object.create(null) as Record<string, string>;
   const duplicates = new Set<string>();
   for (const m of src.matchAll(LINE_RE)) {
-    const key = m[2] ?? '';
-    let value = (m[3] ?? '').trim();
+    const key = m[2] ?? "";
+    let value = (m[3] ?? "").trim();
     const quoted = /^(['"`])([\s\S]*)\1$/.exec(value);
     if (quoted) {
-      value = quoted[2] ?? '';
-      if (quoted[1] === '"') value = value.replace(/\\n/g, '\n').replace(/\\r/g, '\r');
+      value = quoted[2] ?? "";
+      if (quoted[1] === '"') value = value.replace(/\\n/g, "\n").replace(/\\r/g, "\r");
     }
     const startLine = lineAt(m.index);
     const endLine = lineAt(m.index + m[0].length);
 
     const above: string[] = [];
-    for (let i = startLine - 1; i >= 0 && /^[ \t]*#/.test(lines[i] ?? ''); i--) {
-      const c = commentText(lines[i] ?? '');
+    for (let i = startLine - 1; i >= 0 && /^[ \t]*#/.test(lines[i] ?? ""); i--) {
+      const c = commentText(lines[i] ?? "");
       // Skip rulers (`# -----`) and commented-out assignments (`# KEY=value`).
       if (/[A-Za-z0-9]/.test(c) && !/^[\w.-]+[ \t]*=/.test(c)) above.unshift(c);
     }
@@ -126,7 +125,7 @@ export function parseEnv(text: string): ParsedEnv {
     entries.push({
       key,
       value,
-      comment: above.length ? above.join('\n') : null,
+      comment: above.length ? above.join("\n") : null,
       exported: Boolean(m[1]),
       startLine,
       endLine,
@@ -141,25 +140,25 @@ export function parseEnv(text: string): ParsedEnv {
  * quoted. Returns null for the rare value no quoting can carry (the caller reports the key).
  */
 export function formatEnvValue(value: string): string | null {
-  if (value === '') return '';
-  if (value.includes('\0')) return null;
+  if (value === "") return "";
+  if (value.includes("\0")) return null;
   if (/^[^\s#'"`]+$/.test(value)) return value;
   // A backslash before the closing quote would be read as an escaped quote.
-  if (value.endsWith('\\')) return null;
+  if (value.endsWith("\\")) return null;
   const hasNewline = /[\r\n]/.test(value);
   const hasEscape = /\\[nr]/.test(value); // double quotes would turn these into line breaks
   if (!hasNewline) {
     if (!value.includes("'")) return `'${value}'`;
     if (!value.includes('"') && !hasEscape) return `"${value}"`;
-    if (!value.includes('`')) return `\`${value}\``;
+    if (!value.includes("`")) return `\`${value}\``;
     return null;
   }
   if (!value.includes('"') && !hasEscape) {
-    return `"${value.replace(/\r/g, '\\r').replace(/\n/g, '\\n')}"`;
+    return `"${value.replace(/\r/g, "\\r").replace(/\n/g, "\\n")}"`;
   }
-  if (value.includes('\r')) return null;
+  if (value.includes("\r")) return null;
   if (!value.includes("'")) return `'${value}'`;
-  if (!value.includes('`')) return `\`${value}\``;
+  if (!value.includes("`")) return `\`${value}\``;
   return null;
 }
 
@@ -177,7 +176,7 @@ function projectRoot(dir: string): string | null {
 
 function isInside(root: string, file: string): boolean {
   const rel = path.relative(root, file);
-  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
 }
 
 /** Read a file by name from the project folder. A link that leaves the folder is not read. */
@@ -187,7 +186,7 @@ function readProjectFile(root: string, name: string): string | null {
     if (!isInside(root, real)) return null;
     const stat = fs.statSync(real);
     if (!stat.isFile() || stat.size > MAX_BYTES) return null;
-    return fs.readFileSync(real, 'utf8');
+    return fs.readFileSync(real, "utf8");
   } catch {
     return null;
   }
@@ -209,7 +208,7 @@ export interface EnvKeyStatus {
 
 export interface EnvStatus {
   /** `unknown`: no example file, so nothing says what the project needs. */
-  status: 'unknown' | 'missing' | 'ready';
+  status: "unknown" | "missing" | "ready";
   exampleFiles: string[];
   keys: EnvKeyStatus[];
   /** Keys the example names that no real env file sets. */
@@ -225,7 +224,8 @@ interface Example {
 }
 
 /** An example value that only shows where the real one goes: `your-api-key`, `<token>`, `sk_test_***`, `changeme`. */
-const PLACEHOLDER_RE = /\*{2,}|\.{3}|x{4,}|^<.*>$|^\[.*\]$|\b(?:your|change|replace|insert|enter|add)[-_ ]?(?:me|this|here|[-_ ]\w+)\b|\bplaceholder\b|\btodo\b/i;
+const PLACEHOLDER_RE =
+  /\*{2,}|\.{3}|x{4,}|^<.*>$|^\[.*\]$|\b(?:your|change|replace|insert|enter|add)[-_ ]?(?:me|this|here|[-_ ]\w+)\b|\bplaceholder\b|\btodo\b/i;
 
 function readExample(root: string): Example {
   const files: string[] = [];
@@ -239,7 +239,7 @@ function readExample(root: string): Example {
       const seen = keys.get(entry.key);
       if (!seen) keys.set(entry.key, { key: entry.key, comment: entry.comment, from: name });
       else if (!seen.comment && entry.comment) seen.comment = entry.comment;
-      if (entry.value !== '' && !PLACEHOLDER_RE.test(entry.value) && !(entry.key in defaults)) defaults[entry.key] = entry.value;
+      if (entry.value !== "" && !PLACEHOLDER_RE.test(entry.value) && !(entry.key in defaults)) defaults[entry.key] = entry.value;
     }
   }
   return { files, keys: [...keys.values()], defaults };
@@ -255,7 +255,7 @@ function readSetKeys(root: string): { setIn: Map<string, string>; files: string[
     files.push(name);
     const { values } = parseEnv(text);
     for (const key of Object.keys(values)) {
-      if (values[key] !== '') setIn.set(key, name);
+      if (values[key] !== "") setIn.set(key, name);
     }
   }
   return { setIn, files };
@@ -268,11 +268,11 @@ function readSetKeys(root: string): { setIn: Map<string, string>; files: string[
  */
 export function envStatus(dir: string): EnvStatus {
   const root = projectRoot(dir);
-  if (!root) return { status: 'unknown', exampleFiles: [], keys: [], missing: [], envFiles: [] };
+  if (!root) return { status: "unknown", exampleFiles: [], keys: [], missing: [], envFiles: [] };
   const example = readExample(root);
   const { setIn, files } = readSetKeys(root);
   if (example.files.length === 0) {
-    return { status: 'unknown', exampleFiles: [], keys: [], missing: [], envFiles: files };
+    return { status: "unknown", exampleFiles: [], keys: [], missing: [], envFiles: files };
   }
   const keys: EnvKeyStatus[] = example.keys.map((k) => ({
     key: k.key,
@@ -284,7 +284,7 @@ export function envStatus(dir: string): EnvStatus {
   }));
   const missing = keys.filter((k) => !k.set).map((k) => k.key);
   return {
-    status: missing.length ? 'missing' : 'ready',
+    status: missing.length ? "missing" : "ready",
     exampleFiles: example.files,
     keys,
     missing,
@@ -295,15 +295,7 @@ export function envStatus(dir: string): EnvStatus {
 // ---------------------------------------------------------------------------------------
 // Writing
 
-export type EnvRefusalReason =
-  | 'not-a-folder'
-  | 'bad-target'
-  | 'symlink'
-  | 'tracked'
-  | 'not-ignored'
-  | 'git-unavailable'
-  | 'too-large'
-  | 'io';
+export type EnvRefusalReason = "not-a-folder" | "bad-target" | "symlink" | "tracked" | "not-ignored" | "git-unavailable" | "too-large" | "io";
 
 export interface EnvRefusal {
   ok: false;
@@ -341,51 +333,47 @@ function refuse(reason: EnvRefusalReason, message: string, ignoreLine?: string):
 }
 
 function git(root: string, args: string[]): number | null {
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
-  for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX']) delete env[name];
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"]) delete env[name];
   try {
-    execFileSync('git', ['-C', root, ...args], { env, stdio: 'ignore', timeout: 10_000 });
+    execFileSync("git", ["-C", root, ...args], { env, stdio: "ignore", timeout: 10_000 });
     return 0;
   } catch (err) {
     const status = (err as { status?: unknown }).status;
-    return typeof status === 'number' ? status : null;
+    return typeof status === "number" ? status : null;
   }
 }
 
 function hasGitFolderAbove(root: string): boolean {
   for (let dir = root; ; dir = path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, '.git'))) return true;
+    if (fs.existsSync(path.join(dir, ".git"))) return true;
     if (path.dirname(dir) === dir) return false;
   }
 }
 
 /** Null when the file is safe from a commit (ignored, or the folder is not a git repo). */
 function gitRefusal(root: string, file: string): EnvRefusal | null {
-  if (git(root, ['rev-parse', '--is-inside-work-tree']) !== 0) {
+  if (git(root, ["rev-parse", "--is-inside-work-tree"]) !== 0) {
     if (!hasGitFolderAbove(root)) return null;
-    return refuse(
-      'git-unavailable',
-      `Could not ask git whether ${file} is ignored, so nothing was written.`,
-    );
+    return refuse("git-unavailable", `Could not ask git whether ${file} is ignored, so nothing was written.`);
   }
-  if (git(root, ['ls-files', '--error-unmatch', '--', file]) === 0) {
+  if (git(root, ["ls-files", "--error-unmatch", "--", file]) === 0) {
     return refuse(
-      'tracked',
+      "tracked",
       `${file} is tracked by git, so anything written to it would be committed and shared. ` +
         `Nothing was written. Ask an engineer to stop tracking it first.`,
     );
   }
-  const ignored = git(root, ['check-ignore', '-q', '--', file]);
+  const ignored = git(root, ["check-ignore", "-q", "--", file]);
   if (ignored === 0) return null;
   if (ignored === 1) {
     return refuse(
-      'not-ignored',
-      `${file} is not ignored by git, so it could be committed and shared by mistake. ` +
-        `Nothing was written. Add this line to .gitignore first: ${file}`,
+      "not-ignored",
+      `${file} is not ignored by git, so it could be committed and shared by mistake. ` + `Nothing was written. Add this line to .gitignore first: ${file}`,
       file,
     );
   }
-  return refuse('git-unavailable', `Could not ask git whether ${file} is ignored, so nothing was written.`);
+  return refuse("git-unavailable", `Could not ask git whether ${file} is ignored, so nothing was written.`);
 }
 
 /**
@@ -394,40 +382,28 @@ function gitRefusal(root: string, file: string): EnvRefusal | null {
  * `overwrite` is set. Refuses (and writes nothing) when the file is a symlink, would land
  * outside the project folder, is tracked by git, or is not ignored.
  */
-export function writeEnv(
-  dir: string,
-  values: Record<string, string>,
-  options: EnvWriteOptions = {},
-): EnvWriteResult {
+export function writeEnv(dir: string, values: Record<string, string>, options: EnvWriteOptions = {}): EnvWriteResult {
   const root = projectRoot(dir);
-  if (!root) return refuse('not-a-folder', 'The project folder could not be opened.');
+  if (!root) return refuse("not-a-folder", "The project folder could not be opened.");
 
   const file = options.file ?? ENV_TARGET;
-  const target = typeof file === 'string' ? path.join(root, file) : '';
-  if (
-    typeof file !== 'string' ||
-    !TARGET_RE.test(file) ||
-    NOT_A_TARGET_RE.test(file) ||
-    path.dirname(target) !== root
-  ) {
-    return refuse(
-      'bad-target',
-      'Values can only be written to an env file directly inside the project folder, such as .env.local.',
-    );
+  const target = typeof file === "string" ? path.join(root, file) : "";
+  if (typeof file !== "string" || !TARGET_RE.test(file) || NOT_A_TARGET_RE.test(file) || path.dirname(target) !== root) {
+    return refuse("bad-target", "Values can only be written to an env file directly inside the project folder, such as .env.local.");
   }
 
-  let existing = '';
+  let existing = "";
   try {
     const stat = fs.lstatSync(target);
     if (stat.isSymbolicLink()) {
-      return refuse('symlink', `${file} is a link to another file, so nothing was written.`);
+      return refuse("symlink", `${file} is a link to another file, so nothing was written.`);
     }
-    if (!stat.isFile()) return refuse('bad-target', `${file} is not a file, so nothing was written.`);
-    if (stat.size > MAX_BYTES) return refuse('too-large', `${file} is too large to edit here.`);
-    existing = fs.readFileSync(target, 'utf8');
+    if (!stat.isFile()) return refuse("bad-target", `${file} is not a file, so nothing was written.`);
+    if (stat.size > MAX_BYTES) return refuse("too-large", `${file} is too large to edit here.`);
+    existing = fs.readFileSync(target, "utf8");
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-      return refuse('io', `${file} could not be read (${String((err as NodeJS.ErrnoException).code)}).`);
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      return refuse("io", `${file} could not be read (${String((err as NodeJS.ErrnoException).code)}).`);
     }
   }
 
@@ -444,9 +420,9 @@ export function writeEnv(
   }
   for (const [key, value] of Object.entries(values)) wanted.set(key, value);
 
-  const eol = /\r\n/.test(existing) ? '\r\n' : '\n';
-  const lines = existing === '' ? [] : normalise(existing).split('\n');
-  const hadFinalNewline = lines.length > 0 && lines[lines.length - 1] === '';
+  const eol = /\r\n/.test(existing) ? "\r\n" : "\n";
+  const lines = existing === "" ? [] : normalise(existing).split("\n");
+  const hadFinalNewline = lines.length > 0 && lines[lines.length - 1] === "";
   if (hadFinalNewline) lines.pop();
 
   const last = new Map<string, EnvEntry>();
@@ -458,19 +434,19 @@ export function writeEnv(
   const replace: { entry: EnvEntry; line: string }[] = [];
   const append: string[] = [];
   for (const [key, value] of wanted) {
-    const formatted = KEY_RE.test(key) && typeof value === 'string' ? formatEnvValue(value) : null;
+    const formatted = KEY_RE.test(key) && typeof value === "string" ? formatEnvValue(value) : null;
     if (formatted === null) {
       rejected.push(key);
       continue;
     }
     const entry = last.get(key);
-    if (entry && entry.value !== '' && !options.overwrite) {
+    if (entry && entry.value !== "" && !options.overwrite) {
       skipped.push(key);
       continue;
     }
     if (entry) {
-      const tail = entry.inlineComment ? ` ${entry.inlineComment}` : '';
-      replace.push({ entry, line: `${entry.exported ? 'export ' : ''}${key}=${formatted}${tail}` });
+      const tail = entry.inlineComment ? ` ${entry.inlineComment}` : "";
+      replace.push({ entry, line: `${entry.exported ? "export " : ""}${key}=${formatted}${tail}` });
     } else {
       append.push(`${key}=${formatted}`);
     }
@@ -480,16 +456,16 @@ export function writeEnv(
 
   replace.sort((a, b) => b.entry.startLine - a.entry.startLine);
   for (const { entry, line } of replace) {
-    lines.splice(entry.startLine, entry.endLine - entry.startLine + 1, ...line.split('\n'));
+    lines.splice(entry.startLine, entry.endLine - entry.startLine + 1, ...line.split("\n"));
   }
-  lines.push(...append.flatMap((line) => line.split('\n')));
+  lines.push(...append.flatMap((line) => line.split("\n")));
   const text = lines.join(eol) + eol;
 
   // Atomic: a new 0600 file next to the target (created exclusively, so never through a
   // link), then a rename over it. A rename replaces a link instead of following it.
-  const temp = path.join(root, `.env.inspa-${crypto.randomBytes(8).toString('hex')}.tmp`);
+  const temp = path.join(root, `.env.inspa-${crypto.randomBytes(8).toString("hex")}.tmp`);
   try {
-    const fd = fs.openSync(temp, 'wx', 0o600);
+    const fd = fs.openSync(temp, "wx", 0o600);
     try {
       fs.writeFileSync(fd, text);
       fs.fchmodSync(fd, 0o600);
@@ -500,7 +476,7 @@ export function writeEnv(
     fs.renameSync(temp, target);
   } catch (err) {
     fs.rmSync(temp, { force: true });
-    return refuse('io', `${file} could not be written (${String((err as NodeJS.ErrnoException).code)}).`);
+    return refuse("io", `${file} could not be written (${String((err as NodeJS.ErrnoException).code)}).`);
   }
   return { ok: true, file, written, skipped, rejected };
 }
@@ -538,9 +514,9 @@ export type EnvImportResult =
  */
 export function importEnv(dir: string, text: string, options: EnvImportOptions = {}): EnvImportResult {
   const root = projectRoot(dir);
-  if (!root) return refuse('not-a-folder', 'The project folder could not be opened.');
-  if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_BYTES) {
-    return refuse('too-large', 'That is too large to be an env file.');
+  if (!root) return refuse("not-a-folder", "The project folder could not be opened.");
+  if (typeof text !== "string" || Buffer.byteLength(text) > MAX_BYTES) {
+    return refuse("too-large", "That is too large to be an env file.");
   }
   const known = new Set(readExample(root).keys.map((k) => k.key));
   for (const key of options.include ?? []) known.add(key);
@@ -551,7 +527,7 @@ export function importEnv(dir: string, text: string, options: EnvImportOptions =
   const empty: string[] = [];
   for (const [key, value] of Object.entries(parsed.values)) {
     if (!known.has(key)) unknown.push(key);
-    else if (value === '') empty.push(key);
+    else if (value === "") empty.push(key);
     else values[key] = value;
   }
   const file = options.file ?? ENV_TARGET;

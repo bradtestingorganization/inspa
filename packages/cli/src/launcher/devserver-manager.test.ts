@@ -239,7 +239,11 @@ describe("createDevServerManager", () => {
   it("goes where the app says it runs, and waits for a slow first page without asking again", async () => {
     const m = manager("elsewhere.cjs");
     const status = await m.start();
-    const said = m.logs().find((l) => l.includes("Local:"))!.trim().split(/\s+/)[1];
+    const said = m
+      .logs()
+      .find((l) => l.includes("Local:"))!
+      .trim()
+      .split(/\s+/)[1];
     expect(status).toEqual({ state: "running", url: said });
   });
 

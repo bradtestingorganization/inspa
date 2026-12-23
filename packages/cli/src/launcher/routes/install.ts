@@ -242,7 +242,8 @@ function begin(dir: string, after: Promise<void> = Promise.resolve()): Job {
     if (!tool.ok) return fail({ kind: tool.kind === "needs-node" ? "manager-missing" : tool.kind, what: tool.what, fix: tool.fix });
     if (job.cancelled) return;
     job.toolchain = { ...toolchainView(chain), managerVersion: tool.version ?? chain.manager.version };
-    if (chain.node) job.prelude.push(`# Node.js ${chain.node.version ?? "?"} (${chain.node.source === "inspa" ? "Inspa's own" : "this computer's"}): ${chain.node.path}`);
+    if (chain.node)
+      job.prelude.push(`# Node.js ${chain.node.version ?? "?"} (${chain.node.source === "inspa" ? "Inspa's own" : "this computer's"}): ${chain.node.path}`);
     if (chain.note) job.prelude.push(`# ${chain.note}`);
     job.prelude.push(`# Installing with ${name}${tool.version ? ` ${tool.version}` : ""} (${tool.bin}) in ${pm.root}`);
     job.text = "Getting ready";

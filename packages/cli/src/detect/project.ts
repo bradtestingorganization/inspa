@@ -318,7 +318,9 @@ export function detectProject(dir: string, fs: DetectFs): DetectedProject {
   const webpackConfig = firstExisting(WEBPACK_CONFIGS);
 
   // `start:dev`, `web:dev`: only when one of them runs a dev server itself.
-  const others = Object.keys(scripts).filter((n) => /(^|:)(dev|start|serve|develop)(:|$)/.test(n) && !/^(pre|post)/.test(n) && !(DEV_SCRIPT_NAMES as readonly string[]).includes(n));
+  const others = Object.keys(scripts).filter(
+    (n) => /(^|:)(dev|start|serve|develop)(:|$)/.test(n) && !/^(pre|post)/.test(n) && !(DEV_SCRIPT_NAMES as readonly string[]).includes(n),
+  );
   const candidates = [...DEV_SCRIPT_NAMES, ...others].flatMap((name) => {
     const command = scripts[name];
     return typeof command === "string" && command.trim() ? [{ name, command, dev: findDevCommand(command, scripts) }] : [];
