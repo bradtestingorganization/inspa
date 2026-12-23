@@ -1198,7 +1198,11 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     const preview = opts.basePreview ?? worktreePreview(opts.startDevServer);
     let before: BasePreview | undefined;
     // No "before" preview: the handoff goes ahead and the PR says screenshots were skipped.
-    const beforeUrl = async () => (before = await preview(opts.root, session.base).catch(() => undefined))?.url;
+    const beforeUrl = async () =>
+      (before = await preview(opts.root, session.base).catch((e: unknown) => {
+        console.warn(`[inspa] the page before the changes could not be started: ${(e as Error).message}`);
+        return undefined;
+      }))?.url;
     const afterUrl = opts.beforeUrl; // the live app: the session's current state
     const handoff = opts.sessionHandoff ?? core.handoffSession;
     // Design-system site (#1509 AC 2): rebuilt from the tokens being handed off when it was built before.

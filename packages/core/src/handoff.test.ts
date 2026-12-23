@@ -912,12 +912,18 @@ describe("hand-off without gh (#1454)", () => {
   });
 });
 
-describe("shootRequests: element close-ups (#915)", () => {
-  /** A page whose elements are `present` (visible) or `hidden`; anything else is missing. */
-  function stubPage(elements: Record<string, "present" | "hidden">) {
+describe("shootRequests", () => {
+  /** A page whose elements are `present` (visible) or `hidden`; anything else is missing. `answers`: what each address answers with, in turn. */
+  function stubPage(elements: Record<string, "present" | "hidden">, answers: Record<string, Array<number | Error>> = {}) {
     const elementShots: Array<{ selector: string; timeout: number }> = [];
+    const opened: string[] = [];
     const page: ShotPage = {
-      goto: async () => undefined,
+      goto: async (url) => {
+        opened.push(url);
+        const next = answers[url]?.shift() ?? 200;
+        if (next instanceof Error) throw next;
+        return { status: () => next };
+      },
       waitForLoadState: async () => undefined,
       screenshot: async () => undefined,
       locator: (selector) => ({
@@ -935,16 +941,47 @@ describe("shootRequests: element close-ups (#915)", () => {
         }),
       }),
     };
-    return { page, elementShots };
+    return { page, elementShots, opened };
   }
+  const req = (selector: string, n: number, url = "http://x/") => ({
+    url,
+    pageFile: `/p${n}.png`,
+    selector,
+    elementFile: `/e${n}.png`,
+    elementOnly: n > 1,
+  });
 
-  it("skips a missing or hidden element at once and still shoots the visible one", async () => {
-    const { page, elementShots } = stubPage({ "#here": "present", "#hidden": "hidden" });
-    const req = (selector: string, n: number) => ({ url: "http://x/", pageFile: `/p${n}.png`, selector, elementFile: `/e${n}.png`, elementOnly: n > 1 });
+  const waits = { named: 5000, error: 100, retry: 40 };
+
+  it("skips a hidden element at once, waits once per page for missing ones, and still shoots the visible one (#915)", async () => {
+    const { page, elementShots, opened } = stubPage({ "#here": "present", "#hidden": "hidden" });
     const started = Date.now();
-    const written = await shootRequests(page, [req("#missing", 1), req("#hidden", 2), req("#here", 3)]);
-    expect(Date.now() - started).toBeLessThan(1000); // not 2 × 5 s
-    expect(written).toEqual(["/p1.png", "/e3.png"]);
+    const written = await shootRequests(page, [req("#hidden", 1), req("#missing", 2), req("#gone", 3), req("#here", 4)], undefined, { ...waits, named: 300 });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(written).toEqual(["/p1.png", "/e4.png"]);
     expect(elementShots).toEqual([{ selector: "#here", timeout: 5000 }]);
+    expect(opened).toEqual(["http://x/"]);
+  });
+
+  it("waits for an element that gets its name after the page has loaded", async () => {
+    const elements: Record<string, "present" | "hidden"> = {};
+    setTimeout(() => (elements["#late"] = "present"), 250);
+    expect(await shootRequests(stubPage(elements).page, [req("#late", 1)])).toEqual(["/p1.png", "/e1.png"]);
+  });
+
+  it("asks again for a page that answers with errors, and never keeps a picture of one", async () => {
+    const { page, opened } = stubPage({ "#a": "present" }, { "http://twice/": [500, 500], "http://broken/": Array(99).fill(500) });
+    const seen: number[] = [];
+    const written = await shootRequests(page, [req("#a", 1, "http://twice/"), req("#a", 2, "http://broken/")], (n) => seen.push(n), { ...waits, error: 500 });
+    expect(written).toEqual(["/p1.png", "/e1.png"]);
+    expect(opened.slice(0, 4)).toEqual(["http://twice/", "http://twice/", "http://twice/", "http://broken/"]);
+    expect(opened.length).toBeLessThan(20);
+    expect(seen).toEqual([1, 2]);
+  });
+
+  it("a page that can't be opened loses its own pictures only; with none at all it says why", async () => {
+    const down = () => ({ "http://slow/": [new Error("page.goto: Timeout")] });
+    expect(await shootRequests(stubPage({ "#a": "present" }, down()).page, [req("#a", 1, "http://slow/"), req("#a", 2)])).toEqual(["/e2.png"]);
+    await expect(shootRequests(stubPage({}, down()).page, [req("#a", 1, "http://slow/")])).rejects.toThrow("page.goto: Timeout");
   });
 });
