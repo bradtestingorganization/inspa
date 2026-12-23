@@ -11,8 +11,24 @@ const listeners = new Set<(text: string) => void>();
 const watchers = new Set<() => void>();
 const changed = () => watchers.forEach((w) => w());
 
-/** True while a composer is mounted to take text (a viewer has none: the menu item is left out). */
-export const composerListening = (): boolean => listeners.size > 0;
+/** Opens the chat, which mounts a composer, and what waits for it: set while there is a chat panel to open. */
+let opener: (() => void) | undefined;
+let waiting: string[] = [];
+
+/** The left panel's side: how the chat is opened for text that comes while it is closed. Returns the unsubscribe. */
+export function opensComposer(open: () => void): () => void {
+  opener = open;
+  changed();
+  return () => {
+    if (opener !== open) return;
+    opener = undefined;
+    waiting = [];
+    changed();
+  };
+}
+
+/** True while a composer can take text, mounted or a panel away (a viewer has none: the menu item is left out). */
+export const composerListening = (): boolean => listeners.size > 0 || !!opener;
 
 /** Calls `w` whenever a composer mounts or unmounts. Returns the unsubscribe. */
 export function watchComposerListening(w: () => void): () => void {
@@ -26,10 +42,15 @@ export function watchComposerListening(w: () => void): () => void {
  */
 export const useComposerListening = (): boolean => useSyncExternalStore(watchComposerListening, composerListening, composerListening);
 
-/** Puts `text` into the composer. False (nothing done) when it is blank or no composer is mounted. */
+/** Puts `text` into the composer, opening the chat when it is closed. False (nothing done) when it is blank or there is no composer. */
 export function attachToComposer(text: string): boolean {
   const t = text.trim();
-  if (!t || !listeners.size) return false;
+  if (!t || !composerListening()) return false;
+  if (!listeners.size) {
+    waiting.push(t);
+    opener!();
+    return true;
+  }
   listeners.forEach((l) => l(t));
   return true;
 }
@@ -38,6 +59,7 @@ export function attachToComposer(text: string): boolean {
 export function onComposerAttach(l: (text: string) => void): () => void {
   listeners.add(l);
   changed();
+  for (const t of waiting.splice(0)) l(t);
   return () => {
     if (listeners.delete(l)) changed();
   };
