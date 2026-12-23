@@ -323,10 +323,12 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   await padX.focus();
   // The inspector's change is an edit job (POST /api/edit, NDJSON to `done`): the file is written early, then the
   // check pass renders it. Until `done` the daemon refuses ⌘Z as busy (409, "An edit is still running"), so the undo
-  // below waits for the job's stream to end, not for the file (#1700: on a loaded runner ⌘Z came 90 ms before `done`).
-  const edited = page.waitForResponse((r) => r.url().endsWith("/api/edit") && r.request().method() === "POST");
+  // below waits for the editor to say the job is done, not for the file (#1700: on a loaded runner ⌘Z came 90 ms
+  // before `done`). Not `response.finished()`: in CI Playwright can miss the end of a streamed response the page read.
+  const mark = page.getByTestId("editor-mark");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
+  await expect(mark).toHaveAttribute("data-working", "");
   // The partial is the only file written, and the token is in it.
   await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 30_000 }).toEqual(["components/site-header.html"]);
   expect(siteFiles().get("components/site-header.html")).toContain("var(--space-1)");
@@ -337,7 +339,7 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   await expect(page.frameLocator(`[data-frame="${homeId}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 30_000 });
   // One step, one undo: ⌘Z puts the partial back, and nothing else ever changed. The step exists once the edit job is
   // done (the daemon frees the project before it sends `done`).
-  expect(await (await edited).finished()).toBeNull();
+  await expect(mark).not.toHaveAttribute("data-working", "", { timeout: 30_000 });
   await page.getByTestId("editor-inspector-name").click();
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => changedFiles(before, siteFiles()), { timeout: 30_000 }).toEqual([]);

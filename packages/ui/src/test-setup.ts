@@ -73,3 +73,9 @@ vi.useRealTimers();
     Object.defineProperty(internals, "recentlyCreatedOwnerStacks", { get: () => 1e4, set: () => {}, configurable: true });
   }
 }
+
+// The editor's messages are one queue per page (`toasts`), so a message a file leaves up was the next file's: its
+// lookup of a `role="status"` found "Welcome to inspa" instead of its own line. Imported here, after the storage above.
+const { toasts } = await import("@inspa/editor/settings");
+for (const t of toasts.list()) toasts.dismiss(t.id);
+toasts.resume(); // and none is left paused by a pointer that never left
