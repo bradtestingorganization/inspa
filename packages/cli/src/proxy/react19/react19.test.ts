@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { installCapture } from "@inspa/overlay/runtime-source/react19/capture";
 import { CLIENT_PATH, EARLY_PATH, EARLY_TAG, SCRIPT_TAG, startProxy, type ProxyHandle } from "../index.js";
 import { createHtmlInjector } from "../inject.js";
-import { CAPTURE_MODULE, earlySource, loadEarlySource } from "./early.js";
+import { CAPTURE_MODULE, earlySource, loadEarlySource, reloadWhenRebuilt } from "./early.js";
 import { RAW_MARKER, viteRuntimeRequest, wrapperModule } from "./vite-runtime.js";
 
 const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><script type="module" src="/src/main.tsx"></script></head><body><div id="root"></div></body></html>`;
@@ -264,4 +264,24 @@ describe("Vite's react/jsx-dev-runtime module", () => {
     expect(run({ __INSPA_R19__: { wrap: (...args: unknown[]) => void seen.push(args) } }, runtime)).toBe(runtime);
     expect(seen).toEqual([[runtime, "vite"]]);
   });
+});
+
+it("a page whose script was rebuilt away loads again; one whose script is just missing, or loaded by code, doesn't", async () => {
+  const fails = async (script: { async?: boolean; src: string }, now: string) => {
+    let on: (e: { target: unknown }) => void = () => undefined;
+    let reloads = 0;
+    reloadWhenRebuilt({
+      parent: null,
+      location: { href: "http://a/invoices", origin: "http://a", reload: () => void reloads++ },
+      addEventListener: (_type, listener) => void (on = listener),
+      fetch: async () => ({ ok: true, text: async () => now }),
+    });
+    on({ target: { tagName: "SCRIPT", async: script.async ?? false, getAttribute: () => script.src } });
+    await new Promise((r) => setTimeout(r));
+    return reloads;
+  };
+  expect(await fails({ src: "main.1.js" }, '<script src="main.2.js">')).toBe(1);
+  expect(await fails({ src: "main.1.js" }, '<script src="main.1.js">')).toBe(0);
+  expect(await fails({ src: "chunk.1.js", async: true }, "")).toBe(0);
+  expect(await fails({ src: "https://cdn/x.js" }, "")).toBe(0);
 });
