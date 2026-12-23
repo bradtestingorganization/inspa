@@ -10,7 +10,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -41,7 +41,7 @@ test.afterAll(async () => {
 
 type SavedPin = { id: string; name: string; kind: string; route: string; recipe: { route: string; state: string | null; steps: unknown[] } };
 const savedPins = (id: string): SavedPin[] => {
-  const doc = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ id: string; pinned?: SavedPin[] }> };
+  const doc = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ id: string; pinned?: SavedPin[] }> };
   return doc.screens.find((s) => s.id === id)?.pinned ?? [];
 };
 

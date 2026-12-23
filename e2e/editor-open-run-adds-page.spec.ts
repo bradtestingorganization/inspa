@@ -9,7 +9,7 @@ import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 let app = "";
 let inspa: ChildProcess | undefined;
@@ -62,7 +62,7 @@ test("'Add a pricing page' with nothing selected adds a Pricing frame", async ({
   const pricing = page.locator("[data-frame]").filter({ has: page.getByTestId("editor-frame-route").filter({ hasText: /^\/pricing$/ }) });
   await expect(pricing).toHaveCount(1);
   await expect(pricing.getByTestId("editor-frame-header")).toContainText("Pricing");
-  const ws = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ route: string }> };
+  const ws = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ route: string }> };
   expect(ws.screens.map((s) => s.route)).toEqual(["/dashboard", "/invoices", "/pricing"]);
   await page.screenshot({ path: info.outputPath("pricing-frame-added.png") });
 });

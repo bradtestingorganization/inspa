@@ -517,8 +517,9 @@ test("SF-8: an image dropped on empty canvas becomes an image note where it land
 
   // Saved in the layout, outside the repo: a reload draws it again.
   const images = () =>
-    (JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { scratch?: { kind: string }[] }).scratch?.filter((d) => d.kind === "image")
-      .length ?? 0;
+    (JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as { scratch?: { kind: string }[] }).scratch?.filter(
+      (d) => d.kind === "image",
+    ).length ?? 0;
   // The save follows the upload, so it can land a moment after the note is drawn.
   await expect.poll(images).toBe(1);
   await page.reload();

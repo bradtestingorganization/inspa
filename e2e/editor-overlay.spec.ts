@@ -294,7 +294,7 @@ test("OV-3: the chip's label crossfades when its words change", async ({ page })
   await expect(page.locator("[data-testid=editor-selbar-tag] .k-label-out")).toHaveCount(0);
   // SY-2: the selection is announced with its frame's size, and with how many are like this.
   await expect(page.getByTestId("editor-overlay-live")).toHaveText(
-    new RegExp(`^2 selected: StatusPill, component, on Invoices, ${sizeWord}\\. \\d+ like this\\.$`),
+    new RegExp(`^2 selected: StatusPill, component, on Invoices, ${sizeWord}(, [a-z]+ theme)?\\. \\d+ like this\\.$`),
   );
 });
 

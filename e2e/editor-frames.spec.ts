@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -56,7 +56,7 @@ async function box(target: Locator) {
 }
 
 const savedScreen = (id: string) => {
-  const doc = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+  const doc = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as {
     screens: Array<{ id: string; x: number; y: number; w: number; label?: string }>;
   };
   return doc.screens.find((s) => s.id === id)!;
@@ -398,7 +398,7 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
 
   // Spreading Dashboard: its row sits 80 px apart, Invoices (in the way) moves aside, and Collapse brings it back.
   // Spread is this person's view only (E04 FR-7): the saved layout never changes, and the spread survives a reload.
-  const layout = () => readFileSync(join(app, ".inspa", "workspace.json"), "utf8");
+  const layout = () => readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8");
   const fileBefore = layout();
   const s2Before = savedScreen("s2");
   const s2Left = () => frame(page, "s2").evaluate((n) => Number.parseFloat(n.style.left));
@@ -440,7 +440,7 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
 // OV-13 alignment guides while a frame is dragged by its header (#561, master doc › E06 Overlay), restored from the
 // editor-measure-guides spec #885 folded away. Each drag starts from wherever an earlier test left the frame.
 const savedAny = (id: string) => {
-  const doc = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+  const doc = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as {
     screens: Array<{ id: string; x: number; y: number; w: number }>;
     scratch?: Array<{ id: string; x: number; y: number; w: number }>;
   };

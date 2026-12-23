@@ -66,7 +66,7 @@ test("draw, ask for a prototype, play it, add it to the app, undo", async ({ pag
   const design = designDir(app);
   const drafts = join(design, "inspa", "drafts");
   const slug = readdirSync(drafts).find((d) => existsSync(join(drafts, d, "prototype.json")))!;
-  expect(existsSync(join(designDir(app), "inspa", "drafts", slug))).toBe(false);
+  expect(existsSync(join(app, "inspa", "drafts", slug))).toBe(false);
   expect(git(design, "status", "--porcelain", "--", "src")).toBe("");
   await expect(page.getByRole("button", { name: /^Create PR/ })).toBeDisabled();
 

@@ -31,6 +31,8 @@ export function makeDemoCopy(prefix: string, source: string = demo): string {
   const dir = mkdtempSync(join(product, "examples", prefix));
   cpSync(source, dir, { recursive: true, filter: (src) => !SKIP.has(basename(src)) });
   git(dir, "init", "-q", "-b", "main");
+  // A design is a fresh checkout: without this Windows gives its files other line ends than the copy has.
+  git(dir, "config", "core.autocrlf", "false");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "baseline", "--no-gpg-sign");
   return dir;
@@ -42,6 +44,8 @@ export function designDir(repo: string): string {
   if (!existsSync(designs)) return repo;
   const [last] = readdirSync(designs)
     .map((d) => join(designs, d))
+    // One still being made has no session yet, and maybe not all its files.
+    .filter((d) => existsSync(join(d, ".inspa", "sessions")))
     .sort((a, b) => statSync(b).ctimeMs - statSync(a).ctimeMs);
   return last ?? repo;
 }

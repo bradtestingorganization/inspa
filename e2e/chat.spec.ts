@@ -282,5 +282,5 @@ test("Prototype makes a page of its own on the canvas and leaves the app alone",
   await page.getByTestId("composer-where-prototype").click();
   await say(page, "A page for refunds");
   await expect(entry(page, "A page for refunds")).toHaveAttribute("data-status", /landed|done/, { timeout: 90_000 });
-  await expect(page.locator('[data-frame-name="a-page-for-refunds"]')).toBeAttached({ timeout: 30_000 });
+  await expect(page.locator('[data-frame-name="A page for refunds"]')).toBeAttached({ timeout: 30_000 });
 });

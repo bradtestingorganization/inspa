@@ -9,7 +9,7 @@ import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const headers = (page: Page) => page.getByTestId("editor-frame-header");
 
@@ -127,9 +127,9 @@ test.describe("a fresh Ledgerly (no saved canvas)", () => {
     await expect
       .poll(
         () =>
-          (JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ id: string; label?: string }> }).screens.find(
-            (s) => s.id === id,
-          )?.label,
+          (
+            JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ id: string; label?: string }> }
+          ).screens.find((s) => s.id === id)?.label,
         // The save is a server round trip, like the first layout: the same budget under CI load.
         { timeout: 30_000 },
       )
@@ -175,7 +175,7 @@ test.describe("an old canvas whose labels are routes", () => {
     await expect(s2.locator("b")).toHaveText("Invoices");
     await expect(s2.getByTestId("editor-frame-route")).toHaveText("/invoices");
     // The saved file is not rewritten: the readable name is the default, not a migration.
-    const saved = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ label?: string }> };
+    const saved = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as { screens: Array<{ label?: string }> };
     expect(saved.screens.map((s) => s.label)).toEqual(["/dashboard", "/invoices"]);
 
     // 24%: every header's name is whole (AC 1).

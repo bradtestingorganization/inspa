@@ -121,7 +121,7 @@ test("Make it real on a drawn Pricing screen writes pricing.html, live where it 
 
   // A live screen for the page is where the draft was, and loads it styled.
   await expect(draft).toHaveCount(0, { timeout: 15_000 });
-  const ws = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+  const ws = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as {
     screens: Array<{
       id: string;
       route: string;

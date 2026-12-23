@@ -12,7 +12,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -69,7 +69,7 @@ const showChips = (page: Page, id: string) =>
 const iframeSrc = (page: Page, id: string) => frame(page, id).locator("iframe").getAttribute("src");
 
 const savedScreen = (id: string) => {
-  const doc = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+  const doc = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as {
     screens: Array<{ id: string; dataState?: string; states?: string[] }>;
   };
   return doc.screens.find((s) => s.id === id)!;
@@ -268,7 +268,7 @@ type SavedPin = {
 };
 const savedPins = (id: string): SavedPin[] =>
   (
-    JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+    JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as {
       screens: Array<{ id: string; pinned?: SavedPin[] }>;
     }
   ).screens.find((s) => s.id === id)?.pinned ?? [];

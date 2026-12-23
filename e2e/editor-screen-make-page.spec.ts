@@ -109,7 +109,7 @@ test("Make it real on a new screen makes it a routed page, live where it was; ‚å
   await expect(live).toHaveCount(1, { timeout: 15_000 });
   const box = await live.boundingBox();
   expect(box).not.toBeNull();
-  const ws = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+  const ws = JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as {
     screens: Array<{ route: string; x: number; y: number; w: number; h: number; label?: string }>;
     blankDrafts?: unknown[];
   };
@@ -158,7 +158,7 @@ test("Make it real on a new screen makes it a routed page, live where it was; ‚å
   await expect(live).toHaveCount(0, { timeout: 15_000 });
   await expect(draft).toHaveCount(1, { timeout: 15_000 });
   const layout = () =>
-    JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+    JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as {
       screens: Array<{ route: string }>;
       blankDrafts?: Array<{ id: string; x: number; y: number; w: number; h: number }>;
     };

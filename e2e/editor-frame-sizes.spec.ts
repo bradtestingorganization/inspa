@@ -14,7 +14,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -111,7 +111,7 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
   });
 
   const saved = () =>
-    JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+    JSON.parse(readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8")) as {
       screens: Array<{ id: string; x: number; w: number; h: number; theme?: string }>;
     };
   const savedScreen = (id: string) => saved().screens.find((s) => s.id === id)!;
@@ -220,7 +220,7 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
 
   test("Spread sizes shows one frame per breakpoint beside the frame; Collapse folds them back; the layout never changes (FR-7)", async ({ page }) => {
     test.setTimeout(180_000);
-    const layout = () => readFileSync(join(app, ".inspa", "workspace.json"), "utf8");
+    const layout = () => readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8");
     const fileBefore = layout();
     const status = git(app, "status", "--porcelain", "--untracked-files=all");
     await open(page, baseUrl);
@@ -272,7 +272,7 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     page,
   }) => {
     test.setTimeout(180_000);
-    const layout = () => readFileSync(join(app, ".inspa", "workspace.json"), "utf8");
+    const layout = () => readFileSync(join(designDir(app), ".inspa", "workspace.json"), "utf8");
     const fileBefore = layout();
     const status = git(app, "status", "--porcelain", "--untracked-files=all");
     await open(page, baseUrl);
