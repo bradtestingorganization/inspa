@@ -79,6 +79,7 @@ import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { useAppStatusFeed } from "./hostAppStatus.js";
 import { designCommands, EVENTS_CLOSED, useHostDesigns } from "./designsHost.js";
 import { leftoverCommands } from "./leftoversHost.js";
+import { exportCommands } from "./exportHost.js";
 import { handoffCommands } from "./handoffHost.js";
 import { watchUpdateReady } from "./hostUpdate.js";
 import { propsCommands } from "./hostProps.js";
@@ -507,6 +508,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ...leftoverCommands(),
       designs: designCommands(api, store),
       ...handoffCommands(api),
+      ...exportCommands(api),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       // IN-5 Props: the instance's props from its types and its call site, each edit a direct prop edit.

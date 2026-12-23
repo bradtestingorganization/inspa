@@ -68,7 +68,7 @@ test("draw, ask for a prototype, play it, add it to the app, undo", async ({ pag
   const slug = readdirSync(drafts).find((d) => existsSync(join(drafts, d, "prototype.json")))!;
   expect(existsSync(join(app, "inspa", "drafts", slug))).toBe(false);
   expect(git(design, "status", "--porcelain", "--", "src")).toBe("");
-  await expect(page.getByRole("button", { name: /^Create PR/ })).toBeDisabled();
+  await expect(t("editor-handoff-count")).toHaveCount(0);
 
   // The steps and the link an agent writes: Invite on the real page opens the new screen.
   const before = readFileSync(join(design, PROJECTS), "utf8");
@@ -113,7 +113,7 @@ test("draw, ask for a prototype, play it, add it to the app, undo", async ({ pag
   expect(readFileSync(join(design, PROJECTS), "utf8")).toContain('<Link to="/write-an-invite">Invite</Link>');
   expect(existsSync(join(drafts, slug))).toBe(false);
   expect(git(app, "status", "--porcelain", "--", "src")).toBe("");
-  await expect(page.getByRole("button", { name: /^Create PR/ })).toBeEnabled();
+  await expect(t("editor-handoff-count")).toBeVisible();
 
   // Undo: the app is as it was, and the prototype is back.
   await t("chat-undo").last().click();
@@ -122,5 +122,5 @@ test("draw, ask for a prototype, play it, add it to the app, undo", async ({ pag
   expect(existsSync(file)).toBe(true);
   await expect(newPage).toHaveCount(0, { timeout: 15_000 });
   await expect(t("prototype-developer")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Create PR/ })).toBeDisabled({ timeout: 15_000 });
+  await expect(t("editor-handoff-count")).toHaveCount(0, { timeout: 15_000 });
 });

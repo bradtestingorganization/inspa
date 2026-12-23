@@ -10,6 +10,7 @@
  * - **App status** (SH-10, V3-05's log): the dev server, Start when stopped, Restart and Open in terminal (a repo file
  *   with "I ship code").
  * - **Designs** (the design crumb): designs/DesignsMenu.tsx.
+ * - **Export** (the primary button): export/ExportMenu.tsx.
  * - **Share** (SH-16), under the people island: people by email, the Live, Snapshot and Private links (FR-17,
  *   share/ShareLinks.tsx), session rules, the local preview URL.
  *
@@ -26,6 +27,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Popover } from "./surfaces/Popover.js";
 import { toast } from "./surfaces/toasts.js";
 import { DesignsMenu } from "./designs/DesignsMenu.js";
+import { ExportMenu } from "./export/ExportMenu.js";
 import { usePresence } from "./sheets/Sheet.js";
 import { appStatus, type ProjectFacts } from "./session.js";
 import { useCommands, useFileDepth, useSession, useView, useViewApi } from "./stores.js";
@@ -40,6 +42,7 @@ const TRIGGER: Record<PopoverName, string> = {
   designs: "editor-session",
   zoom: "editor-zoom-pct",
   more: "editor-more",
+  export: "editor-handoff",
 };
 
 /** The tooltip on a command the host doesn't have yet. */
@@ -79,10 +82,19 @@ function which(popover: PopoverName | null, animate: boolean) {
           <DesignsMenu />
         </Pop>
       );
+    case "export":
+      return (
+        <Pop label="Export" role="dialog" animate={animate} testId="editor-export-pop" className="ds-menu ex-menu" side="r" gap={14} alignTo={topRightBar}>
+          <ExportMenu />
+        </Pop>
+      );
     default:
       return null;
   }
 }
+
+/** Export sits where the pull request form opens. */
+const topRightBar = () => document.querySelector<HTMLElement>('[data-testid="people-island"]');
 
 /** An island's popover: the SF-2 primitive, anchored to the island button that opened it. */
 function Pop({
@@ -92,6 +104,9 @@ function Pop({
   testId,
   className,
   side = "l",
+  // V3-05 › Menus: island menus open 6 px below their button (dialogs keep the kit's 8 px).
+  gap = role === "menu" ? 6 : 8,
+  alignTo,
   children,
 }: {
   label: string;
@@ -100,6 +115,9 @@ function Pop({
   testId: string;
   className?: string;
   side?: "l" | "r";
+  gap?: number;
+  /** Whose edge it lines up with, when not its button's. */
+  alignTo?: () => HTMLElement | null;
   children: ReactNode;
 }) {
   const open = useView((s) => s.popover);
@@ -109,7 +127,6 @@ function Pop({
   const view = useViewApi();
   const anchor = useCallback(() => (popover ? document.querySelector<HTMLElement>(`[data-testid="${TRIGGER[popover]}"]`) : null), [popover]);
   const onClose = useCallback(() => view.getState().open(null), [view]);
-  // V3-05 › Menus: island menus open 6 px below their button (dialogs keep the kit's 8 px).
   return (
     <Popover
       anchor={anchor}
@@ -121,7 +138,8 @@ function Pop({
       testId={testId}
       {...(className ? { className } : {})}
       keepOpenOn=".ed-isl"
-      gap={role === "menu" ? 6 : 8}
+      gap={gap}
+      {...(alignTo ? { alignTo } : {})}
       liquid
       closing={closing}
     >

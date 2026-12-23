@@ -89,6 +89,7 @@ export * from "./edit/unwrap.js";
 export * from "./edit/wrap.js";
 export * from "./explore-drafts.js";
 export * from "./explore-variant-instead.js";
+export * from "./export/project.js";
 export * from "./fixtures.js";
 export * from "./fonts.js";
 export * from "./frame-pins.js";
