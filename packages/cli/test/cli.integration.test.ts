@@ -272,7 +272,7 @@ describe("inspa --help", () => {
   it("does not say a vite.config is required", async () => {
     const { HELP } = await import("../src/index.js");
     expect(HELP).not.toMatch(/vite\.config\.\*|the one with|next\.config/);
-    expect(HELP).toContain("Attaches to your dev server when it is already running");
+    expect(HELP).toContain("Opening a project attaches to your dev server when it is already running");
   });
 });
 
@@ -281,7 +281,7 @@ describe("inspa run: friendly errors", () => {
     const dir = mkdtempSync(join(tmpdir(), "inspa-novite-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     const { log, sink } = io();
-    expect(await run(["--no-open"], sink, dir)).toBe(1);
+    expect(await run(["canvas", "--no-open"], sink, dir)).toBe(1);
     expect(log.err).toContain(`inspa: Inspa can't tell what kind of app is in ${dir} (no package.json in ${dir}).`);
     expect(log.err).toContain("It looked for a package.json that depends on Vite, Next.js");
     expect(log.err).toContain("inspa --url http://localhost:3000");
@@ -297,7 +297,7 @@ describe("inspa run: friendly errors", () => {
     cleanups.push(() => void delete process.env.INSPA_UI_DIR);
     const { log, sink } = io();
     // Past detection, it stops at the (deliberately) missing UI build.
-    expect(await run(["--no-open", "--url", "http://localhost:3000"], sink, dir)).toBe(1);
+    expect(await run(["canvas", "--no-open", "--url", "http://localhost:3000"], sink, dir)).toBe(1);
     expect(log.err).not.toContain("can't tell what kind of app");
     expect(log.err).toContain("Run `npm run build` in the Inspa folder first.");
   });
@@ -317,7 +317,7 @@ describe("inspa run: friendly errors", () => {
     cleanups.push(() => void delete process.env.INSPA_UI_DIR);
     const { log, sink } = io();
     // Past framework detection, it stops at the (deliberately) missing UI build.
-    expect(await run(["--no-open", "--url", "http://localhost:3000"], sink, dir)).toBe(1);
+    expect(await run(["canvas", "--no-open", "--url", "http://localhost:3000"], sink, dir)).toBe(1);
     const { supportSentence } = await import("../src/support-note.js");
     const said = supportSentence({ framework: "next", vite: null, next: { router: "app", turbopack: true } }, "19", false);
     expect(said).toMatch(/^Next\.js, App Router, Turbopack, React 19, without a build plugin: partly supported \(#950\)/);
@@ -334,7 +334,7 @@ describe("inspa run: friendly errors", () => {
     process.env.INSPA_UI_DIR = dir;
     cleanups.push(() => void delete process.env.INSPA_UI_DIR);
     const { log, sink } = io();
-    expect(await run(["--no-open", "--url", "http://localhost:5173"], sink, fakeApp)).toBe(1);
+    expect(await run(["canvas", "--no-open", "--url", "http://localhost:5173"], sink, fakeApp)).toBe(1);
     expect(log.err).toContain("Run `npm run build` in the Inspa folder first.");
   });
 
@@ -343,7 +343,7 @@ describe("inspa run: friendly errors", () => {
     cleanups.push(() => void delete process.env.INSPA_UI_DIR);
     const { log, sink } = io();
     let settled: number | undefined;
-    const done = run(["--no-open", "--url", "http://localhost:5173", "--port", "0"], sink, fakeApp).then((code) => (settled = code));
+    const done = run(["canvas", "--no-open", "--url", "http://localhost:5173", "--port", "0"], sink, fakeApp).then((code) => (settled = code));
     while (!log.out.includes("Inspa is running at")) {
       // Fail fast if run() gave up (e.g. a lock held by another process) instead of spinning to the timeout.
       if (settled !== undefined) throw new Error(`run() exited with ${settled} before starting: ${log.err}`);
@@ -369,7 +369,7 @@ describe("inspa run: SIGHUP", () => {
     cleanups.push(() => void delete process.env.INSPA_UI_DIR);
     const { log, sink } = io();
     let settled: number | undefined;
-    const done = run(["--no-open", "--no-proxy", "--port", "0"], sink, fakeApp).then((code) => (settled = code));
+    const done = run(["canvas", "--no-open", "--no-proxy", "--port", "0"], sink, fakeApp).then((code) => (settled = code));
     while (!log.out.includes("Inspa is running at")) {
       if (settled !== undefined) throw new Error(`run() exited with ${settled} before starting: ${log.err}`);
       await new Promise((r) => setTimeout(r, 20));
@@ -391,7 +391,7 @@ describe("inspa run: SIGHUP", () => {
     cleanups.push(() => void delete process.env.INSPA_UI_DIR);
     const { log, sink } = io();
     let settled: number | undefined;
-    const done = run(["--no-open", "--no-proxy", "--port", "0"], sink, fakeApp, {
+    const done = run(["canvas", "--no-open", "--no-proxy", "--port", "0"], sink, fakeApp, {
       devServer: {
         find: async () => ({
           server: {

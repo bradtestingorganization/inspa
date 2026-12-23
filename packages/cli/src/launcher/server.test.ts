@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { run } from "../index.js";
 import { DESKTOP_HELP, parseDesktopArgs, runDesktop } from "./index.js";
 import { launcherInfoPath, readLauncherInfo } from "./reach.js";
@@ -228,6 +228,26 @@ describe("inspa desktop", () => {
     expect(out).toBe(DESKTOP_HELP);
     expect(await run(["desktop", "--bogus"], io)).toBe(1);
     expect(err).toContain("Unknown option: --bogus");
+  });
+
+  it("`inspa` in a project folder serves Home with that project first", async () => {
+    const app = path.join(tmp, "typed");
+    mkdirSync(app);
+    vi.stubEnv("INSPA_CONFIG_DIR", path.join(tmp, "typed-config"));
+    writeFileSync(path.join(app, "package.json"), JSON.stringify({ scripts: { dev: "vite" }, devDependencies: { vite: "7" } }));
+    let out = "";
+    let launcher!: LauncherServer;
+    let done!: Promise<number>;
+    await new Promise<void>((ok) => {
+      const io = { out: (t: string) => void (out += t), err: () => undefined };
+      done = run(["--port", "0", "--no-open", "--no-proxy"], io, app, { home: { onStart: (l) => ((launcher = l), ok()) } });
+    });
+    const { projects } = (await (await fetch(new URL("/api/launcher/recents", launcher.url))).json()) as { projects: Array<{ path: string }> };
+    expect(projects[0]?.path).toBe(app);
+    process.emit("SIGTERM");
+    expect(await done).toBe(0);
+    expect(out).toContain(`Inspa is running at ${launcher.url}`);
+    vi.unstubAllEnvs();
   });
 
   it("--json prints one line {url, token, pid}, serves health, and stops cleanly", async () => {

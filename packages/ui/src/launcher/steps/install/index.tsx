@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLauncher } from "../../context.js";
-import { toolchainLine, type ToolchainView } from "../../DevServerCard.js";
+import { toolchainLine, type ToolchainView } from "../../devserver.js";
 import type { LauncherStep, LauncherStepProps } from "../index.js";
 import "./install.css";
 
@@ -136,7 +136,12 @@ export function InstallProgress({ path, onDone, report, pollMs = POLL_MS }: Laun
     };
   }, [api, settle, path, pollMs, attempt]);
 
-  const failure = problem !== null ? { kind: "launcher", what: problem, fix: "Try again." } : view && (view.status === "failed" || view.status === "cancelled") ? (view.failure ?? null) : null;
+  const failure =
+    problem !== null
+      ? { kind: "launcher", what: problem, fix: "Try again." }
+      : view && (view.status === "failed" || view.status === "cancelled")
+        ? (view.failure ?? null)
+        : null;
   const hasFailed = failure !== null;
   // The list of steps above says it too (#1484).
   useEffect(() => report?.(hasFailed ? "failed" : "running"), [hasFailed, report]);
@@ -157,7 +162,9 @@ export function InstallProgress({ path, onDone, report, pollMs = POLL_MS }: Laun
   }, [attempt]);
 
   const copy = async () => {
-    setCopied((await copyText(detailsText(path, { manager: view?.manager ?? null, failure: failure ?? undefined, toolchain: view?.toolchain }, log))) ? "yes" : "no");
+    setCopied(
+      (await copyText(detailsText(path, { manager: view?.manager ?? null, failure: failure ?? undefined, toolchain: view?.toolchain }, log))) ? "yes" : "no",
+    );
   };
 
   const counted = !hasFailed && view?.done !== undefined && view.total !== undefined && view.total > 0;
@@ -210,15 +217,15 @@ export function InstallProgress({ path, onDone, report, pollMs = POLL_MS }: Laun
       <div className="ipl-install-actions">
         {hasFailed ? (
           <>
-            <button type="button" className="ip-submit" ref={retry} onClick={again}>
+            <button type="button" className="st-btn st-btn--primary" ref={retry} onClick={again}>
               Retry
             </button>
-            <button type="button" className="ip-toggle" onClick={() => void copy()}>
+            <button type="button" className="st-btn" onClick={() => void copy()}>
               Copy details for an engineer
             </button>
           </>
         ) : null}
-        <button type="button" className="ip-toggle" aria-expanded={details} aria-controls={logId} onClick={() => setDetails((open) => !open)}>
+        <button type="button" className="st-btn" aria-expanded={details} aria-controls={logId} onClick={() => setDetails((open) => !open)}>
           Details
         </button>
         <span className="ipl-install-copied" role="status">

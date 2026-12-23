@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { git, isWindows, makeDemoCopy, removeDir } from "./helpers.js";
-import { startLauncher, type E2eLauncher } from "./launcher-helpers.js";
+import { openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers.js";
 import { fakeSecret } from "./test-secrets.ts";
 
 const PASTED = fakeSecret("stripe-live", "e2e_pasted_9d41f0");
@@ -65,10 +65,9 @@ function record(page: Page) {
   return { urls, replies };
 }
 
-async function openFolder(page: Page, folder: string) {
+async function open(page: Page, folder: string) {
   await page.goto(url);
-  await page.getByLabel("Folder path").fill(folder);
-  await page.keyboard.press("Enter");
+  await openFolder(page, folder);
 }
 
 const envFile = () => join(project, ".env.local");
@@ -83,10 +82,10 @@ test("missing keys are pasted or imported into .env.local, and no value comes ba
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
   });
   const seen = record(page);
-  await openFolder(page, project);
+  await open(page, project);
 
   // The missing keys, each with the example's comment and a password field.
-  await expect(page.getByRole("heading", { name: "This project needs a few settings" })).toBeFocused();
+  await expect(page.locator('[data-step="env"][aria-current]')).toBeVisible();
   const step = page.getByTestId("launcher-env");
   for (const key of ["VITE_STRIPE_KEY", "VITE_API_URL", "VITE_MAP_TOKEN"]) {
     await expect(step.getByLabel(key, { exact: true })).toHaveAttribute("type", "password");
@@ -173,8 +172,7 @@ test("missing keys are pasted or imported into .env.local, and no value comes ba
     return (await res.json()) as { status: string; missing: string[] };
   }, project);
   expect(again).toMatchObject({ status: "ready", missing: [] });
-  await page.getByLabel("Folder path").fill(project);
-  await page.keyboard.press("Enter");
+  await openFolder(page, project);
   await page.waitForURL((to) => to.origin !== new URL(url).origin, { timeout: 150_000, waitUntil: "commit" });
   expect(stepShown).toBe(false);
 
@@ -190,7 +188,7 @@ test("missing keys are pasted or imported into .env.local, and no value comes ba
 });
 
 test("Skip for now moves on without writing anything", async ({ page }) => {
-  await openFolder(page, notes);
+  await open(page, notes);
   const step = page.getByTestId("launcher-env");
   await expect(step.getByLabel("API_KEY", { exact: true })).toBeVisible();
   await step.getByRole("button", { name: "Skip for now" }).click();

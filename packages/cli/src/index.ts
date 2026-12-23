@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { openNote, renderOpenNote } from "./support-note.js";
 import { acquireProjectLock, EditHistory, getFreePort, ProjectLockedError, type DesignInfo, type ProjectLock } from "@inspa/core";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,6 +49,7 @@ import { startSetup, type SetupOptions } from "./setup.js";
 import { createAgentSignIn } from "./agent-sign-in.js";
 import { isStaticProject } from "./static/project.js";
 import { startStaticServer } from "./static/server.js";
+import type { DesktopDeps } from "./launcher/index.js";
 import { askLine, devStartFor, pickApp, PickError } from "./workspace/pick.js";
 
 // Re-exports: one line per module, sorted by path. Insert new ones in sorted position.
@@ -129,6 +130,7 @@ export {
 } from "./setup.js";
 
 export const HELP = `Usage: inspa [options]
+       inspa canvas [options]
        inspa init [--dry-run] [--yes] [--agent [claude|cursor|codex]] [--write-agents-md] [--remove]
        inspa doctor [--app <name|path>] [--json] [--deep] [--fail-on error|warn|never] | doctor --timings
        inspa mcp [--root <dir>]
@@ -143,16 +145,18 @@ export const HELP = `Usage: inspa [options]
        inspa eval [--agent fake|claude|openai|cursor] [--fake-mode <mode>] [--out <dir>] [--baseline <file>]  (inspa eval --help)
        inspa eval compare <runA> <runB> [--json]  (two eval runs side by side; exit 1 on a landed or typecheck regression)
 
-Run it from your React app's folder (Vite, Next.js and other common setups are detected),
-or from a folder of HTML and CSS (an index.html, no build step), which Inspa serves itself.
-In a monorepo, run it from an app's folder, or from anywhere else in the repo to choose
-one of its apps (--app names it up front).
-Attaches to your dev server when it is already running and leaves it running on exit;
-otherwise starts it with your project's own dev script and package manager, and stops it
-on exit. --url names the dev server yourself. Then serves the Inspa UI on
-http://127.0.0.1:4400 and opens it in your browser.
+Opens Inspa's Home, your projects, on http://127.0.0.1:4400 in your browser. Run it anywhere;
+from your app's folder that project comes first in the list, one click from its canvas.
+React apps (Vite, Next.js and other common setups are detected) and folders of HTML and CSS
+(an index.html, no build step) open. In a monorepo, run it from an app's folder, or from
+anywhere else in the repo to choose one of its apps (--app names it up front).
+Opening a project attaches to your dev server when it is already running and leaves it running
+on exit; otherwise it starts it with your project's own dev script and package manager, and
+stops it on exit. --url names the dev server yourself.
 
 Commands:
+  canvas         Serve this folder's canvas alone, without Home: what Home runs for a project you open.
+                 It takes the options below
   init           Optional fallback: add Inspa's build plugin to this project's build config,
                  for setups where Inspa can't find an element's source file without it.
                  The change is shown as a diff and confirmed first: --yes skips the question,
@@ -263,6 +267,8 @@ export interface RunOptions {
   askApp?: (question: string) => Promise<string>;
   /** Where the last app chosen per workspace is remembered (tests inject it; default: the per-user config folder). */
   rememberedAppsFile?: string;
+  /** Home's browser opener and start hook (tests stop it through them). */
+  home?: DesktopDeps;
 }
 
 /** Locate the built @inspa/ui (its dist/ folder). INSPA_UI_DIR overrides. */
@@ -821,6 +827,7 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
 
   let session: Session;
   try {
+    if (opts.command !== "canvas") return await runHome(opts, io, cwd, runOptions);
     // Monorepos (#1440): the app's folder is the project root for everything below. ./workspace/pick.ts.
     const ask = runOptions.askApp ?? (process.stdin.isTTY && process.stdout.isTTY ? askLine : undefined);
     const picked = await pickApp({
@@ -870,6 +877,32 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
     // The dev server exiting on its own does not stop inspa (#1356): the editor shows it stopped, with Restart app.
     const offSignals = onExitSignal(onSignal);
   });
+}
+
+/** `inspa`: Home, with the project in this folder first. Nothing is started until it is opened there. */
+async function runHome(opts: CliOptions, io: CliIO, cwd: string, runOptions: RunOptions): Promise<number> {
+  const { serveHome } = await import("./launcher/index.js");
+  const { projectFramework } = await import("./launcher/session.js");
+  const ask = runOptions.askApp ?? (process.stdin.isTTY && process.stdout.isTTY ? askLine : undefined);
+  let dir: string | undefined;
+  try {
+    dir = (await pickApp({ cwd, app: opts.app, ask, out: io.out, ...(runOptions.rememberedAppsFile ? { file: runOptions.rememberedAppsFile } : {}) })).dir;
+  } catch (e) {
+    // Home can still open another project. What the person named has to be right.
+    if (!(e instanceof PickError) || opts.app !== undefined) throw e;
+    io.out(`${e.message}\n`);
+  }
+  if (dir && !opts.url && projectFramework(dir) === "unknown") dir = undefined;
+  const args = [
+    ...(opts.proxy === undefined ? [] : [opts.proxy ? "--proxy" : "--no-proxy"]),
+    ...(opts.keepHeaders ? ["--keep-headers"] : []),
+    ...(opts.fixtures ? ["--fixtures", opts.fixtures] : []),
+    ...(opts.fixturesName ? ["--fixtures-name", opts.fixturesName] : []),
+  ];
+  const project = dir
+    ? { root: realpathSync(dir), args, ...(opts.url ? { url: opts.url } : {}), ...(opts.ca ? { ca: resolvePath(cwd, opts.ca) } : {}) }
+    : undefined;
+  return serveHome({ port: opts.port, open: opts.open, json: false, ...(project ? { project } : {}) }, io, runOptions.home);
 }
 
 export { createVariantsApi };

@@ -85,7 +85,7 @@ test.beforeAll(async () => {
 
   // The CA goes in as `--ca`; NODE_EXTRA_CA_CERTS is cleared so nothing else could be what trusts it.
   const { NODE_EXTRA_CA_CERTS: _unused, ...env } = process.env;
-  inspa = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", "--url", previewUrl, "--ca", tls.certFile], {
+  inspa = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0", "--url", previewUrl, "--ca", tls.certFile], {
     cwd: clone,
     env: { ...env, INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1" },
     stdio: ["ignore", "pipe", "pipe"],

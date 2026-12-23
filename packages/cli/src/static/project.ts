@@ -13,7 +13,16 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findNextConfig, findViteConfig } from "../devserver.js";
-import { freeFolder, projectSlug, type NewProject } from "../launcher/starter.js";
+import { projectSlug, type NewProject } from "../launcher/starter.js";
+
+/** A folder under `root` for `slug` that does not exist yet: `slug`, then `slug-2`, `slug-3`… */
+function freeFolder(root: string, slug: string): string {
+  for (let i = 1; i < 1000; i++) {
+    const dir = path.join(root, i === 1 ? slug : `${slug}-${i}`);
+    if (!existsSync(dir)) return dir;
+  }
+  throw new Error(`Too many projects named ${slug} in ${root}`);
+}
 
 /** True for a folder Inspa serves as plain HTML/CSS (see the file header). */
 export function isStaticProject(dir: string): boolean {

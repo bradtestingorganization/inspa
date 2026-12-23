@@ -1,8 +1,7 @@
 /**
  * Project sessions of the desktop launcher (#1464): one `inspa` child process per opened project.
  *
- * `open(path, url?)` runs the ordinary CLI (`inspa --port 0 --no-open [--url <url>]`, i.e. the same
- * `start()` as typing `inspa` in that folder) as a child process in the project folder and resolves
+ * `open(path, url?)` runs the ordinary CLI (`inspa canvas --port 0 --no-open [--url <url>]`) as a child process in the project folder and resolves
  * with the editor URL the child prints. Opening a folder that is already open answers with the running
  * session; a session whose process has exited is forgotten, so the next open starts it again.
  *
@@ -31,6 +30,7 @@ import { detectProject, nodeDetectFs, type ProjectFramework } from "../detect/in
 import { isStaticProject } from "../static/project.js";
 import { resolveApp } from "../workspace/pick.js";
 import { LIFELINE_IMPORT, recordGroup } from "./owned.js";
+import { HOME_URL_ENV } from "./reach.js";
 
 export interface ProjectSession {
   /** The project folder (real path): the key of the session. */
@@ -45,7 +45,20 @@ export interface SessionCommand {
   args: string[];
 }
 
+/** The project `inspa` was run in, with what was typed after it. */
+export interface LaunchProject {
+  /** Its folder's real path. */
+  root: string;
+  /** `inspa canvas` options, e.g. `["--no-proxy"]`. */
+  args: string[];
+  url?: string;
+  ca?: string;
+}
+
 export interface ProjectSessionsOptions {
+  project?: LaunchProject;
+  /** Where Home is, for the editors' Home button. */
+  homeUrl?: () => string;
   /** The process to run for a project (tests pass a fixture script). Default: this CLI's own bin. */
   command?: (root: string, url?: string, ca?: string) => SessionCommand;
   /** How long a child may take to print its editor URL (it starts the dev server first). Default 120s. */
@@ -103,14 +116,14 @@ export function chosenAppArgs(root: string): string[] {
 }
 
 /**
- * `node --import <lifeline> <cli>/bin/inspa.js --port 0 --no-open [--url <url> [--ca <file>]] [--app <root>]`: bin/
+ * `node --import <lifeline> <cli>/bin/inspa.js canvas --port 0 --no-open [--url <url> [--ca <file>]] [--app <root>]`: bin/
  * sits two levels up from src/launcher and dist/launcher alike. The lifeline (owned.ts) stops the session when the
  * launcher dies. `--ca` only goes with a `--url` (the CLI refuses it otherwise; {@link checkSessionCa} says so first).
  */
 export function defaultSessionCommand(root: string, url?: string, ca?: string): SessionCommand {
   const bin = fileURLToPath(new URL("../../bin/inspa.js", import.meta.url));
   const target = url ? ["--url", url, ...(ca ? ["--ca", ca] : [])] : [];
-  return { cmd: process.execPath, args: ["--import", LIFELINE_IMPORT, bin, "--port", "0", "--no-open", ...target, ...chosenAppArgs(root)] };
+  return { cmd: process.execPath, args: ["--import", LIFELINE_IMPORT, bin, "canvas", "--port", "0", "--no-open", ...target, ...chosenAppArgs(root)] };
 }
 
 /**
@@ -294,10 +307,17 @@ export function createProjectSessions(opts: ProjectSessionsOptions = {}): Projec
   process.once("exit", onExit);
 
   function startEntry(root: string, url?: string, ca?: string): Entry {
-    const { cmd, args } = command(root, url, ca);
+    const { cmd, args: base } = command(root, url, ca);
+    const args = root === opts.project?.root ? [...base, ...opts.project.args] : base;
     // stdin is a pipe only this process holds: its end-of-file is the session's lifeline (owned.ts).
     const after = Date.now();
-    const child = spawn(cmd, args, { cwd: root, detached: !isWindows, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(cmd, args, {
+      cwd: root,
+      detached: !isWindows,
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+      ...(opts.homeUrl ? { env: { ...process.env, [HOME_URL_ENV]: opts.homeUrl() } } : {}),
+    });
     recordGroup(child, after, "project session");
     child.stdin?.on("error", () => undefined);
     let stdout = "";
@@ -371,6 +391,8 @@ export function createProjectSessions(opts: ProjectSessionsOptions = {}): Projec
   return {
     async open(folder, url, ca) {
       if (closed) throw new OpenError(503, "The launcher is closing.");
+      const own = opts.project;
+      if (own && url === undefined && existsSync(folder) && realpathSync(folder) === own.root) ({ url, ca } = own);
       const root = checkProjectFolder(path.resolve(folder), { url });
       const entry = await inTurn(root, async () => {
         if (closed) throw new OpenError(503, "The launcher is closing.");

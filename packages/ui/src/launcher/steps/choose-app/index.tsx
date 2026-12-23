@@ -12,11 +12,10 @@
  *   recent projects list records the app's folder, which reopens without asking.
  * - The app chosen last time comes first, marked "Last used". A workspace root that is an app itself is one
  *   more row. Tab or the arrow keys move between the rows; Enter opens the one in focus.
- * - Back to the home is the shell's Cancel below the list. "Change app" on the home (screens/change-app) and
- *   opening the workspace's folder again both come back here.
+ * - Back to the home is the shell's Cancel below the list. Opening the workspace's folder again comes back here.
  * - One folder does not ask twice: a workspace whose own folder is an app, once that folder is the app chosen
- *   last. It is then a recent project like any other and opens in one click; "Change app" (`askAgain`) is the
- *   way back to its list.
+ *   last. It is then a recent project like any other and opens in one click; its other apps are
+ *   opened by their own folders.
  *
  * `AppList` is the list alone, for a caller that already holds the choice (a `ChooseAppError` from `api.open`).
  */
@@ -63,18 +62,12 @@ export interface Looked {
 // Workspace folders that were chosen here as the app, on this page: an open of one that a later step starts over
 // ("Fill in the settings") is still that choice, before the server has had the chance to remember it.
 const picked = new Set<string>();
-// Workspace folders whose list was asked for by name ("Change app"): the next open of one shows it, whatever is remembered.
-const asked = new Set<string>();
 
 /** Forget what this page remembers about earlier choices (a test starts clean). */
 export function forgetChoices(): void {
-  for (const set of [asked, picked, chosen]) set.clear();
+  picked.clear();
+  chosen.clear();
   seen.clear();
-}
-
-/** Show the list the next time `workspace` is opened, even when its own folder is the app chosen last. */
-export function askAgain(workspace: string): void {
-  asked.add(workspace);
 }
 
 /** Ask the server what opening `path` would do. Nothing is opened. */
@@ -82,12 +75,11 @@ export async function look(path: string, api: LauncherApi): Promise<Looked> {
   const answer = await api.post<{ chooseApp?: unknown; root?: unknown }>(APPS_ROUTE, { path });
   const choice = appChoiceOf(answer.chooseApp);
   if (!choice) return { choice, root: typeof answer.root === "string" && answer.root && answer.root !== path ? answer.root : null };
-  const again = [choice.workspace, path].map((folder) => asked.delete(folder)).some(Boolean);
-  if (again) picked.delete(path);
-  else if (picked.has(path)) return { choice: null, root: path, app: path };
+  if (picked.has(path)) return { choice: null, root: path, app: path };
   // The folder itself is the app chosen last time: that is what opening it means, with no question.
   const last = choice.apps.find((a) => a.path === choice.remembered);
-  if (!again && last && (last.path === "." || last.path === "") && (path === last.dir || path === choice.workspace)) return { choice: null, root: last.dir, app: last.dir };
+  if (last && (last.path === "." || last.path === "") && (path === last.dir || path === choice.workspace))
+    return { choice: null, root: last.dir, app: last.dir };
   return { choice, root: null };
 }
 
@@ -120,8 +112,8 @@ export function AppList({ choice, onChoose }: AppListProps) {
       e.preventDefault();
       to.focus();
     };
-    document.addEventListener("keydown", intoList);
-    return () => document.removeEventListener("keydown", intoList);
+    document.addEventListener("keydown", intoList, true);
+    return () => document.removeEventListener("keydown", intoList, true);
   }, []);
 
   const move = (e: KeyboardEvent<HTMLUListElement>) => {

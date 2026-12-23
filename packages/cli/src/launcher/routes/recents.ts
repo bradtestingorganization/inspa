@@ -18,7 +18,7 @@ import { OpenError } from "../session.js";
 
 export const RECENTS_FILE_KEY = "recents.file";
 
-const fileOf = (launcher: LauncherContext): string => (launcher.state.get(RECENTS_FILE_KEY) as string | undefined) ?? recentsPath();
+export const recentsFile = (launcher: LauncherContext): string => (launcher.state.get(RECENTS_FILE_KEY) as string | undefined) ?? recentsPath();
 
 function folderIn(body: unknown, field: "path" | "replaces"): string {
   const value = (body as Record<string, unknown> | null)?.[field];
@@ -32,7 +32,7 @@ export const routes: LauncherRoute[] = [
   {
     method: "GET",
     path: "/api/launcher/recents",
-    handle: ({ launcher }) => ({ body: { projects: listRecents(fileOf(launcher)) } }),
+    handle: ({ launcher }) => ({ body: { projects: listRecents(recentsFile(launcher)) } }),
   },
   {
     method: "POST",
@@ -41,7 +41,7 @@ export const routes: LauncherRoute[] = [
       const body = await json();
       const folder = folderIn(body, "path");
       const replaces = (body as { replaces?: unknown }).replaces === undefined ? undefined : folderIn(body, "replaces");
-      const file = fileOf(launcher);
+      const file = recentsFile(launcher);
       recordRecent(file, folder, { replaces });
       return { body: { projects: listRecents(file) } };
     },
@@ -50,7 +50,7 @@ export const routes: LauncherRoute[] = [
     method: "POST",
     path: "/api/launcher/recents/remove",
     async handle({ json, launcher }) {
-      const file = fileOf(launcher);
+      const file = recentsFile(launcher);
       removeRecent(file, folderIn(await json(), "path"));
       return { body: { projects: listRecents(file) } };
     },

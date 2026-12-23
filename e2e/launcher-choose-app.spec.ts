@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { isWindows, removeDir } from "./helpers.js";
-import { startLauncher, type E2eLauncher } from "./launcher-helpers.js";
+import { openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers.js";
 
 let launcher: E2eLauncher | undefined;
 let url = "";
@@ -62,12 +62,19 @@ function workspace(prefix: string, apps: string[], top: "none" | "app" | "server
   if (fresh) write("package-lock.json", JSON.stringify({ lockfileVersion: 3, packages: { "": { name: "acme-shop" }, "node_modules/react": {} } }));
   else write("node_modules/react/package.json", JSON.stringify({ name: "react", version: "19.0.0" }));
   for (const app of apps) {
-    write(`apps/${app}/package.json`, JSON.stringify({ name: `@acme/${app}`, private: true, type: "module", scripts: { dev: "node dev.mjs" }, dependencies: { react: "^19.0.0" } }));
+    write(
+      `apps/${app}/package.json`,
+      JSON.stringify({ name: `@acme/${app}`, private: true, type: "module", scripts: { dev: "node dev.mjs" }, dependencies: { react: "^19.0.0" } }),
+    );
     write(`apps/${app}/vite.config.js`, "export default {};\n");
     write(`apps/${app}/dev.mjs`, DEV(app));
     if (fresh) write(`apps/${app}/.env.example`, "# Where the API lives\nAPI_URL=\n");
   }
-  for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "baseline", "--no-gpg-sign"]]) {
+  for (const args of [
+    ["init", "-q", "-b", "main"],
+    ["add", "-A"],
+    ["commit", "-q", "-m", "baseline", "--no-gpg-sign"],
+  ]) {
     const r = spawnSync("git", args, { cwd: root, encoding: "utf8", env: { ...process.env, ...launcher!.gitEnv } });
     if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.stderr}`);
   }
@@ -104,12 +111,6 @@ const remembered = (): Record<string, string> => {
   return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { workspaces: Record<string, string> }).workspaces : {};
 };
 
-async function openFolder(page: Page, folder: string): Promise<void> {
-  const field = page.getByLabel("Folder path");
-  await field.fill(folder);
-  await field.press("Enter");
-}
-
 /** Wait until the page is on a project's editor (another origin than the launcher's), or fail with the launcher's own words. */
 async function reachEditor(page: Page): Promise<string> {
   const alert = page.getByTestId("launcher-error");
@@ -126,7 +127,7 @@ async function reachEditor(page: Page): Promise<string> {
 const rows = (page: Page) => page.getByTestId("launcher-app");
 const list = (page: Page) => page.getByRole("list", { name: "Apps in this folder" });
 
-test("a folder with two apps asks which one; the choice is remembered, reopens from recents, and can be changed", async ({ page }) => {
+test("a folder with two apps asks which one; the choice is remembered, reopens from Home, and can be changed", async ({ page }) => {
   test.setTimeout(600_000);
   const web = join(shop, "apps", "web");
   const admin = join(shop, "apps", "admin");
@@ -134,7 +135,7 @@ test("a folder with two apps asks which one; the choice is remembered, reopens f
 
   // 1. Open the workspace's folder: the list, and nothing started.
   await openFolder(page, shop);
-  const heading = page.getByRole("heading", { name: "Choose an app" });
+  const heading = page.locator('[data-step="choose-app"][aria-current]');
   await expect(heading).toBeVisible();
   await expect(page.getByTestId("launcher-choose-app")).toContainText("This folder holds 2 apps.");
   await expect(rows(page)).toHaveCount(2);
@@ -165,7 +166,6 @@ test("a folder with two apps asks which one; the choice is remembered, reopens f
   await page.emulateMedia({ colorScheme: "light" });
 
   // 3. Keyboard only: the heading has focus; the arrow keys step into the list; Enter opens the row in focus.
-  await expect(heading).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(list(page).getByRole("button").nth(0)).toBeFocused();
   for (let i = 0; i < 3 && !(await webRow.getByRole("button").evaluate((b) => b === document.activeElement)); i++) await page.keyboard.press("ArrowDown");
@@ -180,46 +180,32 @@ test("a folder with two apps asks which one; the choice is remembered, reopens f
   expect(await (await fetch(running[0]!.url!)).text()).toContain("web app");
   expect(remembered()).toEqual({ [shop]: "apps/web" });
 
-  // 4. Back on the launcher: the recent project is the app's folder, and one click reopens it without asking.
+  // 4. Back on Home: the project is the app's folder, and one click reopens it without asking.
   await page.goto(url);
-  const recents = page.getByTestId("launcher-recent");
-  await expect(recents).toHaveCount(1);
-  await expect(recents.first().getByRole("button").first()).toHaveAttribute("title", web);
-  await recents.first().getByRole("button").first().click();
+  await expect(page.getByTestId("home-project")).toHaveCount(1);
+  await expect(page.getByTitle(web)).toBeVisible();
+  await page.getByTestId("home-original").click();
   expect(await reachEditor(page)).toBe(webEditor);
   expect((await servers()).map((s) => s.path)).toEqual([web]);
 
-  // 5. Change app: back to the list, the app chosen last first and marked. Tab reaches the rows too.
+  // 5. Open the workspace's folder again: it asks, the app chosen last first and marked. Another one opens beside it.
   await page.goto(url);
-  const change = page.getByRole("button", { name: "Change app for " + shop.split("/").pop()! });
-  await expect(page.getByTestId("launcher-change-app")).toContainText("It opens @acme/web.");
-  await change.click();
+  await openFolder(page, shop);
   await expect(heading).toBeVisible();
   await expect(rows(page).first()).toContainText("@acme/web");
   await expect(rows(page).first()).toContainText("Last used");
   await expect(page.getByText("Last used")).toHaveCount(1);
-  await expect(heading).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(list(page).getByRole("button").nth(0)).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(rows(page).filter({ hasText: "@acme/admin" }).getByRole("button")).toBeFocused();
-  await page.keyboard.press("Enter");
-  const adminEditor = await reachEditor(page);
-  expect(adminEditor).not.toBe(webEditor);
+  await rows(page).filter({ hasText: "@acme/admin" }).getByRole("button").press("Enter");
+  expect(await reachEditor(page)).not.toBe(webEditor);
   expect((await servers()).map((s) => s.path)).toEqual(expect.arrayContaining([web, admin]));
   expect(remembered()).toEqual({ [shop]: "apps/admin" });
 
-  // 6. Open the folder again: it asks (a workspace's folder always does), with the remembered app first. Cancel goes home.
+  // 6. Cancel goes Home.
   await page.goto(url);
-  await expect(page.getByTestId("launcher-change-app")).toContainText("It opens @acme/admin.");
   await openFolder(page, shop);
-  await expect(heading).toBeVisible();
   await expect(rows(page).first()).toContainText("@acme/admin");
-  await expect(rows(page).first()).toContainText("Last used");
   await page.getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByTestId("launcher-home")).toBeVisible();
-  await expect(heading).toHaveCount(0);
-  await expect(page.getByLabel("Folder path")).toHaveValue(shop);
+  await expect(page.getByTestId("launcher-setup")).toHaveCount(0);
 });
 
 test("a workspace with one app opens it directly: no list", async ({ page }) => {
@@ -228,7 +214,7 @@ test("a workspace with one app opens it directly: no list", async ({ page }) => 
   let asked = false;
   const watch = setInterval(() => {
     void page
-      .getByRole("heading", { name: "Choose an app" })
+      .locator('[data-step="choose-app"]')
       .count()
       .then(
         (n) => {
@@ -247,17 +233,21 @@ test("a workspace with one app opens it directly: no list", async ({ page }) => 
   const mine = (await servers()).filter((s) => s.path.startsWith(solo));
   expect(mine.map((s) => s.path)).toEqual([join(solo, "apps", "web")]);
   expect(Object.keys(remembered())).not.toContain(solo);
-  // The recent project is the app's folder, and no "Change app" line is offered for a folder with one app.
+  // The project on Home is the app's folder.
   await page.goto(url);
-  await expect(page.getByTestId("launcher-recent").first().getByRole("button").first()).toHaveAttribute("title", join(solo, "apps", "web"));
-  await expect(page.getByRole("button", { name: /^Change app for inspa-choose-app-solo-/ })).toHaveCount(0);
+  await expect(
+    page
+      .getByTestId("home-project")
+      .first()
+      .getByTitle(join(solo, "apps", "web")),
+  ).toBeVisible();
 });
 
 test("a workspace whose own folder is an app: the folder itself opens to its editor and is remembered", async ({ page }) => {
   test.setTimeout(300_000);
   await page.goto(url);
   await openFolder(page, site);
-  const heading = page.getByRole("heading", { name: "Choose an app" });
+  const heading = page.locator('[data-step="choose-app"][aria-current]');
   await expect(heading).toBeVisible();
   await expect(rows(page)).toHaveCount(2);
   const itself = rows(page).filter({ hasText: "the folder itself" });
@@ -274,40 +264,25 @@ test("a workspace whose own folder is an app: the folder itself opens to its edi
   expect(remembered()[site]).toBe(".");
   expect(launcher!.output()).not.toContain("no terminal to ask");
 
-  // Back on the launcher: it is a recent project like any other. One click reopens it, and the list is never drawn.
+  // On Home it is a project like any other: one click reopens it, and the list is never drawn.
   await page.goto(url);
-  await expect(page.getByTestId("launcher-recent").first().getByRole("button").first()).toHaveAttribute("title", site);
-  await expect(page.getByTestId("launcher-change-app")).toContainText("It opens acme-shop.");
-  await page.getByTestId("launcher-recent").first().getByRole("button").first().click();
-  // Nothing else is pressed: had the list been shown, the page would still be on the launcher.
+  await expect(page.getByTestId("home-project").first().getByTitle(site)).toBeVisible();
+  await page.getByTestId("home-original").first().click();
   await page.waitForURL((to) => to.origin !== new URL(url).origin, { timeout: 60_000, waitUntil: "commit" });
   expect(new URL(page.url()).origin).toBe(editor);
   expect((await servers()).filter((s) => s.path.startsWith(site)).map((s) => s.path)).toEqual([site]);
-
-  // Change app is the way back to the list: the folder itself first and marked. Choosing the other app opens that one.
-  await page.goto(url);
-  await page.getByRole("button", { name: "Change app for " + site.split("/").pop()! }).click();
-  await expect(heading).toBeVisible();
-  await expect(rows(page).first()).toContainText("the folder itself");
-  await expect(rows(page).first()).toContainText("Last used");
-  await rows(page).filter({ hasText: "@acme/web" }).getByRole("button").click();
-  expect(await reachEditor(page)).not.toBe(editor);
-  expect(remembered()[site]).toBe("apps/web");
-  // Typing the workspace's folder asks again now: the folder itself is no longer the app in use.
-  await page.goto(url);
-  await openFolder(page, site);
-  await expect(heading).toBeVisible();
-  await expect(rows(page).first()).toContainText("@acme/web");
 });
 
 test("an editor that fails to start leaves nothing running, and the page says the app was stopped", async ({ page }) => {
   test.setTimeout(300_000);
   // This folder can start a dev server but is no app, so its editor cannot start (it would have to ask which app).
   // The page never sends such a folder on by itself: here the look that would show the list is answered "nothing to choose".
-  await page.route("**/api/launcher/apps", (route) => (route.request().method() === "POST" ? route.fulfill({ json: { chooseApp: null, root: null } }) : route.continue()));
+  await page.route("**/api/launcher/apps", (route) =>
+    route.request().method() === "POST" ? route.fulfill({ json: { chooseApp: null, root: null } }) : route.continue(),
+  );
   await page.goto(url);
   await openFolder(page, broken);
-  await expect(page.getByRole("heading", { name: "Starting your app" })).toBeVisible();
+  await expect(page.locator('[data-step="devserver"][aria-current]')).toBeVisible();
   const said = page.getByTestId("launcher-setup").getByRole("alert").filter({ hasText: "Inspa stopped the app it had started for this project." });
   await expect(said).toBeVisible({ timeout: 120_000 });
   expect(new URL(page.url()).origin).toBe(new URL(url).origin);
@@ -315,12 +290,18 @@ test("an editor that fails to start leaves nothing running, and the page says th
   // The app did start (it wrote the port it listened on); nothing answers there now, and the launcher lists no app for the folder.
   const port = Number(readFileSync(join(broken, "port.txt"), "utf8"));
   expect(port).toBeGreaterThan(0);
-  await expect.poll(async () => fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)).toBe(false);
+  await expect
+    .poll(async () =>
+      fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(2000) }).then(
+        () => true,
+        () => false,
+      ),
+    )
+    .toBe(false);
   expect((await servers()).filter((s) => s.path.startsWith(broken))).toEqual([]);
   if (process.platform !== "win32") expect(spawnSync("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], { encoding: "utf8" }).stdout.trim()).toBe("");
-  // The home shows no card for it either.
-  await page.getByRole("button", { name: "Cancel" }).click();
-  await expect(page.locator(`[data-path="${broken}"]`)).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to Home" }).click();
+  await expect(page.getByTestId("launcher-setup")).toHaveCount(0);
 });
 
 test("a workspace that was never installed: the choice first, then one install at the top and the setting in the chosen app", async ({ page }) => {
@@ -359,16 +340,14 @@ fs.writeFileSync("node_modules/react/package.json", JSON.stringify({ name: "reac
   await page.goto(own.url);
   await openFolder(page, fresh);
   // The choice is the first thing asked: nothing has been installed and no setting asked for or written.
-  const steps = page.getByRole("list", { name: "Set-up steps" }).getByRole("listitem");
-  await expect(page.getByRole("heading", { name: "Choose an app" })).toBeVisible();
+  await expect(page.locator('[data-step="choose-app"][aria-current]')).toBeVisible();
   await expect(rows(page)).toHaveCount(2);
-  if ((await steps.count()) > 0) await expect(steps.first()).toHaveAttribute("data-step", "choose-app");
   expect(installs()).toEqual([]);
   expect(envFiles()).toEqual([]);
 
   // Choose web. The set-up steps now run for it: the install, then its setting.
   await rows(page).filter({ hasText: "@acme/web" }).getByRole("button").click();
-  const settings = page.getByRole("heading", { name: "This project needs a few settings" });
+  const settings = page.locator('[data-step="env"][aria-current]');
   await expect(settings).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("launcher-setup")).toContainText(web);
   // One install, at the top of the workspace (where the lockfile is), not in the app's folder.

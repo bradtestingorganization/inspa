@@ -2,7 +2,7 @@
 // what a failed or cancelled step leaves, and that a step nobody listed here is taken as it comes.
 import { describe, expect, it, vi } from "vitest";
 import type { LauncherApi } from "./api.js";
-import { openProject, stepCount, type OpenProgress, type OpenResult, type StepReport } from "./open-project.js";
+import { openProject, type OpenProgress, type OpenResult, type StepReport } from "./open-project.js";
 import type { LauncherStep } from "./steps/index.js";
 
 const api = { get: vi.fn(), post: vi.fn(), open: vi.fn() } as unknown as LauncherApi;
@@ -28,10 +28,30 @@ function world(disk: { git?: boolean; installed?: boolean; env?: boolean; signed
     finish,
   });
   const steps = [
-    step("git", 5, () => !d.git, () => (d.git = true)),
-    step("install", 10, () => !d.installed, () => (d.installed = true)),
-    step("env", 20, () => !d.env, () => (d.env = true)),
-    step("devserver", 90, () => !d.running, () => (d.running = true)),
+    step(
+      "git",
+      5,
+      () => !d.git,
+      () => (d.git = true),
+    ),
+    step(
+      "install",
+      10,
+      () => !d.installed,
+      () => (d.installed = true),
+    ),
+    step(
+      "env",
+      20,
+      () => !d.env,
+      () => (d.env = true),
+    ),
+    step(
+      "devserver",
+      90,
+      () => !d.running,
+      () => (d.running = true),
+    ),
   ];
   const open = vi.fn(async () => ({ editorUrl: EDITOR }));
   const run = (all: LauncherStep[] = steps): Promise<OpenResult> =>
@@ -71,11 +91,9 @@ describe("openProject (#1484)", () => {
     // The plan: what the project needs, counted before anything is drawn. git works, so it is not listed.
     expect(states(w.last())).toEqual(["install:running", "env:pending", "devserver:pending"]);
     expect(w.last()).toMatchObject({ phase: "step", current: "install" });
-    expect(stepCount(w.last())).toBe("Step 1 of 3");
     expect(w.open).not.toHaveBeenCalled();
     install.finish();
     (await w.screen("env")).finish();
-    expect(stepCount(w.last())).toBe("Step 2 of 3");
     (await w.screen("devserver")).finish();
     expect(await result).toEqual({ kind: "opened", editorUrl: EDITOR });
     expect(w.log.filter((l) => /^(show|done)/.test(l))).toEqual(["show install", "done install", "show env", "done env", "show devserver", "done devserver"]);
@@ -122,7 +140,6 @@ describe("openProject (#1484)", () => {
     (await w.screen("install")).finish();
     const env = await w.screen("env");
     expect(states(w.last())).toEqual(["install:done", "env:running"]);
-    expect(stepCount(w.last())).toBe("Step 2 of 2");
     env.finish();
     expect(await result).toMatchObject({ kind: "opened" });
   });
@@ -169,17 +186,22 @@ describe("openProject (#1484)", () => {
     const w = world({ installed: true, env: true, running: true });
     w.steps[2]!.needed = () => Promise.reject(new Error("no such folder"));
     w.open.mockRejectedValueOnce(new Error("shop has 2 apps. Choose one: web, admin."));
-    expect(await w.run()).toEqual({ kind: "failed", message: "shop has 2 apps. Choose one: web, admin.", afterSteps: false });
+    expect(await w.run()).toEqual({ kind: "failed", message: "shop has 2 apps. Choose one: web, admin." });
     const again = world({ env: true, running: true });
     again.open.mockRejectedValueOnce(new Error("It exited."));
     const result = again.run();
     (await again.screen("install")).finish();
-    expect(await result).toEqual({ kind: "failed", message: "It exited.", afterSteps: true });
+    expect(await result).toEqual({ kind: "failed", message: "It exited." });
   });
 
   it("takes a step it has never heard of (agent sign-in, #1482) in its place in the order", async () => {
     const w = world({ installed: true, env: true, signedIn: false });
-    const signIn = w.step("agent-sign-in", 30, () => !w.d.signedIn, () => (w.d.signedIn = true));
+    const signIn = w.step(
+      "agent-sign-in",
+      30,
+      () => !w.d.signedIn,
+      () => (w.d.signedIn = true),
+    );
     const result = w.run([...w.steps.slice(0, 3), signIn, w.steps[3]!]);
     const first = await w.screen("agent-sign-in");
     expect(states(w.last())).toEqual(["agent-sign-in:running", "devserver:pending"]);
@@ -194,12 +216,5 @@ describe("openProject (#1484)", () => {
     const result = w.run([...w.steps, always]);
     (await w.screen("always")).finish();
     expect(await result).toMatchObject({ kind: "opened" });
-  });
-
-  it("counts only when there is more than one step", () => {
-    const item = (id: string) => ({ id, title: id, state: "pending" as const });
-    expect(stepCount({ items: [item("a")], current: "a" })).toBeNull();
-    expect(stepCount({ items: [item("a"), item("b")], current: null })).toBeNull();
-    expect(stepCount({ items: [item("a"), item("b")], current: "b" })).toBe("Step 2 of 2");
   });
 });

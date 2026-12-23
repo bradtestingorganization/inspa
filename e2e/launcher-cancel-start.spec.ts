@@ -11,9 +11,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { isWindows, removeDir } from "./helpers.js";
-import { startLauncher, type E2eLauncher } from "./launcher-helpers.js";
+import { currentStep, openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers.js";
 
 test.skip(isWindows, "reads process ids with POSIX signals and lsof");
 
@@ -130,25 +130,7 @@ const post = (l: Launcher, route: string, dir: string) =>
     body: JSON.stringify({ path: dir }),
   });
 
-/**
- * The home's next look at what runs (its `GET /api/launcher/devserver`, every 2 s while it shows), answered: the paths
- * it was told about. A signal instead of a wall-time wait: each call is one more of the home's own polls.
- */
-async function homePoll(page: Page): Promise<string[]> {
-  const res = await page.waitForResponse((r) => {
-    const url = new URL(r.url());
-    return r.request().method() === "GET" && url.pathname === "/api/launcher/devserver" && url.search === "";
-  });
-  return ((await res.json()) as { servers: View[] }).servers.map((s) => s.path);
-}
-
-async function openFolder(page: Page, folder: string): Promise<void> {
-  const field = page.getByLabel("Folder path");
-  await field.fill(folder);
-  await field.press("Enter");
-}
-
-test("Cancel while the app is starting stops the dev server it started, and the home shows no card for it", async ({ page }) => {
+test("Cancel while the app is starting stops the dev server it started, and Home shows nothing of it running", async ({ page }) => {
   test.setTimeout(180_000);
   const launcher = await ownLauncher();
   for (const [name, script] of [
@@ -158,9 +140,7 @@ test("Cancel while the app is starting stops the dev server it started, and the 
     const dir = project(launcher, name, script);
     await page.goto(launcher.url);
     await openFolder(page, dir);
-    await expect(page.getByRole("heading", { name: "Starting your app" })).toBeVisible();
-    const setup = page.getByTestId("launcher-setup");
-    await expect(setup.getByTestId("devserver-status")).toHaveText("Starting your app…");
+    await expect(currentStep(page)).toContainText("Starting your app");
 
     // Before: the dev script runs, under `npm run dev`, started by this launcher.
     const dev = await pidFrom(dir, "dev.pid");
@@ -183,12 +163,10 @@ test("Cancel while the app is starting stops the dev server it started, and the 
     await expect.poll(() => processesOf(tree), { message: `after Cancel, ${name}`, timeout: 10_000 }).toEqual([]);
     expect(listeners(port)).toBe("");
     await expect.poll(async () => (await servers(launcher)).map((s) => s.path), { timeout: 10_000 }).not.toContain(dir);
-    // The home, across a few of its polls: never told about the project, no card for it, no "Starting your app…".
-    for (let i = 0; i < 3; i++) {
-      expect(await homePoll(page)).not.toContain(dir);
-      await expect(page.locator(`[data-path="${dir}"]`)).toHaveCount(0);
-      await expect(page.getByTestId("launcher-home")).not.toContainText("Starting your app…");
-    }
+    // On the list, as every project that was opened, and not running.
+    const card = page.getByRole("region", { name });
+    await expect(card).toBeVisible();
+    await expect(card.getByText(/Running|Opening/)).toHaveCount(0);
     expect(alive(launcher.pid)).toBe(true);
   }
 });
@@ -197,7 +175,7 @@ test("Cancel leaves an app the step did not start", async ({ page }) => {
   test.setTimeout(120_000);
   const launcher = await ownLauncher();
   const dir = project(launcher, "already-starting", HOLDS_PORT);
-  // Started outside the step (the home's card does this with the same route).
+  // Started outside the step (another window does this with the same route).
   expect(((await (await post(launcher, "/api/launcher/devserver/start", dir)).json()) as View).state).toBe("starting");
   const dev = await pidFrom(dir, "dev.pid");
   const child = await pidFrom(dir, "child.pid");
@@ -211,23 +189,18 @@ test("Cancel leaves an app the step did not start", async ({ page }) => {
   });
   await page.goto(launcher.url);
   await openFolder(page, dir);
-  await expect(page.getByRole("heading", { name: "Starting your app" })).toBeVisible();
-  await expect(page.getByTestId("launcher-setup").getByTestId("devserver-status")).toHaveText("Starting your app…");
+  await expect(currentStep(page)).toContainText("Starting your app");
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByTestId("launcher-home")).toBeVisible();
 
-  // Still there two of the home's polls after Cancel (a cancel's stop is sent as the step closes, before the home's
-  // first one), no stop was asked for, and the home says so.
-  for (let i = 0; i < 2; i++) expect(await homePoll(page)).toContain(dir);
+  // A cancel's stop is sent as the step closes, before Home reads its projects again: none was asked for.
+  await expect(page.getByTestId("launcher-setup")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "already-starting" })).toBeVisible();
   expect(stops).toEqual([]);
   expect(processesOf([dev, child])).toEqual([dev, child]);
   expect(listeners(port)).toBe(String(dev));
-  await expect(page.locator(`[data-path="${dir}"]`).getByTestId("devserver-status")).toHaveText("Starting your app…");
-
-  // The card's own Stop does stop it.
-  await page.locator(`[data-path="${dir}"]`).getByRole("button", { name: "Stop" }).click();
+  await post(launcher, "/api/launcher/devserver/stop", dir);
   await expect.poll(() => processesOf([dev, child]), { timeout: 10_000 }).toEqual([]);
-  expect(listeners(port)).toBe("");
 });
 
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {

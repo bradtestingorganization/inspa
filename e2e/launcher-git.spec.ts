@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { removeDir } from "./helpers.js";
-import { startLauncher, type E2eLauncher } from "./launcher-helpers.js";
+import { openFolder, startLauncher, type E2eLauncher } from "./launcher-helpers.js";
 
 test.skip(process.platform !== "darwin", "fakes the Mac's git stub with shell scripts");
 
@@ -56,10 +56,8 @@ test("the git step shows each problem with its fix, and is skipped on a healthy 
   const heading = (name: string | RegExp) => step.getByRole("heading", { name });
   const again = step.getByRole("button", { name: "Check again" });
   const openRepo = async () => {
-    const field = page.getByLabel("Folder path");
-    await field.fill(repo);
     const checked = page.waitForResponse((r) => r.url().endsWith("/api/launcher/git/check"));
-    await field.press("Enter");
+    await openFolder(page, repo);
     return (await (await checked).json()) as { ok: boolean; problem: { code: string } | null };
   };
 
@@ -78,7 +76,10 @@ test("the git step shows each problem with its fix, and is skipped on a healthy 
 
   // 3. The Mac's stub: it only asks to install. Checking must not start the installer; Install does.
   script("git", 'echo "xcode-select: note: No developer tools were found, requesting install." >&2\nexit 1');
-  script("xcode-select", `if [ "$1" = "--install" ]; then echo asked >> "${join(tmp, "install-asked")}"; exit 0; fi\necho "xcode-select: error: unable to get active developer directory" >&2\nexit 2`);
+  script(
+    "xcode-select",
+    `if [ "$1" = "--install" ]; then echo asked >> "${join(tmp, "install-asked")}"; exit 0; fi\necho "xcode-select: error: unable to get active developer directory" >&2\nexit 2`,
+  );
   await again.click();
   await expect(heading("Inspa needs Apple's developer tools (about 1 GB)")).toBeVisible();
   await expect(heading(/Apple's developer tools/)).toBeFocused();
@@ -109,8 +110,8 @@ test("the git step shows each problem with its fix, and is skipped on a healthy 
   expect(local("user.email")).toBe("dana@example.com");
   expect(existsSync(launcher!.gitEnv.GIT_CONFIG_GLOBAL)).toBe(false); // the user's own git config was not written
 
-  // 5. Healthy now: the step is never drawn. (The folder is not a React app, so the launcher ends up back at its home.)
-  await expect(page.getByLabel("Folder path")).toBeVisible();
+  // 5. Healthy now: the step is never drawn. (The folder is not a React app, so opening it stops there.)
+  await page.getByRole("button", { name: "Back to Home" }).click();
   let drawn = false;
   await page.exposeFunction("gitStepDrawn", () => void (drawn = true));
   await page.evaluate(() => {
@@ -125,7 +126,7 @@ test("the git step shows each problem with its fix, and is skipped on a healthy 
 
   // 6. Git works but the name and email are gone: reported, and still no step. Opening a project never waits for them.
   for (const key of ["user.name", "user.email"]) execFileSync(realGit, ["-C", repo, "config", "--local", "--unset", key], { env: gitEnv });
-  await expect(page.getByLabel("Folder path")).toBeVisible();
+  await page.getByRole("button", { name: "Back to Home" }).click();
   expect(await openRepo()).toMatchObject({ ok: true, problem: { code: "identity" } });
   await page.waitForTimeout(500);
   await expect(step).toHaveCount(0);

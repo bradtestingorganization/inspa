@@ -210,7 +210,7 @@ test("the check renders the frame's states on a proxied app, each as that state 
     const fixtures = { version: 1, name: "broken", fixtures: [{ ...failing, recordedAt: new Date().toISOString(), from: "e2e" }] };
     writeFileSync(join(copy, "inspa", "fixtures", "broken.json"), JSON.stringify(fixtures));
     // The proxy answers a frame state from its fixtures; Ledgerly's Vite plugin alone would not, so ask for it.
-    child = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", "--proxy"], {
+    child = spawn(process.execPath, [cliBin, "canvas", "--no-open", "--port", "0", "--proxy"], {
       cwd: copy,
       env: { ...process.env, INSPA_AGENT: "fake", INSPA_CHECK_PASS: "1", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1" },
       stdio: ["ignore", "pipe", "pipe"],

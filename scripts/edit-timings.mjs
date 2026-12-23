@@ -260,7 +260,7 @@ async function api(base, token, method, path, body, timeoutMs) {
  */
 export function launchInspa(app, { bin, env, args }) {
   let out = "";
-  const child = spawn(process.execPath, [bin, "--no-open", "--port", "0", ...args], {
+  const child = spawn(process.execPath, [bin, "canvas", "--no-open", "--port", "0", ...args], {
     cwd: app,
     env: cleanEnv({ NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1", ...env }),
     stdio: ["ignore", "pipe", "pipe"],

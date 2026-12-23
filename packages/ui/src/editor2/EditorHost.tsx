@@ -24,7 +24,6 @@ import {
   Editor,
   needsExample,
   NO_SNAPSHOTS,
-  compose,
   type Arrow,
   type DocData,
   type Depth,
@@ -32,6 +31,7 @@ import {
   type DocStore,
   type FramesStore,
   type EditorCommands,
+  type OpenAt,
   type Frame,
   type SessionData,
   type RunsStore,
@@ -51,7 +51,7 @@ import { pinnedFrames, screenRoute, screenTitle, stateFrames, type WorkspaceDoc 
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { claimProjectState } from "./projectState.js";
-import { isFolderPath, launcherLink, nativeFolderPicker, type LauncherIntent } from "../shell/launcherLink.js";
+import { launcherLink, nativeFolderPicker } from "../shell/launcherLink.js";
 import { importCommands, readSampleData } from "./importHost.js";
 import { designTokens } from "./designTokens.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
@@ -66,9 +66,9 @@ import { imageNoteCommand, notesCommands, notesOf } from "./hostNotes.js";
 import { useHostBuildState, useHostFrameStatus, useHostFrameUpdates } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
 import { draftCommands, useHostDrafts, useMadeRealUndo } from "./hostDrafts.js";
-import { FIRST_DRAFTS_PARAM, firstDraftsPrompt, placeFirstDraft, startFirstDrafts } from "../modes/promptDrafts.js";
 import { useHostViewports } from "./hostViewports.js";
 import type { PrototypeInfo } from "../api/prototypes.js";
+import { placeFirstDraft } from "../modes/promptDrafts.js";
 import { PROTOTYPE_MADE_EVENT, useHostRuns } from "./hostRuns.js";
 import { useHostLocks } from "./hostLocks.js";
 import { type AgentSetup, agentConnected, useHostComposer } from "./hostComposer.js";
@@ -76,7 +76,6 @@ import { useHostFrameFix } from "./hostFrameFix.js";
 import { panelsCommands } from "./panelsHost.js";
 import { systemCommands } from "./hostSystem.js";
 import { homeCommands, loadRecent } from "./homeHost.js";
-import { connectionsCommands } from "./connectionsHost.js";
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { useAppStatusFeed } from "./hostAppStatus.js";
@@ -301,6 +300,13 @@ export function snapshotsFor(search: string, doc?: DocStore, frames?: FramesStor
   return doc ? createDaemonSnapshots(doc, frames) : NO_SNAPSHOTS;
 }
 
+/** The page an address asks for (launcher/projects.ts writes it). */
+function openAtOf(query: string): OpenAt | undefined {
+  const q = new URLSearchParams(query);
+  const page = q.get("page");
+  return page?.startsWith("/") ? { page, alone: q.get("alone") === "1" } : undefined;
+}
+
 const defaultGo = (url: string) => window.location.assign(url);
 
 export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeProp, doc: docProp }: EditorHostProps) {
@@ -461,9 +467,10 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   const pages = usePagesHost(api, doc, query);
   useHostConnectors(doc);
   useHostDesigns(api, store, doc);
-  const toLauncher = (intent: LauncherIntent) =>
+  /** Home, opening the project in `folder` when there is one. */
+  const toLauncher = (folder?: string) =>
     requestLauncher().then(
-      (url) => go(launcherLink(url, intent)),
+      (url) => go(launcherLink(url, folder)),
       () => undefined,
     );
   const chooseFolder = async () => {
@@ -471,30 +478,15 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     const folder = pick ? await pick().catch(() => null) : null;
     // Cancelled native dialog: stay here. No dialog (a browser): the launcher's folder field, focused.
     if (pick && !folder) return;
-    await toLauncher(folder ? { open: folder } : { focus: "open" });
+    await toLauncher(folder ?? undefined);
   };
   const commands = useMemo<EditorCommands>(
     () => ({
-      home: () => {
-        requestLauncher().then(go, () => undefined);
-      },
-      // Projects live in the launcher (recents, open a folder, new project): the project popover, Home's
-      // "Start something new" and another project's design all go there. This project's own design opens in place.
-      // Opening another project asks for a folder: the desktop shell's native dialog, else the launcher's folder field.
-      // The chosen folder is opened by the launcher fresh (its own session for that folder); nothing remembered is reused.
-      // A recent project (its id is its folder) opens through the launcher; no id asks for a folder.
-      switchProject: (id) => (id ? void toLauncher({ open: id }) : void chooseFolder()),
-      openFolder: (folder) => (folder?.path ? void toLauncher({ open: folder.path }) : void chooseFolder()),
-      // Start something new is a new project (its own folder and session): the launcher's New project screen.
-      startNew: (kind) => void (kind === "open" ? chooseFolder() : toLauncher(kind === "blank" || kind === "prompt" ? { focus: "new", draft: kind } : null)),
-      // A draft (#1182) is its own folder (HomeDraft.project is its path): the launcher opens that folder.
-      openItem: (item) => {
-        if (item.kind === "draft") void toLauncher({ open: item.project });
-        // Another project's design: a recent project's id is its folder, which the launcher opens.
-        else if (item.project !== store.getState().project) void toLauncher(isFolderPath(item.project) ? { open: item.project } : { focus: "recent" });
-      },
-      // Home (C02): folders and context over #595's routes.
-      ...homeCommands(store),
+      home: () => void toLauncher(),
+      // Another project opens through Home, fresh: the desktop app asks for the folder in its own dialog, a browser on Home.
+      switchProject: (id) => (id ? void toLauncher(id) : void chooseFolder()),
+      openFolder: (folder) => (folder?.path ? void toLauncher(folder.path) : void chooseFolder()),
+      ...homeCommands(),
       // The Library, Checks and Comments panels, and Layers' reorder (#741, #548).
       ...panelsCommands(api),
       // The Design system sheet: live variant grids, Add to canvas, one-click fixes.
@@ -505,8 +497,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ...imageNoteCommand(api, doc, () => doc.getState().frames),
       ...pages,
       ...composer,
-      // Settings › Connections (C10) and History / the session menu (SH-11, SH-12) over the daemon.
-      ...connectionsCommands(api),
+      // History and the session menu (SH-11, SH-12) over the daemon.
       ...sessionCommands(api, store),
       ...sessionViewCommands(api, store),
       ...leftoverCommands(),
@@ -545,41 +536,15 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
   const frames = ops.frames;
   useEffect(() => void readSampleData(), []);
-  // A project started from a prompt opens with `?build=<prompt>` (launcher/Launcher.tsx withBuild): it becomes the
-  // first composer prompt, ready to send, once. The address loses it so a reload does not put it back.
+  // Home › Open a page: `?page=<path>[&alone=1]`. The address loses it, so a reload shows the canvas as it was left.
+  const [openAt] = useState(() => openAtOf(query));
   useEffect(() => {
-    const text = new URLSearchParams(query).get("build")?.trim();
-    if (!text) return;
-    let tries = 0;
-    const t = setInterval(() => {
-      if (compose({ text }) || ++tries > 40) {
-        clearInterval(t);
-        try {
-          const u = new URL(window.location.href);
-          u.searchParams.delete("build");
-          window.history.replaceState(null, "", u);
-        } catch {
-          // no address to tidy
-        }
-      }
-    }, 250);
-    return () => clearInterval(t);
-  }, [query]);
-  // Home › From a prompt (#1195): `?drafts=<prompt>` starts the first run by itself, drafts only, once.
-  const firstDrafts = useRef<string | null>(null);
-  useEffect(() => {
-    const text = firstDraftsPrompt(query);
-    if (!text || firstDrafts.current === text) return;
-    firstDrafts.current = text;
-    try {
-      const u = new URL(window.location.href);
-      u.searchParams.delete(FIRST_DRAFTS_PARAM);
-      window.history.replaceState(null, "", u);
-    } catch {
-      // no address to tidy
-    }
-    void startFirstDrafts(api, runs.store, text, { refresh: refreshDrafts, place: (made) => placeFirstDraft(api, doc, base.store, appUrl, made) });
-  }, [query]);
+    if (!openAt) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("page");
+    url.searchParams.delete("alone");
+    window.history.replaceState(null, "", url);
+  }, [openAt]);
   // A prototype made from Chat goes on the canvas beside the pages.
   useEffect(() => {
     const on = (e: Event) =>
@@ -618,6 +583,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       breakpoints={breakpoints}
       runs={runs}
       overlay={overlay}
+      openAt={openAt}
     />
   );
 }

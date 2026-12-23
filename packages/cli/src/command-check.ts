@@ -49,7 +49,6 @@ import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
 import { EXPLORE_REFUSALS } from "./explore-drafts-api.js";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
 import { HANDOFF_REFUSALS } from "./handoff-body.js";
-import { HOME_FOLDER_REFUSALS } from "./home-api.js";
 import { stashBody, takeStashedBody, type StashedBody } from "./http.js";
 import { PICK_TAKE_REFUSALS } from "./pick-take-body.js";
 import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
@@ -138,11 +137,6 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // the stash). An empty body is still the handler's `{ to: "draft" }`; a JSON `null`, which the handler read the
   // same way, is now refused. No client sends one (#12).
   "canvas.makeExploreDraftReal",
-  // Home folders (#12): make one, rename one or file an item (home-api.ts reads with edit-routes/shared.ts `readBody`,
-  // which takes the stash). A refusal is the route's own, through ROUTE_REFUSALS. The DELETE takes its `id` from the
-  // query, so it is not here.
-  "project.createHomeFolder",
-  "project.updateHomeFolder",
   // Saving a recipe and where drafts live (#12): routes/recipes.ts and routes/drafts-location.ts read with http.ts
   // `readJsonBody`. A refusal is the route's own, through ROUTE_REFUSALS, so the bodies drafts-sync.test.ts and
   // recipes-api.integration.test.ts send get the same replies. POST to drafts-location, the route's alias, is no command.
@@ -371,9 +365,7 @@ export const SAME_SCHEMA_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
 export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; body: unknown } | undefined;
 
 /**
- * The checked writes that refuse in their route's words: Home folders (home-api.ts `HOME_FOLDER_REFUSALS`: 400
- * `{ ok: false, error: "invalid-request", reason: <sentence> }`, and a body with `context` left to the route's 422
- * `context-on-folder`), recipes (routes/recipes.ts `RECIPE_REFUSALS`: 400 `{ error: '"name" is required' }` or the
+ * The checked writes that refuse in their route's words: recipes (routes/recipes.ts `RECIPE_REFUSALS`: 400 `{ error: '"name" is required' }` or the
  * prompt's, and a bad `scope` or `checks` left to core's words) and where drafts live (routes/drafts-location.ts
  * `DRAFTS_LOCATION_REFUSALS`: 400 `{ error: "Pick where drafts live: …" }`) and sharing a selection (selection-api.ts
  * `SELECTION_REFUSALS`: 400 `{ ok: false, error: <the route's sentence> }`) and the run cards' verbs ({@link RUN_REFUSALS}:
@@ -392,7 +384,6 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * "invalid-request", error: "<command>: <issues>" }`, the words of the routes, which parse with the same schemas).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
-  ...HOME_FOLDER_REFUSALS,
   ...RECIPE_REFUSALS,
   ...DRAFTS_LOCATION_REFUSALS,
   ...SELECTION_REFUSALS,
@@ -422,9 +413,6 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "project.saveSettings",
   "project.saveControls",
   "project.saveWorkspace",
-  // home-api.ts `jsonBody` reads an empty body as `{}`.
-  "project.createHomeFolder",
-  "project.updateHomeFolder",
   // routes/recipes.ts and routes/drafts-location.ts read with `readJsonBody(…, { empty: {} })`.
   "project.saveRecipe",
   "project.saveDraftsLocation",

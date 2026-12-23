@@ -120,7 +120,7 @@ describe("defaultSessionCommand", () => {
     // The lifeline comes first (#1466): the session stops itself when the launcher dies.
     expect(args.slice(0, 2)).toEqual(["--import", LIFELINE_IMPORT]);
     expect(args[2]).toBe(path.resolve(import.meta.dirname, "../../bin/inspa.js"));
-    expect(args.slice(3)).toEqual(["--port", "0", "--no-open", "--url", "http://localhost:5173"]);
+    expect(args.slice(3)).toEqual(["canvas", "--port", "0", "--no-open", "--url", "http://localhost:5173"]);
     expect(defaultSessionCommand("/x").args).not.toContain("--url");
   });
 });

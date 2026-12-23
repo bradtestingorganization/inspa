@@ -15,10 +15,8 @@
  *   403 `no-access`, 502 `offline`.
  *
  * Deliberately stricter than the routes: `after`, `page` and `perPage` must be whole numbers (the routes read
- * anything else as absent), `session` and `app` of a cancel must be booleans, `kit` of a new project must be a
- * kit (the route falls back to `kit`), `mode` of a prepare and `host` of a pull link are checked as the route
- * does. A new project's name is cut to 80 characters and its prompt to 4,000 by the route; the schema takes any
- * length.
+ * anything else as absent), `session` and `app` of a cancel must be booleans, `mode` of a prepare and `host` of a pull link are checked as the route
+ * does. A new project's name is cut to 80 characters by the route; the schema takes any length.
  *
  * Schemas only, no exported types: `@inspa/ui` re-exports this package's types next to its own names (#60).
  */
@@ -54,7 +52,8 @@ export const devServerCommand = defineCommand({
   group: "launcher",
   method: "GET",
   path: "/api/launcher/devserver",
-  summary: "The project's dev server; without `path`, `{ servers }`: every dev server this launcher was asked to run. 409 for an HTML/CSS project, which needs none.",
+  summary:
+    "The project's dev server; without `path`, `{ servers }`: every dev server this launcher was asked to run. 409 for an HTML/CSS project, which needs none.",
   request: z.object({ path: LauncherFolderSchema.optional() }),
   response: z.union([DevServerViewSchema, z.object({ servers: z.array(DevServerViewSchema) })]),
 });
@@ -104,7 +103,8 @@ export const devServerSessionCommand = defineCommand({
   group: "launcher",
   method: "POST",
   path: "/api/launcher/devserver/session",
-  summary: "Make sure the dev server runs, then start the project's editor on it. 409 when the app does not start; a failed editor stops an app started only for it.",
+  summary:
+    "Make sure the dev server runs, then start the project's editor on it. 409 when the app does not start; a failed editor stops an app started only for it.",
   request: FolderRequest,
   response: z.object({ editorUrl: z.string(), server: DevServerViewSchema }),
 });
@@ -122,35 +122,184 @@ export const devServerCancelCommand = defineCommand({
 
 // ── start from zero ──
 
+export const newProjectFolderCommand = defineCommand({
+  name: "launcher.newProjectFolder",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/new",
+  summary: "The folder new projects go into.",
+  request: NoRequestSchema,
+  response: z.object({ folder: z.string() }),
+});
+
 export const newProjectCommand = defineCommand({
   name: "launcher.newProject",
   group: "launcher",
   method: "POST",
   path: "/api/launcher/new",
   summary:
-    "Write and commit a new project in the projects folder from a starter kit (`html`: an HTML/CSS project with no build step). The name defaults to the prompt's first phrase.",
-  request: z
-    .object({
-      name: z.string().optional(),
-      /** What the agent is asked for the first screen. */
-      prompt: z.string().optional(),
-      kit: z.enum(["kit", "shell", "blank", "html"]).optional(),
-    })
-    .refine((b) => !!b.name?.trim() || !!b.prompt?.split(/[.,:;\n]/)[0]!.trim(), "send a name, or a prompt that starts with one"),
-  response: z.object({
-    path: z.string(),
-    name: z.string(),
-    slug: z.string(),
-    /** The prompt as kept (trimmed). */
-    prompt: z.string(),
-    kind: z.literal("html").optional(),
+    "Write and commit a new React app in `folder` (new or empty): with its own parts in `look`, on `library`, or as a copy of the project `copyOf`. 409 when something is there.",
+  request: z.object({
+    name: z.string().trim().min(1),
+    folder: LauncherFolderSchema,
+    look: z
+      .object({
+        color: z.enum(["ink", "indigo", "blue", "green", "teal", "orange", "pink"]),
+        corners: z.enum(["square", "soft", "round"]),
+        lettering: z.enum(["plain", "bookish", "technical"]),
+      })
+      .optional(),
+    library: z.enum(["mui", "radix", "mantine", "chakra", "heroui", "antd", "react-aria"]).optional(),
+    copyOf: LauncherFolderSchema.optional(),
   }),
+  response: z.object({ path: z.string() }),
+});
+
+// ── Home ──
+
+const HomeDesignSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  changes: z.number().int().min(0),
+  prototypes: z.number().int().min(0),
+  status: z.enum(["draft", "in-review", "approved", "shipped", "closed", "handed-off"]),
+  pr: z.object({ number: z.number() }).optional(),
+  /** When its picture was taken; null: there is none. */
+  picture: z.number().nullable(),
+  lastUsed: z.string(),
+});
+
+export const homeCommand = defineCommand({
+  name: "launcher.home",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/home",
+  summary: "The projects, last opened first, each with its designs, as they are on disk. `prs=1` also asks GitHub's own tool how their pull requests stand.",
+  request: z.object({ prs: z.literal("1").optional() }),
+  response: z.object({
+    projects: z.array(
+      z.object({
+        path: z.string(),
+        name: z.string(),
+        repo: z.string().optional(),
+        /** The folder is no longer there. */
+        missing: z.boolean(),
+        /** Its canvas is open. */
+        running: z.boolean(),
+        branch: z.string().nullable(),
+        noDesigns: z.string().optional(),
+        picture: z.number().nullable(),
+        designs: z.array(HomeDesignSchema),
+      }),
+    ),
+  }),
+});
+
+export const homePictureCommand = defineCommand({
+  name: "launcher.homePicture",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/home/picture",
+  summary: "The last picture Inspa took of a design's page (`original`: of the project's), a PNG. 404 before there is one.",
+  request: z.object({ path: LauncherFolderSchema, slug: z.string() }),
+  response: z.unknown(),
+});
+
+export const homePagesCommand = defineCommand({
+  name: "launcher.homePages",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/home/pages",
+  summary: "What a project is made with, and the pages found in its code.",
+  request: FolderRequest,
+  response: z.object({ stack: z.array(z.string()), pages: z.array(z.object({ path: z.string(), dynamic: z.boolean() })) }),
+});
+
+export const homeDesignCommand = defineCommand({
+  name: "launcher.homeDesign",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/home/design",
+  summary: "In a project whose canvas is open, open the design `slug`; without one, make a design and open it.",
+  request: z.object({ path: LauncherFolderSchema, slug: z.string().optional() }),
+  response: z.object({ slug: z.string() }),
+});
+
+// ── Settings and Agents ──
+
+const SetupRequest = z.object({ path: LauncherFolderSchema.optional() });
+const ProjectSetupSchema = z.object({
+  path: z.string(),
+  name: z.string(),
+  start: z.object({ script: z.string(), choices: z.array(z.object({ script: z.string(), command: z.string() })) }).nullable(),
+  base: z.object({ branch: z.string(), choices: z.array(z.string()) }).nullable(),
+});
+const AgentsSetupSchema = z.object({
+  chat: z.object({ name: z.string(), state: z.enum(["ready", "sign-in", "missing"]), detail: z.string(), fix: z.string().optional() }),
+  github: z.enum(["connected", "sign-in", "missing"]),
+  own: z.array(z.object({ id: z.enum(["claude", "codex", "cursor"]), state: z.enum(["added", "found", "missing"]) })),
+  command: z.string(),
+  paste: z.object({ file: z.string(), text: z.string() }).optional(),
+});
+
+export const setupProjectCommand = defineCommand({
+  name: "launcher.setup",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/setup",
+  summary:
+    "Settings of the project at `path` (on Home; a project's own editor answers for itself): the script that starts it and the branch its pull requests go into.",
+  request: SetupRequest,
+  response: z.object({ project: ProjectSetupSchema.nullable() }),
+});
+
+export const saveSetupCommand = defineCommand({
+  name: "launcher.saveSetup",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/setup",
+  summary: "Save them, in the project's `.inspa/settings.json`.",
+  request: z.object({ script: z.string().optional(), branch: z.string().optional() }),
+  response: z.object({ project: ProjectSetupSchema }),
+});
+
+export const agentsSetupCommand = defineCommand({
+  name: "launcher.agents",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/setup/agents",
+  summary: "Which coding agents are on this computer, signed in and connected to the project, and whether GitHub's own tool is. Starts no agent.",
+  request: SetupRequest,
+  response: AgentsSetupSchema,
+});
+
+export const addAgentCommand = defineCommand({
+  name: "launcher.addAgent",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/setup/agents",
+  summary: "Connect an agent to the project, as `inspa init --agent` does. `paste` is what is left for the person, whose home folder Inspa does not write to.",
+  request: z.object({ agent: z.enum(["claude", "codex", "cursor"]) }),
+  response: AgentsSetupSchema,
+});
+
+export const licensesCommand = defineCommand({
+  name: "launcher.licenses",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/setup/licenses",
+  summary: "The packages Inspa is built with, and the license each one names.",
+  request: SetupRequest,
+  response: z.object({ packages: z.array(z.object({ name: z.string(), version: z.string(), license: z.string() })) }),
 });
 
 // ── the designer's repositories ──
 
 /** `owner/name` of a GitHub repository (cli `parseFullName`). */
-const NamePart = z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/).refine((s) => !s.startsWith(".") && !s.startsWith("-"), "not a repository name");
+const NamePart = z
+  .string()
+  .regex(/^[A-Za-z0-9_.-]{1,100}$/)
+  .refine((s) => !s.startsWith(".") && !s.startsWith("-"), "not a repository name");
 export const RepoFullNameSchema = z.string().refine((s) => {
   const parts = s.split("/");
   return parts.length === 2 && parts.every((p) => NamePart.safeParse(p).success);
@@ -231,15 +380,22 @@ const PullLinkShape = {
   owner: z.string(),
   repo: z.string(),
   /** A number, or its digits as the link spelled them. */
-  pr: z.union([z.number().int().min(1).max(999_999_999), z.string().regex(/^\d{1,9}$/).refine((s) => Number(s) >= 1)]).optional(),
+  pr: z
+    .union([
+      z.number().int().min(1).max(999_999_999),
+      z
+        .string()
+        .regex(/^\d{1,9}$/)
+        .refine((s) => Number(s) >= 1),
+    ])
+    .optional(),
   branch: z
     .string()
     .min(1)
     .max(200)
     .regex(/^[A-Za-z0-9._/+-]+$/)
     .refine(
-      (b) =>
-        !/^[-/]|\/$|\.$|\.lock$/.test(b) && !b.includes("..") && !b.includes("//") && b !== "HEAD" && b.split("/").every((p) => !p.startsWith(".")),
+      (b) => !/^[-/]|\/$|\.$|\.lock$/.test(b) && !b.includes("..") && !b.includes("//") && b !== "HEAD" && b.split("/").every((p) => !p.startsWith(".")),
       "a branch name git can check out",
     )
     .optional(),
@@ -249,10 +405,7 @@ const PullLinkShape = {
 };
 const isRepo = (l: { owner: string; repo: string }) => RepoFullNameSchema.safeParse(`${l.owner}/${l.repo}`).success;
 const namesPullOrBranch = (l: { pr?: unknown; branch?: unknown }) => l.pr !== undefined || l.branch !== undefined;
-const PullLinkRequest = z
-  .object(PullLinkShape)
-  .refine(isRepo, "names a GitHub repository")
-  .refine(namesPullOrBranch, "names a pull request or a branch");
+const PullLinkRequest = z.object(PullLinkShape).refine(isRepo, "names a GitHub repository").refine(namesPullOrBranch, "names a pull request or a branch");
 
 /** What the confirmation shows (cli `Description`): the pull request as GitHub has it, the clone it would use, and which warning. */
 export const PullDescriptionSchema = z.object({
@@ -328,7 +481,9 @@ export const trustPullRepoCommand = defineCommand({
   method: "POST",
   path: "/api/launcher/pull/trust",
   summary: "Trust this repository (or stop), only when the person chose it: its pull requests then get the short warning.",
-  request: z.object({ host: z.literal("github.com").optional(), owner: z.string(), repo: z.string(), trusted: z.boolean() }).refine(isRepo, "names a GitHub repository"),
+  request: z
+    .object({ host: z.literal("github.com").optional(), owner: z.string(), repo: z.string(), trusted: z.boolean() })
+    .refine(isRepo, "names a GitHub repository"),
   response: z.object({ trusted: z.boolean() }),
 });
 
@@ -339,7 +494,8 @@ export const openLauncherCommand = defineCommand({
   group: "setup",
   method: "POST",
   path: "/api/launcher",
-  summary: "The editor's Inspa logo: the launcher's address, reusing a running launcher or starting one with this CLI. 502 when it can't start; 405 for any other method.",
+  summary:
+    "The editor's Inspa logo: the launcher's address, reusing a running launcher or starting one with this CLI. 502 when it can't start; 405 for any other method.",
   request: NoRequestSchema,
   response: z.object({ url: z.string() }),
 });
@@ -352,7 +508,17 @@ export const launcherProjectCommands = [
   devServerLogsCommand,
   devServerSessionCommand,
   devServerCancelCommand,
+  newProjectFolderCommand,
   newProjectCommand,
+  homeCommand,
+  homePictureCommand,
+  homePagesCommand,
+  homeDesignCommand,
+  setupProjectCommand,
+  saveSetupCommand,
+  agentsSetupCommand,
+  addAgentCommand,
+  licensesCommand,
   reposCommand,
   cloneCommand,
   cancelCloneCommand,

@@ -46,7 +46,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkRequest, newSessionToken } from "../guard.js";
 import { bodyErrorStatus, BadJsonError, BodyTooLargeError, readJsonBody, sendJson } from "../http.js";
-import { createProjectSessions, type ProjectSessions } from "./session.js";
+import { recentsPath, recordRecent } from "./recents.js";
+import { createProjectSessions, type LaunchProject, type ProjectSessions } from "./session.js";
 
 /** What every route can reach. */
 export interface LauncherContext {
@@ -57,6 +58,8 @@ export interface LauncherContext {
   version: string;
   /** The project sessions this launcher started. */
   sessions: ProjectSessions;
+  /** The project `inspa` was run in. */
+  project?: LaunchProject;
   /** Per-route state that must outlive one request; key it by the route's own name. */
   state: Map<string, unknown>;
   /** Run `fn` when the launcher closes (stop what the route started). */
@@ -88,8 +91,9 @@ export interface LauncherRoute {
 }
 
 export interface LauncherServerOptions {
-  /** 0 picks a free port. */
+  /** 0 picks a free port; a busy one the next free one. */
   port: number;
+  project?: LaunchProject;
   host?: string;
   version?: string;
   /** Tests inject sessions that run a fixture instead of the CLI. */
@@ -164,7 +168,7 @@ function errorStatus(e: unknown): number {
 export async function startLauncherServer(opts: LauncherServerOptions): Promise<LauncherServer> {
   const host = opts.host ?? "127.0.0.1";
   const routes = await discoverRoutes(opts.routesDir);
-  const sessions = opts.sessions ?? createProjectSessions();
+  const sessions = opts.sessions ?? createProjectSessions({ homeUrl: () => launcher.url, ...(opts.project ? { project: opts.project } : {}) });
   const token = newSessionToken();
   const closers: Array<() => void | Promise<void>> = [];
   const launcher: LauncherContext = {
@@ -172,6 +176,7 @@ export async function startLauncherServer(opts: LauncherServerOptions): Promise<
     port: -1,
     version: opts.version ?? "0.0.0",
     sessions,
+    ...(opts.project ? { project: opts.project } : {}),
     state: new Map(),
     onClose: (fn) => void closers.push(fn),
   };
@@ -215,13 +220,24 @@ export async function startLauncherServer(opts: LauncherServerOptions): Promise<
     socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   });
 
-  await new Promise<void>((ok, fail) => {
-    server.once("error", fail);
-    server.listen(opts.port, host, () => {
-      server.off("error", fail);
-      ok();
+  const listen = (port: number) =>
+    new Promise<void>((ok, fail) => {
+      server.once("error", fail);
+      server.listen(port, host, () => {
+        server.off("error", fail);
+        ok();
+      });
     });
-  });
+  for (let port = opts.port; ; port++) {
+    try {
+      await listen(port);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE" || port >= opts.port + 100 || port >= 65535) throw e;
+    }
+  }
+  // First in the list, before anything is opened.
+  if (opts.project) recordRecent(recentsPath(), opts.project.root, opts.project.url ? { url: opts.project.url } : {});
   launcher.port = (server.address() as AddressInfo).port;
   launcher.url = `http://${host}:${launcher.port}/`;
 

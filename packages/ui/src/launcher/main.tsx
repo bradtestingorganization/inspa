@@ -8,6 +8,7 @@ import "../sr-only.css";
 import "../live-mark.css";
 import "../base.css";
 import "../forced-colors.css";
+import "@inspa/kit/sheets.css";
 import "./launcher.css";
 import { applyStoredAppearance } from "../kit/appearance.js";
 import { Launcher } from "./Launcher.js";
