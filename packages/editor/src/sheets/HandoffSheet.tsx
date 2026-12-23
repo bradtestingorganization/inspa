@@ -167,10 +167,7 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
       github ? "GitHub isn't connected" : "The pull request wasn't created",
       "Nothing has been sent.",
       <>
-        <Steps
-          p={p}
-          bad={github ? "Connect GitHub and this carries on from here." : (p.error ?? r?.reason ?? "It stopped before it was sent.")}
-        />
+        <Steps p={p} bad={github ? "Connect GitHub and this carries on from here." : (p.error ?? r?.reason ?? "It stopped before it was sent.")} />
         {github === "sign-in" && code?.state === "waiting" ? (
           <div className="v-pr-code" role="status">
             {code.code ? (
@@ -211,7 +208,12 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
             </button>
           </>
         ) : r?.problem === "no-remote" && r.patch ? (
-          <button type="button" className="ip-kit-btn ip-kit-btn--primary v-pr-go" onClick={() => savePatch(p.branch, r.patch!)} data-testid="handoff-save-first">
+          <button
+            type="button"
+            className="ip-kit-btn ip-kit-btn--primary v-pr-go"
+            onClick={() => savePatch(p.branch, r.patch!)}
+            data-testid="handoff-save-first"
+          >
             Save the changes as a file
           </button>
         ) : (
@@ -223,37 +225,34 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
           <button type="button" className="ip-kit-btn" onClick={() => void send()} data-testid="handoff-again">
             Try again
           </button>
-        ) : (r?.patch || github) && (
-          <div className="v-pr-card" role="group" aria-label="Send it another way">
-            <div className="h">Send it another way</div>
-            {r?.patch && (
-              <>
+        ) : (
+          (r?.patch || github) && (
+            <div className="v-pr-card" role="group" aria-label="Send it another way">
+              <div className="h">Send it another way</div>
+              {r?.patch && (
+                <>
+                  <div className="r">
+                    <span>Copy the changes as a patch</span>
+                    <Copy text={r.patch} what="the patch" />
+                  </div>
+                  <div className="r">
+                    <span>Save the patch as a file</span>
+                    <button type="button" className="ip-kit-btn v-pr-sm" onClick={() => savePatch(p.branch, r.patch!)} data-testid="handoff-save">
+                      Save
+                    </button>
+                  </div>
+                </>
+              )}
+              {github && (
                 <div className="r">
-                  <span>Copy the changes as a patch</span>
-                  <Copy text={r.patch} what="the patch" />
-                </div>
-                <div className="r">
-                  <span>Save the patch as a file</span>
-                  <button
-                    type="button"
-                    className="ip-kit-btn v-pr-sm"
-                    onClick={() => savePatch(p.branch, r.patch!)}
-                    data-testid="handoff-save"
-                  >
-                    Save
+                  <span>Only push the branch</span>
+                  <button type="button" className="ip-kit-btn v-pr-sm" onClick={() => void send({ push: true })} data-testid="handoff-push">
+                    Push
                   </button>
                 </div>
-              </>
-            )}
-            {github && (
-              <div className="r">
-                <span>Only push the branch</span>
-                <button type="button" className="ip-kit-btn v-pr-sm" onClick={() => void send({ push: true })} data-testid="handoff-push">
-                  Push
-                </button>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )
         )}
       </>,
     );
@@ -404,11 +403,7 @@ function Steps({ p, bad }: { p: Progress; bad?: string }) {
         </span>
         <span>{label}</span>
         <span className="m">{value}</span>
-        {state === "bad" ? (
-          <div className="b">{bad}</div>
-        ) : (
-          more && <div className="b">{more}</div>
-        )}
+        {state === "bad" ? <div className="b">{bad}</div> : more && <div className="b">{more}</div>}
       </li>
     );
   };

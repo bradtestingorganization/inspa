@@ -292,7 +292,13 @@ export function parseSession(v: unknown): SessionInfo | null {
       at: typeof r.at === "string" ? r.at : "",
     });
   }
-  return { id: o.id, name: typeof o.name === "string" ? o.name : "Design session", cur: o.cur, steps, ...(Array.isArray(o.changes) ? { changes: o.changes.filter((n): n is number => typeof n === "number") } : {}) };
+  return {
+    id: o.id,
+    name: typeof o.name === "string" ? o.name : "Design session",
+    cur: o.cur,
+    steps,
+    ...(Array.isArray(o.changes) ? { changes: o.changes.filter((n): n is number => typeof n === "number") } : {}),
+  };
 }
 
 /** One side of a step: image URLs, or why there are none. Mirrors the CLI's session-state. */

@@ -209,25 +209,23 @@ export const gitFailed = (args: string[], r: CommandResult) =>
   });
 
 /** Why nothing was sent, or why no pull request was opened. */
-export type HandoffProblem =
-  | "no-remote"
-  | "no-base"
-  | "no-access"
-  | "sign-in"
-  | "behind"
-  | "own-checks"
-  | "refused"
-  | "offline"
-  | "not-opened"
-  | "failed";
+export type HandoffProblem = "no-remote" | "no-base" | "no-access" | "sign-in" | "behind" | "own-checks" | "refused" | "offline" | "not-opened" | "failed";
 
 /** The {@link HandoffProblem} behind what git or `gh` printed. */
 export function handoffProblem(output: string): HandoffProblem {
   if (/non-fast-forward|fetch first|stale info/i.test(output)) return "behind";
-  if (/Could not resolve host|Failed to connect|Couldn't connect|Connection (timed out|refused|reset)|Network is unreachable|error connecting to|no such host/i.test(output))
+  if (
+    /Could not resolve host|Failed to connect|Couldn't connect|Connection (timed out|refused|reset)|Network is unreachable|error connecting to|no such host/i.test(
+      output,
+    )
+  )
     return "offline";
   if (/could not read (Username|Password)|Authentication failed|terminal prompts disabled|Bad credentials|HTTP 401/i.test(output)) return "sign-in";
-  if (/Permission denied|Permission to .* denied|Repository not found|returned error: 40[34]|HTTP 40[34]|Could not resolve to a Repository|Resource not accessible/i.test(output))
+  if (
+    /Permission denied|Permission to .* denied|Repository not found|returned error: 40[34]|HTTP 40[34]|Could not resolve to a Repository|Resource not accessible/i.test(
+      output,
+    )
+  )
     return "no-access";
   if (/Base (ref|sha|branch)/i.test(output)) return "no-base";
   if (/remote rejected|protected branch|hook declined|GH0\d\d/i.test(output)) return "refused";
@@ -238,19 +236,24 @@ export function handoffProblem(output: string): HandoffProblem {
 /** Default runner: `execFile` (no shell), collecting output. */
 export const defaultRunner: CommandRunner = (cmd, args, { cwd, onError }) =>
   new Promise((resolve) => {
-    const child = execFile(cmd, args, { cwd, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" } }, (error, stdout, stderr) => {
-      if (error && typeof (error as NodeJS.ErrnoException).code === "string") {
-        // Spawn failure, e.g. ENOENT when the binary isn't on PATH.
-        resolve({
-          code: 127,
-          stdout: String(stdout ?? ""),
-          stderr: String(stderr ?? "") || error.message,
-        });
-        return;
-      }
-      const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
-      resolve({ code, stdout: String(stdout), stderr: String(stderr) });
-    });
+    const child = execFile(
+      cmd,
+      args,
+      { cwd, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" } },
+      (error, stdout, stderr) => {
+        if (error && typeof (error as NodeJS.ErrnoException).code === "string") {
+          // Spawn failure, e.g. ENOENT when the binary isn't on PATH.
+          resolve({
+            code: 127,
+            stdout: String(stdout ?? ""),
+            stderr: String(stderr ?? "") || error.message,
+          });
+          return;
+        }
+        const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+        resolve({ code, stdout: String(stdout), stderr: String(stderr) });
+      },
+    );
     if (onError) child.stderr?.on("data", (chunk) => onError(String(chunk)));
   });
 
@@ -1031,7 +1034,11 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
     if (pr.code !== 0) {
       if (d.pushedBefore) {
         const url = compareUrl({ remoteUrl, base, branch, title, body: makeBody(shotsPushed) });
-        return { ...manual("GitHub didn't open the pull request. The branch is pushed.", true, "not-opened", out(pr)), pushed: true, ...(url ? { compareUrl: url } : {}) };
+        return {
+          ...manual("GitHub didn't open the pull request. The branch is pushed.", true, "not-opened", out(pr)),
+          pushed: true,
+          ...(url ? { compareUrl: url } : {}),
+        };
       }
       // Take back what we pushed, so a failed handoff leaves no stray branch on the team's remote.
       const failed = await deleteRemote([branch, ...(shotsPushed ? [ref] : [])]);
