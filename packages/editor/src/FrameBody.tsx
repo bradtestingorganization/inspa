@@ -382,15 +382,15 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
   }, [f.id, f.recipe]);
-  // A forced Loading or Error is seen only where the page asks a server for something.
+  // A forced Loading or Error shows only where the page made a request it could hold or fail.
   const held = forcedRequests(src);
-  const [asked, setAsked] = useState(false);
+  const [caught, setCaught] = useState(false);
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     if (!held) return;
     const on = (e: MessageEvent) => {
-      const m = e.data as { type?: unknown; seen?: unknown } | null;
-      if (e.source === ref.current?.contentWindow && m?.type === "inspa:requests" && Array.isArray(m.seen) && m.seen.length) setAsked(true);
+      const m = e.data as { type?: unknown; caught?: unknown } | null;
+      if (e.source === ref.current?.contentWindow && m?.type === "inspa:requests" && typeof m.caught === "number" && m.caught > 0) setCaught(true);
     };
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
@@ -429,10 +429,10 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
           onPaint();
         }}
       />
-      {held && waited && !asked && (
+      {held && waited && !caught && (
         <div className="v-fstat ed-foot" role="note" data-testid="editor-frame-same">
           <b>Looks the same as normal</b>
-          <span>This page doesn't wait for any data, so it has no {held === "loading" ? "loading" : "error"} look</span>
+          <span>Nothing this page loads could be {held === "loading" ? "held back" : "made to fail"}</span>
         </div>
       )}
       {lost && f.recipe !== undefined && (
