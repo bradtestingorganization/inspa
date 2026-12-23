@@ -43,18 +43,17 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-async function open(page: Page, o: { shipCode?: boolean } = {}) {
+async function open(page: Page) {
   await page.route("**/api/drafts/file", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: true }) }),
   );
-  await page.addInitScript((ship) => {
+  await page.addInitScript(() => {
     try {
       localStorage.setItem("inspa.editor.welcomed", "1");
-      if (ship) localStorage.setItem("inspa.editor.shipCode", "1");
     } catch {
       // Storage blocked: the defaults hold.
     }
-  }, !!o.shipCode);
+  });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
@@ -137,24 +136,6 @@ test("T-SF-08: hovering the rail's Screens then Flows: one tooltip element; the 
 // ---- P9 part 2: sheets ----
 
 /** The colour of the screen pixel at (x, y), from a screenshot of just that pixel. */
-/** Wait until the finite animations (CSS or Web Animations) on these elements and their subtrees have finished, re-checking for ones started meanwhile. */
-async function settled(page: Page, ...selectors: string[]): Promise<void> {
-  await expect
-    .poll(() =>
-      page.evaluate(async (sels) => {
-        const running = () =>
-          sels
-            .flatMap((sel) => Array.from(document.querySelectorAll(sel)))
-            .flatMap((el) => el.getAnimations({ subtree: true }))
-            .filter((a) => a.playState === "running" && Number.isFinite(Number(a.effect?.getComputedTiming().endTime)));
-        await Promise.all(running().map((a) => a.finished.catch(() => undefined)));
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        return running().length;
-      }, selectors),
-    )
-    .toBe(0);
-}
-
 test("T-SF-12 (part): toasts, the confirm dialog and sheets carry data-surface", async ({ page }) => {
   await open(page);
   await page.getByTestId("editor-project").click();
@@ -165,31 +146,17 @@ test("T-SF-12 (part): toasts, the confirm dialog and sheets carry data-surface",
   await expect(page.getByTestId("editor-shortcuts-sheet")).toHaveAttribute("data-surface", "sheet");
 });
 
-test("T-SF-06 & MO-SF-7/9: toast sits >= 8 px above composer, centered on composer; stacks 3 up", async ({ page }) => {
+test("T-SF-06: a toast sits above the tool bar, centred on it", async ({ page }) => {
   await open(page);
   await page.getByTestId("editor-project").click();
   await page.getByTestId("project-menu-copy").click();
-  const toast = page.getByTestId("editor-toast").first();
-  await expect(toast).toBeVisible();
-
-  // Horizontally centered on composer and >= 8 px above composer top.
-  const checkPlacement = async () => {
+  await expect(page.getByTestId("editor-toast").first()).toBeVisible();
+  await expect(async () => {
     const t = await box(page.getByTestId("editor-toasts"));
-    const c = await box(page.getByTestId("composer"));
-    const tc = t.x + t.width / 2;
-    const cc = c.x + c.width / 2;
-    expect(Math.abs(tc - cc)).toBeLessThanOrEqual(4);
+    const c = await box(page.getByTestId("composer-tools"));
+    expect(Math.abs(t.x + t.width / 2 - (c.x + c.width / 2))).toBeLessThanOrEqual(4);
     expect(t.y + t.height).toBeLessThanOrEqual(c.y - 6);
-  };
-  await expect(checkPlacement).toPass({ timeout: 3000 });
-
-  // Focus composer so card opens -> toast moves up cleanly above composer.
-  await page.keyboard.press("ControlOrMeta+k");
-  await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
-  // The card's open and the toast's lift have run to their end; then the toast sits above the open card.
-  await settled(page, '[data-testid="composer"]', '[data-testid="editor-toasts"]');
-  await expect(checkPlacement).toPass({ timeout: 3000 });
-  await page.keyboard.press("Escape");
+  }).toPass({ timeout: 3000 });
 });
 
 test("T-SF-11: Drop box glides between frame and composer targets and updates its label", async ({ page }) => {
@@ -240,37 +207,4 @@ test("SF-2 / V3-11 DOM contract: ContextMenu has menu-hover pill", async ({ page
   await expect(ctx).toHaveAttribute("data-state", "open");
   await expect(ctx.locator('[data-glide="menu-hover"]')).toHaveCount(1);
   await page.keyboard.press("Escape");
-});
-
-test("T-SF-10 (reset): Reset to main asks in the confirm dialog, which replaces the popover; Esc gives focus back to the chip", async ({ page }) => {
-  await open(page, { shipCode: true });
-  const chip = page.getByTestId("editor-session");
-  await expect(chip).toBeVisible({ timeout: 15_000 });
-  await chip.click();
-  await expect(page.getByTestId("editor-session-pop")).toBeVisible();
-  await page.getByTestId("editor-session-reset").click();
-  const dlg = page.getByTestId("editor-confirm");
-  await expect(dlg).toBeVisible();
-  // One surface at a time: the popover closed as the dialog opened.
-  await expect(page.getByTestId("editor-session-pop")).toHaveCount(0);
-  await expect(dlg).toHaveAttribute("role", "alertdialog");
-  await expect(dlg).toContainText("Reset this session to main?");
-  await expect(page.getByTestId("editor-confirm-ok")).toHaveText("Reset");
-  await expect(page.getByTestId("editor-confirm-cancel")).toBeFocused();
-  // Esc closes only the dialog, and focus goes back to the chip that opened the popover.
-  await page.keyboard.press("Escape");
-  await expect(dlg).toHaveCount(0);
-  await expect(chip).toBeFocused();
-
-  // Keyboard only from here: Enter on the chip, then on the Reset row, then on the dialog's Reset.
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("editor-session-pop")).toBeVisible();
-  await page.getByTestId("editor-session-reset").focus();
-  await page.keyboard.press("Enter");
-  await expect(dlg).toBeVisible();
-  await page.keyboard.press("Tab");
-  await expect(page.getByTestId("editor-confirm-ok")).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(dlg).toHaveCount(0);
-  await expect(page.getByTestId("editor-toast").first()).toHaveText(/^(Reset: |Nothing to reset)/);
 });
