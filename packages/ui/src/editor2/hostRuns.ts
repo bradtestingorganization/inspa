@@ -14,6 +14,7 @@
  */
 import {
   answerReach,
+  askToSignIn,
   arriveOptions,
   createRunsStore,
   flipPick,
@@ -700,6 +701,8 @@ export function createRunsController(
           ...(triedFix ? { triedFix: true } : {}),
         });
         store.getState().say(`${saidWords(run.prompt)} failed`);
+        store.getState().say(`${run.prompt} failed`);
+        if (typeof hint === "string" && hint.startsWith("You are signed out of ")) askToSignIn();
       }
     } finally {
       stopping.delete(run.id);

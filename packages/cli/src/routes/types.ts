@@ -3,7 +3,7 @@ import type { EditRoute } from "../edit-routes.js";
 import type { EventBus } from "../event-bus.js";
 import type { FrameUpdates } from "../attach/frame-updates.js";
 import { sendJson } from "../http.js";
-import type { AgentSignIn } from "../agent-sign-in.js";
+import type { AgentAccounts } from "../agent-sign-in.js";
 
 /** A route handler, same shape as `EditRoute`: returns true when it handled (answered) the request. */
 export type Route = EditRoute;
@@ -20,7 +20,7 @@ export interface RouteContext {
   /** First-run setup status for `GET /api/setup` (#184). */
   setup?: () => unknown;
   /** Runs the agent's own login for `POST /api/agents/:agent/sign-in` (#1442). */
-  signIn?: AgentSignIn;
+  accounts?: AgentAccounts;
   /** The daemon's event bus (#12), for routes that publish on the event socket (presence.*). */
   events?: EventBus;
   /** After an edit, how the frame comes to show it when the app is a deployed preview (#851, ../attach/frame-updates.ts). */

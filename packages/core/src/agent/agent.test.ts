@@ -317,7 +317,7 @@ describe("OpenAIAgent (no real AI: a stubbed Codex client, #530)", () => {
     const err = await new OpenAIAgent({ codex: auth.codex }).run(task(6), { cwd: dir }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AgentError);
     expect(err).toMatchObject({ kind: "auth", provider: "openai", message: expect.stringMatching(/OpenAI Codex run failed: unexpected status 401/) });
-    expect((err as AgentError).hint).toMatch(/codex login/);
+    expect((err as AgentError).hint).toMatch(/signed out of Codex/);
     const missing: CodexLike = {
       startThread() {
         throw Object.assign(new Error("spawn /x/codex ENOENT"), { code: "ENOENT" });
@@ -453,7 +453,7 @@ describe("ClaudeAgent (no real AI: checks and a stubbed SDK)", () => {
     const auth = await new ClaudeAgent({ query: failing(["Invalid API key · Please run /login"]) }).run(task(6), { cwd: dir }).catch((e: unknown) => e);
     expect(auth).toBeInstanceOf(AgentError);
     expect(auth).toMatchObject({ kind: "auth", provider: "claude", message: expect.stringMatching(/^Claude run failed \(error_during_execution\)/) });
-    expect((auth as AgentError).hint).toMatch(/\/login/);
+    expect((auth as AgentError).hint).toMatch(/signed out of Claude Code/);
     await expect(
       new ClaudeAgent({ query: failing(["Claude AI usage limit reached|1762790400"]) }).plan({ prompt: "x", n: 2, context: task(6).context }, { cwd: dir }),
     ).rejects.toMatchObject({ kind: "rate-limited" });

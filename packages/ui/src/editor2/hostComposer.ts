@@ -3,7 +3,7 @@
  * CM-3c, state 5 "No agent yet"). It gives the composer what only the host knows:
  *
  * - `prompt` (CM-10), only while an agent is connected: the fake agent, or a signed-in one (EditorHost's `GET /api/setup`). Left
- *   out, the composer shows its no-agent state and commands and Go to still work.
+ *   out, `signedOut` says so: sending offers to sign in, and commands and Go to still work.
  * - A selected element (CM-4) is edited where the overlay found it written (its `data-inspa-src`, or its use for a
  *   component instance). A frame is its page (SR-3, #1140): the route's page from discovery (`GET /api/routes`,
  *   `page`), else the first element the screen draws in a file of its own (not the shell every screen shares), sent
@@ -26,9 +26,12 @@ import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
-/** Whether the agent can take a prompt: the fake agent has no sign-in; a real one must be signed in. */
+/**
+ * Whether the agent can take a prompt: the fake agent has no sign-in; a real one must be signed in. Until the answer
+ * is here (asking the agent takes a moment) it counts as signed in: a message sent then fails with the reason.
+ */
 export function agentConnected(setup: AgentSetup | null): boolean {
-  if (!setup?.agent) return false;
+  if (!setup?.agent) return true;
   return setup.signIn === null || setup.signIn.signedIn;
 }
 
@@ -409,7 +412,7 @@ export function useOffline(): boolean {
 /** What the composer needs from `GET /api/setup`: which agent, and whether it is signed in. */
 export interface AgentSetup {
   agent: string;
-  signIn: { signedIn: boolean; fix?: string } | null;
+  signIn: { signedIn: boolean } | null;
 }
 
 /**
@@ -463,28 +466,15 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, se
       live = false;
     };
   }, [landed]);
-  const signInFix = setup?.signIn && !setup.signIn.signedIn ? setup.signIn.fix : undefined;
   return useMemo<ComposerCommands>(
     () => ({
       ...(prompt ? { prompt } : {}),
-      ...(prompt && agent ? { connectedAgents: [agent] } : {}),
+      ...(agent ? { agent } : {}),
       ...(offline ? { offline } : {}),
-      ...(signInFix ? { signInFix } : {}),
+      ...(connected ? {} : { signedOut: true }),
+      ...(recheck ? { recheckAgent: recheck } : {}),
       ...(skills.length ? { skills } : {}),
       ...(spend !== null ? { agentSpend: { today: spend } } : {}),
-      ...(signInFix && recheck ? { recheckAgent: recheck } : {}),
-      // #1442: Sign in runs the agent's own login through the daemon, then reads the sign-in again.
-      ...(signInFix && setup?.agent && api.signInAgent
-        ? {
-            signIn: async (apiKey?: string) => {
-              try {
-                await api.signInAgent!(setup.agent!, apiKey);
-              } finally {
-                recheck?.();
-              }
-            },
-          }
-        : {}),
       mentionables: () => mentions.current,
       onMentionables: (changed: () => void) => {
         const set = mentionsLanded.current;
@@ -513,6 +503,6 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, se
           }
         : {}),
     }),
-    [prompt, agent, offline, signInFix, recheck, skills, spend, api, doc, setup?.agent],
+    [prompt, agent, offline, connected, recheck, skills, spend, api, doc],
   );
 }

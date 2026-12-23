@@ -3,7 +3,8 @@
  * (`$INSPA_CONFIG_DIR`, else `$XDG_CONFIG_HOME/inspa`, `%APPDATA%\inspa` on Windows, `~/.config/inspa`;
  * the same folder as the Cloud login and the launcher's recents).
  *
- * `{ schemaVersion: 1, agentProvider?: AgentProviderConfig }`: the cloud the agents run through
+ * `{ schemaVersion: 1, agent?: "claude" | "openai", agentProvider?: AgentProviderConfig }`: the agent the person chose
+ * for the chat, and the cloud the agents run through
  * (agent/provider.ts). It lives here and never in the project (`.inspa/settings.json` or `inspa/`), so a
  * company's account ids and the name of its key variable never land in a repo. The key itself is never
  * stored anywhere: it stays in the user's environment.
@@ -70,7 +71,10 @@ export function readAgentProvider(opts: ReadProviderOptions = {}): ProviderSetti
     return {
       ok: false,
       file,
-      error: new ProviderConfigError(`Your inspa settings file (${file}) isn't valid JSON.`, `Fix or delete ${file}, then pick the agent provider again in Settings.`),
+      error: new ProviderConfigError(
+        `Your inspa settings file (${file}) isn't valid JSON.`,
+        `Fix or delete ${file}, then pick the agent provider again in Settings.`,
+      ),
     };
   }
   const saved = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>).agentProvider : undefined;
@@ -87,22 +91,43 @@ export function readAgentProvider(opts: ReadProviderOptions = {}): ProviderSetti
  * Check `provider` and save it as the user's agent provider (other user settings are kept). The file is
  * written atomically and readable by the user only. Throws a {@link ProviderConfigError} on a bad provider.
  */
-export async function writeAgentProvider(provider: unknown, opts: { env?: Env; platform?: string; home?: string } = {}): Promise<AgentProviderConfig> {
+export async function writeAgentProvider(provider: unknown, opts: UserSettingsPlace = {}): Promise<AgentProviderConfig> {
   const next = parseAgentProvider(provider);
-  const env = opts.env ?? process.env;
-  const file = userSettingsPath(env, opts.platform ?? process.platform, opts.home ?? homedir());
-  let current: Record<string, unknown> = {};
-  const raw = readText(file);
-  if (raw !== undefined) {
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) current = parsed as Record<string, unknown>;
-    } catch {
-      /* an unreadable file is replaced */
-    }
-  }
-  const out = { ...current, schemaVersion: USER_SETTINGS_SCHEMA_VERSION, agentProvider: next };
-  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  await writeFileAtomic(file, JSON.stringify(out, null, 2) + "\n", "utf8", 0o600);
+  await saveUserSettings({ agentProvider: next }, opts);
   return next;
 }
+
+interface UserSettingsPlace {
+  env?: Env;
+  platform?: string;
+  home?: string;
+}
+
+async function saveUserSettings(patch: Record<string, unknown>, opts: UserSettingsPlace): Promise<void> {
+  const file = userSettingsPath(opts.env ?? process.env, opts.platform ?? process.platform, opts.home ?? homedir());
+  const out = { ...userSettings(readText(file)), schemaVersion: USER_SETTINGS_SCHEMA_VERSION, ...patch };
+  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  await writeFileAtomic(file, JSON.stringify(out, null, 2) + "\n", "utf8", 0o600);
+}
+
+/** The file as an object; an unreadable one counts as empty and is replaced by the next save. */
+function userSettings(raw: string | undefined): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(raw ?? "") as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The agents a person can choose to run the chat with (`agent` in the user settings file). */
+export type AgentChoice = "claude" | "openai";
+
+/** The agent the person chose on Home or in Settings; undefined: none yet. */
+export function readAgentChoice(opts: ReadProviderOptions = {}): AgentChoice | undefined {
+  const file = userSettingsPath(opts.env ?? process.env, opts.platform ?? process.platform, opts.home ?? homedir());
+  const { agent } = userSettings((opts.readFile ?? readText)(file));
+  return agent === "claude" || agent === "openai" ? agent : undefined;
+}
+
+export const writeAgentChoice = (agent: AgentChoice, opts: UserSettingsPlace = {}): Promise<void> => saveUserSettings({ agent }, opts);

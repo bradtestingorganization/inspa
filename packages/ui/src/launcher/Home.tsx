@@ -61,9 +61,25 @@ export interface HomeProps {
   onNew: () => void;
   onOpenFolder: () => void;
   onSettings: () => void;
+  /** Neither agent is ready: the way to sign in. */
+  onSignIn: (() => void) | null;
 }
 
-export function Home({ api, projects, error, opening, onOpen, onShowOpening, onOpenPage, onForget, onClone, onNew, onOpenFolder, onSettings }: HomeProps) {
+export function Home({
+  api,
+  projects,
+  error,
+  opening,
+  onOpen,
+  onShowOpening,
+  onOpenPage,
+  onForget,
+  onClone,
+  onNew,
+  onOpenFolder,
+  onSettings,
+  onSignIn,
+}: HomeProps) {
   const [typed, setTyped] = useState("");
   const [pages, setPages] = useState<Record<string, HomePage[]>>({});
   const search = useRef<HTMLInputElement>(null);
@@ -165,6 +181,17 @@ export function Home({ api, projects, error, opening, onOpen, onShowOpening, onO
           <p className="st-bad" role="alert">
             {error}
           </p>
+        ) : null}
+        {onSignIn ? (
+          <div className="hm-signin" data-testid="home-sign-in">
+            <p>
+              <b>Sign in to change your app by chatting.</b>{" "}
+              <span className="st-muted">Use Claude Code or Codex, on your own plan. Looking at an app works without it.</span>
+            </p>
+            <button type="button" className="st-btn" onClick={onSignIn}>
+              Sign in
+            </button>
+          </div>
         ) : null}
         {projects?.length === 0 ? (
           <div className="hm-empty" data-testid="home-empty">

@@ -555,7 +555,7 @@ describe("failFile (INSPA_FAKE_FAIL_FILE, #1509): the test decides how a run fai
   };
 
   it.each([
-    ["auth", /claude.*\/login/i],
+    ["auth", /signed out of Claude Code/],
     ["not-installed", /Get Claude Code/],
     ["rate-limited", /limit/i],
     ["model-unavailable", /model/i],
