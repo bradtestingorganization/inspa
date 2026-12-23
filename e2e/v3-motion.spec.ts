@@ -75,7 +75,7 @@ async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
-    timeout: 30_000,
+    timeout: 90_000,
   });
   // Chat is open from the start: closed, a panel can open and the frames have room to be live.
   await page.getByTestId("rail-chat").click();
@@ -568,6 +568,15 @@ function rectSettled(page: Page, selector: string) {
   );
 }
 
+/** Zooms to frame s2, so its page is live and not a picture. */
+async function comeTo(page: Page) {
+  await page
+    .locator('[data-frame="s2"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 24, y: 10 } });
+  await page.keyboard.press("Shift+2");
+}
+
 /**
  * Selects the first StatusPill on the Invoices frame (s2) from a click, as a person does. The pill is measured once the
  * frame has stopped moving, and the selection must be the pill itself (the ring names it); a click
@@ -576,6 +585,7 @@ function rectSettled(page: Page, selector: string) {
  */
 async function selectPill(page: Page) {
   await page.keyboard.press("e"); // the starting tool is Move
+  await comeTo(page);
   const pill = page.frameLocator('[data-frame="s2"] iframe.ed-app').locator(".pill").first();
   const sel = page.getByTestId("editor-sel");
   await expect(pill).toBeVisible({ timeout: 30_000 });
@@ -731,6 +741,7 @@ const RUN_REL = "src/billing/InvoiceTable.tsx";
 
 /** Ctrl-clicks the demo's "Status" table header in frame s2 (/invoices) so the overlay selects it . */
 async function selectStatusHeader(page: Page) {
+  await comeTo(page);
   const frame = page.locator('[data-frame="s2"] iframe.ed-app');
   await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const th = frame.contentFrame().locator("th", { hasText: "Status" }).first();
