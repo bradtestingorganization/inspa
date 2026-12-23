@@ -1140,10 +1140,11 @@ test("OV-10: ↵ enters a StatusPill: purple edge, the frame outside dims to ~35
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
 });
 
-/** Selects the PageHeader instance by its own padding, left of the title; returns that point once the camera settles. */
+/** Selects the PageHeader instance by the empty space between its title and its buttons; returns that point once the camera settles. */
 async function selectHeader(page: Page) {
+  await bringToMiddle(page, ".page-header");
   const r = (await inApp(page, ".page-header")).screen;
-  await page.mouse.move(r.x + 4, r.y + r.height / 2);
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "PageHeader");
   await page.mouse.down();
   await page.mouse.up();
@@ -1158,7 +1159,7 @@ async function selectHeader(page: Page) {
     })
     .toBeLessThan(0.5);
   const r2 = (await inApp(page, ".page-header")).screen;
-  return { x: r2.x + 4, y: r2.y + r2.height / 2 };
+  return { x: r2.x + r2.width / 2, y: r2.y + r2.height / 2 };
 }
 
 /** ⌘-click (Ctrl) the first table header cell, the deepest element there: literal text, not an instance. */
