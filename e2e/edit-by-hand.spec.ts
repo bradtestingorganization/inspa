@@ -118,7 +118,7 @@ test("a part every page shows is asked about before a hand edit changes it", asy
   await open(page);
   await page.keyboard.press("e");
   await pick(page, "Invoices", "heading", "h1"); // the heading PageHeader draws
-  await page.getByTestId("editor-design-weight-600").click();
+  await page.getByTestId("editor-design-weight-700").click();
   await expect(page.getByTestId("editor-reach")).toContainText("Page header is used in 4 places, on 4 pages.", { timeout: 15_000 });
   expect(header.map(source)).toEqual(before);
   await page.getByTestId("editor-reach-all").click();

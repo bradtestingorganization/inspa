@@ -59,6 +59,12 @@ const entry = (page: Page, said: string) => page.getByTestId("chat-entry").filte
 
 /** Picks the Invoices table's Status header, so the message is about it. */
 async function pickHeader(page: Page) {
+  // The tests before may have put more pages on the canvas: with every page in view they are only pictures under 40%.
+  await page
+    .getByTestId("editor-frame-header")
+    .first()
+    .click({ position: { x: 24, y: 10 } });
+  await page.keyboard.press("Shift+@");
   const frame = page.locator("iframe.ed-app").first();
   await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const th = frame.contentFrame().locator("th", { hasText: "Status" }).first();
