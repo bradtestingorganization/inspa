@@ -995,7 +995,7 @@ function respond(
     sendText(
       res,
       status,
-      `<!doctype html><html><head>${tag}</head><body><script>const t = setInterval(() => { if (!document.querySelector("[data-inspa-overlay]")) return; clearInterval(t); throw new Error(${JSON.stringify(words)}) }, 100); setInterval(() => fetch(location.href).then((r) => { if (r.ok) location.reload() }, () => {}), 3000)</script></body></html>`,
+      `<!doctype html><html><head>${tag}</head><body><script>const t = setInterval(() => { if (!document.querySelector("[data-inspa-overlay]")) return; clearInterval(t); throw new Error(${JSON.stringify(words)}) }, 100); setInterval(() => fetch(location.href, { headers: { accept: "text/html" } }).then((r) => { if (r.ok) location.reload() }, () => {}), 3000)</script></body></html>`,
       "text/html; charset=utf-8",
     );
     return;
