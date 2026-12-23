@@ -171,6 +171,8 @@ interface SaveOptions {
 }
 
 export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<EditorCommands, "addPages" | "dismissNoRoutes"> {
+  /** Pages deleted since the editor opened that something still links to: not offered as pages to add. */
+  const dead = useRef(new Set<string>());
   const save = useMemo(() => {
     let queue: Promise<unknown> = Promise.resolve();
     // Each write reads the layout fresh and saves; the doc store follows the saved layout.
@@ -189,7 +191,7 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
             ...(changed || !doc.getState().loaded ? docOf(saved, appUrl) : {}),
             loaded: true,
             pages: {
-              missing: missingPages(saved.screens, routes),
+              missing: missingPages(saved.screens, routes).filter((r) => !dead.current.has(r)),
               // SR-4: the routes' shared layout files, the editor's shell until two frames report their page's sources.
               layouts: [...new Set(routes.flatMap((r) => r.layouts ?? []))],
               ...(noRoutes ? { noRoutes: true } : {}),
@@ -322,8 +324,10 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
           return !same || (same.source === "link" && r.source !== "link");
         };
         const gone = was.filter((r) => missing(r, list)).map((r) => r.path);
+        for (const r of gone) dead.current.add(r);
         if (gone.length) await save((ws) => withoutPages(ws, gone), url, list);
         const back = list.filter((r) => missing(r, was)).flatMap((r) => [r.path, ...[...stood.keys()].filter((s) => s.startsWith(`${r.path}/`))]);
+        for (const r of back) dead.current.delete(r);
         if (back.length) await add(back, list, url);
       }).catch(() => undefined);
     };

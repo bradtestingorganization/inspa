@@ -70,7 +70,7 @@ describe("a page", () => {
   it("goes when it is loaded later, inside a Suspense", async () => {
     const root = app();
     const router = ROUTER.replace('import { Plans } from "./pages/Plans";\n', "")
-      .replace('import { Nav } from "./Nav";\n', 'import { Nav } from "./Nav";\n\nconst Plans = lazy(() => import("./pages/Plans"));\n')
+      .replace('import { Nav } from "./Nav";\n', 'import { Nav } from "./Nav";\n\nconst Plans = lazy(() => import("./pages/Plans.js"));\n')
       .replace("import { Route", 'import { lazy, Suspense } from "react";\nimport { Route')
       .replace("element={<Plans />}", "element={<Suspense fallback={<p>Wait</p>}><Plans /></Suspense>}");
     writeFileSync(path.join(root, "src/App.tsx"), router);

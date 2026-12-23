@@ -116,6 +116,7 @@ describe("usePagesHost on the first open of an app with no routes (#1543)", () =
     opts.routes = [{ path: "/" }, { path: "/orders", source: "link" }];
     window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
     await waitFor(() => expect(routes()).toEqual(["/"]));
+    expect(doc.getState().pages.missing).toEqual([]);
     opts.routes = [{ path: "/" }, { path: "/orders", source: "router" }];
     window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
     await waitFor(() => expect(routes()).toEqual(["/", "/orders"]));

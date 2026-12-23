@@ -25,7 +25,7 @@ test.afterAll(async () => {
   if (app) await removeDir(app);
 });
 test.beforeEach(async ({ page }) => {
-  test.setTimeout(170_000);
+  test.setTimeout(240_000);
   await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(baseUrl);

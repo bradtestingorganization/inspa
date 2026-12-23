@@ -121,7 +121,10 @@ export async function removePage(root: string, asked: string, found: RouteDiscov
       changed.push(router);
       const to = lazy && file === router ? draftImportResolver(root)(lazy, path.dirname(path.join(path.resolve(root), router))) : undefined;
       const page =
-        to && [to, ...[".tsx", ".jsx", ".ts", ".js"].flatMap((e) => [to + e, path.join(to, `index${e}`)])].find((p) => SOURCE.test(p) && existsSync(p));
+        to &&
+        [to, ...[".tsx", ".jsx", ".ts", ".js"].flatMap((e) => [to.replace(/\.js$/, "") + e, path.join(to, `index${e}`)])].find(
+          (p) => SOURCE.test(p) && existsSync(p),
+        );
       if (page) file = path.relative(path.resolve(root), page).split(path.sep).join("/");
     } catch (e) {
       if (e instanceof RouteWireError) throw new RemoveError("Its address is set up in a way Inspa can't change by itself. Ask for it in the chat.");
