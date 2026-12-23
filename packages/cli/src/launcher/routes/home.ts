@@ -6,18 +6,23 @@
  * - `GET /api/launcher/home/picture?path=&slug=`: the last picture Inspa took of a design (`original`: of the project).
  * - `GET /api/launcher/home/pages?path=`: the pages found in the project's code.
  * - `POST /api/launcher/home/design {path, slug}`: in a project that is open, open that design; without `slug`, a new one.
+ * - `POST /api/launcher/home/design/delete {path, slug, stop?}`: delete a design. 409 while the agent works in it, unless `stop`.
+ * - `POST /api/launcher/home/trash {path}`: move the project's folder to the computer's Trash, and take it off Home.
  */
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import path from "node:path";
-import { designsUnavailable, discoverRoutes, ghPrReader, listDesigns, newPrototypes, originalApp, sessionStatus, type Session } from "@inspa/core";
+import { designsUnavailable, discoverRoutes, ghPrReader, listDesigns, newPrototypes, originalApp, removeDesign, sessionStatus, type Session } from "@inspa/core";
 import { ORIGINAL_APP } from "@inspa/protocol";
 import { SHOT_CACHE_DIR } from "../../canvas-shot-api.js";
 import { TOKEN_HEADER } from "../../guard.js";
 import { readServerInfo } from "../../selection-api.js";
 import { changesOf } from "../../session-state.js";
-import { listRecents } from "../recents.js";
+import { projectName } from "../../routes/meta.js";
+import { Thread } from "../../thread.js";
+import { listRecents, removeRecent } from "../recents.js";
 import type { LauncherContext, LauncherRoute } from "../server.js";
 import { checkProjectFolder, OpenError, projectFramework } from "../session.js";
+import { moveToTrash } from "../trash.js";
 import { recentsFile } from "./recents.js";
 
 /** Smaller than this is a picture of a part of a page. */
@@ -67,7 +72,7 @@ async function designOf(s: Session, prs: boolean) {
 
 async function projectOf(launcher: LauncherContext, recent: ReturnType<typeof listRecents>[number], prs: boolean) {
   const { path: root, name, repo, missing } = recent;
-  const project = { path: root, name, ...(repo ? { repo } : {}), missing, running: launcher.sessions.list().some((s) => s.root === root) };
+  const project = { path: root, name: projectName(root) ?? name, ...(repo ? { repo } : {}), missing, running: launcher.sessions.list().some((s) => s.root === root) };
   if (missing) return { ...project, branch: null, picture: null, designs: [] };
   const unavailable = await designsUnavailable(root);
   const [original, designs] = unavailable
@@ -175,6 +180,38 @@ export const routes: LauncherRoute[] = [
       }
       await ask(launcher, root, "/api/designs/open", { slug });
       return { body: { slug } };
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/launcher/home/design/delete",
+    async handle({ json, launcher }) {
+      const body = (await json()) as { path?: unknown; slug?: unknown; stop?: unknown } | null;
+      const root = folder(body?.path);
+      const design = (await listDesigns(root)).find((s) => s.design!.slug === body?.slug);
+      if (!design) throw new OpenError(404, "This design isn't here any more.");
+      // An open project may be running the design.
+      if (launcher.sessions.list().some((s) => s.root === root))
+        await ask(launcher, root, "/api/designs/delete", { slug: design.design!.slug, stop: body?.stop === true });
+      else {
+        await removeDesign(root, design);
+        new Thread(root).deleteChatsOf(design.id);
+      }
+      return { body: { ok: true } };
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/launcher/home/trash",
+    async handle({ json, launcher }) {
+      const root = folder(((await json()) as { path?: unknown } | null)?.path);
+      const file = recentsFile(launcher);
+      // Only what Home shows can be asked for here.
+      if (!listRecents(file).some((p) => p.path === root)) throw new OpenError(404, "This project isn't on Home.");
+      await launcher.sessions.stop(root);
+      await moveToTrash(root);
+      removeRecent(file, root);
+      return { body: { ok: true } };
     },
   },
 ];

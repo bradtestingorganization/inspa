@@ -133,6 +133,7 @@ export * from "./session/designs.js";
 export * from "./session/handoff-decisions.js";
 export * from "./session/handoff.js";
 export * from "./session/notes.js";
+export * from "./session/remove-things.js";
 export * from "./session/revert-element.js";
 export * from "./session/session.js";
 export * from "./session/shots.js";
