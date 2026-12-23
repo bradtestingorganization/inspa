@@ -123,3 +123,20 @@ function Row() {
   expect(partsToAsk(changedParts(dir, at("src/App.tsx", 16)), { route: "/", element: true })).toEqual([]);
   rmSync(dir, { recursive: true, force: true });
 });
+
+it("counts a component by the name each file imports it under", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "inspa-shared-named-"));
+  for (const d of ["app/blog", "app/tags", "components"]) mkdirSync(path.join(dir, d), { recursive: true });
+  writeFileSync(path.join(dir, "package.json"), '{ "dependencies": { "next": "15" } }');
+  writeFileSync(
+    path.join(dir, "components/Link.tsx"),
+    `import Link from "next/link";\nconst CustomLink = (p) => {\n  return <Link {...p} />;\n};\nexport default CustomLink;\n`,
+  );
+  for (const page of ["blog", "tags"])
+    writeFileSync(
+      path.join(dir, `app/${page}/page.tsx`),
+      `import Link from "@/components/Link";\nexport default function Page() {\n  return <main><Link href="/">a</Link></main>;\n}\n`,
+    );
+  expect(partAt(dir, "components/Link.tsx", 3)).toEqual({ name: "CustomLink", file: "components/Link.tsx", places: 2, pages: ["/blog", "/tags"] });
+  rmSync(dir, { recursive: true, force: true });
+});
