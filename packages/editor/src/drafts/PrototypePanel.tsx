@@ -22,22 +22,37 @@ export function withPage(doc: PrototypeDoc, page: { name: string; route: string 
   return { ...doc, steps: [...doc.steps, { id, name: page.name, route: page.route.split("?")[0]! }] };
 }
 
-/** In Pages, under the app's pages: the prototypes, each opening its steps. */
+/** In Pages, under the app's pages: the prototypes, each opening its steps, and a new one. */
 export function PrototypeRows() {
   const list = usePrototypes((s) => s.list);
-  if (!list.length) return null;
   return (
     <div className="pt-list" data-testid="prototype-list">
-      <h3>Prototypes</h3>
+      {list.length > 0 && <h3>Prototypes</h3>}
       {list.map((p) => (
         <button key={p.slug} type="button" data-testid="prototype-row" onClick={() => prototypes.setState({ open: p.slug })}>
           <span>{p.doc.title}</span>
           <StepTag ours />
         </button>
       ))}
+      <button
+        type="button"
+        className="pt-new"
+        data-testid="prototype-new"
+        // A chat keeps changing the prototype it made, so a new one gets its own.
+        onClick={() => compose({ text: "", where: "prototype", newChat: true })}
+      >
+        <Plus />
+        New prototype
+      </button>
     </div>
   );
 }
+
+const Plus = () => (
+  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+    <path d="M8 3v10M3 8h10" />
+  </svg>
+);
 
 export function PrototypePanel({ proto: { slug, doc } }: { proto: Prototype }) {
   const look = useLookAt();
@@ -84,9 +99,7 @@ export function PrototypePanel({ proto: { slug, doc } }: { proto: Prototype }) {
         })}
       </ol>
       <button type="button" className="pt-add" aria-expanded={adding} data-testid="prototype-add-step" onClick={() => setAdding(!adding)}>
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-          <path d="M8 3v10M3 8h10" />
-        </svg>
+        <Plus />
         Add a step
       </button>
       {adding && (

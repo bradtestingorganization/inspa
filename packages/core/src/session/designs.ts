@@ -15,7 +15,6 @@ import { copyFile, mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { configuredBaseBranch } from "../compare-base.js";
 import { DRAFTS_PATH } from "../design-workspace.js";
-import type { FileDiff } from "../edit/diff.js";
 import { repoPaths } from "../edit/git.js";
 import { slugify } from "../naming.js";
 import { discoverRoutes } from "../routes.js";
@@ -23,7 +22,18 @@ import { screenDraftSlugs } from "../prototypes.js";
 import { ensureScratchDir, SCRATCH_DIR } from "../scratch.js";
 import { screenScope } from "../screen-scope.js";
 import { removeWorktree } from "../worktree.js";
-import { copyDesign, createSession, listSessions, rebaseDesign, stepDiff, type DesignInfo, type Session } from "./session.js";
+import {
+  applyStep,
+  copyDesign,
+  createSession,
+  fileAtCheckpoint,
+  listSessions,
+  rebaseDesign,
+  stepPatch,
+  type Checkpoint,
+  type DesignInfo,
+  type Session,
+} from "./session.js";
 import { routePath, sessionScreens } from "./status.js";
 import { revertedBy } from "./turns.js";
 
@@ -237,14 +247,13 @@ export async function updateDesign(s: Session): Promise<string[]> {
 /** One side's changes to one thing. */
 export interface DesignSide {
   steps: number[];
-  /** The latest of those steps, in its own words. */
+  /** What those steps did, in words. */
   text: string;
-  /** What each of those steps changed. */
-  diffs: FileDiff[];
 }
 
 /** A thing the two designs do not share; a side left out is as it was. */
 export interface DesignDifference {
+  /** A tag ("h1"), a component ("StatusPill"), or words. */
   what: string;
   src?: string;
   a?: DesignSide;
@@ -256,35 +265,124 @@ export interface DesignComparison {
   pages: { page: string | null; differences: DesignDifference[] }[];
 }
 
-/** What two designs changed differently, per page. A side left out is the original app. Steps a copy shares with its source are not listed. */
+const oneLine = (s: string, max = 80) => {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+};
+const EDIT = /^(.+?) · (.+?)(?: · (.*) → (.*))?$/s;
+/** ".card padding: 4px → 8px (Card.css)", as a style write with no title is summed up. */
+const CSS_EDIT = /^\S+ ([a-z-]+): (?:[^;]+? → )?([^;]+?) \([^()]+\)$/;
+
+/** A step in words: the thing it changed when the step names it, which part of it, and what it is now. */
+function inWords(c: Checkpoint): { what?: string; label: string; now: string } {
+  const title = c.prompt ?? c.summary ?? c.kind;
+  if (c.kind === "text") return { label: "text", now: oneLine(/^Text: ".*" → "(.*)"$/s.exec(title)?.[1] ?? "New words") };
+  if (c.kind === "inspector") {
+    const own = EDIT.exec(title);
+    if (own) return { what: own[1]!, label: own[2]!, now: own[4] === undefined ? own[2]! : `${own[2]}: ${own[4]}` };
+    const css = CSS_EDIT.exec(title);
+    if (css) {
+      const label = css[1]!.charAt(0).toUpperCase() + css[1]!.slice(1).replace(/-/g, " ");
+      return { label, now: `${label}: ${css[2]!.replace(/var\(--([\w-]+)[^)]*\)/g, "$1")}` };
+    }
+    return { label: title, now: oneLine(title) };
+  }
+  const summary = c.summary && c.summary !== title ? oneLine(c.summary.split(/(?<=[.!?])\s/)[0]!) : "Changed";
+  return { what: oneLine(title), label: summary, now: summary };
+}
+
+const placeOf = (src: string | undefined) => {
+  const [, file, line] = /^(.+?)(?::(\d+)(?::\d+)?)?(?:#.*)?$/.exec(src ?? "") ?? [];
+  return file ? { file, line: Number(line ?? 0) } : undefined;
+};
+
+/** The tag written at the step's place in the code, after the step. */
+async function tagAt(s: Session, n: number, at: { file: string; line: number }): Promise<string | undefined> {
+  if (!at.line) return undefined;
+  const text = await fileAtCheckpoint(s, n, at.file).catch(() => null);
+  return /<([A-Za-z][\w.]*)/.exec(text?.toString("utf8").split("\n")[at.line - 1] ?? "")?.[1];
+}
+
+/** What two designs changed differently, per page. A side left out is the original app. Steps they share, by a copy of the design or of one change, are not listed. */
 export async function compareDesigns(a: Session | undefined, b: Session | undefined): Promise<DesignComparison> {
   // A step's time survives a copy and an update from the base branch; its commit does not.
   const live = (s: Session | undefined) => {
     if (!s) return [];
     const undone = revertedBy(s);
-    return s.checkpoints.flatMap((c, n) => (n >= 1 && n <= s.cur && !undone.has(n) && c.kind !== "revert" && c.kind !== "pick" ? [{ s, c, n }] : []));
+    const kept = s.checkpoints.flatMap((c, n) => (n >= 1 && n <= s.cur && !undone.has(n) && c.kind !== "revert" && c.kind !== "pick" ? [{ s, c, n }] : []));
+    const over = new Set(kept.flatMap((x) => x.c.copied?.over ?? []));
+    return kept.filter((x) => !over.has(x.c.at));
   };
   const [ofA, ofB] = [live(a), live(b)];
-  const both = new Set(ofA.map((x) => x.c.at).filter((at) => ofB.some((y) => y.c.at === at)));
-  const pages = new Map<string | null, Map<string, DesignDifference>>();
-  for (const [side, steps] of [
-    ["a", ofA],
-    ["b", ofB],
+  const ids = (c: Checkpoint) => [c.at, ...(c.copied?.at ?? [])];
+  const has = (steps: typeof ofA) => new Set(steps.flatMap((x) => ids(x.c)));
+  const [inA, inB] = [has(ofA), has(ofB)];
+  type Row = DesignDifference & { said: { a: Map<string, string>; b: Map<string, string> } };
+  const pages = new Map<string | null, Map<string, Row>>();
+  for (const [side, steps, others] of [
+    ["a", ofA, inB],
+    ["b", ofB, inA],
   ] as const) {
-    for (const { s, c, n } of steps) {
-      if (both.has(c.at)) continue;
-      const text = (c.summary ?? c.prompt ?? c.kind).replace(/\s+/g, " ").trim();
-      const file = c.src?.replace(/(:\d+){1,2}$/, "");
+    const mine = steps.filter((x) => !ids(x.c).some((at) => others.has(at)));
+    const tags = await Promise.all(
+      mine.map(({ s, c, n }) => {
+        const at = placeOf(c.src);
+        return at && !c.component && (c.kind === "text" || c.kind === "inspector") ? tagAt(s, n, at) : undefined;
+      }),
+    );
+    for (const [i, { c, n }] of mine.entries()) {
+      const { what, label, now } = inWords(c);
+      const at = placeOf(c.src);
       const page = routePath(c.route) ?? null;
-      const rows = pages.get(page) ?? new Map<string, DesignDifference>();
+      const rows = pages.get(page) ?? new Map<string, Row>();
       pages.set(page, rows);
-      // The same component of the same file is the same thing; line numbers differ between the two.
-      const key = c.component || file ? `${c.component ?? ""}|${file ?? ""}` : `${side}${n}`;
-      const row = rows.get(key) ?? { what: c.component ?? file ?? text, ...(c.src ? { src: c.src } : {}) };
+      // Changes to one element are one row. A change that names no place is the same as one asked for in the same words.
+      const key = at ? `${at.file}:${at.line}` : (c.component ?? what ?? `${side}${n}`);
+      const row = rows.get(key) ?? {
+        what: c.component ?? what ?? tags[i] ?? "Part of the page",
+        ...(at ? { src: at.line ? `${at.file}:${at.line}` : at.file } : {}),
+        said: { a: new Map<string, string>(), b: new Map<string, string>() },
+      };
       rows.set(key, row);
-      const had = row[side];
-      row[side] = { steps: [...(had?.steps ?? []), n], text, diffs: [...(had?.diffs ?? []), ...(await stepDiff(s, n))] };
+      row.said[side].set(label, now);
+      row[side] = { steps: [...(row[side]?.steps ?? []), n], text: [...row.said[side].values()].join(", ") };
     }
   }
-  return { pages: [...pages].map(([page, rows]) => ({ page, differences: [...rows.values()] })) };
+  return { pages: [...pages].map(([page, rows]) => ({ page, differences: [...rows.values()].map(({ said: _said, ...d }) => d) })) };
+}
+
+export interface CopyChange {
+  from: Session;
+  /** The steps of `from` to copy. */
+  steps: number[];
+  /** The design's own steps they take the place of. */
+  over: number[];
+}
+
+/**
+ * Copy a change of one design into another, as one step of it: the design's own steps in `over` come out first. Throws
+ * {@link SessionConflictError}, with nothing changed, when the design changed the same lines in another way.
+ */
+export async function copyChange(to: Session, { from, steps, over }: CopyChange): Promise<Checkpoint> {
+  const at = (s: Session, ns: number[]) => {
+    for (const n of ns) if (!Number.isInteger(n) || n < 1 || n > s.cur) throw new DesignError("failed", "That change isn't there any more.");
+    return ns.map((n) => s.checkpoints[n]!);
+  };
+  const [picked, replaced] = [at(from, [...steps].sort((x, y) => x - y)), at(to, [...over].sort((x, y) => y - x))];
+  const patches = [];
+  for (const c of replaced) patches.push(await stepPatch(to, to.checkpoints.indexOf(c), true));
+  for (const c of picked) patches.push(await stepPatch(from, from.checkpoints.indexOf(c)));
+  const last = picked.at(-1)!;
+  const words = [...new Map(picked.map((c) => [inWords(c).label, inWords(c).now])).values()].join(", ");
+  const { kind, prompt, summary, src, component, route } = last;
+  const what = inWords(last).what ?? component;
+  return applyStep(to, patches, {
+    kind,
+    ...(picked.length > 1 && what ? { prompt: `${what} · ${words}` } : prompt ? { prompt } : {}),
+    ...(summary ? { summary } : {}),
+    ...(src ? { src } : {}),
+    ...(component ? { component } : {}),
+    ...(route ? { route } : {}),
+    copied: { at: picked.flatMap((c) => [c.at, ...(c.copied?.at ?? [])]), over: replaced.map((c) => c.at) },
+  });
 }

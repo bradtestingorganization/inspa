@@ -427,7 +427,7 @@ describe("Make it real on the nightly's real-world app shapes (#1736)", () => {
     put("app/routes/_marketing/index.tsx", "export default function Index() {\n  return <p>Home</p>;\n}\n");
     heading();
     const made = makeDraftPage(root, { name: "Pricing", draft: "pricing" });
-    expect(made).toMatchObject({ file: "app/routes/pricing.tsx", router: "file-routes", files: ["app/routes/pricing.tsx"] });
+    expect(made).toMatchObject({ file: "app/routes/_marketing/pricing.tsx", router: "file-routes", files: ["app/routes/_marketing/pricing.tsx"] });
   });
 
   it("React Router 7 with route() config: the page in app/routes/ and one route() entry in app/routes.ts", () => {

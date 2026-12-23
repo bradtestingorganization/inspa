@@ -118,6 +118,10 @@ export function designCommands(api: InspaApi, store: SessionStore): DesignComman
       await refresh();
     },
     start: async (slug) => (await post<{ url: string }>("/start", { slug })).url,
+    copy: async (d) => {
+      await post("/copy", d);
+      await refresh();
+    },
     compare: (a, b) => http.call<DesignComparison>(`/api/designs/compare?${new URLSearchParams({ a, b })}`),
   };
 }

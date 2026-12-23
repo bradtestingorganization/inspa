@@ -1105,7 +1105,7 @@ export function createBlankDraftApi(opts: EditApiOptions) {
   /** Runs `write` as one session step: busy check, hand edits first, then a checkpoint. */
   async function step<T extends { files: string[] }>(
     res: ServerResponse,
-    meta: { prompt: string; summary: string },
+    meta: { prompt: string; summary: string; pretend?: PrototypeDoc["pretend"] },
     write: () => Promise<T>,
     after?: (session: Session | undefined) => void,
   ): Promise<void> {
@@ -1139,6 +1139,7 @@ export function createBlankDraftApi(opts: EditApiOptions) {
             kind: "manual",
             prompt: meta.prompt,
             summary: meta.summary,
+            ...(meta.pretend?.length ? { pretend: meta.pretend } : {}),
           });
           n = session.cur;
         } catch {
@@ -1204,7 +1205,7 @@ export function createBlankDraftApi(opts: EditApiOptions) {
     const chat = typeof asked?.chat === "string" ? asked.chat : doc.chat;
     const plan = planPrototype(opts.root, doc);
     assertInDesignerScope(opts.root, [...plan.filter((x) => !x.problem && x.file).map((x) => x.file)]);
-    const meta = { prompt: `Added ${doc.title} to the app`, summary: `${doc.title} is in the app` };
+    const meta = { prompt: `Added ${doc.title} to the app`, summary: `${doc.title} is in the app`, pretend: doc.pretend };
     let added: AddedPrototype | undefined;
     return step(
       res,

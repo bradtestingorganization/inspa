@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import {
   compareDesigns,
+  copyChange,
   createDesign,
   designsUnavailable,
   designUpdates,
@@ -16,7 +17,7 @@ import {
   uncommittedWork,
   updateDesign,
 } from "./designs.js";
-import { checkpoint, goTo, recordHandoff, renameSession, SessionConflictError, type Session } from "./session.js";
+import { checkpoint, goTo, recordHandoff, renameSession, SessionConflictError, undo, type CheckpointInput, type Session } from "./session.js";
 import { defaultRunner } from "../handoff.js";
 import { handoffSession } from "./handoff.js";
 import { sessionScreens } from "./status.js";
@@ -111,10 +112,9 @@ it("keeps designs apart from each other and leaves the user's branch, index, sta
 
   const compared = await compareDesigns(again[0], again[1]);
   expect(compared.pages.map((p) => [p.page, p.differences.map((d) => [d.what, d.a?.steps, d.b?.steps])])).toEqual([
-    ["/invoices", [["app.txt", [1], [1]]]],
-    ["/customers", [["new.txt", undefined, [2]]]],
+    ["/invoices", [["Part of the page", [1], [1]]]],
+    ["/customers", [["Part of the page", undefined, [2]]]],
   ]);
-  expect(compared.pages[0]!.differences[0]!.a!.diffs[0]!.diff).toContain("+from a");
 
   for (const s of again) await removeDesign(root, s);
   expect(await listDesigns(root)).toEqual([]);
@@ -135,7 +135,7 @@ it("copies a design with its changes, also the ones that are not a step yet", as
   await edit(copy, "app.txt", list(20, { 2: "from copy" }));
   expect(read(a.root, "app.txt")).toContain("from a");
   // The step they share is not a difference.
-  expect((await compareDesigns(a, copy)).pages).toMatchObject([{ page: "/", differences: [{ what: "app.txt", b: { steps: [2] } }] }]);
+  expect((await compareDesigns(a, copy)).pages).toMatchObject([{ page: "/", differences: [{ what: "Part of the page", b: { steps: [2] } }] }]);
   // Deleting the copy leaves the source's steps.
   await removeDesign(root, copy);
   await goTo((await listDesigns(root))[0]!, 0);
@@ -222,4 +222,35 @@ it("says why a project can't have designs", async () => {
   expect(await listDesigns(plain)).toEqual([]);
   expect(await designsUnavailable(root)).toBeUndefined();
   rmSync(plain, { recursive: true, force: true });
+});
+
+it("says what differs in words, and copies a change into another design as one step", async () => {
+  const a = await createDesign(root, { name: "One" });
+  const page = (h: string, cls: string) => `<main>\n  <h1>${h}</h1>\n${list(10)}  <button class="${cls}">Go</button>\n</main>\n`;
+  await edit(a, "page.tsx", page("Hi", "x"));
+  const b = await createDesign(root, { name: "Two", from: a });
+  const step = async (s: Session, code: string, c: Omit<CheckpointInput, "kind"> & { kind: "text" | "inspector" }) => {
+    write(s.root, "page.tsx", code);
+    await checkpoint(s, { route: "/", ...c });
+  };
+  const src = "page.tsx:13:3#b50f";
+  await step(a, page("Hello", "x"), { kind: "text", prompt: 'Text: "Hi" → "Hello"', src: "page.tsx:2:3" });
+  await step(a, page("Hello", "y"), { kind: "inspector", prompt: "Main button · Fill · accent → ink", src });
+  await step(a, page("Hello", "z"), { kind: "inspector", prompt: "Main button · Corners · none → full", src });
+  await step(b, page("Hey", "x"), { kind: "text", prompt: 'Text: "Hi" → "Hey"', src: "page.tsx:2:3" });
+  const rows = async () => (await compareDesigns(a, b)).pages[0]?.differences ?? [];
+  expect(await rows()).toMatchObject([
+    { what: "h1", a: { text: "Hello" }, b: { text: "Hey" } },
+    { what: "Main button", a: { text: "Fill: ink, Corners: full", steps: [3, 4] } },
+  ]);
+  await copyChange(b, { from: a, steps: [3, 4], over: [] });
+  expect(read(b.root, "page.tsx")).toBe(page("Hey", "z"));
+  await expect(copyChange(b, { from: a, steps: [2], over: [] })).rejects.toThrow(SessionConflictError);
+  await copyChange(b, { from: a, steps: [2], over: [2] });
+  expect(read(b.root, "page.tsx")).toBe(page("Hello", "z"));
+  expect(await rows()).toEqual([]);
+  // Undo takes the copy back out.
+  await undo(b);
+  expect(read(b.root, "page.tsx")).toBe(page("Hey", "z"));
+  for (const s of [a, b]) await removeDesign(root, s);
 });

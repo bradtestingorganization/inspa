@@ -42,7 +42,7 @@ import {
   type ScreenshotRequest,
 } from "../handoff.js";
 import type { TokenInput } from "../guardrails/offSystem.js";
-import { capPrBody, clipText, safeText, type PrBodyPart } from "../pr-body.js";
+import { capPrBody, clipText, pretendSection, safeText, type PrBodyPart } from "../pr-body.js";
 import { ScreenshotsUnavailableError } from "../screenshot-browser.js";
 import { DRAFT_FIRST_TAKE, DRAFT_INTENT_FILE, DRAFTS_PATH, isDraftName, screenDraftFile } from "../design-workspace.js";
 import {
@@ -165,6 +165,8 @@ export interface SessionStep {
   vote?: CheckpointInput["vote"];
   /** Visual only (#239): the step changed logic; the PR body says "**Behaviour change**" under it. */
   behaviourChange?: CheckpointInput["behaviourChange"];
+  /** What a prototype it added to the app only looks as if it does. */
+  pretend?: CheckpointInput["pretend"];
   /** The check pass (#444, RN-11/RN-12): the step's on-system score and whether it landed marked (needs a look). */
   check?: { score: OnSystemScore; marked: boolean };
 }
@@ -464,7 +466,7 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
     }),
     more: (k) => ["", `_…and ${plural(k, "more step")} (see History in Inspa)_`],
   });
-  const lines: string[] = [""];
+  const lines: string[] = ["", ...pretendSection(input.steps)];
   if (input.promoted?.length) {
     lines.push("## New pages", "");
     lines.push("Prototype screens made in Inspa, promoted to real page files. Wire each route into the app's router if it isn't picked up automatically.", "");
@@ -639,6 +641,7 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
       ...(cp.usage?.costUsd !== undefined ? { costUsd: cp.usage.costUsd } : {}),
       ...(cp.vote ? { vote: cp.vote } : {}),
       ...(cp.direct ? { direct: true as const } : {}),
+      ...(cp.pretend?.length ? { pretend: cp.pretend } : {}),
       ...(cp.behaviourChange ? { behaviourChange: { reasons: [...cp.behaviourChange.reasons] } } : {}),
       ...(cp.check ? { check: { score: cp.check.result.score, marked: cp.check.marked } } : {}),
       files: mapProtoFiles(await changedFiles(copy, i - 1, i)),

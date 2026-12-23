@@ -137,6 +137,8 @@ export interface DesignCommands {
   /** Its app's address, started next to the open one. */
   start: (slug: string) => Promise<string>;
   compare: (a: string, b: string) => Promise<DesignComparison>;
+  /** Puts a change of one design into another, in the place of that one's own `over`. */
+  copy: (d: { from: string; to: string; steps: number[]; over?: number[] }) => Promise<void>;
 }
 
 export interface HandoffInfo {

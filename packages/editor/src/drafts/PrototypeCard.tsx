@@ -166,7 +166,7 @@ export function AddedCard({ m }: { m: ChatMessage & { added: NonNullable<ChatMes
           <b>
             {developer.length} {developer.length === 1 ? "thing" : "things"} for a developer
           </b>
-          <p>{developer.join(". ")}. Noted at the top of the new page, so it goes with your pull request.</p>
+          <p>{developer.join(". ")}. Your pull request lists {developer.length === 1 ? "it" : "them"}.</p>
         </div>
       )}
       {!undone && <p className="ed-muted">{name} left the canvas. Undo here or in History brings the prototype back.</p>}
