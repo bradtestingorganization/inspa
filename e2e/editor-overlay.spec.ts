@@ -923,6 +923,9 @@ test("OV-7: dragging the New invoice button's right edge writes a fixed width at
     const written = page.waitForResponse((r) => /\/api\/(style|tailwind)-edit$/.test(new URL(r.url()).pathname));
     await page.mouse.up();
     expect(await longTasks(page)).toEqual([]);
+    // The button's own place is asked about: the Invoices page shows at more than one address.
+    await expect(page.getByTestId("editor-reach")).toContainText("Invoices page");
+    await page.getByTestId("editor-reach-all").click();
     const res = await written;
     expect(res.status(), await res.text()).toBe(200);
     // The call site gets a class of its own; the shared .btn rule keeps no width.

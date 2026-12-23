@@ -107,6 +107,8 @@ type Pending = Omit<PromptDetail, "prompt"> & {
   clash?: string;
   /** What was picked when it was sent: the answer to its question holds while that stays picked. */
   pick?: string;
+  /** Sent again without its chat, which was the user's folder's: once. */
+  moved?: boolean;
   /** The saved message it runs again, which it takes the place of in the chat. */
   replaces?: string;
 };
@@ -688,6 +690,13 @@ export function createRunsController(
           busy = false;
           pump();
         }, 1000);
+      } else if (reason === "other-design" && !p.moved) {
+        // Sent while the project was still opening, from a chat of the user's folder: it goes to the design's own.
+        const { chat } = store.getState().runs.find((r) => r.id === run.id) ?? {};
+        if (chat) chats?.gone(chat);
+        pending.set(run.id, { ...p, moved: true });
+        patch(run.id, { chat: undefined });
+        again.add(run.id);
       } else if (reason === STALE_SOURCE && p.route && p.selection) {
         // The place can't be proved (the page isn't running yet, or its file changed since it was picked): the agent is
         // told the page and what was picked, and finds the place itself.
