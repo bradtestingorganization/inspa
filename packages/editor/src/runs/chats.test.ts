@@ -73,4 +73,6 @@ describe("a row of the list", () => {
 it("the reply leaves out the check's figures, wherever they stand", () => {
   expect(spoken("Made it.\n\nCheck: 2 values off-token · on-system 97%. Landed marked: needs a look.\n\nIt also changed Card.")).toBe("Made it.\n\nIt also changed Card.");
   expect(spoken("Check: Checked · on-system 100%.")).toBe("");
+  expect(spoken("Added it.\n\nNeeded a wider search: the change took a second try.\n\nThe check could not send it back (the element moved); the first result lands.")).toBe("Added it.");
+  expect(spoken("Added it.\n\nThe retry of a.tsx after the check failed, and not all of it could be put back (a.tsx); undo this step to restore it.")).toContain("undo this step");
 });

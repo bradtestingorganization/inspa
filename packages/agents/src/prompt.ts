@@ -32,6 +32,12 @@ export function describeScope(scope: EditTask["context"]["scope"]): string[] {
       `Change only this use: its props, children or className at the call site. Do not edit any file outside this project, and do not edit an element around the use instead.`,
     ];
   }
+  if (scope.kind === "instance" && scope.uses === 1 && scope.definition) {
+    return [
+      `Scope: the designer selected ${name}${scope.instance ? `, used at ${scope.instance}` : ""} and defined at ${scope.definition}. This is its only use, so nothing else changes with it:`,
+      `make the change in the component where it belongs, without asking whether you may.`,
+    ];
+  }
   if (scope.kind === "instance") {
     return [
       `Scope: the designer chose THIS INSTANCE only${scope.instance ? ` (${scope.instance})` : ""}.`,

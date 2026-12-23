@@ -32,7 +32,7 @@ import { writeAsset } from "../assets.js";
 import type { ApprovedPlan } from "../edit-plan.js";
 import { sessionPrimer } from "../agent/primer.js";
 import { tokenAgentNote, writeToken, type NewToken } from "../tokens-write.js";
-import { buildContext as buildElementContext, loadConfig, toEditContext } from "../context.js";
+import { buildContext as buildElementContext, countUsages, loadConfig, toEditContext } from "../context.js";
 import { buildFileDiff, captureBaseline, fileContents, fileDiffs, headBaseline, type DiffBaseline, type FileDiff } from "./diff.js";
 import { addedDependencies, askFirst, askFirstNote, touchedLocks, type ChangedFile, type StepChangeSet } from "../guardrails/ask-first.js";
 import { holdRun, type HeldRunInfo } from "./held-runs.js";
@@ -300,7 +300,7 @@ export function isEditRunning(root: string): boolean {
 }
 
 /** The `scope` part of the agent context, from the selection (undefined when it's not a shared component). */
-export function scopeContext(selection: Selection): EditContext["scope"] {
+export function scopeContext(selection: Selection, root?: string): EditContext["scope"] {
   // #1611: `src` is the usage of a component that has no source in the project. Only that use can be edited.
   const of = selection.usageOf;
   if (of && typeof of.component === "string" && of.component && selection.scope !== "component") {
@@ -318,6 +318,8 @@ export function scopeContext(selection: Selection): EditContext["scope"] {
     if (selection.usage) out.instance = selection.usage;
   }
   if (typeof selection.uses === "number") out.uses = selection.uses;
+  // A component used once (a page, mostly) can be changed itself: the agent is told so, and doesn't ask.
+  else if (root && out.kind === "instance" && out.definition && /^[A-Z]\w*$/.test(out.component ?? "")) out.uses = countUsages(root, out.component!);
   return out;
 }
 
@@ -404,7 +406,7 @@ export function projectContext(input: BuildContextInput): EditContext {
       ...(input.prompt ? { prompt: input.prompt } : {}),
     }),
   );
-  const scope = scopeContext(input.selection);
+  const scope = scopeContext(input.selection, input.root);
   if (scope) ctx.scope = scope;
   const styles = cleanStyles(input.selection.styles);
   if (styles) ctx.styles = styles;
@@ -440,7 +442,7 @@ export async function minimalContext(input: BuildContextInput): Promise<EditCont
     surroundingStartLine: start,
   };
   if (input.selection.props) ctx.props = input.selection.props;
-  const scope = scopeContext(input.selection);
+  const scope = scopeContext(input.selection, input.root);
   if (scope) ctx.scope = scope;
   const also = alsoContext(input.root, input.selection);
   if (also) ctx.also = also;

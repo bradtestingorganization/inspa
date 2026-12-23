@@ -30,8 +30,16 @@ export interface ChatsHost {
   search(q: string): void;
 }
 
-/** What the agent said, without the check's own figures (core `checkLine`), which the pull request's text keeps. */
-export const spoken = (summary: string): string => summary.replace(/(?:^|\n\n)Check: [^\n]*(?=\n\n|$)/g, "").trim();
+/** What Inspa adds to the agent's words about its own check and its second tries. The pull request's text keeps it. */
+const OWN_NOTE = /^(?:Check: |After the check: |The check could |The retry (?:of|after) |Needed a wider search: )/;
+
+/** What the agent said, without Inspa's own notes; one that says what you must do yourself stays. */
+export const spoken = (summary: string): string =>
+  summary
+    .split("\n\n")
+    .filter((p) => !OWN_NOTE.test(p) || p.includes("undo this step"))
+    .join("\n\n")
+    .trim();
 
 /** What the agent reads after the words you typed: the page, mentions, drawings, and notes a run was started again with. */
 const ADDED = /\n\n(?:Screen: |Selected: |Context: |Drawn on the canvas, selected:|While this waited, the element |Only change how it looks\. )/;
