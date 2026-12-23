@@ -405,23 +405,23 @@ function LiveApp({
     return () => window.removeEventListener("message", on);
   }, [f.id, f.recipe]);
   // A forced Loading or Error shows only where the page made a request it could hold or fail.
-  const held = forcedRequests(src);
+  const forced = forcedRequests(src);
   const [caught, setCaught] = useState(false);
   const [waited, setWaited] = useState(false);
   useEffect(() => {
-    if (!held) return;
+    if (!forced) return;
     const on = (e: MessageEvent) => {
       const m = e.data as { type?: unknown; caught?: unknown } | null;
       if (e.source === ref.current?.contentWindow && m?.type === "inspa:requests" && typeof m.caught === "number" && m.caught > 0) setCaught(true);
     };
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
-  }, [held]);
+  }, [forced]);
   useEffect(() => {
-    if (!held || !loaded) return;
+    if (!forced || !loaded) return;
     const t = setTimeout(() => setWaited(true), REQUESTS_WAIT_MS);
     return () => clearTimeout(t);
-  }, [held, loaded]);
+  }, [forced, loaded]);
   const skeleton = !shown && showSkeleton(late ? SKELETON_MS : 0, false, snapshot);
   // Re-record: select this frame and open it, so the designer opens the state again in it; the host's next
   // ⌘⇧S on this frame then replaces the pin's recipe (FR-10), never adding a pin.
@@ -452,10 +452,10 @@ function LiveApp({
           onPaint();
         }}
       />
-      {held && waited && !caught && (
+      {forced && !held && waited && !caught && (
         <div className="v-fstat ed-foot" role="note" data-testid="editor-frame-same">
           <b>Looks the same as normal</b>
-          <span>Nothing this page loads could be {held === "loading" ? "held back" : "made to fail"}</span>
+          <span>Nothing this page loads could be {forced === "loading" ? "held back" : "made to fail"}</span>
         </div>
       )}
       {lost && f.recipe !== undefined && (
