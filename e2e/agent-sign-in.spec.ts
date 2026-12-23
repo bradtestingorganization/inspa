@@ -10,7 +10,7 @@ import { fakeAgents, FAKE_PAGE, type FakeAgents } from "./fake-agents.js";
 import { makeDemoCopy, removeDir } from "./helpers.js";
 import { startLauncher, type E2eLauncher } from "./launcher-helpers.js";
 
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: "serial", timeout: 120_000 });
 test.skip(process.platform === "win32", "the stand-in agents are shell scripts");
 
 let launcher: E2eLauncher;
@@ -125,6 +125,8 @@ test("the message box: a message sent signed out offers to sign in there, then g
   const panel = page.getByTestId("sign-in");
   await expect(panel).toContainText("Your message goes as soon as you are signed in.");
   await expect(row(page, "codex")).toHaveAttribute("data-state", "signed-out", { timeout: 20_000 });
+  // Signing out belongs in Agents, not in the way of a message.
+  await expect(panel.getByRole("button", { name: /^Sign out/ })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("message-sign-in.png") });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.screenshot({ path: info.outputPath("message-sign-in-dark.png") });

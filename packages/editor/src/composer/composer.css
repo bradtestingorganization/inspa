@@ -92,5 +92,6 @@
 
 /* Signing in, over the message box. */
 .ed-signin { max-height: 60vh; overflow: auto; padding: 14px 14px 6px; border-radius: 12px; background: var(--float); box-shadow: var(--sh-3); }
+.ed .ed-signin > .st-signin:focus { outline: none; box-shadow: none; /* allow-focus: focus is moved here by script when it opens; the section is not a control */ }
 .ed-signin .st-agent { flex-wrap: wrap; gap: 6px 10px; }
 .ed-signin .st-agent > div { flex-basis: 150px; }

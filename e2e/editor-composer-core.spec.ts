@@ -281,8 +281,8 @@ test("a prompt on a selected screen sends one edit and Chat shows it within 1 s"
   expect(body.selection.src.startsWith("src/App.tsx")).toBe(false);
   expect(body.screen).toEqual({ route: "/invoices", page: src.pageFile });
   expect(body.route).toBe("/invoices");
-  // Only the look changes unless the person says yes: the default holds changes to how the app works.
-  expect(body.mode).toBe("visual");
+  // A new chat may change how the app works, not only its look.
+  expect(body.mode).toBe("auto");
   await expect(page.getByTestId("chat-said").last()).not.toContainText("Screen:");
   await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
   // The run changed the Invoices page and left the shell every screen shares alone.

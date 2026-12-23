@@ -227,7 +227,7 @@ export function MentionChip({ m, children }: { m: Mention; children?: ReactNode 
 }
 
 const MODE_HINT: Record<PermissionMode, string> = {
-  ask: "Shows each change and waits for you",
+  ask: "Shows each change first",
   visual: "Looks and layout only, never logic",
   auto: "Edits without asking",
 };

@@ -71,7 +71,7 @@ export function useAccounts(api: SetupApi): Accounts {
   return { all, failed, pressed, check, act };
 }
 
-function Account({ a, refused, accounts: { act, check, pressed } }: { a: AgentAccount; refused: boolean; accounts: Accounts }) {
+function Account({ a, refused, canLeave, accounts: { act, check, pressed } }: { a: AgentAccount; refused: boolean; canLeave: boolean; accounts: Accounts }) {
   const [leaving, setLeaving] = useState(false);
   const off = pressed !== null;
   const button = (label: string, action: AccountAction, look = "") => (
@@ -112,7 +112,7 @@ function Account({ a, refused, accounts: { act, check, pressed } }: { a: AgentAc
             Check again
           </button>
         ) : null}
-        {a.state === "ready" && a.canSignOut && !leaving ? (
+        {a.state === "ready" && canLeave && a.canSignOut && !leaving ? (
           <button type="button" className="st-btn st-btn--ghost" aria-label={`Sign out: ${a.name}`} onClick={() => setLeaving(true)}>
             Sign out
           </button>
@@ -191,7 +191,7 @@ function Account({ a, refused, accounts: { act, check, pressed } }: { a: AgentAc
 }
 
 /** `refused`: the agent in use says it is signed in, and a message just failed because it isn't. */
-export function AccountRows({ accounts, refused = false }: { accounts: Accounts; refused?: boolean }) {
+export function AccountRows({ accounts, refused = false, canLeave = true }: { accounts: Accounts; refused?: boolean; canLeave?: boolean }) {
   const { all, failed } = accounts;
   return (
     <div aria-busy={!all}>
@@ -201,7 +201,7 @@ export function AccountRows({ accounts, refused = false }: { accounts: Accounts;
         </p>
       ) : null}
       {all ? (
-        all.map((a) => <Account key={a.id} a={a} refused={refused} accounts={accounts} />)
+        all.map((a) => <Account key={a.id} a={a} refused={refused} canLeave={canLeave} accounts={accounts} />)
       ) : (
         <div className="st-agent">
           <span className="st-muted">{failed ? "Couldn't check your agents" : "Checking Claude Code and Codex…"}</span>
@@ -265,7 +265,7 @@ export function SignIn({
         </button>
       </div>
       <p className="st-muted">{line}</p>
-      <AccountRows accounts={accounts} refused={!renewed} />
+      <AccountRows accounts={accounts} refused={!renewed} canLeave={false} />
     </section>
   );
 }
