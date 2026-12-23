@@ -4,7 +4,7 @@
  * source names them (a token when the value is one), and the frame previews (`inspa:style-preview`). Pure helpers
  * are unit tested; `useDesignTarget` is the frame's side.
  */
-import { PROTOCOL_VERSION } from "@inspa/protocol";
+import { ORIGINAL_APP, PROTOCOL_VERSION } from "@inspa/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
@@ -268,7 +268,7 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
   const original = useRef(false);
   useEffect(() => {
     const d = session.getState().designs;
-    original.current = !!d && !d.open;
+    original.current = !!d && (!d.open || d.open === ORIGINAL_APP);
   }, [session, src]);
   useEffect(() => {
     if (!id || !src) return;

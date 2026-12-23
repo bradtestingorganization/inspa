@@ -228,8 +228,8 @@ export function TokenPicker({
         data-highlighted={on ? "" : undefined}
         data-token={r.kind === "token" ? r.token.name : undefined}
         data-testid={extra.testId}
-        onPointerEnter={() => {
-          if (disabled || sw) return;
+        onPointerMove={() => {
+          if (disabled || sw || n === at) return;
           setAt(n);
           const v = rowValue(r);
           if (v) onPreview?.(v);
@@ -402,7 +402,8 @@ export function TokenPicker({
                   data-token={t.name}
                   data-testid="editor-tokpick-token"
                   style={{ background: t.value }}
-                  onPointerEnter={() => focusSwatch(n)}
+                  // A move, not an enter: the list shifting under a still pointer as you type is not a choice.
+                  onPointerMove={() => n !== at && focusSwatch(n)}
                   onPointerDown={(e) => e.preventDefault()}
                   onClick={() => apply({ token: t })}
                 >

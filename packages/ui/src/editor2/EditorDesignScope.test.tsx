@@ -121,6 +121,7 @@ describe("Design writes follow the scope chip (IN-3)", () => {
   it("the first change stays on the original app's page, which never gets the code; on a design the preview steps aside", async () => {
     for (const [open, last] of [
       [null, 1],
+      ["original", 1],
       ["new", 0],
     ] as const) {
       await mount("Tailwind v4", undefined, open);
