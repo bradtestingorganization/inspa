@@ -32,7 +32,8 @@ export function deleteCommands(api: InspaApi, runs: RunsHost): DeleteCommands {
       if (stop) await stopChat(id);
       for (const until = Date.now() + STOP_MS; ; ) {
         try {
-          await http.call(`/api/chats/${id}`, { method: "DELETE" });
+          // The server takes a change only as JSON.
+          await http.call(`/api/chats/${id}`, { method: "DELETE", headers: { "content-type": "application/json" } });
           break;
         } catch (e) {
           if (!stop || !(e instanceof ApiError) || e.status !== 409 || Date.now() > until) throw e;

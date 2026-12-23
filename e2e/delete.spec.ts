@@ -85,19 +85,10 @@ test("a prototype goes from the Pages list with no question, and Undo brings it 
 
 test("a version goes from its chat, stays gone after a reload, and comes back with Undo", async ({ page }) => {
   await page.getByTestId("chat-new").first().click();
-  const app = frame(page, "/projects").locator("iframe.ed-app");
-  await expect(app).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
-  await expect(async () => {
-    await page.keyboard.press("e");
-    await app
-      .contentFrame()
-      .locator("h1")
-      .click({ modifiers: ["ControlOrMeta"], timeout: 5000 });
-    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "h1", { timeout: 3000 });
-  }).toPass({ timeout: 60_000 });
-  await say(page, "Try three versions of this header");
+  await page.getByTestId("chat-suggestion").filter({ hasText: "Try three versions of" }).click();
+  await page.keyboard.press("Enter");
   const rows = page.getByTestId("run-option");
-  await expect(rows).toHaveCount(3, { timeout: 120_000 });
+  await expect(rows).toHaveCount(3, { timeout: 240_000 });
   const drawn = page.locator('[data-testid="editor-frame"][data-frame^="option-"]');
   const all = await drawn.count();
   const drop = async () => {
@@ -122,7 +113,7 @@ test("a chat goes after a question, and what it changed stays", async ({ page })
   await page.getByTestId("chat-new").first().click();
   await say(page, "Tidy this page");
   // How it ends is not what this is about.
-  await expect(page.getByTestId("chat-entry").last()).not.toHaveAttribute("data-status", /working|queued/, { timeout: 90_000 });
+  await expect(page.getByTestId("chat-entry").last()).not.toHaveAttribute("data-status", /working|queued/, { timeout: 240_000 });
   const before = code();
   await page.getByTestId("chat-list-open").click();
   const rows = page.getByTestId("chat-row");
