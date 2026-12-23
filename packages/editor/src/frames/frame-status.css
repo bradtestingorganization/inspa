@@ -8,6 +8,8 @@
 .ed-frame > .v-fstat { z-index: 2; pointer-events: auto; }
 /* A word about the page as it is, at its foot so the page can still be read. */
 .ed-frame > .ed-foot { top: auto; bottom: calc(14 * var(--v-px)); translate: -50% 0; pointer-events: none; }
+/* A word about the state just picked, by the page's State buttons: an open page's foot is often off the screen. */
+.ed-frame > .ed-head { top: calc(14 * var(--v-px)); translate: -50% 0; pointer-events: none; }
 .ed-fstat-line { display: block; overflow-wrap: anywhere; }
 
 /* RN-8, FR-9: an option that lost a pick is drawn at 60%, as a snapshot is; its header and Rejected chip stay full. */
