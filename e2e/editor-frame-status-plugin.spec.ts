@@ -50,8 +50,9 @@ test.afterAll(async () => {
 type Status = { frames: unknown[]; build: { ok: boolean; message?: string; source?: { file: string; line: number } } };
 const status = async (page: Page): Promise<Status> => (await (await page.request.get(new URL("/api/frames/status", baseUrl).toString())).json()) as Status;
 
+// Wide enough for both pages to fit at 40% or more: under that a page is its picture, not the running app (lod.ts).
 const open = async (page: Page) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
   await page.keyboard.press("Shift+!");

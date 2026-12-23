@@ -17,6 +17,8 @@ export interface HostChats extends ChatsHost {
   forNext(): Promise<string | undefined>;
   /** A message was taken into chat `id`: the new chat that sent it is that one now. */
   joined(id: string): void;
+  /** Chat `id` is not the open design's: a new one takes its place. */
+  gone(id: string): void;
   /** Read again: something happened. */
   poke(): void;
 }
@@ -53,6 +55,8 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
   };
   /** The design whose chats are listed; undefined before the first read. */
   let design: string | null | undefined;
+  /** The chat this window's last message made, which the list may not have yet. */
+  let made: string | undefined;
   let query = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   let reading = false;
@@ -81,9 +85,9 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
       if (r.session !== design) {
         design = r.session;
         void readOriginal();
-        // The first change's chat is open before this list has it (`joined`); one that isn't here any more closes below.
+        // A chat just made is open before this list has it. Any other open one is another design's.
         const { openId } = store.getState();
-        if (openId) remember(design, openId);
+        if (openId && openId === made) remember(design, openId);
         else show(remembered(design, r.chats));
       }
       const id = store.getState().openId;
@@ -133,6 +137,7 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
     if (openId) return openId;
     try {
       const { chat } = await read<{ chat: ChatSummary }>("/api/chats", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      made = chat.id;
       // Another chat may have been opened meanwhile: it stays open.
       if (store.getState().openId === null) open(chat.id);
       else poke();
@@ -144,7 +149,7 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
   };
 
   session.subscribe((s, prev) => {
-    if (s.steps !== prev.steps || s.cur !== prev.cur || s.session !== prev.session) poke();
+    if (s.steps !== prev.steps || s.cur !== prev.cur || s.session !== prev.session || s.designs?.open !== prev.designs?.open) poke();
   });
   void refresh();
 
@@ -157,8 +162,12 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
       poke();
     },
     joined: (id) => {
+      made = id;
       if (store.getState().openId === null) open(id);
       else poke();
+    },
+    gone: (id) => {
+      if (store.getState().openId === id) show(null);
     },
     // Messages sent together from a new chat share the one chat.
     forNext: () => (making ??= next().finally(() => (making = undefined))),

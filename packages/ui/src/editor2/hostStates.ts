@@ -287,6 +287,8 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
           const changed = statesChangedOf(e.data);
           if (changed) takeThumbs(changed.frameId, changed.report);
         });
+        // One that opened while this was not connected closed nothing here.
+        socket?.addEventListener("open", () => retry && window.dispatchEvent(new Event(EVENTS_CLOSED)));
         // The daemon closes it when another design opens; the next one is that design's.
         socket?.addEventListener("close", () => {
           if (closed) return;

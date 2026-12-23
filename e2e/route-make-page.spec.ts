@@ -78,8 +78,8 @@ test("Make it a page on a placeholder screen writes its page, repoints its route
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
   const frame = page.locator('[data-frame="s2"]');
   await expect(frame.getByTestId("editor-frame-body")).toHaveAttribute("data-detail", "live", { timeout: 15_000 });
-  await expect(frame.locator("iframe")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
-  const doc = frame.locator("iframe").contentFrame();
+  await expect(frame.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  const doc = frame.locator("iframe.ed-app").contentFrame();
   await expect(doc.getByText("Settings are on their way")).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: info.outputPath("settings-placeholder.png") });
 

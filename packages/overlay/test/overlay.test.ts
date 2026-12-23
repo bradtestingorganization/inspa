@@ -63,6 +63,15 @@ describe("pure helpers", () => {
     expect(labelText("src/main.tsx:3:1", "")).toBe("src/main.tsx:3");
   });
 
+  it("never reads the keys of a promise prop, which Next's `params` and `searchParams` report as an error", () => {
+    const params = new Proxy(Promise.resolve({ id: "1" }), {
+      ownKeys: () => {
+        throw new Error("params are being enumerated");
+      },
+    });
+    expect(serializeProps({ params, id: 1 })).toEqual({ params: "[object]", id: 1 });
+  });
+
   it("serializes props to JSON-safe values", () => {
     const props = serializeProps({
       children: "x",

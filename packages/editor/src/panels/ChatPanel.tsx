@@ -28,6 +28,7 @@ import { RowMenu } from "../surfaces/RowMenu.js";
 import { useArrivals } from "./arrivals.js";
 import { ChatEntry } from "./ChatMessages.js";
 import { firstAsks, type FirstAsk } from "./suggest.js";
+import { tip } from "../surfaces/tips.js";
 import "./chat.css";
 
 export interface ChatWords {
@@ -196,7 +197,7 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
 
 function NewChat({ onNew }: { onNew: () => void }) {
   return (
-    <button type="button" className="v-ib ed-chat-new" aria-label="New chat" data-testid="chat-new" onClick={onNew}>
+    <button type="button" className="v-ib ed-chat-new" aria-label="New chat" {...tip("New chat")} data-testid="chat-new" onClick={onNew}>
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
         <path d="M8 3v10M3 8h10" />
       </svg>
