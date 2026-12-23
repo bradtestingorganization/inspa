@@ -11,6 +11,13 @@
   var theme = null;
   var tone = null;
   try {
+    // Home and each project are on ports of their own, and storage is per port: the cookie has the last choice made on any.
+    var shared = /(?:^|; )inspa-theme=(system|light|dark)/.exec(document.cookie);
+    if (shared && shared[1] === "system") {
+      localStorage.removeItem("inspa:chrome-theme");
+      localStorage.removeItem("inspa:canvas-tone");
+    }
+    if (shared && shared[1] !== "system") localStorage.setItem("inspa:chrome-theme", shared[1]);
     theme = localStorage.getItem("inspa:chrome-theme");
     tone = localStorage.getItem("inspa:canvas-tone");
   } catch (_e) {

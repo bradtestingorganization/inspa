@@ -13,6 +13,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { saidWords } from "@inspa/protocol";
 import { configuredBaseBranch } from "../compare-base.js";
 import { DRAFTS_PATH } from "../design-workspace.js";
 import { repoPaths } from "../edit/git.js";
@@ -27,6 +28,7 @@ import {
   copyDesign,
   createSession,
   fileAtCheckpoint,
+  keptPicture,
   listSessions,
   rebaseDesign,
   stepPatch,
@@ -288,7 +290,7 @@ function inWords(c: Checkpoint): { what?: string; label: string; now: string } {
     return { label: title, now: oneLine(title) };
   }
   const summary = c.summary && c.summary !== title ? oneLine(c.summary.split(/(?<=[.!?])\s/)[0]!) : "Changed";
-  return { what: oneLine(title), label: summary, now: summary };
+  return { what: oneLine(saidWords(title)), label: summary, now: summary };
 }
 
 const placeOf = (src: string | undefined) => {
@@ -309,7 +311,9 @@ export async function compareDesigns(a: Session | undefined, b: Session | undefi
   const live = (s: Session | undefined) => {
     if (!s) return [];
     const undone = revertedBy(s);
-    const kept = s.checkpoints.flatMap((c, n) => (n >= 1 && n <= s.cur && !undone.has(n) && c.kind !== "revert" && c.kind !== "pick" ? [{ s, c, n }] : []));
+    const kept = s.checkpoints.flatMap((c, n) =>
+      n >= 1 && n <= s.cur && !undone.has(n) && c.kind !== "revert" && c.kind !== "pick" && !keptPicture(c) ? [{ s, c, n }] : [],
+    );
     const over = new Set(kept.flatMap((x) => x.c.copied?.over ?? []));
     return kept.filter((x) => !over.has(x.c.at));
   };

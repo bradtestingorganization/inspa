@@ -892,6 +892,23 @@ describe("edits made straight on the files, one after the other (no build plugin
     expect(reads[0]).toContain(R2);
   });
 
+  it("an edit after the one that swapped the page in is not held for the old page, which is gone", async () => {
+    const old = { closed: false };
+    noteFrameMessage(select(TWO, R1), old);
+    const sent: string[] = [];
+    const fetchImpl = withSelection(async (input: RequestInfo | URL, i?: RequestInit) => {
+      sent.push(String(i?.body));
+      return json(200, { ok: true, files: [FILE] });
+    });
+    // The design's page says it is ready before the first edit is answered, while the old page is still up.
+    noteFrameMessage({ type: "inspa:ready", version: 1 }, {});
+    await fetchImpl("/api/style-edit", post({ src: TWO, n: 1 }));
+    const second = fetchImpl("/api/style-edit", post({ src: TWO, n: 2 }));
+    old.closed = true;
+    await second;
+    expect(sent).toHaveLength(2);
+  }, 2000);
+
   it("a page whose sources are found at run time: a location is proven before its first request, not after a refusal", async () => {
     const win = {
       postMessage: (m: { src: string }) => queueMicrotask(() => noteFrameMessage(select(m.src, R1))),

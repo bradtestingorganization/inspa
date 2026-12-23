@@ -278,7 +278,13 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
     if (!origin) return;
     const b = createBridge(window, () => iframeOf(id)?.contentWindow, origin);
     bridge.current = b;
+    // A page swapped in (the first change's own design) can't answer until it is up: asked again once it says so.
+    const ready = (e: MessageEvent) => {
+      if ((e.data as { type?: unknown } | null)?.type === "inspa:ready" && e.source && e.source === iframeOf(id)?.contentWindow) setTick((n) => n + 1);
+    };
+    window.addEventListener("message", ready);
     return () => {
+      window.removeEventListener("message", ready);
       b.close();
       if (bridge.current === b) bridge.current = null;
     };
@@ -295,7 +301,8 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
     const ask = targets.map((t, i) => b.request({ type: "inspa:inspect", ...t, nth: els[i]!.nth } as never, "inspa:styles", 4000));
     void Promise.all(ask).then((answers) => {
       if (!live) return;
-      setStyles(answers.map((a) => (a?.found ? (a.styles ?? {}) : {})));
+      // No answer says nothing about the element: what was read stands.
+      setStyles((was) => answers.map((a, i) => (a?.found ? (a.styles ?? {}) : (was?.[i] ?? {}))));
       setA11y((answers[0]?.a11y as A11yLite | undefined) ?? null);
     });
     return () => {

@@ -98,6 +98,8 @@ export function designCommands(api: InspaApi, store: SessionStore): DesignComman
     try {
       await post("/open", { slug });
       await ready?.();
+      // The next design's page opens with nothing picked, not with what was picked in this one.
+      localStorage.removeItem("inspa:last-selection");
       window.location.reload();
     } catch (e) {
       leaving = false;

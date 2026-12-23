@@ -49,6 +49,8 @@ export function writeTheme(theme: Theme, doc: Document = document): void {
   if (theme === "system") root.removeAttribute("data-theme");
   else root.setAttribute("data-theme", theme);
   try {
+    // Home and the other projects are on other ports: they read the choice from here (public/appearance-boot.js).
+    doc.cookie = `inspa-theme=${theme}; path=/; max-age=31536000; samesite=strict`;
     if (theme === "system") localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, theme);
   } catch {

@@ -123,6 +123,17 @@ export function noteFrameMessage(data: unknown, source?: unknown): void {
   tokensChanged();
 }
 
+/**
+ * Forget a selection whose frame is gone: the first edit of a new design swaps the page for the design's own, which can
+ * say it is ready while the old one is still up. Nothing proves those tokens again; the page there now does, when asked.
+ */
+function forgetClosed(): void {
+  if (!(selectionSource as Partial<Window> | null)?.closed) return;
+  tokens = new Map();
+  selectionSource = null;
+  tokensChanged();
+}
+
 /** The token held for a location, if any. */
 export function tokenFor(location: string): string | undefined {
   return tokens.get(location);
@@ -251,12 +262,15 @@ function newTokenFor(location: string, was: string | undefined, ms: number): Pro
     const done = (value: boolean) => {
       changeListeners.delete(check);
       clearTimeout(timer);
+      clearInterval(closed);
       resolve(value);
     };
     const check = () => {
       if (tokens.get(location) !== was) done(true);
     };
     const timer = setTimeout(() => done(false), ms);
+    // Its frame can go while this waits: then `check` is told, as the token is forgotten with it.
+    const closed = setInterval(forgetClosed, 100);
     changeListeners.add(check);
   });
 }
@@ -383,6 +397,7 @@ export function withSelection(fetchImpl: typeof fetch, catchUpMs = CATCH_UP_MS, 
     return res;
   }
   async function send(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    forgetClosed();
     // Known to be behind a direct edit: the request waits for the page to prove the element again, and is never refused.
     if (behind.size) {
       const text = `${typeof input === "string" ? decodeUrl(input) : ""}\n${typeof init?.body === "string" ? init.body : ""}`;
