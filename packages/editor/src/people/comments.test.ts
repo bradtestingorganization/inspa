@@ -48,6 +48,10 @@ describe("the frame menu's Comment", () => {
 });
 
 describe("comments sent to the chat", () => {
+  it("one on a whole page names the page and no place in the code", () => {
+    const n = { id: "1", n: 1, src: "frame:s2", component: "Invoices", route: "/invoices", text: "Too busy" };
+    expect(commentsPrompt([n], () => "Invoices")).toBe("Comment on Invoices: Too busy");
+  });
   it("say what each is on, where it is in the code, and the replies", () => {
     const a = { id: "1", n: 1, src: "src/a.tsx:3:5", component: "Button", text: "Too loud", replies: [{ id: "r", author: "Sam", text: "Agreed", at: "" }] };
     const where = (n: { component?: string }) => `Invoices, ${n.component}`;

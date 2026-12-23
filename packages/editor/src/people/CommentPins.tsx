@@ -16,7 +16,7 @@ import { peopleApi } from "./api.js";
 import { clampOffset, useDragHandle, type Pt } from "./dragPop.js";
 import { MentionField } from "./MentionField.js";
 import { age, asksAgent, mentionsIn } from "./mentions.js";
-import { besidePin, frameOfNote, spotOfNote, useFrameLoop } from "./place.js";
+import { besidePin, frameOfNote, onElement, spotOfNote, useFrameLoop } from "./place.js";
 import { can } from "./roles.js";
 import { useRole, useYou } from "./useRole.js";
 import { authorsOf, useThreads } from "./threads.js";
@@ -151,7 +151,7 @@ function Thread({ note: n, drag }: { note: PinNote; drag: { current: Pt } }) {
   /** The thread, as the agent reads it. */
   const context = (extra: string) =>
     [
-      `Comment ${n.n} on ${n.component || "an element"} (${n.src}):`,
+      `Comment ${n.n} on ${n.component || "an element"}${onElement(n) ? ` (${n.src})` : ""}:`,
       `${n.author ?? "Someone"}: ${n.text}`,
       ...(n.replies ?? []).map((r) => `${r.author}: ${r.text}`),
       ...(extra ? [`${you}: ${extra}`] : []),
@@ -162,7 +162,9 @@ function Thread({ note: n, drag }: { note: PinNote; drag: { current: Pt } }) {
       target: {
         frameId: frame?.id ?? null,
         name: n.component || "Element",
-        element: { src: n.src, name: n.component || "Element", isComponent: !!n.component, box: { x: 0, y: 0, width: 0, height: 0 } },
+        ...(onElement(n)
+          ? { element: { src: n.src, name: n.component || "Element", isComponent: !!n.component, box: { x: 0, y: 0, width: 0, height: 0 } } }
+          : {}),
       },
       mode: "ask",
       x3: false,
@@ -186,7 +188,7 @@ function Thread({ note: n, drag }: { note: PinNote; drag: { current: Pt } }) {
             role: role[0]!.toUpperCase() + role.slice(1),
             text: t,
             noteId: n.id,
-            src: n.src,
+            ...(onElement(n) ? { src: n.src } : {}),
             ...(n.component ? { component: n.component } : {}),
             ...(n.route ? { route: n.route } : {}),
           });

@@ -21,7 +21,7 @@ export interface DesignerNote {
   id: string;
   /** 1-based marker number, stable for the note's life (never reused within a session). */
   n: number;
-  /** `data-inspa-src` of the element: repo-relative `file:line:col` (or `file:line`). */
+  /** `data-inspa-src` of the element: repo-relative `file:line:col` (or `file:line`); `frame:<id>` for a whole page, `layer:<id>` for a drawing. */
   src: string;
   /** Component name, when known. */
   component?: string;
@@ -108,8 +108,11 @@ function cleanText(text: unknown): string {
   return text.trim().slice(0, MAX_TEXT);
 }
 
+/** A note about a whole page or a drawing has no place in the code. */
+const isWhole = (src: string): boolean => /^(frame|layer):[^\s:]+$/.test(src);
+
 function cleanSrc(src: unknown): string {
-  if (typeof src !== "string" || !/^[^\s:][^:]*:\d+(:\d+)?$/.test(src)) throw new NoteError("Pick an element first (its data-inspa-src, file:line[:col]).");
+  if (typeof src !== "string" || !(isWhole(src) || /^[^\s:][^:]*:\d+(:\d+)?$/.test(src))) throw new NoteError("Click the part of the page this is about, then add the comment.");
   return src;
 }
 
@@ -213,7 +216,7 @@ function matches(noteSrc: string, present: string): boolean {
 export function markDetached(notes: DesignerNote[], present: Iterable<string>, route?: string): DesignerNote[] {
   const srcs = [...present];
   return notes.map((note) => {
-    if (route !== undefined && note.route !== undefined && note.route !== route) return note;
+    if (isWhole(note.src) || (route !== undefined && note.route !== undefined && note.route !== route)) return note;
     const there = srcs.some((p) => matches(note.src, p));
     const { detached: _d, ...rest } = note;
     return there ? rest : { ...rest, detached: true };
@@ -236,7 +239,7 @@ export function noteLocation(src: string): string {
 const oneLine = (t: string) => t.replace(/\s+/g, " ").trim();
 
 /** The PR body's "Designer notes" section; empty when there are no notes. */
-export function designerNotesSection(all: Pick<DesignerNote, "n" | "src" | "component" | "text" | "detached" | "resolved">[]): string[] {
+export function designerNotesSection(all: Pick<DesignerNote, "n" | "src" | "component" | "route" | "text" | "detached" | "resolved">[]): string[] {
   // A note resolved in Review (Ink v8) is done: the engineer doesn't need it.
   const notes = all.filter((n) => !n.resolved);
   if (!notes.length) return [];
@@ -244,7 +247,7 @@ export function designerNotesSection(all: Pick<DesignerNote, "n" | "src" | "comp
   const esc = (t: string) => t.replace(/\|/g, "\\|");
   lines.push("| # | Element | Where | Note |", "| --- | --- | --- | --- |");
   for (const note of notes) {
-    const where = `\`${noteLocation(note.src)}\`${note.detached ? " (detached)" : ""}`;
+    const where = isWhole(note.src) ? (note.route ? `\`${note.route}\`` : "On the canvas") : `\`${noteLocation(note.src)}\`${note.detached ? " (detached)" : ""}`;
     lines.push(`| ${note.n} | ${note.component ? esc(oneLine(note.component)) : "_element_"} | ${where} | ${esc(oneLine(note.text))} |`);
   }
   lines.push("");

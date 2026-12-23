@@ -47,8 +47,9 @@ function parseNotes(v: unknown): WireNote[] {
 }
 
 export function noteLine(note: WireNote): string {
-  const src = clip(note.src, QUOTE_MAX);
-  const where = [note.component ? `${clip(note.component, QUOTE_MAX)} at ${src}` : src, note.route ? `route ${clip(note.route, QUOTE_MAX)}` : ""]
+  // A note about a whole page or a drawing (`frame:s2`, `layer:l1`) has no place in the code.
+  const src = /^(frame|layer):/.test(note.src) ? (note.src.startsWith("frame:") ? "the whole page" : "a drawing") : clip(note.src, QUOTE_MAX);
+  const where = [note.component ? `${clip(note.component, QUOTE_MAX)}${src.includes(":") ? " at " : ", "}${src}` : src, note.route ? `route ${clip(note.route, QUOTE_MAX)}` : ""]
     .filter(Boolean)
     .join(", ");
   let line = `${typeof note.n === "number" ? `#${note.n}` : "-"} ${oneLine(note.text)} (${where})`;

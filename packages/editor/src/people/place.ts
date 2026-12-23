@@ -36,6 +36,8 @@ export function noteSpot(view: ViewStore, f: Frame, src: string, srcs: readonly 
 /** A note about a whole frame or a drawn layer has no source location: its `src` is `frame:<id>` or `layer:<id>`. */
 export const frameAnchor = (id: string): string => `frame:${id}`;
 export const layerAnchor = (id: string): string => `layer:${id}`;
+/** The note is about one element, so its `src` is a place in the code. */
+export const onElement = (n: Pick<PinNote, "src">): boolean => !/^(frame|layer):/.test(n.src);
 
 /**
  * Where a note's pin goes: `noteSpot` for an element note, the top-left of the frame or the drawn layer for the others
@@ -50,7 +52,9 @@ export function spotOfNote(
 ): Spot | null {
   const { x, y, zoom } = view.getState().camera;
   if (n.src.startsWith("frame:")) {
-    const f = frames.find((x) => x.id === n.src.slice(6));
+    // Another design numbers its frames its own way: the page is the one on the note's route.
+    const own = frames.find((x) => x.id === n.src.slice(6));
+    const f = own && (!n.route || own.route === n.route) ? own : n.route ? frameOfNote(frames, n) : undefined;
     return f ? { x: x + f.x * zoom, y: y + f.y * zoom, detached: false } : null;
   }
   if (n.src.startsWith("layer:")) {

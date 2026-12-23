@@ -8,14 +8,14 @@ import type { PinNote } from "../panels/commands.js";
 import { peopleApi } from "./api.js";
 import { colorOfName, Marked } from "./CommentPins.js";
 import { age } from "./mentions.js";
-import { frameOfNote } from "./place.js";
+import { frameOfNote, onElement } from "./place.js";
 import { can } from "./roles.js";
 import { useThreads } from "./threads.js";
 import { useRole, useYou } from "./useRole.js";
 
 /** The comments as the chat reads them: what each is on, where that is in the code, and what was said. */
 export function commentsPrompt(notes: readonly PinNote[], where: (n: PinNote) => string): string {
-  const one = (n: PinNote) => [`${where(n)} (${n.src}): ${n.text}`, ...(n.replies ?? []).map((r) => `${r.author}: ${r.text}`)].join("\n   ");
+  const one = (n: PinNote) => [`${where(n)}${onElement(n) ? ` (${n.src})` : ""}: ${n.text}`, ...(n.replies ?? []).map((r) => `${r.author}: ${r.text}`)].join("\n   ");
   return notes.length === 1 ? `Comment on ${one(notes[0]!)}` : ["Comments:", ...notes.map((n, i) => `${i + 1}. ${one(n)}`)].join("\n");
 }
 
@@ -31,7 +31,7 @@ export function CommentsTab() {
   const canSend = can(role, "prompt");
   const waiting = canSend && !resolved ? notes.filter((n) => !n.resolved && !n.sent) : [];
   const shown = notes.filter((n) => !!n.resolved === resolved && !waiting.includes(n));
-  const where = (n: PinNote) => [frameOfNote(frames, n)?.name, n.component].filter(Boolean).join(", ");
+  const where = (n: PinNote) => [...new Set([frameOfNote(frames, n)?.name, n.component])].filter(Boolean).join(", ");
   const name = (author?: string) => (!author || author === you ? "You" : author);
   const show = (n: PinNote) => {
     const frame = frameOfNote(frames, n);
