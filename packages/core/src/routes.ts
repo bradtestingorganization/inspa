@@ -899,9 +899,15 @@ export function discoverRoutes(root: string): RouteDiscovery {
   // Where the framework makes a page of each file and of nothing else, a link that fits none of them is broken or leads
   // outside the app.
   const complete = !router.length && files.length > 0 && (next || files.some((r) => r.fileRouter));
-  const patterns = complete ? files.map((r) => routePattern(r.path)) : [];
+  const exact = (p: string) => p.split("/").length - (p.endsWith("/*") ? 0.5 : 0);
+  // The most exact address first: `/docs/:slug` draws `/docs/start` when `/*` would too.
+  const patterns = complete ? files.map((r) => ({ r, re: routePattern(r.path) })).sort((a, b) => exact(b.r.path) - exact(a.r.path)) : [];
   const leads = links.filter((l) => !primary.some((r) => r.path === l.path) && !l.path.includes(":"));
-  const pages = complete ? leads.filter((l) => patterns.some((re) => re.test(l.path))) : leads;
+  const drawnBy = new Map(leads.map((l) => [l, patterns.find(({ re }) => re.test(l.path))?.r]));
+  const pages = complete ? leads.filter((l) => drawnBy.get(l)) : leads;
+  for (const l of pages) if (drawnBy.get(l)?.page) l.page = drawnBy.get(l)!.page!;
+  // `pages/[...slug]` has no address of its own to show: the pages it draws are in the list.
+  const spent = pages.some((l) => drawnBy.get(l)?.path === "/*");
   const kind: RouteDiscovery["router"] = router.length ? "react-router" : files.length ? "file-routes" : links.length ? "links" : "none";
   const byPath = new Map<string, AppRoute>();
   const put = (r: Found) => {
@@ -922,7 +928,7 @@ export function discoverRoutes(root: string): RouteDiscovery {
       ...(r.layouts?.length ? { layouts: r.layouts } : {}),
     });
   };
-  for (const r of primary) put(r);
+  for (const r of primary) if (!(spent && r.path === "/*")) put(r);
   for (const r of links) if (byPath.has(r.path) || pages.includes(r)) put(r);
   const routes = [...byPath.values()].sort((a, b) => (a.path === "/" ? -1 : b.path === "/" ? 1 : a.path.localeCompare(b.path)));
   return { router: kind, routes };

@@ -215,6 +215,22 @@ describe("Next.js route discovery (#1173)", () => {
     ]);
   });
 
+  it("shows the pages a root catch-all draws, by their links, instead of the catch-all", () => {
+    const root = project({
+      "package.json": JSON.stringify({ devDependencies: { next: "15.0.0" } }),
+      "pages/index.tsx": 'import Link from "next/link"; export default () => <><Link href="/start">Start</Link><Link href="/blog/one">One</Link></>;',
+      "pages/[...slug].tsx": page,
+      "pages/blog/[slug].tsx": page,
+    });
+    const { routes } = discoverRoutes(root);
+    expect(routes.map((r) => [r.path, r.page?.file])).toEqual([
+      ["/", "pages/index.tsx"],
+      ["/blog/:slug", "pages/blog/[slug].tsx"],
+      ["/blog/one", "pages/blog/[slug].tsx"],
+      ["/start", "pages/[...slug].tsx"],
+    ]);
+  });
+
   it("reads Pages Router pages: _app/_document/_error and api/ skipped, nested index is the folder", () => {
     const root = project({
       "package.json": JSON.stringify({ devDependencies: { next: "14.2.0" } }),
