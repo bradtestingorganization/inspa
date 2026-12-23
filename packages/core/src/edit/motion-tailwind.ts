@@ -198,7 +198,11 @@ function libraryClasses(from: MotionFrom, kind: "enter" | "exit"): string[] {
 const isLibraryFrom = (u: string, kind: "enter" | "exit") => new RegExp(`^(?:fade|zoom|slide|spin|blur)-${kind === "enter" ? "in" : "out"}(?:-|$)`).test(u);
 const isAnimationTiming = (u: string) => /^(?:animation-duration|animation-delay|fill-mode|duration|delay|ease)-/.test(u);
 
-function readAnimation(classes: string, kind: "enter" | "exit", keyframes: (name: string) => MotionFrom | null): (Omit<MotionEnter, "writable" | "reason"> & { loops?: boolean }) | null {
+function readAnimation(
+  classes: string,
+  kind: "enter" | "exit",
+  keyframes: (name: string) => MotionFrom | null,
+): (Omit<MotionEnter, "writable" | "reason"> & { loops?: boolean }) | null {
   const p = player(classes, kind);
   if (!p) return null;
   const [prefix, u] = p;
@@ -227,7 +231,10 @@ function readAnimation(classes: string, kind: "enter" | "exit", keyframes: (name
   };
 }
 
-export function readTailwindEnter(classes: string, keyframes: (name: string) => MotionFrom | null): (Omit<MotionEnter, "writable" | "reason"> & { loops?: boolean }) | undefined {
+export function readTailwindEnter(
+  classes: string,
+  keyframes: (name: string) => MotionFrom | null,
+): (Omit<MotionEnter, "writable" | "reason"> & { loops?: boolean }) | undefined {
   const a = readAnimation(classes, "enter", keyframes);
   if (a) return a;
   if (words(classes).includes("animate-none")) return { ...NO_ANIM };
@@ -313,7 +320,11 @@ function utilities(from: MotionFrom): string[] {
 
 const DISCRETE = /^(?:transition-discrete|\[transition-behavior:allow-discrete\])$/;
 
-export function readTailwindExit(classes: string, via: TailwindExitVia, keyframes: (name: string) => MotionFrom | null): Omit<MotionExit, "writable" | "supported" | "reason"> | undefined {
+export function readTailwindExit(
+  classes: string,
+  via: TailwindExitVia,
+  keyframes: (name: string) => MotionFrom | null,
+): Omit<MotionExit, "writable" | "supported" | "reason"> | undefined {
   if (via.kind === "state") return readAnimation(classes, "exit", keyframes) ?? undefined;
   const prefix = [SAFE + via.prefix, via.prefix].find((p) => words(classes).some((c) => c.startsWith(p) && DISCRETE.test(c.slice(p.length))));
   if (!prefix) return undefined;

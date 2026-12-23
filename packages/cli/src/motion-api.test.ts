@@ -131,7 +131,12 @@ describe("/api/motion entrances and exits", () => {
     await writeFile(path.join(dir, "src/InvoiceDialog.css"), DIALOG_CSS);
     git(dir, "add", "-A");
     git(dir, "commit", "-q", "-m", "dialog");
-    expect(await (await get(SEL)).json()).toMatchObject({ ok: true, enter: { preset: "none", writable: true }, exit: { supported: true }, hover: { preset: "none" } });
+    expect(await (await get(SEL)).json()).toMatchObject({
+      ok: true,
+      enter: { preset: "none", writable: true },
+      exit: { supported: true },
+      hover: { preset: "none" },
+    });
 
     const title = "Dialog · Appears · None → Slide up";
     const res = await post({ sel: SEL, patch: { enter: { preset: "slide-up", duration: 220, easing: "ease-out" } }, title, route: "/" });

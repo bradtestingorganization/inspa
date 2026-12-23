@@ -124,7 +124,10 @@ describe("plain CSS", () => {
   });
 
   it("one use of a component gets a class of its own that wins over the component's", async () => {
-    await put("src/Button.tsx", `import "./button.css";\nexport function Button({ className, ...p }) {\n  return <button className={["btn", className].join(" ")} {...p} />;\n}\n`);
+    await put(
+      "src/Button.tsx",
+      `import "./button.css";\nexport function Button({ className, ...p }) {\n  return <button className={["btn", className].join(" ")} {...p} />;\n}\n`,
+    );
     await put("src/button.css", `.btn {\n  transition: color 100ms ease;\n}\n`);
     await put("src/Page.tsx", `import { Button } from "./Button";\nexport const Page = () => <><Button>Go</Button><Button>Stay</Button></>;\n`);
     const target = { src: await at("src/Page.tsx", "<Button>Go"), definition: await at("src/Button.tsx", "<button") };
@@ -144,7 +147,10 @@ describe("plain CSS", () => {
     await editMotion(root, { ...target, patch: { hover: "dim" } });
     expect(await get("src/hero.css")).toContain(".hero:hover {\n  opacity: 0.8;\n}");
     await put("src/Page.tsx", `import { Hero } from "./Hero";\nexport const Page = () => <><Hero /><Hero /></>;\n`);
-    expect(await readMotion(root, { ...target, src: await at("src/Page.tsx", "<Hero") })).toMatchObject({ writable: false, why: expect.stringMatching(/All uses/) });
+    expect(await readMotion(root, { ...target, src: await at("src/Page.tsx", "<Hero") })).toMatchObject({
+      writable: false,
+      why: expect.stringMatching(/All uses/),
+    });
   });
 
   it("CSS modules write the module's rule", async () => {
@@ -155,7 +161,10 @@ describe("plain CSS", () => {
   });
 
   it("a dialog leaves through its closed state; what React takes away, or never leaves, says so", async () => {
-    await put("src/Hero.tsx", `import "./hero.css";\nexport const D = ({ on }) => (\n  <>\n    <dialog className="hero">x</dialog>\n    {on && <p className="other">y</p>}\n  </>\n);\n`);
+    await put(
+      "src/Hero.tsx",
+      `import "./hero.css";\nexport const D = ({ on }) => (\n  <>\n    <dialog className="hero">x</dialog>\n    {on && <p className="other">y</p>}\n  </>\n);\n`,
+    );
     const src = await at("src/Hero.tsx", "<dialog");
     const r = await editMotion(root, { src, patch: { exit: { preset: "slide-down", duration: 160, easing: "ease-in" } } });
     expect(await get("src/hero.css")).toContain(
@@ -266,8 +275,14 @@ describe("Tailwind", () => {
   });
 
   it("elements with no class, a template, or a call around variants", async () => {
-    await put("src/A.tsx", "export const A = () => <><h1>a</h1><h2 className={`p-1 ${x}`}>b</h2><h3 className={cn(buttonVariants({ size, className }))}>c</h3></>;\n");
-    for (const tag of ["<h1", "<h2", "<h3"]) await editMotion(root, { src: await at("src/A.tsx", tag), patch: { hover: "dim", transition: [] } }).catch(() => editMotion(root, { src: "x", patch: {} }));
+    await put(
+      "src/A.tsx",
+      "export const A = () => <><h1>a</h1><h2 className={`p-1 ${x}`}>b</h2><h3 className={cn(buttonVariants({ size, className }))}>c</h3></>;\n",
+    );
+    for (const tag of ["<h1", "<h2", "<h3"])
+      await editMotion(root, { src: await at("src/A.tsx", tag), patch: { hover: "dim", transition: [] } }).catch(() =>
+        editMotion(root, { src: "x", patch: {} }),
+      );
     const code = await get("src/A.tsx");
     expect(code).toContain(`<h1 className="hover:opacity-80">`);
     expect(code).toContain("<h2 className={`p-1 hover:opacity-80 ${x}`}>");

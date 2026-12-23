@@ -161,7 +161,8 @@ export function validateMotionPatch(patch: MotionPatch): void {
     throw new MotionError("invalid", "Nothing to change: send `transition`, `states`, `enter`, `exit` or `hover`.");
   for (const a of [patch.enter, patch.exit]) {
     if (!a) continue;
-    if (a.preset !== undefined && a.preset !== "custom" && !Object.hasOwn(MOTION_PRESETS, a.preset)) throw new MotionError("invalid", `Not a preset: ${a.preset}`);
+    if (a.preset !== undefined && a.preset !== "custom" && !Object.hasOwn(MOTION_PRESETS, a.preset))
+      throw new MotionError("invalid", `Not a preset: ${a.preset}`);
     checkTiming([a.duration, a.delay ?? 0], a.easing);
   }
   if (patch.hover && !HOVER_PRESETS.includes(patch.hover)) throw new MotionError("invalid", `Not a hover preset: ${patch.hover}`);
@@ -317,7 +318,10 @@ function classesOf(
   const attr = attrs.get("className") ?? attrs.get("class");
   if (!attr) {
     const name = markup ? "class" : "className";
-    return { ...none, insert: { at: (open.typeArguments ? code.indexOf(">", open.typeArguments.end) + 1 : 0) || open.tagName.end, text: (c) => ` ${name}="${c}"` } };
+    return {
+      ...none,
+      insert: { at: (open.typeArguments ? code.indexOf(">", open.typeArguments.end) + 1 : 0) || open.tagName.end, text: (c) => ` ${name}="${c}"` },
+    };
   }
   const e = exprOf(attr);
   const of = (spans: Span[], template = false) => ({ classes: spans.map((s) => code.slice(s.start, s.end)).join(" "), spans, template });
@@ -457,7 +461,10 @@ function sheetsOf(root: string, p: Place): Sheet[] {
   return [...(linked.length ? mine : /\.html?$/i.test(p.loc.file) ? [] : sheets), ...pageSheets(p.loc, p.code)];
 }
 
-const rulesIn = (css: string) => [...topLevelRules(css), ...mediaBlocks(css).flatMap((b) => (b.condition === "(prefers-reduced-motion: no-preference)" ? b.rules : []))];
+const rulesIn = (css: string) => [
+  ...topLevelRules(css),
+  ...mediaBlocks(css).flatMap((b) => (b.condition === "(prefers-reduced-motion: no-preference)" ? b.rules : [])),
+];
 
 function hiddenOf(p: Place, css: string, cls: string): HiddenState | { reason: string } {
   if (unmounts(p)) return { reason: VANISHES };
@@ -516,7 +523,16 @@ function spotsOf(root: string, p: Place, sheets: Sheet[], classes: string[], all
 type Plan =
   | { system: "library" | "none"; read: MotionRead; p: Place }
   | { system: "css" | "css-module"; read: MotionRead; p: Place; spots: Spot[]; sheets: Sheet[]; base: string[]; all: boolean }
-  | { system: "tailwind"; read: MotionRead; p: Place; info: TailwindInfo; setup: TailwindSetup; via: TailwindExitVia | null; inherited: string; entry: Sheet | null };
+  | {
+      system: "tailwind";
+      read: MotionRead;
+      p: Place;
+      info: TailwindInfo;
+      setup: TailwindSetup;
+      via: TailwindExitVia | null;
+      inherited: string;
+      entry: Sheet | null;
+    };
 
 const closed = (reason: string): MotionExit => ({ ...NO_ANIM, writable: false, supported: false, reason });
 const animOf = (a: (Omit<MotionEnter, "writable" | "reason"> & { loops?: boolean }) | undefined): MotionEnter => {
@@ -571,7 +587,14 @@ function drawnOnce(root: string, tag: string): boolean {
   return n === 1;
 }
 
-async function cssPlan(root: string, p: Place, t: MotionTarget, passed: string[], source: string, inline: MotionTransition[] | undefined): Promise<Extract<Plan, { system: "css" | "css-module" }> | null> {
+async function cssPlan(
+  root: string,
+  p: Place,
+  t: MotionTarget,
+  passed: string[],
+  source: string,
+  inline: MotionTransition[] | undefined,
+): Promise<Extract<Plan, { system: "css" | "css-module" }> | null> {
   let sheets: Sheet[];
   let spots: Spot[];
   let base = passed;
@@ -587,15 +610,25 @@ async function cssPlan(root: string, p: Place, t: MotionTarget, passed: string[]
     if (!p.spans.length && t.all) base = forwardedClassName(p.code, p.loc.file, p.loc.line, p.loc.column ?? 1)?.classes ?? base;
     const mine = words(p.classes);
     // The component's own classes come under the ones the call site adds.
-    spots = [...spotsOf(root, p, sheets, base, !!t.all && !passed.length).map((s) => (passed.length ? { ...s, shared: true } : s)), ...spotsOf(root, p, sheets, [...new Set([...base, ...mine])], !!t.all).filter((s) => s.cls.split(".").some((c) => mine.includes(c)))];
+    spots = [
+      ...spotsOf(root, p, sheets, base, !!t.all && !passed.length).map((s) => (passed.length ? { ...s, shared: true } : s)),
+      ...spotsOf(root, p, sheets, [...new Set([...base, ...mine])], !!t.all).filter((s) => s.cls.split(".").some((c) => mine.includes(c))),
+    ];
   }
   if (!spots.length && !p.spans.length && !p.insert) return null;
   const found = <K extends keyof CssFacets>(k: K) => [...spots].reverse().find((s) => s.facets[k] !== undefined);
   const top = spots.at(-1);
-  const hidden = [...spots].reverse().map((s) => s.hidden).find((h) => !("reason" in h)) ?? top?.hidden ?? hiddenOf(p, "", "x");
+  const hidden =
+    [...spots]
+      .reverse()
+      .map((s) => s.hidden)
+      .find((h) => !("reason" in h)) ??
+    top?.hidden ??
+    hiddenOf(p, "", "x");
   const exit = found("exit")?.facets.exit;
   const states: MotionRead["states"] = {};
-  for (const s of spots) for (const [k, v] of Object.entries(readCssStates(s.sheet.text, s.cls))) states[k as MotionState] = [...(states[k as MotionState] ?? []), ...v];
+  for (const s of spots)
+    for (const [k, v] of Object.entries(readCssStates(s.sheet.text, s.cls))) states[k as MotionState] = [...(states[k as MotionState] ?? []), ...v];
   const enterAt = found("enter");
   const rule = top && topLevelRules(top.sheet.text).find((r) => r.selector === `.${top.cls}`);
   const hiddenClass = "selector" in hidden ? /\.([\w-]+)$/.exec(hidden.selector.replace(/^\.[\w-]+(?=[.])/, ""))?.[1] : undefined;
@@ -626,7 +659,14 @@ function lineOf(s: Spot, offset: number): number {
   return s.sheet.at ? 1 : s.sheet.text.slice(0, offset).split("\n").length;
 }
 
-async function tailwindPlan(root: string, p: Place, inherited: string, info: TailwindInfo, source: string, inline: MotionTransition[] | undefined): Promise<Plan> {
+async function tailwindPlan(
+  root: string,
+  p: Place,
+  inherited: string,
+  info: TailwindInfo,
+  source: string,
+  inline: MotionTransition[] | undefined,
+): Promise<Plan> {
   const files = [...tokenSourceFiles(root)].filter((f) => /\.css$/i.test(f.rel));
   const entry = files.find((f) => f.rel === info.file) ?? files.find((f) => /@tailwind\s+(?:base|utilities)/.test(f.text)) ?? null;
   const setup: TailwindSetup = { version: info.version, library: files.some((f) => /@import\s+(?:url\()?["']tw-animate-css/.test(f.text)) };
@@ -723,7 +763,8 @@ export async function editMotion(root: string, req: MotionEditRequest): Promise<
   const patch = { ...req.patch };
   if (patch.enter !== undefined && !read.enter.writable) throw new MotionError("unsupported", read.enter.reason!);
   if (patch.exit !== undefined && !read.exit.writable) throw new MotionError("unsupported", read.exit.reason!);
-  if (patch.transition && inlineTransition(p)) throw new MotionError("unsupported", "How this changes is set on the element itself, so it can't be changed by hand.");
+  if (patch.transition && inlineTransition(p))
+    throw new MotionError("unsupported", "How this changes is set on the element itself, so it can't be changed by hand.");
   if (patch.hover && !patch.transition && !inlineTransition(p)) {
     const covered = read.transition.some((t) => coversHover(t.property, patch.hover!) || t.property === hoverProperty(patch.hover!));
     const first = read.transition[0];
@@ -735,7 +776,10 @@ export async function editMotion(root: string, req: MotionEditRequest): Promise<
       patch.transition = [...read.transition, { ...first!, property: hoverProperty(patch.hover) }];
   }
 
-  const { writes, moved } = pl.system === "tailwind" ? { writes: tailwindWrites(root, pl as Extract<Plan, { system: "tailwind" }>, patch), moved: 0 } : cssWrites(root, pl as Extract<Plan, { system: "css" }>, patch);
+  const { writes, moved } =
+    pl.system === "tailwind"
+      ? { writes: tailwindWrites(root, pl as Extract<Plan, { system: "tailwind" }>, patch), moved: 0 }
+      : cssWrites(root, pl as Extract<Plan, { system: "css" }>, patch);
   const changed = writes.filter((w) => w.before !== w.after);
   if (!changed.length) throw new MotionError("unchanged", "It already moves like that.");
   assertInDesignerScope(
@@ -788,17 +832,21 @@ function tailwindWrites(root: string, pl: Extract<Plan, { system: "tailwind" }>,
     if (!r.ok) throw new MotionError("unsupported", r.error);
     classes = r.classes;
   }
-  const out: Write[] = [{ file: p.loc.file, abs: p.loc.abs, before: p.code, after: words(classes).join(" ") === words(p.classes).join(" ") ? p.code : withClasses(p, classes) }];
+  const out: Write[] = [
+    { file: p.loc.file, abs: p.loc.abs, before: p.code, after: words(classes).join(" ") === words(p.classes).join(" ") ? p.code : withClasses(p, classes) },
+  ];
   if (!entry) {
     if (frames.length) throw new MotionError("unsupported", "Inspa can't find the app's main styles, so it can't add this by hand.");
     return out;
   }
   let sheet = entry.text;
   for (const f of frames)
-    if (!readKeyframes(sheet, f.name)) sheet = `${sheet.replace(/\s*$/, "")}\n\n${keyframesBlock(f.name, f.kind, f.from, setup.version === 4 ? "transform" : "translate")}\n`;
+    if (!readKeyframes(sheet, f.name))
+      sheet = `${sheet.replace(/\s*$/, "")}\n\n${keyframesBlock(f.name, f.kind, f.from, setup.version === 4 ? "transform" : "translate")}\n`;
   // Keyframes nothing plays any more go too.
   const gone = [...p.classes.matchAll(/animate-\[((?:appear|leave)-[a-z0-9-]+)_/g)].map((m) => m[1]!).filter((n) => !out[0]!.after.includes(n));
-  for (const name of new Set(gone)) if (![...tokenSourceFiles(root)].some((f) => f.abs !== entry.abs && f.abs !== p.loc.abs && f.text.includes(name))) sheet = dropUnusedKeyframes(sheet, name);
+  for (const name of new Set(gone))
+    if (![...tokenSourceFiles(root)].some((f) => f.abs !== entry.abs && f.abs !== p.loc.abs && f.text.includes(name))) sheet = dropUnusedKeyframes(sheet, name);
   if (sheet !== entry.text) out.push({ file: entry.rel, abs: entry.abs, before: entry.text, after: sheet });
   return out;
 }
@@ -823,7 +871,8 @@ function cssWrites(root: string, pl: Extract<Plan, { system: "css" | "css-module
     if (now && !now.shared) return { sheet: now.sheet, cls: now.cls, over: false };
     if (mine) return { sheet: mine.sheet, cls: mine.cls, over: !!now };
     if (!own) {
-      if (!p.spans.length && !p.insert) throw new MotionError("unsupported", "One use of this can't have motion of its own. Choose All uses above, or describe it in chat.");
+      if (!p.spans.length && !p.insert)
+        throw new MotionError("unsupported", "One use of this can't have motion of its own. Choose All uses above, or describe it in chat.");
       const sheet = top?.sheet ?? homeSheet(p, sheets);
       if (!sheet) throw new MotionError("no-rule", "Inspa can't find this app's styles, so it can't add motion by hand.");
       const stem = `${kebab(p.tag)}-motion`;
@@ -835,7 +884,11 @@ function cssWrites(root: string, pl: Extract<Plan, { system: "css" | "css-module
     }
     return { sheet: own.sheet, cls: own.cls, over: !!now };
   };
-  const write = (at: { sheet: Sheet; cls: string }, fn: (css: string, cls: string) => string) => texts.set(at.sheet, withBase(textOf(at.sheet), at.cls, (css) => fn(css, at.cls)));
+  const write = (at: { sheet: Sheet; cls: string }, fn: (css: string, cls: string) => string) =>
+    texts.set(
+      at.sheet,
+      withBase(textOf(at.sheet), at.cls, (css) => fn(css, at.cls)),
+    );
 
   if (patch.enter !== undefined) {
     const at = spotFor("enter");
@@ -854,7 +907,8 @@ function cssWrites(root: string, pl: Extract<Plan, { system: "css" | "css-module
   }
   if (patch.hover !== undefined) {
     const at = spotFor("hover");
-    if (at.over && patch.hover === null) throw new MotionError("unsupported", "Other parts of the app share this hover effect, so it can't be taken off here alone.");
+    if (at.over && patch.hover === null)
+      throw new MotionError("unsupported", "Other parts of the app share this hover effect, so it can't be taken off here alone.");
     write(at, (css, cls) => writeCssHover(css, cls, patch.hover!));
   }
   if (patch.states) {
@@ -908,7 +962,7 @@ function homeSheet(p: Place, sheets: Sheet[]): Sheet | null {
     return made;
   }
   return (
-    importedSheet(p.code, p.loc.file, sheets as never) as Sheet | undefined ??
+    (importedSheet(p.code, p.loc.file, sheets as never) as Sheet | undefined) ??
     (sheets.length === 1 ? sheets[0]! : (sheets.find((s) => /(?:^|\/)(?:globals?|index|styles?|main|app)\.css$/i.test(s.rel)) ?? null))
   );
 }

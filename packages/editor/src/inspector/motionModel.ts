@@ -30,7 +30,8 @@ export const HOVERS: ReadonlyArray<Choice<HoverPreset | "none">> = [
 ];
 
 /** A colour that already changes under the pointer isn't "None". */
-export const hoverChoices = (info: MotionInfo): typeof HOVERS => (info.hover.others ? HOVERS.map((h) => (h.id === "none" ? { ...h, label: "Color only" } : h)) : HOVERS);
+export const hoverChoices = (info: MotionInfo): typeof HOVERS =>
+  info.hover.others ? HOVERS.map((h) => (h.id === "none" ? { ...h, label: "Color only" } : h)) : HOVERS;
 
 export const SMOOTH: ReadonlyArray<Choice<"none" | "all" | "colors">> = [
   { id: "none", label: "None" },
@@ -66,7 +67,9 @@ const COLOURS = ["background-color", "color", "border-color"];
 export function smoothOf(list: readonly MotionTransition[]): "none" | "all" | "colors" | "custom" {
   if (!list.length) return "none";
   if (list.some((t) => t.property === "all" || t.property === "default")) return "all";
-  return list.every((t) => t.property === "colors" || t.property === "background" || t.property === "fill" || COLOURS.includes(t.property)) ? "colors" : "custom";
+  return list.every((t) => t.property === "colors" || t.property === "background" || t.property === "fill" || COLOURS.includes(t.property))
+    ? "colors"
+    : "custom";
 }
 
 /** An entrance is unhurried, an exit gets out of the way, and a pop overshoots. */
@@ -94,7 +97,9 @@ export function smoothPatch(info: MotionInfo, what: "none" | "all" | "colors"): 
 }
 
 /** Everything that changes smoothly keeps one timing. */
-export const smoothTiming = (list: readonly MotionTransition[], edit: Partial<MotionTransition>): MotionPatch => ({ transition: list.map((t) => ({ ...t, ...edit })) });
+export const smoothTiming = (list: readonly MotionTransition[], edit: Partial<MotionTransition>): MotionPatch => ({
+  transition: list.map((t) => ({ ...t, ...edit })),
+});
 
 /** Something moves, or could: the section shows its rows without being asked. */
 export const hasMotion = (info: MotionInfo): boolean =>

@@ -119,7 +119,8 @@ export function readCssFacets(css: string, cls: string, hidden: HiddenState | nu
     const decls = own.length ? own : declsIn(css, ruleFor(rules, hidden.selector));
     const list = parseTransition(valueOf(decls, "transition") ?? transition ?? "");
     const from = fromDecls(decls);
-    if (Object.keys(from).length && list.some((t) => t.behavior === "allow-discrete")) out.exit = { preset: presetOf(from, "exit"), from, ...timing(list, from) };
+    if (Object.keys(from).length && list.some((t) => t.behavior === "allow-discrete"))
+      out.exit = { preset: presetOf(from, "exit"), from, ...timing(list, from) };
   }
 
   const still = declsIn(css, ruleFor(rules, `.${cls}:hover`));
@@ -145,7 +146,8 @@ const HOVER: Record<HoverPreset, StyleDecl> = {
 
 function hoverPresetOf(effect: readonly StyleDecl[]): MotionHover["preset"] {
   if (!effect.length) return "none";
-  const hit = effect.length === 1 && (Object.keys(HOVER) as HoverPreset[]).find((k) => HOVER[k].prop === effect[0]!.prop && HOVER[k].value === effect[0]!.value);
+  const hit =
+    effect.length === 1 && (Object.keys(HOVER) as HoverPreset[]).find((k) => HOVER[k].prop === effect[0]!.prop && HOVER[k].value === effect[0]!.value);
   return hit || "custom";
 }
 
@@ -196,7 +198,9 @@ function removeRule(css: string, r: TopRule): string {
 
 /** The end of the last top-level rule about `.cls` (`.cls`, `.cls:hover`, `.cls[hidden]`), where more of it goes. */
 function afterRules(css: string, cls: string): number {
-  const own = topLevelRules(css).filter((r) => r.selector.startsWith(`.${cls}`) && !/[\w-]/.test(r.selector[cls.length + 1] ?? "") && !/[\s,>+~]/.test(r.selector));
+  const own = topLevelRules(css).filter(
+    (r) => r.selector.startsWith(`.${cls}`) && !/[\w-]/.test(r.selector[cls.length + 1] ?? "") && !/[\s,>+~]/.test(r.selector),
+  );
   if (!own.length) throw new MotionError("no-rule", "Nothing styles this by itself yet, so there is nowhere certain to write its motion.");
   return own.at(-1)!.close + 1;
 }
@@ -207,7 +211,8 @@ const block = (selector: string, decls: readonly StyleDecl[], pad = "") =>
 /** Sets (or, for null, removes) the rule for `selector` in the "motion is fine" media query. */
 function setGuarded(css: string, cls: string, selector: string, decls: readonly StyleDecl[] | null): string {
   const mine = (sel: string) => sel === `.${cls}` || (sel.startsWith(`.${cls}`) && !/[\w-]/.test(sel[cls.length + 1] ?? ""));
-  const b = guardBlocks(css).find((x) => ruleFor(x.rules, selector)) ?? guardBlocks(css).find((x) => x.rules.length > 0 && x.rules.every((r) => mine(r.selector)));
+  const b =
+    guardBlocks(css).find((x) => ruleFor(x.rules, selector)) ?? guardBlocks(css).find((x) => x.rules.length > 0 && x.rules.every((r) => mine(r.selector)));
   const r = b && ruleFor(b.rules, selector);
   if (decls && r) {
     const body = `\n${decls.map((d) => `    ${d.prop}: ${d.value};`).join("\n")}\n  `;
@@ -272,7 +277,10 @@ function freeName(css: string, preset: MotionPreset): string {
 
 export function writeCssExit(css: string, cls: string, hidden: HiddenState, a: MotionAnimPatch | null): string {
   let out = css;
-  const from = a?.preset && a.preset !== "custom" ? MOTION_EXIT_PRESETS[a.preset] : fromDecls(declsIn(out, guarded(out, hidden.selector) ?? ruleFor(topLevelRules(out), hidden.selector)));
+  const from =
+    a?.preset && a.preset !== "custom"
+      ? MOTION_EXIT_PRESETS[a.preset]
+      : fromDecls(declsIn(out, guarded(out, hidden.selector) ?? ruleFor(topLevelRules(out), hidden.selector)));
   const r = ruleFor(topLevelRules(out), hidden.selector);
   if (r && /allow-discrete/.test(valueOf(declsIn(out, r), "transition") ?? "")) {
     out = editRule(out, r, (body) => ["opacity", ...MOVES, "transition"].reduce((b, p) => setDecl(b, p, null), body));

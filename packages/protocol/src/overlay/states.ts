@@ -63,7 +63,10 @@ export const MotionReplayMessageSchema = z.object({
   /** Which of the rows that share the source. */
   nth: z.number().int().min(0).optional(),
   /** The class the app hides it with, when that is how it leaves. */
-  hiddenClass: z.string().regex(/^[\w-]{1,100}$/).optional(),
+  hiddenClass: z
+    .string()
+    .regex(/^[\w-]{1,100}$/)
+    .optional(),
   /** How long the exit plays before the element comes back (its duration plus delay); default 400. */
   ms: z.number().min(0).max(10_000).optional(),
 });

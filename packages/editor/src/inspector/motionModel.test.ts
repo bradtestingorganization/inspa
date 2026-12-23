@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { MotionInfo } from "./commands.js";
-import { clearPatch, feelOf, hasMotion, hoverChoices, labelOf, FEELS, lookPatch, parseMs, smoothOf, smoothPatch, smoothTiming, timingPatch } from "./motionModel.js";
+import {
+  clearPatch,
+  feelOf,
+  hasMotion,
+  hoverChoices,
+  labelOf,
+  FEELS,
+  lookPatch,
+  parseMs,
+  smoothOf,
+  smoothPatch,
+  smoothTiming,
+  timingPatch,
+} from "./motionModel.js";
 
 const still = { preset: "none" as const, duration: 0, easing: "ease", delay: 0, writable: true };
 const info = (over: Partial<MotionInfo> = {}): MotionInfo => ({
@@ -31,13 +44,20 @@ describe("the Motion section's choices", () => {
     expect(labelOf(FEELS, feelOf("cubic-bezier(0.4, 0, 0.2, 1)"))).toBe("Natural");
     expect(labelOf(FEELS, feelOf("steps(4)"))).toBe("Its own");
     expect(smoothOf([{ ...t, property: "colors" }])).toBe("colors");
-    expect(smoothOf([{ ...t, property: "color" }, { ...t, property: "transform" }])).toBe("custom");
+    expect(
+      smoothOf([
+        { ...t, property: "color" },
+        { ...t, property: "transform" },
+      ]),
+    ).toBe("custom");
     expect(hoverChoices(info({ hover: { preset: "none", others: true } }))[0]!.label).toBe("Color only");
   });
 
   it("what changes smoothly keeps one timing", () => {
     expect(smoothPatch(info(), "colors").transition!.map((x) => x.property)).toEqual(["background-color", "color", "border-color"]);
-    expect(smoothPatch(info({ system: "tailwind", transition: [{ ...t, durationMs: 90 }] }), "colors").transition).toEqual([{ ...t, property: "colors", durationMs: 90 }]);
+    expect(smoothPatch(info({ system: "tailwind", transition: [{ ...t, durationMs: 90 }] }), "colors").transition).toEqual([
+      { ...t, property: "colors", durationMs: 90 },
+    ]);
     expect(smoothTiming([t, { ...t, property: "color" }], { durationMs: 50 }).transition!.map((x) => x.durationMs)).toEqual([50, 50]);
   });
 

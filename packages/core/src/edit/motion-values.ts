@@ -298,7 +298,11 @@ export function keyframesBlock(name: string, kind: "enter" | "exit", from: Motio
 /** The start (or end) of `@keyframes name` in `css`; null when it isn't there. */
 export function readKeyframes(css: string, name: string): MotionFrom | null {
   const m = new RegExp(`@keyframes\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{\\s*(?:from|to|0%|100%)\\s*\\{([^{}]*)\\}`).exec(css);
-  return m ? fromDecls(m[1]!.split(";").flatMap((d) => (d.includes(":") ? [{ prop: d.slice(0, d.indexOf(":")).trim(), value: d.slice(d.indexOf(":") + 1).trim() }] : []))) : null;
+  return m
+    ? fromDecls(
+        m[1]!.split(";").flatMap((d) => (d.includes(":") ? [{ prop: d.slice(0, d.indexOf(":")).trim(), value: d.slice(d.indexOf(":") + 1).trim() }] : [])),
+      )
+    : null;
 }
 
 /** `css` with Inspa's own keyframes that nothing in it plays taken out (`only` that one). */

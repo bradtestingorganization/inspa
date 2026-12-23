@@ -116,7 +116,17 @@ interface Timing {
   easing: string;
 }
 
-function TimingFields({ of, id, value, onEdit }: { of: string; id: string; value: Timing; onEdit: (edit: Partial<Timing>, label: string, before: string, after: string) => void }) {
+function TimingFields({
+  of,
+  id,
+  value,
+  onEdit,
+}: {
+  of: string;
+  id: string;
+  value: Timing;
+  onEdit: (edit: Partial<Timing>, label: string, before: string, after: string) => void;
+}) {
   return (
     <>
       <div className="v-g2">
@@ -149,7 +159,13 @@ function TimingFields({ of, id, value, onEdit }: { of: string; id: string; value
 
 function Replay({ of, id, onClick }: { of: string; id: string; onClick: () => void }) {
   return (
-    <button type="button" className="ip-kit-btn ip-kit-btn--sm" aria-label={`Replay: ${of.toLowerCase()}`} data-testid={`editor-motion-${id}-replay`} onClick={onClick}>
+    <button
+      type="button"
+      className="ip-kit-btn ip-kit-btn--sm"
+      aria-label={`Replay: ${of.toLowerCase()}`}
+      data-testid={`editor-motion-${id}-replay`}
+      onClick={onClick}
+    >
       Replay
     </button>
   );
@@ -178,6 +194,11 @@ export function MotionSection({
   const here = onlyHere && el.isComponent && el.usage;
   const at: MotionTarget = here ? { src: el.usage!, definition: el.src } : { src: el.src, ...(el.isComponent ? { all: true } : {}) };
   const key = `${at.src}|${at.definition ?? ""}|${at.all ?? ""}`;
+  const root = useRef<HTMLDivElement>(null);
+  // Asked for at the bottom of the panel, its rows would open out of sight.
+  useEffect(() => {
+    if (open) root.current?.scrollIntoView({ block: "nearest" });
+  }, [open]);
   const latest = useRef({ key, target });
   latest.current = { key, target };
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -286,7 +307,14 @@ export function MotionSection({
               testId={`editor-motion-${kind}-look`}
               onPick={(look) => {
                 const patch = lookPatch(kind, now, look);
-                void write(patch, label, word, labelOf(LOOKS, look), { ...info, [kind]: { ...now, preset: look, delay: now.delay, ...patch[kind] } } as MotionInfo, look === "none" ? undefined : kind);
+                void write(
+                  patch,
+                  label,
+                  word,
+                  labelOf(LOOKS, look),
+                  { ...info, [kind]: { ...now, preset: look, delay: now.delay, ...patch[kind] } } as MotionInfo,
+                  look === "none" ? undefined : kind,
+                );
               }}
             />
             {now.preset !== "none" && <Replay of={label} id={kind} onClick={() => play(kind, info)} />}
@@ -323,7 +351,7 @@ export function MotionSection({
   const first = info.transition[0];
   const smooth = smoothOf(info.transition);
   return (
-    <div className="v-sec" data-testid="editor-motion">
+    <div ref={root} className="v-sec" data-testid="editor-motion">
       <span className="v-sh">
         Motion
         {toggle && (
@@ -391,7 +419,14 @@ export function MotionSection({
                     ...(edit.delay !== undefined ? { delayMs: edit.delay } : {}),
                     ...(edit.easing ? { easing: edit.easing } : {}),
                   });
-                  void write(patch, `Changes smoothly ${part}`, before, after, { ...info, transition: patch.transition! }, info.hover.preset !== "none" ? "hover" : undefined);
+                  void write(
+                    patch,
+                    `Changes smoothly ${part}`,
+                    before,
+                    after,
+                    { ...info, transition: patch.transition! },
+                    info.hover.preset !== "none" ? "hover" : undefined,
+                  );
                 }}
               />
             )}

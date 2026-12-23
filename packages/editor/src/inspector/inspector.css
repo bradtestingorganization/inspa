@@ -331,7 +331,9 @@
 .ed-motion-row:has(.v-g2, .v-note) + .ed-motion-row { margin-top: 6px; }
 .ed-motion-top { display: flex; align-items: center; gap: 6px; }
 .ed-motion-top > .ed-motion-pick { flex: 1 1 auto; }
-.ed-motion-pick > select { appearance: none; }
+.ed-motion-pick > select { flex: 1 1 auto; appearance: none; }
+/* The field draws the focus ring. */
+.ed-insp .ed-motion-row .v-f > :is(input, select):focus-visible { outline: none; box-shadow: none; }
 .ed-motion-pick > select option { background: var(--float); color: var(--ink); }
 .ed-motion-pick > svg { width: 10px; height: 10px; color: var(--muted); pointer-events: none; }
 .ed-motion-row .v-note { margin: 0; }

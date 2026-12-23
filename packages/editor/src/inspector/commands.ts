@@ -194,6 +194,8 @@ declare module "../stores.js" {
      * refusal the agent can take (no rule, ambiguous) goes to the agent as a run and resolves null. Other refusals
      * reject with the daemon's words.
      */
-    writeMotion?: (req: MotionTarget & { patch: MotionPatch; title?: string; route?: string; name?: string; isComponent?: boolean }) => Promise<MotionInfo | null>;
+    writeMotion?: (
+      req: MotionTarget & { patch: MotionPatch; title?: string; route?: string; name?: string; isComponent?: boolean },
+    ) => Promise<MotionInfo | null>;
   }
 }

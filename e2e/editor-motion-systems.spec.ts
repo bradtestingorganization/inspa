@@ -133,9 +133,17 @@ test("a CSS module gets the rules, and its component stays as it was", async ({ 
   await open(page);
   await select(page, "module", /^(ModuleButton|button)$/);
   const css = read(MODULE_CSS);
-  const before = await editMotion(page, css, /animation: appear-slide-up 400ms ease-out backwards;/, /\.cta:hover \{\s+translate: 0 -2px;/, /transition: all 300ms ease-out;/);
+  const before = await editMotion(
+    page,
+    css,
+    /animation: appear-slide-up 400ms ease-out backwards;/,
+    /\.cta:hover \{\s+translate: 0 -2px;/,
+    /transition: all 300ms ease-out;/,
+  );
   expect(read(MODULE_TSX)()).toBe(tsxBefore);
-  await expect.poll(async () => await live(page, "module"), { timeout: 30_000 }).toMatchObject({ duration: "0.3s", time: "0.4s", animation: expect.stringContaining("appear-slide-up") });
+  await expect
+    .poll(async () => await live(page, "module"), { timeout: 30_000 })
+    .toMatchObject({ duration: "0.3s", time: "0.4s", animation: expect.stringContaining("appear-slide-up") });
   await page.screenshot({ path: info.outputPath("motion-css-module.png") });
 
   await page.mouse.move(5, 5);
@@ -155,7 +163,9 @@ test("a Tailwind button gets classes, and its keyframes go in the app's styleshe
     /motion-safe:hover:-translate-y-0\.5/,
     /transition duration-300 ease-out/,
   );
-  await expect.poll(async () => await live(page, "tailwind"), { timeout: 30_000 }).toMatchObject({ time: "0.4s", animation: "appear-slide-up", duration: expect.stringMatching(/^0\.3s/) });
+  await expect
+    .poll(async () => await live(page, "tailwind"), { timeout: 30_000 })
+    .toMatchObject({ time: "0.4s", animation: "appear-slide-up", duration: expect.stringMatching(/^0\.3s/) });
   await page.screenshot({ path: info.outputPath("motion-tailwind.png") });
 
   await page.mouse.move(5, 5);
