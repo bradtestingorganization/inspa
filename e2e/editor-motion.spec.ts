@@ -138,6 +138,7 @@ test("an entrance and a hover effect: added, timed, replayed, listed, undone one
   await sidebar(page).evaluate((el) => el.addEventListener("animationstart", (e) => (el.dataset.played = (e as AnimationEvent).animationName)));
   await page.getByTestId("editor-motion-enter-replay").click();
   await expect(sidebar(page)).toHaveAttribute("data-played", "appear-slide-up");
+  await expect.poll(() => sidebar(page).evaluate((el) => el.getAnimations().length)).toBe(0);
   await page.getByTestId("editor-motion-hover-replay").click();
   await expect.poll(() => sidebar(page).evaluate((el) => getComputedStyle(el).translate)).toBe("0px -2px");
   await expect.poll(() => sidebar(page).evaluate((el) => getComputedStyle(el).translate)).toBe("none");
