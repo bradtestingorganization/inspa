@@ -263,7 +263,7 @@ function cell(key) {
     if (!on || !spec) return;
     const pad = box.clientHeight < 60 ? 6 : 22;
     fit.style.transform = "scale(" + Math.min(1, (box.clientWidth - pad) / (w || 1), (box.clientHeight - pad) / (h || 1)) + ")";
-    if (!target || w < 2 || h < 2) return void (last === true && fail());
+    if (!target || w < 1 || h < 1) return void (last === true && fail());
     if (spec.state && spec.state !== "disabled") target.setAttribute("data-inspa-force", spec.state);
     else target.removeAttribute("data-inspa-force");
     say("drawn", { look: look(target) });

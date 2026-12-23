@@ -538,7 +538,7 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
     // A type that allows children says little (every HTML element's does): a part nobody puts anything in takes nothing.
     const takesChildren =
       main.props.some((p) => p.name === "children") ||
-      (main.extends.some((t) => /HTMLAttributes|PropsWithChildren|ComponentProps/.test(t)) && !(sites.length && sites.every((s) => s.text.endsWith("/>"))));
+      (main.extends.some((t) => /HTMLAttributes|PropsWithChildren|ComponentProps/.test(t)) && (!sites.length || sites.some((s) => /[^/]>$/.test(s.text))));
     const id = `${file}#${main.name}`;
     parts.push({
       id,

@@ -12,7 +12,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { componentDetail, cssImportsIn } from "./components.js";
-import { discoverTokens, type InspaConfig, loadConfig } from "./context.js";
+import { cvaKinds } from "./library.js";
+import { discoverTokens, type InspaConfig, loadConfig, resolveInsideRoot } from "./context.js";
 
 export type AddVariantReason = "invalid" | "not-found" | "no-prop" | "exists" | "no-base";
 
@@ -85,7 +86,11 @@ export function addVariantContext(root: string, req: AddVariantRequest, config: 
   if (!description) throw new AddVariantError("Describe how the new variant should look", "invalid");
   const d = componentDetail(root, req.component, config);
   if (!d) throw new AddVariantError(`No component ${req.component}`, "not-found");
-  const p = d.props.find((x) => x.name === req.prop);
+  const full = resolveInsideRoot(root, d.file);
+  // A `cva` part names its kinds in the call, not in a prop's type.
+  const p =
+    d.props.find((x) => x.name === req.prop && x.values?.length) ??
+    cvaKinds(readFileSync(full, "utf8"), d.file).find((k) => k.prop === req.prop && k.of.toLowerCase().startsWith(d.name.toLowerCase()));
   const values = p?.values?.filter((v) => v !== "true" && v !== "false") ?? [];
   if (!p || !values.length) {
     throw new AddVariantError(`<${d.name}>'s ${req.prop} prop isn't a union of string values`, "no-prop");
@@ -95,7 +100,6 @@ export function addVariantContext(root: string, req: AddVariantRequest, config: 
   if (!values.includes(base)) throw new AddVariantError(`<${d.name}> has no ${req.prop}="${base}" to start from`, "no-base");
 
   const abs = path.resolve(root);
-  const full = path.resolve(abs, d.file);
   let stylesheets: string[] = [];
   try {
     stylesheets = cssImportsIn(readFileSync(full, "utf8"))
@@ -129,7 +133,7 @@ export function addVariantPrompt(ctx: AddVariantContext): string {
   const lines = [
     `Add a new variant to the <${ctx.component}> component: ${ctx.prop}="${ctx.value}".`,
     `Start from its existing ${ctx.prop}="${ctx.base}" variant and change it to look: ${ctx.description}`,
-    `Add "${ctx.value}" to the ${ctx.prop} prop's union type, and give it its own styles next to the other values' (same pattern, e.g. the way "${ctx.base}" is styled).`,
+    `Add "${ctx.value}" to the ${ctx.prop} prop's values, and give it its own styles next to the other values' (same pattern, e.g. the way "${ctx.base}" is styled).`,
     `Edit only ${files.join(" and ")}. Don't change the existing variants or any call site. Use the design tokens below as var(--name); no raw colours or sizes.`,
     "",
     `- add-variant component: ${ctx.component}`,

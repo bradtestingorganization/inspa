@@ -119,6 +119,22 @@ describe("add variant context (#455)", () => {
   });
 });
 
+describe("a cva component", () => {
+  it("reads its kinds from the call", () => {
+    writeFileSync(
+      path.join(dir, "src/components/Chip.tsx"),
+      `import { cva, type VariantProps } from "class-variance-authority";
+const chipVariants = cva("chip", { variants: { variant: { default: "a", outline: "b" } }, defaultVariants: { variant: "default" } });
+export function Chip({ variant, ...props }: React.ComponentProps<"span"> & VariantProps<typeof chipVariants>) {
+  return <span className={chipVariants({ variant })} {...props} />;
+}
+`,
+    );
+    const ctx = addVariantContext(dir, { component: "Chip", prop: "variant", value: "ghost", description: "no background" }, {});
+    expect(ctx).toMatchObject({ file: "src/components/Chip.tsx", values: ["default", "outline"], base: "default" });
+  });
+});
+
 describe("FakeAgent helpers (#455)", () => {
   it("adds a union member to the prop's own annotation or its local alias", () => {
     expect(addUnionMember(BUTTON, "variant", "ghost")).toContain('variant?: "primary" | "secondary" | "ghost";');

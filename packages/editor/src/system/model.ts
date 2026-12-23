@@ -11,19 +11,6 @@ export function modesOf(t: LibToken): Array<{ mode: string; label: string; value
   return [{ mode: "base", label: themes.length ? "Light" : "Value", value: t.value }, ...themes];
 }
 
-/** The `#rrggbb` a native colour picker takes for a value, or null when it is not a hex colour (oklch, rgb… keep the text field). */
-export function pickerHex(value: string): string | null {
-  const v = value.trim().toLowerCase();
-  if (/^#[0-9a-f]{6}$/.test(v)) return v;
-  if (/^#[0-9a-f]{3}$/.test(v)) return `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`;
-  if (/^#[0-9a-f]{8}$/.test(v)) return v.slice(0, 7);
-  return null;
-}
-
-/** What the native colour input starts at when the value is not a hex colour. */
-// allow-raw-hex: the native colour input needs some #rrggbb when the value is oklch or an alias; data, not a style
-export const PICKER_FALLBACK = "#000000";
-
 /** The token a value points at when it is exactly `var(--name)`, else null. */
 export function aliasOf(value: string): string | null {
   const m = /^var\(\s*(--[A-Za-z0-9_-]+)\s*\)$/.exec(value.trim());
@@ -56,16 +43,6 @@ export function editTarget(defs: readonly LibTokenDefinition[] | undefined, mode
   if (plain) return { file: plain.file };
   const refused = pool.find((d) => d.editable !== true);
   return refused && refused.editable !== true ? { refused: refused.editable.reason } : null;
-}
-
-/** The line the sheet shows before an edit: "Edits go to tokens/tokens.json", one per file when modes differ. */
-export function editTargetLine(targets: ReadonlyArray<{ label: string; target: EditTarget | null }>): string | null {
-  const files = targets.flatMap((t) => (t.target && "file" in t.target ? [{ label: t.label, file: t.target.file, generated: t.target.generated }] : []));
-  if (!files.length) return null;
-  const unique = [...new Set(files.map((f) => f.file))];
-  const built = [...new Set(files.flatMap((f) => (f.generated ? [f.generated] : [])))];
-  const where = unique.length === 1 ? `Edits go to ${unique[0]}` : files.map((f) => `${f.label} edits go to ${f.file}`).join(" · ");
-  return built.length ? `${where}. ${built.join(", ")} ${built.length === 1 ? "is" : "are"} generated from it.` : where;
 }
 
 /** The value with every `var(--x)` in it written out, or null when one is missing or points back at itself. */
