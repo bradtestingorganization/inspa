@@ -351,7 +351,10 @@ export function worktreePreview(start: DevServerStarter = frameworkDevServer()):
     if (add.code !== 0) throw new Error(`git worktree add failed for ${commit}`);
     const remove = () => core.removeWorktree(root, dir).catch(() => undefined);
     try {
-      const server = await start({ cwd: prefix ? join(dir, prefix) : dir, port: await core.getFreePort() });
+      const cwd = prefix ? join(dir, prefix) : dir;
+      // The app's own .env files, which git does not carry: without them some apps answer every page with an error.
+      await core.prepareDesign(root, cwd, dir);
+      const server = await start({ cwd, port: await core.getFreePort() });
       return {
         url: server.url,
         stop: async () => {

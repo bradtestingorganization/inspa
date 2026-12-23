@@ -1,7 +1,7 @@
 // POST /api/session/handoff (#221): the whole design session → one handoff branch, with
 // real git and the real handoffSession(), a mocked `gh` and mocked screenshots/preview.
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -310,6 +310,8 @@ describe("POST /api/session/handoff (#221)", () => {
   });
 
   it("the default base preview makes a detached worktree at the base and removes it on stop", async () => {
+    writeFileSync(path.join(repo, ".git", "info", "exclude"), ".env.local\n.inspa/\n");
+    writeFileSync(path.join(repo, ".env.local"), "SITE=here\n");
     const seen: string[] = [];
     const preview = (await import("./api.js")).worktreePreview(async ({ cwd, port }) => {
       seen.push(cwd);
@@ -319,6 +321,7 @@ describe("POST /api/session/handoff (#221)", () => {
     const p = (await preview(repo, commit))!;
     expect(seen).toHaveLength(1);
     expect(git(seen[0]!, "rev-parse", "HEAD")).toBe(commit);
+    expect(readFileSync(path.join(seen[0]!, ".env.local"), "utf8")).toBe("SITE=here\n");
     expect(git(repo, "branch", "--list")).toBe("* main");
     await p.stop();
     expect(existsSync(seen[0]!)).toBe(false);
