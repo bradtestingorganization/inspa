@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { discoverRoutes, EditHistory } from "@inspa/core";
+import { starterFiles } from "./launcher/starter.js";
 import { createRouteWireApi } from "./route-wire-api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -107,5 +108,28 @@ describe("POST /api/routes/add (SR-5, #1141)", () => {
     const res = await post({ route: "/pricing", file: "src/views/Pricing.tsx", component: "Pricing" });
     expect(res.status).toBe(422);
     expect(await res.json()).toMatchObject({ ok: false, reason: "no-router" });
+  });
+
+  it("gives a new project its first page as one step, and Undo leaves it with none", async () => {
+    const starter = starterFiles("Client portal", "client-portal");
+    git(dir, "rm", "-rq", "--cached", ".");
+    await rm(path.join(dir, "src"), { recursive: true });
+    for (const [file, text] of Object.entries(starter)) await put(file, text);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "starter");
+    const ask = (body?: object) =>
+      fetch(`${base}/api/routes/first`, body ? { method: "POST", body: JSON.stringify(body) } : {}).then(async (r) => [r.status, await r.json()] as const);
+    expect((await ask())[1].pages).toHaveLength(4);
+    expect((await ask({ page: "nope" }))[0]).toBe(400);
+    expect(await ask({ page: "dashboard" })).toMatchObject([
+      200,
+      { ok: true, route: "/", file: "src/pages/Home.tsx", message: "Added the first page, Dashboard" },
+    ]);
+    expect(discoverRoutes(dir).routes.map((r) => r.path)).toEqual(["/"]);
+    expect((await ask())[1].pages).toEqual([]);
+    expect((await ask({ page: "dashboard" }))[0]).toBe(409);
+    expect((await fetch(`${base}/api/session/undo`, { method: "POST", body: "{}" })).status).toBe(200);
+    expect(discoverRoutes(dir)).toMatchObject({ routes: [], emptyRouter: "src/App.tsx" });
+    expect(await readFile(path.join(dir, "src/App.tsx"), "utf8")).toBe(starter["src/App.tsx"]);
   });
 });

@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ORIGINAL_APP, type DesignComparison } from "@inspa/protocol";
 import type { Frame } from "../doc.js";
+import { PAGE_H, PAGE_W } from "../flow/routes.js";
 import { panelLink } from "../panels/panelLink.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { Slider } from "../surfaces/compare.js";
@@ -16,7 +17,7 @@ import "./designs.css";
 export function Compare({ onClose }: { onClose: () => void }) {
   const list = useSession((s) => s.designs);
   const { designs: cmd } = useCommands();
-  const pages = pagesOf(useDoc((s) => s.frames));
+  const shown = pagesOf(useDoc((s) => s.frames));
   const selected = useView((s) => s.focusedFrame ?? s.selected);
   const view = useViewApi();
   const [[a, b], setPair] = useState<[string, string]>(() => {
@@ -82,6 +83,13 @@ export function Compare({ onClose }: { onClose: () => void }) {
   useEffect(() => first.current?.focus(), []);
 
   const changed = typeof found === "object" ? (found?.pages ?? []) : [];
+  // A page only the other one has (the first page of a new project, say) is not on this canvas.
+  const others = changed.flatMap(({ page: route }) =>
+    route && !shown.some((p) => bare(p.route) === route)
+      ? [{ id: route, route, name: route === "/" ? "Home" : route, x: 0, y: 0, w: PAGE_W, h: PAGE_H, src: null }]
+      : [],
+  );
+  const pages: readonly Frame[] = [...shown, ...others];
   const differs = (p: Frame) => changed.some((c) => c.page === bare(p.route));
   const page = pages.find((p) => p.id === picked) ?? pages.find(differs) ?? pages[0];
   const nameOf = (slug: string) => (slug === ORIGINAL_APP ? "Original app" : (list?.designs.find((d) => d.slug === slug)?.name ?? slug));
@@ -92,7 +100,20 @@ export function Compare({ onClose }: { onClose: () => void }) {
       {mode === "side" && page ? <App page={page} url={url} name={nameOf(slug)} /> : null}
     </Side>
   );
-  if (!list || !page) return null;
+  if (!list) return null;
+  if (!page)
+    return (
+      <section className="ds-cmp" aria-label="Compare" data-testid="compare">
+        <div className="ds-bar" role="toolbar" aria-label="Compare">
+          <button type="button" className="ip-kit-btn" onClick={onClose} data-testid="compare-done">
+            Done
+          </button>
+        </div>
+        <p className="ds-quiet" role="status">
+          {found === null ? "Looking for differences…" : "There are no pages to compare yet."}
+        </p>
+      </section>
+    );
   return (
     <section className="ds-cmp" aria-label="Compare" data-testid="compare">
       <div className="ds-bar" role="toolbar" aria-label="Compare">

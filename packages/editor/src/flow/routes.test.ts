@@ -33,6 +33,8 @@ describe("nextPlace", () => {
     expect(nextPlace(five)).toEqual(gridAt(5, 3));
     expect(nextPlace([...five, box(5, 3)])).toEqual(gridAt(6, 3));
     expect(nextPlace([])).toEqual({ x: 0, y: 0 });
+    // The first page goes beside a drawing of it.
+    expect(nextPlace([], [{ x: 140, y: 63, w: 500, h: 400 }])).toEqual({ x: 640 + PAGE_GAP_X, y: 63 });
     // One page alone is no column to go on under.
     expect(nextPlace([box(0, 3)])).toEqual(gridAt(1, 3));
   });

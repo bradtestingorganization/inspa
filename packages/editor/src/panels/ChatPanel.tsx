@@ -32,7 +32,7 @@ import "./chat.css";
 export interface ChatWords {
   title: string;
   lines: string[];
-  suggestions: FirstAsk[];
+  suggestions: Array<Pick<FirstAsk, "text"> & Partial<FirstAsk>>;
 }
 
 export function chatWords(s: {
@@ -42,6 +42,8 @@ export function chatWords(s: {
   drawing: boolean;
   /** The original is open: the next change starts a design. */
   original?: boolean;
+  /** A new project with no page yet. */
+  blank?: boolean;
 }): ChatWords {
   if (s.drawing)
     return {
@@ -67,6 +69,14 @@ export function chatWords(s: {
       ],
       suggestions: [],
     };
+  if (!s.frames.length)
+    return s.blank
+      ? {
+          title: "Describe your first page",
+          lines: ["Say who it is for and what should be on it. It is built with your own components, and becomes the page your app opens on."],
+          suggestions: [{ text: "A landing page for a neighborhood bakery" }, { text: "A dashboard for the projects my team is working on" }],
+        }
+      : { title: "No pages on the canvas", lines: ["Bring your pages back to change them, or describe a new one."], suggestions: [] };
   return {
     title: s.original ? "Your app is on the canvas" : "What would you like to change?",
     lines: s.original
@@ -193,13 +203,16 @@ function NewChat({ onNew }: { onNew: () => void }) {
 
 function Empty({ original, prototype }: { original: boolean; prototype: boolean }) {
   const frames = useDoc((d) => d.frames);
+  const blank = useDoc((d) => d.pages.blank === true);
+  const loaded = useDoc((d) => d.loaded);
   const focused = useView((v) => v.focusedFrame);
   const selection = useView((v) => v.selection);
   const drawing = useView((v) => v.draw !== null || v.drawSelection.length > 0);
   if (prototype && !drawing) return <NewPrototype frames={frames} />;
   // Which design is open, once it is known.
   const open = useSession((s) => s.designs?.open);
-  const words = chatWords({ frames, focused, selection, drawing, original: open === undefined ? original : open === ORIGINAL_APP });
+  if (!loaded) return null;
+  const words = chatWords({ frames, focused, selection, drawing, original: open === undefined ? original : open === ORIGINAL_APP, blank });
   return (
     <>
       <b>{words.title}</b>
@@ -214,7 +227,7 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
               type="button"
               className="ed-chat-s"
               data-testid="chat-suggestion"
-              onClick={() => compose({ text, target: { frameId: page.id, name: page.name } })}
+              onClick={() => compose({ text, ...(page ? { target: { frameId: page.id, name: page.name } } : {}) })}
             >
               {text}
             </button>

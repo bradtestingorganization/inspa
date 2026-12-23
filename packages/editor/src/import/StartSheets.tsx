@@ -12,7 +12,14 @@ export function RouteSheet({ onClose, closing }: { onClose: () => void; closing:
   const [path, setPath] = useState("/");
   const ok = path.startsWith("/") && !/\s/.test(path);
   return (
-    <Sheet size="md" title="Point at a route" subtitle="Put a page of your running app on the canvas" onClose={onClose} closing={closing} testId="route-sheet">
+    <Sheet
+      size="md"
+      title="Open another page"
+      subtitle="Type its address in your app, and it goes on the canvas"
+      onClose={onClose}
+      closing={closing}
+      testId="route-sheet"
+    >
       <form
         className="ed-home-form"
         onSubmit={(e) => {
@@ -22,12 +29,12 @@ export function RouteSheet({ onClose, closing }: { onClose: () => void; closing:
           onClose();
         }}
       >
-        <input aria-label="Route" placeholder="/invoices/1" value={path} onChange={(e) => setPath(e.target.value)} data-testid="route-input" />
+        <input aria-label="Address" placeholder="/invoices/1" value={path} onChange={(e) => setPath(e.target.value)} data-testid="route-input" />
         <button type="submit" className="v-sb p" disabled={!ok || !addPages} data-testid="route-add">
           Add to the canvas
         </button>
       </form>
-      <p className="v-imp-never">A route with a parameter, like /invoices/:id, needs an example: type one that works, like /invoices/1.</p>
+      <p className="v-imp-never">For a page about one thing, like one invoice, use a real one: /invoices/1.</p>
     </Sheet>
   );
 }

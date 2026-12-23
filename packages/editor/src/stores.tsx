@@ -94,6 +94,9 @@ export interface EditorCommands {
   listContext?: () => Promise<ContextItem[]>;
   /** First run (SH-6): put pages of the app on the canvas ("Add N more"), or a real URL for a route with parameters. */
   addPages?: (paths: readonly string[]) => void;
+  /** A new project's ready-made first pages, and starting from one: it resolves once the page is on the canvas. */
+  firstPages?: () => Promise<Array<{ id: string; name: string }>>;
+  addFirstPage?: (id: string) => Promise<void>;
   /** SH-6 (#1543): close the no-routes card over a first open's one screen, for good (the layout is saved). */
   dismissNoRoutes?: () => void;
   /**

@@ -1,7 +1,7 @@
 // The first open of an app with no routes (#1543, master doc › E03 Canvas SH-6): the pages host keeps the default
 // layout's one `/` screen and says so (doc.pages.noRoutes), saving nothing; closing the card saves the layout as it is,
 // so the next open is not a first run and the card stays closed. An app with pages, or a saved layout, never says so.
-import { renderHook, waitFor } from "@testing-library/react";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createDocStore, SHOW_FRAMES_EVENT } from "@inspa/editor";
 import { describe, expect, it, vi } from "vitest";
 import type { InspaApi } from "../api.js";
@@ -12,16 +12,17 @@ import { ROUTES_ADDED_EVENT } from "./hostRuns.js";
 
 const DEFAULT: WorkspaceDoc = { schemaVersion: 2, screens: [{ id: "s1", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] };
 
-function host(opts: { fresh: boolean; router: string; routes: { path: string; dynamic?: boolean }[]; empty?: boolean }) {
+function host(opts: { fresh: boolean; router: string; routes: { path: string; dynamic?: boolean }[]; empty?: boolean; blank?: boolean }) {
   const doc = createDocStore();
-  doc.getState().mirror({ ...docOf(DEFAULT, "http://localhost:5175"), loaded: true });
+  // An empty layout is not shown before the app's pages are known (EditorHost.tsx).
+  if (!opts.blank) doc.getState().mirror({ ...docOf(DEFAULT, "http://localhost:5175"), loaded: true });
   let saved: WorkspaceDoc | null = opts.empty ? { ...DEFAULT, screens: [] } : null;
   const saveWorkspace = vi.fn(async (ws: WorkspaceDoc) => (saved = ws));
   const api = {
     getConfig: vi.fn(async () => ({ appUrl: "http://localhost:5175" })),
     getWorkspace: vi.fn(async () => ({ workspace: saved ?? DEFAULT, ...(saved || !opts.fresh ? {} : { fresh: true }) })),
     saveWorkspace,
-    getRoutes: vi.fn(async () => ({ router: opts.router, routes: opts.routes })),
+    getRoutes: vi.fn(async () => ({ router: opts.router, routes: opts.routes, ...(opts.blank ? { empty: true } : {}) })),
   } as unknown as InspaApi;
   const { result } = renderHook(() => usePagesHost(api, doc, ""));
   return { doc, saveWorkspace, result };
@@ -86,6 +87,26 @@ describe("usePagesHost on the first open of an app with no routes (#1543)", () =
       ["/cart", 0],
       ["/products/:id", 0],
     ]);
+  });
+
+  it("a new project with no page opens empty, gets its first page, and is empty again when that is undone", async () => {
+    for (const fresh of [true, false]) {
+      const opts = { fresh, router: "react-router", routes: [] as { path: string }[], empty: !fresh, blank: true };
+      const { doc } = host(opts);
+      const now = () => ({ frames: doc.getState().frames.map((f) => f.route), blank: doc.getState().pages.blank === true });
+      await waitFor(() => expect(doc.getState().pages.blank).toBe(true));
+      expect(now().frames).toEqual([]);
+      expect(doc.getState().pages.noRoutes).toBeFalsy();
+      const move = async (event: Event, pages: string[]) => {
+        Object.assign(opts, { routes: pages.map((path) => ({ path })), blank: !pages.length });
+        window.dispatchEvent(event);
+        await waitFor(() => expect(now()).toEqual({ frames: pages, blank: !pages.length }));
+      };
+      await move(new CustomEvent(ROUTES_ADDED_EVENT, { detail: { routes: ["/"] } }), ["/"]);
+      await move(new Event(HISTORY_MOVED_EVENT), []);
+      await move(new Event(HISTORY_MOVED_EVENT), ["/"]);
+      cleanup();
+    }
   });
 
   it("undoing the change that added a page takes it off the canvas, with its detail page; redo brings it back", async () => {

@@ -147,37 +147,30 @@ describe("empty and first-load canvas (SH-6)", () => {
     expect(canvasState(true, 3, "none")).toBe("frames");
   });
 
-  it("words the card for Pro and Simple", () => {
-    expect(emptyWords("Ledgerly", "repo").title).toBe("No screens found in Ledgerly");
-    expect(emptyWords(null, "repo").title).toBe("No screens found in this project");
-    expect(emptyWords("Ledgerly", "draft").title).toBe("No pages found yet");
-    expect(emptyWords("Ledgerly", "draft").body).not.toMatch(/route/i);
-  });
-
   it("puts the no-routes card over a first open's one screen until it is closed or a second screen arrives (#1543)", () => {
     // No screen at all: the empty card, whatever the first run said.
-    expect(canvasCard(true, 0, "running", false)).toBe("empty");
-    expect(canvasCard(true, 0, "running", true)).toBe("empty");
+    expect(canvasCard(true, 0, "running", { noRoutes: false })).toBe("empty");
+    expect(canvasCard(true, 0, "running", { noRoutes: true })).toBe("empty");
+    expect(canvasCard(true, 0, "running", { blank: true })).toBe("first-page");
+    expect(canvasCard(true, 1, "running", { blank: true })).toBeNull();
     // An app with no routes, first open: its one screen, with the card over it.
-    expect(canvasCard(true, 1, "running", true)).toBe("no-routes");
-    expect(canvasCard(true, 1, "stopped", true)).toBe("no-routes");
+    expect(canvasCard(true, 1, "running", { noRoutes: true })).toBe("no-routes");
+    expect(canvasCard(true, 1, "stopped", { noRoutes: true })).toBe("no-routes");
     // Closed, a reopen (not a first run), or a second screen on the canvas: no card.
-    expect(canvasCard(true, 1, "running", false)).toBeNull();
-    expect(canvasCard(true, 2, "running", true)).toBeNull();
+    expect(canvasCard(true, 1, "running", { noRoutes: false })).toBeNull();
+    expect(canvasCard(true, 2, "running", { noRoutes: true })).toBeNull();
     // Still loading: nothing yet.
-    expect(canvasCard(false, 1, "running", true)).toBeNull();
-    expect(canvasCard(false, 0, "running", true)).toBeNull();
+    expect(canvasCard(false, 1, "running", { noRoutes: true })).toBeNull();
+    expect(canvasCard(false, 0, "running", { noRoutes: true })).toBeNull();
   });
 
-  it("words the no-routes card for the screen under it, without routes in a draft", () => {
-    const repo = emptyWords("Tally", "repo", "no-routes");
-    expect(repo.title).toBe("No routes found in Tally");
-    expect(repo.body).toMatch(/one screen/);
-    // It never says it found nothing to open: the app is right there under it.
-    expect(repo.body).not.toMatch(/found none/);
-    expect(emptyWords(null, "repo", "no-routes").title).toBe("No routes found in this app");
-    const draft = emptyWords("Tally", "draft", "no-routes");
-    expect(`${draft.title} ${draft.body}`).not.toMatch(/route/i);
+  it("words each card without routes or files, and never says a new project lost its pages", () => {
+    for (const card of ["first-page", "empty", "no-routes"] as const) {
+      const { title, body } = emptyWords("Tally", card);
+      expect(`${title} ${body}`).not.toMatch(/route|screen|file/i);
+    }
+    expect(emptyWords("Tally", "no-routes").title).toBe("One page found in Tally");
+    expect(emptyWords(null, "no-routes").title).toBe("One page found in this app");
   });
 
   it("staggers the first open: 220 ms each, 40 ms apart", () => {

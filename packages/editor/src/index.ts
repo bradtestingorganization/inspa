@@ -146,6 +146,7 @@ export { ProposalChip } from "./drafts/ProposalChip.js";
 export { SHOW_FRAMES_EVENT } from "./drafts/lookAt.js";
 export { type BlankCommands } from "./drafts/blank.js";
 export { COMPONENT_DRAG_TYPE } from "./scene/draw.js";
+export { drawnBoxes } from "./scene/canvasScene.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
 export { SizeChip } from "./frames/SizeChip.js";
 export {

@@ -91,7 +91,7 @@ export function Opening({
             <Row
               title="Finding its pages"
               state={!opening ? "pending" : pages ? "done" : "running"}
-              detail={opening && found !== undefined ? (found ? `${found} page${found === 1 ? "" : "s"}` : "None in its code") : undefined}
+              detail={opening && found !== undefined ? (found ? `${found} page${found === 1 ? "" : "s"}` : "None yet") : undefined}
             />
             <Row title="Opening the canvas" state={failure ? "failed" : opening && pages ? "running" : "pending"}>
               {failure ? <Stopped project={title} reason={failure.message} url={failure.url} onRetry={() => onRetry()} onUrl={onRetry} /> : null}

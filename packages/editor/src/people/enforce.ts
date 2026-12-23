@@ -44,6 +44,7 @@ const EDITS = [
   "removeFlow",
   "removeFlowStep",
   "addPages",
+  "addFirstPage",
   "addPreviewUrl",
   "startDraft",
   "pointAtRoute",
