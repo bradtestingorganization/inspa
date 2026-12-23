@@ -93,7 +93,7 @@
 .ed-gap-input[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--danger); }
 
 /* Sample data: always in the header, at rest too, so made-up data never passes as real; the project's bar and the table to change it. */
-.v-fh .v-chip.ed-samplechip.ed-samplechip.ed-samplechip.ed-samplechip.ed-samplechip.ed-samplechip.ed-samplechip {
+.ed-canvas:not([data-focused-any]) .v-fh .v-chip.ed-samplechip.ed-samplechip.ed-samplechip.ed-samplechip.ed-samplechip.ed-samplechip.ed-samplechip {
   flex: none;
   visibility: visible;
   opacity: 1;

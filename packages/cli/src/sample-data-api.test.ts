@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- a test reads whatever the routes and the page answered */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -87,7 +88,7 @@ describe("the page's script", () => {
       document: { baseURI: "http://localhost:5000/" },
       navigator: { sendBeacon: () => false },
       parent: { postMessage: (m: any) => told.push(m) },
-      addEventListener: () => {},
+      addEventListener: (type: string, f: () => void) => type === "load" && f(),
       setTimeout: (f: () => void) => (f(), 0),
       performance: { timeOrigin: 0 },
       HTMLFormElement: class {},

@@ -34,7 +34,7 @@ export function createSampleDataApi(opts: { root: string }) {
     on: sampleOn(dir),
     made: read() !== null,
     onServer: rendersOnServer(opts.root),
-    pages: Object.fromEntries(sampleReports(opts.root)),
+    pages: sampleReports(opts.root),
     ...(rows ? { tables: read()?.sample.tables() ?? [] } : {}),
   });
   let before: SampleModel | null = null;

@@ -8,7 +8,7 @@ export {
   readSampleModel,
   sampleDirOf,
   sampleOn,
-  samplePaths,
+  samplePaths, sampleVersion,
   setSampleOn,
   writeSampleModel,
 } from "./store.js";

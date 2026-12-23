@@ -10,7 +10,7 @@
  *   POST /__inspa/sample/saw?p=<page>         what a page's requests did, also from the ones only photographed for the canvas
  *   GET  /__inspa/sample/server?since=<ms>    what the dev server's own requests did since: { failed, used } paths
  */
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
@@ -32,13 +32,28 @@ const SERVER = "/__inspa/sample/server";
 const SAW = "/__inspa/sample/saw";
 const MAX_BODY = 20 * 1024 * 1024;
 
-/** What each page's requests did at its last load, by project and path. `/api/fixtures/sample` tells the editor. */
-const saw = new Map<string, Map<string, unknown>>();
-export const sampleReports = (root: string): Map<string, unknown> => {
-  const pages = saw.get(root) ?? new Map();
-  saw.set(root, pages);
+/** What each page's requests did at its last load, by path: `/api/fixtures/sample` tells the editor. Kept beside the pages' pictures, as those are. */
+const saw = new Map<string, Record<string, unknown>>();
+const sawFile = (root: string) => path.join(root, ".inspa", "cache", "sample-pages.json");
+export function sampleReports(root: string): Record<string, unknown> {
+  let pages = saw.get(root);
+  if (!pages) {
+    try {
+      pages = JSON.parse(readFileSync(sawFile(root), "utf8")) as Record<string, unknown>;
+    } catch {
+      pages = {};
+    }
+    saw.set(root, pages);
+  }
   return pages;
-};
+}
+function keepReport(root: string, page: string, report: unknown): void {
+  const pages = sampleReports(root);
+  if (Object.keys(pages).length > 500 || JSON.stringify(pages[page]) === JSON.stringify(report)) return;
+  pages[page] = report;
+  mkdirSync(path.dirname(sawFile(root)), { recursive: true });
+  writeFileSync(sawFile(root), JSON.stringify(pages));
+}
 
 export interface SampleHandler {
   /** The page's script for this load, or nothing. */
@@ -109,10 +124,7 @@ export function createSampleHandler(root: string | undefined): SampleHandler {
       }
       if (url.pathname === SAW && req.method === "POST") {
         readBody(req, { maxBytes: 100_000 })
-          .then((text) => {
-            const pages = sampleReports(root);
-            if (pages.size < 500) pages.set(url.searchParams.get("p") ?? "/", JSON.parse(text));
-          })
+          .then((text) => keepReport(root, url.searchParams.get("p") ?? "/", JSON.parse(text)))
           .catch(() => undefined)
           .finally(() => (res.writeHead(204, { "Cache-Control": "no-store" }), res.end()));
         return true;
@@ -160,7 +172,7 @@ function serverSince(dir: string, since: number): { failed: string[]; used: stri
 }
 
 /** What the page's script uses of the browser (this package has no DOM types). */
-// biome-ignore lint/suspicious/noExplicitAny: the page's own window, whatever the app did to it
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page's own window, whatever the app did to it
 type Page = any;
 
 /** Runs in the page, as source text, before the app's own scripts: nothing from outside itself. */
@@ -174,8 +186,15 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
   const report = { type: "inspa:sample", on: cfg.on, failed: [] as string[], used: [] as string[], ok: 0 };
   const page = here.pathname;
   let timer = 0;
+  /** Data requests still out: a page is only judged once they are back, and never once it is being left. */
+  let out = 0;
+  let left = false;
+  w.addEventListener("pagehide", () => {
+    left = true;
+  });
   const tell = () => {
     clearTimeout(timer);
+    if (out > 0 || left) return;
     timer = w.setTimeout(() => {
       if (w.parent !== w) w.parent.postMessage(report, "*");
       realFetch?.call(w, `/__inspa/sample/saw?p=${encodeURIComponent(page)}`, { method: "POST", body: JSON.stringify(report) }).catch(() => {});
@@ -215,15 +234,22 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
       if (!url || kind === "pass") return realFetch.call(w, input, init);
       if (!cfg.on) {
         const sent = realFetch.call(w, input, init);
-        if (kind === "data" && method === "GET")
-          sent.then(
-            (r: Page) => {
-              if (r.type === "opaque") return;
-              if (broken(r.status, r.headers.get("content-type") ?? "", url, accept)) saw("failed", url);
-              else if (r.ok) report.ok++;
-            },
-            (e: Page) => e?.name !== "AbortError" && !(init?.signal ?? input?.signal)?.aborted && saw("failed", url),
-          );
+        if (kind === "data" && method === "GET") {
+          out++;
+          sent
+            .then(
+              (r: Page) => {
+                if (r.type === "opaque") return;
+                if (broken(r.status, r.headers.get("content-type") ?? "", url, accept)) saw("failed", url);
+                else if (r.ok) report.ok++;
+              },
+              (e: Page) => void (e?.name !== "AbortError" && !(init?.signal ?? input?.signal)?.aborted && saw("failed", url)),
+            )
+            .finally(() => {
+              out--;
+              tell();
+            });
+        }
         return sent;
       }
       if (kind === "drop") return Promise.resolve(new w.Response(null, { status: 204 }));
@@ -259,13 +285,16 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
       if (!cfg.on) {
         if (kind === "data" && r.method === "GET") {
           let stopped = false;
+          out++;
           this.addEventListener("abort", () => {
             stopped = true;
           });
           this.addEventListener("loadend", () => {
-            if (stopped) return;
+            out--;
+            if (stopped) return tell();
             if (this.status === 0 || broken(this.status, this.getResponseHeader("content-type") ?? "", r.url, r.accept)) saw("failed", r.url);
             else if (this.status < 400) report.ok++;
+            tell();
           });
         }
         return send.call(this, body);
@@ -308,7 +337,7 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
       Quiet.prototype = Real.prototype;
       return Object.assign(Quiet, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
     };
-    w.WebSocket = quiet(w.WebSocket, (u, p) => !other(u) || /vite/.test(String(p)) || /webpack|hmr|sockjs|\/ws$|parcel/.test(String(u)));
+    w.WebSocket = quiet(w.WebSocket, (u, p) => !other(u) || /vite/.test(String(p)) || /webpack|hmr|sockjs|parcel/.test(String(u)));
     w.EventSource = quiet(w.EventSource, (u) => !other(u));
     w.addEventListener("submit", (e: Page) => {
       const f = e.target;
@@ -317,7 +346,7 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
     w.HTMLFormElement.prototype.submit = () => {};
   }
   // A page that asks for nothing says so too: its header had the last page's word.
-  tell();
+  w.addEventListener("load", () => w.setTimeout(tell, 600));
   if (cfg.server)
     w.addEventListener("load", () => {
       const since = Math.floor(w.performance.timeOrigin) - 50;

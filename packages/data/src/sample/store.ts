@@ -27,6 +27,9 @@ export function setSampleOn(dir: string, on: boolean): void {
   writeFileSync(onFile(dir), "");
 }
 
+/** Changes whenever the pages' sample data does; empty while it is off. */
+export const sampleVersion = (dir: string): string => (sampleOn(dir) ? `-sample-${statSync(modelFile(dir), { throwIfNoEntry: false })?.mtimeMs ?? 0}` : "");
+
 export function readSampleModel(dir: string): SampleModel | null {
   try {
     const m = JSON.parse(readFileSync(modelFile(dir), "utf8")) as SampleModel;

@@ -584,7 +584,11 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     let timer: ReturnType<typeof setTimeout> | undefined;
     const off = snapshots.subscribe(() => {
       clearTimeout(timer);
-      timer = setTimeout(() => void readSampleData(doc), 300);
+      // Again a while later: a page that was slow to fail says so after its picture.
+      timer = setTimeout(() => {
+        void readSampleData(doc);
+        timer = setTimeout(() => void readSampleData(doc), 5000);
+      }, 300);
     });
     return () => {
       window.removeEventListener(SAMPLE_CHANGED, changed);

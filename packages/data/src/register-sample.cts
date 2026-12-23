@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- a CommonJS preload, for every Node a project may pin */
 /**
  * Preloaded (`--require`) into a dev server Inspa starts for an app that loads data on the server. While sample data is
  * on (`$INSPA_SAMPLE_DATA/on` is there) the server's own `fetch` is answered from it and nothing reaches a real backend.

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- a test reads whatever was made up */
 import { describe, expect, it } from "vitest";
 import { objectOf } from "../shape.js";
 import type { Shape } from "../shape.js";
