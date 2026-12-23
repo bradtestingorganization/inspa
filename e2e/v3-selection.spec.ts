@@ -191,8 +191,8 @@ test.describe("reduced motion", () => {
 
   test("T-SEL-06: the frame's root: the tab is inside the ring, off the header; the bar is below", async ({ page }) => {
     await open(page);
-    // The app's root fills the frame: Shift+Enter from the sidebar's brand walks up to it.
-    await select(page, ".sidebar__brand", "Sidebar");
+    // The app's root fills the frame: Shift+Enter from the sidebar walks up to it.
+    await select(page, ".sidebar", "Sidebar");
     for (let i = 0; i < 6; i++) {
       const name = await page.getByTestId("editor-sel").getAttribute("data-name");
       if (name === "App") break;
@@ -254,6 +254,9 @@ test.describe("reduced motion", () => {
     await editDone;
     await expect.poll(() => readFileSync(pageSrc(), "utf8"), { timeout: 15_000 }).toContain('title="Bills"');
     await expect(page.getByTestId("editor-sel")).not.toHaveAttribute("data-editing", "");
+    // The first change is in a new design: its page takes over once it has loaded.
+    await expect(page.locator("iframe.ed-held")).toHaveCount(0, { timeout: 30_000 });
+    await expect(appFrame.locator("h1")).toHaveText("Bills", { timeout: 30_000 });
     // Second double-click then Esc leaves text editing first, second Esc clears selection.
     await page.mouse.dblclick(h.x + h.width / 2, h.y + h.height / 2);
     await expect(appFrame.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
@@ -369,7 +372,7 @@ test.describe("reduced motion", () => {
     await page.mouse.move(700, 120);
     await page.mouse.wheel(-400, 0);
     await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
-    await select(page, ".sidebar__brand", "Sidebar");
+    await select(page, ".sidebar", "Sidebar");
     await page.keyboard.press("l");
     await expect(page.getByTestId("editor-lockchip")).toHaveText("Locked");
     await expect(page.getByTestId("editor-lockchip")).not.toHaveAttribute("data-outside", "");
@@ -569,7 +572,7 @@ test.describe("motion on", () => {
       await page.keyboard.up("Alt");
       // 6. frame root (App)
       await page.keyboard.press("Escape");
-      await select(page, ".sidebar__brand", "Sidebar");
+      await select(page, ".sidebar", "Sidebar");
       for (let i = 0; i < 6; i++) {
         if ((await page.getByTestId("editor-sel").getAttribute("data-name")) === "App") break;
         await page.keyboard.press("Shift+Enter");

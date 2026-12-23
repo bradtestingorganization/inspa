@@ -36,6 +36,7 @@ import type { OverlayCommands } from "../overlay/commands.js";
 import { isLocked } from "../overlay/locks.js";
 import { AddToMessage } from "../scene/DrawingBar.js";
 import { drawings } from "../scene/message.js";
+import { calledOf } from "../inspector/context.js";
 import { useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
 import {
   ALIGN_MANY,
@@ -201,11 +202,11 @@ export function SelectionBar(props: SelectionBarProps) {
         source: "live",
         kind: kindOfElement(e, selection.length),
         count: selection.length,
-        name: e.name,
+        name: calledOf(e),
         detail: e.name,
         layers: [],
         els: selection,
-        parentName: parent ? parent.name : null,
+        parentName: parent ? calledOf(parent) : null,
         locked: selection.every((x) => isLocked(locks, x.src, key)),
       };
     }

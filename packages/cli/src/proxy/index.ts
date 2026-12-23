@@ -809,7 +809,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   };
 
   // Hot reload over WebSocket (#1425): upgrades go to the dev server as raw sockets.
-  const upgrades = forwardUpgrades(server, targetUrl, log, options.onAppSignal, secure ? options.ca : undefined);
+  const upgrades = forwardUpgrades(server, targetUrl, log, options.onAppSignal, secure ? options.ca : undefined, options.root);
 
   const close = (): Promise<void> =>
     new Promise((resolve) => {

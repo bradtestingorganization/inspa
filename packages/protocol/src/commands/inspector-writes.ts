@@ -138,6 +138,8 @@ const ClassChangeSchema = z.object({
   value: z.string(),
   /** The design token the value came from (`--spacing-6`). */
   token: z.string().optional(),
+  /** What the browser computed before the change. */
+  from: z.string().optional(),
   /** A forced state: `hover`, `focus-visible`, `expanded`. */
   state: z.string().nullable().optional(),
 });
@@ -156,6 +158,8 @@ export const tailwindEditCommand = defineCommand({
           src: SourceLocationSchema,
           /** For a call site (`<Button>`): the element inside the component, which must pass its `className` on. */
           definition: SourceLocationSchema.optional(),
+          /** How wide the page is shown: a change goes to the size's class in effect there (`md:px-6`). */
+          width: z.number().optional(),
           changes: z.array(ClassChangeSchema).min(1),
         }),
       )

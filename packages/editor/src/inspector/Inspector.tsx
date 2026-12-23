@@ -26,7 +26,7 @@ import { useFrameCommands } from "../frames/facts.js";
 import { useOverlay } from "../overlay/selection.js";
 import { usePresence } from "../sheets/Sheet.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
-import { frameOf, inspected, multiSummary, multiTitle, plainName, sourceLabel, type Inspected } from "./context.js";
+import { calledOf, frameOf, inspected, multiSummary, multiTitle, sourceLabel, type Inspected } from "./context.js";
 import { Seg } from "./Seg.js";
 import { answer, everywhereWords, isShared, reachWords, setPick, useReach, type PartUse } from "./reach.js";
 import { DesignSections } from "./Design.js";
@@ -371,7 +371,7 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
   // An HTML site's shared section: every page that has it changes.
   const sections = useDoc((s) => s.sections);
   const section = one?.section ? (sections?.find((x) => x.name === one.section) ?? null) : null;
-  const name = !one ? multiTitle(els.length) : section ? `<${section.name}>` : one.isComponent ? one.name : plainName(one.name, false);
+  const name = !one ? multiTitle(els.length) : section ? `<${section.name}>` : calledOf(one);
   // Another selection keeps the panel's shape; its name and source crossfade in place.
   const who = one ? `${one.frameId}|${one.src}|${one.nth}` : `multi:${els.length}`;
   const usage = one?.isComponent && !section && commands.writeStyle ? one.usage : undefined;

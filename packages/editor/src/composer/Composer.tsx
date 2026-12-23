@@ -167,7 +167,7 @@ export function targetsFor(selection: readonly string[], frames: readonly Frame[
   if (live.length && !screens) {
     return live.map((e) => ({
       frameId: e.frameId,
-      name: e.section ?? e.name,
+      name: e.section ?? e.label ?? e.name,
       ...(e.section ? { section: e.section } : {}),
       element: {
         src: e.src,

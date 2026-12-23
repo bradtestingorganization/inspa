@@ -2,7 +2,7 @@
  * History for the new editor: the host side of Undo, Redo and scrub, over `POST /api/session/<action>` (the classic History's own calls). Each reads
  * the session again and mirrors it, so the island's step count follows at once; a refusal (a conflict, busy) is a toast.
  */
-import { START_IT_YOURSELF, toast, type EditorCommands, type SessionStore } from "@inspa/editor";
+import { START_IT_YOURSELF, toast, type EditorCommands, type SessionData, type SessionStore } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
 import { stepsOf } from "./EditorHost.js";
 import { HISTORY_MOVED_EVENT } from "./hostPages.js";
@@ -51,10 +51,20 @@ export function sessionCommands(
       toast(e instanceof Error && e.message ? e.message : "That didn't work");
     }
   };
-  const redo = () => void act("redo", undefined, "Brought the change back");
+  /** After any edit still being saved; with nothing left to go back to, it says so and asks nothing of the server. */
+  const step = (action: "undo" | "redo", done: string, back?: () => void) =>
+    void inTurn(async () => {
+      const left = (s: Pick<SessionData, "steps" | "cur">) => (action === "undo" ? s.cur > 0 : s.steps.some((x) => x.n > s.cur));
+      if (!left(store.getState())) {
+        const now = stepsOf((await api.getSession?.().catch(() => null)) ?? null);
+        if (!left(now)) return void toast(`Nothing to ${action}`);
+      }
+      await act(action, undefined, done, back);
+    });
+  const redo = () => step("redo", "Brought the change back");
   return {
     ...appCommands,
-    undo: () => void act("undo", undefined, "Undid the last change", redo),
+    undo: () => step("undo", "Undid the last change", redo),
     redo,
     gotoStep: (n) => void act("goto", { n }),
     // History's Revert this change / this turn (C11): one new step that undoes them, the later steps kept.

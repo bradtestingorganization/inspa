@@ -1,7 +1,7 @@
 /**
  * OV-7 resize handles (master doc › E06 Overlay, "Direct edits you can feel"; the math in resize.ts): drag a corner
  * or an edge of the one selected element for a fixed W or H, with a live label ("W Hug → 160"; "Width 160" in
- * Simple); ⌥ resizes from the centre; Esc cancels; double-click an edge for Hug. Only size styles are written.
+ * Simple); ⌥ resizes from the centre; Esc cancels. Only size styles are written.
  *
  * Mid-drag the frame previews the size (`inspa:style-preview`, the inspector's preview); on release the size is
  * written through the same direct style write the inspector's Design tab uses (`EditorCommands.writeStyle`:
@@ -10,13 +10,12 @@
  */
 import "./handles.css";
 import { PROTOCOL_VERSION, type UiToOverlayMessage } from "@inspa/protocol";
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { hasHandles } from "./hit.js";
 import {
   handleRects,
-  hugChanges,
   isHug,
   RESIZE_EDGES,
   cursorOf,
@@ -145,6 +144,7 @@ export function ResizeHandles() {
         // #995: an instance whose className is computed (Button) is sized at its call site.
         ...(sel.usage ? { usage: sel.usage, callSite: true } : {}),
         changes: changes.map((c) => ({ prop: c.prop, value: c.value, from: c.from })),
+        ...(frame ? { width: frame.w } : {}),
         ...(frame?.route ? { route: frame.route } : {}),
       });
       if (ok === false) discard();
@@ -199,15 +199,6 @@ export function ResizeHandles() {
     if (changes.length) void commit(changes);
     else discard();
   };
-  const double = (edge: ResizeEdge) => (e: ReactMouseEvent<HTMLDivElement>) => {
-    markHandled(e.nativeEvent);
-    e.stopPropagation();
-    e.preventDefault();
-    const changes = hugChanges(edge, { width: sel.box.width, height: sel.box.height });
-    preview(changes);
-    void commit(changes);
-  };
-
   return (
     <div ref={layer} className="ed-resize" data-testid="editor-resize" data-busy={busy ? "" : undefined}>
       {RESIZE_EDGES.map((edge) => (
@@ -224,7 +215,6 @@ export function ResizeHandles() {
           onPointerMove={move}
           onPointerUp={up}
           onPointerCancel={up}
-          onDoubleClick={double(edge)}
         />
       ))}
       {label && (

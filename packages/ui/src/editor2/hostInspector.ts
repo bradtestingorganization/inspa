@@ -189,12 +189,15 @@ export function inTurn<T>(write: () => Promise<T>): Promise<T> {
 export async function writeDesign(api: Pick<InspaApi, "styleEdit" | "tailwindEdit">, styling: string | null, req: DesignWrite): Promise<boolean> {
   const tailwind = /tailwind/i.test(styling ?? "");
   const here = req.appliesTo === "one" && req.usage ? req.usage : null;
+  // A drag on the canvas is about the one in hand too.
+  const site = here ?? (req.callSite && req.usage ? req.usage : null);
+  const width = req.width ? { width: req.width } : {};
   try {
     if (tailwind && api.tailwindEdit) {
       const changes = tailwindChanges(req);
       await inTurn(() =>
         api.tailwindEdit!({
-          items: [here ? { src: here, definition: req.src, changes } : { src: req.src, changes }],
+          items: [site ? { src: site, definition: req.src, ...width, changes } : { src: req.src, ...width, changes }],
           ...(req.title ? { title: req.title } : {}),
           ...(req.route ? { route: req.route } : {}),
         }),

@@ -143,6 +143,8 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   useEffect(() => {
     if (!live) setAppIn(null);
   }, [live]);
+  // A first change moves the page to a new design's app: the page it was made on stays on top until that one has loaded.
+  const held = live && appIn && f.src && movedApp(appIn, f.src) ? appIn : null;
   const snapSkeleton = showSnapshotSkeleton(snapLate.elapsed, pending, snapLate.fading) && !(live && appIn === f.src);
   useLayoutEffect(() => {
     // A tile the browser already had can be decoded before React listens for its load.
@@ -200,6 +202,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           }}
         />
       )}
+      {held && <LiveApp key={held} frame={f} src={held} snapshot held onPaint={() => undefined} />}
       {holdBanner && (
         <img
           className="ed-snap ed-snap--hold"
@@ -332,8 +335,27 @@ function useLateFlag(waiting: boolean): { elapsed: number; fading: boolean } {
   return { elapsed: waiting && late ? SKELETON_MS : 0, fading };
 }
 
+/** The same page on another app. */
+function movedApp(from: string, to: string): boolean {
+  const [a, b] = [new URL(from, location.href), new URL(to, location.href)];
+  return a.origin !== b.origin && a.pathname + a.search === b.pathname + b.search;
+}
+
 /** The live app over the snapshot: hidden until it loads, then a 120 ms crossfade. A skeleton only after 300 ms. */
-function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: string; snapshot: boolean; onPaint: () => void }) {
+function LiveApp({
+  frame: f,
+  src,
+  snapshot,
+  held,
+  onPaint,
+}: {
+  frame: Frame;
+  src: string;
+  snapshot: boolean;
+  /** The app the page was in before: only looked at. */
+  held?: boolean;
+  onPaint: () => void;
+}) {
   const [loaded, setLoaded] = useState(false);
   const [late, setLate] = useState(false);
   // The app has finished fading in: what was under it can go.
@@ -377,7 +399,8 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
       {skeleton && <FrameSkeleton />}
       <iframe
         ref={ref}
-        className="ed-app"
+        className={held ? "ed-held" : "ed-app"}
+        aria-hidden={held || undefined}
         src={src}
         title={`Screen ${f.name}`}
         tabIndex={-1}
