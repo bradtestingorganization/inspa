@@ -215,6 +215,7 @@ export function MotionSection({
   latest.current = { key, target };
   /** Changes begun and changes saved. */
   const writes = useRef(0);
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
 
   useEffect(() => {
@@ -282,15 +283,21 @@ export function MotionSection({
     setNote(null);
     setInfo(shown);
     writes.current++;
-    try {
-      const next = await commands.writeMotion({
+    const { writeMotion } = commands;
+    // One at a time: a second pick waits for the first to be saved.
+    const saved = saving.current.then(() =>
+      writeMotion({
         ...at,
         patch,
         title: editTitle(what, label, before, after),
         name: el.name,
         isComponent: el.isComponent,
         ...(frame?.route ? { route: frame.route } : {}),
-      });
+      }),
+    );
+    saving.current = saved.catch(() => undefined);
+    try {
+      const next = await saved;
       if (latest.current.key !== key) return;
       writes.current++;
       setInfo(next ?? info);
