@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { toasts } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api.js";
 import type { MotionReadResponse } from "../api/motion.js";
@@ -155,4 +156,11 @@ it("writes a second edit after the first one is done, and still after a refused 
   const r = await Promise.allSettled([write("color"), write("width")]);
   expect(r.map((x) => x.status)).toEqual(["rejected", "fulfilled"]);
   expect(log).toEqual(["start color", "end color", "start width", "end width"]);
+});
+
+it("a change that can't be saved says so, and why when the page is behind the file", async () => {
+  const styleEdit = vi.fn().mockRejectedValue(new ApiError("Wait a moment, then try again.", 409, "stale-source"));
+  const req = { src: "a.tsx:1:1", changes: [{ prop: "color", value: "red", from: "" }], name: "p", isComponent: false };
+  await expect(writeDesign({ styleEdit } as never, null, req)).rejects.toThrow();
+  expect(toasts.list().at(-1)?.text).toBe("Couldn't save that change. Wait a moment, then try again");
 });
