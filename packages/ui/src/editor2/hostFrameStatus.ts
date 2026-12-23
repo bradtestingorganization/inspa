@@ -141,10 +141,13 @@ export function useHostFrameStatus(
       posting = posting.then(() => send(frameId, status));
     };
     const send = (frameId: string, status: unknown) =>
-      fetch("/api/frames/status", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ frameId, status }) }).then(
-        () => undefined,
-        () => undefined,
-      );
+      fetch("/api/frames/status", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ frameId, status }) })
+        // Read to the end, so the connection is free for the next request.
+        .then((r) => r.text?.())
+        .then(
+          () => undefined,
+          () => undefined,
+        );
     // The frame is found from the page, not from the facts store's ids: a frame's iframe can load (and its page
     // crash) before the layout feed has filled the store. A crash for a frame the store doesn't list yet is kept in
     // `last.statuses` and posted to the daemon; the store subscription below puts it on the frame when the frame

@@ -159,9 +159,28 @@ export function useHostFrames(api: InspaApi, doc: DocStore, viewports: () => Pro
 
   useEffect(() => {
     let live = true;
+    // Pages laid out after the first read (a first open's, or added later) get their facts too: without them a page
+    // shows no crash, no states and no size.
+    let read = false;
+    const asked = new Set<string>();
+    const look = () => {
+      if (!live || !read) return;
+      const fresh = doc.getState().frames.filter((f) => !isLoose(f.id) && !store.getState().frames[f.id] && !asked.has(f.id));
+      if (!fresh.length) return;
+      for (const f of fresh) asked.add(f.id);
+      api.getWorkspace!().then(
+        (r) => live && store.getState().mirror({ frames: { ...factsOf(r.workspace), ...store.getState().frames } }),
+        () => fresh.forEach((f) => asked.delete(f.id)),
+      );
+    };
+    const off = doc.subscribe((s, prev) => void (s.frames !== prev.frames && look()));
     api.getWorkspace?.().then(
-      (r) => live && store.getState().mirror({ frames: factsOf(r.workspace) }),
-      () => undefined,
+      (r) => {
+        if (live) store.getState().mirror({ frames: factsOf(r.workspace) });
+        read = true;
+        look();
+      },
+      () => void (read = true),
     );
     viewports().then(
       (v) => live && store.getState().mirror({ viewports: v }),
@@ -169,8 +188,9 @@ export function useHostFrames(api: InspaApi, doc: DocStore, viewports: () => Pro
     );
     return () => {
       live = false;
+      off();
     };
-  }, [api, store, viewports]);
+  }, [api, doc, store, viewports]);
 
   const commands = useMemo<FrameCommands>(() => {
     if (!api.getWorkspace || !api.saveWorkspace) return {};
