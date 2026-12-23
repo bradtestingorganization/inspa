@@ -1,5 +1,5 @@
 /** The canvas goes to frames, clear of the panels; and to a prototype: every step of it, or the one picked with its links. */
-import { useContext } from "react";
+import { useContext, useEffect } from "react";
 import { fitFrames } from "../camera.js";
 import { canvasSafeArea } from "../canvasCamera.js";
 import type { Frame } from "../doc.js";
@@ -18,6 +18,25 @@ export function useShow(): (frames: readonly Frame[]) => boolean {
     glide(view, fitFrames(frames, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)));
     return true;
   };
+}
+
+/** Asks the canvas to go to frames that just came onto it: `detail.ids`. */
+export const SHOW_FRAMES_EVENT = "inspa:show-frames";
+
+/** Not while one page is open alone, or a sheet is over the canvas. */
+export function useShowArrivals(): void {
+  const { view } = useContext(EditorContext)!;
+  const doc = useDocApi();
+  const show = useShow();
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { ids } = (e as CustomEvent<{ ids: readonly string[] }>).detail;
+      const { focusedFrame, sheet } = view.getState();
+      if (!focusedFrame && !sheet) show(doc.getState().frames.filter((f) => ids.includes(f.id)));
+    };
+    window.addEventListener(SHOW_FRAMES_EVENT, on);
+    return () => window.removeEventListener(SHOW_FRAMES_EVENT, on);
+  });
 }
 
 /** `step`: the one picked. */

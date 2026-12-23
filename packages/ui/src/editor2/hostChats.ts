@@ -78,8 +78,10 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
       if (r.session !== design) {
         design = r.session;
         void readOriginal();
+        // The first change's chat is open before this list has it (`joined`); one that isn't here any more closes below.
         const { openId } = store.getState();
-        if (!openId || !r.chats.some((c) => c.id === openId)) show(remembered(design, r.chats));
+        if (openId) remember(design, openId);
+        else show(remembered(design, r.chats));
       }
       const id = store.getState().openId;
       if (id) {

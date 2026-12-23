@@ -2,12 +2,13 @@
 // layout's one `/` screen and says so (doc.pages.noRoutes), saving nothing; closing the card saves the layout as it is,
 // so the next open is not a first run and the card stays closed. An app with pages, or a saved layout, never says so.
 import { renderHook, waitFor } from "@testing-library/react";
-import { createDocStore } from "@inspa/editor";
+import { createDocStore, SHOW_FRAMES_EVENT } from "@inspa/editor";
 import { describe, expect, it, vi } from "vitest";
 import type { InspaApi } from "../api.js";
 import type { WorkspaceDoc } from "../canvasModel.js";
 import { docOf } from "./EditorHost.js";
 import { usePagesHost } from "./hostPages.js";
+import { ROUTES_ADDED_EVENT } from "./hostRuns.js";
 
 const DEFAULT: WorkspaceDoc = { schemaVersion: 2, screens: [{ id: "s1", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] };
 
@@ -72,6 +73,15 @@ describe("usePagesHost on the first open of an app with no routes (#1543)", () =
     const { doc } = host({ fresh: false, router: "none", routes: [], empty: true });
     await waitFor(() => expect(doc.getState().frames.map((f) => f.route)).toEqual(["/"]));
     expect(doc.getState().pages.noRoutes).toBeFalsy();
+  });
+
+  it("pages a change added come onto the canvas, beside the one there, and the canvas is asked to show them", async () => {
+    const { doc } = host({ fresh: false, router: "react-router", routes: [{ path: "/" }, { path: "/cart" }, { path: "/products/:id", dynamic: true }] });
+    await waitFor(() => expect(doc.getState().pages.missing).toEqual(["/cart", "/products/:id"]));
+    const shown = new Promise((r) => window.addEventListener(SHOW_FRAMES_EVENT, (e) => r((e as CustomEvent).detail), { once: true }));
+    window.dispatchEvent(new CustomEvent(ROUTES_ADDED_EVENT, { detail: { routes: ["/cart", "/products/:id"] } }));
+    expect(await shown).toEqual({ ids: ["s2", "s3"] });
+    expect(doc.getState().frames.map((f) => [f.route, f.y])).toEqual([["/", 0], ["/cart", 0], ["/products/:id", 0]]);
   });
 
   it("a reopen of a saved layout with no routes shows no card", async () => {

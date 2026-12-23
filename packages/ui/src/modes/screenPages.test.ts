@@ -8,7 +8,7 @@ describe("SR-6 screen pages", () => {
     expect(proposedScreenRoute("  ")).toBe("");
   });
 
-  it("finds the routes a run added, not links or dynamic ones", () => {
+  it("finds the routes a run added, not links", () => {
     const before = [{ path: "/" }, { path: "/projects" }];
     const after = [
       { path: "/" },
@@ -18,7 +18,7 @@ describe("SR-6 screen pages", () => {
       { path: "/plans/:id", source: "router", dynamic: true },
       { path: "/help", source: "link" },
     ];
-    expect(addedRoutes(before, after)).toEqual(["/pricing"]);
+    expect(addedRoutes(before, after)).toEqual(["/pricing", "/plans/:id"]);
     expect(addedRoutes(after, after)).toEqual([]);
   });
 

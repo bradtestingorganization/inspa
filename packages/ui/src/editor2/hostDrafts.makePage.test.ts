@@ -109,8 +109,8 @@ describe("announceAddedRoutes (an open run that added pages)", () => {
     const target = new EventTarget();
     const seen: unknown[] = [];
     target.addEventListener(ROUTES_ADDED_EVENT, (e) => seen.push((e as CustomEvent).detail));
-    expect(await announceAddedRoutes(api, [{ path: "/dashboard" }], [], target)).toEqual(["/pricing"]);
-    expect(seen).toEqual([{ routes: ["/pricing"] }]);
+    expect(await announceAddedRoutes(api, [{ path: "/dashboard" }], [], target)).toEqual(["/pricing", "/x/:id"]);
+    expect(seen).toEqual([{ routes: ["/pricing", "/x/:id"] }]);
     expect(await announceAddedRoutes(api, after, undefined, target)).toEqual([]);
     expect(seen).toHaveLength(1);
     // An app that switches its pages by hand lists no routes: the ones its agent planned count.

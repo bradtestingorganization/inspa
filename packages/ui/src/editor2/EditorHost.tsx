@@ -77,7 +77,7 @@ import { homeCommands, loadRecent } from "./homeHost.js";
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { useAppStatusFeed } from "./hostAppStatus.js";
-import { designCommands, useHostDesigns } from "./designsHost.js";
+import { designCommands, EVENTS_CLOSED, useHostDesigns } from "./designsHost.js";
 import { leftoverCommands } from "./leftoversHost.js";
 import { handoffCommands } from "./handoffHost.js";
 import { watchUpdateReady } from "./hostUpdate.js";
@@ -264,6 +264,12 @@ export async function readRepoLinked(fetchImpl: typeof fetch = fetch): Promise<b
 /** The original app has no changes of its own: what an earlier Inspa did in the user's folder is not a design's history. */
 const onOriginal = (store: SessionStore) => store.getState().designs?.open === ORIGINAL_APP;
 
+/** A step while this page is on the original app: the first change made a design, and the word of it was missed. */
+function takeSession(store: SessionStore, s: SessionInfo | null): void {
+  if (onOriginal(store) && s?.cur) window.dispatchEvent(new Event(EVENTS_CLOSED));
+  store.getState().mirror(stepsOf(onOriginal(store) ? null : s));
+}
+
 /** The session's steps as the editor's History shows them (step 0, the session's start, is not a step). */
 export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
   if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
@@ -390,7 +396,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     const read = () => {
       if (document.visibilityState === "hidden") return;
       api.getSession!().then(
-        (s) => live && store.getState().mirror(stepsOf(onOriginal(store) ? null : s)),
+        (s) => live && takeSession(store, s),
         () => undefined,
       );
     };
@@ -442,7 +448,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     let live = true;
     const stop = watchLandings(runs.store, () =>
       api.getSession!().then(
-        (s) => live && store.getState().mirror(stepsOf(onOriginal(store) ? null : s)),
+        (s) => live && takeSession(store, s),
         () => undefined,
       ),
     );

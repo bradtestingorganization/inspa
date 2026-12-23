@@ -39,6 +39,7 @@ import { Navigator } from "./Navigator.js";
 import { OverlayLayer } from "./overlay/OverlayLayer.js";
 import { overlayHandled, OverlayContext, type OverlayStore } from "./overlay/selection.js";
 import type { SnapshotSource } from "./snapshots.js";
+import { useShowArrivals } from "./drafts/lookAt.js";
 import { useCommands, useDoc, useDocApi, useSession, useView, useViewApi } from "./stores.js";
 import { announce } from "./regions.js";
 import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
@@ -94,6 +95,7 @@ const SAME_ZOOM = 1e-3;
 const FIRST_FIT_WAIT_MS = 600;
 
 export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
+  useShowArrivals();
   const view = useViewApi();
   const docApi = useDocApi();
   const frames = useDoc((s) => s.frames);

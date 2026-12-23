@@ -24,13 +24,14 @@ import {
   PAGE_W,
   pagesOf,
   routeFor,
+  SHOW_FRAMES_EVENT,
   routePath,
   type DocStore,
   type EditorCommands,
   type PageLinks,
   type RouteRef,
 } from "@inspa/editor";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { resolveAppUrl, type InspaApi } from "../api.js";
 import { ignoreFrameWindow } from "../api/source-rev.js";
 import { newId, type WorkspaceDoc } from "../canvasModel.js";
@@ -175,6 +176,25 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
     };
   }, [api, doc]);
 
+  /** A page whose address needs an example (`/invoices/:id`) gets one that another of the app's pages links to. */
+  const fillExamples = useCallback(
+    async (shown: readonly string[], routes: RouteRef[], appUrl: string, live: () => boolean) => {
+      const waiting = shown.filter(needsExample).length;
+      if (!waiting) return;
+      await new Promise((r) => setTimeout(r, SCAN_WAIT_PER_PAGE_MS * shown.length));
+      if (!live()) return;
+      const found = (links: PageLinks) => examplesFromLinks(doc.getState().frames, routes, links);
+      const links = await scanLinks(
+        appUrl,
+        shown.filter((p) => !needsExample(p)),
+        (l) => found(l).length >= waiting,
+      );
+      const examples = found(links);
+      if (live() && examples.length) await save((ws) => withPages(ws, examples, routes), appUrl, routes);
+    },
+    [doc, save],
+  );
+
   // Screens › Shared sections (#1413, C07): an HTML/CSS project's partials, fetched with the pages. Any other project
   // gets none, so the group doesn't show.
   useEffect(() => {
@@ -215,39 +235,42 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
         if (live && fresh) doc.getState().mirror({ ...docOf(workspace, appUrl), loaded: true });
         return;
       }
-      const waiting = shown.filter(needsExample).length;
-      if (!waiting || !appUrl || !live) return;
-      await new Promise((r) => setTimeout(r, SCAN_WAIT_PER_PAGE_MS * shown.length));
-      if (!live) return;
-      const found = (links: PageLinks) => examplesFromLinks(doc.getState().frames, routes, links);
-      const links = await scanLinks(
-        appUrl,
-        shown.filter((p) => !needsExample(p)),
-        (l) => found(l).length >= waiting,
-      );
-      const examples = found(links);
-      if (live && examples.length) await save((ws) => withPages(ws, examples, routes), appUrl, routes);
+      if (appUrl && live) await fillExamples(shown, routes, appUrl, () => live);
     })().catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [api, doc, query, save]);
+  }, [api, doc, query, save, fillExamples]);
 
   // SR-6 (#1386): a run that added pages (an open or project-level prompt) gets a screen per new page, after the others.
-  // No refit (CS-1, #1230): a screen found mid-session never moves the camera.
+  // The canvas goes to them: they are what was asked for.
   useEffect(() => {
     if (!api.getWorkspace || !api.saveWorkspace || !api.getRoutes) return;
+    let live = true;
     const on = (e: Event) => {
       const added = (e as CustomEvent<{ routes?: unknown }>).detail?.routes;
       const routes = Array.isArray(added) ? added.filter((r): r is string => typeof r === "string" && r.startsWith("/")) : [];
       if (!routes.length) return;
       void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)])
-        .then(([list, url]) => save((ws) => withPages(ws, routes, list.routes, doc.getState().frames), url, list.routes))
+        .then(async ([list, url]) => {
+          const had = new Set(doc.getState().frames.map((f) => f.id));
+          await save((ws) => withPages(ws, routes, list.routes, doc.getState().frames), url, list.routes);
+          const ids = doc
+            .getState()
+            .frames.filter((f) => !had.has(f.id))
+            .map((f) => f.id);
+          if (ids.length) window.dispatchEvent(new CustomEvent(SHOW_FRAMES_EVENT, { detail: { ids } }));
+          const all = [...routes, ...doc.getState().frames.flatMap((f) => (f.route && !routes.includes(f.route) ? [f.route] : []))];
+          if (url && routes.some(needsExample)) await fillExamples(all, list.routes, url, () => live);
+        })
         .catch(() => undefined);
     };
     window.addEventListener(ROUTES_ADDED_EVENT, on);
-    return () => window.removeEventListener(ROUTES_ADDED_EVENT, on);
-  }, [api, doc, query, save]);
+    return () => {
+      live = false;
+      window.removeEventListener(ROUTES_ADDED_EVENT, on);
+    };
+  }, [api, doc, query, save, fillExamples]);
 
   return useMemo(
     () =>

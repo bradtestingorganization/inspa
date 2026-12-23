@@ -33,6 +33,8 @@ describe("nextPlace", () => {
     expect(nextPlace(five)).toEqual(gridAt(5, 3));
     expect(nextPlace([...five, box(5, 3)])).toEqual(gridAt(6, 3));
     expect(nextPlace([])).toEqual({ x: 0, y: 0 });
+    // One page alone is no column to go on under.
+    expect(nextPlace([box(0, 3)])).toEqual(gridAt(1, 3));
   });
   it("starts a new row under everything when something else is in the place", () => {
     const five = [0, 1, 2, 3, 4].map((i) => box(i, 3));

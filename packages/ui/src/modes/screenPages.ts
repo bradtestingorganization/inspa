@@ -33,13 +33,13 @@ export interface ListedRoute {
 
 /**
  * The routes a run added: in `after` and not in `before`, declared by the router or a file router (not a bare link),
- * and not dynamic (a `/invoices/:id` has no one URL to load). In `after`'s order, each once.
+ * and not a catch-all. In `after`'s order, each once.
  */
 export function addedRoutes(before: readonly ListedRoute[], after: readonly ListedRoute[]): string[] {
   const had = new Set(before.map((r) => r.path));
   const out: string[] = [];
   for (const r of after) {
-    if (had.has(r.path) || out.includes(r.path) || r.dynamic || r.source === "link" || /[:*[$]/.test(r.path)) continue;
+    if (had.has(r.path) || out.includes(r.path) || r.source === "link" || r.path.includes("*")) continue;
     out.push(r.path);
   }
   return out;
