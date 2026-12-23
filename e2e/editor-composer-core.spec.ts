@@ -671,7 +671,7 @@ test("offline, prompts queue locally and go in order once the connection is back
   await page.keyboard.type("Overdue rows louder");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("composer-input")).toHaveValue("");
-  await expect(page.getByTestId("composer-offline")).toHaveText("Offline · 1 queued");
+  await expect(page.getByTestId("composer-offline")).toHaveText("Offline. 1 message waits");
   await page.keyboard.press("Escape");
 
   // The second one is for another screen: each queued prompt keeps the target it was sent with.
@@ -679,10 +679,10 @@ test("offline, prompts queue locally and go in order once the connection is back
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("Calmer header");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("composer-offline")).toHaveText("Offline · 2 queued");
+  await expect(page.getByTestId("composer-offline")).toHaveText("Offline. 2 messages wait");
   await page.screenshot({ path: info.outputPath("composer-offline-queued.png") });
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("composer-offline")).toHaveText("Offline · 2 queued");
+  await expect(page.getByTestId("composer-offline")).toHaveText("Offline. 2 messages wait");
   await page.screenshot({ path: info.outputPath("composer-offline-rest.png") });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.screenshot({ path: info.outputPath("composer-offline-rest-dark.png") });

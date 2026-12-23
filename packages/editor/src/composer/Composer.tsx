@@ -1325,8 +1325,8 @@ const CHEVRON = (
 
 /** CM-1 / CM-10: what the composer says while offline, and while a queue it took offline is going. */
 export function offlineNote(offline: boolean, queued: number): string {
-  if (!offline) return queued ? `Sending ${queued} queued` : "";
-  return queued ? `Offline · ${queued} queued` : "Offline · prompts queue";
+  if (!offline) return queued ? "Sending" : "";
+  return queued ? `Offline. ${queued === 1 ? "1 message waits" : `${queued} messages wait`}` : "Offline. Messages will wait";
 }
 
 function rowKey(row: Suggestion): string {

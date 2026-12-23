@@ -332,7 +332,7 @@ function againOf(m: ChatMessage): Pending {
     ...(m.kind === "prototype" ? { prototype: true } : {}),
     ...(m.options ? { x3: true } : {}),
     ...(images?.length ? { images: images.filter((i) => i.url).map((i) => ({ ref: i.ref })) } : {}),
-    ...(marks?.length ? { marks } : {}),
+    ...(marks?.length ? { marks: marks as NonNullable<PromptDetail["marks"]> } : {}),
   };
 }
 

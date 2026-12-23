@@ -643,7 +643,7 @@ function PartAside({
                 className="ed-lib-btn"
                 onClick={() => {
                   panelLink(view)?.getState().setOpen("chat");
-                  compose({ text: `Change the ${part.name} component (${part.file}) everywhere it's used: ` });
+                  compose({ text: `Change ${part.name} everywhere it's used: ` });
                 }}
               >
                 Ask Claude to change it
