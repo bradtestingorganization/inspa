@@ -202,6 +202,8 @@ export function MotionSection({
   }, [open]);
   const latest = useRef({ key, target });
   latest.current = { key, target };
+  /** Changes begun and changes saved. */
+  const writes = useRef(0);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
 
   useEffect(() => {
@@ -218,8 +220,10 @@ export function MotionSection({
   useEffect(() => {
     if (!commands.readMotion) return;
     let live = true;
+    const since = writes.current;
     commands.readMotion(at).then(
-      (i) => live && setInfo(i),
+      // Read before a change was saved, it would put the rows back.
+      (i) => live && writes.current === since && setInfo(i),
       // It moved in the code under us: the section waits for the page to say where it is now.
       () => undefined,
     );
@@ -258,6 +262,7 @@ export function MotionSection({
     if (!commands.writeMotion) return;
     setNote(null);
     setInfo(shown);
+    writes.current++;
     try {
       const next = await commands.writeMotion({
         ...at,
@@ -268,14 +273,17 @@ export function MotionSection({
         ...(frame?.route ? { route: frame.route } : {}),
       });
       if (latest.current.key !== key) return;
+      writes.current++;
       setInfo(next ?? info);
       if (!next) return say("Sent to chat.");
       // The same element, further down its page: it stays picked.
-      if (next.movedTo && overlay) overlay.setState((s) => ({ selection: s.selection.map((e) => (e.src === el.src && e.frameId === el.frameId ? { ...e, src: next.movedTo! } : e)) }));
+      if (next.movedTo && overlay)
+        overlay.setState((s) => ({ selection: s.selection.map((e) => (e.src === el.src && e.frameId === el.frameId ? { ...e, src: next.movedTo! } : e)) }));
       target.refresh();
       if (replays && !lessMotion()) later(() => play(replays, next), SHOWN_MS);
     } catch (e) {
       if (latest.current.key !== key) return;
+      writes.current++;
       setInfo(info);
       say(e instanceof Error && /[.!]$/.test(e.message) ? e.message : NOTE);
     }

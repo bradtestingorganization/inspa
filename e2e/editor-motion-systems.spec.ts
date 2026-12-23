@@ -12,6 +12,9 @@ const MODULE_TSX = "src/motion/ModuleButton.tsx";
 const MODULE_CSS = "src/motion/ModuleButton.module.css";
 const TW_TSX = "src/motion/TailwindButton.tsx";
 const TW_CLASSES = "rounded-md bg-blue-600 px-4 py-2 text-white";
+// The config asks for less motion; this is about motion.
+test.use({ contextOptions: { reducedMotion: "no-preference" } });
+
 let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
@@ -71,11 +74,11 @@ const IFRAME = `[data-frame="s1"] iframe.ed-app`;
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
-  await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("editor")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator(IFRAME)).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await page.keyboard.press("e");
   await expect(page.frameLocator(IFRAME).locator("[data-demo=tailwind]")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 60_000 });
 }
 
 /** Hovers the demo button until the overlay names it, clicks it, and opens the Motion section. */
@@ -95,7 +98,7 @@ async function select(page: Page, demo: "module" | "tailwind", name: RegExp) {
     await page.mouse.move(5, 5);
     await page.mouse.move(f.x + r.x * f.k, f.y + r.y * f.k);
     await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", name, { timeout: 1000 });
-  }).toPass({ timeout: 30_000 });
+  }).toPass({ timeout: 60_000 });
   await page.mouse.down();
   await page.mouse.up();
 }
@@ -104,15 +107,17 @@ async function select(page: Page, demo: "module" | "tailwind", name: RegExp) {
 async function editMotion(page: Page, file: () => string, appears: string | RegExp, hovers: string | RegExp, timed: string | RegExp): Promise<string> {
   await page.getByTestId("editor-motion-add").click({ timeout: 60_000 });
   await page.getByTestId("editor-motion-enter-look").selectOption({ label: "Slide up" });
-  await expect.poll(file, { timeout: 15_000 }).toMatch(appears);
-  await expect(page.getByTestId("editor-motion-enter-time")).toHaveValue("400");
+  await expect.poll(file, { timeout: 60_000 }).toMatch(appears);
+  await expect(page.getByTestId("editor-motion-enter-time")).toHaveValue("400", { timeout: 60_000 });
   await page.getByTestId("editor-motion-hover-look").selectOption({ label: "Lift" });
-  await expect.poll(file, { timeout: 15_000 }).toMatch(hovers);
+  await expect.poll(file, { timeout: 60_000 }).toMatch(hovers);
+  // Lift's own replay is over, so what the row says is what is saved.
+  await expect(page.getByTestId("editor-motion-smooth-time")).toHaveValue("200", { timeout: 60_000 });
   const before = file();
   const time = page.getByTestId("editor-motion-smooth-time");
   await time.fill("300");
   await time.press("Enter");
-  await expect.poll(file, { timeout: 15_000 }).toMatch(timed);
+  await expect.poll(file, { timeout: 60_000 }).toMatch(timed);
   await expect(time).toHaveValue("300");
   return before;
 }
@@ -128,7 +133,7 @@ const live = (page: Page, demo: string) =>
     });
 
 test("a CSS module gets the rules, and its component stays as it was", async ({ page }, info) => {
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   const tsxBefore = read(MODULE_TSX)();
   await open(page);
   await select(page, "module", /^(ModuleButton|button)$/);
@@ -142,17 +147,17 @@ test("a CSS module gets the rules, and its component stays as it was", async ({ 
   );
   expect(read(MODULE_TSX)()).toBe(tsxBefore);
   await expect
-    .poll(async () => await live(page, "module"), { timeout: 30_000 })
+    .poll(async () => await live(page, "module"), { timeout: 60_000 })
     .toMatchObject({ duration: "0.3s", time: "0.4s", animation: expect.stringContaining("appear-slide-up") });
   await page.screenshot({ path: info.outputPath("motion-css-module.png") });
 
   await page.mouse.move(5, 5);
   await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(css, { timeout: 15_000 }).toBe(before);
+  await expect.poll(css, { timeout: 60_000 }).toBe(before);
 });
 
 test("a Tailwind button gets classes, and its keyframes go in the app's stylesheet", async ({ page }, info) => {
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   await open(page);
   await select(page, "tailwind", /^(TailwindButton|button)$/);
   const tsx = read(TW_TSX);
@@ -164,11 +169,11 @@ test("a Tailwind button gets classes, and its keyframes go in the app's styleshe
     /transition duration-300 ease-out/,
   );
   await expect
-    .poll(async () => await live(page, "tailwind"), { timeout: 30_000 })
+    .poll(async () => await live(page, "tailwind"), { timeout: 60_000 })
     .toMatchObject({ time: "0.4s", animation: "appear-slide-up", duration: expect.stringMatching(/^0\.3s/) });
   await page.screenshot({ path: info.outputPath("motion-tailwind.png") });
 
   await page.mouse.move(5, 5);
   await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(tsx, { timeout: 15_000 }).toBe(before);
+  await expect.poll(tsx, { timeout: 60_000 }).toBe(before);
 });

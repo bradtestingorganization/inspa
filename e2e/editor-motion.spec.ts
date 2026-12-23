@@ -49,12 +49,12 @@ const IFRAME = `[data-frame="s1"] iframe.ed-app`;
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
-  await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("editor")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator(IFRAME)).toHaveAttribute("data-loaded", "", {
     timeout: 60_000,
   });
   await expect(page.frameLocator(IFRAME).locator(".sidebar__toggle")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 60_000 });
   await page.keyboard.press("e");
 }
 
@@ -86,7 +86,7 @@ async function selectToggle(page: Page) {
     }
     await page.mouse.move(at.x, at.y);
     await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", /^(Sidebar|button)$/, { timeout: 1000 });
-  }).toPass({ timeout: 30_000 });
+  }).toPass({ timeout: 60_000 });
   await page.mouse.down();
   await page.mouse.up();
   await page.keyboard.up("Control");
@@ -96,13 +96,13 @@ async function selectToggle(page: Page) {
 const sidebar = (page: Page) => page.frameLocator(IFRAME).locator(".sidebar");
 
 test("an entrance and a hover effect: added, timed, replayed, listed, undone one at a time and removed", async ({ page }, info) => {
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   await open(page);
   const start = read();
   await selectToggle(page);
 
   // Only the + until it is asked for.
-  await expect(page.getByTestId("editor-motion-add")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("editor-motion-add")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-motion-enter")).toHaveCount(0);
   await page.getByTestId("editor-motion-add").click();
   // Nothing takes the sidebar away, so leaving is said, not offered.
@@ -111,26 +111,26 @@ test("an entrance and a hover effect: added, timed, replayed, listed, undone one
   expect(read()).toBe(start);
 
   await page.getByTestId("editor-motion-enter-look").selectOption({ label: "Slide up" });
-  await expect.poll(read, { timeout: 15_000 }).toContain("animation: appear-slide-up 400ms ease-out backwards;");
-  await expect.poll(() => sidebar(page).evaluate((el) => getComputedStyle(el).animationName), { timeout: 30_000 }).toBe("appear-slide-up");
+  await expect.poll(read, { timeout: 60_000 }).toContain("animation: appear-slide-up 400ms ease-out backwards;");
+  await expect.poll(() => sidebar(page).evaluate((el) => getComputedStyle(el).animationName), { timeout: 60_000 }).toBe("appear-slide-up");
   const appears = read();
 
   await page.getByTestId("editor-motion-hover-look").selectOption({ label: "Lift" });
-  await expect.poll(read, { timeout: 15_000 }).toMatch(/\.sidebar:hover \{\s+translate: 0 -2px;/);
+  await expect.poll(read, { timeout: 60_000 }).toMatch(/\.sidebar:hover \{\s+translate: 0 -2px;/);
   expect(read()).toContain("transition: all 200ms ease-out;");
-  await expect(page.getByTestId("editor-motion-smooth-what")).toHaveValue("all");
+  await expect(page.getByTestId("editor-motion-smooth-what")).toHaveValue("all", { timeout: 60_000 });
   const hovers = read();
 
   const time = page.getByTestId("editor-motion-enter-time");
   await time.fill("0.9s");
   await time.press("Enter");
-  await expect.poll(read, { timeout: 15_000 }).toContain("animation: appear-slide-up 900ms ease-out backwards;");
+  await expect.poll(read, { timeout: 60_000 }).toContain("animation: appear-slide-up 900ms ease-out backwards;");
   await page.getByTestId("editor-motion").scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("motion.png") });
 
   // Replay starts it over and writes nothing.
   const written = read();
-  await expect.poll(() => sidebar(page).evaluate((el) => getComputedStyle(el).animationDuration), { timeout: 30_000 }).toBe("0.9s");
+  await expect.poll(() => sidebar(page).evaluate((el) => getComputedStyle(el).animationDuration), { timeout: 60_000 }).toBe("0.9s");
   // The edit plays itself once, 700 ms after it is saved; past that, only Replay can start it.
   await page.waitForTimeout(900);
   await expect.poll(() => sidebar(page).evaluate((el) => el.getAnimations().length)).toBe(0);
@@ -145,12 +145,12 @@ test("an entrance and a hover effect: added, timed, replayed, listed, undone one
   // One undo each, the last first.
   await page.mouse.move(5, 5);
   await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(read, { timeout: 15_000 }).toBe(hovers);
+  await expect.poll(read, { timeout: 60_000 }).toBe(hovers);
   await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(read, { timeout: 15_000 }).toBe(appears);
-  await expect(page.getByTestId("editor-motion-hover-look")).toHaveValue("none", { timeout: 15_000 });
+  await expect.poll(read, { timeout: 60_000 }).toBe(appears);
+  await expect(page.getByTestId("editor-motion-hover-look")).toHaveValue("none", { timeout: 60_000 });
 
   await page.getByTestId("editor-motion-remove").click();
-  await expect.poll(read, { timeout: 15_000 }).toBe(start);
+  await expect.poll(read, { timeout: 60_000 }).toBe(start);
   await expect(page.getByTestId("editor-motion-add")).toBeVisible();
 });

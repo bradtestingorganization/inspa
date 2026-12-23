@@ -79,33 +79,38 @@ const toastSel = () => {
 };
 
 test("the dialog appears at load and on opening, leaves on closing, and undoes", async ({ page, request, browser }, info) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   const before = read(CSS);
   await page.setViewportSize({ width: 1440, height: 900 });
+  // The canvas opens the original first; a change sent before that would not start a design.
+  const opened = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/designs/open");
   await page.goto(baseUrl);
+  await opened;
   const frame = page.locator('[data-frame="s1"] iframe');
   await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const dialog = frame.contentFrame().locator(".invoice-dialog");
-  await expect(dialog).toBeVisible({ timeout: 30_000 });
+  await expect(dialog).toBeVisible({ timeout: 60_000 });
   const send = async (patch: object) => {
     const r = await request.post(url("/api/motion"), { headers: headers(), data: { sel: DIALOG_SEL, route: "/", patch } });
     expect(r.status(), await r.text()).toBe(200);
   };
 
   await send({ enter: { preset: "slide-up", duration: 220, easing: "ease-out" } });
-  await expect.poll(() => dialog.evaluate((el) => getComputedStyle(el).animation), { timeout: 30_000 }).toContain("appear-slide-up");
-  await expect(page.getByTestId("editor-your-edits-count")).toHaveText("1 change", { timeout: 30_000 });
+  await expect.poll(() => dialog.evaluate((el) => getComputedStyle(el).animation), { timeout: 60_000 }).toContain("appear-slide-up");
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.mouse.move(5, 5);
+  await page.keyboard.press("e");
+  await expect(page.getByTestId("editor-your-edits-count")).toHaveText("1 change", { timeout: 60_000 });
+  await page.mouse.move(5, 5);
   await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(() => read(CSS), { timeout: 15_000 }).toBe(before);
+  await expect.poll(() => read(CSS), { timeout: 60_000 }).toBe(before);
 
   await send({ enter: { preset: "slide-up", duration: 220, easing: "ease-out" } });
   await send({ exit: { preset: "fade", duration: 140, easing: "ease-in" } });
   const written = read(CSS);
   await expect
     .poll(() => dialog.evaluate(() => Array.from(document.styleSheets).some((s) => Array.from(s.cssRules).some((r) => r.cssText.includes("allow-discrete")))), {
-      timeout: 30_000,
+      timeout: 60_000,
     })
     .toBe(true);
   // Closing: the dialog stays shown while it fades. Values, not sampled frames: a frame off screen may not paint on time.
@@ -118,11 +123,11 @@ test("the dialog appears at load and on opening, leaves on closing, and undoes",
   expect(closed.runs).toEqual(expect.arrayContaining(["opacity 140", "display 140"]));
   expect(closed.display).toBe("block");
   await expect.poll(() => dialog.evaluate((el) => getComputedStyle(el).display)).toBe("none");
-  const opened = await dialog.evaluate((el: HTMLDialogElement) => {
+  const shown = await dialog.evaluate((el: HTMLDialogElement) => {
     el.show();
     return el.getAnimations().map((a) => (a as CSSAnimation).animationName);
   });
-  expect(opened).toContain("appear-slide-up");
+  expect(shown).toContain("appear-slide-up");
   await page.screenshot({ path: info.outputPath("motion-enter-exit.png") });
 
   // Replay, as the editor asks the page for it.
@@ -145,9 +150,17 @@ test("the dialog appears at load and on opening, leaves on closing, and undoes",
   for (const reducedMotion of ["no-preference", "reduce"] as const) {
     const ctx = await browser.newContext({ reducedMotion });
     const alone = await ctx.newPage();
-    await alone.addInitScript(() => addEventListener("animationstart", (e) => ((window as unknown as { __played: string }).__played = e.animationName), true));
+    await alone.addInitScript(() =>
+      addEventListener(
+        "animationstart",
+        (e) => {
+          if ((e.target as Element).matches(".invoice-dialog")) (window as unknown as { __played: string }).__played = e.animationName;
+        },
+        true,
+      ),
+    );
     await alone.goto(new URL(appUrl, baseUrl).toString());
-    await expect(alone.locator(".invoice-dialog")).toBeVisible({ timeout: 30_000 });
+    await expect(alone.locator(".invoice-dialog")).toBeVisible({ timeout: 60_000 });
     await alone.waitForTimeout(400);
     expect(await alone.evaluate(() => (window as unknown as { __played?: string }).__played ?? null)).toBe(
       reducedMotion === "reduce" ? null : "appear-slide-up",

@@ -793,7 +793,10 @@ export async function editMotion(root: string, req: MotionEditRequest): Promise<
   let movedTo: string | undefined;
   if (own && moved) {
     const start = p.open.getStart(p.sf) + moved;
-    const above = writes.find((w) => w.abs === own.abs)!.after.slice(0, start).split("\n");
+    const above = writes
+      .find((w) => w.abs === own.abs)!
+      .after.slice(0, start)
+      .split("\n");
     seen.get(req.src)!.loc = Object.create(p.loc, { line: { value: above.length }, column: { value: above.at(-1)!.length + 1 } }) as ResolvedSource;
     movedTo = `${p.loc.file}:${above.length}:${above.at(-1)!.length + 1}`;
   }
