@@ -314,9 +314,8 @@
 .ed-session b { overflow: hidden; max-width: 220px; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
 .ed-fillbtn { background: var(--fill); padding: 0 12px; font-weight: var(--fw-medium); }
 
-/* SH-17, V3-05: Create PR, ink, the one primary in the window, with its count in mono; with nothing to send it is
-   the fill and muted, and its tooltip says why. MO-ISL-7: becoming ready crossfades fill → ink and pulses once on
-   soft (1 → 1.04 → 1); going back has no pulse; reduced motion changes colour only. */
+/* Export, ink, the one primary in the window, with its count in mono. It pulses once on soft when the first change is
+   ready (1 → 1.04 → 1); reduced motion has no pulse. */
 .ed-handoff { position: relative; isolation: isolate; appearance: none; border: 0; margin: 0; padding: 0 12px; font: inherit; font-weight: var(--fw-semibold); background: var(--ink); color: var(--on-ink); cursor: pointer; }
 .ed-isl .ed-handoff:is(:hover, :active, [aria-expanded="true"]) { background: color-mix(in srgb, var(--ink) 88%, var(--paper)); color: var(--on-ink); }
 .ed-handoff-n { opacity: 0.75; font-size: 11px; }
