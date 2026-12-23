@@ -11,7 +11,7 @@ import { pickColourFromFrame } from "../overlay/eyedrop.js";
 import { OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
 import type { DesignChange } from "./commands.js";
-import { plainName } from "./context.js";
+import { calledOf } from "./context.js";
 import {
   asField,
   boxFour,
@@ -30,6 +30,7 @@ import {
   sideChange,
   SIDES,
   sizeMode,
+  tailwindSides,
   tokensOf,
   useDesignTarget,
   type Box,
@@ -314,6 +315,7 @@ export function DesignSections({
       return four[a] === four[b] ? asField(four[a], space, "space") : MIXED;
     },
     change: (v, s) => {
+      if (scope.tailwind) return { ...edit("padding", v, undefined), ...tailwindSides(s, "padding", side === "x" ? "inline" : "block", v) };
       const four = boxFour(s, "padding");
       const mine = PAIR[side] as readonly Side[];
       const code = SIDES.map((k) => cssOf(mine.includes(k) ? v : asField(four[k], space, "space")));
@@ -328,7 +330,7 @@ export function DesignSections({
     name: `${box === "padding" ? "Padding" : "Margin"} ${side}`,
     kind: "space",
     read: (s) => asField(boxFour(s, box)[side], space, "space"),
-    change: (v, s) => ({ ...edit(box, v, undefined), ...sideChange(s, box, side, v, space) }),
+    change: (v, s) => ({ ...edit(box, v, undefined), ...(scope.tailwind ? tailwindSides(s, box, side, v) : sideChange(s, box, side, v, space)) }),
   });
   const prop = (
     id: string,
@@ -358,7 +360,7 @@ export function DesignSections({
   const what =
     els.length > 1
       ? `${els.length} elements`
-      : `${els[0]?.isComponent ? els[0].name : plainName(els[0]?.name ?? "", false)}${els[0]?.isComponent && els[0].usage && !onlyHere ? ", all uses" : ""}`;
+      : `${els[0] ? calledOf(els[0]) : ""}${els[0]?.isComponent && els[0].usage && !onlyHere ? ", all uses" : ""}`;
   /** Writes what `build` says for each picked element, once per place in the code. `said` is how Your edits lists it. */
   const write = async (build: (s: Styles) => readonly Edit[], said: Said) => {
     if (!commands.writeStyle) return false;

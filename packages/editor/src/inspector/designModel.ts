@@ -92,6 +92,13 @@ export function sideChange(
   return { prop: box, value, from: boxFrom(s, box), preview };
 }
 
+/** The same write in Tailwind: only the sides that change have a class to write (`px-10`, `pt-2`). */
+export function tailwindSides(s: Record<string, string | undefined>, box: Box, sides: "inline" | "block" | Side, v: FieldValue): { prop: string; value: string; from: string } {
+  const f = boxFour(s, box);
+  const [a, b] = sides === "inline" ? [f.left, f.right] : sides === "block" ? [f.top, f.bottom] : [f[sides], f[sides]];
+  return { prop: `${box}-${sides}`, value: cssOf(v), from: a === b ? a : `${a} ${b}` };
+}
+
 /** What a field value writes in CSS: `var(--space-3)` for a token, the raw value else. */
 export function cssOf(v: FieldValue): string {
   if (isMixed(v)) return "";

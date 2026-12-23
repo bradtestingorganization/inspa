@@ -6,6 +6,7 @@
  */
 import type { MarkBox } from "@inspa/protocol";
 import type { ElementRef } from "./selection.js";
+import { plainName } from "../inspector/context.js";
 import { placeTag, type TagAvoid } from "../selectionBar/barModel.js";
 
 /** One element of a frame, with its place in the tree. Coordinates are the frame's viewport CSS px. */
@@ -52,22 +53,61 @@ function inside(b: MarkBox, x: number, y: number): boolean {
   return x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height;
 }
 
+const fileOf = (src: string) => src.replace(/:\d+(?::\d+)?$/, "");
+
 /**
- * A component instance's root: the element carries the place it is used (`data-inspa-usage`, on a component that
- * passes its props through), or it is the outermost element written in its component (its parent is written in
- * another one, as a StatusPill's span is inside InvoiceTable's td).
+ * A component instance's root: the element carries the place it is used (`data-inspa-usage`), or it is the outermost
+ * element written in its component (as a StatusPill's span is inside InvoiceTable's td). What a page puts inside another
+ * component (`<Main><h1>`) is not one: the component around it is used in the file it is written in.
  */
 export function isInstance(tree: BoxTree, n: BoxNode): boolean {
   if (n.box.usage) return true;
   if (!n.box.component) return false;
-  const p = n.parent === null ? null : tree.nodes[n.parent]!;
-  return !p || p.box.component !== n.box.component;
+  const file = fileOf(n.box.src);
+  for (let p = up(tree, n); p; p = up(tree, p)) if (p.box.component === n.box.component || (p.box.usage && fileOf(p.box.usage) === file)) return false;
+  return true;
 }
 
+const up = (tree: BoxTree, n: BoxNode): BoxNode | null => (n.parent === null ? null : tree.nodes[n.parent]!);
+
+const INLINE = /^(span|b|strong|em|i|small|kbd|code|sup|sub|mark|svg)$/;
+const TEXT_BLOCK = /^(h[1-6]|p|label|dt|dd|summary|blockquote|figcaption|legend)$/;
+const DRAWN = /^(path|g|circle|rect|line|polyline|polygon|ellipse|use|defs)$/;
+const CONTROL = /^(button|select|textarea|input)$/;
+/** A component this low that holds only words and icons is one thing (a pill, a tag). */
+const PILL_PX = 40;
+
 /**
- * The element under (x, y). The deepest one with `deep` (⌘ held); else the innermost component instance around the
- * deepest one, so a pointer over a StatusPill's text outlines the StatusPill; else the deepest.
+ * What someone means by a click whose deepest element is `at`: the button or link, not its label; the icon, not its
+ * path; the heading, cell or pill they pointed at; and over empty space inside a component, that component.
  */
+function meant(tree: BoxTree, at: BoxNode): BoxNode {
+  let control: BoxNode | null = null;
+  let icon: BoxNode | null = null;
+  let words = true;
+  for (let n: BoxNode | null = at; n; n = up(tree, n)) {
+    if (n.box.tag === "svg") icon = n;
+    if (CONTROL.test(n.box.tag) || (n.box.tag === "a" && (words || n === at))) control = n;
+    // In a link round a whole card, the heading or picture is its own thing.
+    if (!INLINE.test(n.box.tag) && !DRAWN.test(n.box.tag)) words = false;
+  }
+  if (control) return control;
+  if (icon) return icon;
+  if (at.children.length) {
+    for (let n: BoxNode | null = at; n && n.box.component === at.box.component; n = up(tree, n)) if (isInstance(tree, n)) return n;
+    return at;
+  }
+  let to = at;
+  for (let p = up(tree, to); p && INLINE.test(to.box.tag); p = up(tree, to)) {
+    const same = p.box.width - to.box.width < 1 && p.box.height - to.box.height < 1;
+    if (isInstance(tree, to) && !same) break;
+    if (!INLINE.test(p.box.tag) && !TEXT_BLOCK.test(p.box.tag) && !(p.box.height <= PILL_PX && isInstance(tree, p) && p.box.component === to.box.component)) break;
+    to = p;
+  }
+  return to;
+}
+
+/** The element under (x, y): the deepest one with `deep` (⌘ held), else what a click there means. */
 export function hitTest(tree: BoxTree, x: number, y: number, deep = false): BoxNode | null {
   let at: BoxNode | null = null;
   let level = tree.roots;
@@ -85,9 +125,7 @@ export function hitTest(tree: BoxTree, x: number, y: number, deep = false): BoxN
     at = next;
     level = next.children;
   }
-  if (!at || deep) return at;
-  for (let n: BoxNode | null = at; n; n = n.parent === null ? null : tree.nodes[n.parent]!) if (isInstance(tree, n)) return n;
-  return at;
+  return !at || deep ? at : meant(tree, at);
 }
 
 /** ⇧↵: the parent. */
@@ -119,6 +157,12 @@ export function sameSource(tree: BoxTree, i: number): number[] {
 /** The name the chip shows, as the code has it: the component for an instance, else the tag. */
 export function nameOf(tree: BoxTree, n: BoxNode): string {
   return isInstance(tree, n) && n.box.component ? n.box.component : n.box.tag;
+}
+
+/** The plain word for an element whose component's name says how it is built, not what it is: an icon, a TooltipTrigger's link. */
+function labelFor(name: string, tag: string): string | null {
+  if (tag === "svg") return "Icon";
+  return /(Trigger|Slot|Primitive|Root|Wrapper|^Component|^Comp|^Anonymous)$/.test(name) ? plainName(tag, false) : null;
 }
 
 /** Text and table cells: their size follows their content and their table, so they get no handles (V3-03 › Handles). */
@@ -202,13 +246,17 @@ export function refOf(frameId: string, tree: BoxTree, i: number): ElementRef {
   const b = n.box;
   let nth = 0;
   for (let k = 0; k < i; k++) if (tree.nodes[k]!.box.src === b.src) nth++;
+  const name = nameOf(tree, n);
+  const isComponent = isInstance(tree, n);
+  const label = isComponent ? labelFor(name, b.tag) : null;
   return {
     frameId,
     src: b.src,
     nth,
     box: { x: b.x, y: b.y, width: b.width, height: b.height },
-    name: nameOf(tree, n),
-    isComponent: isInstance(tree, n),
+    name,
+    isComponent,
+    ...(label ? { label } : {}),
     ...(b.usage ? { usage: b.usage } : {}),
   };
 }

@@ -7,6 +7,7 @@ import type { DocStore, NoticeOffer, OverlayCommands } from "@inspa/editor";
 import { useMemo } from "react";
 import type { InspaApi } from "../api.js";
 import type { TextInfo } from "../api/text.js";
+import { inTurn } from "./hostInspector.js";
 import { fillSampleData, openInCodeEditor } from "./hostFrameMenu.js";
 
 /**
@@ -97,17 +98,19 @@ function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base
     };
     out.editText = async (frameId, req) =>
       (
-        await api.editText!({
-          src: req.src,
-          ...(req.usage ? { usage: req.usage } : {}),
-          text: req.text,
-          expect: req.before,
-          ...(req.at ? { at: req.at } : {}),
-          ...route(frameId),
-        })
+        await inTurn(() =>
+          api.editText!({
+            src: req.src,
+            ...(req.usage ? { usage: req.usage } : {}),
+            text: req.text,
+            expect: req.before,
+            ...(req.at ? { at: req.at } : {}),
+            ...route(frameId),
+          }),
+        )
       ).message;
   }
-  if (api.structureEdit) out.structure = async (frameId, op, srcs) => (await api.structureEdit!({ op, srcs: [...srcs], ...route(frameId) })).message;
-  if (api.moveElement) out.reorder = async (frameId, src, target, where) => (await api.moveElement!({ src, target, where, ...route(frameId) })).message;
+  if (api.structureEdit) out.structure = async (frameId, op, srcs) => (await inTurn(() => api.structureEdit!({ op, srcs: [...srcs], ...route(frameId) }))).message;
+  if (api.moveElement) out.reorder = async (frameId, src, target, where) => (await inTurn(() => api.moveElement!({ src, target, where, ...route(frameId) }))).message;
   return { ...base, ...out };
 }

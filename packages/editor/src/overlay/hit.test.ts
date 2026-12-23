@@ -55,6 +55,48 @@ describe("hitTest", () => {
   });
 });
 
+describe("what a click means, on real pages", () => {
+  const card = "ui/card.tsx";
+  const page = "pages/Tasks.tsx";
+  const t = buildTree([
+    box("ui/main.tsx:1:1", 0, 0, 1000, 800, { tag: "main", component: "Main", usage: `${page}:5:1` }),
+    box(`${page}:6:1`, 0, 0, 1000, 60, { component: "Tasks" }),
+    box(`${page}:7:1`, 0, 0, 200, 40, { tag: "h1", component: "Tasks" }),
+    box("ui/button.tsx:1:1", 800, 0, 100, 40, { tag: "button", component: "Button", usage: `${page}:8:1` }),
+    box(`${page}:9:1`, 810, 10, 60, 20, { tag: "span", component: "Tasks" }),
+    box("ui/tooltip.tsx:1:1", 300, 0, 200, 40, { tag: "a", component: "TooltipTrigger" }),
+    box("nav.tsx:3:1", 310, 10, 20, 20, { tag: "svg", component: "ListTodo" }),
+    box("nav.tsx:4:1", 340, 10, 60, 20, { tag: "span", component: "NavLink" }),
+    box(`${card}:1:1`, 0, 100, 300, 200, { component: "Card", usage: `${page}:12:1` }),
+    box(`${page}:13:1`, 10, 110, 100, 40, { component: "Tasks" }),
+    box(`${page}:14:1`, 150, 110, 20, 20, { tag: "svg", component: "Tasks" }),
+    box(`${page}:15:1`, 152, 112, 10, 10, { tag: "path", component: "Tasks" }),
+    box("Table.tsx:1:1", 0, 400, 400, 40, { tag: "td", component: "Table" }),
+    box("Pill.tsx:1:1", 0, 410, 80, 20, { component: "Pill" }),
+    box("Pill.tsx:2:1", 10, 412, 50, 16, { tag: "span", component: "Pill" }),
+  ]);
+  const at = (x: number, y: number) => {
+    const { name, label, isComponent } = refOf("f", t, hitTest(t, x, y)!.i);
+    return [label ?? name, isComponent];
+  };
+  it("a heading is the heading, not its row; the row's empty space is the row", () => {
+    expect(at(20, 20)).toEqual(["h1", false]);
+    expect(at(700, 20)).toEqual(["div", false]);
+  });
+  it("a button's words are the button", () => expect(at(820, 20)).toEqual(["Button", true]));
+  it("a link's words and icon are the link, by its plain name", () => {
+    expect(at(350, 20)).toEqual(["Link", true]);
+    expect(at(315, 20)).toEqual(["Link", true]);
+  });
+  it("words in a card are themselves, an icon is the whole icon, a pill is the pill", () => {
+    expect(at(20, 120)).toEqual(["div", false]);
+    expect(at(200, 200)).toEqual(["Card", true]);
+    expect(at(155, 115)).toEqual(["svg", false]);
+    expect(at(20, 420)).toEqual(["Pill", true]);
+    expect(at(200, 420)).toEqual(["Table", true]);
+  });
+});
+
 describe("refOf", () => {
   const t = buildTree(BOXES);
   it("names the instance as the code does and counts which of its source's elements it is", () => {

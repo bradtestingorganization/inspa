@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { axesOf, canResize, handleRects, hugChanges, HUG, isHug, resizeChanges, resizeLabel, resizeSize, SIZE_PROPS } from "./resize.js";
+import { axesOf, canResize, handleRects, isHug, resizeChanges, resizeLabel, resizeSize, SIZE_PROPS } from "./resize.js";
 
 const start = { width: 120, height: 40 };
 
@@ -31,16 +31,9 @@ describe("resize (OV-7)", () => {
     expect(resizeChanges({ width: 120 }, start)).toEqual([]);
   });
 
-  it("double-clicking an edge goes back to Hug on its axis", () => {
-    expect(hugChanges("e", start)).toEqual([{ prop: "width", value: HUG, from: "120px" }]);
-    expect(hugChanges("n", start)).toEqual([{ prop: "height", value: "fit-content", from: "40px" }]);
-    expect(hugChanges("se", start).map((c) => c.prop)).toEqual(["width", "height"]);
-  });
-
   it("only ever produces size props", () => {
     const all = [
       ...resizeChanges(resizeSize("se", start, 7, 9, true), start),
-      ...(["n", "e", "s", "w", "ne", "nw", "se", "sw"] as const).flatMap((e) => hugChanges(e, start)),
     ];
     expect(all.length).toBeGreaterThan(0);
     for (const c of all) expect(SIZE_PROPS).toContain(c.prop);

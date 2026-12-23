@@ -70,6 +70,8 @@ import { frameDrawnLive } from "./drawnLive.js";
 const ENTER_MS = 100;
 /** And while the pointer is over it, at most this often. */
 const STALE_MS = 1000;
+/** No words to type into. */
+const SHAPES = /^(svg|path|g|circle|rect|line|polyline|polygon|ellipse|use|img|video|canvas|iframe|input|select|hr)$/;
 /** The selection bar's height before it has measured (selection-bar.css › .ed-sbar). */
 const BAR_HEIGHT = 36;
 type ScreenRect = { x: number; y: number; width: number; height: number };
@@ -924,7 +926,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       // Move picks pages, not what is on them (⌘ still reaches in).
       if (view.getState().tool === "move" && !deep) return null;
       const t = e.target as Element | null;
-      if (!t?.closest?.(".ed-frame") || root.dataset.space !== undefined || root.dataset.panning !== undefined) return null;
+      // A resize edge lies half over the element: what is under it is still what was pointed at.
+      if (!t?.closest?.(".ed-frame, .ed-resize, .ed-spacing") || root.dataset.space !== undefined || root.dataset.panning !== undefined) return null;
       const r = root.getBoundingClientRect();
       const { x, y, zoom } = view.getState().camera;
       const wx = (e.clientX - r.left - x) / zoom;
@@ -1057,7 +1060,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       if (view.getState().tool !== "edit") return;
       const sel = store.getState().selection;
       const t = e.target as Element | null;
-      if (!t?.closest?.(".ed-frame") || sel.length !== 1) return;
+      if (!t?.closest?.(".ed-frame, .ed-resize, .ed-spacing") || sel.length !== 1) return;
       const isSel = (h: ElementRef | null): h is ElementRef => !!h && h.frameId === sel[0]!.frameId && h.src === sel[0]!.src && h.nth === sel[0]!.nth;
       const hit = at(e, false);
       // OV-9 wins the double-click on text (#561's precedence): the text under the pointer is edited in place even when
@@ -1068,7 +1071,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const tree = text ? trees.current.get(text.frameId)?.tree : undefined;
       const node =
         text && tree?.nodes.find((n) => n.box.src === text.src && n.box.x === text.box.x && n.box.y === text.box.y && n.box.width === text.box.width);
-      if (text && tree && node && !node.children.length && (isSel(hit) || isSel(text))) {
+      if (text && tree && node && !node.children.length && !SHAPES.test(node.box.tag) && (isSel(hit) || isSel(text))) {
         markHandled(e);
         if (!isSel(text)) store.getState().select(text);
         // Words passed in as a prop (`<h1>{title}</h1>`) are written where the instance is used: the call site of the

@@ -29,6 +29,23 @@ const rw = (classes: string, ...changes: Array<{ prop: string; value: string; to
   return r;
 };
 
+describe("one side of the padding", () => {
+  const theme = themeFrom([], 4);
+  const run = (classes: string, prop: string, value: string) => {
+    const r = rewriteClassList(classes, [{ prop, value }], theme);
+    return r.ok ? r.classes : r.error;
+  };
+  it("changes only that side's class", () => {
+    expect(run("flex h-9 px-4 py-2", "padding-inline", "var(--spacing-10)")).toBe("flex h-9 px-10 py-2");
+    expect(run("pl-2 pr-4 py-2", "padding-inline", "var(--spacing-10)")).toBe("px-10 py-2");
+    expect(run("p-4", "padding-inline", "40px")).toBe("p-4 px-10");
+  });
+  it("never writes a scale step as a variable Tailwind doesn't declare", () => {
+    expect(run("p-4", "padding", "var(--spacing-2) var(--spacing-10)")).toBe("py-2 px-10");
+    expect(run("gap-4", "gap", "var(--spacing-2) var(--spacing-0_5)")).toBe("gap-y-2 gap-x-0.5");
+  });
+});
+
 describe("themeFrom", () => {
   it("reads the scale and skips per-utility sub-variables", () => {
     expect(theme.spacingPx).toBe(4);

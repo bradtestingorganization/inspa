@@ -57,7 +57,8 @@ export function splitVariants(cls: string): { variants: string; base: string } {
 
 const fmt = (n: number) => String(Math.round(n * 1000) / 1000);
 const arbitrary = (v: string) => `[${v.trim().replace(/\s+/g, "_")}]`;
-const tokenName = (c: ClassChange): string | undefined => c.token ?? /^\s*var\(\s*(--[\w.-]+)\s*(?:,[^)]*)?\)\s*$/.exec(c.value)?.[1];
+const tokenIn = (v: string): string | undefined => /^\s*var\(\s*(--[\w.-]+)\s*(?:,[^)]*)?\)\s*$/.exec(v)?.[1];
+const tokenName = (c: ClassChange): string | undefined => c.token ?? tokenIn(c.value);
 
 // ---- value → utility suffix -------------------------------------------------------------
 
@@ -169,7 +170,7 @@ function boxPlan(base: "p" | "m", value: string, token: string | undefined, them
   if (parts.length === 1) sides = [["", one(parts[0]!, token)]];
   else {
     const [t, r = t, b = t, l = r] = parts as [string, string?, string?, string?];
-    const [st, sr, sb, sl] = [one(t), one(r!), one(b!), one(l!)];
+    const [st, sr, sb, sl] = [t, r!, b!, l!].map((v) => one(v, tokenIn(v)));
     const same = (x: typeof st, y: typeof st) => !!x && !!y && x.suffix === y.suffix && x.neg === y.neg;
     if (same(st, sb) && same(sr, sl))
       sides = same(st, sr)
@@ -260,13 +261,14 @@ export function planChange(c: ClassChange, theme: TailwindTheme): Planned | null
     const neg = base === "m" && /^-/.test(v) && !/^-?0(px)?$/.test(v);
     const s = spacingSuffix(neg ? v.slice(1) : v, token, theme, base === "m" ? { auto: "auto" } : undefined);
     if (!s) return null;
-    const own = new RegExp(`^-?${base}${side}-`);
+    // `pl-2` wins over `px-10`, so an axis replaces its two sides as well.
+    const own = new RegExp(`^-?${base}${side === "x" ? "[xlrse]" : side === "y" ? "[ytb]" : side}-`);
     return simple(`${neg ? "-" : ""}${base}${side}-${s.suffix}`, own, s.off);
   }
   if (prop === "gap" || prop === "row-gap" || prop === "column-gap") {
     const parts = v.split(/\s+(?![^(]*\))/);
     if (prop === "gap" && parts.length === 2) {
-      const [r, cl] = [spacingSuffix(parts[0]!, undefined, theme), spacingSuffix(parts[1]!, undefined, theme)];
+      const [r, cl] = [spacingSuffix(parts[0]!, tokenIn(parts[0]!), theme), spacingSuffix(parts[1]!, tokenIn(parts[1]!), theme)];
       if (!r || !cl) return null;
       return {
         add: r.suffix === cl.suffix ? [`gap-${r.suffix}`] : [`gap-y-${r.suffix}`, `gap-x-${cl.suffix}`],
