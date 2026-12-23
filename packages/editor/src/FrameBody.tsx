@@ -203,6 +203,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           frame={f}
           src={f.src}
           snapshot={!!snap}
+          covered={!!held}
           onPaint={() => {
             markPainted();
             // Off the skeleton once the app has crossfaded in over it.
@@ -375,6 +376,8 @@ function movedApp(from: string, to: string): boolean {
 
 /** How long a page has to ask for its data before it counts as one that asks for none. */
 const REQUESTS_WAIT_MS = 1500;
+/** How long a loaded page may take to say what it drew before it is shown anyway: a page with no stamps never says. */
+const DRAW_WAIT_MS = 5000;
 /** The request state the page's address forces (`__inspa_requests`, the overlay's requests.ts), if any. */
 function forcedRequests(src: string): string | null {
   return /[?&]__inspa_requests=([a-z]+)/.exec(src)?.[1] ?? null;
@@ -386,6 +389,7 @@ function LiveApp({
   src,
   snapshot,
   held,
+  covered,
   onPaint,
 }: {
   frame: Frame;
@@ -393,6 +397,8 @@ function LiveApp({
   snapshot: boolean;
   /** The app the page was in before: only looked at. */
   held?: boolean;
+  /** The app it takes over from is still shown over it. */
+  covered?: boolean;
   onPaint: () => void;
 }) {
   const [loaded, setLoaded] = useState(false);
@@ -436,6 +442,13 @@ function LiveApp({
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
   }, [loaded]);
+  // Under the page it takes over from it has time to draw: many load first and draw a second later, white until then.
+  const [landed, setLanded] = useState(false);
+  useEffect(() => {
+    if (!landed || loaded) return;
+    const t = setTimeout(() => appear.current(), DRAW_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [landed, loaded]);
   // A forced Loading or Error shows only where the page made a request it could hold or fail.
   const forced = forcedRequests(src);
   const [caught, setCaught] = useState(false);
@@ -479,7 +492,7 @@ function LiveApp({
         width={f.w}
         height={f.h}
         data-loaded={loaded ? "" : undefined}
-        onLoad={appears}
+        onLoad={covered ? () => setLanded(true) : appears}
       />
       {forced && !held && waited && !caught && (
         <div className="v-fstat ed-foot" role="note" data-testid="editor-frame-same">
