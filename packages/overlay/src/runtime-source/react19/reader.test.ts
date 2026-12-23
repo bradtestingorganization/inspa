@@ -346,6 +346,34 @@ describe("the stamper on a real React 19 page", () => {
     expect(asked).toHaveLength(1);
   });
 
+  it("places what a slot was handed where it is written, not where the slot is", async () => {
+    const { capture, lib, jsxDEV, render } = page(createReact19Reader({ maps: { load: async () => lineMap() } }));
+    const { cloneElement, createElement } = lib.React;
+    // As a prebuilt slot draws its one child (`<Button asChild><a/></Button>`), a ref included.
+    const Slot = ({ children, ...own }: { children: { props: Props } }) => cloneElement(children, { ...own, ref: () => {}, className: `button ${children.props.className}` });
+    // A link of a package: its `a` is made by createElement.
+    const Link = ({ to, ...rest }: Props) => createElement("a", { href: to, ...rest });
+    const Button = (props: Props) => jsxDEV(Slot, { ...props, title: "Button" });
+    const given: Record<string, Props> = {};
+    const keep = (element: unknown) => ((given[(element as { props: { id: string } }).props.id] = (element as { props: Props }).props), element);
+    function App() {
+      return jsxDEV("main", {
+        children: [
+          jsxDEV(Button, { children: keep(jsxDEV("a", { id: "plain", className: "x", children: "Plain" })) }, "1"),
+          jsxDEV(Button, { children: keep(jsxDEV(Link, { id: "link", to: "/tasks", className: "x", children: "Tasks" })) }, "2"),
+        ],
+      });
+    }
+    render(jsxDEV(App, {}));
+    await settle();
+    const lineOfGiven = (id: string) => (frameOfStack((capture.lookup(given[id])!.element as { _debugStack: { stack: string } })._debugStack.stack) as StackFrame).line;
+    expect(document.querySelector("#plain")!.className).toBe("button x");
+    expect(attr("#plain", "src")).toBe(`src/App.tsx:${lineOfGiven("plain")}:1`);
+    expect(attr("#plain", "component")).toBe("App");
+    expect(attr("#link", "component")).toBe("Link");
+    expect(attr("#link", "src") ?? attr("#link", "usage")).toBe(`src/App.tsx:${lineOfGiven("link")}:1`);
+  });
+
   it("without the capture nothing is stamped, and every element is counted as no-capture", () => {
     const reader = createReact19Reader({ maps: { load: async () => lineMap() } });
     stamper = installRuntimeStamper(document, { readers: [reader], root: ROOT });

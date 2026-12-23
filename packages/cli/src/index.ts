@@ -296,6 +296,8 @@ export interface StartOptions extends CliOptions {
   devServer?: ConnectDeps;
   /** `cwd` is this design's worktree: its daemon runs inside the project's (./designs-api.ts). */
   design?: DesignInfo;
+  /** The port of the window that shows this design's pages: the project's, whose daemon this one runs inside. */
+  windowPort?: () => number | undefined;
   /** A design's daemon shares the project's chats: they are saved under the user's folder, not in the worktree. */
   chats?: Thread;
 }
@@ -624,6 +626,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
               port: 0,
               open: false,
               design: s.design!,
+              windowPort: () => late.inspa?.port,
               chats,
               // An Nx target starts from the workspace's root, not from the design's folder.
               devServer: { ...designDevServer, cannotStart: "Designs need a dev script in the app's package.json, and this app has none." },
@@ -692,7 +695,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   }
   late.inspa = inspa;
   // #1448: from now on the proxied app's pages may be framed by this UI's origin only.
-  app.frameUi(inspa.port);
+  const windowPort = opts.windowPort ? opts.windowPort() : inspa.port;
+  if (windowPort) app.frameUi(windowPort);
   await lock.update({ port: inspa.port, url: inspa.url }).catch(() => undefined);
   // MCP discovery (#591): `.inspa/server.json` tells `get_selection` where this server is (and `record_step` its token, #990).
   const dropServerInfo = await writeServerInfo(opts.cwd, {
