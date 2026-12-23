@@ -80,7 +80,8 @@ test("a syntax error in InvoicesPage.tsx says build broken with its file and lin
   await open(page);
   const banner = page.locator('[data-testid="editor-banner"][data-kind="build"]');
   const pill = page.getByTestId("editor-app-state").locator(".ed-status-l");
-  await expect(pill).toHaveText("Running", { timeout: 30_000 });
+  // The top bar says nothing while the app simply runs.
+  await expect(pill).toHaveCount(0, { timeout: 30_000 });
   await expect(banner).toHaveCount(0);
   expect((await status(page)).build.ok).toBe(true);
   await expect.poll(() => appFrames(page).length, { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
@@ -110,7 +111,7 @@ test("a syntax error in InvoicesPage.tsx says build broken with its file and lin
   }
   await expect.poll(async () => (await status(page)).build.ok, { timeout: 10_000 }).toBe(true);
   await expect(banner).toHaveCount(0, { timeout: 10_000 });
-  await expect(pill).toHaveText("Running");
+  await expect(pill).toHaveCount(0);
 });
 
 test("outside the editor, the app opened on its own still shows Vite's overlay for a broken build", async ({ page }) => {
@@ -136,7 +137,7 @@ test("outside the editor, the app opened on its own still shows Vite's overlay f
 test.fixme("a runtime throw in a component body gives that frame the Crashed card, not a blank frame", async ({ page }) => {
   await open(page);
   const card = page.locator('[data-frame="s2"]').getByTestId("editor-frame-status-card");
-  await expect(page.getByTestId("editor-app-state").locator(".ed-status-l")).toHaveText("Running", { timeout: 30_000 });
+  await expect(page.getByTestId("editor-app-state").locator(".ed-status-l")).toHaveCount(0, { timeout: 30_000 });
   await expect.poll(() => appFrames(page).length, { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
   await expect(card).toHaveCount(0);
   const file = join(app, FILE);

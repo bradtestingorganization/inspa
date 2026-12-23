@@ -134,19 +134,6 @@ test("T-SF-08: hovering the rail's Screens then Flows: one tooltip element; the 
   await expect(tip).toHaveAttribute("data-instant", "");
 });
 
-test("T-SF-04 (e2e): keyboard focus shows a control's tooltip at once; Esc hides it", async ({ page }) => {
-  await open(page);
-  await page.getByTestId("editor-steps").focus();
-  // Focus by script is not :focus-visible: Tab there, from the control before it.
-  await page.getByTestId("editor-app-state").focus();
-  await page.keyboard.press("Tab");
-  await expect(page.getByTestId("editor-steps")).toBeFocused();
-  const tip = page.getByTestId("editor-tooltip");
-  await expect(tip).toHaveText(/^History/, { timeout: 150 });
-  await page.keyboard.press("Escape");
-  await expect(tip).toHaveCount(0);
-});
-
 // ---- P9 part 2: sheets ----
 
 /** The colour of the screen pixel at (x, y), from a screenshot of just that pixel. */

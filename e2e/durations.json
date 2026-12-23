@@ -30,7 +30,6 @@
   "e2e/editor-draw.spec.ts": 58.2,
   "e2e/editor-explore-actions.spec.ts": 45.5,
   "e2e/editor-explore-frame.spec.ts": 73.1,
-  "e2e/editor-export-menu.spec.ts": 20.5,
   "e2e/editor-flow-record.spec.ts": 3.8,
   "e2e/editor-frame-chip-words.spec.ts": 8.6,
   "e2e/editor-frame-compact-chips.spec.ts": 10.6,

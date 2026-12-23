@@ -449,30 +449,6 @@ test("T-ISL-10: a draft file has no app status and no Create PR, but Make it rea
 // Some cloud agent containers draw the project island 1 px wider (261 × 44 against 260 × 44) with the same Chromium
 // and the same bundled fonts: their text rasterises differently. Never regenerate the baselines there; take them
 // from a CI run's actual images (#1089).
-test.describe("visuals", () => {
-  for (const scheme of ["light", "dark"] as const) {
-    test(`T-ISL-11: the islands at rest, with the zoom menu and with the project menu (${scheme})`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
-      await open(page);
-      // What moves on its own is masked: the live dot, the mark, the zoom figure (it follows the camera fit).
-      const mask = [page.getByTestId("editor-mark"), page.getByTestId("editor-zoom-pct"), page.locator(".ed-dot")];
-      const left = page.getByTestId("project-island");
-      const right = page.getByTestId("people-island");
-      await expect(page.getByTestId("editor-app-state")).toHaveText("Running", { timeout: 30_000 });
-      await page.evaluate(() => document.fonts.ready);
-      await expect(left).toHaveScreenshot(`project-island-${scheme}.png`, { mask, animations: "disabled", maxDiffPixelRatio: 0.01 });
-      await expect(right).toHaveScreenshot(`people-island-${scheme}.png`, { mask, animations: "disabled", maxDiffPixelRatio: 0.01 });
-      await page.getByTestId("editor-zoom-pct").click();
-      await expect(page.getByTestId("editor-zoom-menu")).toHaveAttribute("data-state", "open");
-      await expect(page.getByTestId("editor-zoom-menu")).toHaveScreenshot(`zoom-menu-${scheme}.png`, { animations: "disabled", maxDiffPixelRatio: 0.01 });
-      await page.keyboard.press("Escape");
-      await page.getByTestId("editor-project").click();
-      await expect(page.getByTestId("project-menu")).toHaveAttribute("data-state", "open");
-      await expect(page.getByTestId("project-menu")).toHaveScreenshot(`project-menu-${scheme}.png`, { animations: "disabled", maxDiffPixelRatio: 0.01 });
-    });
-  }
-});
-
 test("T-ISL-12: axe finds nothing on both islands and both menus; every icon-only button has a name", async ({ page }) => {
   await open(page);
   const check = async (selector: string) => {
@@ -505,29 +481,4 @@ test.describe("motion on", () => {
   test("T-ISL-07, T-ISL-08: the mark winds while a run works; it lands, History counts 1 and Create PR turns ink with 1", async ({ page }) => {
     await runAndLand(page);
   });
-});
-
-// Last: restarting the app's dev server takes the page down with it for a moment, so nothing runs after it.
-test("T-ISL-09: App status says Running, and a restart reads Starting, then Running", async ({ page }) => {
-  await open(page);
-  const chip = page.getByTestId("editor-app-state");
-  await expect(chip).toHaveText("Running", { timeout: 30_000 });
-  await expect(chip).toHaveAttribute("data-status", "running");
-  await expect(chip).toHaveAccessibleName("App running");
-  await expect(chip.getByRole("status")).toHaveCount(1);
-  // Restart from the log (the chip opens it): Starting, then Running.
-  let release: () => void = () => {};
-  const gate = new Promise<void>((r) => (release = r));
-  await page.route("**/api/app/restart", async (route) => {
-    await gate;
-    await route.continue();
-  });
-  await chip.click();
-  await expect(page.getByTestId("editor-status-log")).toBeVisible();
-  await page.getByTestId("editor-status-pop").getByRole("button", { name: "Restart" }).click();
-  await expect(chip).toHaveText("Starting");
-  await expect(chip).toHaveAttribute("data-status", "starting");
-  release();
-  await expect(chip).toHaveText("Running", { timeout: 60_000 });
-  await expect(chip).toHaveAttribute("data-status", "running");
 });

@@ -126,7 +126,7 @@ test("SH-1: the canvas menu's Add a draft and Paste draw where it opened, one un
   await page.screenshot({ path: info.outputPath("canvas-menu-paste.png") });
 
   // ⌘Z takes back the paste, then the draft (one step each).
-  await page.getByTestId("editor-canvas").click({ position: { x: 20, y: 300 } });
+  await page.getByTestId("editor-canvas").click({ position: { x: 1430, y: 450 } });
   await page.keyboard.press("ControlOrMeta+z");
   await expect(text).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+z");
@@ -197,7 +197,7 @@ test("FR-1: dragging the right edge shows the label, then a Resized toast with U
   await expect.poll(width).toBeLessThan(before - 100);
 
   // ⌘Z puts the width back.
-  await page.getByTestId("editor-canvas").click({ position: { x: 20, y: 300 } });
+  await page.getByTestId("editor-canvas").click({ position: { x: 1430, y: 450 } });
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(width).toBe(before);
 
@@ -216,7 +216,7 @@ test("FR-1: dragging the right edge shows the label, then a Resized toast with U
 test("SH-5: the minimap jumps where it is clicked and pans when its view box is dragged", async ({ page }) => {
   await open(page);
   await cameraStill(page);
-  await page.getByTestId("editor-canvas").click({ position: { x: 20, y: 300 } });
+  await page.getByTestId("editor-canvas").click({ position: { x: 1430, y: 450 } });
   await page.keyboard.press("m");
   const map = page.getByTestId("editor-minimap");
   await expect(map).toBeVisible();

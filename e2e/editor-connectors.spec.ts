@@ -293,7 +293,7 @@ test.describe("Canvas notes (FR-16)", () => {
     // N is the Draw tool's sticky note now; this note is the menu's "Add a note", put where the pointer last was: the
     // menu opens on empty canvas (Paste, Add a draft, Add a note: E03 SH-1), ↓ ↓ ↓ highlights Add a note, the pointer
     // moves onto Dashboard, and ↵ runs it.
-    await page.mouse.click(5, 895, { button: "right" });
+    await page.mouse.click(1430, 450, { button: "right" });
     const ctx = page.getByTestId("editor-context-menu");
     await expect(ctx.getByRole("menuitem").nth(2)).toHaveText(/^Add a note/);
     for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");

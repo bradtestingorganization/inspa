@@ -88,7 +88,7 @@ test("Make it real on a drawn Pricing screen writes pricing.html, live where it 
   // Fit every frame (⇧1) so the draft's header is on screen, then zoom to the draft (⇧2) so its header is wide enough
   // for its chips and menu.
   await page.screenshot({ path: info.outputPath("0-open.png") });
-  await page.getByTestId("editor-canvas").click({ position: { x: 100, y: 600 } });
+  await page.getByTestId("editor-canvas").click({ position: { x: 1430, y: 450 } });
   await page.keyboard.press("Shift+!");
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   await draft.getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });

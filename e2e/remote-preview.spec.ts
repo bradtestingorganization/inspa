@@ -229,7 +229,9 @@ test("inspa --url https://… in a clone: no dev server, the proxy fronts the pr
   const heading = app.getByRole("heading", { name: "Invoices" });
   await expect(heading).toBeVisible();
   // The overlay's root is the clone.
-  expect(await app.locator("body").evaluate(() => (window as unknown as { __INSPA__: { root: string } }).__INSPA__.root)).toBe(clone);
+  expect(await app.locator("body").evaluate(() => (window as unknown as { __INSPA__: { root: string } }).__INSPA__.root.replaceAll("\\", "/"))).toBe(
+    clone.replaceAll("\\", "/"),
+  );
 
   const h1 = place("src/App.tsx", "<h1>");
   const button = place("src/ui/Button.tsx", "<button");

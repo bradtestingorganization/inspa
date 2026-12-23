@@ -74,6 +74,7 @@ test("Make it real on a new screen makes it a routed page, live where it was; ‚å
   // Its header proposes the route from its name, and the designer can change it there (Escape keeps the old one).
   const proposed = draft.getByTestId("editor-frame-proposed-route");
   await expect(proposed).toHaveText("/pricing");
+  await page.keyboard.press("Escape"); // a selected page's header leaves its route out
   await proposed.click();
   const input = draft.getByTestId("editor-frame-proposed-route-input");
   await input.fill("Pricing plans");
@@ -88,6 +89,7 @@ test("Make it real on a new screen makes it a routed page, live where it was; ‚å
   await input.fill("/pricing");
   await input.press("Enter");
   await expect(proposed).toHaveText("/pricing");
+  await page.keyboard.press("Escape"); // a selected page's header leaves its route out
   await draft.getByTestId("editor-frame-header").click({ button: "right" });
   const menu = page.getByTestId("editor-frame-menu");
   await expect(menu).toBeVisible();

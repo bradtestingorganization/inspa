@@ -349,7 +349,7 @@ test.describe("through the proxy", () => {
     const banner = page.locator('[data-testid="editor-banner"][data-kind="build"]');
     const pill = page.getByTestId("editor-app-state").locator(".ed-status-l");
     await expect(banner).toHaveCount(0);
-    await expect(pill).toHaveText("Running", { timeout: 30_000 });
+    await expect(pill).toHaveCount(0, { timeout: 30_000 });
     // A syntax error in a module every frame loads (the app's root).
     const file = join(papp, "src/App.tsx");
     const good = readFileSync(file, "utf8");
@@ -391,7 +391,7 @@ test.describe("through the proxy", () => {
       writeFileSync(file, good);
     }
     await expect(banner).toHaveCount(0, { timeout: 30_000 });
-    await expect(pill).toHaveText("Running");
+    await expect(pill).toHaveCount(0);
     for (const id of ["p1", "p2"]) await expect(frame(page, id).getByTestId("editor-frame-body")).not.toHaveClass(/v-frame--dim/);
   });
 

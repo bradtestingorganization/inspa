@@ -78,7 +78,7 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
   // runs, the island reads "This project" and "Starting", and when they land History slides 20 px left, out from
   // under a pointer resting on its old centre, which rightly hides its tooltip (#1368: main-e2e at 62ab711, e2e (4)).
   await expect(page.getByTestId("editor-project")).toHaveText("Ledgerly", { timeout: 30_000 });
-  await expect(page.getByTestId("editor-app-state")).toHaveAttribute("data-status", "running", { timeout: 60_000 });
+  await expect(page.getByTestId("editor-app-state")).toHaveCount(0, { timeout: 60_000 });
   const tip = page.getByTestId("editor-tooltip");
   const steps = page.getByTestId("editor-steps");
   const mark = page.getByTestId("editor-mark");
@@ -136,7 +136,7 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
 
 test("SF-5: a press hides the tooltip and Esc still closes the popover it opened, focus back on its button", async ({ page }) => {
   await open(page);
-  const steps = page.getByTestId("editor-app-state");
+  const steps = page.getByTestId("editor-zoom-pct");
   await steps.hover();
   await expect(page.getByTestId("editor-tooltip")).toBeVisible({ timeout: 1_500 });
   await steps.click();
@@ -171,13 +171,13 @@ test("SF-2: an island popover sits 8 px from its opener, one at a time; Esc give
   expect(Math.round(p.x)).toBe(Math.round(a.x));
   expect(await pop.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("12px");
   // Opening another popover replaces it: one at a time.
-  await page.getByTestId("editor-app-state").click();
+  await page.getByTestId("editor-zoom-pct").click();
   await expect(pop).toHaveCount(0);
-  await expect(page.getByTestId("editor-status-pop")).toBeVisible();
+  await expect(page.getByTestId("editor-zoom-menu")).toBeVisible();
   // Esc closes it and gives focus back to its opener.
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("editor-status-pop")).toHaveCount(0);
-  await expect(page.getByTestId("editor-app-state")).toBeFocused();
+  await expect(page.getByTestId("editor-zoom-menu")).toHaveCount(0);
+  await expect(page.getByTestId("editor-zoom-pct")).toBeFocused();
   // Share lines up with its opener's right edge; a press on the canvas closes it.
   const share = page.getByTestId("editor-share");
   await share.click();
@@ -613,7 +613,7 @@ test("SF-8: a dropped folder opens as a project (openFolder: this host goes to t
 test("SF-3: a Screens row has its own menu with the row's verbs; typing filters, ↵ runs, Esc gives focus back", async ({ page }) => {
   await open(page);
   await page.mouse.click(720, 450);
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("ControlOrMeta+2");
   const row = page.getByTestId("screens-row").first();
   await expect(row).toBeVisible();
   const id = await row.getAttribute("data-frame-id");

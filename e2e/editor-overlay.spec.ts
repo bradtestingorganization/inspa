@@ -708,7 +708,7 @@ test("OV-9: text from data offers the fixture; without the proxy, Fill with samp
     await expect(notice).toContainText("Sample data saved in inspa/fixtures/sample.json, but this frame still shows your app's own data", {
       timeout: 15_000,
     });
-    expect(JSON.parse(readFileSync(sample, "utf8"))).toBeTruthy();
+    expect(JSON.parse(readFileSync(join(designDir(app), "inspa/fixtures/sample.json"), "utf8"))).toBeTruthy();
     await expect(page.frameLocator("iframe.ed-app").locator(cell).first()).toHaveText(amount, { timeout: 30_000 });
     // The sample isn't what this frame is answered from, so it is never offered as "the fixture".
     let at = { x: 0, y: 0 };

@@ -74,7 +74,8 @@ test("pin Invoices' current state: a named frame beside it, kept by the daemon a
   await page
     .locator('[data-frame="s2"]')
     .getByTestId("editor-frame-header")
-    .hover({ position: { x: 4, y: 12 } });
+    .click({ position: { x: 4, y: 12 } }); // a picked page is live, so it can say what is open
+  await expect(page.locator('[data-frame="s2"] iframe.ed-app')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await page.locator('[data-frame="s2"]').getByTestId("editor-frame-state").click();
   await page.getByTestId("editor-frame-state-menu").getByText("Pin the app's current state").click();
   const dialog = page.getByTestId("editor-pin-dialog");

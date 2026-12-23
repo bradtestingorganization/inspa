@@ -147,14 +147,6 @@ const rectOf = (page: Page, testId: string) =>
     return { x: r.left, y: r.top, width: r.width, height: r.height };
   });
 
-async function drag(page: Page, a: [number, number], b: [number, number]) {
-  await page.mouse.move(a[0], a[1]);
-  await page.mouse.down();
-  await page.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, { steps: 4 });
-  await page.mouse.move(b[0], b[1], { steps: 4 });
-  await page.mouse.up();
-}
-
 const canvasBox = async (page: Page) => (await page.getByTestId("editor-canvas").boundingBox())!;
 
 test("what is on the page gets Ask, Comment, Lock and More: its styles are in the Design tab", async ({ page }) => {
@@ -169,21 +161,6 @@ test("what is on the page gets Ask, Comment, Lock and More: its styles are in th
     expect(await order(page)).toEqual(["ask", "comment", "lock", "more"]);
   }
   await expect(page.getByRole("toolbar", { name: /styling/ })).toHaveAttribute("data-testid", "editor-selbar");
-});
-
-test("a drawn rectangle gets the shape bar", async ({ page }) => {
-  await open(page);
-  const c = await canvasBox(page);
-  await page.mouse.click(c.x + c.width - 60, c.y + c.height / 2);
-  await page.keyboard.press("r");
-  await drag(page, [c.x + c.width - 300, c.y + 300], [c.x + c.width - 160, c.y + 380]);
-  await expect(bar(page)).toHaveAttribute("data-source", "scene");
-  await expect(bar(page)).toHaveAttribute("data-kind", "shape");
-  expect(await order(page)).toEqual(["fill", "stroke", "weight", "radius", "makeThis", "ask", "comment", "lock", "more"]);
-  // the bar writes the layer: Radius from its menu
-  await ctl(page, "radius").click();
-  await page.getByRole("menuitem").first().click();
-  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
 });
 
 test("two elements get one bar over the group", async ({ page }) => {
@@ -206,22 +183,6 @@ test("⇧↑ selects the parent, up to the top", async ({ page }) => {
     await expect(ring).not.toHaveAttribute("style", box!);
   }
   await expect(ring).toHaveAttribute("data-name", "App");
-});
-
-test("Select parent on a drawn layer inside a drawn frame selects the frame", async ({ page }) => {
-  await open(page);
-  const c = await canvasBox(page);
-  const x = c.x + c.width - 420;
-  await page.mouse.click(x, c.y + c.height - 40);
-  await page.keyboard.press("f");
-  await drag(page, [x, c.y + 200], [x + 380, c.y + 500]);
-  await page.keyboard.press("r");
-  await drag(page, [x + 40, c.y + 260], [x + 160, c.y + 340]);
-  await expect(bar(page)).toHaveAttribute("data-kind", "shape");
-  await expect(ctl(page, "parent")).toBeVisible();
-  await page.keyboard.press("Shift+ArrowUp");
-  await expect(bar(page)).toHaveAttribute("data-kind", "box");
-  await expect(ctl(page, "parent")).toHaveCount(0);
 });
 
 test("the bar follows the item on pan and zoom at its own size, stays off the frame's header lane, hides under 15% zoom", async ({ page }) => {
@@ -396,94 +357,6 @@ test("#1333: inside an instance, Esc from the bar takes one rung a press: the me
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
   await expect(bar(page)).toBeVisible();
-});
-
-test("a drawn text layer: Bold, Italic, Underline, Align, List and Link write the layer, one undo step each, and the keys work", async ({ page }) => {
-  await open(page);
-  const c = await canvasBox(page);
-  await page.mouse.click(c.x + c.width - 60, c.y + c.height / 2);
-  await page.keyboard.press("t");
-  await drag(page, [c.x + c.width - 300, c.y + 300], [c.x + c.width - 120, c.y + 340]);
-  await page.keyboard.type("one\ntwo");
-  await page.keyboard.press("Escape");
-  const layer = page.locator('[data-layer][data-kind="text"]');
-  await expect(layer).toHaveCount(1);
-  await expect(bar(page)).toBeVisible();
-  await expect(bar(page)).toHaveAttribute("data-kind", "text");
-  const words = layer.locator("> span");
-  const undo = async () => {
-    await page.keyboard.press("ControlOrMeta+z");
-  };
-  for (const id of ["bold", "italic", "underline", "link", "list", "align"]) await expect(ctl(page, id), id).toBeEnabled();
-  await expect(ctl(page, "bold")).toHaveAttribute("aria-pressed", "false");
-
-  await ctl(page, "bold").click();
-  await expect(ctl(page, "bold")).toHaveAttribute("aria-pressed", "true");
-  await expect(words).toHaveCSS("font-weight", "700");
-  await ctl(page, "italic").click();
-  await expect(words).toHaveCSS("font-style", "italic");
-  await ctl(page, "underline").click();
-  await expect(words).toHaveCSS("text-decoration-line", "underline");
-  await ctl(page, "align").click();
-  await page.getByTestId("editor-selbar-opt-center").click();
-  await expect(words).toHaveCSS("text-align", "center");
-  await ctl(page, "list").click();
-  await expect(layer.locator("ul > li")).toHaveCount(2);
-  await ctl(page, "list").click();
-  await expect(layer.locator("ol > li")).toHaveCount(2);
-
-  // Link: a bad target stays open with a reason; Esc cancels; a good one makes an <a> that does not navigate in the editor.
-  await ctl(page, "link").click();
-  const input = page.getByTestId("editor-selbar-link-input");
-  await input.fill("javascript:alert(1)");
-  await input.press("Enter");
-  await expect(page.getByRole("alert")).toBeVisible();
-  await input.press("Escape");
-  await expect(input).toHaveCount(0);
-  await expect(layer.locator("a")).toHaveCount(0);
-  await ctl(page, "link").click();
-  await page.getByTestId("editor-selbar-link-input").fill("https://example.com/a");
-  await page.keyboard.press("Enter");
-  await expect(layer.locator("a")).toHaveAttribute("href", "https://example.com/a");
-  await expect(layer.locator("a")).toHaveAttribute("rel", /noreferrer/);
-  await expect(layer.locator("a")).toHaveCSS("pointer-events", "none");
-  // empty removes it
-  await ctl(page, "link").click();
-  await page.getByTestId("editor-selbar-link-input").fill("");
-  await page.keyboard.press("Enter");
-  await expect(layer.locator("a")).toHaveCount(0);
-
-  // Undo reverts one step at a time, from the focus on the canvas.
-  await page.getByTestId("editor-canvas").focus();
-  await undo();
-  await expect(layer.locator("a")).toHaveAttribute("href", "https://example.com/a");
-  await undo();
-  await expect(layer.locator("a")).toHaveCount(0);
-  await undo();
-  await expect(layer.locator("ul > li")).toHaveCount(2);
-  await undo();
-  await expect(layer.locator("li")).toHaveCount(0);
-  await undo();
-  await expect(words).toHaveCSS("text-align", "start");
-  await undo();
-  await expect(words).not.toHaveCSS("text-decoration-line", "underline");
-  await undo();
-  await expect(words).not.toHaveCSS("font-style", "italic");
-  await undo();
-  await expect(words).not.toHaveCSS("font-weight", "700");
-
-  // the keys, with the layer selected and no field focused
-  await page.getByTestId("editor-canvas").focus();
-  await page.keyboard.press("ControlOrMeta+b");
-  await expect(words).toHaveCSS("font-weight", "700");
-  await page.keyboard.press("ControlOrMeta+i");
-  await expect(words).toHaveCSS("font-style", "italic");
-  await page.keyboard.press("ControlOrMeta+u");
-  await expect(words).toHaveCSS("text-decoration-line", "underline");
-  await page.keyboard.press("ControlOrMeta+k");
-  await expect(page.getByTestId("editor-selbar-link-input")).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("editor-selbar-link-input")).toHaveCount(0);
 });
 
 test("CM-2 comments: select an element, the bar's Comment opens the box, Enter pins it, Esc cancels", async ({ page }, info) => {

@@ -90,7 +90,7 @@ test("Push puts the session's branch on the remote with no PR; a second Push add
     expect(String(handoff["prBody"])).toContain("## Steps");
     const branch = String(handoff["branch"]);
     expect(r.body["kept"]).toBe(branch);
-    expect(git(bare, "rev-parse", `refs/heads/${branch}`)).toBe(git(designDir(tmp), "rev-parse", branch));
+    expect(git(bare, "rev-parse", `refs/heads/${branch}`)).toBe(git(tmp, "rev-parse", branch));
     const card = await currentCard(page);
     expect(card).toMatchObject({ status: "handed-off", branch, changesSinceHandoff: 0 });
   });
@@ -152,5 +152,5 @@ test("Create PR: what is in it, GitHub not connected, the patch, then only the b
   await expect(pop.getByRole("heading")).toHaveText("Your branch is pushed", { timeout: 60_000 });
   const { branch } = await currentCard(page);
   await expect(pop).toContainText(branch!);
-  expect(git(bare, "rev-parse", `refs/heads/${branch!}`)).toBe(git(designDir(tmp), "rev-parse", branch!));
+  expect(git(bare, "rev-parse", `refs/heads/${branch!}`)).toBe(git(tmp, "rev-parse", branch!));
 });
