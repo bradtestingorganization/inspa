@@ -312,7 +312,7 @@ const designDevServer: ConnectDeps = {
     return startDevServer(
       // npm finds the project's own tools in the folders above the worktree; pnpm and yarn look in the worktree only.
       { ...project, packageManager: "npm" },
-      { ...o, probe: httpProbe, ports: [port], ...(cra ? { env: { PORT: String(port) } } : { args: ["--port", String(port)] }) },
+      { ...o, probe: httpProbe, ports: [port], env: { PORT: String(port) }, ...(cra ? {} : { args: ["--port", String(port)] }) },
     );
   },
 };

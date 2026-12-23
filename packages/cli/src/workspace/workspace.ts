@@ -396,12 +396,12 @@ export function findWorkspace(dir: string, fs: WorkspaceFs): Workspace {
   const top = root ?? nearestManifest ?? dir;
   const tools = { turbo: markers.includes("turbo.json"), nx: markers.includes("nx.json") };
 
-  let patterns: string[] = [];
+  let patterns = undeclared;
   if (markers.includes("pnpm-workspace.yaml")) {
     patterns = pnpmWorkspacePatterns(io.read(join(top, "pnpm-workspace.yaml")) ?? "") ?? ["**"];
   } else if (markers.includes("workspaces")) {
     patterns = workspacesField(io.json(join(top, "package.json"))) ?? [];
-  } else patterns = undeclared;
+  }
 
   const found = new Map<string, WorkspacePackage["source"]>();
   if (io.exists(join(top, "package.json")) || (tools.nx && io.exists(join(top, "project.json")))) found.set(top, "root");

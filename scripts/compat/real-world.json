@@ -206,6 +206,46 @@
         "prompt": { "page": "app/page.tsx" }
       },
       "verified": false
+    },
+    {
+      "name": "patternfly-seed",
+      "$comment": "webpack 5 + React 18 + React Router 7 (declarative), PatternFly components. Its dev script is `start:dev` (`start` serves the built files), it has `vite` only for vitest, and package.json names yarn while its lockfile is npm's. Pinned 2026-12-23 (MIT). PORT is read by webpack.dev.js.",
+      "repo": "https://github.com/patternfly/patternfly-react-seed",
+      "sha": "6fd01f5db1db56eb9083c7f8a5c996ded3234695",
+      "licence": "MIT",
+      "framework": "webpack-react",
+      "packageManager": "npm",
+      "lockfile": "package-lock.json",
+      "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+      "dev": ["npm", "run", "start:dev", "--", "--no-open"],
+      "routes": ["/", "/support"],
+      "canvas": {
+        "route": "/",
+        "elements": [{ "id": "title", "selector": "h1:text-is(\"Dashboard Page Title!\")", "source": "src/app/Dashboard/Dashboard.tsx:6:5" }],
+        "edit": { "element": "title", "text": "Overview", "file": "src/app/Dashboard/Dashboard.tsx" }
+      },
+      "verified": false
+    },
+    {
+      "name": "bulletproof-react-vite",
+      "$comment": "One of three apps in apps/ that no workspace file declares, each with its own lockfile. Vite, React 18, React Router 7 data router whose paths are constants of another file (src/config/paths.ts) and whose pages are lazy. Its API is mocked with MSW, switched on by the values in .env.example. Pinned 2026-12-23 (MIT).",
+      "repo": "https://github.com/alan2207/bulletproof-react",
+      "sha": "9506629ed003a561c6627735480cce4994244bb4",
+      "licence": "MIT",
+      "framework": "vite-react",
+      "dir": "apps/react-vite",
+      "packageManager": "yarn",
+      "lockfile": "apps/react-vite/yarn.lock",
+      "install": ["npx", "--yes", "yarn@1.22.22", "install", "--frozen-lockfile", "--ignore-scripts"],
+      "setup": [["cp", ".env.example", ".env"]],
+      "dev": ["npx", "--yes", "yarn@1.22.22", "dev", "--port", "{port}", "--strictPort"],
+      "routes": ["/", "/auth/login"],
+      "canvas": {
+        "route": "/",
+        "elements": [{ "id": "title", "selector": "h2 span:text-is(\"Bulletproof React\")", "source": "src/app/routes/landing.tsx:27:13" }],
+        "edit": { "element": "title", "text": "A solid start", "file": "src/app/routes/landing.tsx" }
+      },
+      "verified": false
     }
   ]
 }

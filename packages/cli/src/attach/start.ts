@@ -25,7 +25,7 @@ export interface StartOptions {
   run?: { command: string; args: readonly string[]; cwd: string };
   /** Extra environment for the server (on top of process.env, BROWSER=none and FORCE_COLOR=0). */
   env?: Record<string, string | undefined>;
-  /** How long to wait for the server to be ready (default 60 s). */
+  /** How long to wait for a server that prints nothing to be ready (default 60 s; ten times that while it keeps printing). */
   timeoutMs?: number;
   /** How often the ports are tried while waiting (default 250 ms). */
   pollMs?: number;
@@ -236,6 +236,7 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
 
   return new Promise<StartedDevServer>((resolve, reject) => {
     let done = false;
+    let heard = spawnedAfter;
     const fail = (code: DevServerStartError["code"], message: string, exitCode: number | null = null, listening: readonly number[] = []) => {
       if (done) return;
       done = true;
@@ -251,6 +252,7 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
     const onData = (buf: Buffer | string) => {
       const text = buf.toString();
       output = (output + text).slice(-64 * 1024);
+      heard = Date.now();
       opts.onOutput?.(text);
       if (done) return;
       const url = parseReadyBanner(output);
@@ -266,14 +268,18 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
         fail("exited", `\`${commandLine}\` exited (${how}) before its dev server was ready.\n${output.replace(ANSI, "").trim()}`.trim(), code);
       }, 50);
     });
-    const timer = setTimeout(() => {
+    const giveUp = () => {
+      // Still building, and saying so.
+      const left = Math.min(heard + timeoutMs, spawnedAfter + timeoutMs * 10) - Date.now();
+      if (left > 0) return void (timer = setTimeout(giveUp, left));
       // Before it is stopped: is it listening somewhere? That is a different failure, with its own fix.
       const pid = child.pid;
       const asked = pid === undefined || exited ? Promise.resolve([]) : (opts.listening ?? groupListeningPorts)(pid).catch(() => []);
       void asked.then((listening) =>
         fail("timeout", `Timed out after ${Math.round(timeoutMs / 1000)}s waiting for \`${commandLine}\` to start its dev server.`, null, listening),
       );
-    }, timeoutMs);
+    };
+    let timer = setTimeout(giveUp, timeoutMs);
     void (async () => {
       while (!done && urls.length) {
         await sleep(opts.pollMs ?? 250);

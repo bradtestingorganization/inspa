@@ -35,7 +35,7 @@ export interface DevServerManagerOptions {
   command?: string[];
   /** Port to use. Default: a free port picked at the first start. Either way it is kept across restarts. */
   port?: number;
-  /** How long a start may take before it counts as failed. Default 2 minutes. */
+  /** How long a starting app may print nothing and show no page before it counts as failed. Default 2 minutes. */
   timeoutMs?: number;
   /** Lines of output kept. Default 2,000. */
   maxLines?: number;
@@ -62,6 +62,8 @@ export interface DevServerManager {
 }
 
 const isWindows = process.platform === "win32";
+/** The longest a start is waited for while the app keeps printing: a large webpack app says how far it is for minutes. */
+const LONGEST_START_MS = 10 * 60_000;
 
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
@@ -283,7 +285,11 @@ export function createDevServerManager(options: DevServerManagerOptions): DevSer
     };
     const after = Date.now();
     let said = "";
-    const listen = (line: string) => void (said = `${said}${line}\n`.slice(-64 * 1024));
+    let heard = after;
+    const listen = (line: string) => {
+      said = `${said}${line}\n`.slice(-64 * 1024);
+      heard = Date.now();
+    };
     lineListeners.add(listen);
     const child: ChildProcess = spawn(viaShell && /\s/.test(bin) ? `"${bin}"` : bin, argv.slice(1), spawnOptions);
     recordGroup(child, after, "dev server");
@@ -331,13 +337,13 @@ export function createDevServerManager(options: DevServerManagerOptions): DevSer
       const at = parseReadyBanner(said);
       return at && (!at.startsWith("http:") || new URL(at).port !== String(port)) ? `${at}/` : undefined;
     };
-    const gone = () => (run !== me || me.stopping ? "gone" : undefined);
+    const gone = () => (run !== me || me.stopping ? "gone" : Date.now() - heard > timeoutMs ? "quiet" : undefined);
     try {
-      await waitForHttp(url, timeoutMs, () => gone() ?? elsewhere()).catch(async (e: unknown) => {
+      await waitForHttp(url, LONGEST_START_MS, () => gone() ?? elsewhere()).catch(async (e: unknown) => {
         const at = elsewhere();
         if (gone() || !at) throw e;
         url = at;
-        if (at.startsWith("http:")) await waitForHttp(at, timeoutMs, gone);
+        if (at.startsWith("http:")) await waitForHttp(at, LONGEST_START_MS, gone);
       });
     } catch {
       if (run === me && !me.stopping) {
