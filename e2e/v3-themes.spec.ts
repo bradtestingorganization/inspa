@@ -134,7 +134,7 @@ test("T-TH-06: at 1024 the inspector folds the rail panel (and says so); clearin
   await expect(page.getByTestId("editor-inspector")).toBeVisible();
   await expect(panel).toHaveAttribute("data-state", "closed");
   await expect(panel).toHaveAttribute("data-folded-by", "inspector");
-  await expect(page.getByTestId("rail-fold-note")).toHaveText("Screens panel hidden to make room. Close the inspector to bring it back.");
+  await expect(page.getByTestId("rail-fold-note")).toHaveText("Pages panel hidden to make room. Close the inspector to bring it back.");
   // The rail button no longer reads as open: the panel is folded, not just covered.
   await expect(page.getByTestId("rail-screens")).toHaveAttribute("aria-expanded", "false");
 
