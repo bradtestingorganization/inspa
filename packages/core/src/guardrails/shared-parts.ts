@@ -271,11 +271,21 @@ export function changedSelectors(css: string, lines: readonly number[]): string[
   return [...out];
 }
 
+/** Whether a line of a stylesheet declares a custom property that is declared nowhere else in it. */
+function addsToken(css: string, line: number): boolean {
+  const name = /^\s*(--[\w-]+)\s*:[^;{}]*;\s*$/.exec(css.split("\n")[line - 1] ?? "")?.[1];
+  return !!name && css.split(new RegExp(`(?<![\\w-])${name}\\s*:`)).length === 2;
+}
+
 function styleParts(r: Reach, file: string, diff: string): SharedPart[] {
   const parts: SharedPart[] = [];
   const importers = r.sources().filter((f) => importsFile(r, f, file));
   const everyPage = r.routes.routes.map((x) => x.path);
-  for (const selector of changedSelectors(r.read(file), changedLines(diff).lines)) {
+  const css = r.read(file);
+  const { lines, onlyAdds } = changedLines(diff);
+  // A token that was not there before changes nothing on any page until something uses it.
+  const changed = onlyAdds ? lines.filter((n) => !addsToken(css, n)) : lines;
+  for (const selector of changedSelectors(css, changed)) {
     const classes = [...selector.matchAll(/\.(-?[A-Za-z_][\w-]*)/g)].map((m) => m[1]!);
     if (!classes.length) {
       parts.push({ name: "Shared styles", file, places: 0, pages: [...everyPage].sort() });
