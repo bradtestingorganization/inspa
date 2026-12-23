@@ -285,8 +285,8 @@ export function screenshotterWith(launch: () => Promise<import("playwright").Bro
 
 /** The slice of a Playwright `Page` that {@link shootRequests} uses (stubbed in tests). */
 export interface ShotPage {
-  goto(url: string, opts: { waitUntil: "load" }): Promise<unknown>;
-  waitForLoadState(state: "networkidle"): Promise<unknown>;
+  goto(url: string, opts: { waitUntil: "load"; timeout: number }): Promise<{ status(): number } | null>;
+  waitForLoadState(state: "networkidle", opts: { timeout: number }): Promise<unknown>;
   screenshot(opts: { path: string; fullPage: boolean }): Promise<unknown>;
   locator(selector: string): {
     first(): {
@@ -300,35 +300,82 @@ export interface ShotPage {
 /** How long an element that is on the page and visible may take to become screenshot-able. */
 export const ELEMENT_SHOT_TIMEOUT_MS = 5000;
 
+/** A dev server compiles a page the first time it is asked for, which takes a real Next.js app more than Playwright's 30 s. */
+const PAGE_LOAD_TIMEOUT_MS = 120_000;
+/** An app that polls or streams is never idle. */
+const PAGE_IDLE_TIMEOUT_MS = 5000;
+/** On an app without the build plugin, the overlay names the elements only after the page has loaded. */
+const ELEMENTS_NAMED_MS = 10_000;
+
+/** How long a picture run waits, all pages together, for pages that answer with an error. */
+const ERROR_PATIENCE_MS = 60_000;
+
 /**
- * Takes `requests` on one page, in order. An element close-up whose selector matches nothing,
- * or only a hidden element, is skipped at once (#915): the page has already loaded and gone
- * network-idle, so waiting the full {@link ELEMENT_SHOT_TIMEOUT_MS} for it only slows every
- * handoff and component preview down. The whole-page shot still shows the page either way.
+ * Opens `url`. `next dev` answers with an error page now and then while it compiles the app's other pages, so an
+ * error is asked for again until `patience` is used up.
  */
-export async function shootRequests(page: ShotPage, requests: ScreenshotRequest[], onShot?: (done: number) => void): Promise<string[]> {
-  const written: string[] = [];
-  for (const [i, req] of requests.entries()) {
-    if (i) onShot?.(i);
-    await page.goto(req.url, { waitUntil: "load" });
-    await page.waitForLoadState("networkidle").catch(() => undefined);
-    if (!req.elementOnly) {
-      await page.screenshot({ path: req.pageFile, fullPage: true });
-      written.push(req.pageFile);
-    }
-    if (req.selector && req.elementFile) {
-      const el = page.locator(req.selector).first();
-      try {
-        if ((await el.count()) === 0 || !(await el.isVisible())) continue;
-        await el.screenshot({ path: req.elementFile, timeout: ELEMENT_SHOT_TIMEOUT_MS });
-        written.push(req.elementFile);
-      } catch {
-        // The element may not exist in one of the versions; the full page still shows it.
+async function openPage(page: ShotPage, url: string, patience: { ms: number }, retryMs: number): Promise<void> {
+  for (let missing = 0; ; ) {
+    const asked = Date.now();
+    const status = (await page.goto(url, { waitUntil: "load", timeout: PAGE_LOAD_TIMEOUT_MS }))?.status() ?? 200;
+    // A page that is only being compiled can say 404 too. A page that is really not there is soon believed.
+    if (status < 500 && (status !== 404 || missing++ === 2)) break;
+    if (status !== 404 && patience.ms <= 0) throw new Error(`${url} answered with an error (${status})`);
+    await new Promise((r) => setTimeout(r, retryMs));
+    patience.ms -= Date.now() - asked;
+  }
+  await page.waitForLoadState("networkidle", { timeout: PAGE_IDLE_TIMEOUT_MS }).catch(() => undefined);
+}
+
+/**
+ * Takes `requests` on one page, each address opened once. An element close-up whose selector matches
+ * only a hidden element is skipped at once (#915); one that matches nothing is waited for at most
+ * `waits.named` ms per page. The whole-page shot still shows the page either way. A page that can't be
+ * opened or shot loses its own pictures only; when there is none at all, the first error is thrown.
+ */
+export async function shootRequests(
+  page: ShotPage,
+  requests: ScreenshotRequest[],
+  onShot?: (done: number) => void,
+  waits = { named: ELEMENTS_NAMED_MS, error: ERROR_PATIENCE_MS, retry: 2000 },
+): Promise<string[]> {
+  const written = new Set<string>();
+  const errors: unknown[] = [];
+  const patience = { ms: waits.error };
+  let before = 0;
+  for (const url of new Set(requests.map((r) => r.url))) {
+    const here = requests.filter((r) => r.url === url);
+    let done = before;
+    before += here.length;
+    try {
+      await openPage(page, url, patience, waits.retry);
+      const until = Date.now() + waits.named;
+      for (const req of here) {
+        if (!req.elementOnly) {
+          await page.screenshot({ path: req.pageFile, fullPage: true });
+          written.add(req.pageFile);
+        }
+        if (req.selector && req.elementFile) {
+          const el = page.locator(req.selector).first();
+          try {
+            while ((await el.count()) === 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+            if ((await el.count()) > 0 && (await el.isVisible())) {
+              await el.screenshot({ path: req.elementFile, timeout: ELEMENT_SHOT_TIMEOUT_MS });
+              written.add(req.elementFile);
+            }
+          } catch {
+            // The element may not exist in one of the versions; the full page still shows it.
+          }
+        }
+        onShot?.(++done);
       }
+    } catch (e) {
+      errors.push(e);
+      onShot?.(before);
     }
   }
-  onShot?.(requests.length);
-  return written;
+  if (!written.size && errors.length) throw errors[0];
+  return requests.flatMap((r) => [r.pageFile, r.elementFile]).filter((f): f is string => !!f && written.has(f));
 }
 
 /** `inspa/Blue Header-a` → `blue-header-a`. */

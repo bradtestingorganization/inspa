@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 /** For a folder inside a design's worktree: the user's project, and the top of its repository (in a monorepo the packages can be there). */
@@ -46,7 +47,37 @@ const AGENT_MARKS = [
   "REPL_ID",
 ];
 
-/** What a dev server Inspa starts in `dir` gets on top of `env`: its package root, and no sign of the agent Inspa was opened from. */
+/**
+ * Up to version 15 `next dev` saves prerender-manifest.json without waiting for its last save. The canvas opens many pages
+ * at once, two saves mix, and every page answers "Internal Server Error" until `.next` is deleted. This saves it in one go,
+ * as Next.js 16 does.
+ */
+const SAVE_MANIFEST_WHOLE = `import fs from "node:fs";
+const save = fs.promises.writeFile;
+fs.promises.writeFile = async (file, ...rest) => String(file).endsWith("prerender-manifest.json") ? fs.writeFileSync(file, ...rest) : save(file, ...rest);`;
+
+function nextManifestEnv(dir: string, env: NodeJS.ProcessEnv): Record<string, string> {
+  try {
+    const { version } = JSON.parse(readFileSync(createRequire(path.join(path.resolve(dir), "package.json")).resolve("next/package.json"), "utf8")) as {
+      version: string;
+    };
+    if (Number.parseInt(version, 10) > 15) return {};
+  } catch {
+    return {}; // no Next.js here
+  }
+  // `next dev` hands its server only the last --import, so this one loads the others too. A package's name can't be loaded
+  // from here: a setting of the app's own that uses one is left as it is.
+  const others = [...(env.NODE_OPTIONS ?? "").matchAll(/--import[= ]"?([^\s"]+)/g)].map((m) => m[1]!);
+  if (others.some((url) => !/^(file|data):/.test(url))) return {};
+  const source = [...others.map((url) => `import ${JSON.stringify(url)};`), SAVE_MANIFEST_WHOLE].join("\n");
+  return { NODE_OPTIONS: [env.NODE_OPTIONS, `--import=data:text/javascript,${encodeURIComponent(source)}`].filter(Boolean).join(" ") };
+}
+
+/** What a dev server Inspa starts in `dir` gets on top of `env`: its package root, whole manifests, and no sign of the agent Inspa was opened from. */
 export function nextEnv(dir: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  return { ...Object.fromEntries(AGENT_MARKS.filter((name) => env[name]).map((name) => [name, ""])), ...nextRootEnv(dir) };
+  return {
+    ...Object.fromEntries(AGENT_MARKS.filter((name) => env[name]).map((name) => [name, ""])),
+    ...nextRootEnv(dir),
+    ...nextManifestEnv(dir, env),
+  };
 }
