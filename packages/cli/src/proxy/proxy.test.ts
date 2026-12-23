@@ -260,6 +260,8 @@ describe("a page the app can't show", () => {
     expect(broke.body.toString()).toContain("Your app's server answered with an error (500)");
     // It looks for the server by itself, so the crash does not stay once that is back.
     expect(broke.body.toString()).toContain("location.reload()");
+    // Asked as a page: a server may answer anything else while its pages are still broken.
+    expect(broke.body.toString()).toContain('accept: "text/html"');
   });
 });
 
