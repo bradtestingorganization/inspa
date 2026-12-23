@@ -15,6 +15,8 @@ export interface CanvasShotQuery {
   h: number;
   theme?: string | null | undefined;
   branch?: "main" | null | undefined;
+  /** A version waiting for a pick: the picture is of its own copy of the app. */
+  option?: string;
   /** Cache key: changes when the app changed (hot reload). */
   v: string;
 }
@@ -27,6 +29,7 @@ export function canvasShotPath(base: string, q: CanvasShotQuery): string {
   // follows the system turns dark in both, not only once it is clicked).
   else if (viewerScheme() === "dark") p.set("scheme", "dark");
   if (q.branch === "main") p.set("branch", "main");
+  if (q.option) p.set("option", q.option);
   p.set("v", q.v);
   return `${base}/api/canvas/shot?${p.toString()}`;
 }

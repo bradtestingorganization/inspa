@@ -37,8 +37,10 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
     if (!f || f.draft || !f.src) return null;
     const u = new URL(f.src, globalThis.location?.href);
     const t = frames?.getState().frames[id]?.theme;
+    const option = id === "option-now" ? undefined : /^option-([^~]+)/.exec(id)?.[1];
     return canvasShotPath(base, {
       route: u.pathname + u.search,
+      ...(option ? { option } : {}),
       w: f.w,
       h: f.h,
       theme: t === "light" || t === "dark" ? t : null,

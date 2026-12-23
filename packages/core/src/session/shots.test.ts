@@ -8,7 +8,6 @@ import { checkpoint, createSession, dropStep, handEditedFiles, undo, type Sessio
 import {
   BEFORE_TOO_LATE,
   browserNotReady,
-  captureOptionShots,
   captureStepShots,
   clearStepShots,
   dropShotsFrom,
@@ -194,50 +193,6 @@ describe("session shots (#214)", () => {
       expect(shotPath(root, s.id, bad)).toBeNull();
     }
     expect(shotPath(root, "../evil", "1-after-page.png")).toBeNull();
-  });
-
-  it("captureOptionShots (#671): one page shot per option, labels/summaries/picked in the step manifest", async () => {
-    writeFileSync(join(root, "App.tsx"), "v1\n");
-    const cp = await checkpoint(s, { kind: "variant", summary: "option B" });
-    const { shoot, calls } = fakeShooter();
-    const m = await captureOptionShots({
-      session: s,
-      step: 1,
-      sha: cp.sha,
-      options: [
-        { letter: "a", label: "Option A", summary: "Calm", url: "http://a/" },
-        { letter: "b", label: "Option B (Bold)", summary: "Loud", picked: true, url: "http://b/" },
-        { letter: "../x", label: "bad", url: "http://evil/" },
-      ],
-      screenshot: shoot,
-    });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.map((r) => r.url)).toEqual(["http://a/", "http://b/"]);
-    expect(m.options).toEqual([
-      { letter: "a", label: "Option A", summary: "Calm", page: "1-option-a.png" },
-      { letter: "b", label: "Option B (Bold)", summary: "Loud", picked: true, page: "1-option-b.png" },
-    ]);
-    expect(readFileSync(join(shotsDir(root, s.id), "1-option-b.png"), "utf8")).toBe("page http://b/");
-    const [read] = await readStepShots(s);
-    expect(read?.options).toHaveLength(2);
-    expect(shotPath(root, s.id, "1-option-a.png")).toBe(join(shotsDir(root, s.id), "1-option-a.png"));
-    expect(shotPath(root, s.id, "1-option-.png")).toBeNull();
-
-    // A new step 1 clears the old option shots.
-    await clearStepShots(s, 1);
-    expect(existsSync(join(shotsDir(root, s.id), "1-option-a.png"))).toBe(false);
-    expect(existsSync(join(shotsDir(root, s.id), "1.json"))).toBe(false);
-  });
-
-  it("captureOptionShots (#671): no browser or a failing screenshotter records why, never throws", async () => {
-    writeFileSync(join(root, "App.tsx"), "v1\n");
-    const cp = await checkpoint(s, { kind: "variant", summary: "option A" });
-    const opts = { session: s, step: 1, sha: cp.sha, options: [{ letter: "a", label: "Option A", picked: true, url: "http://a/" }] };
-    const none = await captureOptionShots({ ...opts, browserStatus: () => ({ state: "unknown" }) });
-    expect(none.options).toEqual([{ letter: "a", label: "Option A", picked: true, skipped: "the screenshot browser wasn't set up yet" }]);
-    const failed = await captureOptionShots({ ...opts, screenshot: async () => { throw new Error("boom"); } });
-    expect(failed.options![0]!.skipped).toContain("boom");
-    expect(failed.options![0]!.page).toBeUndefined();
   });
 });
 

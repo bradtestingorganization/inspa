@@ -30,7 +30,7 @@
  */
 import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { playwrightScreenshotter, type Screenshotter } from "../handoff.js";
+import type { Screenshotter } from "../handoff.js";
 import { sharedScreenshotBrowser, shortError, type BrowserStatus } from "../screenshot-browser.js";
 import type { Session } from "./session.js";
 import { sharedStepShooter } from "./step-shooter.js";
@@ -77,41 +77,6 @@ export interface StepShots {
   conditions?: ShotConditions;
   before?: SideShots;
   after?: SideShots;
-  /**
-   * Variant steps (#671): a page shot of every option of the set, taken when one was
-   * picked (before the options' dev servers and worktrees are removed).
-   */
-  options?: OptionShot[];
-}
-
-/** One option of a picked variant set (#671). */
-export interface OptionShot {
-  /** `a`, `b`, `c`, … */
-  letter: string;
-  /** `Option B (Bold)`. */
-  label: string;
-  /** The agent's one-line description of the option. */
-  summary?: string;
-  /** True for the option the designer continued with. */
-  picked?: boolean;
-  /** Page screenshot, `<n>-option-<letter>.png` inside {@link shotsDir}. */
-  page?: string;
-  /** Why this option has no screenshot, in plain words. */
-  skipped?: string;
-}
-
-export interface OptionShotsOptions {
-  session: Pick<Session, "root" | "id">;
-  /** The variant step (checkpoint index) the pick made. */
-  step: number;
-  /** That step's checkpoint commit. */
-  sha: string;
-  /** Every option of the set, with its live dev server URL. */
-  options: (Omit<OptionShot, "page" | "skipped"> & { url: string })[];
-  screenshot?: Screenshotter;
-  browserStatus?: () => BrowserStatus;
-  /** Give up after this long for the whole set (default 20 s). */
-  timeoutMs?: number;
 }
 
 export interface CaptureOptions {
@@ -135,8 +100,7 @@ export interface CaptureOptions {
 }
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const FILE_RE = /^\d{1,5}-((before|after)-(page|element)|option-[a-z]{1,3})\.png$/;
-const LETTER_RE = /^[a-z]{1,3}$/;
+const FILE_RE = /^\d{1,5}-(before|after)-(page|element)\.png$/;
 
 /** `<root>/.inspa/sessions/<id>/shots`. */
 export function shotsDir(root: string, id: string): string {
@@ -181,14 +145,6 @@ export async function clearStepShots(session: Pick<Session, "root" | "id">, step
   for (const side of ["before", "after"]) {
     for (const kind of ["page", "element"]) await rm(join(dir, `${step}-${side}-${kind}.png`), { force: true });
   }
-  let names: string[];
-  try {
-    names = await readdir(dir);
-  } catch {
-    return;
-  }
-  const opt = new RegExp(`^${step}-option-[a-z]{1,3}\\.png$`);
-  for (const name of names) if (opt.test(name)) await rm(join(dir, name), { force: true });
 }
 
 /** Why the default screenshotter can't run right now, or undefined when it can. */
@@ -390,51 +346,6 @@ export async function dropShotsFrom(session: Pick<Session, "root" | "id">, from:
     if (m && Number(m[1]) >= from) steps.add(Number(m[1]));
   }
   for (const n of steps) await clearStepShots(session, n);
-}
-
-/**
- * Variant steps (#671): screenshot every option of a picked set (one page shot each, at
- * the option's own dev server) and record them, with their labels and summaries, in step
- * `step`'s manifest, which also marks the step done (`sha`). Call it after the pick made
- * the step and before the options are cleaned up. Never throws for screenshot failures:
- * the options are then recorded without pictures, with the reason.
- */
-export async function captureOptionShots(opts: OptionShotsOptions): Promise<StepShots> {
-  checkStep(opts.step);
-  const dir = shotsDir(opts.session.root, opts.session.id);
-  await mkdir(dir, { recursive: true });
-  const m: StepShots = (await readManifest(dir, opts.step)) ?? { n: opts.step };
-  m.sha = opts.sha;
-  const valid = opts.options.filter((o) => LETTER_RE.test(o.letter));
-  const fileOf = (o: { letter: string }) => join(dir, `${opts.step}-option-${o.letter}.png`);
-  let shooter = opts.screenshot;
-  const notReady = shooter ? undefined : browserNotReady((opts.browserStatus ?? (() => sharedScreenshotBrowser().statusOnDemand()))());
-  shooter ??= playwrightScreenshotter;
-  let got = new Set<string>();
-  let reason = notReady;
-  if (!reason && valid.length) {
-    try {
-      const written = await withTimeout(
-        shooter(valid.map((o) => ({ url: o.url, pageFile: fileOf(o) }))),
-        opts.timeoutMs ?? 20_000,
-      );
-      got = new Set(written.map((f) => resolve(f)));
-    } catch (e) {
-      reason = shortError(e);
-    }
-  }
-  m.options = valid.map((o) => {
-    const page = got.has(resolve(fileOf(o))) ? `${opts.step}-option-${o.letter}.png` : undefined;
-    return {
-      letter: o.letter,
-      label: o.label,
-      ...(o.summary ? { summary: o.summary } : {}),
-      ...(o.picked ? { picked: true } : {}),
-      ...(page ? { page } : { skipped: reason ?? "the screenshot browser didn't write this option's screenshot" }),
-    };
-  });
-  await writeManifest(dir, m);
-  return m;
 }
 
 /**

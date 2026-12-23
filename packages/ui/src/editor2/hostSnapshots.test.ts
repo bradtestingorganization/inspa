@@ -49,6 +49,14 @@ afterEach(() => {
 });
 
 describe("the frames' pictures", () => {
+  it("a version's picture is of its own copy of the app; the page as it is now is the app's", () => {
+    const doc = createDocStore(layout("/plans"));
+    const [f] = doc.getState().frames;
+    doc.getState().mirror({ frames: ["option-now", "option-louder-a", "option-louder-b~1"].map((id) => ({ ...f!, id })) });
+    createDaemonSnapshots(doc).subscribe(() => undefined);
+    expect(asked.map((a) => a.q.get("option"))).toEqual([null, "louder-a", "louder-b"]);
+  });
+
   it("asks for a few at a time in page order, and hands each out once it is here", async () => {
     const snaps = createDaemonSnapshots(createDocStore(layout("/0", "/1", "/2", "/3", "/4", "/5", "/x/:id")));
     const told = vi.fn();

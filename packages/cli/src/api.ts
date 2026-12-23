@@ -188,11 +188,7 @@ export interface VariantsApiOptions {
    * `inspa.config.json`, else `main`. Its dev server uses `startDevServer`.
    */
   compareRef?: string;
-  /**
-   * Review packet (#671): on Continue, screenshot every option of the set into the new step
-   * (only when the shared screenshot browser is ready, unless `screenshot` is given), so
-   * `inspa share` shows all of them. Unset: no option shots.
-   */
+  /** On a pick, take the app's before and after pictures for the step. Unset: none. */
   optionShots?: { screenshot?: Screenshotter; browserStatus?: () => core.BrowserStatus; timeoutMs?: number };
 }
 
@@ -965,7 +961,6 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
           : {}),
         ...(lastSource ? { src: `${lastSource.file}:${lastSource.line}` } : {}),
         ...(lastSource?.component ? { component: lastSource.component } : {}),
-        ...(opts.optionShots ? { shots: opts.optionShots } : {}),
         // Before / after (#1369): the main app before and after the pick, like a prompt step.
         ...(opts.optionShots && opts.beforeUrl
           ? {

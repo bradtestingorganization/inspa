@@ -21,7 +21,7 @@ import { fileContents, fileDiffs, headBaseline, type FileDiff } from "./edit/dif
 import { repoPaths, snapshotTree } from "./edit/git.js";
 import { DRAFTS_PATH, isDraftName } from "./design-workspace.js";
 import { applyStep, type Checkpoint, type CheckpointInput, type Session } from "./session/session.js";
-import { captureOptionShots, clearStepShots, startStepShots, type OptionShotsOptions, type StepShotRunOptions } from "./session/shots.js";
+import { startStepShots, type StepShotRunOptions } from "./session/shots.js";
 import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 import type { BehaviourChange } from "./guardrails/visual-only.js";
 import { behaviourChangeOf } from "./edit/behaviour.js";
@@ -744,12 +744,6 @@ export interface ContinueOptions {
   src?: string;
   component?: string;
   /**
-   * Review packet (#671): screenshot every option (those with a `letter` and `url`) into the
-   * new step's shots before they are removed, so `inspa share` can show all of them.
-   * Best effort: a failure never fails the pick. Unset: no option shots.
-   */
-  shots?: Pick<OptionShotsOptions, "screenshot" | "browserStatus" | "timeoutMs">;
-  /**
    * Before / after (#1369): also shoot the main app (`url`) before the option is applied and after,
    * like a prompt step, so a picked option has its two thumbnails in Changes. The before shot is
    * taken first and waited for (a pick is a click, and the main app still shows the old state);
@@ -828,29 +822,6 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
       error = e;
     }
     done?.(kept, ...(error === undefined ? [] : [error]));
-  }
-  if (opts.shots) {
-    try {
-      // With step shots the manifest already holds this step's before side: keep it.
-      if (!stepRun) await clearStepShots(session, session.cur);
-      await captureOptionShots({
-        session,
-        step: session.cur,
-        sha: cp.sha,
-        options: opts.variants
-          .filter((v): v is typeof v & { letter: string; url: string } => !!v.letter && !!v.url)
-          .map((v) => ({
-            letter: v.letter,
-            label: optionLabel({ letter: v.letter, ...(v.direction ? { direction: v.direction } : {}) }),
-            ...(v.headline || v.summary ? { summary: (v.headline || v.summary)! } : {}),
-            ...(v.id === variant.id ? { picked: true } : {}),
-            url: v.url,
-          })),
-        ...opts.shots,
-      });
-    } catch {
-      /* best effort: the pick already happened */
-    }
   }
   if (stepRun) {
     const after = stepRun.after(cp.sha);
