@@ -1,4 +1,5 @@
 /** The messages of the open chat: what you said, what the agent did and answered, what changed, and what it asks. */
+import { ORIGINAL_APP } from "@inspa/protocol";
 import { ApprovalCard, ClashCard, FailureCard, QuestionCard, useFlyTo, VersionsCard } from "../runs/cards.js";
 import { saidText, spoken, versionName, type ChatItem, type ChatMessage } from "../runs/chats.js";
 import { canResend, isLive, needsYou, optionsDecided, type RunsCommands } from "../runs/store.js";
@@ -28,12 +29,14 @@ function Step({ text, file }: { text: string; file?: string }) {
 
 function Steps({ message, working, now }: { message: ChatMessage | undefined; working: boolean; now: string | undefined }) {
   const steps = message?.steps ?? [];
+  // The first change to the original app makes a design and starts its app, which takes a few seconds.
+  const first = useSession((s) => s.designs?.open === ORIGINAL_APP);
   const list = steps.map((s, i) => <Step key={i} text={s.activity} file={s.file} />);
   if (working)
     return (
       <ul className="ed-steps" data-testid="chat-steps">
         {list}
-        {!list.length && <Step text={now ?? "Starting"} />}
+        {!list.length && <Step text={now ?? (first ? "Making a design for this change" : "Starting")} />}
       </ul>
     );
   if (!list.length) return null;

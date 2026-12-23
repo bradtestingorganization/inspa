@@ -693,6 +693,7 @@ export function createRunsController(
           .filter(Boolean)
           .slice(0, 8)
       : [];
+    patch(run.id, { activity: "Making three versions at once. This takes a few minutes" });
     const set = await variants.create({
       ...(criteria.length ? { criteria } : {}),
       prompt: p.context
