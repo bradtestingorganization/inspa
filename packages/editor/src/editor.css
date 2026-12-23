@@ -318,20 +318,13 @@
    the fill and muted, and its tooltip says why. MO-ISL-7: becoming ready crossfades fill → ink and pulses once on
    soft (1 → 1.04 → 1); going back has no pulse; reduced motion changes colour only. */
 .ed-handoff { position: relative; isolation: isolate; appearance: none; border: 0; margin: 0; padding: 0 12px; font: inherit; font-weight: var(--fw-semibold); background: var(--ink); color: var(--on-ink); cursor: pointer; }
-.ed-handoff[data-on]:hover { background: color-mix(in srgb, var(--ink) 88%, var(--paper)); }
-.ed-handoff[aria-disabled="true"] { background: var(--fill); color: var(--muted); cursor: default; }
-/* V3-12 MO-TH-1: no element transitions its own colour, so the fill → ink crossfade is a fill layer's opacity: it
-   covers the ink while the button can't send yet and fades away when it becomes ready. The label's colour swaps. */
-.ed-handoff::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--fill); opacity: 0; pointer-events: none; }
+.ed-isl .ed-handoff:is(:hover, :active, [aria-expanded="true"]) { background: color-mix(in srgb, var(--ink) 88%, var(--paper)); color: var(--on-ink); }
 .ed-handoff-n { opacity: 0.75; font-size: 11px; }
 @keyframes v3-pulse { 50% { transform: scale(1.04); } }
 @media (prefers-reduced-motion: no-preference) {
   .ed-isl .ed-handoff { transition: transform var(--dur-snap) var(--spring-snap); }
   .ed-handoff[data-pulse] { animation: v3-pulse var(--dur-soft) var(--spring-soft); }
 }
-.ed-isl .ed-handoff[aria-disabled="true"] { background: var(--ink); }
-.ed-isl .ed-handoff[aria-disabled]::before { transition: opacity var(--dur-fade) linear; }
-.ed-isl .ed-handoff[aria-disabled="true"]::before { opacity: 1; }
 
 /* V3-12 MO-TH-1: a theme switch is one crossfade of the whole window (settings/theme.ts switchTheme). The old theme's
    snapshot fades out over the new one in 220 ms, linear; nothing else moves (the group and the new snapshot hold). */

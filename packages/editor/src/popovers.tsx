@@ -84,7 +84,7 @@ function which(popover: PopoverName | null, animate: boolean) {
       );
     case "export":
       return (
-        <Pop label="Export" role="dialog" animate={animate} testId="editor-export-pop" className="ds-menu ex-menu" side="r">
+        <Pop label="Export" role="dialog" animate={animate} testId="editor-export-pop" className="ds-menu ex-menu" side="r" gap={14} alignTo={topRightBar}>
           <ExportMenu />
         </Pop>
       );
@@ -92,6 +92,9 @@ function which(popover: PopoverName | null, animate: boolean) {
       return null;
   }
 }
+
+/** Export sits where the pull request form opens. */
+const topRightBar = () => document.querySelector<HTMLElement>('[data-testid="people-island"]');
 
 /** An island's popover: the SF-2 primitive, anchored to the island button that opened it. */
 function Pop({
@@ -101,6 +104,9 @@ function Pop({
   testId,
   className,
   side = "l",
+  // V3-05 › Menus: island menus open 6 px below their button (dialogs keep the kit's 8 px).
+  gap = role === "menu" ? 6 : 8,
+  alignTo,
   children,
 }: {
   label: string;
@@ -109,6 +115,9 @@ function Pop({
   testId: string;
   className?: string;
   side?: "l" | "r";
+  gap?: number;
+  /** Whose edge it lines up with, when not its button's. */
+  alignTo?: () => HTMLElement | null;
   children: ReactNode;
 }) {
   const open = useView((s) => s.popover);
@@ -118,7 +127,6 @@ function Pop({
   const view = useViewApi();
   const anchor = useCallback(() => (popover ? document.querySelector<HTMLElement>(`[data-testid="${TRIGGER[popover]}"]`) : null), [popover]);
   const onClose = useCallback(() => view.getState().open(null), [view]);
-  // V3-05 › Menus: island menus open 6 px below their button (dialogs keep the kit's 8 px).
   return (
     <Popover
       anchor={anchor}
@@ -130,7 +138,8 @@ function Pop({
       testId={testId}
       {...(className ? { className } : {})}
       keepOpenOn=".ed-isl"
-      gap={role === "menu" ? 6 : 8}
+      gap={gap}
+      {...(alignTo ? { alignTo } : {})}
       liquid
       closing={closing}
     >

@@ -26,15 +26,13 @@ export function ExportMenu() {
   const [engineers, setEngineers] = useState(false);
   const [asking, setAsking] = useState(false);
   const selected = useView((s) => s.focusedFrame ?? s.selected);
-  const [picture] = useState(() =>
-    pictureTarget({
-      frames,
-      element: overlay?.getState().selection[0],
-      selected,
-      camera: view.getState().camera,
-      size: { width: window.innerWidth, height: window.innerHeight },
-    }),
-  );
+  const picture = pictureTarget({
+    frames,
+    element: overlay?.getState().selection[0],
+    selected,
+    camera: view.getState().camera,
+    size: { width: window.innerWidth, height: window.innerHeight },
+  });
 
   useEffect(() => {
     cmd?.info().then(setInfo, () => undefined);
@@ -164,7 +162,7 @@ export function ExportMenu() {
         <Icon d="M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 2-2 3 2.5M10.5 6.5h.01" />
         <span>
           <b>{picture ? `Picture of ${picture.of}` : "Picture of a page"}</b>
-          <span className="ex-why">{picture ? "An image for slides or a message. 2x is sharper." : "There are no pages to take a picture of yet."}</span>
+          <span className="ex-why">{picture ? "An image for slides or a message. 2x is sharper." : frames.length ? "Your app is still starting." : "There are no pages to take a picture of yet."}</span>
         </span>
         {picture ? (
           <span className="ex-sizes" role="group" aria-label={`Picture of ${picture.of}`}>
