@@ -244,7 +244,7 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
         this.timeout = timeout;
       }
       for (const [n, v] of r.headers ?? []) if (/^(?:accept|content-type)$/i.test(n)) setRequestHeader.call(this, n, v);
-      return send.call(this, typeof body === "string" || body == null ? body : body instanceof w.FormData ? JSON.stringify(Object.fromEntries(body)) : body);
+      return send.call(this, typeof body === "string" || body == null ? body : body instanceof w.FormData ? JSON.stringify(Object.fromEntries(body as Iterable<[string, unknown]>)) : body);
     };
   }
 
@@ -272,6 +272,8 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
     });
     w.HTMLFormElement.prototype.submit = () => {};
   }
+  // A page that asks for nothing says so too: its header had the last page's word.
+  tell();
   if (cfg.server)
     w.addEventListener("load", () => {
       const since = Math.floor(w.performance.timeOrigin) - 50;

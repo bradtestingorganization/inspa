@@ -3,11 +3,11 @@
  * delete and reorder over the daemon's no-agent routes (`/api/text`, `/api/structure`, `/api/move`). Each takes the
  * frame's route so the daemon knows which page the designer is on, and resolves with the step's description.
  */
-import type { DocStore, NoticeOffer, OverlayCommands } from "@inspa/editor";
+import { missesData, sampleData, setSampleData, type DocStore, type NoticeOffer, type OverlayCommands } from "@inspa/editor";
 import { useMemo } from "react";
 import type { InspaApi } from "../api.js";
 import type { TextInfo } from "../api/text.js";
-import { fillSampleData, openInCodeEditor } from "./hostFrameMenu.js";
+import { fillSampleData } from "./dataCommands.js";
 
 /**
  * OV-9's words for text that can't be typed in place. Text the daemon can't trace to one literal (`untraced`: it is
@@ -27,44 +27,27 @@ export function fromData(info: { reason: string; expr?: string }): boolean {
   return info.reason === "untraced" && !(info.expr && LOCALE_CALL.test(info.expr.trim()));
 }
 
-const SAMPLE_FILE = "inspa/fixtures/sample.json";
-
-async function getJson<T>(url: string): Promise<T | null> {
-  try {
-    const r = await fetch(url);
-    return r.ok ? ((await r.json()) as T) : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
- * OV-9: text that comes from data "offers the fixture" (master doc › E06). Only a file the frame's data is answered from
- * counts as the fixture, so editing it changes the words the person double-clicked: that is the sample data while the
- * app's proxy answers from it (`active`), offered as "Open the fixture" in the person's code editor. Otherwise it offers
- * "Fill with sample data" (Decisions > Sample data), which makes the sample and shows this frame with it (labelled
- * Sample), and says so plainly when the app isn't opened through the proxy and so still shows its own data. Recorded
- * fixtures aren't offered: `/api/fixtures` doesn't say whether the proxy is replaying them. Null when the daemon has no
- * sample-data route.
+ * OV-9: text that comes from data offers the data. Sample data can be changed; a page that is missing its data can be
+ * filled. A page with its own data offers nothing: filling it would hide what is real.
  */
-export async function fixtureOffer(frameId: string, root: ParentNode): Promise<NoticeOffer | null> {
-  const sample = await getJson<{ active?: boolean }>("/api/fixtures/sample");
-  if (!sample) return null;
-  if (sample.active)
+export function fixtureOffer(frameId: string, root: ParentNode): NoticeOffer | null {
+  const { on, pages } = sampleData();
+  const page = pages[frameId];
+  if (on && page?.used.length)
     return {
-      label: "Open the fixture",
+      label: "Change sample data",
       run: async () => {
-        await openInCodeEditor(SAMPLE_FILE);
-        return `Opened ${SAMPLE_FILE} in your code editor`;
+        setSampleData({ editing: page.used });
+        return "Change it in the list";
       },
     };
+  if (!missesData(page)) return null;
   return {
     label: "Fill with sample data",
     run: async () => {
-      const { active } = await fillSampleData(root, frameId);
-      return active
-        ? `This frame now shows sample data from ${SAMPLE_FILE}`
-        : `Sample data saved in ${SAMPLE_FILE}, but this frame still shows your app's own data: the app isn't opened through the Inspa proxy.`;
+      await fillSampleData(root);
+      return "This app now shows sample data";
     },
   };
 }
@@ -92,7 +75,7 @@ function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base
         const where = localeWhere(info);
         return { editable: true, ...(info.at ? { at: info.at } : {}), ...(where ? { where } : {}) };
       }
-      const offer = fromData(info) ? await fixtureOffer(frameId, document) : null;
+      const offer = fromData(info) ? fixtureOffer(frameId, document) : null;
       return { editable: false, message: textRefusal(info), ...(offer ? { offer } : {}) };
     };
     out.editText = async (frameId, req) =>

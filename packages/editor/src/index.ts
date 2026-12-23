@@ -146,7 +146,7 @@ export { type BlankCommands } from "./drafts/blank.js";
 export { COMPONENT_DRAG_TYPE } from "./scene/draw.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
 export { SizeChip } from "./frames/SizeChip.js";
-export { setSampleData, SampleChip } from "./frames/SampleChip.js";
+export { missesData, sampleData, setSampleData, SampleChip, takeSampleReport, type SampleAction, type SampleCommands, type SampleTable } from "./frames/SampleChip.js";
 export { setFrameSlow, useFrameSlow } from "./frames/slow.js";
 export { StateChip, fixtureStates } from "./frames/StateChip.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";

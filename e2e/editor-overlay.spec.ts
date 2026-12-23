@@ -684,46 +684,15 @@ test("OV-9 (#1622): a slow lookup that is refused clears Finding the text… and
   expect(source()).toBe(before);
 });
 
-test("OV-9: text from data offers the fixture; without the proxy, Fill with sample data says the frame keeps the app's data", async ({ page }) => {
-  // Ledgerly's Vite plugin opens the app directly (no Inspa proxy), so nothing can answer it from a fixture: the notice
-  // offers to make one and says plainly that this frame still shows the app's own data. Opening the fixture a proxied
-  // frame answers from is covered in packages/ui/src/editor2/hostEdits.test.ts.
-  const sample = join(app, "inspa", "fixtures", "sample.json");
-  try {
-    await open(page);
-    await zoomTo(page, 0.75);
-    await bringToMiddle(page, "h1");
-    const cell = "tbody tr td.invoice-table__num";
-    const notice = page.getByTestId("editor-edit-notice");
-    const offer = page.getByTestId("editor-edit-notice-offer");
-    const amount = (await page.frameLocator("iframe.ed-app").locator(cell).first().textContent()) ?? "";
-    expect(existsSync(sample)).toBe(false);
-    await doubleClickText(page, "InvoiceTable", cell);
-    await expect(notice).toContainText("This comes from data", { timeout: 10_000 });
-    await expect(offer).toHaveText("Fill with sample data");
-    // The notice stays while the pointer is on it (it would otherwise go after its time).
-    await offer.hover();
-    await page.waitForTimeout(500);
-    await offer.click();
-    await expect(notice).toContainText("Sample data saved in inspa/fixtures/sample.json, but this frame still shows your app's own data", {
-      timeout: 15_000,
-    });
-    expect(JSON.parse(readFileSync(join(designDir(app), "inspa/fixtures/sample.json"), "utf8"))).toBeTruthy();
-    await expect(page.frameLocator("iframe.ed-app").locator(cell).first()).toHaveText(amount, { timeout: 30_000 });
-    // The sample isn't what this frame is answered from, so it is never offered as "the fixture".
-    let at = { x: 0, y: 0 };
-    await expect(async () => {
-      await focusCanvas(page);
-      at = await clickAt(page, cell);
-      await expect(page.getByTestId("editor-selbar-tag")).toHaveText("InvoiceTable", { timeout: 1500 });
-    }).toPass({ timeout: 30_000 });
-    await page.mouse.dblclick(at.x, at.y);
-    await expect(notice).toContainText("This comes from data", { timeout: 10_000 });
-    await expect(offer).toHaveText("Fill with sample data");
-  } finally {
-    // Leave the shared demo as it was for the other cases: no sample file.
-    rmSync(sample, { force: true });
-  }
+test("OV-9: text from an app's own working data says so, and doesn't offer to replace it", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  await doubleClickText(page, "InvoiceTable", "tbody tr td.invoice-table__num");
+  await expect(page.getByTestId("editor-edit-notice")).toContainText("This comes from data", { timeout: 10_000 });
+  await expect(page.getByTestId("editor-edit-notice-offer")).toHaveCount(0);
+  await expect(page.getByTestId("sample-bar")).toHaveCount(0);
+  await expect(page.getByTestId("frame-fill-sample")).toHaveCount(0);
 });
 
 // OV-6 spacing handles: the header's actions row is a flex row with `gap: var(--space-2)` (8 px) in its own rule.

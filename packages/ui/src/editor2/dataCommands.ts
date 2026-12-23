@@ -4,7 +4,7 @@
  * edits and loads it again, "Save as state" writes the edited collections into a new state folder, and Slow adds
  * 1.5 s to every request the frame makes (`inspa:data-slow`, per frame, for this editor session only).
  */
-import { setFrameSlow, type DataResult, type FrameCommands } from "@inspa/editor";
+import { sampleData, setFrameSlow, setSampleData, type DataResult, type FrameCommands, type SampleCommands, type SampleTable } from "@inspa/editor";
 import { PROTOCOL_VERSION } from "@inspa/protocol";
 import { createHttp } from "../api/http.js";
 
@@ -153,4 +153,33 @@ export function dataCommands(
       frameWindow(id)?.postMessage({ type: "inspa:data-slow", version: PROTOCOL_VERSION, on }, "*");
     },
   };
+}
+
+const SAMPLE = "/api/fixtures/sample";
+
+/** Sample data over `/api/fixtures/sample`. Every page loads again after each change: they all show the same records. */
+export function sampleCommands(root: ParentNode): SampleCommands {
+  return {
+    act: async (a) => {
+      const r = await fetch(SAMPLE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(a) });
+      const body = (await r.json().catch(() => ({}))) as { error?: string; on?: boolean; onServer?: boolean };
+      if (!r.ok) throw new Error(body.error ?? "Couldn't change the sample data");
+      setSampleData({ on: body.on === true, onServer: body.onServer === true, ...(body.on ? {} : { editing: null }) });
+      window.dispatchEvent(new Event(STATES_CHANGED));
+      for (const el of root.querySelectorAll("[data-frame] iframe")) {
+        const src = el.getAttribute("src");
+        if (src) el.setAttribute("src", src);
+      }
+    },
+    tables: async () => {
+      const r = await fetch(`${SAMPLE}?rows`);
+      return r.ok ? (((await r.json()) as { tables?: SampleTable[] }).tables ?? []) : [];
+    },
+  };
+}
+
+/** The frame menu's "Fill with sample data". Only a page opened through Inspa's own address can be filled. */
+export async function fillSampleData(root: ParentNode): Promise<void> {
+  if (!Object.keys(sampleData().pages).length) throw new Error("This app is opened at its own address, so Inspa can't fill it with sample data.");
+  await sampleCommands(root).act({ action: "fill" });
 }

@@ -6,11 +6,12 @@
  *   POST /api/fixtures/sample {}       -> fill: read the app's code (again) and switch it on
  *        { action: "off" }             -> switch it off; what was made and changed is kept
  *        { action: "new" }             -> other made-up records, without the person's changes
+ *        { action: "back" }            -> what "new" replaced
  *        { action: "edit", thing, i, values }  -> change one record; a value of null puts the made-up one back
  *        each answers what GET does, with `ok: true`.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createSampleReader, readAppForSample, readSampleModel, sampleDirOf, sampleOn, setSampleOn, writeSampleModel } from "@inspa/data/node";
+import { createSampleReader, readAppForSample, readSampleModel, type SampleModel, sampleDirOf, sampleOn, setSampleOn, writeSampleModel } from "@inspa/data/node";
 import { rendersOnServer } from "./data-env.js";
 import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 
@@ -25,6 +26,7 @@ export function createSampleDataApi(opts: { root: string }) {
     onServer: rendersOnServer(opts.root),
     ...(rows ? { tables: read()?.sample.tables() ?? [] } : {}),
   });
+  let before: SampleModel | null = null;
   /** One reading of the app at a time: two presses are one fill. */
   let filling: Promise<void> | null = null;
 
@@ -61,7 +63,10 @@ export function createSampleDataApi(opts: { root: string }) {
       }
       setSampleOn(dir, true);
     } else if (!model) return refuse(409, "There is no sample data yet.");
-    else if (body.action === "new") writeSampleModel(dir, { ...model, seed: model.seed + 1, edits: {} });
+    else if (body.action === "new") {
+      before = model;
+      writeSampleModel(dir, { ...model, seed: model.seed + 1, edits: {} });
+    } else if (body.action === "back") writeSampleModel(dir, before ?? model);
     else if (body.action === "edit") {
       const { thing, i, values } = body;
       const table = read()?.sample.tables().find((t) => t.id === thing);

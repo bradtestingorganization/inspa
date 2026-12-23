@@ -26,6 +26,7 @@ import { useWindowSize } from "./windowSize.js";
 import { LibraryStage } from "./system/LibraryStage.js";
 import { Rail } from "./panels/Rail.js";
 import { OpenPageBar } from "./frames/OpenPage.js";
+import { SampleBar } from "./frames/SampleChip.js";
 import { ToolBar } from "./ToolBar.js";
 import { Regions } from "./regions.js";
 import { PeopleIsland } from "./PeopleIsland.js";
@@ -147,6 +148,7 @@ export function Editor({
                 <Rail {...(runs ? { runs } : {})} {...(snapshots ? { snapshots } : {})} />
                 <YourEdits />
                 <OpenPageBar />
+                <SampleBar />
                 <ToolBar />
                 <FrameDeleteKey />
                 <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
