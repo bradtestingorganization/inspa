@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // "Only here, or everywhere?" on the host's side: a hand edit waits for the answer, and "Only here" goes to the agent.
 import { answerReach, createDocStore, createSessionStore, reach, type DesignWrite, type OverlayCommands } from "@inspa/editor";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { InspaApi } from "../api.js";
 import { askedStyle, withEdits } from "./hostEdits.js";
 import { createRunsController, ONLY_THIS_PLACE, PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
@@ -11,7 +11,9 @@ const SRC = "src/PageHeader.tsx:14:9";
 const style = { src: SRC, name: "h1", tag: "h1", changes: [{ prop: "font-weight", value: "500" }] } as unknown as DesignWrite;
 const partAt = async () => HEADER;
 
-beforeEach(() => reach.setState({ pick: "", answers: {}, said: null, asking: null }));
+const forget = () => reach.setState({ pick: "", answers: {}, said: null, asking: null });
+beforeEach(forget);
+afterEach(forget);
 
 describe("a hand edit inside a shared part", () => {
   it("writes nothing until they answer, then everywhere, and asks once", async () => {
