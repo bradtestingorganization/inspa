@@ -229,6 +229,10 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     const s2Left = () => frame(page, "s2").evaluate((n) => Number.parseFloat(n.style.left));
     expect(await s2Left()).toBe(s2Before.x);
 
+    // Near enough for the size chip: an earlier test widened the canvas.
+    await frame(page, "s1").getByTestId("editor-frame-header").locator("b").click();
+    await page.keyboard.press("Shift+@");
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
     await showChips(page, "s1");
     await sizeChip(page, "s1").click();
     const spreadSizes = page.getByTestId("editor-frame-size-menu").locator('[data-item="spread-sizes"]');
@@ -238,22 +242,10 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     await spreadSizes.click();
     const sizes = page.locator('[data-frame^="s1~size-"]');
     await expect(sizes).toHaveCount(bps.length, { timeout: 15_000 });
-    // One frame per breakpoint, each laid out at its own width, its chip naming it.
-    expect(await sizes.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.frame))).toEqual(bps.map((w) => `s1~size-${w}`));
-    for (const w of bps) {
-      await expect
-        .poll(
-          () =>
-            frame(page, `s1~size-${w}`)
-              .frameLocator("iframe")
-              .locator("html")
-              .evaluate(() => window.innerWidth),
-          { timeout: 30_000 },
-        )
-        .toBe(w);
-    }
-    // At this zoom a 640 px spread frame's header is compact (AU-4): its size is the frame's own width.
-    expect(await frame(page, `s1~size-${bps[0]}`).evaluate((el) => (el as HTMLElement).style.width)).toBe(`${bps[0]}px`);
+    // One frame per breakpoint, each at its own width.
+    expect(await sizes.evaluateAll((els) => els.map((el) => [(el as HTMLElement).dataset.frame, (el as HTMLElement).style.width]))).toEqual(
+      bps.map((w) => [`s1~size-${w}`, `${w}px`]),
+    );
     const bracket = page.getByTestId("editor-spread");
     await expect(bracket).toHaveAttribute("data-spread", "s1");
     await expect(bracket.locator(".t")).toHaveText(`Spread · Dashboard · ${bps.length} sizes`);

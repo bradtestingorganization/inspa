@@ -360,12 +360,12 @@ test("⌘⇧S pins the selected frame's current state: a Pinned frame that survi
     await expect(lost.getByRole("button", { name: "Re-record" })).toBeVisible();
     if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "pinned-unreachable.png") });
 
-    // Re-record: the card goes, the pinned frame is selected and in Interact, and the toast says what to do next.
+    // Re-record: the card goes, the pinned frame is open alone, and the toast says what to do next.
     const before = savedPins("s2")[0]!;
     await lost.getByRole("button", { name: "Re-record" }).click();
     await expect(lost).toHaveCount(0);
     await expect(pinnedFrame(page)).toHaveAttribute("data-selected", "");
-    await expect(page.getByTestId("editor-interact-banner")).toBeVisible();
+    await expect(pinnedFrame(page)).toHaveAttribute("data-focused", "");
     await expect(page.getByText("Open the state in this frame, then press ⌘⇧S to record it again")).toBeVisible();
     // The designer opens the state again in that frame (Export, as before) and presses ⌘⇧S: no name dialog, the same pin
     // gets the new recipe, and no pin is added.

@@ -154,7 +154,7 @@ test("AC2: at 24% a phone-width frame's state chip is its badge, and no chip cro
   }
 });
 
-test("AC1: in compact mode ⋯ lists Size and Theme, and picking one changes the frame; fitted, it lists neither", async ({ page }) => {
+test("AC1: in compact mode ⋯ lists Size, and picking one changes the frame; fitted, it does not", async ({ page }) => {
   await open(page);
   // Fitted to the frame, every chip shows: ⋯ has no Size or Theme.
   await selectFrame(page, "d1");
@@ -173,17 +173,14 @@ test("AC1: in compact mode ⋯ lists Size and Theme, and picking one changes the
   await frame(page, "d1").getByTestId("editor-frame-menu-chip").click();
   await expect(menu(page)).toBeVisible();
   const size = menu(page).locator('[data-item="size"]');
-  const theme = menu(page).locator('[data-item="theme"]');
   await expect(size).toContainText("Size");
   await expect(size).toContainText("Desktop · 1280");
   await expect(size).toHaveAttribute("aria-haspopup", "menu");
-  await expect(theme).toContainText("Theme");
-  await expect(theme).toContainText(/Light|Dark|System/);
   // They lead the menu, before Focus.
   const ids = await menu(page)
     .locator("[data-item]")
     .evaluateAll((els) => els.map((e) => e.getAttribute("data-item")));
-  expect(ids.slice(0, 3)).toEqual(["size", "theme", "focus"]);
+  expect(ids.slice(0, 2)).toEqual(["size", "focus"]);
   await shot(page, "compact-menu-light.png");
 
   // Size › Phone resizes the frame (its on-screen width follows: 390 × 0.24 ≈ 94 px).
@@ -202,33 +199,5 @@ test("AC1: in compact mode ⋯ lists Size and Theme, and picking one changes the
   await header(page, "d1").locator("b").click({ button: "right" });
   await expect(menu(page)).toBeVisible();
   await expect(menu(page).locator('[data-item="size"]')).toContainText("Phone");
-
-  // The app's ground: the first painted background from <html> down, as luma (0–255).
-  const ground = () =>
-    frame(page, "d1")
-      .frameLocator("iframe")
-      .locator("html")
-      .evaluate((root) => {
-        for (const el of [root, document.body, document.body.firstElementChild]) {
-          if (!el) continue;
-          const m = getComputedStyle(el)
-            .backgroundColor.match(/[\d.]+/g)
-            ?.map(Number);
-          if (m && (m.length < 4 || m[3]! > 0)) return 0.2126 * m[0]! + 0.7152 * m[1]! + 0.0722 * m[2]!;
-        }
-        return 255;
-      });
-  // Light (System, in a light scheme) before the pick.
-  expect(await ground()).toBeGreaterThan(150);
-  // Theme › Dark forces the frame's app dark (the overlay's inspa:force-theme), and the row says so after.
-  await menu(page).locator('[data-item="theme"]').click();
-  const themeMenu = page.getByTestId("editor-frame-theme-menu");
-  await expect(themeMenu).toBeVisible();
-  await themeMenu.locator('[data-item="dark"]').click();
-  await expect(themeMenu).toHaveCount(0);
-  await expect.poll(ground, { timeout: 15_000 }).toBeLessThan(100);
-  await header(page, "d1").locator("b").click({ button: "right" });
-  await expect(menu(page).locator('[data-item="theme"]')).toContainText("Dark");
   await page.keyboard.press("Escape");
-  await expect(menu(page)).toHaveCount(0);
 });

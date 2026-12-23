@@ -151,7 +151,7 @@ function findAgain(tree: BoxTree, e: ElementRef): ElementRef | null {
   let nth = 0;
   for (const n of tree.nodes) {
     if (n.box.src !== e.src) continue;
-    if (nth === e.nth) return refOf(e.frameId, tree, n.i);
+    if (nth === e.nth) return { ...refOf(e.frameId, tree, n.i), ...(e.section && { section: e.section }) };
     nth++;
   }
   return null;

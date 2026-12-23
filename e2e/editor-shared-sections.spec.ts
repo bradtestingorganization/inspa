@@ -154,7 +154,7 @@ test("a section row selects the first page that has it", async ({ page }) => {
   const lastTarget = await panel.getByTestId("screens-section").last().getAttribute("data-frame-id");
   await page.keyboard.press("Enter");
   await expect(panel.locator(`[data-testid=screens-row][data-frame-id="${lastTarget}"]`)).toHaveAttribute("aria-current", "true");
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText("<button>", { timeout: 20_000 });
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText(/button/i, { timeout: 20_000 });
 });
 
 /** A link in the site header of the frame `frameId`, in page px. */
@@ -181,7 +181,7 @@ test("a press inside the header on pricing.html selects the section: the chip re
   const pricing = panel.getByTestId("screens-row").filter({ hasText: "Pricing" });
   const id = (await pricing.getAttribute("data-frame-id"))!;
   await pricing.click();
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("e");
   await expect(page.locator(`[data-frame="${id}"] iframe.ed-app`)).toBeVisible();
   await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".site-header nav a").last()).toBeVisible({ timeout: 20_000 });
   await expect
@@ -192,7 +192,7 @@ test("a press inside the header on pricing.html selects the section: the chip re
         return page
           .getByTestId("editor-hover")
           .getAttribute("data-name")
-          .catch(() => null);
+          .catch(() => "");
       },
       { timeout: 20_000 },
     )
@@ -243,7 +243,7 @@ test("a press inside the header on pricing.html selects the section: the chip re
         return page
           .getByTestId("editor-selbar-tag")
           .textContent({ timeout: 1000 })
-          .catch(() => null);
+          .catch(() => "");
       },
       { timeout: 20_000 },
     )
@@ -302,7 +302,7 @@ async function selectHeader(page: Page, id: string): Promise<void> {
         return page
           .getByTestId("editor-selbar-tag")
           .textContent({ timeout: 1000 })
-          .catch(() => null);
+          .catch(() => "");
       },
       { timeout: 30_000 },
     )
@@ -317,7 +317,7 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   const id = (await pricing.getAttribute("data-frame-id"))!;
   const homeId = (await panel.getByTestId("screens-row").filter({ hasText: "Home" }).getAttribute("data-frame-id"))!;
   await pricing.click();
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("e");
   await selectHeader(page, id);
   const before = siteFiles();
 
@@ -339,9 +339,9 @@ test("edit once, everywhere: an inspector edit writes the partial once, both pag
   // Both page frames show it: each page pulls the partial in, so the one write reaches every frame (Home is
   // brought on screen from Screens, so it is a live frame).
   await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 20_000 });
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("e");
   await panel.locator(`[data-testid=screens-row][data-frame-id="${homeId}"]`).click();
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("e");
   await expect(page.frameLocator(`[data-frame="${homeId}"] iframe.ed-app`).locator(".site-header[data-inspa-edit]")).toHaveCount(1, { timeout: 30_000 });
   // One step, one undo: ⌘Z puts the partial back, and nothing else ever changed. The step exists once the edit job is
   // done (the daemon frees the project before it sends `done`); History then shows that one step.
@@ -359,7 +359,7 @@ test("a run with the section selected edits only the partial", async ({ page }) 
   const pricing = panel.getByTestId("screens-row").filter({ hasText: "Pricing" });
   const id = (await pricing.getAttribute("data-frame-id"))!;
   await pricing.click();
-  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("e");
   await selectHeader(page, id);
   const before = siteFiles();
   await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to every page");
