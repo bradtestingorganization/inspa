@@ -7,7 +7,7 @@
  * Entering the canvas focuses the canvas itself, never a control in a frame's header; with nothing selected it selects
  * the first frame, so the keys that follow (Tab, ↵) have a ring to walk from.
  */
-import { flipTo, settleMs, springLinear, springs } from "@inspa/kit/motion";
+import { dur, flipTo, settleMs, springLinear, springs } from "@inspa/kit/motion";
 import { useEffect, useRef } from "react";
 import { nextRegion, REGIONS, type Region } from "./focus.js";
 import { useDocApi, useViewApi } from "./stores.js";
@@ -130,7 +130,7 @@ export function Regions() {
           r.hidden = true;
         }
       };
-      const a = r.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: reduced ? 120 : 80, easing: "linear", fill: "forwards" });
+      const a = r.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: reduced ? dur.fade : dur[1], easing: "linear", fill: "forwards" });
       if (a) {
         a.onfinish = done;
         a.oncancel = done;
@@ -162,7 +162,7 @@ export function Regions() {
               { opacity: 0, scale: 1.08 },
               { opacity: 1, scale: 1 },
             ],
-        reduced ? { duration: 120, easing: "linear" } : { duration: settleMs(springs.snap), easing: springLinear(springs.snap) },
+        reduced ? { duration: dur.fade, easing: "linear" } : { duration: settleMs(springs.snap), easing: springLinear(springs.snap) },
       );
     };
     const mark = () => {
@@ -174,7 +174,7 @@ export function Regions() {
       // frame rename field draws its own and moves with the canvas and grows as you type: a ring placed once would
       // stay behind at its first size and place (#1418); so would one on a pop-up.
       const suppressed = !!active?.closest(
-        ".ed-comp .v-ctext, .ed-comp .ed-cline, .ed-keys-filter, .ed-rail .v-search, .ed-chat-find, .ed-icom-field, .v-fh-rename, .ed-signin, [role='dialog'], .ds-bar, .pg-bar",
+        ".ed-comp .v-ctext, .ed-comp .ed-cline, .ed-keys-filter, .ed-rail .v-search, .ed-chat-find, .ed-icom-field, .ed-la-field, .v-fh-rename, .ed-signin, [role='dialog'], .ds-bar, .pg-bar",
       );
       const visible = !!active && !!active.closest(".ed") && !active.classList.contains("ed-canvas") && !suppressed && active.matches(":focus-visible");
       if (visible && active) {
@@ -216,7 +216,7 @@ export function Regions() {
         }
       };
       const a = g.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 120 : 220,
+        duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? dur.fade : dur[3],
         easing: "linear",
         fill: "forwards",
       });

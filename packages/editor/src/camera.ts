@@ -8,7 +8,7 @@
  * the view store (#376's `Camera`), so the two are interchangeable. The canvas wires these to input; nothing here
  * reads the DOM or the clock except `runFlight`, which takes its clock and frame scheduler as arguments.
  */
-import { springs } from "@inspa/kit/motion";
+import { dur, springs } from "@inspa/kit/motion";
 
 /** The camera: a point at canvas (cx, cy) is drawn at screen (cx * zoom + x, cy * zoom + y). */
 export interface Camera {
@@ -323,7 +323,7 @@ export interface CameraSpring {
 const SPRING_DT_S = 1 / 1000;
 
 /**
- * springs.camera (260 / 32, mass 1; no overshoot) on the camera, retargetable: the window's centre travels in canvas px
+ * springs.camera (mass 1; no overshoot) on the camera, retargetable: the window's centre travels in canvas px
  * and the zoom in log space (so a zoom in and a zoom out feel the same), each on the same spring. Time-based, so a
  * dropped frame never bends the path. With reduced motion it jumps.
  */
@@ -455,15 +455,15 @@ export function easeCamera(cam: Camera, target: Camera, dt: number, reducedMotio
   return next;
 }
 
-// ---- The F flight (SH-2, docs/polish.md: spring.camera, 280 to 520 ms, out a little, travel, in) ----
+// ---- The F flight (SH-2, docs/polish.md: spring.camera, 240 to 340 ms, out a little, travel, in) ----
 
 /**
  * The kit's springs.camera (V3-01 Motion), mass 1, integrated here in JS: never the CSS --spring-camera linear(),
- * whose 360 ms envelope reaches only 0.976 before its last step to 1 (#1089).
+ * whose envelope reaches only 0.976 before its last step to 1 (#1089).
  */
 export const SPRING_CAMERA = Object.freeze({ ...springs.camera, mass: 1 });
-export const FLIGHT_MIN_MS = 280;
-export const FLIGHT_MAX_MS = 520;
+export const FLIGHT_MIN_MS = 240;
+export const FLIGHT_MAX_MS = 340;
 
 /** The spring's progress from 0 to 1 at `t` seconds (an under- or critically damped spring from rest). */
 export function springProgress(t: number, s: { stiffness: number; damping: number; mass: number } = SPRING_CAMERA): number {
@@ -492,7 +492,7 @@ const SPRING_SETTLE_S = settleSeconds();
 const SPRING_SETTLE_P = springProgress(SPRING_SETTLE_S);
 
 /** --dur-camera (V3-01 › The springs): how long a short camera shift (clearing a panel or the inspector) lasts. */
-export const CAMERA_SHIFT_MS = 360;
+export const CAMERA_SHIFT_MS: number = dur.camera;
 
 /**
  * springs.camera's progress (0 to 1) `ms` into a camera shift `duration` long: the spring's settle rescaled to
@@ -507,7 +507,7 @@ export function cameraShiftProgress(ms: number, duration = CAMERA_SHIFT_MS): num
 export interface Flight {
   from: Camera;
   to: Camera;
-  /** How long the flight takes, in ms: 280 to 520, longer for farther; 0 with reduced motion. */
+  /** How long the flight takes, in ms: 240 to 340, longer for farther; 0 with reduced motion. */
   duration: number;
   /** The camera `ms` after the flight started; the target from `duration` on. Stopping a flight is keeping at(t). */
   at: (ms: number) => Camera;
@@ -515,7 +515,7 @@ export interface Flight {
 
 /**
  * The F flight from `from` to `to` in a `vw` × `vh` window: the window's centre travels on spring.camera while the
- * zoom goes out a little and back in (more for a farther trip, never past the zoom range), 280 to 520 ms long, the
+ * zoom goes out a little and back in (more for a farther trip, never past the zoom range), 240 to 340 ms long, the
  * farther the longer. With reduced motion it is a jump: duration 0.
  */
 export function createFlight(from: Camera, to: Camera, vw: number, vh: number, reducedMotion = false): Flight {

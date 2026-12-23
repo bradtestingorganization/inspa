@@ -35,6 +35,8 @@ export function noteSpot(view: ViewStore, f: Frame, src: string, srcs: readonly 
 
 /** A note about a whole frame or a drawn layer has no source location: its `src` is `frame:<id>` or `layer:<id>`. */
 export const frameAnchor = (id: string): string => `frame:${id}`;
+/** Whether a note is about a whole page or a drawing, with no line of code behind it. */
+export const onCanvas = (n: Pick<PinNote, "src">): boolean => /^(frame|layer):/.test(n.src);
 export const layerAnchor = (id: string): string => `layer:${id}`;
 
 /**

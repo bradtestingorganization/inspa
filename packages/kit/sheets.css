@@ -39,6 +39,15 @@
 }
 .st-dlg[open] { display: flex; flex-direction: column; gap: 16px; height: max-content; }
 .st-dlg::backdrop { background: var(--scrim); }
+@media (prefers-reduced-motion: no-preference) {
+  .st-dlg[open] { animation: st-rise var(--dur-glide) var(--spring-glide); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-dlg[open] { animation: st-fade var(--dur-fade) linear; }
+}
+.st-dlg[open]:not([data-swap])::backdrop, .st-page { animation: st-fade var(--dur-fade) linear; }
+@keyframes st-rise { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+@keyframes st-fade { from { opacity: 0; } }
 .st-dlg :is(h2, h3, p) { margin: 0; }
 .st-dlg h2 { font-size: 17px; line-height: 23px; font-weight: var(--fw-semibold); letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .st-dlg h2:focus { outline: none; /* allow-focus: focus is moved here by script when the dialog's step changes; a heading is not a control */ }
@@ -73,6 +82,11 @@
 .st-in {
   box-sizing: border-box; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 9px; background: var(--fill); color: var(--ink);
   font: var(--fw-regular) 13px / 1.4 var(--sans);
+}
+select.st-in {
+  appearance: none; padding-right: 30px; background: var(--fill) no-repeat right 10px center / 12px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-position: right 15px center, right 11px center; background-size: 4px 4px;
 }
 .st-in::placeholder { color: var(--muted); }
 .st-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 3px; border-radius: var(--r-3); background: var(--fill); }

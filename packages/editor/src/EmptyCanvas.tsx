@@ -21,7 +21,7 @@ import { useRole } from "./people/useRole.js";
 import { canvasScene, drawnBoxes } from "./scene/canvasScene.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
 import { useLiquid } from "./useLiquid.js";
-import { liquid } from "@inspa/kit/motion";
+import { dur, liquid, stagger } from "@inspa/kit/motion";
 
 /** What the canvas shows: nothing yet (loading), the empty card, the frames dimmed (app stopped) or the frames. */
 export type CanvasState = "loading" | "empty" | "stopped" | "frames";
@@ -57,8 +57,8 @@ export function emptyWords(project: string | null, card: Exclude<CanvasCard, nul
 }
 
 /** First open: each frame rises for RISE_MS, RISE_GAP_MS after the one before it. */
-export const RISE_MS = 220;
-export const RISE_GAP_MS = 40;
+export const RISE_MS = dur.soft;
+export const RISE_GAP_MS = stagger;
 /** When frame `i` starts to rise, in ms after the frames arrive. */
 export const riseDelay = (i: number) => i * RISE_GAP_MS;
 /** When the last of `n` frames has risen. */

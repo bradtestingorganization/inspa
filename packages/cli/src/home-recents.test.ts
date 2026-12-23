@@ -64,8 +64,8 @@ describe("GET /api/home/recents (#1296)", () => {
     expect(status).toBe(200);
     expect(listHomeRecentsCommand.response.safeParse(json).success).toBe(true);
     expect(json.projects).toEqual([
-      { path: acme, name: "acme-console", framework: "vite", lastOpened: "2026-12-11T09:00:00.000Z", missing: false },
-      { path: ledgerly, name: "ledgerly", framework: "vite", lastOpened: "2026-12-10T09:00:00.000Z", missing: false },
+      { path: acme, name: "Acme console", framework: "vite", lastOpened: "2026-12-11T09:00:00.000Z", missing: false },
+      { path: ledgerly, name: "Ledgerly", framework: "vite", lastOpened: "2026-12-10T09:00:00.000Z", missing: false },
     ]);
     // The same list, in the same order, as the launcher's Recent projects.
     expect((json.projects as Array<{ path: string }>).map((p) => p.path)).toEqual(listRecents(recentsFile).map((p) => p.path));
@@ -83,8 +83,8 @@ describe("GET /api/home/recents (#1296)", () => {
     const { json } = await get();
     const projects = json.projects as Array<Record<string, unknown>>;
     expect(projects.map((p) => [p.name, p.missing])).toEqual([
-      ["kept", false],
-      ["gone", true],
+      ["Kept", false],
+      ["Gone", true],
     ]);
     expect(projects.every((p) => !("repo" in p))).toBe(true);
     expect(readRecents(recentsFile)[0]?.repo).toBe("acme/kept");

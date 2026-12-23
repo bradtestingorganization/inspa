@@ -5,6 +5,7 @@
  * the repeats.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import "./library.css";
 import { useCommands, useSession, useViewApi } from "../stores.js";
 import { Popover } from "../surfaces/Popover.js";
@@ -21,6 +22,7 @@ const EXAMPLE_COLOR = "#4f46e5";
 
 export function LibraryPanel() {
   const api = useLibraryApi();
+  const view = useViewApi();
   const at = useLibrary((s) => s.at);
   const { library, libraryEdits } = useCommands();
   const data = useLibrary((s) => s.data);
@@ -31,8 +33,9 @@ export function LibraryPanel() {
   // The screens over the canvas come and go with this panel.
   useEffect(() => {
     api.setState({ open: true });
-    return () => api.setState({ open: false, making: false });
-  }, [api]);
+    // Picking a part goes on when the right panel folds this one in a narrow window.
+    return () => api.setState((s) => ({ open: false, making: s.making && panelLink(view)?.getState().folded === "library" }));
+  }, [api, view]);
   useEffect(() => setQuery(""), [at.at]);
 
   if (!library) return <PanelState title="The library isn't available here" testid="library-none" />;
@@ -123,9 +126,18 @@ function Everything({ at, query, parts }: { at: LibraryAt; query: string; parts:
   const rows = (id: LibrarySection): ReactNode[] =>
     id === "components"
       ? parts
-          .filter((p) => hit(p.name))
+          .filter((p) => hit(p.name) || hit(words(p.name)))
           .map((p) => (
-            <Row key={p.id} on={current === p.id} label={p.name} n={p.uses} query={query} onPick={() => go({ at: "component", id: p.id })} mark={<Diamond />} />
+            <Row
+              key={p.id}
+              on={current === p.id}
+              label={words(p.name)}
+              name={p.name}
+              n={p.uses}
+              query={query}
+              onPick={() => go({ at: "component", id: p.id })}
+              mark={<Diamond />}
+            />
           ))
       : by[id]
           .filter((s) => hit(s.label) || (id === "text" && hit(textName(s.label))))
@@ -169,9 +181,25 @@ function Everything({ at, query, parts }: { at: LibraryAt; query: string; parts:
   );
 }
 
-function Row({ on, label, n, query, mark, onPick }: { on: boolean; label: string; n: number; query: string; mark: ReactNode; onPick: () => void }) {
+function Row({
+  on,
+  label,
+  name = label,
+  n,
+  query,
+  mark,
+  onPick,
+}: {
+  on: boolean;
+  label: string;
+  name?: string;
+  n: number;
+  query: string;
+  mark: ReactNode;
+  onPick: () => void;
+}) {
   return (
-    <button type="button" className="ed-lib-row ed-lib-row--in" aria-current={on} onClick={onPick} data-testid="library-row" data-name={label}>
+    <button type="button" className="ed-lib-row ed-lib-row--in" aria-current={on} onClick={onPick} data-testid="library-row" data-name={name}>
       {mark}
       <span className="t">
         <Marked text={label} query={query} />
@@ -209,7 +237,7 @@ function RepeatCard() {
 }
 
 /** What a repeat is, in a line: its words, or what it is made of. */
-const repeatLine = (r: Repeat) => r.sites.find((s) => s.words)?.words ?? `A <${r.tag}> on ${r.sites.length} places`;
+const repeatLine = (r: Repeat) => r.sites.find((s) => s.words)?.words ?? `Built ${r.sites.length} times`;
 
 function RepeatList({ open }: { open?: string }) {
   const repeats = useLibrary((s) => s.repeats);
@@ -258,36 +286,39 @@ function NewButton() {
       >
         New
       </button>
-      {open && (
-        <Popover
-          key={open}
-          anchor={() => button.current}
-          label="Add to your library"
-          role={open === "menu" ? "menu" : "dialog"}
-          onClose={close}
-          className="ed-lib-pop"
-          keepOpenOn="[data-testid=library-new]"
-        >
-          {open === "menu" ? (
-            <>
-              {item("Ask for a component", "Claude builds it from your styles", () => setOpen("ask"))}
-              {item("Component from a page", "Pick something you already have", () => {
-                close(false);
-                api.setState({ making: true });
-              })}
-              {panels?.addToken && item("Color or text style", "Shows up in every color and text menu", () => setOpen("style"))}
-              {item("Add a library", "shadcn/ui, Material UI and others", () => {
-                close(false);
-                api.setState({ adding: true });
-              })}
-            </>
-          ) : open === "ask" ? (
-            <AskForm onDone={() => close(false)} />
-          ) : (
-            <StyleForm onDone={() => close(false)} />
-          )}
-        </Popover>
-      )}
+      {open &&
+        createPortal(
+          <Popover
+            key={open}
+            anchor={() => button.current}
+            label="Add to your library"
+            role={open === "menu" ? "menu" : "dialog"}
+            onClose={close}
+            className="ed-lib-pop"
+            keepOpenOn="[data-testid=library-new]"
+          >
+            {open === "menu" ? (
+              <>
+                {item("Ask for a component", "Claude builds it from your styles", () => setOpen("ask"))}
+                {item("Component from a page", "Pick something you already have", () => {
+                  close(false);
+                  api.setState({ making: true });
+                })}
+                {panels?.addToken && item("Color or text style", "Shows up in every color and text menu", () => setOpen("style"))}
+                {item("Add a library", "shadcn/ui, Material UI and others", () => {
+                  close(false);
+                  api.setState({ adding: true });
+                })}
+              </>
+            ) : open === "ask" ? (
+              <AskForm onDone={() => close(false)} />
+            ) : (
+              <StyleForm onDone={() => close(false)} />
+            )}
+          </Popover>,
+          // Over the whole window: the panel clips what reaches past its edge.
+          button.current!.closest(".ed") ?? document.body,
+        )}
     </>
   );
 }

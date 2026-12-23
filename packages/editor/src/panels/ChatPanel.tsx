@@ -25,6 +25,7 @@ import { useRunsKeys } from "../runs/useRunsKeys.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { useDoc, useSession, useView } from "../stores.js";
 import { RowMenu } from "../surfaces/RowMenu.js";
+import { useArrivals } from "./arrivals.js";
 import { ChatEntry } from "./ChatMessages.js";
 import { firstAsks, type FirstAsk } from "./suggest.js";
 import { tip } from "../surfaces/tips.js";
@@ -141,6 +142,8 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
   useEffect(() => {
     if (last && follow.current && body.current) body.current.scrollTop = body.current.scrollHeight;
   }, [tail, last?.key, sent]);
+
+  useArrivals(body, listing);
 
   if (listing && chats) return <ChatList chats={chats} data={data} onOpen={() => setListing(false)} />;
   const working = items.flatMap((i) => (i.run && (i.run.state === "running" || i.run.state === "waiting") && !i.run.needs && !i.run.options ? [i.run.id] : []));

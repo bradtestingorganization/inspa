@@ -16,7 +16,7 @@ import { keyText } from "../keyText.js";
 import { compose } from "../composer/compose.js";
 import "@inspa/kit/menu.css";
 import "./selection-bar.css";
-import { liquid } from "@inspa/kit/motion";
+import { dur, ease, liquid } from "@inspa/kit/motion";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Layer, Scene, SceneOp, ValueRef } from "@inspa/protocol";
 import type { Frame } from "../doc.js";
@@ -307,7 +307,7 @@ export function SelectionBar(props: SelectionBarProps) {
         clearTimeout(camTimer);
         camTimer = setTimeout(() => {
           if (bar.current) delete bar.current.dataset.camMoving;
-        }, 80);
+        }, dur[1]);
       }
       const curLikeAll = likeAllRef.current;
       const a = anchorOf(t, sceneRef.current, framesRef.current, cam, curLikeAll ? likeMatchesRef.current : undefined);
@@ -340,7 +340,7 @@ export function SelectionBar(props: SelectionBarProps) {
       clearTimeout(flipTimer);
       if (flipped && !isReduced && !camMoved) {
         // MO-SEL-6: fade out 80ms, move, fade in 140ms on the other side with translateY(+-4px -> 0).
-        const animOut = b.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 80, easing: "linear" });
+        const animOut = b.animate([{ opacity: 1 }, { opacity: 0 }], { duration: dur[1], easing: "linear" });
         flipTimer = setTimeout(() => {
           animOut.cancel();
           placeBarAt(b, p.x, p.y, false, isReduced);
@@ -349,9 +349,9 @@ export function SelectionBar(props: SelectionBarProps) {
               { opacity: 0, translate: `0 ${p.below ? -4 : 4}px` },
               { opacity: 1, translate: "0 0" },
             ],
-            { duration: 140, easing: "ease-out" },
+            { duration: dur[2], easing: ease.out },
           );
-        }, 80);
+        }, dur[1]);
       } else {
         placeBarAt(b, p.x, p.y, follows && !camMoved, isReduced);
       }

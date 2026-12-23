@@ -62,10 +62,17 @@ async function start(root: string): Promise<InspaServer> {
 }
 
 const share = (s: InspaServer, body: unknown) =>
-  fetch(new URL("/api/selection", s.url), { method: "PUT", headers: { "content-type": "application/json", [TOKEN_HEADER]: s.token }, body: JSON.stringify(body) });
+  fetch(new URL("/api/selection", s.url), {
+    method: "PUT",
+    headers: { "content-type": "application/json", [TOKEN_HEADER]: s.token },
+    body: JSON.stringify(body),
+  });
 
 const read = async (s: InspaServer) =>
-  (await (await fetch(new URL("/api/selection", s.url))).json()) as { selection: { src: string; tokens?: Record<string, string> } | null; stale?: Record<string, string> };
+  (await (await fetch(new URL("/api/selection", s.url))).json()) as {
+    selection: { src: string; tokens?: Record<string, string> } | null;
+    stale?: Record<string, string>;
+  };
 
 const toolText = async (root: string) => {
   const r = await getSelection.run({}, { root });
@@ -91,7 +98,7 @@ describe("a selection whose file changed since it was selected (#1586)", () => {
     const after = await read(s);
     expect(after.selection).toBeNull();
     expect(after.stale).toMatchObject({ reason: "stale-source", why: "rev", at: SELECTED, file: PAIR });
-    expect(after.stale!.error).toMatch(/preview is behind/);
+    expect(after.stale!.error).toMatch(/hasn't caught up with your/);
 
     const answer = await toolText(root);
     expect(answer.isError).toBe(false);

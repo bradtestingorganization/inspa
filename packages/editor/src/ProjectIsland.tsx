@@ -72,10 +72,20 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
   const draft = useView((s) => s.depth === "draft");
   const running = useSession((s) => s.app.state === "running");
   const view = useViewApi();
+  const root = useRef<HTMLDivElement>(null);
+  // Where this bar ends, so what sits beside it (Your edits) keeps clear.
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => el.closest<HTMLElement>(".ed")?.style.setProperty("--ed-proj", `${el.offsetLeft + el.offsetWidth}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const menu = usePopoverButton("menu");
   const name = usePopoverButton("project-menu");
   return (
     <div
+      ref={root}
       className="e-isl e-tl ed-isl ed-isl--top"
       // V3-04 › Regions: the first F6 region; the people island beside it is reached from it by Tab.
       role="banner"
@@ -89,8 +99,8 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
       <button
         type="button"
         className="ed-tb ed-press ed-mark-btn"
-        aria-label={winding ? "inspa menu, an agent is working" : "inspa menu"}
-        {...tip("inspa menu")}
+        aria-label={winding ? "Inspa menu, an agent is working" : "Inspa menu"}
+        {...tip("Inspa menu")}
         aria-haspopup="menu"
         data-testid="editor-mark"
         data-working={winding ? "" : undefined}

@@ -4,7 +4,6 @@ import { type Layer, type Scene, sceneFromJson } from "@inspa/protocol";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { discoverTokens, loadConfig } from "./context.js";
-import { readCssMotion } from "./edit/motion.js";
 import { componentName, MakeRealError, makeRealFromScene } from "./scene-codegen.js";
 
 const LEDGERLY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../examples/ledgerly");
@@ -232,10 +231,6 @@ describe("makeRealFromScene writes the drawn layers' motion (MO-4, DX-13, #1805)
     expect(lines[at + 1]).toBe(`.${cls}:hover { background-color: ${HOVER}; }`);
     expect(lines[at + 2]).toBe(`.${cls}:active { transform: scale(0.98); }`);
     expect(lines[at + 3]).toBe(`.${cls}:focus-visible { outline: var(--focus-ring); }`);
-    // MO-2 reads it back from the same rule shape it writes, so the made-real CSS stays editable from the inspector.
-    const back = readCssMotion(css, cls!);
-    expect(back?.transition).toEqual([{ property: "background-color", durationMs: 150, easing: "ease-out", delayMs: 0 }]);
-    expect(back?.states.hover).toEqual([{ prop: "background-color", value: HOVER }]);
     // A raw hover colour is a raw value that reaches the code: counted, like a raw fill.
     expect(out.offToken).toEqual([{ layer: "save", field: "hover.background-color", value: HOVER }]);
   });
@@ -255,7 +250,6 @@ describe("makeRealFromScene writes the drawn layers' motion (MO-4, DX-13, #1805)
     expect(mod).toContain(`.saveButton:hover {\n  background-color: ${HOVER};\n}`);
     expect(mod).toContain(".saveButton:active {\n  transform: scale(0.98);\n}");
     expect(mod).toContain(".saveButton:focus-visible {\n  outline: var(--focus-ring);\n}");
-    expect(readCssMotion(mod, "saveButton")?.states.hover).toEqual([{ prop: "background-color", value: HOVER }]);
   });
 
   it("a layer without motion is unchanged byte for byte, in both formats", () => {

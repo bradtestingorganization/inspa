@@ -243,8 +243,15 @@ function BannerSlot() {
             </button>
           )}
           {b.kind === "viewing" && !closing && goBack && (
-            <button type="button" className="p" disabled={goBack.busy} onClick={goBack.run} data-testid="history-banner-restore">
-              Go back to this
+            <button
+              type="button"
+              className="p"
+              disabled={goBack.busy}
+              onClick={goBack.run}
+              {...tip(`Takes back ${goBack.steps === 1 ? "the change" : `the ${goBack.steps} changes`} after this. You can undo it`)}
+              data-testid="history-banner-restore"
+            >
+              {goBack.busy ? "Going back…" : "Go back to this"}
             </button>
           )}
         </Soft>

@@ -6,7 +6,7 @@ import { toast } from "../surfaces/toasts.js";
  * Go back to how the design was after step `n` (0: when it was made): the steps since are taken back in one new step, so
  * nothing is lost and Undo takes that step back in turn. Null when there is nothing to take back.
  */
-export function useGoBack(n: number | null): { busy: boolean; run: () => void } | null {
+export function useGoBack(n: number | null): { busy: boolean; steps: number; run: () => void } | null {
   const { revertSteps } = useCommands();
   const steps = useSession((s) => s.steps);
   const cur = useSession((s) => s.cur);
@@ -18,6 +18,7 @@ export function useGoBack(n: number | null): { busy: boolean; run: () => void } 
   const say = (e: unknown) => toast(e instanceof Error && e.message ? e.message : "Couldn't go back to that point");
   return {
     busy,
+    steps: since.length,
     run: () => {
       setBusy(true);
       revertSteps(since, { quiet: true })

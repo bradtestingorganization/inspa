@@ -123,7 +123,7 @@
 }
 .ed-focus-ring[hidden] { display: none; }
 /* V3-04 › Shortcut sheet: the filter field at the top, in the field's inset ring (V3-04 › Field focus), one ring only. */
-.ed .ed-keys-filter { margin-bottom: 12px; }
+.ed .ed-keys-filter { margin-inline: 0; margin-bottom: 12px; }
 .ed .ed-keys-filter input:focus-visible { box-shadow: none; }
 .ed .ed-keys-filter input::-webkit-search-cancel-button { display: none; }
 
@@ -329,7 +329,7 @@
    snapshot fades out over the new one in 220 ms, linear; nothing else moves (the group and the new snapshot hold). */
 ::view-transition-group(root) { animation: none; }
 ::view-transition-new(root) { animation: none; }
-::view-transition-old(root) { z-index: 1; animation: v3-theme-out 220ms linear both; }
+::view-transition-old(root) { z-index: 1; animation: v3-theme-out var(--dur-3) linear both; }
 @keyframes v3-theme-out { from { opacity: 1; } to { opacity: 0; } }
 .ed-amber { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); flex: none; }
 
@@ -455,7 +455,7 @@
  *             snapshot, over the skeleton that shows only after 300 ms): never a white flash. Opacity only, so the
  *             crossfade stays with reduced motion (master doc › E14, SY-2: "crossfades only").
  */
-.ed-app { position: absolute; left: 0; top: 0; display: block; border: 0; pointer-events: none; opacity: 0; transition: opacity 120ms linear; }
+.ed-app { position: absolute; left: 0; top: 0; display: block; border: 0; pointer-events: none; opacity: 0; transition: opacity var(--dur-fade) linear; }
 .ed-app[data-loaded] { opacity: 1; }
 .ed-held { position: absolute; left: 0; top: 0; display: block; border: 0; pointer-events: none; }
 /* FR-8: while the app loads, the body is the editor's paper, not the app's white, so a dark editor never shows a white
@@ -496,7 +496,7 @@
 .ed-frame[data-detail="snapshot"]:has(> .ed-snap--tile[data-pending]),
 .ed-frame:is([data-detail="block"], [data-detail="snapshot"]):has(> .ed-skel),
 .ed-frame:has(> .ed-frame-note) { background: var(--paper); }
-.ed-snap--tile { transition: opacity 120ms linear; }
+.ed-snap--tile { transition: opacity var(--dur-fade) linear; }
 .ed-snap--tile[data-pending] { opacity: 0; }
 /* The skeleton of a frame still loading with no snapshot: the page's rough layout in kit skeleton bars, on paper. */
 .ed-skel { position: absolute; inset: 0; background: var(--paper); animation: k-fade var(--dur-fade) linear both; }
@@ -571,7 +571,7 @@
 .ed-conn-c > :is(.ed-conn-line, .ed-conn-dot), .ed-conn-c .ed-conn-head {
   stroke-opacity: var(--ed-s, 1);
   fill-opacity: var(--ed-s, 1);
-  transition: stroke-opacity var(--dur-2, 160ms) var(--ease-out), fill-opacity var(--dur-2, 160ms) var(--ease-out);
+  transition: stroke-opacity var(--dur-2) var(--ease-out), fill-opacity var(--dur-2) var(--ease-out);
 }
 .ed-conn-line {
   fill: none;
@@ -778,11 +778,15 @@
   right: calc(12px + var(--ed-insp-cur, 296px) + 12px);
 }
 /* The library covers the canvas, so there is nothing to map. */
-.ed:has(.ed-stage) .ed-minimap { display: none; }
+.ed:has(.ed-stage) .ed-minimap,
+/* Between two panels in a narrow window the tool bar takes the room. */
+.ed[data-size="md"]:has(.ed-la, .ed-tools-draw) .ed-minimap { display: none; }
 .ed[data-size="lg"]:has(.ed-insp:not([data-hidden])) .ed-minimap,
 .ed[data-size="md"]:has(.ed-insp:not([data-hidden])) .ed-minimap {
   right: calc(12px + 280px + 12px);
 }
+.ed[data-size="md"][data-panel]:has(.ed-insp) .ed-minimap.ed-minimap { right: 12px; }
+.ed[data-size="md"][data-panel] .ed-minimap.ed-minimap { bottom: 72px; }
 /* Sized inline (MAP_INNER), so it contains itself: the view box moving inside it never lays out or repaints past it. */
 .ed-map { position: relative; flex: none; overflow: hidden; contain: strict; border-radius: 4px; cursor: pointer; touch-action: none; }
 .ed-map[data-dragging] { cursor: grabbing; }
@@ -844,7 +848,7 @@
 .ed-canvas[data-arriving] .ed-fr[data-state="closed"] { opacity: 0; }
 .ed-canvas[data-arriving] .ed-fr[data-state="opening"] {
   animation: ed-arrive var(--dur-soft) var(--spring-soft) both;
-  animation-delay: calc(var(--ed-i, 0) * 40ms);
+  animation-delay: calc(var(--ed-i, 0) * var(--stagger));
 }
 .ed-canvas[data-arrive-now] .ed-fr[data-state="opening"] { animation-delay: 0s; }
 @keyframes ed-arrive { from { opacity: 0; transform: translateY(calc(12px / var(--k-zoom, 1))); } }
@@ -905,7 +909,7 @@
 /* Flows (E05 FR-14). A picked flow dims the frames outside it to 30% and numbers its steps in ink. */
 /* Later and as specific as a stopped app's 0.6, so a picked flow still dims to 30%. */
 .ed-canvas .ed-fr[data-dim] { opacity: 0.3; }
-.ed-fr { transition: opacity var(--dur-2, 160ms) var(--ease-out), scale var(--dur-snap) var(--spring-snap); }
+.ed-fr { transition: opacity var(--dur-2) var(--ease-out), scale var(--dur-snap) var(--spring-snap); }
 /* V3-02 MO-CV-9: a frame dragged by its header lifts (scale 1.01, on the `scale` property so it never fights a liquid
    transform) and a deeper shadow layer fades in under it; the drop settles back on snap. Reduced motion: no lift. */
 .ed-fr::before {

@@ -15,7 +15,7 @@ import { sceneDrop } from "../scene/sceneDrop.js";
 import { useCommands, useDocApi, useViewApi } from "../stores.js";
 import type { LibraryPart } from "../system/commands.js";
 import { useLibrary, useLivePages } from "../system/libraryView.js";
-import { usual } from "../system/model.js";
+import { usual, words } from "../system/model.js";
 import { Previews, Tile } from "../system/Previews.js";
 import type { LibComponent } from "./commands.js";
 import { useFrameBridge } from "./frameBridge.js";
@@ -59,13 +59,13 @@ export function InsertView({ query }: { query: string }) {
       .catch((e: unknown) => (/void|inside|not allowed|can't hold|leaf/i.test(reasonOf(e)) ? put("after") : Promise.reject(e)))
       .then(
         (r) => {
-          setNote({ text: r.message || `Added <${c.name}>` });
+          setNote({ text: `Added ${words(c.name)}` });
           bridge?.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src: r.src });
           const f = doc.getState().frames.find((x) => x.id === el.frameId);
           if (f) void pulseInserted(ghostHost()!, f, r.src);
           selectWhenThere(el.frameId, r.src);
         },
-        (e: unknown) => setNote({ text: `Couldn't add <${c.name}>: ${reasonOf(e)}`, err: true }),
+        (e: unknown) => setNote({ text: `Couldn't add ${words(c.name)}: ${reasonOf(e)}`, err: true }),
       );
   };
   useEffect(() => {
@@ -121,10 +121,10 @@ export function InsertView({ query }: { query: string }) {
       .then(
         (res) => {
           // V3-06 › Keys: the live region says what landed where ("StatusPill placed in InvoiceTable").
-          setNote({ text: `${c.name} placed in ${spot.name}` });
+          setNote({ text: `${words(c.name)} placed in ${words(spot.name)}` });
           settled(frame, res.src);
         },
-        (err: unknown) => setNote({ text: `Couldn't add <${c.name}>: ${reasonOf(err)}`, err: true }),
+        (err: unknown) => setNote({ text: `Couldn't add ${words(c.name)}: ${reasonOf(err)}`, err: true }),
       );
   };
   /** The insert landed: select the new layer, and pulse its outline. */
@@ -290,7 +290,7 @@ export function InsertView({ query }: { query: string }) {
   };
 
   const q = query.trim().toLowerCase();
-  const shown = (parts ?? []).filter((c) => !q || c.name.toLowerCase().includes(q));
+  const shown = (parts ?? []).filter((c) => !q || c.name.toLowerCase().includes(q) || words(c.name).toLowerCase().includes(q));
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (at) list.current?.querySelector(`[data-id="${CSS.escape(at)}"]`)?.scrollIntoView({ block: "nearest" });
@@ -343,7 +343,7 @@ export function InsertView({ query }: { query: string }) {
               >
                 <Tile cell={{ key: c.id, id: c.id, props: usual(c) }} />
                 <b>
-                  <Marked text={c.name} query={query} />
+                  <Marked text={words(c.name)} query={query} />
                 </b>
               </button>
             );
@@ -359,7 +359,7 @@ export function InsertView({ query }: { query: string }) {
         )}
       {keyPlace ? (
         <p className="ed-lib-note" role="status" data-testid="library-placing" data-slot={keyPlace.i}>
-          Placing {keyPlace.c.name} in {keyPlace.slots[keyPlace.i]!.name}. The arrows pick the place, Enter puts it there, Esc cancels.
+          Placing {words(keyPlace.c.name)} in {words(keyPlace.slots[keyPlace.i]!.name)}. The arrows pick the place, Enter puts it there, Esc cancels.
         </p>
       ) : placing ? (
         <p className="ed-lib-note" role="status" data-testid="library-placing">

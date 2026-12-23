@@ -117,7 +117,7 @@ describe("GET /api/frames/:frameId/snapshot (#439, SH-3)", () => {
     expect(events.updates).toEqual([
       { type: "frames.snapshot.updated", frameId: "f1", route: "/invoices", url: "/api/frames/f1/snapshot?v=1", version: 1, takenAt: expect.any(String) },
     ]);
-    expect(shots.calls).toEqual([{ url: "http://127.0.0.1:5173/invoices", width: 1280, height: 800, theme: "dark", scheme: null }]);
+    expect(shots.calls).toEqual([{ url: "http://127.0.0.1:5173/invoices", width: 1280, height: 800, theme: "dark", scheme: null, source: expect.any(String) }]);
 
     // The event's url is enough: the daemon kept what the frame shows.
     const after = await fetch(new URL(events.updates[0]!.url, s.url));

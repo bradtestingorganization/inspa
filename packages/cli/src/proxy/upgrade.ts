@@ -69,6 +69,13 @@ export function isEventStream(contentType: string | undefined): boolean {
   return /^text\/event-stream\s*(;|$)/i.test((contentType ?? "").trim());
 }
 
+/**
+ * How long one address of `localhost` gets before the next is tried. Node's own 250 ms runs out while a busy process is
+ * late to see a connection that is already open; the page's client then never reconnects, and it stops updating. An
+ * address nothing listens on refuses at once, so waiting longer costs nothing.
+ */
+export const DEV_SERVER_CONNECT = { autoSelectFamilyAttemptTimeout: 10_000 };
+
 /** `host[:port]` → the lowercased host without the port (`[::1]:3000` → `[::1]`). */
 function hostName(host: string): string {
   return host.trim().toLowerCase().replace(/:\d+$/, "");
@@ -198,7 +205,7 @@ export function forwardUpgrades(
           ...(net.isIP(host) ? {} : { servername: host }),
           ...(ca ? { ca: [...tls.rootCertificates, ca] } : {}),
         })
-      : net.connect({ host, port: Number(target.port) || 80 });
+      : net.connect({ host, port: Number(target.port) || 80, ...DEV_SERVER_CONNECT });
     track(upstream);
     let connected = false;
     // Frame status (FR-8): the dev server accepted the socket, and whether the page went first (left, or asked to close).

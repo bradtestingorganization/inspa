@@ -150,6 +150,9 @@ const SIZES: Record<string, string> = { xs: "Extra small", sm: "Small", md: "Med
 /** A text size's name as words: `sm` is "Small", `2xl` "2x large". */
 export const textName = (label: string): string => SIZES[label] ?? words(label.replace(/^(\d)xl$/, "$1x large"));
 
+/** One of a kind's values as words: `lg` is "Large". */
+export const kindWord = (v: string): string => (v !== "base" && SIZES[v]) || words(v);
+
 /** What a kind's row is called: `variant` picks the kind, the rest are their own name. */
 export const kindTitle = (prop: string): string => (/^(variant|kind|tone|intent|type|appearance)$/.test(prop) ? "Kind" : words(prop));
 

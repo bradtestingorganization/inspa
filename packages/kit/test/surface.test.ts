@@ -104,12 +104,12 @@ describe("@inspa/kit canvas surface and level of detail (#769)", () => {
     expect(decl(rule(".k-lod[data-ready] > .k-lod-live"), "opacity")).toBe("1");
     // The live layer sits over the tile (later in the frame, same box), so the tile shows until it has faded in.
     expect(decl(rule(":where(.k-lod) > :is(.k-lod-block, .k-lod-tile, .k-lod-live, .k-lod-skel)"), "inset")).toBe("0");
-    expect(noPref).toContain(".k-lod > .k-lod-live { transition: opacity 120ms linear; }");
+    expect(noPref).toContain(".k-lod > .k-lod-live { transition: opacity var(--dur-fade) linear; }");
     // Reduced motion keeps the crossfade: it is a fade, not a movement.
-    expect(reduce).toContain(".k-lod > .k-lod-live { transition: opacity 120ms linear; }");
+    expect(reduce).toContain(".k-lod > .k-lod-live { transition: opacity var(--dur-fade) linear; }");
     // No picture yet: the frame's last colour, never --white unless that is its colour; shown only after 300 ms.
     expect(decl(rule(".k-lod:not([data-ready]):not(:has(> .k-lod-tile))::after"), "background")).toBe("var(--k-last, var(--white))");
-    expect(noPref).toContain("animation: k-lod-fade 120ms linear 300ms backwards;");
+    expect(noPref).toContain("animation: k-lod-fade var(--dur-fade) linear 300ms backwards;");
     expect(noPref).toContain(".k-lod:not([data-ready]):not(:has(> .k-lod-tile)) > .k-lod-skel { animation: k-lod-fade");
     // The frame's own ground is its last colour (over frame.css's --white), clear while it waits: never white.
     expect(decl(rule(".k-lod"), "background")).toBe("var(--k-last, var(--white))");
@@ -145,7 +145,7 @@ describe("@inspa/kit canvas surface and level of detail (#769)", () => {
       for (const prop of body.matchAll(/([\w-]+)\s*:/g)) expect(["opacity", "transform"]).toContain(prop[1]);
     }
     // Reduced motion: Arrange by flow crossfades in place.
-    expect(reduce).toContain(".k-arranging { animation: k-lod-fade 120ms linear both; }");
+    expect(reduce).toContain(".k-arranging { animation: k-lod-fade var(--dur-fade) linear both; }");
   });
 
   it("colours are inspa tokens only (light and .e-dark), and lengths drawn on frames are in --k-px", () => {

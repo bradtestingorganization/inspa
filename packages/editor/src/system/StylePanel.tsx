@@ -3,7 +3,7 @@
  * Save writes the one line in the code, as a step that can be undone. Until then nothing is written.
  */
 import { useEffect, useRef, useState } from "react";
-import { useCommands } from "../stores.js";
+import { useCommands, useSession } from "../stores.js";
 import type { LibTokenDefinition, LibTokenRef } from "../panels/commands.js";
 import { bytesOf, hexOf, useLibrary, useLibraryApi, useLivePages, useStyles } from "./libraryView.js";
 import { useLiveTokenPreview } from "./livePreview.js";
@@ -12,7 +12,9 @@ import { Aside, Seg } from "./LibraryStage.js";
 
 export function StylePanel({ name }: { name: string }) {
   const { go } = useLibraryApi().getState();
-  const { panels, libraryEdits } = useCommands();
+  const { panels, libraryEdits, revertSteps } = useCommands();
+  const latest = useSession((s) => s.cur);
+  const point = useSession((s) => `${s.session}|${s.cur}`);
   const token = useLibrary((s) => s.tokens.find((t) => t.name === name));
   const use = useLibrary((s) => s.data?.uses[name]);
   const parts = useLibrary((s) => s.data?.parts);
@@ -23,8 +25,14 @@ export function StylePanel({ name }: { name: string }) {
   const [tab, setTab] = useState("Style");
   const [mode, setMode] = useState("base");
   const [next, setNext] = useState<string | null>(null);
+  const [held, setHeld] = useState<{ mode: string; was: string; value: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<{ text: string; err?: boolean } | null>(null);
+  const [said, setSaid] = useState<{ text: string; err?: boolean; from?: string; saved?: string } | null>(null);
+  // The save's step can come a moment after its answer, in a design it started.
+  useEffect(() => {
+    if (said?.from && !said.saved && point !== said.from) setSaid({ ...said, saved: point });
+  }, [said, point]);
+  useEffect(() => setHeld(null), [token]);
   const [defs, setDefs] = useState<readonly LibTokenDefinition[] | undefined>();
   const [refs, setRefs] = useState<LibTokenRef[] | null>(null);
   const was = useRef<Record<string, string>>({});
@@ -41,19 +49,22 @@ export function StylePanel({ name }: { name: string }) {
   }, [panels, name, token?.value]);
   if (!token) return null;
   const modes = modesOf(token);
-  const now = modes.find((m) => m.mode === mode) ?? modes[0]!;
-  const value = next ?? now.value;
+  const read = modes.find((m) => m.mode === mode) ?? modes[0]!;
+  // The saved value shows at once; the files are read again a moment later.
+  const now = held && held.mode === read.mode && held.was === read.value ? { ...read, value: held.value } : read;
+  const plain = (v: string) => (color && !v.startsWith("var(") ? hexOf(v) : v);
+  const value = next ?? plain(now.value);
   const target = editTarget(defs, now.mode);
   const refused = target && "refused" in target ? target.refused : null;
   const at = refs?.find((r) => r.definition);
   const can = !!libraryEdits && !!panels?.setTokenValue && token.file !== "tailwind" && !refused;
   const valid = color ? CSS.supports("color", value) || value.startsWith("var(") : value.trim() !== "" && (value.includes("(") || pxOf(value) !== null);
-  const shown = color && next === null ? (now.mode === "base" ? color.value : now.value) : value;
+  const shown = color && next === null ? (now.mode === "base" && now === read ? color.value : now.value) : value;
   const change = (v: string) => {
     setNext(v);
     setSaid(null);
     // Pages show their light colors here, so only those can be shown before they are saved.
-    if (now.mode === "base") preview(name, v === now.value ? null : v);
+    if (now.mode === "base") preview(name, v === plain(now.value) ? null : v);
   };
   const cancel = () => {
     preview(name, null);
@@ -62,15 +73,29 @@ export function StylePanel({ name }: { name: string }) {
   const save = async () => {
     setBusy(true);
     const before = now.value;
+    const from = point;
     try {
       const r = await panels!.setTokenValue!(name, value.trim(), now.mode);
       was.current[now.mode] ??= before;
+      setHeld({ mode: now.mode, was: before, value: value.trim() });
       setNext(null);
-      setSaid({ text: (r && r.notice) || "One line changed in your code. Every page follows." });
+      setSaid({ text: (r && r.notice) || "One line changed in your code. Every page follows.", from });
       // The page has the saved value by the time the shown one is let go.
       setTimeout(() => preview(name, null), 800);
     } catch (e) {
       preview(name, null);
+      setSaid({ text: e instanceof Error ? e.message : String(e), err: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const undo = async (step: number) => {
+    setBusy(true);
+    try {
+      await revertSteps!([step], { quiet: true });
+      delete was.current[now.mode];
+      setSaid({ text: `${words(label)} is back to how it was.` });
+    } catch (e) {
       setSaid({ text: e instanceof Error ? e.message : String(e), err: true });
     } finally {
       setBusy(false);
@@ -90,10 +115,12 @@ export function StylePanel({ name }: { name: string }) {
     >
       <div className="ed-la-sec ed-la-name">
         <h3>{label}</h3>
-        <code>
-          {token.file}
-          {at ? `:${at.line}` : ""}
-        </code>
+        {tab === "Code" && (
+          <code>
+            {token.file}
+            {at ? `:${at.line}` : ""}
+          </code>
+        )}
         <button type="button" className="ed-la-close" aria-label="Close" onClick={() => go({ at: "everything" })}>
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="m4 4 8 8M12 4l-8 8" />
@@ -158,7 +185,7 @@ export function StylePanel({ name }: { name: string }) {
                 </label>
                 <div className="ed-la-field">
                   <span>Was</span>
-                  <output title={was.current[now.mode] ?? now.value}>{was.current[now.mode] ?? now.value}</output>
+                  <output title={was.current[now.mode] ?? now.value}>{plain(was.current[now.mode] ?? now.value)}</output>
                 </div>
               </div>
               {!valid && (
@@ -176,7 +203,7 @@ export function StylePanel({ name }: { name: string }) {
                 <h4>Readable</h4>
                 <div className="ed-la-read">
                   <span style={{ background: shown, color: ink }}>Label</span>
-                  {partner ? `${partner.label} text on it` : `${ink === "white" ? "White" : "Black"} text on it`}
+                  {inkWord(bytesOf(ink))} text on it
                   <code>{(Math.floor(contrast(fill, bytesOf(ink) ?? [0, 0, 0]) * 10) / 10).toString()} to 1</code>
                 </div>
               </div>
@@ -197,7 +224,12 @@ export function StylePanel({ name }: { name: string }) {
                 {said.text}
               </p>
             )}
-            {next !== null && next !== now.value && (
+            {said?.saved === point && latest > 0 && revertSteps && next === null && (
+              <button type="button" className="ed-lib-btn" disabled={busy} onClick={() => void undo(latest)}>
+                Undo
+              </button>
+            )}
+            {next !== null && next !== plain(now.value) && (
               <>
                 {!said && <p>{now.mode === "base" ? "The pages in view show it. Nothing is saved yet." : "Nothing is saved yet."}</p>}
                 <span className="ed-lib-acts">
@@ -217,21 +249,23 @@ export function StylePanel({ name }: { name: string }) {
   );
 }
 
+/** The color of the words on a color, as a word. */
+function inkWord(c: readonly number[] | null): string {
+  if (!c) return "Its own";
+  const [lo, hi] = [Math.min(...c.slice(0, 3)), Math.max(...c.slice(0, 3))];
+  return lo > 247 ? "White" : hi < 12 ? "Black" : (lo + hi) / 2 > 127 ? "Light" : "Dark";
+}
+
 /** The files that use a style, as what they are: a component by its name (its stylesheet too), the rest by the file's. */
 function groupUses(files: ReadonlyArray<{ file: string; n: number }>, parts: ReadonlyArray<{ name: string; file: string; uses: number }>) {
   const stem = (f: string) => f.replace(/(\.module)?\.\w+$/, "");
   const out = new Map<string, number>();
   for (const f of files) {
-    const label =
-      parts.filter((p) => stem(p.file) === stem(f.file)).sort((a, b) => b.uses - a.uses)[0]?.name ??
-      words(
-        stem(
-          f.file
-            .replace(/\/index(?=\.\w+$)/, "")
-            .split("/")
-            .pop()!,
-        ),
-      );
+    const file = f.file
+      .replace(/\/index(?=\.\w+$)/, "")
+      .split("/")
+      .pop()!;
+    const label = words(parts.filter((p) => stem(p.file) === stem(f.file)).sort((a, b) => b.uses - a.uses)[0]?.name ?? stem(file));
     out.set(label, (out.get(label) ?? 0) + f.n);
   }
   return [...out].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n);

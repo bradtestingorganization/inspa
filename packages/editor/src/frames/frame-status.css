@@ -17,7 +17,7 @@
 
 /* Opacity only, 120 ms linear, so going to or from Snapshot or Build broken crossfades; at once with reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
-  .ed-frame { transition: opacity 120ms linear; }
+  .ed-frame { transition: opacity var(--dur-fade) linear; }
 }
 
 /* The polite live region: read, never seen. */

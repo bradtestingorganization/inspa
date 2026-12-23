@@ -25,6 +25,7 @@ import type { Frame } from "../doc.js";
 import { useFrameCommands } from "../frames/facts.js";
 import { useOverlay } from "../overlay/selection.js";
 import { usePresence } from "../sheets/Sheet.js";
+import { panelLink } from "../panels/panelLink.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { calledOf, frameOf, inspected, multiSummary, multiTitle, sourceLabel, type Inspected } from "./context.js";
 import { Seg } from "./Seg.js";
@@ -111,6 +112,18 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   }, [store, tool]);
   // V3-12 fold order: from 1024 to 1279 the right slot opening folds the rail panel, and closing brings it back.
   useFoldOrder(view, showing);
+  // Code is wide: the left panel steps back into its rail while it shows, and comes back after.
+  const reading = useInspector((s) => s.tab === "code") && showing;
+  useEffect(() => {
+    const panels = panelLink(view);
+    const was = panels?.getState().open;
+    if (!reading || !panels || !was || window.innerWidth >= 1680) return;
+    panels.getState().setFold(null, was);
+    return () => {
+      const { open, folded, setFold } = panels.getState();
+      if (!open && folded) setFold(folded, null);
+    };
+  }, [view, reading]);
   // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted.
   const { shown: present, closing } = usePresence(showing ? true : null);
 

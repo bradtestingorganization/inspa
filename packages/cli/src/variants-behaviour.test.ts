@@ -281,6 +281,7 @@ describe("Ask first: a pick is held under the same rules as an agent run (#848)"
   const deps = async () => (JSON.parse(await readFile(path.join(repo, "package.json"), "utf8")) as { dependencies?: Record<string, string> }).dependencies;
 
   beforeEach(async () => {
+    core.writeAgentControls(repo, { approval: { newDependencies: true } });
     await writeFile(path.join(repo, "package.json"), `${JSON.stringify({ name: "app", private: true }, null, 2)}\n`);
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "package.json");

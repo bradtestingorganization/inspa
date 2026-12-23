@@ -6,6 +6,7 @@
  * source list includes that file; a run on a screen touches the frames at its `route`. Locked elements never draw an
  * aura or spinner. Option frames (`option-*`) never steal a run's aura via route fallback.
  */
+import { dur } from "@inspa/kit/motion";
 import { isLocked } from "../overlay/locks.js";
 import type { ElementRef } from "../overlay/selection.js";
 import type { Frame } from "../doc.js";
@@ -20,7 +21,7 @@ export const PULSE_MS = 900;
 export const AURA_WORK_MS = 3200;
 export const AURA_WAIT_MS = 6000;
 /** Aura drain duration on land / stop / fail (V3-09 MO-RN-9). */
-export const DRAIN_MS = 320;
+export const DRAIN_MS = dur[4];
 
 export type EditPhase = "working" | "waiting" | "landed" | "failed";
 
