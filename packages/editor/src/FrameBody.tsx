@@ -256,7 +256,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
       )}
       {detail !== "block" && <FrameStatus frame={f} />}
       {missing && (
-        <div className="v-fstat ed-missing" role="note" data-testid="editor-frame-missing">
+        <div className="v-fstat ed-foot" role="note" data-testid="editor-frame-missing">
           <b>Page not found</b>
           <span>Your app has nothing at {f.route}</span>
         </div>
@@ -347,6 +347,13 @@ function useLateFlag(waiting: boolean): { elapsed: number; fading: boolean } {
   return { elapsed: waiting && late ? SKELETON_MS : 0, fading };
 }
 
+/** How long a page has to ask for its data before it counts as one that asks for none. */
+const REQUESTS_WAIT_MS = 1500;
+/** The request state the page's address forces (`__inspa_requests`, the overlay's requests.ts), if any. */
+function forcedRequests(src: string): string | null {
+  return /[?&]__inspa_requests=([a-z]+)/.exec(src)?.[1] ?? null;
+}
+
 /** The live app over the snapshot: hidden until it loads, then a 120 ms crossfade. A skeleton only after 300 ms. */
 function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: string; snapshot: boolean; onPaint: () => void }) {
   const [loaded, setLoaded] = useState(false);
@@ -375,6 +382,24 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
   }, [f.id, f.recipe]);
+  // A forced Loading or Error is seen only where the page asks a server for something.
+  const held = forcedRequests(src);
+  const [asked, setAsked] = useState(false);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!held) return;
+    const on = (e: MessageEvent) => {
+      const m = e.data as { type?: unknown; seen?: unknown } | null;
+      if (e.source === ref.current?.contentWindow && m?.type === "inspa:requests" && Array.isArray(m.seen) && m.seen.length) setAsked(true);
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, [held]);
+  useEffect(() => {
+    if (!held || !loaded) return;
+    const t = setTimeout(() => setWaited(true), REQUESTS_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [held, loaded]);
   const skeleton = !shown && showSkeleton(late ? SKELETON_MS : 0, false, snapshot);
   // Re-record: select this frame and open it, so the designer opens the state again in it; the host's next
   // ⌘⇧S on this frame then replaces the pin's recipe (FR-10), never adding a pin.
@@ -404,6 +429,12 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
           onPaint();
         }}
       />
+      {held && waited && !asked && (
+        <div className="v-fstat ed-foot" role="note" data-testid="editor-frame-same">
+          <b>Looks the same as normal</b>
+          <span>This page doesn't wait for any data, so it has no {held === "loading" ? "loading" : "error"} look</span>
+        </div>
+      )}
       {lost && f.recipe !== undefined && (
         <div className="v-fstat" role="alert" data-testid="editor-frame-unreachable">
           <b>Couldn't reach this state</b>

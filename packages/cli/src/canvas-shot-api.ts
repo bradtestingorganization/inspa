@@ -707,7 +707,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         // An option's shots are keyed by its own worktree's source (#331), so they are kept like the project's.
         const optionSource = option ? `option:${q.option}:${option.root ? await optionFingerprint(option.root) : base}` : null;
         const source = optionSource ?? (q.branch === "main" ? `main:${base}` : await fingerprint());
-        if (q.branch !== "main" && (!option || option.root)) shot.source = source;
+        if (source && q.branch !== "main" && (!option || option.root)) shot.source = source;
         const { key, etag, same } = keyOf(url, q.width, q.height, q.theme, q.scheme, q.v, source, recipe);
         let quoted = `"${etag}"`;
         if (req.headers["if-none-match"] === quoted) {
