@@ -94,7 +94,15 @@ test("a design of picked pages opens with only those pages; switching mixes noth
   expect(inDesign("shorter-list")).not.toContain("First words");
   await page.getByTestId("editor-compare").click();
   await expect(page.getByTestId("compare-side")).toHaveCount(2);
-  await expect(page.getByText("New words")).toBeVisible({ timeout: 30_000 });
+  const rows = page.getByTestId("compare-list").locator("tbody tr");
+  await expect(rows).toHaveCount(1, { timeout: 30_000 });
+  await expect(rows).toContainText("HeadingAs it wasFirst words");
+  await expect(rows.getByRole("button")).toHaveCount(0); // the original app takes no changes
+  // Copied to the other design, it is no difference any more.
+  await page.getByRole("combobox", { name: "Design" }).first().selectOption({ label: "Shorter list" });
+  await rows.getByRole("button", { name: "Copy to Shorter list" }).click();
+  await expect(page.getByTestId("compare-list")).toContainText("is the same in both", { timeout: 30_000 });
+  expect(inDesign("shorter-list")).toContain("First words");
   expect(git(app, "status", "--short")).toBe("");
 });
 

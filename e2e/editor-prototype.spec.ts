@@ -107,7 +107,8 @@ test("draw, ask for a prototype, play it, add it to the app, undo", async ({ pag
   const made = join(design, "src/pages/WriteAnInvite.tsx");
   expect(readFileSync(made, "utf8")).toContain("// For a developer: Sending the email");
   expect(readFileSync(join(design, "src/App.tsx"), "utf8")).toContain("write-an-invite");
-  expect(readFileSync(join(design, PROJECTS), "utf8")).toContain("/write-an-invite");
+  // The button became the link: a link round a button is two things to click.
+  expect(readFileSync(join(design, PROJECTS), "utf8")).toContain('<Link to="/write-an-invite">Invite</Link>');
   expect(existsSync(join(drafts, slug))).toBe(false);
   expect(git(app, "status", "--porcelain", "--", "src")).toBe("");
   await expect(page.getByRole("button", { name: /^Create PR/ })).toBeEnabled();
