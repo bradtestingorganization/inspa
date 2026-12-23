@@ -18,6 +18,7 @@ import {
   prBody,
   prTitle,
   compareUrl,
+  handoffProblem,
   remoteWebUrl,
   MAX_LISTED_FINDINGS,
   type CommandRunner,
@@ -791,6 +792,17 @@ describe("all-or-nothing handoff (#192)", () => {
     ]);
     expect(remoteRefs()).toBe("refs/heads/inspa/blue-header-a\nrefs/heads/main\nrefs/inspa/screenshots/blue-header-a");
   });
+});
+
+it("reads why a push was refused from what git printed", () => {
+  const failed = "error: failed to push some refs to 'https://github.com/acme/app.git'";
+  expect(handoffProblem(` ! [rejected] a -> a (non-fast-forward)\n${failed}`)).toBe("behind");
+  expect(handoffProblem(` ! [remote rejected] a -> a (protected branch hook declined)\n${failed}`)).toBe("refused");
+  expect(handoffProblem("remote: Permission to acme/app.git denied to dee.\nfatal: The requested URL returned error: 403")).toBe("no-access");
+  expect(handoffProblem("fatal: could not read Username for 'https://github.com': terminal prompts disabled")).toBe("sign-in");
+  expect(handoffProblem("fatal: unable to access 'https://github.com/': Could not resolve host: github.com")).toBe("offline");
+  expect(handoffProblem(`3 tests failed\n${failed}`)).toBe("own-checks");
+  expect(handoffProblem("fatal: something new")).toBe("failed");
 });
 
 describe("hand-off without gh (#1454)", () => {
