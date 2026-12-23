@@ -301,8 +301,8 @@ test("OV-3: the chip's label crossfades when its words change", async ({ page })
 test("OV-2: the selection box has handles only where the element can be resized", async ({ page }) => {
   await open(page);
   await zoomTo(page, 0.75);
-  // A component (the page header, which a click on its title selects) takes a size: four handles.
-  await clickAt(page, "h1");
+  // A component (the page header) takes a size: four handles.
+  await selectHeader(page);
   await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(4);
   await focusCanvas(page);
   // Text never does, a table cell neither (V3-03 T-SEL-04): the table's first header cell, ⌘-clicked to reach it.
@@ -390,12 +390,12 @@ async function clickAt(page: Page, selector: string) {
 }
 
 /**
- * Double-clicks the text at `selector`, which sits inside the component instance `component`: the first click selects
- * the instance, and the double-click goes to the text under the pointer (OV-9 wins over entering, OV-10).
+ * Double-clicks the text at `selector`: the first click selects it by its plain name (`called`), and the double-click
+ * edits its words.
  */
-async function doubleClickText(page: Page, component: string, selector: string) {
+async function doubleClickText(page: Page, called: string, selector: string) {
   const m = await clickAt(page, selector);
-  await expect(page.getByTestId("editor-selbar-tag")).toHaveText(`${component}`);
+  await expect(page.getByTestId("editor-selbar-tag")).toHaveText(called);
   await page.mouse.dblclick(m.x, m.y);
   return m;
 }
@@ -503,7 +503,7 @@ test("OV-9: double-click the page title and type: the source string changes, ⌘
   await bringToMiddle(page, "h1");
   const before = source();
   expect(before).toContain('title="Invoices"');
-  await doubleClickText(page, "PageHeader", "h1");
+  await doubleClickText(page, "Heading", "h1");
   // It is not entered: the title is the selection, and the chip doesn't say inside.
   await expect(page.getByTestId("editor-selbar-tag")).not.toContainText("inside");
   const app2 = page.frameLocator("iframe.ed-app");
@@ -531,6 +531,13 @@ test("OV-9: double-click the page title and type: the source string changes, ⌘
   await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(0);
   await expect.poll(source, { timeout: 15_000 }).toContain('title="Bills"');
   await expect(app2.locator("h1")).toHaveText("Bills", { timeout: 15_000 });
+  // The name never sits on the new words.
+  await expect
+    .poll(async () => {
+      const [c, h] = [await rectOf(page, "editor-selbar-tag"), await appRect(page, "h1")];
+      return c.y >= h.y + h.height || c.y + c.height <= h.y;
+    })
+    .toBe(true);
   // Typing is over: the editor has the keyboard back from the frame, so ⌘Z is the editor's.
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("IFRAME");
   await undoAfter(page, typed);
@@ -564,7 +571,7 @@ test("OV-9: at the fit (⇧2) and 50% the Editing text chip stays off the title 
     .toBe(true);
   await focusCanvas(page);
   const before = source();
-  await doubleClickText(page, "PageHeader", "h1");
+  await doubleClickText(page, "Heading", "h1");
   const app2 = page.frameLocator("iframe.ed-app");
   await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Editing text · Esc keeps");
@@ -590,7 +597,7 @@ test("OV-9: at the fit (⇧2) and 50% the Editing text chip stays off the title 
   // name chip tucks into the box. While typing, the chip goes below the title and the bar instead.
   await zoomTo(page, 0.5);
   await focusCanvas(page);
-  await doubleClickText(page, "PageHeader", "h1");
+  await doubleClickText(page, "Heading", "h1");
   await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Editing text · Esc keeps");
   expect((await appRect(page, "h1")).y - (await frameAt(page)).y).toBeLessThan(26);
@@ -606,7 +613,7 @@ test("OV-9: Esc keeps the typed text (written to the source), ⌘Z reverts it (#
   await bringToMiddle(page, "h1");
   const before = source();
   expect(before).toContain('title="Invoices"');
-  await doubleClickText(page, "PageHeader", "h1");
+  await doubleClickText(page, "Heading", "h1");
   const app2 = page.frameLocator("iframe.ed-app");
   await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
   await page.keyboard.press("ControlOrMeta+a");
@@ -628,7 +635,7 @@ test("OV-9: double-click text that comes from data says so, and nothing becomes 
   await bringToMiddle(page, "h1");
   const before = source();
   // The first row's amount is rendered from the invoices data (`{formatAmount(inv.amountCents)}`), not written in the JSX.
-  await doubleClickText(page, "InvoiceTable", "tbody tr td.invoice-table__num");
+  await doubleClickText(page, "Table cell", "tbody tr td.invoice-table__num");
   await expect(page.getByTestId("editor-edit-notice")).toContainText("This comes from data", { timeout: 10_000 });
   await expect(page.getByTestId("editor-selbar-tag")).not.toContainText("Editing text");
   await expect(page.frameLocator("iframe.ed-app").locator("[contenteditable]")).toHaveCount(0);
@@ -654,7 +661,7 @@ test("OV-9 (#1622): while a slow text lookup runs the chip says Finding the text
   await slowTextLookup(page, 1500);
   const chip = page.getByTestId("editor-selbar-tag");
   const app2 = page.frameLocator("iframe.ed-app");
-  await doubleClickText(page, "PageHeader", "h1");
+  await doubleClickText(page, "Heading", "h1");
   // The lookup is still running: the selection shows it is working, and nothing is editable yet.
   await expect(chip).toHaveText("Finding the text…", { timeout: 1400 });
   await expect(app2.locator("h1[contenteditable]")).toHaveCount(0);
@@ -675,7 +682,7 @@ test("OV-9 (#1622): a slow lookup that is refused clears Finding the text… and
   const before = source();
   await slowTextLookup(page, 1500);
   const chip = page.getByTestId("editor-selbar-tag");
-  await doubleClickText(page, "InvoiceTable", "tbody tr td.invoice-table__num");
+  await doubleClickText(page, "Table cell", "tbody tr td.invoice-table__num");
   await expect(chip).toHaveText("Finding the text…", { timeout: 1400 });
   await expect(page.getByTestId("editor-edit-notice")).toContainText("This comes from data", { timeout: 10_000 });
   await expect(chip).not.toContainText("Finding");
@@ -698,7 +705,7 @@ test("OV-9: text from data offers the fixture; without the proxy, Fill with samp
     const offer = page.getByTestId("editor-edit-notice-offer");
     const amount = (await page.frameLocator("iframe.ed-app").locator(cell).first().textContent()) ?? "";
     expect(existsSync(sample)).toBe(false);
-    await doubleClickText(page, "InvoiceTable", cell);
+    await doubleClickText(page, "Table cell", cell);
     await expect(notice).toContainText("This comes from data", { timeout: 10_000 });
     await expect(offer).toHaveText("Fill with sample data");
     // The notice stays while the pointer is on it (it would otherwise go after its time).
@@ -715,7 +722,7 @@ test("OV-9: text from data offers the fixture; without the proxy, Fill with samp
     await expect(async () => {
       await focusCanvas(page);
       at = await clickAt(page, cell);
-      await expect(page.getByTestId("editor-selbar-tag")).toHaveText("InvoiceTable", { timeout: 1500 });
+      await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Table cell", { timeout: 1500 });
     }).toPass({ timeout: 30_000 });
     await page.mouse.dblclick(at.x, at.y);
     await expect(notice).toContainText("This comes from data", { timeout: 10_000 });

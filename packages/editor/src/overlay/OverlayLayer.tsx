@@ -410,7 +410,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const shown = !!b && !b.hidden;
       return { barBelow: shown && b.dataset.side !== "above", barHeight: (shown && b.offsetHeight) || BAR_HEIGHT };
     };
-    // #1793: what the selected element's tab must keep off: the text and icons inside it (the leaves of its box tree),
+    // #1793: what the selected element's tab must keep off: the text and icons inside it (the leaves of its box tree,
+    // itself when it is only words),
     // the selection bar when it is drawn, and the canvas's safe bottom; a frame's root keeps its tab inside (T-SEL-06).
     const chipAvoid = (e: ElementRef, r: ScreenRect, chipWidth: number): ChipAvoid | undefined => {
       const tree = trees.current.get(e.frameId)?.tree;
@@ -419,7 +420,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const text: Rect[] = [];
       const walk = (i: number) => {
         const n = tree.nodes[i]!;
-        if (!n.children.length && i !== idx) {
+        if (!n.children.length && (i !== idx || !/^(img|video|canvas)$/.test(n.box.tag))) {
           const sr = toScreen(e.frameId, n.box);
           if (sr && sr.width > 0 && sr.height > 0) text.push({ x: sr.x, y: sr.y, w: sr.width, h: sr.height });
         }
