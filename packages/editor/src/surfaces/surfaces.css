@@ -78,6 +78,11 @@
 /* Toasts and banners arrive on liquid's soft spring in script (Surfaces.tsx, V3-01 › soft); reduced motion makes it
    the 120 ms fade. Stack position glides in step with the composer/runs stack below (MO-SF-9). */
 .ed-toast {
+  max-width: min(560px, calc(100vw - 48px));
+  height: auto;
+  min-height: 38px;
+  padding-block: 8px;
+  white-space: normal;
   transition: none;
 }
 @media (prefers-reduced-motion: no-preference) {

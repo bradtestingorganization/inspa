@@ -223,6 +223,44 @@ describe("Next's own dev files", () => {
   });
 });
 
+describe("a page the app can't show", () => {
+  const frame = { "Sec-Fetch-Dest": "iframe", Accept: "text/html" };
+  /** An app that gives each answer in turn, then the last one again. */
+  const appOf = async (answers: ((res: http.ServerResponse) => void)[]) => {
+    let asked = 0;
+    const app = http.createServer((_req, res) => answers[Math.min(asked++, answers.length - 1)]!(res));
+    await new Promise<void>((resolve) => app.listen(0, "127.0.0.1", resolve));
+    const p = await startProxy({ target: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, root: "/r", overlayDir });
+    return {
+      url: p.url,
+      asked: () => asked,
+      [Symbol.asyncDispose]: async () => {
+        await p.close();
+        app.close();
+      },
+    };
+  };
+  const say = (status: number) => (res: http.ServerResponse) => res.writeHead(status, { "Content-Type": "text/html" }).end(PAGE);
+
+  it("is asked for again while the app is still starting, and not once it has shown a page", async () => {
+    await using app = await appOf([say(404), say(200), say(404)]);
+    expect((await call(app.url, "/blog", { headers: frame })).status).toBe(200);
+    expect(app.asked()).toBe(2);
+    expect((await call(app.url, "/nowhere", { headers: frame })).status).toBe(404);
+    expect(app.asked()).toBe(3);
+  });
+
+  it("says the server broke, in a page the canvas can show, when all it answers is a bare line", async () => {
+    await using app = await appOf([say(200), (res) => res.writeHead(500, { "X-Frame-Options": "DENY" }).end("Internal Server Error")]);
+    await call(app.url, "/", { headers: frame });
+    const broke = await call(app.url, "/", { headers: frame });
+    expect(broke.status).toBe(500);
+    expect(broke.headers["x-frame-options"]).toBeUndefined();
+    expect(broke.body.toString()).toContain("/__inspa/");
+    expect(broke.body.toString()).toContain("Your app's server answered with an error (500)");
+  });
+});
+
 describe("startProxy", () => {
   it("listens on 127.0.0.1, on a port of its own", () => {
     const address = proxy.server.address() as AddressInfo;
