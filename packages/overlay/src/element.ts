@@ -5,7 +5,18 @@ import { browserEngine, pageUserAgent } from "./runtime-source/browser.js";
 import { pluginMarkOf, renderedRevOf } from "./runtime-source/plugin-revs.js";
 import { placementOf, whyNotSelectable } from "./runtime-source/placed.js";
 import { revsOf } from "./runtime-source/versions.js";
-import { type InspaUsageOf, type InspaElementInfo, type InspaProps, type InspaRect, type InspaSource, type InspaStyles, PROTOCOL_VERSION, type PinAnchor, STYLE_PROPERTIES, type SelectMessage } from "./protocol.js";
+import {
+  type InspaUsageOf,
+  type InspaElementInfo,
+  type InspaProps,
+  type InspaRect,
+  type InspaSource,
+  type InspaStyles,
+  PROTOCOL_VERSION,
+  type PinAnchor,
+  STYLE_PROPERTIES,
+  type SelectMessage,
+} from "./protocol.js";
 
 /** Parse `file:line:col`. The path itself may contain `:` (e.g. `C:/…`), so split from the right. */
 export function parseSrc(src: string): InspaSource | null {
@@ -75,7 +86,8 @@ function find(node: EventTarget | Node | null): Found {
     // Known to be out of date: ../features/runtime-source.ts says so.
     if (el.hasAttribute(STALE_ATTRIBUTE)) return { el: null };
     const placement = placementOf(el);
-    if (placement && "root" in placement) return placement.root.isConnected && placement.root.hasAttribute(SRC_ATTRIBUTE) ? { el: placement.root } : { el: null };
+    if (placement && "root" in placement)
+      return placement.root.isConnected && placement.root.hasAttribute(SRC_ATTRIBUTE) ? { el: placement.root } : { el: null };
     if (placement && "none" in placement) return { el: null, why: whyNotSelectable(placement.none) };
     // An element React rendered that has no source and no usage: it is not its container.
     if (renderedByReact(el)) return { el: null };
@@ -198,6 +210,8 @@ export function serializeValue(value: unknown, depth: number): unknown {
   if (value === undefined) return null;
   if (typeof value === "function") return "[function]";
   if (typeof value !== "object") return String(value);
+  // A page's `params` and `searchParams` are promises in Next, which reports an error in the app when their keys are read.
+  if (typeof (value as { then?: unknown }).then === "function") return "[object]";
   if ("$$typeof" in (value as object)) return "[element]";
   if (typeof Node !== "undefined" && value instanceof Node) return "[node]";
   if (depth >= 2) return "[object]";
