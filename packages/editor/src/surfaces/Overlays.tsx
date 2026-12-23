@@ -5,7 +5,7 @@
  * inspa is in the background, the host's `notify` says so; clicking it returns to the place, notify.ts).
  */
 import { flipTo, springs } from "@inspa/kit/motion";
-import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { attachFilesToComposer, attachToComposer } from "../composer/attach.js";
 import { panelLink } from "../panels/panelLink.js";
 import type { RunsStore } from "../runs/store.js";

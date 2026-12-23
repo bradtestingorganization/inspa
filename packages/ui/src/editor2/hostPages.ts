@@ -316,11 +316,14 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       for (const { route, x, y, w, h } of doc.getState().frames) if (route) stood.set(route, { x, y, w, h });
       void look(async (list, was, url) => {
         if (!was) return;
-        const gone = was.filter((r) => !list.some((l) => l.path === r.path)).map((r) => r.path);
+        // A deleted page that something still links to is listed as that link only: it is no page any more.
+        const missing = (r: ListedRoute, from: ListedRoute[]) => {
+          const same = from.find((l) => l.path === r.path);
+          return !same || (same.source === "link" && r.source !== "link");
+        };
+        const gone = was.filter((r) => missing(r, list)).map((r) => r.path);
         if (gone.length) await save((ws) => withoutPages(ws, gone), url, list);
-        const back = list
-          .filter((r) => !was.some((w) => w.path === r.path))
-          .flatMap((r) => [r.path, ...[...stood.keys()].filter((s) => s.startsWith(`${r.path}/`))]);
+        const back = list.filter((r) => missing(r, was)).flatMap((r) => [r.path, ...[...stood.keys()].filter((s) => s.startsWith(`${r.path}/`))]);
         if (back.length) await add(back, list, url);
       }).catch(() => undefined);
     };

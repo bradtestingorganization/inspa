@@ -106,6 +106,21 @@ describe("usePagesHost on the first open of an app with no routes (#1543)", () =
     expect(doc.getState().frames[1]).toMatchObject({ x: 5000 });
   });
 
+  it("a deleted page leaves the canvas though a menu still links to it", async () => {
+    const opts = { fresh: false, router: "react-router", routes: [{ path: "/" }, { path: "/orders", source: "router" }] };
+    const { doc } = host(opts);
+    await waitFor(() => expect(doc.getState().pages.missing).toEqual(["/orders"]));
+    const routes = () => doc.getState().frames.map((f) => f.route);
+    window.dispatchEvent(new CustomEvent(ROUTES_ADDED_EVENT, { detail: { routes: ["/orders"] } }));
+    await waitFor(() => expect(routes()).toEqual(["/", "/orders"]));
+    opts.routes = [{ path: "/" }, { path: "/orders", source: "link" }];
+    window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
+    await waitFor(() => expect(routes()).toEqual(["/"]));
+    opts.routes = [{ path: "/" }, { path: "/orders", source: "router" }];
+    window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
+    await waitFor(() => expect(routes()).toEqual(["/", "/orders"]));
+  });
+
   it("a reopen of a saved layout with no routes shows no card", async () => {
     const { doc } = host({ fresh: false, router: "none", routes: [] });
     await waitFor(() => expect(doc.getState().pages.missing).toEqual([]));
