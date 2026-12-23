@@ -3,7 +3,7 @@
  * forward. The order of the steps is open-project.ts; a step that waits for the person is drawn under its own line.
  */
 import { CheckIcon, Dialog } from "@inspa/editor/settings";
-import { Fragment, useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { folderName } from "./context.js";
 import type { ProjectPages } from "./projects.js";
 import type { OpenProgress, StepState } from "./open-project.js";
@@ -75,27 +75,28 @@ export function Opening({ path, name, progress, step, pages, failure, hidden, on
         <Row title="Starting your app" state={app}>
           {current === "devserver" && phase === "step" ? step : null}
         </Row>
-        <Row
-          title="Finding its pages"
-          state={!opening ? "pending" : pages ? "done" : "running"}
-          detail={opening && found !== undefined ? (found ? `${found} page${found === 1 ? "" : "s"}` : "None in its code") : undefined}
-        />
-        <Row title="Opening the canvas" state={failure ? "failed" : opening && pages ? "running" : "pending"}>
-          {failure ? <Stopped project={title} reason={failure.message} url={failure.url} onRetry={() => onRetry()} onUrl={onRetry} /> : null}
-        </Row>
+        {crashed ? null : (
+          <>
+            <Row
+              title="Finding its pages"
+              state={!opening ? "pending" : pages ? "done" : "running"}
+              detail={opening && found !== undefined ? (found ? `${found} page${found === 1 ? "" : "s"}` : "None in its code") : undefined}
+            />
+            <Row title="Opening the canvas" state={failure ? "failed" : opening && pages ? "running" : "pending"}>
+              {failure ? <Stopped project={title} reason={failure.message} url={failure.url} onRetry={() => onRetry()} onUrl={onRetry} /> : null}
+            </Row>
+          </>
+        )}
       </ol>
-      {failure || crashed ? null : <p className="st-muted st-small">Opening a project changes no files.</p>}
       <div className="st-line hm-foot">
+        {failure || crashed ? null : <p className="st-muted grow">Opening a project changes no files.</p>}
         <button type="button" className="st-btn" onClick={onCancel}>
           {failure || crashed ? "Back to Home" : "Cancel"}
         </button>
         {failure || crashed || items.some((i) => i.state === "needs-you" || i.state === "failed") ? null : (
-          <Fragment>
-            <span className="grow" />
-            <button type="button" className="st-btn st-btn--ghost" onClick={onHide}>
-              Keep going in the background
-            </button>
-          </Fragment>
+          <button type="button" className="st-btn" onClick={onHide}>
+            Keep going in the background
+          </button>
         )}
       </div>
     </Dialog>

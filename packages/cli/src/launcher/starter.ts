@@ -127,6 +127,8 @@ const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 export function starterFiles(name: string, slug: string, look: Look = DEFAULT_LOOK, library?: string): Record<string, string> {
   const title = name.trim() || "New project";
   const heading = title.replace(/[{}<>`$\\]/g, "");
+  // A link to the page is what tells Inspa that the page is there.
+  const home = `<a href="/" style={{ color: "inherit", textDecoration: "none" }}>${heading}</a>`;
   const lib = library ? LIBRARIES[library] : undefined;
   const css = lib ? (lib.css ? "./styles.css" : undefined) : "./tokens.css";
   const [open, close] = lib?.wrap ?? ["", ""];
@@ -145,7 +147,7 @@ export function starterFiles(name: string, slug: string, look: Look = DEFAULT_LO
     "index.html": `<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    <title>${title.replace(/[<>&"]/g, "")}</title>\n  </head>\n  <body>\n    <div id="root"></div>\n    <script type="module" src="/src/main.tsx"></script>\n  </body>\n</html>\n`,
     "vite.config.ts": `import react from "@vitejs/plugin-react";\n${lib?.vite ? `${lib.vite.import}\n` : ""}import { defineConfig } from "vite";\n\nexport default defineConfig({\n  plugins: [react()${lib?.vite ? `, ${lib.vite.plugin}` : ""}],\n});\n`,
     "src/main.tsx": `import { StrictMode } from "react";\nimport { createRoot } from "react-dom/client";\n${lib?.imports ? `${lib.imports}\n` : ""}${css ? `import "${css}";\n` : ""}import { App } from "./App";\n\ncreateRoot(document.getElementById("root")!).render(\n  <StrictMode>\n    ${open}<App />${close}\n  </StrictMode>,\n);\n`,
-    ...(lib ? { ...(lib.css ? { "src/styles.css": lib.css } : {}), "src/App.tsx": lib.app(heading) } : { ...partFiles(look), "src/App.tsx": appFile(heading) }),
+    ...(lib ? { ...(lib.css ? { "src/styles.css": lib.css } : {}), "src/App.tsx": lib.app(home) } : { ...partFiles(look), "src/App.tsx": appFile(home) }),
   };
 }
 

@@ -23,12 +23,20 @@ export function addressOf(text: string): string | null {
 /** Colour what reads as the failure, so the line to look at is found at once. */
 const isError = (line: string) => /\b(error|err!|exception|cannot find|failed)\b/i.test(line);
 
-/** What the app printed, its last lines in view. */
-export function AppLog({ lines, count }: { lines: readonly string[]; count: number }) {
+/** The lines that say what went wrong: from just before the first error on, without npm's own report of it when the app gave one. */
+export function failureLines(all: readonly string[], count: number): readonly string[] {
+  const own = all.filter((line) => !/^npm (error|ERR!)/i.test(line));
+  const lines = own.some(isError) ? own : all;
+  const first = lines.findIndex(isError);
+  return first < 0 ? lines.slice(-count) : lines.slice(Math.max(0, first - 1), first - 1 + count);
+}
+
+/** What the app printed. */
+export function AppLog({ lines }: { lines: readonly string[] }) {
   if (!lines.length) return null;
   return (
     <pre className="hm-log" tabIndex={0} aria-label="What your app printed" data-testid="devserver-log">
-      {lines.slice(-count).map((line, i) => (
+      {lines.map((line, i) => (
         <span key={i} className={isError(line) ? "st-bad" : undefined}>
           {`${line}\n`}
         </span>
@@ -73,7 +81,7 @@ export function Stopped({ project, reason, fix, lines = [], url, busy, onRetry, 
 
   return (
     <div className="hm-stopped" data-testid="launcher-stopped">
-      <AppLog lines={lines} count={12} />
+      <AppLog lines={failureLines(lines, 8)} />
       <p role="alert" data-testid="launcher-error">
         {reason}
         {fix ? ` ${fix}` : ""}

@@ -117,7 +117,7 @@ function StartApp({ path, onDone, report }: LauncherStepProps) {
   }, [lacksSettings, api, path]);
 
   const lines = useDevServerLog(path);
-  if (!stuck) return <AppLog lines={lines} count={3} />;
+  if (!stuck) return <AppLog lines={lines.slice(-3)} />;
   return (
     <Stopped
       project={folderName(path)}

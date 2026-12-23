@@ -210,7 +210,7 @@ export const homePagesCommand = defineCommand({
   path: "/api/launcher/home/pages",
   summary: "What a project is made with, and the pages found in its code.",
   request: FolderRequest,
-  response: z.object({ stack: z.array(z.string()), pages: z.array(z.object({ path: z.string(), label: z.string(), dynamic: z.boolean() })) }),
+  response: z.object({ stack: z.array(z.string()), pages: z.array(z.object({ path: z.string(), dynamic: z.boolean() })) }),
 });
 
 export const homeDesignCommand = defineCommand({

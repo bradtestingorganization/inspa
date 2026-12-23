@@ -7,7 +7,7 @@ import { folderName, useLauncher } from "./context.js";
 import { Launcher, type LauncherProps } from "./Launcher.js";
 import { canvasUrl, designLine, type HomeDesign, type HomeProject } from "./projects.js";
 import { collect } from "./registry.js";
-import { addressOf } from "./Stopped.js";
+import { addressOf, failureLines } from "./Stopped.js";
 import type { LauncherStep } from "./steps/index.js";
 import { withHome } from "./test-home.js";
 
@@ -42,6 +42,8 @@ describe("Home", () => {
     expect(gone.queryByRole("button", { name: "New design" })).toBeNull();
     fireEvent.click(shop.getByRole("button", { name: /Calmer header.*3 changes, not sent/ }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(EDITOR));
+    // It goes to the top of the list.
+    expect(post).toHaveBeenCalledWith("/api/launcher/recents", { path: "/work/shop" });
     expect(post).toHaveBeenCalledWith("/api/launcher/home/design", { path: "/work/shop", slug: "calmer" });
   });
 
@@ -262,4 +264,11 @@ describe("launcher helpers", () => {
     const down = createLauncherApi("", () => Promise.reject(new TypeError("fetch failed")));
     await expect(down.get("/api/launcher/health")).rejects.toMatchObject({ status: 0, message: NO_ANSWER });
   });
+});
+
+it("shows the app's own error, not npm's report of it", () => {
+  const own = ["> vite", "Error: DATABASE_URL is not set", "  at src/server/db.ts:9"];
+  expect(failureLines(["a", "b", ...own, "npm error code 1"], 8)).toEqual(own);
+  expect(failureLines(["> vite", "npm error Missing script"], 8)).toEqual(["> vite", "npm error Missing script"]);
+  expect(failureLines(["a", "b", "c"], 2)).toEqual(["b", "c"]);
 });

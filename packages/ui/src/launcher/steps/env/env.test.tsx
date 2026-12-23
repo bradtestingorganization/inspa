@@ -111,7 +111,7 @@ describe("env step", () => {
     expect(field("STRIPE_KEY").value).toBe(SECRET);
     expect(page.getByRole("button", { name: "Copy the line" })).toBeTruthy();
     expect(page.queryByRole("button", { name: /gitignore/i })).toBeNull();
-    expect(post.mock.calls.map(([route]) => route).filter((route) => !route.startsWith("/api/launcher/env/"))).toEqual([]);
+    expect(post.mock.calls.map(([route]) => route).filter((route) => route !== "/api/launcher/recents" && !route.startsWith("/api/launcher/env/"))).toEqual([]);
   });
 
   it("imports a file, and asks before saving keys the example does not name", async () => {

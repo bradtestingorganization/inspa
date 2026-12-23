@@ -65,7 +65,7 @@ describe("the git step", () => {
     const server = fakeServer([OK]);
     const navigate = openWith(server);
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("http://127.0.0.1:4600/"));
-    expect(server.calls).toEqual([`${CHECK} {"path":"${PATH}"}`]);
+    expect(server.calls.slice(1)).toEqual([`${CHECK} {"path":"${PATH}"}`]);
     expect(page.queryByTestId("launcher-git")).toBeNull();
   });
 

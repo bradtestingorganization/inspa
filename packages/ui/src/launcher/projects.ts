@@ -1,4 +1,5 @@
 /** What Home shows: packages/cli/src/launcher/routes/home.ts. */
+import { nameFromRoute } from "../screenName.js";
 import type { LauncherApi } from "./api.js";
 
 /** The slug that stands for the app as it is, without a design. */
@@ -31,6 +32,7 @@ export interface HomeProject {
 
 export interface HomePage {
   path: string;
+  /** The name it has on the canvas. */
   label: string;
   dynamic: boolean;
 }
@@ -50,7 +52,10 @@ export interface Target {
 }
 
 export const readHome = (api: LauncherApi, prs = false) => api.get<{ projects: HomeProject[] }>(`/api/launcher/home${prs ? "?prs=1" : ""}`).then((r) => r.projects);
-export const readPages = (api: LauncherApi, path: string) => api.get<ProjectPages>(`/api/launcher/home/pages?path=${encodeURIComponent(path)}`);
+export const readPages = (api: LauncherApi, path: string): Promise<ProjectPages> =>
+  api
+    .get<{ stack: string[]; pages: Array<Omit<HomePage, "label">> }>(`/api/launcher/home/pages?path=${encodeURIComponent(path)}`)
+    .then(({ stack, pages }) => ({ stack, pages: pages.map((p) => ({ ...p, label: nameFromRoute(p.path) })) }));
 export const pictureUrl = (path: string, slug: string, at: number) => `/api/launcher/home/picture?path=${encodeURIComponent(path)}&slug=${encodeURIComponent(slug)}&at=${at}`;
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;

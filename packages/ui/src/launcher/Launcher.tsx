@@ -130,6 +130,9 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
         // An open that replaces one (a step asked for it): what that one started is stopped first.
         await settled(stepLeft);
         if (!live()) return;
+        // On the list from here on, also when it doesn't start; what is no project is refused, and opening it says why.
+        await api.post("/api/launcher/recents", { path }).then(load, () => {});
+        if (!live()) return;
         // A folder Inspa can't read says why when it is opened, below.
         const none: ProjectPages = { stack: [], pages: [] };
         const reading = readPages(api, path).catch(() => none);

@@ -154,7 +154,7 @@ export const routes: LauncherRoute[] = [
     path: "/api/launcher/home/pages",
     handle({ url }) {
       const root = folder(url.searchParams.get("path"));
-      return { body: { stack: stackOf(root), pages: discoverRoutes(root).routes.map(({ path, label, dynamic }) => ({ path, label, dynamic })) } };
+      return { body: { stack: stackOf(root), pages: discoverRoutes(root).routes.map(({ path, dynamic }) => ({ path, dynamic })) } };
     },
   },
   {

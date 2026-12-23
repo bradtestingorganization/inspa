@@ -99,7 +99,7 @@
 
 /* Agents, a whole page: over the canvas in a project, on Home without one. */
 .st-page { position: fixed; inset: 0; z-index: 60; overflow: auto; background: var(--paper); color: var(--ink); font: var(--fw-regular) 13px / 19px var(--sans); }
-.st-page > main { max-width: 1100px; margin: 0 auto; padding: 128px 32px 48px; }
+.st-page > main { box-sizing: border-box; max-width: 1164px; margin: 0 auto; padding: 128px 32px 48px; }
 .st-page h1, .st-home h1 { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); }
 .st-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px; }
 .st-agent { display: flex; align-items: center; gap: 14px; padding: 13px 0; border-top: 1px solid var(--line); }

@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { discoverRoutes } from "@inspa/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { copyProject, createProject, projectSlug, starterFiles } from "./starter.js";
 
@@ -25,6 +26,7 @@ describe("starter", () => {
     expect(tokens).toMatch(/--color-accent: #4f46e5;[^]*--radius-md: 18px;[^]*--font: Georgia/);
     expect(readdirSync(path.join(dir, "src/components"))).toHaveLength(8);
     expect(readFileSync(path.join(dir, "src/App.tsx"), "utf8")).toContain("Client portal");
+    expect(discoverRoutes(dir).routes.map((r) => r.path)).toEqual(["/"]);
     expect(execFileSync("git", ["status", "--porcelain"], { cwd: dir }).toString()).toBe("");
   });
 

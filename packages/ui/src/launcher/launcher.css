@@ -8,7 +8,7 @@
 .hm-isl--start { left: 12px; }
 .hm-isl--end { right: 12px; }
 .hm-mark { width: 24px; height: 24px; margin: 0 5px; }
-.hm-tab { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: var(--r-3); background: var(--fill-on); font-weight: var(--fw-semibold); }
+.hm-tab { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px 0 11px; margin-left: -3px; border-radius: var(--r-3); background: var(--fill-on); font-weight: var(--fw-semibold); }
 
 .hm-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .hm-top h1 { flex: 1; }
@@ -30,7 +30,7 @@
 
 .hm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 196px), 1fr)); gap: 18px; }
 @media (min-width: 1280px) { .hm-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
-.hm-card { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; min-width: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; }
+.hm-card { display: flex; flex-direction: column; gap: 0; align-items: stretch; justify-content: flex-start; min-width: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; }
 .hm-card:is(:hover, :active) { background: none; }
 .hm-card:focus-visible { outline: 0; }
 .hm-pic { display: grid; place-items: center; height: 154px; margin-bottom: 9px; overflow: hidden; border-radius: 10px; background: var(--canvas); box-shadow: 0 0 0 1px var(--line), var(--sh-1); }
@@ -67,6 +67,7 @@
 .hm-steps { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .hm-steps > li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; min-height: 28px; }
 .hm-steps > li[data-state="pending"] { color: var(--muted); }
+.hm-steps > li[data-state="pending"] > .hm-mark-step { box-shadow: none; border: 1.5px dashed var(--line-strong); }
 .hm-mark-step { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line-strong); font-size: 12px; line-height: 1; font-weight: var(--fw-semibold); }
 .hm-mark-step svg { width: 12px; height: 12px; }
 [data-state="done"] > .hm-mark-step { background: var(--ok); color: var(--paper); box-shadow: none; }
