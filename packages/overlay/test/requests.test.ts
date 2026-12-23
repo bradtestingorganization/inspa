@@ -34,6 +34,9 @@ describe("requestMatches (#307)", () => {
       "/_next/static/development/_devMiddlewareManifest.json",
       "http://app.test/_next/static/development/_devPagesManifest.json",
       "/_next/data/development/invoices.json",
+      // The app's own code, which Inspa reads to say where an element is written.
+      "/src/features/tasks/index.tsx",
+      "/static/js/bundle.js.map",
     ]) {
       expect(requestMatches(p, ORIGIN)).toBe(false);
     }

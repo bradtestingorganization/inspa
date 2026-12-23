@@ -87,6 +87,8 @@ export function requestMatches(url: string, origin: string, match?: string): boo
   // Next's own files (#1898): its Pages Router fetches /_next/static/<build>/_devMiddlewareManifest.json and calls
   // `.some` on the JSON, so a forced 500 body there threw in the page, and a held one stalled its navigation.
   if (p.startsWith("/_next/")) return false;
+  // The app's own code, which Inspa reads to say where an element is written: never the page's data.
+  if (/\.(?:[cm]?[jt]sx?|css|map|vue|svelte|astro|mdx)$/.test(p)) return false;
   const filter = match?.trim();
   if (!filter) return true;
   const rel = p + u.search;

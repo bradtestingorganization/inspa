@@ -495,7 +495,7 @@ function LiveApp({
         onLoad={covered ? () => setLanded(true) : appears}
       />
       {forced && !held && waited && !caught && (
-        <div className="v-fstat ed-foot" role="note" data-testid="editor-frame-same">
+        <div className="v-fstat ed-head" role="note" data-testid="editor-frame-same">
           <b>Looks the same as normal</b>
           <span>Nothing this page loads could be {forced === "loading" ? "held back" : "made to fail"}</span>
         </div>
