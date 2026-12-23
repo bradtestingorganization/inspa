@@ -958,16 +958,18 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       // The first change in the original app makes a design, which is its own measure (first-change.spec.ts): make it, then
       // pick the button again in the design's page.
       const exportButton = live.getByRole("button", { name: "Export" }).first();
+      /** As the Inspector writes it: 600 is one of the demo's own weights, 700 is not. */
+      const written = { "600": "var(--font-weight-semibold)", "700": "700" };
       const weightInFile = () =>
-        /\.button-export\s*\{[^}]*font-weight:\s*(\d+)/.exec(readFileSync(join(designDir(app), "src/components/Button.css"), "utf8"))?.[1];
+        /\.button-export\s*\{[^}]*font-weight:\s*([^;]+);/.exec(readFileSync(join(designDir(app), "src/components/Button.css"), "utf8"))?.[1];
       const weightShown = () => exportButton.evaluate((el) => getComputedStyle(el).fontWeight, undefined, { timeout: 2_000 }).catch(() => "");
       await pickInApp(exportButton, "Button");
       await tab.getByTestId("editor-design-weight-600").click();
-      await expect.poll(weightInFile, { timeout: 60_000 }).toBe("600");
+      await expect.poll(weightInFile, { timeout: 60_000 }).toBe(written["600"]);
       await expect.poll(weightShown, { timeout: 60_000 }).toBe("600");
       await tab.keyboard.press("Escape");
       await pickInApp(exportButton, "Button");
-      let current = "600";
+      let current: keyof typeof written = "600";
       /** One direct edit: the other weight clicked, then ms from the click to the file holding it. */
       const writeOnce = async () => {
         const next = current === "600" ? "700" : "600";
@@ -980,7 +982,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         });
         await tab.getByTestId(`editor-design-weight-${next}`).click();
         const deadline = Date.now() + 10_000;
-        while (weightInFile() !== next) {
+        while (weightInFile() !== written[next]) {
           if (Date.now() > deadline) throw new Error(`the direct edit to weight ${next} was not written to Button.css`);
           await new Promise((r) => setTimeout(r, 2));
         }

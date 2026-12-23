@@ -7,11 +7,13 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { fakeHold, type FakeHold } from "./fake-hold";
 import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
+let hold: FakeHold | undefined;
 const read = (file: string) => readFileSync(join(designDir(app), file), "utf8");
 const diff = () => execFileSync("git", ["diff", "--", "src"], { cwd: designDir(app), encoding: "utf8" });
 const changed = () =>
@@ -29,12 +31,15 @@ test.beforeAll(async () => {
     sections: [],
     flows: [],
   });
-  const started = await startInspa(app);
+  hold = fakeHold(app);
+  hold.release();
+  const started = await startInspa(app, hold.env);
   inspa = started.child;
   baseUrl = started.url;
 });
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
+  hold?.remove();
   if (app) await removeDir(app);
 });
 
@@ -128,15 +133,18 @@ test("a component asked for shows beside the chat once it is written", async ({ 
   await page.getByTestId("library-new").click();
   await page.getByRole("menuitem", { name: /Ask for/ }).click();
   await page.getByRole("textbox", { name: "What should it do?" }).fill("A card for a number that went up or down");
+  hold!.hold();
   await page.getByRole("button", { name: "Ask Claude" }).click();
   await expect(page.getByTestId("library-new-screen")).toContainText("Claude is on it");
-  // The fake agent makes no component, so this writes what one would, in the design the message starts.
-  await expect.poll(() => designDir(app), { timeout: 60_000, intervals: [50] }).not.toBe(app);
+  // The fake agent makes no component, so this writes what one would while it works, in the design the message starts.
+  await expect.poll(() => designDir(app), { timeout: 60_000 }).not.toBe(app);
+  await expect(page.getByTestId("chat-entry").last()).toHaveAttribute("data-status", "working", { timeout: 60_000 });
   mkdirSync(join(designDir(app), "src/components"), { recursive: true });
   writeFileSync(
     join(designDir(app), "src/components/Trend.tsx"),
     'export function Trend({ kind = "up" }: { kind?: "up" | "down" }) {\n  return <strong>{kind === "up" ? "Up 12%" : "Down 8%"}</strong>;\n}\n',
   );
+  hold!.release();
   const made = page.getByTestId("library-new-screen");
   await expect(made).toContainText("New, not used yet", { timeout: 60_000 });
   await expect(made.locator('.ed-pv[data-status="drawn"]')).toHaveCount(2, { timeout: 30_000 });
