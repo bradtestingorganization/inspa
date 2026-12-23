@@ -24,7 +24,10 @@ export function useArrivals(ref: RefObject<HTMLElement | null>, view: unknown): 
       const still = prefersReducedMotion();
       for (const n of arrived(records))
         n.animate(
-          [{ opacity: 0, ...(still ? {} : { transform: "translateY(6px)" }) }, { opacity: 1, ...(still ? {} : { transform: "none" }) }],
+          [
+            { opacity: 0, ...(still ? {} : { transform: "translateY(6px)" }) },
+            { opacity: 1, ...(still ? {} : { transform: "none" }) },
+          ],
           still ? { duration: dur.fade } : { duration: dur.glide, easing: GLIDE },
         );
     });

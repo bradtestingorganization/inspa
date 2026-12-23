@@ -379,18 +379,12 @@ function PanelFrame({
     const switched = el.closest<HTMLElement>(".ed-side")?.dataset.state === "open";
     for (const c of el.children) {
       if (!(c instanceof HTMLElement) || c.classList.contains("v-pan-edge")) continue;
-      c.animate(
-        [
-          switched ? { opacity: 0.4, transform: "none" } : { opacity: 0, transform: "translateY(6px)" },
-          { opacity: 1, transform: "none" },
-        ],
-        {
-          duration: switched ? dur.snap : dur.glide,
-          delay: switched ? 0 : 40,
-          easing: GLIDE,
-          fill: "backwards",
-        },
-      );
+      c.animate([switched ? { opacity: 0.4, transform: "none" } : { opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], {
+        duration: switched ? dur.snap : dur.glide,
+        delay: switched ? 0 : 40,
+        easing: GLIDE,
+        fill: "backwards",
+      });
     }
   }, [hidden]);
   return (
