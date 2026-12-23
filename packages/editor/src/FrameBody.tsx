@@ -168,7 +168,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
     <div ref={box} className={`${draft ? "ed-frame ed-draft" : "ed-frame"}${status ? ` ${status}` : ""}`} data-detail={detail} data-testid="editor-frame-body">
       {asks && <ExampleAsk frame={f} />}
       {detail === "block" && failed && <div className="ed-frame-note">No picture of this page. Open it to see it</div>}
-      {snapSkeleton && <FrameSkeleton />}
+      {snapSkeleton && <FrameSkeleton opening={live} />}
       {snap && (
         <img
           ref={snapImg}
@@ -296,13 +296,30 @@ function ExampleAsk({ frame: f }: { frame: Frame }) {
   );
 }
 
-/** The skeleton of a frame with nothing to show yet: the page's rough layout in the kit's skeleton bars, on paper. */
-function FrameSkeleton() {
+/** How long an opened page may take before its skeleton says why. */
+const STARTING_MS = 5000;
+
+/**
+ * The skeleton of a frame with nothing to show yet: the page's rough layout in the kit's skeleton bars, on paper. A page
+ * being opened (`opening`) says in words what it is waiting for once that takes long.
+ */
+function FrameSkeleton({ opening }: { opening: boolean }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!opening) return setSlow(false);
+    const t = setTimeout(() => setSlow(true), STARTING_MS);
+    return () => clearTimeout(t);
+  }, [opening]);
   return (
-    <div className="ed-skel" aria-hidden="true" data-testid="editor-frame-skeleton">
+    <div className="ed-skel" data-testid="editor-frame-skeleton">
       <span className="k-skel ed-skel-side" />
       <span className="k-skel ed-skel-head" />
       <span className="k-skel ed-skel-body" />
+      {slow && (
+        <div className="ed-frame-note ed-skel-words" role="status">
+          Starting this page. The first time can take a minute.
+        </div>
+      )}
     </div>
   );
 }
@@ -360,6 +377,21 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
   }, [f.id, f.recipe]);
+  const appears = () => {
+    setLoaded(true);
+    onPaint();
+  };
+  const appear = useRef(appears);
+  appear.current = appears;
+  // The page is there once it says what it drew: its `load` waits for every image and script, however slow or stuck.
+  useEffect(() => {
+    if (loaded) return;
+    const on = (e: MessageEvent) => {
+      if (e.source && e.source === ref.current?.contentWindow && (e.data as { type?: unknown } | null)?.type === "inspa:page-srcs") appear.current();
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, [loaded]);
   const skeleton = !shown && showSkeleton(late ? SKELETON_MS : 0, false, snapshot);
   // Re-record: select this frame and open it, so the designer opens the state again in it; the host's next
   // ⌘⇧S on this frame then replaces the pin's recipe (FR-10), never adding a pin.
@@ -374,7 +406,7 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
   };
   return (
     <>
-      {skeleton && <FrameSkeleton />}
+      {skeleton && <FrameSkeleton opening />}
       <iframe
         ref={ref}
         className="ed-app"
@@ -384,10 +416,7 @@ function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: stri
         width={f.w}
         height={f.h}
         data-loaded={loaded ? "" : undefined}
-        onLoad={() => {
-          setLoaded(true);
-          onPaint();
-        }}
+        onLoad={appears}
       />
       {lost && f.recipe !== undefined && (
         <div className="v-fstat" role="alert" data-testid="editor-frame-unreachable">
