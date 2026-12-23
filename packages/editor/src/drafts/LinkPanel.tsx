@@ -64,8 +64,13 @@ export function LinkPanel() {
   const same = link ? linkBoxes({ src, text: link.text ?? words }, page.boxes, page.tree).length : 0;
   const to = link && doc.steps.find((s) => s.id === link.to);
 
-  const save = (next: PrototypeDoc) =>
-    cmd?.save(slug, next).catch((e: unknown) => toast(e instanceof Error && e.message ? e.message : "The link wasn't saved"));
+  const save = (next: PrototypeDoc) => {
+    const saved = cmd?.save(slug, next).catch((e: unknown) => toast(e instanceof Error && e.message ? e.message : "The link wasn't saved"));
+    // The app's pages may load again after a save, and lose the picked element: from here the panel is about the link.
+    const on = at >= 0 ? at : next.links.length - 1;
+    if (next.links.length >= doc.links.length && next.links[on]) prototypes.setState({ link: { slug, at: on } });
+    return saved;
+  };
   const change = (patch: Partial<PrototypeLink>) => link && void save({ ...doc, links: doc.links.map((l, i) => (i === at ? { ...l, ...patch } : l)) });
   const goTo = (id: string) => {
     if (link && !id) return void save({ ...doc, links: doc.links.filter((_, i) => i !== at) });

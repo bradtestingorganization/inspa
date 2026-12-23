@@ -541,14 +541,18 @@ export function SelectionBar(props: SelectionBarProps) {
   const first = t.layers[0];
   const rect = first?.kind === "rect";
   const allLike = !!likeAll && t.source === "live" && t.els.length === 1;
-  const ids = controlsFor(t.kind, {
-    hasParent: t.count === 1 && !!t.parentName,
-    rectangle: rect,
-    live: t.source === "live",
-    allLike,
-    editingText: typing,
-  });
   const scn = t.source === "scene";
+  // A drawing says what you mean: it goes in the message. Its look is in the right panel, from More.
+  const ids: readonly ControlId[] =
+    scn && !typing
+      ? ["more"]
+      : controlsFor(t.kind, {
+          hasParent: t.count === 1 && !!t.parentName,
+          rectangle: rect,
+          live: t.source === "live",
+          allLike,
+          editingText: typing,
+        });
   const sameParent = new Set(t.layers.map((l) => l.parent)).size === 1;
   const tl = scn && first?.kind === "text" ? first : undefined;
   const pickerLabel = (c: ControlId): string =>
@@ -1035,7 +1039,6 @@ export function SelectionBar(props: SelectionBarProps) {
         <Roving>
           {ids.map((id) => (
             <Fragment key={id}>
-              {/* Make this sits before the bar's fixed tail (ask, comment, lock, more), so More stays last. */}
               {id === "more" && scn && <AddToMessage scene={scene} ids={drawIds} />}
               <span className="ed-sbar-slot" data-control={id}>
                 {control(id)}
@@ -1051,7 +1054,7 @@ export function SelectionBar(props: SelectionBarProps) {
       </div>
       {/* A drawn layer's name tab. A live element's is the overlay's (SelectionChip.tsx): one tab per selection (#1191). */}
       {scn && (
-        <div ref={tag} className="k-selchip ed-sbar-tag" data-testid="editor-selbar-tag" aria-hidden="true" hidden={hidden}>
+        <div ref={tag} className="k-selchip ed-sbar-tag" data-testid="editor-selbar-tag" aria-hidden="true" hidden={hidden || scn}>
           {t.count > 1 ? `${t.count} layers` : t.els[0]?.shared ? sharedName(t.name) : t.name}
         </div>
       )}

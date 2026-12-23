@@ -143,7 +143,7 @@ export function drawingPicture(scene: Scene, ids: readonly string[]): { mediaTyp
     if (l.kind === "ellipse") c.ellipse(b.w / 2, b.h / 2, b.w / 2, b.h / 2, 0, 0, Math.PI * 2);
     else if (l.kind === "pencil" || l.kind === "line" || l.kind === "arrow") {
       l.points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
-      if (l.kind === "arrow") for (const p of arrowHead(l.points)) c.lineTo(p[0], p[1]);
+      if (l.kind === "arrow") for (const p of arrowHead(l.points, l.style?.strokeWidth)) c.lineTo(p[0], p[1]);
     } else c.rect(0, 0, b.w, b.h);
     if (l.kind !== "text") {
       if (l.kind !== "pencil" && l.kind !== "line" && l.kind !== "arrow") c.fill();
@@ -167,8 +167,11 @@ export function drawingPicture(scene: Scene, ids: readonly string[]): { mediaTyp
 }
 
 /** An arrow's head at the second point, open, turned the way the arrow goes. */
-export function arrowHead([a, b]: readonly [readonly [number, number], readonly [number, number]]): [[number, number], [number, number], [number, number]] {
+export function arrowHead(
+  [a, b]: readonly [readonly [number, number], readonly [number, number]],
+  width = 2.5,
+): [[number, number], [number, number], [number, number]] {
   const turn = Math.atan2(b[1] - a[1], b[0] - a[0]);
-  const at = (by: number): [number, number] => [b[0] - 12 * Math.cos(turn + by), b[1] - 12 * Math.sin(turn + by)];
+  const at = (by: number): [number, number] => [b[0] - 5 * width * Math.cos(turn + by), b[1] - 5 * width * Math.sin(turn + by)];
   return [at(0.5), [b[0], b[1]], at(-0.5)];
 }

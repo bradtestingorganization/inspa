@@ -23,8 +23,8 @@ export function PrototypeLinks() {
 function Links({ proto, frames: all }: { proto: Prototype; frames: readonly Frame[] }) {
   const { slug, doc } = proto;
   const dragging = useView((s) => s.dragging);
-  // Zoomed far out, the pills would cover the pages.
-  const far = useView((s) => s.camera.zoom < 0.2);
+  // Zoomed out, a pill has no room between its pages.
+  const far = useView((s) => s.camera.zoom < 0.42);
   const picked = usePrototypes((s) => (s.link?.slug === slug ? s.link.at : null));
   const [pages, setPages] = useState<Readonly<Record<string, PageBoxes>>>({});
   const mine = useMemo(

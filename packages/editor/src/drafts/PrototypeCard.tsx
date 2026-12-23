@@ -121,7 +121,7 @@ export function AddedCard({ m }: { m: ChatMessage & { added: NonNullable<ChatMes
     (s) => m.undone || s.steps.some((x) => m.step !== undefined && x.reverts?.includes(m.step) && !s.steps.some((y) => y.reverts?.includes(x.n))),
   );
   const step = m.step;
-  const pages = (m.pages ?? []).flatMap((p) => frames.find((f) => f.route === p.route && !f.id.startsWith("proto:")) ?? []);
+  const pageAt = (route?: string) => route && frames.find((f) => f.route === route && !f.id.startsWith("proto:"));
   return (
     <>
       <section className="ed-changes" aria-label="Changes" data-testid="prototype-added">
@@ -146,28 +146,21 @@ export function AddedCard({ m }: { m: ChatMessage & { added: NonNullable<ChatMes
             )
           )}
         </header>
-        {files.map((f) => (
-          <div key={f.file} className="r" title={f.file}>
-            <code>{f.file.split("/").pop()}</code>
-            {f.isNew ? (
-              <span className="pt-new">New</span>
-            ) : (
-              openSource && (
-                <button type="button" className="v-act" aria-label={`View ${f.file}`} onClick={() => openSource(`${f.file}:1`)}>
+        {files.map(({ file, isNew, route }) => {
+          const page = pageAt(route);
+          const view = page ? () => fly(page.id) : !isNew && openSource ? () => openSource(`${file}:1`) : null;
+          return (
+            <div key={file} className="r" title={file}>
+              <code>{file.split("/").pop()}</code>
+              {isNew && <span className="pt-new">New</span>}
+              {view && (
+                <button type="button" className="v-act" aria-label={`View ${page ? page.name : file}`} data-testid="chat-view" onClick={view}>
                   View
                 </button>
-              )
-            )}
-          </div>
-        ))}
-        {pages.map((f) => (
-          <div key={f.id} className="r">
-            <span>{f.name}</span>
-            <button type="button" className="v-act" aria-label={`View ${f.name}`} data-testid="chat-view" onClick={() => fly(f.id)}>
-              View
-            </button>
-          </div>
-        ))}
+              )}
+            </div>
+          );
+        })}
       </section>
       {developer.length > 0 && (
         <div className="ed-ask" data-testid="prototype-developer">

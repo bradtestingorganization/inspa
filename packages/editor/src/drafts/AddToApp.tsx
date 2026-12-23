@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import type { ComposerCommands } from "../composer/Composer.js";
 import { Seg } from "../inspector/Seg.js";
 import { Sheet } from "../sheets/Sheet.js";
-import { useCommands, useSession } from "../stores.js";
+import { useFlyTo } from "../runs/cards.js";
+import { useCommands, useDocApi, useSession } from "../stores.js";
 import { prototypes, type Prototype } from "./prototypes.js";
 import "./prototypes.css";
 
@@ -18,6 +19,8 @@ export function AddToApp({ proto, closing }: { proto: Prototype; closing: boolea
   const [plan, setPlan] = useState<{ parts: PrototypePart[]; pretend: PrototypeDoc["pretend"] } | null>(null);
   const [now, setNow] = useState<readonly string[]>([]);
   const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const docs = useDocApi();
+  const fly = useFlyTo();
   const close = () => prototypes.setState({ adding: null });
   useEffect(() => {
     let live = true;
@@ -39,8 +42,17 @@ export function AddToApp({ proto, closing }: { proto: Prototype; closing: boolea
     try {
       // What is built now is no longer pretend, so no developer is told of it.
       if (now.length) await cmd.save(slug, { ...doc, pretend: left });
-      await cmd.add(slug);
+      const { pages } = await cmd.add(slug);
       close();
+      // The canvas goes to the first new page, as soon as it is there.
+      const look = () => {
+        const page = docs.getState().frames.find((f) => f.route === pages[0]?.route && !f.id.startsWith("proto:"));
+        if (page) fly(page.id);
+        return !!page || !pages.length;
+      };
+      if (!look()) {
+        const off = docs.subscribe(() => look() && off());
+      }
       if (now.length)
         prompt?.({
           text: `In "${doc.title}", which is now in the app, build this for real: ${now.join("; ")}.`,
@@ -67,11 +79,7 @@ export function AddToApp({ proto, closing }: { proto: Prototype; closing: boolea
         <>
           <span className="ds-note" role={state.error ? "alert" : undefined} data-error={state.error ? "" : undefined}>
             {state.error ??
-              (waiting
-                ? "Pick one of its versions first."
-                : design
-                  ? `Goes into the ${design} design. You can undo it.`
-                  : "Starts a new design. You can undo it.")}
+              (waiting ? "Pick one of its versions first." : design ? `Goes into ${design}. You can undo it.` : "Starts a new design. You can undo it.")}
           </span>
           <button type="button" className="ip-kit-btn" onClick={close}>
             Cancel

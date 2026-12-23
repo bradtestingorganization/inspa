@@ -69,7 +69,8 @@ describe("a selection made without inspa:select is proven again before its reque
     try {
       await withSelection(fetchImpl)("/api/edit", {
         method: "POST",
-        body: JSON.stringify({ selection: { src: THREE } }),
+        // The second has its mark: a saved link of a prototype, which no page is asked about.
+        body: JSON.stringify({ selection: { src: THREE }, link: { src: "src/Kept.tsx:4:7", mark: "0123456789abcdef" } }),
       });
     } finally {
       (document as unknown as { querySelectorAll: unknown }).querySelectorAll = real;
@@ -78,6 +79,7 @@ describe("a selection made without inspa:select is proven again before its reque
     expect(sent).toHaveLength(1);
     expect(JSON.parse(sent[0]!.body!)).toEqual({
       selection: { src: token(THREE, R1) },
+      link: { src: "src/Kept.tsx:4:7", mark: "0123456789abcdef" },
     });
   });
 

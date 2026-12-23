@@ -75,7 +75,6 @@
 .ed-comp .ed-tchip { padding: 0 8px; border-radius: 8px; font: var(--fw-semibold) 12px / 1 var(--sans); }
 .ed-comp .ed-tchip:not(:focus-visible) { box-shadow: none; }
 .ed-tchip[data-kind="component"]::before { content: "◇"; margin-right: 4px; }
-.ed-tchip[data-kind="marks"]::before { content: "✎"; margin-right: 4px; }
 /* MO-CM-5: a new chip crossfades in (the fade recipe); text after it follows in the same frame. */
 .ed-xfade { animation: k-fade var(--dur-fade) linear; }
 

@@ -1,4 +1,4 @@
-/** The canvas goes to a prototype: every step of it in view. */
+/** The canvas goes to a prototype: every step of it in view, or the one picked with its links. */
 import { useContext } from "react";
 import { fitFrames } from "../camera.js";
 import { canvasSafeArea } from "../canvasCamera.js";
@@ -11,12 +11,14 @@ export function useLookAt(): (proto: Prototype, step?: string) => boolean {
   const { view } = useContext(EditorContext)!;
   const doc = useDocApi();
   return ({ slug, doc: { steps } }, step) => {
-    const ids = steps.map((s) => stepFrameId(slug, s.id));
+    const ids = steps.filter((s) => !step || s.id === step).map((s) => stepFrameId(slug, s.id));
     const mine = doc.getState().frames.filter((f) => ids.includes(f.id));
     const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
     if (!mine.length || !canvas) return false;
     if (step) view.getState().select(stepFrameId(slug, step));
-    glide(view, fitFrames(mine, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)));
+    // One step has its links around it: the gap to the next step is in view too.
+    const seen = step ? mine.map((f) => ({ ...f, x: f.x - 140, y: f.y - 140, w: f.w + 280, h: f.h + 280 })) : mine;
+    glide(view, fitFrames(seen, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)));
     return true;
   };
 }

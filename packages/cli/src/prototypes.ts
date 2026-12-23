@@ -1216,15 +1216,24 @@ export function createBlankDraftApi(opts: EditApiOptions) {
       },
       (session) => {
         if (!added || !opts.chats) return;
-        const isNew = new Set(added.parts.filter((x) => x.isNew && !x.problem).map((x) => x.file));
+        const pages = new Map(
+          added.parts.flatMap((x) => (x.isNew && !x.problem ? [[x.file, added!.pages.find((g) => g.name === x.name)?.route] as const] : [])),
+        );
+        const at = (id: string) => doc.steps.find((x) => x.id === id);
+        const way = doc.links.find((l) => l.when === "click" && l.text && l.src && at(l.from)?.route && at(l.to)?.screen);
+        const done = `${doc.title} is in your app.${way ? ` Click ${way.text} on ${at(way.from)!.name} to try it.` : ""}`;
         const problems = added.parts.flatMap((x) => (x.problem ? [`${x.name}: ${x.problem}`] : []));
         opts.chats.added({
           prompt: `Add ${doc.title} to my app`,
           ...(session ? { session: session.id } : {}),
           ...(chat ? { chat } : {}),
-          summary: problems.join(" "),
+          summary: [done, ...problems].join(" "),
           pages: added.pages,
-          added: { name: doc.title, files: added.files.map((file) => ({ file, isNew: isNew.has(file) })), developer: doc.pretend.map((x) => x.what) },
+          added: {
+            name: doc.title,
+            files: added.files.map((file) => ({ file, isNew: pages.has(file), ...(pages.get(file) ? { route: pages.get(file)! } : {}) })),
+            developer: doc.pretend.map((x) => x.what),
+          },
           ...(session?.checkpoints[session.cur] ? { stepAt: session.checkpoints[session.cur]!.at } : {}),
         });
       },

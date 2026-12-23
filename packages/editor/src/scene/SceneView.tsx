@@ -196,7 +196,7 @@ function Body({ layer }: { layer: Layer }) {
             <polyline
               strokeLinecap="round"
               strokeLinejoin="round"
-              points={arrowHead([a, b])
+              points={arrowHead([a, b], layer.style?.strokeWidth)
                 .map((p) => p.join(","))
                 .join(" ")}
             />

@@ -530,6 +530,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       if (d.kind === "draw") {
         const ops = drawOps(readScene(doc), d.tool, d.a, d.b, undefined, d.path, drawings.getState().ink);
         if (!ops.length) return;
+        // Drawn from far away, a line is as thick on screen as it is up close.
+        const thick = Math.max(1, 1 / view.getState().camera.zoom);
+        for (const op of ops) if (op.op === "create" && op.layer.kind !== "frame" && op.layer.style?.strokeWidth) op.layer.style.strokeWidth *= thick;
         if (d.tool === "note" && author && ops[0]!.op === "create") ops.push({ op: "update", id: ops[0]!.layer.id, patch: { author } });
         run(ops); // one transaction: one undo step
         const first = ops[0]!;
@@ -838,7 +841,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           }}
           data-turn={drag?.kind === "rotate" ? drag.deg : undefined}
         >
-          <span className="ed-draw-handle ed-draw-rotate" data-draw-handle="rotate" data-testid="editor-draw-handle-rotate" aria-label="Rotate" />
+          {selection.some((r) => r.kind !== "frame") && (
+            <span className="ed-draw-handle ed-draw-rotate" data-draw-handle="rotate" data-testid="editor-draw-handle-rotate" aria-label="Rotate" />
+          )}
           {HANDLES.map((h) => (
             <span key={h} className="ed-draw-handle" data-draw-handle={h} data-testid={`editor-draw-handle-${h}`} />
           ))}

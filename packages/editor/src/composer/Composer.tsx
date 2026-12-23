@@ -585,7 +585,11 @@ export function Composer({
       const words = inputRef.current?.getBoundingClientRect() ?? null;
       setComposeTarget(null);
       st.sent(text);
-      drawingsSent(with_);
+      if (with_.length) {
+        drawingsSent(with_);
+        view.getState().leaveDraw();
+        view.getState().setDrawSelection([]);
+      }
       if (commands.offline) {
         // CM-1 / CM-10 offline: prompts queue locally and go, in order, once the connection is back.
         st.enqueue(ps);
@@ -1109,7 +1113,7 @@ export function Composer({
                 </span>
               )}
               {!s.goTo && drawingCount > 0 && (
-                <span className="v-chip2 v-chip2--sel" data-testid="composer-drawings">
+                <span className="v-chip2 v-chip2--sel ed-tchip" data-testid="composer-drawings">
                   {drawingCount === 1 ? "1 drawing" : `${drawingCount} drawings`}
                   <button
                     type="button"
