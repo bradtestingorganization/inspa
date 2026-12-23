@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FakeAgent } from "@inspa/core";
+import { FakeAgent, writeAgentControls } from "@inspa/core";
 import { DaemonEventSchema, RunEventSchema, type DaemonEvent } from "@inspa/protocol";
 import { createEditApi } from "./edit-api.js";
 import { createEventBus, type EventBus } from "./event-bus.js";
@@ -62,6 +62,7 @@ beforeEach(async () => {
   git(repo, "config", "user.name", "T");
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "init");
+  writeAgentControls(repo, { visualOnly: true, approval: { maxFiles: 5 } });
   events = createEventBus();
   seen = [];
   // #879: `history.entry` follows every step.added asynchronously; session-history.test.ts covers it.

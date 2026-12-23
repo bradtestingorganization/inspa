@@ -2,9 +2,8 @@
  * Open runs (#1133): a prompt sent with nothing selected. The agent is told the project's screens
  * (routes and their page files), which of them are on the canvas and which one is in focus, may
  * read the whole project, and first states a plan: which screens and files it will change, one
- * line each. That plan is streamed as the run's first step, and the edit that follows is scoped to
- * the plan's files plus the stylesheets they import (`scopedFiles` in mode.ts). Writing outside the
- * plan goes through the scoped run's usual escape, `NEEDS_WIDER_SEARCH`.
+ * line each. That plan is streamed as the run's first step; the edit that follows may still touch any
+ * file of the project (`scopedFiles` in mode.ts).
  *
  * An app with no router (a plain single-page app) has no screens: the caller passes the app's
  * entry and the files it imports (`entry`), and the plan picks among those.
@@ -16,7 +15,6 @@
  * screen list into prompt lines and a plan into an edit scope.
  */
 import type { EditTask } from "./adapter.js";
-import { withStylesheets } from "./mode.js";
 
 /** One screen of the project, as route discovery found it. */
 export interface OpenScreen {
@@ -97,13 +95,17 @@ export function describeOpenRun(ctx: OpenRunContext): string[] {
     }
     if (ctx.screens.length > MAX_LISTED_SCREENS) lines.push(`- and ${ctx.screens.length - MAX_LISTED_SCREENS} more`);
   } else if (ctx.entry?.length) {
-    lines.push(`This app has no router: its entry is ${ctx.entry[0]}${ctx.entry.length > 1 ? `, which imports ${ctx.entry.slice(1).join(", ")}` : ""}.`);
+    lines.push(`This app has no routes yet: its entry is ${ctx.entry[0]}${ctx.entry.length > 1 ? `, which imports ${ctx.entry.slice(1).join(", ")}` : ""}.`);
   }
   if (ctx.shell?.length) lines.push(`Shared by every screen (the app shell): ${ctx.shell.join(", ")}.`);
   const partial = (ctx.shells ?? []).filter((s) => !ctx.shell?.includes(s.file));
   for (const s of partial) lines.push(`Shared by ${s.screens.length} screens (${s.screens.join(", ")}): ${s.file}.`);
   if (ctx.shell?.length || partial.length)
     lines.push("A change those screens share (a footer, the navigation) goes in their shared file once, not in each page file.");
+  lines.push(
+    "The designer sees each screen at its own address, so a new screen gets its own route" +
+      (ctx.screens.length ? "." : ": when the app can't show different screens at different addresses yet, add that too, with `/` still working."),
+  );
   if (ctx.focus) lines.push(`The designer is looking at ${ctx.focus}: prefer it when the request could mean several screens.`);
   lines.push("");
   return lines;
@@ -117,7 +119,8 @@ export function openPlanInstructions(ctx: OpenRunContext): string[] {
     ctx.screens.length
       ? `${OPEN_PLAN_MARKER}: <file> | <screen route, or * for every screen> | <why, a few words>`
       : `${OPEN_PLAN_MARKER}: <file> | | <why, a few words>`,
-    `Name at most ${MAX_OPEN_PLAN_FILES} files, the fewest that make the change. Change a file every screen shares only when the request is about every screen.`,
+    "New files count too. For a new screen, name its route.",
+    `Name at most ${MAX_OPEN_PLAN_FILES} files, the main ones. Change a file every screen shares only when the request is about every screen.`,
     "Reply with the plan lines only; change no file yet.",
     "",
   ];
@@ -147,17 +150,6 @@ export function parseOpenPlan(reply: string): OpenPlan | undefined {
 /** The plan as the agent writes it (the inverse of `parseOpenPlan`). */
 export function formatOpenPlan(plan: OpenPlan): string {
   return plan.items.map((i) => `${OPEN_PLAN_MARKER}: ${i.file} | ${i.screen ?? ""} | ${i.why ?? ""}`.trimEnd()).join("\n");
-}
-
-/**
- * The edit scope of an open run with a plan: the plan's files, plus (with `cwd`) the stylesheets each
- * of them imports. Root-relative, forward slashes, each once, plan order first.
- */
-export function openPlanScope(plan: OpenPlan, cwd?: string): string[] {
-  return withStylesheets(
-    plan.items.map((i) => norm(i.file)),
-    cwd,
-  );
 }
 
 /** The screens a plan changes: their routes, `*` (every screen) first. */
@@ -200,7 +192,7 @@ export function openRunUnsupported(agent: string): string {
 /** The prompt that asks an open run's agent for its plan (no file is changed by it). */
 export function buildOpenPlanPrompt(task: Pick<EditTask, "prompt" | "openRun">): string {
   return [
-    "You are planning a change to a React app on behalf of a designer using Inspa.",
+    "You are planning a change to an app on behalf of a designer using Inspa.",
     "",
     `Designer's request: ${task.prompt}`,
     "",
@@ -212,7 +204,8 @@ export function buildOpenPlanPrompt(task: Pick<EditTask, "prompt" | "openRun">):
  * Plan an open run (#1133): ask the agent (`ask`, one read-only turn) for its plan, hand the plan to
  * `onPlan` (the run's first step), and give back the task to edit with: `openRun.plan` set, so it runs
  * scoped to the plan's files, and its target the plan's first file. A task that already has a plan is
- * given back as it is (and still handed to `onPlan`). Throws `OpenPlanMissing` when the answer has no plan line.
+ * given back as it is (and still handed to `onPlan`). An answer with no plan line (a question about the app, say) is
+ * no reason to stop: the run goes on without a plan.
  */
 export async function planOpenRun(task: EditTask, ask: (prompt: string) => Promise<string>, onPlan?: (plan: OpenPlan) => void): Promise<EditTask> {
   if (!task.openRun) return task;
@@ -220,7 +213,7 @@ export async function planOpenRun(task: EditTask, ask: (prompt: string) => Promi
   if (!plan) {
     const reply = await ask(buildOpenPlanPrompt(task));
     plan = parseOpenPlan(reply);
-    if (!plan) throw new OpenPlanMissing(reply);
+    if (!plan) return task;
   }
   onPlan?.(plan);
   return { ...task, openRun: { ...task.openRun, plan }, context: { ...task.context, target: { file: plan.items[0]!.file, line: 1 } } };

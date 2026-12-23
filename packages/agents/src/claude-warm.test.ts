@@ -198,12 +198,12 @@ describe("ClaudeAgent scoped mode on the cold path (#1370)", () => {
     expect(await gate.auto("Read", { file_path: "/etc/passwd" })).toBe(false);
   });
 
-  it("everything else runs open, as before: 30 turns, the same tool list; its hook limits nothing (it only says what is about to be written, #1592)", async () => {
+  it("everything else runs open, with room to build: 200 turns, the same tool list; its hook limits nothing (it only says what is about to be written, #1592)", async () => {
     const { query, calls } = coldQuery();
     const result = await new ClaudeAgent({ query }).run(openTask(), { cwd: dir });
     expect(result.mode).toBe("open");
     const { options, prompt } = calls[0]!;
-    expect(options.maxTurns).toBe(30);
+    expect(options.maxTurns).toBe(200);
     expect(options.disallowedTools).toEqual(DISALLOWED_TOOLS);
     expect(toolGate(options).hooks).toHaveLength(1);
     expect(prompt).not.toContain("scoped edit");
@@ -242,7 +242,7 @@ describe("ClaudeAgent scoped mode on the cold path (#1370)", () => {
         };
       })();
     const result = await new ClaudeAgent({ query }).run(task(), { cwd: dir });
-    expect(calls.map((o) => o.maxTurns)).toEqual([6, 30]);
+    expect(calls.map((o) => o.maxTurns)).toEqual([6, 200]);
     expect(calls[1]!.disallowedTools).toEqual(DISALLOWED_TOOLS);
     expect(prompts[1]).toContain("could not finish (src/tokens.css)");
     expect(result).toMatchObject({ mode: "open", widened: true, headline: "Roomier" });
@@ -313,7 +313,7 @@ describe("the warm Claude agent (#1371)", () => {
 
     const [p1, p2] = sdk.sessions[0]!.prompts as [string, string];
     // Primed once: the standing instructions, the tokens, the shared components.
-    expect(p1).toContain("You are editing a React app on behalf of a designer using Inspa.");
+    expect(p1).toContain("You are editing an app on behalf of a designer using Inspa.");
     expect(p1).toContain("Design tokens:\n- --space-3: 12px (src/tokens.css)");
     expect(p1).toContain("- Button (src/Button.tsx:1)");
     expect(p1).toContain("More requests from the designer follow in this conversation");
@@ -322,7 +322,7 @@ describe("the warm Claude agent (#1371)", () => {
     expect(p2).toContain("Designer's request: now make it bold");
     expect(p2).toContain("Selected element: <App> src/App.tsx:7");
     expect(p2).not.toContain("Design tokens:");
-    expect(p2).not.toContain("You are editing a React app");
+    expect(p2).not.toContain("You are editing an app");
     expect(p2).not.toContain("- Button (src/Button.tsx:1)");
     expect(p2.length).toBeLessThan(p1.length);
     // Each message still carries its own scoped limits.
@@ -441,7 +441,7 @@ describe("the warm Claude agent (#1371)", () => {
     // The looping session was shut down; the open retry ran cold.
     expect(sdk.sessions[0]!.closed).toBe(true);
     expect(cold.calls).toHaveLength(1);
-    expect(cold.calls[0]!.options.maxTurns).toBe(30);
+    expect(cold.calls[0]!.options.maxTurns).toBe(200);
     expect(cold.calls[0]!.prompt).toContain("could not finish (it hit the limit of 6 turns)");
     expect(result).toMatchObject({ mode: "open", widened: true, headline: "Cold edit" });
     expect(result.warm).toBeUndefined();
@@ -475,7 +475,7 @@ describe("the warm Claude agent (#1371)", () => {
     const result = await agent.run(task(), { cwd: dir, onEvent: (e) => events.push(e) });
     expect(result).toMatchObject({ headline: "Cold edit", changedFiles: ["src/App.tsx"] });
     expect(cold.calls).toHaveLength(1);
-    expect(cold.calls[0]!.prompt).toContain("You are editing a React app"); // the full, cold prompt
+    expect(cold.calls[0]!.prompt).toContain("You are editing an app"); // the full, cold prompt
     expect(sdk.sessions[0]!.closed).toBe(true);
     expect(pool.size).toBe(0);
     expect(events.map((e) => e.message)).toContain("Claude: starting a fresh agent for this edit");

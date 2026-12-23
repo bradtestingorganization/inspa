@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { addLibrary } from "../library-add.js";
 
 /** `"A habit tracker!"` → `"a-habit-tracker"`; at most 40 characters; never empty. */
 export function projectSlug(name: string): string {
@@ -40,7 +41,7 @@ export function isLook(v: unknown): v is Look {
   return !!l && typeof l === "object" && Object.hasOwn(COLORS, l.color) && Object.hasOwn(CORNERS, l.corners) && Object.hasOwn(LETTERING, l.lettering);
 }
 
-/** A library's packages, and a first page on it. shadcn/ui is not here: its parts are copied in by its own command. */
+/** A library's packages, and a first page on it. shadcn/ui's parts are copied in by its own command ({@link createProject}). */
 interface Library {
   packages: Record<string, string>;
   vite?: { import: string; plugin: string };
@@ -50,8 +51,18 @@ interface Library {
   wrap?: [open: string, close: string];
   app: (title: string) => string;
 }
-const page = (imports: string, body: string) => `${imports}\n\nexport function App() {\n  return (\n${body}\n  );\n}\n`;
+const page = (imports: string, body: string) => `${imports}\n\nexport function Home() {\n  return (\n${body}\n  );\n}\n`;
 const LIBRARIES: Record<string, Library> = {
+  shadcn: {
+    packages: { tailwindcss: "^4.3.5", "@tailwindcss/vite": "^4.3.5" },
+    vite: { import: `import tailwindcss from "@tailwindcss/vite";`, plugin: "tailwindcss()" },
+    css: `@import "tailwindcss";\n`,
+    app: (t) =>
+      page(
+        `import { Button } from "../components/ui/button";\nimport { Input } from "../components/ui/input";`,
+        `    <main className="mx-auto flex max-w-2xl flex-col items-start gap-4 p-12 font-sans text-foreground">\n      <h1 className="text-3xl font-semibold tracking-tight">${t}</h1>\n      <Input placeholder="Search" aria-label="Search" />\n      <Button>Get started</Button>\n    </main>`,
+      ),
+  },
   mui: {
     packages: { "@mui/material": "^9.6.0", "@emotion/react": "^11.14.0", "@emotion/styled": "^11.14.1" },
     imports: `import { CssBaseline } from "@mui/material";`,
@@ -127,8 +138,6 @@ const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 export function starterFiles(name: string, slug: string, look: Look = DEFAULT_LOOK, library?: string): Record<string, string> {
   const title = name.trim() || "New project";
   const heading = title.replace(/[{}<>`$\\]/g, "");
-  // A link to the page is what tells Inspa that the page is there.
-  const home = `<a href="/" style={{ color: "inherit", textDecoration: "none" }}>${heading}</a>`;
   const lib = library ? LIBRARIES[library] : undefined;
   const css = lib ? (lib.css ? "./styles.css" : undefined) : "./tokens.css";
   const [open, close] = lib?.wrap ?? ["", ""];
@@ -139,7 +148,7 @@ export function starterFiles(name: string, slug: string, look: Look = DEFAULT_LO
       private: true,
       type: "module",
       scripts: { dev: "vite", build: "vite build", preview: "vite preview" },
-      dependencies: { react: "^19.2.0", "react-dom": "^19.2.0", ...lib?.packages },
+      dependencies: { react: "^19.2.0", "react-dom": "^19.2.0", "react-router": "^8.5.5", ...lib?.packages },
       devDependencies: { "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0", "@vitejs/plugin-react": "^6.0.0", vite: "^8.0.0" },
     }),
     ".gitignore": "node_modules\ndist\n.env.local\n",
@@ -147,15 +156,30 @@ export function starterFiles(name: string, slug: string, look: Look = DEFAULT_LO
     "index.html": `<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    <title>${title.replace(/[<>&"]/g, "")}</title>\n  </head>\n  <body>\n    <div id="root"></div>\n    <script type="module" src="/src/main.tsx"></script>\n  </body>\n</html>\n`,
     "vite.config.ts": `import react from "@vitejs/plugin-react";\n${lib?.vite ? `${lib.vite.import}\n` : ""}import { defineConfig } from "vite";\n\nexport default defineConfig({\n  plugins: [react()${lib?.vite ? `, ${lib.vite.plugin}` : ""}],\n});\n`,
     "src/main.tsx": `import { StrictMode } from "react";\nimport { createRoot } from "react-dom/client";\n${lib?.imports ? `${lib.imports}\n` : ""}${css ? `import "${css}";\n` : ""}import { App } from "./App";\n\ncreateRoot(document.getElementById("root")!).render(\n  <StrictMode>\n    ${open}<App />${close}\n  </StrictMode>,\n);\n`,
-    ...(lib ? { ...(lib.css ? { "src/styles.css": lib.css } : {}), "src/App.tsx": lib.app(home) } : { ...partFiles(look), "src/App.tsx": appFile(home) }),
+    ...(lib ? { ...(lib.css ? { "src/styles.css": lib.css } : {}), "src/pages/Home.tsx": lib.app(heading) } : { ...partFiles(look), "src/pages/Home.tsx": homeFile(heading) }),
+    "src/App.tsx": APP,
   };
 }
 
-const appFile = (heading: string) => `import { Button } from "./components/Button";
-import { Card } from "./components/Card";
-import { Field } from "./components/Field";
+const APP = `import { BrowserRouter, Route, Routes } from "react-router";
+import { Home } from "./pages/Home";
 
 export function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<Home />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
+`;
+
+const homeFile = (heading: string) => `import { Button } from "../components/Button";
+import { Card } from "../components/Card";
+import { Field } from "../components/Field";
+
+export function Home() {
   return (
     <main style={{ display: "flex", flexDirection: "column", gap: "var(--space-5)", maxWidth: 720, margin: "0 auto", padding: "var(--space-6)" }}>
       <h1 style={{ margin: 0, fontSize: "var(--text-2xl)" }}>${heading}</h1>
@@ -367,13 +391,21 @@ function commit(dir: string, name: string): void {
   git(dir, [...who, "commit", "-q", "--no-gpg-sign", "-m", `Start ${name} with Inspa`]);
 }
 
-/** Write a new project into `dir` and commit it. */
-export function createProject(dir: string, name: string, start: { look?: Look; library?: string } = {}): NewProject {
+/** Write a new project into `dir` and commit it. `add` puts shadcn/ui's parts in (for tests; default `addLibrary`). */
+export async function createProject(dir: string, name: string, start: { look?: Look; library?: string } = {}, add = addLibrary): Promise<NewProject> {
   const slug = projectSlug(name);
   for (const [file, text] of Object.entries(starterFiles(name, slug, start.look, start.library))) {
     const at = path.join(dir, file);
     mkdirSync(path.dirname(at), { recursive: true });
     writeFileSync(at, text, "utf8");
+  }
+  if (start.library === "shadcn") {
+    try {
+      await add(dir, "shadcn");
+    } catch (e) {
+      rmSync(dir, { recursive: true, force: true }); // it was new or empty
+      throw e;
+    }
   }
   const title = name.trim() || slug;
   commit(dir, title);

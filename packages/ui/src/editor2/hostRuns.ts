@@ -223,10 +223,12 @@ async function routesNow(api: InspaApi): Promise<ListedRoute[] | null> {
 export async function announceAddedRoutes(
   api: InspaApi,
   before: readonly ListedRoute[],
+  planned: readonly string[] = [],
   target: EventTarget | undefined = globalThis.window,
 ): Promise<string[]> {
   const after = await routesNow(api);
-  const added = after ? addedRoutes(before, after) : [];
+  // An app that switches its pages by hand lists no routes: the pages its agent said it would make count too.
+  const added = [...new Set([...(after ? addedRoutes(before, after) : []), ...planned.filter((r) => /^\/[^:*[]*$/.test(r))])];
   if (added.length && target) target.dispatchEvent(new CustomEvent(ROUTES_ADDED_EVENT, { detail: { routes: added } }));
   return added;
 }
@@ -347,6 +349,7 @@ export function createRunsController(
   const adopted = new Set<string>();
   const you = () => session.getState().you;
   const patch = (id: string, p: Partial<Run>) => store.getState().patch(id, p);
+  const plannedOf = (id: string) => store.getState().runs.find((r) => r.id === id)?.planned?.screens;
 
   /** The server is busy with something this window didn't send (an undo, another window): asked again in a second. */
   let busy = false;
@@ -395,8 +398,8 @@ export function createRunsController(
     /** The edit said `done` or `error`: nothing more goes Landing. */
     let settled = false;
     const oneFix = asksOneFix(draftFile(), p);
-    // SR-6 (#1386): an open run may add pages; the routes before it are what its new pages are told apart from.
-    const routesAsked = p.target?.kind === "open" ? routesNow(api) : Promise.resolve(null);
+    // SR-6 (#1386): a run may add pages; the routes before it are what its new pages are told apart from.
+    const routesAsked = routesNow(api);
     const stepsBefore = await lastStep(api);
     const routesBefore = await routesAsked;
     if (p.mode)
@@ -569,7 +572,7 @@ export function createRunsController(
           question: undefined,
         });
         store.getState().say(`${run.prompt} landed`);
-        if (routesBefore) void announceAddedRoutes(api, routesBefore);
+        if (routesBefore) void announceAddedRoutes(api, routesBefore, plannedOf(run.id));
         // The run's History step: the first step the session has beyond what it had when the run began (runs go one at a time).
         void api.getSession?.().then(
           (s) => {
@@ -604,11 +607,12 @@ export function createRunsController(
           busy = false;
           pump();
         }, 1000);
-      } else if (reason === STALE_SOURCE && p.screen && p.route) {
-        // A page that isn't running yet has no element to prove (an app without the build plugin): the agent is told
-        // the page and finds the place itself.
-        const { selection: _s, screen: _p, ...rest } = pending.get(run.id) ?? p;
-        pending.set(run.id, { ...rest, target: { kind: "open", visible: [p.route], focus: p.route } });
+      } else if (reason === STALE_SOURCE && p.route && p.selection) {
+        // The place can't be proved (the page isn't running yet, or its file changed since it was picked): the agent is
+        // told the page and what was picked, and finds the place itself.
+        const { selection, screen, ...rest } = pending.get(run.id) ?? p;
+        const picked = !screen && selection ? `Picked: ${selection.label} (${selection.src.split("#")[0]})` : undefined;
+        pending.set(run.id, { ...rest, ...(picked ? { context: [rest.context, picked].filter(Boolean).join("\n") } : {}), target: { kind: "open", visible: [p.route], focus: p.route } });
         again.add(run.id);
       } else {
         // RN-10: the error, the agent's one-line fix when it couldn't run, and what it changed before it stopped.
@@ -830,7 +834,6 @@ ${p.context}`
     // A card for a prompt the composer refused has no pending entry: the composer sends that prompt again.
     retry: (id) => {
       if (dataRuns.has(id)) return retryData(id);
-      if (!pending.has(id)) return void window.dispatchEvent(new CustomEvent("inspa:retry-prompt", { detail: { id } }));
       // RN-10: a step the server held back takes one pick on its failure card. Retry picks retry-from-last-good, then
       // runs the prompt again from the last good step (the held step's files are already back, so it goes either way).
       const job = heldSteps.get(id);
@@ -841,9 +844,6 @@ ${p.context}`
         () => requeue(id),
       );
     },
-    // SR-3 / SR-6 Make it a page on a card for a screen with no page of its own: the composer host asks the daemon
-    // (hostComposer's MAKE_PAGE_EVENT), as Retry on the composer's own refusals does.
-    makePage: (id) => void window.dispatchEvent(new CustomEvent("inspa:make-page", { detail: { id } })),
     // RN-10 Fix it: a new run on the same element, its prompt carrying the error; the failed card stays as it was.
     fix: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
@@ -1004,7 +1004,7 @@ ${p.context}`
       const approved = r.needs.id;
       void routes.then(() => held.approve(approved)).then(
         () => {
-          void routes.then((before) => before && announceAddedRoutes(api, before));
+          void routes.then((before) => before && announceAddedRoutes(api, before, plannedOf(id)));
           store.getState().say(`${prompt} landed`);
           // A step held before this window opened: its chat's saved message says how it went.
           if (!r.message && id.startsWith("held-")) return store.getState().remove(id);

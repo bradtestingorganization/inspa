@@ -5,7 +5,7 @@
  */
 import { formatSourceLabel } from "@inspa/protocol";
 import type { EditContext, EditTask, SessionPrimer } from "./adapter.js";
-import { scopedInstructions, WIDER_MARKER, widerInstructions, type WiderRetry } from "./mode.js";
+import { scopedInstructions, widerInstructions, type WiderRetry } from "./mode.js";
 import { describeOpenPlan, describeOpenRun } from "./open-run.js";
 import { describeScreen } from "./screen.js";
 import { describeApprovedPlan, describeContextFiles, describeDirection, describeElementContext, describeHouseRules } from "./prompt-parts.js";
@@ -197,9 +197,11 @@ export interface EditPromptOptions {
 
 /** The standing instructions every edit starts with (and a warm session is primed with once). */
 const INTRO = [
-  "You are editing a React app on behalf of a designer using Inspa.",
+  "You are editing an app on behalf of a designer using Inspa.",
   "Make the requested change in the real source code, using the project's existing components and design tokens.",
-  "Do not invent new colours, spacing or font sizes when a token exists. Keep the change small and focused. Do not run commands.",
+  "Do not invent new colours, spacing or font sizes when a token exists. Do not run commands.",
+  "Do all that was asked: a small request gets a small change; a request for a new screen, a feature or a whole app gets built in full and working, with the files, state, sample data and interactions it needs, never a placeholder.",
+  "Prefer what the project already has. When the request truly needs a package it doesn't have, add it to package.json: Inspa installs it.",
 ];
 
 /** The shared components a warm session is primed with (#1371), unless the task lists them itself. */
@@ -234,7 +236,7 @@ function describeElementBlock(context: EditContext): string[] {
     label!,
     ...head,
     ...describeScope(context.scope),
-    ...describeScreen(context.screen, context.target.file, WIDER_MARKER),
+    ...describeScreen(context.screen, context.target.file),
     ...describeElementSource(context),
     ...tail,
     ...describeAlso(context.also),

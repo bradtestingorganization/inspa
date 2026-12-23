@@ -264,7 +264,7 @@ function heldPerson(step: Record<string, unknown> | undefined): { person?: strin
   return typeof person === "string" && person ? { person } : {};
 }
 
-export const DEFAULT_EDIT_TIMEOUT_MS = 5 * 60_000;
+export const DEFAULT_EDIT_TIMEOUT_MS = 30 * 60_000;
 /** Tool names that write a file, across providers (Claude's `Edit` / `MultiEdit` / `Write`, Cursor's `edit` / `write` / `delete`). */
 const WRITE_TOOL = /^(edit|multiedit|write|delete|notebookedit)$/i;
 const SURROUNDING_LINES = 15;
@@ -1550,7 +1550,9 @@ async function execute(
         // Only what the step will hold: not files outside the designer scope (put back below), nor someone else's save.
         const notOurs = new Set([...splits.flatMap((x) => x.outside), ...outOfScope(scope, await changedSoFar())]);
         const firstFiles = (await changedSoFar()).filter((f) => !notOurs.has(f));
-        const looked = await lookAt(1, firstFiles, baseline);
+        // A page that uses a package that isn't installed yet can't be drawn, and that is no fault to send back.
+        const added = (await stepChangeSet(root, firstFiles, baseline, [])).dependencies?.length;
+        const looked = added ? undefined : await lookAt(1, firstFiles, baseline);
         throwIfCancelled(signal);
         if (looked && !looked.passed) {
           // The retry is shown its element as the first write left it: a fresh context, and a landing guard from it.

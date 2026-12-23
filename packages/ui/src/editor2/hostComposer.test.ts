@@ -1,7 +1,6 @@
 // The composer's host (#609): what the agent reads after the prompt.
-import { createRunsStore, type Run } from "@inspa/editor";
-import { describe, expect, it, vi } from "vitest";
-import { createPrompt, makeItAPage, noPageYet, ownPage, pageSrc, promptContext, srcFile } from "./hostComposer.js";
+import { describe, expect, it } from "vitest";
+import { createPrompt, ownPage, pageSrc, promptContext, srcFile } from "./hostComposer.js";
 import type { PromptDetail } from "./hostRuns.js";
 
 describe("promptContext", () => {
@@ -262,7 +261,7 @@ describe("screen targets send the page", () => {
     expect(sent[0]!.selection?.src).toBe("src/pages/Invoices.tsx:12:5");
   });
 
-  it("a screen with no page of its own fails as a card that says so, and sends nothing", async () => {
+  it("a screen with no page of its own still goes to the agent, which is told the page and finds the place", async () => {
     const sent: PromptDetail[] = [];
     const added: Array<{ error?: string }> = [];
     await host(
@@ -275,11 +274,8 @@ describe("screen targets send the page", () => {
       mentions: [],
       pageSrcs: { s1: ["src/App.tsx:41:5"], s2: ["src/App.tsx:41:5"] },
     } as never);
-    expect(sent).toEqual([]);
-    expect(added[0]!.error).toBe(noPageYet({ name: "Invoices", route: "/invoices" }));
-    expect(added[0]!.error).toMatch(/^This screen has no page of its own yet/);
-    // SR-3 / SR-6: the card knows the screen, so it can offer Make it a page.
-    expect((added[0] as { noPage?: unknown }).noPage).toEqual({ name: "Invoices", route: "/invoices" });
+    expect(added).toEqual([]);
+    expect(sent[0]).toMatchObject({ prompt: "Calmer header", target: { kind: "open", focus: "/invoices" }, context: "Screen: Invoices (/invoices)" });
   });
 
   it("asks discovery again for a declared route with no page, so a page made since is the prompt's anchor", async () => {
@@ -350,64 +346,5 @@ describe("parseRoutes keeps SR-1's page", () => {
     });
     expect(r.routes[0]!.page).toEqual({ file: "src/pages/A.tsx", line: 2, component: "A" });
     expect(r.routes[1]!.page).toBeUndefined();
-  });
-});
-
-describe("Make it a page on a no-page card (SR-3 / SR-6, #1386)", () => {
-  const card = (over: Partial<Run> = {}): Run => ({
-    id: "run-fail-1",
-    prompt: "Calmer header",
-    state: "failed",
-    by: "you",
-    at: 1,
-    error: noPageYet({ name: "Settings", route: "/settings" }),
-    noPage: { name: "Settings", route: "/settings" },
-    ...over,
-  });
-
-  it("asks the daemon for the page on the declared route, then the card goes and the prompt can go again", async () => {
-    const store = createRunsStore();
-    store.getState().add(card());
-    const resend = vi.fn();
-    let busy: boolean | undefined;
-    const make = vi.fn(async (input: object) => {
-      busy = store.getState().runs[0]?.noPage?.busy;
-      expect(input).toEqual({ name: "Settings", route: "/settings", existing: true });
-      return {
-        ok: true as const,
-        route: "/settings",
-        file: "src/pages/Settings.tsx",
-        component: "Settings",
-        files: [],
-        message: "Made Settings a page at /settings",
-      };
-    });
-    const made = await makeItAPage("run-fail-1", store, { make, resend });
-    expect(make).toHaveBeenCalledTimes(1);
-    expect(busy).toBe(true);
-    expect(made?.ok).toBe(true);
-    expect(store.getState().runs).toEqual([]);
-    expect(store.getState().said.text).toBe("Made Settings a page at /settings");
-  });
-
-  it("a refusal stays on the card in the daemon's words, and the button is back", async () => {
-    const store = createRunsStore();
-    store.getState().add(card());
-    const askAgent = vi.fn();
-    const make = vi.fn(async () => ({ ok: false as const, error: "This app switches its pages by hand.", reason: "no-router" }));
-    await makeItAPage("run-fail-1", store, { make, askAgent });
-    const r = store.getState().runs[0]!;
-    expect(r.needsError).toBe("This app switches its pages by hand.");
-    expect(r.noPage).toEqual({ name: "Settings", route: "/settings" });
-  });
-
-  it("does nothing for a card with no screen, or while one is being made", async () => {
-    const store = createRunsStore();
-    store.getState().add(card({ id: "a", noPage: undefined }));
-    store.getState().add(card({ id: "b", noPage: { name: "Settings", route: "/settings", busy: true } }));
-    const make = vi.fn();
-    expect(await makeItAPage("a", store, { make })).toBeNull();
-    expect(await makeItAPage("b", store, { make })).toBeNull();
-    expect(make).not.toHaveBeenCalled();
   });
 });

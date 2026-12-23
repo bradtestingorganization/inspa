@@ -92,7 +92,7 @@ export function FailureCard({ run, commands }: { run: Run; commands: RunsCommand
   const simple = useView((s) => s.depth === "draft");
   const line = errorLine(run.error);
   const whole = (run.error ?? "").trim();
-  const again = canResend(commands, run.id) && !run.noPage;
+  const again = canResend(commands, run.id);
   return (
     <div className="ed-ask ed-ask--fail" data-testid="run-failure" data-run={run.id} role="group" aria-label={FAILURE_TITLE}>
       <p>
@@ -109,19 +109,6 @@ export function FailureCard({ run, commands }: { run: Run; commands: RunsCommand
       )}
       <Refused run={run} />
       <div className="a">
-        {/* A page with no file of its own: trying again would only be refused the same way. */}
-        {run.noPage && (
-          <button
-            type="button"
-            className="v-act v-act--primary"
-            data-testid="run-make-page"
-            disabled={!commands.makePage || run.noPage.busy}
-            aria-busy={run.noPage.busy || undefined}
-            onClick={() => commands.makePage?.(run.id)}
-          >
-            {run.noPage.busy ? "Making its page…" : "Make it a page"}
-          </button>
-        )}
         {again && (
           <button type="button" className="v-act v-act--primary" data-testid="run-fix" disabled={!commands.fix} onClick={() => commands.fix?.(run.id)}>
             Fix it

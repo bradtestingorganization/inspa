@@ -1,7 +1,7 @@
 /**
  * OP-5 (#1448): prompt with nothing selected on every agent. Codex and Cursor plan an open run from their recorded-format
  * streams (fixtures/README.md: `*-open-plan.jsonl`), fed through each adapter's injected transport; the plan is read by
- * the same `planOpenRun` and turned into the edit scope by the same `scopedFiles` → `openPlanScope` as Claude's and the
+ * the same `planOpenRun` as Claude's and the
  * fake agent's. A guest's prompt is refused before either agent starts.
  */
 import { EventEmitter } from "node:events";
@@ -9,11 +9,10 @@ import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { OPEN_RUN_GUEST_REFUSAL, openPlanScope, openRunUnsupported, planOpenRun, type OpenRunContext } from "@inspa/agents";
+import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, type OpenRunContext } from "@inspa/agents";
 import {
   CursorAgent,
   OpenAIAgent,
-  scopedFiles,
   type AgentEvent,
   type CodexEvent,
   type CodexLike,
@@ -111,9 +110,7 @@ describe("OpenAIAgent.planOpen (OP-5): fixtures/codex-sdk-0.167.0-open-plan.json
     expect(inputs[0]).toContain("- /invoices (Invoices): src/billing/InvoicesPage.tsx");
     expect(inputs[0]).toContain("PLAN: <file> | <screen route, or * for every screen> | <why, a few words>");
     expect(seen[0]).toEqual({ type: "status", message: "OpenAI Codex: finding what to change" });
-    // Plan → scope: the one helper every agent's open run goes through.
-    expect(scopedFiles(planned, LEDGERLY)).toEqual(openPlanScope(planned.openRun!.plan!, LEDGERLY));
-    expect(scopedFiles(planned, LEDGERLY)?.[0]).toBe("src/billing/InvoicesPage.tsx");
+    expect(planned.openRun!.plan!.items[0]!.file).toBe("src/billing/InvoicesPage.tsx");
   });
 
   it("fails a planning turn that changes a file (planning is read-only)", async () => {
@@ -150,7 +147,7 @@ describe("CursorAgent.planOpen (OP-5): fixtures/cursor-cli-stream-json-open-plan
     expect(args.at(-1)).toMatch(/^You are planning a change/);
     expect(seen.map((e) => e.type)).toEqual(["status", "text", "tool", "text"]);
     expect(seen[0]).toEqual({ type: "status", message: "Cursor: finding what to change" });
-    expect(scopedFiles(planned, LEDGERLY)).toEqual(openPlanScope(planned.openRun!.plan!, LEDGERLY));
+    expect(planned.openRun!.plan!.items[0]!.file).toBe("src/billing/InvoicesPage.tsx");
   });
 
   it("fails a planning run that writes a file (planning is read-only)", async () => {

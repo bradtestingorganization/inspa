@@ -74,6 +74,7 @@ beforeEach(async () => {
   git(repo, "config", "commit.gpgsign", "false");
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "init");
+  core.writeAgentControls(repo, { visualOnly: true });
   state = createSessionState(repo, { resume: false });
   const agent = new FakeAgent();
   chats = new Thread(repo);

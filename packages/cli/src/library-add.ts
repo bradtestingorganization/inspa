@@ -31,10 +31,13 @@ const run: Runner = async (cmd) => {
   }
   const tool = await ensurePackageManager(cmd.pm.name, { version: cmd.pm.version, cwd: cmd.pm.root });
   if (!tool.ok) return `${MANAGER_NAMES[cmd.pm.name]} isn't on this computer and couldn't be fetched.`;
-  const args = [cmd.pm.name === "npm" ? "install" : "add", ...cmd.packages];
+  const args = [cmd.pm.name === "npm" || !cmd.packages.length ? "install" : "add", ...cmd.packages];
   const result = await runInstall({ dir: cmd.cwd, pm: cmd.pm.name, bin: tool.bin, env: tool.env, args }).result;
   return result.ok ? null : `${result.cause.what} ${result.cause.fix}`;
 };
+
+/** Installs what `root`'s package.json lists, after a change to it landed; resolves with why it failed, or null. */
+export const installPackages = (root: string): Promise<string | null> => run({ pm: detectPackageManager(root), packages: [], cwd: root });
 
 const readJson = (file: string): Record<string, unknown> => JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
 

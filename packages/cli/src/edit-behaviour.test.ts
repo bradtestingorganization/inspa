@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as core from "@inspa/core";
-import { FakeAgent, type CommandRunner } from "@inspa/core";
+import { FakeAgent, type CommandRunner, writeAgentControls } from "@inspa/core";
 import { createVariantsApi, type VariantsApi } from "./api.js";
 import { createEditApi } from "./edit-api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
@@ -67,6 +67,7 @@ beforeEach(async () => {
   git(repo, "config", "user.name", "T");
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "init");
+  writeAgentControls(repo, { visualOnly: true, approval: { maxFiles: 5 } });
   state = createSessionState(repo, { resume: false });
   const agent = new FakeAgent();
   const handle = createEditApi({ root: repo, agent: () => agent, session: state });
@@ -169,7 +170,7 @@ describe("Visual only: a behaviour change is flagged on the step and in the hand
 
   it("a step held by Ask first (#142) keeps its flag once approved, on the step and in the hand-off", async () => {
     await mkdir(path.join(repo, ".inspa"), { recursive: true });
-    await writeFile(path.join(repo, ".inspa", "controls.json"), JSON.stringify({ approval: { maxFiles: 0 } }));
+    await writeFile(path.join(repo, ".inspa", "controls.json"), JSON.stringify({ visualOnly: true, approval: { maxFiles: 0 } }));
 
     const held = await post("/api/edit", { selection: ROW, prompt: "overdue rows first fake:sort" });
     expect(held.status).toBe(200);

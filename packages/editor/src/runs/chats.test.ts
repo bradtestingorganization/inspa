@@ -31,7 +31,7 @@ describe("the open chat", () => {
   it("lays each run over its message and puts what has no message yet last", () => {
     const items = chatItems(
       [message("t1", "a"), message("t2", "b", { replacedBy: "t3" })],
-      [run("r1", { message: "t1", chat: "c" }), run("r2", { chat: "c" }), run("r3", { chat: "other" }), run("r4")],
+      [run("r1", { message: "t1", chat: "c" }), run("r2", { chat: "c", at: Date.now() }), run("r3", { chat: "other" }), run("r4", { at: Date.now() })],
       "c",
     );
     expect(items.map((i) => [i.message?.id, i.run?.id])).toEqual([
@@ -39,6 +39,12 @@ describe("the open chat", () => {
       [undefined, "r2"],
       [undefined, "r4"],
     ]);
+  });
+  it("keeps a failure where it happened, and what waits its turn last", () => {
+    const at = Date.parse("2026-01-01T10:00:00.000Z");
+    const failed = run("failed", { state: "failed", chat: "c", at: at - 5 });
+    const queued = run("queued", { state: "queued", chat: "c", at: at - 9 });
+    expect(chatItems([message("t1", "a")], [queued, failed], "c").map((i) => i.key)).toEqual(["failed", "t1", "queued"]);
   });
   it("a new chat starts empty: a step held before this window opened is another chat's", () => {
     const held = run("held-1");

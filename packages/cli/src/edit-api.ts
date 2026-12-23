@@ -135,6 +135,7 @@ import {
 import type { PrototypeDoc } from "@inspa/protocol";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join as joinPath, relative } from "node:path";
+import { installPackages } from "./library-add.js";
 import {
   startStepShots,
   sharedStepShooter,
@@ -245,6 +246,8 @@ export interface EditApiOptions {
   agent?: AgentAdapter | (() => AgentAdapter);
   /** Passed to `runEdit` (default 5 minutes). */
   timeoutMs?: number;
+  /** Installs what package.json lists once a change to it landed (for tests; default `installPackages`). */
+  install?: (root: string) => Promise<string | null>;
   /**
    * The design session (#204): each successful edit that changed files is recorded as a
    * `prompt` step. Best effort: when the session can't start (e.g. no commits yet), edits
@@ -408,6 +411,13 @@ export function createEditApi(opts: EditApiOptions) {
       return true;
     }
   }
+
+  /** What landed may ask for packages that aren't there yet; a failed install is said in the page's own error. */
+  const addPackages = async (files: readonly string[]) => {
+    if (!files.some((f) => /(^|\/)package\.json$/.test(f))) return;
+    const why = await (opts.install ?? installPackages)(opts.root);
+    if (why) console.warn(`inspa: the packages could not be installed. ${why}`);
+  };
 
   /** `POST /api/edit`. */
   async function handleEdit(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -870,6 +880,8 @@ export function createEditApi(opts: EditApiOptions) {
       ...(input.marks?.length ? { marks: input.marks } : {}),
       ...(input.plan ? { plan: input.plan } : {}),
       ...(input.oneFix ? { oneFix: true } : {}),
+      // One run for elements in several files: a run per file could not make what they share, and failed there.
+      parallel: 1,
       ...(input.leash ? { leash: input.leash } : {}),
       ...(input.asset
         ? {
@@ -916,6 +928,7 @@ export function createEditApi(opts: EditApiOptions) {
     const remember = async (last: EditEvent) => {
       if (last.type === "done" && !last.needsApproval) {
         landed = true;
+        await addPackages(last.files);
         // #564: the intent record is part of the new screen's step, so Undo of the create takes it too.
         if (input.prototype && input.ask) {
           reloadTailwind(opts.root);
@@ -1221,6 +1234,7 @@ export function createEditApi(opts: EditApiOptions) {
       );
       st.lastEdit = undefined;
       const cp = session ? await checkpoint(session, step).catch(() => undefined) : undefined;
+      await addPackages(landed.files);
       thread.decided(id, "approved", cp?.at);
       runEnded("landed");
       return sendJson(res, 200, { ok: true, id, files: landed.files, ...(cp && session ? { step: session.cur } : {}) });

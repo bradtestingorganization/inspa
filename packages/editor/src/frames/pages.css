@@ -11,7 +11,6 @@
 .pg-tick[aria-checked="true"] { background: var(--sel); box-shadow: none; color: var(--white); }
 .ed .pg-tick:focus-visible { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px var(--sel); }
 .pg-tick svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.v-fh[data-picking] :is(.v-chip, .ed-fh-route) { display: none; }
 .ed-canvas[data-picking] .ed-fr:not([data-selected]) > :not(.v-fh) { opacity: 0.42; }
 
 /* Open alone: only that page is on the canvas; its name is in the top bar, so its header goes too. */

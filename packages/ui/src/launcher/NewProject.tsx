@@ -26,6 +26,7 @@ const LETTERING = [
   { id: "technical", label: "Technical", font: "ui-monospace, Consolas, monospace" },
 ] as const;
 const LIBRARIES = [
+  { id: "shadcn", name: "shadcn/ui", line: "Its parts are copied into your code, yours to change", color: "#18181b", radius: 8 }, // allow-raw-hex: a colour the new project is made in
   { id: "mui", name: "Material UI", line: "Google's Material look", color: "#1976d2", radius: 4 }, // allow-raw-hex: a colour the new project is made in
   { id: "radix", name: "Radix Themes", line: "Quiet and accessible", color: "#3e63dd", radius: 6 }, // allow-raw-hex: a colour the new project is made in
   { id: "mantine", name: "Mantine", line: "A big set, good for dashboards", color: "#1c7ed6", radius: 4 }, // allow-raw-hex: a colour the new project is made in
@@ -38,7 +39,7 @@ const LIBRARIES = [
 const WAYS = [
   { id: "own", title: "My own", line: "Pick a color and shape. Add parts as you need them." },
   { id: "project", title: "Like another project", line: "Copy its components and styles." },
-  { id: "library", title: "A library", line: "Start from Material UI, Radix Themes and others." },
+  { id: "library", title: "A library", line: "Start from shadcn/ui, Material UI and others." },
 ] as const;
 
 const slug = (name: string) =>
@@ -71,7 +72,7 @@ export function NewProject({
   const [lettering, setLettering] = useState<(typeof LETTERING)[number]["id"]>("plain");
   const others = projects.filter((p) => !p.missing);
   const [from, setFrom] = useState(others[0]?.path ?? "");
-  const [library, setLibrary] = useState<(typeof LIBRARIES)[number]["id"]>("mui");
+  const [library, setLibrary] = useState<(typeof LIBRARIES)[number]["id"]>("shadcn");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -247,7 +248,7 @@ export function NewProject({
           </p>
         ) : null}
         <div className="st-line np-foot">
-          <span className="grow st-muted st-small">You can change all of this later.</span>
+          <span className="grow st-muted st-small">{busy && way === "library" && library === "shadcn" ? "Copying its parts in. This can take a minute." : "You can change all of this later."}</span>
           <button type="button" className="st-btn" onClick={onClose}>
             Cancel
           </button>

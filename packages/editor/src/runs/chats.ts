@@ -47,7 +47,7 @@ export interface ChatItem {
   run?: Run;
 }
 
-/** The open chat, oldest first: its saved messages, then what this window sent that has no message yet. */
+/** The open chat, oldest first: its saved messages and what this window sent that has no message, what waits its turn last. */
 export function chatItems(messages: readonly ChatMessage[], runs: readonly Run[], openId: string | null, chats = 0): ChatItem[] {
   const saved = messages
     .filter((m) => !m.replacedBy)
@@ -59,7 +59,8 @@ export function chatItems(messages: readonly ChatMessage[], runs: readonly Run[]
   // A step held before this window opened is some chat's, not known yet which: it never starts a new one.
   const here = (r: Run) => (r.chat ? r.chat === openId : openId !== null || !chats || !r.id.startsWith("held-"));
   const rest = runs.filter((r) => (!r.message || !known.has(r.message)) && here(r)).map((run): ChatItem => ({ key: run.id, run }));
-  return [...saved, ...rest];
+  const at = (i: ChatItem) => (i.message ? Date.parse(i.message.startedAt) : i.run!.state === "queued" ? Infinity : i.run!.at);
+  return [...saved, ...rest].sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
 }
 
 /** A chat's second line in the list: "Kept version 2", "Changed Invoices", or how it stands. */

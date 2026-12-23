@@ -119,6 +119,26 @@ function entriesOf(launcher: LauncherContext): Map<string, Entry> {
   return entries;
 }
 
+/** One project is open at a time: the others' editors and apps stop, except one whose agent is still working. */
+export async function closeOthers(launcher: LauncherContext, root: string): Promise<void> {
+  const entries = entriesOf(launcher);
+  const open = launcher.sessions.list();
+  for (const other of new Set([...open.map((s) => s.root), ...entries.keys()])) {
+    if (other === root) continue;
+    const url = open.find((s) => s.root === other)?.editorUrl;
+    const chats = url
+      ? await fetch(new URL("/api/chats", url), { signal: AbortSignal.timeout(3000) }).then(
+          (r) => r.text(),
+          () => "",
+        )
+      : "";
+    if (/"status":\s*"running"/.test(chats)) continue;
+    await launcher.sessions.stop(other);
+    await entries.get(other)?.manager.stop();
+    entries.delete(other);
+  }
+}
+
 /**
  * How the launcher starts the project's app (#1388): the dev script `detectProject` picks (`dev`, or the `start` of a
  * Create React App, ...), with `--port {port}`, or a 422 saying there is none. A Create React App takes its port from
@@ -351,6 +371,7 @@ export const routes: LauncherRoute[] = [
       entry.opening--;
       entry.attached = true;
       // What the support matrix says about the app's stack (#1532): the note `/api/launcher/open` answers too.
+      void closeOthers(launcher, root).catch(() => undefined);
       const note = openNote(root);
       return { body: { editorUrl: session.editorUrl, server: view(launcher, root, entry), ...(note ? { note } : {}) } };
     },

@@ -23,8 +23,6 @@
 import {
   prototypeOfChat,
   prototypes,
-  SOLO,
-  toast,
   type ComposerCommands,
   type ComposerPrompt,
   type DocStore,
@@ -34,7 +32,6 @@ import {
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
-import { makeScreenPage, type MadePage } from "../modes/screenPages.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
 /** Whether the agent can take a prompt: the fake agent has no sign-in; a real one must be signed in. */
@@ -106,50 +103,14 @@ export function ownPage(
   return { src: mine.find((x) => srcFile(x) === page)!, own };
 }
 
-/** The run card's words for a screen with no page of its own (SR-3; SR-6 later offers Make it a page). */
-export function noPageYet(screen: { name: string; route: string }): string {
-  return `This screen has no page of its own yet: everything ${screen.name} (${screen.route}) shows is shared with the other screens, so nothing was changed.`;
-}
-
 /** SR-6, a hand-rolled router: the run the no-router toasts offer (Make it real, Make it a page), about the app's router and the new page only. */
 export function askAgentForPage(name: string, route: string, target: EventTarget | undefined = globalThis.window): void {
   const detail: PromptDetail = {
     prompt: `Add a ${name} page at ${route || `/${name.toLowerCase()}`}, and show it at that route where this app switches its pages`,
     target: { kind: "open" },
-    context: "Change only the file that switches between the app's pages and the new page's own file.",
+    context: "Its own file; leave the other pages as they are.",
   };
   target?.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
-}
-
-/**
- * SR-3 / SR-6 Make it a page (#1386) on run `id`'s no-page card: the daemon writes the screen's page and points its
- * declared route at it, one step (`POST /api/drafts/make-page` with `existing`, #1462). The card says it is busy while
- * asked; a refusal stays on the card in the daemon's own words (a hand-rolled router also offers the agent, as Make it
- * real does); done, the card goes and the toast says so, offering to send the prompt again (now about its page).
- */
-export async function makeItAPage(
-  id: string,
-  store: RunsHost["store"],
-  opts: { resend?: () => void; askAgent?: (name: string, route: string) => void; make?: typeof makeScreenPage } = {},
-): Promise<MadePage | null> {
-  const run = store.getState().runs.find((r) => r.id === id);
-  const screen = run?.noPage;
-  if (!screen || screen.busy) return null;
-  store.getState().patch(id, { noPage: { ...screen, busy: true }, needsError: undefined });
-  // `existing` (#1462): the route is declared already; the daemon points it at the new page instead of adding one.
-  const input = { name: screen.name, route: screen.route, existing: true as const };
-  const made = await (opts.make ?? makeScreenPage)(input);
-  if (!made.ok) {
-    store.getState().patch(id, { noPage: { name: screen.name, route: screen.route }, needsError: made.error });
-    const ask = opts.askAgent;
-    if (made.reason === "no-router" && ask) toast(made.error, { action: { label: "Ask the agent", run: () => ask(screen.name, screen.route) } });
-    return made;
-  }
-  store.getState().remove(id);
-  store.getState().say(made.message);
-  const resend = opts.resend;
-  toast(made.message, resend ? { action: { label: "Send it again", run: resend } } : undefined);
-  return made;
 }
 
 /**
@@ -243,12 +204,7 @@ function promptExtras(p: ComposerPrompt): Partial<PromptDetail> {
 export const asksToAdd = (text: string): boolean =>
   /^\s*(ok(ay)?|yes|great|perfect)?[,. ]*(please )?(add|put) (it|this|the prototype)( (in|into|to) (the|my) app)?( now)?( please)?[.!]?\s*$/i.test(text);
 
-let failSeq = 0;
-/** The prompts the composer itself refused, by their failed card's id, so Retry can send them again (the host's retry event). */
-const composerFailed = new Map<string, ComposerPrompt>();
-export const RETRY_EVENT = "inspa:retry-prompt";
-/** SR-3 / SR-6 Make it a page on a no-page card (hostRuns' `makePage` command): `{ id }` of the failed card. */
-export const MAKE_PAGE_EVENT = "inspa:make-page";
+export const SRCS_WAIT_MS = 3000;
 
 export interface ComposerHostDeps {
   api: Pick<InspaApi, "getRoutes" | "getTokens" | "getComponents">;
@@ -257,9 +213,6 @@ export interface ComposerHostDeps {
   /** Where a prompt goes; the window event hostRuns listens to unless a test says otherwise. */
   dispatch?: (d: PromptDetail) => void;
 }
-
-/** SR-3: how long a whole-screen prompt waits for its frames to report what they draw (`inspa:page-srcs`). */
-export const SRCS_WAIT_MS = 3000;
 
 const srcsOf = (p: ComposerPrompt): Readonly<Record<string, readonly string[]>> => p.pageSrcsNow?.() ?? p.pageSrcs ?? {};
 
@@ -291,21 +244,6 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     routes = null;
     return routeList();
   };
-  const fail = (prompt: string, error: string, from?: ComposerPrompt, noPage?: { name: string; route: string }) => {
-    const id = `run-fail-${Date.now().toString(36)}-${++failSeq}`;
-    if (from) composerFailed.set(id, from);
-    runs.store.getState().add({
-      id,
-      prompt,
-      state: "failed",
-      by: SOLO,
-      at: Date.now(),
-      endedAt: Date.now(),
-      error,
-      ...(noPage ? { noPage } : {}),
-    });
-  };
-
   const send = async (p: ComposerPrompt): Promise<void> => {
     // "Add it to my app", said in a prototype's chat, is the button.
     const about = p.prototype && prototypeOfChat(prototypes.getState().list, runs.chats?.store.getState().openId ?? null);
@@ -367,11 +305,10 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     // The runtime fallback tells the screen's own files from the shell by the other screens': it needs theirs too.
     const fallback = found ? null : ownPage(await settledSrcs(p, live, until), frame.id, live, all, screen);
     const src = found ?? fallback?.src;
-    // A page that is only its picture (zoomed out) says nothing about what it draws: the agent is told which page it is
-    // and finds the file, as with nothing picked.
-    if (!src && !srcsOf(p)[frame.id]?.length)
-      return dispatch({ prompt: p.text, target: openTargetFor(doc.getState().frames), context: promptContext(screen, p.mentions), ...promptExtras(p) });
-    if (!src) return fail(p.text, noPageYet(screen), p, screen);
+    // No file is this page's alone (the app has one page, or it is only its picture, zoomed out): the agent is told which
+    // page it is and finds what to change. A prompt is never refused for it.
+    if (!src)
+      return dispatch({ prompt: p.text, target: { ...openTargetFor(doc.getState().frames), focus: route }, context: promptContext(screen, p.mentions), ...promptExtras(p) });
     dispatch({
       prompt: p.text,
       selection: screenSelection(src, frame),
@@ -532,35 +469,6 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, se
       live = false;
     };
   }, [landed]);
-  // Retry on a card for a prompt the composer itself refused (no screen, no source): send that prompt again.
-  useEffect(() => {
-    if (!prompt) return;
-    const on = (e: Event) => {
-      const id = (e as CustomEvent<{ id?: string }>).detail?.id ?? "";
-      const p = composerFailed.get(id);
-      if (!p) return;
-      composerFailed.delete(id);
-      runs.store.getState().remove(id);
-      void prompt(p);
-    };
-    window.addEventListener(RETRY_EVENT, on);
-    return () => window.removeEventListener(RETRY_EVENT, on);
-  }, [prompt, runs]);
-  // SR-3 / SR-6 Make it a page on a no-page card; done, its toast sends the same prompt again (now about the new page).
-  useEffect(() => {
-    const on = (e: Event) => {
-      const id = (e as CustomEvent<{ id?: string }>).detail?.id ?? "";
-      const p = composerFailed.get(id);
-      void makeItAPage(id, runs.store, {
-        askAgent: askAgentForPage,
-        ...(p && prompt ? { resend: () => void prompt(p) } : {}),
-      }).then((made) => {
-        if (made?.ok) composerFailed.delete(id);
-      });
-    };
-    window.addEventListener(MAKE_PAGE_EVENT, on);
-    return () => window.removeEventListener(MAKE_PAGE_EVENT, on);
-  }, [prompt, runs]);
   const signInFix = setup?.signIn && !setup.signIn.signedIn ? setup.signIn.fix : undefined;
   return useMemo<ComposerCommands>(
     () => ({

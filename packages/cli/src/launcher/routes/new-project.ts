@@ -5,6 +5,7 @@
  */
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { LibraryAddError } from "../../library-add.js";
 import { projectsRoot } from "../clone.js";
 import type { LauncherRoute } from "../server.js";
 import { checkProjectFolder, OpenError } from "../session.js";
@@ -33,12 +34,11 @@ export const routes: LauncherRoute[] = [
       }
       if (body.library !== undefined && !isLibrary(body.library)) throw new OpenError(400, "Inspa can't start a project with that library.");
       if (body.look !== undefined && !isLook(body.look)) throw new OpenError(400, "Inspa doesn't have that color, corner or lettering.");
-      return {
-        body: {
-          path: createProject(dir, name, { ...(isLook(body.look) ? { look: body.look } : {}), ...(isLibrary(body.library) ? { library: body.library } : {}) })
-            .path,
-        },
-      };
+      const start = { ...(isLook(body.look) ? { look: body.look } : {}), ...(isLibrary(body.library) ? { library: body.library } : {}) };
+      const made = await createProject(dir, name, start).catch((e: unknown) => {
+        throw e instanceof LibraryAddError ? new OpenError(502, e.message) : e;
+      });
+      return { body: { path: made.path } };
     },
   },
 ];

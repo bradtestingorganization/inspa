@@ -176,7 +176,7 @@ describe("optionAskFirst (#848)", () => {
       rules: DEFAULT_ASK_FIRST,
       idPrefix: "pick",
     });
-    expect(needs).toMatchObject({ reasons: ["dependency"], dependencies: ["left-pad"], maxFiles: 5 });
+    expect(needs).toMatchObject({ reasons: ["dependency"], dependencies: ["left-pad"], maxFiles: 20 });
     expect(readFileSync(path.join(root, "package.json"), "utf8")).toBe(PKG);
     const [run] = await listHeldRuns(root);
     expect(run).toMatchObject({ reasons: ["dependency"], dependencies: ["left-pad"], files: ["package.json"] });

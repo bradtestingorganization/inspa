@@ -3,13 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EditTask } from "./adapter.js";
-import { editModeFor, runWithModes, scopedFiles, WIDER_MARKER } from "./mode.js";
+import { scopedFiles } from "./mode.js";
 import {
   buildOpenPlanPrompt,
   describeOpenPlan,
   formatOpenPlan,
-  OpenPlanMissing,
-  openPlanScope,
   parseOpenPlan,
   planOpenRun,
   planScreens,
@@ -72,25 +70,11 @@ describe("parseOpenPlan", () => {
   });
 });
 
-describe("plan → scope", () => {
-  it("is the plan's files plus the stylesheets they import", () => {
-    const plan = { items: [{ file: "src/billing/InvoicesPage.tsx", screen: "/invoices" }] };
-    expect(openPlanScope(plan, root)).toEqual(["src/billing/InvoicesPage.tsx", "src/billing/InvoicesPage.css"]);
-    expect(openPlanScope(plan)).toEqual(["src/billing/InvoicesPage.tsx"]);
-  });
-
-  it("scopes an open run with a plan, before the rules that make a run open", () => {
+describe("a plan", () => {
+  it("guides the edit but never limits it: new files and any other file stay open", () => {
     const plan = { items: [{ file: "src/App.tsx", screen: "*", why: "footer on every screen" }] };
-    // An approved Plan-first plan or an image would make an element edit open; an open run with a plan stays scoped.
-    const task = openTask({ ...SCREENS, plan }, { plan: { steps: ["one"] }, images: [{ mediaType: "image/png", data: "AAAA" }] });
-    expect(scopedFiles(task, root)).toEqual(["src/App.tsx", "src/App.css"]);
-    expect(editModeFor(task, root)).toBe("scoped");
-  });
-
-  it("runs open while it has no plan, and when the task forces the open mode", () => {
+    expect(scopedFiles(openTask({ ...SCREENS, plan }), root)).toBeUndefined();
     expect(scopedFiles(openTask(SCREENS), root)).toBeUndefined();
-    const plan = { items: [{ file: "src/App.tsx" }] };
-    expect(scopedFiles(openTask({ ...SCREENS, plan }, { mode: "open" }), root)).toBeUndefined();
   });
 
   it("names the screens a plan changes, every screen first", () => {
@@ -124,16 +108,17 @@ describe("planOpenRun", () => {
     expect(asked[0]).toContain("PLAN: <file> | <screen route, or * for every screen> | <why, a few words>");
     expect(seen).toEqual([["src/billing/InvoicesPage.tsx (/invoices): bold header"]]);
     expect(planned.context.target).toEqual({ file: "src/billing/InvoicesPage.tsx", line: 1 });
-    expect(scopedFiles(planned, root)).toEqual(["src/billing/InvoicesPage.tsx", "src/billing/InvoicesPage.css"]);
   });
 
-  it("fails with nothing changed when the answer has no plan", async () => {
-    await expect(planOpenRun(openTask(SCREENS), async () => "I'd bold it.")).rejects.toBeInstanceOf(OpenPlanMissing);
+  it("goes on without a plan when the answer has none", async () => {
+    const task = openTask(SCREENS);
+    expect(await planOpenRun(task, async () => "I'd bold it.")).toBe(task);
   });
 
   it("describes an app with no router by its entry and what it imports", () => {
     const prompt = buildOpenPlanPrompt({ prompt: "x", openRun: { screens: [], entry: ["src/main.tsx", "src/App.tsx"] } });
-    expect(prompt).toContain("This app has no router: its entry is src/main.tsx, which imports src/App.tsx.");
+    expect(prompt).toContain("This app has no routes yet: its entry is src/main.tsx, which imports src/App.tsx.");
+    expect(prompt).toContain("a new screen gets its own route");
     expect(prompt).toContain("PLAN: <file> | | <why, a few words>");
   });
 
@@ -156,16 +141,5 @@ describe("an open run's edit", () => {
     expect(text).toContain("- src/billing/InvoicesPage.tsx (/invoices): bold header");
     expect(text).toContain("- --ink: #111");
     expect(text).not.toContain("Selected element:");
-  });
-
-  it("writes outside its plan only through the wider-search escape", async () => {
-    const plan = { items: [{ file: "src/billing/InvoicesPage.tsx", screen: "/invoices" }] };
-    const attempts: Array<{ mode: string; files?: string[] }> = [];
-    const result = await runWithModes(openTask({ ...SCREENS, plan }), { cwd: root }, async (a) => {
-      attempts.push({ mode: a.mode, ...(a.files ? { files: a.files } : {}) });
-      return a.mode === "scoped" ? { changedFiles: [], summary: `${WIDER_MARKER}: src/App.tsx` } : { changedFiles: ["src/App.tsx"], summary: "done" };
-    });
-    expect(attempts).toEqual([{ mode: "scoped", files: ["src/billing/InvoicesPage.tsx", "src/billing/InvoicesPage.css"] }, { mode: "open" }]);
-    expect(result.widened).toBe(true);
   });
 });

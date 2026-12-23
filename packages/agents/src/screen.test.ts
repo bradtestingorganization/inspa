@@ -1,13 +1,12 @@
-// Screen runs (#1138, SR-2): a run aimed at a screen is scoped to its page and exclusive imports, the prompt names the
-// shared files read-only, and NEEDS_WIDER_SEARCH still escalates with the shared files named in the retry prompt.
+// Screen runs (#1138, SR-2): a run aimed at a screen is told its page and which files other screens share.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EditResult, EditTask } from "./adapter.js";
-import { type ModeAttempt, runWithModes, scopedFiles, WIDER_MARKER } from "./mode.js";
+import type { EditTask } from "./adapter.js";
+import { scopedFiles } from "./mode.js";
 import { buildEditPrompt } from "./prompt.js";
-import { describeScreen, type ScreenScope } from "./screen.js";
+import type { ScreenScope } from "./screen.js";
 
 const screen: ScreenScope = {
   route: "/projects",
@@ -38,28 +37,17 @@ beforeEach(() => {
 afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
 describe("screen runs (#1138)", () => {
-  it("scopes a run on the page to its own files and their stylesheets, never the router or a layout", () => {
-    const files = scopedFiles(task(), cwd)!;
-    expect(files).toEqual(["src/screens/ProjectsPage.tsx", "src/screens/ProjectsTable.tsx", "src/screens/ProjectsPage.css"]);
-    expect(files).not.toContain("src/App.tsx");
-    expect(files).not.toContain("src/layout/Layout.tsx");
+  it("never limits a run on a screen to files: the request can need new ones", () => {
+    expect(scopedFiles(task(), cwd)).toBeUndefined();
   });
 
-  it("keeps the element path for an element in a shared file", () => {
-    expect(scopedFiles(task({}, "src/layout/Layout.tsx"), cwd)).toEqual(["src/layout/Layout.tsx"]);
-  });
-
-  it("tells the agent to change this screen only, naming the shared files and their use counts", () => {
+  it("tells the agent which screen it is about, naming the shared files and their use counts", () => {
     const prompt = buildEditPrompt(task());
     expect(prompt).toContain(
-      "Scope: the designer selected the SCREEN /projects, drawn by ProjectsPage (src/screens/ProjectsPage.tsx). Change this screen only.",
+      "Scope: the designer selected the SCREEN /projects, drawn by ProjectsPage (src/screens/ProjectsPage.tsx). The request is about this screen; it may need new files.",
     );
     expect(prompt).toContain(
-      "src/App.tsx (4 screens), src/layout/Layout.tsx (4 screens), src/screens/projects.ts (2 screens) are shared with other screens: don't edit them.",
-    );
-    expect(prompt).toContain(`If the change truly needs them, change nothing and reply ${WIDER_MARKER}.`);
-    expect(describeScreen({ ...screen, shared: screen.shared.slice(0, 2) }, screen.page.file)[1]).toBe(
-      "src/App.tsx (4 screens), src/layout/Layout.tsx (4 screens) are shared by all 4 screens: don't edit them.",
+      "src/App.tsx (4 screens), src/layout/Layout.tsx (4 screens), src/screens/projects.ts (2 screens) are shared with other screens: a change there shows on all of them, so make it there only when the request needs it.",
     );
   });
 
@@ -67,24 +55,6 @@ describe("screen runs (#1138)", () => {
     const prompt = buildEditPrompt(task({}, "src/layout/Layout.tsx"));
     expect(prompt).toContain(
       "Scope: the designer is on the SCREEN /projects, but selected an element in src/layout/Layout.tsx, which 4 screens share: a change here shows on all of them.",
-    );
-    expect(prompt).not.toContain("don't edit them");
-  });
-
-  it("escalates on NEEDS_WIDER_SEARCH, and the open retry prompt names the shared files", async () => {
-    const attempts: ModeAttempt[] = [];
-    const t = task();
-    const result = await runWithModes(t, { cwd }, async (a): Promise<EditResult> => {
-      attempts.push(a);
-      if (a.mode === "scoped") return { changedFiles: [], summary: `${WIDER_MARKER}: src/layout/Layout.tsx` };
-      return { changedFiles: ["src/layout/Layout.tsx"], summary: "done" };
-    });
-    expect(attempts.map((a) => a.mode)).toEqual(["scoped", "open"]);
-    expect(result).toMatchObject({ mode: "open", widened: true });
-    const retry = attempts[1]!.retry!;
-    expect(retry.shared?.map((s) => s.file)).toEqual(["src/App.tsx", "src/layout/Layout.tsx", "src/screens/projects.ts"]);
-    expect(buildEditPrompt(t, { retry })).toContain(
-      "These files are shared with other screens: src/App.tsx (4 screens), src/layout/Layout.tsx (4 screens), src/screens/projects.ts (2 screens).",
     );
   });
 });

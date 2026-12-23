@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FakeAgent, type AgentAdapter } from "@inspa/core";
+import { FakeAgent, type AgentAdapter, writeAgentControls } from "@inspa/core";
 import { createEditApi } from "./edit-api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -74,6 +74,7 @@ beforeEach(async () => {
   git(repo, "config", "user.name", "T");
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "init");
+  writeAgentControls(repo, { visualOnly: true, approval: { maxFiles: 5 } });
   state = createSessionState(repo, { resume: false });
   const handle = createEditApi({ root: repo, agent: () => agent, session: state });
   server = createServer((req, res) => {
