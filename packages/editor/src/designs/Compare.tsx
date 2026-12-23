@@ -87,7 +87,18 @@ export function Compare({ onClose }: { onClose: () => void }) {
   // A page only the other one has (the first page of a new project, say) is not on this canvas.
   const others = changed.flatMap(({ page: route }) =>
     route && !shown.some((p) => bare(p.route) === route)
-      ? [{ id: route, route, name: route === "/" ? "Home" : (frames.find((f) => bare(f.route) === route)?.name ?? route), x: 0, y: 0, w: PAGE_W, h: PAGE_H, src: null }]
+      ? [
+          {
+            id: route,
+            route,
+            name: route === "/" ? "Home" : (frames.find((f) => bare(f.route) === route)?.name ?? route),
+            x: 0,
+            y: 0,
+            w: PAGE_W,
+            h: PAGE_H,
+            src: null,
+          },
+        ]
       : [],
   );
   const pages: readonly Frame[] = [...shown, ...others];

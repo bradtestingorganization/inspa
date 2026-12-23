@@ -311,7 +311,9 @@ export async function compareDesigns(a: Session | undefined, b: Session | undefi
   const live = (s: Session | undefined) => {
     if (!s) return [];
     const undone = revertedBy(s);
-    const kept = s.checkpoints.flatMap((c, n) => (n >= 1 && n <= s.cur && !undone.has(n) && c.kind !== "revert" && c.kind !== "pick" && !keptPicture(c) ? [{ s, c, n }] : []));
+    const kept = s.checkpoints.flatMap((c, n) =>
+      n >= 1 && n <= s.cur && !undone.has(n) && c.kind !== "revert" && c.kind !== "pick" && !keptPicture(c) ? [{ s, c, n }] : [],
+    );
     const over = new Set(kept.flatMap((x) => x.c.copied?.over ?? []));
     return kept.filter((x) => !over.has(x.c.at));
   };
