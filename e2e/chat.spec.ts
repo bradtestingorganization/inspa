@@ -89,11 +89,12 @@ test("a new chat: the controls fit one line, a message shows its steps, answer a
 
   hold!.hold();
   await pickHeader(page);
+  const picked = await page.getByTestId("composer-target").innerText();
   await say(page, "Make this louder");
   const e = entry(page, "Make this louder");
   await expect(e).toHaveAttribute("data-status", "working", { timeout: 5000 });
   await expect(e.getByTestId("chat-steps")).toBeVisible();
-  await expect(e.getByTestId("chat-about")).toHaveText("Dashboard");
+  await expect(e.getByTestId("chat-about")).toHaveText(picked);
   await expect(page.getByTestId("chat-title")).toHaveText("Make this louder");
   await expect(page.getByTestId("composer-stop")).toBeVisible();
   await expect(page.getByTestId("agent-tag").first()).toContainText("editing this page", { timeout: 30_000 });
