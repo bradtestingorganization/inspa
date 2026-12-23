@@ -18,6 +18,7 @@ import type { BoxTree } from "./hit.js";
 import type { ElementRef, OverlayStore } from "./selection.js";
 import { canvasHasKeys } from "./useOverlayKeys.js";
 import { textEditingOf } from "./text-editing.js";
+import { typeAhead, type TypedAhead } from "./typeAhead.js";
 
 export interface DirectEditDeps {
   store: OverlayStore;
@@ -49,9 +50,9 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
   const editing = useRef(new Map<string, string | undefined>());
 
   /** The text edit asked for and not ended yet, to ask again when the page is replaced (a first change's new design). */
-  const asking = useRef<{ frameId: string; src: string; usage?: string; stop: () => void } | null>(null);
+  const asking = useRef<{ frameId: string; src: string; usage?: string; stop: () => TypedAhead } | null>(null);
 
-  const editText = (frameId: string, src: string, usage?: string, again = false) => {
+  const editText = (frameId: string, src: string, usage?: string, again = false, ahead?: TypedAhead) => {
     asking.current?.stop();
     const { commands, bridge, iframe, notify } = d.current;
     const b = bridge(frameId);
@@ -62,6 +63,10 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     // let the host find where they are written (a `{title}` prop's literal at its call site); then begin.
     let asked = false;
     let answered = false;
+    const keys = typeAhead(() => {
+      const first = d.current.store.getState().selection[0];
+      return first?.frameId === frameId && first.src === src;
+    }, ahead);
     const off = b.onMessage((m) => {
       if (m.type === "inspa:tree" && !asked) {
         const find = (nodes: readonly LayerNode[]): LayerNode | undefined => {
@@ -94,14 +99,15 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
         };
         void read(frameId, src, usage ?? m.usage, m.text).then(
           (info) => {
-            if (asking.current !== mine || !ours()) return;
+            if (asking.current !== mine) return;
+            if (!ours()) return void stop();
             if (!info.editable) {
               text.getState().settle(frameId, src);
               stop();
               return notify(info.message ?? "Inspa can't tell where these words come from. Ask for the change in the chat.", true, info.offer);
             }
             editing.current.set(src, info.at);
-            b.post({ type: "inspa:text-begin", version: PROTOCOL_VERSION, src });
+            b.post({ type: "inspa:text-begin", version: PROTOCOL_VERSION, src, ...keys.stop() });
             // OV-9: no handles while typing, and the chip says so (the layer reads this).
             text.getState().begin(frameId, src);
             // A translation edits its string in the locale file: say which (OV-9, #1005).
@@ -109,7 +115,8 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
             iframe(frameId)?.focus();
           },
           (e) => {
-            if (asking.current !== mine || !ours()) return;
+            if (asking.current !== mine) return;
+            if (!ours()) return void stop();
             text.getState().settle(frameId, src);
             stop();
             notify(`Couldn't read the text's source: ${reason(e)}`, true);
@@ -120,6 +127,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     const timer = setTimeout(() => {
       off();
       if (answered) return;
+      keys.stop();
       if (asking.current === mine) asking.current = null;
       if (!asked) return again ? notify("Inspa lost track of that text. Double-click it again.", true) : undefined;
       // The frame didn't offer the text for editing (it isn't plain static text there): say why, from the host.
@@ -139,6 +147,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
       off();
       clearTimeout(timer);
       if (asking.current === mine) asking.current = null;
+      return keys.stop();
     };
     const mine = { frameId, src, ...(usage ? { usage } : {}), stop };
     asking.current = mine;
@@ -153,7 +162,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     if (m.type === "inspa:ready" && a?.frameId === frameId) {
       const first = store.getState().selection[0];
       textEditingOf(store).getState().clear();
-      if (first?.frameId === frameId && first.src === a.src) editText(frameId, a.src, a.usage, true);
+      if (first?.frameId === frameId && first.src === a.src) editText(frameId, a.src, a.usage, true, a.stop());
       else a.stop();
       return;
     }

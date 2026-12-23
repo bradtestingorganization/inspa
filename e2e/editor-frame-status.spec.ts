@@ -190,6 +190,7 @@ test("frameUpdates.message from /api/config shows once over the frames; without 
 // Last: on a draft file a crash also starts the agent's one fix by itself (E04 FR-8 Simple column), which may write
 // to the demo copy.
 test("in Simple (a draft file) the crashed card is a plain sentence: no file path, no message, no stack", async ({ page }) => {
+  test.setTimeout(90_000);
   // A canvas with no repo linked is shown as a draft file: depth follows the file (Simple; #722, GET /api/drafts/file).
   await page.route("**/api/drafts/file", (route) =>
     route.fulfill({
@@ -217,8 +218,9 @@ test("in Simple (a draft file) the crashed card is a plain sentence: no file pat
   expect(text).not.toContain("InvoiceTable");
   expect(text).not.toMatch(/\.tsx|:\d+\b/);
   expect(text).not.toContain("items is undefined");
-  // AU-4 (#1193): one fix action, Ask to fix.
-  await expect(card.getByRole("button", { name: /fix/i })).toHaveCount(1);
+  // AU-4 (#1193): one fix action, Ask to fix. It comes once the agent's own fix has run and had its 6 s to bring the page
+  // back (hostFrameFix.ts), and that fix is a design's first change, so the design is made first.
+  await expect(card.getByRole("button", { name: /fix/i })).toHaveCount(1, { timeout: 40_000 });
   await expect(card.getByRole("button", { name: "Ask to fix" })).toBeVisible();
   await expect(frame(page, "s1").getByTestId("editor-frame-status-card")).toHaveCount(0);
   if (process.env.INSPA_SHOTS)

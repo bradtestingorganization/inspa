@@ -19,6 +19,8 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import type { CheckFinding } from "@inspa/protocol";
 import ts from "typescript";
 import type { CheckCritic, CheckInput } from "./check-pass.js";
@@ -199,8 +201,13 @@ const couldNot = (why: string): CheckFinding => ({
   blocking: false,
 });
 
+const tooSlow = (budgetMs: number) => couldNot(`it took over ${Math.round(budgetMs / 1000)} s.`);
+
+/** What the type check reads of a step. */
+export type TypeCheckInput = Pick<CheckInput, "root" | "files" | "before" | "after">;
+
 /** The type check on one step: blocking findings for its new type errors; see the module comment. */
-export function checkTypes(input: Pick<CheckInput, "root" | "files" | "before" | "after">, options: TypeCheckOptions = {}): CheckFinding[] {
+export function checkTypes(input: TypeCheckInput, options: TypeCheckOptions = {}): CheckFinding[] {
   const now = options.now ?? Date.now;
   const budget = options.budgetMs ?? TYPE_CHECK_BUDGET_MS;
   const t0 = now();
@@ -214,7 +221,6 @@ export function checkTypes(input: Pick<CheckInput, "root" | "files" | "before" |
   const rootNames = [...new Set([...project.fileNames.map((f) => slash(resolve(f))), ...files.map(abs)])];
   const targets = files.map(abs);
   const overBudget = () => now() - t0 > budget;
-  const tooSlow = () => couldNot(`it took over ${Math.round(budget / 1000)} s.`);
 
   const afterContents = new Map<string, string | undefined>();
   for (const f of input.files) afterContents.set(abs(f), input.after[f]);
@@ -227,7 +233,7 @@ export function checkTypes(input: Pick<CheckInput, "root" | "files" | "before" |
   });
   lastProgram.set(project.config, afterProgram);
   const after = errorsIn(afterProgram, root, targets);
-  if (overBudget()) return [tooSlow()];
+  if (overBudget()) return [tooSlow(budget)];
   if (!after.length) return [];
 
   const beforeContents = new Map<string, string | undefined>();
@@ -244,7 +250,7 @@ export function checkTypes(input: Pick<CheckInput, "root" | "files" | "before" |
     root,
     targets.filter((f) => beforeContents.get(f) !== undefined),
   );
-  if (overBudget()) return [tooSlow()];
+  if (overBudget()) return [tooSlow(budget)];
   const found = newErrors(before, after).sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));
   return found.slice(0, MAX_TYPE_FINDINGS).map((e) => ({
     kind: "critic",
@@ -256,6 +262,49 @@ export function checkTypes(input: Pick<CheckInput, "root" | "files" | "before" |
   }));
 }
 
+// ── the type check's thread ──
+
+type Answer = { id: number; findings?: CheckFinding[]; error?: string };
+let thread: Worker | undefined;
+let nextId = 0;
+const waiting = new Map<number, (answer: Omit<Answer, "id">) => void>();
+
+/** The thread, started once and again after it is lost; undefined where it can't run (the sources, in tests). */
+function checkerThread(): Worker | undefined {
+  if (thread) return thread;
+  const file = fileURLToPath(new URL("./check-types-worker.js", import.meta.url));
+  if (!existsSync(file)) return undefined;
+  const w = new Worker(file);
+  w.unref();
+  w.on("message", ({ id, ...answer }: Answer) => waiting.get(id)?.(answer));
+  const lost = () => {
+    if (thread !== w) return;
+    thread = undefined;
+    for (const done of [...waiting.values()]) done({ error: "the type check stopped." });
+  };
+  w.on("error", lost);
+  w.on("exit", lost);
+  return (thread = w);
+}
+
+/** {@link checkTypes} off the main thread. An answer that comes after the budget is not waited for. */
+async function checkTypesInThread(input: TypeCheckInput, options: TypeCheckOptions): Promise<CheckFinding[]> {
+  const w = options.now ? undefined : checkerThread();
+  if (!w) return checkTypes(input, options);
+  const { root, files, before, after } = input;
+  const budgetMs = options.budgetMs ?? TYPE_CHECK_BUDGET_MS;
+  const id = ++nextId;
+  let timer: NodeJS.Timeout | undefined;
+  const answer = await new Promise<Omit<Answer, "id">>((done) => {
+    waiting.set(id, done);
+    timer = setTimeout(() => done({ findings: [tooSlow(budgetMs)] }), budgetMs);
+    w.postMessage({ id, input: { root, files, before, after }, budgetMs });
+  });
+  clearTimeout(timer);
+  waiting.delete(id);
+  return answer.findings ?? [couldNot(answer.error ?? "the type check stopped.")];
+}
+
 /**
  * The check-pass hook that type-checks a step (`runEdit` adds it with the critics). The same step looked at twice (the
  * look before it lands, then the one it lands with) is type-checked once: the last result is kept, keyed by the step's
@@ -263,6 +312,8 @@ export function checkTypes(input: Pick<CheckInput, "root" | "files" | "before" |
  */
 export function typeCheck(options: TypeCheckOptions = {}): CheckCritic {
   let last: { key: string; findings: CheckFinding[] } | undefined;
+  // Started now, so it is ready by the time the agent has written something.
+  if (!options.now) checkerThread();
   return {
     name: TYPE_CHECK_NAME,
     async review(input) {
@@ -271,7 +322,7 @@ export function typeCheck(options: TypeCheckOptions = {}): CheckCritic {
         .update(JSON.stringify([resolve(input.root), files, files.map((f) => input.before[f] ?? null), files.map((f) => input.after[f] ?? null)]))
         .digest("hex");
       if (last?.key === key) return last.findings;
-      const findings = checkTypes(input, options);
+      const findings = await checkTypesInThread(input, options);
       last = { key, findings };
       return findings;
     },

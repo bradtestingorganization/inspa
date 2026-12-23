@@ -134,16 +134,16 @@ test("T-FO-10: F6 into the inspector is announced in the editor's polite live re
   await expect(page.getByTestId("editor-announce-urgent")).toHaveAttribute("aria-live", "assertive");
 });
 
-test("T-FO-07: keys follow focus: 'v' typed in the composer is text; after Esc, 'p' is the Sketch tool", async ({ page }) => {
+test("T-FO-07: keys follow focus: 'v' typed in the composer is text; after Esc, 'd' is Draw", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+k");
   await expect(page.getByTestId("composer-input")).toBeFocused();
   await page.keyboard.type("move v");
   await expect(page.getByTestId("composer-input")).toHaveValue("move v");
-  await expect(page.getByTestId("composer-tool-select")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("composer-tool-edit")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("composer-input")).not.toBeFocused();
-  await page.keyboard.press("p");
+  await page.keyboard.press("d");
   await expect(page.getByTestId("composer-draw-pencil")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("composer-input")).toHaveValue("move v");
 });
@@ -270,11 +270,17 @@ test("T-FO-05 & MO-FO-1: Tab across regions shows 2px --sel ring and editor-focu
         return {
           region: el.closest<HTMLElement>("[data-region]")?.dataset.region ?? null,
           matchesFocusVisible: el.matches(":focus-visible"),
-          boxShadow: getComputedStyle(el).boxShadow,
+          // The message field has no ring of its own: the box round it is drawn stronger (composer.css).
+          field: el.matches("textarea"),
+          boxShadow: getComputedStyle(el.closest(".v-comp:has(textarea:focus)") ?? el).boxShadow,
         };
       });
       if (info?.region && info.matchesFocusVisible && info.region !== "canvas") {
         seenRegions.add(info.region);
+        if (info.field) {
+          expect(info.boxShadow, "the message box is drawn stronger").not.toBe("none");
+          continue;
+        }
         expect(info.boxShadow, `Focus ring in ${info.region}`).toContain(selRgb);
         await expect(ringEl).toHaveAttribute("data-motion", "snap");
         await expect(ringEl).toHaveAttribute("data-state", "open");
@@ -285,6 +291,7 @@ test("T-FO-05 & MO-FO-1: Tab across regions shows 2px --sel ring and editor-focu
 });
 
 test("T-FO-08: Cmd+\\ hides all five chrome islands (transform/opacity) and restores them keeping frame inside viewport", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await open(page);
   await selectPill(page);
   const islands = ["project-island", "people-island", "editor-rail", "composer-wrap", "editor-inspector"];
@@ -300,7 +307,8 @@ test("T-FO-08: Cmd+\\ hides all five chrome islands (transform/opacity) and rest
     const tp = await loc.evaluate((el) => getComputedStyle(el).transitionProperty);
     expect(tp).not.toMatch(/width|height|left|right|top|bottom/);
   }
-  for (const tid of ["project-island", "people-island", "editor-side", "composer-wrap"]) {
+  // The composer is in the panel at the side and hides with it; the tool bar is an island of its own.
+  for (const tid of ["project-island", "people-island", "editor-side", "editor-tools"]) {
     const tp = await page.getByTestId(tid).evaluate((el) => getComputedStyle(el).transitionProperty);
     expect(tp).toMatch(/transform|opacity/);
   }
@@ -405,78 +413,37 @@ test("T-FO-11: icon-only chrome buttons have accessible names + tips and Axe pas
   }
 });
 
-// #1192 (AU-3, audit #1156): one tool pressed at a time, a tool keeps the selection, one Esc leaves a tool, and the
-// DOM contract's editor-chrome-default. Screenshots of the tool row in each state (light and dark) go to the test's
-// output folder for the polish pass.
+// One tool is in hand at a time, picked elements are Edit's alone (OverlayLayer.tsx), and one Esc leaves Draw.
 const pressedTools = (page: Page) =>
-  page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLElement>('[data-testid="composer-tools-island"] [aria-pressed="true"]')).map((b) => b.dataset.testid),
-  );
+  page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="composer-tools"] [aria-pressed="true"]')).map((b) => b.dataset.testid));
 
-test("#1192 AC1: at rest exactly one tool is pressed (Select); Interact moves it; the Comment switch is never pressed", async ({ page }, info) => {
-  for (const theme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: theme });
-    await open(page);
-    const comment = page.getByTestId("composer-tool-comment");
-    await expect(comment).toHaveAttribute("role", "switch");
-    await expect(comment).toHaveAttribute("aria-checked", "true");
-    expect(await pressedTools(page)).toEqual(["composer-tool-select"]);
-    // Filled: the pressed tool sits on the ink pill and has no fill of its own; Comment has none either.
-    const fills = await page.evaluate(() =>
-      ["composer-tool-select", "composer-tool-comment"].map((id) => getComputedStyle(document.querySelector(`[data-testid="${id}"]`)!).backgroundColor),
-    );
-    expect(fills).toEqual(["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"]);
-    await page.getByTestId("composer-tools").screenshot({ path: info.outputPath(`tools-rest-${theme}.png`) });
-    await comment.click();
-    await expect(comment).toHaveAttribute("aria-checked", "false");
-    expect(await pressedTools(page)).toEqual(["composer-tool-select"]);
-    await page.getByTestId("composer-tools").screenshot({ path: info.outputPath(`tools-comments-hidden-${theme}.png`) });
-    await comment.click();
-    await page.mouse.click(700, 60);
-    await page.keyboard.press("i");
-    await expect.poll(() => pressedTools(page)).toEqual(["composer-tool-interact"]);
-    await page.getByTestId("composer-tools").screenshot({ path: info.outputPath(`tools-interact-${theme}.png`) });
-    await page.keyboard.press("v");
-    await expect.poll(() => pressedTools(page)).toEqual(["composer-tool-select"]);
+test("exactly one tool is in hand: V, E, C and D take theirs, and so does a click", async ({ page }) => {
+  await open(page);
+  expect(await pressedTools(page)).toEqual(["composer-tool-edit"]);
+  for (const [key, id] of [
+    ["v", "move"],
+    ["c", "comment"],
+    ["d", "draw"],
+    ["e", "edit"],
+  ] as const) {
+    await page.keyboard.press(key);
+    await expect.poll(() => pressedTools(page), `${key} takes ${id}`).toEqual([`composer-tool-${id}`]);
   }
+  await page.getByTestId("composer-tool-move").click();
+  await expect.poll(() => pressedTools(page)).toEqual(["composer-tool-move"]);
 });
 
-test("#1192 AC2: select an element, P keeps the selection; one Esc is back to Select with the same selection; the next Esc clears it", async ({
-  page,
-}, info) => {
-  for (const theme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: theme });
-    await open(page);
-    await selectPill(page);
-    const sel = page.getByTestId("editor-sel");
-    await expect(sel).toHaveAttribute("data-name", "StatusPill");
-    await page.keyboard.press("p");
-    await expect(page.getByTestId("composer-draw-pencil")).toHaveAttribute("aria-pressed", "true");
-    // The selection stays on screen the whole time the tool is in hand (never dropped and put back later).
-    await expect(sel).toHaveCount(1);
-    await expect(sel).toHaveAttribute("data-name", "StatusPill");
-    // In the draw strip the tool in hand is the one pressed: the Draw key at its head is "leave Draw", not a second tool.
-    expect(await pressedTools(page)).toEqual(["composer-draw-pencil"]);
-    // …and it is the one filled: ink, not the transparent slot the tools row gives its pill.
-    expect(await page.getByTestId("composer-draw-pencil").evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
-    await page.getByTestId("composer-draw-strip").screenshot({ path: info.outputPath(`tools-sketch-${theme}.png`) });
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("composer-tool-select")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("composer-draw-strip")).toHaveCount(0);
-    await expect(sel).toHaveCount(1);
-    await expect(sel).toHaveAttribute("data-name", "StatusPill");
-    expect(await pressedTools(page)).toEqual(["composer-tool-select"]);
-    // One rung per press: the next Esc clears the selection.
-    await page.keyboard.press("Escape");
-    await expect(sel).toHaveCount(0);
-    // C (comments shown or hidden) is not a tool: the selection stays and nothing else is pressed.
-    await selectPill(page);
-    await page.keyboard.press("c");
-    await expect(page.getByTestId("composer-tool-comment")).toHaveAttribute("aria-checked", "false");
-    await expect(sel).toHaveCount(1);
-    expect(await pressedTools(page)).toEqual(["composer-tool-select"]);
-    await page.keyboard.press("c");
-  }
+test("Draw lets go of the picked element; one Esc is back to Edit", async ({ page }) => {
+  await open(page);
+  await selectPill(page);
+  const sel = page.getByTestId("editor-sel");
+  await expect(sel).toHaveAttribute("data-name", "StatusPill");
+  await page.keyboard.press("d");
+  await expect(page.getByTestId("composer-draw-pencil")).toHaveAttribute("aria-pressed", "true");
+  await expect(sel).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-draw-strip")).toHaveCount(0);
+  await expect.poll(() => pressedTools(page)).toEqual(["composer-tool-edit"]);
 });
 
 test("#1192 AC3: ⌘\\ hides editor-chrome-default (data-hidden, every island closed); ⌘\\ again shows it", async ({ page }) => {

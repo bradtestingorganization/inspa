@@ -66,6 +66,21 @@ describe("inline text editing (#236)", () => {
     expect($("title").hasAttribute("data-inspa-editing")).toBe(true);
   });
 
+  it("goes on from what was typed before it could take the keys, and commits it if Enter came too", () => {
+    startEditing("title", false);
+    fromParent({ type: "inspa:text-begin", src: "src/App.tsx:4:7", typed: "My t" });
+    expect($("title").textContent).toBe("My t");
+    expect($("title").hasAttribute("data-inspa-editing")).toBe(true);
+    key($("title"), "Enter");
+    expect(sent("inspa:text-commit")[0]).toMatchObject({ text: "My t", before: "Invoices" });
+    fromParent({ type: "inspa:text-revert", src: "src/App.tsx:4:7" });
+
+    mouse($("title"), "dblclick");
+    fromParent({ type: "inspa:text-begin", src: "src/App.tsx:4:7", typed: "My tasks", done: true });
+    expect($("title").hasAttribute("data-inspa-editing")).toBe(false);
+    expect(sent("inspa:text-commit")[1]).toMatchObject({ text: "My tasks", before: "Invoices" });
+  });
+
   it("sends no text request before hello, or for an element that isn't selected", () => {
     mouse($("title"), "click");
     mouse($("title"), "dblclick");

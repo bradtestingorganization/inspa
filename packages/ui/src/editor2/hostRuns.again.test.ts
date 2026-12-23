@@ -20,19 +20,26 @@ const message = (m: Partial<ChatMessage>): ChatMessage => ({
   ...m,
 });
 
-function setup() {
+function setup(refuse?: (r: EditRequest) => string | undefined, list?: Promise<unknown[]>) {
   const store = createStore<ChatsData>(() => ({ original: false, list: [], openId: "c1", title: null, messages: [], error: null }));
   const chats = {
     store,
     open: () => undefined,
     search: () => undefined,
-    forNext: async () => "c1",
+    forNext: async () => store.getState().openId ?? undefined,
     joined: () => undefined,
+    gone: () => store.setState({ openId: null }),
     poke: () => undefined,
   } as HostChats;
   const sent: EditRequest[] = [];
-  const api = { getSession: async () => ({ steps: [] }), edit: async (r: EditRequest) => (sent.push(r), {}) } as unknown as InspaApi;
-  const held = { approve: async () => undefined, reject: async () => undefined };
+  const edit = async (r: EditRequest) => {
+    sent.push(r);
+    const reason = refuse?.(r);
+    if (reason) throw Object.assign(new Error("refused"), { reason });
+    return {};
+  };
+  const api = { getSession: async () => ({ steps: [] }), edit } as unknown as InspaApi;
+  const held = { approve: async () => undefined, reject: async () => undefined, list: async () => list ?? [] };
   const c = createRunsController(api, createSessionStore(), undefined, held, undefined, undefined, undefined, chats);
   return { c, sent, show: (messages: ChatMessage[]) => store.setState({ messages }) };
 }
@@ -58,5 +65,31 @@ it("only the chat's last message is offered again, and a stopped one resumes", a
   show([message({}), message({ id: "t2", status: "stopped", reason: "interrupted" })]);
   await vi.waitUntil(() => c.store.getState().runs.length);
   expect(c.store.getState().runs.map((r) => [r.message, r.state])).toEqual([["t2", "stopped"]]);
+  c.dispose();
+});
+
+it("a message sent before the project was open, from a chat of the user's folder, goes to the design's own chat", async () => {
+  const { c, sent } = setup((r) => (r.chat ? "other-design" : undefined));
+  c.send({ prompt: "Bolder", target: { kind: "open" } });
+  await vi.waitUntil(() => c.store.getState().runs[0]?.state === "landed");
+  expect(sent.map((r) => r.chat)).toEqual(["c1", undefined]);
+  c.dispose();
+});
+
+it("says so when the design refuses it again", async () => {
+  const { c, sent } = setup(() => "other-design");
+  c.send({ prompt: "Bolder", target: { kind: "open" } });
+  await vi.waitUntil(() => c.store.getState().runs[0]?.state === "failed");
+  expect(sent).toHaveLength(2);
+  c.dispose();
+});
+
+it("a change that waits for a yes is one entry after a reload, also when the chat was read before the list of what waits", async () => {
+  let answer: (held: unknown[]) => void = () => undefined;
+  const { c, show } = setup(undefined, new Promise((r) => (answer = r)));
+  show([message({ status: "done", approval: { kind: "approval", id: "h1", reasons: ["behaviour"] } as unknown as ChatMessage["approval"] })]);
+  answer([{ id: "h1", reasons: ["behaviour"], prompt: "Louder heading", at: "2026-01-01T10:00:01.000Z" }]);
+  await vi.waitUntil(() => c.store.getState().runs[0]?.message);
+  expect(c.store.getState().runs.map((r) => [r.id, r.message, r.chat])).toEqual([["held-h1", "t1", "c1"]]);
   c.dispose();
 });

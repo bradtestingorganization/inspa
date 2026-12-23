@@ -28,23 +28,29 @@ export function previewOnFrames(frames: readonly Frame[], name: string, value: s
 
 /**
  * `preview(name, value)` sets a token on every live frame; `preview(name, null)` clears it. Whatever is still
- * previewed when the component unmounts is cleared.
+ * previewed when the component unmounts is cleared. A page that loads (or loads again) meanwhile is told what is shown.
  */
 export function useLiveTokenPreview(): (name: string, value: string | null) => void {
   const frames = useDoc((s) => s.frames);
   const framesRef = useRef(frames);
   framesRef.current = frames;
-  const shown = useRef(new Set<string>());
-  useEffect(
-    () => () => {
-      for (const name of shown.current) previewOnFrames(framesRef.current, name, null);
+  const shown = useRef(new Map<string, string>());
+  useEffect(() => {
+    const onReady = (e: MessageEvent) => {
+      if ((e.data as { type?: unknown } | null)?.type !== "inspa:ready" || !shown.current.size) return;
+      const from = framesRef.current.filter((f) => iframeOf(f.id)?.contentWindow === e.source);
+      for (const [name, value] of shown.current) previewOnFrames(from, name, value);
+    };
+    window.addEventListener("message", onReady);
+    return () => {
+      window.removeEventListener("message", onReady);
+      for (const name of shown.current.keys()) previewOnFrames(framesRef.current, name, null);
       shown.current.clear();
-    },
-    [],
-  );
+    };
+  }, []);
   return useCallback((name: string, value: string | null) => {
     if (value === null) shown.current.delete(name);
-    else shown.current.add(name);
+    else shown.current.set(name, value);
     previewOnFrames(framesRef.current, name, value);
   }, []);
 }

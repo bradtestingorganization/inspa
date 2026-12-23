@@ -91,6 +91,10 @@ export const TextBeginMessageSchema = z.object({
   type: z.literal("inspa:text-begin"),
   version: VersionSchema,
   src: z.string(),
+  /** What the designer typed before the element could take it: it stands in for the text, the caret after it. */
+  typed: z.string().optional(),
+  /** They had finished too (Enter or Escape): commit it at once. */
+  done: z.boolean().optional(),
 });
 export type TextBeginMessage = z.infer<typeof TextBeginMessageSchema>;
 

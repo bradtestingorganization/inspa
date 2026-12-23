@@ -22,3 +22,24 @@ it("keeps the first change's chat open when the design's list doesn't have it ye
   await vi.waitFor(() => expect(chats.store.getState().messages).toHaveLength(1));
   expect(chats.store.getState()).toMatchObject({ openId: "c1", title: "Add a page" });
 });
+
+it("closes a chat of the user's folder once the original app is open, so the first message starts a design", async () => {
+  let session: string | null = "s1";
+  const fetchImpl = vi.fn(async (path: string, init?: RequestInit) => {
+    if (init?.method === "POST") return new Response(JSON.stringify({ reason: "no-design" }), { status: 409 });
+    const old = { id: "c1", title: "Add a footer", messages: [] };
+    const body = path.startsWith("/api/chats/")
+      ? { chat: old }
+      : path.startsWith("/api/chats")
+        ? { session, chats: session ? [old] : [], unreadable: [] }
+        : { open: session ? null : "original" };
+    return new Response(JSON.stringify(body));
+  });
+  const store = createSessionStore();
+  const chats = createHostChats(store, fetchImpl as unknown as typeof fetch);
+  await vi.waitFor(() => expect(chats.store.getState().title).toBe("Add a footer"));
+  session = null;
+  store.getState().mirror({ designs: { open: "original", designs: [] } as unknown as NonNullable<ReturnType<typeof store.getState>["designs"]> });
+  await vi.waitFor(() => expect(chats.store.getState().openId).toBeNull());
+  expect(await chats.forNext()).toBeUndefined();
+});

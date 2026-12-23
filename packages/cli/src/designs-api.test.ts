@@ -168,11 +168,19 @@ it("puts the first change on the original app in a new design", { timeout: 60_00
   expect(readFileSync(file, "utf8")).toContain("Changed");
 });
 
+it("a change sent before anything is open goes to a new design too, and opening the original then leaves that one open", { timeout: 60_000 }, async () => {
+  await launch();
+  const before = users();
+  expect(await retitle("Early")).toMatchObject({ status: 200, design: "new-design" });
+  expect(users()).toEqual(before);
+  expect((await api("POST", "/api/designs/open", { slug: "original", ifNone: true })).body).toMatchObject({ open: "new-design" });
+  expect((await list()).open).toBe("new-design");
+});
+
 it("offers no chat of the user's folder on the original app: the first change could not go to it", { timeout: 60_000 }, async () => {
   await launch();
-  await retitle("Before designs"); // nothing is open yet: a session of the user's folder
-  const old = await api<{ chat: { id: string } }>("POST", "/api/chats", { title: "Old" });
-  expect(old.status).toBe(200);
+  // Before anything is open too: a chat made then would be left behind by the design its first message makes.
+  expect(await api("POST", "/api/chats", {})).toMatchObject({ status: 409, body: { reason: "no-design" } });
   await api("POST", "/api/designs/open", { slug: "original" });
   expect((await api("GET", "/api/chats")).body).toEqual({ session: null, chats: [], unreadable: [] });
   expect(await api("POST", "/api/chats", {})).toMatchObject({ status: 409, body: { reason: "no-design" } });
