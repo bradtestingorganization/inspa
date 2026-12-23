@@ -42,13 +42,17 @@ export const spoken = (summary: string): string =>
     .trim();
 
 /** What the agent reads after the words you typed: the page, mentions, drawings, and notes a run was started again with. */
-const ADDED = /\n\n(?:Screen: |Selected: |Context: |Drawn on the canvas, selected:|While this waited, the element |Only change how it looks\. )/;
+const ADDED =
+  /\n\n(?:Screen: |Selected: |Context: |Drawn on the canvas, selected:|While this waited, the element |Only change how it looks\. |Only change this place\. |Edited by hand\. )/;
 
 /** A message as you wrote it. */
 export function saidText(m: Pick<ChatMessage, "prompt" | "kind">): string {
   const text = m.kind === "prototype" ? m.prompt.replace(/^New screen: /, "") : m.prompt;
   const at = text.search(ADDED);
-  return (at < 0 ? text : text.slice(0, at)).trim();
+  const said = (at < 0 ? text : text.slice(0, at)).trim();
+  // A hand edit the agent makes is named as Your edits lists it: "Button, all uses · Weight · 500 → 700".
+  const hand = text.startsWith("\n\nEdited by hand. ", at) ? /^(.+?) · (.+?)(?: · (.*) → (.*))?$/s.exec(said) : null;
+  return hand ? `${hand[1]}: ${hand[2]!.toLowerCase()}${hand[4] ? ` ${hand[3]} to ${hand[4]}` : ""}` : said;
 }
 
 /** One entry of the open chat: a saved message, the run behind it in this window, or a run not saved yet. */

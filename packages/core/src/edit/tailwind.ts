@@ -71,11 +71,37 @@ function quoteLike(code: string, lit: Lit, sf: ts.SourceFile, text: string, inJs
   return JSON.stringify(text);
 }
 
-/** Where an element's class list is written: nowhere yet (a DOM tag takes a new `className`), one literal, or the literals of a `cn()` call. */
+/** Where an element's class list is written: nowhere yet (a DOM tag takes a new `className`), one literal, the literals of a `cn()` call, or a place in one that has none. */
 type ClassTarget =
   | { kind: "missing"; tag: string; at: number }
   | { kind: "literal"; tag: string; lit: Lit; inJsxAttr: boolean }
-  | { kind: "call"; tag: string; lits: Lit[] };
+  | { kind: "call"; tag: string; lits: Lit[] }
+  | { kind: "add"; tag: string; before: string; after: string; from: number; to: number };
+
+/**
+ * `cn(buttonVariants({ variant, size, className }))` has no string to edit: where one goes, after what the component sets
+ * itself and before the `className` each use passes, which still wins. Only in a call that settles two classes of one kind.
+ */
+function placeInCall(sf: ts.SourceFile, code: string, call: ts.CallExpression): { before: string; after: string; from: number; to: number } | null {
+  if (!/^(?:cn|twMerge)$/.test(call.expression.getText(sf)) || !call.arguments.length) return null;
+  const own = call.arguments.findIndex((a) => ts.isIdentifier(a) && /^(?:className|class)$/.test(a.text));
+  if (own >= 0) {
+    const at = call.arguments[own]!.getStart(sf);
+    return { before: "", after: ", ", from: at, to: at };
+  }
+  const last = call.arguments.at(-1)!;
+  const options = ts.isCallExpression(last) && last.arguments.length === 1 ? last.arguments[0]! : null;
+  if (options && ts.isObjectLiteralExpression(options)) {
+    const props = options.properties;
+    const pass = props.at(-1);
+    if (pass && ts.isShorthandPropertyAssignment(pass) && pass.name.text === "className") {
+      const from = props.length > 1 ? props.at(-2)!.end : pass.getStart(sf);
+      const rest = code.slice(options.properties.end, last.end);
+      return { before: `${rest}, `, after: `, className`, from, to: last.end };
+    }
+  }
+  return !ts.isCallExpression(last) || /\bclassName\b/.test(call.getText(sf)) ? null : { before: ", ", after: "", from: last.end, to: last.end };
+}
 
 /**
  * The class list of the JSX element starting at `file:line:column` (1-based), as something this
@@ -105,6 +131,8 @@ function classTarget(sf: ts.SourceFile, code: string, file: string, line: number
   if (expr && ts.isCallExpression(expr) && CLASS_FNS.test(expr.expression.getText(sf))) {
     const lits = expr.arguments.filter(isLit);
     if (!lits.length) {
+      const add = placeInCall(sf, code, expr);
+      if (add) return { kind: "add", tag, ...add };
       throw new TailwindEditError(
         "expression",
         `The className of <${tag}> is built by \`${expr.expression.getText(sf)}(…)\` without a plain string to edit, so the agent will make this change.`,
@@ -174,6 +202,20 @@ export function rewriteTailwindClassName(
       code: code.slice(0, expr.getStart(sf)) + next + code.slice(expr.end),
       tag,
       before: expr.text,
+      after: r.classes,
+      added: r.added,
+      removed: r.removed,
+      offSystem: r.offSystem,
+    };
+  }
+  if (target.kind === "add") {
+    const r = run("");
+    if (!r.added.length) throw new TailwindEditError("unchanged", "Nothing to change.");
+    const q = code.includes("className='") ? "'" : '"';
+    return {
+      code: `${code.slice(0, target.from)}${target.before}${q}${r.classes}${q}${target.after}${code.slice(target.to)}`,
+      tag,
+      before: "",
       after: r.classes,
       added: r.added,
       removed: r.removed,

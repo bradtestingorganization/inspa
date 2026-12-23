@@ -54,6 +54,8 @@ export interface EditRequest {
   fromHeldStep?: string;
   /** CM-3e (#1009): this run's leash, over the project's controls for this run only (never saved). */
   mode?: "ask" | "visual" | "auto";
+  /** The answer to "Only here, or everywhere?", when it was already given. */
+  reach?: "here" | "all";
 }
 
 /** Before / after (#1369): the size of the designer's frame and the theme forced in it. */

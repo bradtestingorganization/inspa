@@ -883,9 +883,14 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   }
 
   /** The pick, on the message that offered the set: it is that message's change now. */
-  function keepInChat(picked: Variant, route: string | undefined, how: { stepAt?: string; approval?: Parameters<Thread["keep"]>[2]["approval"] }): void {
+  function keepInChat(
+    picked: Variant,
+    route: string | undefined,
+    reached: readonly string[],
+    how: { stepAt?: string; approval?: Parameters<Thread["keep"]>[2]["approval"] },
+  ): void {
     if (lastMessage)
-      opts.chats?.keep(lastMessage, picked.letter, { files: picked.changedFiles, pages: changedPages(opts.root, picked.changedFiles, route), ...how });
+      opts.chats?.keep(lastMessage, picked.letter, { files: picked.changedFiles, pages: changedPages(opts.root, picked.changedFiles, route, reached), ...how });
     lastMessage = undefined;
   }
 
@@ -922,7 +927,10 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       // Only when the client says it can show the held answer: otherwise it lands flagged, as before (#415).
       // CM-3e (#1009): held by the set's own leash, when it was asked with one, over the project's controls.
       const controls = core.applyLeash(core.readAgentControls(opts.root), lastLeash);
-      const asked = hold ? await core.optionAskFirst(opts.root, picked, controls) : undefined;
+      const everywhere = body["reach"] === "all" || lastContext?.scope?.kind === "component" || core.saysEverywhere(lastPrompt);
+      const reach = everywhere || lastOpenRun ? undefined : { element: true, ...(pickRoute ? { route: pickRoute } : {}) };
+      const asked = hold ? await core.optionAskFirst(opts.root, picked, controls, reach) : undefined;
+      const reached = (await core.optionParts(opts.root, picked)).flatMap((p) => p.pages);
       if (asked?.verdict.needsApproval) {
         const needsApproval = await core.holdOption({
           session,
@@ -936,7 +944,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         });
         variants = [];
         lastPlan = undefined;
-        keepInChat(picked, pickRoute, { approval: needsApproval });
+        keepInChat(picked, pickRoute, reached, { approval: needsApproval });
         const note = await keepPickNote(session, picked, str(body, "notes"));
         return { ok: true, needsApproval, session: publicSession(session), ...(note ? { note } : {}) };
       }
@@ -991,7 +999,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       variants = [];
       lastPlan = undefined;
       lastCriteria = undefined;
-      keepInChat(picked, pickRoute, { stepAt: step.at });
+      keepInChat(picked, pickRoute, reached, { stepAt: step.at });
       if (openSet) {
         // OP-3 drafts (#1309): the pick landed as one step; its explore draft goes, the others stay Rejected with the
         // criteria and reasons, and the pick's record lists every take. Best effort: the pick already happened.

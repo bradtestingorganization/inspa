@@ -26,7 +26,20 @@ import { defineCommand, NoRequestSchema } from "./command.js";
 import { SourceLocationSchema } from "./shapes.js";
 
 /** Why a run stopped for approval (core `AskFirstReason`). */
-export const AskFirstReasonSchema = z.enum(["files", "dependency", "locked", "behaviour"]);
+export const AskFirstReasonSchema = z.enum(["files", "dependency", "locked", "behaviour", "shared"]);
+
+/** A part of the app a change reaches in more than one place (core `SharedPart`). */
+export const SharedPartSchema = z.object({
+  name: z.string(),
+  file: z.string(),
+  /** How many places in the code use it. */
+  places: z.number().int().min(0),
+  /** The routes that show it. */
+  pages: z.array(z.string()),
+});
+
+/** The answer to "Only here, or everywhere?". */
+export const ReachSchema = z.enum(["here", "all"]);
 
 /** The ask-first rules in the designer controls (core `AskFirstRules`). */
 export const AskFirstRulesSchema = z.object({
@@ -72,6 +85,10 @@ export const NeedsApprovalSchema = z.object({
   locked: z.array(z.string()).optional(),
   /** Packages the run added to a `package.json`. */
   dependencies: z.array(z.string()).optional(),
+  /** Shared parts it changes everywhere, the widest first: "Only here, or everywhere?". */
+  shared: z.array(SharedPartSchema).optional(),
+  /** It was asked to change only one place, and still changed the shared part. */
+  onlyHere: z.boolean().optional(),
   /** What would change if it lands (RN-5 "See the change"): the files, root-relative. */
   files: z.array(z.string().min(1)).optional(),
   /** The held change in a sentence: "Sort overdue invoices first, in useInvoices.ts." */
@@ -89,6 +106,8 @@ export const HeldRunSchema = z.object({
   files: z.array(z.string()),
   locked: z.array(z.string()).optional(),
   dependencies: z.array(z.string()).optional(),
+  shared: z.array(SharedPartSchema).optional(),
+  onlyHere: z.boolean().optional(),
   summary: z.string().optional(),
 });
 

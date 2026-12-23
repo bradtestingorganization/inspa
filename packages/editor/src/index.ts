@@ -161,6 +161,8 @@ export {
   type PromptTarget,
 } from "./composer/Composer.js";
 export { compose } from "./composer/compose.js";
+export { answer as answerReach, ask as askReach, isShared, partName, reach, type PartUse, type Reach } from "./inspector/reach.js";
+export { BY_HAND_NOTE } from "./inspector/edits.js";
 export { Field, type FieldProps } from "./inspector/Field.js";
 export { TokenPicker, type TokenPickerProps } from "./inspector/TokenPicker.js";
 export {

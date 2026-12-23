@@ -59,7 +59,7 @@ import { useHostMeasure } from "./hostMeasure.js";
 import { useHostFrames, withBoxes } from "./hostFrames.js";
 import { createDaemonSnapshots } from "./hostSnapshots.js";
 import { usePagesHost } from "./hostPages.js";
-import { useHostEdits } from "./hostEdits.js";
+import { askedStyle, useHostEdits } from "./hostEdits.js";
 import { useHostConnectors } from "./hostConnectors.js";
 import { useHostFrameOps } from "./hostFrameOps.js";
 import { imageNoteCommand, notesCommands, notesOf } from "./hostNotes.js";
@@ -519,9 +519,10 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ...(api.usages ? { getUses: (component: string) => api.usages!(component) } : {}),
       ...(api.styleEdit || api.tailwindEdit
         ? {
-            writeStyle: (req: DesignWrite) => writeDesign(api, store.getState().facts.styling, req),
+            writeStyle: askedStyle(api, (req: DesignWrite) => writeDesign(api, store.getState().facts.styling, req)),
           }
         : {}),
+      ...(api.partAt ? { partAt: (src: string) => api.partAt!(src) } : {}),
     }),
     [go, store, api, composer, doc, pages],
   );

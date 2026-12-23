@@ -3,10 +3,10 @@
  * Detach instance and the Code tab's diff, each over the daemon's direct-edit endpoints (no agent). Each is one History
  * step the daemon records itself; a refusal rejects with the daemon's own words.
  */
-import { toast, type DesignWrite, type EditorCommands, type MotionPatch } from "@inspa/editor";
+import { BY_HAND_NOTE, toast, type DesignWrite, type EditorCommands, type MotionPatch } from "@inspa/editor";
 import { ApiError, type InspaApi } from "../api.js";
 import { STALE_SOURCE } from "../api/http.js";
-import { designPrompt } from "../design.js";
+import { designHeadline, designPrompt } from "../design.js";
 import { directNeedsAgent } from "../directWrite.js";
 import { editTarget, type Selection } from "../protocol.js";
 import { tailwindChanges } from "./designWrites.js";
@@ -110,7 +110,8 @@ function sendMotionToAgent(req: { src: string; patch: MotionPatch; route?: strin
     text: "",
   } as unknown as Selection;
   const detail: PromptDetail = {
-    prompt: motionPrompt(name, req.patch),
+    prompt: `${name || "Element"} · Motion`,
+    context: `${BY_HAND_NOTE}${motionPrompt(name, req.patch)}`,
     selection: editTarget(sel, "instance"),
     ...(req.route ? { route: req.route } : {}),
   };
@@ -128,8 +129,11 @@ function scopeLine(req: DesignWrite): string | null {
   return parts.length ? `Only at: ${parts.join("; ")}.` : null;
 }
 
-/** An edit the daemon can't write directly (an instance's, or a className it can't find): the agent makes it. */
-function sendToAgent(req: DesignWrite): void {
+/**
+ * An edit the daemon can't write directly (an instance's, or a className it can't find): the agent makes it. `here`:
+ * what it is told to leave alone, for a change to one place of a part others use.
+ */
+export function sendToAgent(req: DesignWrite, here?: string): void {
   const name = req.name ?? "";
   const group = {
     key: `${req.src}|${req.usage ?? ""}`,
@@ -155,13 +159,16 @@ function sendToAgent(req: DesignWrite): void {
     text: "",
     ...(req.usage ? { usage: req.usage } : {}),
   } as unknown as Selection;
+  const what = designPrompt([group], {
+    ...(req.appliesTo === "component" ? { component: { key: group.key } } : {}),
+    ...(lead ? { lead } : {}),
+  });
   const detail: PromptDetail = {
-    prompt: designPrompt([group], {
-      ...(req.appliesTo === "component" ? { component: { key: group.key } } : {}),
-      ...(lead ? { lead } : {}),
-    }),
+    prompt: req.title ?? designHeadline(what)?.text ?? "Change the look",
+    context: `${BY_HAND_NOTE}${here ? `${here}\n\n` : ""}${what}`,
     selection: editTarget(sel, req.appliesTo === "component" ? "component" : "instance"),
     ...(req.route ? { route: req.route } : {}),
+    reach: here ? "here" : "all",
   };
   window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
 }

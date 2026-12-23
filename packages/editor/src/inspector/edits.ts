@@ -19,13 +19,17 @@ export interface EditGroup {
 
 const BY_HAND = new Set(["inspector", "text", "move", "tokens", "insert", "swap", "duplicate", "delete", "component"]);
 
+/** Starts what the agent reads after the words of a hand edit it was asked to make: the edit counts as made by hand. */
+export const BY_HAND_NOTE = "Edited by hand. ";
+const byHand = (s: Step) => BY_HAND.has(s.kind ?? "") || (s.kind === "prompt" && !!s.prompt?.includes(`\n\n${BY_HAND_NOTE}`));
+
 /** What a step made by hand is called, so its edit reads back as "Fill: brand to ink". */
 export function editTitle(what: string, label: string, before: string | null, after: string | null): string {
   return [what, label, before === null && after === null ? null : `${before ?? "none"} → ${after ?? "none"}`].filter(Boolean).join(" · ");
 }
 
 function parse(s: Step): { what: string; label: string; before: string | null; after: string | null } {
-  const text = s.prompt ?? s.summary ?? s.label;
+  const text = (s.prompt ?? s.summary ?? s.label).split(`\n\n${BY_HAND_NOTE}`)[0]!;
   const own = /^(.+?) · (.+?)(?: · (.*) → (.*))?$/s.exec(text);
   if (own) return { what: own[1]!, label: own[2]!, before: own[3] ?? null, after: own[4] ?? null };
   const what = s.component ?? /([\w-]+)\.\w+:\d+/.exec(s.src ?? "")?.[1] ?? "Page";
@@ -40,7 +44,7 @@ export function handEdits(steps: readonly Step[], cur: number, pageName: (route:
   const gone = revertedSteps(steps, cur);
   const groups = new Map<string, EditGroup>();
   for (const s of steps) {
-    if (s.n > cur || gone.has(s.n) || !BY_HAND.has(s.kind ?? "")) continue;
+    if (s.n > cur || gone.has(s.n) || !byHand(s)) continue;
     const { what, ...edit } = parse(s);
     const page = s.route ? pageName(s.route) : undefined;
     const title = page ? `${what} on ${page}` : what;
@@ -61,7 +65,7 @@ export function handEdits(steps: readonly Step[], cur: number, pageName: (route:
  */
 export function undoAllSteps(steps: readonly Step[], cur: number, live: readonly number[]): number[] {
   const all = new Set(live);
-  const hand = new Set(steps.filter((s) => BY_HAND.has(s.kind ?? "")).map((s) => s.n));
+  const hand = new Set(steps.filter(byHand).map((s) => s.n));
   for (const s of steps) {
     if (s.n > cur || !s.reverts?.length || !s.reverts.every((n) => hand.has(n))) continue;
     all.add(s.n);

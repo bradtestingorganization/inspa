@@ -13,7 +13,6 @@
 import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { type APIRequestContext, expect, type Request, test, type Page } from "@playwright/test";
-import { keyText } from "../packages/editor/src/keyText";
 import { designDir, killTree, makeDemoCopy, openInsert, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -603,7 +602,7 @@ test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into anoth
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type(`/${name}`);
     const row = page.getByTestId(`composer-row-command-${name}`);
-    const key = keyText(keys!);
+    const key = keys!.replace("⌘", "Ctrl+");
     await expect(row).toContainText(key);
     await expect(row).toHaveAttribute("title", new RegExp(`\\(${key.replace(/[[\]+]/g, "\\$&")}\\)$`));
   }

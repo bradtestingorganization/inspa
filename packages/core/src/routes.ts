@@ -619,8 +619,6 @@ const NEXT_DIRS: Array<[string, (rel: string) => string | null]> = [
   ["src/pages/", nextPagesRoutePath],
 ];
 
-const LAYOUT_FILE = /^(?:layout|__root|root|_layout|_app)\.(?:tsx|jsx|ts|js)$/;
-
 /**
  * The layout files around a file route, outer first: Next App Router `layout.*` in each
  * ancestor folder, Next Pages Router `_app.*`, TanStack `__root.*` and Remix / RR `root.*`
@@ -653,12 +651,17 @@ export function fileRouteLayouts(root: string, rel: string, next: boolean): stri
       if (r) out.push(r);
     }
   }
+  // TanStack: a folder's `route.tsx`, or the file named like the folder beside it (`settings.tsx`), wraps what is in it.
+  const tanstack = out.some((f) => /\/__root\.\w+$/.test(f)) ? out[0]!.split("/").length - 1 : 0;
   for (let i = 1; i <= parts.length; i++) {
     const dir = parts.slice(0, i).join("/");
     const f = has(dir, isApp ? "layout" : "_layout");
     if (f && !out.includes(f)) out.push(f);
+    if (!tanstack || i <= tanstack) continue;
+    const own = has(dir, "route") ?? has(parts.slice(0, i - 1).join("/"), parts[i - 1]!);
+    if (own && !out.includes(own)) out.push(own);
   }
-  return out.filter((f) => LAYOUT_FILE.test(f.split("/").pop()!));
+  return out;
 }
 
 /** Whether a route file has a component to show. */
@@ -675,7 +678,9 @@ function fileRouteComponent(abs: string, rel: string, resolver: PageResolver): A
   if (!/\.[jt]sx?$/.test(rel)) return undefined;
   try {
     const text = readFileSync(path.join(abs, rel), "utf8");
-    const m = /\bcreateFileRoute\s*\([^)]*\)\s*\(\s*\{[\s\S]*?\bcomponent\s*:\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)/.exec(text);
+    const m = /\bcreateFileRoute\s*\(\s*(?:"[^"]*"|'[^']*'|`[^`]*`)?\s*\)\s*\(\s*\{[\s\S]*?\bcomponent\s*:\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)/.exec(
+      text,
+    );
     return m ? resolver.resolve(rel, { kind: "name", name: m[1]! }) : undefined;
   } catch {
     return undefined;
@@ -871,7 +876,9 @@ export function discoverRoutes(root: string): RouteDiscovery {
     const tanstack = fileRouteComponent(abs, r.file, resolver);
     if (tanstack) r.fileRouter = true;
     r.page = tanstack ?? { file: r.file, line: 1 };
-    const layouts = fileRouteLayouts(abs, r.file, next);
+    const layouts = [...new Set(fileRouteLayouts(abs, r.file, next).map((f) => fileRouteComponent(abs, f, resolver)?.file ?? f))].filter(
+      (f) => f !== r.page?.file,
+    );
     if (layouts.length) r.layouts = layouts;
   }
 

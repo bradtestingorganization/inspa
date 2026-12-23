@@ -36,6 +36,7 @@ import { repoPaths } from "../edit/git.js";
 import { threeWay } from "../agent/scheduler.js";
 import { onlyAddsClass, undoWords } from "./undo-words.js";
 import { isEditRunning } from "../edit/run.js";
+import { changedParts } from "../guardrails/shared-parts.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
 import type { AgentUsage } from "@inspa/agents";
 import type { EditTiming } from "../edit/timing.js";
@@ -133,6 +134,8 @@ export interface CheckpointInput {
   timing?: EditTiming;
   /** #879: the run (edit job) that made the step. A run's steps are one prompt turn in History (`turns.ts`). */
   runId?: string;
+  /** Every page the step's change shows on (`changedParts`), filled in when it is recorded. */
+  pages?: string[];
   /** #879: a `revert` step: the steps it took back, so History marks those changes reverted. */
   reverts?: number[];
 }
@@ -808,12 +811,24 @@ export async function checkpoint(s: Session, step: CheckpointInput): Promise<Che
   const n = s.cur + 1;
   const sha = await commitTree(s.root, await worktreeTree(s.root, parent), parent, message(n, input));
   await git(s.root, ["update-ref", s.ref, sha]);
-  const cp: Checkpoint = { ...input, sha, at: new Date().toISOString() };
+  const pages = await stepPages(s.root, parent, sha);
+  const cp: Checkpoint = { ...input, ...(pages.length ? { pages } : {}), sha, at: new Date().toISOString() };
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
   await save(s);
   stepAdded(s, n);
   return cp;
+}
+
+/** The pages the change from `parent` to `sha` shows on. A step is recorded whether or not they can be told. */
+async function stepPages(root: string, parent: string, sha: string): Promise<string[]> {
+  const text = await gitText(root, ["diff", "--no-color", "--no-ext-diff", "--no-renames", "--relative", "-U0", parent, sha]).catch(() => "");
+  const changes = text.split(/^diff --git /m).flatMap((d) => {
+    const file = /^\+\+\+ b\/(.+)$/m.exec(d)?.[1];
+    const at = d.indexOf("\n@@");
+    return file && at >= 0 ? [{ file, diff: d.slice(at + 1) }] : [];
+  });
+  return [...new Set(changedParts(root, changes).flatMap((p) => p.pages))];
 }
 
 /**

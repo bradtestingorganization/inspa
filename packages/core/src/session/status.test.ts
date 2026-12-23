@@ -8,7 +8,19 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandRunner } from "../handoff.js";
 import { addNote, listNotes } from "./notes.js";
-import { checkpoint, createSession, dropStep, forkSession, listSessions, loadSession, prNumberOf, recordHandoff, starStep, undo, type Session } from "./session.js";
+import {
+  checkpoint,
+  createSession,
+  dropStep,
+  forkSession,
+  listSessions,
+  loadSession,
+  prNumberOf,
+  recordHandoff,
+  starStep,
+  undo,
+  type Session,
+} from "./session.js";
 import { shotsDir } from "./shots.js";
 import {
   derivedStatus,
@@ -79,7 +91,10 @@ describe("derivedStatus", () => {
 
 describe("parsePrView / ghPrReader", () => {
   it("parses gh's JSON and rejects anything else", () => {
-    expect(parsePrView('{"number":12,"url":"https://github.com/acme/app/pull/12","state":"OPEN","reviewDecision":"APPROVED"}')).toEqual({ ...open, approved: true });
+    expect(parsePrView('{"number":12,"url":"https://github.com/acme/app/pull/12","state":"OPEN","reviewDecision":"APPROVED"}')).toEqual({
+      ...open,
+      approved: true,
+    });
     expect(parsePrView('{"number":3,"url":"u","state":"MERGED","reviewDecision":""}')).toEqual({ number: 3, url: "u", state: "merged", approved: false });
     expect(parsePrView("not json")).toBeUndefined();
     expect(parsePrView('{"number":"12","state":"OPEN"}')).toBeUndefined();
@@ -116,18 +131,34 @@ describe("rollUpChecks (#1510)", () => {
     });
   });
   it("is running while a check is queued or in progress", () => {
-    expect(rollUpChecks([run("build", "COMPLETED", "SUCCESS"), run("e2e", "IN_PROGRESS"), run("lint", "QUEUED")])).toEqual({ state: "running", total: 3, failed: 0 });
+    expect(rollUpChecks([run("build", "COMPLETED", "SUCCESS"), run("e2e", "IN_PROGRESS"), run("lint", "QUEUED")])).toEqual({
+      state: "running",
+      total: 3,
+      failed: 0,
+    });
     expect(rollUpChecks([{ __typename: "StatusContext", context: "ci", state: "PENDING" }])?.state).toBe("running");
   });
   it("fails with the first failing check's name, even while others still run", () => {
-    expect(rollUpChecks([run("build", "COMPLETED", "SUCCESS"), run("lint", "COMPLETED", "FAILURE"), run("e2e", "IN_PROGRESS"), run("unit", "COMPLETED", "TIMED_OUT")])).toEqual({
+    expect(
+      rollUpChecks([
+        run("build", "COMPLETED", "SUCCESS"),
+        run("lint", "COMPLETED", "FAILURE"),
+        run("e2e", "IN_PROGRESS"),
+        run("unit", "COMPLETED", "TIMED_OUT"),
+      ]),
+    ).toEqual({
       state: "failing",
       total: 4,
       failed: 2,
       failing: "lint",
     });
     // A commit status has a `context` and a `state`, no conclusion.
-    expect(rollUpChecks([{ __typename: "StatusContext", context: "ci/deploy", state: "ERROR" }])).toEqual({ state: "failing", total: 1, failed: 1, failing: "ci/deploy" });
+    expect(rollUpChecks([{ __typename: "StatusContext", context: "ci/deploy", state: "ERROR" }])).toEqual({
+      state: "failing",
+      total: 1,
+      failed: 1,
+      failing: "ci/deploy",
+    });
   });
 });
 
@@ -182,7 +213,13 @@ describe("recordHandoff + sessionStatus", () => {
   it("records the branch, the PR and the step, and survives a reload", async () => {
     const s = await twoSteps();
     const rec = await recordHandoff(s, { branch: "inspa/invoice-polish", prUrl: "https://github.com/acme/app/pull/12" });
-    expect(rec).toMatchObject({ branch: "inspa/invoice-polish", prUrl: "https://github.com/acme/app/pull/12", prNumber: 12, step: 2, sha: s.checkpoints[2]!.sha });
+    expect(rec).toMatchObject({
+      branch: "inspa/invoice-polish",
+      prUrl: "https://github.com/acme/app/pull/12",
+      prNumber: 12,
+      step: 2,
+      sha: s.checkpoints[2]!.sha,
+    });
     const again = await loadSession(root, s.id);
     expect(again.handoff).toEqual(rec);
     expect(prNumberOf("https://github.com/acme/app/pull/7/files")).toBe(7);
@@ -231,7 +268,13 @@ describe("recordHandoff + sessionStatus", () => {
     expect(gh.calls[0]!.slice(0, 4)).toEqual(["gh", "pr", "view", "inspa/invoice-polish"]);
     expect(info).toMatchObject({ status: "approved", pr: { number: 31, url: "https://github.com/acme/app/pull/31" } });
     // No gh: handed off, no PR number to show.
-    expect(await sessionStatus(s, null)).toEqual({ status: "handed-off", label: "Handed off", branch: "inspa/invoice-polish", changedSinceHandoff: false, changesSinceHandoff: 0 });
+    expect(await sessionStatus(s, null)).toEqual({
+      status: "handed-off",
+      label: "Handed off",
+      branch: "inspa/invoice-polish",
+      changedSinceHandoff: false,
+      changesSinceHandoff: 0,
+    });
   });
 
   it("says Changed since handoff once the session has steps after the handed-off one", async () => {
@@ -290,6 +333,18 @@ describe("sessionScreens / routePath", () => {
     expect(routePath("/a/b?x=1#y")).toBe("/a/b");
     expect(routePath("nope")).toBeUndefined();
     expect(routePath(undefined)).toBeUndefined();
+  });
+
+  it("counts every page a step shows on, until it is taken back", () => {
+    const step = (over: object) => ({ sha: "", at: "", ...over }) as Session["checkpoints"][number];
+    const all = [
+      step({}),
+      step({ route: "/invoices/7", pages: ["/invoices/:id", "/customers"] }),
+      step({ route: "/about" }),
+      step({ route: "/about", reverts: [1] }),
+    ];
+    expect(sessionScreens({ checkpoints: all, cur: 2 })).toEqual(["/invoices/7", "/customers", "/about"]);
+    expect(sessionScreens({ checkpoints: all, cur: 3 })).toEqual(["/about"]);
   });
 });
 

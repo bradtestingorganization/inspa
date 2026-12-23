@@ -214,15 +214,14 @@ export function pageFilesByName(routePath: string, components: { name: string; f
 }
 
 /**
- * Used on: for each component name, the routes that render it, with how many of its call sites reach each. A call
- * site in a route's page or layout file reaches that route; one inside another component reaches every route that
- * component reaches.
+ * The routes each file's code is drawn on: a page or layout file's own, and for any other file those of every place
+ * that renders one of its components.
  */
-export function usedOnRoutes(
+export function fileRouteReach(
   components: { name: string; file: string }[],
   callSites: Map<string, { file: string }[]>,
   routes: RouteDiscovery,
-): Map<string, CatalogueUse[]> {
+): (file: string) => Set<string> {
   const routesOfFile = new Map<string, Set<string>>();
   /** Page files: their routes are their own, never their callers' (a router or shell renders every page). */
   const pageFiles = new Set<string>();
@@ -243,25 +242,37 @@ export function usedOnRoutes(
     if (!r.layouts?.length && app) add(app.file, r.path);
   }
   const memo = new Map<string, Set<string>>();
-  /** The routes a file's renders reach: its own, plus those of every component defined in it. */
-  const fileRoutes = (file: string, seen: Set<string>): Set<string> => {
+  return (file) => {
     const hit = memo.get(file);
     if (hit) return hit;
-    const out = new Set(routesOfFile.get(file) ?? []);
-    if (seen.has(file) || pageFiles.has(file)) return out;
-    seen.add(file);
-    for (const name of namesInFile.get(file) ?? []) {
-      for (const site of callSites.get(name) ?? []) for (const r of fileRoutes(site.file, seen)) out.add(r);
+    const out = new Set<string>();
+    const seen = new Set([file]);
+    for (const f of seen) {
+      for (const r of routesOfFile.get(f) ?? []) out.add(r);
+      if (pageFiles.has(f)) continue;
+      for (const name of namesInFile.get(f) ?? []) for (const site of callSites.get(name) ?? []) seen.add(site.file);
     }
-    seen.delete(file);
     memo.set(file, out);
     return out;
   };
+}
+
+/**
+ * Used on: for each component name, the routes that render it, with how many of its call sites reach each. A call
+ * site in a route's page or layout file reaches that route; one inside another component reaches every route that
+ * component reaches.
+ */
+export function usedOnRoutes(
+  components: { name: string; file: string }[],
+  callSites: Map<string, { file: string }[]>,
+  routes: RouteDiscovery,
+): Map<string, CatalogueUse[]> {
+  const fileRoutes = fileRouteReach(components, callSites, routes);
   const result = new Map<string, CatalogueUse[]>();
   for (const c of components) {
     const counts = new Map<string, number>();
     for (const site of callSites.get(c.name) ?? []) {
-      for (const r of fileRoutes(site.file, new Set())) counts.set(r, (counts.get(r) ?? 0) + 1);
+      for (const r of fileRoutes(site.file)) counts.set(r, (counts.get(r) ?? 0) + 1);
     }
     result.set(
       c.name,

@@ -167,6 +167,8 @@ export interface RunsCommands {
   skip?: (id: string) => void;
   /** Drop the held step and ask again for its look only. */
   lookOnly?: (id: string) => void;
+  /** Leaves out a change to a part other places use and asks again, for the picked place alone. */
+  onlyHere?: (id: string) => void;
   /**
    * Whether the host can send run `id` again (Fix it, Retry, Resume). False for runs it never sent, such as the
    * composer's refusals (×3, no target) and steps held before this tab opened: their cards hide those buttons. Left out,
