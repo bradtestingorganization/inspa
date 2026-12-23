@@ -124,11 +124,43 @@ export interface MotionDecl {
   value: string;
 }
 
-/** MO-1: an element's motion as its source says it (`GET /api/motion`). */
+export type MotionPreset = "fade" | "slide-up" | "slide-down" | "scale" | "pop";
+export type HoverPreset = "lift" | "grow" | "shrink" | "dim";
+
+/** How an element appears, as its source says. `custom`: it moves, but not as one of the presets. Times in ms. */
+export interface MotionAnim {
+  preset: MotionPreset | "custom" | "none";
+  duration: number;
+  easing: string;
+  delay: number;
+  writable: boolean;
+  /** Why it can't be written, in plain words. */
+  reason?: string;
+}
+
+export interface MotionExit extends MotionAnim {
+  /** False when nothing hides the element where its styles can see it: `reason` says why. */
+  supported: boolean;
+  /** The class that hides it, for Replay. */
+  hiddenClass?: string;
+}
+
+/** The element, and how far a change reaches: with `definition`, one use of that component; `all`, every use. */
+export interface MotionTarget {
+  src: string;
+  definition?: string;
+  all?: boolean;
+}
+
+/** An element's motion as its source says it (`GET /api/motion`). */
 export interface MotionInfo {
+  enter: MotionAnim;
+  exit: MotionExit;
+  /** `others`: a colour or a shadow changes under the pointer too. */
+  hover: { preset: HoverPreset | "custom" | "none"; others: boolean };
   transition: MotionTransition[];
   states: Partial<Record<MotionState, MotionDecl[]>>;
-  /** Where it is written, `file:line`. */
+  /** `file:line` where it is written. */
   source: string;
   system: "css" | "css-module" | "tailwind" | "inline" | "library" | "none";
   writable: boolean;
@@ -136,8 +168,19 @@ export interface MotionInfo {
   why?: string;
 }
 
-/** MO-1: a change to write (`POST /api/motion`): the whole transition list, and/or declarations per state. */
+/** An entrance or exit to write. Without a preset, only the timing changes. */
+export interface MotionAnimPatch {
+  preset?: MotionPreset;
+  duration: number;
+  easing: string;
+  delay?: number;
+}
+
+/** A change to write (`POST /api/motion`); null takes that part away. */
 export interface MotionPatch {
+  enter?: MotionAnimPatch | null;
+  exit?: MotionAnimPatch | null;
+  hover?: HoverPreset | null;
   transition?: MotionTransition[];
   states?: Partial<Record<MotionState, MotionDecl[]>>;
 }
@@ -145,12 +188,12 @@ export interface MotionPatch {
 declare module "../stores.js" {
   interface EditorCommands {
     /** MO-1: the selection's motion (`GET /api/motion`). Left out, the Motion section isn't shown. */
-    readMotion?: (src: string) => Promise<MotionInfo>;
+    readMotion?: (target: MotionTarget) => Promise<MotionInfo>;
     /**
      * MO-1: write a motion change as one History step (`POST /api/motion`); resolves the motion as it now reads. A
      * refusal the agent can take (no rule, ambiguous) goes to the agent as a run and resolves null. Other refusals
      * reject with the daemon's words.
      */
-    writeMotion?: (req: { src: string; patch: MotionPatch; route?: string; name?: string; isComponent?: boolean }) => Promise<MotionInfo | null>;
+    writeMotion?: (req: MotionTarget & { patch: MotionPatch; title?: string; route?: string; name?: string; isComponent?: boolean }) => Promise<MotionInfo | null>;
   }
 }

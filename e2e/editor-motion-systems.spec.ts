@@ -1,11 +1,6 @@
-// Playwright project `editor-motion-systems` (derived from this file, see e2e/projects.mjs): the inspector's Motion
-// section (MO-1, #1507, AC1 and AC3; master doc › Product plan › PM-Specs-MO) writes in the styling system the
-// element already uses, on examples/ledgerly with INSPA_AGENT=fake. The demo copy gets two buttons at the top of the
-// Invoices page: one styled by a CSS module (`styles.cta`) and one by Tailwind utilities (Tailwind v4 through
-// @tailwindcss/vite, theme and utilities only, so Ledgerly's own styles are untouched). The same inspector edit,
-// a 200 ms ease-out colour transition and a hover fill, writes a `transition` rule and a `:hover` rule into the
-// module's CSS for the first, and `transition-colors duration-200 ease-out` plus a `hover:` utility into the
-// className for the second; the frame picks both up live, and one ⌘Z takes back one step.
+// The inspector's Motion section writes in the styling the element already uses: on ledgerly (fake agent) with two
+// buttons added to the Invoices page, one styled by a CSS module and one by Tailwind 4. The same picks write rules in
+// the module for the first and classes for the second; the page shows both, and one undo takes back one of them.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -103,22 +98,23 @@ async function select(page: Page, demo: "module" | "tailwind", name: RegExp) {
   }).toPass({ timeout: 30_000 });
   await page.mouse.down();
   await page.mouse.up();
-  await page.locator("[data-testid=editor-design-more]:not([open]) > summary").click();
 }
 
-/** Add transition, then a colour transition of 200 ms ease-out and a hover fill, all from the inspector. */
-async function editMotion(page: Page, property: string, file: () => string, expectAfterAdd: string | RegExp, expectAfterProp: string | RegExp) {
-  const add = page.getByTestId("editor-motion-add");
-  await expect(add).toBeVisible({ timeout: 15_000 });
-  await add.click();
-  await expect.poll(file, { timeout: 15_000 }).toMatch(expectAfterAdd);
-  await page.getByTestId("editor-motion-property").locator("select").selectOption(property);
-  await expect.poll(file, { timeout: 15_000 }).toMatch(expectAfterProp);
-  const dur = page.getByTestId("editor-motion-duration").locator("input");
-  await dur.fill("200");
-  await dur.press("Enter");
-  await expect(dur).toHaveValue("200");
-  await expect(page.getByTestId("editor-motion-easing").locator("select")).toHaveValue("ease-out");
+/** Motion's +, then a slide up on arrival, a lift under the pointer, and 300 ms for what changes. */
+async function editMotion(page: Page, file: () => string, appears: string | RegExp, hovers: string | RegExp, timed: string | RegExp): Promise<string> {
+  await page.getByTestId("editor-motion-add").click({ timeout: 15_000 });
+  await page.getByTestId("editor-motion-enter-look").selectOption({ label: "Slide up" });
+  await expect.poll(file, { timeout: 15_000 }).toMatch(appears);
+  await expect(page.getByTestId("editor-motion-enter-time")).toHaveValue("400");
+  await page.getByTestId("editor-motion-hover-look").selectOption({ label: "Lift" });
+  await expect.poll(file, { timeout: 15_000 }).toMatch(hovers);
+  const before = file();
+  const time = page.getByTestId("editor-motion-smooth-time");
+  await time.fill("300");
+  await time.press("Enter");
+  await expect.poll(file, { timeout: 15_000 }).toMatch(timed);
+  await expect(time).toHaveValue("300");
+  return before;
 }
 
 /** The demo button's computed transition in the frame. */
@@ -128,104 +124,41 @@ const live = (page: Page, demo: string) =>
     .locator(`[data-demo=${demo}]`)
     .evaluate((el) => {
       const cs = getComputedStyle(el);
-      return { duration: cs.transitionDuration, property: cs.transitionProperty, easing: cs.transitionTimingFunction };
+      return { duration: cs.transitionDuration, animation: cs.animationName, time: cs.animationDuration };
     });
 
-/** Whether the frame's live stylesheets hold a rule whose selector matches `re` (walking into @media and layers). */
-const hasRule = (page: Page, re: string) =>
-  page
-    .frameLocator(IFRAME)
-    .locator("body")
-    .evaluate((_, src) => {
-      const re = new RegExp(src);
-      const walk = (rules: CSSRuleList): boolean =>
-        Array.from(rules).some((r) => {
-          if (r instanceof CSSStyleRule && re.test(r.selectorText)) return true;
-          const inner = (r as CSSGroupingRule).cssRules;
-          return inner ? walk(inner) : false;
-        });
-      return Array.from(document.styleSheets).some((s) => {
-        try {
-          return walk(s.cssRules);
-        } catch {
-          return false;
-        }
-      });
-    }, re);
-
-test("MO-1 AC3: on a CSS module the inspector writes a transition rule and a :hover rule, not Tailwind", async ({ page }, info) => {
+test("a CSS module gets the rules, and its component stays as it was", async ({ page }, info) => {
   test.setTimeout(240_000);
   const tsxBefore = read(MODULE_TSX)();
   await open(page);
   await select(page, "module", /^(ModuleButton|button)$/);
-  expect(await live(page, "module")).toMatchObject({ duration: "0s" });
   const css = read(MODULE_CSS);
-  await editMotion(page, "background-color", css, "transition: all 140ms ease-out;", "transition: background-color 140ms ease-out;");
-  await expect.poll(css, { timeout: 15_000 }).toContain("transition: background-color 200ms ease-out;");
-
-  // Hover fill: a `.cta:hover` rule in the module, written on the value change (pinning alone writes nothing).
-  const beforeHover = css();
-  await page.getByTestId("editor-motion-pin-hover").click();
-  await expect(page.getByTestId("editor-motion-pinned")).toHaveText("Showing hover on the frame");
-  expect(css()).toBe(beforeHover);
-  const fill = page.getByTestId("editor-motion-hover-background-color").locator("input");
-  await fill.fill("var(--color-accent)");
-  await fill.press("Enter");
-  await expect.poll(css, { timeout: 15_000 }).toContain(".cta:hover {\n  background-color: var(--color-accent);\n}");
-  await page.getByTestId("editor-motion-pin-hover").click();
-
-  // The component file keeps its className: no Tailwind utilities, no inline style.
+  const before = await editMotion(page, css, /animation: appear-slide-up 400ms ease-out backwards;/, /\.cta:hover \{\s+translate: 0 -2px;/, /transition: all 300ms ease-out;/);
   expect(read(MODULE_TSX)()).toBe(tsxBefore);
-  // Live: hot reload brings the module's transition into the frame, and the hashed `:hover` rule is in its sheets.
-  await expect.poll(async () => (await live(page, "module")).duration, { timeout: 30_000 }).toBe("0.2s");
-  expect(await live(page, "module")).toMatchObject({ property: "background-color", easing: "ease-out" });
-  await expect.poll(() => hasRule(page, "cta.*:hover"), { timeout: 15_000 }).toBe(true);
+  await expect.poll(async () => await live(page, "module"), { timeout: 30_000 }).toMatchObject({ duration: "0.3s", time: "0.4s", animation: expect.stringContaining("appear-slide-up") });
   await page.screenshot({ path: info.outputPath("motion-css-module.png") });
 
-  // One ⌘Z takes back the hover fill only.
   await page.mouse.move(5, 5);
   await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(css, { timeout: 15_000 }).toBe(beforeHover);
+  await expect.poll(css, { timeout: 15_000 }).toBe(before);
 });
 
-test("MO-1 AC1: on a Tailwind button the inspector writes transition-, duration-, ease- and hover: utilities", async ({ page }, info) => {
+test("a Tailwind button gets classes, and its keyframes go in the app's stylesheet", async ({ page }, info) => {
   test.setTimeout(240_000);
   await open(page);
   await select(page, "tailwind", /^(TailwindButton|button)$/);
-  expect(await live(page, "tailwind")).toMatchObject({ duration: "0s" });
   const tsx = read(TW_TSX);
-  const twCss = read("src/motion/tailwind.css")();
-  await editMotion(
+  const before = await editMotion(
     page,
-    "colors",
     tsx,
-    `className="${TW_CLASSES} transition-all duration-140 ease-out"`,
-    `className="${TW_CLASSES} transition-colors duration-140 ease-out"`,
+    /motion-safe:animate-\[appear-slide-up_400ms_ease-out_backwards\]/,
+    /motion-safe:hover:-translate-y-0\.5/,
+    /transition duration-300 ease-out/,
   );
-  await expect.poll(tsx, { timeout: 15_000 }).toContain(`className="${TW_CLASSES} transition-colors duration-200 ease-out"`);
-
-  const beforeHover = tsx();
-  await page.getByTestId("editor-motion-pin-hover").click();
-  await expect(page.getByTestId("editor-motion-pinned")).toHaveText("Showing hover on the frame");
-  expect(tsx()).toBe(beforeHover);
-  const fill = page.getByTestId("editor-motion-hover-background-color").locator("input");
-  await fill.fill("var(--color-accent)");
-  await fill.press("Enter");
-  await expect.poll(tsx, { timeout: 15_000 }).toMatch(/className="[^"]*\bhover:bg-[^\s"]+/);
-  await page.getByTestId("editor-motion-pin-hover").click();
-  // No stylesheet was written for it: the utilities are the whole change.
-  expect(read("src/motion/tailwind.css")()).toBe(twCss);
-
-  // Live: Tailwind compiles the new utilities and the frame's button has the 200 ms ease-out colour transition.
-  await expect.poll(async () => (await live(page, "tailwind")).duration, { timeout: 30_000 }).toMatch(/^0\.2s/);
-  const got = await live(page, "tailwind");
-  expect(got.property).toContain("background-color");
-  expect(got.easing).toMatch(/^ease-out|^cubic-bezier\(0, 0, 0\.2, 1\)/);
-  await expect.poll(() => hasRule(page, "hover\\\\:bg-"), { timeout: 15_000 }).toBe(true);
+  await expect.poll(async () => await live(page, "tailwind"), { timeout: 30_000 }).toMatchObject({ time: "0.4s", animation: "appear-slide-up", duration: expect.stringMatching(/^0\.3s/) });
   await page.screenshot({ path: info.outputPath("motion-tailwind.png") });
 
-  // One ⌘Z takes back the hover utility only.
   await page.mouse.move(5, 5);
   await page.keyboard.press("ControlOrMeta+z");
-  await expect.poll(tsx, { timeout: 15_000 }).toBe(beforeHover);
+  await expect.poll(tsx, { timeout: 15_000 }).toBe(before);
 });

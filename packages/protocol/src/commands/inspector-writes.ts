@@ -405,9 +405,9 @@ const MotionTransitionSchema = z.object({
 /** The hidden end of an enter or exit (core `MotionFrom`). */
 const MotionFromSchema = z.object({ opacity: z.number().min(0).max(1).optional(), transform: z.string().max(200).optional() });
 
-/** An enter animation as read (core `MotionEnter`): a POL-Motion preset or custom values, MO-2's timing fields. */
+/** An entrance as read (core `MotionEnter`): a preset, or `custom` for one of the app's own. */
 const MotionEnterSchema = z.object({
-  preset: z.enum(["fade", "rise", "scale", "custom", "none"]),
+  preset: z.enum(["fade", "slide-up", "slide-down", "scale", "pop", "custom", "none"]),
   from: MotionFromSchema,
   duration: z.number(),
   easing: z.string(),
@@ -417,13 +417,15 @@ const MotionEnterSchema = z.object({
   reason: z.string().optional(),
 });
 
-/** An exit as read (core `MotionExit`): `supported: false` when nothing in CSS hides the element (React unmounts it). */
-const MotionExitSchema = MotionEnterSchema.extend({ supported: z.boolean() });
+/** An exit as read (core `MotionExit`): `supported: false` when nothing hides the element where CSS can see it. */
+const MotionExitSchema = MotionEnterSchema.extend({ supported: z.boolean(), hiddenClass: z.string().optional() });
 
-/** An enter or exit to write (core `MotionAnimPatch`): a preset or `from` values. */
+/** An effect under the pointer as read (core `MotionHover`); `others`: a colour or shadow changes too. */
+const MotionHoverSchema = z.object({ preset: z.enum(["lift", "grow", "shrink", "dim", "custom", "none"]), others: z.boolean() });
+
+/** An entrance or exit to write (core `MotionAnimPatch`). Without a preset, only the timing changes. */
 const MotionAnimPatchSchema = z.object({
-  preset: z.enum(["fade", "rise", "scale", "custom"]).optional(),
-  from: MotionFromSchema.optional(),
+  preset: z.enum(["fade", "slide-up", "slide-down", "scale", "pop", "custom"]).optional(),
   duration: z.number().min(0).max(60_000),
   easing: z.string().min(1).max(300),
   delay: z.number().min(0).max(60_000).optional(),
@@ -448,9 +450,10 @@ const MotionReadShape = {
   writable: z.boolean(),
   /** Why it can't be written (a JS animation library, nowhere certain to write). */
   why: z.string().optional(),
-  /** The enter animation, `@starting-style` (MO-3). */
+  hover: MotionHoverSchema.optional(),
+  /** How it appears. */
   enter: MotionEnterSchema.optional(),
-  /** The exit animation, allow-discrete on a CSS-hidden element (MO-3). */
+  /** How it leaves. */
   exit: MotionExitSchema.optional(),
 };
 
@@ -460,8 +463,8 @@ export const motionReadCommand = defineCommand({
   method: "GET",
   path: "/api/motion",
   summary:
-    "An element's transition and its hover / press / focus-visible states as its source says (CSS, CSS module, Tailwind, inline style; Framer Motion and GSAP read-only with `why`) (MO-2).",
-  request: z.object({ sel: SourceLocationSchema }),
+    "How an element appears, leaves, reacts to the pointer and changes, as its source says (CSS, CSS module, Tailwind; Framer Motion and GSAP read-only with `why`). `definition` with a call site as `sel`: one use of that component. `all`: every use.",
+  request: z.object({ sel: SourceLocationSchema, definition: SourceLocationSchema.optional(), all: z.literal("1").optional() }),
   response: z.object({ ok: z.literal(true), ...MotionReadShape }),
 });
 
@@ -471,20 +474,21 @@ export const motionWriteCommand = defineCommand({
   method: "POST",
   path: "/api/motion",
   summary:
-    "Write an element's transition, state styles and enter / exit animations (MO-3: `@starting-style`, allow-discrete) into its own styling system as one `inspector` step (MO-2). 422 `library`, `unchanged`, and `no-rule`, `ambiguous`, `unsupported` (with `agent: true`); 404 `not-found`.",
+    "Write an element's entrance, exit, hover effect, transition and state styles into its own styling as one `inspector` step; null takes one away. 422 `library`, `unchanged`, and `no-rule`, `ambiguous`, `unsupported` (with `agent: true`); 404 `not-found`.",
   request: z.object({
     sel: SourceLocationSchema,
+    definition: SourceLocationSchema.optional(),
+    all: z.boolean().optional(),
     patch: z
       .object({
         transition: z.array(MotionTransitionSchema).max(12).optional(),
         states: MotionStatesSchema.optional(),
-        enter: MotionAnimPatchSchema.optional(),
-        exit: MotionAnimPatchSchema.optional(),
+        enter: MotionAnimPatchSchema.nullable().optional(),
+        exit: MotionAnimPatchSchema.nullable().optional(),
+        hover: z.enum(["lift", "grow", "shrink", "dim"]).nullable().optional(),
       })
-      .refine(
-        (p) => p.transition !== undefined || p.states !== undefined || p.enter !== undefined || p.exit !== undefined,
-        "send `transition`, `states`, `enter` or `exit`",
-      ),
+      .refine((p) => Object.values(p).some((v) => v !== undefined), "send `transition`, `states`, `enter`, `exit` or `hover`"),
+    title: DirectTextSchema.optional(),
     direct: DirectTextSchema.optional(),
     route: PageRouteSchema.optional(),
   }),

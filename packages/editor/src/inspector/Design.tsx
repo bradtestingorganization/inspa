@@ -755,6 +755,7 @@ export function DesignSections({
       >
         {shadows && field(shade)}
       </Section>
+      {one && <MotionSection el={one} frame={frame} target={target} onlyHere={!!onlyHere} what={what} />}
       <details className="ed-more" open={more} onToggle={(e) => inspector.getState().setMore(e.currentTarget.open)} data-testid="editor-design-more">
         <summary>More</summary>
         {more && (
@@ -792,7 +793,6 @@ export function DesignSections({
                 {field(prop("bs", "Stroke", "Stroke style", "border-style", "raw", NO_TOKENS, { from: "border-top-style" }))}
               </div>
             </Section>
-            {one && <MotionSection el={one} frame={frame} target={target} />}
             {one && <AccessibilitySection el={one} frame={frame} a11y={target.a11y} onDone={target.refresh} />}
             {one && <ImageSection el={one} onDone={target.refresh} />}
             {one && <SwapSection el={one} frame={frame} onDone={target.refresh} />}

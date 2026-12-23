@@ -326,72 +326,15 @@
   line-height: var(--lh-small);
 }
 
-/* MO-1 Motion (#1507): the transition's rows, the easing with its curve beside it, and the state pins. */
-[data-testid="editor-motion"] {
-  display: flex;
-  flex-flow: column;
-  gap: 6px;
-}
-.ed-motion-t {
-  display: flex;
-  flex-flow: column;
-  gap: 6px;
-}
-.ed-motion-t .v-f > input,
-.ed-motion-t .v-f > select,
-[data-testid="editor-motion-state"] .v-f > input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.ed-motion-ease {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ed-motion-ease > .v-f {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.ed-motion-ease > .v-f > select {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.ed-motion-curve {
-  flex: none;
-  border-radius: var(--r-2);
-  background: var(--fill);
-}
-.ed-motion-curve .g {
-  fill: none;
-  stroke: var(--line);
-  stroke-width: 2;
-}
-.ed-motion-curve .c {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 3;
-  stroke-linecap: round;
-}
-.ed-motion-states {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ed-motion-states > .v-iseg {
-  flex: 1 1 auto;
-}
-.ed-motion-play {
-  flex: none;
-}
-[data-testid="editor-motion-state"] {
-  display: flex;
-  flex-flow: column;
-  gap: 6px;
-}
-.ed-motion-cls {
-  font-family: var(--mono);
-  overflow-wrap: anywhere;
-}
+/* Motion: a row for each way it moves, its timing under it. */
+.ed-motion-row { display: flex; flex-flow: column; gap: 6px; }
+.ed-motion-row:has(.v-g2, .v-note) + .ed-motion-row { margin-top: 6px; }
+.ed-motion-top { display: flex; align-items: center; gap: 6px; }
+.ed-motion-top > .ed-motion-pick { flex: 1 1 auto; }
+.ed-motion-pick > select { appearance: none; }
+.ed-motion-pick > select option { background: var(--float); color: var(--ink); }
+.ed-motion-pick > svg { width: 10px; height: 10px; color: var(--muted); pointer-events: none; }
+.ed-motion-row .v-note { margin: 0; }
 
 /* The right panel's header: Design, Comments, Code, and Hide panel. */
 .ed-rh { display: flex; flex: none; align-items: center; height: 44px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); }
