@@ -26,7 +26,13 @@ const commit = (root: string) => {
   git(root, "commit", "-qm", "start");
 };
 const NEXT = "<!-- BEGIN:nextjs-agent-rules -->\nrules\n<!-- END:nextjs-agent-rules -->\n";
-const SOURCE = { "package.json": '{"scripts":{"build":"x"}}', "src/App.tsx": "one\n", "src/[id].tsx": "id\n", ".env.example": "KEY=\n", ".gitignore": "node_modules\n.inspa\n" };
+const SOURCE = {
+  "package.json": '{"scripts":{"build":"x"}}',
+  "src/App.tsx": "one\n",
+  "src/[id].tsx": "id\n",
+  ".env.example": "KEY=\n",
+  ".gitignore": "node_modules\n.inspa\n",
+};
 const LEFT_OUT = {
   ".env": "A=1",
   ".env.local": "A=1",

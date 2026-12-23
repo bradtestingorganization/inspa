@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { TOKEN_HEADER } from "../guard.js";
 import { startInspaServer, type InspaServer } from "../server.js";
 
 const fakeUi = fileURLToPath(new URL("../../test/fixtures/fake-ui/", import.meta.url));
@@ -24,7 +25,11 @@ afterEach(async () => {
 });
 
 const post = (path: string, body: object) =>
-  fetch(`http://127.0.0.1:${server.port}/api/export/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  fetch(`http://127.0.0.1:${server.port}/api/export/${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", [TOKEN_HEADER]: server.token },
+    body: JSON.stringify(body),
+  });
 
 it("sends the zip, or saves it in Downloads beside what is there", async () => {
   const res = await post("zip", {});

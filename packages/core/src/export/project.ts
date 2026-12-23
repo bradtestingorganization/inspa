@@ -19,7 +19,20 @@ import { ExportError, filesUnder, zipFolder } from "./zip.js";
 export { ExportError };
 
 /** What builds and dev servers write, besides `isGeneratedOutput`. Only for files git doesn't have: a committed `dist` is the user's. */
-const BUILT = new Set(["build", "out", "coverage", "storybook-static", ".output", ".react-router", ".astro", ".tanstack", ".cache", ".vercel", ".netlify", ".wrangler"]);
+const BUILT = new Set([
+  "build",
+  "out",
+  "coverage",
+  "storybook-static",
+  ".output",
+  ".react-router",
+  ".astro",
+  ".tanstack",
+  ".cache",
+  ".vercel",
+  ".netlify",
+  ".wrangler",
+]);
 const INSTALLED = new Set(["node_modules", ".next", ".vite", ".turbo", SCRATCH_DIR]);
 const JUNK = /^(\.DS_Store|Thumbs\.db|.*\.log|.*\.tsbuildinfo)$/;
 const ENV_EXAMPLE = /^\.env(\.[\w-]+)*\.(example|sample|template|dist)$/i;
@@ -66,7 +79,12 @@ export function mayExport(file: string, app: string, committed: boolean): boolea
   if (parts.some((p) => INSTALLED.has(p)) || file.startsWith(`${app}${DESIGN_DIR}/`)) return false;
   if (KEY_FILE.test(name)) return false;
   // `.config` and `.docker` hold sign-ins in a home folder, and build settings in a project.
-  if (!ENV_EXAMPLE.test(name) && !PACKAGE_SETTINGS.has(name) && isSecretPath(parts.filter((p) => p !== ".config" && p !== ".docker").join("/"), path.resolve("/project"))) return false;
+  if (
+    !ENV_EXAMPLE.test(name) &&
+    !PACKAGE_SETTINGS.has(name) &&
+    isSecretPath(parts.filter((p) => p !== ".config" && p !== ".docker").join("/"), path.resolve("/project"))
+  )
+    return false;
   return committed || !(isGeneratedOutput(file) || parts.slice(0, -1).some((p) => BUILT.has(p)) || JUNK.test(name));
 }
 
@@ -81,7 +99,11 @@ async function clean(dir: string, committed: ReadonlySet<string>): Promise<void>
     if ((await lstat(abs)).isSymbolicLink()) {
       const to = await realpath(abs).catch(() => null);
       if (!to || path.relative(real, to).startsWith("..") || path.isAbsolute(path.relative(real, to))) await unlink(abs);
-    } else if (PACKAGE_SETTINGS.has(name) ? SIGN_IN.test(await readText(abs)) : /^(AGENTS|CLAUDE)\.md$/.test(name) && !committed.has(file) && !withoutNextBlocks(await readText(abs))) {
+    } else if (
+      PACKAGE_SETTINGS.has(name)
+        ? SIGN_IN.test(await readText(abs))
+        : /^(AGENTS|CLAUDE)\.md$/.test(name) && !committed.has(file) && !withoutNextBlocks(await readText(abs))
+    ) {
       await unlink(abs);
     }
   }
@@ -95,7 +117,13 @@ async function designAt(root: string): Promise<Session | undefined> {
 /** A name for the export: the project's folder, and the design's name when it is one. */
 async function exportName(root: string, design?: Session): Promise<string> {
   const home = design ? root.slice(0, root.lastIndexOf(`${path.sep}${SCRATCH_DIR}${path.sep}worktrees${path.sep}`)) : path.resolve(root);
-  return [path.basename(home).replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|[-.]+$/g, "") || "project", ...(design ? [design.design!.slug] : [])].join("-");
+  return [
+    path
+      .basename(home)
+      .replace(/[^\p{L}\p{N}._-]+/gu, "-")
+      .replace(/^[-.]+|[-.]+$/g, "") || "project",
+    ...(design ? [design.design!.slug] : []),
+  ].join("-");
 }
 
 export interface ExportInfo {
@@ -149,11 +177,12 @@ async function writeCode(root: string, dest: string): Promise<void> {
   const design = await designAt(root);
   if (design) return writeTree(design, dest);
   const repo = await repoPaths(root).catch(() => undefined);
-  if (!repo) return inTemp(async (dir) => {
-    // Not in git: an empty repository beside it, so the project's own .gitignore still counts.
-    await git(dir, ["init", "--quiet", "--bare", "."]);
-    await copyFiles(root, "", dest, { GIT_DIR: dir, GIT_WORK_TREE: path.resolve(root) });
-  });
+  if (!repo)
+    return inTemp(async (dir) => {
+      // Not in git: an empty repository beside it, so the project's own .gitignore still counts.
+      await git(dir, ["init", "--quiet", "--bare", "."]);
+      await copyFiles(root, "", dest, { GIT_DIR: dir, GIT_WORK_TREE: path.resolve(root) });
+    });
   const from = projectIn(repo.top, repo.prefix);
   await copyFiles(path.join(repo.top, from), repo.prefix.slice(from.length), dest);
 }
@@ -187,10 +216,15 @@ async function writeTree(design: Session, dest: string): Promise<void> {
   await inTemp(async (dir) => {
     const env = { GIT_INDEX_FILE: path.join(dir, "index") };
     await git(top, ["read-tree", from ? `${tree}:${from.slice(0, -1)}` : tree], { env });
-    const committed = new Set(await paths(top, ["ls-tree", "-r", "-z", "--full-tree", "--name-only", from ? `${design.base}:${from.slice(0, -1)}` : design.base]));
+    const committed = new Set(
+      await paths(top, ["ls-tree", "-r", "-z", "--full-tree", "--name-only", from ? `${design.base}:${from.slice(0, -1)}` : design.base]),
+    );
     const app = prefix.slice(from.length);
     const files = (await paths(top, ["ls-files", "-z"], { env })).filter((f) => mayExport(f, app, committed.has(f)));
-    await git(top, ["checkout-index", "-f", "-z", "--stdin", `--prefix=${dest.split(path.sep).join("/")}/`], { env, input: files.map((f) => `${f}\0`).join("") });
+    await git(top, ["checkout-index", "-f", "-z", "--stdin", `--prefix=${dest.split(path.sep).join("/")}/`], {
+      env,
+      input: files.map((f) => `${f}\0`).join(""),
+    });
     await clean(dest, committed);
   });
 }
@@ -210,7 +244,10 @@ async function notEmpty(dir: string): Promise<void> {
 /** The project's code in a new folder inside `into`, which it makes when it isn't there. The new folder's path. */
 export async function exportFolder(root: string, into: string): Promise<string> {
   const { name } = await exportInfo(root);
-  const project = await repoPaths(root).then((r) => r.top, () => path.resolve(root));
+  const project = await repoPaths(root).then(
+    (r) => r.top,
+    () => path.resolve(root),
+  );
   const inside = path.relative(await realpath(project), await realpath(into).catch(() => path.resolve(into)));
   if (!inside.startsWith("..") && !path.isAbsolute(inside)) throw new ExportError("That folder is inside this project. Pick one outside it.");
   await mkdir(into, { recursive: true }).catch(() => {

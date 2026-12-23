@@ -5,7 +5,14 @@ import type { ExportPicture } from "../stores.js";
 /** What a picture would be of, before its size is picked. */
 export type PictureTarget = Omit<ExportPicture, "scale"> & { of: string };
 
-const slug = (v: string) => v.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+const slug = (v: string) =>
+  v
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+
+/** The window sizes a picture can be taken at; a taller page is in it whole anyway. */
+const side = (v: number) => Math.min(4000, Math.max(50, v));
 
 /** A picture of one page, or of an element on it. Null for a frame with no page in it. */
 export function pictureOf(frame: Frame, element?: Pick<ElementRef, "src" | "usage" | "name">): PictureTarget | null {
@@ -15,8 +22,8 @@ export function pictureOf(frame: Frame, element?: Pick<ElementRef, "src" | "usag
     of: element ? "what you selected" : frame.name,
     name: [frame.name, ...(element ? [element.name] : [])].map(slug).filter(Boolean).join("-") || "page",
     route: `${pathname}${search}${hash}`,
-    width: frame.w,
-    height: frame.h,
+    width: side(frame.w),
+    height: side(frame.h),
     ...(element ? { element: { src: element.src, ...(element.usage ? { usage: element.usage } : {}) } } : {}),
   };
 }

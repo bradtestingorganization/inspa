@@ -1,7 +1,9 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ScreenshotsUnavailableError, SCREENSHOT_BROWSER_FIX } from "@inspa/core";
 import {
   createExportImageApi,
@@ -81,6 +83,19 @@ describe("POST /api/export-image (fake shooter)", () => {
     expect(res.headers.get("x-inspa-width")).toBe("200");
     expect(pngSize(new Uint8Array(await res.arrayBuffer()))).toEqual({ width: 200, height: 80 });
     expect(shots).toEqual([{ url: "http://127.0.0.1:5173/settings", width: 800, height: 600, scale: 2, selector: '[data-inspa-src="src/A.tsx:1:1"]' }]);
+  });
+  it("saveAs: saved in Downloads, whatever folder the name asks for", async () => {
+    const home = mkdtempSync(join(tmpdir(), "inspa-export-image-"));
+    vi.stubEnv("HOME", home).stubEnv("USERPROFILE", home);
+    try {
+      const base = await startApi("http://h/", async () => fakePng(1, 1));
+      const { path } = (await (await post(base, { scale: 2, saveAs: "../../Pay now@2x.png" })).json()) as { path: string };
+      expect(path).toBe(join(home, "Downloads", "Pay-now@2x.png"));
+      expect(pngSize(readFileSync(path))).toEqual({ width: 1, height: 1 });
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    }
   });
   it("no screenshot browser → 503 with the install hint the handoff uses", async () => {
     const base = await startApi("http://h/", async () => {

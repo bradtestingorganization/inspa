@@ -27,7 +27,11 @@ export async function saveToDownloads(name: string, write: (to: string) => Promi
 export function showSaved(path: string): boolean {
   if (!saved.has(path)) return false;
   const [cmd, args] =
-    process.platform === "darwin" ? ["open", ["-R", path]] : process.platform === "win32" ? ["explorer.exe", [`/select,"${path}"`]] : ["xdg-open", [dirname(path)]];
+    process.platform === "darwin"
+      ? ["open", ["-R", path]]
+      : process.platform === "win32"
+        ? ["explorer.exe", [`/select,"${path}"`]]
+        : ["xdg-open", [dirname(path)]];
   // Explorer reads its own command line, so Node must not quote it again.
   const child = spawn(cmd, args, { stdio: "ignore", detached: true, windowsVerbatimArguments: true });
   child.on("error", () => undefined);

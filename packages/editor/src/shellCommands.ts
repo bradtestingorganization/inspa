@@ -27,7 +27,9 @@ export function useShellCommands(view: ViewStore, session: SessionStore, command
       ...(commands.whatsNew ? [{ name: "whats-new", description: "what changed in inspa", run: () => commands.whatsNew!() }] : []),
       ...(commands.undo ? [{ name: "undo", description: "the last step", key: "⌘Z", run: () => commands.undo!() }] : []),
       ...(commands.redo ? [{ name: "redo", description: "the step you undid", key: "⌘⇧Z", run: () => commands.redo!() }] : []),
-      ...(commands.exports ? [{ name: "export", description: "a picture, the changes or the code", run: () => v().depth !== "draft" && v().open("export") }] : []),
+      ...(commands.exports
+        ? [{ name: "export", description: "a picture, the changes or the code", run: () => v().depth !== "draft" && v().open("export") }]
+        : []),
       ...(commands.loadHandoff
         ? [
             {

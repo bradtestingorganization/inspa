@@ -203,7 +203,21 @@ export function ExportMenu() {
   );
 }
 
-function Row({ icon, name, off, onPick, testId, children }: { icon: string; name: string; off: string | null; onPick: () => void; testId: string; children: ReactNode }) {
+function Row({
+  icon,
+  name,
+  off,
+  onPick,
+  testId,
+  children,
+}: {
+  icon: string;
+  name: string;
+  off: string | null;
+  onPick: () => void;
+  testId: string;
+  children: ReactNode;
+}) {
   return (
     <button
       type="button"
