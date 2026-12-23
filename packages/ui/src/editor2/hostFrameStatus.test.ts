@@ -115,6 +115,48 @@ describe("useHostFrameStatus", () => {
     }
   });
 
+  it("takes the crash off a page that loaded again, one the daemon remembers and one that is only a picture included", async () => {
+    let crashed = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => ((crashed = false), Promise.resolve(new Response("{}")))),
+    );
+    const holder = document.createElement("div");
+    holder.dataset.frame = "s1";
+    const iframe = document.createElement("iframe");
+    holder.append(iframe);
+    document.body.append(holder);
+    const store = createFramesStore({ frames: { s1: FACTS } });
+    const read = () => Promise.resolve(crashed ? ANSWER : { frames: [], build: { ok: true } });
+    let tell: (id: string) => void = () => undefined;
+    const snapshots = { get: () => "blob:1", sound: () => true, subscribe: (l: (id: string) => void) => ((tell = l), () => undefined) };
+    const kind = () => store.getState().frames.s1!.status.kind;
+    const { unmount } = renderHook(() => useHostFrameStatus(store, read, 20, snapshots));
+    try {
+      // It loaded before the first answer came: the answer is from before the load.
+      window.dispatchEvent(new MessageEvent("message", { data: { type: "inspa:ready" }, source: iframe.contentWindow }));
+      await waitFor(() => expect(crashed).toBe(false));
+      await new Promise((r) => setTimeout(r, 60));
+      expect(kind()).toBe("live");
+      for (const back of ["inspa:frame-shown", "picture"]) {
+        window.dispatchEvent(new MessageEvent("message", { data: { type: "inspa:frame-error", message: "TypeError: x" }, source: iframe.contentWindow }));
+        expect(kind()).toBe("crashed");
+        crashed = false;
+        if (back === "picture") {
+          tell("s1");
+          expect(kind()).toBe("crashed"); // it runs: it says so itself
+          iframe.remove();
+          tell("s1");
+        } else window.dispatchEvent(new MessageEvent("message", { data: { type: back }, source: iframe.contentWindow }));
+        expect(kind()).toBe("live");
+      }
+    } finally {
+      unmount();
+      holder.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("finds a frame by its iframe's window, and no frame for a window that isn't in one", () => {
     const holder = document.createElement("div");
     holder.dataset.frame = "s1";

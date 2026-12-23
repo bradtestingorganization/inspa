@@ -13,12 +13,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Frame } from "../doc.js";
-import { useView } from "../stores.js";
+import { useDoc, useView } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
 import { COMING_SOON } from "./commands.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
-import { currentRow, parseCustomWidth, sizeChipLine, sizeChipText, sizeRows, sizeText, spreadSizeWidths, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
+import { canvasSizes, currentRow, parseCustomWidth, sizeChipLine, sizeChipText, sizeRows, sizeText, spreadSizeWidths, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
 import { gridFrameCount, gridNeedsConfirm, gridStates } from "./spread.js";
 import "@inspa/kit/menu.css";
 import "./frame-chips.css";
@@ -249,7 +249,8 @@ export function SizeChip({ frame }: { frame: Frame }) {
 export function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number; simple: boolean; close: (refocus: boolean) => void }) {
   const viewports = useAppViewports();
   const commands = useFrameCommands();
-  const rows = sizeRows(viewports, simple, frame.h);
+  const frames = useDoc((s) => s.frames);
+  const rows = sizeRows(viewports, simple, frame.h, canvasSizes(frame, frames));
   const on = currentRow(rows, width);
   // Custom: width and height as typed; both are held to the same range (CUSTOM_MIN to CUSTOM_MAX).
   const [custom, setCustom] = useState<{ w: string; h: string } | null>(null);

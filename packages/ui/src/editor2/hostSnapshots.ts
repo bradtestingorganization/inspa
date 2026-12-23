@@ -19,15 +19,20 @@ export const MAX_ASKED = 3;
 /** A picture that failed is asked for again after this long, MAX_TRIES times in all (the app may still be starting). */
 export const RETRY_MS = 2000;
 export const MAX_TRIES = 5;
+/** The daemon's word on a picture that isn't the page as it should be (cli canvas-shot-api.ts `ShotNote`). */
+const NOTE = "x-inspa-picture";
 
 export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base = ""): SnapshotSource & { refresh(): void; dispose(): void } {
   const listeners = new Set<(id: string) => void>();
   const tell = (id: string) => [...listeners].forEach((l) => l(id));
   /** By frame id: the picture it has, and the address it came from. */
   const shown = new Map<string, { path: string; url: string }>();
-  const tries = new Map<string, { path: string; n: number }>();
-  const asking = new Set<string>();
-  const gone = new AbortController();
+  const tries = new Map<string, { path: string; n: number; waits?: boolean }>();
+  const asking = new Map<string, AbortController>();
+  /** Pages the app answered with "not found". */
+  const missing = new Set<string>();
+  const sound = new Set<string>();
+  let gone = false;
   let reloads = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -49,22 +54,50 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
   };
   const drop = (url: string) => setTimeout(() => URL.revokeObjectURL(url), 5000); // an <img> may still be fading out on it
   const ask = async (id: string, path: string) => {
-    asking.add(id);
+    const stop = new AbortController();
+    asking.set(id, stop);
+    sound.delete(id);
     try {
-      const r = await fetch(path, { signal: gone.signal });
-      if (!r.ok) throw new Error(`${r.status}`);
+      const r = await fetch(path, { signal: stop.signal });
+      if (r.status !== 200) throw new Error(`${r.status}`);
+      const note = r.headers.get(NOTE);
+      if (note === "blank") {
+        // Empty to the end: an older picture would no longer be true.
+        const old = shown.get(id);
+        const t = tries.get(id);
+        if (old && t?.path === path && t.n >= MAX_TRIES - 1) {
+          shown.delete(id);
+          drop(old.url);
+        }
+        throw new Error("the page was still empty");
+      }
       const url = URL.createObjectURL(await r.blob());
       const was = shown.get(id);
       shown.set(id, { path, url });
-      tries.delete(id);
+      if (note === "missing") missing.add(id);
+      else missing.delete(id);
       if (was) drop(was.url);
+      // Still loading when it was taken: shown meanwhile, and taken once more.
+      if (note === "busy") {
+        tell(id);
+        throw new Error("the page was still loading");
+      }
+      tries.delete(id);
+      if (!note) sound.add(id);
     } catch {
-      const t = tries.get(id);
-      tries.set(id, { path, n: (t?.path === path ? t.n : 0) + 1 });
-      if (!gone.signal.aborted) await new Promise((r) => setTimeout(r, RETRY_MS));
+      if (!stop.signal.aborted) {
+        const t = tries.get(id);
+        // The others go first meanwhile.
+        const failed = { path, n: (t?.path === path ? t.n : 0) + 1, waits: true };
+        tries.set(id, failed);
+        setTimeout(() => {
+          failed.waits = false;
+          if (!gone) next();
+        }, RETRY_MS);
+      }
     }
     asking.delete(id);
-    if (gone.signal.aborted) return;
+    if (gone) return;
     tell(id);
     next();
   };
@@ -73,13 +106,17 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
     for (const [id, s] of shown)
       if (!ids.includes(id)) {
         shown.delete(id);
+        missing.delete(id);
         drop(s.url);
       }
+    // A version that was kept or thrown away: its picture is wanted no more.
+    for (const [id, a] of asking) if (!ids.includes(id)) a.abort();
     for (const id of ids) {
       if (asking.size >= MAX_ASKED) return;
       const path = pathOf(id);
       const t = tries.get(id);
-      if (!path || asking.has(id) || shown.get(id)?.path === path || (t?.path === path && t.n >= MAX_TRIES)) continue;
+      const again = t?.path === path;
+      if (!path || asking.has(id) || (shown.get(id)?.path === path && !again) || (again && (t.waits || t.n >= MAX_TRIES))) continue;
       void ask(id, path);
     }
   };
@@ -97,7 +134,12 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
     if (!isReloadMessage(e.data) || isIgnoredFrameWindow(e.source)) return;
     if ((e.data as { type?: unknown }).type !== HOT_UPDATE_MESSAGE) {
       const from = (e.source as object | null) ?? NO_SOURCE;
-      if (!loaded.has(from)) return void loaded.add(from);
+      if (!loaded.has(from)) {
+        loaded.add(from);
+        // The app runs: a page that had no picture may have one now.
+        for (const [id, t] of tries) if (t.n >= MAX_TRIES) tries.delete(id);
+        return next();
+      }
     }
     refresh();
   };
@@ -106,6 +148,8 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
   return {
     get: (id) => shown.get(id)?.url ?? null,
     failed: (id) => !shown.has(id) && (tries.get(id)?.n ?? 0) >= MAX_TRIES,
+    missing: (id) => missing.has(id),
+    sound: (id) => sound.has(id),
     subscribe(l) {
       listeners.add(l);
       if (!stops) {
@@ -117,7 +161,8 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
     },
     refresh,
     dispose() {
-      gone.abort();
+      gone = true;
+      for (const a of asking.values()) a.abort();
       clearTimeout(timer);
       stops?.forEach((stop) => stop?.());
       globalThis.removeEventListener?.("message", onMessage);

@@ -10,6 +10,7 @@
  * FR-6: the theme chip is a sun or moon and the word, with Light, Dark and System; it shows only when the app has a
  * dark mode. The frame's theme is the app's, never inspa's own (SY-4).
  */
+import type { Frame } from "../doc.js";
 import type { AppViewports, FrameTheme } from "./facts.js";
 import { snapStops, stopNaming } from "./header.js";
 
@@ -31,8 +32,25 @@ export interface SizeRow {
   group: "breakpoints" | "presets";
 }
 
+type Box = Pick<Frame, "id" | "x" | "y" | "w" | "h" | "draft">;
+/** Each page's size when it was last on desktop. */
+const onDesktop = new Map<string, { w: number; h: number }>();
+/** The room a page's header needs above the page. */
+const HEADER_ROOM = 60;
+
+/** How a page is sized on this canvas: Desktop is what it was, or what the other pages are, and nothing runs into the page below. */
+export function canvasSizes(page: Box, frames: readonly Box[]): { desktop: { w: number; h: number } | null; maxHeight: number } {
+  const size = (f: Box) => ({ w: f.w, h: f.h });
+  if (deviceName(page.w) === "Desktop") onDesktop.set(page.id, size(page));
+  const others = frames.filter((f) => f.id !== page.id && !f.draft && deviceName(f.w) === "Desktop");
+  const count = (f: Box) => others.filter((o) => o.w === f.w && o.h === f.h).length;
+  const usual = others.reduce<Box | null>((best, f) => (best && count(best) >= count(f) ? best : f), null);
+  const below = frames.filter((f) => f.id !== page.id && f.y >= page.y + page.h && f.x < page.x + page.w && f.x + f.w > page.x).map((f) => f.y - HEADER_ROOM - page.y);
+  return { desktop: onDesktop.get(page.id) ?? (usual && size(usual)), maxHeight: Math.max(page.h, Math.min(Infinity, ...below)) };
+}
+
 /** The size menu's rows: the app's breakpoints (Pro only), then the presets. Custom is drawn after them. */
-export function sizeRows(v: AppViewports, simple: boolean, frameHeight = 800): SizeRow[] {
+export function sizeRows(v: AppViewports, simple: boolean, frameHeight = 800, on?: ReturnType<typeof canvasSizes>): SizeRow[] {
   const rows: SizeRow[] = [];
   if (!simple) {
     for (const b of [...v.breakpoints].sort((a, c) => a.width - c.width)) {
@@ -47,8 +65,10 @@ export function sizeRows(v: AppViewports, simple: boolean, frameHeight = 800): S
     }
   }
   for (const p of v.presets) {
-    const height = PRESET_HEIGHTS[p.name] ?? frameHeight;
-    rows.push({ id: `preset:${p.name}`, label: p.name, hint: sizeText(p.width, height), width: p.width, height, group: "presets" });
+    const own = p.name === "Desktop" ? on?.desktop : null;
+    const width = own?.w ?? p.width;
+    const height = Math.min(own?.h ?? PRESET_HEIGHTS[p.name] ?? frameHeight, on?.maxHeight ?? Infinity);
+    rows.push({ id: `preset:${p.name}`, label: p.name, hint: sizeText(width, height), width, height, group: "presets" });
   }
   return rows;
 }

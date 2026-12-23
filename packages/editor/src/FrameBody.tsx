@@ -90,6 +90,14 @@ function useSnapshotFailed(frameId: string): boolean {
   return useSyncExternalStore(subscribe, read, read);
 }
 
+/** Whether the app has no such page: what the frame shows is the app's own "not found". */
+function useMissing(frameId: string): boolean {
+  const { snapshots } = useLod();
+  const subscribe = useCallback((cb: () => void) => snapshots.subscribe((id) => id === frameId && cb()), [snapshots, frameId]);
+  const read = () => snapshots.missing?.(frameId) ?? false;
+  return useSyncExternalStore(subscribe, read, read);
+}
+
 /** The frame's inside: the .ed-frame box, at its detail. */
 export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame }) {
   const detail = useFrameDetail(f.id);
@@ -98,6 +106,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   const draft = !!f.draft && detail !== "block";
   const asks = !f.draft && needsExample(f.route);
   const failed = useSnapshotFailed(f.id);
+  const missing = useMissing(f.id) && !f.draft && detail !== "block";
   // FR-8: a snapshot or a broken build fades the frame; a snapshot shows its last picture, not the app.
   const status = useFrameStatusClass(f.id);
   const stopped = useShowsSnapshot(f.id);
@@ -167,7 +176,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   return (
     <div ref={box} className={`${draft ? "ed-frame ed-draft" : "ed-frame"}${status ? ` ${status}` : ""}`} data-detail={detail} data-testid="editor-frame-body">
       {asks && <ExampleAsk frame={f} />}
-      {detail === "block" && failed && <div className="ed-frame-note">No picture of this page. Open it to see it</div>}
+      {detail === "block" && failed && <div className="ed-frame-note">This page came up empty. Open it to check</div>}
       {snapSkeleton && <FrameSkeleton />}
       {snap && (
         <img
@@ -246,6 +255,12 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
         </div>
       )}
       {detail !== "block" && <FrameStatus frame={f} />}
+      {missing && (
+        <div className="v-fstat ed-missing" role="note" data-testid="editor-frame-missing">
+          <b>Page not found</b>
+          <span>Your app has nothing at {f.route}</span>
+        </div>
+      )}
     </div>
   );
 });

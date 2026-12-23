@@ -68,6 +68,8 @@ export interface CanvasShotRequest {
   width: number;
   height: number;
   theme: string | null;
+  /** The app's source at the time: a page of an older one is never reused. */
+  source?: string;
   /** The viewer's colour scheme, so a screen on the System theme looks in its shot as it does live. */
   scheme?: "light" | "dark" | null;
   /** A pinned state's recipe (#440): replayed in the page after it loads, before the shot. */
@@ -92,8 +94,13 @@ export class StateReplayError extends Error {
   }
 }
 
-/** What a shooter read from a page it loaded (#1873): its `window.__INSPA__.dataStates`, unparsed. */
-export type PageFacts = (url: string, facts: { dataStates: unknown }) => void;
+/** What is wrong with a picture: the page was still empty or loading when it was taken, had crashed, or the app has no such page. */
+export type ShotNote = "blank" | "busy" | "missing" | "crashed";
+/** The answer's header that carries it. */
+export const SHOT_NOTE_HEADER = "x-inspa-picture";
+
+/** What a shooter read from a page it loaded (#1873): its `window.__INSPA__.dataStates`, unparsed, and its {@link ShotNote}. */
+export type PageFacts = (url: string, facts: { dataStates: unknown; note?: ShotNote }) => void;
 
 /**
  * Takes one viewport-sized PNG of `url`, and says what the page declared through `onPage` (#1873). A shot that ends
@@ -381,14 +388,19 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   };
   const owned = opts.shoot ? undefined : createPlaywrightCanvasShooter(60_000, concurrency);
   const shootPage = opts.shoot ?? owned!.shoot;
-  const shoot = async (req: CanvasShotRequest): Promise<Buffer> => {
-    const png = await shootPage(req, learn);
+  const shoot = async (req: CanvasShotRequest, onNote?: (note: ShotNote) => void): Promise<Buffer> => {
+    const png = await shootPage(req, (url, facts) => {
+      learn(url, facts);
+      if (facts.note) onNote?.(facts.note);
+    });
     // A page of this app that said nothing declares nothing.
     if (declared === undefined && ofApp(req.url)) settle(null);
     return png;
   };
   const cache = new Lru<Buffer>(opts.cacheSize ?? 64);
   const inflight = new Map<string, Promise<Buffer>>();
+  /** What is wrong with the last picture taken under a key. */
+  const notes = new Map<string, ShotNote>();
   const limit = limiter(concurrency);
   const diskDir = opts.root ? path.join(opts.root, SHOT_CACHE_DIR) : null;
   const pinnedState =
@@ -480,13 +492,13 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     if (newest.size > 256) newest.delete(newest.keys().next().value!);
   };
   /** That shot, from memory or joining it in flight; null when there is none. */
-  const sameSource = async (same: string, key: string): Promise<{ png: Buffer; etag: string } | null> => {
+  const sameSource = async (same: string, key: string): Promise<{ png: Buffer; key: string; etag: string } | null> => {
     // Without a source fingerprint (no project root) `v` is the only thing that tells an edit apart: never.
     if (!opts.root && !opts.fingerprint) return null;
     const near = newest.get(same);
     if (!near || near.key === key) return null;
     const png = cache.get(near.key) ?? (await inflight.get(near.key)?.catch(() => null)) ?? null;
-    return png ? { png, etag: near.etag } : null;
+    return png ? { png, ...near } : null;
   };
 
   const get = (key: string, etag: string | null, req: CanvasShotRequest, later = false): Promise<Buffer> => {
@@ -497,13 +509,19 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     const p = (async () => {
       const kept = await readKept(key, diskFile(etag));
       if (kept) return kept;
-      const png = await limit(() => shoot(req), later);
+      const before = notes.get(key);
+      notes.delete(key);
+      const png = await limit(() => shoot(req, (note) => notes.set(key, note)), later);
+      // Still "loading" the second time: that is how the page looks (a dot that always pulses).
+      if (before === "busy" && notes.get(key) === "busy") notes.delete(key);
       noteTaken(key, Date.now());
-      track(toDisk(etag, png));
+      // A picture that isn't the page as it should be is taken again next time, never kept as if it were.
+      if (!notes.has(key)) track(toDisk(etag, png));
       return png;
     })().then(
       (png) => {
-        cache.set(key, png);
+        const note = notes.get(key);
+        if (!note || note === "missing" || note === "crashed") cache.set(key, png);
         inflight.delete(key);
         return png;
       },
@@ -613,7 +631,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       if (closed) return Promise.reject(new Error("the canvas shots are closed"));
       const req = frameRequest(spec);
       const { key, etag } = keyOf(req.url, req.width, req.height, req.theme, req.scheme ?? null, "", source);
-      return get(key, etag, req);
+      return get(key, etag, { ...req, source });
     },
   };
 
@@ -629,7 +647,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       const work = async () => {
         for (let route = left.shift(); route !== undefined && warming && !closed; route = left.shift()) {
           const req = frameRequest({ route, ...WARM_SIZE, theme: null, scheme: null });
-          const { key, etag, same } = keyOf(req.url, req.width, req.height, null, null, WARM_V, await fingerprint());
+          const { key, etag, same } = keyOf(req.url, req.width, req.height, null, null, WARM_V, (req.source = await fingerprint()));
           noteNewest(same, key, etag);
           await get(key, etag, req, true).catch(() => undefined);
         }
@@ -689,6 +707,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         // An option's shots are keyed by its own worktree's source (#331), so they are kept like the project's.
         const optionSource = option ? `option:${q.option}:${option.root ? await optionFingerprint(option.root) : base}` : null;
         const source = optionSource ?? (q.branch === "main" ? `main:${base}` : await fingerprint());
+        if (q.branch !== "main" && (!option || option.root)) shot.source = source;
         const { key, etag, same } = keyOf(url, q.width, q.height, q.theme, q.scheme, q.v, source, recipe);
         let quoted = `"${etag}"`;
         if (req.headers["if-none-match"] === quoted) {
@@ -700,12 +719,14 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         }
         const kept = q.branch === "main" || (option && !option.root) ? null : etag;
         let png: Buffer | null = null;
+        let from = key;
         // Asked under a new `v` with the source unchanged (#1631: the editor's reload count also moves when its frames
         // first load): the picture already taken of it, as a shot of the same source looks the same. The source is
         // read again first, so a hot reload after an edit is never answered with the picture from before it.
         const near = !option && q.branch !== "main" && !cache.get(key) && newest.has(same) ? await sameSource(same, key) : null;
         if (near && (await fingerprint(true)) === source) {
           png = near.png;
+          from = near.key;
           quoted = `"${near.etag}"`;
         }
         if (!png) {
@@ -729,7 +750,9 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
           routeAt.set(route, Math.max(at, routeAt.get(route) ?? 0));
         }
         // The same key means the same app source: the browser keeps it and asks again (a 304 when nothing changed).
+        const note = notes.get(from);
         res.writeHead(200, {
+          ...(note ? { [SHOT_NOTE_HEADER]: note } : {}),
           "content-type": "image/png",
           "content-length": png.length,
           "cache-control": "private, no-cache",
@@ -739,6 +762,11 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       })().catch((e: unknown) => {
         if (res.headersSent) return res.end();
         if (e instanceof StateReplayError) return send(res, 409, { error: e.message, reason: e.reason, ...(e.step !== undefined ? { step: e.step } : {}) });
+        // A version just kept or thrown away takes its app with it: no picture, and nothing went wrong.
+        if (q.option && opts.option?.(q.option)?.url !== base) {
+          res.writeHead(204, { "cache-control": "no-store" });
+          return res.end();
+        }
         const unavailable = e instanceof ScreenshotsUnavailableError;
         send(res, unavailable ? 503 : 502, {
           error: e instanceof Error ? e.message : String(e),
@@ -840,8 +868,28 @@ export const PAGE_READY = `(() => {
   w.__inspaObs.disconnect();
   return true;
 })()`;
+/** What was wrong with the page when its picture was taken, read just before it. `status` is its document's. */
+export const PAGE_NOTE = (status: number) => `(() => {
+  const b = document.body;
+  const next = document.querySelector('meta[name="next-error"]');
+  const text = b ? b.innerText.trim() : "";
+  // An app that finds its pages in the browser answers every address: a short page that says so is one too.
+  const says = text.length < 600 && text.split("\\n").some((l) => /^((error )?404\\b.{0,40}|(oops[!.,]* )?((this|the|that) )?(page|route) (was |is |could )?not (be )?found[.!]?|not found[.!]?)$/i.test(l.trim()));
+  // Not on the app's own 404 page, which is on the canvas to be designed.
+  if ((${status === 404} || (next && next.content === "not-found") || says) && !/(^|[/_-])(404|not-?found)([/_-]|$)/i.test(location.pathname)) return "missing";
+  if (window.__INSPA__ && window.__INSPA__.crashed) return "crashed";
+  if (!b || !(text || b.querySelector("img, svg, canvas, video, input, button"))) return "blank";
+  return [...b.querySelectorAll('[aria-busy="true"], .animate-spin, .animate-pulse')].some((e) => e.checkVisibility()) ? "busy" : null;
+})()`;
 /** How long a page may stay blank or busy once its network is quiet: past this it is drawn as it is. */
 const READY_TIMEOUT_MS = 4_000;
+
+/** Whether the page the app was sent to is there and still, as {@link PAGE_READY}, once its document changed at all. */
+const PAGE_MOVED = `!!window.__inspaObs && (window.__inspaChanged > window.__inspaFrom) && ${PAGE_READY}`;
+/** How long an app may take to go to another page by itself before the page is loaded instead. */
+const MOVE_TIMEOUT_MS = 4_000;
+/** Pages of one app that finds its pages in the browser: each costs a whole load, going on from there almost nothing. */
+const APP_PAGES = 3;
 
 /**
  * The default shooter: the handoff's screenshot browser (Edge → Chrome → Playwright's Chromium,
@@ -853,8 +901,78 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
   type Page = Awaited<ReturnType<Context["newPage"]>>;
   /** One context for every page: they share the HTTP cache, so only the first page loads the app's modules. */
   let context: Promise<Context> | undefined;
+  /**
+   * A page, and the app it runs when its server sends every address the same document (`doc`, with the app's source):
+   * its other pictures are taken by going there inside the app, which costs a fraction of loading it all again.
+   */
+  interface Tab {
+    page: Page;
+    doc: string | null;
+    /** Requests it is waiting for. */
+    open: number;
+  }
   /** Open pages not in use (at most `pages` are kept). */
-  const free: Page[] = [];
+  const free: Tab[] = [];
+  /** By document: the tabs that run it or are loading it, whether one is loaded, and how often going on failed. */
+  const apps = new Map<string, { tabs: number; ready: boolean; failed: number }>();
+  let waiting: (() => void)[] = [];
+  const wake = () => {
+    const all = waiting;
+    waiting = [];
+    for (const f of all) f();
+  };
+  const leave = (tab: Tab) => {
+    const app = tab.doc === null ? undefined : apps.get(tab.doc);
+    tab.doc = null;
+    if (app) app.tabs--;
+    wake();
+  };
+  const tabOf = async (c: Context): Promise<Tab> => {
+    const tab: Tab = { page: await c.newPage(), doc: null, open: 0 };
+    tab.page.on("request", () => void tab.open++);
+    const done = () => void (tab.open = Math.max(0, tab.open - 1));
+    tab.page.on("requestfinished", done);
+    tab.page.on("requestfailed", done);
+    // An app that threw may be half gone: its next picture is of a new load.
+    tab.page.on("pageerror", () => leave(tab));
+    return tab;
+  };
+  /** The document the server sends for `url`, when a picture of it can be taken from inside a running app. */
+  const docOf = async (c: Context, req: CanvasShotRequest): Promise<string | null> => {
+    if (!req.source || req.recipe || req.theme || new URL(req.url).search) return null;
+    const r = await c.request.get(req.url, { headers: { accept: "text/html" }, timeout: 30_000 }).catch(() => null);
+    if (r?.status() !== 200) return null;
+    return JSON.stringify([req.source, new URL(req.url).origin, await r.text()]);
+  };
+  /** Go to `url` inside the running app. "same": it shows the same words after it, so only a load can tell. "stuck": it didn't go. */
+  const goInside = async (tab: Tab, url: string): Promise<"there" | "same" | "stuck"> => {
+    const to = new URL(url);
+    const text = "document.body.innerText";
+    const before = await tab.page.evaluate(text);
+    if (new URL(tab.page.url()).pathname === to.pathname) return "same";
+    tab.open = 0;
+    await tab.page.evaluate(`(() => {
+      window.__inspaObs?.disconnect();
+      window.__inspaObs = null;
+      ${PAGE_READY};
+      window.__inspaFrom = window.__inspaChanged;
+      history.pushState(null, "", ${JSON.stringify(to.pathname)});
+      dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    })()`);
+    const from = Date.now();
+    let still = 0;
+    while (Date.now() - from < MOVE_TIMEOUT_MS) {
+      const there = tab.open === 0 && (await tab.page.evaluate(PAGE_MOVED));
+      // Twice: a page's code arrives before the page does.
+      if (there && ++still === 2) {
+        const now = (await tab.page.evaluate(text)) as string;
+        return now.trim() && now !== before ? "there" : "same";
+      }
+      if (!there) still = 0;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return "stuck";
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   let busy = 0;
 
@@ -864,16 +982,20 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
     const c = context;
     context = undefined;
     free.length = 0;
+    apps.clear();
+    wake();
     await (await c?.catch(() => undefined))
       ?.browser()
       ?.close()
       .catch(() => undefined);
   };
 
-  const shoot: CanvasShooter = async ({ url, width, height, theme, scheme, recipe, scaleTo }, onPage) => {
+  const shoot: CanvasShooter = async (req, onPage) => {
+    const { url, width, height, theme, scheme, recipe, scaleTo } = req;
     if (timer) clearTimeout(timer);
     busy++;
     let page: Page | undefined;
+    let tab: Tab | undefined;
     try {
       context ??= sharedScreenshotBrowser()
         .launch()
@@ -882,23 +1004,59 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
         context = undefined;
         throw e;
       });
-      page = free.pop() ?? (await c.newPage());
+      const doc = await docOf(c, req);
+      let inside = false;
+      while (doc !== null) {
+        const app = apps.get(doc) ?? { tabs: 0, ready: false, failed: 0 };
+        apps.set(doc, app);
+        const at = free.findIndex((t) => t.doc === doc);
+        if (at >= 0 && app.failed < 2) {
+          tab = free.splice(at, 1)[0]!;
+          inside = true;
+        } else if (app.failed < 2 && (app.tabs >= APP_PAGES || (app.tabs > 0 && !app.ready))) {
+          await new Promise<void>((r) => waiting.push(r));
+          continue;
+        } else app.tabs++;
+        break;
+      }
+      if (!tab) {
+        const at = free.findIndex((t) => t.doc === null || t.doc !== doc);
+        tab = at >= 0 ? free.splice(at, 1)[0]! : await tabOf(c);
+        leave(tab);
+        tab.doc = doc;
+      }
+      page = tab.page;
       await page.setViewportSize({ width, height });
       // The page is reused: set the colour scheme every time (light unless the viewer's is dark).
       await page.emulateMedia({ colorScheme: scheme ?? "light" });
-      const answer = await page.goto(url, { waitUntil: "load", timeout: 30_000 });
-      // The proxy's own page saying the dev server is not there (yet) is not a picture of the app, nor one to keep.
-      if (answer?.status() === 502 && (await answer.text()).startsWith("Inspa proxy:")) throw new Error("The app's dev server did not answer");
-      // A page whose requests are held loading (#307, the Loading state) never goes idle: wait only a moment for it.
+      const app = doc === null ? undefined : apps.get(doc);
+      if (inside) {
+        const went = await goInside(tab, url).catch(() => "same" as const);
+        inside = went === "there";
+        if (app && went !== "same") app.failed = inside ? 0 : app.failed + 1;
+      }
+      let status = 200;
       const holdsLoading = new URL(url).searchParams.get("__inspa_requests") === "loading";
-      if (!holdsLoading && !recipe) await page.evaluate(PAGE_READY).catch(() => undefined);
-      await page.waitForLoadState("networkidle", { timeout: holdsLoading ? 800 : 5_000 }).catch(() => undefined);
-      // A quiet network is not a drawn page: a cold dev server may still be about to reload it, or its data to arrive.
-      if (!holdsLoading && !recipe) await page.waitForFunction(PAGE_READY, undefined, { timeout: READY_TIMEOUT_MS }).catch(() => undefined);
+      if (!inside) {
+        const answer = await page.goto(url, { waitUntil: "load", timeout: 30_000 });
+        // The proxy's own page saying the dev server is not there (yet) is not a picture of the app, nor one to keep.
+        if (answer?.status() === 502 && (await answer.text()).startsWith("Inspa proxy:")) throw new Error("The app's dev server did not answer");
+        // A page whose requests are held loading (#307, the Loading state) never goes idle: wait only a moment for it.
+        if (!holdsLoading && !recipe) await page.evaluate(PAGE_READY).catch(() => undefined);
+        await page.waitForLoadState("networkidle", { timeout: holdsLoading ? 800 : 5_000 }).catch(() => undefined);
+        // A quiet network is not a drawn page: a cold dev server may still be about to reload it, or its data to arrive.
+        if (!holdsLoading && !recipe) await page.waitForFunction(PAGE_READY, undefined, { timeout: READY_TIMEOUT_MS }).catch(() => undefined);
+        status = answer?.status() ?? 200;
+      }
+      if (app && !app.ready) {
+        app.ready = true;
+        wake();
+      }
       if (onPage) {
         // What the overlay sends in `inspa:ready` (#291): the app's declared data states (string script: no DOM types).
         const dataStates = await page.evaluate("(window.__INSPA__ && window.__INSPA__.dataStates) || null").catch(() => null);
-        onPage(url, { dataStates });
+        const note = holdsLoading || recipe ? null : ((await page.evaluate(PAGE_NOTE(status)).catch(() => null)) as ShotNote | null);
+        onPage(url, { dataStates, ...(note ? { note } : {}) });
       }
       if (theme) {
         // A string script: this package has no DOM types. The overlay answers its own window when not framed.
@@ -937,13 +1095,20 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
         await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
       }
       const png = scaleTo ? await scaledShot(page, width, height, scaleTo) : await page.screenshot({ type: "png", animations: "disabled" });
-      if (free.length < pages) free.push(page);
-      else await page.close().catch(() => undefined);
+      // The theme and the replayed state stay in the page.
+      if (theme || recipe) leave(tab);
+      if (free.length < pages) free.push(tab);
+      else {
+        leave(tab);
+        await page.close().catch(() => undefined);
+      }
+      wake();
       return png;
     } catch (e) {
       // A replay that failed leaves a working page: keep it for the next shot.
-      if (e instanceof StateReplayError && page) {
-        if (free.length < pages) free.push(page);
+      if (tab) leave(tab);
+      if (e instanceof StateReplayError && page && tab) {
+        if (free.length < pages) free.push(tab);
         else await page.close().catch(() => undefined);
         throw e;
       }
