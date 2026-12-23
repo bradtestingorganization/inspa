@@ -7,6 +7,9 @@ import { inspectorCommands, motionPrompt, writeDesign } from "./hostInspector.js
 import { PROMPT_EVENT } from "./hostRuns.js";
 
 const read: MotionReadResponse = {
+  enter: { preset: "fade", duration: 400, easing: "ease-out", delay: 0, writable: true },
+  exit: { preset: "none", duration: 0, easing: "ease", delay: 0, writable: false, supported: false, reason: "Nothing on this page hides this, so it never leaves." },
+  hover: { preset: "none", others: true },
   transition: [
     {
       property: "background-color",

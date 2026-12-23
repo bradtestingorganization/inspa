@@ -103,7 +103,7 @@ test("the dialog appears at load and on opening, leaves on closing, and undoes",
   await send({ exit: { preset: "fade", duration: 140, easing: "ease-in" } });
   const written = read(CSS);
   await expect
-    .poll(() => dialog.evaluate(() => [...document.styleSheets].some((s) => [...s.cssRules].some((r) => r.cssText.includes("allow-discrete")))), { timeout: 30_000 })
+    .poll(() => dialog.evaluate(() => Array.from(document.styleSheets).some((s) => Array.from(s.cssRules).some((r) => r.cssText.includes("allow-discrete")))), { timeout: 30_000 })
     .toBe(true);
   // Closing: the dialog stays shown while it fades. Values, not sampled frames: a frame off screen may not paint on time.
   const closed = await dialog.evaluate(async (el: HTMLDialogElement) => {

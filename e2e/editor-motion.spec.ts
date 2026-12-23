@@ -131,7 +131,9 @@ test("an entrance and a hover effect: added, timed, replayed, listed, undone one
   // Replay starts it over and writes nothing.
   const written = read();
   await expect.poll(() => sidebar(page).evaluate((el) => getComputedStyle(el).animationDuration), { timeout: 30_000 }).toBe("0.9s");
-  await page.waitForTimeout(2000);
+  // The edit plays itself once, 700 ms after it is saved; past that, only Replay can start it.
+  await page.waitForTimeout(900);
+  await expect.poll(() => sidebar(page).evaluate((el) => el.getAnimations().length)).toBe(0);
   await sidebar(page).evaluate((el) => el.addEventListener("animationstart", (e) => (el.dataset.played = (e as AnimationEvent).animationName)));
   await page.getByTestId("editor-motion-enter-replay").click();
   await expect(sidebar(page)).toHaveAttribute("data-played", "appear-slide-up");
