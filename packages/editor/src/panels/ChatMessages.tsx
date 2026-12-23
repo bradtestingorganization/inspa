@@ -1,6 +1,6 @@
 /** The messages of the open chat: what you said, what the agent did and answered, what changed, and what it asks. */
 import { ApprovalCard, ClashCard, FailureCard, QuestionCard, useFlyTo, VersionsCard } from "../runs/cards.js";
-import { saidText, versionName, type ChatItem, type ChatMessage } from "../runs/chats.js";
+import { saidText, spoken, versionName, type ChatItem, type ChatMessage } from "../runs/chats.js";
 import { canResend, isLive, needsYou, optionsDecided, type RunsCommands } from "../runs/store.js";
 import { AddedCard, PrototypeCard } from "../drafts/PrototypeCard.js";
 import { drawnIn } from "../scene/message.js";
@@ -125,7 +125,7 @@ function Outcome({ m }: { m: ChatMessage }) {
         Made {m.options.length} versions: {m.options.map((o) => o.name ?? versionName(o.letter)).join(", ")}. None was kept.
       </p>
     );
-  return <p className="ed-said">{m.kept ? `Kept ${versionName(m.kept).toLowerCase()}.` : <Said text={m.summary ?? m.headline ?? "Done."} />}</p>;
+  return <p className="ed-said">{m.kept ? `Kept ${versionName(m.kept).toLowerCase()}.` : <Said text={spoken(m.summary ?? "") || m.headline || "Done."} />}</p>;
 }
 
 export function ChatEntry({ item, commands, last = false }: { item: ChatItem; commands: RunsCommands; last?: boolean }) {

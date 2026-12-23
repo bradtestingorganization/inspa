@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agoText, chatItems, chatLine, saidText, type ChatMessage, type ChatSummary } from "./chats.js";
+import { agoText, chatItems, chatLine, saidText, spoken, type ChatMessage, type ChatSummary } from "./chats.js";
 import type { Run } from "./store.js";
 
 const message = (id: string, prompt: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({
@@ -68,4 +68,9 @@ describe("a row of the list", () => {
     const ago = (ms: number) => agoText(new Date(now - ms).toISOString(), now);
     expect([ago(12 * 60_000), ago(3_700_000), ago(20 * 3_600_000), ago(5 * 86_400_000)]).toEqual(["12 min", "1 hour", "Yesterday", "5 Jan"]);
   });
+});
+
+it("the reply leaves out the check's figures, wherever they stand", () => {
+  expect(spoken("Made it.\n\nCheck: 2 values off-token · on-system 97%. Landed marked: needs a look.\n\nIt also changed Card.")).toBe("Made it.\n\nIt also changed Card.");
+  expect(spoken("Check: Checked · on-system 100%.")).toBe("");
 });

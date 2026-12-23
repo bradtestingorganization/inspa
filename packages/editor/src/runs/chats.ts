@@ -30,6 +30,9 @@ export interface ChatsHost {
   search(q: string): void;
 }
 
+/** What the agent said, without the check's own figures (core `checkLine`), which the pull request's text keeps. */
+export const spoken = (summary: string): string => summary.replace(/(?:^|\n\n)Check: [^\n]*(?=\n\n|$)/g, "").trim();
+
 /** What the agent reads after the words you typed: the page, mentions, drawings, and notes a run was started again with. */
 const ADDED = /\n\n(?:Screen: |Selected: |Context: |Drawn on the canvas, selected:|While this waited, the element |Only change how it looks\. )/;
 
