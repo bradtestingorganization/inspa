@@ -1,6 +1,6 @@
 /**
  * The first-edit hint (ON-5, #1393; research onboarding T5): on a project's first open, one dismissible line on the
- * canvas says what to do first: "Click anything in your app, then change it in the inspector." It leaves after the
+ * canvas says what to do first: "Pick Edit, then click anything in your app to change it." It leaves after the
  * first edit lands (a new step in the session) or when dismissed, and never returns for that project. No tour, no
  * modal (Decisions: lead with direct edits on the live app). Only for people who can edit, over a canvas with frames.
  *
@@ -17,10 +17,11 @@ import { useEffect, useRef, useState } from "react";
 import { LIVE_FROM } from "./lod.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
+import { picking } from "./frames/picking.js";
 import { useDoc, useSession, useView } from "./stores.js";
 import { useLiquid } from "./useLiquid.js";
 
-export const FIRST_EDIT_HINT = "Click anything in your app, then change it in the inspector.";
+export const FIRST_EDIT_HINT = "Pick Edit, then click anything in your app to change it.";
 /** The hint's first line while the frames are pictures: how to get into a screen before an edit can happen. */
 export const STEP_IN_HINT = "Double-click a screen, or click it and press F, to go in.";
 const KEY_PREFIX = "inspa.hint.first-edit.";
@@ -59,6 +60,8 @@ export function FirstEditHint() {
   const loaded = useDoc((s) => s.loaded);
   const frames = useDoc((s) => s.frames.length);
   const canEdit = can(useRole(), "edit");
+  // Never over a menu, a sheet, or the bar of the page open alone; picking has its own bar.
+  const busy = useView((s) => s.focusedFrame !== null || s.popover !== null || s.sheet !== null || picking(s));
   // The project this hint is showing for, and the step count when it appeared: one more step is the first landed edit.
   const [shown, setShown] = useState<{ project: string; base: number } | null>(null);
   const stepsNow = useRef(steps);
@@ -79,7 +82,7 @@ export function FirstEditHint() {
     }
   }, [shown, steps]);
 
-  if (!shown || shown.project !== project || !canEdit) return null;
+  if (!shown || shown.project !== project || !canEdit || busy) return null;
   return (
     <HintCard
       onDismiss={() => {

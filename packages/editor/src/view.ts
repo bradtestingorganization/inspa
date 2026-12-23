@@ -13,10 +13,10 @@ import { endGesture, enterDraw, leaveDraw, toggleLock } from "./scene/mode.js";
 import type { Depth } from "./session.js";
 
 /** A popover hung off an island (master doc › E07 Islands; V3-05: project/zoom; V3-12: more ⋯). One at a time. */
-export type Popover = "menu" | "project-menu" | "project" | "status" | "session" | "zoom" | "more";
+export type Popover = "menu" | "project-menu" | "project" | "status" | "designs" | "zoom" | "more";
 
 /** A sheet (master doc › E12 SF-1): one at a time, over the canvas. */
-export type SheetId = "shortcuts" | "settings" | "home" | "handoff" | "system" | "sessions" | "route" | "preview";
+export type SheetId = "shortcuts" | "settings" | "home" | "handoff" | "system" | "new-design" | "compare" | "route" | "preview";
 
 /** The Settings sheet's sections (C10); a host adds its own by id (EditorProps.settingsSections). */
 const CONNECTORS_KEY = "inspa:show-connectors";
@@ -130,17 +130,8 @@ export interface ViewData {
   historyOpen: boolean;
   /** History and changes (C11): the step whose entry it opens on, or null for the latest. */
   historyAt: number | null;
-  /** When History was last seen (ms): a step made after it puts the blue dot on the History button (SH-12). */
-  historySeenAt: number;
-  /** The frames the History entry under the pointer changed (C11): outlined on the canvas while it is hovered. */
-  historyHover: readonly string[];
-  /** The History step being viewed (V3-10 / SF-10): its step number, time ("13:30"), turns ago count, and touched frame ids. */
-  historyViewing: { n: number; at: string; turnsAgo?: number; frames?: readonly string[]; restorable?: boolean } | null;
-  /**
-   * The Viewing banner's Restore to here (V3-10 Anatomy › Viewing banner): the viewed step that History should restore
-   * to, or null. History owns the restore (its plan, the toast with Undo restore), so the banner only asks.
-   */
-  historyRestoreAsk: number | null;
+  /** The History step being viewed (0: when the design was made), when that was in words, and the frames it changed. */
+  historyViewing: { n: number; at: string; frames: readonly string[] } | null;
 }
 
 export interface ViewState extends ViewData {
@@ -203,8 +194,6 @@ export interface ViewState extends ViewData {
   /** ⇧C: shows the connector and flow arrows, or hides them. */
   toggleConnectors: () => void;
   setHoveredFrame: (id: string | null) => void;
-  /** Outlines these frames for the hovered History entry, or none with an empty list. */
-  setHistoryHover: (ids: readonly string[]) => void;
   setDragging: (d: { id: string; x: number; y: number } | null) => void;
   selectConnector: (id: string | null) => void;
   /** Hides a connector (and clears its selection). */
@@ -219,11 +208,7 @@ export interface ViewState extends ViewData {
   closeHistory: () => void;
   toggleHistory: () => void;
   /** Previews the app at step `v` in place without closing History in the right slot, or returns to now with null. */
-  viewStep: (v: { n: number; at: string; turnsAgo?: number; frames?: readonly string[]; restorable?: boolean } | null) => void;
-  /** The Viewing banner's Restore to here: asks History to restore to the viewed step when it can (`restorable`). */
-  restoreViewing: () => void;
-  /** History took the ask (or dropped it): clears `historyRestoreAsk`. */
-  takeRestoreAsk: () => void;
+  viewStep: (v: ViewData["historyViewing"]) => void;
 }
 
 export type ViewStore = StoreApi<ViewState>;
@@ -308,10 +293,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     flow: null,
     historyOpen: false,
     historyAt: null,
-    historySeenAt: Date.now(),
-    historyHover: [],
     historyViewing: null,
-    historyRestoreAsk: null,
     ...init,
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
@@ -346,10 +328,9 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
     toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
     setDepth: (d) => set((s) => (s.depth === d ? s : { depth: d })),
-    openHistory: (at) => set({ historyOpen: true, popover: null, historyAt: at ?? null, historySeenAt: Date.now() }),
+    openHistory: (at) => set({ historyOpen: true, popover: null, historyAt: at ?? null }),
     closeHistory: () => set((s) => (s.historyOpen ? { historyOpen: false } : s)),
-    toggleHistory: () =>
-      set((s) => (s.historyOpen ? { historyOpen: false } : { historyOpen: true, popover: null, historyAt: null, historySeenAt: Date.now() })),
+    toggleHistory: () => set((s) => (s.historyOpen ? { historyOpen: false } : { historyOpen: true, popover: null, historyAt: null })),
     openSheet: (id, section, focus) =>
       set((s) => (id ? { sheet: id, popover: null, settingsSection: section ?? s.settingsSection, settingsFocus: focus ?? null } : { sheet: null })),
     clearSettingsFocus: () => set((s) => (s.settingsFocus === null ? s : { settingsFocus: null })),
@@ -361,10 +342,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
         return { allConnectors: !s.allConnectors };
       }),
     setHoveredFrame: (id) => set((s) => (s.hoveredFrame === id ? s : { hoveredFrame: id })),
-    viewStep: (v) => set(() => (v ? { historyViewing: v, historyHover: [] } : { historyViewing: null })),
-    restoreViewing: () => set((s) => (s.historyViewing?.restorable ? { historyRestoreAsk: s.historyViewing.n } : s)),
-    takeRestoreAsk: () => set((s) => (s.historyRestoreAsk === null ? s : { historyRestoreAsk: null })),
-    setHistoryHover: (ids) => set((s) => (!ids.length && !s.historyHover.length ? s : { historyHover: ids })),
+    viewStep: (v) => set({ historyViewing: v }),
     setDragging: (d) => set((s) => (!d && !s.dragging ? s : { dragging: d })),
     selectConnector: (id) =>
       set((s) =>

@@ -39,6 +39,8 @@ export const DesignSchema = z.object({
   prototypes: z.number().int().min(0),
   status: z.enum(["draft", "in-review", "approved", "shipped", "closed", "handed-off"]),
   pr: z.object({ number: z.number(), url: z.string().optional(), title: z.string().optional(), draft: z.boolean().optional() }).optional(),
+  /** When it was made (ISO). */
+  created: z.string(),
   /** When it was last opened or changed (ISO). */
   lastUsed: z.string(),
   /** Its app's address, while its dev server runs. */
@@ -168,6 +170,11 @@ export const compareDesignsCommand = defineCommand({
     ),
   }),
 });
+
+export type Design = z.infer<typeof DesignSchema>;
+export type DesignsList = z.infer<typeof listDesignsCommand.response>;
+export type DesignUpdates = z.infer<typeof designUpdatesCommand.response>;
+export type DesignComparison = z.infer<typeof compareDesignsCommand.response>;
 
 /** The designs commands, for `COMMANDS`. */
 export const designsCommands = [

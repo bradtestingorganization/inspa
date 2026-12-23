@@ -1,0 +1,117 @@
+// Designs in the editor, on a copy of examples/ledgerly with INSPA_AGENT=fake: the first change starts a design and the
+// user's folder stays as it was; History goes back to an earlier point; the menu makes and switches designs without
+// mixing them; Compare; picking pages; one page open alone.
+import type { ChildProcess } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { git, killTree, makeDemoCopy, removeDir, startInspa } from "./helpers";
+
+test.describe.configure({ mode: "serial" });
+test.setTimeout(120_000);
+
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+
+test.beforeAll(async () => {
+  app = makeDemoCopy(".e2e-editor-designs-");
+  const started = await startInspa(app);
+  inspa = started.child;
+  baseUrl = started.url;
+});
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  if (app) await removeDir(app);
+});
+
+const crumb = (page: Page) => page.getByTestId("editor-session");
+const frame = (page: Page, name: string) => page.locator(`[data-testid="editor-frame"][aria-label^="${name},"]`);
+const heading = (page: Page) => frame(page, "Invoices").locator("iframe.ed-app").contentFrame().locator("h1").first();
+const inDesign = (slug: string) => readFileSync(join(app, ".inspa/worktrees/designs", slug, "src/billing/InvoicesPage.tsx"), "utf8");
+const row = (page: Page, name: string) => page.locator(`[data-testid="screens-row"][title^="${name} ·"]`);
+
+async function open(page: Page, design: string) {
+  await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
+  await page.goto(baseUrl);
+  await expect(frame(page, "Invoices")).toBeVisible({ timeout: 60_000 });
+  await expect(crumb(page)).toHaveText(design, { timeout: 30_000 });
+}
+
+test("the first change starts a design, and the folder stays as it was", async ({ page }) => {
+  await open(page, "Original app");
+  await page.getByTestId("rail-screens").click();
+  await row(page, "Invoices").dblclick();
+  await expect(heading(page)).toHaveText("Invoices", { timeout: 30_000 });
+  for (const words of ["First words", "Second words"]) {
+    await page.keyboard.press("e");
+    await heading(page).click();
+    await heading(page).dblclick();
+    await expect(heading(page)).toHaveAttribute("contenteditable", /.*/);
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type(words);
+    await page.keyboard.press("Enter");
+    await expect(crumb(page)).toHaveText("New design", { timeout: 60_000 });
+    await expect.poll(() => inDesign("new-design"), { timeout: 30_000 }).toContain(words);
+    await expect(heading(page)).toHaveText(words, { timeout: 30_000 });
+  }
+  expect(git(app, "status", "--short")).toBe("");
+});
+
+test("History shows an earlier point, and goes back to it in one new step", async ({ page }) => {
+  await open(page, "New design");
+  await page.getByTestId("rail-history").click();
+  const steps = page.getByTestId("history-entry");
+  await expect(steps).toHaveCount(3);
+  await expect(steps.last()).toContainText("Design created");
+  await steps.nth(1).click();
+  await expect(page.getByTestId("history-viewing")).toContainText("You're looking at");
+  await page.getByTestId("history-back-to-now").click();
+  await expect(page.getByTestId("history-viewing")).toHaveCount(0);
+  await steps.nth(1).click();
+  await page.getByTestId("history-banner-restore").click();
+  await expect(steps).toHaveCount(4, { timeout: 30_000 });
+  await expect.poll(() => inDesign("new-design")).toContain("First words");
+  await page.getByTestId("rail-screens").click();
+  await expect(page.getByTestId("screens-changed")).toHaveCount(1);
+});
+
+test("a design of one picked page opens with only that page; switching mixes nothing; Compare shows both", async ({ page }) => {
+  await open(page, "New design");
+  const all = await page.getByTestId("editor-frame").count();
+  await page.getByTestId("rail-screens").click();
+  await row(page, "Customers").click();
+  await page.getByTestId("pick-design").click();
+  await page.getByTestId("new-design-name").fill("Shorter list");
+  await page.getByRole("button", { name: "Create design" }).click();
+  await expect(crumb(page)).toHaveText("Shorter list", { timeout: 90_000 });
+  await expect(page.getByTestId("editor-frame")).toHaveCount(1);
+  await crumb(page).click();
+  await page.locator('[data-design="new-design"]').click();
+  await expect(crumb(page)).toHaveText("New design", { timeout: 60_000 });
+  await expect(page.getByTestId("editor-frame")).toHaveCount(all);
+  expect(inDesign("shorter-list")).not.toContain("First words");
+  await page.getByTestId("editor-compare").click();
+  await expect(page.getByTestId("compare-side")).toHaveCount(2);
+  await expect(page.getByText("New words")).toBeVisible({ timeout: 30_000 });
+  expect(git(app, "status", "--short")).toBe("");
+});
+
+test("pages are picked with their checkboxes, and one opens alone while the others stop loading", async ({ page }) => {
+  await open(page, "New design");
+  await page.getByTestId("rail-screens").click();
+  await row(page, "Invoices").click();
+  await expect(page.getByTestId("pick-bar")).toContainText("Invoices");
+  await row(page, "Customers").click({ modifiers: ["Shift"] });
+  await expect(page.getByTestId("pick-bar")).toContainText("2 pages");
+  await expect(page.locator('[data-testid="editor-frame-pick"][aria-checked="true"]')).toHaveCount(2);
+  await page.getByTestId("pick-clear").click();
+  await row(page, "Invoices").click();
+  await page.getByTestId("pick-focus").click();
+  await expect(page.getByTestId("open-page-bar")).toBeVisible();
+  await expect(page.locator("iframe.ed-app")).toHaveCount(1);
+  await page.getByTestId("open-page-size").getByRole("radio", { name: "Phone" }).click();
+  await expect(page.getByTestId("open-page-bar")).toContainText("390");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("open-page-bar")).toHaveCount(0);
+});

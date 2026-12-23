@@ -257,8 +257,6 @@
 /* SH-11: the session chip. Behind main shows a small count; a conflict turns it amber. */
 .ed-session .ed-mono { color: var(--muted); }
 .ed-behind { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.ed-session[data-conflict] { background: var(--warn-soft); }
-.ed-session[data-conflict] :is(.ed-ic, .ed-mono, .ed-behind) { color: var(--warn); }
 
 /* SH-12, V3-05: History, the clock and its count in mono 12 --muted (none at zero). MO-ISL-6: a count rolls: the
    old number rises 8 px and fades out, the new one comes up from 8 px on snap; reduced motion crossfades. */
@@ -333,7 +331,6 @@
 .ed-agents { width: 32px; padding: 0; justify-content: center; }
 .ed-agents svg { width: 16px; height: 16px; }
 .ed-session b { overflow: hidden; max-width: 220px; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
-.ed-session[data-conflict] { color: var(--warn-text); }
 .ed-fillbtn { background: var(--fill); padding: 0 12px; font-weight: var(--fw-medium); }
 
 /* SH-17, V3-05: Create PR, ink, the one primary in the window, with its count in mono; with nothing to send it is
@@ -402,7 +399,6 @@
 .ed-thumb { width: 26px; height: 18px; flex: none; border-radius: 3px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ed-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ed-col { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
-[data-testid="editor-session-list"].ed-col { margin: 0; }
 .ed-grow { flex: 1; min-width: 0; }
 .ed-self-start { align-self: flex-start; }
 .ed-log { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--fill); font: 11px / 16px var(--mono); color: var(--muted); white-space: pre-wrap; }
@@ -477,7 +473,6 @@
 /* Selected: a 3 px blue outline at any zoom (--ed-px is 1 screen px). Focused (flown to with a double-click or F): the same outline, and the other frames dim (FR-1). */
 .ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
 /* C11: the frames the hovered History entry changed, outlined through the sheet's scrim. */
-.ed-fr[data-hist-hover] > .ed-frame { box-shadow: 0 0 0 calc(2 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
 /*
  * Level of detail (SH-3, lod.ts; FrameBody.tsx sets data-detail on .ed-frame). Shielded in this slice: the pointer
  * and the wheel are the canvas's, never the app's.
@@ -1076,10 +1071,6 @@
 .ed-note-img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; }
 
 /* Flows (E05 FR-14). A picked flow dims the frames outside it to 30% and numbers its steps in ink. */
-/* E04 FR-1, focus: one frame is the subject, the rest step back (no tint over it). A dimmed frame stays clickable (a click
-   focuses it); only its live app stops taking the pointer. :where keeps this under the picked flow's 30% just below. */
-.ed-canvas[data-focused-any] .ed-fr:where(:not([data-focused])) { opacity: 0.55; }
-.ed-canvas[data-focused-any] .ed-fr:where(:not([data-focused])) .ed-app { pointer-events: none; }
 /* Later and as specific as a stopped app's 0.6, so a picked flow still dims to 30%. */
 .ed-canvas .ed-fr[data-dim] { opacity: 0.3; }
 .ed-fr { transition: opacity var(--dur-2, 160ms) var(--ease-out), scale var(--dur-snap) var(--spring-snap); }

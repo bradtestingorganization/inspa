@@ -1,11 +1,12 @@
 /**
  * The top-left bar: the mark (the inspa menu; its ring winds in the spark colours while any run works), Home, the
- * project (its menu), and the design you are on (your branch's name, or "Original app"), which opens its details. The
+ * project (its menu), and the design you are on (or "Original app"), which opens the designs. The
  * app's status shows only when it isn't simply running, and a draft says Draft.
  */
 import { liquid } from "@inspa/kit/motion";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
+import { PageCrumb } from "./frames/OpenPage.js";
 import { Chevron, External, HomeGrid } from "./icons.js";
 import { statusKind } from "./islands.js";
 import { Mark } from "./Mark.js";
@@ -140,6 +141,7 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
             /
           </span>
           <DesignCrumb />
+          <PageCrumb />
           {running ? null : <AppStatus />}
         </>
       )}
@@ -199,21 +201,20 @@ function AppStatus() {
   );
 }
 
-/** The design you are on: your branch's name, "Original app" with none. A conflict with the original turns it amber. */
+/** The design you are on, or "Original app". It opens the designs. */
 function DesignCrumb() {
-  const session = useSession((s) => s.session);
-  const branch = useSession((s) => s.branch.name);
-  const conflict = useSession((s) => s.branch.conflict);
-  const name = session || branch || "Original app";
+  const name = useSession((s) => s.designs?.designs.find((d) => d.slug === s.designs?.open)?.name ?? (s.designs && "Original app"));
+  const button = usePopoverButton("designs");
+  // Until the daemon says which design is open, it names none.
+  if (!name) return null;
   return (
     <button
       type="button"
       className="ed-tb ed-press ed-session"
       aria-haspopup="dialog"
-      {...tip(conflict ? "This design conflicts with the original app" : "The design you're on")}
-      data-conflict={conflict ? "" : undefined}
+      {...tip("The design you're on")}
       data-testid="editor-session"
-      {...usePopoverButton("session")}
+      {...button}
     >
       <b>{name}</b>
       <Chevron />

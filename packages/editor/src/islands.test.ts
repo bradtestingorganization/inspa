@@ -115,7 +115,7 @@ describe("presence (SH-14)", () => {
 describe("view store: chrome and depth", () => {
   it("⌘\\ hides all chrome and closes the open popover; again brings it back", () => {
     const view = createViewStore({ reducedMotion: false });
-    view.getState().open("session");
+    view.getState().open("designs");
     view.getState().toggleChrome();
     expect(view.getState()).toMatchObject({ chromeHidden: true, popover: null });
     view.getState().toggleChrome();

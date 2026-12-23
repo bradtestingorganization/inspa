@@ -77,7 +77,7 @@ test.afterAll(async () => {
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 
 test("a route that throws says 'This screen crashed' in its frame, with the message and the file and line", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
     timeout: 30_000,
@@ -118,7 +118,7 @@ const WHITE = "rgb(255, 255, 255)";
 for (const scheme of ["dark", "light"] as const) {
   test(`${scheme}: a frame still loading is paper, not white, at 100 ms and under the skeleton; white once the app is in`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1920, height: 1080 });
     // Hold every frame's page (a document request from an iframe) until the test lets it go.
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
@@ -163,7 +163,7 @@ for (const scheme of ["dark", "light"] as const) {
 }
 
 test("frameUpdates.message from /api/config shows once over the frames; without it nothing shows", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
   // A normal dev server: the field is absent, so nothing is said.
@@ -198,7 +198,7 @@ test("in Simple (a draft file) the crashed card is a plain sentence: no file pat
       body: JSON.stringify({ repoLinked: false }),
     }),
   );
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
     timeout: 30_000,
@@ -313,7 +313,7 @@ test.describe("through the proxy", () => {
   });
 
   const open = async (page: Page) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto(new URL("/?editor=2", pbase).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
     await page.keyboard.press("Shift+!");

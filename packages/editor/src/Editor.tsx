@@ -24,6 +24,7 @@ import { useEditorKeys } from "./keys.js";
 import { useFirstRun, useShellCommands } from "./shellCommands.js";
 import { useWindowSize } from "./windowSize.js";
 import { Rail } from "./panels/Rail.js";
+import { OpenPageBar } from "./frames/OpenPage.js";
 import { ToolBar } from "./ToolBar.js";
 import { Regions } from "./regions.js";
 import { PeopleIsland } from "./PeopleIsland.js";
@@ -141,6 +142,7 @@ export function Editor({
                 <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
                 <PeopleIsland />
                 <Rail {...(runs ? { runs } : {})} {...(snapshots ? { snapshots } : {})} />
+                <OpenPageBar />
                 <ToolBar />
                 <FrameDeleteKey />
                 <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />

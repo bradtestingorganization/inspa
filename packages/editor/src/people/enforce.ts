@@ -48,7 +48,6 @@ const EDITS = [
   "undo",
   "redo",
   "gotoStep",
-  "resetToMain",
 ] as const;
 /** Picking an option, a take or an explore draft over its peers (Editor and Host only). */
 const PICKS = ["pickTake", "pickExplore", "bringBack"] as const;

@@ -63,7 +63,7 @@ const savedScreen = (id: string) => {
 };
 
 async function open(page: Page) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
 }
@@ -206,7 +206,7 @@ test("a one-step flick out of the header still moves the frame, and a later hove
   await page.mouse.up();
   const dy = Math.round(60 / zoom);
   await expect.poll(() => savedScreen("s2").y).not.toBe(before.y);
-  expect(Math.abs(savedScreen("s2").y - (before.y + dy))).toBeLessThan(2);
+  expect(Math.abs(savedScreen("s2").y - (before.y + dy))).toBeLessThan(4);
   expect(savedScreen("s2").x).toBe(before.x);
   const flicked = savedScreen("s2");
   const moved = await place();

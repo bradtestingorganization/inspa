@@ -283,7 +283,7 @@ group("e2e/affected.mjs", () => {
     const editorSpecs = configProjects()
       .map((p) => p.name)
       .filter((n) => n.startsWith("editor-"));
-    expect(editorSpecs).toEqual(expect.arrayContaining(["editor-frames", "editor-lod", "editor-overlay", "editor-panels"]));
+    expect(editorSpecs).toEqual(expect.arrayContaining(["editor-frames", "editor-lod", "editor-overlay"]));
     // Which kit sheets run everything is derived from the editor's imports (editorKitSheets), so the kit files that
     // run only the editor specs are picked the same way: the test stays green when the editor imports a new sheet.
     const map = loadMap();
@@ -500,9 +500,9 @@ group("e2e/affected.mjs", () => {
         expect(select([CHECK], map, SHARED_CARVE_OUTS, NOW).projects, JSON.stringify(extra)).toContain(p);
       }
       // A project missing from the map (a spec added after it was built) runs too.
-      const { "editor-panels": _gone, ...rest } = base.coreMap.projects;
+      const { "editor-lod": _gone, ...rest } = base.coreMap.projects;
       const missing = { ...base, coreMap: { ...base.coreMap, projects: rest } };
-      expect(select([CHECK], missing, SHARED_CARVE_OUTS, NOW).projects).toContain("editor-panels");
+      expect(select([CHECK], missing, SHARED_CARVE_OUTS, NOW).projects).toContain("editor-lod");
       // When every project is unmapped or red, a placed file still selects them all: the full suite by ciPlan's rule.
       const allRed = withCoreMap({ "editor-sheets": [CHECK] }, { red: names.filter((p) => p !== "editor-sheets") });
       expect(select([CHECK], allRed, SHARED_CARVE_OUTS, NOW).projects.length).toBe(names.length);

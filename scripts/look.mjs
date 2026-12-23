@@ -11,7 +11,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { git, makeDemoCopy, removeDir } from "../e2e/inspa-process.ts";
+import { designDir, git, makeDemoCopy, removeDir } from "../e2e/inspa-process.ts";
 import { PRODUCT } from "./compat/lib/matrix.mjs";
 import { dblclickClear, loadPlaywright, startInspa, stopInspa } from "./compat/lib/measure.mjs";
 import { checkoutApp, loadRealWorld, selectApps } from "./compat/lib/real-world.mjs";
@@ -176,8 +176,10 @@ try {
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type(walk.text);
     await page.keyboard.press("Enter");
+    // The first change starts a design: its folder is ready once the bar names it.
+    await page.locator('[data-testid="editor-session"]').filter({ hasNotText: "Original app" }).waitFor({ timeout: 60_000 });
     let diff = "";
-    for (const until = Date.now() + 10_000; !diff && Date.now() < until; await sleep(250)) diff = git(dir, "diff", "--numstat");
+    for (const until = Date.now() + 10_000; !diff && Date.now() < until; await sleep(250)) diff = git(designDir(copy.root), "diff", "main", "--numstat");
     if (!diff) throw new Error("no file changed");
     await sleep(1500);
     if (walk.file && !diff.endsWith(walk.file)) throw new Error(`changed ${diff}, not ${walk.file}`);

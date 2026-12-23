@@ -26,6 +26,7 @@ import "../runs/editing.css";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { useFrameSnap } from "./Guides.js";
 import { cleanRoute, headerMode, headerSub, modeKey, modeOf, type ChipsShown } from "./header.js";
+import { picking } from "./picking.js";
 import "@inspa/kit/frames.css";
 import "./frame-parts.css";
 
@@ -107,10 +108,12 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const sub = headerSub({ route: f.route, draft, parent, name: f.name }, facts?.file, mode);
   const [editing, setEditing] = useState(false);
   const agentEditing = useFrameEditing(f.id);
-  const viewing = useView((s) => s.historyViewing);
-  const viewedHere = !!viewing && (viewing.frames?.includes(f.id) ?? false);
-  const viewedLabel =
-    viewedHere && viewing?.turnsAgo !== undefined && viewing.turnsAgo > 0 ? (viewing.turnsAgo === 1 ? "1 turn ago" : `${viewing.turnsAgo} turns ago`) : null;
+  const picks = useView(picking);
+  const picked = useView((s) => s.selection.includes(f.id));
+  const togglePick = () => {
+    const { selection, selectMany } = view.getState();
+    selectMany(picked ? selection.filter((id) => id !== f.id) : [...selection, f.id]);
+  };
   const tone: ChipTone = useView((s) => s.selected === f.id || s.selection.includes(f.id) || s.focusedFrame === f.id) ? "island" : "quiet";
 
   // The drag in progress (its `end`), so a second press or an unmount never leaves its listeners behind.
@@ -226,9 +229,26 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       data-testid="editor-frame-header"
       data-mode={modeKey(mode)}
       data-renaming={editing ? "" : undefined}
+      data-picking={picks ? "" : undefined}
       onPointerDown={onPointerDown}
       onDoubleClick={onDoubleClick}
     >
+      {picks && (
+        // biome-ignore lint/a11y/useSemanticElements: drawn over the canvas at screen size, like the header's other buttons
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={picked}
+          aria-label={`Pick ${f.name}`}
+          className="pg-tick"
+          data-testid="editor-frame-pick"
+          onClick={togglePick}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4 8.5l2.7 2.7L12 5.5" />
+          </svg>
+        </button>
+      )}
       {editing ? (
         <RenameField
           name={f.name}
@@ -258,11 +278,6 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
             </button>
           )}
         </>
-      )}
-      {viewedLabel && (
-        <span className="v-chip" data-testid="editor-frame-viewing">
-          {viewedLabel}
-        </span>
       )}
       {sub && (
         <span className="m ed-fh-route" data-testid={draft ? "editor-frame-file" : "editor-frame-route"}>

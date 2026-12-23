@@ -76,13 +76,15 @@ const savedScreen = (id: string) => {
 };
 
 async function open(page: Page) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
     timeout: 30_000,
   });
   // Fit both frames, and wait for the app to declare its fixture states (Ledgerly: ?state=empty|error) in inspa:ready.
   await page.keyboard.press("Shift+!");
+  // With Move, a picked page has a checkbox in the place of its chips.
+  await page.keyboard.press("e");
   await expect(chip(page, "s2").locator(".c")).toHaveText("· 1 of 5", {
     timeout: 30_000,
   });
@@ -275,6 +277,8 @@ const pinnedFrame = (page: Page) => page.locator('[data-frame^="s2~pin-"]');
 async function zoomTo(page: Page, f: ReturnType<Page["locator"]>) {
   await page.keyboard.press("Escape");
   await page.keyboard.press("Shift+!");
+  // With Move, a picked page has a checkbox in the place of its chips.
+  await page.keyboard.press("e");
   await f.locator(".ed-frame").click();
   await expect(f).toHaveAttribute("data-selected", "");
   await page.keyboard.press("Shift+@");
@@ -300,11 +304,12 @@ test("⌘⇧S pins the selected frame's current state: a Pinned frame that survi
   const restores = await listenForRestores(page);
   try {
     await open(page);
-    // Ledgerly has no modal, so the state is "Export pressed": a click on the app in Interact mode (I), which its
+    // Ledgerly has no modal, so the state is "Export pressed": a click on the app with the page open alone, which its
     // overlay records as a step. Then ⌘⇧S with the frame selected.
     await frame(page, "s2").locator(".ed-frame").click();
     await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
-    await page.keyboard.press("i");
+    await page.keyboard.press("v");
+    await page.keyboard.press("f");
     await frame(page, "s2").frameLocator("iframe").getByRole("button", { name: "Export" }).click();
     // The click left the keyboard inside the app: its overlay forwards ⌘⇧S to the editor, which pins that frame.
     await page.keyboard.press("ControlOrMeta+Shift+S");
@@ -355,12 +360,12 @@ test("⌘⇧S pins the selected frame's current state: a Pinned frame that survi
     await expect(lost.getByRole("button", { name: "Re-record" })).toBeVisible();
     if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "pinned-unreachable.png") });
 
-    // Re-record: the card goes, the pinned frame is selected and in Interact, and the toast says what to do next.
+    // Re-record: the card goes, the pinned frame is open alone, and the toast says what to do next.
     const before = savedPins("s2")[0]!;
     await lost.getByRole("button", { name: "Re-record" }).click();
     await expect(lost).toHaveCount(0);
     await expect(pinnedFrame(page)).toHaveAttribute("data-selected", "");
-    await expect(page.getByTestId("editor-interact-banner")).toBeVisible();
+    await expect(pinnedFrame(page)).toHaveAttribute("data-focused", "");
     await expect(page.getByText("Open the state in this frame, then press ⌘⇧S to record it again")).toBeVisible();
     // The designer opens the state again in that frame (Export, as before) and presses ⌘⇧S: no name dialog, the same pin
     // gets the new recipe, and no pin is added.
@@ -387,6 +392,8 @@ test("⌘⇧S pins the selected frame's current state: a Pinned frame that survi
       // The pinned header at fit zoom (⇧1): its name and its screen's name both still read.
       await page.keyboard.press("Escape");
       await page.keyboard.press("Shift+!");
+      // With Move, a picked page has a checkbox in the place of its chips.
+      await page.keyboard.press("e");
       await page.waitForTimeout(400);
       await page.screenshot({ path: join(process.env.INSPA_SHOTS, "pinned-fit.png") });
     }
@@ -403,7 +410,8 @@ test("a pin is listed under Pinned in its screen's state menu; picking it restor
     // Pin "Export pressed" on Invoices, as above: an Interact click in the app, then ⌘⇧S.
     await frame(page, "s2").locator(".ed-frame").click();
     await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
-    await page.keyboard.press("i");
+    await page.keyboard.press("v");
+    await page.keyboard.press("f");
     await frame(page, "s2").frameLocator("iframe").getByRole("button", { name: "Export" }).click();
     await page.keyboard.press("ControlOrMeta+Shift+S");
     const name = page.getByTestId("editor-pin-dialog").getByRole("textbox", { name: "Name" });

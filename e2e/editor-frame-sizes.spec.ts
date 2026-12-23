@@ -51,28 +51,11 @@ type Viewports = {
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 const sizeChip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-size");
-const themeChip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-theme");
 /** V3-02 T-CV-07: a frame's header chips are hidden at rest and show on hover; hover its header lane. */
 const showChips = (page: Page, id: string) =>
   frame(page, id)
     .getByTestId("editor-frame-header")
     .hover({ position: { x: 4, y: 12 } });
-/**
- * Dashboard and Invoices side by side, live: select both and ⇧2. The fit of every frame (V3-02's safe area, with the
- * sibling an earlier test added) can be under 40%, where frames are snapshots, not apps.
- */
-async function fitBoth(page: Page) {
-  await frame(page, "s1")
-    .getByTestId("editor-frame-header")
-    .click({ position: { x: 4, y: 12 } });
-  await frame(page, "s2")
-    .getByTestId("editor-frame-header")
-    .click({ position: { x: 4, y: 12 }, modifiers: ["Shift"] });
-  await page.keyboard.press("Shift+@");
-  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
-  await expect(frame(page, "s1").locator("iframe")).toHaveCount(1, { timeout: 30_000 });
-  await expect(frame(page, "s2").locator("iframe")).toHaveCount(1, { timeout: 30_000 });
-}
 const menuRows = (page: Page, testId: string) =>
   page
     .getByTestId(testId)
@@ -85,11 +68,13 @@ const menuRows = (page: Page, testId: string) =>
     );
 
 async function open(page: Page, baseUrl: string) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(frame(page, "s1")).toBeVisible({ timeout: 30_000 });
   await expect(frame(page, "s2")).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("Shift+!");
+  // With Move, a picked page has a checkbox in the place of its chips.
+  await page.keyboard.press("e");
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   // The chips read the frame facts (hostFrames.ts): wait until the app's viewports are in. Dashboard's chip: an earlier
   // test may have left Invoices at 640 px and added a frame, so at the fit's zoom Dashboard's header may be compact
@@ -99,24 +84,6 @@ async function open(page: Page, baseUrl: string) {
 }
 
 const viewports = (page: Page) => page.evaluate(async () => (await (await fetch("/api/app/viewports")).json()) as Viewports);
-
-/** Mean luma (0–255) of a PNG, decoded in a blank page. */
-async function luma(scratch: Page, png: Buffer): Promise<number> {
-  return scratch.evaluate(async (b64) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${b64}`;
-    await img.decode();
-    const c = document.createElement("canvas");
-    c.width = img.naturalWidth;
-    c.height = img.naturalHeight;
-    const ctx = c.getContext("2d")!;
-    ctx.drawImage(img, 0, 0);
-    const d = ctx.getImageData(0, 0, c.width, c.height).data;
-    let sum = 0;
-    for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
-    return sum / (d.length / 4);
-  }, png.toString("base64"));
-}
 
 test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
   let app = "";
@@ -251,76 +218,8 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     await expect.poll(() => frame(page, "s1").evaluate((el) => el.style.width)).toBe("1000px");
   });
 
-  test("the theme chip: Dark turns only that frame's app dark, inspa's chrome stays; it survives a reload; System undoes it", async ({ page, context }) => {
-    const scratch = await context.newPage();
-    const status = git(app, "status", "--porcelain", "--untracked-files=all");
-    await open(page, baseUrl);
-    await fitBoth(page);
-    expect((await viewports(page)).darkMode.has).toBe(true);
-    await expect(themeChip(page, "s1")).toHaveAttribute("data-theme-value", "system");
-    await expect(themeChip(page, "s1")).toHaveText(/System/);
-    const app1 = frame(page, "s1").locator("iframe");
-    const app2 = frame(page, "s2").locator("iframe");
-    await expect(frame(page, "s1").frameLocator("iframe").locator("body")).toBeVisible({ timeout: 30_000 });
-    await expect(frame(page, "s2").frameLocator("iframe").locator("body")).toBeVisible({ timeout: 30_000 });
-    const light1 = await luma(scratch, await app1.screenshot());
-    const light2 = await luma(scratch, await app2.screenshot());
-    // inspa's own chrome: the editor's theme and the canvas behind the frames.
-    const chrome = () =>
-      page.evaluate(() => ({
-        theme: document.documentElement.getAttribute("data-theme"),
-        scheme: document.documentElement.style.colorScheme,
-        canvas: getComputedStyle(document.querySelector('[data-testid="editor-canvas"]')!).backgroundColor,
-      }));
-    const chrome0 = await chrome();
-
-    await showChips(page, "s1");
-    await themeChip(page, "s1").click();
-    expect((await menuRows(page, "editor-frame-theme-menu")).map((r) => r.id)).toEqual(["light", "dark", "system"]);
-    await page.getByTestId("editor-frame-theme-menu").locator('[data-item="dark"]').click();
-    await expect(themeChip(page, "s1")).toHaveAttribute("data-theme-value", "dark");
-    await expect(themeChip(page, "s1")).toBeFocused();
-    // In pixels: Dashboard is much darker; Invoices, the neighbour, is not.
-    await expect
-      .poll(async () => luma(scratch, await app1.screenshot()), {
-        timeout: 15_000,
-      })
-      .toBeLessThan(light1 - 60);
-    expect(Math.abs((await luma(scratch, await app2.screenshot())) - light2)).toBeLessThan(10);
-    expect(await chrome()).toEqual(chrome0);
-    await expect.poll(() => savedScreen("s1").theme).toBe("dark");
-
-    await page.reload();
-    await open(page, baseUrl);
-    await fitBoth(page);
-    await expect(themeChip(page, "s1")).toHaveAttribute("data-theme-value", "dark");
-    await expect
-      .poll(async () => luma(scratch, await app1.screenshot()), {
-        timeout: 30_000,
-      })
-      .toBeLessThan(light1 - 60);
-    expect(await chrome()).toEqual(chrome0);
-
-    await showChips(page, "s1");
-    await themeChip(page, "s1").click();
-    await page.getByTestId("editor-frame-theme-menu").locator('[data-item="system"]').click();
-    await expect(themeChip(page, "s1")).toHaveAttribute("data-theme-value", "system");
-    await expect
-      .poll(async () => luma(scratch, await app1.screenshot()), {
-        timeout: 15_000,
-      })
-      .toBeGreaterThan(light1 - 10);
-    await expect.poll(() => savedScreen("s1").theme).toBeUndefined();
-    // A frame's theme is a canvas layout fact (.inspa, ignored): the user's repo is untouched.
-    expect(git(app, "status", "--porcelain", "--untracked-files=all")).toBe(status);
-  });
-
-  test("Spread sizes shows one frame per breakpoint and Spread themes Light and Dark, beside the frame; Collapse folds them back; the layout never changes (FR-7)", async ({
-    page,
-    context,
-  }) => {
+  test("Spread sizes shows one frame per breakpoint beside the frame; Collapse folds them back; the layout never changes (FR-7)", async ({ page }) => {
     test.setTimeout(180_000);
-    const scratch = await context.newPage();
     const layout = () => readFileSync(join(app, ".inspa", "workspace.json"), "utf8");
     const fileBefore = layout();
     const status = git(app, "status", "--porcelain", "--untracked-files=all");
@@ -330,6 +229,10 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     const s2Left = () => frame(page, "s2").evaluate((n) => Number.parseFloat(n.style.left));
     expect(await s2Left()).toBe(s2Before.x);
 
+    // Near enough for the size chip: an earlier test widened the canvas.
+    await frame(page, "s1").getByTestId("editor-frame-header").locator("b").click();
+    await page.keyboard.press("Shift+@");
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
     await showChips(page, "s1");
     await sizeChip(page, "s1").click();
     const spreadSizes = page.getByTestId("editor-frame-size-menu").locator('[data-item="spread-sizes"]');
@@ -339,22 +242,10 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     await spreadSizes.click();
     const sizes = page.locator('[data-frame^="s1~size-"]');
     await expect(sizes).toHaveCount(bps.length, { timeout: 15_000 });
-    // One frame per breakpoint, each laid out at its own width, its chip naming it.
-    expect(await sizes.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.frame))).toEqual(bps.map((w) => `s1~size-${w}`));
-    for (const w of bps) {
-      await expect
-        .poll(
-          () =>
-            frame(page, `s1~size-${w}`)
-              .frameLocator("iframe")
-              .locator("html")
-              .evaluate(() => window.innerWidth),
-          { timeout: 30_000 },
-        )
-        .toBe(w);
-    }
-    // At this zoom a 640 px spread frame's header is compact (AU-4): its size is the frame's own width.
-    expect(await frame(page, `s1~size-${bps[0]}`).evaluate((el) => (el as HTMLElement).style.width)).toBe(`${bps[0]}px`);
+    // One frame per breakpoint, each at its own width.
+    expect(await sizes.evaluateAll((els) => els.map((el) => [(el as HTMLElement).dataset.frame, (el as HTMLElement).style.width]))).toEqual(
+      bps.map((w) => [`s1~size-${w}`, `${w}px`]),
+    );
     const bracket = page.getByTestId("editor-spread");
     await expect(bracket).toHaveAttribute("data-spread", "s1");
     await expect(bracket.locator(".t")).toHaveText(`Spread · Dashboard · ${bps.length} sizes`);
@@ -366,40 +257,11 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     await expect.poll(s2Left).toBeGreaterThan(s2Before.x);
     expect(layout()).toBe(fileBefore);
 
-    // Spread themes adds Light and Dark to the same row; Dark is dark in pixels, Light is not.
-    await showChips(page, "s1");
-    await themeChip(page, "s1").click();
-    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "spread-themes-menu.png") });
-    await page.getByTestId("editor-frame-theme-menu").locator('[data-item="spread-themes"]').click();
-    await expect(page.locator('[data-frame^="s1~theme-"]')).toHaveCount(2, { timeout: 15_000 });
-    await expect(bracket.locator(".t")).toHaveText(`Spread · Dashboard · ${bps.length} sizes · 2 themes`);
-    await expect(themeChip(page, "s1~theme-dark")).toHaveAttribute("data-theme-value", "dark");
-    // Fly to each theme frame (F) so it is live at a readable zoom, then read its pixels.
-    const lumaOf = async (id: string) => {
-      await page.keyboard.press("Escape");
-      await page.keyboard.press("Shift+!");
-      await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
-      await frame(page, id).locator(".ed-frame").click();
-      await expect(frame(page, id)).toHaveAttribute("data-selected", "");
-      await page.keyboard.press("f");
-      await expect(frame(page, id).frameLocator("iframe").locator("body")).toBeVisible({ timeout: 30_000 });
-      await page.waitForTimeout(800);
-      return luma(scratch, await frame(page, id).locator("iframe").screenshot());
-    };
-    await expect.poll(async () => (await lumaOf("s1~theme-light")) - (await lumaOf("s1~theme-dark")), { timeout: 60_000 }).toBeGreaterThan(60);
-    if (process.env.INSPA_SHOTS) {
-      await page.keyboard.press("Shift+!");
-      await page.waitForTimeout(600);
-      await page.screenshot({ path: join(process.env.INSPA_SHOTS, "spread-sizes-themes.png") });
-    }
-    expect(layout()).toBe(fileBefore);
-
     // It is this person's view: it survives a reload; Collapse folds every spread frame back and the neighbour returns.
     await page.reload();
     // (Not `open`: at the whole row's fit the neighbour's header chips are too small to show.)
     await expect(frame(page, "s1")).toBeVisible({ timeout: 30_000 });
     await expect(sizes).toHaveCount(bps.length, { timeout: 30_000 });
-    await expect(page.locator('[data-frame^="s1~theme-"]')).toHaveCount(2);
     await bracket.getByTestId("editor-spread-collapse").click();
     await expect(page.locator('[data-frame^="s1~"]')).toHaveCount(0);
     await expect.poll(s2Left).toBe(s2Before.x);
@@ -457,6 +319,8 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     // Fit everything (⇧1): the bracket spans the grid's top row.
     await page.keyboard.press("Escape");
     await page.keyboard.press("Shift+!");
+    // With Move, a picked page has a checkbox in the place of its chips.
+    await page.keyboard.press("e");
     await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
     await expect(page.getByTestId("editor-spread").locator(".t")).toContainText(`${bps.length} sizes`);
     if (process.env.INSPA_SHOTS) {

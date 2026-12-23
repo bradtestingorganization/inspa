@@ -1,7 +1,7 @@
 // Playwright project `editor-first-hint` (derived from this file, see e2e/projects.mjs): the first-edit hint (ON-5,
 // #1393; master doc › PM-Specs-ON) on examples/ledgerly's Invoices, behind `?editor=2`, with the fake agent:
-//   1. A project's first open shows one hint on the canvas, "Click anything in your app, then change it in the
-//      inspector."; it doesn't stand in the way (a click on the app under its words still selects).
+//   1. A project's first open shows one hint on the canvas, "Pick Edit, then click anything in your app to
+//      change it."; it doesn't stand in the way (a click on the app under its words still selects).
 //   2. Click → edit the selection's text in place → the source file changed → the hint is gone; reopen: no hint.
 //   3. Got it dismisses it for good.
 //   4. An inspector edit (spacing X on a status pill) is a first landed edit too: the hint goes.
@@ -13,7 +13,7 @@ import { type ChildProcess, execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -21,7 +21,7 @@ const WORKSPACE = {
   sections: [],
   flows: [],
 };
-const HINT = "Click anything in your app, then change it in the inspector.";
+const HINT = "Pick Edit, then click anything in your app to change it.";
 const STEP_IN = "Double-click a screen, or click it and press F, to go in.";
 
 let app = "";
@@ -45,7 +45,7 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-const source = () => readFileSync(join(app, "src", "billing", "InvoicesPage.tsx"), "utf8");
+const source = () => readFileSync(join(designDir(app), "src", "billing", "InvoicesPage.tsx"), "utf8");
 
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -53,6 +53,7 @@ async function open(page: Page) {
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await expect(page.frameLocator("iframe.ed-app").locator("h1")).toBeVisible({ timeout: 60_000 });
+  await page.keyboard.press("e");
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
 }
 
@@ -127,7 +128,7 @@ test("an inspector edit is a first landed edit too: click a pill → spacing X �
   await expect(hint).toBeVisible();
   // The app's source as git sees it (the first test's edit is already in it): the write lands in StatusPill's CSS or
   // at its call site.
-  const changed = () => execFileSync("git", ["diff", "--", "src"], { cwd: app, encoding: "utf8" });
+  const changed = () => execFileSync("git", ["diff", "--", "src"], { cwd: designDir(app), encoding: "utf8" });
   const before = changed();
 
   // Click a status pill (hovered until the overlay names it StatusPill: its boxes may still be the loading screen's).
@@ -157,7 +158,7 @@ test("an inspector edit is a first landed edit too: click a pill → spacing X �
   await expect(page.getByTestId("editor-first-edit-hint")).toHaveCount(0);
 });
 
-test("zoomed out to pictures, the hint first says how to go in; click the screen, F → it says how to edit", async ({ page }) => {
+test("zoomed out to pictures, the hint first says how to go in; click the screen, F → it is open and its elements can be picked", async ({ page }) => {
   await open(page);
   const hint = page.getByTestId("editor-first-edit-hint");
   await expect(hint).toHaveAttribute("data-step", "edit");
@@ -190,9 +191,8 @@ test("zoomed out to pictures, the hint first says how to go in; click the screen
   await expect(frame).toHaveAttribute("data-selected", "");
   await page.keyboard.press("f");
   await expect(frame).toHaveAttribute("data-focused", "", { timeout: 10_000 });
-  await expect(hint).toHaveAttribute("data-step", "edit", { timeout: 10_000 });
-  await expect(hint).toContainText(HINT);
-  await expect(page.getByTestId("editor-first-edit-hint")).toHaveCount(1);
+  // The page open alone has its own bar where the hint was.
+  await expect(hint).toHaveCount(0);
   await expect(body).toHaveAttribute("data-detail", "live", { timeout: 10_000 });
   await page.screenshot({ path: test.info().outputPath("hint-edit.png") });
 
@@ -208,7 +208,6 @@ test("zoomed out to pictures, the hint first says how to go in; click the screen
   await page.mouse.down();
   await page.mouse.up();
   await expect(page.getByTestId("editor-sel")).toHaveCount(1);
-  await expect(hint).toHaveAttribute("data-step", "edit");
 });
 
 test("zoomed out to pictures, a double-click on the screen focuses it and flies in, as F does (E04 FR-1, #1770)", async ({ page }) => {
@@ -255,7 +254,7 @@ test("zoomed out to pictures, a double-click on the screen focuses it and flies 
   await expect(body).toHaveAttribute("data-detail", "live", { timeout: 10_000 });
   await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
   await expect(page.getByTestId("editor-sel")).toHaveCount(0);
-  await expect(hint).toHaveAttribute("data-step", "edit", { timeout: 10_000 });
+  await expect(hint).toHaveCount(0);
   const zoomAfter = await page.getByTestId("editor-world").evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
   expect(zoomAfter).toBeGreaterThanOrEqual(0.4);
   await page.screenshot({ path: test.info().outputPath("dblclick-focused.png") });

@@ -5,7 +5,9 @@
  * session, watcher and event bus. So no route knows about designs. This file starts and stops those daemons and, once a
  * design is open, hands each request ({@link DesignsApi.take}) and each event socket to its daemon.
  */
+import { mkdir, readFile, utimes, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
 import { ACTIVE_RUN_STATES } from "@inspa/agents";
 import * as core from "@inspa/core";
@@ -31,6 +33,13 @@ import type { SessionState } from "./session-state.js";
 
 /** The most designs that run at once: the open one and the two in Compare. */
 const MAX_RUNNING = 3;
+
+/**
+ * A dev server that has just started misses a file changed before its watcher is up, and then shows the old page for
+ * good. So the first change's files are touched again this long after it.
+ * shortcut: fixed waits, as no dev server says when its watcher is up; lengthen them if a slow computer still misses one.
+ */
+const TOUCH_AGAIN_MS = [1000, 3000, 8000];
 
 /** On the original app: writes that leave the project's files alone. Any other write makes a design, so a new route is safe by default. */
 const KEEPS_FILES =
@@ -202,6 +211,7 @@ export function createDesignsApi(o: {
       prototypes: prototypes.length,
       status,
       ...(pr ? { pr } : {}),
+      created: s.createdAt,
       lastUsed: lastUsed(s),
       ...(url ? { url } : {}),
     };
@@ -239,6 +249,17 @@ export function createDesignsApi(o: {
       }
     })().finally(() => (making = undefined)));
 
+  const touchAgain = (slug: string) => {
+    for (const ms of TOUCH_AGAIN_MS) {
+      setTimeout(async () => {
+        const dir = running.get(slug)?.session.current()?.root;
+        if (!dir) return;
+        const now = new Date();
+        for (const f of await core.uncommittedWork(dir).catch(() => [])) if (!f.startsWith(".inspa/")) await utimes(join(dir, f), now, now).catch(() => undefined);
+      }, ms).unref();
+    }
+  };
+
   /** This daemon's guard has passed the request; the design's knows its own port and token. */
   const lend = (d: DesignDaemon, req: IncomingMessage) => {
     req.headers.host = `127.0.0.1:${d.inspa.port}`;
@@ -251,6 +272,25 @@ export function createDesignsApi(o: {
   const refuse = (res: ServerResponse, e: unknown) => {
     const { status, body } = refusal(e);
     sendJson(res, status, body);
+  };
+
+  /** A page of a design, for the designs menu: taken while it runs, and kept for when it doesn't. */
+  const sendShot = async (slug: string, query: string, res: ServerResponse) => {
+    const s = await find(slug);
+    const kept = join(s.root, ".inspa", "cache", "menu.png");
+    const d = running.get(slug);
+    if (d) {
+      const r = await fetch(`http://127.0.0.1:${d.inspa.port}${query}`, { headers: { [TOKEN_HEADER]: d.inspa.token } });
+      if (r.ok) {
+        await mkdir(dirname(kept), { recursive: true });
+        await writeFile(kept, Buffer.from(await r.arrayBuffer()));
+      }
+    }
+    const png = await readFile(kept).catch(() => {
+      throw new Refusal(404, "no-shot", "This design has no picture yet.");
+    });
+    res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
+    res.end(png);
   };
 
   /** Serve `command`: its request checked, its refusals answered. */
@@ -333,10 +373,27 @@ export function createDesignsApi(o: {
           }
         });
       }
+      if (reads && path === "/api/designs/shot") {
+        const { searchParams: q } = new URL(req.url!, "http://x");
+        const slug = q.get("slug") ?? "";
+        const query = `/api/canvas/shot?${new URLSearchParams({ route: q.get("route") ?? "/", w: "1280", h: "800", v: "s-0" })}`;
+        if (slug === ORIGINAL_APP) {
+          req.url = query;
+          return false;
+        }
+        sendShot(slug, query, res).catch((e: unknown) => refuse(res, e));
+        return true;
+      }
       if (open === null || !path.startsWith("/api/") || SHARED.test(path)) return false;
       if (open !== ORIGINAL_APP) {
         if (ONE_SESSION.test(path)) refuse(res, new Refusal(409, "design", "A design is one session: use the designs commands."));
         else answerFrom(running.get(open)!, req, res);
+        return true;
+      }
+      // The first change's chat is made in its design, so a chat from before designs, in the user's folder, is not offered.
+      if (path === "/api/chats") {
+        if (reads) sendJson(res, 200, { session: null, chats: [], unreadable: [] });
+        else refuse(res, new Refusal(409, "no-design", "The first change starts a design, and its first chat with it."));
         return true;
       }
       if (reads || KEEPS_FILES.test(path)) return false;
@@ -345,6 +402,7 @@ export function createDesignsApi(o: {
         makeForChange().then(
           ({ slug, daemon }) => {
             res.setHeader("x-inspa-design", slug);
+            res.once("finish", () => touchAgain(slug));
             answerFrom(daemon, req, res);
           },
           (e: unknown) => refuse(res, e),

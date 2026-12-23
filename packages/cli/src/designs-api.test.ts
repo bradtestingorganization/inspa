@@ -1,6 +1,6 @@
 // Designs over HTTP, with real daemons: a plain HTML project in a subfolder of a repo, so no packages are needed.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -151,6 +151,21 @@ it("puts the first change on the original app in a new design", { timeout: 60_00
   expect(await shown(now.designs[0]!.url!)).toBe("Changed");
   expect(await shown(inspa!.appUrl)).toBe("Hello");
   expect(users()).toEqual(before);
+  // A dev server still starting may have missed the change: its file is touched again.
+  const file = join(root, ".inspa/worktrees/designs/new-design/site/index.html");
+  const at = statSync(file).mtimeMs;
+  await expect.poll(() => statSync(file).mtimeMs, { timeout: 5000 }).toBeGreaterThan(at);
+  expect(readFileSync(file, "utf8")).toContain("Changed");
+});
+
+it("offers no chat of the user's folder on the original app: the first change could not go to it", { timeout: 60_000 }, async () => {
+  await launch();
+  await retitle("Before designs"); // nothing is open yet: a session of the user's folder
+  const old = await api<{ chat: { id: string } }>("POST", "/api/chats", { title: "Old" });
+  expect(old.status).toBe(200);
+  await api("POST", "/api/designs/open", { slug: "original" });
+  expect((await api("GET", "/api/chats")).body).toEqual({ session: null, chats: [], unreadable: [] });
+  expect(await api("POST", "/api/chats", {})).toMatchObject({ status: 409, body: { reason: "no-design" } });
 });
 
 it("keeps at most three designs running and stops the one used longest ago", { timeout: 120_000 }, async () => {

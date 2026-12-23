@@ -9,7 +9,7 @@ import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { fakeHold, type FakeHold } from "./fake-hold";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const REL = "src/billing/InvoiceTable.tsx";
 const GIT_WORDS = /\b(merge|branch|commit|ref|pull|push|PR)\b/i;
@@ -164,7 +164,7 @@ test("a message that waits its turn stays in the new chat it was sent from", asy
 });
 
 test("a failure says why and that nothing changed; Fix it sends the error back", async ({ page }) => {
-  const before = readFileSync(join(app, REL), "utf8");
+  const before = readFileSync(join(designDir(app), REL), "utf8");
   await pickHeader(page);
   writeFileSync(failFile, "crash");
   try {
@@ -173,7 +173,7 @@ test("a failure says why and that nothing changed; Fix it sends the error back",
     await expect(card).toContainText("That didn't work.", { timeout: 60_000 });
     await expect(card.getByTestId("run-failure-error")).toContainText("exited with code 1");
     await expect(card.getByTestId("run-failure-where")).toHaveText("Nothing changed.");
-    expect(readFileSync(join(app, REL), "utf8")).toBe(before);
+    expect(readFileSync(join(designDir(app), REL), "utf8")).toBe(before);
   } finally {
     rmSync(failFile, { force: true });
   }
@@ -187,19 +187,19 @@ test("a change to how the app works asks first, also after a reload: No drops it
   await say(page, "Sort overdue first fake:sort");
   const card = page.getByTestId("run-approval");
   await expect(card).toContainText("This changes how it works, not only how it looks.", { timeout: 60_000 });
-  expect(readFileSync(join(app, REL), "utf8")).not.toContain(line);
+  expect(readFileSync(join(designDir(app), REL), "utf8")).not.toContain(line);
   await open(page);
   await expect(card).toHaveCount(1, { timeout: 30_000 });
   await card.getByTestId("run-skip").click();
   await expect(entry(page, "Sort overdue first fake:sort")).toContainText("You said no, so nothing changed.", { timeout: 15_000 });
-  expect(readFileSync(join(app, REL), "utf8")).not.toContain(line);
+  expect(readFileSync(join(designDir(app), REL), "utf8")).not.toContain(line);
 
   await pickHeader(page);
   await say(page, "Sort them again fake:sort");
   await expect(card).toHaveCount(1, { timeout: 60_000 });
   await card.getByTestId("run-allow").click();
   await expect(entry(page, "Sort them again fake:sort").getByTestId("chat-changes")).toBeVisible({ timeout: 30_000 });
-  expect(readFileSync(join(app, REL), "utf8")).toContain(line);
+  expect(readFileSync(join(designDir(app), REL), "utf8")).toContain(line);
 });
 
 test("a question waits in the chat, also after a reload; the answer lets it go on", async ({ page }) => {
@@ -222,10 +222,10 @@ test("changed by hand while it waited: both versions are shown, and the change o
   await say(page, "Heavier header ask: Bold or caps?");
   const e = entry(page, "Heavier header ask: Bold or caps?");
   await expect(e.getByTestId("run-question")).toBeVisible({ timeout: 60_000 });
-  const before = readFileSync(join(app, REL), "utf8");
+  const before = readFileSync(join(designDir(app), REL), "utf8");
   const byHand = before.replace(/(<th[^>]*>\s*)Status/, "$1State");
   expect(byHand).not.toBe(before);
-  writeFileSync(join(app, REL), byHand);
+  writeFileSync(join(designDir(app), REL), byHand);
   await e.getByTestId("run-quick-answer").filter({ hasText: "Yes" }).click();
   const clash = page.getByTestId("run-clash");
   await expect(clash).toBeVisible({ timeout: 30_000 });
@@ -234,13 +234,13 @@ test("changed by hand while it waited: both versions are shown, and the change o
   expect(await clash.innerText()).not.toMatch(GIT_WORDS);
   await clash.getByTestId("run-keep-theirs").click();
   await expect(clash).toHaveCount(0, { timeout: 30_000 });
-  expect(readFileSync(join(app, REL), "utf8")).toBe(byHand);
-  writeFileSync(join(app, REL), before);
+  expect(readFileSync(join(designDir(app), REL), "utf8")).toBe(byHand);
+  writeFileSync(join(designDir(app), REL), before);
 });
 
 test("three versions of a page beside it as it is now: they survive a reload, two mix into one, and one is kept", async ({ page }) => {
   await page.getByTestId("chat-new").click();
-  const before = readFileSync(join(app, REL), "utf8");
+  const before = readFileSync(join(designDir(app), REL), "utf8");
   await pickHeader(page);
   await say(page, "Try three versions of this header");
   const e = entry(page, "Try three versions of this header");
@@ -248,7 +248,7 @@ test("three versions of a page beside it as it is now: they survive a reload, tw
   await expect(rows).toHaveCount(3, { timeout: 120_000 });
   const versions = page.locator('[data-testid="editor-frame"][data-frame^="option-"]');
   await expect(versions).toHaveCount(4);
-  expect(readFileSync(join(app, REL), "utf8")).toBe(before);
+  expect(readFileSync(join(designDir(app), REL), "utf8")).toBe(before);
   await open(page);
   await expect(rows).toHaveCount(3, { timeout: 30_000 });
   await expect(versions).toHaveCount(4);
@@ -261,11 +261,11 @@ test("three versions of a page beside it as it is now: they survive a reload, tw
   await page.locator('[data-testid="run-pick"].v-act--primary').click();
   await expect(e).toContainText("Kept version 2.", { timeout: 60_000 });
   await expect(versions).toHaveCount(0);
-  expect(readFileSync(join(app, REL), "utf8")).not.toBe(before);
+  expect(readFileSync(join(designDir(app), REL), "utf8")).not.toBe(before);
 });
 
 test("Keep it as it is takes the versions away for good", async ({ page }) => {
-  const before = readFileSync(join(app, REL), "utf8");
+  const before = readFileSync(join(designDir(app), REL), "utf8");
   await pickHeader(page);
   await say(page, "Try three versions of the label");
   const e = entry(page, "Try three versions of the label");
@@ -274,7 +274,7 @@ test("Keep it as it is takes the versions away for good", async ({ page }) => {
   await open(page);
   await expect(e).toContainText("None was kept.", { timeout: 15_000 });
   await expect(page.locator('[data-frame^="option-"]')).toHaveCount(0);
-  expect(readFileSync(join(app, REL), "utf8")).toBe(before);
+  expect(readFileSync(join(designDir(app), REL), "utf8")).toBe(before);
 });
 
 test("Prototype makes a page of its own on the canvas and leaves the app alone", async ({ page }) => {

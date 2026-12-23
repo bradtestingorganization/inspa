@@ -23,7 +23,6 @@ export type FrameMenuItemId =
   | "size"
   | "theme"
   | "focus"
-  | "interact"
   | "openInChrome"
   | "shareLink"
   | "copyUrl"
@@ -88,8 +87,6 @@ export interface MenuContext {
   draft?: boolean;
   /** The frame has a live page to copy, open or reload (a draft frame has none). */
   live: boolean;
-  /** Interact mode (#487) is wired: the editor gives its toggle. */
-  interact?: boolean;
   /** The person can comment and the host keeps comments (the Comment row shows). */
   comment?: boolean;
   /** OV-11: the frame's root is locked from agents, so the row reads "Unlock from agents". */
@@ -121,7 +118,6 @@ interface Row {
 
 const ROWS: readonly Row[] = [
   { id: "focus", label: "Focus", keys: "F" },
-  { id: "interact", label: "Interact", keys: "I" },
   { id: "openInChrome", label: "Check in Chrome", sep: true, page: true },
   { id: "shareLink", label: "Share link…" },
   { id: "copyUrl", label: "Copy URL", pro: true, page: true },
@@ -163,7 +159,6 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
     let live: boolean;
     // Focus and Share link are the editor's own: Share link opens the Share popover (FR-17, SH-16) on this frame.
     if (r.id === "focus" || r.id === "shareLink" || r.id === "comment") live = true;
-    else if (r.id === "interact") live = !!ctx.interact;
     else if (r.id === "makeRealOnto") live = !!commands.makeReal && !!ctx.origin?.page;
     else if (!SLOT[r.id]) live = false;
     else live = !!commands[SLOT[r.id]!] && (!r.page || ctx.live);

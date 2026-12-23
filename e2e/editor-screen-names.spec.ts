@@ -102,13 +102,13 @@ test.describe("a fresh Ledgerly (no saved canvas)", () => {
     expect(fonts.route.toLowerCase()).toContain("mono");
 
     // Screens panel: rows say the name.
-    await page.keyboard.press("ControlOrMeta+1");
-    const rows = page.getByRole("listbox", { name: "Screens" }).getByRole("option");
+    await page.getByTestId("rail-screens").click();
+    const rows = page.getByTestId("screens-row");
     await expect(rows.filter({ hasText: "Invoices" }).first()).toBeVisible();
-    const rowNames = await rows.evaluateAll((els) => els.map((e) => (e.querySelector("b, .v-li-name, [data-name]") ?? e).textContent ?? ""));
+    const rowNames = await rows.evaluateAll((els) => els.map((e) => e.querySelector(".pl-name")!.textContent ?? ""));
     expect(rowNames.some((t) => t.startsWith("Invoices"))).toBe(true);
     expect(rowNames.every((t) => !t.trim().startsWith("/"))).toBe(true);
-    await page.keyboard.press("ControlOrMeta+1");
+    await page.getByTestId("rail-screens").click();
 
     // ⌘P (go to a screen) lists it by its name.
     const id = inv.id!;
@@ -216,6 +216,7 @@ test.describe("an old canvas whose labels are routes", () => {
     await s2.click({ position: { x: 4, y: 12 } });
     await page.keyboard.press("f");
     await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+    await page.keyboard.press("e");
     const live = page.frameLocator('[data-frame="s2"] iframe.ed-app');
     await expect(live.locator(".pill").first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
@@ -239,6 +240,8 @@ test.describe("an old canvas whose labels are routes", () => {
     await expect(page.getByTestId("editor-overlay-live")).not.toContainText("/invoices");
     expect(squeezed.routeW).toBeLessThan(squeezed.routeFull);
 
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
     // A chip fading out after a hover collapses in place: it never jumps onto the name (frame-parts.css).
     await s2.hover({ position: { x: 4, y: 10 } });
     // At 24% a 1280 frame's chips are compact, the state chip and ⋯ (AU-4 #1193).
