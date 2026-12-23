@@ -24,6 +24,7 @@ import { pinnedFrames, SCREEN_VIEWPORTS, stateFrames } from "../canvasModel.js";
 import { blankDraftsOf, renameDraft, withBlankDrafts } from "../blankDraftModel.js";
 import { notesFollow } from "./hostNotes.js";
 import { axisFrames, readAxes, withSpread } from "./hostSpread.js";
+import { layoutTurn } from "./layoutTurn.js";
 
 /** The frames' facts as the layout says them, with this person's Spread (FR-7): a route frame per screen, a draft per scratch draft. */
 export function factsOf(file: WorkspaceDoc): Record<string, FrameFacts> {
@@ -196,7 +197,6 @@ export function useHostFrames(api: InspaApi, doc: DocStore, viewports: () => Pro
     if (!api.getWorkspace || !api.saveWorkspace) return {};
     // The saves go one after another: each reads the layout the one before it saved, so several moves made at once
     // (Arrange by flow moves every frame, E05 FR-15) all land instead of the last one overwriting the others.
-    let queue: Promise<void> = Promise.resolve();
     const write = (id: string, c: Change) => {
       // At once, before the read: the frame stays where it was dropped. The drag wrote its place to the DOM only, so a
       // rollback must be a real change of the frame's props for React to put it back.
@@ -209,7 +209,7 @@ export function useHostFrames(api: InspaApi, doc: DocStore, viewports: () => Pro
       // The notes this frame carries are the ones the editor anchored to it (FR-16), not whatever the layout has under
       // its old place: read now, while the doc store still says which they are.
       const notes = doc.getState().notes.flatMap((n) => (n.anchor?.frame === id ? [n.id] : []));
-      const run = queue.then(async () => {
+      return layoutTurn(api, async () => {
         try {
           const { workspace } = await api.getWorkspace!();
           const next = withFrame(workspace, id, c, notes);
@@ -223,8 +223,6 @@ export function useHostFrames(api: InspaApi, doc: DocStore, viewports: () => Pro
           if (facts) store.getState().mirror({ frames: { ...store.getState().frames, [id]: facts } });
         }
       });
-      queue = run;
-      return run;
     };
     return {
       move: (id, x, y) => void write(id, { x, y }),

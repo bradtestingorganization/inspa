@@ -12,6 +12,7 @@ import { addNote, anchoredNote, frameUnder, NOTE_H, toast, type CanvasNote, type
 import type { InspaApi } from "../api.js";
 import type { WorkspaceDoc } from "../canvasModel.js";
 import { IMAGE_MAX, IMAGE_NAME } from "../scratchModel.js";
+import { layoutTurn } from "./layoutTurn.js";
 
 type Box = { id: string; x: number; y: number; w: number; h: number };
 
@@ -126,7 +127,6 @@ export function imageNoteCommand(
   size: (file: Blob) => Promise<{ w: number; h: number }> = naturalSize,
 ): Pick<EditorCommands, "addImageNote"> {
   if (!api.getWorkspace || !api.saveWorkspace || !api.uploadScratchImage) return {};
-  let queue: Promise<void> = Promise.resolve();
   return {
     addImageNote: async (file, at) => {
       let name: string;
@@ -147,7 +147,7 @@ export function imageNoteCommand(
       };
       const back = doc.getState().notes;
       doc.getState().mirror({ notes: [...back.filter((x) => x.id !== id), note] });
-      const write = queue.then(async () => {
+      await layoutTurn(api, async () => {
         try {
           const { workspace } = await api.getWorkspace!();
           await api.saveWorkspace!(withImage(workspace, note, name));
@@ -156,8 +156,6 @@ export function imageNoteCommand(
           toast("The image note couldn't be saved");
         }
       });
-      queue = write;
-      await write;
     },
   };
 }
@@ -165,11 +163,10 @@ export function imageNoteCommand(
 /** The editor's note commands over the layout; none without a layout to save to. */
 export function notesCommands(api: InspaApi, doc: DocStore): Pick<EditorCommands, "addNote" | "editNote" | "removeNote"> {
   if (!api.getWorkspace || !api.saveWorkspace) return {};
-  let queue: Promise<void> = Promise.resolve();
   const write = (shown: readonly CanvasNote[], change: (ws: WorkspaceDoc) => WorkspaceDoc) => {
     const back = doc.getState().notes;
     doc.getState().mirror({ notes: shown });
-    queue = queue.then(async () => {
+    void layoutTurn(api, async () => {
       try {
         const { workspace } = await api.getWorkspace!();
         await api.saveWorkspace!(change(workspace));

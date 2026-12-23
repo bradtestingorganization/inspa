@@ -28,6 +28,7 @@ import { type DataStates, parseDataStates } from "../protocol.js";
 import { STATES_CHANGED } from "./dataCommands.js";
 import { EVENTS_CLOSED } from "./designsHost.js";
 import { reloadFrame } from "./hostFrameMenu.js";
+import { layoutTurn } from "./layoutTurn.js";
 
 /** The layout with screen `id` in data state `state` ("" for the live data). Null when there is no such screen. */
 export function withDataState(ws: WorkspaceDoc, id: string, state: string): WorkspaceDoc | null {
@@ -179,7 +180,7 @@ export function stateCommands(api: InspaApi, doc: DocStore, frames: FramesProp, 
       const was = before.current && !isPinId(before.current) ? before.current : "";
       store.getState().mirror({ frames: { ...store.getState().frames, [id]: { ...before, current: state || null } } });
       point(id, screenRoute({ route, dataState: state } as Screen, decl()));
-      void (async () => {
+      void layoutTurn(api, async () => {
         try {
           const { workspace } = await api.getWorkspace!();
           const next = withDataState(workspace, id, state);
@@ -191,7 +192,7 @@ export function stateCommands(api: InspaApi, doc: DocStore, frames: FramesProp, 
           if (now) store.getState().mirror({ frames: { ...store.getState().frames, [id]: { ...now, current: was || null } } });
           point(id, screenRoute({ route, dataState: was } as Screen, decl()));
         }
-      })();
+      });
     },
   };
 }
