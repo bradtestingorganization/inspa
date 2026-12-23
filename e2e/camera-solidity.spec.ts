@@ -233,6 +233,10 @@ test("camera solidity: a 90 s session moves the camera only as asked", async ({ 
 
     // Select a frame from its header: only a pan may keep it clear.
     const id = ids[round % ids.length]!;
+    // The round before may have left it off screen: ⇧1 shows every page.
+    await page.keyboard.press("Shift+Digit1");
+    await cameraStill(page);
+    checkRules(`${r} show all`, await drain(page), ["fit"]);
     await stepName(page, `${r}: select ${id}`);
     await page
       .locator(`[data-frame="${id}"]`)
