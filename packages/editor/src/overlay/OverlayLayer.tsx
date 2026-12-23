@@ -204,6 +204,11 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   useEffect(() => {
     if (!editing) store.getState().select(null);
   }, [store, editing]);
+  // The page it was on was taken off the canvas (an undo, a delete).
+  const pageGone = !!selFrameId && !frames.some((f) => f.id === selFrameId);
+  useEffect(() => {
+    if (pageGone) store.getState().select(null);
+  }, [store, pageGone]);
   const unsized = useOverlay((s) => s.unsized);
   const reducedMotion = useView((s) => s.reducedMotion);
   // MO-SEL-2 / MO-SEL-4: ring + tab + bar share one lifecycle state (entering -> open -> closing on exit).

@@ -56,7 +56,7 @@ describe("the open chat", () => {
   it("a new chat starts empty: a step held before this window opened is another chat's", () => {
     const held = run("held-1");
     expect(chatItems([], [held], null, 1)).toEqual([]);
-    expect(chatItems([], [held], "c", 1)).toHaveLength(1);
+    expect(chatItems([], [held], "c", 1)).toEqual([]);
     expect(chatItems([], [held], null, 0)).toHaveLength(1);
     expect(chatItems([], [run("sent-now")], null, 1)).toHaveLength(1);
   });
@@ -68,6 +68,7 @@ describe("a row of the list", () => {
     expect(chatLine(chat({ pages: [{ route: "/invoices", name: "Invoices" }] }))).toBe("Changed Invoices");
     expect(chatLine(chat({ kept: { letter: "b" }, pages: [{ route: "/" }] }))).toBe("Kept version 2");
     expect(chatLine(chat({ status: "waiting", pages: [{ route: "/" }] }))).toBe("Needs you");
+    expect(chatLine(chat({ pages: [{ route: "/__inspa/proto/a-form" }] }))).toBe("Made a prototype");
     expect(chatLine(chat({ messages: 0 }))).toBe("No messages yet");
   });
   it("says when", () => {

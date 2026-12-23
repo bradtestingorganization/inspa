@@ -68,8 +68,8 @@ export function chatItems(messages: readonly ChatMessage[], runs: readonly Run[]
       return { key: message.id, message, ...(run ? { run } : {}) };
     });
   const known = new Set(messages.map((m) => m.id));
-  // A step held before this window opened is some chat's, not known yet which: it never starts a new one.
-  const here = (r: Run) => (r.chat ? r.chat === openId : openId !== null || !chats || !r.id.startsWith("held-"));
+  // A step held before this window opened is some saved chat's, which takes it when it opens: it is in no other.
+  const here = (r: Run) => (r.chat ? r.chat === openId : !chats || !r.id.startsWith("held-"));
   const rest = runs.filter((r) => (!r.message || !known.has(r.message)) && here(r)).map((run): ChatItem => ({ key: run.id, run }));
   const at = (i: ChatItem) => (i.message ? Date.parse(i.message.startedAt) : i.run!.state === "queued" ? Infinity : i.run!.at);
   return [...saved, ...rest].sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
@@ -82,7 +82,9 @@ export function chatLine(c: ChatSummary): string {
   if (c.kept) return `Kept ${versionName(c.kept.letter).toLowerCase()}`;
   if (c.status === "error") return "Didn't work";
   if (c.pages.length) {
-    const names = c.pages.map((p) => p.name ?? p.route);
+    // A prototype is served at an address of Inspa's own.
+    if (c.pages.every((p) => p.route.startsWith("/__inspa/"))) return "Made a prototype";
+    const names = c.pages.filter((p) => !p.route.startsWith("/__inspa/")).map((p) => p.name ?? p.route);
     return `Changed ${names.slice(0, 2).join(", ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}`;
   }
   return c.messages ? "No changes" : "No messages yet";
