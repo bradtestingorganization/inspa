@@ -130,12 +130,17 @@ test("TK-5: picker edits keep oklch and hsl; an out-of-sRGB oklch no-op stays by
   await expect.poll(() => changedSince(afterAccent), { timeout: 15_000 }).toEqual(["  --color-danger: hsl(345 100% 60%);"]);
   const afterDanger = readFileSync(tokensFile(), "utf8");
 
-  // 3. The P3 green given its clamped sRGB hex: nothing changes on disk.
-  // The server answers that the value is unchanged (so no History step) …
-  expect(await keep(page, "--color-success", "#00d100")).toMatchObject({
-    previous: SUCCESS,
-    value: SUCCESS,
+  // 3. The P3 green given its clamped sRGB hex. The field shows that hex already, so there is nothing to save …
+  await panel(page).locator('[data-testid="library-row"][data-name="success"]').click();
+  await expect(page.getByTestId("library-style").getByTestId("library-value")).toHaveValue("#00d100");
+  await expect(page.getByTestId("library-style").getByRole("button", { name: "Save" })).toHaveCount(0);
+  // … the server, asked for it, answers that the value is unchanged (so no History step) …
+  const res = await page.request.post(new URL("/api/tokens/value", baseUrl).toString(), {
+    headers: { origin: new URL(baseUrl).origin },
+    data: { name: "--color-success", value: "#00d100", mode: "base" },
   });
+  expect(res.ok(), await res.text()).toBe(true);
+  expect(await res.json()).toMatchObject({ previous: SUCCESS, value: SUCCESS });
   // … and the file is byte-for-byte what it was.
   expect(readFileSync(tokensFile(), "utf8")).toBe(afterDanger);
   expect(readFileSync(tokensFile(), "utf8")).toContain(`--color-success: ${SUCCESS};`);
