@@ -15,14 +15,11 @@ import {
   type FrameCommands,
   type FrameFacts,
   type FramesStore,
-  sketchDraftName,
-  type SketchDraftMark,
   type PrototypeCommands,
   prototypes,
   type SessionStore,
   stepFrameId,
   stepOfFrame,
-  type SketchPage,
   type Step,
   toast,
 } from "@inspa/editor";
@@ -37,7 +34,7 @@ import { takeRoute } from "../CanvasProposals.js";
 import { docOf } from "./EditorHost.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
 import { factsOf, withBoxes } from "./hostFrames.js";
-import { askAgentForPage, ownPage, srcFile } from "./hostComposer.js";
+import { askAgentForPage } from "./hostComposer.js";
 import { prototypeSlugOf } from "../PrototypeLink.js";
 import { makeScreenPage, proposedScreenRoute, routeLabel, type MadePage } from "../modes/screenPages.js";
 
@@ -342,7 +339,7 @@ export function pilePlaces(frames: readonly Frame[], piles: ReadonlyMap<string, 
   return out;
 }
 
-/** A ×3 take's set: `<stem>-<letter>` asked as `… (take <LETTER>)` (core `exploreFromPrompt`, the sketch-drafts route). */
+/** A ×3 take's set: `<stem>-<letter>` asked as `… (take <LETTER>)` (core `exploreFromPrompt`). */
 function setOf(e: ExploreDraftRecord): string | null {
   const id = /^(.+)-([a-z])$/.exec(e.id);
   const asked = /\(take ([A-Z])\)$/.exec(e.intent.asked);
@@ -639,71 +636,6 @@ export function offTokenNote(off: MadeOffToken | undefined): string {
 }
 
 /**
- * Make this on a drawing (P0-12, #449, #1149; PF-Explore "Sketch to lo-fi draft"): `POST /api/sketch-drafts` makes one
- * lo-fi explore draft (`takes: 1`, Decisions › Defaults) from the marks, built from the project's components (the
- * starter kit when it has none), with no agent run. ×3 (`takes` 3, #1314; PF-Explore 02 Sketch "×3 when you ask") makes
- * three, kept as one explore set (`<name>-a`, `-b`, `-c`, each with Pick). Drawn over a screen it carries the screen's
- * route as its parent, so it sits beside it, and (×3) the screen's page file when route discovery knows it, so the takes start
- * from that screen's code (#775, #816). The canvas reloads and the toast names the draft; a refusal says why in the
- * route's own words and nothing changes. The drawing stays on the canvas: it is the reference (E16). Resolves true when
- * the draft was made.
- */
-export async function makeSketchDraft(
-  marks: readonly SketchDraftMark[],
-  over: { name: string; route?: string; file?: string; state?: string },
-  refresh: () => void,
-  takes: 1 | 3 = 1,
-): Promise<boolean> {
-  const name = sketchDraftName(over.state ? `${over.name}-${over.state}` : over.name);
-  const parent = over.route ? { parent: { route: over.route, ...(over.file ? { file: over.file } : {}), ...(over.state ? { state: over.state } : {}) } } : {};
-  let reply: Record<string, unknown>;
-  try {
-    reply = await call("POST", "/api/sketch-drafts", { marks, name, takes, ...parent });
-  } catch (e) {
-    toast(sentence(e));
-    return false;
-  }
-  refresh();
-  const made = typeof reply.name === "string" ? reply.name : name;
-  toast(takes === 3 ? `Made 3 lo-fi drafts to pick from, ${made}` : `Made a lo-fi draft, ${made}`);
-  return true;
-}
-
-/**
- * The frame state a screen is pinned to, as a sketch over it names it (DX-11, #1539): the fixture state showing
- * (`empty`, `error`, `loading`, `request-error`, a fixtures file), or undefined for the live data. A pinned recipe
- * (FR-10, `pin-…`) is replayed clicks, not data, so it explores the default state.
- */
-export function pinnedStateOf(facts: Pick<FrameFacts, "current" | "states"> | undefined): string | undefined {
-  const id = facts?.current;
-  if (!id || id.startsWith("pin-") || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) return undefined;
-  const row = facts.states.find((s) => s.id === id);
-  return row?.kind === "pinned" ? undefined : id;
-}
-
-/**
- * The screen's page file for ×3 (#1314 AC4, #1366): the one route discovery found for `route` (SR-1's `page`), else SR-3's
- * runtime fallback the composer uses for prompts (`ownPage`): of the files the frame draws (`page.srcs`, its
- * `inspa:page-srcs`), past the shell every live screen shares and the files that declare the routes, the one named for the
- * screen (`/invoices` → InvoicesPage.tsx). That is how a links-only router (discovery answers `router: "links"` with no
- * `page`) gets its page. Undefined when neither finds one: nothing is made up, and the takes start from a blank page.
- */
-export async function pageFileOf(
-  api: InspaApi | undefined,
-  screen: { id: string; name: string; route: string },
-  liveIds: readonly string[],
-  page?: SketchPage,
-): Promise<string | undefined> {
-  const list = await api?.getRoutes?.().catch(() => undefined);
-  const routes = list?.routes ?? [];
-  const found = routes.find((r) => r.path === screen.route && r.page?.file)?.page?.file;
-  if (found) return found;
-  if (!page) return undefined;
-  const own = ownPage(page.srcs, screen.id, liveIds, routes, { name: screen.name, route: screen.route });
-  return own ? srcFile(own.src) : undefined;
-}
-
-/**
  * DX-9: `rec` is an option brought back after losing a pick, so its Pick is "Pick it instead": it is a take of a set
  * (`plans-b`) whose pick still has a loser, and that loser says another take won.
  */
@@ -736,28 +668,10 @@ export function draftCommands(
   api?: InspaApi,
   prev?: FrameCommands,
   place?: MadeRealPlace,
-): Pick<FrameCommands, "pickTake" | "pickExplore" | "bringBack" | "makeReal" | "proposeRoute" | "blank" | "remove" | "rename" | "makeSketch" | "throwAwaySet"> {
+): Pick<FrameCommands, "pickTake" | "pickExplore" | "bringBack" | "makeReal" | "proposeRoute" | "blank" | "remove" | "rename" | "throwAwaySet"> {
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
-    makeSketch: async (marks, over, takes = 1, page) => {
-      const f = over ? place?.doc.getState().frames.find((x) => x.id === over) : undefined;
-      // A screen's route makes it the draft's parent; a drawing on a draft frame or the bare canvas has none.
-      const isRoute = (id: string) => facts.getState().frames[id]?.kind === "route";
-      const route = over && isRoute(over) ? f?.route : undefined;
-      // ×3 seeds its takes from the screen's page (#1314 AC4): discovery's, else the one the screen draws (#1366). The
-      // other live screens tell its own files from the shell. One take stays as it was (#1149).
-      const live = () => (place?.doc.getState().frames ?? []).filter((x) => !x.draft && x.route && isRoute(x.id)).map((x) => x.id);
-      const file = over && f && route && takes === 3 ? await pageFileOf(api, { id: over, name: f.name, route }, live(), page) : undefined;
-      // DX-11 (#1539): a screen pinned to a state (empty, error, loading) explores that state, not its default.
-      const state = route && over ? pinnedStateOf(facts.getState().frames[over]) : undefined;
-      return makeSketchDraft(
-        marks,
-        { name: f?.name ?? "sketch", ...(route ? { route } : {}), ...(file ? { file } : {}), ...(state ? { state } : {}) },
-        refresh,
-        takes,
-      );
-    },
     // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.
     // A step of a prototype is named, and leaves, in the prototype.
     rename: (id, name) => {

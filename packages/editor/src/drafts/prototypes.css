@@ -146,3 +146,6 @@ g[data-picked] > .pt-link { stroke-width: calc(3 * var(--ed-px, 1px)); }
 .pt-cols dl > div:last-child { border-bottom: 1px solid var(--line); }
 .pt-cols dt { color: var(--muted); font-size: 12.5px; line-height: 20px; }
 .pt-cols dd { margin: 0; }
+
+/* A message's drawings, in its bubble. */
+.pt-drawn { display: block; width: max-content; margin-bottom: 6px; padding: 3px 8px; border-radius: 7px; background: var(--sel-soft); color: var(--sel-text); font: var(--fw-semibold) 12px / 18px var(--sans); }

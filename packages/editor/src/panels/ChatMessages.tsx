@@ -3,6 +3,7 @@ import { ApprovalCard, ClashCard, FailureCard, QuestionCard, useFlyTo, VersionsC
 import { saidText, versionName, type ChatItem, type ChatMessage } from "../runs/chats.js";
 import { canResend, isLive, needsYou, optionsDecided, type RunsCommands } from "../runs/store.js";
 import { AddedCard, PrototypeCard } from "../drafts/PrototypeCard.js";
+import { drawnIn } from "../scene/message.js";
 import { useCommands, useDoc, useSession } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
 
@@ -132,8 +133,13 @@ export function ChatEntry({ item, commands, last = false }: { item: ChatItem; co
   return (
     <article className="ed-entry" data-testid="chat-entry" data-status={waits ? "waiting" : working ? "working" : (run?.state ?? m?.status)} data-run={run?.id}>
       <div className="ed-you" data-testid="chat-said">
-        {m?.images?.map((i) => i.url && <img key={i.ref} src={i.url} alt={i.name ?? "Attached picture"} />)}
-        {m ? saidText(m) : run!.prompt}
+        {m?.images?.map((i) => i.url && i.name !== "drawing.png" && <img key={i.ref} src={i.url} alt={i.name ?? "Attached picture"} />)}
+        {drawnIn(m?.prompt ?? run!.prompt) > 0 && (
+          <span className="pt-drawn" data-testid="chat-drawings">
+            {drawnIn(m?.prompt ?? run!.prompt) === 1 ? "1 drawing" : `${drawnIn(m?.prompt ?? run!.prompt)} drawings`}
+          </span>
+        )}
+        {saidText(m ?? { prompt: run!.prompt, kind: "app" })}
       </div>
       {run?.state === "queued" ? (
         <div className="ed-wait">

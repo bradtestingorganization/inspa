@@ -10,12 +10,13 @@
 .ed-draw [data-selected] { outline: calc(2.5 * var(--ed-px, 1px)) solid var(--sel) !important; outline-offset: calc(1 * var(--ed-px, 1px)) !important; box-shadow: none !important; }
 .ed-dc-edit { position: absolute; box-sizing: border-box; resize: none; margin: 0; padding: 4px 6px; border: 0; outline: calc(1.5 * var(--ed-px, 1px)) solid var(--sel); background: var(--white); color: var(--ink); font: 14px / 1.35 var(--sans); pointer-events: auto; }
 .ed-draw-stroke { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.ed-draw-stroke polyline { fill: none; stroke: var(--sel); stroke-width: calc(2 * var(--ed-px, 1px)); stroke-linecap: round; stroke-linejoin: round; }
+.ed-draw-stroke polyline { fill: none; stroke-width: 2.5px; stroke-linecap: round; stroke-linejoin: round; }
 
-/* A drawn frame at the top level is a sketch: its name tag says so, above the frame at screen size. Text and strokes inside
-   default to its ink; nested frames keep the neutral wireframe look. */
+/* A screen drawn on the canvas: its name and "Drawing" above it, like a page's header; dashed once a message used it. */
 .ed-draw [data-sketch] { color: var(--sketch-frame-ink); }
-.ed-sketch-tag { position: absolute; left: 0; top: calc(-18 * var(--ed-px, 1px)); height: calc(16 * var(--ed-px, 1px)); padding: 0 calc(6 * var(--ed-px, 1px)); border-radius: calc(4 * var(--ed-px, 1px)); background: var(--fill); color: var(--muted); font: 600 calc(10 * var(--ed-px, 1px)) / 1 var(--sans); letter-spacing: 0.02em; pointer-events: none; max-width: 100%; box-sizing: border-box; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: block; line-height: calc(16 * var(--ed-px, 1px)); }
+.ed-sketch-tag { position: absolute; left: 0; top: calc(-22 * var(--ed-px, 1px)); display: flex; align-items: baseline; gap: calc(7 * var(--ed-px, 1px)); max-width: 100%; overflow: hidden; color: var(--ink); font: var(--fw-semibold) calc(12 * var(--ed-px, 1px)) / 1.4 var(--sans); white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+.ed-sketch-tag i { color: var(--muted); font: var(--fw-regular) calc(11 * var(--ed-px, 1px)) / 1.4 var(--mono); }
+.ed-note-by { position: absolute; left: 12px; right: 12px; bottom: 12px; overflow: hidden; color: var(--sticky-ink); opacity: 0.8; font: 400 11.5px/16px var(--sans); text-overflow: ellipsis; white-space: nowrap; }
 
 /* Select mode owns the layers: always pointer-active, above the frames and what is in them. A thin stroke is easy to hit:
    its hit area reaches 8 px (screen) past the line. */
@@ -42,3 +43,5 @@
 /* The rotate handle: a round knob above the top edge's middle (⇧ turns in 15° steps). */
 .ed-draw-rotate { left: 50%; top: calc(-20 * var(--ed-px, 1px)); border-radius: 50%; cursor: grab; }
 .ed-draw-handles[data-turn] .ed-draw-rotate { cursor: grabbing; }
+/* The corners show; the sides still resize. */
+.ed-draw-handle:is([data-draw-handle="n"], [data-draw-handle="e"], [data-draw-handle="s"], [data-draw-handle="w"]) { opacity: 0; }

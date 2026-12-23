@@ -174,7 +174,7 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
   const frames = useDoc((d) => d.frames);
   const focused = useView((v) => v.focusedFrame);
   const selection = useView((v) => v.selection);
-  const drawing = useView((v) => v.draw !== null);
+  const drawing = useView((v) => v.draw !== null || v.drawSelection.length > 0);
   if (prototype && !drawing) return <NewPrototype frames={frames} />;
   const words = chatWords({ frames, focused, selection, drawing, original });
   return (

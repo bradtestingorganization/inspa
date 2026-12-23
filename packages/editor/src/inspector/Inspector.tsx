@@ -41,6 +41,7 @@ import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { ThumbsContext } from "./thumbs.js";
 import { viewingNote } from "../history/readOnly.js";
 import { LinkPanel, useLinkTab } from "../drafts/LinkPanel.js";
+import { drawings, useDrawings } from "../scene/message.js";
 import { CommentsTab } from "../people/CommentsTab.js";
 import { panelLink } from "../panels/panelLink.js";
 import { useThreads } from "../people/threads.js";
@@ -80,7 +81,10 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   const drawn = useView((s) => s.drawSelection);
   const what = useMemo(() => inspected(selection, selected, frames, drawn), [selection, selected, frames, drawn]);
   // Edit and Comment open it before anything is picked; with Move or Draw a picked page alone doesn't.
-  const hasSelection = what.kind !== "none" && what.kind !== "frame";
+  // A drawing opens it only when its look is asked for (its More menu).
+  const styling = useDrawings((s) => s.styling);
+  useEffect(() => drawings.setState({ styling: false }), [drawn]);
+  const hasSelection = what.kind !== "none" && what.kind !== "frame" && (what.kind !== "drawn" || styling);
   const linked = useLinkTab(store);
   const showing = (hasSelection || linked || tool !== "move") && !hiddenByPerson;
   // Comment shows the comments; leaving it for another tool goes back to Design. Another tool or pick undoes Hide panel.

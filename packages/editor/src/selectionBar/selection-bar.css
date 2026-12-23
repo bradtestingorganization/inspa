@@ -165,3 +165,7 @@
 /* A readout (what a box, shape or component is): not a control, so it is not dimmed like a disabled one. */
 .ed-sbar-btn[data-readout] { opacity: 0.75; }
 .ed-sbar-btn[data-readout]:hover { background: transparent; }
+/* A drawing's bar: put it in the message, and More. */
+.ed-sbar[data-source="scene"] { height: 40px; padding: 0 5px; border-radius: 14px; background: var(--float); color: var(--ink); box-shadow: var(--sh-isl); }
+.ed-sbar[data-source="scene"] .ed-sbar-btn:is(:hover, [aria-expanded="true"]) { background: var(--fill); }
+.ed-sbar[data-source="scene"] .ed-sbar-btn.ed-sbar-add { height: 30px; padding: 0 12px; border-radius: 9px; background: var(--ink); color: var(--on-ink); font: var(--fw-semibold) 13px / 1 var(--sans); }

@@ -21,10 +21,11 @@ import { driftOf, OverlayContext, type ElementRef } from "../overlay/selection.j
 import { runView, type RunView } from "../runs/checkView.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { viewingPlaceholder } from "../history/readOnly.js";
-import { drawnContext } from "../scene/draw.js";
+import { attachedIn, drawings, drawingPicture, drawingsSent, drawnContext, useDrawings } from "../scene/message.js";
 import { canvasScene } from "../scene/canvasScene.js";
 import { readScene } from "../scene/yscene.js";
 import type { DrawnMark } from "../overlay/drawModel.js";
+import type { Scene } from "@inspa/protocol";
 import { markFrames, promptMarks } from "./marks.js";
 import { ThumbsContext, useThumb } from "../inspector/thumbs.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
@@ -34,7 +35,7 @@ import { attachmentProblem, createComposerStore, asksForVersions, promptAgent, t
 import { activeIndex, suggestions, type Suggestion } from "./suggest.js";
 import { inputKey, useComposerKeys } from "./useComposerKeys.js";
 import { flyDrop } from "./flight.js";
-import { chipFor, chipsFor } from "./chip.js";
+import { chipsFor } from "./chip.js";
 import { onComposerAttach, onComposerFiles, withAttached } from "./attach.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
 import { AgentMenu, MentionChip, MentionMenu, PlusMenu, WhereMenu, type PlusItem } from "./menus.js";
@@ -193,13 +194,17 @@ export function chipLabel(targets: readonly PromptTarget[]): string {
 }
 
 /**
- * CM-6: the marks a prompt to `target` takes: those on its frame, when that frame is in the app (a live route); with no
- * screen (an open run), those on every live screen. A prompt to a draft takes none: they stay on the canvas (a draft's
- * marks are its Make this).
+ * CM-6: the marks a prompt to `targets` takes: the message's drawings on those pages (with none, on every page of the
+ * app). One to a prototype takes none.
  */
-export function marksFor(targets: ReadonlyArray<Pick<PromptTarget, "frameId">>, frames: readonly Frame[], scene = readScene(canvasScene().doc)): DrawnMark[] {
+export function marksFor(
+  targets: ReadonlyArray<Pick<PromptTarget, "frameId">>,
+  frames: readonly Frame[],
+  scene: Scene,
+  drawings: readonly string[],
+): DrawnMark[] {
   const ids = targets.length ? [...new Set(targets.flatMap((t) => markFrames(t.frameId, frames)))] : markFrames(null, frames);
-  return promptMarks(scene, frames, ids);
+  return promptMarks({ ...scene, children: { ...scene.children, "": drawings.filter((id) => scene.layers[id]) } }, frames, ids);
 }
 
 /** The canvas scene's version: bumps on every change, so the marks chip follows the drawing. */
@@ -323,8 +328,8 @@ export function Composer({
   // their chip counts them, and follows the drawing.
   const drawRev = useSceneRev();
   // drawRev is the scene changing, which marksFor reads.
-  const marks = useMemo(() => marksFor(targets, frames), [targets, frames, drawRev]);
-  const marksChip = chipFor([], frames, marks.length);
+  const attached = useDrawings((d) => d.attached);
+  const drawingCount = useMemo(() => attachedIn(readScene(canvasScene().doc), attached).length, [attached, drawRev]);
   // The reviewer's note answers one send: new words or a new selection put the live hint back.
   useEffect(() => setReviewNote(null), [s.text, targets]);
   /** The chip's ×: takes that target off the prompt and the canvas selection (nothing is deleted); -1 takes them all. */
@@ -420,7 +425,7 @@ export function Composer({
     () =>
       onCompose((r) => {
         const st = store.getState();
-        st.setText(r.text);
+        if (r.text !== undefined) st.setText(r.text);
         for (const m of r.mentions ?? []) if (!st.mentions.some((x) => x.kind === m.kind && x.id === m.id)) st.addMention(m);
         setComposeTarget(r.target ?? null);
         if (r.where) st.setWhere(r.where);
@@ -551,8 +556,13 @@ export function Composer({
       if (!typed || !commands.prompt || viewingAt) return;
       const said = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
       // E16: the drawn layers selected ride with the prompt, as an element selected would.
-      const text = said + drawnContext(view.getState().drawSelection);
-      const to: PromptTarget[] = targets.length ? targets : [{ frameId: null, name: "" }];
+      const scene = readScene(canvasScene().doc);
+      const with_ = attachedIn(scene, drawings.getState().attached);
+      const text = said + drawnContext(scene, with_);
+      const picture = with_.length ? drawingPicture(scene, with_) : null;
+      // Nothing picked, and what is drawn is on one page: the message is about that page.
+      const on = targets.length ? [] : frames.filter((f) => marksFor([{ frameId: f.id }], frames, scene, with_).length);
+      const to: PromptTarget[] = targets.length ? targets : on.length === 1 ? [{ frameId: on[0]!.id, name: on[0]!.name }] : [{ frameId: null, name: "" }];
       // Frozen now, one per target: a queued prompt keeps the selection, mode and agent it was sent with.
       const ps: ComposerPrompt[] = to.map((target) => ({
         text,
@@ -565,15 +575,17 @@ export function Composer({
         ...withView(runView(frames, target.frameId, target.element?.src, overlay?.getState().srcs)),
         ...(target.frameId && !target.element && overlay ? { pageSrcs: overlay.getState().srcs, pageSrcsNow: () => overlay.getState().srcs } : {}),
         ...landedOf(target.frameId, frames, overlay?.getState().landed),
-        ...withMarks(marksFor(target.frameId ? [target] : [], frames)),
-        images: st.attachments.flatMap((a) =>
-          a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [],
-        ),
+        ...withMarks(marksFor(target.frameId ? [target] : [], frames, scene, with_)),
+        images: [
+          ...(picture ? [picture] : []),
+          ...st.attachments.flatMap((a) => (a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [])),
+        ].slice(0, 4),
       }));
       // MO-CM-10: where the words are on screen when they leave (the drop starts there).
       const words = inputRef.current?.getBoundingClientRect() ?? null;
       setComposeTarget(null);
       st.sent(text);
+      drawingsSent(with_);
       if (commands.offline) {
         // CM-1 / CM-10 offline: prompts queue locally and go, in order, once the connection is back.
         st.enqueue(ps);
@@ -1096,36 +1108,21 @@ export function Composer({
                   {about}
                 </span>
               )}
-              {!s.goTo &&
-                drawn.map((d) => (
-                  <span key={d.id} className="v-chip2 v-chip2--sel" data-testid="composer-draw-chip" title={d.name}>
-                    {d.name}
-                    <button
-                      type="button"
-                      className="ed-chip-x"
-                      aria-label={`Remove ${d.name}`}
-                      {...tip(`Remove ${d.name}`)}
-                      data-testid="composer-draw-chip-x"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                      }}
-                      onClick={() => view.getState().setDrawSelection(drawn.filter((x) => x.id !== d.id))}
-                    >
-                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                        <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
-                      </svg>
-                    </button>
-                  </span>
-                ))}
-              {!s.goTo && marksChip && (
-                <span
-                  className="v-chip2 v-chip2--sel ed-tchip ed-xfade"
-                  data-testid="composer-marks"
-                  data-kind={marksChip.kind}
-                  title={`${marksChip.label} drawn on ${targets.length ? "the selected screen" : "the screens"}, sent with the prompt`}
-                >
-                  {marksChip.label}
+              {!s.goTo && drawingCount > 0 && (
+                <span className="v-chip2 v-chip2--sel" data-testid="composer-drawings">
+                  {drawingCount === 1 ? "1 drawing" : `${drawingCount} drawings`}
+                  <button
+                    type="button"
+                    className="ed-chip-x"
+                    aria-label="Take the drawings out of the message"
+                    {...tip("Take out of the message")}
+                    data-testid="composer-drawings-x"
+                    onClick={() => drawings.setState({ attached: [] })}
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                      <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+                    </svg>
+                  </button>
                 </span>
               )}
               {!s.goTo && <ContextChips />}

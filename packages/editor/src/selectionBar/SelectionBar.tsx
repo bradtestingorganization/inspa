@@ -33,7 +33,8 @@ import { useCommands, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
 import type { OverlayCommands } from "../overlay/commands.js";
 import { isLocked } from "../overlay/locks.js";
-import { MakeThisButton, useMakeThisCommand } from "../drafts/MakeThisButton.js";
+import { AddToMessage } from "../scene/DrawingBar.js";
+import { drawings } from "../scene/message.js";
 import { sharedName, useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
 import {
   ALIGN_MANY,
@@ -162,7 +163,6 @@ export function SelectionBar(props: SelectionBarProps) {
     return () => doc.off("afterTransaction", sync);
   }, [doc]);
   const drawIds = useMemo(() => drawSel.map((r) => r.id), [drawSel]);
-  useMakeThisCommand(scene, drawIds, frames);
   const [tokens, setTokens] = useState<readonly Token[]>([]);
   useEffect(() => {
     let live = true;
@@ -927,10 +927,11 @@ export function SelectionBar(props: SelectionBarProps) {
             text="⋯"
             icon
             options={[
+              ...(scn ? [{ id: "style", label: "Change how it looks", value: "" }] : []),
               { id: "duplicate", label: "Duplicate", value: "⌘D" },
               { id: "delete", label: "Delete", value: "⌫" },
             ]}
-            onPick={(c) => (c.id === "duplicate" ? duplicate() : remove())}
+            onPick={(c) => (c.id === "style" ? drawings.setState({ styling: true }) : c.id === "duplicate" ? duplicate() : remove())}
           />
         );
       default:
@@ -1035,7 +1036,7 @@ export function SelectionBar(props: SelectionBarProps) {
           {ids.map((id) => (
             <Fragment key={id}>
               {/* Make this sits before the bar's fixed tail (ask, comment, lock, more), so More stays last. */}
-              {id === "ask" && scn && !typing && <MakeThisButton scene={scene} layers={t.layers} frames={frames} />}
+              {id === "more" && scn && <AddToMessage scene={scene} ids={drawIds} />}
               <span className="ed-sbar-slot" data-control={id}>
                 {control(id)}
               </span>

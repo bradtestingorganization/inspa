@@ -8,6 +8,8 @@ import { type CSSProperties, memo, useSyncExternalStore } from "react";
 import { WIREFRAME_COMPONENTS, WireframeRoot } from "@inspa/kit/wireframe";
 import "@inspa/kit/wireframe.css";
 import type { Layer, Style, ValueRef } from "@inspa/protocol";
+import { arrowHead, drawingName } from "./message.js";
+import { relativeTime } from "../history/turns.js";
 import type { HostStore } from "./hostStore.js";
 
 /** The app's render of a project component (its Library harness URL), when the host can serve one: the editor sets it. */
@@ -16,9 +18,6 @@ let projectSrc: ProjectSrc | null = null;
 export function setProjectComponentSrc(f: ProjectSrc | null): void {
   projectSrc = f;
 }
-
-/** A drawn frame's default name: its tag then says only Sketch. */
-const DEFAULT_FRAME_NAME = "Frame";
 
 /** A token is the project's CSS custom property by its listed name (`--color-accent`; `color-accent` is taken as the same). */
 export const tokenVar = (name: string): string => `var(${name.startsWith("--") ? name : `--${name}`})`;
@@ -130,7 +129,14 @@ function Body({ layer }: { layer: Layer }) {
       return <TextBody layer={layer} />;
     case "note":
       // A note is a yellow slip in both themes: its words are dark ink, not the theme's.
-      return <span style={{ color: "var(--sticky-ink)" }}>{layer.text}</span>;
+      return (
+        <span style={{ color: "var(--sticky-ink)" }}>
+          {layer.text}
+          {(layer.author || layer.at) && (
+            <span className="ed-note-by">{[layer.author, layer.at && relativeTime(Date.parse(layer.at))].filter(Boolean).join(", ")}</span>
+          )}
+        </span>
+      );
     case "image":
       return (
         <img
@@ -186,7 +192,15 @@ function Body({ layer }: { layer: Layer }) {
           overflow="visible"
         >
           <line strokeLinecap="round" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />
-          {layer.kind === "arrow" && <polyline points={`${b[0] - 6},${b[1] - 6} ${b[0]},${b[1]} ${b[0] - 6},${b[1] + 6}`} />}
+          {layer.kind === "arrow" && (
+            <polyline
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={arrowHead([a, b])
+                .map((p) => p.join(","))
+                .join(" ")}
+            />
+          )}
         </svg>
       );
     }
@@ -226,7 +240,7 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
   const kids = useSyncExternalStore(store.subscribe, () => store.scene().children[id]);
   const selected = useSyncExternalStore(store.subscribe, () => store.selection().includes(id));
   if (!layer) return null;
-  // A frame drawn on the canvas (top level) is a sketch: the opposite colour of the editor, dashed, tagged. Frames inside it
+  // A frame drawn on the canvas (top level) is a screen on paper, with its name over it. Frames inside it
   // stay neutral wireframes. This is the editor's look only; nothing of it is written to code.
   const sketch = layer.kind === "frame" && layer.parent === null;
   const flow = layer.kind === "frame" && !!layer.layout && layer.layout.mode !== "free";
@@ -245,13 +259,13 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
     ...layout(layer),
     ...(layer.kind === "ellipse" ? { borderRadius: "50%" } : {}),
     ...(layer.kind === "frame" && layer.clip ? { overflow: "hidden" } : {}),
-    ...(layer.kind === "note" ? { padding: 8, font: "12px/16px sans-serif" } : {}),
+    ...(layer.kind === "note" ? { padding: 12, font: "400 13.5px/18px var(--sans)", boxShadow: "0 1px 3px rgb(0 0 0 / 0.14)" } : {}),
     ...(sketch
       ? {
           background: "var(--sketch-frame-bg)",
           color: "var(--sketch-frame-ink)",
-          outline: "1.5px dashed var(--sketch-frame-line)",
-          outlineOffset: "-1.5px",
+          outline: `calc(1 * var(--ed-px, 1px)) ${layer.used ? "dashed" : "solid"} var(--sketch-frame-line)`,
+          outlineOffset: 0,
         }
       : {}),
     ...(selected ? { boxShadow: "0 0 0 1.5px var(--sel)" } : {}),
@@ -259,8 +273,9 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
   return (
     <div data-layer={id} data-kind={layer.kind} data-sketch={sketch || undefined} data-selected={selected || undefined} style={style}>
       {sketch && (
-        <span className="ed-sketch-tag" data-testid="scene-sketch-tag" title={layer.name && layer.name !== DEFAULT_FRAME_NAME ? layer.name : undefined}>
-          {layer.name && layer.name !== DEFAULT_FRAME_NAME ? `Sketch · ${layer.name}` : "Sketch"}
+        <span className="ed-sketch-tag" data-testid="scene-sketch-tag">
+          {drawingName(store.scene(), layer)}
+          <i>Drawing</i>
         </span>
       )}
       <Body layer={layer} />

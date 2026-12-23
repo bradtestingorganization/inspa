@@ -52,10 +52,10 @@
   --sel-text: #2448d8;
   /* Text on solid blue (a pressed blue toggle). White here; dark lifts --sel, so it takes a deep blue (DS-Dark). */
   --on-sel: #ffffff;
-  /* A frame you draw is a sketch, the opposite of the editor: dark on light, light on dark, with a quiet dashed line. */
-  --sketch-frame-bg: #24221e;
-  --sketch-frame-ink: #f1eee7;
-  --sketch-frame-line: #8d887c;
+  /* A screen you draw is on paper, in both themes. */
+  --sketch-frame-bg: #fbfaf6;
+  --sketch-frame-ink: #3a3932;
+  --sketch-frame-line: #8b877c;
   --spark-1: #7c3aed;
   --spark-2: #0891b2;
   --spark-3: #db2777;

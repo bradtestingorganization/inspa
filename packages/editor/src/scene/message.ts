@@ -1,0 +1,174 @@
+/**
+ * The drawings in the message being written: what you draw goes in by itself, "Add to message" puts an older one back,
+ * and sending empties it. The agent gets each one in words, with a picture of them all; the ones over a page go as marks
+ * on it too (composer/marks.ts).
+ */
+import type { Layer, Scene, ValueRef } from "@inspa/protocol";
+import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
+import { canvasScene } from "./canvasScene.js";
+import { absOrigin, type Rect } from "./draw.js";
+import { applyOp, readScene } from "./yscene.js";
+
+/** The colours a drawing can have. A page and a drawing's paper are light in both themes, so these don't change. */
+// allow-raw-hex: ink on the person's own pages, not editor chrome
+export const INKS = [
+  { name: "Black", hex: "#3a3932" },
+  { name: "Red", hex: "#c2410c" },
+  { name: "Blue", hex: "#1d4ed8" },
+  { name: "Green", hex: "#15803d" },
+  { name: "Violet", hex: "#6d28d9" },
+] as const;
+
+export interface DrawingState {
+  /** The top-level layers in the message, in the order they were added. */
+  attached: readonly string[];
+  /** The next drawing's colour. */
+  ink: string;
+  /** A drawing's look is open in the right panel. */
+  styling: boolean;
+}
+
+export const drawings = createStore<DrawingState>(() => ({ attached: [], ink: INKS[0].hex, styling: false }));
+export const useDrawings = <T>(pick: (s: DrawingState) => T): T => useStore(drawings, pick);
+
+/** The top-level layer `id` is in. */
+export function rootOf(scene: Scene, id: string): string {
+  let l = scene.layers[id];
+  while (l?.parent && scene.layers[l.parent]) l = scene.layers[l.parent];
+  return l?.id ?? id;
+}
+
+/** Puts the drawings `ids` are in into the message. */
+export function attach(scene: Scene, ids: readonly string[]): void {
+  drawings.setState((s) => ({ attached: [...new Set([...s.attached, ...ids.map((id) => rootOf(scene, id))])] }));
+}
+
+/** The attached drawings still on the canvas. */
+export const attachedIn = (scene: Scene, ids: readonly string[]): string[] => ids.filter((id) => scene.layers[id] && !scene.layers[id]!.hidden);
+
+/** What is drawn, by its own name, else the first words in it. */
+export function drawingName(scene: Scene, l: Layer): string {
+  if (l.kind !== "frame" || (l.name && l.name !== "Frame")) return l.name || l.kind;
+  return wordsIn(scene, l.id) ?? "New screen";
+}
+function wordsIn(scene: Scene, id: string): string | undefined {
+  for (const k of scene.children[id] ?? []) {
+    const l = scene.layers[k];
+    const text = l?.kind === "text" ? l.text.trim().split("\n")[0]!.slice(0, 40) : l ? wordsIn(scene, k) : undefined;
+    if (text) return text;
+  }
+  return undefined;
+}
+
+const HEAD = "\n\nDrawn on the canvas, selected:";
+
+/** The drawings in words, after what you typed: one line each, what is inside a drawn screen under it. */
+export function drawnContext(scene: Scene, ids: readonly string[]): string {
+  if (!ids.length) return "";
+  const lines: string[] = [];
+  const say = (id: string, depth: number) => {
+    const l = scene.layers[id];
+    if (!l || l.hidden) return;
+    const { x, y, w, h } = l.box;
+    const what = l.kind === "component" ? `component ${l.component}` : l.kind;
+    const text = "text" in l && l.text ? `: "${l.text.replace(/\s+/g, " ").trim()}"` : "";
+    lines.push(`${"  ".repeat(depth)}- ${drawingName(scene, l)} (${what}, ${Math.round(w)} × ${Math.round(h)} at ${Math.round(x)}, ${Math.round(y)})${text}`);
+    for (const k of scene.children[id] ?? []) say(k, depth + 1);
+  };
+  for (const id of ids) say(id, 0);
+  return `${HEAD}\n${lines.join("\n")}`;
+}
+
+/** How many drawings a sent message had. */
+export function drawnIn(prompt: string): number {
+  const at = prompt.indexOf(HEAD);
+  return at < 0
+    ? 0
+    : prompt
+        .slice(at + HEAD.length)
+        .split("\n\n")[0]!
+        .split("\n")
+        .filter((l) => l.startsWith("- ")).length;
+}
+
+/** After the message went: the drawings leave it, and a drawn screen shows it was used (no undo step of its own). */
+export function drawingsSent(ids: readonly string[]): void {
+  drawings.setState({ attached: [] });
+  const { doc } = canvasScene();
+  const { layers } = readScene(doc);
+  const used = ids.filter((id) => layers[id]?.kind === "frame" && !layers[id]!.used);
+  if (used.length) doc.transact(() => used.forEach((id) => applyOp(doc, { op: "update", id, patch: { used: true } }, "draw-sent")), "draw-sent");
+}
+
+const PAD = 24;
+/** The longest side of the picture, in px. */
+const MAX = 1600;
+
+/** The drawings as a picture (PNG, base64), or null where there is nothing to draw on. */
+export function drawingPicture(scene: Scene, ids: readonly string[]): { mediaType: string; data: string; name: string } | null {
+  const boxes = ids.flatMap((id): Rect[] => {
+    const l = scene.layers[id];
+    return l ? [{ x: l.box.x, y: l.box.y, w: l.box.w, h: l.box.h }] : [];
+  });
+  if (!boxes.length) return null;
+  const x0 = Math.min(...boxes.map((b) => b.x)) - PAD;
+  const y0 = Math.min(...boxes.map((b) => b.y)) - PAD;
+  const w = Math.max(...boxes.map((b) => b.x + b.w)) + PAD - x0;
+  const h = Math.max(...boxes.map((b) => b.y + b.h)) + PAD - y0;
+  const scale = Math.min(2, MAX / Math.max(w, h));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  const c = canvas.getContext("2d");
+  if (!c) return null;
+  // allow-raw-hex: the picture's own paper
+  c.fillStyle = "#ffffff";
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  const colour = (v: ValueRef | undefined, otherwise: string) => (v && "value" in v ? v.value : v ? INKS[0].hex : otherwise);
+  const draw = (id: string) => {
+    const l = scene.layers[id];
+    if (!l || l.hidden) return;
+    const o = absOrigin(scene, id);
+    const b = l.box;
+    c.save();
+    c.translate(o.x, o.y);
+    c.lineWidth = l.style?.strokeWidth ?? 1.5;
+    c.strokeStyle = colour(l.style?.stroke, "transparent");
+    c.fillStyle = l.kind === "note" ? "#fde9a8" : l.style?.fill && "value" in l.style.fill ? l.style.fill.value : "transparent";
+    c.beginPath();
+    if (l.kind === "ellipse") c.ellipse(b.w / 2, b.h / 2, b.w / 2, b.h / 2, 0, 0, Math.PI * 2);
+    else if (l.kind === "pencil" || l.kind === "line" || l.kind === "arrow") {
+      l.points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+      if (l.kind === "arrow") for (const p of arrowHead(l.points)) c.lineTo(p[0], p[1]);
+    } else c.rect(0, 0, b.w, b.h);
+    if (l.kind !== "text") {
+      if (l.kind !== "pencil" && l.kind !== "line" && l.kind !== "arrow") c.fill();
+      if (l.kind === "frame" || l.kind === "component") c.strokeStyle = INKS[0].hex;
+      c.stroke();
+    }
+    const words = l.kind === "text" || l.kind === "note" ? l.text : l.kind === "component" ? l.component : "";
+    if (words) {
+      c.fillStyle = l.kind === "text" ? colour(l.color, INKS[0].hex) : INKS[0].hex;
+      c.font = "14px sans-serif";
+      c.textBaseline = "top";
+      const inset = l.kind === "text" ? 0 : 8;
+      words.split("\n").forEach((line, i) => c.fillText(line, inset, inset + i * 19));
+    }
+    c.restore();
+    for (const k of scene.children[id] ?? []) draw(k);
+  };
+  for (const id of ids) draw(id);
+  const data = canvas.toDataURL("image/png").split(",")[1];
+  return data ? { mediaType: "image/png", data, name: "drawing.png" } : null;
+}
+
+/** An arrow's head at the second point, open, turned the way the arrow goes. */
+export function arrowHead([a, b]: readonly [readonly [number, number], readonly [number, number]]): [[number, number], [number, number], [number, number]] {
+  const turn = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const at = (by: number): [number, number] => [b[0] - 12 * Math.cos(turn + by), b[1] - 12 * Math.sin(turn + by)];
+  return [at(0.5), [b[0], b[1]], at(-0.5)];
+}

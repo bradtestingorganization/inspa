@@ -85,6 +85,8 @@ const base = {
   sizing: z.object({ w: SizingSchema, h: SizingSchema }).optional(),
   locked: z.boolean().optional(),
   hidden: z.boolean().optional(),
+  /** It went to the agent with a message. */
+  used: z.boolean().optional(),
   /** Forces canvas-only (an annotation drawn on a live frame); `isCanvasOnly` adds the rest. */
   canvasOnly: z.boolean().optional(),
 };

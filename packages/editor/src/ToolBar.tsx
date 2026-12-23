@@ -11,8 +11,7 @@ import { isTextField } from "./keys.js";
 import { PickBar } from "./frames/PickBar.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
-import { TOOLS as DRAW_TOOLS } from "./scene/draw.js";
-import { DrawIcon } from "./scene/drawIcons.js";
+import { DrawStrip } from "./scene/DrawStrip.js";
 import { useCommands, useView, useViewApi } from "./stores.js";
 import { tip } from "./surfaces/tips.js";
 import { toolOf, type Tool, type ViewStore } from "./view.js";
@@ -79,9 +78,9 @@ export function ToolBar() {
   const view = useViewApi();
   const role = useRole();
   const { panels } = useCommands();
-  const tool = useView(toolOf);
-  const draw = useView((s) => s.draw);
-  const drawLocked = useView((s) => s.drawLocked);
+  // A drawing just made or picked is still drawing: the strip stays until Done.
+  const drawing = useView((s) => s.draw !== null || s.drawSelection.length > 0);
+  const tool = useView((s) => (s.drawSelection.length ? "draw" : toolOf(s)));
   const hidden = useView((s) => s.chromeHidden);
   const hand = useSpaceHand();
   const canEdit = can(role, "edit");
@@ -102,27 +101,7 @@ export function ToolBar() {
 
   return (
     <div className="ed-tools" data-testid="editor-tools" data-tool={tool} data-hidden={hidden ? "" : undefined} inert={hidden}>
-      {draw !== null && (
-        <div className="ed-tools-row ed-tools-draw" role="toolbar" aria-label="Draw tools" data-testid="composer-draw-strip">
-          {DRAW_TOOLS.map(({ tool: t, label, key }) => (
-            <button
-              key={t}
-              type="button"
-              className="v-ib"
-              aria-pressed={draw === t}
-              aria-label={label}
-              {...tip(label, key)}
-              data-testid={`composer-draw-${t}`}
-              onClick={() => view.getState().setDraw(t)}
-              // A double-click locks the tool (Q or ⇧ at the end of a gesture do too); the dot says it is locked.
-              onDoubleClick={() => view.getState().setDraw(t, true)}
-              data-locked={draw === t && drawLocked ? "" : undefined}
-            >
-              <DrawIcon tool={t} />
-            </button>
-          ))}
-        </div>
-      )}
+      {drawing && <DrawStrip />}
       <PickBar />
       <div className="ed-tools-row" role="toolbar" aria-label="Tools" data-testid="composer-tools">
         {shown.map((t) => (

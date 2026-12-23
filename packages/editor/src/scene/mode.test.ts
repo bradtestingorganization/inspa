@@ -66,9 +66,8 @@ describe("the mode machine (E16)", () => {
     expect(TOOLS.map((t) => t.tool)).not.toContain("move");
     expect(Object.values(TOOL_KEYS)).not.toContain("move");
     expect(TOOL_KEYS["v"]).toBeUndefined();
-    // Frame, then Note, then the shapes
-    expect(TOOLS.slice(0, 2).map((t) => t.tool)).toEqual(["frame", "note"]);
-    expect(TOOLS.map((t) => t.tool)).toContain("pencil");
+    // A new screen, then the shapes, then a note
+    expect(TOOLS.map((t) => t.tool)).toEqual(["frame", "rect", "ellipse", "arrow", "pencil", "text", "note"]);
   });
 
   it("presses go to the chrome, then the tool in hand, then a scene layer, then the app's element, then its frame", () => {
