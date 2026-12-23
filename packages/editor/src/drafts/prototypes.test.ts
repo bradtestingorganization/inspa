@@ -47,7 +47,11 @@ describe("prototypes", () => {
       ({ tag, src, ...(typeof kids === "string" ? { text: kids, children: [] } : { children: kids }) }) as unknown as LayerNode;
     const head = el("thead", "t.tsx:2", [el("tr", "t.tsx:3", [el("th", "t.tsx:4", "Customer"), el("th", "t.tsx:5", "Status"), el("th", "t.tsx:6", "")])]);
     const row = (who: string, how: string) =>
-      el("tr", "t.tsx:9", [{ ...el("td", "t.tsx:10", [el("b", "t.tsx:10", who), el("i", "t.tsx:10", "INV-1")]), text: `${who}INV-1` }, el("td", "t.tsx:11", [el("span", "p.tsx:4", how)]), el("td", "t.tsx:12", "…")]);
+      el("tr", "t.tsx:9", [
+        { ...el("td", "t.tsx:10", [el("b", "t.tsx:10", who), el("i", "t.tsx:10", "INV-1")]), text: `${who}INV-1` },
+        el("td", "t.tsx:11", [el("span", "p.tsx:4", how)]),
+        el("td", "t.tsx:12", "…"),
+      ]);
     const tree = [el("table", "t.tsx:1", [head, el("tbody", "t.tsx:8", [row("Globex", "Due"), row("Stark", "Overdue")])])];
     for (const r of tree[0]!.children[1]!.children) r.children[1]!.text = r.children[1]!.children[0]!.text;
     expect(rowOf(box("p.tsx:4", 20, 1), tree)).toEqual({ Customer: "Stark", Status: "Overdue" });
