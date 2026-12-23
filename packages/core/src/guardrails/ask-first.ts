@@ -181,7 +181,9 @@ export function askFirstNote(verdict: AskFirstVerdict, change: StepChangeSet, ru
     }
     if (r === "shared") {
       const p = change.shared![0]!;
-      why.push(`it changes ${p.name} everywhere it is used (${p.places} ${p.places === 1 ? "place" : "places"}, ${p.pages.length} ${p.pages.length === 1 ? "page" : "pages"})`);
+      why.push(
+        `it changes ${p.name} everywhere it is used (${p.places} ${p.places === 1 ? "place" : "places"}, ${p.pages.length} ${p.pages.length === 1 ? "page" : "pages"})`,
+      );
     }
   }
   return `Held for your approval before it lands: ${why.join("; ")}. Approve to keep it, or reject to drop it.`;

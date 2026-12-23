@@ -75,7 +75,8 @@ describe("MO-1 host: the Motion section over /api/motion", () => {
     };
     const out = inspectorCommands(api as never);
     const seen: string[] = [];
-    const on = (e: Event) => seen.push((e as CustomEvent<{ prompt: string; context: string }>).detail.prompt, (e as CustomEvent<{ prompt: string; context: string }>).detail.context);
+    const on = (e: Event) =>
+      seen.push((e as CustomEvent<{ prompt: string; context: string }>).detail.prompt, (e as CustomEvent<{ prompt: string; context: string }>).detail.context);
     window.addEventListener(PROMPT_EVENT, on);
     const req = {
       src: "src/A.tsx:1:1",

@@ -614,7 +614,9 @@ function fileRouteComponent(abs: string, rel: string, resolver: PageResolver): A
   if (!/\.[jt]sx?$/.test(rel)) return undefined;
   try {
     const text = readFileSync(path.join(abs, rel), "utf8");
-    const m = /\bcreateFileRoute\s*\(\s*(?:"[^"]*"|'[^']*'|`[^`]*`)?\s*\)\s*\(\s*\{[\s\S]*?\bcomponent\s*:\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)/.exec(text);
+    const m = /\bcreateFileRoute\s*\(\s*(?:"[^"]*"|'[^']*'|`[^`]*`)?\s*\)\s*\(\s*\{[\s\S]*?\bcomponent\s*:\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)/.exec(
+      text,
+    );
     return m ? resolver.resolve(rel, { kind: "name", name: m[1]! }) : undefined;
   } catch {
     return undefined;

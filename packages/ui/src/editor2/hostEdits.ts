@@ -3,7 +3,18 @@
  * delete and reorder over the daemon's no-agent routes (`/api/text`, `/api/structure`, `/api/move`). Each takes the
  * frame's route so the daemon knows which page the designer is on, and resolves with the step's description.
  */
-import { askReach, BY_HAND_NOTE, isShared, type DesignWrite, type DocStore, type NoticeOffer, type OverlayCommands, partName, type PartUse, reach } from "@inspa/editor";
+import {
+  askReach,
+  BY_HAND_NOTE,
+  isShared,
+  type DesignWrite,
+  type DocStore,
+  type NoticeOffer,
+  type OverlayCommands,
+  partName,
+  type PartUse,
+  reach,
+} from "@inspa/editor";
 import { useMemo } from "react";
 import type { InspaApi } from "../api.js";
 import type { TextInfo } from "../api/text.js";

@@ -112,6 +112,30 @@ test("edits land on this button only, are listed, and undo one at a time or all 
   expect(FILES.map(source)).toEqual(before);
 });
 
+test("a part every page shows is asked about before a hand edit or a message changes it", async ({ page }) => {
+  const header = ["src/layout/PageHeader.tsx", "src/layout/PageHeader.css"];
+  const before = header.map(source);
+  await open(page);
+  await page.keyboard.press("e");
+  await pick(page, "Invoices", "heading", "PageHeader");
+  await page.getByTestId("composer-input").fill("Make this warmer");
+  await page.getByTestId("composer-input").press("Enter");
+  const card = page.getByTestId("run-approval");
+  await expect(card).toContainText("Page header is used in 4 places, on 4 pages.", { timeout: 60_000 });
+  expect(header.map(source)).toEqual(before);
+  await page.getByTestId("run-skip").click();
+  await expect(card).toHaveCount(0);
+
+  await page.getByTestId("editor-design-weight-600").click();
+  await expect(page.getByTestId("editor-reach")).toContainText("Page header is used in 4 places, on 4 pages.", { timeout: 15_000 });
+  expect(header.map(source)).toEqual(before);
+  await page.getByTestId("editor-reach-all").click();
+  await expect(page.getByTestId("editor-your-edits-count")).toHaveText("1 change", { timeout: 30_000 });
+  await page.getByTestId("editor-your-edits-undo-all").click();
+  await expect(page.getByTestId("editor-your-edits")).toContainText("No changes yet", { timeout: 30_000 });
+  expect(header.map(source)).toEqual(before);
+});
+
 test("a comment is pinned, answered, sent to the chat once, and resolved", async ({ page }) => {
   await open(page);
   await page.getByTestId("composer-input").fill("Before that:");

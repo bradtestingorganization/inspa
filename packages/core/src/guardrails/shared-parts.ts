@@ -113,7 +113,14 @@ function partOf(r: Reach, c: Component): SharedPart {
 
 /** `sidebar-data.ts` → `Sidebar data`. */
 const fileName = (file: string) => {
-  const words = stem(file).split("/").pop()!.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[\s._-]+/).filter(Boolean).join(" ").toLowerCase();
+  const words = stem(file)
+    .split("/")
+    .pop()!
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
@@ -272,7 +279,8 @@ export function changedParts(root: string, changes: readonly ReachChange[]): Sha
     if (!todo.length) return [];
     const r = reachOf(root);
     const out = new Map<string, SharedPart>();
-    for (const c of todo) for (const p of STYLE.test(c.file) ? styleParts(r, c.file, c.diff) : sourceParts(r, c.file, c.diff)) out.set(`${p.file}#${p.name}`, p);
+    for (const c of todo)
+      for (const p of STYLE.test(c.file) ? styleParts(r, c.file, c.diff) : sourceParts(r, c.file, c.diff)) out.set(`${p.file}#${p.name}`, p);
     return [...out.values()].sort((a, b) => b.pages.length - a.pages.length || b.places - a.places);
   } catch {
     return [];
@@ -308,5 +316,6 @@ export function partsToAsk(parts: readonly SharedPart[], at: { route?: string; e
 }
 
 /** Words that already say everywhere, so there is nothing to ask. */
-const EVERYWHERE = /\b(?:every|all|each)\s+(?:of\s+)?(?:the\s+|my\s+|our\s+)?(?:\w+\s+){0,2}?(?:pages?|screens?|places?|uses?)\b|\beverywhere\b|\b(?:whole|entire) (?:app|site)\b|\bacross the (?:app|site)\b/i;
+const EVERYWHERE =
+  /\b(?:every|all|each)\s+(?:of\s+)?(?:the\s+|my\s+|our\s+)?(?:\w+\s+){0,2}?(?:pages?|screens?|places?|uses?)\b|\beverywhere\b|\b(?:whole|entire) (?:app|site)\b|\bacross the (?:app|site)\b/i;
 export const saysEverywhere = (prompt: string): boolean => EVERYWHERE.test(prompt.split("\n\n")[0]!);

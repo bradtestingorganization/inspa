@@ -42,7 +42,8 @@ export const spoken = (summary: string): string =>
     .trim();
 
 /** What the agent reads after the words you typed: the page, mentions, drawings, and notes a run was started again with. */
-const ADDED = /\n\n(?:Screen: |Selected: |Context: |Drawn on the canvas, selected:|While this waited, the element |Only change how it looks\. |Only change this place\. |Edited by hand\. )/;
+const ADDED =
+  /\n\n(?:Screen: |Selected: |Context: |Drawn on the canvas, selected:|While this waited, the element |Only change how it looks\. |Only change this place\. |Edited by hand\. )/;
 
 /** A message as you wrote it. */
 export function saidText(m: Pick<ChatMessage, "prompt" | "kind">): string {

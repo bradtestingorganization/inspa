@@ -41,8 +41,13 @@ describe("Your edits", () => {
   });
 
   it("has the edits by hand that the agent made, so Undo all takes them back", () => {
-    const later = [...steps, step(7, { kind: "prompt", prompt: `${editTitle("Button, all uses", "Weight", "500", "700")}\n\n${BY_HAND_NOTE}Restyle every Button.` })];
-    expect(handEdits(later, 7, page).find((g) => g.title.startsWith("Button, all uses"))?.edits).toEqual([{ steps: [7], label: "Weight", before: "500", after: "700" }]);
+    const later = [
+      ...steps,
+      step(7, { kind: "prompt", prompt: `${editTitle("Button, all uses", "Weight", "500", "700")}\n\n${BY_HAND_NOTE}Restyle every Button.` }),
+    ];
+    expect(handEdits(later, 7, page).find((g) => g.title.startsWith("Button, all uses"))?.edits).toEqual([
+      { steps: [7], label: "Weight", before: "500", after: "700" },
+    ]);
     expect(undoAllSteps([...later, step(8, { kind: "revert", reverts: [7] })], 8, [1])).toEqual([1, 7, 8]);
   });
 });

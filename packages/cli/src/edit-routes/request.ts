@@ -533,7 +533,7 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
     ...(viewStates ? { viewStates } : {}),
     ...(typeof held === "string" ? { fromHeldStep: held } : {}),
     ...(leash ? { leash } : {}),
-      ...reach,
+    ...reach,
   };
 }
 

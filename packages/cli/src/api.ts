@@ -880,7 +880,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   }
 
   /** The pick, on the message that offered the set: it is that message's change now. */
-  function keepInChat(picked: Variant, route: string | undefined, reached: readonly string[], how: { stepAt?: string; approval?: Parameters<Thread["keep"]>[2]["approval"] }): void {
+  function keepInChat(
+    picked: Variant,
+    route: string | undefined,
+    reached: readonly string[],
+    how: { stepAt?: string; approval?: Parameters<Thread["keep"]>[2]["approval"] },
+  ): void {
     if (lastMessage)
       opts.chats?.keep(lastMessage, picked.letter, { files: picked.changedFiles, pages: changedPages(opts.root, picked.changedFiles, route, reached), ...how });
     lastMessage = undefined;

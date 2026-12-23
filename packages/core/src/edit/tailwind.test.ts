@@ -178,7 +178,8 @@ describe("detectTailwind", () => {
 });
 
 describe("a component whose classes are all computed (every use changes)", () => {
-  const edit = (code: string, value = "700") => rewriteTailwindClassName(code, "Button.tsx", 1, code.indexOf("<") + 1, [{ prop: "font-weight", value }], theme).code;
+  const edit = (code: string, value = "700") =>
+    rewriteTailwindClassName(code, "Button.tsx", 1, code.indexOf("<") + 1, [{ prop: "font-weight", value }], theme).code;
   it("takes a string before the className each use passes", () => {
     const code = "const B = () => <Comp className={cn(buttonVariants({ variant, size, className }))} {...props} />;";
     const once = edit(code);
