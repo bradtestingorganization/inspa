@@ -457,7 +457,7 @@ export function planChange(c: ClassChange, theme: TailwindTheme): Planned | null
   return null;
 }
 
-const SIZES: Record<string, number> = { sm: 640, md: 768, lg: 1024, xl: 1280, "2xl": 1536 };
+const SIZES: Readonly<Record<string, number>> = { sm: 640, md: 768, lg: 1024, xl: 1280, "2xl": 1536 };
 
 /**
  * The conditions (`has-[>svg]:`) under which `code` sets the value `c` changes: they win over the plain class, so they
@@ -474,7 +474,7 @@ function conditionsOver(code: string, c: ClassChange, theme: TailwindTheme): str
 }
 
 /** The size prefix (`md:`) whose class sets `prop` on a page `width` px wide, or "" when the plain class does. */
-function sizeInEffect(list: readonly string[], prop: string, replaces: Planned["replaces"], width: number): string {
+function sizeInEffect(list: readonly string[], prop: string, replaces: Planned["replaces"], width: number, screens = SIZES): string {
   const box = /^(padding|margin)-/.exec(prop);
   const whole = box ? SPACING_PREFIX(box[1] === "padding" ? "p" : "m") : null;
   const reaches = (b: string) => replaces(b) || (whole !== null && whole.exec(b)?.[1] === undefined && whole.test(b));
@@ -482,7 +482,7 @@ function sizeInEffect(list: readonly string[], prop: string, replaces: Planned["
   let from = 0;
   for (const cls of list) {
     const { variants, base } = splitVariants(cls);
-    const min = SIZES[variants.slice(0, -1)];
+    const min = screens[variants.slice(0, -1)] ?? (Number(/^min-\[(\d+)px\]:$/.exec(variants)?.[1]) || undefined);
     if (min !== undefined && min <= width && min > from && reaches(base)) [best, from] = [variants, min];
   }
   return best;
@@ -502,7 +502,7 @@ export function rewriteClassList(classes: string, changes: readonly ClassChange[
   for (const c of changes) {
     const plan = planChange(c, theme);
     if (!plan) return { ok: false, prop: c.prop, error: `Tailwind has no utility for \`${c.prop}: ${c.value}\` that Inspa can write.` };
-    const variants = c.state ? `${STATE_VARIANT[c.state] ?? c.state}:` : width ? sizeInEffect(list, c.prop, plan.replaces, width) : "";
+    const variants = c.state ? `${STATE_VARIANT[c.state] ?? c.state}:` : width ? sizeInEffect(list, c.prop, plan.replaces, width, theme.screens) : "";
     const over = c.state ? [] : conditionsOver(`${classes} ${inside}`, c, theme);
     const adds = [variants, ...over].flatMap((v) => plan.add.map((u) => v + u));
     let at = -1;

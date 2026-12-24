@@ -68,12 +68,12 @@ describe("directWriteSupport (#1493)", () => {
   it.each([
     ["a plain class with its own rule", '<h2 className="card-title"', true, undefined],
     ["a class joined by cn() from plain strings", "<u className={cn(", true, undefined],
-    ["a CSS module class (className read from an object)", "<span className={styles.badge}", false, "no-class"],
+    ["a CSS module class (className read from an object)", "<span className={styles.badge}", true, undefined],
     ["inline styles written out in the page", "<footer style=", true, undefined],
-    ["no className", "<em>", false, "no-class"],
+    ["no className", "<em>", true, undefined],
     ["a className built in a template", "<p className={`card-note", false, "no-class"],
-    ["a class styled only inside another selector", '<small className="card-hint"', false, "no-rule"],
-    ["a class two elements share", '<b className="card-row">One', false, "shared"],
+    ["a class styled only inside another selector", '<small className="card-hint"', true, undefined],
+    ["a class two elements share", '<b className="card-row">One', true, undefined],
     ["a rule that nests others", '<i className="card-nest"', false, "ambiguous"],
     ["a component with no className (styled-components and the like)", "<Title>", false, "no-class"],
   ])("CSS rules: %s", async (_name, open, direct, reason) => {
@@ -104,7 +104,7 @@ describe("directWriteSupport (#1493)", () => {
 
   it("is the edit's own answer: what it calls agent only, editStyleRule refuses with the same reason and sentence", async () => {
     const root = await project();
-    for (const open of ["<span className={styles.badge}", '<small className="card-hint"', '<b className="card-row">One', '<i className="card-nest"']) {
+    for (const open of ["<p className={`card-note", '<i className="card-nest"']) {
       const got = await directWriteSupport(root, card(open), { tailwind: false });
       const refused = await editStyleRule(root, { src: card(open), changes: [{ prop: "padding", value: "12px", from: "8px" }] }, []).then(
         () => null,
@@ -142,11 +142,16 @@ describe("directWriteSupport on the Invoices demo (#1493)", () => {
   });
 
   it.each([
-    ["a shared class: a summary label", "src/billing/InvoicesPage.tsx", '<span className="invoice-summary__label"', "shared"],
+    ["a shared class, which stays as it is: a summary label", "src/billing/InvoicesPage.tsx", '<span className="invoice-summary__label"'],
+    ["no className: a sidebar list item", "src/layout/Sidebar.tsx", "<li key="],
+    ["no rule of its own yet: the loading label", "src/billing/InvoicesPage.tsx", '<span className="invoices-loading__label"'],
+  ])("direct, %s", async (_name, file, open) => {
+    expect(await support(file, open)).toEqual({ direct: true, via: "css-rule" });
+  });
+
+  it.each([
     ["a className built in code: a sidebar link", "src/layout/Sidebar.tsx", "<a\n", "no-class"],
     ["a className built in a template: the status pill", "src/components/StatusPill.tsx", "<span className={`pill", "no-class"],
-    ["no className: a sidebar list item", "src/layout/Sidebar.tsx", "<li key=", "no-class"],
-    ["no rule of its own: the loading label", "src/billing/InvoicesPage.tsx", '<span className="invoices-loading__label"', "no-rule"],
   ])("agent only, %s", async (_name, file, open, reason) => {
     expect(await support(file, open)).toMatchObject({ direct: false, via: "css-rule", reason });
   });

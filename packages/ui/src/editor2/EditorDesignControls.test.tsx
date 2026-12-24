@@ -1,7 +1,17 @@
 // The Design tab's controls beyond size and spacing: gradient, letter spacing, position, corners, picture and shadow, in
 // a real Editor under jsdom. Each is one write, starting from what the page says.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { createDocStore, createSessionStore, createViewStore, Editor, NO_SNAPSHOTS, type DesignWrite, type Frame } from "@inspa/editor";
+import {
+  createDocStore,
+  createFramesStore,
+  createSessionStore,
+  createViewStore,
+  Editor,
+  NO_SNAPSHOTS,
+  type DesignWrite,
+  type FrameFacts,
+  type Frame,
+} from "@inspa/editor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ORIGIN = "http://localhost:5173";
@@ -25,14 +35,16 @@ const later = (ms = 0) => act(async () => new Promise((r) => setTimeout(r, ms)))
 /** An element with these styles, picked. */
 async function mount(
   styles: Record<string, string>,
-  { tag = "section", styling = "CSS", answer = true }: { tag?: string; styling?: string; answer?: boolean } = {},
+  { tag = "section", styling = "CSS", answer = true, dark = false }: { tag?: string; styling?: string; answer?: boolean; dark?: boolean } = {},
 ) {
   const writes: DesignWrite[] = [];
   const session = createSessionStore({ app: { state: "running", url: ORIGIN } });
   session.getState().mirror({ facts: { ...session.getState().facts, styling } });
+  const shown: FrameFacts = { states: [], current: null, viewport: 900, theme: "dark", status: { kind: "live" }, kind: "route" };
   render(
     <Editor
       session={session}
+      {...(dark ? { frames: { store: createFramesStore({ frames: { home: shown } }), commands: {} } } : {})}
       doc={createDocStore({ frames: [HOME], loaded: true })}
       view={createViewStore({ tool: "edit", reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } })}
       commands={{ writeStyle: async (req) => (writes.push(req), answer), getTokens: async () => [{ name: "--color-ink", value: "#010203" }] }}
@@ -160,5 +172,18 @@ describe("the Design tab's controls", () => {
     cleanup();
     await mount({ "letter-spacing": "0px" }, { answer: false });
     expect((await type("Letter spacing", "2")).value).toBe("0");
+  });
+
+  it("in a frame shown dark, a color is the dark theme's and a size is every theme's", async () => {
+    const styles = { color: "rgb(255, 0, 0)", "letter-spacing": "normal" };
+    const css = await mount(styles, { tag: "h1", dark: true });
+    await type("Letter spacing", "2");
+    expect(css.at(-1)).not.toHaveProperty("themes");
+    await type("Text color", "#00ff00");
+    expect(css.at(-1)).toMatchObject({ changes: [{ prop: "color" }], themes: ["dark"] });
+    cleanup();
+    const tailwind = await mount(styles, { tag: "h1", dark: true, styling: "Tailwind v4" });
+    await type("Text color", "#00ff00");
+    expect(tailwind.at(-1)).toMatchObject({ states: ["dark"] });
   });
 });

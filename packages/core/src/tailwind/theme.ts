@@ -41,6 +41,8 @@ export interface TailwindTheme {
   tracking: Record<string, string>;
   /** `sans` → `ui-sans-serif, …`. */
   fonts: Record<string, string>;
+  /** `tablet` → 900 (px): the project's own screens, where they were read; Tailwind's when left out. */
+  screens?: Record<string, number>;
 }
 
 export interface TailwindInfo {

@@ -67,6 +67,7 @@ export * from "./edit/link.js";
 export * from "./edit/mark-intentional.js";
 export * from "./edit/motion.js";
 export * from "./edit/move.js";
+export * from "./edit/own-class.js";
 export * from "./edit/props.js";
 export * from "./edit/rename-token.js";
 export * from "./edit/repeats.js";
