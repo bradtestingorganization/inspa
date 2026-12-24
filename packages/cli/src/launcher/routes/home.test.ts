@@ -80,6 +80,7 @@ describe("Deleting", () => {
     const route = routes.find((r) => r.method === "POST" && r.path === `/api/launcher/home/${at}`)!;
     const launcher = {
       state: new Map([[RECENTS_FILE_KEY, path.join(config, "recents.json")]]),
+      onClose: () => undefined,
       sessions: { list: () => [], stop: async (f: string) => stopped.push(f) },
     } as unknown as LauncherContext;
     return (await route.handle({ json: async () => body, launcher } as unknown as LauncherCall))!.body;
