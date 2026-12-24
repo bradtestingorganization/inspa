@@ -5,9 +5,7 @@ import {
   type BlankDraft,
   blankDraftsOf,
   draftSlug,
-  moveDraft,
   parseBlankDrafts,
-  removeDraft,
   renameDraft,
   uniqueDraftName,
   withBlankDrafts,
@@ -36,14 +34,6 @@ describe("blank drafts", () => {
     expect(a.drafts).toEqual([{ id: a.id, draft: "blank-draft", x: 1000 - 640, y: 500 - 400, w: 1280, h: 800, items: [] }]);
     const b = addBlankDraft(a.drafts, { x: 0, y: 0 });
     expect(b.drafts.map((d) => d.draft)).toEqual(["blank-draft", "blank-draft-2"]);
-  });
-
-  it("moving the draft moves the frame, its items keep their places inside it", () => {
-    const { drafts, id } = withItems();
-    const next = moveDraft(drafts, id, 100, 50);
-    expect(next[0]).toMatchObject({ x: drafts[0]!.x + 100, y: drafts[0]!.y + 50 });
-    expect(next[0]!.items).toEqual(drafts[0]!.items);
-    expect(removeDraft(next, id)).toEqual([]);
   });
 
   it("names are folder names: slugged, unique, and an empty one keeps the old name", () => {

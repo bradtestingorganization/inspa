@@ -67,9 +67,6 @@ describe("@inspa/kit overlay marks (#519)", () => {
     expect(raw).toMatch(/OV-14 Interact mode: no new class\. The quiet banner is @inspa\/kit\/surfaces\.css's \.v-banner--quiet/);
     expect(ruleOf(read("surfaces.css"))(".v-banner--quiet")).toBeDefined();
     expect(css).not.toMatch(/\.v-banner/);
-    // OV-8's neighbours are @inspa/kit/reorder, referenced, not redone.
-    expect(raw).toMatch(/@inspa\/kit\/reorder \(reorder\.js, reorder\.css: 180 ms/);
-    expect(css).not.toMatch(/data-reorder|data-lifted|180ms/);
   });
 
   it("every new mark is a canvas kit piece: one device pixel (--k-px), absolute, out of the pointer's way", () => {

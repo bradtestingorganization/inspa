@@ -16,13 +16,6 @@ export interface PrototypeInfo {
   doc?: PrototypeDoc;
 }
 
-/** Handoff (#437): a prototype screen to promote to a real page file in the branch. */
-export interface PrototypePromotion {
-  slug: string;
-  file: string;
-  route: string;
-}
-
 /**
  * A sketch sent with Build (change list H3): its picture (PNG, or JPEG when big) as base64, and its closed shapes as
  * structured text, numbered as on the picture (`n`; `x`/`y`/`w`/`h` are % of the sketch).

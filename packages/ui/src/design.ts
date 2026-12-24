@@ -1,32 +1,10 @@
-/**
- * Pending design changes (#190): what the overlay's design-mode drags
- * previewed (`inspa:style-preview`, `inspa:reorder-preview`), collected
- * per element until the designer clicks Apply or Discard.
- *
- * Apply turns them into one structured instruction (`designPrompt`) that runs
- * through the normal edit job (diff, undo, guardrail, hot reload). The style
- * inspector (#189) is meant to feed the same list: build a `StyleChange[]`
- * and call `addStyle`.
- */
-import {
-  shortLocation,
-  type ForcedState,
-  type ReorderPreviewMessage,
-  type Selection,
-  type StateRule,
-  type StyleChange,
-  type StylePreviewMessage,
-} from "./protocol.js";
+/** Hand edits as one structured instruction (`designPrompt`), for the changes the agent has to make. */
+import { type ForcedState, type StateRule, type StyleChange } from "./protocol.js";
 import { stateRuleLine, stateTarget } from "./stateScope.js";
 
 /** `:hover`, `:focus-visible`… as CSS writes it (#265). */
 export function statePseudo(state: ForcedState): string {
   return `:${state}`;
-}
-
-/** What identifies one pending change: its property, in its state (#265): `background-color`, `hover:background-color`. */
-export function changeKey(c: { prop: string; state?: ForcedState | null }): string {
-  return c.state ? `${c.state}:${c.prop}` : c.prop;
 }
 
 export interface PendingMove {
@@ -49,73 +27,9 @@ export interface PendingGroup {
   move?: PendingMove;
 }
 
-type Target = Pick<StylePreviewMessage, "src" | "usage" | "component" | "tag">;
-
-export function groupKey(t: { src: string; usage?: string }): string {
-  return `${t.src}|${t.usage ?? ""}`;
-}
-
 /** Where the instruction points: the instance's call site for a composite, else the element. */
 export function siteOf(t: { src: string; usage?: string }): string {
   return t.usage ?? t.src;
-}
-
-function upsert(groups: PendingGroup[], t: Target, update: (g: PendingGroup) => PendingGroup): PendingGroup[] {
-  const key = groupKey(t);
-  const i = groups.findIndex((g) => g.key === key);
-  const base: PendingGroup =
-    i >= 0 ? groups[i]! : { key, src: t.src, ...(t.usage ? { usage: t.usage } : {}), component: t.component, tag: t.tag, changes: [] };
-  const next = update(base);
-  return i >= 0 ? groups.map((g, j) => (j === i ? next : g)) : [...groups, next];
-}
-
-/**
- * Merge style changes into the list. A later change to the same property
- * replaces the earlier one; a shorthand (`padding`) replaces its sides
- * (`padding-left`, …) too.
- */
-export function addStyle(groups: PendingGroup[], t: Target, changes: StyleChange[]): PendingGroup[] {
-  if (!changes.length) return groups;
-  return upsert(groups, t, (g) => {
-    let list = g.changes;
-    for (const c of changes) {
-      // Only within the same state (#265): a hover background doesn't replace the resting one.
-      list = list.filter((old) => (old.state ?? null) !== (c.state ?? null) || (old.prop !== c.prop && !old.prop.startsWith(`${c.prop}-`)));
-      list = [...list, c];
-    }
-    return { ...g, changes: list };
-  });
-}
-
-/** Drop the pending change to `prop` (in `state`, #265) (the inspector's revert, #189). Empty groups are removed. */
-export function removeStyle(
-  groups: PendingGroup[],
-  t: { src: string; usage?: string },
-  prop: string,
-  state: ForcedState | null = null,
-): PendingGroup[] {
-  const key = groupKey(t);
-  return groups
-    .map((g) => (g.key === key ? { ...g, changes: g.changes.filter((c) => c.prop !== prop || (c.state ?? null) !== state) } : g))
-    .filter((g) => g.changes.length || g.move);
-}
-
-export function addStylePreview(groups: PendingGroup[], msg: StylePreviewMessage): PendingGroup[] {
-  return addStyle(groups, msg, msg.changes);
-}
-
-export function addReorderPreview(groups: PendingGroup[], msg: ReorderPreviewMessage): PendingGroup[] {
-  if (!msg.beforeSrc && !msg.afterSrc) return groups;
-  const move: PendingMove = {
-    ...(msg.beforeSrc ? { beforeSrc: msg.beforeSrc } : {}),
-    ...(msg.afterSrc ? { afterSrc: msg.afterSrc } : {}),
-    siblingComponent: msg.siblingComponent,
-  };
-  return upsert(groups, msg, (g) => ({ ...g, move }));
-}
-
-export function pendingCount(groups: PendingGroup[]): number {
-  return groups.reduce((n, g) => n + g.changes.length + (g.move ? 1 : 0), 0);
 }
 
 function where(src: string): string {
@@ -138,18 +52,6 @@ export function moveLine(g: PendingGroup): string | null {
   const sibling = g.move.beforeSrc ?? g.move.afterSrc!;
   const rel = g.move.beforeSrc ? "before" : "after";
   return `move ${tagName(g.component, g.tag)} (${where(siteOf(g))}) ${rel} ${tagName(g.move.siblingComponent, "element")} (${where(sibling)})`;
-}
-
-/** Short human labels for the pending-changes bar. */
-export function pendingLabels(groups: PendingGroup[]): Array<{ key: string; element: string; items: string[] }> {
-  return groups.map((g) => ({
-    key: g.key,
-    element: `${tagName(g.component, g.tag)} ${shortLocation(siteOf(g))}`,
-    items: [
-      ...g.changes.map((c) => `${c.state ? `${statePseudo(c.state)} ` : ""}${c.prop} ${c.token ?? c.value}${c.offSystem ? " (off-system)" : ""}`),
-      ...(g.move ? [`${g.move.beforeSrc ? "before" : "after"} <${g.move.siblingComponent || "element"}> ${shortLocation(g.move.beforeSrc ?? g.move.afterSrc!)}`] : []),
-    ],
-  }));
 }
 
 export interface DesignPromptOptions {
@@ -273,57 +175,4 @@ export function designHeadline(prompt: string): { lead?: string; text: string } 
     text = `${propWords(props.length > 3 ? `${props.slice(0, 2).join(", ")} and ${props.length - 2} more` : andList(props))} on ${who}`;
   }
   return lead ? { lead, text } : { text };
-}
-
-/** The selection the edit job targets: the first element with changes, at its instance call site. */
-export function designSelection(groups: PendingGroup[], current: Selection | null): Selection | null {
-  const g = groups.find((x) => x.changes.length || x.move);
-  if (!g) return null;
-  const base: Selection =
-    current && groupKey(current) === g.key
-      ? current
-      : {
-          src: g.src,
-          source: parseLoc(g.src),
-          component: g.component,
-          ...(g.usage ? { usage: g.usage } : {}),
-          tag: g.tag,
-          props: {},
-          rect: { x: 0, y: 0, width: 0, height: 0 },
-          label: `${tagName(g.component, g.tag)} ${where(g.src)}`,
-          text: "",
-        };
-  return base;
-}
-
-function parseLoc(src: string): Selection["source"] {
-  const m = /^(.+?):(\d+)(?::(\d+))?$/.exec(src);
-  return m ? { file: m[1]!, line: Number(m[2]), column: m[3] ? Number(m[3]) : 1 } : null;
-}
-
-/**
- * Drag to reorder (#340): what `POST /api/move` needs for a reorder preview: the moved
- * element's call site and the sibling it now sits before/after. Null when there's no sibling.
- */
-export function moveRequest(msg: ReorderPreviewMessage): { src: string; target: string; where: "before" | "after" } | null {
-  const target = msg.beforeSrc ?? msg.afterSrc;
-  if (!target) return null;
-  // #1754: each place as the page proved it when the move was made, when it could (the server takes the token out).
-  const proven = (location: string) => {
-    const token = msg.tokens?.[location];
-    return typeof token === "string" && token.startsWith(`${location}#`) ? token : location;
-  };
-  return { src: proven(siteOf(msg)), target: proven(target), where: msg.beforeSrc ? "before" : "after" };
-}
-
-/** #340: refusals of `POST /api/move` that the agent can still do; the move stays pending for Apply. */
-export function moveNeedsAgent(reason: string | undefined): boolean {
-  return reason === "expression" || reason === "scope" || reason === "mixed" || reason === "cross-file";
-}
-
-/** #340: the prompt offered for an item rendered from a list: reorder the data, not one JSX node. */
-export function listMovePrompt(msg: ReorderPreviewMessage): string {
-  const what = tagName(msg.component, msg.tag);
-  const rel = msg.beforeSrc ? "before" : "after";
-  return `This ${what} is rendered from a list (.map). Reorder the list's data so this item comes ${rel} the item next to it.`;
 }

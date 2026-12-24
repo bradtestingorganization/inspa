@@ -21,10 +21,6 @@ const SHEETS = Object.values(pkg.exports)
  * reason: scope or rename one of the two instead.
  */
 const SHARED: Record<string, string> = {
-  // Pre-existing, listed on #563 to check (see classes.test.ts): each still has to be renamed or merged.
-  ".v-stepn": "pre-existing: connectors.css and rail.css (#563)",
-  ".v-acts": "pre-existing: connectors.css and inspector.css, the same row of actions (#563)",
-  ".v-note": "pre-existing: connectors.css (canvas note) and inspector.css (muted note) (#563)",
   // A deliberate extension: canvas.css draws the cursor, people.css adds only the idle fade's transition (PP-1).
   ".k-cursor": "people.css extends canvas.css's cursor with its idle fade (PP-1)",
 };
@@ -82,7 +78,7 @@ describe("kit sheets compose: no bare class in two sheets (#748)", () => {
   const dups = duplicates(Object.fromEntries(SHEETS.map((f) => [f, read(f)])));
 
   it("reads every exported sheet", () => {
-    expect(SHEETS).toEqual(expect.arrayContaining(["rail.css", "composer.css", "runs.css", "connectors.css", "shell.css"]));
+    expect(SHEETS).toEqual(expect.arrayContaining(["rail.css", "composer.css", "runs.css", "shell.css"]));
     for (const f of SHEETS) expect(existsSync(join(kit, f))).toBe(true);
   });
 
@@ -113,9 +109,7 @@ const BODY = `
 </div></section></nav>
 <div class="e-dark" id="dark"><div class="v-tray" id="tray"><div class="hd"><b>Runs</b>
   <span class="v-seg"><button type="button" aria-pressed="true" id="on">Everyone</button><button type="button" aria-pressed="false">Mine</button></span>
-</div></div></div>
-<div class="v-frame v-flow-out" id="out"></div><div class="v-frame v-flow-dim" id="dim"></div><div class="v-frame" data-flow-dim id="attr"></div>
-<div class="v-frame v-flow-in" id="in"></div>`;
+</div></div></div>`;
 
 type Page = import("playwright").Page;
 type Browser = import("playwright").Browser;
@@ -184,22 +178,6 @@ describe.skipIf(!chromiumAvailable)("kit sheets compose in Chromium, in either l
         .slice(0, 3);
       expect(luminance(on["background-color"]!, ground)).toBeGreaterThan(luminance(tray["background-color"]!));
       await page.close();
-    });
-
-    it(`${name}: every flow-dim name is 30% on one transition, instant under reduced motion`, async () => {
-      const page = await load(order);
-      for (const id of ["out", "dim", "attr"]) {
-        const s = await style(page, id, ["opacity", "transition-property", "transition-duration"]);
-        expect(s).toEqual({ opacity: "0.3", "transition-property": "opacity", "transition-duration": "0.22s" });
-      }
-      expect((await style(page, "in", ["opacity"])).opacity).toBe("1");
-      await page.close();
-      const still = await load(order, "reduce");
-      for (const id of ["out", "dim", "attr"]) {
-        const s = await style(still, id, ["opacity", "transition-duration"]);
-        expect(s).toEqual({ opacity: "0.3", "transition-duration": "0s" });
-      }
-      await still.close();
     });
   }
 });
