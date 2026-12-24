@@ -30,9 +30,9 @@
  * user's environment variable (`env_key`), so inspa never passes it on.
  */
 import { execFile } from "node:child_process";
-import { realpathSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { formatSourceLabel } from "@inspa/protocol";
 import { buildPlanPrompt } from "./plan.js";
@@ -166,6 +166,8 @@ export interface OpenAIAgentOptions {
   env?: Record<string, string | undefined>;
   /** The Codex executable (#1390), read on every run; undefined leaves it to the SDK (the one it ships with). */
   executable?: () => string | undefined;
+  /** Default: `process.platform`. */
+  platform?: NodeJS.Platform;
   /** Files outside the project that hold a sign-in of Inspa's: left out of what Codex can read, like its server file. */
   privateFiles?: () => string[];
 }
@@ -176,6 +178,8 @@ export interface CodexClientOptions {
   config: (typeof CODEX_CONFIG | typeof CODEX_GUEST_CONFIG | ((typeof CODEX_CONFIG | typeof CODEX_GUEST_CONFIG) & CodexProviderConfig)) & {
     /** Inspa's looking tools, for a run (look-tools.ts). */
     mcp_servers?: ReturnType<typeof codexLookServer>;
+    /** Codex's own Windows sandbox, when the user never picked one. */
+    windows?: { sandbox: "elevated" };
   };
   /** API key for `codex exec`; the SDK passes it to the CLI as `CODEX_API_KEY`. */
   apiKey?: string;
@@ -221,8 +225,8 @@ export function codexClientOptions(
   return { config: CODEX_CONFIG, ...(apiKey ? { apiKey } : {}) };
 }
 
-/** The first Codex checked to hold a profile over the user's own `sandbox_mode`; it is also the one the SDK ships. */
-const PROFILE_CODEX = [0, 167] as const;
+/** The first Codex checked to hold a profile over the user's own `sandbox_mode`; 0.130 won't start with this one. */
+const PROFILE_CODEX = [0, 135] as const;
 
 /** True when `codex --version` says it takes a permission profile. */
 export function takesProfile(version: string): boolean {
@@ -253,6 +257,24 @@ export function codexKeyFileProfile(cwd: string, mode: "edit" | "plan", privateF
   const rules = [...(mode === "edit" ? [":slash_tmp", ":tmpdir"].map((k) => [k, "read"]) : []), ...files.map((f) => [f, "deny"])];
   const filesystem = rules.map(([key, access]) => `${JSON.stringify(key)}="${access}"`).join(",");
   return [`default_permissions="inspa-chat"`, `permissions.inspa-chat={extends="${mode === "edit" ? ":workspace" : ":read-only"}",filesystem={${filesystem}}}`];
+}
+
+/** The Windows sandbox the user picked for Codex (`[windows] sandbox` in its config.toml); undefined when they never did. */
+export function codexWindowsSandbox(env: Record<string, string | undefined>): string | undefined {
+  let toml: string;
+  try {
+    toml = readFileSync(join(env.CODEX_HOME?.trim() || join(homedir(), ".codex"), "config.toml"), "utf8");
+  } catch {
+    return undefined;
+  }
+  let table = "";
+  for (const line of toml.split(/\r?\n/)) {
+    const header = /^\s*\[+\s*([^\]]+?)\s*\]/.exec(line);
+    if (header) table = header[1]!;
+    const set = /^\s*(windows\s*\.\s*)?sandbox\s*=\s*["']([\w-]+)["']/.exec(line);
+    if (set && (set[1] ? table === "" : table === "windows")) return set[2];
+  }
+  return undefined;
 }
 
 /** What `exe --version` prints; empty when it can't be run. */
@@ -524,8 +546,14 @@ export class OpenAIAgent implements AgentAdapter {
     if (this.options.codex) return this.options.codex.startThread(codexThreadOptions(cwd, mode, this.model));
     const exe = this.options.executable?.();
     if (exe) options = { ...options, codexPathOverride: exe };
-    // Not on Windows: its default sandbox refuses to start with a file left out. An older Codex would ignore the profile.
-    const profile = process.platform === "win32" ? undefined : codexKeyFileProfile(cwd, mode, this.options.privateFiles?.());
+    // On Windows, Codex runs no command and writes no file until one of its sandboxes is picked. Inspa asks for the
+    // "elevated" one, which Windows asks the person to allow once: only that one can leave a file out. The plain one
+    // refuses to start with a file left out, and its commands reach the network, so it is used only when they picked it.
+    const platform = this.options.platform ?? process.platform;
+    const picked = platform === "win32" ? codexWindowsSandbox(this.options.env ?? process.env) : undefined;
+    if (platform === "win32" && !picked) options = { ...options, config: { ...options.config, windows: { sandbox: "elevated" } } };
+    const canDeny = platform !== "win32" || !picked || picked === "elevated";
+    const profile = canDeny ? codexKeyFileProfile(cwd, mode, this.options.privateFiles?.()) : undefined;
     const useProfile = !!profile && (!exe || takesProfile(await codexVersion(exe)));
     if (useProfile) {
       const { sandbox_workspace_write: _legacy, ...config } = options.config;

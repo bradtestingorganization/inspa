@@ -6,9 +6,10 @@
  * Chromium) and reads `getComputedStyle` of `[data-inspa-src="<src>"]`.
  * `url` defaults to the running Inspa app (`.inspa/server.json`). No MCP SDK import.
  */
-import { discoverTokens, loadConfig, SCREENSHOT_BROWSER_FIX, sharedScreenshotBrowser, shortError, srcSelector } from "@inspa/core";
+import { discoverTokens, elementLocation, loadConfig, SCREENSHOT_BROWSER_FIX, sharedScreenshotBrowser, shortError, srcSelector } from "@inspa/core";
 import type { McpTool, McpToolResult } from "../types.js";
 import { clip, quote, QUOTE_MAX } from "../quote.js";
+import { routeOfSource } from "../route-of-source.js";
 import { appPage } from "./screenshot.js";
 import { inspaHere } from "../../inspa-command.js";
 
@@ -73,7 +74,7 @@ export const MAX_PROPERTIES = 60;
 
 export const NOT_RUNNING = `Inspa isn't running here and no \`url\` was given: run \`${inspaHere()}\`, or pass the dev server \`url\` (localhost only).`;
 export const notFoundMessage = (src: string) =>
-  `No element with data-inspa-src=${quote(src)} on that page; is the Inspa plugin enabled, and is it on this page?`;
+  `No element with data-inspa-src=${quote(src)} on that page. \`src\` is file:line:col, the column being that of the element's <; pass \`url\` when it is on another page.`;
 
 const error = (text: string): McpToolResult => ({ isError: true, content: [{ type: "text", text }] });
 
@@ -335,10 +336,10 @@ export function createStylesTool(deps: StylesToolDeps): McpTool {
       if (typeof src !== "string" || src.trim() === "") {
         return error('`src` must be a data-inspa-src value, e.g. "src/App.tsx:12:5".');
       }
-      const srcValue = src.trim();
+      const srcValue = elementLocation(ctx.root, src.trim());
       const props = propertyList(args?.properties);
       if (typeof props === "string") return error(props);
-      const url = appPage(ctx.root, args?.url);
+      const url = appPage(ctx.root, args?.url ?? routeOfSource(ctx.root, srcValue));
       if (url === undefined) return error(NOT_RUNNING);
       if (typeof url === "string") return error(url);
 

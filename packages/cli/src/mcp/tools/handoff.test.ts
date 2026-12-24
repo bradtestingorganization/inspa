@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunner, PR_FOOTER, writeAgentControls, type CommandRunner, type Screenshotter } from "@inspa/core";
 import { lockedRefusal } from "../locks.js";
+import { writeServerInfo } from "../../selection-api.js";
 import { createHandoffTool, NOTHING_TO_HAND_OFF, routeUrl, tool } from "./handoff.js";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -165,6 +166,22 @@ describe("mcp tool: handoff", () => {
     const res = await createHandoffTool({ run: m.run, screenshot: stubShots }).run({ title: "Pad" }, { root });
     expect(res.isError, textOf(res)).toBeFalsy();
     expect(m.body()).toMatch(/\*\*Behaviour change\*\*: package\.json: .*left-pad/);
+  });
+
+  it("takes the pictures of the pages it is given on the running Inspa's app when no url is given", async () => {
+    const drop = await writeServerInfo(root, { url: "http://127.0.0.1:4100", appUrl: "http://127.0.0.1:4200", pid: process.pid });
+    sh(root, "config", "core.excludesFile", path.join(dir, "ignore"));
+    writeFileSync(path.join(dir, "ignore"), ".inspa\n");
+    writeFileSync(path.join(root, "App.tsx"), "export const App = () => <h2>Hi</h2>;\n");
+    const t = createHandoffTool({ run: mockRunner().run, screenshot: stubShots });
+    expect(textOf(await t.run({ title: "Away", routes: ["//evil.example/"] }, { root }))).toMatch(/Refusing route/);
+    const res = await t.run({ title: "Tweak", routes: ["/pricing"] }, { root });
+    drop();
+    expect(res.isError, textOf(res)).toBeFalsy();
+    expect(seen.map((s) => [s.file, s.url])).toEqual([
+      ["after.png", "http://127.0.0.1:4200/pricing"],
+      ["before.png", "http://127.0.0.1:4200/pricing"],
+    ]);
   });
 
   it("skips screenshots with a note when no url is given, and picks a free branch name", async () => {

@@ -98,6 +98,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { AnswerRunRequestSchema, AskRunRequestSchema, MAX_QUICK_ANSWERS, ResolveRunRequestSchema, saidWords, type EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 import { lookServer } from "./inspa-command.js";
+import { openComments } from "./mcp/tools/notes.js";
 import { checkViews, pageRenderer } from "./check-render.js";
 import { pinnedRecipes } from "./pinned-state.js";
 import { describeIssues } from "./command-check.js";
@@ -373,8 +374,9 @@ export function changedPages(root: string, files: readonly string[], route: stri
  * An open run's context (#1133). With Plan first approved (#1308, OP-3), the approved plan's files are its plan: the
  * run asks for no new plan and edits only those files.
  */
-function openRunFor(root: string, target: OpenTarget, planFiles: string[] | undefined) {
-  const { openRun } = openRunContext(root, target);
+async function openRunFor(root: string, target: OpenTarget, planFiles: string[] | undefined) {
+  const comments = await openComments(root);
+  const openRun = { ...openRunContext(root, target).openRun, ...(comments.length ? { comments } : {}) };
   return planFiles?.length ? { ...openRun, plan: { items: planFiles.map((file) => ({ file })) } } : openRun;
 }
 
@@ -775,7 +777,7 @@ export function createEditApi(opts: EditApiOptions) {
     const shotStep = session ? nextStep(session) : undefined;
     const shotFrom = session?.cur;
     // Open run (#1133): its context once, for the agent and for finding the screen its plan changes (#1582).
-    const openRun = input.target ? openRunFor(opts.root, input.target, input.planFiles) : undefined;
+    const openRun = input.target ? await openRunFor(opts.root, input.target, input.planFiles) : undefined;
     /**
      * The route the step records and is shot at: the page the designer was on; for an open run, the screen its plan
      * changes (#1582), known once the plan is (`onOpenPlan` below), so History opens the change on that screen.

@@ -66,6 +66,8 @@ import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 import {
+  addNote,
+  elementLocation,
   locationKey,
   plainLocation,
   readAgentControls,
@@ -100,6 +102,8 @@ import { commandRoute, type CommandReply, type CommandRoute } from "./command-ro
 import type { EventBus } from "./event-bus.js";
 import { answerQuestionCommandHandler, ScopeCoordinator } from "./mcp/coordination.js";
 import { coordinationTools } from "./mcp/coordination-tools.js";
+import { routeOfSource } from "./mcp/route-of-source.js";
+import { agentOfClient } from "./mcp/tools/record-step.js";
 
 /** The routes' paths, as the commands name them (spelled here so the CLI's route table lists them). */
 export const SCHEDULER_ROUTE_PATHS = {
@@ -274,7 +278,17 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
     },
   });
   const unsubscribeQueue = scheduler.subscribeQueue((queued, paused) => publish({ type: "runs.queue", queued, paused }));
-  const coordinator = new ScopeCoordinator({ root: opts.root, scheduler, onEvent: publish });
+  const coordinator = new ScopeCoordinator({
+    root: opts.root,
+    scheduler,
+    onEvent: publish,
+    // Kept as one of the session's comments: the canvas, the Comments tab and `get_comments` all read those.
+    saveComment: async ({ client, elementId, body }) => {
+      const route = routeOfSource(opts.root, elementId);
+      const note = { src: elementLocation(opts.root, elementId), text: body, author: agentOfClient(client) ?? "Agent", ...(route ? { route } : {}) };
+      return (await addNote(await opts.session(), note)).id;
+    },
+  });
 
   const work = opts.work ?? agentRunWork;
   // `inspa mcp`'s bridge runs the same tools an in-process MCP server would serve on this coordinator.

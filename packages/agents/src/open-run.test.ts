@@ -7,6 +7,7 @@ import { scopedFiles } from "./mode.js";
 import {
   buildOpenPlanPrompt,
   describeOpenPlan,
+  describeOpenRun,
   formatOpenPlan,
   parseOpenPlan,
   planOpenRun,
@@ -127,6 +128,12 @@ describe("planOpenRun", () => {
     expect(prompt).toContain("has no pages yet");
     expect(prompt).toContain('<Route path="/"> in src/App.tsx');
     expect(prompt).not.toContain("add that too");
+  });
+
+  it("is told the open comments, to act on only when asked", () => {
+    const lines = describeOpenRun({ screens: [], comments: ["#1 Bigger title (src/Home.tsx:4:5, route /)"] }).join("\n");
+    expect(lines).toMatch(/only when the request is about the comments:\n- #1 Bigger title/);
+    expect(describeOpenRun({ screens: [] }).join("\n")).not.toContain("Comments");
   });
 
   it("describes an app with no router by its entry and what it imports", () => {
