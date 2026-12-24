@@ -1,9 +1,9 @@
-/** Chat's motion: a message, a progress line or a card that arrives while you watch rises 6 px and fades in; what was there when the chat opened is still. */
+/** Chat's motion: a message or a card that arrives while you watch rises 6 px and fades in; what was there when the chat opened is still. */
 import { dur, prefersReducedMotion, springLinear, springs } from "@inspa/kit/motion";
 import { useEffect, type RefObject } from "react";
 
 const GLIDE = springLinear(springs.glide);
-const PARTS = ".ed-entry, .ed-entry > *, .ed-steps > li";
+const PARTS = ".ed-entry, .ed-entry > *";
 
 /** What of a change to the chat arrives: the outermost parts, and nothing when a whole chat was drawn or a message only took its saved form. */
 export function arrived(records: readonly Pick<MutationRecord, "addedNodes" | "removedNodes">[]): HTMLElement[] {

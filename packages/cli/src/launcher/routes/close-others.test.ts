@@ -2,8 +2,9 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, expect, it } from "vitest";
-import type { LauncherContext } from "../server.js";
+import type { LauncherCall, LauncherContext } from "../server.js";
 import { closeOthers } from "./devserver.js";
+import { routes } from "./home.js";
 
 const servers: Server[] = [];
 afterEach(() => servers.splice(0).forEach((s) => s.close()));
@@ -26,4 +27,21 @@ it("stops every other project but one with a run going", async () => {
   const launcher = { state: new Map(), onClose: () => undefined, sessions: { list: () => list, stop: async (root: string) => void stopped.push(root) } };
   await closeOthers(launcher as unknown as LauncherContext, "/opened");
   expect(stopped).toEqual(["/idle", "/gone"]);
+});
+
+it("closes one project from Home, but not under a working agent unless told to", async () => {
+  const stopped: string[] = [];
+  const list = [
+    { root: "/idle", editorUrl: await editor("done") },
+    { root: "/working", editorUrl: await editor("running") },
+  ];
+  const launcher = { state: new Map(), onClose: () => undefined, sessions: { list: () => list, stop: async (root: string) => void stopped.push(root) } };
+  const close = (body: unknown) =>
+    routes.find((r) => r.path === "/api/launcher/home/close")!.handle({ json: async () => body, launcher } as unknown as LauncherCall);
+  await close({ path: "/idle" });
+  await expect(close({ path: "/working" })).rejects.toMatchObject({ status: 409 });
+  expect(stopped).toEqual(["/idle"]);
+  await close({ path: "/working", stop: true });
+  expect(stopped).toEqual(["/idle", "/working"]);
+  await expect(close({ path: "idle" })).rejects.toMatchObject({ status: 400 });
 });

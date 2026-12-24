@@ -579,6 +579,37 @@ test("the eraser takes away what it is drawn over, and one ⌘Z brings it back",
   await expect(layers(page)).toHaveCount(2);
 });
 
+test("a click with the eraser takes an empty shape or a drawn screen by its middle; a swipe inside a screen only what is on it", async ({ page }) => {
+  await open(page);
+  const f = (await page.locator('[data-frame="s1"]').boundingBox())!;
+  const [cx, cy] = [f.x + f.width / 2, f.y + f.height / 2];
+  await clickGap(page);
+  await page.keyboard.press("f");
+  await drag(page, [cx - 150, cy - 60], [cx + 50, cy + 60]);
+  await page.keyboard.press("p");
+  await drag(page, [cx - 100, cy - 30], [cx - 100, cy + 30]);
+  await page.keyboard.press("v");
+  await page.keyboard.press("r");
+  await drag(page, [cx + 80, cy - 40], [cx + 160, cy + 40]);
+  await expect(layers(page)).toHaveCount(3);
+  // The name over a drawn screen has its own background, so a page behind it can't hide it.
+  expect(await page.getByTestId("scene-sketch-tag").evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+  await page.emulateMedia({ colorScheme: "dark" }); // nor does it glow in the dark
+  await expect(page.locator("[data-layer][data-sketch]")).toHaveCSS("filter", "none");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  await page.keyboard.press("Shift+E");
+  await drag(page, [cx - 130, cy], [cx - 60, cy]);
+  await expect(page.locator('[data-layer][data-kind="pencil"]')).toHaveCount(0);
+  await expect(layers(page)).toHaveCount(2);
+  await page.mouse.click(cx + 120, cy);
+  await expect(page.locator('[data-layer][data-kind="rect"]')).toHaveCount(0);
+  await page.mouse.click(cx - 50, cy);
+  await expect(layers(page)).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  await expect(page.locator('[data-layer][data-kind="frame"]')).toHaveCount(1);
+});
+
 // WF-3 (DR-3): the Layers panel's drawn tree: drag a row into another frame, hide, lock, rename, walk it by keyboard.
 // WF-3 part 2: the canvas walks the drawn tree by keyboard, ⌘C/⌘V carries layers between frames, ⌥-drag copies, and every
 // arrange command is in ⌘K with its key.

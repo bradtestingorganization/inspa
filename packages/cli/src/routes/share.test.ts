@@ -97,9 +97,9 @@ describe("share links", () => {
     }
     expect(cloud.blobs.size).toBe(2);
     writeFileSync(join(root, "about.html"), "<!doctype html><html><head></head><body>About us</body></html>");
-    await call("POST", "/links", { pages: [page("/")], link: LINK });
+    await call("POST", "/links", { pages: [page("/")], link: LINK, note: "Warmer" });
     expect(cloud.blobs.size).toBe(3);
-    expect(cloud.published[1]).toEqual({ share: LINK });
+    expect(cloud.published[1]).toEqual({ share: LINK, note: "Warmer" });
     expect((await state()).links).toHaveLength(1);
   });
 
@@ -120,7 +120,9 @@ describe("share links", () => {
     await call("POST", `/links/${LINK}/comments`, { parent: "c1", body: "Done" });
     expect(cloud.comments).toEqual([{ parent: "c1", body: "Done" }]);
     expect(await call("GET", "/links/zzzzzzzzzz")).toEqual({ status: 404, json: { error: "This link is gone." } });
-    expect((await call("PATCH", `/links/${LINK}`, { password: "abc" })).status).toBe(400);
+    expect((await call("PATCH", `/links/${LINK}`, { password: "abcde" })).status).toBe(400);
+    await call("PATCH", `/links/${LINK}`, { version: 1, expiresAt: null });
+    expect(cloud.changed).toEqual([{ version: 1, expiresAt: null }]);
   });
 
   it("asks for a new sign-in when this one has ended", async () => {
