@@ -101,6 +101,7 @@
         "route": "/blog",
         "elements": [{ "id": "all-posts", "selector": "h3:text-is(\"All Posts\")", "source": "layouts/ListLayoutWithTags.tsx:94:17" }],
         "edit": { "element": "all-posts", "text": "Every post", "file": "layouts/ListLayoutWithTags.tsx" },
+        "generated": ["app/tag-data.json"],
         "prompt": { "page": "app/blog/page.tsx" }
       },
       "verified": true

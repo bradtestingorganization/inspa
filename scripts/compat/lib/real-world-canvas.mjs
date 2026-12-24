@@ -21,7 +21,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dropDesigns, measure, startInspa, stopInspa } from "./measure.mjs";
 
-const CANVAS_KEYS = ["$comment", "route", "elements", "edit", "prompt", "startedByInspa"];
+const CANVAS_KEYS = ["$comment", "route", "elements", "edit", "prompt", "startedByInspa", "generated"];
 const PROMPT_KEYS = ["$comment", "page"];
 const ELEMENT_KEYS = ["id", "selector", "source", "optional"];
 const EDIT_KEYS = ["element", "text", "file"];
@@ -41,6 +41,8 @@ export function validateCanvas(canvas, where) {
   for (const key of Object.keys(canvas)) if (!CANVAS_KEYS.includes(key)) errors.push(`${at}: unknown key "${key}"`);
   if (canvas.route !== undefined && !(isText(canvas.route) && canvas.route.startsWith("/"))) errors.push(`${at}.route must start with "/"`);
   if (canvas.startedByInspa !== undefined && typeof canvas.startedByInspa !== "boolean") errors.push(`${at}.startedByInspa must be true or false`);
+  if (canvas.generated !== undefined && !(Array.isArray(canvas.generated) && canvas.generated.every(isInnerPath)))
+    errors.push(`${at}.generated must list files the app's own dev server writes`);
   const ids = new Set();
   if (!Array.isArray(canvas.elements) || canvas.elements.length === 0) errors.push(`${at}.elements must list at least one element to click`);
   else
@@ -103,7 +105,7 @@ export function canvasManifest(app) {
  * page, and the only app files that changed are the edit's file (Inspa's own `inspa/` and `.inspa/` aside).
  */
 export function judgeCanvas(measured, canvas) {
-  const changed = (measured.edit?.changedFiles ?? []).filter((f) => !INSPA_OWN(f));
+  const changed = (measured.edit?.changedFiles ?? []).filter((f) => !INSPA_OWN(f) && !canvas.generated?.includes(f));
   const stray = changed.filter((f) => f !== canvas.edit.file);
   let error = null;
   if (measured.error) error = measured.error;

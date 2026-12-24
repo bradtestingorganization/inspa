@@ -180,6 +180,14 @@ describe("runCanvas", () => {
     expect(readFileSync(join(dir, "index.html"), "utf8")).toBe("<h1>Hello</h1>\n");
   });
 
+  it("a file the app's own dev server writes is no part of the edit, when the entry names it", () => {
+    const measured = seen();
+    measured.edit.changedFiles = ["src/Counter.tsx", "app/tags.json"];
+    expect(judgeCanvas(measured, canvas()).ok).toBe(false);
+    expect(judgeCanvas(measured, { ...canvas(), generated: ["app/tags.json"] }).ok).toBe(true);
+    expect(validateCanvas({ ...canvas(), generated: ["../out.json"] }, "app")).toHaveLength(1);
+  });
+
   it("inspaLaunch: the proxy on the dev server for every framework but html-css", () => {
     expect(inspaLaunch(app({ framework: "html-css" }), "http://x")).toEqual({ args: [], via: "static" });
     for (const framework of ["next-app", "next-pages", "vite-react", "react-router7", "tanstack-start", "astro-react"])

@@ -47,6 +47,7 @@ export function promptTargets(app) {
     selector: el.selector,
     selectedFile: el.source.split(":")[0],
     openFile: c.prompt?.page ?? c.edit.file,
+    ...(c.generated ? { generated: c.generated } : {}),
   };
 }
 
@@ -224,7 +225,8 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
   const deadline = Date.now() + timeoutMs;
   // The first change starts a design, a copy of the app: what a prompt wrote is there, and the app's own files stay.
   // Files git does not carry (the harness's own notes, what a build wrote) are not in that copy, and no prompt took them out.
-  const uncarried = uncarriedFiles(appDir);
+  // Nor did a prompt write what the app's own dev server does.
+  const uncarried = new Set([...uncarriedFiles(appDir), ...(targets.generated ?? [])]);
   const changedIn = (before) => notIgnored(editedDir(appDir), changedSources(before, written()));
   const written = () => new Map([...snapshotSources(editedDir(appDir))].filter(([file]) => !uncarried.has(file)));
   const browser = await loadPlaywright()[browserName].launch({ headless });
