@@ -6,20 +6,18 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
+  agent:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
-        codex: ["0.167.0", "0.180.0"]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: .github/probe }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm i --prefix "$RUNNER_TEMP/cx" --no-audit --no-fund @openai/codex@${{ matrix.codex }}
-        shell: bash
-      - run: mkdir -p ../p && node .github/probe/codex-probe.mjs "$RUNNER_TEMP/cx/node_modules/@openai/codex/bin/codex.js" "$(cd ../p && (pwd -W 2>/dev/null || pwd))"
-        shell: bash
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx turbo run build --filter=@inspa/agents
+      - run: node .github/probe/agent-probe.mjs packages/agents/dist/index.js
+      - run: npx vitest run packages/agents/src/openai-key-file.test.ts
