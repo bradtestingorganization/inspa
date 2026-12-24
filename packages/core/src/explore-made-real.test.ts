@@ -5,15 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  createExploreDraft,
-  EXPLORE_MADE_DIR,
-  exploreRef,
-  listExploreDrafts,
-  makeExploreDraftReal,
-  reconcileMadeReal,
-  starterKitHome,
-} from "./explore-drafts.js";
+import { createExploreDraft, listExploreDrafts, makeExploreDraftReal, reconcileMadeReal, starterKitHome } from "./explore-drafts.js";
 import { checkpoint, createSession, dropStep, redo, stepDiff, goBackTo, undo, type Session } from "./session/session.js";
 
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -26,7 +18,6 @@ const write = (f: string, text: string) => {
   writeFileSync(path.join(root, f), text);
 };
 const ids = async () => (await listExploreDrafts(root, s.id)).map((r) => r.id).sort();
-const notes = () => sh(root, "ls-tree", "--name-only", `${exploreRef(s.id)}`, "--", `${EXPLORE_MADE_DIR}/`);
 
 /** What "make this" keeps from the starter kit (#499): a take, its stylesheet, and the kit beside it. */
 const starterFiles = {
