@@ -21,10 +21,11 @@
 //
 // Like the canvas stage, every file the prompts changed is put back byte for byte when the stage ends, pass or fail:
 // the checkout is cached and reused by the next run.
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { INSPA_OWN, inspaLaunch } from "./real-world-canvas.mjs";
-import { COPY_SKIP } from "./prepare.mjs";
+import { cleanEnv, COPY_SKIP } from "./prepare.mjs";
 import { dropDesigns, editedDir, loadPlaywright, openScreen, placeInFrame, startInspa, stopInspa } from "./measure.mjs";
 
 /** The two prompts, as a designer types them. The fake agent's edits do not depend on the words. */
@@ -72,10 +73,17 @@ export function changedSources(before, after) {
 
 const sameBytes = (a, b) => (a === undefined || b === undefined ? a === b : Buffer.compare(a, b) === 0);
 
-/** Put every file that differs from `before` back as it was (a new file is removed). */
-export function restoreSources(dir, before) {
+/** The files under `dir` that git does not carry (ignored or never added): a design, which is a checkout, has none of them. */
+export function uncarriedFiles(dir) {
+  const r = spawnSync("git", ["ls-files", "--others", "-z", "--", ":!:*node_modules/*"], { cwd: dir, encoding: "utf8", env: cleanEnv(), maxBuffer: 1 << 28 });
+  return new Set(r.status === 0 ? r.stdout.split("\0").filter(Boolean) : []);
+}
+
+/** Put every file that differs from `before` back as it was (a new file is removed), but for those in `skip`. */
+export function restoreSources(dir, before, skip = new Set()) {
   const now = snapshotSources(dir);
   for (const file of changedSources(before, now)) {
+    if (skip.has(file)) continue;
     const full = join(dir, file);
     if (before.has(file)) writeFileSync(full, before.get(file));
     else rmSync(full, { force: true });
@@ -215,7 +223,9 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
   const seen = { selected: null, open: null };
   const deadline = Date.now() + timeoutMs;
   // The first change starts a design, a copy of the app: what a prompt wrote is there, and the app's own files stay.
-  const written = () => snapshotSources(editedDir(appDir));
+  // Files git does not carry (the harness's own notes, what a build wrote) are not in that copy, and no prompt took them out.
+  const uncarried = uncarriedFiles(appDir);
+  const written = () => new Map([...snapshotSources(editedDir(appDir))].filter(([file]) => !uncarried.has(file)));
   const browser = await loadPlaywright()[browserName].launch({ headless });
   try {
     const page = await browser.newPage({
@@ -281,7 +291,8 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
             .locator(`[${FAKE_EDIT_ATTR}]`)
             .count()
             .catch(() => 0)) > 0,
-        Math.min(deadline, Date.now() + 30_000),
+        // The design's own dev server can take over a minute to build a webpack app.
+        Math.min(deadline, Date.now() + 150_000),
         500,
       );
       log(`selected prompt changed ${s.changedFiles.join(", ") || "nothing"}${s.shownInFrame ? ", shown in the frame" : ""}`);
@@ -291,7 +302,7 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
       await until(async () => changedSources(before, written()).length === 0, Math.min(deadline, Date.now() + 15_000), 500);
       s.undoneFiles = changedSources(before, written());
       // Whatever ⌘Z did, the open prompt starts from the checkout as it was.
-      restoreSources(editedDir(appDir), before);
+      restoreSources(editedDir(appDir), before, uncarried);
     } catch (err) {
       s.error = String(err.message ?? err).split("\n")[0];
       await shot("selected-failed");

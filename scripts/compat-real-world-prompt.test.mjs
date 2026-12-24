@@ -1,5 +1,6 @@
 // Unit tests of the real-world apps' prompt stage (#1610): lib/real-world-prompt.mjs. No browser, no inspa and no
 // network: the process and the browser driver are faked; the checkout is a temp folder.
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +17,7 @@ import {
   restoreSources,
   runPrompts,
   snapshotSources,
+  uncarriedFiles,
 } from "./compat/lib/real-world-prompt.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "compat-real-world-prompt-test-"));
@@ -206,6 +208,21 @@ describe("snapshots", () => {
     expect(existsSync(join(dir, "src/New.tsx"))).toBe(false);
     expect(readFileSync(join(dir, "src/layouts/Layout.astro"), "utf8")).toBe(FILES["src/layouts/Layout.astro"]);
   });
+});
+
+it("files git does not carry are named, and stay when the rest is put back", () => {
+  const dir = fresh({ "src/a.ts": "a", ".gitignore": "built.json\n" });
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: dir });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-qm", "app", "--no-gpg-sign");
+  const before = snapshotSources(dir);
+  for (const file of ["built.json", "notes.json", "src/a.ts"]) writeFileSync(join(dir, file), "new");
+  const uncarried = uncarriedFiles(dir);
+  expect([...uncarried].sort()).toEqual(["built.json", "notes.json"]);
+  restoreSources(dir, before, uncarried);
+  expect(readFileSync(join(dir, "src/a.ts"), "utf8")).toBe("a");
+  expect(existsSync(join(dir, "built.json"))).toBe(true);
 });
 
 describe("runPrompts", () => {
