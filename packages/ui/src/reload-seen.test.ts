@@ -9,12 +9,19 @@ const message = (data: unknown, source: unknown = frame) => window.dispatchEvent
 
 describe("reload seen (#1372)", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
+  // Files share a worker: a chat list another one left open asks for `/api/chats` again every few seconds, through this.
+  let stray: ReturnType<typeof setInterval>;
   beforeEach(() => {
     vi.useFakeTimers();
+    stray = setInterval(() => void fetch("/api/chats").catch(() => undefined), 10);
     fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, recorded: true }), { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (path !== "/api/timing/reloaded") throw new TypeError("Failed to fetch");
+      return fetchMock(path, init);
+    });
   });
   afterEach(() => {
+    clearInterval(stray);
     cleanup(); // unmount the hooks, so one test's listener never answers the next test's message
     vi.useRealTimers();
     vi.unstubAllGlobals();
