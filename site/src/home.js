@@ -21,7 +21,7 @@ $(".petals").innerHTML = Array.from(
 
 // The sky: the logo's spiral as light, with grain. One small shader, drawn at half size and only while it is seen.
 const SHADER = `precision highp float;
-uniform vec2 size; uniform float turn; uniform vec2 heart; uniform vec2 calm; uniform float reach;
+uniform vec2 size; uniform float turn; uniform vec2 heart; uniform vec2 calm; uniform float reach; uniform vec3 tint[6];
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
 void main(){
@@ -33,14 +33,27 @@ void main(){
   float wave = .5 + .5 * cos(arm);
   float near = smoothstep(reach, .03, r) * smoothstep(calm.x, calm.y, uv.y);
   float light = pow(wave, 1.6) * near + smoothstep(.34, .0, r) * .55 * smoothstep(calm.x, calm.y, uv.y);
-  vec3 c = mix(vec3(.07,.18,.98), vec3(.05,.10,.66), smoothstep(.2, 1.3, r) * (.4 + .6 * (1. - wave)));
-  c = mix(c, vec3(.38,.52,1.), smoothstep(.08, .42, light));
-  c = mix(c, vec3(1.,.56,.72), smoothstep(.36, .72, light));
-  c = mix(c, vec3(1.,.45,.22), smoothstep(.66, .92, light));
-  c = mix(c, vec3(1.,.78,.25), smoothstep(.86, 1.25, light));
+  vec3 c = mix(tint[0], tint[1], smoothstep(.2, 1.3, r) * (.4 + .6 * (1. - wave)));
+  c = mix(c, tint[2], smoothstep(.08, .42, light));
+  c = mix(c, tint[3], smoothstep(.36, .72, light));
+  c = mix(c, tint[4], smoothstep(.66, .92, light));
+  c = mix(c, tint[5], smoothstep(.86, 1.25, light));
   c += (hash(gl_FragCoord.xy + fract(turn) * 91.) - .5) * .1;
   gl_FragColor = vec4(c, 1.);
 }`;
+// Each sky from its ground to its brightest light.
+const TINTS = [
+  [0.07, 0.18, 0.98, 0.05, 0.1, 0.66, 0.38, 0.52, 1, 1, 0.56, 0.72, 1, 0.45, 0.22, 1, 0.78, 0.25],
+  [0.62, 0.05, 0.04, 0.3, 0.02, 0.05, 0.86, 0.13, 0.05, 1, 0.33, 0.08, 1, 0.62, 0.12, 1, 0.9, 0.55],
+  [0.03, 0.27, 0.2, 0.01, 0.14, 0.12, 0.08, 0.47, 0.32, 0.35, 0.74, 0.38, 0.79, 0.95, 0.42, 1, 0.98, 0.72],
+];
+let tint = 0;
+addEventListener("message", ({ data }) => {
+  if (!data || !TINTS[data.bg]) return;
+  tint = Number(data.bg);
+  root.dataset.bg = data.bg;
+  if (still) frame(performance.now());
+});
 function sky(canvas, place) {
   const gl = canvas.getContext("webgl", { antialias: false, powerPreference: "low-power" });
   // Without WebGL the plain gradient behind it shows.
@@ -68,6 +81,7 @@ function sky(canvas, place) {
   gl.vertexAttribPointer(gl.getAttribLocation(program, "at"), 2, gl.FLOAT, false, 0, 0);
   const at = (name) => gl.getUniformLocation(program, name);
   const [size, turn, middle, quiet, far] = ["size", "turn", "heart", "calm", "reach"].map(at);
+  const colors = at("tint");
   let where = place(canvas);
   let shown = true;
   const watcher = new IntersectionObserver(([entry]) => {
@@ -91,6 +105,7 @@ function sky(canvas, place) {
     gl.uniform2f(middle, ...heart);
     gl.uniform2f(quiet, ...calm);
     gl.uniform1f(far, wide);
+    gl.uniform3fv(colors, TINTS[tint]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   fit.observe(canvas);
@@ -99,9 +114,10 @@ function sky(canvas, place) {
 const skies = [
   // Behind the big logo, and dark again where the words start.
   sky($(".open .sky"), (canvas) => {
+    // The spiral opens to the right of the heading and is dark again where the small words start.
     const tall = canvas.clientHeight;
-    const words = 1 - ($(".open-row").offsetTop + $(".open-in").offsetTop) / tall;
-    return { heart: [0.93, 1 - ($(".open-mark").clientHeight * 0.45 + 104) / tall], calm: [words - 0.01, words + 0.09], reach: 0.72 };
+    const words = 1 - innerHeight / tall;
+    return { heart: [0.8, 1 - (innerHeight * 0.36) / tall], calm: [words - 0.02, words + 0.12], reach: 0.62 };
   }),
   sky($(".end .sky"), () => ({ heart: [0.46, 0.02], calm: [-1, -0.9], reach: 0.95 })),
 ];
