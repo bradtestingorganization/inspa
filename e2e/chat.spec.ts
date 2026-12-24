@@ -321,3 +321,27 @@ test("Prototype makes a page of its own on the canvas and leaves the app alone",
   await expect(entry(page, "A page for refunds")).toHaveAttribute("data-status", /landed|done/, { timeout: 90_000 });
   await expect(page.locator('[data-frame-name="A page for refunds"]')).toBeAttached({ timeout: 30_000 });
 });
+
+test("New prototype in Pages asks what to try and makes it in a chat of its own, also from the list of chats", async ({ page }) => {
+  // Something was asked in this design before, and the list of its chats is showing.
+  await say(page, "A page for credit notes");
+  await expect(entry(page, "A page for credit notes")).toHaveAttribute("data-status", /landed|done/, { timeout: 90_000 });
+  await page.getByTestId("chat-list-open").click();
+  await page.getByTestId("rail-screens").click();
+  await page.getByTestId("prototype-new").click();
+  const sheet = page.getByTestId("make-prototype");
+  await expect(sheet.getByTestId("make-prototype-go")).toBeDisabled();
+  await sheet.getByTestId("make-prototype-text").fill("A page for payouts");
+  await sheet.getByTestId("make-prototype-go").click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("composer-where")).toHaveText("Prototype");
+  await expect(entry(page, "A page for payouts")).toHaveAttribute("data-status", /landed|done/, { timeout: 90_000 });
+  await expect(entry(page, "A page for credit notes")).toHaveCount(0);
+  await page.getByTestId("rail-screens").click();
+  await expect(page.getByTestId("prototype-row").filter({ hasText: "A page for payouts" })).toBeVisible({ timeout: 30_000 });
+  // Its steps are not pages a new design can have.
+  await page.getByTestId("editor-session").click();
+  await page.getByRole("button", { name: "New design", exact: true }).last().click();
+  await page.getByTestId("new-design").getByRole("radio", { name: "Pick some" }).click();
+  await expect(page.getByTestId("new-design")).not.toContainText("__inspa");
+});

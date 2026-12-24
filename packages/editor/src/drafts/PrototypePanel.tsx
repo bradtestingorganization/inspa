@@ -3,7 +3,9 @@ import { useState } from "react";
 import type { PrototypeDoc } from "@inspa/protocol";
 import { compose } from "../composer/compose.js";
 import { useDeletes } from "../deletes/deletes.js";
-import { useCommands, useDoc } from "../stores.js";
+import { can } from "../people/roles.js";
+import { useRole } from "../people/useRole.js";
+import { useCommands, useDoc, useViewApi } from "../stores.js";
 import { RowMenu } from "../surfaces/RowMenu.js";
 import { toast } from "../surfaces/toasts.js";
 import { useLookAt } from "./lookAt.js";
@@ -27,6 +29,9 @@ export function withPage(doc: PrototypeDoc, page: { name: string; route: string 
 /** In Pages, under the app's pages: the prototypes, each opening its steps, and a new one. */
 export function PrototypeRows() {
   const list = usePrototypes((s) => s.list);
+  const view = useViewApi();
+  const canAsk = can(useRole(), "prompt");
+  if (!list.length && !canAsk) return null;
   return (
     <div className="pt-list" data-testid="prototype-list">
       {list.length > 0 && <h3>Prototypes</h3>}
@@ -39,16 +44,12 @@ export function PrototypeRows() {
           <PrototypeMenu proto={p} quiet />
         </div>
       ))}
-      <button
-        type="button"
-        className="pt-new"
-        data-testid="prototype-new"
-        // A chat keeps changing the prototype it made, so a new one gets its own.
-        onClick={() => compose({ text: "", where: "prototype", newChat: true })}
-      >
-        <Plus />
-        New prototype
-      </button>
+      {canAsk && (
+        <button type="button" className="pt-new" data-testid="prototype-new" onClick={() => view.getState().openSheet("new-prototype")}>
+          <Plus />
+          New prototype
+        </button>
+      )}
     </div>
   );
 }

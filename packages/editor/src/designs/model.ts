@@ -18,7 +18,7 @@ export const bare = (route: string) => route.split("?")[0]!;
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** The app's pages on the canvas: not a drawing, a prototype, or another size or state of a page. */
-export const pagesOf = (frames: readonly Frame[]) => frames.filter((f) => f.route && !f.draft && !f.stateOf);
+export const pagesOf = (frames: readonly Frame[]) => frames.filter((f) => f.route && !f.draft && !f.stateOf && !f.id.startsWith("proto:"));
 
 /** A page's name on the canvas, else its address. */
 export const pageName = (frames: readonly Frame[], route: string) => pagesOf(frames).find((f) => f.route.split("?")[0] === route)?.name ?? route;
