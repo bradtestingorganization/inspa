@@ -307,6 +307,14 @@ export function locationProof(el: Element): LocationProof {
   };
   bind(src, source?.file, marks?.mark);
   bind(usage, usage ? parseSrc(usage)?.file : undefined, marks?.usageMark);
+  // Words handed to a component (`<PageHeader title="Invoices">`) are written where it is used, which its root says.
+  if (!usage) {
+    const up = el.parentElement?.closest(`[${SRC_ATTRIBUTE}]`);
+    if (up && up.getAttribute(COMPONENT_ATTRIBUTE) === el.getAttribute(COMPONENT_ATTRIBUTE)) {
+      const above = locationProof(up);
+      for (const [location, token] of Object.entries(above.tokens)) if (location !== above.src) tokens[location] ??= token;
+    }
+  }
   return { src, ...(usage ? { usage } : {}), ...(rev ? { rev } : {}), ...(marks ? { marks } : {}), tokens };
 }
 

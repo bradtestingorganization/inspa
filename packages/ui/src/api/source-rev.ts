@@ -48,12 +48,11 @@ let tokens = new Map<string, string>();
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
-/** The tokens one element description carries, for its own location and its call site. */
+/** The tokens one element description carries: for its own location, its call site, and the one of the component it is in. */
 function tokensOf(element: unknown, into: Map<string, string>): void {
   if (!isObject(element) || typeof element.src !== "string" || !isObject(element.tokens)) return;
-  for (const location of [element.src, element.usage]) {
-    const token = typeof location === "string" ? element.tokens[location] : undefined;
-    if (typeof location === "string" && LOCATION.test(location) && typeof token === "string" && TOKEN.exec(token)?.[1] === location) into.set(location, token);
+  for (const [location, token] of Object.entries(element.tokens)) {
+    if (LOCATION.test(location) && typeof token === "string" && TOKEN.exec(token)?.[1] === location) into.set(location, token);
   }
 }
 

@@ -90,11 +90,25 @@ describe("a stamp is only ever paired with the text it was rendered from (#1754,
   beforeEach(() => (removeHook = installPluginRevHook(window)));
   afterEach(() => removeHook());
 
+  it("an element inside a component is proven with the place the component is used, where words handed to it are written", () => {
+    const PAGE = 'export const P = () => <H title="Hi" />;\n';
+    runModule(FILE, OLD, [[2, 3]]);
+    runModule("src/Page.tsx", PAGE, [[1, 24]]);
+    const root = stamped(`${FILE}:1:9`, "src/Page.tsx:1:24");
+    const title = stamped(`${FILE}:2:3`);
+    root.append(title);
+    const site = `src/Page.tsx:1:24#${hashSource(PAGE)}.${sourceMark(PAGE, 1, 24)!.text}`;
+    expect(describeElement(title).tokens).toEqual({ [`${FILE}:2:3`]: tokenIn(OLD, 2, 3), "src/Page.tsx:1:24": site });
+  });
+
   it("the module ran again but React has not rendered the element again: its stamp is the old text's, never the new text's mark at that place", () => {
     runModule(FILE, OLD, [[2, 3]]);
     const title = reactElement(`${FILE}:2:3`);
     expect(describeElement(title).tokens).toEqual({ [`${FILE}:2:3`]: tokenIn(OLD, 2, 3) });
-    runModule(FILE, NEW, [[2, 3], [3, 3]]);
+    runModule(FILE, NEW, [
+      [2, 3],
+      [3, 3],
+    ]);
     // Not the span's mark with the new text: the old text's token, which the server refuses for the file as it is.
     expect(describeElement(title).tokens).toEqual({ [`${FILE}:2:3`]: tokenIn(OLD, 2, 3) });
     expect(describeElement(title).tokens![`${FILE}:2:3`]).not.toBe(tokenIn(NEW, 2, 3));
@@ -108,8 +122,14 @@ describe("a stamp is only ever paired with the text it was rendered from (#1754,
   it("an element React keeps for good (in state) stays the old text's; one that cannot be told (no React props once the module ran again) has no token", () => {
     runModule(FILE, OLD, [[2, 3]]);
     const kept = reactElement(`${FILE}:2:3`);
-    runModule(FILE, NEW, [[2, 3], [3, 3]]);
-    runModule(FILE, `${NEW}// again\n`, [[2, 3], [3, 3]]);
+    runModule(FILE, NEW, [
+      [2, 3],
+      [3, 3],
+    ]);
+    runModule(FILE, `${NEW}// again\n`, [
+      [2, 3],
+      [3, 3],
+    ]);
     expect(describeElement(kept).tokens).toEqual({ [`${FILE}:2:3`]: tokenIn(OLD, 2, 3) });
     delete (kept as unknown as Record<string, unknown>)[PROPS];
     expect(describeElement(kept).tokens).toBeUndefined();
@@ -121,7 +141,10 @@ describe("a stamp is only ever paired with the text it was rendered from (#1754,
     install();
     selected = reactElement(`${FILE}:2:3`);
     render();
-    runModule(FILE, NEW, [[2, 3], [3, 3]]);
+    runModule(FILE, NEW, [
+      [2, 3],
+      [3, 3],
+    ]);
     window.dispatchEvent(new Event(HOT_UPDATE_EVENT));
     expect(posted).toEqual([]); // the old stamp is not proven with the span's mark
     // A change below it instead: rendered again at the same place, the same source there.
@@ -153,7 +176,9 @@ describe("inspa:selection-proof: the page re-shares the selection when it runs a
     expect(posted).toEqual([]);
     runModule(FILE, V2);
     window.dispatchEvent(new Event(HOT_UPDATE_EVENT));
-    expect(posted).toEqual([{ type: "inspa:selection-proof", version: expect.any(Number), element: { src: `${FILE}:1:25`, rev: { [FILE]: hashSource(V2) } }, extras: [] }]);
+    expect(posted).toEqual([
+      { type: "inspa:selection-proof", version: expect.any(Number), element: { src: `${FILE}:1:25`, rev: { [FILE]: hashSource(V2) } }, extras: [] },
+    ]);
     render();
     window.dispatchEvent(new Event(HOT_UPDATE_EVENT));
     expect(posted).toHaveLength(1);
@@ -202,6 +227,8 @@ describe("inspa:selection-proof: the page re-shares the selection when it runs a
     render();
     runModule(FILE, V2);
     render();
-    expect(posted).toMatchObject([{ element: { src: `${FILE}:1:25`, usage: "src/Page.tsx:4:5" }, extras: [{ src: `${FILE}:2:1`, rev: { [FILE]: hashSource(V2) } }] }]);
+    expect(posted).toMatchObject([
+      { element: { src: `${FILE}:1:25`, usage: "src/Page.tsx:4:5" }, extras: [{ src: `${FILE}:2:1`, rev: { [FILE]: hashSource(V2) } }] },
+    ]);
   });
 });
