@@ -119,8 +119,8 @@
 .still .bar { position: absolute; } .still .bar-brand { visibility: hidden; }
 @media (max-width: 1100px) and (min-width: 901px) { .top { grid-template-columns: minmax(0, 1fr) 380px; } .top h1 { font-size: 13.4vw; } }
 @media (max-width: 900px) {
-  .home .bar-get { display: inline-flex; padding: 0 14px; } .home .bar-link + .bar-link { display: none; }
-  .top { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; padding: 22px 18px 18px; gap: 18px; } .mark-place { width: 150px; }
+  .home .bar-get { display: inline-flex; margin-left: 6px; } .home .bar-link + .bar-link { display: none; } .home .bar-links a { padding: 0 10px; font-size: 15px; }
+  .top { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; padding: 22px 18px 18px; gap: 18px; } .mark-place { width: 122px; }
   .top h1 { font-size: min(22.5vw, 14svh); } .lede { font-size: 17px; } .get { margin-top: 18px; } .dl { padding: 0 14px; } .dl svg { display: none; }
   .get-pop { inset: 72px 12px auto auto; }
   .pin { padding: 72px 8px 8px; } .spot { padding: 24px 16px; }
@@ -136,3 +136,4 @@
   .yours { grid-template-columns: minmax(0, 1fr); padding: 200px 18px 32px; } .yours h2 { font-size: 17.5vw; } .yours p { font-size: 18px; }
   .still .s-shop { padding: 24px 16px 0; } .still .tool { margin: 16px; }
 }
+@media (max-width: 389px) { .home .bar-link { display: none; } }
