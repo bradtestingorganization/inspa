@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { canvasManifest, INSPA_OWN, inspaLaunch, judgeCanvas, runCanvas, validateCanvas } from "./compat/lib/real-world-canvas.mjs";
+import { canvasManifest, INSPA_OWN, inspaLaunch, judgeCanvas, packageManagerEnv, runCanvas, validateCanvas } from "./compat/lib/real-world-canvas.mjs";
 import { loadRealWorld, validateRealWorld } from "./compat/lib/real-world.mjs";
 import { parseArgs, realWorldMain, UsageError } from "./compat/matrix.mjs";
 
@@ -198,6 +198,17 @@ describe("runCanvas", () => {
       via: "proxy",
     });
     expect(validateCanvas({ ...canvas(), startedByInspa: "yes" }, "app")).toEqual(["app.canvas.startedByInspa must be true or false"]);
+  });
+
+  it.skipIf(process.platform === "win32")("an app's own package manager is on the PATH only where the machine has none", () => {
+    const pnpm = app({ install: ["npx", "--yes", "pnpm@9.15.0", "install"] });
+    const bin = fresh();
+    const { PATH } = packageManagerEnv(pnpm, { PATH: bin });
+    expect(PATH.endsWith(`:${bin}`)).toBe(true);
+    expect(readFileSync(join(PATH.split(":")[0], "pnpm"), "utf8")).toContain('exec npx --yes pnpm@9.15.0 "$@"');
+    writeFileSync(join(bin, "pnpm"), "");
+    expect(packageManagerEnv(pnpm, { PATH: bin })).toEqual({});
+    expect(packageManagerEnv(app({ install: ["npm", "ci"] }), { PATH: bin })).toEqual({});
   });
 
   it("every html-css app in real-world.json has a canvas entry that edits an .html file in place (C07)", () => {

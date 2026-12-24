@@ -217,6 +217,9 @@ export function dropDesigns(appDir) {
   git("worktree", "prune");
   const branches = (git("for-each-ref", "--format=%(refname:short)", "refs/heads/inspa/").stdout ?? "").split("\n").filter(Boolean);
   if (branches.length) git("branch", "-D", ...branches);
+  // Its chats and the steps of its designs, a question still waiting for an answer among them.
+  const refs = (git("for-each-ref", "--format=%(refname)", "refs/inspa/").stdout ?? "").split("\n").filter(Boolean);
+  for (const ref of refs) git("update-ref", "-d", ref);
 }
 
 /**

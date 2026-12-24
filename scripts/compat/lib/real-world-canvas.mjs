@@ -17,8 +17,9 @@
 //
 // The checkout is cached between runs, so the edited file is put back byte for byte when the stage
 // ends, pass or fail; otherwise the next run would start with the new text already there.
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { dropDesigns, measure, startInspa, stopInspa } from "./measure.mjs";
 
 const CANVAS_KEYS = ["$comment", "route", "elements", "edit", "prompt", "startedByInspa", "generated"];
@@ -89,6 +90,20 @@ export function inspaLaunch(app, devUrl) {
   return { args: ["--url", devUrl, "--proxy"], via: "proxy" };
 }
 
+/**
+ * An app that is installed with `npx pnpm@…` has scripts that call `pnpm` themselves, and Inspa runs those for a design. Its
+ * developers have it installed; where this machine does not, a `pnpm` that runs the same `npx pnpm@…` goes on the PATH.
+ */
+export function packageManagerEnv(app, env = process.env) {
+  const spec = app.install?.[0] === "npx" ? app.install.find((word) => /^(pnpm|yarn)@/.test(word)) : undefined;
+  const name = spec?.split("@")[0];
+  if (!name || process.platform === "win32" || (env.PATH ?? "").split(delimiter).some((dir) => existsSync(join(dir, name)))) return {};
+  const dir = join(tmpdir(), `inspa-compat-${spec.replace(/[^\w.-]/g, "-")}`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, name), `#!/bin/sh\nexec npx --yes ${spec} "$@"\n`, { mode: 0o755 });
+  return { PATH: `${dir}${delimiter}${env.PATH ?? ""}` };
+}
+
 /** The `measure` manifest for an app's canvas entry. */
 export function canvasManifest(app) {
   const c = app.canvas;
@@ -144,7 +159,7 @@ export async function runCanvas(
   try {
     inspa = await start(appDir, {
       args: launch.args,
-      env,
+      env: { ...packageManagerEnv(app), ...env },
       timeoutMs,
     });
     out.readyMs = inspa.readyMs;

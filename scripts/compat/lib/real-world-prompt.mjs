@@ -23,8 +23,8 @@
 // the checkout is cached and reused by the next run.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
-import { INSPA_OWN, inspaLaunch } from "./real-world-canvas.mjs";
+import { basename, join, relative } from "node:path";
+import { INSPA_OWN, inspaLaunch, packageManagerEnv } from "./real-world-canvas.mjs";
 import { cleanEnv, COPY_SKIP } from "./prepare.mjs";
 import { clearCanvasPoint, dropDesigns, editedDir, loadPlaywright, notIgnored, openScreen, placeInFrame, startInspa, stopInspa } from "./measure.mjs";
 
@@ -194,7 +194,7 @@ async function waitLanded(page, base, until) {
  * Select `selector` in the live app frame the way a person does in editor 2 (lib/measure.mjs `pressOn`, #1007): the
  * frames are shielded, so a ⌘/Ctrl-press at the element's place on the page, then the editor's selection ring.
  */
-async function selectInFrame(page, frameSel, selector) {
+async function selectInFrame(page, frameSel, selector, file) {
   const element = page.frameLocator(frameSel).first().locator(selector).first();
   await element.evaluate((e) => e.scrollIntoView({ block: "center" }), null, { timeout: 2000 });
   const { x, y } = await placeInFrame(page.locator(frameSel).first(), element);
@@ -205,11 +205,16 @@ async function selectInFrame(page, frameSel, selector) {
   await page.mouse.down();
   await page.mouse.up();
   await page.keyboard.up(mod);
+  // While the page still loads, a click can pick what is around the element: the panel names the file it picked.
   return page
-    .locator('[data-testid="editor-sel"]')
+    .locator('[data-testid="editor-inspector-src"]')
+    .filter({ hasText: `${basename(file)}:` })
     .first()
-    .isVisible({ timeout: 1000 })
-    .catch(() => false);
+    .waitFor({ timeout: 3000 })
+    .then(
+      () => true,
+      () => false,
+    );
 }
 
 /** Poll `fn` until it is true or `until`; returns its last value. */
@@ -283,7 +288,7 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
     try {
       const before = written();
       const selected = await until(
-        () => selectInFrame(page, screen.selector, targets.selector).catch(() => false),
+        () => selectInFrame(page, screen.selector, targets.selector, targets.selectedFile).catch(() => false),
         Math.min(deadline, Date.now() + 60_000),
         700,
       );
@@ -398,7 +403,7 @@ export async function runPrompts(
     inspa = await start(appDir, {
       // The same launch as the canvas stage: an html-css app is served by Inspa itself (#1523).
       args: inspaLaunch(app, devUrl).args,
-      env,
+      env: { ...packageManagerEnv(app), ...env },
       timeoutMs,
     });
     seen = await drive({
