@@ -7,7 +7,8 @@ import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { RunsHost } from "../runs/cards.js";
 import type { ChatsData, ChatsHost } from "../runs/chats.js";
-import { stepLines } from "../runs/steps.js";
+import { workOf, type Work } from "../runs/work.js";
+import { Doing } from "../runs/WorkLine.js";
 import { isLive, needsYou, type Run } from "../runs/store.js";
 import { tip } from "../surfaces/tips.js";
 
@@ -18,6 +19,8 @@ export interface AgentRow {
   chat: string;
   title: string;
   line: string;
+  /** What it is doing, when this window knows: the line keeps changing. */
+  work?: Work;
   standing: Standing;
   run?: Run;
 }
@@ -30,16 +33,13 @@ const see = (ids: string[]) => {
 
 const over = (r: Run) => !isLive(r) && r.state !== "queued" && !needsYou(r);
 
-function standing(r: Run): { standing: Standing; line: string } {
+function standing(r: Run): Pick<AgentRow, "standing" | "line" | "work"> {
   if (needsYou(r)) return { standing: "needs", line: "Needs you" };
   if (r.state === "queued") return { standing: "waiting", line: "Waiting for its turn" };
   if (r.state === "failed") return { standing: "failed", line: "Didn't work" };
   if (r.state === "landed") return { standing: "done", line: "Done" };
-  if (r.stopping) return { standing: "working", line: "Stopping" };
-  if (r.state === "landing") return { standing: "working", line: "Adding it to your design" };
-  if (r.asksVersions) return { standing: "working", line: "Making three versions" };
-  const doing = r.activity && r.activity !== "Started" ? stepLines([{ activity: r.activity, at: "" }], true)[0]?.text : undefined;
-  return { standing: "working", line: doing ?? "Getting started" };
+  const work = workOf(r, undefined);
+  return { standing: "working", line: work.text, work };
 }
 
 /** What to list: this window's runs in other chats, and the other chats the server says are working (after a reload). */
@@ -77,7 +77,7 @@ export function Agents({ runs, chats }: { runs: RunsHost; chats: ChatsHost }) {
             <button type="button" className="ed-beside-open" onClick={() => chats.open(a.chat)}>
               <i aria-hidden="true" />
               <span className="t">{a.title}</span>
-              <span className="s">{a.line}</span>
+              <span className="s">{a.work ? <Doing work={a.work} /> : a.line}</span>
             </button>
             {(ended || stops) && (
               <button

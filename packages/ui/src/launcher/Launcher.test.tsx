@@ -100,6 +100,27 @@ describe("Home", () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/launcher/home/design/delete", { path: "/work/shop", slug: "calmer", stop: true }));
   });
 
+  it("closes a running project, and asks first while Claude works in it", async () => {
+    const shop = project({ running: true });
+    const post = vi.fn(async (_path: string, body?: unknown) => {
+      if (!(body as { stop?: boolean }).stop) throw new LauncherApiError(409, "busy");
+      shop.running = false;
+      return { ok: true } as never;
+    }) as ReturnType<typeof vi.fn> & LauncherApi["post"];
+    draw({ post, projects: [shop, project({ path: "/work/idle", name: "Idle" })] });
+    fireEvent.click(await page.findByRole("button", { name: "Close Shop" }));
+    expect(page.queryByRole("button", { name: "Close Idle" })).toBeNull();
+    expect(page.getByText("Closing…")).toBeTruthy();
+    fireEvent.click(await page.findByRole("button", { name: "Cancel" }));
+    expect(await page.findByText("Running")).toBeTruthy();
+    expect(post).toHaveBeenCalledTimes(1);
+    fireEvent.click(page.getByRole("button", { name: "Close Shop" }));
+    fireEvent.click(await page.findByRole("button", { name: "Stop and close" }));
+    expect(await page.findByText("Closed Shop")).toBeTruthy();
+    await waitFor(() => expect(page.queryByRole("button", { name: "Close Shop" })).toBeNull());
+    expect(post).toHaveBeenLastCalledWith("/api/launcher/home/close", { path: "/work/shop", stop: true });
+  });
+
   it("shows only the ways to get a project when there is none, and Try again when the list can't be read", async () => {
     draw();
     expect(await page.findByText("No projects yet")).toBeTruthy();

@@ -28,7 +28,7 @@ import { tip } from "../surfaces/tips.js";
 import { canvasSafeArea } from "../canvasCamera.js";
 import { headerLaneOnScreen } from "../frames/header.js";
 import { CANVAS_ORIGIN, canvasScene } from "../scene/canvasScene.js";
-import { absOrigin, centreOf, newLayerId, turn } from "../scene/draw.js";
+import { absOrigin, centreOf, GROUP_NAME, newLayerId, turn } from "../scene/draw.js";
 import { applyOp, readScene } from "../scene/yscene.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
@@ -155,7 +155,9 @@ function anchorOf(
   const b = boundsOf(boxes);
   // Clear of a drawing's handles, which can be grabbed from a little outside it.
   const out = t.source === "scene" ? 6 : 0;
-  return { x: cam.x + b.x * cam.zoom, y: cam.y + b.y * cam.zoom - out, w: b.w * cam.zoom, h: b.h * cam.zoom + 2 * out };
+  // A drawn screen has its name over it.
+  const over = t.source === "scene" && t.layers.some((l) => l.kind === "frame" && l.parent === null && l.name !== GROUP_NAME) ? 28 : out;
+  return { x: cam.x + b.x * cam.zoom, y: cam.y + b.y * cam.zoom - over, w: b.w * cam.zoom, h: b.h * cam.zoom + over + out };
 }
 
 export function SelectionBar(props: SelectionBarProps) {

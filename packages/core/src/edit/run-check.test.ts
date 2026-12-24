@@ -87,6 +87,22 @@ class ArbitraryAgent extends CountingAgent {
   }
 }
 
+/** Writes a raw colour, and on the retry takes it out again (what a real model did when the nearest token was the old value). */
+class UndoingAgent extends CountingAgent {
+  override async run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+    if (!task.check) return super.run(task, opts);
+    this.tasks.push(task);
+    const file = task.context.target.file;
+    const abs = join(dir, file);
+    const text = git("show", `HEAD:${file}`);
+    opts.beforeWrite?.(abs, { text });
+    await writeFile(abs, text, "utf8");
+    opts.afterWrite?.(abs);
+    opts.onEvent?.({ type: "file-changed", message: `Edited ${file}`, file });
+    return { changedFiles: [file], summary: "Now uses the token.", headline: "Now uses the token", announced: true };
+  }
+}
+
 const selection = { src: "src/App.tsx:6:7", component: "App" }; // <h1>Invoices</h1>
 
 async function edit(prompt: string, extra: Partial<RunEditOptions> = {}, agent: CountingAgent = new CountingAgent()) {
@@ -204,6 +220,16 @@ describe("runEdit with the check pass", () => {
     // The final look is of the first result, and says so.
     expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false } });
     expect(done.summary).toContain("The retry after the check failed (the model went away); what it wrote was put back and the first result lands.");
+  });
+
+  it("lands the first result marked when the retry takes the whole change out", async () => {
+    const { agent, done, app } = await edit(`make the title red\n- color: ${hex("4f46e6")}`, {}, new UndoingAgent());
+    expect(agent.tasks).toHaveLength(2);
+    expect(app).toContain(hex("4f46e6"));
+    expect(done.files).toEqual(["src/App.tsx"]);
+    expect(done.check).toMatchObject({ retried: true, marked: true });
+    expect(done.summary).toContain("The retry after the check took the change out again; the first result lands.");
+    expect(done.summary).not.toContain("Now uses the token.");
   });
 
   it("lands the first result marked when the landing guard refuses the retry", async () => {
@@ -431,6 +457,14 @@ describe("runEdit with the check pass", () => {
       expect(done.files).toEqual(["src/App.tsx", "src/Button.tsx"]);
       expect(done.summary).toContain("The retry of src/Button.tsx after the check failed (the model went away); its first result lands.");
       expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false, score: { raw: 1 } } });
+    });
+
+    it("lands each call's first result marked when its retry takes the change out", async () => {
+      const { done, app } = await edit(red, { selection: both }, new UndoingAgent());
+      expect(app).toContain(hex("4f46e6"));
+      expect(done.files).toHaveLength(2);
+      expect(done.check).toMatchObject({ retried: true, marked: true });
+      expect(done.summary).toContain("took the change out again; its first result lands.");
     });
 
     it("with retry off, looks at the calls but never sends them back", async () => {

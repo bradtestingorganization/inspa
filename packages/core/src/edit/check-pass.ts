@@ -445,8 +445,20 @@ export function retryNote(r: CheckResult): string {
       ...lines,
       // Blocking findings are kept first, so what was left out is only more of them when nothing else was kept.
       ...(r.more && lines.length === r.findings.length ? [`(and ${r.more} more like these)`] : []),
+      // The nearest token is often the one the element had before: taking it would quietly undo the change.
+      ...(looksOnly(r)
+        ? [
+            "The change the designer asked for must still show when you are done. If a token named above is what the element already had before your change, don't go back to it: use the next token in the direction they asked for, or a calc() or color-mix() on a token when there is none.",
+          ]
+        : []),
     ].join("\n") + shots
   );
+}
+
+/** Every blocking finding is about how the step looks (a raw value, a contrast pair), not about code that breaks. */
+export function looksOnly(r: CheckResult): boolean {
+  const blocking = r.findings.filter((f) => f.blocking);
+  return blocking.length > 0 && blocking.every((f) => f.kind === "off-token" || f.kind === "contrast");
 }
 
 /** What the step lands with, from the first look and, when it was sent back, the retry's. */
