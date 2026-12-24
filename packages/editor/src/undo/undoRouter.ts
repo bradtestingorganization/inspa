@@ -231,7 +231,10 @@ export function createUndoRouter(now: () => number = () => Date.now()): UndoRout
     ofStep: (n, or) => () => {
       const live = inFiles();
       const newest = live.at(-1);
-      if (newest?.n !== n) return void (live.some((s) => s.n === n) && or());
+      // Already undone. One this page has not read yet is there all the same.
+      const gone = !live.some((s) => s.n === n) && session?.getState().steps.some((s) => s.n === n);
+      if (gone) return;
+      if (newest?.n !== n) return or();
       const e = done.find((x) => x.kind === "step" && x.step === idOf(newest));
       if (e) takeBack(e);
       else move(null, steps().undo, false);

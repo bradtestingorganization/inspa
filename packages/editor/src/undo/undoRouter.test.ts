@@ -199,6 +199,22 @@ describe("one Undo", () => {
     expect([c.there, gone]).toEqual([["a"], 1]);
   });
 
+  it("a step's own Undo is plain Undo while it is the newest, and takes only that step back later", async () => {
+    const t = setup();
+    const reverted: number[] = [];
+    const undo = (n: number) => t.router.ofStep(n, () => reverted.push(n))();
+    undo(1); // made, but this page has not read it yet
+    expect(reverted).toEqual([1]);
+    t.land();
+    t.land();
+    undo(1);
+    expect([reverted, t.asked]).toEqual([[1, 1], []]);
+    undo(2);
+    await tick();
+    undo(2);
+    expect([reverted, t.asked, t.cur()]).toEqual([[1, 1], ["undo"], 1]);
+  });
+
   it("makes one change of several, and drops what can no longer be undone", () => {
     const { router } = setup();
     const c = canvas(router);
