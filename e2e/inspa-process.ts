@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 
 export const product = fileURLToPath(new URL("..", import.meta.url));
 export const demo = join(product, "examples", "ledgerly");
-export const cliBin = join(product, "packages", "cli", "bin", "inspa.js");
+/** The CLI the specs start: this checkout's, or another build's (`INSPA_CLI_BIN`, such as the desktop app's packed one). */
+export const cliBin = process.env.INSPA_CLI_BIN || join(product, "packages", "cli", "bin", "inspa.js");
 export const isWindows = process.platform === "win32";
 const SKIP = new Set(["node_modules", "dist", ".inspa"]);
 

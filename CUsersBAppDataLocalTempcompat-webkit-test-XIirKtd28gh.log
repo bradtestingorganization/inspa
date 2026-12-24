@@ -1,1 +1,0 @@
-gh api repos//issues?state=open&labels=webview-rendering&per_page=100

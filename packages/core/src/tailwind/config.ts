@@ -27,11 +27,7 @@ export interface ThemeVar {
   value: string;
 }
 
-const SCRIPT_KINDS: Readonly<Record<string, ts.ScriptKind>> = {
-  ".ts": ts.ScriptKind.TS,
-  ".cts": ts.ScriptKind.TS,
-  ".mts": ts.ScriptKind.TS,
-};
+const TYPESCRIPT_FILES = new Set([".ts", ".cts", ".mts"]);
 
 /** `x as T`, `x satisfies T`, `(x)`, `x!` → `x`. */
 function unwrap(node: ts.Expression): ts.Expression {
@@ -136,7 +132,7 @@ function findTheme(sf: ts.SourceFile): ts.ObjectLiteralExpression | undefined {
 export function tailwindConfigTheme(source: string, file = "tailwind.config.js"): ThemeVar[] {
   let sf: ts.SourceFile;
   try {
-    const kind = SCRIPT_KINDS[path.extname(file)] ?? ts.ScriptKind.JS;
+    const kind = TYPESCRIPT_FILES.has(path.extname(file)) ? ts.ScriptKind.TS : ts.ScriptKind.JS;
     sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, kind);
   } catch {
     return [];

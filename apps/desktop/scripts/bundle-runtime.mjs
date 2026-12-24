@@ -12,12 +12,13 @@
 //    Claude Code and Codex executables (713 MB), which their SDKs pull in as optional per-platform packages: the
 //    app finds or fetches an agent when it is first used (ADR, Agents; that find/fetch code is #1390, engine lane,
 //    not landed yet: point this at its module once it does). The script fails if one got in anyway,
-//    and removes source maps and type declarations, which nothing runs.
+//    and removes source maps and type declarations, which nothing runs. Then slim-app.mjs packs what is left: the
+//    code that runs, in few files.
 // 2b. Stages the sample app (#1396, ON-5) in resources/sample/: examples/ledgerly's source, a setup.mjs that installs
 //    its run dependencies on first use, and sample.json (scripts/sample.mjs). Source only, by the founder's call on
 //    #1396 (option b): the dependencies are 40-45 MiB of Vite's native bundler, over the budget, and unsigned.
 // 3. Lists every Mach-O file in resources/macho.txt (the inventory the signed build, #1486, signs), prints the size
-//    of each top-level folder and fails over the budget (280 MiB for runtime/, app/ and sample/ together).
+//    of each top-level folder and fails over the budget (165 MiB for runtime/, app/ and sample/ together).
 // 4. Copies the result to a folder OUTSIDE the repo and runs it there with `env -i PATH=/usr/bin:/bin`: inside
 //    the repo, Node resolves a missing package from product/node_modules and hides the gap (ADR, the trap). With the
 //    app, it also sets the sample up there (its first-use install, from the npm registry) and starts it with only
@@ -37,7 +38,7 @@
 // node.exe, Node's own npm.cmd / npx.cmd / corepack.cmd and node_modules/{npm,corepack} at its top level; the
 // inventory is of PE files (resources/pe.txt, what a signed build signs), and step 4 runs with only System32 on PATH.
 // The whole Windows build, installer included: scripts/build-windows.mjs.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import {
@@ -63,6 +64,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setUpAndFetch, stageSample } from "./sample.mjs";
+import { slimApp } from "./slim-app.mjs";
 
 const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PRODUCT = join(DESKTOP, "..", "..");
@@ -100,8 +102,8 @@ export function inventoryOf(t) {
   return t.os === "win32" ? { file: "pe.txt", kind: "PE", allowed: ALLOWED_PE } : { file: "macho.txt", kind: "Mach-O", allowed: ALLOWED_MACHO };
 }
 
-/** The default budget for resources/runtime, resources/app and resources/sample together (#1468; the spike measured 261). */
-export const BUDGET_MIB = 280;
+/** The default budget for resources/runtime, resources/app and resources/sample together: about 140 on a Mac, 23 more where Node could not be stripped. */
+export const BUDGET_MIB = 165;
 
 /** The only Mach-O files the resources may hold: the agent executables are fetched later, never shipped (ADR, Agents). */
 export const ALLOWED_MACHO = ["runtime/bin/node"];
@@ -331,6 +333,23 @@ function runsHere(t) {
   return hostPlatform() === t.os && hostArch() === t.cpu;
 }
 
+/** Not npm's manual (2.6 MB) or its notes: only `npm help` opens them. */
+const isModuleFile = (path) => !/[\\/]npm[\\/](?:docs|man)$|[\\/](?:README|CHANGELOG)\.md$/.test(path);
+
+/**
+ * Takes the names of Node's internal functions out of the program (24 MB, for debuggers only). Changing the file breaks
+ * its signature, and a Mac refuses to run that, so it is signed again; a release signs it once more (package-macos.mjs).
+ */
+function stripNode(node) {
+  const head = Buffer.alloc(4);
+  const fd = openSync(node, "r");
+  readSync(fd, head, 0, 4, 0);
+  closeSync(fd);
+  if (hostPlatform() !== "darwin" || !hasMachOMagic(head)) return;
+  run("strip", ["-x", node]);
+  run("codesign", ["--force", "--sign", "-", node]);
+}
+
 /** Step 1: Node's layout in `<out>/runtime.partial`. */
 async function buildRuntime(opts, t, version, expected, work) {
   const name = `node-v${version}-${t.node}`;
@@ -349,14 +368,16 @@ async function buildRuntime(opts, t, version, expected, work) {
     // Node's own layout on Windows, with its own .cmd shims (they find node.exe next to themselves).
     mkdirSync(out, { recursive: true });
     for (const f of ["node.exe", "npm.cmd", "npx.cmd", "corepack.cmd", "LICENSE"]) cpSync(join(src, f), join(out, f));
-    for (const m of ["npm", "corepack"]) cpSync(join(src, "node_modules", m), join(out, "node_modules", m), { recursive: true, verbatimSymlinks: true });
+    for (const m of ["npm", "corepack"])
+      cpSync(join(src, "node_modules", m), join(out, "node_modules", m), { recursive: true, verbatimSymlinks: true, filter: isModuleFile });
     return out;
   }
   mkdirSync(join(out, "bin"), { recursive: true });
   cpSync(join(src, "bin", "node"), join(out, "bin", "node"));
   chmodSync(join(out, "bin", "node"), 0o755);
+  stripNode(join(out, "bin", "node"));
   for (const m of ["npm", "corepack"]) {
-    cpSync(join(src, "lib", "node_modules", m), join(out, "lib", "node_modules", m), { recursive: true, verbatimSymlinks: true });
+    cpSync(join(src, "lib", "node_modules", m), join(out, "lib", "node_modules", m), { recursive: true, verbatimSymlinks: true, filter: isModuleFile });
   }
   cpSync(join(src, "LICENSE"), join(out, "LICENSE"));
   const shims = { npm: "npm/bin/npm-cli.js", npx: "npm/bin/npx-cli.js", corepack: "corepack/dist/corepack.js" };
@@ -386,7 +407,7 @@ export const PACKAGES = [
 ];
 
 /** Step 2: the workspace packages' production install in `<out>/app.partial`. */
-function buildApp(opts, t, runtime, work) {
+async function buildApp(opts, t, runtime, work) {
   if (opts.build) {
     for (const [n] of PACKAGES) {
       const r = hostNpm(["run", "build", "-w", n], { cwd: PRODUCT, stdio: "inherit" });
@@ -419,6 +440,8 @@ function buildApp(opts, t, runtime, work) {
   }
   const pruned = prune(app);
   console.log(`app: removed ${mib(pruned)} MiB of source maps and type declarations`);
+  const slim = await slimApp(app);
+  console.log(`app: ${slim.before} files, now ${slim.after}`);
   if (!existsSync(join(app, "node_modules", "inspa", "bin", "inspa.js"))) throw new Error("the CLI is missing from resources/app");
   return app;
 }
@@ -444,6 +467,46 @@ function report(opts, runtime, app, sample) {
     for (const [n, b] of [...top].sort((a, b) => b[1] - a[1]).slice(0, 12)) console.log(`    ${String(mib(b)).padStart(6)}  ${n}`);
   }
   if (mib(total) > opts.budgetMib) throw new Error(`resources are ${mib(total)} MiB, over the ${opts.budgetMib} MiB budget`);
+}
+
+/**
+ * The packed app from the copy outside the repo: every package it loads by name answers, and the launcher starts, finds
+ * its routes and serves the home screen. Slimming (slim-app.mjs) that dropped a needed file stops here.
+ */
+async function checkApp(node, copy, env) {
+  const inspa = join(copy, "app", "node_modules", "inspa");
+  const names = ["@anthropic-ai/claude-agent-sdk", "@openai/codex-sdk", "playwright-core", "typescript"];
+  const script = `for (const n of ${JSON.stringify(names)}) await import(n);`;
+  const loaded = spawnSync(node, ["--input-type=module", "-e", script], { cwd: inspa, env, encoding: "utf8" });
+  if (loaded.status !== 0) throw new Error(`check outside the repo failed: ${loaded.stderr}`);
+  const started = performance.now();
+  const child = spawn(node, [join(inspa, "bin", "inspa.js"), "desktop", "--port", "0", "--no-open", "--json"], {
+    cwd: copy,
+    env,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let err = "";
+  child.stderr.on("data", (d) => (err += d));
+  try {
+    const line = await new Promise((ok, fail) => {
+      let out = "";
+      child.stdout.on("data", (d) => (out += d).includes("\n") && ok(out));
+      child.on("error", fail);
+      child.on("exit", () => fail(new Error(`check outside the repo failed: the launcher did not start: ${err}`)));
+    });
+    const ms = Math.round(performance.now() - started);
+    const { url } = JSON.parse(line);
+    for (const path of ["", "api/launcher/health"]) {
+      const res = await fetch(new URL(path, url), { signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`check outside the repo failed: the launcher answered ${res.status} for /${path}`);
+    }
+    return `  ${"launcher".padEnd(9)} started in ${ms} ms, home screen answered`;
+  } finally {
+    child.removeAllListeners("exit");
+    const gone = new Promise((ok) => child.once("exit", ok));
+    child.kill();
+    await gone;
+  }
 }
 
 /** Step 4: run the result from a copy outside the repo, with no Node on PATH. */
@@ -476,6 +539,7 @@ async function checkOutside(t, runtime, app, sample) {
       exec("node", layout.node, ["--version"]);
       for (const shim of ["npm", "npx", "corepack"]) exec(shim, layout.shim(shim), ["--version"], true);
       if (app) exec("inspa", layout.node, [join(copy, "app", "node_modules", "inspa", "bin", "inspa.js"), "--version"]);
+      if (app) lines.push(await checkApp(layout.node, copy, env));
       if (app && sample) lines.push(await checkSample(layout.node, copy, { ...env, PATH: `${layout.bin};${env.PATH}` }));
       console.log(`\nchecked outside the repo (${copy}, PATH=${env.PATH} only):\n${lines.join("\n")}`);
     } finally {
@@ -500,6 +564,7 @@ async function checkOutside(t, runtime, app, sample) {
     exec("npx", join(bin, "npx"), ["--version"]);
     exec("corepack", join(bin, "corepack"), ["--version"]);
     if (app) exec("inspa", join(bin, "node"), [join(copy, "app", "node_modules", "inspa", "bin", "inspa.js"), "--version"]);
+    if (app) lines.push(await checkApp(join(bin, "node"), copy, { PATH: `${bin}:${env.PATH}`, HOME: copy }));
     if (app && sample) lines.push(await checkSample(join(bin, "node"), copy, { PATH: `${bin}:${env.PATH}`, HOME: copy }));
     console.log(`\nchecked outside the repo (${copy}, env -i PATH=/usr/bin:/bin):\n${lines.join("\n")}`);
   } finally {
@@ -552,7 +617,7 @@ export async function main(argv) {
   process.on("SIGTERM", onSignal);
   try {
     const runtime = await buildRuntime(opts, t, version, expected, work);
-    const app = opts.runtimeOnly ? null : buildApp(opts, t, runtime, work);
+    const app = opts.runtimeOnly ? null : await buildApp(opts, t, runtime, work);
     const sample = app && opts.sample ? stageSample(join(opts.out, "sample.partial")) : null;
     const natives = t.os === "win32" ? peFiles : machOFiles;
     const macho = [

@@ -37,7 +37,7 @@ describe("package-macos plan", () => {
       `hdiutil attach ${STAGING}.rw.dmg -nobrowse -noautoopen -mountpoint ${STAGING}.mount`,
       `SetFile -a C ${STAGING}.mount`,
       `hdiutil detach ${STAGING}.mount -force`,
-      `hdiutil convert ${STAGING}.rw.dmg -ov -format UDZO -o ${DMG}`,
+      `hdiutil convert ${STAGING}.rw.dmg -ov -format ULMO -o ${DMG}`,
     ]);
     expect(steps.some(([cmd]) => cmd === "xcrun")).toBe(false);
   });
