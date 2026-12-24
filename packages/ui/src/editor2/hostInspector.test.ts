@@ -189,7 +189,7 @@ it("a change whose new design can't start says how to start it, without the comm
 });
 
 describe("how far a change by hand is", () => {
-  const page = () => window.dispatchEvent(new MessageEvent("message", { data: { type: "inspa:ready" }, source: null }));
+  const page = () => window.dispatchEvent(new MessageEvent("message", { data: { type: "inspa:redrawn" }, source: null }));
   const follow = () => {
     const said: unknown[] = [];
     return { said, off: watchProgress((now) => said.push(now)) };

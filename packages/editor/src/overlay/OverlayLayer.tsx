@@ -135,7 +135,8 @@ const GONE_MS = 500;
 /**
  * A plain press on a live frame, in the frame's px, and what it selected (`ref`; null: no element was known there). The
  * boxes it was hit-tested on can be older than the page the person sees, so it is hit-tested again on each newer tree
- * until the page has `answered` boxes asked after the press, with no element still waiting for its source.
+ * until the page has `answered` boxes asked after the press, with no element still waiting for its source. A press that was
+ * the second of a `double`-click takes that with it: `on` is what the double-click opened, if anything was known there.
  */
 interface PendingPress {
   frameId: string;
@@ -144,6 +145,7 @@ interface PendingPress {
   deep: boolean;
   ref: ElementRef | null;
   answered: boolean;
+  double?: { e: MouseEvent; on: ElementRef | null };
 }
 
 const sameElement = (a: ElementRef, b: ElementRef) => a.frameId === b.frameId && a.src === b.src && a.nth === b.nth;
@@ -710,6 +712,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         const holds = press.ref ? now.length === 1 && sameElement(now[0]!, press.ref) : !now.length;
         const again = holds ? pressAgain.current(press, tree) : null;
         if (holds && (again || !m.pending)) store.getState().select((press.ref = again));
+        if (again && press.double) press.double.on = doubleAgain.current(press.double.e, press.double.on);
         if (!holds || (press.answered && !m.pending)) pressed.current = null;
       }
       const s = store.getState();
@@ -842,6 +845,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const gone = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pressed = useRef<PendingPress | null>(null);
   const pressAgain = useRef<(press: PendingPress, tree: BoxTree) => ElementRef | null>(() => null);
+  const doubleAgain = useRef<(e: MouseEvent, on: ElementRef | null) => ElementRef | null>(() => null);
   /** Selects what a press hit, and asks the page for its boxes as they are now, to press again on them. */
   const press = useCallback(
     (hit: ElementRef | null, add: boolean, p: PendingPress | null) => {
@@ -1064,11 +1068,12 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     root.addEventListener("pointerdown", onDown, true);
     // A double-click on the selection: on text it edits the text (OV-9); on a component instance that isn't text it
     // enters it (OV-10; not in Simple, not on a header: that renames).
-    const onDouble = (e: MouseEvent) => {
-      if (view.getState().tool !== "edit") return;
+    // Answers what it opened. `was`: what the same double-click opened already, on older boxes.
+    const openDouble = (e: MouseEvent, was: ElementRef | null): ElementRef | null => {
+      if (view.getState().tool !== "edit") return was;
       const sel = store.getState().selection;
       const t = e.target as Element | null;
-      if (!t?.closest?.(".ed-frame, .ed-resize, .ed-spacing") || sel.length !== 1) return;
+      if (!t?.closest?.(".ed-frame, .ed-resize, .ed-spacing") || sel.length !== 1) return was;
       const isSel = (h: ElementRef | null): h is ElementRef => !!h && h.frameId === sel[0]!.frameId && h.src === sel[0]!.src && h.nth === sel[0]!.nth;
       const hit = at(e, false);
       // OV-9 wins the double-click on text (#561's precedence): the text under the pointer is edited in place even when
@@ -1080,6 +1085,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const node =
         text && tree?.nodes.find((n) => n.box.src === text.src && n.box.x === text.box.x && n.box.y === text.box.y && n.box.width === text.box.width);
       if (text && tree && node && !node.children.length && !SHAPES.test(node.box.tag) && (isSel(hit) || isSel(text))) {
+        if (was && sameElement(was, text)) return was;
         markHandled(e);
         if (!isSel(text)) store.getState().select(text);
         // Words passed in as a prop (`<h1>{title}</h1>`) are written where the instance is used: the call site of the
@@ -1088,12 +1094,18 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         for (let n: typeof node | null = node; !usage && n && n.box.component === node.box.component; n = n.parent === null ? null : tree.nodes[n.parent]!)
           usage = n.box.usage;
         directRef.current.editText(text.frameId, text.src, usage);
-        return;
+        return text;
       }
-      if (!isSel(hit)) return;
-      if (viewSimple.current || !canEnter(sel[0])) return;
+      if (!isSel(hit) || viewSimple.current || !canEnter(sel[0])) return was;
       markHandled(e);
       boundary.getState().enter(sel[0]!);
+      return sel[0]!;
+    };
+    doubleAgain.current = openDouble;
+    const onDouble = (e: MouseEvent) => {
+      const press = pressed.current;
+      const on = openDouble(e, null);
+      if (press) press.double = { e, on };
     };
     root.addEventListener("dblclick", onDouble);
     window.addEventListener("keydown", onModifier);

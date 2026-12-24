@@ -77,13 +77,15 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     // row) and ask for the text edit (`text-ask`). Its answer (`text-request`) carries the words on the page, which
     // let the host find where they are written (a `{title}` prop's literal at its call site); then begin.
     let asked = false;
+    let askSoon: ReturnType<typeof setTimeout> | undefined;
     let answered = false;
     const keys = typeAhead(() => {
       const first = d.current.store.getState().selection[0];
       return first?.frameId === frameId && first.src === src;
     }, ahead);
     const off = b.onMessage((m) => {
-      if (m.type === "inspa:tree" && !asked) {
+      // Each tree until it answers: a page that takes the change before this one redraws, and what was asked while it did is lost.
+      if (m.type === "inspa:tree" && !askSoon) {
         const find = (nodes: readonly LayerNode[]): LayerNode | undefined => {
           for (const n of nodes) {
             if (n.src === src && (usage === undefined || n.usage === usage || n.usage === undefined)) return n;
@@ -94,14 +96,18 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
         };
         const node = find(m.nodes);
         // A page that has just loaded draws in steps: its next tree may have it.
-        if (!node && again) return;
+        if (!node && (again || asked)) return;
         if (!node) return (stop(), notify("Inspa lost track of that text. Reload the page and try again.", true));
         asked = true;
         b.post({ type: "inspa:select-node", version: PROTOCOL_VERSION, id: node.id });
         // The overlay selects on its next frame; ask once it has.
-        setTimeout(() => b.post({ type: "inspa:text-ask", version: PROTOCOL_VERSION, src }), 120);
+        askSoon = setTimeout(() => {
+          askSoon = undefined;
+          b.post({ type: "inspa:text-ask", version: PROTOCOL_VERSION, src });
+        }, 120);
       } else if (m.type === "inspa:text-request" && m.src === src) {
         answered = true;
+        clearTimeout(askSoon);
         off();
         // The lookup can take seconds on a busy dev server (#1285): past 300 ms the selection says it is working (#1622).
         const text = textEditingOf(d.current.store);
@@ -142,6 +148,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     });
     const timer = setTimeout(() => {
       off();
+      clearTimeout(askSoon);
       if (answered) return;
       keys.stop();
       if (asking.current === mine) asking.current = null;
@@ -161,6 +168,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     }, 4000);
     const stop = () => {
       off();
+      clearTimeout(askSoon);
       clearTimeout(timer);
       if (asking.current === mine) asking.current = null;
       return keys.stop();

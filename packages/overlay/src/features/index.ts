@@ -17,5 +17,6 @@ export { installLanded } from "./landed.js";
 export { installLinks } from "./links.js";
 export { installMotionReplay } from "./motion-replay.js";
 export { installProposed } from "./proposed.js";
+export { installRedrawn } from "./redrawn.js";
 export { installStateRecipe } from "./state-recipe.js";
 export { installSelectionProof } from "./selection-proof.js";

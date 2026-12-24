@@ -168,6 +168,13 @@ export const HotUpdateMessageSchema = z.object({
 });
 export type HotUpdateMessage = z.infer<typeof HotUpdateMessageSchema>;
 
+/** App → UI: the page took an update from its dev server, of any kind, and has drawn it. */
+export const RedrawnMessageSchema = z.object({
+  type: z.literal("inspa:redrawn"),
+  version: VersionSchema,
+});
+export type RedrawnMessage = z.infer<typeof RedrawnMessageSchema>;
+
 /** How a click in the app is interpreted (`OVERLAY_MODES`). */
 export const OverlayModeSchema = z.enum(OVERLAY_MODES);
 export type OverlayMode = z.infer<typeof OverlayModeSchema>;
@@ -262,7 +269,13 @@ export const ClickMessageSchema = z.object({
 export type ClickMessage = z.infer<typeof ClickMessageSchema>;
 
 /** This family's messages by direction: `./index.ts` builds `OverlayToUiMessage` / `UiToOverlayMessage` from these. */
-export const CoreToUiMessageSchema = z.discriminatedUnion("type", [ReadyMessageSchema, KeyMessageSchema, ClickMessageSchema, SourceMessageSchema]);
+export const CoreToUiMessageSchema = z.discriminatedUnion("type", [
+  ReadyMessageSchema,
+  KeyMessageSchema,
+  ClickMessageSchema,
+  SourceMessageSchema,
+  RedrawnMessageSchema,
+]);
 export type CoreToUiMessage = z.infer<typeof CoreToUiMessageSchema>;
 export const CoreToOverlayMessageSchema = z.discriminatedUnion("type", [HelloMessageSchema, AnnounceMessageSchema, ModeMessageSchema]);
 export type CoreToOverlayMessage = z.infer<typeof CoreToOverlayMessageSchema>;

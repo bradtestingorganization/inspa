@@ -222,7 +222,7 @@ export const progressNow = (): Progress => progress;
 export function watchProgress(hear: (now: Progress) => void): () => void {
   hears = hear;
   const on = (e: MessageEvent) => {
-    if (e.source === window || !isReloadMessage(e.data)) return;
+    if (e.source === window || !(isReloadMessage(e.data) || (e.data as { type?: unknown } | null)?.type === "inspa:redrawn")) return;
     arrived = true;
     if (progress === "page") say(null);
   };
