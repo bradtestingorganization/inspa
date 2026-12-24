@@ -1038,7 +1038,15 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     };
     const onDown = (e: PointerEvent) => {
       pressed.current = null;
-      restore.current = null;
+      if (restore.current) {
+        // The person went on without the element that is gone: a reload of the editor must not pick it again either.
+        restore.current = null;
+        try {
+          localStorage.removeItem("inspa:last-selection");
+        } catch {
+          // Private window: nothing was kept.
+        }
+      }
       // OV-14: a press on the canvas takes the keyboard back from an app frame (V works again).
       if (store.getState().interact && document.activeElement instanceof HTMLIFrameElement) document.activeElement.blur();
       if ((e.button ?? 0) !== 0 || (store.getState().interact && !(e.metaKey || e.ctrlKey))) return;

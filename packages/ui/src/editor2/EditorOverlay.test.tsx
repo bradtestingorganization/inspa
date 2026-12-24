@@ -171,4 +171,25 @@ describe("overlay layer (OV-1)", () => {
     await wait();
     expect(tag()).not.toBe("StatusPill");
   });
+  it("an element that is gone is picked again by a reload of the editor, but not after a press elsewhere", async () => {
+    const { win } = mount();
+    await answerBoxes(win);
+    // The page answers every ask, so the press is over before the element goes.
+    vi.mocked(win.postMessage).mockImplementation((m: { type?: string; requestId?: string }) => {
+      if (m.type === "inspa:get-boxes") setTimeout(() => void pushBoxes(win, BOXES, { requestId: m.requestId }), 0);
+    });
+    act(() => pointer("pointerdown", 310, 48));
+    act(() => pointer("pointerup", 310, 48));
+    await act(() => new Promise<void>((r) => setTimeout(r, 50)));
+    vi.mocked(win.postMessage).mockImplementation(() => undefined);
+    await pushBoxes(win, []);
+    await act(() => new Promise<void>((r) => setTimeout(r, 700)));
+    expect(tag()).not.toBe("StatusPill");
+    expect(localStorage.getItem("inspa:last-selection")).toContain("StatusPill.tsx:3:10");
+    act(() => void screen.getByTestId("editor-canvas").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 1000, clientY: 800 })));
+    expect(localStorage.getItem("inspa:last-selection")).toBeNull();
+    await pushBoxes(win, BOXES);
+    await nextFrame();
+    expect(tag()).not.toBe("StatusPill");
+  });
 });

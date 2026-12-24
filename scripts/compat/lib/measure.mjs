@@ -213,7 +213,16 @@ export function editedDir(workDir, appDir = workDir) {
 /** Take every design out of the app in `appDir`, with Inspa's own state about it: the next start opens the app itself. */
 export function dropDesigns(appDir) {
   const git = (...args) => spawnSync("git", args, { cwd: appDir, encoding: "utf8", env: cleanEnv() });
-  rmSync(join(appDir, ".inspa"), { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  // A dev server that is stopping may still write here. rmSync's own retries never look again at what came in meanwhile.
+  for (let left = 20; ; left--) {
+    try {
+      rmSync(join(appDir, ".inspa"), { recursive: true, force: true });
+      break;
+    } catch (err) {
+      if (left <= 0 || !["ENOTEMPTY", "EBUSY", "EPERM"].includes(err.code)) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    }
+  }
   git("worktree", "prune");
   const branches = (git("for-each-ref", "--format=%(refname:short)", "refs/heads/inspa/").stdout ?? "").split("\n").filter(Boolean);
   if (branches.length) git("branch", "-D", ...branches);
