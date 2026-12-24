@@ -12,6 +12,7 @@ import ts = require("typescript");
 import { fileRouteReach } from "../component-catalogue.js";
 import { componentScan } from "../components.js";
 import { walkProjectFiles } from "../context.js";
+import { lockedSpan } from "./ask-first.js";
 import { routeMatches } from "../screen-scope.js";
 import { discoverRoutes, type RouteDiscovery } from "../routes.js";
 
@@ -104,6 +105,40 @@ function sitesOf(r: Reach, c: Component): Site[] {
   if (r.components.filter((x) => x.name === c.name).length < 2) return all;
   const own = all.filter((s) => s.file === c.file || importsFile(r, s.file, c.file));
   return own.length ? own : all;
+}
+
+/**
+ * The lock (`file:line`) that `src` is inside of, or null: in the locked element's own code, or in a component that every
+ * use of is inside a locked element. One that is also used elsewhere stays free, or a lock on a page would lock every
+ * button of the app.
+ */
+export function lockAround(root: string, locks: readonly string[], src: string): string | null {
+  const place = (at: string) => {
+    const m = /^(?:\.\/)?(.+?):(\d+)(?::\d+)?$/.exec(at);
+    return m && { file: m[1]!, line: Number(m[2]) };
+  };
+  const start = place(src);
+  const held = locks.flatMap((lock) => place(lock) ?? []);
+  if (!start || !held.length) return null;
+  const r = reachOf(root);
+  const spans = held.map((l) => ({ ...l, span: lockedSpan(l.file, r.read(l.file), l.line) }));
+  const inside = (file: string, line: number, seen: readonly string[]): string | null => {
+    const lock = spans.find((x) => x.file === file && line >= x.span[0] && line <= x.span[1]);
+    if (lock) return `${lock.file}:${lock.line}`;
+    const sf = ts.createSourceFile(file, r.read(file), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const at = sf.getLineStarts()[line - 1];
+    const st = at === undefined ? undefined : sf.statements.find((x) => at < x.getEnd());
+    const c = st && componentOf(r, file, st);
+    if (!c) return null;
+    const me = `${file}#${c.name}`;
+    // One that draws itself is where the others draw it.
+    if (seen.includes(me)) return "";
+    const over = sitesOf(r, c)
+      .map((x) => inside(x.file, x.line, [...seen, me]))
+      .filter((x) => x !== "");
+    return over.length && over.every(Boolean) ? over[0]! : null;
+  };
+  return inside(start.file, start.line, []);
 }
 
 /**

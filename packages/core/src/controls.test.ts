@@ -167,7 +167,9 @@ describe("controls in an edit (runEdit)", () => {
     }
     expect(lockedAmong({ locks: ["src/App.tsx:7"] }, ["./src/App.tsx:7:1"], dir)).toBe("src/App.tsx:7");
     expect(lockedAmong({ locks: ["src/App.tsx:7"] }, ["SRC/App.tsx:7"], dir)).toBe("src/App.tsx:7");
-    expect(lockedAmong({ locks: ["src/App.tsx:7"] }, ["./src/App.tsx:8:1"], dir)).toBeNull();
+    // What is inside it is locked with it (#946); the heading beside it is not.
+    expect(lockedAmong({ locks: ["src/App.tsx:7"] }, ["./src/App.tsx:12:9"], dir)).toBe("src/App.tsx:7");
+    expect(lockedAmong({ locks: ["src/App.tsx:7"] }, ["./src/App.tsx:6:7"], dir)).toBeNull();
     // Without a root, only the same text meets a lock (as before).
     expect(lockedAmong({ locks: ["src/App.tsx:7"] }, ["./src/App.tsx:7:1"])).toBeNull();
   });

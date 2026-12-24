@@ -302,6 +302,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
           root: editOpts.root,
           session: () => editSession.ensure(),
           events,
+          watched: () => eventSocket.clients() > 0,
           agent: () => (typeof editOpts.agent === "function" ? editOpts.agent() : (editOpts.agent ?? getAgentFor(editOpts.root, "edit"))),
           // #144: Settings' `lanes`, read each time a run may take one (left out: off, an overlapping run queues).
           lanes: { max: () => readSettings(editOpts.root).lanes ?? 0, startDevServer: opts.laneDevServer ?? laneDevServer() },

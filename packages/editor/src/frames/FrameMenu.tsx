@@ -217,7 +217,7 @@ function FrameMenu({
   host: HTMLElement;
 }) {
   // OV-11: Lock from agents locks the frame's root element through the overlay's lock path when the host gives no slot.
-  const { commands, locked } = useFrameLock(useFrameCommands(), frame.id, frame.name);
+  const { commands, locked } = useFrameLock(useFrameCommands(), frame);
   const facts = useFrameFacts(frame.id);
   const slow = useFrameSlow(frame.id);
   const simple = useView((s) => s.depth === "draft");
