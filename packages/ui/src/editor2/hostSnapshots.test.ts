@@ -4,13 +4,20 @@ import type { WorkspaceDoc } from "../canvasModel.js";
 import { ignoreFrameWindow } from "../api/source-rev.js";
 import { HOT_UPDATE_MESSAGE } from "../protocol.js";
 import { docOf } from "./EditorHost.js";
-import { createDaemonSnapshots, MAX_ASKED, MAX_TRIES, RELOAD_TILE_DELAY_MS, RETRY_MS } from "./hostSnapshots.js";
+import { createDaemonSnapshots as create, MAX_ASKED, MAX_TRIES, RELOAD_TILE_DELAY_MS, RETRY_MS } from "./hostSnapshots.js";
 
 const layout = (...routes: string[]) =>
   docOf(
     { schemaVersion: 2, screens: routes.map((route, i) => ({ id: `f${i}`, route, viewport: "desktop", x: i * 1400, y: 0, w: 1280, h: 800 })) } as WorkspaceDoc,
     "http://127.0.0.1:5173",
   );
+/** Closed after each test: one left open hears the next test's messages, and asks for pictures there. */
+const open: ReturnType<typeof create>[] = [];
+const createDaemonSnapshots: typeof create = (...args) => {
+  const snaps = create(...args);
+  open.push(snaps);
+  return snaps;
+};
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
 /** The daemon, answering each shot only when told to. */
@@ -36,19 +43,22 @@ beforeEach(() => {
     "fetch",
     vi.fn(
       (url: string, init?: RequestInit) =>
-        new Promise((resolve) =>
+        new Promise((resolve) => {
+          // The files of this suite share one window: something else in it may ask the daemon for other things.
+          if (!url.includes("/api/canvas/shot")) return;
           asked.push({
             q: new URL(url, "http://x").searchParams,
             answer: (status = 200, note) => resolve(new Response("png", { status, headers: note ? { "x-inspa-picture": note } : {} })),
             ...(init?.signal ? { signal: init.signal } : {}),
-          }),
-        ),
+          });
+        }),
     ),
   );
   URL.createObjectURL = vi.fn(() => `blob:${++n}`);
   URL.revokeObjectURL = vi.fn();
 });
 afterEach(() => {
+  for (const snaps of open.splice(0)) snaps.dispose();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
