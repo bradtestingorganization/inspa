@@ -18,4 +18,6 @@ export const routes: LauncherRoute[] = [
   { method: "GET", path: "/api/launcher/setup/licenses", handle },
   { method: "GET", path: "/api/launcher/setup/accounts", handle },
   { method: "POST", path: "/api/launcher/setup/accounts/*", handle },
+  { method: "GET", path: "/api/launcher/setup/github", handle },
+  { method: "POST", path: "/api/launcher/setup/github/*", handle },
 ];
