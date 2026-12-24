@@ -1114,7 +1114,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
   // was queued, when the agent started and finished and when the step was recorded. Last, because it edits a file.
   // Every round makes the same edits (#1599). An edit whose value is one of the demo's spacing tokens (src/tokens.css:
   // 4, 8, 12, 16, 24, 32, 48 px) takes longer to record than one that is not (about +130 ms on a quiet machine, up to
-  // +1 s on a loaded one; #1969). Rounds that counted 1 px, 2 px... upwards held six token values among round 1's
+  // +1 s on a loaded one): the check pass sends the raw size back for its token, then looks a second time (#1969). Rounds that counted 1 px, 2 px... upwards held six token values among round 1's
   // samples, one in round 2 and none in round 3, so round 1 alone read 780 to 1300 ms while the others read about 250,
   // and the median judged different work in each round. `editOverhead` now repeats the same off-token values every round; the token path is
   // its own row, `editOverheadToken`, reported only until main's perf runs give it a baseline.
