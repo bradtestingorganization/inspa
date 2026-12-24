@@ -2,7 +2,19 @@
 // menu's rows and the prefixes they write.
 import { describe, expect, it } from "vitest";
 import { createScrub, fieldText, type Token } from "./fieldModel.js";
-import { BASE, defaultScope, isTailwind, namedBreakpoints, scopeText, sizeAt, sizeOptions, TAILWIND_SCREENS, themeOptions, validScope } from "./scope.js";
+import {
+  BASE,
+  defaultScope,
+  deviceOnly,
+  isTailwind,
+  namedBreakpoints,
+  scopeText,
+  sizeAt,
+  sizeOptions,
+  TAILWIND_SCREENS,
+  themeOptions,
+  validScope,
+} from "./scope.js";
 
 describe("breakpoints", () => {
   it("a project that declares none gets Tailwind's default screens", () => {
@@ -50,6 +62,16 @@ describe("the menu (IN-3)", () => {
       ["only", "max-sm:"],
     ]);
     expect(sizeOptions(sizeAt(1600, namedBreakpoints([]))).map((o) => o.id)).toEqual(["all", "up"]);
+  });
+
+  it("a phone or tablet frame can keep a change to itself, named by the device only when the app's sizes fit it", () => {
+    const only = (w: number, widths: number[] = []) => deviceOnly(w, sizeAt(w, namedBreakpoints(widths)));
+    expect(only(390)).toBe("Phone only");
+    expect(only(834)).toBe("Tablet only");
+    expect(only(1280)).toBeNull();
+    // Under 900 px a tablet changes too, so it isn't "Phone only".
+    expect(only(390, [900])).toBe("Under 900 wide");
+    expect(only(834, [600])).toBeNull();
   });
 
   it("Light only, Light and dark (dark:)", () => {
