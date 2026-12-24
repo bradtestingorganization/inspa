@@ -23,7 +23,7 @@
  * designer, `failed` when it could not do its work, `running` when it is at work again.
  */
 import type { LauncherStep } from "./steps/index.js";
-import type { LauncherApi } from "./api.js";
+import { LauncherApiError, type LauncherApi } from "./api.js";
 
 /** What a step that is on screen can say about itself. */
 export type StepReport = "running" | "needs-you" | "failed";
@@ -49,8 +49,8 @@ export interface OpenProgress {
 
 export type OpenResult =
   | { kind: "opened"; editorUrl: string }
-  /** `message` is a sentence for the designer. */
-  | { kind: "failed"; message: string }
+  /** `message` is a sentence for the designer. `unread`: the folder itself was refused, so nothing after it happened. */
+  | { kind: "failed"; message: string; unread?: true }
   | { kind: "cancelled" };
 
 export interface OpenProjectDeps {
@@ -126,6 +126,10 @@ export async function openProject(path: string, deps: OpenProjectDeps): Promise<
     return live() ? { kind: "opened", editorUrl } : { kind: "cancelled" };
   } catch (e) {
     if (!live()) return { kind: "cancelled" };
-    return { kind: "failed", message: e instanceof Error ? e.message : String(e) };
+    return {
+      kind: "failed",
+      message: e instanceof Error ? e.message : String(e),
+      ...(e instanceof LauncherApiError && e.status === 422 ? { unread: true as const } : {}),
+    };
   }
 }

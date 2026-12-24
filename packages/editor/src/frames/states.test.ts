@@ -51,10 +51,10 @@ describe("frame states (FR-3)", () => {
 
   it("hints where each state comes from", () => {
     expect([fx("", "Data"), fx("empty", "Empty"), fx("loading", "L"), fx("request-error", "R"), pin("p", "P")].map(stateHint)).toEqual([
-      "live",
-      "fixture",
-      "held",
-      "failed",
+      "as it is now",
+      "sample data",
+      "still loading",
+      "didn't load",
       "pinned",
     ]);
   });

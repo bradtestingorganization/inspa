@@ -173,6 +173,9 @@ const directionOf = (s: Styles): Direction | null =>
 /** Padding left and right (or top and bottom) as one field; Mixed when the two sides differ. */
 const PAIR = { x: ["left", "right"], y: ["top", "bottom"] } as const;
 
+/** Elements that are words and nothing else. */
+const PLAIN_TEXT = /^(h[1-6]|p|span|em|strong|b|i|small|label|blockquote|figcaption|cite|time|a|li|dt|dd)$/i;
+
 function Section({ title, action, children, testId }: { title: string; action?: ReactNode; children?: ReactNode; testId?: string }) {
   return (
     <div className="v-sec" data-testid={testId}>
@@ -503,7 +506,11 @@ export function DesignSections({
     );
   };
 
-  const fill = prop("fill", "", "Fill", "background-color", "colour", colour);
+  // On plain text "Fill" reads as the text's own colour, so there it is called what it is.
+  const plainText = els.every((e) => !e.isComponent && PLAIN_TEXT.test(e.name));
+  const filled = all.every((s) => !/^(transparent|rgba\(0, 0, 0, 0\))?$/.test(s["background-color"] ?? ""));
+  const fillName = plainText ? "Background" : "Fill";
+  const fill = prop("fill", "", fillName, "background-color", "colour", colour);
   const ink = prop("text", "Colour", "Text colour", "color", "colour", colour);
   const size: FieldSpec = prop("size", "Size", "Font size", "font-size", "space", type, { group: "Type" });
   const line = prop("lh", "Line", "Line height", "line-height", "raw", NO_TOKENS, {
@@ -703,10 +710,28 @@ export function DesignSections({
             {field(size, type)}
             {field(line)}
           </div>
+          {plainText && (
+            <Swatches
+              label="Text colours"
+              testId="editor-design-text-swatches"
+              colours={colour}
+              value={sharedStyles(all, ink.read)}
+              onPick={(token) => apply((s) => [ink.change({ token }, s)], says(ink, { token }))}
+            />
+          )}
+          {field(ink, colour)}
         </Section>
       )}
-      <Section title="Fill">
-        <Swatches colours={colour} value={sharedStyles(all, fill.read)} onPick={(token) => apply((s) => [fill.change({ token }, s)], says(fill, { token }))} />
+      <Section title={fillName}>
+        {(!plainText || filled) && (
+          <Swatches
+            label="Fill colours"
+            testId="editor-design-swatches"
+            colours={colour}
+            value={sharedStyles(all, fill.read)}
+            onPick={(token) => apply((s) => [fill.change({ token }, s)], says(fill, { token }))}
+          />
+        )}
         {field(fill, colour)}
       </Section>
       <Section
@@ -778,7 +803,6 @@ export function DesignSections({
             )}
             {words && (
               <Section title="Words">
-                {field(ink, colour)}
                 <div className="v-g2">
                   {field(prop("text-align", "Align", "Text align", "text-align", "raw", NO_TOKENS))}
                   {field(prop("case", "Case", "Case", "text-transform", "raw", NO_TOKENS))}
@@ -849,7 +873,19 @@ const shadowKey = (v: string) =>
     .join();
 
 /** The project's colours to click, the one in use ringed. */
-function Swatches({ colours, value, onPick }: { colours: readonly Token[]; value: FieldValue; onPick: (t: Token) => void }) {
+function Swatches({
+  label: name,
+  testId,
+  colours,
+  value,
+  onPick,
+}: {
+  label: string;
+  testId: string;
+  colours: readonly Token[];
+  value: FieldValue;
+  onPick: (t: Token) => void;
+}) {
   const current = isMixed(value) ? null : normColour(previewOf(value));
   const list = useMemo(() => {
     const seen = new Set<string>();
@@ -866,7 +902,7 @@ function Swatches({ colours, value, onPick }: { colours: readonly Token[]; value
   }, [colours, current]);
   if (!list.length) return null;
   return (
-    <div className="ed-fills" role="group" aria-label="Fill colours" data-testid="editor-design-swatches">
+    <div className="ed-fills" role="group" aria-label={name} data-testid={testId}>
       {list.map((t) => {
         const label = shortName(t.name);
         const on = normColour(t.value) === current;

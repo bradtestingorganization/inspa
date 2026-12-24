@@ -59,13 +59,17 @@ describe("what the library lists", () => {
     const tokens = [
       t("--color-primary", "var(--primary)"),
       t("--primary", "oklch(0.2 0.04 265)"),
+      t("--color-text-2", "#5d6470"),
       t("--space-gutter", "24px"),
       t("--spacing-4", "1rem", "tailwind"),
       t("--text-sm", "0.875rem", "tailwind"),
       t("--text-lg", "1.125rem", "tailwind"),
     ];
     const s = libraryStyles(tokens, { "--text-sm": 1 });
-    expect(s.colors.map((c) => [c.label, c.token.name])).toEqual([["primary", "--primary"]]);
+    expect(s.colors.map((c) => [c.label, c.token.name])).toEqual([
+      ["primary", "--primary"],
+      ["text-2", "--color-text-2"],
+    ]);
     expect(s.spacing.map((x) => x.px)).toEqual([24]);
     expect(s.text.map((x) => x.label)).toEqual(["sm"]);
   });

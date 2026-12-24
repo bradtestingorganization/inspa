@@ -41,6 +41,8 @@ g[data-picked] > .pt-link { stroke-width: calc(3 * var(--ed-px, 1px)); }
 /* Right under the pages, which scroll when they are many. */
 .pl-list:has(+ .pt-list) { flex: 0 1 auto; }
 .pt-list { flex: none; margin-bottom: auto; }
+.pt-list:has(+ .pt-list) { margin-bottom: 0; padding-bottom: 0; }
+.pt-list + .pt-list { padding-top: 0; }
 .pt-list .pt-new { padding-left: 11px; color: var(--muted); }
 .pt-list .pt-new:hover { color: var(--ink); }
 .pt-list button > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
