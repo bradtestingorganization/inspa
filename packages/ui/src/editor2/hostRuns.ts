@@ -421,6 +421,8 @@ export function createRunsController(
   const stopping = new Set<string>();
   /** The daemon's id for each run that is going (it names the run in `/api/runs/answer` and `/resolve`). */
   const serverIds = new Map<string, string>();
+  /** The new chat a run was sent from while it had no id (`HostChats.sentNew`). */
+  const sentFrom = new Map<string, number>();
   /** Runs whose clash was answered with Combine or Send back: they start again once the daemon stops them. */
   const again = new Set<string>();
   /** RN-10: failed runs whose step the server held back, by the daemon's id for the run (`runs.resolve`, `fromHeldStep`). */
@@ -573,8 +575,13 @@ export function createRunsController(
               patch(run.id, { ...(id ? { message: id } : {}), ...(at ? { chat: at } : {}) });
               // The design's first change made its chat: the new chat that is open is that one now.
               if (at && !chat) {
-                for (const q of store.getState().runs) if (q.state === "queued" && !q.chat) patch(q.id, { chat: at });
-                chats?.joined(at);
+                const from = sentFrom.get(run.id) ?? 0;
+                for (const q of store.getState().runs) {
+                  if (q.state !== "queued" || q.chat) continue;
+                  if ((sentFrom.get(q.id) ?? 0) === from) patch(q.id, { chat: at });
+                  else chatOf(q.id);
+                }
+                chats?.joined(at, from);
                 pump();
               }
             }
@@ -841,6 +848,18 @@ export function createRunsController(
     store.getState().say(`${saidWords(run.prompt)} needs you: ${items.length} versions ready`);
   };
 
+  /** Finds the chat of a waiting run that was sent from a new one. */
+  const chatOf = (id: string) => {
+    chats?.forNext().then(
+      (chat) => {
+        if (!chat) return;
+        patch(id, { chat });
+        pump();
+      },
+      () => undefined, // Asked again when it starts.
+    );
+  };
+
   const queue = ({ prompt, ...rest }: PromptDetail & Pick<Pending, "isFix" | "fromHeldStep" | "replaces">): string => {
     const { selection } = rest;
     // #1134: an open run is about no one element or screen until its plan names them.
@@ -878,19 +897,12 @@ export function createRunsController(
       chats.fresh().then(add, () => add(openId ?? undefined));
       return id;
     }
+    if (chats && !openId) sentFrom.set(id, chats.sentNew());
     store.getState().add({ ...card, ...(openId ? { chat: openId } : {}) });
     pump();
     // One that waits its turn goes to the chat it was sent from, whichever is open when it starts.
     const waiting = store.getState().runs.find((r) => r.id === id);
-    if (waiting?.state === "queued" && !waiting.chat)
-      chats?.forNext().then(
-        (chat) => {
-          if (!chat) return;
-          patch(id, { chat });
-          pump();
-        },
-        () => undefined, // Asked again when it starts.
-      );
+    if (waiting?.state === "queued" && !waiting.chat) chatOf(id);
     return id;
   };
 

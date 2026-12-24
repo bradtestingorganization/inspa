@@ -33,6 +33,7 @@ import { StartMarks } from "./claude-marks.js";
 import { followUpContext } from "./follow-up.js";
 import { DISALLOWED_TOOLS, EditGuard, claudeUserMessage, describeTool, preToolUseHooks, toolOptionsFor, type ToolDecision } from "./claude-tools.js";
 import type { SdkMessage, SdkUserMessage } from "./claude-sdk.js";
+import { claudeExtraServers, extraKey, type ExtraServer } from "./extra-servers.js";
 import { claudeLookServer, type LookServer } from "./look-tools.js";
 import { splitHeadline } from "./headline.js";
 import { SCOPED_TOOLS, ScopedRunIncomplete, WIDER_MARKER, type ModeAttempt } from "./mode.js";
@@ -126,6 +127,8 @@ export interface WarmSessionOptions {
   askServer?: ((current: () => RunOptions["ask"] | undefined) => unknown) | undefined;
   /** Inspa's MCP server: its looking tools (look-tools.ts). */
   look?: LookServer | undefined;
+  /** The MCP servers the person added (extra-servers.ts); a change of them needs a new session. */
+  servers?: readonly ExtraServer[] | undefined;
   /** Called once, when the session starts, for the shared components it is primed with. */
   primer?: (() => SessionPrimer) | undefined;
   idleMs?: number | undefined;
@@ -141,6 +144,8 @@ export class WarmClaudeSession {
   readonly cwd: string;
   readonly model: string | undefined;
   readonly provider: string | undefined;
+  /** Which servers it was started with. */
+  readonly servers: string;
   /** Settles when the process is up (or failed to start); never rejects. */
   readonly started: Promise<void>;
   private state: State = "starting";
@@ -170,10 +175,12 @@ export class WarmClaudeSession {
     this.cwd = resolve(o.cwd);
     this.model = o.model;
     this.provider = o.provider;
+    this.servers = extraKey(o.servers);
+    const extra = claudeExtraServers(o.servers);
     const options: Record<string, unknown> = {
       cwd: o.cwd,
       permissionMode: "default",
-      disallowedTools: DISALLOWED_TOOLS,
+      disallowedTools: [...DISALLOWED_TOOLS, ...extra.disallowedTools],
       ...toolOptionsFor(o.cwd, false),
       settingSources: ["project"],
       strictMcpConfig: true,
@@ -182,8 +189,9 @@ export class WarmClaudeSession {
     };
     if (o.model) options.model = o.model;
     if (o.env) options.env = o.env;
-    if (o.look || o.askServer)
-      options.mcpServers = { ...(o.look ? claudeLookServer(o.look) : {}), ...(o.askServer ? { inspa: o.askServer(() => this.ask) } : {}) };
+    if (o.servers?.length) options.env = { ...(o.env ?? process.env), ...extra.env };
+    if (o.look || o.askServer || o.servers?.length)
+      options.mcpServers = { ...(o.look ? claudeLookServer(o.look) : {}), ...extra.mcpServers, ...(o.askServer ? { inspa: o.askServer(() => this.ask) } : {}) };
     let starting: Promise<WarmQueryLike>;
     try {
       starting = o.startup({ options });
@@ -317,6 +325,7 @@ export class WarmClaudeSession {
       emit,
       stopped: () => over || !!opts.signal?.aborted,
       scope,
+      servers: this.o.servers,
       beforeWrite: opts.beforeWrite,
       afterWrite: opts.afterWrite,
     });
@@ -471,7 +480,7 @@ export class WarmPool {
     const existing = this.sessions.get(key);
     // Never touch a session an edit is running on (the designer selected something else meanwhile).
     if (existing?.busy) return existing;
-    if (existing?.usable && existing.model === o.model && existing.provider === o.provider) {
+    if (existing?.usable && existing.model === o.model && existing.provider === o.provider && existing.servers === extraKey(o.servers)) {
       existing.touch();
       return existing;
     }
@@ -496,10 +505,10 @@ export class WarmPool {
    * The session that can serve an edit in `cwd` on `model` through `provider` (#241), if any. One on
    * another model or provider, or that holds another chat's conversation, is closed.
    */
-  take(cwd: string, model: string | undefined, provider?: string, chat?: string): WarmClaudeSession | undefined {
+  take(cwd: string, model: string | undefined, provider?: string, chat?: string, servers = ""): WarmClaudeSession | undefined {
     const session = this.sessions.get(resolve(cwd));
     if (!session || session.busy) return undefined;
-    if (!session.usable || session.model !== model || session.provider !== provider || session.otherChat(chat)) {
+    if (!session.usable || session.model !== model || session.provider !== provider || session.servers !== servers || session.otherChat(chat)) {
       session.close();
       return undefined;
     }

@@ -48,6 +48,7 @@ The Claude adapter (`packages/core/src/agent/claude.ts`) runs the Claude Agent S
 - **Allowed tools:** `Read`, `Edit`, `MultiEdit`, `Write`, `Glob`, `Grep`, `LS` (`ALLOWED_TOOLS`).
   Nothing else.
 - **Disabled outright:** `Bash`, `BashOutput`, `KillShell` (no shell), `WebFetch`, `WebSearch` (no web access by the agent's tools), `Task` (no sub-agents), `NotebookEdit` (`DISALLOWED_TOOLS`).
+- **MCP servers the person added:** only theirs, never a project's own (`packages/cli/src/mcp-servers.ts`). They start with the tools that say they only read (`mayUseExtra` in `packages/agents/src/extra-servers.ts`), and are left out of guests' runs. Keys are in `mcp-servers.json` (0600) in the person's settings folder and reach the agent through its environment, never a command line. A server that is a program runs with the person's own rights.
 - **Paths checked against the project.**
   Every tool call goes through `checkToolUse`, which denies any `file_path` / `path` / `notebook_path` that resolves outside the project directory (`cwd`), including via `..`.
   Unknown tools are denied too, so a tool the SDK adds later is off until we allow it.

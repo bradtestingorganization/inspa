@@ -8,6 +8,7 @@
  */
 import { resolve } from "node:path";
 import { GUEST_DISALLOWED_TOOLS, guestToolRefusal, type RunSandbox } from "./guest-sandbox.js";
+import { mayUseExtra, type ExtraServer } from "./extra-servers.js";
 import { isLookTool } from "./look-tools.js";
 import { WIDER_MARKER } from "./mode.js";
 import { isInside, resolveInside } from "./paths.js";
@@ -135,6 +136,8 @@ export class EditGuard {
       scope?: ToolScope | undefined;
       /** Guest runs (#240): every tool call, also the ones that never ask for permission, goes through the guest checks. */
       sandbox?: RunSandbox | undefined;
+      /** `RunOptions.servers`: their tools may be called, as far as the person allowed. */
+      servers?: readonly ExtraServer[] | undefined;
       /** `RunOptions.beforeWrite` (#1592): told the file of every write the guard allows, before the tool runs, and what it will leave there (#1780). */
       beforeWrite?: ((file: string, expect?: WriteExpectation) => void) | undefined;
       /** `RunOptions.afterWrite` (#1780): told when a write tool call has finished, its hooks included (its `tool_result` came back). */
@@ -146,6 +149,8 @@ export class EditGuard {
   permit(toolName: string, input: Record<string, unknown>): ToolDecision {
     // Stop (#1177): a tool call still in flight when the designer pressed Stop must not edit.
     if (this.o.stopped()) return { behavior: "deny", message: "The designer stopped this run; do not change anything." };
+    const extra = this.extra(toolName);
+    if (extra !== undefined) return extra ? { behavior: "deny", message: extra } : { behavior: "allow", updatedInput: input };
     const decision = checkToolUse(toolName, input, this.o.cwd, this.o.scope, this.o.sandbox);
     if (decision.behavior === "deny") {
       if (decision.answered) return { behavior: "deny", message: decision.message };
@@ -161,6 +166,12 @@ export class EditGuard {
     return decision;
   }
 
+  /** For a tool of a server the person added: why it may not be called, or "" when it may. */
+  private extra(toolName: string): string | undefined {
+    const may = this.o.sandbox ? undefined : mayUseExtra(toolName, this.o.servers);
+    return may === undefined ? undefined : may ? "" : "The designer lets you only read with this server; leave this out and say so.";
+  }
+
   /**
    * The SDK's `PreToolUse` hook, which runs before every tool call (also the ones that never
    * ask for permission, like a read inside the project). It only enforces Stop, the scoped
@@ -170,6 +181,9 @@ export class EditGuard {
    */
   preToolUse(toolName: string, input: Record<string, unknown>): string | undefined {
     if (this.o.stopped()) return "The designer stopped this run; do not change anything.";
+    // Also one the project's own settings allow without asking.
+    const extra = this.extra(toolName);
+    if (extra !== undefined) return extra || undefined;
     if (!this.o.scope && !this.o.sandbox) {
       // Claude Code runs these without asking (`permit` is then never called): a skill, and a read inside the project.
       if (toolName === "Skill" || readsServerFile(input, this.o.cwd)) {
