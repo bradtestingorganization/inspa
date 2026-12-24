@@ -54,7 +54,10 @@ export function parseArgs(argv) {
 
 /** The inventory's entries: paths under Contents/Resources, each relative and inside it. */
 export function readInventory(text) {
-  const entries = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const entries = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
   for (const e of entries) {
     const n = normalize(e);
     if (isAbsolute(e) || n.startsWith("..") || n !== e) throw new Error(`inventory entry outside the resources: ${JSON.stringify(e)}`);
@@ -80,7 +83,10 @@ export function plan({ app, out, identity, notarize, entitlements }, inventory, 
   steps.push(["ln", ["-s", "/Applications", join(staging, "Applications")]]);
   const background = join(staging, ".background");
   steps.push(["mkdir", [background]]);
-  steps.push(["tiffutil", ["-cathidpicheck", join(INSTALLER, "dmg-background.png"), join(INSTALLER, "dmg-background@2x.png"), "-out", join(background, "background.tiff")]]);
+  steps.push([
+    "tiffutil",
+    ["-cathidpicheck", join(INSTALLER, "dmg-background.png"), join(INSTALLER, "dmg-background@2x.png"), "-out", join(background, "background.tiff")],
+  ]);
   steps.push(["cp", [join(INSTALLER, "dmg.DS_Store"), join(staging, ".DS_Store")]]);
   // The volume's icon, on the desktop and in the Finder's sidebar: the file, and the folder's "has a custom icon" flag.
   steps.push(["cp", [join(TAURI, "icons", "icon.icns"), join(staging, ".VolumeIcon.icns")]]);
@@ -90,7 +96,10 @@ export function plan({ app, out, identity, notarize, entitlements }, inventory, 
   if (notarize) {
     const missing = NOTARY_ENV.filter((k) => !env[k]);
     if (missing.length) throw new Error(`--notarize needs ${missing.join(", ")} in the environment`);
-    steps.push(["xcrun", ["notarytool", "submit", out, "--key", env.APPLE_API_KEY_PATH, "--key-id", env.APPLE_API_KEY_ID, "--issuer", env.APPLE_API_ISSUER, "--wait"]]);
+    steps.push([
+      "xcrun",
+      ["notarytool", "submit", out, "--key", env.APPLE_API_KEY_PATH, "--key-id", env.APPLE_API_KEY_ID, "--issuer", env.APPLE_API_ISSUER, "--wait"],
+    ]);
     steps.push(["xcrun", ["stapler", "staple", out]]);
     steps.push(["xcrun", ["stapler", "validate", out]]);
   }

@@ -149,14 +149,24 @@ async function main() {
     };
     const icon = (size, tile = 1) => {
       const art = uri(size <= 32 ? "favicon.svg" : "app-icon.svg");
-      return shoot(`<body style="margin:0;height:100vh;display:grid;place-items:center"><img src="${art}" style="width:${size * tile}px;height:${size * tile}px">`, size, size);
+      return shoot(
+        `<body style="margin:0;height:100vh;display:grid;place-items:center"><img src="${art}" style="width:${size * tile}px;height:${size * tile}px">`,
+        size,
+        size,
+      );
     };
 
     mkdirSync(ICONS, { recursive: true });
     mkdirSync(INSTALLER, { recursive: true });
     const write = (dir, name, data) => writeFileSync(join(dir, name), data);
 
-    for (const [name, size] of [["32x32.png", 32], ["128x128.png", 128], ["128x128@2x.png", 256], ["icon.png", 512]]) write(ICONS, name, (await icon(size)).png);
+    for (const [name, size] of [
+      ["32x32.png", 32],
+      ["128x128.png", 128],
+      ["128x128@2x.png", 256],
+      ["icon.png", 512],
+    ])
+      write(ICONS, name, (await icon(size)).png);
 
     const win = [];
     for (const size of [16, 24, 32, 48, 64, 256]) win.push([size, (await icon(size)).png]);
