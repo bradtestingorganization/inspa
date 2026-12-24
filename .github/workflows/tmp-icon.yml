@@ -10,40 +10,45 @@ env:
   GH_TOKEN: ${{ github.token }}
 jobs:
   win:
+    strategy:
+      fail-fast: false
+      matrix:
+        v: [ps-now, ps32-now, nsis-now, nsis-wait, item-now, ie4-now]
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with: { workspaces: apps/desktop/src-tauri, key: x86_64-pc-windows-msvc }
-      - shell: bash
-        run: |
-          cargo tauri --version 2>/dev/null | grep -q 2.12.4 || cargo install tauri-cli --version 2.12.4 --locked
-          npm ci --no-audit --no-fund && npm run build
-          node apps/desktop/scripts/build-windows.mjs --version 0.2.10 --no-build
-          mkdir new && cp apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe new/
       - shell: pwsh
         run: |
-          gh run download 51588517402 --repo $env:GITHUB_REPOSITORY --name inspa-x86_64-pc-windows-msvc --dir old
+          foreach ($v in @(@("old","51588517402"), @("new","51631282597"))) { gh run download $v[1] --repo $env:GITHUB_REPOSITORY --name inspa-x86_64-pc-windows-msvc --dir $v[0] }
           New-Item -ItemType Directory out | Out-Null
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Add-Type -Namespace W -Name S -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int e, uint f, IntPtr a, IntPtr b);'
+          $def = '[DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern void SHChangeNotify(int e, uint f, IntPtr a, IntPtr b); [DllImport("shell32.dll", CharSet=CharSet.Unicode, EntryPoint="SHChangeNotify")] public static extern void Path(int e, uint f, string a, IntPtr b);'
+          Add-Type -Namespace W -Name S -MemberDefinition $def
           function Shot($n) {
             (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 6
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $i = New-Object System.Drawing.Bitmap 120, 768
             [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
-            $i.Save("$pwd/out/$n.png")
+            $i.Save("$pwd/out/${{ matrix.v }}-$n.png")
           }
-          function Icon($n) { [System.Drawing.Icon]::ExtractAssociatedIcon("$env:LOCALAPPDATA\Inspa\inspa-desktop.exe").ToBitmap().Save("$pwd/out/exe-$n.png") }
+          $v = "${{ matrix.v }}"
+          if ($v -like "nsis*") {
+            $mk = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe") | Where-Object { Test-Path $_ }
+            if (-not $mk) { choco install nsis -y --no-progress | Out-Null; $mk = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+            "Unicode true`nRequestExecutionLevel user`nOutFile n.exe`nSilentInstall silent`nSection`nSystem::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'`nSectionEnd" | Set-Content n.nsi
+            & $mk n.nsi | Select-Object -Last 3
+          }
           Start-Process (Get-ChildItem old/*.exe).FullName -ArgumentList "/S" -Wait
-          Icon "1-old"; Shot "1-old"
+          Shot "1"
           Start-Process (Get-ChildItem new/*.exe).FullName -ArgumentList "/S" -Wait
-          Icon "2-new"; Shot "2-new-over-old"
-          Get-ChildItem "$env:USERPROFILE\Desktop", "C:\Users\Public\Desktop" | Select-Object FullName
+          switch ($v) {
+            "ps-now" { [W.S]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero) }
+            "ps32-now" { "Add-Type -Namespace W -Name S -MemberDefinition '$def'; [W.S]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero)" | Set-Content p.ps1; & "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -File p.ps1 }
+            "nsis-now" { Start-Process .\n.exe -Wait }
+            "nsis-wait" { Start-Sleep 20; Start-Process .\n.exe -Wait }
+            "item-now" { foreach ($f in "$env:LOCALAPPDATA\Inspa\inspa-desktop.exe", "$([Environment]::GetFolderPath('Desktop'))\Inspa.lnk") { [W.S]::Path(0x2000, 0x1005, $f, [IntPtr]::Zero) } }
+            "ie4-now" { & ie4uinit.exe -show }
+          }
+          Shot "2"; Start-Sleep 20; Shot "3"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: win, path: out }
+        with: { name: "v-${{ matrix.v }}", path: out }
