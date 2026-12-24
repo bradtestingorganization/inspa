@@ -24,6 +24,12 @@ If a file looks like it holds a password or a key, inspa stops and shows you whi
 
 In a project you started in inspa, everything you made so far goes along. From then on each change starts a design, and you send it as a pull request.
 
+## Answer review comments
+
+Once a design has a pull request, **Chat** shows what reviewers wrote on it, each comment with its file and line. **Ask to fix** has your AI make the change where the comment is, and the same pull request gets the fix. If the design has other changes the pull request doesn't have yet, or the comment is from someone outside the project's team, the fix waits until you press **Send to pull request**.
+
+inspa only reads the comments. It doesn't reply to them or resolve them: that is done on GitHub.
+
 ## Put it in your app
 
 This writes a design's changes into your app's own files. They aren't committed, and you can undo it.

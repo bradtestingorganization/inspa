@@ -22,6 +22,7 @@ import { fileDepth, type FileDepth, type SessionData, type SessionReader, type S
 import type { ViewState, ViewStore } from "./view.js";
 import type { DeleteCommands } from "./deletes/deletes.js";
 import type { PrototypeCommands } from "./drafts/prototypes.js";
+import type { ReviewCommands } from "./panels/review-store.js";
 import type { StepShotsView } from "./history/turns.js";
 
 /**
@@ -89,6 +90,8 @@ export interface EditorCommands {
   sendHandoff?: (req: HandoffRequest) => Promise<void>;
   /** Starts GitHub's own sign-in; `handoffStatus` has its code. */
   connectGithub?: () => Promise<void>;
+  /** The comments on the open design's pull request. */
+  reviews?: ReviewCommands;
   /** Puts a project that is only on this computer on GitHub (`designs.publish`). */
   publishProject?: (req: { name: string; private: boolean; anyway?: boolean }) => Promise<PublishReply>;
   sendToEngineers?: (req: { title: string; notes: string; to: string }) => Promise<StaticHandoffSent>;

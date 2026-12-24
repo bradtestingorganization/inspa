@@ -29,6 +29,7 @@ import { RowMenu } from "../surfaces/RowMenu.js";
 import { Agents } from "./Agents.js";
 import { useArrivals } from "./arrivals.js";
 import { ChatEntry } from "./ChatMessages.js";
+import { ReviewsLine, ReviewsList } from "./Reviews.js";
 import { firstAsks, type FirstAsk } from "./suggest.js";
 import { tip } from "../surfaces/tips.js";
 import "./chat.css";
@@ -105,6 +106,7 @@ const NO_CHATS = createStore<ChatsData>(() => ({ original: false, list: [], open
 
 export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snapshots?: SnapshotSource }) {
   const [listing, setListing] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const role = useRole();
   const you = useSession((s) => s.you?.id ?? SOLO);
   const chats = runs.chats;
@@ -152,6 +154,7 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
   useArrivals(body, listing);
 
   if (listing && chats) return <ChatList chats={chats} data={data} onOpen={() => setListing(false)} />;
+  if (reviewing) return <ReviewsList runs={runs} onBack={() => setReviewing(false)} />;
   const working = items.flatMap((i) => (i.run && (i.run.state === "running" || i.run.state === "waiting") && !i.run.needs && !i.run.options ? [i.run.id] : []));
   return (
     <>
@@ -170,6 +173,7 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
         {chats && <NewChat onNew={() => chats.open(null)} />}
       </header>
       {chats && <Agents runs={runs} chats={chats} />}
+      <ReviewsLine onOpen={() => setReviewing(true)} />
       <div
         className="ed-chat"
         data-testid="chat-body"

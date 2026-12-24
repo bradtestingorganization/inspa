@@ -85,6 +85,7 @@ import { leftoverCommands } from "./leftoversHost.js";
 import { exportCommands } from "./exportHost.js";
 import { shareCommands } from "./shareHost.js";
 import { handoffCommands } from "./handoffHost.js";
+import { useHostReviews } from "./hostReviews.js";
 import { watchUpdateReady } from "./hostUpdate.js";
 import { propsCommands } from "./hostProps.js";
 import { axisFrames, readAxes, withSpread } from "./hostSpread.js";
@@ -496,6 +497,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ),
     [api],
   );
+  const reviews = useHostReviews(api, store, runs);
   const composer = useHostComposer(api, doc, runs, agentSetup, recheckAgent, store);
 
   const pages = usePagesHost(api, doc, query);
@@ -537,6 +539,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       designs: designCommands(api, store),
       deletes: deleteCommands(api, runs),
       ...handoffCommands(api),
+      reviews,
       ...exportCommands(api),
       ...(api.exportImage ? shareCommands() : {}),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
@@ -556,7 +559,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
         : {}),
       ...(api.partAt ? { partAt: (src: string) => api.partAt!(src) } : {}),
     }),
-    [go, store, api, composer, doc, pages, runs],
+    [go, store, api, composer, doc, pages, runs, reviews],
   );
 
   const base = useHostStates(useHostViewports(useHostFrameMenu(useHostFrames(api, doc), doc), api, doc), api, doc);
