@@ -13,13 +13,14 @@
  * Guardrails: a locked element (`.inspa/controls.json`) is refused with the edit runner's sentence before any
  * browser starts. No MCP SDK import; the browser is injectable, so unit tests never launch Chromium.
  */
-import { lockedAmong, readAgentControls, sharedScreenshotBrowser } from "@inspa/core";
+import { elementLocation, lockedAmong, readAgentControls, sharedScreenshotBrowser } from "@inspa/core";
 import { TOKEN_HEADER } from "../../guard.js";
 import { readServerInfo } from "../../selection-api.js";
 import { holdLocation, proveHeld } from "../../selection-proof.js";
 import { protocolTool } from "../protocol-tool.js";
 import { clip, quote, QUOTE_MAX } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
+import { routeOfSource } from "../route-of-source.js";
 import { appPage } from "./screenshot.js";
 import { lockedRefusal } from "../locks.js";
 import { readComputedStyles, type StyleBrowser, type StylesToolDeps } from "./styles.js";
@@ -62,7 +63,7 @@ export function editStylesTool(deps: StylesToolDeps): McpTool {
       "Pass `url` when the element isn't on the app's first page: the page showing it (e.g. http://localhost:5173/invoices). " +
       "When Inspa can't write it directly (the rule isn't certain), it says why and changes nothing: edit the source then, and call record_step.",
     async run(args, ctx) {
-      const src = args.src.trim();
+      const src = elementLocation(ctx.root, args.src.trim());
       if (!src) return fail('`src` must be a data-inspa-src value, e.g. "src/App.tsx:12:5".');
       const locked = lockedAmong(readAgentControls(ctx.root), [src], ctx.root);
       if (locked) return fail(lockedRefusal(locked));
@@ -81,7 +82,7 @@ export function editStylesTool(deps: StylesToolDeps): McpTool {
 
       const info = readServerInfo(ctx.root);
       if (!info) return fail(NOT_RUNNING);
-      const page = appPage(ctx.root, args.url) ?? NOT_RUNNING;
+      const page = appPage(ctx.root, args.url ?? routeOfSource(ctx.root, src)) ?? NOT_RUNNING;
       if (typeof page === "string") return fail(page);
 
       const read = await readComputedStyles(

@@ -405,13 +405,14 @@ const STRING = /(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g;
 /**
  * How many times `cls` is written in a string of the project's JSX / HTML sources
  * (`className="card title"`), as a whole class name. `.card` in a string is a selector that
- * points at the class (a test's `querySelector(".card")`), not another element using it.
+ * points at the class (a test's `querySelector(".card")`), not another element using it. Inspa's own drafts are
+ * sketches of the app's pages, not elements of the app.
  */
 function classUses(root: string, cls: string): number {
   const re = new RegExp(`(?<![.#])${tokenNamePattern(cls).source}`, "g");
   let n = 0;
   for (const f of tokenSourceFiles(root)) {
-    if (!SOURCE.test(f.rel) || !f.text.includes(cls)) continue;
+    if (!SOURCE.test(f.rel) || f.rel.startsWith("inspa/drafts/") || !f.text.includes(cls)) continue;
     for (const lit of f.text.match(STRING) ?? []) n += lit.match(re)?.length ?? 0;
     if (n > 1) break;
   }
@@ -763,9 +764,24 @@ function newScopedTarget(base: Target, scope: { media: string } | { prefix: stri
   };
 }
 
+/**
+ * `tokens` and the variables a class of the project's own declares (`.dash { --ink: … }`), which are no design tokens.
+ * One declared twice with different values at the top level is left out: which one the element gets isn't certain.
+ */
+function withLocalVars(root: string, tokens: TokenValues): TokenValues {
+  const known = new Set(tokens.map((t) => t.name));
+  const found = new Map<string, Set<string>>();
+  for (const s of plainSheets(root))
+    for (const r of topLevelRules(s.text))
+      for (const d of declarationsOf(s.text.slice(r.bodyStart, r.close)))
+        if (d.prop.startsWith("--") && !known.has(d.prop)) found.set(d.prop, (found.get(d.prop) ?? new Set()).add(d.value));
+  return [...tokens, ...[...found].filter(([, v]) => v.size === 1).map(([name, v]) => ({ name, value: [...v][0]! }))];
+}
+
 /** Write the changes into the element's own rule, or the scope's (`media`, `themes`). Throws {@link StyleRuleError}; nothing is written on a refusal. */
 export async function editStyleRule(root: string, req: StyleRuleEditRequest, tokens: TokenValues, own: readonly string[] = []): Promise<StyleRuleEditResult> {
   validate(req);
+  tokens = withLocalVars(root, tokens);
   const usage = req.usage?.trim();
   if (usage && usage !== req.src.trim()) {
     const done = await instanceEdit(root, req, usage, tokens);

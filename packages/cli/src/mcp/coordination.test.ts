@@ -303,6 +303,9 @@ describe("MCP coordination tools on the run scheduler (#199)", () => {
     const bad = await critic.call("post_comment", { body: "no element" });
     expect(bad.isError).toBe(true);
     expect(text(bad)).toMatch(/`elementId`/);
+    const noLine = await critic.call("post_comment", { elementId: "src/B.tsx", body: "a file is not an element" });
+    expect(noLine.isError).toBe(true);
+    expect(text(noLine)).toMatch(/file:line/);
     expect(events).toHaveLength(1);
   });
 });

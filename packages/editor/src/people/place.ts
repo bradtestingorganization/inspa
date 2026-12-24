@@ -21,16 +21,23 @@ export function frameOfNote(frames: readonly Frame[], n: Pick<PinNote, "route">)
   return (n.route ? live.find((f) => f.route === n.route) : undefined) ?? (n.route ? undefined : live[0]);
 }
 
+/** The page's own source for a note's `src`: the same place, else the first element on its line (an agent often has only the line). */
+export function srcOnPage(src: string, srcs: readonly string[] | undefined): string | undefined {
+  if (!srcs || srcs.includes(src)) return srcs && src;
+  const line = `${/^(.+?:\d+)(?::\d+)?$/.exec(src)?.[1] ?? src}:`;
+  return srcs.find((s) => s.startsWith(line));
+}
+
 /**
  * The screen point of a pin: the top-right corner of its element's box, or, when the page no longer has the element
- * (`srcs` is the page's list of sources and lacks it), its frame's header: `slot` places several side by side.
+ * (`srcs` is the page's list of sources and lacks it), its frame's header: `slot` places several side by side. A page
+ * that hasn't said what it has (it rests as a picture until it is worked on) keeps the pin there too, not detached.
  */
 export function noteSpot(view: ViewStore, f: Frame, src: string, srcs: readonly string[] | undefined, slot: number, nth = 0): Spot | null {
   const { x, y, zoom } = view.getState().camera;
-  const el = overlayLink(view)?.resolve(f.id, src, nth);
+  const el = overlayLink(view)?.resolve(f.id, srcOnPage(src, srcs) ?? src, nth);
   if (el) return { x: x + (f.x + el.box.x + el.box.width) * zoom, y: y + (f.y + el.box.y) * zoom, detached: false };
-  if (srcs && !srcs.includes(src)) return { x: x + f.x * zoom + slot * 28, y: y + f.y * zoom - 4, detached: true };
-  return null;
+  return srcOnPage(src, srcs) ? null : { x: x + f.x * zoom + slot * 28, y: y + f.y * zoom - 4, detached: !!srcs };
 }
 
 /** A note about a whole frame or a drawn layer has no source location: its `src` is `frame:<id>` or `layer:<id>`. */
@@ -64,7 +71,9 @@ export function spotOfNote(
     const o = absOrigin(scene, id);
     return { x: x + o.x * zoom, y: y + o.y * zoom, detached: false };
   }
-  const f = frameOfNote(frames, n);
+  // An agent's comment names no page: it goes on the one that has its element.
+  const having = n.route ? undefined : frames.find((x) => !x.draft && x.src && srcOnPage(n.src, srcs?.[x.id]));
+  const f = having ?? frameOfNote(frames, n);
   return f ? noteSpot(view, f, n.src, srcs?.[f.id], slot, n.nth ?? 0) : null;
 }
 
