@@ -29,10 +29,11 @@
  * `model_provider` for the endpoint and runs the deployment as its model; Codex reads the key from the
  * user's environment variable (`env_key`), so inspa never passes it on.
  */
-import { statSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { realpathSync, statSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { formatSourceLabel } from "@inspa/protocol";
 import { buildPlanPrompt } from "./plan.js";
 import type { PlanRequest } from "./plan-requests.js";
@@ -112,11 +113,12 @@ export type CodexEvent =
 /** Codex `ThreadOptions` as Inspa sets them. */
 export interface CodexThreadOptions {
   model?: string;
-  sandboxMode: "read-only" | "workspace-write";
+  /** Left out, with `networkAccessEnabled`, when a permission profile sets the sandbox (`codexKeyFileProfile`). */
+  sandboxMode?: "read-only" | "workspace-write";
   workingDirectory: string;
   skipGitRepoCheck: boolean;
   approvalPolicy: "never";
-  networkAccessEnabled: boolean;
+  networkAccessEnabled?: boolean;
   webSearchMode: "disabled";
 }
 
@@ -175,6 +177,8 @@ export interface CodexClientOptions {
   env?: Record<string, string>;
   /** The Codex executable the user already has (#1390, find-agent.ts); the SDK's own when left out. */
   codexPathOverride?: string;
+  /** Raw `--config key=value` lines (`codexKeyFileProfile`). */
+  configOverrides?: string[];
 }
 
 /**
@@ -211,6 +215,47 @@ export function codexClientOptions(
   return { config: CODEX_CONFIG, ...(apiKey ? { apiKey } : {}) };
 }
 
+/** The first Codex checked to hold a profile over the user's own `sandbox_mode`; it is also the one the SDK ships. */
+const PROFILE_CODEX = [0, 167] as const;
+
+/** True when `codex --version` says it takes a permission profile. */
+export function takesProfile(version: string): boolean {
+  const m = /(\d+)\.(\d+)\.\d+/.exec(version);
+  if (!m) return false;
+  const [major, minor] = [Number(m[1]), Number(m[2])];
+  return major > PROFILE_CODEX[0] || (major === PROFILE_CODEX[0] && minor >= PROFILE_CODEX[1]);
+}
+
+/** Every `.inspa/server.json` (the running Inspa's address and token) in `cwd` or above it: a design runs in a folder below the project's. */
+function serverFilesAbove(cwd: string): string[] {
+  const out: string[] = [];
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    const file = join(dir, ".inspa", "server.json");
+    if (statSync(file, { throwIfNoEntry: false })?.isFile()) out.push(realpathSync(file));
+    if (dirname(dir) === dir) return out;
+  }
+}
+
+/**
+ * Codex's shell reads the whole disk, Inspa's own token included, and `sandbox_mode` has no way to leave a file out.
+ * This is the same sandbox as a permission profile, less that file; undefined when there is no such file.
+ * Codex takes a profile or the older sandbox settings, never both, so a run with one passes no `sandboxMode`.
+ */
+export function codexKeyFileProfile(cwd: string, mode: "edit" | "plan"): string[] | undefined {
+  const files = serverFilesAbove(cwd);
+  if (!files.length) return undefined;
+  const rules = [...(mode === "edit" ? [":slash_tmp", ":tmpdir"].map((k) => [k, "read"]) : []), ...files.map((f) => [f, "deny"])];
+  const filesystem = rules.map(([key, access]) => `${JSON.stringify(key)}="${access}"`).join(",");
+  return [`default_permissions="inspa-chat"`, `permissions.inspa-chat={extends="${mode === "edit" ? ":workspace" : ":read-only"}",filesystem={${filesystem}}}`];
+}
+
+/** What `exe --version` prints; empty when it can't be run. */
+function codexVersion(exe: string): Promise<string> {
+  return new Promise((done) => {
+    execFile(exe, ["--version"], { timeout: 5000 }, (err, stdout) => done(err ? "" : String(stdout)));
+  });
+}
+
 async function loadCodex(options: CodexClientOptions): Promise<CodexLike> {
   try {
     const mod = (await import(OPENAI_SDK)) as { Codex: new (opts?: CodexClientOptions) => CodexLike };
@@ -224,16 +269,15 @@ async function loadCodex(options: CodexClientOptions): Promise<CodexLike> {
   }
 }
 
-/** Thread options for an edit (`workspace-write`) or a plan (`read-only`) in `cwd`. Pure, so it is unit-tested. */
-export function codexThreadOptions(cwd: string, mode: "edit" | "plan", model?: string): CodexThreadOptions {
+/** Thread options for an edit (`workspace-write`) or a plan (`read-only`) in `cwd`; `profile`: a permission profile sets the sandbox instead. */
+export function codexThreadOptions(cwd: string, mode: "edit" | "plan", model?: string, profile = false): CodexThreadOptions {
   const id = openaiModelId(model);
   return {
     ...(id ? { model: id } : {}),
-    sandboxMode: mode === "edit" ? "workspace-write" : "read-only",
+    ...(profile ? {} : { sandboxMode: mode === "edit" ? "workspace-write" : "read-only", networkAccessEnabled: false }),
     workingDirectory: cwd,
     skipGitRepoCheck: true,
     approvalPolicy: "never",
-    networkAccessEnabled: false,
     webSearchMode: "disabled",
   };
 }
@@ -458,10 +502,10 @@ export class OpenAIAgent implements AgentAdapter {
   }
 
   /**
-   * The Codex client for one run (#241: built on every run, so the provider and the env are read fresh).
+   * A Codex thread for one run (#241: its client is built on every run, so the provider and the env are read fresh).
    * Throws the saved provider's plain fix when it can't be used.
    */
-  private async client(sandbox?: RunSandbox): Promise<CodexLike> {
+  private async thread(cwd: string, mode: "edit" | "plan", sandbox?: RunSandbox): Promise<CodexThreadLike> {
     const bad = this.options.providerError;
     if (bad) throw new AgentError(bad.message, "auth", "openai", bad.fix, { cause: bad });
     let options: CodexClientOptions;
@@ -471,10 +515,18 @@ export class OpenAIAgent implements AgentAdapter {
       if (err instanceof ProviderConfigError) throw new AgentError(err.message, "auth", "openai", err.fix, { cause: err });
       throw err;
     }
-    if (this.options.codex) return this.options.codex;
+    if (this.options.codex) return this.options.codex.startThread(codexThreadOptions(cwd, mode, this.model));
     const exe = this.options.executable?.();
     if (exe) options = { ...options, codexPathOverride: exe };
-    return this.options.createCodex ? this.options.createCodex(options) : loadCodex(options);
+    // Not on Windows: its default sandbox refuses to start with a file left out. An older Codex would ignore the profile.
+    const profile = process.platform === "win32" ? undefined : codexKeyFileProfile(cwd, mode);
+    const useProfile = !!profile && (!exe || takesProfile(await codexVersion(exe)));
+    if (useProfile) {
+      const { sandbox_workspace_write: _legacy, ...config } = options.config;
+      options = { ...options, config: config as CodexClientOptions["config"], configOverrides: profile };
+    }
+    const codex = this.options.createCodex ? this.options.createCodex(options) : await loadCodex(options);
+    return codex.startThread(codexThreadOptions(cwd, mode, this.model, useProfile));
   }
 
   /** Failures are classified (#1222): `AgentError` with a kind and a one-line fix. */
@@ -501,8 +553,7 @@ export class OpenAIAgent implements AgentAdapter {
     const scoped = attempt.mode === "scoped" && !!attempt.files;
     const maxTurns = scoped ? Math.min(SCOPED_MAX_TURNS, this.options.maxTurns ?? SCOPED_MAX_TURNS) : (this.options.maxTurns ?? OPEN_MAX_TURNS);
     const prompt: EditPromptOptions = { ...(scoped ? { scopedFiles: attempt.files! } : {}), ...(attempt.retry ? { retry: attempt.retry } : {}) };
-    const codex = await this.client(task.sandbox);
-    const thread = codex.startThread(codexThreadOptions(opts.cwd, "edit", this.model));
+    const thread = await this.thread(opts.cwd, "edit", task.sandbox);
     emit({ type: "status", message: `OpenAI Codex: working on ${formatSourceLabel(task.context.target)}` });
     const {
       answer,
@@ -549,8 +600,7 @@ export class OpenAIAgent implements AgentAdapter {
   private async ask(prompt: string, what: string, opts: RunOptions): Promise<string> {
     throwIfAborted(opts.signal);
     const emit = opts.onEvent ?? (() => {});
-    const codex = await this.client();
-    const thread = codex.startThread(codexThreadOptions(opts.cwd, "plan", this.model));
+    const thread = await this.thread(opts.cwd, "plan");
     emit({ type: "status", message: `OpenAI Codex: ${what}` });
     const { answer } = await runTurn(thread, prompt, opts, 8, "planning");
     return answer;

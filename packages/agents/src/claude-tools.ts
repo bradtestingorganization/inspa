@@ -20,8 +20,11 @@ import type { ClaudeContentBlock, SdkMessage, SdkUserMessage } from "./claude-sd
 export const ALLOWED_TOOLS = ["Read", "Edit", "MultiEdit", "Write", "Glob", "Grep", "LS"] as const;
 /** Tools that write files. */
 export const WRITE_TOOLS = new Set(["Edit", "MultiEdit", "Write"]);
-/** Tools disabled outright (shell, network, sub-agents). */
-export const DISALLOWED_TOOLS = ["Bash", "BashOutput", "KillShell", "WebFetch", "WebSearch", "Task", "NotebookEdit"];
+/**
+ * Tools disabled outright (shell, network, sub-agents). The last one is a rule, not a tool: it also keeps the running
+ * Inspa's address and token out of what Grep and Glob find, where no path names the file (`readsServerFile`).
+ */
+export const DISALLOWED_TOOLS = ["Bash", "BashOutput", "KillShell", "WebFetch", "WebSearch", "Task", "NotebookEdit", "Read(**/.inspa/server.json)"];
 /**
  * Scoped mode (#1370): also taken out of the model's context, so a scoped run has only the
  * read and edit tools (`SCOPED_TOOLS` in mode.ts): no new files, no project search.
