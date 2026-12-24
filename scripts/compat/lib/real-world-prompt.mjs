@@ -26,7 +26,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync 
 import { join, relative } from "node:path";
 import { INSPA_OWN, inspaLaunch } from "./real-world-canvas.mjs";
 import { cleanEnv, COPY_SKIP } from "./prepare.mjs";
-import { dropDesigns, editedDir, loadPlaywright, openScreen, placeInFrame, startInspa, stopInspa } from "./measure.mjs";
+import { clearCanvasPoint, dropDesigns, editedDir, loadPlaywright, openScreen, placeInFrame, startInspa, stopInspa } from "./measure.mjs";
 
 /** The two prompts, as a designer types them. The fake agent's edits do not depend on the words. */
 export const SELECTED_PROMPT = "Make this stand out";
@@ -256,8 +256,13 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
     });
     const app = page.frameLocator(screen.selector).first();
 
-    // The corner of the window is empty canvas: a click there selects nothing and takes the keyboard from the composer.
-    const clickCanvas = () => page.mouse.click(4, 4).catch(() => {});
+    // A click on empty canvas clears the selection and takes the keyboard from the composer.
+    const clickCanvas = async () => {
+      const at = await page.evaluate(clearCanvasPoint);
+      if (!at) throw new Error("no empty canvas to click");
+      await page.mouse.click(at.x, at.y);
+      await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+    };
 
     // 1. Selected: click the element until the selection chip shows, prompt from the composer, wait for it to land.
     const s = (seen.selected = {
