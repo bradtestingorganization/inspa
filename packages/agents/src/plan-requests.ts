@@ -3,11 +3,14 @@
  * adapter interface, which names them. `@inspa/core` re-exports them from there, so its callers are unchanged.
  */
 import type { EditContext } from "./adapter.js";
+import type { SkillText } from "./skills.js";
 
 /** What the planner gets: the designer's request, the element context, and how many options. */
 export interface PlanRequest {
   prompt: string;
   context: EditContext;
+  /** The skill the designer picked (skills.ts). */
+  skill?: SkillText;
   n: number;
 }
 
@@ -21,4 +24,6 @@ export interface ApprovedPlan {
 export interface EditPlanRequest {
   prompt: string;
   context: EditContext;
+  /** The skill the designer picked (skills.ts). */
+  skill?: SkillText;
 }

@@ -21,7 +21,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type Response } from "@playwright/test";
-import { designDir, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { designDir, killTree, longTasks, makeDemoCopy, removeDir, seedWorkspace, startInspa, watchLongTasks } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -189,24 +189,14 @@ test("OV-3 / OV-4: a click selects a StatusPill (StatusPill), ⇧-click adds a s
 test("SY-6: hovering across 20 elements runs no main-thread task over 50 ms", async ({ page }) => {
   await open(page);
   await zoomTo(page, 0.5);
-  await page.evaluate(() => {
-    const w = window as unknown as { __long: number[] };
-    w.__long = [];
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) w.__long.push(e.duration);
-    }).observe({ type: "longtask" });
-  });
+  await watchLongTasks(page);
   const f = await page.locator("iframe.ed-app").boundingBox();
   if (!f) throw new Error("no frame");
   for (let i = 0; i < 20; i++) {
     await page.mouse.move(f.x + 40 + i * ((f.width - 80) / 19), f.y + 120 + (i % 5) * ((f.height - 200) / 4), { steps: 3 });
   }
   await expect(page.getByTestId("editor-hover")).toBeVisible();
-  const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
-  expect(
-    long.filter((d) => d > 50),
-    `long tasks ${long.join(", ")}`,
-  ).toEqual([]);
+  expect(await longTasks(page)).toEqual([]);
 });
 
 /** Selects the first StatusPill with a click, and waits for the camera to settle (the inspector may ease it clear). */
@@ -458,13 +448,7 @@ test("OV-8: dragging the selected header button past its neighbour shows the ins
   await expect(page.getByTestId("editor-selbar-tag")).toHaveText("Button");
   const next = await middle(page, ".page-header__actions > :nth-child(2)");
   // SY-6: no main-thread task over 50 ms during the drag.
-  await page.evaluate(() => {
-    const w = window as unknown as { __long: number[] };
-    w.__long = [];
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) w.__long.push(e.duration);
-    }).observe({ type: "longtask" });
-  });
+  await watchLongTasks(page);
   await page.mouse.move(m.x, m.y);
   await page.mouse.down();
   await page.mouse.move(m.x + 12, m.y, { steps: 3 });
@@ -488,11 +472,7 @@ test("OV-8: dragging the selected header button past its neighbour shows the ins
   await page.mouse.up();
   await expect(line).toBeHidden();
   await expect.poll(exportLast, { timeout: 15_000 }).toBe(true);
-  const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
-  expect(
-    long.filter((d) => d > 50),
-    `long tasks ${long.join(", ")}`,
-  ).toEqual([]);
+  expect(await longTasks(page)).toEqual([]);
   await undoAfter(page, moved);
   await expect.poll(source, { timeout: 15_000 }).toBe(before);
 });
@@ -971,17 +951,18 @@ async function inApp(page: Page, selector: string, n = 0): Promise<{ css: Rect; 
   return { css, screen: { x: f.x + css.x * f.k, y: f.y + css.y * f.k, width: css.width * f.k, height: css.height * f.k } };
 }
 
-/** Watches for main-thread tasks from now on (SY-6); `longTasks` reads those over 50 ms. */
-async function watchLongTasks(page: Page) {
+test("SY-6: a task that works too long is seen, one that only waits is not", async ({ page }) => {
+  await page.goto("about:blank");
+  await watchLongTasks(page);
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 80)));
+  expect(await longTasks(page)).toEqual([]);
+  await watchLongTasks(page);
   await page.evaluate(() => {
-    const w = window as unknown as { __long: number[] };
-    w.__long = [];
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) w.__long.push(e.duration);
-    }).observe({ type: "longtask" });
+    const t = performance.now();
+    while (performance.now() - t < 400); // by the clock: over 50 ms of work even on a small share of a CPU
   });
-}
-const longTasks = async (page: Page) => (await page.evaluate(() => (window as unknown as { __long: number[] }).__long)).filter((d) => d > 50);
+  expect((await longTasks(page)).length).toBe(1);
+});
 
 test("OV-5: hold ⌥ with a StatusPill selected and hover the next row's pill: a pink line at the real distance; releasing ⌥ clears it", async ({ page }) => {
   await open(page);

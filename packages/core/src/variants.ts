@@ -12,7 +12,7 @@ import path from "node:path";
 import { variantLetter } from "./agent/fake.js";
 import { removeWorktree } from "./worktree.js";
 import type { AgentAdapter, AgentEvent, AgentUsage, EditTask } from "@inspa/agents";
-import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, sumUsage, type OpenPlan } from "@inspa/agents";
+import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, pickedSkill, planOpenRun, planScreens, sumUsage, type OpenPlan } from "@inspa/agents";
 import { getFreePort, npmDevServer, type DevServerStarter, type RunningDevServer } from "./devserver.js";
 import { applyHouseRules, readHouseRules, type HouseRules } from "./rules.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
@@ -397,6 +397,8 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
 
   // House rules (#1380): every option's prompt carries the project's `.inspa/rules.md`.
   const houseRules = readHouseRules(root);
+  // Read from the project, not the option's copy: a skill not committed yet is not in there.
+  const skill = opts.task.sandbox ? undefined : pickedSkill(root, opts.task.prompt);
   const results = await Promise.allSettled(
     made.map(async (m): Promise<Variant> => {
       const onEvent = (event: AgentEvent) => opts.onEvent?.(m.id, event);
@@ -405,6 +407,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       let task: EditTask = {
         ...opts.task,
         ...(houseRules && opts.task.rules === undefined ? { rules: houseRules.text } : {}),
+        ...(skill ? { skill } : {}),
         variant: m.slot.index,
         variantCount: opts.variantCount,
         ...(direction ? { direction } : {}),

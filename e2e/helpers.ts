@@ -8,6 +8,8 @@ import { APP_FRAME } from "./inspa-process.ts";
 export * from "./inspa-process.ts";
 // "X is still there after N s" on the page clock instead of a fixed sleep (#1495).
 export * from "./clock.ts";
+// Main-thread tasks over 50 ms (SY-6), read so that a busy shard does not count.
+export * from "./long-tasks.ts";
 
 /**
  * Retry an assertion on the app iframe, reloading the iframe after each failed attempt (#298).

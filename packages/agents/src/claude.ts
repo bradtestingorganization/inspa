@@ -51,6 +51,7 @@ import { askServer, type AskSdk } from "./claude-ask.js";
 import { defaultWarmPool, WarmFailure, type StartupFn, type WarmPool } from "./claude-warm.js";
 import { OPEN_MAX_TURNS, runWithModes, SCOPED_MAX_TURNS, SCOPED_TOOLS, ScopedRunIncomplete, WIDER_MARKER, type ModeAttempt } from "./mode.js";
 import type { AgentAdapter, EditResult, EditTask, RunOptions, SessionPrimer } from "./adapter.js";
+import { skillAnswer } from "./skills.js";
 import type { AgentUsage } from "./types.js";
 
 // The tool allow-list and the path guard live in claude-tools.ts; these names stay importable from here.
@@ -408,6 +409,8 @@ async function runPlan(
     disallowedTools: [...DISALLOWED_TOOLS, ...WRITE_TOOLS],
     settingSources: ["project"],
     canUseTool: async (toolName: string, input: Record<string, unknown>) => {
+      const skill = toolName === "Skill" ? skillAnswer(input, opts.cwd) : undefined;
+      if (skill) return { behavior: "deny", message: skill };
       if (!(PLAN_TOOLS as readonly string[]).includes(toolName)) {
         return { behavior: "deny", message: "Planning is read-only: do not edit files." };
       }

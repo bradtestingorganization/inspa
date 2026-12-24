@@ -13,6 +13,7 @@ import type { VariantDirection, VariantPlan } from "@inspa/protocol";
 import { describeElementContext, scopeFiles, variantLetter } from "./prompt-parts.js";
 import type { AgentAdapter, AgentEvent, EditContext } from "./adapter.js";
 import type { PlanRequest } from "./plan-requests.js";
+import { describeSkill, pickedSkill } from "./skills.js";
 
 /** Moved to `@inspa/protocol` (#200): the agent adapters read them without importing core. */
 export type { VariantDirection, VariantPlan };
@@ -141,6 +142,7 @@ export function buildPlanPrompt(req: PlanRequest): string {
     `Designer's request: ${req.prompt}`,
     "",
     ...describeElementContext(req.context),
+    ...describeSkill(req.skill),
     "",
     "Reply with JSON only, no prose, in this shape:",
     '{"directions":[{"name":"Compact","changes":["…","…"]}]}',
@@ -195,10 +197,11 @@ export interface PlanVariantsOptions extends PlanRequest {
 export async function planVariants(opts: PlanVariantsOptions): Promise<VariantPlan> {
   const { agent, n } = opts;
   if (!agent.plan) return fallbackPlan(n, `the ${agent.name} agent can't plan directions`);
+  const skill = pickedSkill(opts.cwd, opts.prompt);
   let raw: string;
   try {
     raw = await agent.plan(
-      { prompt: opts.prompt, context: opts.context, n },
+      { prompt: opts.prompt, context: opts.context, n, ...(skill ? { skill } : {}) },
       { cwd: opts.cwd, ...(opts.signal ? { signal: opts.signal } : {}), ...(opts.onEvent ? { onEvent: opts.onEvent } : {}) },
     );
   } catch (err) {

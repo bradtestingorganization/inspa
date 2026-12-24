@@ -45,6 +45,7 @@ export * from "./plan.js";
 export * from "./plan-requests.js";
 export * from "./prompt.js";
 export * from "./prompt-parts.js";
+export * from "./skills.js";
 export * from "./provider.js";
 export * from "./token-files.js";
 export * from "./types.js";
