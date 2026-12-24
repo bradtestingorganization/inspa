@@ -6,11 +6,12 @@
 import { ORIGINAL_APP } from "@inspa/protocol";
 import { startsDesign } from "../designs/model.js";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ThumbsContext } from "../inspector/thumbs.js";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { Composer } from "../composer/Composer.js";
-import { compose } from "../composer/compose.js";
+import { beforeCompose, compose } from "../composer/compose.js";
 import { createComposerStore } from "../composer/store.js";
 import { NewPrototype } from "../drafts/PrototypeCard.js";
 import { prototypeOfChat, usePrototypes } from "../drafts/prototypes.js";
@@ -141,6 +142,17 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
     if (shown.current !== null && data.openId !== null) setListing(false);
     shown.current = data.openId;
   }, [data.openId]);
+  useEffect(
+    () =>
+      beforeCompose((r) =>
+        flushSync(() => {
+          setListing(false);
+          setReviewing(false);
+          if (r.newChat) chats?.open(null);
+        }),
+      ),
+    [chats],
+  );
   // What is new is never below the fold, unless you scrolled up to read; a message you sent, or another chat, always is.
   const body = useRef<HTMLDivElement>(null);
   const follow = useRef(true);

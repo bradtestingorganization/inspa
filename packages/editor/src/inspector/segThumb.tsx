@@ -1,14 +1,14 @@
 /**
  * One gliding thumb per segmented control and tab list (master doc › V3-01 Motion › M7, glide; V3-07 Inspector ›
  * Tabs, Applies to; MO-INS-4, MO-INS-5): `[data-glide="seg-thumb"]` carries the paper chip and travels between the
- * items on snap (liquid.glide, transform only). The items have no chip of their own.
+ * items on snap. The items have no chip of their own.
  *
- * The target is the thumb's own laid-out box (the box liquid.glide measures on its first call, read just before it)
- * moved by the item's offset in the track and scaled to the item's size, so a track that moves or scales as a whole
- * (the sheet entering, the body scrolling) never puts the thumb off its item. The first placement, a resize and
- * reduced motion place it at once.
+ * The chip is laid out at the item's own size (`layThumb`), so its corners and shadow stay true on a control of any
+ * width, and only a transform moves it there. The first placement, a resize and reduced motion place it at once.
+ * `placeThumb` is for small markers that are the same size everywhere (a tick, a swatch's ring): it moves and scales
+ * the marker's own laid-out box (`liquid.glide`).
  */
-import { liquid, prefersReducedMotion } from "@inspa/kit/motion";
+import { liquid, prefersReducedMotion, settleMs, springLinear, springs } from "@inspa/kit/motion";
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
 type Box = { left: number; top: number; width: number; height: number };
@@ -44,6 +44,27 @@ export function placeThumb(thumb: HTMLElement, on: HTMLElement, animate: boolean
   if (!reduced) thumb.dataset.motion = "snap";
 }
 
+/** Lays the chip out on `on`, and when `animate` glides it there from where it is seen now. */
+function layThumb(track: HTMLElement, thumb: HTMLElement, on: HTMLElement, animate: boolean, reduced: boolean): void {
+  // Where it is seen now, mid-glide too, in the track's own px (a sheet that is still growing scales the track).
+  const t = track.getBoundingClientRect();
+  const was = thumb.getBoundingClientRect();
+  const scale = t.width / (track.offsetWidth || 1) || 1;
+  const from = { left: (was.left - t.left) / scale, top: (was.top - t.top) / scale, width: was.width / scale, height: was.height / scale };
+  for (const a of thumb.getAnimations?.() ?? []) a.cancel();
+  const to = { left: on.offsetLeft, top: on.offsetTop, width: on.offsetWidth, height: on.offsetHeight };
+  for (const side of ["left", "top", "width", "height"] as const) thumb.style[side] = `${to[side]}px`;
+  thumb.dataset.motion = reduced ? "fade" : "snap";
+  if (!animate || typeof thumb.animate !== "function" || !to.width || !to.height) return;
+  thumb.animate(
+    [
+      { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+      { transform: "none" },
+    ],
+    { duration: settleMs(springs.snap), easing: springLinear(springs.snap) },
+  );
+}
+
 /**
  * Keeps the track's thumb on its current item (`[aria-checked=true]` but not a switch, `[aria-selected=true]` or `[aria-pressed=true]`): it glides when the
  * current item changes, and follows a resize of the track at once.
@@ -72,7 +93,7 @@ export function useSegThumb(track: RefObject<HTMLElement | null>, current: strin
     const animate = last.current !== undefined && last.current !== null && last.current !== current && !reduced;
     last.current = current;
     seen.current = geo;
-    placeThumb(thumb, on, animate, reduced);
+    layThumb(t, thumb, on, animate, reduced);
   });
   useLayoutEffect(() => {
     const t = track.current;
@@ -85,7 +106,7 @@ export function useSegThumb(track: RefObject<HTMLElement | null>, current: strin
       const on = t.querySelector<HTMLElement>(
         ':scope > [aria-checked="true"]:not([role="switch"]), :scope > [aria-selected="true"], :scope > [aria-pressed="true"]',
       );
-      if (thumb && on) placeThumb(thumb, on, false, reduced);
+      if (thumb && on) layThumb(t, thumb, on, false, reduced);
     });
     ro.observe(t);
     return () => ro.disconnect();

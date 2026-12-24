@@ -33,7 +33,6 @@ import { EditorContext, useView, useViewApi } from "../stores.js";
 import { glideTo } from "../surfaces/useGlidePill.js";
 import { tip } from "../surfaces/tips.js";
 import { opensComposer } from "../composer/attach.js";
-import { onCompose } from "../composer/compose.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
 import { createPanelCamera } from "./flights.js";
@@ -72,7 +71,6 @@ export function Rail({ runs, snapshots }: { runs?: RunsHost; snapshots?: Snapsho
   // The selection chip (OV-3) opens Layers through this link.
   useEffect(() => linkPanels(view, store), [view, store]);
   const canAsk = !!runs && can(useRole(), "prompt");
-  useEffect(() => onCompose((r) => void (r.newChat && runs?.chats?.open(null))), [runs]);
   useEffect(() => (canAsk ? opensComposer(() => store.getState().setOpen("chat")) : undefined), [canAsk, store]);
 
   const open = useStore(store, (s) => s.open);
