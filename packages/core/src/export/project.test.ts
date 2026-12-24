@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createDesign } from "../session/designs.js";
-import { checkpoint, undo } from "../session/session.js";
+import { checkpoint, createSession, undo } from "../session/session.js";
 import { exportFolder, exportInfo, exportPatch, exportZip, mayExport } from "./project.js";
 import { filesUnder } from "./zip.js";
 
@@ -133,6 +133,37 @@ it("a patch applies to the branch the design started from", async () => {
   writeFileSync(join(dir, name), patch);
   git(app, "apply", join(dir, name));
   expect(git(app, "status", "--porcelain", "-uall").trim().split("\n").sort()).toEqual(["?? src/New.tsx", "M src/[id].tsx"]);
+});
+
+it("a project Inspa started has its own changes in the patch, without undone ones", async () => {
+  git(app, "commit", "-q", "--amend", "-m", "Start My shop with Inspa");
+  git(app, "tag", "start");
+  const s = await createSession(app, { name: "Design session" });
+  await expect(exportPatch(app)).rejects.toThrow("no changes");
+  const step = (files: Record<string, string>) => {
+    write(app, files);
+    return checkpoint(s, { kind: "text", summary: "edit", src: "src/App.tsx:1", route: "/" });
+  };
+  await step({ "src/App.tsx": "two\n", "src/New.tsx": "new\n", ...LEFT_OUT });
+  await step({ "src/App.tsx": "undone\n" });
+  await undo(s);
+  const { name, patch } = await exportPatch(app);
+  expect(name).toBe("My-shop.patch");
+  expect(await exportInfo(app)).toEqual({ name: "My-shop", changed: 2 });
+  const copy = join(dir, "copy");
+  git(dir, "clone", "-q", "-b", "start", app, copy);
+  writeFileSync(join(dir, name), patch);
+  git(copy, "apply", join(dir, name));
+  expect(readFileSync(join(copy, "src/App.tsx"), "utf8")).toBe("two\n");
+  expect(git(copy, "status", "--porcelain", "-uall").trim().split("\n").sort()).toEqual(["?? src/New.tsx", "M src/App.tsx"]);
+  // Making a design from the project commits its work first. It is still what was made here.
+  await createDesign(app, { name: "Try dark" });
+  await createSession(app, { name: "Design session" });
+  const files = (await exportPatch(app)).patch.toString().match(/(?<=^\+\+\+ b\/).+$/gm);
+  expect(files).toEqual(["AGENTS.md", "CLAUDE.md", "src/App.tsx", "src/New.tsx"]);
+  // Any other app stays read-only: its folder has no changes of its own to send.
+  git(app, "remote", "add", "origin", copy);
+  await expect(exportPatch(app)).rejects.toThrow("no changes");
 });
 
 it("an app in a workspace is saved with the packages it needs", async () => {
