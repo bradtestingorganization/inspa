@@ -160,6 +160,27 @@ export function clearCanvasPoint() {
     }
   return null;
 }
+/**
+ * Press `target` with the mouse if it shows now. Not Playwright's `click()` with a short time limit: when that runs out
+ * in the middle of the click, Playwright goes on swallowing every later click on the page, which looks like a dead editor.
+ */
+export async function pressIfShown(page, target) {
+  const at = await target
+    .first()
+    .evaluate(
+      (el) => {
+        const r = el.getBoundingClientRect();
+        const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+        const top = document.elementFromPoint(x, y);
+        return top && el.contains(top) && !el.disabled ? { x, y } : null;
+      },
+      undefined,
+      { timeout: 200 },
+    )
+    .catch(() => null);
+  if (at) await page.mouse.click(at.x, at.y);
+  return !!at;
+}
 /** Take the Edit tool (E), and give the camera the moment it needs to glide clear of the right panel. */
 export async function takeEditTool(page) {
   await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)).catch(() => {});
@@ -213,7 +234,16 @@ export function editedDir(workDir, appDir = workDir) {
 /** Take every design out of the app in `appDir`, with Inspa's own state about it: the next start opens the app itself. */
 export function dropDesigns(appDir) {
   const git = (...args) => spawnSync("git", args, { cwd: appDir, encoding: "utf8", env: cleanEnv() });
-  rmSync(join(appDir, ".inspa"), { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  // A dev server that is stopping may still write here. rmSync's own retries never look again at what came in meanwhile.
+  for (let left = 20; ; left--) {
+    try {
+      rmSync(join(appDir, ".inspa"), { recursive: true, force: true });
+      break;
+    } catch (err) {
+      if (left <= 0 || !["ENOTEMPTY", "EBUSY", "EPERM"].includes(err.code)) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    }
+  }
   git("worktree", "prune");
   const branches = (git("for-each-ref", "--format=%(refname:short)", "refs/heads/inspa/").stdout ?? "").split("\n").filter(Boolean);
   if (branches.length) git("branch", "-D", ...branches);
@@ -986,11 +1016,7 @@ export async function measure({
       for (const until = committed + 60_000; Date.now() < until && !out.edit.fileChanged && !(answered()?.status >= 400); await sleep(250)) {
         await noteToasts();
         // A part that other pages show too is asked about before anything is written.
-        if (!answered())
-          await page
-            .locator('[data-testid="editor-reach-all"]')
-            .click({ timeout: 200 })
-            .catch(() => {});
+        if (!answered()) await pressIfShown(page, page.locator('[data-testid="editor-reach-all"]'));
         // The first change starts a design, a copy of the app with the change; the app's own files stay as they were.
         const written = editedDir(workDir, appDir);
         out.edit.inDesign = written !== workDir;
