@@ -1,0 +1,33 @@
+# Temporary: the browser tests against the packed app. Removed before merging.
+name: tmp-packed-e2e
+on:
+  push:
+    branches: [claude/project-thread-2pbq10]
+permissions:
+  contents: read
+concurrency:
+  group: tmp-packed-e2e
+  cancel-in-progress: true
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      INSPA_AGENT: fake
+      INSPA_E2E_SKIP_PERF: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: node apps/desktop/scripts/bundle-runtime.mjs --target aarch64-apple-darwin --no-build --no-check --out "$RUNNER_TEMP/packed"
+      - run: npx playwright test --trace off --shard=${{ matrix.shard }}/8
+        env:
+          INSPA_CLI_BIN: ${{ runner.temp }}/packed/app/node_modules/inspa/bin/inspa.js
