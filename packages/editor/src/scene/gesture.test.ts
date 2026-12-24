@@ -6,7 +6,7 @@ import { lineEnds, preview, stickTo, straight, strokePath, withArrows } from "./
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 const none: Held = { shift: false, alt: false, cmd: false };
-const look: Look = { ink: "red", width: 2.5, filled: false, textSize: 14, noteColor: "yellow" };
+const look: Look = { ink: "red", width: 2.5, filled: false, textSize: 14, noteColor: "yellow", noteSize: 1 };
 const make = (...layers: object[]): Scene =>
   applySceneOps(
     emptyScene(),

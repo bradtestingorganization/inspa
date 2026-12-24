@@ -153,7 +153,9 @@ function anchorOf(
     }
   if (!boxes.length) return null;
   const b = boundsOf(boxes);
-  return { x: cam.x + b.x * cam.zoom, y: cam.y + b.y * cam.zoom, w: b.w * cam.zoom, h: b.h * cam.zoom };
+  // Clear of a drawing's handles, which can be grabbed from a little outside it.
+  const out = t.source === "scene" ? 6 : 0;
+  return { x: cam.x + b.x * cam.zoom, y: cam.y + b.y * cam.zoom - out, w: b.w * cam.zoom, h: b.h * cam.zoom + 2 * out };
 }
 
 export function SelectionBar(props: SelectionBarProps) {

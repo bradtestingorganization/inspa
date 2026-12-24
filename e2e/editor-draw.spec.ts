@@ -2,7 +2,7 @@
 // E16, DR-1, DR-7) in the editor over the real daemon on examples/ledgerly, with the fake agent. There is no Move tool: select
 // mode owns the layers.
 //   1. the strip is Frame, Note, then the shapes, with Pencil, and has no Move;
-//   2. a Pencil stroke is a layer with no box that is left selected, with its chip; the tool stays (Pencil is sticky); V leaves;
+//   2. a Pencil stroke is a layer with no box, not picked; the tool stays (Pencil is sticky); V leaves;
 //   3. a one-shot tool (Rectangle) ends with its gesture, back in select mode with the new layer selected; a locked tool stays;
 //   4. entering draw with a frame selected and composer text keeps both, and one Esc goes back to Select with both;
 //   5. a drawn shape is clickable, movable and deletable in select mode, also over an app frame;
@@ -116,24 +116,24 @@ test.beforeEach(async ({ page, request }) => {
   });
 });
 
-test("the strip: frame, shapes, arrow, pencil and text, then a component, a note, the colour and Done", async ({ page }) => {
+test("the strip: frame, shapes, lines, pens, eraser and text, then a component, a note, the colour and Done", async ({ page }) => {
   await open(page);
   await page.getByRole("button", { name: "Draw", exact: true }).click();
   const strip = page.getByTestId("composer-draw-strip");
   await expect(strip).toBeVisible();
   const ids = await strip.locator("button[data-testid^=composer-draw-]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.testid));
-  expect(ids.slice(0, 6)).toEqual(["frame", "rect", "ellipse", "arrow", "pencil", "text"].map((t) => `composer-draw-${t}`));
+  expect(ids.slice(0, 9)).toEqual(["frame", "rect", "ellipse", "arrow", "line", "pencil", "highlighter", "eraser", "text"].map((t) => `composer-draw-${t}`));
   await strip.getByRole("button", { name: "Done" }).click();
   await expect(strip).toBeHidden();
 });
 
-test("a Pencil stroke leaves its layer selected, with no box; the tool stays; V leaves draw mode", async ({ page }) => {
+test("a Pencil stroke has no box and is not picked; the tool stays; V leaves draw mode", async ({ page }) => {
   await open(page);
   await clickGap(page);
-  await page.keyboard.press("Shift+P");
+  await page.keyboard.press("p");
   await drag(page, [460, 550], [680, 590]);
   await expect(layers(page)).toHaveCount(1);
-  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(0); // it would lie over the next stroke
   const bg = await layers(page)
     .first()
     .evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -193,10 +193,13 @@ test("a drawn shape is clickable, movable and deletable in select mode, also ove
   await drag(page, [cx - 40, cy - 30], [cx + 40, cy + 30]);
   await page.keyboard.press("Escape"); // clear the selection
   await expect(page.locator("[data-layer][data-selected]")).toHaveCount(0);
+  // An empty shape is picked by its line; a click inside it is for the page under it.
   await page.mouse.click(cx, cy);
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(0);
+  await page.mouse.click(cx - 40, cy);
   await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
   const before = await layers(page).first().boundingBox();
-  await drag(page, [cx, cy], [cx + 120, cy + 80]);
+  await drag(page, [cx - 40, cy + 15], [cx + 80, cy + 95]);
   const after = await layers(page).first().boundingBox();
   expect(Math.round(after!.x - before!.x)).toBeGreaterThan(40);
   await page.keyboard.press("Backspace");
@@ -222,7 +225,7 @@ test("a note drawn over a frame stays top level", async ({ page }) => {
 test("⌘Z undoes one stroke", async ({ page }) => {
   await open(page);
   await clickGap(page);
-  await page.keyboard.press("Shift+P");
+  await page.keyboard.press("p");
   await drag(page, [460, 550], [680, 590]);
   await drag(page, [460, 590], [680, 555]);
   await expect(layers(page)).toHaveCount(2);
@@ -376,10 +379,10 @@ test("a dragged rectangle snaps to a sibling's centre with a guide and distance 
   const a = await centreX(page, "rect", 0);
 
   // Drag B to 3 px right of A's centre: it snaps, with a vertical guide and the distance between them labelled.
-  await page.mouse.move(cx + 50, cy + 40);
+  await page.mouse.move(cx + 20, cy + 40); // by its left line
   await page.mouse.down();
-  await page.mouse.move(cx, cy + 40, { steps: 4 });
-  await page.mouse.move(cx - 67, cy + 40, { steps: 4 });
+  await page.mouse.move(cx - 30, cy + 40, { steps: 4 });
+  await page.mouse.move(cx - 97, cy + 40, { steps: 4 });
   await expect(page.getByTestId("editor-guide").first()).toBeVisible();
   expect(await page.locator('[data-testid="editor-guide"][data-axis="x"]').count()).toBeGreaterThan(0);
   await expect(page.getByTestId("editor-guide-gap").first()).toHaveText(/^\d+$/);
@@ -388,8 +391,9 @@ test("a dragged rectangle snaps to a sibling's centre with a guide and distance 
   expect(Math.abs((await centreX(page, "rect", 1)) - a)).toBeLessThan(1);
 
   // Ctrl held (⌘ on a Mac): the same drag lands where the pointer put it, with no guides.
-  const b0 = await centreX(page, "rect", 1);
-  await page.mouse.move(b0, cy + 40);
+  const b0 = (await centreX(page, "rect", 1)) - 30;
+  await page.keyboard.press("Escape"); // its side handle lies on that line
+  await page.mouse.move(b0, cy + 45);
   await page.mouse.down();
   await page.keyboard.down("Control");
   await page.mouse.move(b0 + 40, cy + 40, { steps: 4 });
@@ -416,10 +420,10 @@ test("dragging a rectangle into a drawn frame reparents it, highlighted on the w
   expect(await nested()).toBe(false);
   const before = await rect.boundingBox();
 
-  await page.mouse.move(cx + 120, cy);
+  await page.mouse.move(cx + 100, cy);
   await page.mouse.down();
-  await page.mouse.move(cx + 20, cy + 7, { steps: 4 });
-  await page.mouse.move(cx - 90, cy + 7, { steps: 4 });
+  await page.mouse.move(cx, cy + 7, { steps: 4 });
+  await page.mouse.move(cx - 110, cy + 7, { steps: 4 });
   await expect(page.getByTestId("editor-draw-drop")).toBeVisible();
   await page.mouse.up();
   await expect(page.getByTestId("editor-draw-drop")).toHaveCount(0);
@@ -501,6 +505,80 @@ test("a picked rectangle has eight handles: ⇧ keeps its aspect, a side resizes
   await expect(rect).toHaveCSS("transform", "none");
 });
 
+// #1616: what a drag does shows while it goes on, and the handles are where the shape is.
+test("a move and a resize show before the button is let go, and a handle is grabbed from 6 px outside it", async ({ page }) => {
+  await open(page);
+  const f = (await page.locator('[data-frame="s1"]').boundingBox())!;
+  const [cx, cy] = [f.x + f.width / 2, f.y + f.height / 2];
+  await clickGap(page);
+  await page.keyboard.press("r");
+  await page.mouse.move(cx - 60, cy - 40);
+  await page.mouse.down();
+  await page.mouse.move(cx + 40, cy + 20, { steps: 4 });
+  await expect(layers(page)).toHaveCount(1); // the shape itself, not a box in its place
+  await page.mouse.up();
+  const rect = page.locator('[data-layer][data-kind="rect"]');
+  const b0 = (await rect.boundingBox())!;
+
+  await page.mouse.move(b0.x + 1, cy);
+  await page.mouse.down();
+  await page.mouse.move(b0.x + 41, cy + 30, { steps: 4 });
+  await expect.poll(async () => Math.round((await rect.boundingBox())!.x - b0.x)).toBeGreaterThan(25);
+  await page.mouse.up();
+
+  const b1 = (await rect.boundingBox())!;
+  const se = (await page.getByTestId("editor-draw-handle-se").boundingBox())!;
+  const grab = { x: se.x + se.width / 2 + 9, y: se.y + se.height / 2 + 2 }; // the square reaches 4 px
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down();
+  await page.mouse.move(grab.x + 40, grab.y + 30, { steps: 4 });
+  await expect.poll(async () => Math.round((await rect.boundingBox())!.width - b1.width)).toBeGreaterThan(25);
+  // Escape gives it back as it was.
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => Math.round((await rect.boundingBox())!.width - b1.width)).toBe(0);
+  await page.mouse.up();
+});
+
+test("a turned rectangle has its handles on its corners; an arrow stays on what it points at", async ({ page, request }) => {
+  await open(page);
+  const f = (await page.locator('[data-frame="s1"]').boundingBox())!;
+  const [cx, cy] = [f.x + f.width / 2, f.y + f.height / 2];
+  await clickGap(page);
+  await page.keyboard.press("r");
+  await drag(page, [cx - 60, cy - 30], [cx + 60, cy + 30]);
+  const knob = (await page.getByTestId("editor-draw-handle-rotate").boundingBox())!;
+  await page.keyboard.down("Shift");
+  await drag(page, [knob.x + knob.width / 2, knob.y + knob.height / 2], [cx + 80, cy - 80]);
+  await page.keyboard.up("Shift");
+  const turned = (await page.locator('[data-layer][data-kind="rect"]').boundingBox())!;
+  const se = (await page.getByTestId("editor-draw-handle-se").boundingBox())!;
+  // At 45° the bottom-right corner is the lowest point.
+  expect(Math.abs(se.y + se.height / 2 - (turned.y + turned.height))).toBeLessThan(4);
+
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("l");
+  await drag(page, [cx + 170, cy], [cx + 2, cy]);
+  const arrow = async () => {
+    const r = (await (await request.get(new URL("/api/draft-scene", baseUrl).toString())).json()) as { scene?: { layers?: { kind: string; to?: unknown }[] } };
+    return !!r.scene?.layers?.find((l) => l.kind === "arrow")?.to;
+  };
+  await expect.poll(arrow).toBe(true);
+});
+
+test("the eraser takes away what it is drawn over, and one ⌘Z brings it back", async ({ page }) => {
+  await open(page);
+  await clickGap(page);
+  await page.keyboard.press("p");
+  await drag(page, [460, 550], [680, 590]);
+  await drag(page, [460, 595], [680, 600]);
+  await expect(layers(page)).toHaveCount(2);
+  await page.keyboard.press("Shift+E");
+  await drag(page, [570, 530], [570, 640]);
+  await expect(layers(page)).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  await expect(layers(page)).toHaveCount(2);
+});
+
 // WF-3 (DR-3): the Layers panel's drawn tree: drag a row into another frame, hide, lock, rename, walk it by keyboard.
 // WF-3 part 2: the canvas walks the drawn tree by keyboard, ⌘C/⌘V carries layers between frames, ⌥-drag copies, and every
 // arrange command is in ⌘K with its key.
@@ -571,7 +649,7 @@ test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into anoth
   // ⌥-drag: a copy goes where the pointer lets go, the original stays; one ⌘Z takes the copy away.
   const at = (await el(r1).boundingBox())!;
   await page.keyboard.down("Alt");
-  await drag(page, [at.x + at.width / 2, at.y + at.height / 2], [at.x + at.width / 2, at.y + at.height / 2 + 80]);
+  await drag(page, [at.x + 1, at.y + at.height / 2], [at.x + 1, at.y + at.height / 2 + 80]);
   await page.keyboard.up("Alt");
   await expect(rects).toHaveCount(3);
   expect(Math.abs((await el(r1).boundingBox())!.y - at.y)).toBeLessThan(1);
@@ -582,11 +660,11 @@ test("canvas keys (WF-3): Enter/⇧Enter/Tab walk the tree, ⌘C/⌘V into anoth
   await expect(rects).toHaveCount(2);
 
   // Every arrange command in ⌘K with its key on its row and in its tooltip; running one arranges the picked layers.
-  await page.mouse.click(at.x + 5, at.y + 5);
+  await page.mouse.click(at.x + 1, at.y + 15);
   await expect.poll(picked).toEqual([r1]);
   const at2 = (await el(r2).boundingBox())!;
   await page.keyboard.down("Shift");
-  await page.mouse.click(at2.x + at2.width / 2, at2.y + at2.height / 2);
+  await page.mouse.click(at2.x + 1, at2.y + at2.height / 2);
   await page.keyboard.up("Shift");
   await expect.poll(async () => (await picked()).sort()).toEqual([r1, r2].sort());
   await page.keyboard.press("ControlOrMeta+k");

@@ -5,10 +5,10 @@ import { panelLink } from "../panels/panelLink.js";
 import { useView, useViewApi } from "../stores.js";
 import { tip } from "../surfaces/tips.js";
 import { CANVAS_ORIGIN, canvasScene } from "./canvasScene.js";
-import { TOOLS } from "./draw.js";
+import { CLICK_SIZE, TEXT_SIZE, TOOLS } from "./draw.js";
 import { DrawIcon } from "./drawIcons.js";
-import { inkFor, tint } from "./gesture.js";
-import { drawings, INKS, TEXT_SIZES, useDrawings, WIDTHS, type NoteColor } from "./message.js";
+import { farScale, inkFor, strokeOf, tint } from "./gesture.js";
+import { drawings, INKS, NOTE_SIZES, TEXT_SIZES, useDrawings, WIDTHS, type NoteColor } from "./message.js";
 import { NOTE_FILL, STROKE_ONLY } from "./SceneView.js";
 import { applyOp, readScene } from "./yscene.js";
 
@@ -16,7 +16,7 @@ export function DrawStrip() {
   const view = useViewApi();
   const draw = useView((s) => s.draw);
   const locked = useView((s) => s.drawLocked);
-  const { ink, width, filled, textSize, noteColor } = useDrawings((s) => s);
+  const { ink, width, filled, textSize, noteColor, noteSize } = useDrawings((s) => s);
   const picked = useView((s) => s.drawSelection);
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
@@ -25,8 +25,20 @@ export function DrawStrip() {
     if (!open) return;
     wrap.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
     const away = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
+    // Before the canvas hears it: Esc closes this, the tool stays in hand.
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      dot.current?.focus();
+    };
     window.addEventListener("pointerdown", away, true);
-    return () => window.removeEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", esc, true);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", esc, true);
+    };
   }, [open]);
 
   /** What it sets is for the tool in hand, and for what is picked. */
@@ -53,11 +65,15 @@ export function DrawStrip() {
       return { style: { ...l.style, stroke: { value: hex }, ...(shape(l) && l.style?.fill && "value" in l.style.fill ? { fill: { value: tint(hex) } } : {}) } };
     });
   };
+  // As a new one drawn now would be: from far away the same pick is more pixels.
+  const zoom = () => view.getState().camera.zoom;
   const pickWidth = (to: number) => {
-    const by = to / width;
     drawings.setState({ width: to });
-    // In step with what it was: one drawn from far away is thicker than its number.
-    change((l) => (shape(l) || STROKE_ONLY.has(l.kind) ? { style: { ...l.style, strokeWidth: (l.style?.strokeWidth ?? 1.5) * by } } : null));
+    change((l) =>
+      shape(l) || STROKE_ONLY.has(l.kind)
+        ? { style: { ...l.style, strokeWidth: strokeOf(l.name === "Highlighter" ? "highlighter" : l.kind, to, zoom()) } }
+        : null,
+    );
   };
   const pickFill = (on: boolean) => {
     drawings.setState({ filled: on });
@@ -69,13 +85,19 @@ export function DrawStrip() {
     });
   };
   const pickSize = (to: number) => {
-    const by = to / textSize;
     drawings.setState({ textSize: to });
     change((l) => {
       if (l.kind !== "text") return null;
-      const was = l.typeStyle && "value" in l.typeStyle ? Number.parseFloat(l.typeStyle.value) || textSize : textSize;
-      return { typeStyle: { value: `${Math.round(was * by * 10) / 10}px` }, box: { ...l.box, w: Math.round(l.box.w * by), h: Math.round(l.box.h * by) } };
+      const was = (l.typeStyle && "value" in l.typeStyle && Number.parseFloat(l.typeStyle.value)) || TEXT_SIZE;
+      const px = Math.round(to * (l.parent ? 1 : farScale(zoom())) * 10) / 10;
+      return { typeStyle: { value: `${px}px` }, box: { ...l.box, w: Math.round((l.box.w * px) / was), h: Math.round((l.box.h * px) / was) } };
     });
+  };
+  const pickNoteSize = (to: number) => {
+    drawings.setState({ noteSize: to });
+    const scale = to * farScale(zoom());
+    const { w, h } = CLICK_SIZE.note;
+    change((l) => (l.kind === "note" ? { scale, box: { ...l.box, w: Math.round(w * scale), h: Math.round(h * scale) } } : null));
   };
   const pickNote = (color: NoteColor) => {
     drawings.setState({ noteColor: color });
@@ -124,29 +146,29 @@ export function DrawStrip() {
           aria-label={`Color: ${notes ? noteColor : INKS.find((k) => k.hex === ink)?.name}`}
           aria-haspopup="true"
           aria-expanded={open}
-          {...tip(notes ? "Color" : "Color and line")}
+          {...tip(notes ? "Color and size" : "Color and line")}
           data-testid="composer-draw-colour"
           onClick={() => setOpen(!open)}
         >
           <b style={{ background: notes ? NOTE_FILL[noteColor] : inkFor(draw, ink) }} />
         </button>
         {open && (
-          <span
-            className="ed-tools-row ed-inks"
-            onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
-              e.stopPropagation();
-              setOpen(false);
-              dot.current?.focus();
-            }}
-          >
+          <span className="ed-tools-row ed-inks">
             {notes ? (
-              <Choices
-                label="Color"
-                now={noteColor}
-                pick={pickNote}
-                all={NOTE_COLORS.map((c) => ({ id: c, name: c[0]!.toUpperCase() + c.slice(1), show: <b style={{ background: NOTE_FILL[c] }} /> }))}
-              />
+              <>
+                <Choices
+                  label="Color"
+                  now={noteColor}
+                  pick={pickNote}
+                  all={NOTE_COLORS.map((c) => ({ id: c, name: c[0]!.toUpperCase() + c.slice(1), show: <b style={{ background: NOTE_FILL[c] }} /> }))}
+                />
+                <Choices
+                  label="Note size"
+                  now={noteSize}
+                  pick={pickNoteSize}
+                  all={NOTE_SIZES.map(({ name, by }) => ({ id: by as number, name, show: <span>{name[0]}</span> }))}
+                />
+              </>
             ) : (
               <>
                 <Choices

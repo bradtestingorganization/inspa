@@ -48,6 +48,7 @@ export interface Look {
   filled: boolean;
   textSize: number;
   noteColor: string;
+  noteSize: number;
 }
 
 type Snaps = { others: readonly Rect[]; parent?: Rect };
@@ -130,18 +131,22 @@ export const inkFor = (tool: Tool | null, ink: string): string => (tool === "hig
 /** The see-through colour a filled shape has inside. */
 export const tint = (hex: string): string => (/^#[0-9a-f]{6}$/i.test(hex) ? `${hex}2e` : hex);
 
+/** A line's thickness on the canvas: a shape's outline is finer than a line, a highlighter far wider. */
+export const strokeOf = (kind: string, width: number, zoom: number): number =>
+  width * farScale(zoom) * (kind === "rect" ? 0.6 : kind === "highlighter" ? 7 : 1);
+
 /** Gives a new layer the look picked in the strip. */
 function dressed(op: SceneOp, tool: Tool, look: Look, zoom: number): SceneOp {
   if (op.op !== "create") return op;
   const l = op.layer;
   const far = farScale(zoom);
   if (l.kind === "frame") return op;
-  if (l.kind === "note") return { ...op, layer: { ...l, color: look.noteColor as typeof l.color, ...(far > 1 ? { scale: far } : {}) } };
+  if (l.kind === "note") return { ...op, layer: { ...l, color: look.noteColor as typeof l.color, scale: far * look.noteSize } };
   if (l.kind === "text") {
     const size = Math.round(look.textSize * (l.parent ? 1 : far) * 10) / 10;
     return { ...op, layer: { ...l, typeStyle: { value: `${size}px` } } };
   }
-  const style = { ...l.style, strokeWidth: look.width * far * (tool === "rect" ? 0.6 : tool === "highlighter" ? 7 : 1) };
+  const style = { ...l.style, strokeWidth: strokeOf(tool, look.width, zoom) };
   if (tool === "highlighter") return { ...op, layer: { ...l, name: "Highlighter", style: { ...style, opacity: 0.35 } } };
   if (look.filled && (l.kind === "rect" || l.kind === "ellipse")) return { ...op, layer: { ...l, style: { ...style, fill: { value: tint(look.ink) } } } };
   return { ...op, layer: { ...l, style } };
@@ -195,7 +200,7 @@ export function clickOps(scene: Scene, tool: Tool, a: Pt, id: string, zoom: numb
   const [first] = ops;
   if (first?.op !== "create" || tool === "frame" || isStroke(tool) || first.layer.parent) return ops;
   const { w, h } = CLICK_SIZE[tool];
-  const k = farScale(zoom);
+  const k = farScale(zoom) * (tool === "note" ? look.noteSize : 1);
   return [{ ...first, layer: { ...first.layer, box: { ...first.layer.box, w: Math.round(w * k), h: Math.round(h * k) } } }];
 }
 

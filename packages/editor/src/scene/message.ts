@@ -31,6 +31,12 @@ export const TEXT_SIZES = [
   { name: "Medium", px: 20 },
   { name: "Large", px: 32 },
 ] as const;
+/** A note's size, times its usual one. */
+export const NOTE_SIZES = [
+  { name: "Small", by: 0.7 },
+  { name: "Medium", by: 1 },
+  { name: "Large", by: 1.5 },
+] as const;
 export type NoteColor = (typeof NOTE_COLORS)[number];
 
 export interface DrawingState {
@@ -44,6 +50,7 @@ export interface DrawingState {
   /** The size of the next words, in canvas px. */
   textSize: number;
   noteColor: NoteColor;
+  noteSize: number;
   /** A drawing's look is open in the right panel. */
   styling: boolean;
 }
@@ -55,6 +62,7 @@ export const drawings = createStore<DrawingState>(() => ({
   filled: false,
   textSize: TEXT_SIZE,
   noteColor: "yellow",
+  noteSize: 1,
   styling: false,
 }));
 export const useDrawings = <T>(pick: (s: DrawingState) => T): T => useStore(drawings, pick);
