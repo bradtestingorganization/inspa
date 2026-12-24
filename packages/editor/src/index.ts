@@ -259,6 +259,7 @@ export {
   type Point,
   type Rect,
 } from "./overlay/drawModel.js";
+export { HISTORY_MOVED_EVENT } from "./overlay/useDirectEdit.js";
 export type { NoticeOffer, OverlayCommands, OverlayFeed, OverlayRect, OverlayRedline, OverlayTarget } from "./overlay/commands.js";
 export type { KnownLibrary, LibraryApi, LibraryData, LibraryEdits, LibraryPart, Repeat } from "./system/commands.js";
 export { confirm, type ConfirmOptions } from "./surfaces/Overlays.js";

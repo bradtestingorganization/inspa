@@ -15,6 +15,7 @@
  * next open is no longer a first run and the card stays closed.
  */
 import {
+  HISTORY_MOVED_EVENT,
   sampleData,
   AUTO_LAYOUT_CAP,
   canvasFreeArea,
@@ -105,8 +106,8 @@ export function withoutPages(ws: WorkspaceDoc, gone: readonly string[], blank = 
   return (screens.length || blank) && screens.length < ws.screens.length ? { ...ws, screens } : ws;
 }
 
-/** History moved: an undone change takes the pages it added off the canvas, and a redone one brings them back. */
-export const HISTORY_MOVED_EVENT = "inspa:history-moved";
+// History moved: an undone change takes the pages it added off the canvas, and a redone one brings them back.
+export { HISTORY_MOVED_EVENT };
 
 /** Asks each page for its links, one at a time, in one hidden frame, until `enough`. A page that does not answer is skipped. */
 export function scanLinks(appUrl: string, paths: readonly string[], enough: (pages: PageLinks) => boolean): Promise<PageLinks> {

@@ -337,6 +337,27 @@ describe("errors a React error boundary caught (FR-8, #442)", () => {
     unframe();
   });
 
+  it("loads the page again when one of its scripts never came, and tells it if that load fails the same way", async () => {
+    const unframe = framed();
+    const reload = vi.fn();
+    const timedOut = () => Object.assign(new Error("Loading chunk app/layout failed.\n(timeout: http://x/layout.js)"), { name: "ChunkLoadError" });
+    const type = vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type: "navigate" }] as never);
+    install({ reload });
+    reactCaught(timedOut());
+    await flush();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(posted).toEqual([]);
+    dispose?.();
+    type.mockReturnValue([{ type: "reload" }] as never);
+    install({ reload });
+    reactCaught(timedOut());
+    await flush();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(posted).toHaveLength(1);
+    type.mockRestore();
+    unframe();
+  });
+
   it("posts once when the window already reported the same error (React 18 in development)", async () => {
     install();
     uncaught(typeError());

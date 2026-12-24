@@ -196,6 +196,22 @@ export function inTurn<T>(write: () => Promise<T>): Promise<T> {
   return next;
 }
 
+const asked = new Set<Promise<unknown>>();
+/** A hand edit from the moment it is made: it can look up how many places it changes, and ask about them, before its turn to write. */
+export function handEdit<T>(edit: () => Promise<T>): Promise<T> {
+  const made = edit();
+  asked.add(made);
+  const over = () => void asked.delete(made);
+  made.then(over, over);
+  return made;
+}
+
+/** A step back or forward, after every hand edit made before it, so it never takes back the edit before the one just made. */
+export async function afterEdits<T>(step: () => Promise<T>): Promise<T> {
+  await Promise.allSettled([...asked]);
+  return inTurn(step);
+}
+
 /** Why a change wasn't saved, where the refusal says what to do about it: the page changed since, or the design's app can't start. */
 function whyNot(e: unknown): string {
   if (e instanceof ApiError && e.reason === STALE_SOURCE) return e.message;

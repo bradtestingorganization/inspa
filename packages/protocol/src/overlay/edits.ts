@@ -118,11 +118,15 @@ export const TextCancelMessageSchema = z.object({
 });
 export type TextCancelMessage = z.infer<typeof TextCancelMessageSchema>;
 
-/** UI → app (#236): the edit failed; put the element's original text back. */
+/**
+ * UI → app (#236): the edit failed; put the element's original text back. `undone`: it was undone instead, which the page
+ * can miss when it never rendered the new text: then its own render changes nothing, and the typed words would stay.
+ */
 export const TextRevertMessageSchema = z.object({
   type: z.literal("inspa:text-revert"),
   version: VersionSchema,
   src: z.string(),
+  undone: z.boolean().optional(),
 });
 export type TextRevertMessage = z.infer<typeof TextRevertMessageSchema>;
 

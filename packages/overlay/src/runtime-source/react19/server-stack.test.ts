@@ -123,9 +123,10 @@ describe("the React 19 reader on a Server Component's element (#1372)", () => {
     const page = PAGE.replace("<h1>Invoices</h1>", '<List title="Invoices" />');
     const mapOf = (file: string, text: string) =>
       JSON.stringify({ version: 3, sources: [`file://${ROOT}/${file}`], sourcesContent: [text], mappings: ";SAEI" });
+    const asked: string[] = [];
     const maps: MapLoader = {
       load: async () => null,
-      loadMap: async (url) => decodeSourceMap(url.includes("List") ? mapOf("components/List.tsx", PAGE) : mapOf("app/page.tsx", page), url),
+      loadMap: async (url) => (asked.push(url), decodeSourceMap(url.includes("List") ? mapOf("components/List.tsx", PAGE) : mapOf("app/page.tsx", page), url)),
     };
     const reader = createReact19Reader({ maps });
     const h1 = serverFiber(serverStack("List (about://React/Server/webpack-internal:///(rsc)/./components/List.tsx?3:2:10)"));
@@ -142,6 +143,17 @@ describe("the React 19 reader on a Server Component's element (#1372)", () => {
       component: "List",
       usage: { file: "app/page.tsx", line: 3, column: 5 },
     });
+
+    // The server sent the page again: the fiber keeps the old stack, and the new element is in what Flight waited for.
+    const stack = serverStack("Page (about://React/Server/webpack-internal:///(rsc)/./app/moved.tsx?9:2:10)");
+    const props = { title: "Bills" };
+    const lazy = (value: unknown) => ({ _payload: { status: "fulfilled", value } });
+    const view = { tag: 0, type: function View() {}, memoizedProps: { children: lazy(lazy({ props, _debugStack: { stack } })) }, return: null, child: list };
+    Object.assign(list, { memoizedProps: props, return: view });
+    reader.read(h1, ROOT);
+    await new Promise((r) => setTimeout(r));
+    expect(asked.some((url) => url.includes("moved.tsx"))).toBe(true);
+    expect(reader.read(h1, ROOT)).toMatchObject({ usage: { file: "app/page.tsx", line: 3, column: 5 } });
   });
 
   it("stays `server` off Next's App Router, or when the dev server has no map for the module", async () => {
