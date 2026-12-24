@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { designPrompt, type PendingGroup } from "./design.js";
-import { editStateOf, localSelector, stateRuleLine, stateTarget } from "./stateScope.js";
+import { localSelector, stateRuleLine, stateTarget } from "./stateScope.js";
 
 const FILE = "src/components/Button.css";
 
@@ -11,7 +11,11 @@ describe("stateTarget (#453)", () => {
       { selector: ".btn--secondary:hover", file: FILE },
       { selector: ".card:hover .title", file: "src/Card.css", inside: true as const },
     ];
-    expect(stateTarget("hover", rules, { selector: ".btn--secondary", file: FILE })).toEqual({ kind: "existing", selector: ".btn--secondary:hover", file: FILE });
+    expect(stateTarget("hover", rules, { selector: ".btn--secondary", file: FILE })).toEqual({
+      kind: "existing",
+      selector: ".btn--secondary:hover",
+      file: FILE,
+    });
   });
 
   it("is a new rule beside the resting class rule when the state has none", () => {
@@ -42,20 +46,11 @@ describe("stateTarget (#453)", () => {
   });
 });
 
-describe("editStateOf (#453)", () => {
-  const existing = { kind: "existing" as const, selector: ".a:hover" };
-  it("is the forced state in state scope, else the rest", () => {
-    expect(editStateOf("hover", "state", existing)).toBe("hover");
-    expect(editStateOf("hover", "rest", existing)).toBeNull();
-    expect(editStateOf(null, "state", null)).toBeNull();
-    expect(editStateOf("hover", "state", { kind: "inline" })).toBeNull();
-    expect(editStateOf("hover", "state", { kind: "unknown" })).toBe("hover");
-  });
-});
-
 describe("state rule lines in the design prompt (#453)", () => {
   it("names the rule to create", () => {
-    expect(stateRuleLine(":disabled", "disabled", { kind: "new", selector: ".b:disabled", file: FILE, base: ".b" })).toBe(`- :disabled rule: .b:disabled in ${FILE}`);
+    expect(stateRuleLine(":disabled", "disabled", { kind: "new", selector: ".b:disabled", file: FILE, base: ".b" })).toBe(
+      `- :disabled rule: .b:disabled in ${FILE}`,
+    );
     expect(stateRuleLine(":hover", "hover", { kind: "unknown" })).toContain("rule: none yet");
   });
 

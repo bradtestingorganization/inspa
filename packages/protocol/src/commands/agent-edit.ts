@@ -191,7 +191,7 @@ export const EditGroupResultSchema = z.object({
 /** Files the agent changed outside the designer scope: put back (not in `files`), or kept because they couldn't be. */
 const OutOfScopeSchema = z.object({ reverted: z.array(z.string()), kept: z.array(z.string()) });
 
-/** A new screen: its slug, its file (`.inspa/prototypes/<slug>.tsx`) and where the dev server shows it. */
+/** A new screen: its slug, its file (`inspa/drafts/<slug>/A.tsx`) and where the dev server shows it. */
 export const PrototypeInfoSchema = z.object({
   slug: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/),
   file: z.string(),
@@ -520,7 +520,7 @@ export const newPrototypeCommand = defineCommand({
   method: "POST",
   path: "/api/prototypes",
   summary:
-    "New screen: write a placeholder page under `.inspa/prototypes/` and run the agent on it to build the described screen (from a sketch, with `sketch`). Answers as `POST /api/edit`, with the prototype.",
+    "New screen: write a placeholder page under `inspa/drafts/` and run the agent on it to build the described screen (from a sketch, with `sketch`). Answers as `POST /api/edit`, with the prototype.",
   request: z.object({
     prompt: PromptSchema,
     /** The slug comes from it; default the prompt's first words. Kept to 80 characters. */

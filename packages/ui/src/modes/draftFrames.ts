@@ -13,7 +13,6 @@
  */
 import type { FrameFacts } from "@inspa/editor";
 import type { ExploreDraftRecord, OptionMetrics } from "@inspa/protocol";
-import type { PrototypeInfo } from "../api/prototypes.js";
 import { routeLabel } from "./screenPages.js";
 
 /** How much a rejected option's frame shows (RN-8: "a Rejected chip at 60%"). */
@@ -75,27 +74,6 @@ export function exploreBadge(record: Pick<ExploreDraftRecord, "id" | "parent" | 
   return { set, ...(take ? { take } : {}), label: take ? `${set} · ${take}` : set };
 }
 
-/** `route` on the running app, or null with no app (or a route the URL parser refuses). */
-export function harnessSrc(appUrl: string | null, route: string): string | null {
-  if (!appUrl || !route) return null;
-  try {
-    return new URL(route, appUrl).toString();
-  } catch {
-    return null;
-  }
-}
-
-/** A screen draft's frame: it renders through the harness at its route, and its header names its file. */
-export function screenDraftFrame(proto: PrototypeInfo, appUrl: string | null): DraftFrame {
-  return {
-    id: `draft:${proto.slug}`,
-    name: titleOf(proto.slug),
-    src: harnessSrc(appUrl, proto.route),
-    facts: { kind: "draft", file: proto.file },
-    hidden: false,
-  };
-}
-
 /** Plain words for an option's metrics, in the order the run card shows them; none for what wasn't measured. */
 export function metricWords(m: OptionMetrics | undefined): string[] {
   if (!m) return [];
@@ -151,26 +129,6 @@ export function stateNameOf(record: Pick<ExploreDraftRecord, "parent" | "intent"
   if (!record.parent || !state) return undefined;
   const take = /\(take ([A-Z])\)\s*$/.exec(record.intent.asked)?.[1];
   return [routeLabel(record.parent.route), state, ...(take ? [take] : [])].join(" · ");
-}
-
-export interface DraftFramesInput {
-  /** Screen drafts, from `GET /api/prototypes`. */
-  prototypes: readonly PrototypeInfo[];
-  /** Explore drafts, from `GET /api/explore-drafts`, oldest first. */
-  exploreDrafts: readonly ExploreDraftRecord[];
-  appUrl: string | null;
-  /** Screens › Drafts: rejected options show only when it is on. */
-  showDrafts: boolean;
-  /** Each explore draft's rendered page, by draft id, once the host has it. */
-  exploreSrc?: Readonly<Record<string, string | null>>;
-}
-
-/** Every draft as a frame: screen drafts first, then explore drafts oldest first. Hidden ones stay in the list. */
-export function draftFrames(input: DraftFramesInput): DraftFrame[] {
-  return [
-    ...input.prototypes.map((p) => screenDraftFrame(p, input.appUrl)),
-    ...input.exploreDrafts.map((r) => exploreDraftFrame(r, { showDrafts: input.showDrafts, src: input.exploreSrc?.[r.id] ?? null })),
-  ];
 }
 
 /** The frames the canvas draws now: those not hidden. */

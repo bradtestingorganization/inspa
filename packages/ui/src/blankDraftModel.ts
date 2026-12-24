@@ -133,11 +133,6 @@ export function removeDraft(drafts: readonly BlankDraft[], id: string): BlankDra
   return drafts.filter((d) => d.id !== id);
 }
 
-/** Move a whole draft frame (its items keep their places inside it). */
-export function moveDraft(drafts: readonly BlankDraft[], id: string, dx: number, dy: number): BlankDraft[] {
-  return drafts.map((d) => (d.id === id ? { ...d, x: Math.round(d.x + dx), y: Math.round(d.y + dy) } : d));
-}
-
 /** The workspace's blank drafts (none when absent). */
 export const blankDraftsOf = (doc: { blankDrafts?: BlankDraft[] }): BlankDraft[] => doc.blankDrafts ?? [];
 

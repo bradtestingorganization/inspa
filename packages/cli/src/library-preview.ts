@@ -59,7 +59,12 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
     const res = await fetch(at(file), { headers: { accept: "*/*" } });
     return res.ok ? res.text() : "";
   };
-  const urls = async (imports: readonly ExampleImport[], from: string): Promise<UrlImport[]> => {
+  /**
+   * Where each import is, or null when one has no address: a `#name` of package.json that is a package has none, as a
+   * browser cuts an address at its `#`. The dev server would get an empty name and tell every page the build is broken.
+   */
+  const urls = async (imports: readonly ExampleImport[], from: string): Promise<UrlImport[] | null> => {
+    if (imports.some((i) => !i.file && i.spec.includes("#"))) return null;
     const text = imports.some((i) => !i.file) ? await served(from).catch(() => "") : "";
     return imports.map((i) => ({ local: i.local, imported: i.imported, url: i.file ? at(i.file) : new URL(dependencyUrl(text, i.spec), base!).href }));
   };
@@ -79,15 +84,18 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
     const hash = id.indexOf("#");
     if (hash < 0) {
       const e = exampleAt(opts.root, id);
-      return e ? { code: e.code, imports: await urls(e.imports, id.replace(/(:\d+){2}$/, "")), kinds: {} } : null;
+      const imports = e && (await urls(e.imports, id.replace(/(:\d+){2}$/, "")));
+      return imports ? { code: e.code, imports, kinds: {} } : null;
     }
     const known = (p: LibraryPart) => p.id === id;
     // One written since the last read is not in it yet, and the page keeps the first answer it gets.
     const part = parts().find(known) ?? parts(true).find(known);
     if (!part) return null;
     const kinds = Object.fromEntries(part.kinds.map((k) => [k.prop, k.default]));
-    if (part.example && !plain)
-      return { code: part.example.code, imports: await urls(part.example.imports, part.example.src.replace(/(:\d+){2}$/, "")), kinds };
+    if (part.example && !plain) {
+      const imports = await urls(part.example.imports, part.example.src.replace(/(:\d+){2}$/, ""));
+      return imports && { code: part.example.code, imports, kinds };
+    }
     // A part made of parts (a dialog, a table) is nothing with only its name inside.
     if (!part.props0 || part.with.length) return null;
     return {

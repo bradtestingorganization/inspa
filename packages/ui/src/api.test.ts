@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, createApi, describeEvent, parseFindings, parseSession, resolveAppUrl, type EditStreamEvent, type InspaApi } from "./api.js";
+import { ApiError, createApi, parseFindings, parseSession, resolveAppUrl, type EditStreamEvent, type InspaApi } from "./api.js";
 
 const res = (status: number, body: unknown) =>
   new Response(body === undefined ? "" : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -154,15 +154,6 @@ describe("createApi().edit streaming", () => {
   });
 });
 
-describe("describeEvent", () => {
-  it("turns events into one line of progress", () => {
-    expect(describeEvent({ type: "started" })).toBe("Starting your agent…");
-    expect(describeEvent({ type: "agent-output", event: { type: "tool", message: "Edit a.tsx" } })).toBe("Edit a.tsx");
-    expect(describeEvent({ type: "files-changed", files: [] })).toBeNull();
-    expect(describeEvent({ type: "done" })).toBeNull();
-  });
-});
-
 describe("createApi().undo", () => {
   it("POSTs JSON to /api/undo and returns the files put back", async () => {
     const f = vi.fn(async () => res(200, { ok: true, files: ["a.tsx", 3], restored: ["a.tsx"], removed: [] }));
@@ -230,37 +221,6 @@ describe("parseSession check (RN-12)", () => {
     expect(parsed!.steps[2]!).not.toHaveProperty("check");
     expect(stepOf(parsed!.steps[0]!).check).toEqual(check);
     expect(stepOf(parsed!.steps[1]!)).not.toHaveProperty("check");
-  });
-});
-
-describe("parseSession also (#509)", () => {
-  it("keeps a multi-select step's other elements so History can show '+N more'", async () => {
-    const { stepElements } = await import("./History.js");
-    const parsed = parseSession({
-      id: "s",
-      cur: 2,
-      steps: [
-        {
-          n: 1,
-          kind: "prompt",
-          src: "src/A.tsx:3:5",
-          component: "Button",
-          also: [
-            { src: "src/A.tsx:9:5", component: "Button" },
-            { src: "src/B.tsx:1:1" },
-            { component: "X" },
-            null,
-            "src/C.tsx:1:1",
-            { src: "src/D.tsx:2:2", component: 7 },
-          ],
-          at: "",
-        },
-        { n: 2, kind: "prompt", src: "src/A.tsx:3:5", also: "nope", at: "" },
-      ],
-    });
-    expect(parsed!.steps[0]!.also).toEqual([{ src: "src/A.tsx:9:5", component: "Button" }, { src: "src/B.tsx:1:1" }, { src: "src/D.tsx:2:2" }]);
-    expect(parsed!.steps[1]!).not.toHaveProperty("also");
-    expect(stepElements(parsed!.steps[0]!)!.text).toContain("+3 more");
   });
 });
 

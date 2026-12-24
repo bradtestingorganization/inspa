@@ -7,7 +7,6 @@
  * Load perf: the CLI keeps shots on disk keyed by the project's source (../../cli/src/canvas-shot-api.ts), so the
  * same URL across restarts is the same picture while the app has not changed, and the browser revalidates it (ETag).
  */
-import { useState } from "react";
 
 export interface CanvasShotQuery {
   route: string;
@@ -47,26 +46,3 @@ function viewerScheme(): "light" | "dark" {
  * server now keys shots by the project's source, so it is fixed and a restarted UI reuses the shots kept on disk.
  */
 export const SHOT_BOOT = "s";
-
-export function CanvasShot({ src, title, onLoaded }: { src: string; title: string; onLoaded?: () => void }) {
-  const [state, setState] = useState<{ src: string; ok: boolean | null }>({ src, ok: null });
-  // A new src (an edit, a new theme) starts over: loading, then shown or hidden.
-  const cur = state.src === src ? state : { src, ok: null };
-  if (cur.ok === false) return null;
-  return (
-    <img
-      className="ip-screen-shot"
-      data-testid="canvas-screen-shot"
-      data-loaded={cur.ok ? "true" : undefined}
-      src={src}
-      alt={`Screenshot of ${title}`}
-      draggable={false}
-      decoding="async"
-      onLoad={() => {
-        setState({ src, ok: true });
-        onLoaded?.();
-      }}
-      onError={() => setState({ src, ok: false })}
-    />
-  );
-}

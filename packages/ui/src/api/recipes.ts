@@ -14,9 +14,6 @@ export const RECIPE_CHECKS = ["design", "accessibility"] as const satisfies read
 /** A saved prompt (#295) with its optional scope and checks (#1381): `ListedRecipeSchema` in @inspa/protocol. */
 export type Recipe = Infer<typeof ListedRecipeSchema>;
 
-/** The text picking a recipe puts in the prompt. */
-export const recipeText = (r: Recipe): string => r.text ?? r.prompt;
-
 function parseRecipe(v: unknown): Recipe | undefined {
   if (!v || typeof v !== "object") return undefined;
   const r = v as Record<string, unknown>;
