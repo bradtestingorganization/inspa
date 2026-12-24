@@ -101,6 +101,7 @@
         "route": "/blog",
         "elements": [{ "id": "all-posts", "selector": "h3:text-is(\"All Posts\")", "source": "layouts/ListLayoutWithTags.tsx:94:17" }],
         "edit": { "element": "all-posts", "text": "Every post", "file": "layouts/ListLayoutWithTags.tsx" },
+        "generated": ["app/tag-data.json"],
         "prompt": { "page": "app/blog/page.tsx" }
       },
       "verified": true
@@ -189,7 +190,7 @@
     },
     {
       "name": "next-app-router-playground",
-      "$comment": "CP-3 (#1525). Next 16 (16.4.0-canary.12, as the repo pins it) App Router on Turbopack (`next dev --turbopack`, Next 16's default bundler), React 19.2, Tailwind v4, Cache Components. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). The canvas element is the 'Playground' heading of ui/global-nav.tsx, a 'use client' component on every page; the page bodies are Server Components (with 'use cache'), which the proxy cannot give a source. Run 48858184343 (2026-12-11): install, dev and both routes ok, click-to-source 1/1 exact, but every GET /api/text after the double-click was refused 409 no-token, so the text edit never began (#1615, since fixed). Run 49032695629 on main 0ec4ed98 (2026-12-12): GET /api/text now answers 200 editable, yet no edit field appears in the frame within 30 s, on either of two gestures: the editor never starts the direct edit's lookup after the double-click (#1874, editor lane; tracker #1924), so the canvas is red and the prompts are not reached. `verified` stays false until a harness run is green at this sha.",
+      "$comment": "CP-3 (#1525). Next 16 (16.4.0-canary.12, as the repo pins it) App Router on Turbopack (`next dev --turbopack`, Next 16's default bundler), React 19.2, Tailwind v4, Cache Components. Pinned 2026-12-11 (MIT, pnpm-lock.yaml at the sha). The canvas element is the 'Playground' heading of ui/global-nav.tsx, a 'use client' component on every page; the page bodies are Server Components (with 'use cache'), which the proxy cannot give a source. Its nav heading is on every page, so the editor asks \"Only here, or everywhere?\" before it writes, and the check answers everywhere. Green 2026-12-24.",
       "repo": "https://github.com/vercel/next-app-router-playground",
       "sha": "b5c0f7eaf1ed070d20aa29f435ce22a48b987684",
       "licence": "MIT",
@@ -205,11 +206,11 @@
         "edit": { "element": "nav-title", "text": "App Router demo", "file": "ui/global-nav.tsx" },
         "prompt": { "page": "app/page.tsx" }
       },
-      "verified": false
+      "verified": true
     },
     {
       "name": "patternfly-seed",
-      "$comment": "webpack 5 + React 18 + React Router 7 (declarative), PatternFly components. Its dev script is `start:dev` (`start` serves the built files), it has `vite` only for vitest, and package.json names yarn while its lockfile is npm's. Pinned 2026-12-23 (MIT). PORT is read by webpack.dev.js.",
+      "$comment": "webpack 5 + React 18 + React Router 7 (declarative), PatternFly components. Its dev script is `start:dev` (`start` serves the built files), it has `vite` only for vitest, and package.json names yarn while its lockfile is npm's. Pinned 2026-12-23 (MIT). PORT is read by webpack.dev.js. Its ts-loader leaves out where an element is written, which Inspa adds when it starts the app (packages/cli/src/ts-jsx-env.ts), so Inspa starts it here. One build takes over a minute, and the design needs its own.",
       "repo": "https://github.com/patternfly/patternfly-react-seed",
       "sha": "6fd01f5db1db56eb9083c7f8a5c996ded3234695",
       "licence": "MIT",
@@ -220,11 +221,12 @@
       "dev": ["npm", "run", "start:dev", "--", "--no-open"],
       "routes": ["/", "/support"],
       "canvas": {
+        "startedByInspa": true,
         "route": "/",
         "elements": [{ "id": "title", "selector": "h1:text-is(\"Dashboard Page Title!\")", "source": "src/app/Dashboard/Dashboard.tsx:6:5" }],
         "edit": { "element": "title", "text": "Overview", "file": "src/app/Dashboard/Dashboard.tsx" }
       },
-      "verified": false
+      "verified": true
     },
     {
       "name": "bulletproof-react-vite",
@@ -245,7 +247,7 @@
         "elements": [{ "id": "title", "selector": "h2 span:text-is(\"Bulletproof React\")", "source": "src/app/routes/landing.tsx:27:13" }],
         "edit": { "element": "title", "text": "A solid start", "file": "src/app/routes/landing.tsx" }
       },
-      "verified": false
+      "verified": true
     }
   ]
 }

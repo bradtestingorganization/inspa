@@ -21,6 +21,7 @@
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
+import { MODEL_SERVICE_IDS } from "../model-services.js";
 import { AskFirstRulesSchema } from "./runs.js";
 // ---------------------------------------------------------------------------------------------------------------
 // Agent settings
@@ -106,12 +107,12 @@ export const ResolvedAgentSettingsSchema = z.object({
 
 /** One provider and its model list (core `ProviderInfo`). */
 export const ProviderInfoSchema = z.object({
-  id: AgentNameSchema,
+  id: z.union([AgentNameSchema, z.enum(MODEL_SERVICE_IDS)]),
   label: z.string(),
   /** False: shown greyed, it can't be picked. */
   available: z.boolean(),
   note: z.string().optional(),
-  models: z.array(z.object({ id: z.string(), hint: z.string() })),
+  models: z.array(z.object({ id: z.string(), hint: z.string(), name: z.string().optional(), pick: z.literal(true).optional() })),
 });
 
 export const AgentSettingsReplySchema = z.object({

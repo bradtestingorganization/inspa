@@ -17,11 +17,12 @@
 //
 // The checkout is cached between runs, so the edited file is put back byte for byte when the stage
 // ends, pass or fail; otherwise the next run would start with the new text already there.
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { measure, startInspa, stopInspa } from "./measure.mjs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { dropDesigns, measure, startInspa, stopInspa } from "./measure.mjs";
 
-const CANVAS_KEYS = ["$comment", "route", "elements", "edit", "prompt"];
+const CANVAS_KEYS = ["$comment", "route", "elements", "edit", "prompt", "startedByInspa", "generated"];
 const PROMPT_KEYS = ["$comment", "page"];
 const ELEMENT_KEYS = ["id", "selector", "source", "optional"];
 const EDIT_KEYS = ["element", "text", "file"];
@@ -40,6 +41,9 @@ export function validateCanvas(canvas, where) {
   if (!isObject(canvas)) return [`${at} must be an object with elements and edit`];
   for (const key of Object.keys(canvas)) if (!CANVAS_KEYS.includes(key)) errors.push(`${at}: unknown key "${key}"`);
   if (canvas.route !== undefined && !(isText(canvas.route) && canvas.route.startsWith("/"))) errors.push(`${at}.route must start with "/"`);
+  if (canvas.startedByInspa !== undefined && typeof canvas.startedByInspa !== "boolean") errors.push(`${at}.startedByInspa must be true or false`);
+  if (canvas.generated !== undefined && !(Array.isArray(canvas.generated) && canvas.generated.every(isInnerPath)))
+    errors.push(`${at}.generated must list files the app's own dev server writes`);
   const ids = new Set();
   if (!Array.isArray(canvas.elements) || canvas.elements.length === 0) errors.push(`${at}.elements must list at least one element to click`);
   else
@@ -77,11 +81,27 @@ export function validateCanvas(canvas, where) {
 
 /**
  * How the harness starts Inspa on an app, and what `measure` is told about the path: an html-css app is
- * served by Inspa itself (`static`); every other app through the proxy on its own dev server.
+ * served by Inspa itself (`static`); every other app through the proxy on its own dev server, or on the one Inspa starts
+ * when `canvas.startedByInspa` says so: what makes an app editable can be something only Inspa's own start adds.
  */
 export function inspaLaunch(app, devUrl) {
   if (app.framework === "html-css") return { args: [], via: "static" };
+  if (app.canvas?.startedByInspa) return { args: ["--proxy"], via: "proxy" };
   return { args: ["--url", devUrl, "--proxy"], via: "proxy" };
+}
+
+/**
+ * An app that is installed with `npx pnpm@…` has scripts that call `pnpm` themselves, and Inspa runs those for a design. Its
+ * developers have it installed; where this machine does not, a `pnpm` that runs the same `npx pnpm@…` goes on the PATH.
+ */
+export function packageManagerEnv(app, env = process.env) {
+  const spec = app.install?.[0] === "npx" ? app.install.find((word) => /^(pnpm|yarn)@/.test(word)) : undefined;
+  const name = spec?.split("@")[0];
+  if (!name || process.platform === "win32" || (env.PATH ?? "").split(delimiter).some((dir) => existsSync(join(dir, name)))) return {};
+  const dir = join(tmpdir(), `inspa-compat-${spec.replace(/[^\w.-]/g, "-")}`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, name), `#!/bin/sh\nexec npx --yes ${spec} "$@"\n`, { mode: 0o755 });
+  return { PATH: `${dir}${delimiter}${env.PATH ?? ""}` };
 }
 
 /** The `measure` manifest for an app's canvas entry. */
@@ -100,12 +120,13 @@ export function canvasManifest(app) {
  * page, and the only app files that changed are the edit's file (Inspa's own `inspa/` and `.inspa/` aside).
  */
 export function judgeCanvas(measured, canvas) {
-  const changed = (measured.edit?.changedFiles ?? []).filter((f) => !INSPA_OWN(f));
+  const changed = (measured.edit?.changedFiles ?? []).filter((f) => !INSPA_OWN(f) && !canvas.generated?.includes(f));
   const stray = changed.filter((f) => f !== canvas.edit.file);
   let error = null;
   if (measured.error) error = measured.error;
   else if (measured.firstSelectableMs == null) error = "nothing in the canvas frame was selectable";
   else if (!measured.edit?.success) error = `direct edit: ${measured.edit?.error ?? "did not land"}`;
+  else if (measured.edit.originalChanged?.length) error = `the edit changed the app's own ${measured.edit.originalChanged.join(", ")}, not only the design's`;
   else if (stray.length) error = `the edit also changed ${stray.join(", ")} (expected only ${canvas.edit.file})`;
   return { ok: error === null, error, changedFiles: changed };
 }
@@ -138,7 +159,7 @@ export async function runCanvas(
   try {
     inspa = await start(appDir, {
       args: launch.args,
-      env,
+      env: { ...packageManagerEnv(app), ...env },
       timeoutMs,
     });
     out.readyMs = inspa.readyMs;
@@ -164,6 +185,8 @@ export async function runCanvas(
     // Put the checkout back as it was: the cache is reused by the next run.
     if (original === null) rmSync(target, { force: true });
     else writeFileSync(target, original);
+    // And without the design the edit started: the prompt stage and the next run open the app itself.
+    dropDesigns(appDir);
   }
   if (inspa?.log) out.log = inspa.log();
   else if (out.error?.startsWith("inspa: ")) out.log = out.error;

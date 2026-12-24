@@ -238,6 +238,11 @@ export async function realWorldMain(opts, deps = {}) {
       for (const r of record.routes) log(`${app.name}: ${r.route} ${r.ok ? "rendered" : `FAILED (${r.error})`} in ${(r.ms / 1000).toFixed(1)}s`);
       // The canvas (part 3): only for an app with a `canvas` entry, and only once its routes rendered.
       if (record.ok && app.canvas && opts.canvas) {
+        // Inspa starts this one itself, and would take over the server that is already running.
+        if (app.canvas.startedByInspa) {
+          await stop(server.child, { env });
+          running = null;
+        }
         const { log: inspaLog, ...seen } = await canvas(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs });
         record.canvas = seen;
         if (inspaLog) writeFileSync(join(dir, "inspa.log"), inspaLog);

@@ -1,11 +1,21 @@
 import { join, resolve } from "node:path";
+import { isModelService, MODEL_SERVICE_IDS } from "@inspa/protocol";
 import { ClaudeAgent } from "@inspa/agents";
 import { CursorAgent } from "@inspa/agents";
 import { FAKE_LOCATE_MODES, FakeAgent, type FakeLocate } from "./fake.js";
 import { OpenAIAgent } from "@inspa/agents";
 import type { AgentAdapter } from "./types.js";
-import { agentDataDir, findAgentExecutable, nodeFindAgentDeps, type AgentBinary, type AgentProviderConfig, type ProviderConfigError } from "@inspa/agents";
+import {
+  agentDataDir,
+  findAgentExecutable,
+  nodeFindAgentDeps,
+  type AgentBinary,
+  type AgentProviderConfig,
+  type ProviderConfigError,
+  MODEL_SERVICES,
+} from "@inspa/agents";
 import { DEFAULT_MODEL, resolveAgentSettings, type ModelRole } from "../settings.js";
+import { modelKeysPath, readModelService } from "../model-keys.js";
 import { readAgentProvider, userConfigDir } from "../user-settings.js";
 
 /**
@@ -16,15 +26,16 @@ export function agentExecutable(bin: AgentBinary): string | undefined {
   return findAgentExecutable(bin, nodeFindAgentDeps(agentDataDir(userConfigDir())))?.path;
 }
 
-/** Where the GitHub and Cloud sign-ins are kept (cli `github-auth.ts`, `cloud-auth.ts`): no agent may read them. */
-const signInFiles = () => ["github.json", "credentials.json"].map((f) => join(userConfigDir(), f));
+/** Where Inspa keeps the person's GitHub and Cloud sign-ins and their model keys (model-keys.ts): no agent may read them. */
+const signInFiles = () => [...["github.json", "credentials.json"].map((f) => join(userConfigDir(), f)), modelKeysPath()];
 
-export const AGENT_NAMES = ["claude", "fake", "openai", "cursor"] as const;
+export const AGENT_NAMES = ["claude", "fake", "openai", "cursor", ...MODEL_SERVICE_IDS] as const;
 export type AgentName = (typeof AGENT_NAMES)[number];
 
 /**
  * Pick the agent adapter from `INSPA_AGENT` (or an explicit name):
- * `claude` (default), `openai` (OpenAI Codex, #530), `cursor` (Cursor CLI, #597) or `fake`. Unknown names throw.
+ * `claude` (default), `openai` (OpenAI Codex, #530), `cursor` (Cursor CLI, #597), `fake`, or a model
+ * service the person added a key for (`MODEL_SERVICE_IDS`, model-keys.ts). Unknown names throw.
  *
  * `opts.model` picks the model for providers that take one (#524 threads Settings into it);
  * for `openai` and `cursor`, `INSPA_MODEL` is the fallback.
@@ -77,11 +88,22 @@ export function getAgent(name: string | undefined = process.env.INSPA_AGENT, opt
     case "fake":
       return new FakeAgent({ ...fakeOptions(), ...(model ? { model } : {}) });
     default:
+      if (isModelService(key)) {
+        // Claude Code on another company's model, with the key the person added (model-keys.ts).
+        const saved = readModelService(key, { env: opts.env ?? process.env });
+        return new ClaudeAgent({
+          model: model ?? saved?.model ?? MODEL_SERVICES[key].models[0].id,
+          service: { id: key, key: saved?.key ?? "", ...(saved?.address !== undefined ? { address: saved.address } : {}) },
+          executable: () => agentExecutable("claude"),
+        });
+      }
       throw new Error(`Unknown INSPA_AGENT ${JSON.stringify(name)}; expected one of: ${AGENT_NAMES.join(", ")}`);
   }
 }
 
 export interface GetAgentOptions {
+  /** Where the person's settings folder is found from. Default: `process.env`. */
+  env?: NodeJS.ProcessEnv;
   /** Model id or alias (#524); `default` or omitted = the provider's default. The fake agent only records it. */
   model?: string;
   /**
@@ -107,7 +129,7 @@ export function getAgentFor(root: string, role: ModelRole, env: NodeJS.ProcessEn
   // #241: only the adapters a provider can serve read the user settings file; the fake agent never does.
   const provider = name === "claude" || name === "openai" ? cloudProviderFor(root, env) : {};
   // #1371: only single edits use the warm agent; options and plans run cold.
-  return getAgent(s.provider, { model: s[role], ...(role === "edit" ? { warm: true } : {}), ...provider });
+  return getAgent(s.provider, { env, model: s[role], ...(role === "edit" ? { warm: true } : {}), ...provider });
 }
 
 /**
@@ -141,7 +163,7 @@ export function getGuestAgent(root: string, name: string, env: NodeJS.ProcessEnv
   const key = name.trim().toLowerCase();
   if (!isAgentName(key)) throw new Error(`The host's Inspa can't run the agent ${JSON.stringify(name)}; pick one of: ${AGENT_NAMES.join(", ")}`);
   const provider = key === "claude" || key === "openai" ? cloudProviderFor(root, env) : {};
-  return getAgent(key, { model: s.provider === key ? s.edit : DEFAULT_MODEL, ...provider });
+  return getAgent(key, { env, model: s.provider === key ? s.edit : DEFAULT_MODEL, ...provider });
 }
 
 function fakeOptions(): { delayMs?: number; holdFile?: string; failFile?: string; locate?: FakeLocate } {

@@ -7,6 +7,7 @@ import type { DetectedProject, PackageManager } from "../detect/index.js";
 import { dataEnv, sampleEnv } from "../data-env.js";
 import { kitEnv } from "../kit-dir.js";
 import { nextEnv } from "../next-root.js";
+import { tsJsxEnv } from "../ts-jsx-env.js";
 import { viteRootEnv } from "../vite-root.js";
 import { killOnExit } from "./cleanup.js";
 import { recordGroup, watchGroup, type GroupLifeline } from "../launcher/owned.js";
@@ -183,7 +184,8 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
   const vite = viteRootEnv(project.dir);
   const data = { ...vite, ...dataEnv(project.dir, { ...process.env, ...vite }) };
   const sample = { ...data, ...sampleEnv(project.dir, { ...process.env, ...data }) };
-  const next = nextEnv(project.dir, { ...process.env, ...sample });
+  const jsx = { ...sample, ...tsJsxEnv(project.dir, { ...process.env, ...sample }) };
+  const next = nextEnv(project.dir, { ...process.env, ...jsx });
   let child: ChildProcess;
   const spawnedAfter = Date.now();
   try {
@@ -199,7 +201,7 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
       env: {
         ...process.env,
         ...kitEnv(),
-        ...sample,
+        ...jsx,
         ...next,
         ...FOREGROUND,
         BROWSER: "none",

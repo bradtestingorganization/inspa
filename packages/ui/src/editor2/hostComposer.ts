@@ -22,6 +22,7 @@
  */
 import { prototypeOfChat, prototypes, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { isModelService } from "@inspa/protocol";
 import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
@@ -40,7 +41,7 @@ export function composerAgentOf(agent: string): string | undefined {
   if (agent === "claude") return "claude";
   if (agent === "openai" || agent === "codex") return "codex";
   if (agent === "cursor") return "cursor";
-  return undefined;
+  return isModelService(agent) ? agent : undefined;
 }
 
 /**

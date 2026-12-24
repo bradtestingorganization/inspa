@@ -11,9 +11,9 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { designDir, git, makeDemoCopy, removeDir } from "../e2e/inspa-process.ts";
+import { git, makeDemoCopy, removeDir } from "../e2e/inspa-process.ts";
 import { PRODUCT } from "./compat/lib/matrix.mjs";
-import { dblclickClear, loadPlaywright, startInspa, stopInspa } from "./compat/lib/measure.mjs";
+import { dblclickClear, editedDir, loadPlaywright, placeInFrame, startInspa, stopInspa } from "./compat/lib/measure.mjs";
 import { checkoutApp, loadRealWorld, selectApps } from "./compat/lib/real-world.mjs";
 
 const args = process.argv.slice(2);
@@ -124,6 +124,7 @@ try {
   const zoom = () => page.locator('[data-testid="editor-zoom-pct"]').first().textContent();
   const frame = () => page.locator(`[data-testid="editor-frame"][aria-label$=", ${walk.route}"]`).first();
   const target = () => frame().locator("iframe.ed-app").contentFrame().locator(walk.selector).first();
+  const place = () => placeInFrame(frame().locator("iframe.ed-app"), target(), { timeout: 5000 });
 
   let first;
   let shownAt = 0;
@@ -163,7 +164,8 @@ try {
   await step("select", async () => {
     await page.keyboard.press("e");
     await sleep(700); // the page glides clear of the right panel
-    await target().click({ timeout: 5000 });
+    const at = await place();
+    await page.mouse.click(at.x, at.y);
     // One click, and the panel names a line of code; with only the page selected it shows the route instead.
     const source = page.locator('[data-testid="editor-inspector-src"]').filter({ hasText: /:\d+/ }).first();
     await source.waitFor({ timeout: 3000 });
@@ -171,7 +173,8 @@ try {
   });
   await step("edit-text", async () => {
     await sleep(600);
-    await target().dblclick({ timeout: 5000 });
+    const at = await place();
+    await page.mouse.dblclick(at.x, at.y);
     await frame().locator("iframe.ed-app").contentFrame().locator("[contenteditable]").first().waitFor({ timeout: 10_000 });
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type(walk.text);
@@ -185,7 +188,8 @@ try {
     // The first change starts a design: its folder is ready once the bar names it.
     await page.locator('[data-testid="editor-session"]').filter({ hasNotText: "Original app" }).waitFor({ timeout: 60_000 });
     let diff = "";
-    for (const until = Date.now() + 10_000; !diff && Date.now() < until; await sleep(250)) diff = git(designDir(copy.root), "diff", "main", "--numstat");
+    for (const until = Date.now() + 10_000; !diff && Date.now() < until; await sleep(250))
+      diff = git(editedDir(copy.root, copy.dir), "diff", "main", "--numstat");
     if (!diff) throw new Error("no file changed");
     await sleep(1500);
     if (walk.file && !diff.endsWith(walk.file)) throw new Error(`changed ${diff}, not ${walk.file}`);

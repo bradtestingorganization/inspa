@@ -4,6 +4,7 @@
  * matches first with the kind on the right; a kind prefix (@file:, @token:, @mcp:) narrows it. A pick becomes a grey
  * chip that travels with the prompt as context; @Codex (or another agent) runs the prompt with that agent.
  */
+import { isModelService, MODEL_SERVICE_NAMES } from "@inspa/protocol";
 import type { Frame } from "../doc.js";
 
 export type MentionKind = "token" | "component" | "screen" | "file" | "agent" | "mcp";
@@ -24,7 +25,7 @@ export const AGENTS: readonly { id: string; name: string }[] = Object.freeze([
   { id: "all", name: "All three" },
 ]);
 
-export const agentName = (id: string): string => AGENTS.find((a) => a.id === id)?.name ?? id;
+export const agentName = (id: string): string => AGENTS.find((a) => a.id === id)?.name ?? (isModelService(id) ? MODEL_SERVICE_NAMES[id] : id);
 
 export const KIND_LABEL: Readonly<Record<MentionKind, string>> = Object.freeze({
   token: "token",

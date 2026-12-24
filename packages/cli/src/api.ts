@@ -100,6 +100,7 @@ import { frameworkDevServer } from "./devserver.js";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 import { handoffIdProblem } from "./handoff-body.js";
+import type { GithubAccount } from "./github-account.js";
 import { githubPrReader, githubRunner } from "./github-runner.js";
 import { createHandoffStatus } from "./handoff-status.js";
 import { readSessionHandoffBody, SessionHandoffBodyError, type SessionHandoffBody } from "./session-handoff-body.js";
@@ -177,6 +178,8 @@ export interface VariantsApiOptions {
   basePreview?: BasePreviewFn;
   /** Reads the state of a session's PR for Create PR. Default: `gh`; null never asks. */
   prReader?: core.PrReader | null;
+  /** The GitHub sign-in that Create PR offers. Default: the one this computer has. */
+  github?: GithubAccount;
   /** Branch the session handoff PR targets. Default: the checked-out branch, else `main`. */
   baseRef?: string;
   /** Chain-editing history (#207), shared with the edit API: a continued option becomes an earlier step for follow-ups. */
@@ -1288,6 +1291,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     session: () => opts.session?.current() ?? undefined,
     into: async () => (await handoffTarget()).baseRef,
     prReader: opts.prReader === undefined ? githubPrReader() : opts.prReader,
+    ...(opts.github ? { github: opts.github } : {}),
   });
 
   /** The base branch a session handoff targets: `opts.baseRef`, else the checked-out branch, else `main`. */

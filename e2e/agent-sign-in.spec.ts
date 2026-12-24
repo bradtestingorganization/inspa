@@ -16,6 +16,15 @@ const expect = base.configure({ timeout: 40_000 });
 test.describe.configure({ mode: "serial", timeout: 180_000 });
 test.skip(process.platform === "win32", "the stand-in agents are shell scripts");
 
+/** Answers for opencode.ai inside Inspa's own process, so no key is ever sent anywhere: it takes GOOD_KEY only. */
+const GOOD_KEY = `good-${Date.now()}`;
+const OPENCODE = `const real = globalThis.fetch;
+globalThis.fetch = async (url, init) => {
+  if (!String(url).startsWith("https://opencode.ai/")) return real(url, init);
+  if (String(url).endsWith("/models")) return Response.json({ data: [["glm-5.4", "GLM-5.4"], ["glm-5.3-flash", "GLM-5.3-Flash"]].map(([id, name]) => ({ id, name, type: "chat", release_date: id === "glm-5.4" ? "2026-12-03" : "2026-08-26", modalities: { input: ["text", "image/png"] }, capabilities: { tools: { supported: true } }, cost: { text: { output: { price: 1 } } } })) });
+  return new Response("{}", { status: new Headers(init.headers).get("authorization") === "Bearer ${GOOD_KEY}" ? 200 : 401 });
+};`;
+
 let launcher: E2eLauncher;
 let project = "";
 let dir = "";
@@ -40,6 +49,7 @@ test.beforeAll(async () => {
       INSPA_NO_BUNDLED_AGENT: "1",
       INSPA_CODEX_INSTALL_URL: `http://127.0.0.1:${(site.address() as AddressInfo).port}/install.sh`,
       HOME: dir,
+      NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(OPENCODE)}`,
       // npx puts the workspace's own copy of Codex on PATH.
       PATH: [fakes.bin, ...process.env.PATH!.split(delimiter).filter((d) => !existsSync(join(d, "codex")))].join(delimiter),
     },
@@ -53,7 +63,7 @@ test.afterAll(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-const row = (page: Page, id: "claude" | "codex") => page.getByTestId(`account-${id}`);
+const row = (page: Page, id: "claude" | "codex" | "opencode") => page.getByTestId(`account-${id}`);
 const press = (page: Page, name: string) => page.getByRole("button", { name }).click();
 
 test("Home: neither is ready, so it offers to sign in; get Codex, cancel, a wrong code, the right one", async ({ page }, info) => {
@@ -155,4 +165,47 @@ test("the message box: a message sent signed out offers to sign in there, then g
   await expect(panel).toContainText("You were signed out.");
   await expect(panel.getByRole("button", { name: "Sign in again: Claude Code" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("message-refused.png") });
+});
+
+test("another AI: a key OpenCode refuses, one it takes, a model from the menu, and removing the key", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(launcher.url);
+  await page.getByTestId("home-original").first().click();
+  await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId("composer-agent").click();
+  await page.getByTestId("composer-agent-more").click();
+  await press(page, "Add a key: OpenCode");
+  const key = page.getByLabel("OpenCode API key");
+  await key.fill(`not-${GOOD_KEY}`);
+  await key.press("Enter");
+  await expect(row(page, "opencode")).toContainText("OpenCode didn't accept this key");
+  await page.screenshot({ path: info.outputPath("key-refused.png") });
+  await key.fill(GOOD_KEY);
+  await key.press("Enter");
+  await expect(page.getByTestId("sign-in")).toHaveCount(0);
+
+  await expect(page.getByTestId("composer-agent")).toContainText("GLM-5.3-Flash");
+  await page.getByTestId("composer-agent").click();
+  await expect(page.getByTestId("composer-agent-opencode")).toContainText("In use");
+  await page.screenshot({ path: info.outputPath("models.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: info.outputPath("models-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  const [saved] = await Promise.all([
+    page.waitForRequest((r) => r.method() === "PUT" && r.url().includes("/api/settings")),
+    page.getByTestId("composer-model-glm-5.4").click(),
+  ]);
+  expect(saved.postData()).not.toContain(GOOD_KEY);
+  await expect(page.getByTestId("composer-agent")).toContainText("GLM-5.4");
+  expect(launcher.output()).not.toContain(GOOD_KEY);
+  expect(await page.content()).not.toContain(GOOD_KEY);
+
+  await page.goto(launcher.url);
+  await page.getByTestId("home-settings").click();
+  await page.getByRole("button", { name: "Set up" }).click();
+  await press(page, "Remove key: OpenCode");
+  await expect(row(page, "opencode")).toContainText("deletes the key from this computer");
+  await page.screenshot({ path: info.outputPath("remove-key.png") });
+  await row(page, "opencode").getByRole("button", { name: "Remove key", exact: true }).click();
+  await expect(row(page, "opencode")).toHaveAttribute("data-state", "no-key");
 });
