@@ -78,11 +78,14 @@ export interface HomeProps {
   error: string | null;
   /** The project that is being opened out of sight. */
   opening: string | null;
-  /** The project whose folder or design is being deleted. */
-  deleting: string | null;
+  /** The projects something is being deleted from. */
+  deleting: readonly string[];
+  /** The projects that are being closed. */
+  closing: readonly string[];
   onOpen: (project: HomeProject, target: Target) => void;
   onShowOpening: () => void;
   onOpenPage: (project: HomeProject) => void;
+  onClose: (project: HomeProject, opener: HTMLElement | null) => void;
   onForget: (project: HomeProject) => void;
   onTrash: (project: HomeProject, opener: HTMLElement | null) => void;
   onDeleteDesign: (project: HomeProject, design: HomeDesign, opener: HTMLElement | null) => void;
@@ -102,9 +105,11 @@ export function Home({
   error,
   opening,
   deleting,
+  closing,
   onOpen,
   onShowOpening,
   onOpenPage,
+  onClose,
   onForget,
   onTrash,
   onDeleteDesign,
@@ -269,7 +274,7 @@ export function Home({
           </p>
         ) : null}
         {shown.map(({ project: p, designs, original, pages: found }) => (
-          <section key={p.path} aria-label={p.name} data-testid="home-project" aria-busy={deleting === p.path}>
+          <section key={p.path} aria-label={p.name} data-testid="home-project" aria-busy={deleting.includes(p.path) || closing.includes(p.path)}>
             <div className="hm-head">
               <h2>{p.name}</h2>
               <Path path={p.path} />
@@ -278,10 +283,21 @@ export function Home({
                   Opening…
                 </button>
               ) : p.running ? (
-                <span className="st-pill">
-                  <i className="st-dot" />
-                  Running
-                </span>
+                <>
+                  <span className="st-pill">
+                    <i className="st-dot" />
+                    {closing.includes(p.path) ? "Closing…" : "Running"}
+                  </span>
+                  <button
+                    type="button"
+                    className="st-btn st-btn--ghost st-btn--sm"
+                    aria-label={`Close ${p.name}`}
+                    data-testid="home-close"
+                    onClick={(e) => onClose(p, e.currentTarget)}
+                  >
+                    Close
+                  </button>
+                </>
               ) : null}
               <span className="grow" />
               {p.missing ? (

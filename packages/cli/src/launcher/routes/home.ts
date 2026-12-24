@@ -7,6 +7,8 @@
  * - `GET /api/launcher/home/pages?path=`: the pages found in the project's code.
  * - `POST /api/launcher/home/design {path, slug}`: in a project that is open, open that design; without `slug`, a new one.
  * - `POST /api/launcher/home/design/delete {path, slug, stop?}`: delete a design. 409 while the agent works in it, unless `stop`.
+ * - `POST /api/launcher/home/close {path, stop?}`: close a project that is running: its canvas and its app stop. 409 while
+ *   the agent works in it, unless `stop`.
  * - `POST /api/launcher/home/trash {path}`: move the project's folder to the computer's Trash, and take it off Home.
  */
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
@@ -34,6 +36,7 @@ import { listRecents, removeRecent } from "../recents.js";
 import type { LauncherContext, LauncherRoute } from "../server.js";
 import { checkProjectFolder, OpenError, projectFramework } from "../session.js";
 import { moveToTrash } from "../trash.js";
+import { agentWorking, closeProject } from "./devserver.js";
 import { recentsFile } from "./recents.js";
 
 /** Smaller than this is a picture of a part of a page. */
@@ -225,13 +228,27 @@ export const routes: LauncherRoute[] = [
   },
   {
     method: "POST",
+    path: "/api/launcher/home/close",
+    async handle({ json, launcher }) {
+      const body = (await json()) as { path?: unknown; stop?: unknown } | null;
+      const root = body?.path;
+      // Not `folder()`: an app whose folder has changed since it was opened still has to close.
+      if (typeof root !== "string" || !path.isAbsolute(root)) throw new OpenError(400, 'Send the project folder as "path": "/full/path".');
+      const session = launcher.sessions.list().find((s) => s.root === root);
+      if (session && body?.stop !== true && (await agentWorking(session.editorUrl))) throw new OpenError(409, "Claude is still working in this project.");
+      await closeProject(launcher, root);
+      return { body: { ok: true } };
+    },
+  },
+  {
+    method: "POST",
     path: "/api/launcher/home/trash",
     async handle({ json, launcher }) {
       const root = folder(((await json()) as { path?: unknown } | null)?.path);
       const file = recentsFile(launcher);
       // Only what Home shows can be asked for here.
       if (!listRecents(file).some((p) => p.path === root)) throw new OpenError(404, "This project isn't on Home.");
-      await launcher.sessions.stop(root);
+      await closeProject(launcher, root);
       await moveToTrash(root);
       removeRecent(file, root);
       return { body: { ok: true } };
