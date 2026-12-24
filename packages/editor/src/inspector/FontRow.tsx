@@ -4,6 +4,7 @@
  */
 import "./font.css";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { SearchGlyph } from "../panels/icons.js";
 import type { LibFont } from "../panels/commands.js";
 import { usePresence } from "../sheets/Sheet.js";
@@ -61,33 +62,37 @@ export function FontRow({
           <path d="M4 6l4 4 4-4" />
         </svg>
       </button>
-      {shown && onPick && (
-        <Popover
-          anchor={anchor}
-          label="Fonts"
-          role="dialog"
-          side="r"
-          liquid
-          closing={closing}
-          testId="editor-fonts"
-          className="ed-fonts"
-          keepOpenOn=".ed-font"
-          onClose={(refocus) => {
-            setOpen(false);
-            if (refocus) button.current?.focus();
-          }}
-        >
-          <Fonts
-            stack={stack}
-            own={fontTokens(tokens)}
-            onPick={(font) => {
+      {shown &&
+        onPick &&
+        // Over the panel, not in it: the panel cuts off what is taller than the room above or below the button.
+        createPortal(
+          <Popover
+            anchor={anchor}
+            label="Fonts"
+            role="dialog"
+            side="r"
+            liquid
+            closing={closing}
+            testId="editor-fonts"
+            className="ed-fonts"
+            keepOpenOn=".ed-font"
+            onClose={(refocus) => {
               setOpen(false);
-              button.current?.focus();
-              if (stack === null || normStack(font.value) !== normStack(stack)) onPick(font);
+              if (refocus) button.current?.focus();
             }}
-          />
-        </Popover>
-      )}
+          >
+            <Fonts
+              stack={stack}
+              own={fontTokens(tokens)}
+              onPick={(font) => {
+                setOpen(false);
+                button.current?.focus();
+                if (stack === null || normStack(font.value) !== normStack(stack)) onPick(font);
+              }}
+            />
+          </Popover>,
+          button.current?.closest<HTMLElement>("[data-editor]") ?? document.body,
+        )}
     </>
   );
 }
