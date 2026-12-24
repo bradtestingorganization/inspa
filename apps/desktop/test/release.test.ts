@@ -103,6 +103,14 @@ describe("installer pictures", () => {
     for (const icon of [nsis.installerIcon, nsis.uninstallerIcon]) expect(read(icon).readUInt16LE(2)).toBe(1);
   });
 
+  it("names the Windows app Inspa.exe and takes an update from inspa-desktop.exe with it, so Windows shows the new icon", () => {
+    const conf = JSON.parse(read("tauri.windows.conf.json").toString());
+    expect(conf.mainBinaryName).toBe("Inspa");
+    const hooks = read(conf.bundle.windows.nsis.installerHooks).toString();
+    expect(hooks).toMatch(/!macro NSIS_HOOK_PREINSTALL\n\s+!insertmacro CheckIfAppIsRunning "\$INSTDIR\\inspa-desktop\.exe"/);
+    expect(hooks).toMatch(/!macro NSIS_HOOK_POSTINSTALL\n[\s\S]*SetShortcutTarget "\$\{TASKBAR_PIN\}" "\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe"/);
+  });
+
   it("has the Mac window's background at both scales, and the record that lays it out", () => {
     expect(png(read("installer/dmg-background.png"))).toEqual([images.DMG.width, images.DMG.height]);
     expect(png(read("installer/dmg-background@2x.png"))).toEqual([images.DMG.width * 2, images.DMG.height * 2]);

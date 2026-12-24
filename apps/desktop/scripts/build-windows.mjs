@@ -10,7 +10,7 @@
 // The result is `src-tauri/target/release/bundle/nsis/Inspa_<version>_x64-setup.exe`: it installs for the current
 // user (no administrator prompt) and needs no Node on the machine. It is NOT code-signed unless a --config sets
 // `bundle.windows.certificateThumbprint` (the release workflow writes one when its certificate secret exists; Tauri
-// then signs inspa-desktop.exe and the installer with signtool): otherwise SmartScreen warns on first run.
+// then signs Inspa.exe and the installer with signtool): otherwise SmartScreen warns on first run.
 //
 // --version   the app's version (default: the CLI's, packages/cli/package.json), exactly x.y.z
 // --no-bundle reuse src-tauri/resources/ as it is (after a change to the Rust shell only)
@@ -82,8 +82,13 @@ export function main(argv) {
   if (!has("cargo", ["tauri", "--version"])) throw new Error("the Tauri CLI is missing: cargo install tauri-cli --version 2.12.4 --locked");
 
   if (opts.bundle) {
-    run(process.execPath, [join(DESKTOP, "scripts", "bundle-runtime.mjs"), "--target", "x86_64-pc-windows-msvc", ...(opts.build ? [] : ["--no-build"])], { cwd: PRODUCT });
-  } else if (!existsSync(join(TAURI, "resources", "runtime", "node.exe")) || !existsSync(join(TAURI, "resources", "app", "node_modules", "inspa", "bin", "inspa.js"))) {
+    run(process.execPath, [join(DESKTOP, "scripts", "bundle-runtime.mjs"), "--target", "x86_64-pc-windows-msvc", ...(opts.build ? [] : ["--no-build"])], {
+      cwd: PRODUCT,
+    });
+  } else if (
+    !existsSync(join(TAURI, "resources", "runtime", "node.exe")) ||
+    !existsSync(join(TAURI, "resources", "app", "node_modules", "inspa", "bin", "inspa.js"))
+  ) {
     throw new Error("--no-bundle, but src-tauri/resources/ has no runtime and app yet: run once without it");
   }
 

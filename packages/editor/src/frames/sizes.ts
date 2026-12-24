@@ -12,6 +12,7 @@
  */
 import type { Frame } from "../doc.js";
 import type { AppViewports, FrameTheme } from "./facts.js";
+import { PAGE_GAP_X, PAGE_GAP_Y } from "../flow/routes.js";
 import { snapStops, stopNaming } from "./header.js";
 
 /** A device preset's height: Phone 390 × 844, Tablet 834 × 1112, Desktop 1440 × 900. Any other name keeps the frame's height. */
@@ -35,13 +36,16 @@ export interface SizeRow {
 type Box = Pick<Frame, "id" | "x" | "y" | "w" | "h" | "draft">;
 /** Each page's size when it was last on desktop. */
 const onDesktop = new Map<string, { w: number; h: number }>();
+/** Sizes typed by hand, which Desktop never goes back to. */
+const typedSizes = new Map<string, string>();
+export const noteTyped = (id: string, w: number, h: number) => void typedSizes.set(id, sizeText(w, h));
 /** The room a page's header needs above the page. */
 const HEADER_ROOM = 60;
 
 /** How a page is sized on this canvas: Desktop is what it was, or what the other pages are, and nothing runs into the page below. */
 export function canvasSizes(page: Box, frames: readonly Box[]): { desktop: { w: number; h: number } | null; maxHeight: number } {
   const size = (f: Box) => ({ w: f.w, h: f.h });
-  if (deviceName(page.w) === "Desktop") onDesktop.set(page.id, size(page));
+  if (deviceName(page.w) === "Desktop" && typedSizes.get(page.id) !== sizeText(page.w, page.h)) onDesktop.set(page.id, size(page));
   const others = frames.filter((f) => f.id !== page.id && !f.draft && deviceName(f.w) === "Desktop");
   const count = (f: Box) => others.filter((o) => o.w === f.w && o.h === f.h).length;
   const usual = others.reduce<Box | null>((best, f) => (best && count(best) >= count(f) ? best : f), null);
@@ -49,6 +53,19 @@ export function canvasSizes(page: Box, frames: readonly Box[]): { desktop: { w: 
     .filter((f) => f.id !== page.id && f.y >= page.y + page.h && f.x < page.x + page.w && f.x + f.w > page.x)
     .map((f) => f.y - HEADER_ROOM - page.y);
   return { desktop: onDesktop.get(page.id) ?? (usual && size(usual)), maxHeight: Math.max(page.h, Math.min(Infinity, ...below)) };
+}
+
+/** Where the pages right of and below `page` go so that it can be `w` × `h` without covering them. */
+export function makeRoom(page: Box, w: number, h: number, frames: readonly Box[]): { id: string; x: number; y: number }[] {
+  const right = page.x + page.w;
+  const bottom = page.y + page.h;
+  const beside = frames.filter((f) => f.id !== page.id && f.x >= right && f.y < page.y + Math.max(h, page.h) && f.y + f.h > page.y);
+  const under = frames.filter((f) => f.id !== page.id && f.y >= bottom && !beside.includes(f));
+  const nearX = Math.min(...beside.map((f) => f.x));
+  const nearY = Math.min(...under.filter((f) => f.x < page.x + Math.max(w, page.w) && f.x + f.w > page.x).map((f) => f.y));
+  const dx = beside.length ? page.x + w + Math.min(nearX - right, PAGE_GAP_X) - nearX : 0;
+  const dy = Number.isFinite(nearY) ? page.y + h + Math.min(nearY - bottom, PAGE_GAP_Y) - nearY : 0;
+  return [...(dx > 0 ? beside.map((f) => ({ id: f.id, x: f.x + dx, y: f.y })) : []), ...(dy > 0 ? under.map((f) => ({ id: f.id, x: f.x, y: f.y + dy })) : [])];
 }
 
 /** The size menu's rows: the app's breakpoints (Pro only), then the presets. Custom is drawn after them. */
@@ -124,6 +141,12 @@ export function currentRow(rows: readonly SizeRow[], width: number): string | nu
 /** The narrowest and widest a Custom width may be, in CSS px. */
 export const CUSTOM_MIN = 240;
 export const CUSTOM_MAX = 3840;
+
+/** A typed side of the open page, held to the range; null when it isn't a number. */
+export function parseSide(text: string): number | null {
+  const m = /^\s*(\d+)\s*(px)?\s*$/i.exec(text);
+  return m && Math.min(CUSTOM_MAX, Math.max(CUSTOM_MIN, Number(m[1])));
+}
 
 /** A typed Custom width, or null when it isn't a whole number of px in range. */
 export function parseCustomWidth(text: string): number | null {

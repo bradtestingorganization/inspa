@@ -92,7 +92,7 @@ What differs from macOS:
   everything the launcher starts is born in the job, the job is ended when the launcher exits or the quit deadline passes, and the kernel ends it when the shell dies for any reason.
   Quitting closes the launcher's lifeline rather than signalling it, so sessions and dev servers are ended, not asked to stop.
 - **Not signed.**
-  The installer and `inspa-desktop.exe` are not code-signed: SmartScreen warns on first run.
+  The installer and `Inspa.exe` are not code-signed: SmartScreen warns on first run.
 - **Run it from the repo** as on macOS (`cargo run` in `src-tauri`, system `node`, repo CLI).
   `%TEMP%`-style logging: the shell writes its log to stderr, so start it from a terminal with `2> inspa.log` to keep one.
 
