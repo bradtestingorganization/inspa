@@ -248,7 +248,7 @@ function BannerSlot() {
               className="p"
               disabled={goBack.busy}
               onClick={goBack.run}
-              {...tip(`Takes back ${goBack.steps === 1 ? "the change" : `the ${goBack.steps} changes`} after this. You can undo it`)}
+              {...tip(goBack.does)}
               data-testid="history-banner-restore"
             >
               {goBack.busy ? "Going back…" : "Go back to this"}

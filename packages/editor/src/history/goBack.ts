@@ -1,33 +1,47 @@
 import { useState } from "react";
+import { stepsTaken } from "@inspa/protocol";
 import { useCommands, useSession, useSessionApi, useViewApi } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
+import { undoRouter } from "../undo/undoRouter.js";
 
 /**
  * Go back to how the design was after step `n` (0: when it was made): the steps since are taken back in one new step, so
- * nothing is lost and Undo takes that step back in turn. Null when there is nothing to take back.
+ * nothing is lost and Undo takes that step back in turn. A step that was undone is brought back as it was. Null when
+ * there is nothing to go back to.
  */
-export function useGoBack(n: number | null): { busy: boolean; steps: number; run: () => void } | null {
-  const { revertSteps } = useCommands();
+export function useGoBack(n: number | null): { busy: boolean; does: string; run: () => void } | null {
+  const { revertSteps, gotoStep } = useCommands();
   const steps = useSession((s) => s.steps);
   const cur = useSession((s) => s.cur);
   const session = useSessionApi();
   const view = useViewApi();
   const [busy, setBusy] = useState(false);
-  const since = n === null ? [] : steps.flatMap((s) => (s.n > n && s.n <= cur ? [s.n] : [])).reverse(); // newest first
-  if (!revertSteps || !since.length) return null;
+  if (n === null) return null;
+  const live = stepsTaken(steps, cur);
+  const undone = n > 0 && !live.includes(n);
+  const since = live.filter((s) => s > n).reverse(); // newest first
+  if (undone ? !gotoStep : !revertSteps || !since.length) return null;
   const say = (e: unknown) => toast(e instanceof Error && e.message ? e.message : "Couldn't go back to that point");
+  const go = (to: number) => () => void gotoStep!(to).catch(say);
   return {
     busy,
-    steps: since.length,
+    does: undone
+      ? "Brings this change back, and takes back what was made after it. You can undo it"
+      : `Takes back ${since.length === 1 ? "the change" : `the ${since.length} changes`} after this. You can undo it`,
     run: () => {
       setBusy(true);
-      revertSteps(since, { quiet: true })
-        .then(() => {
+      const went = undone
+        ? gotoStep!(n).then((from) => ({ undo: go(from), redo: go(n) }))
+        : revertSteps!(since, { quiet: true }).then(() => {
+            const made = session.getState().steps.at(-1);
+            if (made?.kind !== "revert") return {};
+            return { isStep: true, undo: undoRouter.ofStep(made.n, () => void revertSteps!([made.n], { quiet: true }).catch(say)) };
+          });
+      went
+        .then((back) => {
           const at = view.getState().historyViewing?.at;
           view.getState().viewStep(null);
-          const made = session.getState().steps.at(-1);
-          const undo = made?.kind === "revert" ? () => void revertSteps([made.n], { quiet: true }).catch(say) : undefined;
-          toast(`Went back to ${at ?? "an earlier point"}`, undo ? { undo } : {});
+          toast(`Went back to ${at ?? "an earlier point"}`, back);
         }, say)
         .finally(() => setBusy(false));
     },

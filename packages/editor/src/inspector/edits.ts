@@ -1,4 +1,5 @@
 /** Your edits: the changes made by hand, read from the session's steps, and which steps each undo takes back. */
+import { stepsTaken } from "@inspa/protocol";
 import { propWords, valueWords } from "../history/styleWords.js";
 import { revertedSteps } from "../history/restore.js";
 import { plainLine } from "../history/turns.js";
@@ -74,8 +75,9 @@ export function handEdits(steps: readonly Step[], cur: number, pageName: (route:
 export function undoAllSteps(steps: readonly Step[], cur: number, live: readonly number[]): number[] {
   const all = new Set(live);
   const hand = new Set(steps.filter(byHand).map((s) => s.n));
+  const taken = new Set(stepsTaken(steps, cur));
   for (const s of steps) {
-    if (s.n > cur || !s.reverts?.length || !s.reverts.every((n) => hand.has(n))) continue;
+    if (!taken.has(s.n) || !s.reverts?.length || !s.reverts.every((n) => hand.has(n))) continue;
     all.add(s.n);
     for (const n of s.reverts) all.add(n);
     hand.add(s.n);

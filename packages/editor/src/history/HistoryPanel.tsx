@@ -57,7 +57,8 @@ export function HistoryPanel() {
   }, [at]);
 
   const latest = entries.find((e) => !e.undone)?.id ?? 0;
-  const since = viewing === null ? 0 : entries.filter((e) => !e.undone && e.id > viewing).length;
+  const viewed = viewing === null ? undefined : entries.find((e) => e.id === viewing);
+  const since = viewing === null || viewed?.undone ? 0 : entries.filter((e) => !e.undone && e.id > viewing).length;
   const look = (n: number, time: number | undefined, changed: readonly string[]) =>
     view
       .getState()
@@ -107,9 +108,11 @@ export function HistoryPanel() {
         </ul>
       )}
       <p className="pl-foot" data-testid="history-foot">
-        {since
-          ? `Going back takes back ${since === 1 ? "the 1 change" : `the ${since} changes`} made after this. You can undo it.`
-          : "Go back to any point. Nothing is lost: the steps after it stay in this list."}
+        {viewed?.undone
+          ? "Going back brings this change back, and takes back what was made after it. You can undo it."
+          : since
+            ? `Going back takes back ${since === 1 ? "the 1 change" : `the ${since} changes`} made after this. You can undo it.`
+            : "Go back to any point. Nothing is lost: the steps after it stay in this list."}
       </p>
     </>
   );

@@ -1,3 +1,5 @@
+import { stepsTaken } from "@inspa/protocol";
+import type { Step } from "../session.js";
 import type { HistoryEntry } from "./turns.js";
 
 /**
@@ -12,3 +14,7 @@ export function revertedSteps(steps: readonly Pick<HistoryEntry["steps"][number]
   }
   return out;
 }
+
+/** Whether step `n`'s change is out of the files: undone, or taken back by a later step. */
+export const isUndone = (steps: readonly Pick<Step, "n" | "back" | "reverts">[], cur: number, n: number): boolean =>
+  steps.some((s) => s.n === n) && (!stepsTaken(steps, cur).includes(n) || revertedSteps(steps, cur).has(n));

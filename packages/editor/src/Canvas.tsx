@@ -747,7 +747,7 @@ function StepBadge({ frame, step }: { frame: Frame; step: number }) {
         run: () => {
           removeFlow?.(flow.id);
           view.getState().pickFlow(flow.id);
-          toast("Flow deleted", newFlow ? { undo: () => newFlow(flow) } : {});
+          toast("Flow deleted", newFlow ? { undo: () => newFlow(flow), redo: () => removeFlow?.(flow.id) } : {});
         },
       },
     });
