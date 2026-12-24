@@ -11,6 +11,7 @@ import { resolveInsideRoot } from "./context.js";
  * exactly there, when the line starts none or several (which one is meant isn't certain), or it can't be read.
  */
 export function elementLocation(root: string, src: string): string {
+  if (src.length > 4096) return src; // no path is this long, and a pattern over megabytes overflows the stack
   const m = /^([^:]+\.[jt]sx):(\d+)(?::(\d+))?$/.exec(src);
   if (!m) return src;
   let code: string;
