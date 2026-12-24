@@ -348,7 +348,8 @@ function textNode(ctx: Ctx, l: Extract<Layer, { kind: "text" }>, absolute: boole
   const color = val(ctx, l.id, "color", l.color);
   if (color) css.color = color;
   const font = val(ctx, l.id, "typeStyle", l.typeStyle);
-  if (font) css.font = font;
+  // A bare size is only that; anything longer is a whole font.
+  if (font) css[/^[\d.]+px$/.test(font) || /size/.test(font) ? "fontSize" : "font"] = font;
   if (l.bold) css.fontWeight = 700;
   if (l.italic) css.fontStyle = "italic";
   if (l.underline) css.textDecoration = "underline";

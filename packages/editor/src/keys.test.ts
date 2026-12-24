@@ -5,7 +5,7 @@ import { shortcutGroups } from "./sheets/ShortcutsSheet.js";
 describe("the shortcut sheet (V3-04 › Shortcut sheet)", () => {
   it("puts the focused region's group first and keeps the rest in order", () => {
     expect(shortcutGroups("composer").map((g) => g.title)[0]).toBe("Chat");
-    expect(shortcutGroups("canvas").map((g) => g.region)).toEqual(["canvas", "canvas", "canvas", "composer", "anywhere"]);
+    expect(shortcutGroups("canvas").map((g) => g.region)).toEqual(["canvas", "canvas", "canvas", "canvas", "composer", "anywhere"]);
     expect(shortcutGroups(null).map((g) => g.title)[0]).toBe("Tools");
   });
   it("filters rows by name (or an exact key) and drops empty groups", () => {

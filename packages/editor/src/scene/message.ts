@@ -3,11 +3,12 @@
  * and sending empties it. The agent gets each one in words, with a picture of them all; the ones over a page go as marks
  * on it too (composer/marks.ts).
  */
-import type { Layer, Scene, ValueRef } from "@inspa/protocol";
+import { NOTE_COLORS, type Layer, type Scene, type ValueRef } from "@inspa/protocol";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { canvasScene } from "./canvasScene.js";
-import { absOrigin, type Rect } from "./draw.js";
+import { absOrigin, centreOf, GROUP_NAME, TEXT_SIZE, type Rect } from "./draw.js";
+import { strokePath } from "./stroke.js";
 import { applyOp, readScene } from "./yscene.js";
 
 /** The colours a drawing can have. A page and a drawing's paper are light in both themes, so these don't change. */
@@ -19,16 +20,51 @@ export const INKS = [
   { name: "Violet", hex: "#6d28d9" }, // allow-raw-hex: an ink
 ] as const;
 
+/** How thick a line can be, and how big words are. */
+export const WIDTHS = [
+  { name: "Thin", px: 1.5 },
+  { name: "Medium", px: 2.5 },
+  { name: "Thick", px: 6 },
+] as const;
+export const TEXT_SIZES = [
+  { name: "Small", px: TEXT_SIZE },
+  { name: "Medium", px: 20 },
+  { name: "Large", px: 32 },
+] as const;
+/** A note's size, times its usual one. */
+export const NOTE_SIZES = [
+  { name: "Small", by: 0.7 },
+  { name: "Medium", by: 1 },
+  { name: "Large", by: 1.5 },
+] as const;
+export type NoteColor = (typeof NOTE_COLORS)[number];
+
 export interface DrawingState {
   /** The top-level layers in the message, in the order they were added. */
   attached: readonly string[];
   /** The next drawing's colour. */
   ink: string;
+  /** Its line's thickness, in canvas px, and whether a shape is filled. */
+  width: number;
+  filled: boolean;
+  /** The size of the next words, in canvas px. */
+  textSize: number;
+  noteColor: NoteColor;
+  noteSize: number;
   /** A drawing's look is open in the right panel. */
   styling: boolean;
 }
 
-export const drawings = createStore<DrawingState>(() => ({ attached: [], ink: INKS[0].hex, styling: false }));
+export const drawings = createStore<DrawingState>(() => ({
+  attached: [],
+  ink: INKS[0].hex,
+  width: 2.5,
+  filled: false,
+  textSize: TEXT_SIZE,
+  noteColor: "yellow",
+  noteSize: 1,
+  styling: false,
+}));
 export const useDrawings = <T>(pick: (s: DrawingState) => T): T => useStore(drawings, pick);
 
 /** The top-level layer `id` is in. */
@@ -62,6 +98,18 @@ function wordsIn(scene: Scene, id: string): string | undefined {
 
 const HEAD = "\n\nDrawn on the canvas, selected:";
 
+/** What an arrow goes between, by name. */
+function joins(scene: Scene, l: Layer): string {
+  if (l.kind !== "arrow" && l.kind !== "line") return "";
+  const end = (word: string, id: string | undefined) => {
+    const t = id ? scene.layers[id] : undefined;
+    if (!t) return "";
+    const said = "text" in t && t.text.trim() ? t.text.replace(/\s+/g, " ").trim().slice(0, 40) : drawingName(scene, t);
+    return ` ${word} "${said}"`;
+  };
+  return end("from", l.from) + end("to", l.to);
+}
+
 /** The drawings in words, after what you typed: one line each, what is inside a drawn screen under it. */
 export function drawnContext(scene: Scene, ids: readonly string[]): string {
   if (!ids.length) return "";
@@ -70,9 +118,12 @@ export function drawnContext(scene: Scene, ids: readonly string[]): string {
     const l = scene.layers[id];
     if (!l || l.hidden) return;
     const { x, y, w, h } = l.box;
-    const what = l.kind === "component" ? `component ${l.component}` : l.kind;
+    const props = l.kind === "component" && l.props && Object.keys(l.props).length ? ` with ${JSON.stringify(l.props)}` : "";
+    const what = l.kind === "component" ? `component ${l.component}${props}` : l.kind;
     const text = "text" in l && l.text ? `: "${l.text.replace(/\s+/g, " ").trim()}"` : "";
-    lines.push(`${"  ".repeat(depth)}- ${drawingName(scene, l)} (${what}, ${Math.round(w)} × ${Math.round(h)} at ${Math.round(x)}, ${Math.round(y)})${text}`);
+    lines.push(
+      `${"  ".repeat(depth)}- ${drawingName(scene, l)} (${what}, ${Math.round(w)} × ${Math.round(h)} at ${Math.round(x)}, ${Math.round(y)})${joins(scene, l)}${text}`,
+    );
     for (const k of scene.children[id] ?? []) say(k, depth + 1);
   };
   for (const id of ids) say(id, 0);
@@ -135,28 +186,39 @@ export function drawingPicture(scene: Scene, ids: readonly string[]): { mediaTyp
     const b = l.box;
     c.save();
     c.translate(o.x, o.y);
+    if (b.rotation) {
+      const m = centreOf({ ...b, x: 0, y: 0 });
+      c.translate(m.x, m.y);
+      c.rotate((b.rotation * Math.PI) / 180);
+      c.translate(-m.x, -m.y);
+    }
+    c.globalAlpha = l.style?.opacity ?? 1;
     c.lineWidth = l.style?.strokeWidth ?? 1.5;
     c.strokeStyle = colour(l.style?.stroke, "transparent");
     // allow-raw-hex: the sticky note in the picture
     c.fillStyle = l.kind === "note" ? "#fde9a8" : l.style?.fill && "value" in l.style.fill ? l.style.fill.value : "transparent";
     c.beginPath();
     if (l.kind === "ellipse") c.ellipse(b.w / 2, b.h / 2, b.w / 2, b.h / 2, 0, 0, Math.PI * 2);
-    else if (l.kind === "pencil" || l.kind === "line" || l.kind === "arrow") {
+    else if (l.kind === "pencil") c.stroke(new Path2D(strokePath(l.points)));
+    else if (l.kind === "line" || l.kind === "arrow") {
       l.points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
       if (l.kind === "arrow") for (const p of arrowHead(l.points, l.style?.strokeWidth)) c.lineTo(p[0], p[1]);
     } else c.rect(0, 0, b.w, b.h);
-    if (l.kind !== "text") {
-      if (l.kind !== "pencil" && l.kind !== "line" && l.kind !== "arrow") c.fill();
+    const bare = l.kind === "text" || l.kind === "pencil" || (l.kind === "frame" && l.name === GROUP_NAME);
+    if (!bare) {
+      if (l.kind !== "line" && l.kind !== "arrow") c.fill();
       if (l.kind === "frame" || l.kind === "component") c.strokeStyle = INKS[0].hex;
       c.stroke();
     }
     const words = l.kind === "text" || l.kind === "note" ? l.text : l.kind === "component" ? l.component : "";
     if (words) {
       c.fillStyle = l.kind === "text" ? colour(l.color, INKS[0].hex) : INKS[0].hex;
-      c.font = "14px sans-serif";
+      const type = l.kind === "text" && l.typeStyle && "value" in l.typeStyle ? Number.parseFloat(l.typeStyle.value) : Number.NaN;
+      const size = type || (l.kind === "note" ? 14 * (l.scale ?? 1) : TEXT_SIZE);
+      c.font = `${size}px sans-serif`;
       c.textBaseline = "top";
-      const inset = l.kind === "text" ? 0 : 8;
-      words.split("\n").forEach((line, i) => c.fillText(line, inset, inset + i * 19));
+      const inset = l.kind === "text" ? 0 : size * 0.6;
+      words.split("\n").forEach((line, i) => c.fillText(line, inset, inset + i * size * 1.35));
     }
     c.restore();
     for (const k of scene.children[id] ?? []) draw(k);

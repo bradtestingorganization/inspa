@@ -10,12 +10,10 @@
  *   Delete removes the picked layers; ⌘Z / ⇧⌘Z are the editor's one Undo (keys.ts), one step per draw.
  * - The picked layers ride to the composer as chips (`view.drawSelection`).
  *
- * - WF-2 (DR-3): the picked layers get eight resize handles (⇧ keeps the aspect, ⌥ from the centre) and a rotate knob
- *   (⇧ 15° steps); a move or resize snaps through `snapBox` with pink guides (⌘/Ctrl held: no snap); a drop into a drawn
- *   frame reparents through the scene's `move`; arrows nudge 1 px, ⇧ 10. Each gesture is one transaction, one undo step.
- *
- * Not here yet (DR-4…DR-6, DR-8, DR-9): Stack and Grid, the inspector's Draw section, pen and image, the project's own
- * components, and Make this from a drawing into code. A rotated layer's handles stay axis-aligned.
+ * A drag is a gesture (`gesture.ts`): while the button is down the layers themselves follow the pointer, and the release
+ * writes what is on screen in one transaction, one undo step. Keys that change a gesture can go down or up in the middle:
+ * ⇧ keeps proportions, an axis or 15° steps, ⌥ works from the centre or moves a copy, ⌘ or Ctrl snaps nothing, Space
+ * moves what is being drawn, Esc drops it.
  */
 import { type RefObject, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -26,41 +24,39 @@ import { toCanvas } from "../camera.js";
 import { isTextField } from "../keys.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
-import { useCommands, useSession, useView, useViewApi } from "../stores.js";
+import { useCommands, useDocApi, useSession, useView, useViewApi } from "../stores.js";
+import { registerMenu } from "../surfaces/menu.js";
+import { openMenu } from "../surfaces/Surfaces.js";
 import type { DrawnRef } from "../view.js";
 import { CANVAS_ORIGIN, bindSceneStorage, canvasScene } from "./canvasScene.js";
 import {
-  HANDLES,
-  TOOL_KEYS,
   absOrigin,
   angleAt,
-  createFor,
-  dropTarget,
+  centreOf,
   frameAt,
-  handleAxes,
+  HANDLES,
   hitTest,
+  isHollow,
   moveOps,
   newLayerId,
-  pencilOp,
   pickInScope,
-  rectBetween,
-  resizeBox,
-  resizeOps,
-  rotateBy,
-  rotateOps,
+  TOOL_KEYS,
   type Handle,
   type Pt,
-  type Rect,
-  type Tool,
 } from "./draw.js";
-import { onScreen, snapBox, viewRect } from "../frames/guides-geometry.js";
+import { clickOps, cursorOf, handlesOf, isDrag, isStroke, stepOf, unionBox, type Gesture, type Held, type Step } from "./gesture.js";
+import { lineEnds, preview, stickTo, straight, strokePath, withArrows } from "./stroke.js";
+import { onScreen, viewRect } from "../frames/guides-geometry.js";
 import { showGuides } from "../frames/Guides.js";
+import { canvasSafeArea } from "../canvasCamera.js";
 import {
   alignOps,
   copyClip,
   distributeOps,
   duplicateOps,
   groupOps,
+  isGroup,
+  lookOps,
   pasteOps,
   toggleFlagOps,
   ungroupOps,
@@ -80,107 +76,44 @@ import { TextEdit } from "./TextEdit.js";
 import { applyOp, readScene } from "./yscene.js";
 import "./draw-layer.css";
 
-/**
- * A move carries what it snaps against, read once at the press (WF-2): the picked layers' union box, their siblings on
- * screen and their parent frame, all in canvas px; `into` is the frame the drop goes into (null: the canvas).
- */
-type MoveDrag = {
-  kind: "move";
-  ids: string[];
-  a: Pt;
-  d: Pt;
-  base: Rect;
-  others: Rect[];
-  parent?: Rect;
-  into: string | null;
-  from: string | null;
-  dup?: boolean;
-};
-/** A resize by one of the selection's handles: `base` is the union box at the press, `cur` where it is now. */
-type ResizeDrag = { kind: "resize"; ids: string[]; handle: Handle; a: Pt; base: Rect; cur: Rect; others: Rect[]; parent?: Rect };
-/** A turn by the rotate handle, about the union box's centre `c`: `a0` the pointer's angle at the press, `deg` the turn so far. */
-type RotateDrag = { kind: "rotate"; ids: string[]; c: Pt; a0: number; deg: number; base: Rect };
-type Drag = { kind: "draw"; tool: Tool; a: Pt; b: Pt; path?: Pt[] } | MoveDrag | ResizeDrag | RotateDrag;
-
-/** The union box of `ids` on the canvas. */
-function unionBox(scene: Scene, ids: readonly string[]): Rect {
-  let x0 = Infinity;
-  let y0 = Infinity;
-  let x1 = -Infinity;
-  let y1 = -Infinity;
-  for (const id of ids) {
-    const l = scene.layers[id];
-    if (!l) continue;
-    const o = absOrigin(scene, id);
-    x0 = Math.min(x0, o.x);
-    y0 = Math.min(y0, o.y);
-    x1 = Math.max(x1, o.x + l.box.w);
-    y1 = Math.max(y1, o.y + l.box.h);
-  }
-  return Number.isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 0, h: 0 };
+/** A gesture under way: the drawing as it was at the press, where the pointer is and what is held. */
+interface Drag {
+  g: Gesture;
+  scene: Scene;
+  pointer: number;
+  /** The press and the pointer now, in window px. */
+  from: Pt;
+  at: Pt;
+  held: Held;
+  space: boolean;
+  /** It moved past a click. */
+  on: boolean;
+  /** What a click does instead. */
+  click?: () => void;
+  /** Where ⇧ began a straight run of the stroke: its points up to there. */
+  run?: Pt[];
 }
 
-const unionOf = (scene: Scene, ids: readonly string[]): Rect => unionBox(scene, ids);
+const heldIn = (e: { shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean }): Held => ({
+  shift: e.shiftKey,
+  alt: e.altKey,
+  cmd: e.metaKey || e.ctrlKey,
+});
 
-/** A move of `ids` starting at `a`: the snap targets are the first layer's siblings on screen and its parent frame. */
-function startMove(scene: Scene, ids: string[], a: Pt, view: Rect): MoveDrag {
-  const parentId = scene.layers[ids[0]!]?.parent ?? null;
-  const picked = new Set(ids);
-  const sibs = (scene.children[parentId ?? ""] ?? []).flatMap((id) => {
-    const l = scene.layers[id];
-    if (!l || l.hidden || picked.has(id)) return [];
-    const o = absOrigin(scene, id);
-    return [{ x: o.x, y: o.y, w: l.box.w, h: l.box.h }];
-  });
-  const p = parentId ? scene.layers[parentId] : undefined;
-  const po = parentId ? absOrigin(scene, parentId) : null;
-  return {
-    kind: "move",
-    ids,
-    a,
-    d: { x: 0, y: 0 },
-    base: unionBox(scene, ids),
-    others: onScreen(sibs, view),
-    ...(p && po ? { parent: { x: po.x, y: po.y, w: p.box.w, h: p.box.h } } : {}),
-    into: parentId,
-    from: parentId,
-  };
-}
+/** How near the canvas's edge a drag starts to move the canvas along, and how fast it can, in screen px a frame. */
+const EDGE = 28;
+const EDGE_SPEED = 14;
+/** Arrow presses closer than this are one step of Undo. */
+const NUDGE_MS = 700;
 
-/** The ops of drawing a layer: the layer, and for a frame drawn on the canvas the top-level layers it covers move into it. */
-export function drawOps(scene: Scene, tool: Tool, a: Pt, b: Pt, id?: string, path?: readonly Pt[], ink?: string): SceneOp[] {
-  // A note is always top level, a note on the canvas, never part of a frame; everything else starts in the frame under it.
-  const parent = tool === "note" ? null : frameAt(scene, a);
-  if (tool === "pencil") {
-    // Freehand: the stroke the pointer made, a path layer in the scene (canvas-only like the rest of a drawing).
-    const op = pencilOp(path ?? [a, b], parent, parent ? absOrigin(scene, parent) : { x: 0, y: 0 }, id, ink);
-    return op ? [op] : [];
-  }
-  const create = createFor(tool, a, b, parent, parent ? absOrigin(scene, parent) : { x: 0, y: 0 }, id, ink);
-  if (create.op !== "create") return [];
-  const ops: SceneOp[] = [create];
-  const f = create.layer;
-  if (f.kind === "frame" && parent === null) {
-    // A frame wraps what was drawn under it: every top-level layer wholly inside moves in, keeping its place on the canvas.
-    for (const kid of scene.children[""] ?? []) {
-      const l = scene.layers[kid];
-      if (!l || l.hidden || l.kind === "note") continue; // a frame never takes a note in
-      const inside = l.box.x >= f.box.x && l.box.y >= f.box.y && l.box.x + l.box.w <= f.box.x + f.box.w && l.box.y + l.box.h <= f.box.y + f.box.h;
-      if (!inside) continue;
-      ops.push({ op: "move", id: kid, parent: f.id });
-      ops.push({ op: "update", id: kid, patch: { box: { ...l.box, x: l.box.x - f.box.x, y: l.box.y - f.box.y } } });
-    }
-  }
-  return ops;
-}
-
+type ArrangeVerb = ArrangeKey | "copy" | "paste" | "cut" | "copy-look" | "paste-look";
 export type ArrangeKey = "duplicate" | "group" | "ungroup" | { align: AlignEdge } | { distribute: Axis } | { z: ZMove } | { flag: "hidden" | "locked" };
 
 /**
  * The arrange commands in ⌘K (the composer's `/` list), each with the key `arrangeFor` reads, shown on its row (WF-3:
  * every command in ⌘K with its shortcut). Named by what they do to layers, so none takes the name of another command.
  */
-export const ARRANGE_COMMANDS: ReadonlyArray<{ name: string; description: string; key: string; does: ArrangeKey | "copy" | "paste" }> = [
+export const ARRANGE_COMMANDS: ReadonlyArray<{ name: string; description: string; key: string; does: ArrangeVerb }> = [
   { name: "align-left", description: "the picked layers' left edges", key: "⌥A", does: { align: "left" } },
   { name: "align-center", description: "the picked layers' centres, across", key: "⌥H", does: { align: "hcenter" } },
   { name: "align-right", description: "the picked layers' right edges", key: "⌥D", does: { align: "right" } },
@@ -197,13 +130,18 @@ export const ARRANGE_COMMANDS: ReadonlyArray<{ name: string; description: string
   { name: "ungroup-layers", description: "take the picked group apart", key: "⇧⌘G", does: "ungroup" },
   { name: "duplicate-layers", description: "a copy of the picked layers", key: "⌘D", does: "duplicate" },
   { name: "copy-layers", description: "the picked layers, to paste in another frame", key: "⌘C", does: "copy" },
+  { name: "cut-layers", description: "take the picked layers off, to paste elsewhere", key: "⌘X", does: "cut" },
   { name: "paste-layers", description: "the copied layers into the picked frame", key: "⌘V", does: "paste" },
+  { name: "copy-look", description: "the picked layer's color, line and size", key: "⌥⌘C", does: "copy-look" },
+  { name: "paste-look", description: "give the picked layers the copied look", key: "⌥⌘V", does: "paste-look" },
   { name: "hide-layers", description: "hide or show the picked layers", key: "⇧⌘H", does: { flag: "hidden" } },
   { name: "lock-layers", description: "lock or unlock the picked layers", key: "⇧⌘L", does: { flag: "locked" } },
 ];
 
 /** What ⌘C on drawn layers holds, for ⌘V in this frame or another (module-wide: one canvas at a time). */
 let clip: Clip | null = null;
+/** The layer whose look ⌥⌘C took. */
+let look: Layer | null = null;
 
 const ALIGN_CODES: Readonly<Record<string, AlignEdge>> = { KeyA: "left", KeyD: "right", KeyH: "hcenter", KeyW: "top", KeyS: "bottom", KeyV: "vcenter" };
 
@@ -249,10 +187,17 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     return s;
   }, [doc]);
   const [worldEl, setWorldEl] = useState<HTMLElement | null>(null);
-  const [drag, setDrag] = useState<Drag | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [live, setLive] = useState<{ g: Gesture; step: Step; scene: Scene } | null>(null);
+  /** The words being typed: `fresh` ones are not in the drawing yet, so typing them is one step of Undo. */
+  const [editing, setEditing] = useState<{ layer: Extract<Layer, { kind: "text" | "note" }>; fresh: boolean } | null>(null);
+  const [hover, setHover] = useState<string | null>(null);
   const [layers, setLayers] = useState(() => readScene(doc));
+  const docApi = useDocApi();
+  /** The pointer over the canvas, in window px: what is pasted goes there. */
+  const pointer = useRef<Pt | null>(null);
+  const nudged = useRef<{ at: number; ids: string } | null>(null);
   const dragRef = useRef<Drag | null>(null);
+  const cancelRef = useRef<() => void>(() => {});
   const wasOn = useRef(false);
   const [scope, setScope] = useState<string | null>(null);
   const scopeRef = useRef(scope);
@@ -274,13 +219,21 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   useEffect(() => {
     const sync = () => {
       const scene = readScene(doc);
-      store.load(scene);
+      if (!dragRef.current) store.load(scene);
       setLayers(scene);
     };
     doc.on("afterTransaction", sync);
     sync();
     return () => doc.off("afterTransaction", sync);
   }, [doc, store]);
+
+  // A layer whose words are being typed shows in the field instead.
+  useEffect(() => {
+    const l = editing && !editing.fresh ? layers.layers[editing.layer.id] : undefined;
+    if (!l) return;
+    store.load({ ...layers, layers: { ...layers.layers, [l.id]: { ...l, hidden: true } } });
+    return () => store.load(readScene(doc));
+  }, [editing, layers, store, doc]);
 
   // The picked layers outlined in the renderer, and kept to what is still there after an undo.
   useEffect(() => {
@@ -360,11 +313,6 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     if (scope && !layers.layers[scope]) setScope(null);
   }, [layers, scope]);
 
-  const setDragBoth = useCallback((d: Drag | null) => {
-    dragRef.current = d;
-    setDrag(d);
-  }, []);
-
   const select = useCallback(
     (ids: readonly string[]) => {
       const scene = readScene(doc);
@@ -373,12 +321,20 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     [doc, view],
   );
 
-  const run = useCallback((ops: SceneOp[]) => doc.transact(() => ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN)), CANVAS_ORIGIN), [doc]);
+  const write = useCallback(
+    (ops: readonly SceneOp[]) => {
+      nudged.current = null;
+      doc.transact(() => ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN)), CANVAS_ORIGIN);
+    },
+    [doc],
+  );
+  /** One change, one step of Undo, with the arrows that stick to what it moves. */
+  const run = useCallback((ops: readonly SceneOp[]) => write(withArrows(readScene(doc), ops)), [doc, write]);
 
   // Arrange (WF-3, DR-4) on the picked drawn layers, from a key or from ⌘K: each command is one transaction, so one undo
   // step. Copy takes the picked layers; paste puts them in the picked frame (or where they came from). False: nothing to do.
   const arrange = useCallback(
-    (a: ArrangeKey | "copy" | "paste"): boolean => {
+    (a: ArrangeVerb): boolean => {
       const scene = readScene(doc);
       const ids = view
         .getState()
@@ -391,6 +347,17 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         const into = one ? (one.kind === "frame" ? one.id : one.parent) : undefined;
         const { ops, ids: made } = pasteOps(scene, clip, into);
         if (!ops.length) return false;
+        // On the canvas a copy lands under the pointer, not on top of what it was copied from.
+        const el = root.current;
+        if (el && ops[0]!.op === "create" && ops[0]!.layer.parent === null) {
+          const after = preview(scene, ops);
+          const b = unionBox(after, made);
+          const r = el.getBoundingClientRect();
+          const p = pointer.current
+            ? toCanvas(view.getState().camera, pointer.current.x - r.left, pointer.current.y - r.top)
+            : { x: b.x + b.w / 2 + 10, y: b.y + b.h / 2 + 10 };
+          ops.push(...moveOps(after, made, { x: p.x - b.x - b.w / 2, y: p.y - b.y - b.h / 2 }, undefined));
+        }
         run(ops);
         select(made);
         return true;
@@ -399,6 +366,21 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       if (a === "copy") {
         clip = copyClip(scene, ids);
         return !!clip;
+      }
+      if (a === "cut") {
+        clip = copyClip(scene, ids);
+        run(ids.map((id) => ({ op: "delete", id })));
+        select([]);
+        return true;
+      }
+      if (a === "copy-look") {
+        look = scene.layers[ids[0]!]!;
+        return true;
+      }
+      if (a === "paste-look") {
+        const ops = look ? lookOps(scene, look, ids) : [];
+        if (ops.length) run(ops);
+        return true;
       }
       if (a === "duplicate") {
         const { ops, ids: made } = duplicateOps(scene, ids);
@@ -434,8 +416,50 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       if (ops.length) run(ops);
       return true;
     },
-    [doc, view, run, select],
+    [doc, view, root, run, select],
   );
+
+  // A drawing's own menu.
+  useEffect(() => {
+    if (!editable) return;
+    const item = (id: string, label: string, does: ArrangeVerb, more: { group?: boolean; danger?: boolean } = {}) => ({
+      id,
+      label,
+      keys: ARRANGE_COMMANDS.find((c) => c.does === does || JSON.stringify(c.does) === JSON.stringify(does))?.key,
+      ...more,
+      run: () => void arrange(does),
+    });
+    return registerMenu("drawing", () => {
+      const { layers: all } = readScene(doc);
+      const picked = view.getState().drawSelection.flatMap((r) => all[r.id] ?? []);
+      return [
+        item("copy", "Copy", "copy"),
+        item("cut", "Cut", "cut"),
+        ...(clip ? [item("paste", "Paste", "paste")] : []),
+        item("duplicate", "Duplicate", "duplicate"),
+        item("copy-look", "Copy its look", "copy-look", { group: true }),
+        ...(look ? [item("paste-look", "Paste the look", "paste-look")] : []),
+        item("front", "Bring to front", { z: "front" }, { group: true }),
+        item("forward", "Bring forward", { z: "forward" }),
+        item("backward", "Send backward", { z: "backward" }),
+        item("back", "Send to back", { z: "back" }),
+        ...(picked.length > 1 ? [item("group", "Group", "group", { group: true })] : []),
+        ...(picked.some(isGroup) ? [item("ungroup", "Ungroup", "ungroup", { group: picked.length < 2 })] : []),
+        item("lock", picked.every((l) => l.locked) ? "Unlock" : "Lock", { flag: "locked" }, { group: true }),
+        item("hide", "Hide", { flag: "hidden" }),
+        {
+          id: "delete",
+          label: "Delete",
+          keys: "⌫",
+          danger: true,
+          run: () => {
+            run(picked.map((l) => ({ op: "delete", id: l.id })));
+            select([]);
+          },
+        },
+      ];
+    });
+  }, [editable, arrange, doc, view, run, select]);
 
   // Every arrange command in ⌘K, its key on its row.
   useEffect(() => {
@@ -475,164 +499,271 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   useEffect(() => {
     const el = root.current;
     if (!el || !editable) return;
-    const at = (e: { clientX: number; clientY: number }): Pt => {
+    const zoom = () => view.getState().camera.zoom;
+    const toWorld = (q: Pt): Pt => {
       const r = el.getBoundingClientRect();
-      return toCanvas(view.getState().camera, e.clientX - r.left, e.clientY - r.top);
+      return toCanvas(view.getState().camera, q.x - r.left, q.y - r.top);
+    };
+    const at = (e: { clientX: number; clientY: number }): Pt => toWorld({ x: e.clientX, y: e.clientY });
+    let raf = 0;
+
+    const strokeTo = (d: Drag, g: Extract<Gesture, { kind: "draw" }>, p: Pt, held: Held) => {
+      const step = 4 / zoom();
+      if (held.shift) {
+        // Straight from where ⇧ went down, for as long as it is held.
+        d.run ??= g.path;
+        g.path = [...d.run, ...straight(d.run.at(-1)!, p, step)];
+        return;
+      }
+      delete d.run;
+      const last = g.path.at(-1)!;
+      if (Math.hypot(p.x - last.x, p.y - last.y) * zoom() >= 1.5) g.path.push(p);
+    };
+    const eraseTo = (d: Drag, g: Extract<Gesture, { kind: "erase" }>, a: Pt, b: Pt) => {
+      for (const p of [a, ...straight(a, b, 6 / zoom())]) {
+        const id = hitTest(d.scene, p, null, { x: 0, y: 0 }, 6 / zoom(), true, true);
+        // A drawn screen goes with Delete: rubbing out what is on it must not take it too.
+        if (id && d.scene.layers[id]!.kind !== "frame") g.ids.add(id);
+      }
+    };
+
+    const stepNow = (d: Drag): Step => stepOf(d.scene, d.g, toWorld(d.at), d.held, zoom(), drawings.getState());
+    const paint = () => {
+      const d = dragRef.current;
+      if (!d?.on) return;
+      const step = stepNow(d);
+      const scene = preview(d.scene, step.shows ?? step.ops);
+      showGuides(step.guides);
+      store.load(scene);
+      if (d.g.kind === "move") store.select(step.made ?? d.g.ids);
+      setLive({ g: d.g, step, scene });
+    };
+    /** A drag held at the canvas's edge moves the canvas along. */
+    const edgePan = (d: Drag): boolean => {
+      if (!d.on || d.g.kind === "erase" || d.g.kind === "rotate" || (d.g.kind === "draw" && isStroke(d.g.tool))) return false;
+      const r = el.getBoundingClientRect();
+      const s = canvasSafeArea(el);
+      const by = (v: number, lo: number, hi: number) => {
+        const over = v < lo + EDGE ? lo + EDGE - v : v > hi - EDGE ? hi - EDGE - v : 0;
+        return Math.sign(over) * Math.min(1, Math.abs(over) / EDGE) * EDGE_SPEED;
+      };
+      // The panels cover the canvas's sides: its edge is theirs. A drag that began near an edge has to go on towards it.
+      const dx = by(d.at.x, r.left + s.left - 24, r.right - s.right + 24);
+      const dy = by(d.at.y, r.top, r.bottom);
+      const x = dx * (d.from.x - d.at.x) > 0 ? dx : 0;
+      const y = dy * (d.from.y - d.at.y) > 0 ? dy : 0;
+      if (!x && !y) return false;
+      const c = view.getState().camera;
+      view.getState().setCamera({ ...c, x: c.x + x, y: c.y + y }, "user");
+      return true;
+    };
+    const tick = () => {
+      raf = 0;
+      paint();
+      if (dragRef.current && edgePan(dragRef.current)) soon();
+    };
+    const soon = () => {
+      raf ||= requestAnimationFrame(tick);
+    };
+    const offCamera = view.subscribe((s, was) => {
+      if (s.camera !== was.camera && dragRef.current) soon();
+    });
+
+    const begin = (e: PointerEvent, scene: Scene, g: Gesture, more: Partial<Drag> = {}) => {
+      const from = { x: e.clientX, y: e.clientY };
+      dragRef.current = { g, scene, pointer: e.pointerId, from, at: from, held: heldIn(e), space: false, on: false, ...more };
+      setHover(null);
+      try {
+        el.setPointerCapture(e.pointerId); // a live page under the pointer would take the moves
+      } catch {
+        // No such pointer (a synthetic event): the drag still follows moves over the window.
+      }
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", cancel);
+      if (more.on) soon();
     };
     const stop = () => {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
       showGuides([]);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointercancel", cancel);
+    };
+    const cancel = () => {
+      stop();
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      setLive(null);
+      store.load(readScene(doc));
+      store.select(selRef.current.map((r) => r.id));
+    };
+    cancelRef.current = cancel;
+    const moveTo = (d: Drag, e: PointerEvent) => {
+      const was = toWorld(d.at);
+      const { g } = d;
+      d.held = heldIn(e);
+      if (g.kind === "draw" && isStroke(g.tool)) {
+        // Every place the pointer was, not one a frame: a fast curve stays a curve.
+        const all = e.getCoalescedEvents?.() ?? [];
+        for (const q of all.length ? all : [e]) strokeTo(d, g, at(q), d.held);
+      }
+      d.at = { x: e.clientX, y: e.clientY };
+      const p = toWorld(d.at);
+      if (g.kind === "erase") eraseTo(d, g, was, p);
+      if (g.kind === "draw" && d.space) g.a = { x: g.a.x + p.x - was.x, y: g.a.y + p.y - was.y };
+      d.on ||= isDrag(d.from, d.at, 1);
     };
     const onMove = (e: PointerEvent) => {
       const d = dragRef.current;
-      if (!d) return;
-      const p = at(e);
-      if (d.kind === "draw") return setDragBoth({ ...d, b: p, ...(d.path ? { path: [...d.path, p] } : {}) });
-      if (d.kind === "rotate") return setDragBoth({ ...d, deg: rotateBy(d.a0, angleAt(d.c, p), e.shiftKey) });
-      if (d.kind === "resize") {
-        // ⇧ keeps the aspect, ⌥ resizes from the centre; a plain resize snaps the edges in hand (⌘ or Ctrl: no snap).
-        const raw = resizeBox(d.base, d.handle, { x: p.x - d.a.x, y: p.y - d.a.y }, { aspect: e.shiftKey, centre: e.altKey });
-        const ax = handleAxes(d.handle);
-        const edge = (v: number) => (v < 0 ? "lo" : v > 0 ? "hi" : "fixed") as "lo" | "hi" | "fixed";
-        const s =
-          e.shiftKey || e.altKey
-            ? { box: raw, guides: [] }
-            : snapBox(raw, d.others, {
-                zoom: view.getState().camera.zoom,
-                off: e.metaKey || e.ctrlKey,
-                edges: { x: edge(ax.x), y: edge(ax.y) },
-                ...(d.parent ? { parent: d.parent } : {}),
-              });
-        showGuides(s.guides);
-        return setDragBoth({ ...d, cur: { ...s.box, w: Math.max(1, s.box.w), h: Math.max(1, s.box.h) } });
-      }
-      // Snap the union box (⌘ or Ctrl held: no snap), and find the frame the drop would go into.
-      const raw = { x: p.x - d.a.x, y: p.y - d.a.y };
-      const s = snapBox({ ...d.base, x: d.base.x + raw.x, y: d.base.y + raw.y }, d.others, {
-        zoom: view.getState().camera.zoom,
-        off: e.metaKey || e.ctrlKey,
-        ...(d.parent ? { parent: d.parent } : {}),
-      });
-      showGuides(s.guides);
-      setDragBoth({ ...d, d: { x: s.box.x - d.base.x, y: s.box.y - d.base.y }, into: dropTarget(readScene(doc), d.ids, p) });
+      if (!d || e.pointerId !== d.pointer) return;
+      moveTo(d, e);
+      soon();
     };
     const onUp = (e: PointerEvent) => {
+      const d = dragRef.current;
+      if (d && e.pointerId !== d.pointer) return;
       stop();
       // The click that ends this press is ours too: it must not select the frame or element under it.
       const eat = (ev: Event) => ev.stopPropagation();
       window.addEventListener("click", eat, true);
       setTimeout(() => window.removeEventListener("click", eat, true), 0);
-      const d = dragRef.current;
-      setDragBoth(null);
-      if (!d) return; // Esc ended the gesture
-      if (d.kind === "draw") {
-        const ops = drawOps(readScene(doc), d.tool, d.a, d.b, undefined, d.path, drawings.getState().ink);
-        if (!ops.length) return;
-        // Drawn from far away, a line is as thick on screen as it is up close.
-        const thick = Math.max(1, 1 / view.getState().camera.zoom);
-        for (const op of ops) if (op.op === "create" && op.layer.kind !== "frame" && op.layer.style?.strokeWidth) op.layer.style.strokeWidth *= thick;
-        if (d.tool === "note" && author && ops[0]!.op === "create") ops.push({ op: "update", id: ops[0]!.layer.id, patch: { author } });
-        run(ops); // one transaction: one undo step
-        const first = ops[0]!;
-        const made = first.op === "create" ? first.layer : null;
-        if (made) {
-          attach(readScene(doc), [made.id]);
-          select([made.id]);
-          if (made.kind === "text" || made.kind === "note") setEditing(made.id);
+      if (!d) return;
+      moveTo(d, e);
+      dragRef.current = null;
+      setLive(null);
+      const { g } = d;
+      const step = d.on ? stepNow(d) : null;
+      const ops = step ? step.ops : g.kind === "draw" ? clickOps(d.scene, g.tool, g.a, g.id, zoom(), drawings.getState()) : [];
+      if (!step) d.click?.();
+      if (g.kind === "draw") {
+        const [first] = ops;
+        const made = first?.op === "create" ? first.layer : null;
+        if (made?.kind === "text" || made?.kind === "note") {
+          const words = { ...made, text: "", ...(made.kind === "note" && author ? { author } : {}) };
+          setEditing({ layer: words, fresh: true });
+          view.getState().endGesture();
+          return;
         }
-        // A one-shot tool is done and the new layer is selected; Pencil and locked tools stay; ⇧ held keeps the tool.
-        view.getState().endGesture(e.shiftKey);
+        if (!made) return store.load(readScene(doc));
+        write(ops);
+        attach(readScene(doc), [made.id]);
+        // A one-shot tool is done and what it made is picked; the pens and a locked tool stay, with nothing in their way.
+        view.getState().endGesture();
+        if (view.getState().draw === null) select([made.id]);
         return;
       }
-      if (d.kind === "rotate") {
-        if (d.deg) run(rotateOps(readScene(doc), d.ids, d.c, d.deg));
-        return;
-      }
-      if (d.kind === "resize") {
-        const c = d.cur;
-        if (c.x !== d.base.x || c.y !== d.base.y || c.w !== d.base.w || c.h !== d.base.h) run(resizeOps(readScene(doc), d.ids, d.base, c));
-        return;
-      }
-      if (Math.abs(d.d.x) < 2 && Math.abs(d.d.y) < 2 && d.into === d.from) return;
-      if (d.dup) {
-        // The copy is made in place and moved, in one transaction: one undo step takes the copy away again.
-        const { ops, ids: made } = duplicateOps(readScene(doc), d.ids, { x: 0, y: 0 });
-        if (!ops.length) return;
-        doc.transact(() => {
-          ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN));
-          moveOps(readScene(doc), made, d.d, d.into).forEach((op) => applyOp(doc, op, CANVAS_ORIGIN));
-        }, CANVAS_ORIGIN);
-        select(made);
-        return;
-      }
-      // Moved, and into or out of a frame if the drop changed it: one transaction, one undo step.
-      run(moveOps(readScene(doc), d.ids, d.d, d.into));
+      if (ops.length) write(ops);
+      else store.load(readScene(doc));
+      if (step?.made) select(step.made);
     };
-    // By geometry, not by what is under the pointer: a drawn layer wins over a live app frame under it.
-    const layerAt = (e: { clientX: number; clientY: number }): string | undefined =>
-      hitTest(readScene(doc), at(e), null, { x: 0, y: 0 }, 8 / view.getState().camera.zoom, true) ?? undefined;
+    /** What a drag of `ids` snaps to: what is beside them on screen, and the drawn screen they are in. */
+    const snapsOf = (scene: Scene, parentId: string | null, ids: readonly string[], pages: boolean) => {
+      const seen = viewRect(view.getState().camera, el.clientWidth, el.clientHeight);
+      const sibs = (scene.children[parentId ?? ""] ?? []).flatMap((id) => {
+        const l = scene.layers[id];
+        return !l || l.hidden || "points" in l || ids.includes(id) ? [] : [{ ...absOrigin(scene, id), w: l.box.w, h: l.box.h }];
+      });
+      const others = onScreen([...sibs, ...(pages && !parentId ? docApi.getState().frames.map(({ x, y, w, h }) => ({ x, y, w, h })) : [])], seen);
+      const l = parentId ? scene.layers[parentId] : undefined;
+      return { others, ...(l ? { parent: { ...absOrigin(scene, l.id), w: l.box.w, h: l.box.h } } : {}) };
+    };
+    /** By geometry: a line where it runs, an empty shape by its outline when there is a page behind it. */
+    const layerAt = (e: { clientX: number; clientY: number; target: EventTarget | null }): string | undefined => {
+      const scene = readScene(doc);
+      const p = at(e);
+      const pad = 8 / zoom();
+      const page = !!(e.target as Element | null)?.closest?.("[data-frame]");
+      return hitTest(scene, p, null, { x: 0, y: 0 }, pad, true, true) ?? (page ? undefined : (hitTest(scene, p, null, { x: 0, y: 0 }, pad, true) ?? undefined));
+    };
+    /** The picked empty shape or group the point is in: it can be dragged by its inside too. */
+    const pickedAt = (scene: Scene, p: Pt): string | undefined =>
+      selRef.current
+        .map((r) => r.id)
+        .find((id) => {
+          const l = scene.layers[id];
+          if (!l || l.locked || !(isHollow(l) || isGroup(l))) return false;
+          const o = absOrigin(scene, id);
+          return p.x >= o.x && p.x <= o.x + l.box.w && p.y >= o.y && p.y <= o.y + l.box.h;
+        });
+    const CHROME = "button, input, textarea, select, a, [role=menu], [role=dialog], .ed-isl, .ed-minimap, .ed-pages, .ed-dc-edit, .ed-icom";
     const onDown = (e: PointerEvent) => {
       if (!el.contains(e.target as Node)) return;
-      if (e.button !== 0 || el.dataset.space !== undefined || editing || dragRef.current) return;
       const target = e.target as Element | null;
-      if (!target) return;
-      const chrome = !!target.closest("button, input, textarea, select, a, [role=menu], [role=dialog], .ed-isl, .ed-minimap, .ed-pages, .ed-dc-edit, .ed-icom");
-      // A selection handle: resize the picked layers (their union box) from it.
-      const handle = (target.closest("[data-draw-handle]") as HTMLElement | null)?.dataset.drawHandle as Handle | "rotate" | undefined;
+      if (!target || dragRef.current) return;
+      if (editing) {
+        // A press away from the words being typed ends them.
+        if (!target.closest(CHROME)) (document.activeElement as HTMLElement | null)?.blur?.();
+        return;
+      }
+      if (e.button !== 0 || el.dataset.space !== undefined) return;
+      // With a tool in hand a page's own bar is only something to draw over.
+      const chrome = !!target.closest(CHROME) && !(toolRef.current && target.closest("[data-frame]"));
+      const scene = readScene(doc);
+      const p = at(e);
+      // A selection handle: resize or turn the picked layers, or move one end of a line.
+      const handle = (target.closest("[data-draw-handle]") as HTMLElement | null)?.dataset.drawHandle;
       if (handle && toolRef.current === null && selRef.current.length) {
         e.stopPropagation();
         e.preventDefault();
-        const scene = readScene(doc);
         const ids = selRef.current.map((r) => r.id).filter((id) => scene.layers[id] && !scene.layers[id]!.locked);
         if (!ids.length) return;
-        const m = startMove(scene, ids, at(e), viewRect(view.getState().camera, el.clientWidth, el.clientHeight));
-        if (handle === "rotate") {
-          const c = { x: m.base.x + m.base.w / 2, y: m.base.y + m.base.h / 2 };
-          setDragBoth({ kind: "rotate", ids, c, a0: angleAt(c, m.a), deg: 0, base: m.base });
-        } else setDragBoth({ kind: "resize", ids, handle, a: m.a, base: m.base, cur: m.base, others: m.others, ...(m.parent ? { parent: m.parent } : {}) });
-        window.addEventListener("pointermove", onMove);
-        window.addEventListener("pointerup", onUp);
-        window.addEventListener("pointercancel", onUp);
+        const { box: base, turned } = handlesOf(scene, ids);
+        const c = centreOf(base);
+        const g: Gesture =
+          handle === "start" || handle === "end"
+            ? { kind: "end", id: ids[0]!, end: handle === "end" ? 1 : 0 }
+            : handle === "rotate"
+              ? { kind: "rotate", ids, c, a0: angleAt(c, p), base }
+              : { kind: "resize", ids, a: p, handle: handle as Handle, base, turned, snaps: snapsOf(scene, scene.layers[ids[0]!]!.parent, ids, true) };
+        begin(e, scene, g);
         return;
       }
-      const hit = chrome ? undefined : layerAt(e);
+      const hit = chrome ? undefined : (layerAt(e) ?? (toolRef.current === null ? pickedAt(scene, p) : undefined));
       const t = toolRef.current;
       const press = pressTarget({ chrome, tool: t !== null, layer: !!hit, element: false, frame: false });
       if (press === "chrome") return;
       if (press === "tool") {
         e.stopPropagation();
         e.preventDefault();
-        const p = at(e);
-        setDragBoth({ kind: "draw", tool: t!, a: p, b: p, ...(t === "pencil" ? { path: [p] } : {}) });
+        if (selRef.current.length) select([]);
+        if (t === "eraser") {
+          const g: Gesture = { kind: "erase", ids: new Set() };
+          begin(e, scene, g, { on: true });
+          eraseTo(dragRef.current!, g, p, p);
+        } else {
+          const snaps = snapsOf(scene, t === "note" ? null : frameAt(scene, p), [], t === "frame");
+          begin(e, scene, { kind: "draw", tool: t!, id: newLayerId(), a: p, path: [p], snaps }, isStroke(t!) ? { on: true } : {});
+        }
       } else if (press === "layer") {
         // Scene layers win over what is under them (an app frame, its elements). A click picks the top layer in the current
         // scope (⌘-click the deepest); ⇧ adds; dragging a picked layer moves it.
         e.stopPropagation();
         e.preventDefault(); // no mousedown after it: the frame under the layer is not picked
-        const scene = readScene(doc);
-        const id = pickInScope(scene, hit!, scopeRef.current, e.metaKey || e.ctrlKey);
+        const inside = !layerAt(e);
+        const id = inside ? hit! : pickInScope(scene, hit!, scopeRef.current, e.metaKey || e.ctrlKey);
         const cur = selRef.current.map((r) => r.id);
-        const next = e.shiftKey ? (cur.includes(id) ? cur.filter((i) => i !== id) : [...cur, id]) : cur.includes(id) ? cur : [id];
+        const next = e.shiftKey && !inside ? (cur.includes(id) ? cur.filter((i) => i !== id) : [...cur, id]) : cur.includes(id) ? cur : [id];
         select(next);
-        if (!scene.layers[id]?.locked) {
-          const c = view.getState().camera;
-          // ⌥-drag moves a copy and leaves the originals where they are (WF-3).
-          setDragBoth({ ...startMove(scene, next, at(e), viewRect(c, el.clientWidth, el.clientHeight)), ...(e.altKey ? { dup: true } : {}) });
-        }
+        const ids = next.filter((i) => scene.layers[i] && !scene.layers[i]!.locked);
+        if (!ids.length) return;
+        const parent = scene.layers[ids[0]!]!.parent;
+        begin(
+          e,
+          scene,
+          { kind: "move", ids, a: p, base: unionBox(scene, ids), from: parent, copies: [], snaps: snapsOf(scene, parent, ids, true) },
+          // A click in the middle of an empty shape lets go of it; one of several picked, a click picks alone.
+          { click: () => (inside ? select([]) : !e.shiftKey && next.length > 1 && select([id])) },
+        );
       } else {
         // The empty canvas: the person's click clears the drawn selection (and the canvas's own press goes on).
         if (!e.shiftKey && !target.closest("[data-frame], .ed-note, [data-connector]") && selRef.current.length) select([]);
-        return;
       }
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
-      window.addEventListener("pointercancel", onUp);
     };
     // Double-click: a frame is entered (its children are picked from then on), text and notes are edited; Esc goes back up.
     const onDbl = (e: MouseEvent) => {
-      if (!el.contains(e.target as Node)) return;
+      if (!el.contains(e.target as Node) || (e.target as Element).closest(CHROME)) return;
       const hit = layerAt(e);
       if (!hit || toolRef.current !== null || editing) return;
       e.stopPropagation();
@@ -640,21 +771,77 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       const scene = readScene(doc);
       const top = pickInScope(scene, hit, scopeRef.current, false);
       const l = scene.layers[top];
-      if (l?.kind === "text" || l?.kind === "note") return void setEditing(top);
+      if (l?.kind === "text" || l?.kind === "note") return setEditing({ layer: l, fresh: false });
       if (l?.kind === "frame") {
         setScope(top);
         select([pickInScope(scene, hit, top, false)]);
       }
     };
+    const onContext = (e: MouseEvent) => {
+      if (!el.contains(e.target as Node) || (e.target as Element).closest(CHROME) || toolRef.current !== null || editing) return;
+      const hit = layerAt(e);
+      if (!hit) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const id = pickInScope(readScene(doc), hit, scopeRef.current, false);
+      if (!selRef.current.some((r) => r.id === id)) select([id]);
+      // After the pick has reached the menu's items.
+      requestAnimationFrame(() => openMenu("drawing", e.clientX, e.clientY));
+    };
+    // What a press would pick, or an arrow would stick to, is outlined under the pointer.
+    let look = 0;
+    const onOver = (e: PointerEvent) => {
+      const over = el.contains(e.target as Node) && !(e.target as Element).closest(CHROME);
+      pointer.current = over ? { x: e.clientX, y: e.clientY } : null;
+      if (dragRef.current || look) return;
+      look = requestAnimationFrame(() => {
+        look = 0;
+        const t = toolRef.current;
+        const { tool: hand } = view.getState();
+        let id: string | null = null;
+        if (over && !e.buttons && !dragRef.current && el.dataset.space === undefined) {
+          const scene = readScene(doc);
+          if (t === "arrow" || t === "line") id = stickTo(scene, at(e), { x: Infinity, y: Infinity }, zoom());
+          else if (t === null && hand !== "comment") {
+            const hit = layerAt(e);
+            id = hit ? pickInScope(scene, hit, scopeRef.current, e.metaKey || e.ctrlKey) : null;
+          }
+        }
+        setHover(id);
+      });
+    };
+    // The keys held change the drag under way at once, without waiting for the pointer.
+    const onHeld = (e: KeyboardEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      if (e.key === " ") {
+        d.space = e.type === "keydown";
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      d.held = heldIn(e);
+      soon();
+    };
     // On the window, capturing: ahead of every listener of the canvas and the overlay (which also take presses in the capture phase).
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("dblclick", onDbl, true);
+    window.addEventListener("contextmenu", onContext, true);
+    window.addEventListener("pointermove", onOver, { passive: true });
+    window.addEventListener("keydown", onHeld, true);
+    window.addEventListener("keyup", onHeld, true);
     return () => {
       window.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("dblclick", onDbl, true);
-      stop();
+      window.removeEventListener("contextmenu", onContext, true);
+      window.removeEventListener("pointermove", onOver);
+      window.removeEventListener("keydown", onHeld, true);
+      window.removeEventListener("keyup", onHeld, true);
+      if (look) cancelAnimationFrame(look);
+      offCamera();
+      cancel();
     };
-  }, [root, view, doc, editable, editing, run, select, setDragBoth]);
+  }, [root, view, doc, docApi, store, author, editable, editing, write, select]);
 
   // The keys. A tool key (F N R O L ⇧L ⇧P T) enters draw mode with that tool (F keeps flying to a selected frame); V leaves it;
   // Q locks the tool; Esc is a ladder. Tool keys are ignored in a text field (the composer's too), while editing text and mid-gesture.
@@ -682,10 +869,8 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         const step = escStep(v, { gesture: !!dragRef.current, scope: scopeRef.current, selection: v.drawSelection.length });
         if (step === "none") return;
         eat();
-        if (step === "gesture") {
-          setDragBoth(null);
-          showGuides([]);
-        } else if (step === "end-tool") v.leaveDraw();
+        if (step === "gesture") cancelRef.current();
+        else if (step === "end-tool") v.leaveDraw();
         else if (step === "up-scope") {
           const up = layers.layers[scopeRef.current!]?.parent ?? null;
           setScope(up);
@@ -709,7 +894,24 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         return;
       }
       // ⌘C and ⌘V: drawn layers between frames (only with drawn layers picked, or layers copied and no element picked).
-      if (mod && !e.altKey && !e.shiftKey && (e.code === "KeyC" || e.code === "KeyV") && !dragRef.current) {
+      if (mod && e.altKey && !e.shiftKey && (e.code === "KeyC" || e.code === "KeyV") && v.drawSelection.length && !dragRef.current) {
+        eat();
+        arrange(e.code === "KeyC" ? "copy-look" : "paste-look");
+        return;
+      }
+      // ⌘A with a drawing picked or a tool in hand: every drawing here, not the pages.
+      if (mod && !e.altKey && !e.shiftKey && e.code === "KeyA" && (v.drawSelection.length || v.draw !== null) && !dragRef.current) {
+        eat();
+        v.leaveDraw();
+        select((layers.children[scopeRef.current ?? ""] ?? []).filter((id) => !layers.layers[id]?.hidden && !layers.layers[id]?.locked));
+        return;
+      }
+      if (mod && !e.altKey && !e.shiftKey && (e.code === "KeyC" || e.code === "KeyX" || e.code === "KeyV") && !dragRef.current) {
+        if (e.code === "KeyX" && v.drawSelection.length) {
+          eat();
+          arrange("cut");
+          return;
+        }
         if (e.code === "KeyC" && v.drawSelection.length) {
           eat();
           arrange("copy");
@@ -733,7 +935,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           setScope(up);
           select([l.parent]);
         } else if (e.key === "Enter") {
-          if (l.kind === "text" || l.kind === "note") return void setEditing(id);
+          if (l.kind === "text" || l.kind === "note") return setEditing({ layer: l, fresh: false });
           const kids = (layers.children[id] ?? []).filter((k) => !layers.layers[k]?.hidden);
           if (!kids.length) return;
           setScope(id);
@@ -750,15 +952,17 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       if (arrow && !mod && !e.altKey && v.drawSelection.length && !dragRef.current) {
         eat();
-        const step = e.shiftKey ? 10 : 1;
-        run(
-          moveOps(
-            readScene(doc),
-            v.drawSelection.map((r) => r.id),
-            { x: arrow[0]! * step, y: arrow[1]! * step },
-            undefined,
-          ),
-        );
+        const by = e.shiftKey ? 10 : 1;
+        const ids = v.drawSelection.map((r) => r.id);
+        const ops = moveOps(readScene(doc), ids, { x: arrow[0]! * by, y: arrow[1]! * by }, undefined);
+        // A key held, or pressed again right away, is one move.
+        const { undo } = canvasScene();
+        const was = nudged.current;
+        const now = performance.now();
+        if (was && was.ids === ids.join() && now - was.at < NUDGE_MS) undo.captureTimeout = NUDGE_MS * 2;
+        run(ops);
+        undo.captureTimeout = 0;
+        nudged.current = { at: now, ids: ids.join() };
         return;
       }
       if (mod || e.altKey || dragRef.current) return;
@@ -766,8 +970,18 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         eat();
         v.toggleDrawLock();
       } else {
-        // V3-04 › Keys: P is Sketch (the pencil), with or without ⇧ (⇧P was its key before V3).
-        const key: Tool | undefined = k === "p" ? "pencil" : !e.shiftKey ? TOOL_KEYS[k] : undefined;
+        const key = TOOL_KEYS[e.shiftKey ? `⇧${k}` : k];
+        // 1 to 9 and 0: how see-through the picked layers are, 10% to 100%.
+        if (!key && !e.shiftKey && /^\d$/.test(k) && v.drawSelection.length) {
+          eat();
+          const opacity = k === "0" ? 1 : Number(k) / 10;
+          run(
+            v.drawSelection.flatMap((r): SceneOp[] =>
+              layers.layers[r.id] ? [{ op: "update", id: r.id, patch: { style: { ...layers.layers[r.id]!.style, opacity } } }] : [],
+            ),
+          );
+          return;
+        }
         // With an element selected, L is its lock, not the Arrow tool (from inside draw mode it is still the tool).
         const element = key === "arrow" && v.draw === null && !!overlayStore?.getState().selection.length;
         if (key && !element && !(key === "frame" && v.draw === null && v.selected)) {
@@ -778,84 +992,134 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [view, doc, editable, editing, layers, run, select, setDragBoth, overlayStore, arrange]);
+  }, [view, doc, editable, editing, layers, run, select, overlayStore, arrange]);
 
-  const first = drag?.kind === "move" ? layers.layers[drag.ids[0]!] : undefined;
-  const ghost: Rect | null =
-    drag?.kind === "draw" && drag.tool !== "pencil"
-      ? rectBetween(drag.a, drag.b)
-      : drag?.kind === "move" && first
-        ? { x: absOrigin(layers, first.id).x + drag.d.x, y: absOrigin(layers, first.id).y + drag.d.y, w: first.box.w, h: first.box.h }
-        : null;
-  const editLayer = editing ? layers.layers[editing] : undefined;
-  // The selection's box and its eight handles (select mode, nothing being drawn or edited): a resize shows the new box.
-  const picked = selection.filter((r) => layers.layers[r.id] && !layers.layers[r.id]!.locked).map((r) => r.id);
-  const handlesBox: Rect | null =
-    drag?.kind === "resize"
-      ? drag.cur
-      : drag?.kind === "rotate"
-        ? drag.base
-        : tool === null && !editing && !drag && picked.length
-          ? unionOf(layers, picked)
-          : null;
-  // The frame a move would drop into, when it is not where the layers already are.
-  const into = drag?.kind === "move" && drag.into && drag.into !== drag.from && layers.layers[drag.into] ? drag.into : null;
-  const intoBox = into ? { ...absOrigin(layers, into), w: layers.layers[into]!.box.w, h: layers.layers[into]!.box.h } : null;
+  const shown = live?.scene ?? layers;
+  const picked = selection.filter((r) => shown.layers[r.id] && !shown.layers[r.id]!.locked).map((r) => r.id);
+  const only = picked.length === 1 ? shown.layers[picked[0]!] : undefined;
+  const line = only?.kind === "arrow" || only?.kind === "line" ? only : undefined;
+  // The selection's box and handles: with nothing going on, and round what is being resized or turned.
+  const shaping = live?.g.kind === "resize" || live?.g.kind === "rotate";
+  const free = tool === null && !editing && picked.length > 0;
+  const { box, turned } = handlesOf(shown, picked);
+  const swing = live?.g.kind === "rotate" && picked.length > 1 ? Number.parseInt(live.step.says!.text, 10) : 0;
+  const frame = swing && live?.g.kind === "rotate" ? live.g.base : box;
+  const zoom = view.getState().camera.zoom;
+  const says = live?.step.says;
+  const outlined = [...new Set([...(live ? live.step.sticks : hover ? [hover] : []), ...(line && !live ? [line.id] : [])])];
+  const into = live?.step.into && shown.layers[live.step.into] ? unionBox(shown, [live.step.into]) : null;
   if (!worldEl) return null;
   return createPortal(
-    <div className="ed-draw" data-testid="editor-draw-layer">
+    <div className="ed-draw" data-testid="editor-draw-layer" data-live={live ? live.g.kind : undefined}>
       <SceneView store={store} />
-      {drag?.kind === "draw" && drag.path && drag.path.length > 1 && (
-        <svg className="ed-draw-stroke" aria-hidden="true">
-          <polyline stroke={drawings.getState().ink} points={drag.path.map((q) => `${q.x},${q.y}`).join(" ")} />
-        </svg>
-      )}
-      {intoBox && (
+      {outlined.map((id) => (
+        <Outline key={id} scene={shown} id={id} />
+      ))}
+      {into && (
         <div
           className="ed-draw-drop"
           data-testid="editor-draw-drop"
-          data-into={into}
-          style={{ left: intoBox.x, top: intoBox.y, width: intoBox.w, height: intoBox.h }}
+          data-into={live!.step.into}
+          style={{ left: into.x, top: into.y, width: into.w, height: into.h }}
         />
       )}
-      {handlesBox && (
+      {free && line && (!live || live.g.kind === "end") && (
+        <div className="ed-draw-ends">
+          {lineEnds(shown, line).map((p, i) => (
+            <span
+              key={i}
+              className="ed-draw-handle"
+              data-draw-handle={i ? "end" : "start"}
+              data-testid={`editor-draw-handle-${i ? "end" : "start"}`}
+              style={{ left: p.x, top: p.y }}
+            />
+          ))}
+        </div>
+      )}
+      {free && !line && (!live || shaping) && (
         <div
           className="ed-draw-handles"
           data-testid="editor-draw-handles"
-          data-resizing={drag?.kind === "resize" ? "" : undefined}
+          data-resizing={live?.g.kind === "resize" ? "" : undefined}
+          data-small={Math.min(frame.w, frame.h) * zoom < 24 ? "" : undefined}
           style={{
-            left: handlesBox.x,
-            top: handlesBox.y,
-            width: handlesBox.w,
-            height: handlesBox.h,
-            ...(drag?.kind === "rotate" ? { transform: `rotate(${drag.deg}deg)` } : {}),
+            left: frame.x,
+            top: frame.y,
+            width: frame.w,
+            height: frame.h,
+            ...(turned || swing ? { transform: `rotate(${turned || swing}deg)` } : {}),
           }}
-          data-turn={drag?.kind === "rotate" ? drag.deg : undefined}
+          data-turn={live?.g.kind === "rotate" ? live.step.says!.text : undefined}
         >
           {selection.some((r) => r.kind !== "frame") && (
             <span className="ed-draw-handle ed-draw-rotate" data-draw-handle="rotate" data-testid="editor-draw-handle-rotate" aria-label="Rotate" />
           )}
           {HANDLES.map((h) => (
-            <span key={h} className="ed-draw-handle" data-draw-handle={h} data-testid={`editor-draw-handle-${h}`} />
+            <span key={h} className="ed-draw-handle" data-draw-handle={h} data-testid={`editor-draw-handle-${h}`} style={{ cursor: cursorOf(h, turned) }} />
           ))}
         </div>
       )}
-      {ghost && <div className="ed-draw-ghost" data-kind={drag?.kind} style={{ left: ghost.x, top: ghost.y, width: ghost.w, height: ghost.h }} />}
-      {editLayer && (editLayer.kind === "text" || editLayer.kind === "note") && (
+      {says && (
+        <span
+          className="k-measure k-readout ed-draw-says"
+          data-testid="editor-draw-size"
+          style={{ left: says.box.x + says.box.w / 2, top: says.box.y + says.box.h }}
+        >
+          {says.text}
+        </span>
+      )}
+      {editing && (
         <TextEdit
-          key={editLayer.id}
-          layer={editLayer}
-          origin={absOrigin(layers, editLayer.id)}
-          onDone={(text) => {
-            // Empty text or an empty note goes; anything else is kept as typed.
-            if (!text.trim()) run([{ op: "delete", id: editLayer.id }]);
-            else if (text !== editLayer.text) run([{ op: "update", id: editLayer.id, patch: { text } }]);
+          key={editing.layer.id}
+          layer={editing.layer}
+          origin={
+            editing.fresh && editing.layer.parent
+              ? { x: absOrigin(layers, editing.layer.parent).x + editing.layer.box.x, y: absOrigin(layers, editing.layer.parent).y + editing.layer.box.y }
+              : editing.fresh
+                ? editing.layer.box
+                : absOrigin(layers, editing.layer.id)
+          }
+          onDone={(text, size) => {
+            const { layer, fresh } = editing;
             setEditing(null);
+            const now = readScene(doc).layers[layer.id];
+            // Words keep the room they took; a box drawn for them, or a note, only ever gets taller.
+            const hugs = layer.kind === "text" && layer.sizing?.w === "hug";
+            const box = { ...(now ?? layer).box, ...(hugs ? size : { h: layer.kind === "note" ? Math.max(layer.box.h, size.h) : size.h }) };
+            if (fresh) {
+              if (text.trim()) {
+                run([{ op: "create", layer: { ...layer, text, box } }]);
+                attach(readScene(doc), [layer.id]);
+                if (view.getState().draw === null) select([layer.id]);
+              }
+            } else if (now) {
+              if (!text.trim()) run([{ op: "delete", id: layer.id }]);
+              else if (text !== layer.text) run([{ op: "update", id: layer.id, patch: { text, box } }]);
+            }
             root.current?.focus({ preventScroll: true });
           }}
         />
       )}
     </div>,
     worldEl,
+  );
+}
+
+/** The outline of a layer the pointer is on, or an arrow sticks to: its own shape, one line wide on screen. */
+function Outline({ scene, id }: { scene: Scene; id: string }) {
+  const l = scene.layers[id];
+  if (!l) return null;
+  const { x, y } = absOrigin(scene, id);
+  const { w, h, rotation } = l.box;
+  const d = l.kind === "pencil" ? strokePath(l.points) : "points" in l ? `M${l.points[0].join(" ")}L${l.points[1].join(" ")}` : null;
+  return (
+    <svg
+      className="ed-draw-outline"
+      aria-hidden="true"
+      data-testid="editor-draw-outline"
+      style={{ left: x, top: y, width: w, height: h, ...(rotation ? { transform: `rotate(${rotation}deg)` } : {}) }}
+    >
+      {d ? <path d={d} /> : l.kind === "ellipse" ? <ellipse cx="50%" cy="50%" rx="50%" ry="50%" /> : <rect width="100%" height="100%" />}
+    </svg>
   );
 }

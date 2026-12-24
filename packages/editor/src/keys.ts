@@ -100,6 +100,25 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{
     ],
   },
   {
+    title: "Drawing",
+    region: "canvas",
+    rows: [
+      { label: "Screen · rectangle · circle", keys: ["F", "R", "O"] },
+      { label: "Arrow · line", keys: ["L", "⇧L"] },
+      { label: "Pencil · highlighter · eraser", keys: ["P", "⇧P", "⇧E"] },
+      { label: "Text", keys: ["T"] },
+      { label: "Keep the tool", keys: ["Q"] },
+      { label: "Straight, square or in line (hold)", keys: ["⇧"] },
+      { label: "From the center · move a copy (hold)", keys: ["⌥"] },
+      { label: "No snapping (hold)", keys: ["⌘"] },
+      { label: "Move it while you draw it (hold)", keys: ["Space"] },
+      { label: "Copy · paste a look", keys: ["⌥⌘C", "⌥⌘V"] },
+      { label: "Forward · backward", keys: ["⌘]", "⌘["] },
+      { label: "Group · ungroup", keys: ["⌘G", "⇧⌘G"] },
+      { label: "See-through", keys: ["1", "to", "0"] },
+    ],
+  },
+  {
     title: "Chat",
     region: "composer",
     rows: [

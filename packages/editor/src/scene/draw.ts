@@ -11,7 +11,18 @@ export const COMPONENT_DRAG_TYPE = "application/x-inspa-component";
 export type Tool = DrawTool;
 
 /** Key → tool. */
-export const TOOL_KEYS: Readonly<Record<string, Tool>> = { f: "frame", n: "note", r: "rect", o: "ellipse", l: "arrow", t: "text" };
+export const TOOL_KEYS: Readonly<Record<string, Tool>> = {
+  f: "frame",
+  n: "note",
+  r: "rect",
+  o: "ellipse",
+  l: "arrow",
+  "⇧l": "line",
+  p: "pencil",
+  "⇧p": "highlighter",
+  "⇧e": "eraser",
+  t: "text",
+};
 
 /** The strip, in order. A component comes from the library, so it is not a tool. */
 export const TOOLS: ReadonlyArray<{ tool: Tool; label: string; key: string }> = [
@@ -19,7 +30,10 @@ export const TOOLS: ReadonlyArray<{ tool: Tool; label: string; key: string }> = 
   { tool: "rect", label: "Rectangle", key: "R" },
   { tool: "ellipse", label: "Circle", key: "O" },
   { tool: "arrow", label: "Arrow", key: "L" },
+  { tool: "line", label: "Line", key: "⇧L" },
   { tool: "pencil", label: "Pencil", key: "P" },
+  { tool: "highlighter", label: "Highlighter", key: "⇧P" },
+  { tool: "eraser", label: "Eraser", key: "⇧E" },
   { tool: "text", label: "Text", key: "T" },
   { tool: "note", label: "Note", key: "N" },
 ];
@@ -44,25 +58,79 @@ export function absOrigin(scene: Scene, id: string): Pt {
   return { x, y };
 }
 
+export const centreOf = (r: Rect): Pt => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+
+/** `p` turned by `deg` about `c`. */
+export function turn(p: Pt, c: Pt, deg: number): Pt {
+  if (!deg) return p;
+  const t = (deg * Math.PI) / 180;
+  const [x, y] = [p.x - c.x, p.y - c.y];
+  return { x: c.x + x * Math.cos(t) - y * Math.sin(t), y: c.y + x * Math.sin(t) + y * Math.cos(t) };
+}
+
+/** The name a group's frame gets; ungroup only takes groups apart, never a drawn frame. */
+export const GROUP_NAME = "Group";
+
+/** An outline with nothing in it: what is behind it shows, and can be picked through it. */
+export const isHollow = (l: Layer): boolean => (l.kind === "rect" || l.kind === "ellipse") && !!l.style?.stroke && !l.style.fill;
+
+function nearLine(pts: readonly (readonly [number, number])[], p: Pt, by: number): boolean {
+  return pts.some(([x, y], i) => {
+    const [x2, y2] = pts[i + 1] ?? pts[i]!;
+    const [dx, dy] = [x2 - x, y2 - y];
+    const len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, ((p.x - x) * dx + (p.y - y) * dy) / len)) : 0;
+    return Math.hypot(p.x - x - t * dx, p.y - y - t * dy) <= by;
+  });
+}
+
+/** Whether `p` is on `l`, whose box is `r` on the canvas. A line only counts near itself; an outline too, with `through`. */
+function onLayer(l: Layer, r: Rect, p0: Pt, pad: number, through: boolean): boolean {
+  const p = turn(p0, centreOf(r), -(l.box.rotation ?? 0));
+  if (l.kind === "frame" && l.name === GROUP_NAME && !l.style) return false;
+  if ("points" in l) return nearLine(l.points, { x: p.x - r.x, y: p.y - r.y }, pad + (l.style?.strokeWidth ?? 1.5) / 2);
+  const g = l.kind === "path" ? pad : 0;
+  if (!through || !isHollow(l)) return contains({ x: r.x - g, y: r.y - g, w: r.w + 2 * g, h: r.h + 2 * g }, p);
+  const by = pad + (l.style?.strokeWidth ?? 1) / 2;
+  if (l.kind === "rect") {
+    const inner = { x: r.x + by, y: r.y + by, w: r.w - 2 * by, h: r.h - 2 * by };
+    return contains({ x: r.x - by, y: r.y - by, w: r.w + 2 * by, h: r.h + 2 * by }, p) && !(inner.w > 0 && inner.h > 0 && contains(inner, p));
+  }
+  const c = centreOf(r);
+  const out = (k: number) => {
+    const [rx, ry] = [r.w / 2 + k, r.h / 2 + k];
+    return rx <= 0 || ry <= 0 || Math.hypot((p.x - c.x) / rx, (p.y - c.y) / ry) > 1;
+  };
+  return !out(by) && out(-by);
+}
+
 const contains = (r: Rect, p: Pt) => p.x >= r.x && p.y >= r.y && p.x <= r.x + r.w && p.y <= r.y + r.h;
 
 /**
  * The topmost layer under `p` (the last child wins; a layer's children are checked before it). Hidden layers are skipped;
  * with `skipLocked`, so are locked ones and what they hold (a click on the canvas can't pick them; Layers still can).
+ * `pad` widens lines and outlines. `through` picks what is behind an outline; `skip` is a layer to look past.
  */
-export function hitTest(scene: Scene, p: Pt, within: string | null = null, origin: Pt = { x: 0, y: 0 }, pad = 0, skipLocked = false): string | null {
+export function hitTest(
+  scene: Scene,
+  p: Pt,
+  within: string | null = null,
+  origin: Pt = { x: 0, y: 0 },
+  pad = 0,
+  skipLocked = false,
+  through = false,
+  skip?: string,
+): string | null {
   const kids = scene.children[within ?? ""] ?? [];
   for (let i = kids.length - 1; i >= 0; i--) {
     const l = scene.layers[kids[i]!];
-    if (!l || l.hidden || (skipLocked && l.locked)) continue;
+    if (!l || l.hidden || l.id === skip || (skipLocked && l.locked)) continue;
     const r = { x: origin.x + l.box.x, y: origin.y + l.box.y, w: l.box.w, h: l.box.h };
     if (l.kind === "frame") {
-      const inner = hitTest(scene, p, l.id, r, pad, skipLocked);
+      const inner = hitTest(scene, turn(p, centreOf(r), -(l.box.rotation ?? 0)), l.id, r, pad, skipLocked, through, skip);
       if (inner) return inner;
     }
-    // A thin stroke is hard to hit: its box is padded.
-    const g = pad && (l.kind === "pencil" || l.kind === "line" || l.kind === "arrow" || l.kind === "path") ? pad : 0;
-    if (contains({ x: r.x - g, y: r.y - g, w: r.w + 2 * g, h: r.h + 2 * g }, p)) return l.id;
+    if (onLayer(l, r, p, pad, through)) return l.id;
   }
   return null;
 }
@@ -146,15 +214,30 @@ export const handleAxes = (h: Handle): { x: -1 | 0 | 1; y: -1 | 0 | 1 } => ({
   y: h.includes("n") ? -1 : h.includes("s") ? 1 : 0,
 });
 
-/**
- * The box `b` resized by dragging handle `h` by `d` (canvas px). ⇧ (`aspect`) keeps its proportions, ⌥ (`centre`) resizes
- * from the centre; otherwise the opposite edge stays put. Never smaller than 1 px.
- */
-export function resizeBox(b: Rect, h: Handle, d: Pt, o: { aspect?: boolean; centre?: boolean } = {}): Rect {
+/** A resize keeps the proportions with ⇧ (`aspect`) and the centre with ⌥ (`centre`). */
+export interface ResizeKeys {
+  aspect?: boolean;
+  centre?: boolean;
+}
+
+/** Which axes a resize turns over: the handle was dragged past the edge across from it. */
+export function flipsOf(b: Rect, h: Handle, d: Pt, o: ResizeKeys = {}): { x: boolean; y: boolean } {
   const { x: sx, y: sy } = handleAxes(h);
   const k = o.centre ? 2 : 1;
-  let w = b.w + sx * d.x * k;
-  let hh = b.h + sy * d.y * k;
+  return { x: !!sx && b.w + sx * d.x * k < 0, y: !!sy && b.h + sy * d.y * k < 0 };
+}
+
+/**
+ * The box `b` resized by dragging handle `h` by `d` (canvas px). ⇧ (`aspect`) keeps its proportions, ⌥ (`centre`) resizes
+ * from the centre; otherwise the opposite edge stays put, and a drag past it goes on on the other side. Never smaller than
+ * 1 px.
+ */
+export function resizeBox(b: Rect, h: Handle, d: Pt, o: ResizeKeys = {}): Rect {
+  const { x: sx, y: sy } = handleAxes(h);
+  const flip = flipsOf(b, h, d, o);
+  const k = o.centre ? 2 : 1;
+  let w = Math.abs(b.w + sx * d.x * k);
+  let hh = Math.abs(b.h + sy * d.y * k);
   if (o.aspect && b.w > 0 && b.h > 0) {
     const s = sx && sy ? Math.max(w / b.w, hh / b.h) : sx ? w / b.w : hh / b.h;
     w = b.w * s;
@@ -163,17 +246,58 @@ export function resizeBox(b: Rect, h: Handle, d: Pt, o: { aspect?: boolean; cent
   w = Math.max(1, Math.round(w));
   hh = Math.max(1, Math.round(hh));
   // The edge opposite the handle stays; the centre stays with ⌥, or on an axis the handle does not move but ⇧ resizes.
-  const place = (lo: number, len: number, next: number, side: number) =>
-    o.centre || side === 0 ? Math.round(lo + (len - next) / 2) : side < 0 ? lo + len - next : lo;
-  return { x: place(b.x, b.w, w, sx), y: place(b.y, b.h, hh, sy), w, h: hh };
+  const place = (lo: number, len: number, next: number, side: number, over: boolean) => {
+    if (o.centre || side === 0) return Math.round(lo + (len - next) / 2);
+    const still = side < 0 ? lo + len : lo;
+    return side < 0 === over ? still : still - next;
+  };
+  return { x: place(b.x, b.w, w, sx, flip.x), y: place(b.y, b.h, hh, sy, flip.y), w, h: hh };
 }
 
-/** The ops of resizing the picked layers from their union box `from` to `to`: each scales with it, in one transaction. */
-export function resizeOps(scene: Scene, ids: readonly string[], from: Rect, to: Rect): SceneOp[] {
+/** `b` turned by `deg` with a new box `to` in its own axes: the place that keeps the edges the resize left alone where they were. */
+export function resizeTurned(b: Rect, to: Rect, deg: number): Rect {
+  const c = centreOf(b);
+  const m = turn(centreOf(to), c, deg);
+  return { ...to, x: Math.round(m.x - to.w / 2), y: Math.round(m.y - to.h / 2) };
+}
+
+const sizeOf = (l: Extract<Layer, { kind: "text" }>): number => {
+  const v = l.typeStyle && "value" in l.typeStyle ? Number.parseFloat(l.typeStyle.value) : Number.NaN;
+  return v > 0 ? v : TEXT_SIZE;
+};
+
+/**
+ * The ops of resizing the picked layers from their union box `from` to `to`: each scales with it, in one transaction. A
+ * line's points and what is in a group scale too, a drawn frame's insides stay; `letters` scales text, not only its box.
+ */
+export function resizeOps(scene: Scene, ids: readonly string[], from: Rect, to: Rect, flip = { x: false, y: false }, letters = false): SceneOp[] {
   const fx = from.w ? to.w / from.w : 1;
   const fy = from.h ? to.h / from.h : 1;
   const picked = new Set(ids);
   const ops: SceneOp[] = [];
+  const scale = (l: Layer, x: number, y: number) => {
+    const box = {
+      ...l.box,
+      x: Math.round(x),
+      y: Math.round(y),
+      w: Math.max(l.box.w ? 1 : 0, Math.round(l.box.w * fx)),
+      h: Math.max(l.box.h ? 1 : 0, Math.round(l.box.h * fy)),
+    };
+    const patch: Record<string, unknown> = { box };
+    if ("points" in l) {
+      const dot = (v: number, f: number, len: number, over: boolean) => Math.round((over ? len - v : v) * f * 10) / 10;
+      patch.points = l.points.map(([px, py]) => [dot(px, fx, l.box.w, flip.x), dot(py, fy, l.box.h, flip.y)]);
+    } else if (l.kind === "text") {
+      if (letters) patch.typeStyle = { value: `${Math.max(4, Math.round(sizeOf(l) * fy * 10) / 10)}px` };
+      else if (fx !== 1) patch.sizing = { w: "fixed", h: "hug" };
+    }
+    ops.push({ op: "update", id: l.id, patch });
+    if (l.kind !== "frame" || l.name !== GROUP_NAME) return;
+    for (const kid of scene.children[l.id] ?? []) {
+      const k = scene.layers[kid];
+      if (k) scale(k, (flip.x ? l.box.w - k.box.x - k.box.w : k.box.x) * fx, (flip.y ? l.box.h - k.box.y - k.box.h : k.box.y) * fy);
+    }
+  };
   for (const id of ids) {
     const l = scene.layers[id];
     if (!l || l.locked) continue;
@@ -182,10 +306,8 @@ export function resizeOps(scene: Scene, ids: readonly string[], from: Rect, to: 
     if (up) continue;
     const abs = absOrigin(scene, id);
     const po = l.parent ? absOrigin(scene, l.parent) : { x: 0, y: 0 };
-    const x = Math.round(to.x + (abs.x - from.x) * fx - po.x);
-    const y = Math.round(to.y + (abs.y - from.y) * fy - po.y);
-    const box = { ...l.box, x, y, w: Math.max(l.box.w ? 1 : 0, Math.round(l.box.w * fx)), h: Math.max(l.box.h ? 1 : 0, Math.round(l.box.h * fy)) };
-    ops.push({ op: "update", id, patch: { box } });
+    const at = (v: number, len: number, lo: number, size: number, f: number, start: number, over: boolean) => start + (over ? lo + size - v - len : v - lo) * f;
+    scale(l, at(abs.x, l.box.w, from.x, from.w, fx, to.x, flip.x) - po.x, at(abs.y, l.box.h, from.y, from.h, fy, to.y, flip.y) - po.y);
   }
   return ops;
 }
@@ -228,13 +350,19 @@ export function rotateOps(scene: Scene, ids: readonly string[], c: Pt, deg: numb
 /** The rectangle between two corners, whichever way the drag went. */
 export const rectBetween = (a: Pt, b: Pt): Rect => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
 
+/** The size of drawn text, in canvas px, until another is picked. */
+export const TEXT_SIZE = 14;
+
 /** A click without a drag draws this size (E16: any size, by drag). */
 export const CLICK_SIZE: Readonly<Record<Tool, { w: number; h: number }>> = {
   frame: { w: 390, h: 300 },
   rect: { w: 120, h: 80 },
   ellipse: { w: 100, h: 100 },
   arrow: { w: 120, h: 0 },
+  line: { w: 120, h: 0 },
   pencil: { w: 0, h: 0 },
+  highlighter: { w: 0, h: 0 },
+  eraser: { w: 0, h: 0 },
   text: { w: 120, h: 24 },
   note: { w: 190, h: 128 },
 };
@@ -244,7 +372,10 @@ const NAMES: Record<Tool, string> = {
   rect: "Rectangle",
   ellipse: "Ellipse",
   arrow: "Arrow",
+  line: "Line",
   pencil: "Pencil",
+  highlighter: "Highlighter",
+  eraser: "Eraser",
   text: "Text",
   note: "Note",
 };
@@ -278,6 +409,7 @@ export function createFor(tool: Tool, a: Pt, b: Pt, parent: string | null, origi
       };
     case "ellipse":
       return { op: "create", layer: { ...base, kind: "ellipse", style: { stroke, strokeWidth: 2.5 } } };
+    case "line":
     case "arrow": {
       // The line runs corner to corner of its box in the direction it was dragged.
       const down = (b.y - a.y) * (b.x - a.x) >= 0;
@@ -303,42 +435,29 @@ export function createFor(tool: Tool, a: Pt, b: Pt, parent: string | null, origi
       };
     }
     case "pencil":
+    case "highlighter":
+    case "eraser":
       // A click without a drag draws nothing: a stroke needs a path (see `pencilOp`).
       return { op: "create", layer: { ...base, kind: "rect", box: { ...box, w: 0, h: 0 } } };
     case "text":
-      return { op: "create", layer: { ...base, kind: "text", text: "Text", color: stroke } };
+      return { op: "create", layer: { ...base, kind: "text", text: "Text", color: stroke, sizing: { w: drag ? "fixed" : "hug", h: "hug" } } };
     case "note":
       return { op: "create", layer: { ...base, kind: "note", text: "", color: "yellow", at: new Date().toISOString() } };
   }
 }
 
-/** Corner-cutting smoothing (Chaikin, one pass) of a freehand path: the stroke keeps its ends and loses the hand's jitter. */
-export function smoothPath(pts: readonly Pt[]): Pt[] {
-  if (pts.length < 3) return [...pts];
-  const out: Pt[] = [pts[0]!];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i]!;
-    const b = pts[i + 1]!;
-    out.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
-  }
-  out.push(pts[pts.length - 1]!);
-  return out;
-}
-
 /**
- * The create op for a freehand stroke (E16 Pencil, ⇧P): the smoothed path in a box that just holds it, the points in the
- * box's own coordinates. In `parent`'s coordinates like any layer; a stroke of one point is nothing and gives null.
+ * The create op for a freehand stroke: the path in a box that just holds it, the points in the box's own coordinates. In
+ * `parent`'s coordinates like any layer; no points at all is nothing and gives null, one is a dot.
  */
 // allow-raw-hex: the default ink on a drawing, data and not chrome
 export function pencilOp(path: readonly Pt[], parent: string | null, origin: Pt, id = newLayerId(), ink = "#3a3932"): SceneOp | null {
-  if (path.length < 2) return null;
-  const pts = smoothPath(path);
-  const xs = pts.map((p) => p.x);
-  const ys = pts.map((p) => p.y);
-  const x0 = Math.min(...xs);
-  const y0 = Math.min(...ys);
-  const w = Math.max(Math.max(...xs) - x0, 1);
-  const h = Math.max(Math.max(...ys) - y0, 1);
+  if (!path.length) return null;
+  const xs = path.map((p) => p.x);
+  const ys = path.map((p) => p.y);
+  const x0 = Math.round(Math.min(...xs) - origin.x);
+  const y0 = Math.round(Math.min(...ys) - origin.y);
+  const long = (lo: number, at: readonly number[], o: number) => Math.max(1, Math.round(Math.max(...at) - o) - lo);
   return {
     op: "create",
     layer: {
@@ -346,8 +465,8 @@ export function pencilOp(path: readonly Pt[], parent: string | null, origin: Pt,
       name: "Pencil",
       parent,
       kind: "pencil",
-      box: { x: Math.round(x0 - origin.x), y: Math.round(y0 - origin.y), w: Math.round(w), h: Math.round(h) },
-      points: pts.map((p) => [Math.round((p.x - x0) * 10) / 10, Math.round((p.y - y0) * 10) / 10] as [number, number]),
+      box: { x: x0, y: y0, w: long(x0, xs, origin.x), h: long(y0, ys, origin.y) },
+      points: path.map((p) => [Math.round((p.x - origin.x - x0) * 10) / 10, Math.round((p.y - origin.y - y0) * 10) / 10] as [number, number]),
       style: { stroke: { value: ink }, strokeWidth: 2.5 },
     },
   };
@@ -367,11 +486,30 @@ export function pickInScope(scene: Scene, hit: string, scope: string | null, dee
   }
 }
 
-/** The top-level layers a marquee (canvas px) touches: the ones a person picks with a marquee, frames and shapes alike. */
+/** The top-level layers a marquee (canvas px) touches: a line only where it runs, everything else by its box. */
 export function layersIn(scene: Scene, x0: number, y0: number, x1: number, y1: number): string[] {
   const [l, r, t, b] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)];
   return (scene.children[""] ?? []).filter((id) => {
     const k = scene.layers[id];
-    return !!k && !k.hidden && !k.locked && k.box.x < r && k.box.x + k.box.w > l && k.box.y < b && k.box.y + k.box.h > t;
+    if (!k || k.hidden || k.locked || k.box.x >= r || k.box.x + k.box.w <= l || k.box.y >= b || k.box.y + k.box.h <= t) return false;
+    if (!("points" in k) || k.box.rotation) return true;
+    const pts = k.points.map(([x, y]) => ({ x: x + k.box.x, y: y + k.box.y }));
+    return pts.some((p, i) => crosses(p, pts[i + 1] ?? p, l, t, r, b));
   });
+}
+
+/** Whether the line from `p` to `q` touches the box: what is left of it after each side cuts it. */
+function crosses(p: Pt, q: Pt, l: number, t: number, r: number, b: number): boolean {
+  let [lo, hi] = [0, 1];
+  for (const [d, room] of [
+    [p.x - q.x, p.x - l],
+    [q.x - p.x, r - p.x],
+    [p.y - q.y, p.y - t],
+    [q.y - p.y, b - p.y],
+  ] as const) {
+    if (!d && room < 0) return false;
+    if (d < 0) lo = Math.max(lo, room / d);
+    else if (d > 0) hi = Math.min(hi, room / d);
+  }
+  return lo <= hi;
 }
