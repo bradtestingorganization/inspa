@@ -50,8 +50,7 @@ afterEach(async () => {
 });
 
 const headers = () => ({ "content-type": "application/json", origin: new URL(server!.url).origin });
-const post = (path: string, body: unknown = {}) =>
-  fetch(new URL(path, server!.url), { method: "POST", headers: headers(), body: JSON.stringify(body) });
+const post = (path: string, body: unknown = {}) => fetch(new URL(path, server!.url), { method: "POST", headers: headers(), body: JSON.stringify(body) });
 const get = (path: string) => fetch(new URL(path, server!.url), { headers: headers() });
 
 describe("font library API (#341)", () => {
@@ -81,8 +80,9 @@ describe("font library API (#341)", () => {
     expect(agentRuns).toBe(0);
 
     const again = await post("/api/fonts", { source: "google", family: "Playfair Display" });
-    expect(again.status).toBe(422);
-    expect(await again.json()).toMatchObject({ reason: "font-refused" });
+    // Picked again, it is there already: nothing is written and no step is made, so the undo below takes back the first.
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ token: "--font-playfair-display", files: [] });
 
     expect((await post("/api/undo")).status).toBe(200);
     expect(read(TOKENS)).toBe(original);

@@ -96,6 +96,7 @@ import * as core from "@inspa/core";
 import type { EditHistory, Session, SideShots } from "@inspa/core";
 import { type DaemonEvent, type SessionHistory } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
+import { githubPrReader } from "./github-runner.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 
 export interface SessionState {
@@ -128,7 +129,7 @@ export interface SessionStateOptions {
   /** Chain-editing history (#207) to rebuild from the session's steps after every move. */
   history?: EditHistory;
   /**
-   * Sessions view (#1378): reads a handoff PR's state. Default: `gh pr view` (`core.ghPrReader()`);
+   * Sessions view (#1378): reads a handoff PR's state. Default: `githubPrReader()`;
    * `null` never asks, so handed-off sessions read "Handed off". Tests pass a mocked reader.
    */
   prReader?: core.PrReader | null;
@@ -509,7 +510,7 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
   let navigating = false;
   const busyChecks: Array<() => boolean> = [];
   const pending = new Set<Promise<unknown>>();
-  const defaultPrReader = core.ghPrReader();
+  const defaultPrReader = githubPrReader();
   /** Steps with screenshots in flight (#1369), with how many. */
   const pendingSteps = new Map<number, number>();
 

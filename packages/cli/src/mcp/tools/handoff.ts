@@ -20,7 +20,6 @@ import path from "node:path";
 import {
   checkBranch,
   classifyBranch,
-  defaultRunner,
   deliver,
   handoffSlug,
   playwrightScreenshotter,
@@ -37,6 +36,7 @@ import {
 import { lockedChangeRefusal, locksTouchedSinceStep } from "../locks.js";
 import { protocolTool } from "../protocol-tool.js";
 import { clip } from "../quote.js";
+import { githubRunner } from "../../github-runner.js";
 import { readServerInfo } from "../../selection-api.js";
 import type { McpTool, McpToolResult } from "../types.js";
 import { appPage, localUrl } from "./screenshot.js";
@@ -104,7 +104,7 @@ function resultText(res: HandoffResult, branch: string, base: string, behaviourC
 }
 
 export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
-  const run = deps.run ?? defaultRunner;
+  const run = deps.run ?? githubRunner;
   const shoot = deps.screenshot ?? playwrightScreenshotter;
   return protocolTool({
     name: "handoff",
@@ -168,10 +168,15 @@ export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
         }
         const gh = await run("gh", ["--version"], { cwd: repo });
         if (gh.code !== 0) {
-          return error("The GitHub CLI (gh) isn't installed, so nothing was committed or pushed. Install it and run `gh auth login`, then call handoff again.");
+          return error(
+            "GitHub isn't connected, so nothing was committed or pushed. Ask the person to connect it in Inspa (Settings, then Agents and GitHub), or to install GitHub's CLI and run `gh auth login`, then call handoff again.",
+          );
         }
         const auth = await run("gh", ["auth", "status"], { cwd: repo });
-        if (auth.code !== 0) return error("gh isn't signed in, so nothing was committed or pushed. Run `gh auth login`, then call handoff again.");
+        if (auth.code !== 0)
+          return error(
+            "GitHub isn't connected, so nothing was committed or pushed. Ask the person to connect it in Inspa (Settings, then Agents and GitHub), or to run `gh auth login`, then call handoff again.",
+          );
 
         // 2. Base: the branch we're on (or the commit, when detached). Never committed to.
         const baseSha = (await git("rev-parse", "--verify", "--quiet", "HEAD")).stdout.trim();

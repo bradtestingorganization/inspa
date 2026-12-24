@@ -355,6 +355,13 @@ function fourSides(parts: string[]): string[] | null {
 
 const BOX = new Set(["padding", "margin", "border-radius"]);
 
+/** The families of a font stack, however they are quoted: a browser writes `'Open Sans',serif` as `"Open Sans", serif`. */
+const families = (stack: string) =>
+  stack
+    .split(",")
+    .map((f) => f.replace(/["']/g, "").trim().replace(/\s+/g, " ").toLowerCase())
+    .join();
+
 /**
  * Does the declared value (as written in the rule) render as `computed` (what the browser
  * reported)? Tokens are resolved, lengths and colours compared by value, box shorthands by side.
@@ -363,6 +370,7 @@ export function rendersAs(prop: string, declared: string, computed: string, toke
   if (/!important/i.test(declared)) return false;
   const resolved = resolveVars(declared, tokens);
   if (resolved === null) return false;
+  if (prop === "font-family") return families(resolved) === families(computed);
   let a = valueParts(resolved);
   let b = valueParts(computed);
   if (!a.length || !b.length) return false;

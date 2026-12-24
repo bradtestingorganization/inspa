@@ -65,6 +65,13 @@ describe("codexKeyFileProfile", () => {
     expect(codexKeyFileProfile(design, "plan")![1]).toBe(`permissions.inspa-chat={extends=":read-only",filesystem={${file}="deny"}}`);
   });
 
+  it("leaves out a sign-in kept outside the project, once there is one", () => {
+    const signIn = join(root, "github.json");
+    expect(codexKeyFileProfile(design, "plan", [signIn])).toBeUndefined();
+    writeFileSync(signIn, "{}");
+    expect(codexKeyFileProfile(design, "plan", [signIn])![1]).toContain(`${JSON.stringify(signIn)}="deny"`);
+  });
+
   it("is for a Codex that is known to hold it", () => {
     expect(["codex-cli 0.135.0", "codex-cli 0.167.0", "codex-cli 1.0.0"].map(takesProfile)).toEqual([true, true, true]);
     expect(["codex-cli 0.134.9", "", "codex"].map(takesProfile)).toEqual([false, false, false]);
@@ -98,11 +105,11 @@ describe("Codex on Windows", () => {
   const windows = () => started(undefined, { platform: "win32", env: { CODEX_HOME: root } });
   beforeEach(running);
 
-  it("gets a sandbox when the user never picked one: without it Codex can't write a file or run a command", async () => {
+  it("asks for the sandbox that can leave files out when the user never picked one: without any, Codex can't write a file", async () => {
     const { client, thread } = await windows();
-    expect(client.config).toMatchObject({ windows: { sandbox: "unelevated" }, sandbox_workspace_write: { network_access: false } });
-    expect(client.configOverrides).toBeUndefined();
-    expect(thread).toMatchObject({ sandboxMode: "workspace-write" });
+    expect(client.config).toMatchObject({ windows: { sandbox: "elevated" } });
+    expect(client.configOverrides).toEqual(codexKeyFileProfile(design, "edit"));
+    expect(thread).not.toHaveProperty("sandboxMode");
   });
 
   it("keeps the one the user picked, and leaves Inspa's file out where that sandbox can", async () => {

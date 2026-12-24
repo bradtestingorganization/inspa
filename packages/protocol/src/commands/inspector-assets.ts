@@ -98,7 +98,7 @@ export const addFontCommand = defineCommand({
   method: "POST",
   path: "/api/fonts",
   summary:
-    "Font library: add a Google Font (`@import`) or a local file (into `fonts/` with an `@font-face`) and a `--font-<name>` token to the CSS tokens file, as a `tokens` step. 422 `font-refused` (no CSS tokens file, the token or file exists).",
+    "Font library: add a Google Font (`@import`) or a local file (into `fonts/` with an `@font-face`) and a `--font-<name>` token to the CSS tokens file (without one, the stylesheet every page loads), as a `tokens` step. A Google Font the project has is answered as it is. 422 `font-refused` (no stylesheet, the token or file exists).",
   request: z.discriminatedUnion("source", [
     z.object({ source: z.literal("google"), ...AddFontShape }),
     z.object({
@@ -122,7 +122,7 @@ export const addFontCommand = defineCommand({
     value: z.string(),
     /** Root-relative tokens file that got the token. */
     tokensFile: z.string(),
-    /** Every file written: the tokens file, then the font file for a local font. */
+    /** Every file written: the tokens file, then the font file for a local font. Empty: the project had the font. */
     files: z.array(z.string()),
     /** The step's line in History. */
     message: z.string(),

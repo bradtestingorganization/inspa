@@ -288,7 +288,7 @@ export const agentsSetupCommand = defineCommand({
   group: "launcher",
   method: "GET",
   path: "/api/launcher/setup/agents",
-  summary: "Which coding agents are on this computer, signed in and connected to the project, and whether GitHub's own tool is. Starts no agent.",
+  summary: "Which coding agents are on this computer, signed in and connected to the project, and whether GitHub is connected. Starts no agent.",
   request: SetupRequest,
   response: AgentsSetupSchema,
 });
@@ -338,6 +338,35 @@ export const agentAccountActionCommand = defineCommand({
   response: z.object({ accounts: z.array(AgentAccountSchema) }),
 });
 
+/** GitHub on this computer (cli `github-account.ts`). Never holds a token. */
+const GithubAccountSchema = z.object({
+  state: z.enum(["connected", "waiting", "signed-out", "missing"]),
+  login: z.string().optional(),
+  code: z.string().optional(),
+  url: z.string().optional(),
+  problem: z.string().optional(),
+});
+
+export const githubAccountCommand = defineCommand({
+  name: "launcher.github",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/setup/github",
+  summary: "Whether GitHub is connected, and the code to type there while it is being connected.",
+  request: NoRequestSchema,
+  response: z.object({ github: GithubAccountSchema }),
+});
+
+export const githubAccountActionCommand = defineCommand({
+  name: "launcher.githubAction",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/setup/github/*",
+  summary: "`connect` GitHub, `cancel` a sign-in that is waiting, or `sign-out`.",
+  request: NoRequestSchema,
+  response: z.object({ github: GithubAccountSchema }),
+});
+
 export const licensesCommand = defineCommand({
   name: "launcher.licenses",
   group: "launcher",
@@ -346,6 +375,16 @@ export const licensesCommand = defineCommand({
   summary: "The packages Inspa is built with, and the license each one names.",
   request: SetupRequest,
   response: z.object({ packages: z.array(z.object({ name: z.string(), version: z.string(), license: z.string() })) }),
+});
+
+export const aboutCommand = defineCommand({
+  name: "launcher.about",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/setup/about",
+  summary: "Inspa's version and the system it runs on, for a problem report.",
+  request: SetupRequest,
+  response: z.object({ version: z.string(), system: z.string() }),
 });
 
 // ── the designer's repositories ──
@@ -577,7 +616,10 @@ export const launcherProjectCommands = [
   addAgentCommand,
   agentAccountsCommand,
   agentAccountActionCommand,
+  githubAccountCommand,
+  githubAccountActionCommand,
   licensesCommand,
+  aboutCommand,
   reposCommand,
   cloneCommand,
   cancelCloneCommand,

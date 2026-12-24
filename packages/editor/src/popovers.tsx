@@ -2,7 +2,7 @@
  * What each island opens (master doc › E07 Islands), one at a time, as kit floating panels (`.e-panel`) under the
  * islands:
  *
- * - **inspa menu** (the mark, SH-8): Home, Connections, Settings, Keyboard shortcuts, What's new, the
+ * - **inspa menu** (the mark, SH-8): Home, Connections, Settings, Keyboard shortcuts, Help, the
  *   classic editor while the new one is behind its switch, Quit.
  * - **Project menu** (the name, V3-05 state 5): Home, Open project…, Copy link to this canvas, Settings, Hide chrome.
  * - **Project** (Open project…, SH-9): the client it runs under, if any (#278), the project's facts (Pro), then Switch
@@ -278,7 +278,12 @@ function MainMenu({ animate }: { animate: boolean }) {
       <Item cmd={sheet("shortcuts")} testId="editor-menu-shortcuts">
         Keyboard shortcuts
       </Item>
-      <Item cmd={c.whatsNew}>What's new</Item>
+      <Item cmd={() => view.getState().openSheet("help")} testId="editor-menu-help">
+        Help
+      </Item>
+      <Item cmd={() => view.getState().openSheet("help", "report")} testId="editor-menu-report">
+        Report a problem
+      </Item>
       {c.quit ? (
         <>
           <span className="ed-sep" role="separator" />

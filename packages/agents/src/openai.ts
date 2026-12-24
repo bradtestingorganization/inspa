@@ -168,6 +168,8 @@ export interface OpenAIAgentOptions {
   executable?: () => string | undefined;
   /** Default: `process.platform`. */
   platform?: NodeJS.Platform;
+  /** Files outside the project that hold a sign-in of Inspa's: left out of what Codex can read, like its server file. */
+  privateFiles?: () => string[];
 }
 
 /** Options for the SDK's `new Codex(...)`. */
@@ -177,7 +179,7 @@ export interface CodexClientOptions {
     /** Inspa's looking tools, for a run (look-tools.ts). */
     mcp_servers?: ReturnType<typeof codexLookServer>;
     /** Codex's own Windows sandbox, when the user never picked one. */
-    windows?: { sandbox: "unelevated" };
+    windows?: { sandbox: "elevated" };
   };
   /** API key for `codex exec`; the SDK passes it to the CLI as `CODEX_API_KEY`. */
   apiKey?: string;
@@ -246,11 +248,11 @@ function serverFilesAbove(cwd: string): string[] {
 
 /**
  * Codex's shell reads the whole disk, Inspa's own token included, and `sandbox_mode` has no way to leave a file out.
- * This is the same sandbox as a permission profile, less that file; undefined when there is no such file.
+ * This is the same sandbox as a permission profile, less that file and `privateFiles`; undefined when there is none.
  * Codex takes a profile or the older sandbox settings, never both, so a run with one passes no `sandboxMode`.
  */
-export function codexKeyFileProfile(cwd: string, mode: "edit" | "plan"): string[] | undefined {
-  const files = serverFilesAbove(cwd);
+export function codexKeyFileProfile(cwd: string, mode: "edit" | "plan", privateFiles: readonly string[] = []): string[] | undefined {
+  const files = [...serverFilesAbove(cwd), ...privateFiles.filter((f) => statSync(f, { throwIfNoEntry: false })?.isFile()).map((f) => realpathSync(f))];
   if (!files.length) return undefined;
   const rules = [...(mode === "edit" ? [":slash_tmp", ":tmpdir"].map((k) => [k, "read"]) : []), ...files.map((f) => [f, "deny"])];
   const filesystem = rules.map(([key, access]) => `${JSON.stringify(key)}="${access}"`).join(",");
@@ -544,12 +546,14 @@ export class OpenAIAgent implements AgentAdapter {
     if (this.options.codex) return this.options.codex.startThread(codexThreadOptions(cwd, mode, this.model));
     const exe = this.options.executable?.();
     if (exe) options = { ...options, codexPathOverride: exe };
-    // Only Codex's "elevated" Windows sandbox, which an administrator sets up, can leave a file out; the other refuses
-    // to start. With neither picked, Codex on Windows runs no command and writes no file, so Inspa picks the plain one.
+    // On Windows, Codex runs no command and writes no file until one of its sandboxes is picked. Inspa asks for the
+    // "elevated" one, which Windows asks the person to allow once: only that one can leave a file out. The plain one
+    // refuses to start with a file left out, and its commands reach the network, so it is used only when they picked it.
     const platform = this.options.platform ?? process.platform;
     const picked = platform === "win32" ? codexWindowsSandbox(this.options.env ?? process.env) : undefined;
-    if (platform === "win32" && !picked) options = { ...options, config: { ...options.config, windows: { sandbox: "unelevated" } } };
-    const profile = platform === "win32" && picked !== "elevated" ? undefined : codexKeyFileProfile(cwd, mode);
+    if (platform === "win32" && !picked) options = { ...options, config: { ...options.config, windows: { sandbox: "elevated" } } };
+    const canDeny = platform !== "win32" || !picked || picked === "elevated";
+    const profile = canDeny ? codexKeyFileProfile(cwd, mode, this.options.privateFiles?.()) : undefined;
     const useProfile = !!profile && (!exe || takesProfile(await codexVersion(exe)));
     if (useProfile) {
       const { sandbox_workspace_write: _legacy, ...config } = options.config;

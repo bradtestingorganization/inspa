@@ -4,8 +4,10 @@
  * A route the client lacks leaves its command out, and the panel shows that part disabled.
  */
 import type { EditorCommands } from "@inspa/editor";
+import type { AddFontRequest } from "@inspa/core";
 import type { InspaApi } from "../api.js";
 import { screenSelection } from "./hostComposer.js";
+import { inTurn } from "./hostInspector.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
 export function panelsCommands(api: InspaApi): Pick<EditorCommands, "panels"> {
@@ -56,7 +58,17 @@ export function panelsCommands(api: InspaApi): Pick<EditorCommands, "panels"> {
             },
           }
         : {}),
-      ...(api.replaceImage ? { replaceImage: async (target, asset) => ({ message: (await api.replaceImage!({ target, asset })).message }) } : {}),
+      ...(api.imageSource ? { imageSource: (target) => api.imageSource!(target) } : {}),
+      ...(api.replaceImage
+        ? {
+            replaceImage: async (target, image) => {
+              const { message, src } = await inTurn(() => api.replaceImage!({ target, ...(typeof image === "string" ? { asset: image } : { upload: image }) }));
+              return { message, src };
+            },
+          }
+        : {}),
+      ...(api.searchFonts ? { searchFonts: (query) => api.searchFonts!(query) } : {}),
+      ...(api.addFont ? { addFont: (font) => inTurn(() => api.addFont!(font as AddFontRequest)) } : {}),
       ...(api.getSystemAudit ? { loadAudit: () => api.getSystemAudit!() } : {}),
       ...(api.listNotes ? { loadNotes: () => api.listNotes!() } : {}),
       ...(api.addNote ? { addNote: (req) => api.addNote!(req) } : {}),
