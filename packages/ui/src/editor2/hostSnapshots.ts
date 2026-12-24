@@ -3,7 +3,8 @@
  * is on the canvas, a few at a time (the daemon holds a request until its picture is taken, and a browser has six
  * connections to it), and `get` hands it out once it is here, so a frame never points at a picture still being taken.
  * A hot reload in any frame, or `refresh` (the history moved: with every page a picture, no frame is there to report
- * one), asks for every picture again; the old one stays until the new one is in. A frame's first
+ * one), asks for every picture again; the old one stays until the new one is in. A page that comes out crashed or not found keeps the
+ * picture it had: a change half made (while `working` says so, and MAX_TRIES times after) is not worth showing. A frame's first
  * `inspa:ready` is its first load, not a reload (#1925). The hidden page-scan frame's messages (`ignoreFrameWindow`)
  * are not a tile's frame at all.
  */
@@ -22,7 +23,12 @@ export const MAX_TRIES = 5;
 /** The daemon's word on a picture that isn't the page as it should be (cli canvas-shot-api.ts `ShotNote`). */
 const NOTE = "x-inspa-picture";
 
-export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base = ""): SnapshotSource & { refresh(): void; dispose(): void } {
+export function createDaemonSnapshots(
+  doc: DocStore,
+  frames?: FramesStore,
+  base = "",
+  working: () => boolean = () => false,
+): SnapshotSource & { refresh(): void; dispose(): void } {
   const listeners = new Set<(id: string) => void>();
   const tell = (id: string) => [...listeners].forEach((l) => l(id));
   /** By frame id: the picture it has, and the address it came from. */
@@ -32,6 +38,8 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
   /** Pages the app answered with "not found". */
   const missing = new Set<string>();
   const sound = new Set<string>();
+  /** By frame id: its last picture that was sound (often the one it shows). */
+  const good = new Map<string, string>();
   let gone = false;
   let reloads = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -52,7 +60,18 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
       v: `${SHOT_BOOT}-${reloads}`,
     });
   };
-  const drop = (url: string) => setTimeout(() => URL.revokeObjectURL(url), 5000); // an <img> may still be fading out on it
+  /** Lets go of a picture nothing shows any more. */
+  const drop = (id: string, url: string) => {
+    if (shown.get(id)?.url === url || good.get(id) === url) return;
+    setTimeout(() => URL.revokeObjectURL(url), 5000); // an <img> may still be fading out on it
+  };
+  const forget = (id: string) => {
+    for (const url of new Set([shown.get(id)?.url, good.get(id)])) {
+      shown.delete(id);
+      good.delete(id);
+      if (url) drop(id, url);
+    }
+  };
   const ask = async (id: string, path: string) => {
     const stop = new AbortController();
     asking.set(id, stop);
@@ -66,17 +85,23 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
         const old = shown.get(id);
         const t = tries.get(id);
         if (old && t?.path === path && t.n >= MAX_TRIES - 1) {
-          shown.delete(id);
-          drop(old.url);
+          forget(id);
         }
         throw new Error("the page was still empty");
+      }
+      if ((note === "crashed" || note === "missing") && good.has(id)) {
+        const t = tries.get(id);
+        if (working() || t?.path !== path || t.n < MAX_TRIES - 1) throw new Error("the page is broken");
       }
       const url = URL.createObjectURL(await r.blob());
       const was = shown.get(id);
       shown.set(id, { path, url });
       if (note === "missing") missing.add(id);
       else missing.delete(id);
-      if (was) drop(was.url);
+      const wasGood = good.get(id);
+      if (!note) good.set(id, url);
+      if (was) drop(id, was.url);
+      if (wasGood && wasGood !== was?.url) drop(id, wasGood);
       // Still loading when it was taken: shown meanwhile, and taken once more.
       if (note === "busy") {
         tell(id);
@@ -88,12 +113,15 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
       if (!stop.signal.aborted) {
         const t = tries.get(id);
         // The others go first meanwhile.
-        const failed = { path, n: (t?.path === path ? t.n : 0) + 1, waits: true };
+        const failed = { path, n: (t?.path === path ? t.n : 0) + (working() ? 0 : 1), waits: true };
         tries.set(id, failed);
-        setTimeout(() => {
-          failed.waits = false;
-          if (!gone) next();
-        }, RETRY_MS);
+        setTimeout(
+          () => {
+            failed.waits = false;
+            if (!gone) next();
+          },
+          working() ? RETRY_MS * 3 : RETRY_MS,
+        );
       }
     }
     asking.delete(id);
@@ -103,11 +131,10 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
   };
   const next = () => {
     const ids = doc.getState().frames.map((f) => f.id);
-    for (const [id, s] of shown)
+    for (const id of [...shown.keys()])
       if (!ids.includes(id)) {
-        shown.delete(id);
         missing.delete(id);
-        drop(s.url);
+        forget(id);
       }
     // A version that was kept or thrown away: its picture is wanted no more.
     for (const [id, a] of asking) if (!ids.includes(id)) a.abort();
@@ -150,6 +177,7 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
     failed: (id) => !shown.has(id) && (tries.get(id)?.n ?? 0) >= MAX_TRIES,
     missing: (id) => missing.has(id),
     sound: (id) => sound.has(id),
+    good: (id) => good.get(id) ?? null,
     subscribe(l) {
       listeners.add(l);
       if (!stops) {
@@ -166,8 +194,9 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
       clearTimeout(timer);
       stops?.forEach((stop) => stop?.());
       globalThis.removeEventListener?.("message", onMessage);
-      for (const s of shown.values()) URL.revokeObjectURL(s.url);
+      for (const url of new Set([...[...shown.values()].map((s) => s.url), ...good.values()])) URL.revokeObjectURL(url);
       shown.clear();
+      good.clear();
     },
   };
 }

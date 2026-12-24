@@ -5,4 +5,4 @@
  * types are re-exported here. What the overlay runs is ../features/frame-error.ts.
  */
 
-export type { FrameErrorMessage, FrameErrorToUiMessage, FrameShownMessage } from "@inspa/protocol";
+export type { FrameErrorMessage, FrameErrorToUiMessage, FrameGoneMessage, FrameShownMessage } from "@inspa/protocol";

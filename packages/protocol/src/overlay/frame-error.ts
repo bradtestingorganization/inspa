@@ -22,6 +22,8 @@ export const FrameErrorMessageSchema = z.object({
    * boundary caught (the page shows the boundary's fallback, not the screen).
    */
   via: z.enum(["error", "rejection", "boundary"]).optional(),
+  /** The page had just taken new code: the change may be half made. */
+  afterUpdate: z.boolean().optional(),
 });
 export type FrameErrorMessage = z.infer<typeof FrameErrorMessageSchema>;
 
@@ -29,6 +31,19 @@ export type FrameErrorMessage = z.infer<typeof FrameErrorMessageSchema>;
 export const FrameShownMessageSchema = z.object({ type: z.literal("inspa:frame-shown"), version: VersionSchema });
 export type FrameShownMessage = z.infer<typeof FrameShownMessageSchema>;
 
+/**
+ * App → UI: the page has nothing of its screen to show just now (it is blank, or the server answered with an error), before
+ * it is known whether it crashed: it may be about to load again. `inspa:frame-shown`, a new load that says nothing, or
+ * `inspa:frame-error` follows.
+ */
+export const FrameGoneMessageSchema = z.object({
+  type: z.literal("inspa:frame-gone"),
+  version: VersionSchema,
+  /** The page had just taken new code. */
+  afterUpdate: z.boolean().optional(),
+});
+export type FrameGoneMessage = z.infer<typeof FrameGoneMessageSchema>;
+
 /** This family's messages by direction: `./index.ts` builds `OverlayToUiMessage` from this. */
-export const FrameErrorToUiMessageSchema = z.discriminatedUnion("type", [FrameErrorMessageSchema, FrameShownMessageSchema]);
+export const FrameErrorToUiMessageSchema = z.discriminatedUnion("type", [FrameErrorMessageSchema, FrameShownMessageSchema, FrameGoneMessageSchema]);
 export type FrameErrorToUiMessage = z.infer<typeof FrameErrorToUiMessageSchema>;
