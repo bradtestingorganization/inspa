@@ -97,7 +97,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AnswerRunRequestSchema, AskRunRequestSchema, MAX_QUICK_ANSWERS, ResolveRunRequestSchema, saidWords, type EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
+import type { ExtraServer } from "@inspa/agents";
 import { lookServer } from "./inspa-command.js";
+import { mcpServers } from "./mcp-servers.js";
 import { openComments } from "./mcp/tools/notes.js";
 import { checkViews, pageRenderer } from "./check-render.js";
 import { pinnedRecipes } from "./pinned-state.js";
@@ -319,7 +321,13 @@ const STATUS: Record<EditErrorReason, number> = {
 export function prepareEditAgent(opts: Pick<EditApiOptions, "root" | "agent">): void {
   try {
     const agent = typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"));
-    agent.prepare?.({ cwd: opts.root, primer: () => sessionPrimer(opts.root), look: lookServer(opts.root) });
+    const prepare = (servers?: ExtraServer[]) =>
+      agent.prepare?.({ cwd: opts.root, primer: () => sessionPrimer(opts.root), look: lookServer(opts.root), ...(servers ? { servers } : {}) });
+    if (mcpServers().list().length)
+      void mcpServers()
+        .forRun()
+        .then(prepare, () => undefined);
+    else prepare();
   } catch {
     /* nothing to warm */
   }
@@ -864,6 +872,7 @@ export function createEditApi(opts: EditApiOptions) {
     let shotStep = session ? nextStep(session) : undefined;
     let shotFrom = session?.cur;
     // Open run (#1133): its context once, for the agent and for finding the screen its plan changes (#1582).
+    const servers = await mcpServers().forRun();
     const openRun = input.target ? await openRunFor(root, input.target, input.planFiles) : undefined;
     /**
      * The route the step records and is shot at: the page the designer was on; for an open run, the screen its plan
@@ -1048,6 +1057,7 @@ export function createEditApi(opts: EditApiOptions) {
         // RN-6: the agent's ask_designer; the run waits on the designer's answer (and may clash, RN-7).
         ask: (q) => desk.ask(job.id, q),
         ...(copied ? {} : { look: lookServer(opts.root) }),
+        ...(servers.length ? { servers } : {}),
         signal: controller.signal, // a cancel during setup cancels the job at once
         ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
       });

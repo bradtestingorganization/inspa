@@ -26,8 +26,8 @@ export function agentExecutable(bin: AgentBinary): string | undefined {
   return findAgentExecutable(bin, nodeFindAgentDeps(agentDataDir(userConfigDir())))?.path;
 }
 
-/** Where Inspa keeps the person's GitHub and Cloud sign-ins and their model keys (model-keys.ts): no agent may read them. */
-const signInFiles = () => [...["github.json", "credentials.json"].map((f) => join(userConfigDir(), f)), modelKeysPath()];
+/** Where Inspa keeps the person's sign-ins (GitHub, Cloud, their MCP servers) and their model keys (model-keys.ts): no agent may read them. */
+const signInFiles = () => [...["github.json", "credentials.json", "mcp-servers.json"].map((f) => join(userConfigDir(), f)), modelKeysPath()];
 
 export const AGENT_NAMES = ["claude", "fake", "openai", "cursor", ...MODEL_SERVICE_IDS] as const;
 export type AgentName = (typeof AGENT_NAMES)[number];

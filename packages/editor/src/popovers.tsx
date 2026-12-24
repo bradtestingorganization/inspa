@@ -269,7 +269,7 @@ function MainMenu({ animate }: { animate: boolean }) {
         Your library
       </Item>
       <Item cmd={sheet("extras")} testId="editor-menu-extras">
-        Libraries and skills
+        Skills and MCP servers
       </Item>
       <Item cmd={sheet("connections")} testId="editor-menu-connections">
         Connections

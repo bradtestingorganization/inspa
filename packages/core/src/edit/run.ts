@@ -76,7 +76,7 @@ import {
   type PartOutcome,
   type PartRun,
 } from "./groups.js";
-import { type LookServer, pickedSkill, sumUsage } from "@inspa/agents";
+import { type ExtraServer, type LookServer, pickedSkill, sumUsage } from "@inspa/agents";
 import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, withFirstPages, type OpenPlan, type OpenRunContext } from "@inspa/agents";
 import { type ScreenScope, screenScopeFiles } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
@@ -240,6 +240,8 @@ export interface RunEditOptions {
   sandbox?: RunSandbox;
   /** Inspa's MCP server for the app open in `root`: every agent call of this edit gets its looking tools. Unset: none. */
   look?: LookServer;
+  /** The MCP servers the person added to the chat, for every agent call of this edit. Unset: none. */
+  servers?: readonly ExtraServer[];
   /**
    * RN-6: how the agent's `ask_designer` reaches the designer. While a question waits the run is parked: it does not
    * hold the root, so another edit may start, and it takes the root again when the answer comes (RN-7 is what
@@ -1401,6 +1403,7 @@ async function execute(
         runId: jobId,
         ...(recordedAsk ? { ask: recordedAsk } : {}),
         ...(opts.look ? { look: opts.look } : {}),
+        ...(opts.servers?.length ? { servers: opts.servers } : {}),
         beforeWrite: guard.beforeWrite,
         afterWrite: guard.afterWrite,
         onMark,

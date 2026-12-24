@@ -161,7 +161,7 @@ export function SettingsDialog({
             </button>
           </Row>
           {onExtras ? (
-            <Row title="Libraries and skills" line="What your agent builds with, and how you like things done">
+            <Row title="Libraries, skills and MCP servers" line="What your agent builds with, follows and can reach">
               <button type="button" className="st-btn" onClick={onExtras}>
                 Open
               </button>

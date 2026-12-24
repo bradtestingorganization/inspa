@@ -31,7 +31,7 @@ What you picked shows above your message. Take it off with the cross.
 - **Visual only** changes looks and layout, never logic.
 - **Auto** edits without asking.
 
-In every mode the AI can read and edit files in your project and look at your pages. It can't run commands on your computer or browse the web.
+In every mode the AI can read and edit files in your project and look at your pages. It can't run commands on your computer or browse the web. To let it reach another app, like Notion, add an [MCP server](mcp-servers.html).
 
 To keep the AI away from one thing, pick it and press [[L]].
 

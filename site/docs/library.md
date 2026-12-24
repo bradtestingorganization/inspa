@@ -24,4 +24,4 @@ They show up in every color and text menu. Add one here and it goes into your ap
 
 **Add a library** brings a set of ready-made components into your project. Settings has a choice for whether inspa asks before it installs packages.
 
-**Libraries and skills**, in the menu under the logo, lists the ones your project uses and says which one new screens are made with.
+**Skills and MCP servers**, in the menu under the logo, lists the ones your project uses and says which one new screens are made with.
