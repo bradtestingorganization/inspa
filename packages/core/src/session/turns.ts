@@ -80,10 +80,11 @@ function who(c: Pick<Checkpoint, "author" | "model">): StepAuthor | undefined {
 /** Which step took each step back: revert steps still in the files only. */
 export function revertedBy(s: Source): Map<number, number> {
   const out = new Map<number, number>();
-  s.checkpoints.forEach((c, n) => {
-    if (n < 1 || n > s.cur || c.kind !== "revert") return;
-    for (const r of c.reverts ?? []) if (!out.has(r) && r < n) out.set(r, n);
-  });
+  for (let n = s.cur; n > 0; n--) {
+    const c = s.checkpoints[n];
+    if (c?.kind !== "revert" || out.has(n)) continue;
+    for (const r of c.reverts ?? []) if (r < n) out.set(r, n);
+  }
   return out;
 }
 
@@ -151,6 +152,7 @@ export function historyEntries(s: Source, opts: HistoryOptions = {}): HistoryEnt
 
   for (let n = 1; n < s.checkpoints.length; n++) {
     const c = s.checkpoints[n]!;
+    if (c.back !== undefined) continue; // no one's change
     const draft = isDraft(c.src, opts.files?.[n]);
     const change = stepChange(c, n, by, opts, draft);
     const base = { at: c.at, day: c.at.slice(0, 10), ...(who(c) ? { who: who(c)! } : {}), here: false };

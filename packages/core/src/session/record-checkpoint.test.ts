@@ -66,7 +66,7 @@ describe("recordCheckpoint", () => {
     expect(heard).toEqual([[s.id, 1]]);
   });
 
-  it("drops the redo tail after an undo, like checkpoint", async () => {
+  it("keeps what was undone, like checkpoint", async () => {
     const s = await createSession(root, { name: "Runs" });
     writeFileSync(join(root, "note.txt"), "v1\n");
     await checkpoint(s, { kind: "manual" });
@@ -74,6 +74,9 @@ describe("recordCheckpoint", () => {
     const base = s.checkpoints[0]!.sha;
     const sha = commitOn(base, "v2\n");
     await recordCheckpoint(s, { kind: "prompt" }, sha, base);
-    expect(s.checkpoints.map((c) => c.sha)).toEqual([base, sha]);
+    expect(s.checkpoints.map((c) => c.back)).toEqual([undefined, undefined, 0, undefined]);
+    const tree = (c: string) => execFileSync("git", ["rev-parse", `${c}^{tree}`], { cwd: root, encoding: "utf8" });
+    expect(tree(s.checkpoints[3]!.sha)).toBe(tree(sha));
+    execFileSync("git", ["merge-base", "--is-ancestor", s.checkpoints[1]!.sha, s.ref], { cwd: root });
   });
 });

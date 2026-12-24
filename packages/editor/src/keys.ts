@@ -162,10 +162,11 @@ export function useEditorKeys(view: ViewStore, session: SessionReader, commands:
         view.getState().openSheet("shortcuts");
         return;
       }
-      // ⌘Z / ⌘⇧Z: Undo and Redo the session's steps (SY-1).
-      if (cmd && !e.altKey && e.code === "KeyZ" && (e.shiftKey ? commands.redo : commands.undo)) {
+      // ⌘Z / ⌘⇧Z (Ctrl+Y too): the last thing done, in the code or on the canvas (undo/undoRouter.ts).
+      const redo = e.code === "KeyZ" ? e.shiftKey : e.code === "KeyY" && e.ctrlKey && !e.shiftKey;
+      if (cmd && !e.altKey && (e.code === "KeyZ" || redo) && (redo ? commands.redo : commands.undo)) {
         e.preventDefault();
-        (e.shiftKey ? commands.redo : commands.undo)!();
+        (redo ? commands.redo : commands.undo)!();
         return;
       }
       if (!cmd && !e.altKey && e.shiftKey && e.code === "KeyH") {

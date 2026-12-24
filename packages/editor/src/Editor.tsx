@@ -10,7 +10,7 @@
  * view store, and asks the host for every change through `commands`. Styles: the inspa tokens, the kit's islands
  * (@inspa/kit/islands.css) and its controls, then this package's own layout (editor.css).
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "@inspa/kit/tokens.css";
 import "@inspa/kit/islands.css";
 import "@inspa/kit/surfaces.css";
@@ -52,6 +52,8 @@ import { ThumbsContext } from "./inspector/thumbs.js";
 import { PrototypeSurfaces } from "./drafts/PrototypeSurfaces.js";
 import { YourEdits } from "./inspector/YourEdits.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
+import { undoableFrames, undoableNotes } from "./undo/undoable.js";
+import { undoRouter } from "./undo/undoRouter.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { exposeCameraTrace } from "./cameraRequest.js";
 import { createViewStore, type ViewStore } from "./view.js";
@@ -98,12 +100,25 @@ export function Editor({
 }: EditorProps) {
   // PP-10: what your role can do. Cloud feeds it (`you.role`); a local session is the host's. A command a role can't use is left out.
   const role = useStore(session, (s) => roleOf(s.you?.role));
-  const commands = useMemo(() => restrictCommands(role, hostCommands), [role, hostCommands]);
+  const allowed = useMemo(() => restrictCommands(role, hostCommands), [role, hostCommands]);
   const overlay = useMemo(() => restrictOverlay(role, hostOverlay), [role, hostOverlay]);
   const [ownView] = useState(() => viewProp ?? createViewStore({ depth, shipCode: readShipCode() }));
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
   const doc = docProp ?? ownDoc;
+  // One Undo for the code and the canvas: the host's Undo and Redo of the steps are asked for by it.
+  const steps = useRef(allowed);
+  steps.current = allowed;
+  useEffect(() => undoRouter.attach(session, () => steps.current), [session]);
+  const commands = useMemo<EditorCommands>(
+    () => ({
+      ...undoableNotes(allowed, doc),
+      ...(allowed.undo ? { undo: undoRouter.undo } : {}),
+      ...(allowed.redo ? { redo: undoRouter.redo } : {}),
+    }),
+    [allowed, doc],
+  );
+  const framesNow = useMemo(() => frames && { ...frames, ...(frames.commands ? { commands: undoableFrames(frames.commands, doc) } : {}) }, [frames, doc]);
   // CS-1 test hook: the camera trace (every move with its request kind), for automated browsers only.
   useEffect(() => exposeCameraTrace(view), [view]);
   // The empty canvas's "Point at a route" and "Add a preview URL" open their own small sheets unless the host brings its own.
@@ -131,7 +146,7 @@ export function Editor({
   useEffect(() => watchOsThemeCrossfade(), []);
   return (
     <EditorContext.Provider value={value}>
-      <FramesProvider value={frames}>
+      <FramesProvider value={framesNow}>
         <OverlayCommandsContext.Provider value={overlayNow}>
           <InspectorProvider>
             <div className="ed" data-testid="editor" data-editor="2">

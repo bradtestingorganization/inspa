@@ -90,6 +90,8 @@ export const SessionStepSchema = z.object({
   runId: z.string().optional(),
   /** #879: a `revert` step: the steps it took back. */
   reverts: z.array(z.number().int().min(1)).optional(),
+  /** Set on the step Inspa adds by itself when a change follows an undo: the files are as after this earlier step. */
+  back: z.number().int().min(0).optional(),
   /** ISO time. */
   at: z.string(),
 });

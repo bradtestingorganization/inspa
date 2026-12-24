@@ -22,7 +22,7 @@ import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { routeMatches } from "../screen-scope.js";
 import type { CommandRunner } from "../handoff.js";
-import { deleteSession, type Session, type SessionHandoffRecord } from "./session.js";
+import { deleteSession, liveSteps, type Session, type SessionHandoffRecord } from "./session.js";
 
 export type SessionStatus = "draft" | "in-review" | "approved" | "shipped" | "closed" | "handed-off";
 
@@ -216,7 +216,7 @@ export async function sessionStatus(s: Session, readPr: PrReader | null = ghPrRe
         }
       : {}),
     changedSinceHandoff: changed,
-    changesSinceHandoff: changed && sameLine ? Math.max(0, s.cur - h.step) : 0,
+    changesSinceHandoff: changed && sameLine ? liveSteps(s).filter((n) => n > h.step).length : 0,
   };
 }
 

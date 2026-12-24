@@ -27,7 +27,7 @@ import {
   type ExploreStepNote,
 } from "./explore-drafts.js";
 import { repointImports } from "./proposals.js";
-import type { Session } from "./session/session.js";
+import { liveSteps, type Session } from "./session/session.js";
 import type { ExploreDraftRecord } from "@inspa/protocol";
 
 const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/;
@@ -134,7 +134,7 @@ export async function planVariantPickInstead(
   if (!intent || !was || k === undefined || variant?.kind !== "variant" || (intent.pickedSession && intent.pickedSession !== s.id))
     throw new ExploreDraftError("not-found", "That option isn't part of an options pick in this design, so there is nothing to pick it instead of");
   if (was === won) throw new ExploreDraftError("bad-input", `${won} is already the pick`);
-  if (k > s.cur) throw new ExploreDraftError("bad-input", `The step that picked ${was} is undone, so pick ${won} with Pick`);
+  if (!liveSteps(s).includes(k)) throw new ExploreDraftError("bad-input", `The step that picked ${was} is undone, so pick ${won} with Pick`);
 
   const top = await text(root, ["rev-parse", "--show-toplevel"]);
   const prefix = await text(root, ["rev-parse", "--show-prefix"]);

@@ -8,6 +8,7 @@
 import * as Y from "yjs";
 import type { Box } from "../doc.js";
 import { canvasBox } from "./arrange.js";
+import { undoRouter, type UndoRouter } from "../undo/undoRouter.js";
 import { loadScene, readScene, saveScene, sceneUndo } from "./yscene.js";
 
 /** Who made the ops on this machine: the undo stack tracks only these. */
@@ -42,7 +43,16 @@ export function createCanvasScene(): CanvasScene {
 
 let shared: CanvasScene | null = null;
 /** The editor window's scene, made on first use. */
-export const canvasScene = (): CanvasScene => (shared ??= createCanvasScene());
+export const canvasScene = (): CanvasScene => (shared ??= undoableScene(createCanvasScene()));
+
+/** Each stroke, move or rename of a drawing is one change of the window's Undo. */
+export function undoableScene(scene: CanvasScene, router: UndoRouter = undoRouter): CanvasScene {
+  const { undo } = scene;
+  undo.on("stack-item-added", (e: { type: "undo" | "redo" }) => {
+    if (e.type === "undo" && !undo.undoing && !undo.redoing) router.add({ undo: () => undo.undo(), redo: () => undo.redo() });
+  });
+  return scene;
+}
 
 /** Where the drawings on the canvas are. */
 export function drawnBoxes(): Box[] {

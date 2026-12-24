@@ -5,6 +5,8 @@
  *
  * `toast()` is the one way in, exported for other slices; the clock is injectable so tests never wait.
  */
+import { undoRouter } from "../undo/undoRouter.js";
+
 export const TOAST_MS = 5000;
 /** V3-11 SF-4: a toast with Undo or an action stays 8 s, time to reach it. */
 export const TOAST_ACTION_MS = 8000;
@@ -24,7 +26,12 @@ export interface ToastAction {
 }
 
 export interface ToastOptions {
+  /** Takes back what the toast says. ⌘Z does the same, also once the toast has gone. */
   undo?: () => void;
+  /** Does it again after that Undo (⌘⇧Z). */
+  redo?: () => void;
+  /** What it says is a step of the session, which ⌘Z knows by itself. */
+  isStep?: boolean;
   action?: ToastAction;
   /** How long it stays, in ms, when not the default (DX-6: a throw-away's Undo stays 10 s). */
   ms?: number;
@@ -138,5 +145,10 @@ export const toasts = createToastQueue();
 
 /** Shows a toast ("Option B picked", with an optional Undo or one action) and returns its id. */
 export function toast(text: string, opts?: ToastOptions): number {
-  return toasts.toast(text, opts);
+  if (!opts?.undo || opts.isStep) return toasts.toast(text, opts);
+  const known = undoRouter.whenUndone(opts.undo, () => undefined);
+  const undo = known ? opts.undo : undoRouter.add({ undo: opts.undo, ...(opts.redo ? { redo: opts.redo } : {}) });
+  const id = toasts.toast(text, { ...opts, undo });
+  undoRouter.whenUndone(undo, () => toasts.dismiss(id));
+  return id;
 }
