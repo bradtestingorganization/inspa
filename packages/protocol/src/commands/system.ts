@@ -35,44 +35,31 @@ const FixSiteShape = {
   file: z.string().trim().min(1),
   line: z.number().int().positive(),
   /** As written there: `13px`. */
-  value: z
-    .string()
-    .trim()
-    .min(1)
-    .max(120)
-    .regex(/^[^\n;{}]*$/),
+  value: z.string().trim().min(1).max(120).regex(/^[^\n;{}]*$/),
 };
 
 /** A fix (core `SystemFix`). */
 export const SystemFixSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("snap"),
-    items: z
-      .array(z.object({ ...FixSiteShape, token: FixTokenSchema }))
-      .min(1)
-      .max(MAX_FIX_ITEMS),
+    items: z.array(z.object({ ...FixSiteShape, token: FixTokenSchema })).min(1).max(MAX_FIX_ITEMS),
   }),
   z.object({ kind: z.literal("merge"), from: FixTokenSchema, into: FixTokenSchema }).refine((f) => f.from !== f.into, "a token can't be merged into itself"),
   z.object({ kind: z.literal("remove"), name: FixTokenSchema }),
-  z
-    .object({
-      kind: z.literal("make-token"),
-      name: NewTokenNameSchema,
-      /** No `;`, `{`, `}`, line breaks or comments, at most 200 characters, never `var()` of itself. */
-      value: z
-        .string()
-        .trim()
-        .min(1)
-        .max(200)
-        .regex(/^(?![\s\S]*(?:[;{}\n\r]|\/\*|\*\/))/),
-      /** The Inspector field kind it came from (`spacing`). */
-      tokenKind: z
-        .string()
-        .regex(/^[a-z-]{1,32}$/)
-        .optional(),
-      items: z.array(z.object(FixSiteShape)).min(1).max(MAX_FIX_ITEMS),
-    })
-    .refine((f) => !new RegExp(`var\\(\\s*${f.name}\\s*[,)]`).test(f.value), "a token can't refer to itself"),
+  z.object({
+    kind: z.literal("make-token"),
+    name: NewTokenNameSchema,
+    /** No `;`, `{`, `}`, line breaks or comments, at most 200 characters, never `var()` of itself. */
+    value: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .regex(/^(?![\s\S]*(?:[;{}\n\r]|\/\*|\*\/))/),
+    /** The Inspector field kind it came from (`spacing`). */
+    tokenKind: z.string().regex(/^[a-z-]{1,32}$/).optional(),
+    items: z.array(z.object(FixSiteShape)).min(1).max(MAX_FIX_ITEMS),
+  }).refine((f) => !new RegExp(`var\\(\\s*${f.name}\\s*[,)]`).test(f.value), "a token can't refer to itself"),
 ]);
 
 /** What a fix changes (core `SystemFixPlan`): the preview the System tab shows. */

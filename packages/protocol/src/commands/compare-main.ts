@@ -46,7 +46,8 @@ export const setCompareMainCommand = defineCommand({
   group: "session",
   method: "POST",
   path: "/api/compare-main",
-  summary: "Start (`on: true`, answers once it serves; 502 `state: error` when it can't) or stop (`on: false`) the base branch's app for Compare.",
+  summary:
+    "Start (`on: true`, answers once it serves; 502 `state: error` when it can't) or stop (`on: false`) the base branch's app for Compare.",
   request: z.object({ on: z.boolean() }),
   response: CompareMainStateSchema,
 });

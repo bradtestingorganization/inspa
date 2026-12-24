@@ -71,15 +71,7 @@ describe("direct edit commands", () => {
     const traced = { ...editable, form: "string-literal", kind: "constant", at: "src/labels.ts:4:10", file: "src/labels.ts", via: "STATUS_LABEL" };
     expect(text.response.safeParse(traced).success).toBe(true);
     const candidate = { kind: "data", file: "src/seed.ts", line: 3, column: 9, at: "src/seed.ts:3:9", text: "Paid" };
-    const ambiguous = {
-      editable: false,
-      reason: "ambiguous",
-      expr: "row.status",
-      message: "Several places",
-      agent: true,
-      candidates: [candidate, candidate],
-      src,
-    };
+    const ambiguous = { editable: false, reason: "ambiguous", expr: "row.status", message: "Several places", agent: true, candidates: [candidate, candidate], src };
     expect(text.response.safeParse(ambiguous).success).toBe(true);
     expect(text.response.safeParse({ editable: false, reason: "expression", expr: "invoice.title", message: "From code", src }).success).toBe(true);
     expect(text.response.safeParse({ editable: false, reason: "computed", message: "x", src }).success).toBe(false);
@@ -96,14 +88,7 @@ describe("direct edit commands", () => {
   it("check wrap, unwrap and link", () => {
     const wrap = cmd("POST", "/api/wrap");
     const rect = { x: 0, y: 0, width: 100, height: 40 };
-    expect(
-      wrap.request.safeParse({
-        items: [
-          { src, rect },
-          { src: `${file}:34:9`, rect: { ...rect, y: 48 } },
-        ],
-      }).success,
-    ).toBe(true);
+    expect(wrap.request.safeParse({ items: [{ src, rect }, { src: `${file}:34:9`, rect: { ...rect, y: 48 } }] }).success).toBe(true);
     expect(wrap.request.safeParse({ items: [{ src }, { src: `${file}:34:9` }], route: "/invoices" }).success).toBe(true);
     expect(wrap.request.safeParse({ items: [{ rect }] }).success).toBe(false);
     expect(wrap.request.safeParse({ items: [{ src, rect: { x: 0, y: 0 } }] }).success).toBe(false);
