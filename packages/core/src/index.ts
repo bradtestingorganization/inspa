@@ -10,6 +10,7 @@
  */
 
 export * from "./add-variant.js";
+export * from "./agent-copy.js";
 export * from "./agent/fake.js";
 export * from "./agent/index.js";
 export * from "./agent/merge-card.js";
