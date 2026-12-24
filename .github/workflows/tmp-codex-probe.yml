@@ -1,0 +1,25 @@
+name: tmp-codex-probe
+on:
+  push:
+    branches: [claude/project-thread-hwrqbq]
+    paths: [".github/probe/**"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        codex: ["0.167.0", "0.150.0"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: .github/probe }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --prefix "$RUNNER_TEMP/cx" --no-audit --no-fund @openai/codex@${{ matrix.codex }}
+        shell: bash
+      - run: mkdir -p ../p && node .github/probe/codex-probe.mjs "$RUNNER_TEMP/cx/node_modules/@openai/codex/bin/codex.js" "$(cd ../p && (pwd -W 2>/dev/null || pwd))"
+        shell: bash
