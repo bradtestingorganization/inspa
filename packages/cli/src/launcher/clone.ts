@@ -531,6 +531,18 @@ export function askpassPath(env: Env = process.env): string {
   return file;
 }
 
+/** What lets one git process sign in to `url`'s host with `token`: the askpass script and its answers, for that process only. */
+export function askpassEnv(url: URL, token: string, env: Env = process.env): Record<string, string> {
+  return {
+    GIT_ASKPASS: askpassPath(env),
+    INSPA_GIT_ORIGIN: url.origin,
+    INSPA_GIT_SCHEME: url.protocol.replace(":", ""),
+    INSPA_GIT_HOST: url.host,
+    INSPA_GIT_USER: ASKPASS_USER,
+    INSPA_GIT_TOKEN: token,
+  };
+}
+
 /** The arguments of the one git command. No secret is ever among them. */
 export function cloneArgs(url: string, into: string): string[] {
   // No credential helper: nothing may answer instead of the askpass script, and nothing may store the token.
@@ -644,16 +656,7 @@ export function cloneRepo(options: CloneOptions): CloneRun {
     delete gitEnv.GIT_ASKPASS;
     try {
       madeFrom = mkdirSync(parent, { recursive: true });
-      if (token) {
-        Object.assign(gitEnv, {
-          GIT_ASKPASS: askpassPath(env),
-          INSPA_GIT_ORIGIN: url.origin,
-          INSPA_GIT_SCHEME: url.protocol.replace(":", ""),
-          INSPA_GIT_HOST: url.host,
-          INSPA_GIT_USER: ASKPASS_USER,
-          INSPA_GIT_TOKEN: token,
-        });
-      }
+      if (token) Object.assign(gitEnv, askpassEnv(url, token, env));
     } catch (e) {
       return fail((e as NodeJS.ErrnoException).code === "ENOSPC" ? "disk-full" : "no-permission");
     }

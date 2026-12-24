@@ -51,6 +51,20 @@ export interface AgentsSetup {
   paste?: { file: string; text: string };
 }
 
+/** GitHub on this computer (packages/cli/src/github-account.ts). */
+export interface GithubAccount {
+  /** `missing`: this build can't sign in, and GitHub's own tool isn't here. */
+  state: "connected" | "waiting" | "signed-out" | "missing";
+  /** `connected` through Inspa, which can sign out. */
+  login?: string;
+  /** `waiting`: what to type at `url`. */
+  code?: string;
+  url?: string;
+  problem?: string;
+}
+
+export type GithubAction = "connect" | "cancel" | "sign-out";
+
 export interface LicenseEntry {
   name: string;
   version: string;
@@ -65,6 +79,8 @@ export interface SetupApi {
   licenses(): Promise<{ packages: LicenseEntry[] }>;
   accounts(): Promise<AgentAccount[]>;
   onAccount(action: AccountAction, agent: AgentAccount["id"], code?: string): Promise<AgentAccount[]>;
+  github(): Promise<GithubAccount>;
+  onGithub(action: GithubAction): Promise<GithubAccount>;
 }
 
 /** `project`: the folder to ask Home about. In a project's own editor there is one, so none is named. */
@@ -89,5 +105,7 @@ export function createSetupApi(project?: string | null, fetchImpl: typeof fetch 
     licenses: () => call("/licenses"),
     accounts: () => call<{ accounts: AgentAccount[] }>("/accounts").then((r) => r.accounts),
     onAccount: (action, agent, code) => call<{ accounts: AgentAccount[] }>(`/accounts/${action}`, { agent, ...(code ? { code } : {}) }).then((r) => r.accounts),
+    github: () => call<{ github: GithubAccount }>("/github").then((r) => r.github),
+    onGithub: (action) => call<{ github: GithubAccount }>(`/github/${action}`, {}).then((r) => r.github),
   };
 }

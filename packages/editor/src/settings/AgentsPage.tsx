@@ -3,11 +3,11 @@ import "@inspa/kit/sheets.css";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AccountRows, useAccounts } from "./Accounts.js";
 import { CheckIcon } from "./Dialog.js";
+import { GithubRow } from "./Github.js";
 import type { AgentsSetup, OwnAgent, SetupApi } from "./setupApi.js";
 
 const NAMES: Record<OwnAgent, string> = { claude: "Claude Code", codex: "Codex", cursor: "Cursor" };
 const ORDER: OwnAgent[] = ["claude", "codex", "cursor"];
-const GITHUB_LOGIN = "gh auth login --web";
 
 function Agent({ name, line, children }: { name: string; line: ReactNode; children?: ReactNode }) {
   return (
@@ -45,7 +45,6 @@ export function AgentsPage({
   const [failed, setFailed] = useState<string | null>(null);
   const [adding, setAdding] = useState<OwnAgent | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
-  const [connecting, setConnecting] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const accounts = useAccounts(api);
 
@@ -102,33 +101,7 @@ export function AgentsPage({
           <section>
             <h2 className="st-h3">Chat in Inspa</h2>
             <AccountRows accounts={accounts} />
-            <Agent
-              name="GitHub"
-              line={
-                agents?.github === "missing" ? "For creating pull requests. It needs GitHub's own tool, gh, from cli.github.com" : "For creating pull requests"
-              }
-            >
-              {agents?.github === "connected" ? <Done>Connected</Done> : null}
-              {agents?.github === "sign-in" && !connecting ? (
-                <button type="button" className="st-btn" onClick={() => setConnecting(true)}>
-                  Connect
-                </button>
-              ) : null}
-              {agents?.github === "missing" || connecting ? (
-                <button type="button" className="st-btn" onClick={() => void ask(api.agents())}>
-                  Check again
-                </button>
-              ) : null}
-            </Agent>
-            {connecting && agents?.github === "sign-in" ? (
-              <div className="st-step">
-                <p>Run this in a terminal. GitHub opens in your browser to sign you in, then this page says Connected.</p>
-                <div className="st-line">
-                  <code className="st-code grow">{GITHUB_LOGIN}</code>
-                  <CopyButton text={GITHUB_LOGIN}>Copy</CopyButton>
-                </div>
-              </div>
-            ) : null}
+            <GithubRow api={api} />
             <p className="st-muted st-foot">Without GitHub you can still copy your changes as a patch.</p>
           </section>
           <section>
