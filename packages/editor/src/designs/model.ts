@@ -9,6 +9,9 @@ export const startsDesign = (d: DesignsList | null | undefined): boolean => d?.o
 /** What the original app is called: a project Inspa started is the work itself. */
 export const originalName = (d: DesignsList | null | undefined): string => (d?.original.direct ? "Main" : "Original app");
 
+/** The same in a sentence: "Put it in your app", "Put it in Main". */
+export const inApp = (d: DesignsList | null | undefined): string => (d?.original.direct ? "Main" : "your app");
+
 /** A page's address without its query. */
 export const bare = (route: string) => route.split("?")[0]!;
 
@@ -25,6 +28,7 @@ const PR = { draft: "open", "in-review": "open", approved: "approved", shipped: 
 /** A design's second line in the menu: its pull request, else what is in it. */
 export function designLine(d: Design, frames: readonly Frame[]): { text: string; tone: "ok" | "sel" | "component" | null } {
   if (d.pr) return { text: `Pull request ${d.pr.number}, ${PR[d.status]}`, tone: "ok" };
+  if (d.inApp) return { text: "Everything in it is in your app", tone: "ok" };
   if (d.changes === 0 && d.prototypes > 0) return { text: `${plural(d.prototypes, "prototype")}, not in your app`, tone: "component" };
   if (d.changes === 0) return { text: "No changes yet", tone: null };
   const { length } = d.changedPages;

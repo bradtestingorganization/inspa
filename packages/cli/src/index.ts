@@ -627,6 +627,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         // Next.js builds a page when it is first asked for, which takes a large app many seconds. A second dev server
         // while someone only looks around is too much for a small computer.
         ahead: plan.project.framework === "next" && totalmem() > 7 * 1024 ** 3,
+        original: session,
         removed: (s) => chats.deleteChatsOf(s.id),
         start: (s) =>
           start(

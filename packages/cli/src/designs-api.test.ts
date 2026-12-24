@@ -351,3 +351,51 @@ it("deletes a page in a design only, as a step Undo brings back", { timeout: 60_
   expect(existsSync(copy)).toBe(true);
   expect(users()).toEqual(before);
 });
+
+it("puts a design in the user's own files and takes it out, leaving their other work and git alone", { timeout: 120_000 }, async () => {
+  await launch();
+  await api("POST", "/api/designs", { name: "One" });
+  await api("POST", "/api/designs/open", { slug: "one" });
+  await retitle("From one");
+  // Work of the user's own that is not committed, elsewhere in the same file.
+  writeFileSync(join(root, "index.html"), `${page("Hello")}<!-- mine -->\n`);
+  const before = users();
+  expect((await api("GET", "/api/designs/put-in?slug=one")).body).toEqual({ folder: root, files: [{ file: "index.html", change: "changed", merged: true }] });
+  expect((await api("POST", "/api/designs/put-in", { slug: "one" })).body).toEqual({ ok: true, files: ["index.html"] });
+  expect(readFileSync(join(root, "index.html"), "utf8")).toBe(`${page("From one")}<!-- mine -->\n`);
+  expect(users()).toEqual({ ...before, page: `${page("From one")}<!-- mine -->\n` });
+  expect(await shown(inspa!.appUrl)).toBe("From one");
+  expect((await list()).designs).toMatchObject([{ slug: "one", inApp: true }]);
+  expect((await api("POST", "/api/designs/take-out", { slug: "one" })).body).toEqual({ ok: true, files: ["index.html"] });
+  expect(users()).toEqual(before);
+
+  // The same line: refused until it is picked.
+  writeFileSync(join(root, "index.html"), page("Mine"));
+  expect(await api("POST", "/api/designs/put-in", { slug: "one" })).toMatchObject({ status: 409, body: { reason: "conflict", files: ["index.html"] } });
+  expect(await shown(inspa!.appUrl)).toBe("Mine");
+  expect((await api("POST", "/api/designs/put-in", { slug: "one", picks: { "index.html": "design" } })).status).toBe(200);
+  expect(await shown(inspa!.appUrl)).toBe("From one");
+});
+
+it("puts a design in a project Inspa started as a step of that project's History", { timeout: 120_000 }, async () => {
+  git("commit", "-q", "--amend", "-m", "Start site with Inspa");
+  await launch();
+  await api("POST", "/api/designs/open", { slug: "original" });
+  await retitle("Made in Main");
+  await api("POST", "/api/designs", { name: "One" });
+  await api("POST", "/api/designs/open", { slug: "one" });
+  await retitle("From one");
+  expect((await api("POST", "/api/designs/put-in", { slug: "one" })).body).toEqual({ ok: true, files: ["index.html"] });
+  await api("POST", "/api/designs/open", { slug: "original" });
+  const steps = async () => (await api<{ session: { steps: { summary?: string }[] } }>("GET", "/api/session")).body.session.steps.map((x) => x.summary);
+  expect((await steps()).at(-1)).toBe("Put in One");
+  expect(await shown(inspa!.appUrl)).toBe("From one");
+  // Undone from either place.
+  expect((await api("POST", "/api/session/undo", {})).status).toBe(200);
+  expect(await shown(inspa!.appUrl)).toBe("Made in Main");
+  expect((await list()).designs[0]).not.toHaveProperty("inApp");
+  await api("POST", "/api/designs/put-in", { slug: "one" });
+  await api("POST", "/api/designs/take-out", { slug: "one" });
+  expect(await shown(inspa!.appUrl)).toBe("Made in Main");
+  expect((await steps()).at(-1)).toBe("Took out One");
+});
