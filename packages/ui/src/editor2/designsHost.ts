@@ -4,7 +4,7 @@
  * that keeps the page is the first change on the original app, which the daemon puts in a new design: the frames only
  * move to that design's app.
  */
-import { ORIGINAL_APP, type Design, type DesignComparison, type DesignsList, type DesignUpdates } from "@inspa/protocol";
+import { ORIGINAL_APP, type Design, type DesignComparison, type DesignsList, type DesignUpdates, type PutInPlan } from "@inspa/protocol";
 import { toast, type DesignCommands, type DocStore, type SessionStore } from "@inspa/editor";
 import { useEffect } from "react";
 import type { InspaApi } from "../api.js";
@@ -144,6 +144,22 @@ export function designCommands(api: InspaApi, store: SessionStore): DesignComman
     copy: async (d) => {
       await post("/copy", d);
       await refresh();
+    },
+    planPutIn: async (slug) => {
+      // An edit still on its way to the design's files goes in too.
+      await saved();
+      return http.call<PutInPlan>(`/api/designs/put-in?slug=${encodeURIComponent(slug)}`);
+    },
+    putIn: async (slug, picks) => {
+      await saved();
+      const done = await post<{ notInstalled?: string }>("/put-in", { slug, picks });
+      await refresh();
+      return done;
+    },
+    takeOut: async (slug) => {
+      const done = await post<{ notInstalled?: string }>("/take-out", { slug });
+      await refresh();
+      return done;
     },
     compare: (a, b) => http.call<DesignComparison>(`/api/designs/compare?${new URLSearchParams({ a, b })}`),
   };

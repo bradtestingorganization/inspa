@@ -6,6 +6,7 @@ import { useContext, useEffect, useState, type FormEvent, type ReactNode } from 
 import { useStore } from "zustand";
 import { OverlayContext } from "../overlay/selection.js";
 import { useCommands, useDoc, useSession, useView, useViewApi, type ExportInfo } from "../stores.js";
+import { inApp } from "../designs/model.js";
 import { toast } from "../surfaces/toasts.js";
 import { pictureTarget } from "./picture.js";
 import { exportStore, runExport, startOver } from "./store.js";
@@ -14,12 +15,13 @@ import "./export.css";
 const button = () => document.querySelector<HTMLElement>('[data-testid="editor-handoff"]');
 
 export function ExportMenu() {
-  const { exports: cmd, loadHandoff } = useCommands();
+  const { exports: cmd, designs: designCmd, loadHandoff } = useCommands();
   const view = useViewApi();
   const state = useStore(exportStore);
   const ready = useSession((s) => s.handoff.ready);
   const available = useSession((s) => s.handoff.available);
   const design = useSession((s) => s.designs?.designs.find((d) => d.slug === s.designs?.open)?.name);
+  const into = useSession((s) => inApp(s.designs));
   const frames = useDoc((s) => s.frames);
   const overlay = useContext(OverlayContext);
   const [info, setInfo] = useState<ExportInfo | null>(null);
@@ -135,6 +137,10 @@ export function ExportMenu() {
     button()?.focus();
     view.getState().openSheet("handoff");
   };
+  const openPutIn = () => {
+    button()?.focus();
+    view.getState().openSheet("put-in");
+  };
   const changes = ready === 1 ? "your change" : `your ${ready} changes`;
   const withChanges = ready ? ` with ${changes}` : "";
   const none = design ? "There are no changes in this design yet." : "There are no changes yet. This is your original app.";
@@ -148,6 +154,11 @@ export function ExportMenu() {
         <p className="ex-error" role="alert">
           {state.error}
         </p>
+      ) : null}
+      {design && designCmd ? (
+        <Row icon="M8 2v7.5M5 6.500l3 3 3-3M2.5 10.500v3h11v-3" name={`Put it in ${into}`} off={ready ? null : none} onPick={openPutIn} testId="export-put-in">
+          {`Write ${changes} into your own files. You can undo it.`}
+        </Row>
       ) : null}
       <Row
         icon="M4.5 5.5v5M4.5 5.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM4.5 13.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM11.5 10.5V7a2 2 0 00-2-2H8M11.5 13.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM9.5 3L7.5 5l2 2"
