@@ -1,12 +1,14 @@
 /**
- * The top-right bar: the zoom (its menu has fit, 100% and the map), Compare, your agents, and the one primary button: Export
+ * The top-right bar: the zoom (its menu has fit, 100% and the map), Compare, your agents, Share, and the one primary button: Export
  * with how many changes are ready, or Make it real on a draft.
  */
 import { useEffect, useRef, useState } from "react";
+import { useStore } from "zustand";
+import { loadShare, shareStore } from "./share/store.js";
 import { tip } from "./surfaces/tips.js";
 import { makeItReal } from "./drafts/makeItReal.js";
 import { RollingCount } from "./ProjectIsland.js";
-import { useSession, useView, useViewApi } from "./stores.js";
+import { useCommands, useSession, useView, useViewApi } from "./stores.js";
 
 export function PeopleIsland() {
   const hidden = useView((s) => s.chromeHidden);
@@ -25,11 +27,14 @@ export function PeopleIsland() {
       <span className="ed-div" aria-hidden="true" />
       <CompareButton />
       <AgentsButton />
+      {draft ? null : <ShareButton />}
       {draft ? <MakeReal /> : <ExportButton />}
     </div>
   );
 }
 
+/** How often the bar looks for new comments on the links. */
+const LOOK_MS = 60_000;
 /** How long the zoom figure must hold still before it is announced (it changes on every camera frame). */
 const ANNOUNCE_MS = 400;
 
@@ -121,6 +126,38 @@ function MakeReal() {
       onClick={(e) => makeItReal(e.currentTarget)}
     >
       Make it real
+    </button>
+  );
+}
+
+/** Share: a link to the design, with a dot while someone's comment on one waits. */
+function ShareButton() {
+  const { share } = useCommands();
+  const view = useViewApi();
+  const open = useView((s) => s.popover === "share");
+  const waiting = useStore(shareStore, (s) => s.state?.links.reduce((n, l) => n + l.openComments, 0) ?? 0);
+  useEffect(() => {
+    if (!share) return;
+    const look = () => void (document.hidden || loadShare(share));
+    look();
+    const timer = setInterval(look, LOOK_MS);
+    return () => clearInterval(timer);
+  }, [share]);
+  if (!share) return null;
+  const label = waiting ? `Share, ${waiting === 1 ? "1 comment" : `${waiting} comments`} to read` : "Share";
+  return (
+    <button
+      type="button"
+      className="ed-tb ed-press ed-share"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-label={label}
+      {...tip(label)}
+      data-testid="editor-share"
+      onClick={() => view.getState().toggle("share")}
+    >
+      Share
+      {waiting ? <span className="ed-share-dot" aria-hidden="true" /> : null}
     </button>
   );
 }

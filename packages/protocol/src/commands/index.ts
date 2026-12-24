@@ -48,6 +48,7 @@ import { blankDraftsCommands } from "./blank-drafts.js";
 import { prototypeDocCommands } from "./prototype-doc.js";
 import { exploreDraftsCommands } from "./explore-drafts.js";
 import { exportCommands } from "./export.js";
+import { shareCommands } from "./share.js";
 import { draftSceneCommands } from "./draft-scene.js";
 
 export * from "./command.js";
@@ -90,6 +91,7 @@ export * from "./blank-drafts.js";
 export * from "./prototype-doc.js";
 export * from "./explore-drafts.js";
 export * from "./export.js";
+export * from "./share.js";
 export * from "./draft-scene.js";
 export * from "./decisions.js";
 export * from "./connectors.js";
@@ -141,6 +143,7 @@ export const COMMANDS: readonly Command[] = [
   ...prototypeDocCommands,
   ...exploreDraftsCommands,
   ...exportCommands,
+  ...shareCommands,
   ...draftSceneCommands,
   ...decisionsCommands,
   ...fixturesCommands,

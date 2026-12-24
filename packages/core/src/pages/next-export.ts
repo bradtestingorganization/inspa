@@ -5,20 +5,20 @@
  * route exports as `<route>/index.html`, and unoptimized images (the optimizer needs a server).
  *
  * Next takes no config path on its CLI, and the designer's `next.config` is never edited. So the build runs on a
- * staged copy of the project: every file but `node_modules` (linked, not copied), the build folders and `.git`, with
+ * staged copy of the project: every file but `node_modules`, the build folders and `.git`, with
  * the designer's config renamed and a generated `next.config.mjs` that imports it and adds the overrides. A TypeScript
  * config (`next.config.ts`, `.mts`, `.cts`) is transpiled in the staged copy first, as Next does when it loads one,
  * since the wrapper is plain JavaScript ({@link transpileNextConfig}). Like the Vite build it runs with a bare env (bareBuildEnv), and the project's `.env*` files come along because Next reads them the
  * way Vite does; the publish scan searches the export for every `NEXT_PUBLIC_*` value (scan.ts).
  */
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
+import { dropRoutes, failedRoutes, makeStatic } from "./next-static.js";
+import { packagesRoot, stageProject } from "./staging.js";
 import { bareBuildEnv, SnapshotBuildError } from "./build.js";
-import { snapshotUrl } from "./support.js";
 
 /** The config names Next looks for, in its own order. */
 export const NEXT_CONFIGS = ["next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "next.config.mts", "next.config.cts"];
@@ -32,8 +32,11 @@ const USER_CONFIG_BASENAME = "inspa-user.next.config";
  */
 export const NEXT_ENV_REPORT = ".inspa-next-env.json";
 
-/** Never copied into the staged build: dependencies are linked, the rest is build output or history. */
-const NOT_STAGED = new Set(["node_modules", ".next", "out", ".git"]);
+/** How often a build that names pages it can't make is tried again without them. */
+const MORE_TRIES = 3;
+
+/** Never copied into the staged build: build output. */
+const NOT_STAGED = new Set([".next", "out"]);
 
 /** The designer's next.config file in `root`, or null when there is none. */
 export function findNextConfig(root: string): string | null {
@@ -56,7 +59,7 @@ export function isNextApp(root: string): boolean {
  * `https://o.github.io/repo/` gives `/repo/s/<id>/app`; a user site or a custom domain gives `/s/<id>/app`.
  */
 export function nextBasePath(siteUrl: string, id: string): string {
-  return `${new URL(snapshotUrl(siteUrl, id)).pathname}app`;
+  return new URL(`s/${id}/app`, siteUrl.endsWith("/") ? siteUrl : `${siteUrl}/`).pathname;
 }
 
 /** The settings the export forces on top of the designer's config. */
@@ -105,7 +108,17 @@ export default async function inspaSnapshotConfig(phase, ctx) {
   delete config.distDir;
   // Next inlines config.env into the client bundle: tell the publish scan what it holds.
   inspaWriteFileSync(new URL(${JSON.stringify(`./${NEXT_ENV_REPORT}`)}, import.meta.url), JSON.stringify(config.env ?? {}));
-  return { ...config, ...overrides, images: { ...(config.images ?? {}), unoptimized: true } };
+  // A design may be half done, and the copy has parts taken out.
+  const typescript = { ...(config.typescript ?? {}), ignoreBuildErrors: true };
+  // Every page that can't be made is named at once, not only the first.
+  const experimental = { ...(config.experimental ?? {}), prerenderEarlyExit: false };
+  // An export has no pages that are half static. "use cache" still means something without them.
+  if (config.cacheComponents || experimental.dynamicIO) experimental.useCache = true;
+  delete config.cacheComponents;
+  delete config.partialPrefetching;
+  delete experimental.ppr;
+  delete experimental.dynamicIO;
+  return { ...config, ...overrides, typescript, experimental, images: { ...(config.images ?? {}), unoptimized: true } };
 }
 `;
 }
@@ -136,6 +149,8 @@ export interface NextBuildOptions {
   outDir: string;
   /** From {@link nextBasePath}. */
   basePath: string;
+  /** What is shared: a page with a parameter is made for these (`/invoices/42`). */
+  routes?: readonly string[];
   timeoutMs?: number;
 }
 
@@ -174,13 +189,13 @@ export function transpileNextConfig(source: string, fileName: string, type: "mod
   const error = out.diagnostics?.find((d) => d.category === ts.DiagnosticCategory.Error);
   if (error)
     throw new SnapshotBuildError(
-      `Couldn't read ${fileName} to add the snapshot's export settings: ${ts.flattenDiagnosticMessageText(error.messageText, " ")}. Fix it, or share a Live or Private link instead.`,
+      `Couldn't read ${fileName} to add the snapshot's export settings: ${ts.flattenDiagnosticMessageText(error.messageText, " ")}. Fix it, then share again.`,
     );
   return { code: `// ${fileName}, transpiled by inspa for a share-link snapshot.\n${out.outputText}`, ext: esm ? ".mjs" : ".cjs" };
 }
 
 /**
- * Copy the project at `root` into a fresh folder for the export: no build output or `.git`, `node_modules` linked,
+ * Copy the project at `root` into a fresh folder for the export: no build output or `.git`, `node_modules`,
  * the designer's config renamed and the wrapper written as `next.config.mjs`. Returns the folder; the caller removes it.
  */
 export function stageNextProject(root: string, basePath: string): string {
@@ -190,13 +205,8 @@ export function stageNextProject(root: string, basePath: string): string {
   const transpiled =
     userConfig && TS_CONFIG.test(userConfig) ? transpileNextConfig(readFileSync(path.join(abs, userConfig), "utf8"), userConfig, packageType(abs)) : null;
   const overrides = nextExportOverrides(basePath);
-  const stage = mkdtempSync(path.join(tmpdir(), "inspa-next-export-"));
+  const stage = stageProject(abs, NOT_STAGED);
   try {
-    cpSync(abs, stage, {
-      recursive: true,
-      filter: (src) => src === abs || !NOT_STAGED.has(path.relative(abs, src).split(path.sep)[0]!),
-    });
-    if (existsSync(path.join(abs, "node_modules"))) symlinkSync(path.join(abs, "node_modules"), path.join(stage, "node_modules"), "junction");
     let staged: string | null = null;
     if (userConfig && transpiled) {
       staged = `${USER_CONFIG_BASENAME}${transpiled.ext}`;
@@ -214,6 +224,31 @@ export function stageNextProject(root: string, basePath: string): string {
   }
 }
 
+function runNextBuild(bin: string, stage: string, opts: NextBuildOptions): Promise<{ ok: boolean; log: string; timedOut: boolean }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [bin, "build"], {
+      cwd: stage,
+      env: { ...bareBuildEnv(), NEXT_TELEMETRY_DISABLED: "1", NEXT_PRIVATE_OUTPUT_TRACE_ROOT: packagesRoot(opts.root) },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let log = "";
+    const keep = (d: Buffer) => {
+      log = (log + d.toString("utf8")).slice(-100_000);
+    };
+    child.stdout.on("data", keep);
+    child.stderr.on("data", keep);
+    const timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs ?? 180_000);
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      reject(new SnapshotBuildError(`Couldn't start the build: ${e.message}`));
+    });
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      resolve({ ok: code === 0, log, timedOut: signal !== null });
+    });
+  });
+}
+
 /**
  * Export the Next app at `root` for a snapshot and put the static site in `outDir`. The designer's project is never
  * written to: the build runs on {@link stageNextProject}'s copy, which is removed afterwards. Rejects with the build's
@@ -223,29 +258,14 @@ export async function buildNextApp(opts: NextBuildOptions): Promise<NextBuildRes
   const bin = resolveNextBin(opts.root);
   const stage = stageNextProject(opts.root, opts.basePath);
   try {
-    await new Promise<void>((resolve, reject) => {
-      const child = spawn(process.execPath, [bin, "build"], {
-        cwd: stage,
-        env: { ...bareBuildEnv(), NEXT_TELEMETRY_DISABLED: "1" },
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-      let log = "";
-      const keep = (d: Buffer) => {
-        log = (log + d.toString("utf8")).slice(-4000);
-      };
-      child.stdout.on("data", keep);
-      child.stderr.on("data", keep);
-      const timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs ?? 180_000);
-      child.on("error", (e) => {
-        clearTimeout(timer);
-        reject(new SnapshotBuildError(`Couldn't start the build: ${e.message}`));
-      });
-      child.on("close", (code, signal) => {
-        clearTimeout(timer);
-        if (code === 0) resolve();
-        else reject(new SnapshotBuildError(`The app's export failed${signal ? " (timed out)" : ""}:\n${log.trim().split("\n").slice(-12).join("\n")}`));
-      });
-    });
+    makeStatic(stage, opts.routes ?? []);
+    // A page that can't be made without the server is known only once Next has tried: it goes, and the rest is built.
+    for (let left = MORE_TRIES; ; left--) {
+      const { ok, log, timedOut } = await runNextBuild(bin, stage, opts);
+      if (ok) break;
+      if (timedOut || !left || !dropRoutes(stage, failedRoutes(log)))
+        throw new SnapshotBuildError(`The app's export failed${timedOut ? " (timed out)" : ""}:\n${log.trim().split("\n").slice(-12).join("\n")}`);
+    }
     const exported = path.join(stage, "out");
     if (!existsSync(exported)) throw new SnapshotBuildError("The app's export finished but wrote no out/ folder.");
     rmSync(opts.outDir, { recursive: true, force: true });

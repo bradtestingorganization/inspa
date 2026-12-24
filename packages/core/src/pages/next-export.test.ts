@@ -164,12 +164,17 @@ describe("buildNextApp", () => {
     );
     const before = readdirSync(root).sort();
     const { cwd, files, outDir } = await exportOf(root);
-    expect(readdirSync(root).sort()).toEqual(before);
+    expect(
+      readdirSync(root)
+        .filter((f) => f !== ".inspa")
+        .sort(),
+    ).toEqual(before);
+    expect(readdirSync(path.join(root, ".inspa", "share"))).toEqual([]);
     expect(readFileSync(path.join(root, "next.config.mjs"), "utf8")).toBe(text);
     expect(cwd).not.toBe(root);
     expect(existsSync(cwd)).toBe(false);
-    expect(files).toEqual(expect.arrayContaining(["app", "next.config.mjs", "inspa-user.next.config.mjs", "node_modules", "package.json"]));
-    expect(files).not.toContain(".git");
+    expect(files).toEqual(expect.arrayContaining(["app", "next.config.mjs", "inspa-user.next.config.mjs", "package.json"]));
+    expect(files).not.toContain("node_modules");
     expect(files).not.toContain(".next");
     expect(existsSync(path.join(outDir, "stale.html"))).toBe(false);
   });
@@ -260,7 +265,7 @@ describe("buildNextApp", () => {
       name: "next.config.ts",
       text: "export default { reactStrictMode: true ;",
     });
-    expect(() => stageNextProject(ts, "/s/a/app")).toThrow(/Couldn't read next\.config\.ts[\s\S]*Live or Private/);
+    expect(() => stageNextProject(ts, "/s/a/app")).toThrow(/Couldn't read next\.config\.ts[\s\S]*Fix it, then share again/);
   });
 
   it("generates a wrapper that names what it wraps", () => {

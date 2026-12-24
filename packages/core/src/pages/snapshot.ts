@@ -1,59 +1,58 @@
 /**
- * Share-link snapshots (#445, P0-10; master doc › Canvas screens › E15 › FR-17): a static build of the chosen frames
- * and states, pushed to the repo's `inspa-pages` branch and served by GitHub Pages at `owner.github.io/repo/s/<id>/`.
+ * What a share link holds: a static build of the app with sample data, ready for Inspa Cloud to serve.
  *
- * {@link publishSnapshot} is the whole flow: check the public notice was accepted and Pages can serve it
- * (support.ts) → build the app (build.ts) → {@link assembleSnapshot} → scan every file (scan.ts; any hit blocks with
- * file, line and column) → push (git-publish.ts). Pages being off doesn't stop it (`canPublish`): the first snapshot
- * creates the `inspa-pages` branch a repo admin then selects, and the result carries `pagesSetup`, the steps that
- * make it live.
- *
- * A snapshot at `s/<id>/` is:
- * - `index.html`: the viewer, one labelled frame per chosen frame and state;
- * - `app/`: the app's production build, its `index.html` with a small boot script first in `<head>`;
- * - `snapshot.json`: id, title, createdAt and the frames (what pruning sorts by).
+ * {@link buildSnapshot} is the whole flow: build the app (build.ts) → {@link assembleSnapshot} → scan every file
+ * (scan.ts; any hit blocks with file, line and column). Nothing leaves the machine here; the CLI sends the files
+ * (cli `share.ts`). They are served at `<files host>/s/<id>/app/`, and Inspa Cloud draws the page around them.
  *
  * An HTML/CSS project (build.ts `isStaticSite`) is a `pages` snapshot: its web files are copied, not built, every page
  * (an `.html` with `<html>`; a partial has none) gets the boot script, and each frame opens its own page
  * ({@link resolvePage}: `/` → `index.html`, `/about` → `about.html` or `about/index.html`).
  *
  * A Next app (next-export.ts `isNextApp`) is a `next` snapshot: a static export pinned to the snapshot's own
- * `<site path>/s/<id>/app` (Next has no relative base, so the site's address is needed before the build), every
- * exported page gets the boot script without the `<base>` pin, and each frame opens its route's folder
- * (`/about` → `app/about/`), so Next's router sees the route it exported.
+ * `/s/<id>/app` (Next has no relative base, so the address is needed before the build), every exported page gets the
+ * boot script without the `<base>` pin, and each frame opens its route's folder (`/about` → `app/about/`), so Next's
+ * router sees the route it exported.
  *
  * A React Router 7 framework app (react-router-export.ts `isReactRouterApp`) is a `react-router` snapshot: built with
- * `ssr: false` and every static route prerendered under the same pinned path, then served like a `next` one (each
- * frame opens its route's folder, no `<base>` pin). A TanStack Start app (build.ts `isTanStackStartApp`) is a
- * `tanstack-start` snapshot, prerendered and served the same way (tanstack-start-export.ts).
+ * `ssr: false` and every static route prerendered under the same pinned path, then served like a `next` one. A
+ * TanStack Start app (build.ts `isTanStackStartApp`) is a `tanstack-start` snapshot, prerendered and served the same
+ * way (tanstack-start-export.ts).
  *
- * Data: snapshots use synthetic fixtures only (FR-17 "No secrets"). A fixture counts as synthetic only when its
- * `from` says so (`synthetic` or `synthetic:<what>`); what the recorder (P0-1) captured from a real API has its
- * origin or `har:<file>` there and is refused. The app's own seeded data (Ledgerly's `src/data/invoices.ts`,
- * emitted by its build as `api/invoices`) is synthetic by construction and ships as a file of the build.
+ * Data: snapshots use made-up fixtures only. A fixture counts as made up only when its `from` says so (`synthetic` or
+ * `synthetic:<what>`); what the recorder captured from a real API has its origin or `har:<file>` there and is refused.
+ * The app's own seeded data (Ledgerly's `src/data/invoices.ts`, emitted by its build as `api/invoices`) ships as a file
+ * of the build.
  *
  * The boot script makes a build that expects to be served from `/` work from the snapshot's sub-path: it pins the
- * document's base to `app/`, answers same-origin requests from the synthetic fixtures, sends other root-absolute
- * same-origin requests (`fetch("/api/invoices")`) to the same path under `app/`, and, for a frame on another route,
- * puts that route in the address before the app reads it. Nothing of the designer's (frame session, cookies,
- * storage, env) is read or written by the snapshot: the build runs with a bare env and the boot script only reads
- * the URL.
+ * document's base to `app/`, answers same-origin requests from the fixtures, sends other root-absolute same-origin
+ * requests (`fetch("/api/invoices")`) to the same path under `app/`, and, for a frame on another route, puts that route
+ * in the address before the app reads it. Nothing of the person's (frame session, cookies, storage, env) is read or
+ * written by the snapshot: the build runs with a bare env and the boot script only reads the URL.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Fixture } from "../fixtures.js";
-import { buildViteApp, builtEnvOptions, copyStaticSite, isStaticSite, isTanStackStartApp, isViteApp, readBuildDir, SnapshotBuildError } from "./build.js";
-import { type PagesFile, pushSnapshot, SNAPSHOT_RECORD, type PushSnapshotResult } from "./git-publish.js";
+import {
+  buildViteApp,
+  builtEnvOptions,
+  copyStaticSite,
+  isStaticSite,
+  isTanStackStartApp,
+  isViteApp,
+  readBuildDir,
+  SnapshotBuildError,
+  type SnapshotFile,
+} from "./build.js";
 import { buildNextApp, isNextApp, nextBasePath } from "./next-export.js";
 import { buildReactRouterApp, isReactRouterApp } from "./react-router-export.js";
 import { buildTanStackStartApp } from "./tanstack-start-export.js";
 import { describeScanFinding, readBuiltEnv, type ScanFinding, scanSnapshot, withExtraBuiltEnv } from "./scan.js";
-import { type GitHubRepoRef, PAGES_BRANCH, type PagesSupport, pagesSiteUrl, snapshotUrl } from "./support.js";
 
 export interface SnapshotFrame {
-  /** What the viewer labels it: `Invoices · Empty`. */
+  /** What the link's page calls it: `Invoices`. */
   name: string;
   /** The app route, root-absolute: `/invoices`. */
   route: string;
@@ -62,92 +61,42 @@ export interface SnapshotFrame {
   /** The frame's size on the canvas; default 1280 × 800. */
   width?: number;
   height?: number;
-  /** A `pages` or `next` snapshot only: the page file under `app/` the route resolved to (set by {@link assembleSnapshot}). */
-  page?: string;
+}
+
+/** A frame as the link opens it. */
+export interface SnapshotPage {
+  name: string;
+  /** Relative to the snapshot's folder: `app/index.html?inspa-route=%2Finvoices`. */
+  src: string;
+  width: number;
+  height: number;
 }
 
 /**
- * An option of the open option set (#633, C06 Options), shown in the snapshot as a picture: the PNG the option shot
- * endpoint took of its own dev server (cli `GET /api/canvas/shot?option=<id>`).
+ * The sample data's files, built by the cli (core cannot import `@inspa/data`): the serialized `FixtureSet` (recorded
+ * and credential-shaped entries already left out) and the bundled worker.
  */
-export interface SnapshotOptionShot {
-  /** The variant id: `dense-pill-a`. Also the picture's file name, `options/<id>.png`. */
-  id: string;
-  /** What the viewer labels it: `Option A · Dense pill`. */
-  name: string;
-  png: Buffer;
-  width: number;
-  height: number;
-}
-
-/** An option as `snapshot.json` lists it: its picture's path, not its bytes. */
-export interface SnapshotOptionEntry {
-  id: string;
-  name: string;
-  /** Relative to the snapshot's folder: `options/<id>.png`. */
-  image: string;
-  width: number;
-  height: number;
-}
-
-/** A variant id (core `slugify` plus a letter); anything else could leave the `options/` folder. */
-const OPTION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
-
-export interface SnapshotRecord {
-  id: string;
-  title: string;
-  createdAt: string;
-  frames: SnapshotFrame[];
-  /** The open option set's options, as pictures (#633). Omitted when none were shot. */
-  options?: SnapshotOptionEntry[];
-  /**
-   * Draft frames (DX-3, #1197; master doc › PF-Explore 03 Crit): screen drafts and explore drafts have no route in
-   * the built app, so each is a picture of its harness page, shown side by side at a lo-fi look. Omitted when none.
-   */
-  drafts?: SnapshotOptionEntry[];
-  /**
-   * `spa` (default): one app, every frame opens `app/index.html` on its route. `pages`: an HTML/CSS project, each
-   * frame opens its own page file (`/pricing.html` → `app/pricing.html`). `next`: a Next static export, each frame
-   * opens its route's exported folder (`/about` → `app/about/`). `react-router`: a React Router 7 app prerendered
-   * the same way (`/about` → `app/about/`). `tanstack-start`: a TanStack Start app prerendered the same way.
-   */
-  kind?: SnapshotKind;
-  /** Sample data the snapshot ships with its worker (DA-8): what the Share popover's "Includes sample data" counts. */
-  data?: SnapshotDataSummary;
-}
-
-/** What shipped of `inspa/fixtures/`: fixture files per state folder (`{ data: 2, empty: 1 }`) and their total. */
-export interface SnapshotDataSummary {
+export interface SnapshotData {
+  /** How many fixture files are in it. */
   fixtures: number;
-  states: Record<string, number>;
-}
-
-/**
- * The data service worker's files for a snapshot (DA-8), built by the cli (core cannot import `@inspa/data`): the
- * serialized `FixtureSet` (recorded and credential-shaped entries already left out) and the bundled worker.
- */
-export interface SnapshotData extends SnapshotDataSummary {
   /** `inspa-data/fixtures.json` under `app/`. */
   fixturesJson: string;
   /** `inspa-data-sw.js` under `app/` (its scope is `app/`, so it sits there, not in `inspa-data/`). */
   worker: string;
 }
 
+/**
+ * `spa`: one app, every frame opens `app/index.html` on its route. `pages`: an HTML/CSS project, each frame opens its
+ * own page file. The others are prerendered, and each frame opens its route's folder.
+ */
 export type SnapshotKind = "spa" | "pages" | "next" | "react-router" | "tanstack-start";
 
 /** The kinds built for one fixed address (`<site path>/s/<id>/app/`), whose frames open their route's folder. */
 const PINNED_KINDS: ReadonlySet<SnapshotKind> = new Set(["next", "react-router", "tanstack-start"]);
 
-/** What a pinned kind is called in a message. */
-const PINNED_NAMES: Partial<Record<SnapshotKind, string>> = {
-  next: "Next",
-  "react-router": "React Router",
-  "tanstack-start": "TanStack Start",
-};
-
 export class SnapshotRefusedError extends Error {}
 
-/** A lower-case, unguessable id (20 base-32 characters, 100 bits): a Pages site is public to anyone with the URL. */
+/** A lower-case, unguessable id (20 base-32 characters, 100 bits): a link opens for anyone who has it. */
 export function newSnapshotId(): string {
   const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
   return [...randomBytes(20)].map((b) => alphabet[b & 31]).join("");
@@ -158,7 +107,6 @@ export function isSyntheticFixture(f: Pick<Fixture, "from">): boolean {
   return f.from === "synthetic" || f.from.startsWith("synthetic:");
 }
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 /** JSON safe inside a `<script>` element. */
 const scriptJson = (v: unknown) =>
   JSON.stringify(v)
@@ -166,7 +114,7 @@ const scriptJson = (v: unknown) =>
     .replace(/\u2028/g, "\\u2028")
     .replace(/\u2029/g, "\\u2029");
 
-/** The query parameter the viewer uses to open a frame on its route. */
+/** The query parameter a link uses to open a frame on its route. */
 export const ROUTE_PARAM = "inspa-route";
 
 /**
@@ -215,8 +163,7 @@ export const DATA_WORKER_FILE = "inspa-data-sw.js";
 export const DATA_FIXTURES_FILE = "inspa-data/fixtures.json";
 
 /**
- * Registers the data worker (DA-8) with the scope `app/`, relative to the page so a Pages subpath (`/<repo>/s/<id>/app/`)
- * just works. Same first-load guard as the daemon's (overlay data-worker.ts): the first requests go out before the worker
+ * Registers the data worker (DA-8) with the scope `app/`, relative to the page. Same first-load guard as the daemon's (overlay data-worker.ts): the first requests go out before the worker
  * controls the page, so it opens the page's address again once (a controlled page never does: no loop). No worker support or a
  * refused registration changes nothing.
  */
@@ -238,22 +185,21 @@ export function withBootScript(html: string, fixtures: readonly Fixture[], depth
   return `<head>${inject}</head>${html}`;
 }
 
-/** Where a frame's iframe points, relative to the viewer: `app/index.html?state=empty&inspa-route=%2Finvoices`. */
-export function frameSrc(frame: SnapshotFrame, kind: SnapshotKind = "spa"): string {
+/** Where a frame opens, relative to the snapshot's folder. `page`: the file its route resolved to (not for an `spa`). */
+export function frameSrc(frame: SnapshotFrame, kind: SnapshotKind = "spa", page?: string): string {
   const q = new URLSearchParams(frame.search?.replace(/^\?/, "") ?? "");
-  if (frame.page) {
+  if (page !== undefined) {
     const s = q.toString();
-    // A Next export or a prerendered React Router build is opened at its route's folder (`about/index.html` →
-    // `about/`), the URL its router expects.
-    const page = PINNED_KINDS.has(kind) ? frame.page.replace(/(^|\/)index\.html$/, "$1") : frame.page;
-    return `app/${page.split("/").map(encodeURIComponent).join("/")}${s ? `?${s}` : ""}`;
+    // A prerendered build is opened at its route's folder (`about/index.html` → `about/`), the URL its router expects.
+    const file = PINNED_KINDS.has(kind) ? page.replace(/(^|\/)index\.html$/, "$1") : page;
+    return `app/${file.split("/").map(encodeURIComponent).join("/")}${s ? `?${s}` : ""}`;
   }
   q.set(ROUTE_PARAM, frame.route);
   return `app/index.html?${q.toString()}`;
 }
 
 /** True for an HTML file that is a page, not a partial (the static server's rule: a partial has no `<html>`). */
-const isPage = (f: PagesFile) => /\.html?$/i.test(f.path) && /<html[\s>]/i.test(f.data.toString());
+const isPage = (f: SnapshotFile) => /\.html?$/i.test(f.path) && /<html[\s>]/i.test(f.data.toString());
 
 /**
  * The page a `pages` snapshot's frame opens: `/` → `index.html`, `/pricing.html` as it is, `/about` → `about.html`
@@ -272,343 +218,153 @@ export function resolvePage(route: string, pages: ReadonlySet<string>): string {
   return hit;
 }
 
-/** The viewer page: every chosen frame at its canvas size, labelled. Uses system colours only (light and dark). */
-export function viewerHtml(record: SnapshotRecord): string {
-  const frames = record.frames
-    .map((f) => {
-      const w = f.width ?? 1280;
-      const h = f.height ?? 800;
-      return `<figure><figcaption>${escapeHtml(f.name)}</figcaption><iframe src="${escapeHtml(frameSrc(f, record.kind))}" width="${w}" height="${h}" title="${escapeHtml(f.name)}" loading="lazy"></iframe></figure>`;
-    })
-    .join("\n");
-  const options = (record.options ?? [])
-    .map(
-      (o) =>
-        `<figure><figcaption>${escapeHtml(o.name)}</figcaption><img src="${escapeHtml(o.image)}" width="${o.width}" height="${o.height}" alt="${escapeHtml(o.name)}" loading="lazy"></figure>`,
-    )
-    .join("\n");
-  const optionsSection = options ? `\n<section aria-labelledby="options"><h2 id="options">Options</h2>\n${options}\n</section>` : "";
-  const drafts = (record.drafts ?? [])
-    .map(
-      (d) =>
-        `<figure class="lofi" data-draft="${escapeHtml(d.id)}"><figcaption>${escapeHtml(d.name)} <span class="tag">Draft</span></figcaption><img src="${escapeHtml(d.image)}" width="${d.width}" height="${d.height}" alt="${escapeHtml(d.name)}" loading="lazy"></figure>`,
-    )
-    .join("\n");
-  const draftsSection = drafts ? `\n<section aria-labelledby="drafts"><h2 id="drafts">Drafts</h2>\n<div class="side">\n${drafts}\n</div>\n</section>` : "";
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>${escapeHtml(record.title)}</title>
-<style>
-:root{color-scheme:light dark;font:14px/1.45 system-ui,sans-serif}
-body{margin:0;padding:24px 16px 48px;background:Canvas;color:CanvasText}
-header{max-width:1280px;margin:0 auto 24px}
-h1{font-size:20px;margin:0 0 4px}
-p{margin:0;color:GrayText}
-main{display:flex;flex-direction:column;align-items:center;gap:32px}
-figure{margin:0;max-width:100%}
-figcaption{font-weight:600;margin:0 0 8px}
-section{display:flex;flex-direction:column;align-items:center;gap:32px;margin-top:16px;width:100%}
-h2{font-size:16px;margin:0;width:100%;max-width:1280px}
-img{display:block;max-width:100%;height:auto;border:1px solid GrayText;border-radius:6px}
-iframe{display:block;max-width:100%;border:1px solid GrayText;border-radius:6px;background:Canvas}
-.side{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:24px;width:100%}
-.side figure{flex:1 1 280px;max-width:640px}
-.lofi img{filter:grayscale(1) contrast(1.15);border:1.5px dashed GrayText;width:100%}
-.tag{font-weight:500;font-size:11px;padding:1px 6px;margin-left:6px;border:1px dashed GrayText;border-radius:4px;color:GrayText}
-</style>
-</head>
-<body>
-<header><h1>${escapeHtml(record.title)}</h1><p>A snapshot with sample data, made with inspa on ${escapeHtml(record.createdAt.slice(0, 10))}. View only.</p></header>
-<main>
-${frames}${optionsSection}${draftsSection}
-</main>
-</body>
-</html>
-`;
-}
-
 export interface AssembleOptions {
-  record: SnapshotRecord;
+  kind?: SnapshotKind;
+  frames: readonly SnapshotFrame[];
   /** The app's build output (paths relative to its out dir). */
-  app: readonly PagesFile[];
-  /** Fixtures to answer the app's requests with; every one must be synthetic. */
+  app: readonly SnapshotFile[];
+  /** Fixtures to answer the app's requests with; every one must be made up. */
   fixtures?: readonly Fixture[];
-  /** The open option set's options as pictures (#633): written to `options/<id>.png` and listed in the record. */
-  options?: readonly SnapshotOptionShot[];
-  /** Draft frames as pictures (DX-3): written to `drafts/<id>.png` and listed in the record. */
-  drafts?: readonly SnapshotOptionShot[];
-  /** The data worker and its fixtures (DA-8); without it the snapshot is built exactly as before. */
+  /** The data worker and its fixtures. */
   data?: SnapshotData;
 }
 
-/** The pictures' files under `folder/` and their record entries. Throws on an id that isn't a variant or draft id. */
-function optionFiles(
-  options: readonly SnapshotOptionShot[],
-  folder: "options" | "drafts" = "options",
-): {
-  files: PagesFile[];
-  entries: SnapshotOptionEntry[];
-} {
-  const files: PagesFile[] = [];
-  const entries: SnapshotOptionEntry[] = [];
-  const seen = new Set<string>();
-  for (const o of options) {
-    if (!OPTION_ID_RE.test(o.id) || seen.has(o.id))
-      throw new SnapshotRefusedError(`Not ${folder === "drafts" ? "a draft" : "an option"} id: ${JSON.stringify(o.id)}`);
-    seen.add(o.id);
-    const image = `${folder}/${o.id}.png`;
-    files.push({ path: image, data: o.png });
-    entries.push({
-      id: o.id,
-      name: o.name,
-      image,
-      width: o.width,
-      height: o.height,
-    });
-  }
-  return { files, entries };
+export interface AssembledSnapshot {
+  /** Relative to the snapshot's folder; all under `app/`. */
+  files: SnapshotFile[];
+  pages: SnapshotPage[];
+  /** Names of the frames the build has no page for: a route only the app's server can draw (`/invoices/42`). */
+  leftOut: string[];
 }
 
-/** The files of snapshot `record.id`, relative to its `s/<id>/` folder. Throws when a fixture isn't synthetic. */
-export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
+/** Past either, a Next build keeps only the pages that are shared. */
+const ROOMY = { files: 250, bytes: 25_000_000 };
+
+/**
+ * Next writes about eight files for every page, so a site with hundreds of posts would be too much for a link. A small
+ * app keeps all its pages, and its own links work everywhere; a big one keeps the pages in `opened`.
+ */
+function withoutUnshared(app: readonly SnapshotFile[], opened: ReadonlySet<string>): readonly SnapshotFile[] {
+  if (app.length <= ROOMY.files && app.reduce((n, f) => n + Buffer.byteLength(f.data), 0) <= ROOMY.bytes) return app;
+  const folder = (file: string) => file.slice(0, file.lastIndexOf("/") + 1);
+  const pages = app.filter((f) => /(?:^|\/)index\.html$/.test(f.path)).map((f) => f.path);
+  const drop = new Set(pages.filter((p) => !opened.has(p)).map(folder));
+  // What Next writes beside a page: its data as .txt, some of it in folders of its own (`__next.docs/…`).
+  return app.filter((f) => {
+    if (f.path.startsWith("_next/") || !/\.(?:html|txt)$/.test(f.path)) return true;
+    const part = f.path.replace(/(^|\/)__next.*$/, "$1index.txt");
+    // Other files at the top (`robots.txt`) are nobody's page.
+    return !/(?:^|\/)index\.(?:html|txt)$/.test(part) || !drop.has(folder(part));
+  });
+}
+
+/** The build as a link holds it. Throws when a fixture isn't made up, and when no frame has a page. */
+export function assembleSnapshot(opts: AssembleOptions): AssembledSnapshot {
+  const kind = opts.kind ?? "spa";
   const fixtures = opts.fixtures ?? [];
   const recorded = fixtures.filter((f) => !isSyntheticFixture(f));
   if (recorded.length) {
     const list = recorded.map((f) => `${f.method} ${f.urlPattern} (from ${f.from})`).join(", ");
-    throw new SnapshotRefusedError(
-      `Snapshots use sample data only, never data recorded from a real API: ${list}. Mark made-up fixtures with from: "synthetic".`,
-    );
+    throw new SnapshotRefusedError(`Links use sample data only, never data recorded from a real API: ${list}. Mark made-up fixtures with from: "synthetic".`);
   }
-  // A crit link of drafts alone (an explore set) has no routed frame; it still needs something to show.
-  if (!opts.record.frames.length && !opts.drafts?.length) throw new SnapshotRefusedError("Pick at least one frame to snapshot.");
-  for (const f of opts.record.frames) {
+  if (!opts.frames.length) throw new SnapshotRefusedError("Pick at least one page to share.");
+  for (const f of opts.frames) {
     if (!f.route.startsWith("/") || f.route.startsWith("//"))
-      throw new SnapshotRefusedError(`A frame's route must start with one "/": ${JSON.stringify(f.route)}`);
+      throw new SnapshotRefusedError(`A page's route must start with one "/": ${JSON.stringify(f.route)}`);
   }
-  const index = opts.app.find((f) => f.path === "index.html");
-  if (!index) throw new SnapshotBuildError("The build has no index.html.");
-  const shots = optionFiles(opts.options ?? []);
-  const draftShots = optionFiles(opts.drafts ?? [], "drafts");
+  if (kind === "spa" && !opts.app.some((f) => f.path === "index.html")) throw new SnapshotBuildError("The build has no index.html.");
   const sample = opts.data?.fixtures ? opts.data : undefined;
-  const withOptions = (r: SnapshotRecord): SnapshotRecord => ({
-    ...r,
-    ...(shots.entries.length ? { options: shots.entries } : {}),
-    ...(draftShots.entries.length ? { drafts: draftShots.entries } : {}),
-    ...(sample ? { data: { fixtures: sample.fixtures, states: sample.states } } : {}),
-  });
-  const dataFiles: PagesFile[] = sample
-    ? [
-        { path: `app/${DATA_FIXTURES_FILE}`, data: sample.fixturesJson },
-        { path: `app/${DATA_WORKER_FILE}`, data: sample.worker },
-      ]
-    : [];
-  if (opts.record.kind === "pages" || (opts.record.kind && PINNED_KINDS.has(opts.record.kind))) {
-    // Every page gets the boot script (any of them can be opened, and links move between them); partials don't.
-    // A Next export's (or React Router build's) own URLs are absolute under its base path, so it gets no `<base>` pin.
-    const pinBase = opts.record.kind === "pages";
-    const pages = opts.app.filter(isPage);
-    const names = new Set(pages.map((f) => f.path));
-    const record: SnapshotRecord = withOptions({
-      ...opts.record,
-      frames: opts.record.frames.map((f) => ({
-        ...f,
-        page: resolvePage(f.route, names),
-      })),
-    });
-    const app = opts.app.map((f) =>
-      names.has(f.path)
-        ? {
-            path: `app/${f.path}`,
-            data: withBootScript(f.data.toString(), fixtures, f.path.split("/").length - 1, pinBase, !!sample),
-          }
-        : { path: `app/${f.path}`, data: f.data },
-    );
-    return [
-      { path: "index.html", data: viewerHtml(record) },
-      { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` },
-      ...shots.files,
-      ...draftShots.files,
-      ...dataFiles,
-      ...app,
-    ];
+  // Every page gets the boot script (any of them can be opened, and links move between them); partials don't. An app
+  // with one page has it in index.html alone. A pinned build's own URLs are absolute, so it gets no `<base>` pin.
+  const names = new Set(kind === "spa" ? ["index.html"] : opts.app.filter(isPage).map((f) => f.path));
+  const pages: SnapshotPage[] = [];
+  const leftOut: string[] = [];
+  const opened = new Set<string>();
+  let refused: unknown;
+  for (const f of opts.frames) {
+    try {
+      const page = kind === "spa" ? undefined : resolvePage(f.route, names);
+      if (page) opened.add(page);
+      pages.push({ name: f.name, src: frameSrc(f, kind, page), width: f.width ?? 1280, height: f.height ?? 800 });
+    } catch (e) {
+      refused ??= e;
+      leftOut.push(f.name);
+    }
   }
-  const app = opts.app.map((f) =>
-    f === index
-      ? {
-          path: "app/index.html",
-          data: withBootScript(f.data.toString(), fixtures, 0, true, !!sample),
-        }
-      : { path: `app/${f.path}`, data: f.data },
-  );
-  const record = withOptions(opts.record);
-  return [
-    { path: "index.html", data: viewerHtml(record) },
-    { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` },
-    ...shots.files,
-    ...draftShots.files,
-    ...dataFiles,
-    ...app,
-  ];
+  if (!pages.length) throw refused;
+  const files: SnapshotFile[] = (kind === "next" ? withoutUnshared(opts.app, opened) : opts.app).map((f) => ({
+    path: `app/${f.path}`,
+    data: names.has(f.path) ? withBootScript(f.data.toString(), fixtures, f.path.split("/").length - 1, !PINNED_KINDS.has(kind), !!sample) : f.data,
+  }));
+  if (sample) files.push({ path: `app/${DATA_FIXTURES_FILE}`, data: sample.fixturesJson }, { path: `app/${DATA_WORKER_FILE}`, data: sample.worker });
+  return { files, pages, leftOut };
 }
 
-export interface PublishSnapshotOptions {
-  /** The app's folder, inside its git repo. */
+export interface BuildSnapshotOptions {
+  /** The app's folder. */
   root: string;
-  /** The git remote to push to (name or URL). */
-  remote: string;
-  title: string;
-  frames: SnapshotFrame[];
+  /** The host that will serve it, `https://files.example/`: a pinned kind is built for its own path there. */
+  siteUrl: string;
+  frames: readonly SnapshotFrame[];
   fixtures?: readonly Fixture[];
-  /** The open option set's options as pictures (#633); they pass the same scan as the build. */
-  options?: readonly SnapshotOptionShot[];
-  /** Draft frames as pictures (DX-3): shown side by side at a lo-fi look; they pass the same scan as the build. */
-  drafts?: readonly SnapshotOptionShot[];
-  /** The data worker and fixtures to ship (DA-8, cli `buildSnapshotData`); they pass the same scan as the build. */
+  /** The data worker and fixtures to ship (cli `shareData`); they pass the same scan as the build. */
   data?: SnapshotData;
-  /** The designer accepted that a Pages snapshot is public to anyone with the link (asked once per project). */
-  publicAcknowledged: boolean;
-  /** From {@link classifyPagesSupport}; when given and not ok, nothing is built, unless it says `canPublish` (Pages off). */
-  support?: PagesSupport;
-  /**
-   * The GitHub repo behind `remote`: a Next export needs the site's address before it builds, and when `support`
-   * doesn't know it the address is GitHub's default for this repo (support.ts `pagesSiteUrl`).
-   */
-  repo?: GitHubRepoRef;
-  /** Default: the app's Vite build or Next static export, or a copy of an HTML/CSS project's files. */
+  /** Default: the app's own build, or a copy of an HTML/CSS project's files. */
   build?: (outDir: string) => Promise<void>;
-  /**
-   * Default: `react-router` for a React Router 7 framework app (react-router-export.ts `isReactRouterApp`), `next` for
-   * a Next app (next-export.ts `isNextApp`), `pages` for an HTML/CSS project (build.ts `isStaticSite`), else `spa`.
-   */
+  /** Default: {@link snapshotKindOf}. */
   kind?: SnapshotKind;
   /** Default: the project's env files and the process env (scan.ts `readBuiltEnv`). */
   env?: ReadonlyMap<string, string | readonly string[]>;
   id?: string;
-  now?: () => Date;
-  siteLimitBytes?: number;
-  gitEnv?: Record<string, string>;
 }
 
-export type PublishSnapshotResult =
-  | ({
-      ok: true;
-      id: string;
-      /** Null when the site's address isn't known yet (Pages off). */
-      url: string | null;
-      files: number;
-      bytes: number;
-      ms: number;
-      /** Pages is off: the snapshot is on `inspa-pages` and goes live at `url` once a repo admin follows `steps`. */
-      pagesSetup?: { message: string; steps: string[]; url: string | null };
-    } & PushSnapshotResult)
-  | { ok: false; reason: "public-unacknowledged"; message: string }
-  | {
-      ok: false;
-      reason: "unsupported";
-      support: Exclude<PagesSupport, { ok: true }>;
-      message: string;
-    }
+export type BuildSnapshotResult =
+  | ({ ok: true; id: string; kind: SnapshotKind } & AssembledSnapshot)
   | { ok: false; reason: "scan"; findings: ScanFinding[]; message: string };
 
-/** Build, assemble, scan and push one snapshot. Build and push failures throw; a block is a result. */
-export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<PublishSnapshotResult> {
-  const started = Date.now();
-  if (!opts.publicAcknowledged) {
-    return {
-      ok: false,
-      reason: "public-unacknowledged",
-      message: "A snapshot on GitHub Pages is public to anyone with the link. Confirm that once for this project before publishing.",
-    };
-  }
-  if (opts.support && !opts.support.ok && !opts.support.canPublish)
-    return {
-      ok: false,
-      reason: "unsupported",
-      support: opts.support,
-      message: opts.support.message,
-    };
-  // A Next app is exported (checked first: one with a root index.html would otherwise pass for an HTML/CSS project);
-  // an HTML/CSS project is its own site, copied as it is, one page per frame.
-  // React Router and TanStack Start apps are checked first too: each has a vite.config, and a plain Vite build of
-  // either writes no index.html.
-  const kind: SnapshotKind =
-    opts.kind ??
-    (isReactRouterApp(opts.root)
-      ? "react-router"
-      : isTanStackStartApp(opts.root)
-        ? "tanstack-start"
-        : isNextApp(opts.root)
-          ? "next"
-          : isStaticSite(opts.root)
-            ? "pages"
-            : "spa");
+/**
+ * React Router, TanStack Start and Next first: each could pass for a plain Vite app or an HTML/CSS project, and a plain
+ * build of any of them writes no index.html.
+ */
+export function snapshotKindOf(root: string): SnapshotKind {
+  if (isReactRouterApp(root)) return "react-router";
+  if (isTanStackStartApp(root)) return "tanstack-start";
+  if (isNextApp(root)) return "next";
+  return isStaticSite(root) ? "pages" : "spa";
+}
+
+/** Build, assemble and scan one snapshot. A build that fails throws; a key found in it is a result. */
+export async function buildSnapshot(opts: BuildSnapshotOptions): Promise<BuildSnapshotResult> {
+  const { root } = opts;
+  const kind = opts.kind ?? snapshotKindOf(root);
   const id = opts.id ?? newSnapshotId();
-  const siteUrl = opts.support?.siteUrl ?? (opts.repo ? pagesSiteUrl(opts.repo) : null);
-  if (PINNED_KINDS.has(kind) && !opts.build && !siteUrl)
-    throw new SnapshotRefusedError(
-      `A ${PINNED_NAMES[kind]} app's snapshot needs its GitHub Pages address, and this project's isn't known. Share a Live or Private link instead.`,
-    );
+  const basePath = nextBasePath(opts.siteUrl, id);
   // What a Next config's `env` resolved to: inlined into the bundle whatever its names, so the scan looks for it.
   let nextEnv: Record<string, string> = {};
   const build =
     opts.build ??
     (async (outDir: string) => {
-      if (kind === "pages") return copyStaticSite(opts.root, outDir);
+      if (kind === "pages") return copyStaticSite(root, outDir);
       if (kind === "next") {
-        nextEnv = (
-          await buildNextApp({
-            root: opts.root,
-            outDir,
-            basePath: nextBasePath(siteUrl!, id),
-          })
-        ).env;
+        nextEnv = (await buildNextApp({ root, outDir, basePath, routes: opts.frames.map((f) => f.route) })).env;
         return;
       }
-      if (kind === "react-router")
-        return buildReactRouterApp({
-          root: opts.root,
-          outDir,
-          basePath: nextBasePath(siteUrl!, id),
-        });
-      if (kind === "tanstack-start")
-        return buildTanStackStartApp({
-          root: opts.root,
-          outDir,
-          basePath: nextBasePath(siteUrl!, id),
-          routes: opts.frames.map((f) => f.route),
-        });
-      if (!isViteApp(opts.root))
+      if (kind === "react-router") return buildReactRouterApp({ root, outDir, basePath });
+      if (kind === "tanstack-start") return buildTanStackStartApp({ root, outDir, basePath, routes: opts.frames.map((f) => f.route) });
+      if (!isViteApp(root))
         throw new SnapshotBuildError(
-          "Snapshots build Vite, Next, React Router and TanStack Start apps and HTML/CSS projects for now; this app is none of them. Share a Live or Private link instead.",
+          "Links work with Vite, Next, React Router and TanStack Start apps and HTML/CSS projects for now. This app is none of them.",
         );
-      return buildViteApp({ root: opts.root, outDir });
+      return buildViteApp({ root, outDir });
     });
   const tmp = await mkdtemp(path.join(tmpdir(), "inspa-snapshot-"));
   try {
     const outDir = path.join(tmp, "out");
     await build(outDir);
-    const record: SnapshotRecord = {
-      id,
-      title: opts.title,
-      createdAt: (opts.now?.() ?? new Date()).toISOString(),
-      frames: opts.frames,
-      ...(kind !== "spa" ? { kind } : {}),
-    };
-    const files = assembleSnapshot({
-      record,
-      app: readBuildDir(outDir),
-      fixtures: opts.fixtures,
-      options: opts.options,
-      drafts: opts.drafts,
-      data: opts.data,
-    });
-    const builtEnv = opts.env ?? readBuiltEnv(opts.root, process.env, await builtEnvOptions(opts.root));
+    const made = assembleSnapshot({ kind, frames: opts.frames, app: readBuildDir(outDir), fixtures: opts.fixtures, data: opts.data });
+    const builtEnv = opts.env ?? readBuiltEnv(root, process.env, await builtEnvOptions(root));
     const findings = scanSnapshot(
-      files,
+      made.files,
       withExtraBuiltEnv(builtEnv, nextEnv, (k) => `${k} (next.config env)`),
     );
     if (findings.length) {
@@ -618,38 +374,10 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
         ok: false,
         reason: "scan",
         findings,
-        message: `Not published: the build contains what looks like a key or a built env value. Remove it from the app's client code or env, then share again.\n${lines.join("\n")}${more}`,
+        message: `Not shared: the build contains what looks like a key or a private setting. Remove it from the code that runs in the browser, then share again.\n${lines.join("\n")}${more}`,
       };
     }
-    const pushed = await pushSnapshot({
-      repoDir: opts.root,
-      remote: opts.remote,
-      id,
-      files,
-      siteLimitBytes: opts.siteLimitBytes,
-      gitEnv: opts.gitEnv,
-    });
-    const bytes = files.reduce((n, f) => n + (typeof f.data === "string" ? Buffer.byteLength(f.data) : f.data.length), 0);
-    const url = opts.support?.ok ? snapshotUrl(opts.support.siteUrl, id) : null;
-    // Pages is off (`canPublish`): the branch exists now, so what's left is the admin's part of the steps.
-    const pagesSetup =
-      opts.support && !opts.support.ok
-        ? {
-            message: `Published to "${PAGES_BRANCH}". GitHub Pages isn't on yet, so the link works once a repo admin turns it on for "${PAGES_BRANCH}".`,
-            steps: (opts.support.steps ?? []).slice(1),
-            url: opts.support.siteUrl ? snapshotUrl(opts.support.siteUrl, id) : null,
-          }
-        : undefined;
-    return {
-      ok: true,
-      id,
-      url,
-      files: files.length,
-      bytes,
-      ms: Date.now() - started,
-      ...pushed,
-      ...(pagesSetup ? { pagesSetup } : {}),
-    };
+    return { ok: true, id, kind, ...made };
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

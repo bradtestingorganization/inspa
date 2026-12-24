@@ -6,8 +6,8 @@
  * Router has no relative base). Each route exports as `<route>/index.html` (the shape of a Next export with
  * `trailingSlash`), and a frame opens its route's folder, so the router sees the route it prerendered.
  *
- * Like the Next export, the build runs on a staged copy of the project (`node_modules` linked, build output and `.git`
- * left out), never in the designer's folder: the designer's `react-router.config` is renamed and a generated one
+ * Like the Next export, the build runs on a staged copy of the project (without its packages, build
+ * output and `.git`), never in the designer's folder: the designer's `react-router.config` is renamed and a generated one
  * imports it and adds the overrides, and a generated Vite config merges the `base` into theirs. It runs with a bare
  * env (bareBuildEnv); the project's `.env*` files come along because Vite reads them, and the publish scan searches
  * the build for every built env value (scan.ts, with the app's own `envPrefix` from build.ts `builtEnvOptions`).
@@ -17,10 +17,10 @@
  * with React Router's own error.
  */
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { stageProject } from "./staging.js";
 import { bareBuildEnv, SnapshotBuildError } from "./build.js";
 
 /** The config names React Router's Vite plugin looks for, in its own order. */
@@ -35,8 +35,8 @@ const USER_CONFIG_BASENAME = "inspa-user.react-router.config";
 /** The generated Vite config in the staged copy, passed to `react-router build --config`. */
 export const REACT_ROUTER_VITE_WRAPPER = "inspa.snapshot.vite.config.mjs";
 
-/** Never copied into the staged build: dependencies are linked, the rest is build output, generated types or history. */
-const NOT_STAGED = new Set(["node_modules", "build", ".react-router", ".git"]);
+/** Never copied into the staged build: build output, generated types. */
+const NOT_STAGED = new Set(["build", ".react-router"]);
 
 /** The designer's react-router.config file in `root`, or null when there is none. */
 export function findReactRouterConfig(root: string): string | null {
@@ -108,22 +108,16 @@ export function resolveReactRouterBin(root: string): string {
 }
 
 /**
- * Copy the project at `root` into a fresh folder for the build: no build output or `.git`, `node_modules` linked, the
+ * Copy the project at `root` into a fresh folder for the build: no build output or `.git`, `node_modules`, the
  * designer's react-router.config renamed and the generated configs written. Returns the folder; the caller removes it.
  */
 export function stageReactRouterProject(root: string, base: string): string {
   const abs = path.resolve(root);
   const viteConfig = VITE_CONFIGS.find((f) => existsSync(path.join(abs, f)));
-  if (!viteConfig)
-    throw new SnapshotBuildError("This React Router app has no vite.config, so it can't be built for a snapshot. Share a Live or Private link instead.");
+  if (!viteConfig) throw new SnapshotBuildError("This React Router app has no vite.config, so it can't be built for a link.");
   const userConfig = findReactRouterConfig(abs);
-  const stage = mkdtempSync(path.join(tmpdir(), "inspa-react-router-"));
+  const stage = stageProject(abs, NOT_STAGED);
   try {
-    cpSync(abs, stage, {
-      recursive: true,
-      filter: (src) => src === abs || !NOT_STAGED.has(path.relative(abs, src).split(path.sep)[0]!),
-    });
-    if (existsSync(path.join(abs, "node_modules"))) symlinkSync(path.join(abs, "node_modules"), path.join(stage, "node_modules"), "junction");
     let staged: string | null = null;
     if (userConfig) {
       staged = `${USER_CONFIG_BASENAME}${path.extname(userConfig)}`;
