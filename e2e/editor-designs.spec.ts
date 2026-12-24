@@ -113,6 +113,7 @@ test("pages are picked with their checkboxes, and one opens alone while the othe
   await page.getByTestId("rail-screens").click();
   await row(page, "Invoices").click();
   await expect(page.getByTestId("pick-bar")).toHaveCount(0); // one page has its own header for that
+  await expect(page.getByTestId("editor-frame-pick")).toHaveCount(0);
   await row(page, "Customers").click({ modifiers: ["Shift"] });
   await expect(page.getByTestId("pick-bar")).toContainText("2 pages");
   await expect(page.locator('[data-testid="editor-frame-pick"][aria-checked="true"]')).toHaveCount(2);
@@ -133,9 +134,24 @@ test("pages are picked with their checkboxes, and one opens alone while the othe
   await expect(source).toHaveCount(0);
   await expect(page.getByTestId("open-page-bar")).toBeVisible();
   await page.getByTestId("open-page-size").getByRole("radio", { name: "Phone" }).click();
-  await expect(page.getByTestId("open-page-bar")).toContainText("390");
+  await expect(page.getByTestId("open-page-w")).toHaveValue("390");
+  await page.getByTestId("open-page-w").fill("1920");
+  await page.getByTestId("open-page-w").press("Enter");
+  await expect.poll(async () => (await frame(page, "Invoices").getAttribute("style")) ?? "").toContain("width: 1920px");
+  await page.getByTestId("open-page-w").blur();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("open-page-bar")).toHaveCount(0);
+});
+
+test("a page taken off the canvas is listed under the others, and a click puts it back", async ({ page }) => {
+  await open(page, "New design");
+  await page.getByTestId("rail-screens").click();
+  await row(page, "Customers").click();
+  await page.keyboard.press("Delete");
+  await expect(row(page, "Customers")).toHaveCount(0);
+  await page.locator('[data-testid="screens-add"][data-route="/customers"]').click();
+  await expect(row(page, "Customers")).toHaveCount(1);
+  await expect(frame(page, "Customers")).toBeInViewport();
 });
 
 test("an undo while the new design's page is still loading shows on that page", async ({ page }) => {

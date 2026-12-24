@@ -39,6 +39,24 @@ describe("usePagesHost on an open with a saved layout", () => {
     expect(saveWorkspace).not.toHaveBeenCalled();
   });
 
+  it("offers a page again once it is taken off the canvas, by its name", async () => {
+    const doc = createDocStore();
+    const api = {
+      getConfig: vi.fn(async () => ({ appUrl: "http://localhost:5175" })),
+      getWorkspace: vi.fn(async () => ({ workspace: WS, fresh: false })),
+      saveWorkspace: vi.fn(async (ws: WorkspaceDoc) => ws),
+      getRoutes: vi.fn(async () => ({ routes: [{ path: "/dashboard" }, { path: "/invoices" }, { path: "/team", page: { component: "TeamPlansPage" } }] })),
+    } as unknown as InspaApi;
+    renderHook(() => usePagesHost(api, doc, ""));
+    await waitFor(() => expect(doc.getState().pages.missing).toEqual(["/team"]));
+    expect(doc.getState().pages.names).toEqual({ "/team": "Team plans" });
+    const all = doc.getState().frames;
+    doc.getState().mirror({ frames: all.filter((f) => f.route !== "/invoices") });
+    expect(doc.getState().pages.missing).toEqual(["/invoices", "/team"]);
+    doc.getState().mirror({ frames: all });
+    expect(doc.getState().pages.missing).toEqual(["/team"]);
+  });
+
   it("shows the design's pages when a design opened while the app's pages were being laid out", async () => {
     const doc = createDocStore();
     let appUrl = "http://localhost:5175";
