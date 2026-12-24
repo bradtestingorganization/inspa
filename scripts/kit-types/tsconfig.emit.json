@@ -14,5 +14,5 @@
     "rootDir": "../../packages/kit",
     "outDir": "../../node_modules/.cache/kit-types"
   },
-  "files": ["../../packages/kit/motion.js", "../../packages/kit/reorder.js", "../../packages/kit/fidelity.js"]
+  "files": ["../../packages/kit/motion.js"]
 }

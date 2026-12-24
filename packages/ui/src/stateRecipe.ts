@@ -13,24 +13,13 @@
  * only stores a recipe with the canvas and hands it back; the overlay replays it. `title` is the open dialog's title,
  * for the name the editor offers; `url` is the page the app is on.
  */
-import type {
-  CaptureStateMessage,
-  RecipeStep,
-  RecipeTarget,
-  RestoreFailure,
-  RestoreStateMessage,
-  StateCapturedMessage,
-  StateRecipe,
-  StateRestoredMessage,
-} from "@inspa/protocol";
+import type { CaptureStateMessage, RecipeStep, RecipeTarget, RestoreFailure, StateCapturedMessage, StateRecipe } from "@inspa/protocol";
 import { PROTOCOL_VERSION } from "./protocol.js";
 
 export type { RestoreFailure, StateRecipe };
 
 export const CAPTURE_STATE = "inspa:capture-state" satisfies CaptureStateMessage["type"];
 export const STATE_CAPTURED = "inspa:state-captured" satisfies StateCapturedMessage["type"];
-export const RESTORE_STATE = "inspa:restore-state" satisfies RestoreStateMessage["type"];
-export const STATE_RESTORED = "inspa:state-restored" satisfies StateRestoredMessage["type"];
 
 /** `MAX_RECIPE_BYTES` in `@inspa/protocol`: the largest recipe kept, in UTF-8 bytes of its JSON (a canvas file stays small). */
 export const MAX_RECIPE_BYTES = 16 * 1024;
@@ -38,7 +27,6 @@ export const MAX_RECIPE_BYTES = 16 * 1024;
 export const MAX_RECIPE_STEPS = 8;
 /** `FrameStateIdSchema` in `@inspa/protocol`: the fixture or frame state a recipe runs over. */
 const STATE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const RESTORE_FAILURES: readonly RestoreFailure[] = ["unreachable", "timeout", "invalid"];
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown, min: number, max: number): v is string => typeof v === "string" && v.length >= min && v.length <= max;
@@ -72,12 +60,9 @@ export function isStateRecipe(v: unknown): v is StateRecipe {
 }
 
 export type CaptureResult = { ok: true; recipe: StateRecipe; title: string | null; url: string | null } | { ok: false; reason: string };
-/** A failed restore says why in words, plus the protocol's reason (null when the app never answered) and the step that broke. */
-export type RestoreResult = { ok: true } | { ok: false; reason: string; failure: RestoreFailure | null; step: number | null };
 
 /** How long the app gets to answer a capture, and a restore (a replay can take a moment). */
 export const CAPTURE_WAIT_MS = 2000;
-export const RESTORE_WAIT_MS = 8000;
 
 const NO_ANSWER = "The app didn't answer: its inspa overlay can't capture or restore states yet.";
 
@@ -120,34 +105,4 @@ export async function captureState(win: Window, ms = CAPTURE_WAIT_MS): Promise<C
     title: typeof r.title === "string" && r.title.trim() ? r.title.trim() : null,
     url: typeof r.url === "string" ? r.url : null,
   };
-}
-
-/** Ask the app in `win` to put itself back in the state `recipe` describes. */
-export async function restoreState(win: Window, recipe: StateRecipe, ms = RESTORE_WAIT_MS): Promise<RestoreResult> {
-  const msg: RestoreStateMessage = { type: RESTORE_STATE, version: PROTOCOL_VERSION, id: newId("restore"), recipe };
-  const r = await ask<StateRestoredMessage>(win, msg, STATE_RESTORED, ms);
-  if (!r) return { ok: false, reason: NO_ANSWER, failure: null, step: null };
-  if (r.ok === true) return { ok: true };
-  const failure = RESTORE_FAILURES.includes(r.reason as RestoreFailure) ? (r.reason as RestoreFailure) : null;
-  const step = failure === "unreachable" && typeof r.step === "number" && Number.isInteger(r.step) && r.step >= 0 && r.step < MAX_RECIPE_STEPS ? r.step : null;
-  return { ok: false, reason: restoreWords(failure, step), failure, step };
-}
-
-/** What a failed restore says (FR-10): a step's element is gone, the app never drew, or the recording isn't one. */
-function restoreWords(failure: RestoreFailure | null, step: number | null): string {
-  if (failure === "unreachable") return `Couldn't reach this state: step ${(step ?? 0) + 1} isn't on the screen any more.`;
-  if (failure === "timeout") return "Couldn't reach this state: the screen didn't finish drawing.";
-  if (failure === "invalid") return "Couldn't reach this state: its recording can't be replayed.";
-  return "The app couldn't open this state.";
-}
-
-/** The route (path, query, hash) of a page URL the overlay reported, or null. */
-export function routeOf(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    const u = new URL(url, "http://x");
-    return u.pathname + u.search + u.hash;
-  } catch {
-    return null;
-  }
 }

@@ -1,21 +1,7 @@
 import type { ExploreDraftRecord } from "@inspa/protocol";
 import { describe, expect, it } from "vitest";
-import {
-  draftFrames,
-  exploreDraftFrame,
-  harnessSrc,
-  metricWords,
-  REJECTED_LABEL,
-  REJECTED_OPACITY,
-  rejectedChip,
-  screenDraftFrame,
-  shownDraftFrames,
-  stateNameOf,
-} from "./draftFrames.js";
+import { exploreDraftFrame, metricWords, REJECTED_LABEL, REJECTED_OPACITY, rejectedChip, stateNameOf } from "./draftFrames.js";
 import { gitWordsIn } from "./shell.js";
-
-const APP = "http://127.0.0.1:5173/";
-const proto = { slug: "stat-card-dense", file: "inspa/drafts/stat-card-dense/A.tsx", route: "/__inspa/proto/stat-card-dense" };
 
 const explore = (over: Partial<ExploreDraftRecord> = {}): ExploreDraftRecord => ({
   id: "onboarding-a",
@@ -34,23 +20,6 @@ const loser = explore({
     reasons: ["too busy", " weak on phone "],
     metrics: { onSystem: 0.916, contrastIssues: 2 },
   },
-});
-
-describe("screen drafts render through the harness (FR-9)", () => {
-  it("loads the draft's harness page on the app and names its file in the header", () => {
-    const f = screenDraftFrame(proto, APP);
-    expect(f.src).toBe("http://127.0.0.1:5173/__inspa/proto/stat-card-dense");
-    expect(f.facts).toEqual({ kind: "draft", file: "inspa/drafts/stat-card-dense/A.tsx" });
-    expect(f.name).toBe("Stat card dense");
-    expect(f.hidden).toBe(false);
-    expect(f.rejected).toBeUndefined();
-  });
-
-  it("has no page while the app isn't running", () => {
-    expect(screenDraftFrame(proto, null).src).toBeNull();
-    expect(harnessSrc("not a url", "/x")).toBeNull();
-    expect(harnessSrc(APP, "")).toBeNull();
-  });
 });
 
 describe("rejected options (RN-8, Decisions › Losing options)", () => {
@@ -99,14 +68,6 @@ describe("metricWords", () => {
 });
 
 describe("draftFrames", () => {
-  it("lists screen drafts then explore drafts, and shownDraftFrames drops the hidden losers", () => {
-    const all = draftFrames({ prototypes: [proto], exploreDrafts: [explore({ id: "plans-b" }), loser], appUrl: APP, showDrafts: false });
-    expect(all.map((f) => f.id)).toEqual(["draft:stat-card-dense", "explore:plans-b", "explore:onboarding-a"]);
-    expect(shownDraftFrames(all).map((f) => f.id)).toEqual(["draft:stat-card-dense", "explore:plans-b"]);
-    const on = draftFrames({ prototypes: [], exploreDrafts: [loser], appUrl: APP, showDrafts: true, exploreSrc: { "onboarding-a": "http://x/a" } });
-    expect(shownDraftFrames(on).map((f) => [f.id, f.src])).toEqual([["explore:onboarding-a", "http://x/a"]]);
-  });
-
   it("cuts a long ask to a short frame name", () => {
     const long = explore({ intent: { asked: "First screen after sign-up. Calm, one action, show the dashboard is full", references: [] } });
     const name = exploreDraftFrame(long, { showDrafts: true }).name;

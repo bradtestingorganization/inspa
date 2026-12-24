@@ -30,13 +30,6 @@ export const ease = Object.freeze({
   exit: "cubic-bezier(.4, 0, 1, 1)",
 });
 
-/**
- * The agent at work, in ms (DS-Canvas, 29 Nov): the aura's drift through the spark colours (alternate), its fade when
- * the edit lands (dur[4]), the skeleton's breath (alternate) and the top-bar mark's wind, all ease-in-out. The same
- * values as tokens.css's --agent-*. They loop, so reduced motion stops them outright instead of shortening them.
- */
-export const agent = Object.freeze({ aura: 3200, auraOut: 320, breathe: 1800, wind: 2400 });
-
 /** Motion springs: the camera (focus a screen, follow mode), teammate cursors, and picking an option. */
 export const spring = Object.freeze({
   camera: Object.freeze({ stiffness: 260, damping: 32 }),
@@ -168,29 +161,8 @@ export function flipTo(el, fromRect, options = {}) {
  *   | { readonly token: string, readonly spring: { readonly stiffness: number, readonly damping: number }, readonly value?: undefined }} MotionEasingToken
  */
 
-/** `inOut` -> `in-out`: the CSS spelling of an `ease` key. */
-const kebab = (/** @type {string} */ k) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
-/** The duration steps in the order the picker lists them: the steps shortest first, then the V3 springs and the fade. */
-const DUR_ORDER = /** @type {const} */ (["instant", 1, 2, 3, 4, "settle", "snap", "glide", "soft", "camera", "fade"]);
-
-/**
- * The IN-14 token picker's options for the Motion section: every duration token (--dur-instant to --dur-settle, then
- * --dur-snap, --dur-glide, --dur-soft, --dur-camera and --dur-fade, in ms) and every easing (--ease-out, --ease-in-out, --ease-exit as CSS curves, then spring.camera, spring.cursor and
- * spring.pick). A value that matches none of them is off-token, flagged like any other field (.v-f--warn).
- * @type {{ readonly duration: readonly MotionDurationToken[], readonly easing: readonly MotionEasingToken[] }}
- */
-export const motionTokens = Object.freeze({
-  duration: Object.freeze(DUR_ORDER.map((k) => Object.freeze({ token: `--dur-${k}`, ms: dur[k] }))),
-  easing: Object.freeze([
-    ...Object.entries(ease).map(([k, value]) => Object.freeze({ token: `--ease-${kebab(k)}`, value })),
-    ...Object.entries(spring).map(([k, s]) => Object.freeze({ token: `spring.${k}`, spring: s })),
-  ]),
-});
-
 /** @param {unknown} c @returns {c is { stiffness: number, damping: number, mass?: number }} */
 const isSpring = (c) => typeof c === "object" && c !== null && "stiffness" in c && "damping" in c;
-/** @param {number} n */
-const r2 = (n) => Math.round(n * 100) / 100;
 
 /**
  * The four numbers of a `cubic-bezier(x1, y1, x2, y2)` timing function, or null for anything else.
@@ -202,30 +174,6 @@ export function parseBezier(value) {
   if (!m) return null;
   const n = (m[1] ?? "").split(",").map((s) => Number(s.trim()));
   return n.length === 4 && n.every(Number.isFinite) ? /** @type {[number, number, number, number]} */ (n) : null;
-}
-
-/**
- * The curve preview's drawing (E09 Motion section, 120 x 48 by default): an SVG path `d` from the bottom-left corner
- * (time 0, progress 0) to the top-right (time `w`, progress 1, at y 0). A CSS easing is its cubic-bezier; a spring is a
- * polyline through `sampleSpring`, one point per 60 Hz frame, so it never rises above the top edge (no overshoot).
- * `linear` is a straight line; anything else it cannot draw is null.
- * @param {string | { stiffness: number, damping: number, mass?: number }} curve
- * @param {number} [w]
- * @param {number} [h]
- * @returns {string | null}
- */
-export function motionCurvePath(curve, w = 120, h = 48) {
-  if (isSpring(curve)) {
-    const s = sampleSpring(curve);
-    const last = s.length - 1;
-    return s.map((p, i) => `${i ? "L" : "M"}${r2((i / last) * w)} ${r2((1 - p) * h)}`).join(" ");
-  }
-  if (typeof curve !== "string") return null;
-  if (curve.trim() === "linear") return `M0 ${h} L${w} 0`;
-  const b = parseBezier(curve);
-  if (!b) return null;
-  const [x1, y1, x2, y2] = b;
-  return `M0 ${h} C${r2(x1 * w)} ${r2((1 - y1) * h)} ${r2(x2 * w)} ${r2((1 - y2) * h)} ${w} 0`;
 }
 
 /**

@@ -2,7 +2,6 @@
 // stylesheet only. The editor loads every kit sheet at once, so a name two sheets both define gets both looks: rail.css's
 // 9 px Layers glyph box (.v-kind) clipped composer.css's @ list tag, which had the same name (#717, #313). The @ list's
 // tag is now .v-tag and the share popover's link rows are .v-link-kind; .v-kind is the Layers glyph only. The
-// inspector's empty line is .v-insp-empty, so .v-empty is FR-3's no-data card in options.css only.
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { kit, read } from "./css";
@@ -13,9 +12,6 @@ import { kit, read } from "./css";
  */
 const SHARED: Record<string, string> = {
   // Pre-existing when this guard landed (#563); each still has to be checked and renamed or merged (listed on #563).
-  ".v-stepn": "pre-existing: connectors.css and rail.css, to check on #563",
-  ".v-acts": "pre-existing: connectors.css and inspector.css (same flex row of actions), to check on #563",
-  ".v-note": "pre-existing: connectors.css (canvas sticky note) and inspector.css (muted note), to check on #563",
   ".v-av": "pre-existing: rail.css and shell.css (avatar), to check on #563",
 };
 

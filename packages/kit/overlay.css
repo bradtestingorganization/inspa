@@ -42,8 +42,6 @@
  *
  *   OV-8 reorder: the insertion line between two children, with a dot at each end
  *     <span class="k-insert"></span> across a column (set its width); .k-insert--v down a row (set its height)
- *     The lifted item and the neighbours making room are @inspa/kit/reorder (reorder.js, reorder.css: 180 ms
- *     --ease-out, sh-2 on [data-lifted]), not redone here.
  *
  *   OV-9 text editing: a 1.5 px box and the caret, no handles while typing
  *     <span class="k-textedit"></span> in place of the .k-sel (set its height to the text box)
@@ -88,7 +86,7 @@
  *  - Nothing in E06 draws a gap being dragged: [data-drag] is the kit's (stripes 36% / 14% and a one-pixel edge).
  *
  * Motion (docs/polish.md): only the chip's label crossfade moves (--dur-1, linear, opacity), inside no-preference;
- * OV-8's neighbours move in reorder.js. Hover, handles, the caret, the dim and the sketch fade never animate. Under
+ * Hover, handles, the caret, the dim and the sketch fade never animate. Under
  * reduced motion nothing here moves: the outgoing label is invisible at rest.
  */
 :where(.k-gap, .k-edge, .k-insert, .k-textedit, .k-caret, .k-boundary-clip, .k-boundary, .k-sketch, .k-guide) {
