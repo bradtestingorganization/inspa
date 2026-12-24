@@ -522,7 +522,8 @@ export async function insertJsxElement(
   if (!INSERT_WHERE.includes(opts.where)) throw new InsertEditError("invalid", "where must be before, after or inside.");
   const abs = resolveInsideRoot(root, loc.file);
   const known = opts.part === undefined ? undefined : libraryParts(root).find((p) => p.id === opts.part);
-  if (opts.part !== undefined && !known) throw new InsertEditError("invalid", "That component isn't in the project any more.");
+  if (opts.part !== undefined && !known)
+    throw new InsertEditError("invalid", "That component isn't in this design. If you just added it to your app, commit it, then start a new design.");
   if (known?.snippet) return insertSnippet(root, loc, abs, opts, known.name, known.snippet);
   const jsx = jsxFor(opts.component.name, opts.props, opts.children);
   const compFile = opts.component.file.replace(/\\/g, "/");

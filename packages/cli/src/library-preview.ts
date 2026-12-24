@@ -5,16 +5,18 @@
  * page renders the real component there. The components, their styles and React itself come from the app's own Vite dev
  * server (which answers any localhost page), so an edit shows here through the same hot reload as on the canvas. It is
  * served from a port of its own: the project's code never runs on the editor's origin, and nothing is added to the app.
+ * An app without Vite gets one beside it for this (library-bundler.ts), and wears the styles its own pages are served.
  *
  * A part is drawn from a real use of it on the project's own pages, or, when none stands alone, from its defaults. One
  * that can't be drawn alone says so to the editor; nothing is made up in its place.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { ensureScratchDir, exampleAt, type ExampleImport, libraryParts, type LibraryPart } from "@inspa/core";
 import { findViteConfig } from "./devserver.js";
+import { drawsReact, hasPackage, startBundler } from "./library-bundler.js";
 
 /** Where an import is on the app's dev server. */
 interface UrlImport {
@@ -48,15 +50,6 @@ export function dependencyUrl(served: string, spec: string): string {
   return new RegExp(`["'](/[^"']*/deps/${name}\\.js\\?v=[^"']+)["']`).exec(served)?.[1] ?? `/@id/${spec}`;
 }
 
-/** Whether the project itself has the package, so asking Vite for it can't put a build error on the app's pages. */
-function hasPackage(root: string, spec: string): boolean {
-  const name = spec.split("/", spec.startsWith("@") ? 2 : 1).join("/");
-  for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
-    if (existsSync(path.join(dir, "node_modules", name))) return true;
-    if (dir === path.dirname(dir)) return false;
-  }
-}
-
 export interface LibraryPreview {
   /** The page's address, or null when the app has no Vite dev server to draw parts with. */
   url(): Promise<string | null>;
@@ -64,7 +57,30 @@ export interface LibraryPreview {
 }
 
 export function createLibraryPreview(opts: { root: string; devUrl: string | undefined }): LibraryPreview {
-  const base = opts.devUrl ? new URL(opts.devUrl.endsWith("/") ? opts.devUrl : `${opts.devUrl}/`) : null;
+  const app = opts.devUrl ? new URL(opts.devUrl.endsWith("/") ? opts.devUrl : `${opts.devUrl}/`) : null;
+  /** The Vite the parts come from: the app's own, or one beside it. */
+  let base = app;
+  const vite = !!findViteConfig(opts.root);
+  let bundler: ReturnType<typeof startBundler> | undefined;
+  /** Every module the tiles are made of. */
+  const needed = (): string[] =>
+    parts().flatMap(({ file, example, snippet }) => [
+      ...[file, ...[...(example?.imports ?? []), ...(snippet?.imports ?? [])].map((i) => i.file)].flatMap((f) => (f ? `/${f.replace(/\\/g, "/")}` : [])),
+      ...(example?.imports ?? []).flatMap((i) => (i.file || i.spec.startsWith(".") ? [] : i.spec)),
+      ...(snippet?.imports ?? []).flatMap((i) => (!i.file && i.from) || []),
+    ]);
+  const ready = async (): Promise<void> => {
+    if (vite) return;
+    bundler ??= startBundler(opts.root, needed);
+    const mine = bundler;
+    try {
+      base = new URL(await mine.url);
+    } catch (e) {
+      // The next look tries again: it may only have been offline.
+      if (bundler === mine) bundler = undefined;
+      throw e;
+    }
+  };
   const at = (file: string) => new URL(file.replace(/^\//, ""), base!).href;
   const served = async (file: string): Promise<string> => {
     const res = await fetch(at(file), { headers: { accept: "*/*" } });
@@ -152,14 +168,15 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
     };
   };
 
+  /** A Vite app's page. */
+  const entry = (): string => {
+    const file = path.join(opts.root, "index.html");
+    return existsSync(file) ? readFileSync(file, "utf8") : "";
+  };
+  const classOf = (html: string, tag: string) => new RegExp(`<${tag}\\b[^>]*\\sclass="([^"]*)"`).exec(html)?.[1] ?? "";
   /** The stylesheets the app's own entry loads, in its order, as the dev server serves them. */
   const styles = async (): Promise<string[]> => {
-    let html: string;
-    try {
-      html = readFileSync(path.join(opts.root, "index.html"), "utf8");
-    } catch {
-      return [];
-    }
+    const html = entry();
     const out: string[] = [];
     const styleOf = /(?:from|import)\s*["']([^"']+\.(?:css|scss|sass|less)(?:\?[^"']*)?)["']/g;
     for (const m of html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)) {
@@ -174,6 +191,31 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
         }
     }
     return out;
+  };
+
+  /**
+   * What an app without Vite looks like: the stylesheets on its first page as it serves them, and the classes its page
+   * sets on `html` and `body` (its fonts).
+   */
+  const worn = async (own: string): Promise<{ links: string[]; html: string; body: string }> => {
+    const res = await fetch(app!, { headers: { accept: "text/html" }, signal: AbortSignal.timeout(60_000) }).catch(() => null);
+    const html = (await res?.text().catch(() => "")) ?? "";
+    const links = [...html.matchAll(/<link\b[^>]*>/g)]
+      .map((m) => m[0])
+      .filter((l) => /\srel="stylesheet"/.test(l))
+      .flatMap((l) => /\shref="([^"]+)"/.exec(l)?.[1]?.replace(/&amp;/g, "&") ?? []);
+    return { links: links.map((l) => borrowed(own, new URL(l, res!.url).href)), html: classOf(html, "html"), body: classOf(html, "body") };
+  };
+  /** A file of the app's, through this page's own address: a font only loads from there. */
+  const borrowed = (own: string, href: string) => (new URL(href).origin === app!.origin ? `${own}app?u=${encodeURIComponent(href)}` : href);
+  const borrow = async (own: string, href: string, res: ServerResponse): Promise<void> => {
+    if (!app || new URL(href).origin !== app.origin) return void res.writeHead(403).end();
+    const got = await fetch(href, { redirect: "error" });
+    const type = got.headers.get("content-type") ?? "application/octet-stream";
+    res.writeHead(got.status, { "content-type": type, "cache-control": "no-store" });
+    if (!type.startsWith("text/css")) return void res.end(Buffer.from(await got.arrayBuffer()));
+    const css = await got.text();
+    res.end(css.replace(/url\((["']?)(?!data:|#)([^"')]+)\1\)/g, (_, _q, u: string) => `url("${borrowed(own, new URL(u, href).href)}")`));
   };
 
   const server = createServer((req, res) => {
@@ -191,29 +233,48 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
       if (!res.headersSent) res.writeHead(502);
       res.end();
     };
-    if (url.pathname === "/part") return void partFor(url.searchParams.get("id") ?? "", url.searchParams.has("plain")).then(json, failed);
+    const own = `http://${req.headers.host}/`;
+    if (url.pathname === "/part")
+      return void ready()
+        .then(() => partFor(url.searchParams.get("id") ?? "", url.searchParams.has("plain")))
+        .then(json, failed);
+    if (url.pathname === "/app" && !vite) return void borrow(own, url.searchParams.get("u") ?? own, res).catch(failed);
     if (url.pathname !== "/") {
       res.writeHead(404);
       return void res.end();
     }
-    const react = Promise.all(["react", "react-dom/client"].map(async (s) => (await bundled(s)) ?? `/@id/${s}`));
-    Promise.all([styles(), react]).then(([css, urls]) => {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(previewPage(base!.href, css, urls));
-    }, failed);
+    const page = async () => {
+      await ready();
+      const [css, look, ...react] = await Promise.all([
+        vite ? styles() : [],
+        vite ? { links: [], html: classOf(entry(), "html"), body: classOf(entry(), "body") } : worn(own),
+        ...["react", "react-dom/client"].map(async (s) => (await bundled(s)) ?? `/@id/${s}`),
+      ]);
+      return previewPage(base!.href, css, react, { ...look, vite });
+    };
+    page()
+      // Without a bundler the editor is told so, and lists the parts by name.
+      .catch(() => `<!doctype html><script>parent.postMessage({ type: "inspa-library", failed: true }, "*")</script>`)
+      .then((html) => {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        res.end(html);
+      }, failed);
   });
   let started: Promise<string | null> | undefined;
   return {
     url: () =>
       (started ??= new Promise((resolve) => {
-        if (!base || !findViteConfig(opts.root)) return resolve(null);
+        if (!app || (!vite && !drawsReact(opts.root))) return resolve(null);
         server.once("error", () => resolve(null));
         server.listen(0, "127.0.0.1", () => {
           server.unref();
           resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
         });
       })),
-    close: () => void server.close(),
+    close: () => {
+      server.close();
+      bundler?.stop();
+    },
   };
 }
 
@@ -225,23 +286,28 @@ const EXAMPLE_CSS = [
 ].join("");
 
 /** What the page runs. Plain modules: it is served as it is written here. */
-function previewPage(app: string, css: string[], react: string[]): string {
+function previewPage(app: string, css: string[], react: string[], look: { links: string[]; html: string; body: string; vite: boolean }): string {
   const data = JSON.stringify({ app, css, react }).replace(/</g, "\\u003c");
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><base href="${app.replace(/"/g, "&quot;")}"><title>Library</title>
+<html lang="en" class="${look.html}"><head><meta charset="utf-8"><base href="${app.replace(/"/g, "&quot;")}"><title>Library</title>
 <style>
 /* What the examples ask for and an app's Tailwind only writes once a page uses it. Any rule of the app's wins. */
 @layer inspa-examples{${EXAMPLE_CSS}}
-html,body{margin:0!important;padding:0!important;background:transparent!important;min-height:0!important;overflow:hidden!important}
+html,body{margin:0!important;padding:0!important;min-height:0!important;overflow:hidden!important}
+.ip-cell{background:var(--ip-ground,none);color:var(--ip-text,inherit);color-scheme:var(--ip-scheme,light)}
 #cells{position:relative}
 .ip-cell{position:absolute;overflow:hidden;contain:strict;display:flex;align-items:center;justify-content:center;border-radius:10px}
 .ip-cell[data-dark]{${DARK}}
 .ip-cell[data-free]{contain:none;overflow:visible;border-radius:0}
 .ip-fit{width:max-content;max-width:420px;flex:none;transform-origin:center;transform:translateZ(0)}
-</style></head>
-<body><div id="cells"></div>
+</style>
+<style id="clear">html,body{background:transparent!important;color-scheme:light!important}</style>
+${look.links.map((l) => `<link rel="stylesheet" href="${l}">`).join("\n")}</head>
+<body class="${look.body}"><div id="cells"></div>
 <script type="module">
 const { app, css, react } = ${data};
+// Next.js and webpack put process in every module; what they don't is left to fail as it would in the app.
+${!look.vite ? 'window.process ??= { env: { NODE_ENV: "development" } };' : ""}
 const url = (p) => new URL(p, app).href;
 // The app's modules expect Vite's React refresh to be there before they load.
 try {
@@ -291,10 +357,12 @@ const load = (id, plain) => {
   })());
   return parts.get(at);
 };
+// What a part says when Vite packed React again between it and this page: they have one each.
+const TWO_REACTS = /null \\(reading 'use|Invalid hook call/;
 class Boundary extends React.Component {
   constructor(p) { super(p); this.state = { failed: false }; }
   static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch(e) { console.debug("inspa preview", e); this.props.onFail(); }
+  componentDidCatch(e) { if (TWO_REACTS.test(e?.message) && again(3)) return; console.debug("inspa preview", e); this.props.onFail(); }
   render() { return this.state.failed ? null : this.props.children; }
 }
 const forced = document.createElement("style");
@@ -322,6 +390,27 @@ const force = () => {
 };
 const cells = new Map();
 const host = document.getElementById("cells");
+// An app that is dark by itself has light words: its parts stand on its own ground, not on the editor's light one.
+const wasDark = document.documentElement.classList.contains("dark");
+{
+  const clear = document.getElementById("clear").sheet;
+  clear.disabled = true;
+  const [root, body] = [document.documentElement, document.body].map((e) => getComputedStyle(e));
+  const fill = [body.backgroundColor, root.backgroundColor].find((c) => !/^(transparent|rgba\\(0, 0, 0, 0\\))$/.test(c)) ?? (root.colorScheme === "dark" ? "Canvas" : "");
+  const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  pen.fillStyle = "white"; pen.fillRect(0, 0, 1, 1);
+  if (fill === "Canvas") pen.fillStyle = "black"; else if (fill) pen.fillStyle = fill;
+  pen.fillRect(0, 0, 1, 1);
+  const [red, green, blue] = pen.getImageData(0, 0, 1, 1).data;
+  const words = body.color;
+  clear.disabled = false;
+  if (red + green + blue < 300) {
+    const { style } = document.documentElement;
+    style.setProperty("--ip-ground", "rgb(" + [red, green, blue] + ")");
+    style.setProperty("--ip-text", words);
+    style.setProperty("--ip-scheme", "dark");
+  }
+}
 const seen = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { seen.unobserve(e.target); cells.get(e.target.dataset.key)?.start(); } }, { rootMargin: "200px" });
 const look = (el) => {
   const s = getComputedStyle(el);
@@ -333,9 +422,9 @@ function cell(key) {
   box.dataset.key = key;
   box.append(fit); host.append(box); seen.observe(box);
   const root = Dom.createRoot(fit, { onCaughtError() {}, onRecoverableError() {} });
-  let spec = null, on = false, said = "", n = 0, plain = false, unfilled = false;
+  let spec = null, on = false, said = "", n = 0, plain = false, unfilled = false, gone = false;
   // A use from a page that needs the page round it: the part itself, with its defaults, before giving up.
-  const fail = () => { if (plain || !spec.id.includes("#")) return say("alone"); plain = true; draw(); };
+  const fail = () => { if (plain || !spec.id.includes("#")) { gone = true; return say("alone"); } plain = true; draw(); };
   const say = (status, extra) => { const m = JSON.stringify([status, extra]); if (m !== said) { said = m; tell({ key, status, ...extra }); } };
   const measure = (last) => {
     // Some libraries put their styles beside the part.
@@ -352,7 +441,9 @@ function cell(key) {
     if (last === true && innerHeight > 200 && fit.offsetHeight >= innerHeight) return fail();
     const w = fit.offsetWidth, h = fit.offsetHeight;
     const target = fit.querySelector("[data-inspa-part]") ?? first;
-    if (!on || !spec) return;
+    if (!on || !spec || gone) return;
+    // A picture with none to show.
+    if (last === true && target?.tagName === "IMG" && target.complete && !target.naturalWidth) return fail();
     const pad = box.clientHeight < 60 ? 6 : 22;
     fit.style.transform = "scale(" + Math.min(1, (box.clientWidth - pad) / (w || 1), (box.clientHeight - pad) / (h || 1)) + ")";
     if (!target || w < 1 || h < 1) return void (last === true && fail());
@@ -388,12 +479,12 @@ function cell(key) {
       box.toggleAttribute("data-dark", !!next.dark); box.toggleAttribute("data-free", !!next.free);
       // What opens over the page is put on the page itself, so there the whole page is dark.
       const all = document.documentElement;
-      for (const e of next.free ? [box, all] : [box]) e.classList.toggle("dark", !!next.dark);
+      for (const e of next.free ? [box, all] : [box]) e.classList.toggle("dark", !!next.dark || (e === all && wasDark));
       if (next.free) next.dark ? (all.dataset.theme = "dark") : delete all.dataset.theme;
       const { x, y, w, h, dark, away, free, ...rest } = next;
       const same = spec && JSON.stringify(spec) === JSON.stringify(rest);
       spec = rest;
-      if (same) measure(); else { plain = false; draw(); }
+      if (same) measure(); else { plain = gone = false; draw(); }
     },
     start() { on = true; draw(); },
     end() { n++; seen.unobserve(box); sizes.disconnect(); root.unmount(); box.remove(); },
