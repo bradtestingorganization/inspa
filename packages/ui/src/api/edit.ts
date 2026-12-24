@@ -194,31 +194,6 @@ export interface UndoResult {
 
 export const NDJSON = "application/x-ndjson";
 
-/** One line of progress text for an event, or null if it has none worth showing. */
-export function describeEvent(e: EditStreamEvent): string | null {
-  switch (e.type) {
-    case "started":
-      return "Starting your agent…";
-    case "context":
-      return e.summary ? `Context: ${e.summary}` : "Built the context";
-    case "agent-output":
-      // A parallel multi-select (#1367): each call's lines start with its file's name.
-      return e.event?.message ? (e.group?.file ? `${baseName(e.group.file)}: ${e.event.message}` : e.event.message) : null;
-    case "group":
-      if (e.state === "running") return `${baseName(e.file)}: started`;
-      if (e.state === "failed") return `${baseName(e.file)}: failed. ${e.message ?? ""}`.trim();
-      return e.state === "done" ? `${baseName(e.file)}: done` : null;
-    case "files-changed":
-      return e.files?.length ? `Changed ${e.files.join(", ")}` : null;
-    case "plan":
-      return e.items?.length ? `Plan: ${e.items.map((i) => baseName(i.file)).join(", ")}` : null;
-    default:
-      return null;
-  }
-}
-
-const baseName = (file: string | undefined) => (file ? file.split("/").pop()! : "");
-
 /** Parse an NDJSON body, calling `onLine` per object. */
 async function readNdjson(body: ReadableStream<Uint8Array>, onLine: (v: EditStreamEvent) => void): Promise<void> {
   const reader = body.getReader();

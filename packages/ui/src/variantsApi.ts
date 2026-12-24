@@ -323,13 +323,6 @@ function asVariants(body: Record<string, unknown>): VariantSet {
   return out;
 }
 
-/** Variant letter: the server's `letter`, else the id's last `-x` part, else its position. */
-export function variantLetter(v: VariantInfo, index: number): string {
-  if (v.letter) return v.letter.toUpperCase();
-  const m = /-([a-z])$/i.exec(v.id);
-  return (m ? m[1]! : String.fromCharCode(97 + (index % 26))).toUpperCase();
-}
-
 /** Parse a `preview` object from the server, or throw. */
 export function parsePreview(v: unknown): ComponentPreviewInfo {
   if (!v || typeof v !== "object") throw new ApiError("response has no preview", 500);
@@ -481,26 +474,3 @@ export function createVariantsClient(base = "", fetchImpl: typeof fetch = (...a)
 
 /** Branch slug: the same function the server uses (`@inspa/core/naming`), so the UI can show branch names before it answers. */
 export { slugify } from "@inspa/core/naming";
-
-/** `inspa/<slug>-a`, `-b`, … for `n` variants. */
-export function variantBranches(slug: string, n: number): string[] {
-  return Array.from({ length: n }, (_, i) => `inspa/${slug}-${String.fromCharCode(97 + i)}`);
-}
-
-export const MAX_OPTIONS = 6;
-
-const WORDS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6 };
-const OPTIONS_RE = /\b(\d+|two|three|four|five|six)\s+(?:different\s+|more\s+)?(?:options|variants|versions|alternatives|variations|takes)\b/i;
-
-/**
- * The number of options asked for in a prompt ("give me 3 options", "two variants",
- * "4 versions"), clamped to 2…MAX_OPTIONS, or undefined when the prompt doesn't ask.
- */
-export function optionsFromPrompt(prompt: string): number | undefined {
-  const m = OPTIONS_RE.exec(prompt);
-  if (!m) return undefined;
-  const raw = m[1]!.toLowerCase();
-  const n = WORDS[raw] ?? Number(raw);
-  if (!Number.isFinite(n) || n < 2) return undefined;
-  return Math.min(n, MAX_OPTIONS);
-}

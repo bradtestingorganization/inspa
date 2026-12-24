@@ -10,9 +10,6 @@
  */
 import { stateCss, type ForcedState, type StateRule } from "./protocol.js";
 
-/** Edit the forced state (the default) or the resting style. */
-export type StateScope = "state" | "rest";
-
 /** Where a state edit lands. */
 export type StateTarget =
   /** The element's own rule for the state, which the edit extends. */
@@ -54,12 +51,6 @@ export function stateTarget(state: ForcedState, rules: readonly StateRule[] | nu
   }
   if (base === null && rules) return { kind: "inline" };
   return { kind: "unknown" };
-}
-
-/** The state the Inspector's edits go to: the forced one in its scope (when it can be scoped), else the rest (null). */
-export function editStateOf(forced: ForcedState | null, scope: StateScope, target: StateTarget | null): ForcedState | null {
-  if (!forced || scope === "rest" || target?.kind === "inline") return null;
-  return forced;
 }
 
 /**

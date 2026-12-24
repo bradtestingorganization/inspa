@@ -904,9 +904,6 @@ export interface MadeRealSwap {
 /** This editor's made-real swaps, by the live screen's id. Held for the editor session only, like `typedRoutes`. */
 const madeReal = new Map<string, MadeRealSwap>();
 
-/** The made-real swaps this editor remembers (tests). */
-export const madeRealSwaps = (): ReadonlyMap<string, MadeRealSwap> => madeReal;
-
 /** What `withoutDraftScreen(ws, frameId)` takes out of `ws`: the draft's entry or screen, null when it keeps it. */
 export function draftOf(ws: WorkspaceDoc, frameId: string): MadeRealSwap["draft"] {
   if (frameId.startsWith("bd:")) {

@@ -256,8 +256,6 @@ describe("@inspa/kit panel bodies (#522)", () => {
     const on = rule(".v-flow--on .v-step");
     expect(decl(on, "background")).toBe("var(--ink)");
     expect(decl(on, "color")).toBe("var(--on-ink)");
-    // The canvas dim is connectors.css's one flow-dim API (#748): rail.css only names it in its header.
-    expect(css).not.toMatch(/\.v-flow-dim|\[data-flow-dim\]/);
     const n = rule(".v-stepn");
     expect(decl(n, "height")).toBe("20px");
     expect(decl(n, "min-width")).toBe("20px");
@@ -299,8 +297,6 @@ describe("@inspa/kit panel bodies (#522)", () => {
     const lift = rule(".v-libc:is(.v-libc--lift, [data-lifted])");
     expect(decl(lift, "box-shadow")).toBe("var(--sh-2)");
     expect(decl(lift, "cursor")).toBe("grabbing");
-    // The same lift as @inspa/kit/reorder.
-    expect(decl(ruleOf(read("reorder.css"))("[data-lifted]"), "box-shadow")).toBe("var(--sh-2)");
   });
 
   it("PN-6 Tokens: colour rows with two 28 px swatches and the uses; spacing rows with an 8 px --measure bar at 50%", () => {

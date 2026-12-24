@@ -78,12 +78,6 @@ export function propControls(declared: CatalogProp[], site: CallSiteProp[]): Pro
   return out;
 }
 
-/** The value the toggle shows: the call site's, else the component's default. */
-export function toggleOn(c: PropControl): boolean {
-  if (c.current) return c.current.value === "true";
-  return c.default === "true";
-}
-
 /** What turning a toggle on/off writes: bare `x` / `x={false}`, or removing it when that's the default anyway. */
 export function toggleValue(c: PropControl, on: boolean): PropValue {
   const def = c.default === "true";
