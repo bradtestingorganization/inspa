@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error: a plain .mjs script, no declarations
 import * as mac from "../scripts/package-macos.mjs";
 // @ts-expect-error: a plain .mjs script, no declarations
+import * as images from "../scripts/brand-images.mjs";
+// @ts-expect-error: a plain .mjs script, no declarations
 import * as win from "../scripts/build-windows.mjs";
 
 type Step = [string, string[]];
@@ -13,6 +15,8 @@ const APP = "/b/Inspa.app";
 const DMG = "/o/Inspa-1.2.3-macos-arm64.dmg";
 const STAGING = "/t/stage";
 const ENT = "/e/entitlements.plist";
+const TAURI = fileURLToPath(new URL("../src-tauri", import.meta.url));
+const INSTALLER = `${TAURI}/installer`;
 const NOTARY = { APPLE_API_KEY_ID: "KEYID", APPLE_API_ISSUER: "issuer", APPLE_API_KEY_PATH: "/k/key.p8" };
 
 const opts = (extra: string[] = []) => mac.parseArgs(["--app", APP, "--out", DMG, "--entitlements", ENT, ...extra]);
@@ -26,7 +30,14 @@ describe("package-macos plan", () => {
       `codesign --verify --deep --strict --verbose=2 ${APP}`,
       `ditto ${APP} ${STAGING}/Inspa.app`,
       `ln -s /Applications ${STAGING}/Applications`,
-      `hdiutil create -volname Inspa -srcfolder ${STAGING} -ov -format UDZO ${DMG}`,
+      `tiffutil -cathidpicheck ${INSTALLER}/dmg-background.png ${INSTALLER}/dmg-background@2x.png -out ${STAGING}/.background.tiff`,
+      `cp ${INSTALLER}/dmg.DS_Store ${STAGING}/.DS_Store`,
+      `cp ${TAURI}/icons/icon.icns ${STAGING}/.VolumeIcon.icns`,
+      `hdiutil create -volname Inspa -srcfolder ${STAGING} -ov -format UDRW ${STAGING}.rw.dmg`,
+      `hdiutil attach ${STAGING}.rw.dmg -nobrowse -noautoopen -mountpoint ${STAGING}.mount`,
+      `SetFile -a C ${STAGING}.mount`,
+      `hdiutil detach ${STAGING}.mount -force`,
+      `hdiutil convert ${STAGING}.rw.dmg -ov -format UDZO -o ${DMG}`,
     ]);
     expect(steps.some(([cmd]) => cmd === "xcrun")).toBe(false);
   });
@@ -76,6 +87,38 @@ describe("package-macos plan", () => {
     expect(mac.readInventory("runtime/bin/node\n\n")).toEqual(["runtime/bin/node"]);
     expect(mac.readInventory("")).toEqual([]);
     for (const bad of ["../MacOS/inspa-desktop", "/usr/bin/true", "runtime/../../x"]) expect(() => mac.readInventory(bad)).toThrow(/outside/);
+  });
+});
+
+// The pictures are drawn from brand/ by scripts/brand-images.mjs and committed; a missing or odd one fails only in a release.
+describe("installer pictures", () => {
+  const read = (file: string) => readFileSync(`${TAURI}/${file}`);
+  const png = (b: Buffer) => [b.readUInt32BE(16), b.readUInt32BE(20)];
+  const bmp = (b: Buffer) => [b.toString("latin1", 0, 2), b.readInt32LE(18), b.readInt32LE(22), b.readUInt16LE(28)];
+
+  it("gives the Windows installer its icon and page pictures, at the sizes NSIS wants", () => {
+    const { nsis } = JSON.parse(read("tauri.windows.conf.json").toString()).bundle.windows;
+    expect(bmp(read(nsis.headerImage))).toEqual(["BM", 150, 57, 24]);
+    expect(bmp(read(nsis.sidebarImage))).toEqual(["BM", 164, 314, 24]);
+    for (const icon of [nsis.installerIcon, nsis.uninstallerIcon]) expect(read(icon).readUInt16LE(2)).toBe(1);
+  });
+
+  it("has the Mac window's background at both scales, and the record that lays it out", () => {
+    expect(png(read("installer/dmg-background.png"))).toEqual([images.DMG.width, images.DMG.height]);
+    expect(png(read("installer/dmg-background@2x.png"))).toEqual([images.DMG.width * 2, images.DMG.height * 2]);
+    expect(read("installer/dmg.DS_Store").toString("latin1", 4, 8)).toBe("Bud1");
+  });
+
+  it("packs an .icns channel so that it unpacks to the same bytes", () => {
+    const bytes = Uint8Array.from([...Array(300).fill(7), 1, 2, 2, 3, ...Array(200).keys(), 9, 9, 9, 4]);
+    const packed = images.packChannel(bytes);
+    const out: number[] = [];
+    for (let i = 0; i < packed.length; ) {
+      const n = packed[i++];
+      if (n >= 128) for (let k = n - 125, v = packed[i++]; k > 0; k--) out.push(v);
+      else for (let k = n + 1; k > 0; k--) out.push(packed[i++]);
+    }
+    expect(out).toEqual([...bytes]);
   });
 });
 
