@@ -176,6 +176,16 @@ addEventListener("pointermove", (event) => {
 document.documentElement.addEventListener("pointerleave", () => {
   hover.hidden = true;
 });
+// The wheel always moves the page around the shop, so nobody gets stuck in it.
+addEventListener(
+  "wheel",
+  (event) => {
+    if (event.ctrlKey) return;
+    event.preventDefault();
+    tell({ wheel: event.deltaY * (event.deltaMode === 1 ? 24 : 1) });
+  },
+  { passive: false },
+);
 for (const type of ["scroll", "resize"]) addEventListener(type, () => picked && place(box, picked), { passive: true });
 new ResizeObserver(() => picked && report()).observe(document.body);
 
