@@ -623,6 +623,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     : createDesignsApi({
         root: opts.cwd,
         originalUrl: () => appUrl,
+        original: session,
         removed: (s) => chats.deleteChatsOf(s.id),
         start: (s) =>
           start(

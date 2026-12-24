@@ -1,6 +1,6 @@
 /**
  * Commands: designs (cli `designs-api.ts` over core `session/designs.ts`). A design is a session with its own git
- * worktree, branch and dev server; the original app is the user's folder, which Inspa does not write to.
+ * worktree, branch and dev server; the original app is the user's folder, which Inspa writes to only when it is asked to put a design in it.
  *
  * `POST /api/designs/open` decides what every other route answers for: from then on `/api/…` and the event socket are
  * the open design's own (the socket is closed, so the client connects again). While `original` is open, the first request
@@ -46,6 +46,8 @@ export const DesignSchema = z.object({
   lastUsed: z.string(),
   /** Its app's address, while its dev server runs. */
   url: z.string().optional(),
+  /** All of its changes are in the original app's files now, put there from Inspa. */
+  inApp: z.boolean().optional(),
 });
 
 const DesignReply = z.object({ ok: z.literal(true), design: DesignSchema });
@@ -192,6 +194,61 @@ export const copyDesignChangeCommand = defineCommand({
   response: z.object({ ok: z.literal(true) }),
 });
 
+/** Which lines go in where the person's file and the design changed the same ones. */
+const PutInPick = z.enum(["mine", "design"]);
+
+export const planPutInCommand = defineCommand({
+  name: "designs.planPutIn",
+  group: "designs",
+  method: "GET",
+  path: "/api/designs/put-in",
+  summary: "What putting a design in the original app's files would do to each file. Nothing is changed.",
+  request: OneDesign,
+  response: z.object({
+    /** The original app's folder. */
+    folder: z.string(),
+    files: z.array(
+      z.object({
+        file: z.string(),
+        change: z.enum(["added", "changed", "deleted"]),
+        /** It has other changes of the person's own, and keeps them. */
+        merged: z.literal(true).optional(),
+        /** It needs a pick: both changed the same `lines`, or the pick is about the whole file. */
+        clash: z.enum(["lines", "both-added", "deleted-here", "deleted-in-design", "whole"]).optional(),
+      }),
+    ),
+    /** The last time it was put in, while any of that is still there. */
+    last: z.object({ at: z.string(), files: z.array(z.string()) }).optional(),
+  }),
+});
+
+export const putInCommand = defineCommand({
+  name: "designs.putIn",
+  group: "designs",
+  method: "POST",
+  path: "/api/designs/put-in",
+  summary:
+    "Write a design's changes into the original app's files, next to work that is there. Nothing is committed. 409 `conflict` with `files`, and nothing changed, while a clash has no pick.",
+  request: OneDesign.extend({ picks: z.record(z.string(), PutInPick).default({}) }),
+  response: z.object({
+    ok: z.literal(true),
+    files: z.array(z.string()),
+    /** Why the packages it needs were not installed. */
+    notInstalled: z.string().optional(),
+  }),
+});
+
+export const takeOutCommand = defineCommand({
+  name: "designs.takeOut",
+  group: "designs",
+  method: "POST",
+  path: "/api/designs/take-out",
+  summary:
+    "Undo the last time a design was put in; what the person changed since stays. 409 `conflict` with `files`, and nothing changed, when that is on the same lines.",
+  request: OneDesign,
+  response: z.object({ ok: z.literal(true), files: z.array(z.string()), notInstalled: z.string().optional() }),
+});
+
 export const designShotCommand = defineCommand({
   name: "designs.shot",
   group: "designs",
@@ -206,6 +263,8 @@ export type Design = z.infer<typeof DesignSchema>;
 export type DesignsList = z.infer<typeof listDesignsCommand.response>;
 export type DesignUpdates = z.infer<typeof designUpdatesCommand.response>;
 export type DesignComparison = z.infer<typeof compareDesignsCommand.response>;
+export type PutInPlan = z.infer<typeof planPutInCommand.response>;
+export type PutInPicks = z.input<typeof putInCommand.request>["picks"];
 
 /** The designs commands, for `COMMANDS`. */
 export const designsCommands = [
@@ -219,5 +278,8 @@ export const designsCommands = [
   updateDesignCommand,
   compareDesignsCommand,
   copyDesignChangeCommand,
+  planPutInCommand,
+  putInCommand,
+  takeOutCommand,
   designShotCommand,
 ];

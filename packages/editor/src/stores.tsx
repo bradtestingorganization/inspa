@@ -5,7 +5,7 @@
  */
 import { createContext, useContext } from "react";
 import { useStore } from "zustand";
-import type { DesignComparison, DesignUpdates, HandoffStatus } from "@inspa/protocol";
+import type { DesignComparison, DesignUpdates, HandoffStatus, PutInPicks, PutInPlan } from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
 import { fileDepth, type FileDepth, type SessionData, type SessionReader, type SessionStore } from "./session.js";
@@ -148,6 +148,12 @@ export interface DesignCommands {
   compare: (a: string, b: string) => Promise<DesignComparison>;
   /** Puts a change of one design into another, in the place of that one's own `over`. */
   copy: (d: { from: string; to: string; steps: number[]; over?: number[] }) => Promise<void>;
+  /** What putting it in the person's own app files would do. */
+  planPutIn: (slug: string) => Promise<PutInPlan>;
+  /** Writes it into those files; `notInstalled` says why the packages it needs aren't there yet. */
+  putIn: (slug: string, picks: PutInPicks) => Promise<{ notInstalled?: string }>;
+  /** Undoes the last `putIn`. */
+  takeOut: (slug: string) => Promise<{ notInstalled?: string }>;
 }
 
 export interface ExportInfo {
