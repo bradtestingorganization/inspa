@@ -10,6 +10,7 @@ import { PutIn } from "../designs/PutIn.js";
 import { PreviewUrlSheet, RouteSheet } from "../import/StartSheets.js";
 import { ShortcutsSheet } from "./ShortcutsSheet.js";
 import { HelpDialog } from "../help/HelpDialog.js";
+import { ExtrasPage } from "../extras/ExtrasPage.js";
 import { AgentsPage } from "../settings/AgentsPage.js";
 import { SettingsDialog } from "../settings/SettingsDialog.js";
 import { createSetupApi } from "../settings/setupApi.js";
@@ -67,7 +68,16 @@ export function Sheets() {
   // Both come and go at once: the browser's own dialog, and a page.
   if (sheet === "settings" && (section === "agents" || section === "connections"))
     return <AgentsPage api={setup} project={project} doneLabel="Go to the canvas" onDone={close} />;
-  if (sheet === "settings") return <SettingsDialog api={setup} onClose={close} onAgents={() => view.getState().setSettingsSection("agents")} />;
+  if (sheet === "settings" && section === "extras") return <ExtrasPage onDone={close} />;
+  if (sheet === "settings")
+    return (
+      <SettingsDialog
+        api={setup}
+        onClose={close}
+        onAgents={() => view.getState().setSettingsSection("agents")}
+        onExtras={() => view.getState().setSettingsSection("extras")}
+      />
+    );
   if (sheet === "help")
     return (
       <HelpDialog
