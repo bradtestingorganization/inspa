@@ -9,7 +9,7 @@ import { useFlyTo, type RunsHost } from "../runs/cards.js";
 import { agoText } from "../runs/chats.js";
 import { useCommands, useDoc } from "../stores.js";
 import { Said } from "./ChatMessages.js";
-import { keyOf, putAway, savePutAway, standingOf, useReviews, type Standing } from "./reviews.js";
+import { keyOf, putAway, savePutAway, standingOf, useReviews, type Standing } from "./review-store.js";
 import "./reviews.css";
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

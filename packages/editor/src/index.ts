@@ -278,4 +278,4 @@ export {
   type Prototype,
   type PrototypeCommands,
 } from "./drafts/prototypes.js";
-export { NO_REVIEWS, reviews, type ReviewCommands } from "./panels/reviews.js";
+export { NO_REVIEWS, reviews, type ReviewCommands } from "./panels/review-store.js";

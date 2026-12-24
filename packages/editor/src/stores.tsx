@@ -12,7 +12,7 @@ import { fileDepth, type FileDepth, type SessionData, type SessionReader, type S
 import type { ViewState, ViewStore } from "./view.js";
 import type { DeleteCommands } from "./deletes/deletes.js";
 import type { PrototypeCommands } from "./drafts/prototypes.js";
-import type { ReviewCommands } from "./panels/reviews.js";
+import type { ReviewCommands } from "./panels/review-store.js";
 import type { StepShotsView } from "./history/turns.js";
 
 /**
