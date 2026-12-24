@@ -10,8 +10,8 @@
  * The daemon is found per call (`.inspa/server.json`, like `record_step`), so one started after `inspa mcp`, or
  * restarted, is still reached. None running, or one with no design session: an error result saying so, nothing held.
  *
- * `ask_designer` is not bridged: `inspa mcp` keeps the runs desk's (`tools/ask-designer.ts`), because the editor does
- * not render the coordinator's `question.asked` card yet (protocol `BRIDGED_COORDINATION_TOOLS`).
+ * `ask_designer` is not bridged: it waits on the designer, and one tool (`tools/ask-designer.ts`) asks both for a run of
+ * Inspa's own and for an agent outside it.
  */
 import {
   BRIDGED_COORDINATION_TOOLS,

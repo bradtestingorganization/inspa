@@ -5,6 +5,7 @@
  * and the run, queue, question and comment events on its event bus, each a `DaemonEventSchema` event.
  */
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -13,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { FakeAgent, listNotes, makeSelectionToken, noteRuntimeSession, writeAgentControls, type RunWork } from "@inspa/core";
 import {
   answerQuestionCommand,
+  askQuestionCommand,
   cancelRunCommand,
   COMMANDS,
   coordinationCallCommand,
@@ -20,6 +22,7 @@ import {
   DaemonEventSchema,
   editQueuedRunCommand,
   enqueueRunsCommand,
+  listQuestionsCommand,
   pauseQueueCommand,
   reorderRunsCommand,
   resumeQueueCommand,
@@ -28,8 +31,10 @@ import {
   type DaemonEvent,
 } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import WebSocket from "ws";
 import { createDaemonRuns, SCHEDULER_ROUTE_PATHS } from "./scheduler-routes.js";
 import { createEventBus } from "./event-bus.js";
+import { tool as askDesigner } from "./mcp/tools/ask-designer.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 import { createSessionState } from "./session-state.js";
 
@@ -100,7 +105,7 @@ const queueEvents = () => events.filter((e): e is Extract<DaemonEvent, { type: "
 const pausedEvents = () => events.flatMap((e) => (e.type === "runs.queue" ? [e.paused] : []));
 
 describe("the daemon's run scheduler (#556)", () => {
-  it("serves the eleven commands at the paths the protocol names, all in COMMANDS", () => {
+  it("serves the thirteen commands at the paths the protocol names, all in COMMANDS", () => {
     expect(SCHEDULER_ROUTE_PATHS).toEqual({
       enqueue: enqueueRunsCommand.path,
       cancel: cancelRunCommand.path,
@@ -110,6 +115,8 @@ describe("the daemon's run scheduler (#556)", () => {
       edit: editQueuedRunCommand.path,
       pause: pauseQueueCommand.path,
       resume: resumeQueueCommand.path,
+      ask: askQuestionCommand.path,
+      questions: listQuestionsCommand.path,
       answer: answerQuestionCommand.path,
       coordinationCall: coordinationCallCommand.path,
       coordinationTouch: coordinationTouchCommand.path,
@@ -123,6 +130,8 @@ describe("the daemon's run scheduler (#556)", () => {
       editQueuedRunCommand,
       pauseQueueCommand,
       resumeQueueCommand,
+      askQuestionCommand,
+      listQuestionsCommand,
       answerQuestionCommand,
       coordinationCallCommand,
       coordinationTouchCommand,
@@ -415,6 +424,39 @@ describe("the daemon's run scheduler (#556)", () => {
     expect((await a.done).state).toBe("stopped");
     expect((await b.done).state).toBe("stopped");
     expect((await post("/api/runs/stop-all")).json).toEqual({ ok: true, stopped: [] });
+  });
+
+  it("takes a question from an agent outside Inspa only while an editor is open, and drops it when the agent leaves", async () => {
+    const ctx = { root, client: "claude-code" };
+    const ask = (signal?: AbortSignal) => askDesigner.run({ text: "Which red?", quickAnswers: ["Brick", "Rose"] }, { ...ctx, ...(signal ? { signal } : {}) });
+    const list = async () => {
+      const res = await fetch(new URL("/api/questions", server.url), { headers: { "x-inspa-token": server.token } });
+      return listQuestionsCommand.response.parse(await res.json()).questions;
+    };
+    mkdirSync(path.join(root, ".inspa"), { recursive: true });
+    writeFileSync(path.join(root, ".inspa", "server.json"), JSON.stringify({ url: server.url, token: server.token, pid: process.pid }));
+    expect((await ask()).content[0]).toMatchObject({ text: expect.stringContaining("nobody to ask") });
+
+    const editor = new WebSocket(`ws://127.0.0.1:${server.port}/api/events`, { headers: { "x-inspa-token": server.token } });
+    await once(editor, "open");
+    try {
+      const answer = ask();
+      await until(() => events.some((e) => e.type === "question.asked"));
+      const [q] = await list();
+      expect(q).toMatchObject({ agent: "claude-code", question: "Which red?", options: ["Brick", "Rose"] });
+      await post("/api/questions/answer", { questionId: q!.id, answer: "Rose" });
+      expect((await answer).content[0]).toMatchObject({ text: "The designer answered: Rose" });
+
+      const left = new AbortController();
+      const second = ask(left.signal);
+      await until(() => events.filter((e) => e.type === "question.asked").length === 2);
+      left.abort();
+      await second;
+      await until(() => events.some((e) => e.type === "question.answered" && e.answer === undefined));
+      expect(await list()).toEqual([]);
+    } finally {
+      editor.close();
+    }
   });
 
   it("answers an MCP agent's ask_designer through questions.answer, and sends question and comment events", async () => {

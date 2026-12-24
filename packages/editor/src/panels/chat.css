@@ -167,7 +167,9 @@
 .ed-ask-line input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border: 0; border-radius: var(--r-2); background: var(--fill); color: var(--ink); font: var(--fw-regular) 12px / 1 var(--sans); }
 .ed-ask-line input::placeholder { color: var(--muted); opacity: 1; }
 .ed-ask-line input:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.ed-chat .v-act { height: 26px; padding: 0 9px; border-radius: var(--r-2); font-size: 12px; }
+.ed-outside p { margin: 0; }
+.ed-outside { display: flex; flex: none; flex-direction: column; gap: 8px; max-height: 50%; margin: 0 12px 10px; overflow-y: auto; }
+:is(.ed-chat, .ed-outside) .v-act { height: 26px; padding: 0 9px; border-radius: var(--r-2); font-size: 12px; }
 
 .ed-versions { display: flex; flex-direction: column; gap: 12px; }
 .ed-versions-list { overflow: hidden; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
