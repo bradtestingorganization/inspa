@@ -9,11 +9,11 @@
  * A part is drawn from a real use of it on the project's own pages, or, when none stands alone, from its defaults. One
  * that can't be drawn alone says so to the editor; nothing is made up in its place.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { exampleAt, type ExampleImport, libraryParts, type LibraryPart } from "@inspa/core";
+import { ensureScratchDir, exampleAt, type ExampleImport, libraryParts, type LibraryPart } from "@inspa/core";
 import { findViteConfig } from "./devserver.js";
 
 /** Where an import is on the app's dev server. */
@@ -26,12 +26,14 @@ interface UrlImport {
 export interface PreviewPart {
   code: string | null;
   imports: UrlImport[];
+  css?: string[];
   /** With no use to draw from: the component itself and the props it needs. */
   self?: UrlImport;
   props?: Record<string, string | number | boolean>;
   /** The words inside it when it takes some and no page says any: its own name. */
   words?: string;
-  kinds: Record<string, string | undefined>;
+  /** The part itself, which props and words are for, when more goes round it: an import, or a piece of one (`Tabs.Root`). */
+  target?: string;
 }
 
 // allow-raw-hex: the dark ground a project's own part is shown on, on a page with none of our tokens
@@ -44,6 +46,15 @@ const depFile = (spec: string) => spec.replace(/\//g, "_").replace(/\./g, "__");
 export function dependencyUrl(served: string, spec: string): string {
   const name = depFile(spec).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`["'](/[^"']*/deps/${name}\\.js\\?v=[^"']+)["']`).exec(served)?.[1] ?? `/@id/${spec}`;
+}
+
+/** Whether the project itself has the package, so asking Vite for it can't put a build error on the app's pages. */
+function hasPackage(root: string, spec: string): boolean {
+  const name = spec.split("/", spec.startsWith("@") ? 2 : 1).join("/");
+  for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, "node_modules", name))) return true;
+    if (dir === path.dirname(dir)) return false;
+  }
 }
 
 export interface LibraryPreview {
@@ -59,6 +70,32 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
     const res = await fetch(at(file), { headers: { accept: "*/*" } });
     return res.ok ? res.text() : "";
   };
+  const asked = new Map<string, Promise<string | null>>();
+  let count = 0;
+  /**
+   * Where Vite keeps a package now. It bundles packages again whenever a new one is needed and then answers 504 for the
+   * old address, and it remembers old addresses of modules it served before. So it is asked through a module of our
+   * own, in the scratch folder git and the app never look at, with an address it hasn't seen.
+   */
+  const bundled = (spec: string): Promise<string | null> => {
+    const known = asked.get(spec);
+    if (known) return known;
+    const ask = async () => {
+      if (!hasPackage(opts.root, spec)) return null;
+      const file = path.join(await ensureScratchDir(opts.root), "cache", "preview", `${depFile(spec)}.js`);
+      if (!existsSync(file)) {
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, `import * as m from ${JSON.stringify(spec)};\nexport default m;\n`);
+      }
+      const text = await served(`.inspa/cache/preview/${depFile(spec)}.js?i=${process.pid}-${++count}`);
+      return /\bfrom "([^"]+)"/.exec(text)?.[1] ?? null;
+    };
+    const url = ask().catch(() => null);
+    asked.set(spec, url);
+    // Kept only for the tiles asked about together.
+    void url.then(() => setTimeout(() => asked.delete(spec), 200).unref());
+    return url;
+  };
   /**
    * Where each import is, or null when one has no address: a `#name` of package.json that is a package has none, as a
    * browser cuts an address at its `#`. The dev server would get an empty name and tell every page the build is broken.
@@ -66,8 +103,17 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
   const urls = async (imports: readonly ExampleImport[], from: string): Promise<UrlImport[] | null> => {
     if (imports.some((i) => !i.file && i.spec.includes("#"))) return null;
     const text = imports.some((i) => !i.file) ? await served(from).catch(() => "") : "";
-    return imports.map((i) => ({ local: i.local, imported: i.imported, url: i.file ? at(i.file) : new URL(dependencyUrl(text, i.spec), base!).href }));
+    return Promise.all(
+      imports.map(async (i) => ({
+        local: i.local,
+        imported: i.imported,
+        url: i.file ? at(i.file) : new URL((await bundled(i.spec)) ?? dependencyUrl(text, i.spec), base!).href,
+      })),
+    );
   };
+
+  /** A library's own styles, for a part that comes with them. */
+  const sheets = (part: LibraryPart) => (part.snippet?.css ?? []).map((c) => new URL(`/@id/${c}`, base!).href);
 
   // A screen of tiles asks for every part at once: they are read together.
   let read: { at: number; parts: LibraryPart[] } | undefined;
@@ -85,16 +131,15 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
     if (hash < 0) {
       const e = exampleAt(opts.root, id);
       const imports = e && (await urls(e.imports, id.replace(/(:\d+){2}$/, "")));
-      return imports ? { code: e.code, imports, kinds: {} } : null;
+      return imports ? { code: e.code, imports } : null;
     }
     const known = (p: LibraryPart) => p.id === id;
     // One written since the last read is not in it yet, and the page keeps the first answer it gets.
     const part = parts().find(known) ?? parts(true).find(known);
     if (!part) return null;
-    const kinds = Object.fromEntries(part.kinds.map((k) => [k.prop, k.default]));
     if (part.example && !plain) {
       const imports = await urls(part.example.imports, part.example.src.replace(/(:\d+){2}$/, ""));
-      return imports && { code: part.example.code, imports, kinds };
+      return imports && { code: part.example.code, imports, ...(part.snippet ? { target: part.snippet.tag, css: sheets(part) } : {}) };
     }
     // A part made of parts (a dialog, a table) is nothing with only its name inside.
     if (!part.props0 || part.with.length) return null;
@@ -104,7 +149,6 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
       self: { local: part.name, imported: part.exportName, url: at(part.file) },
       props: part.props0,
       ...(part.takesChildren ? { words: part.name } : {}),
-      kinds,
     };
   };
 
@@ -152,9 +196,10 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
       res.writeHead(404);
       return void res.end();
     }
-    styles().then((css) => {
+    const react = Promise.all(["react", "react-dom/client"].map(async (s) => (await bundled(s)) ?? `/@id/${s}`));
+    Promise.all([styles(), react]).then(([css, urls]) => {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(previewPage(base!.href, css));
+      res.end(previewPage(base!.href, css, urls));
     }, failed);
   });
   let started: Promise<string | null> | undefined;
@@ -172,21 +217,31 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
   };
 }
 
+/** The sizes and layout classes of core's library-examples.ts, as Tailwind has them. */
+const EXAMPLE_CSS = [
+  ...[44, 48, 56, 64, 72, 80].map((n) => `.w-${n}{width:${n / 4}rem}`),
+  ...[5, 24, 28, 32].map((n) => `.h-${n}{height:${n / 4}rem}`),
+  ".h-full{height:100%}.flex{display:flex}.items-center{align-items:center}.justify-center{justify-content:center}.gap-2{gap:.5rem}",
+].join("");
+
 /** What the page runs. Plain modules: it is served as it is written here. */
-function previewPage(app: string, css: string[]): string {
-  const data = JSON.stringify({ app, css }).replace(/</g, "\\u003c");
+function previewPage(app: string, css: string[], react: string[]): string {
+  const data = JSON.stringify({ app, css, react }).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><base href="${app.replace(/"/g, "&quot;")}"><title>Library</title>
 <style>
+/* What the examples ask for and an app's Tailwind only writes once a page uses it. Any rule of the app's wins. */
+@layer inspa-examples{${EXAMPLE_CSS}}
 html,body{margin:0!important;padding:0!important;background:transparent!important;min-height:0!important;overflow:hidden!important}
 #cells{position:relative}
 .ip-cell{position:absolute;overflow:hidden;contain:strict;display:flex;align-items:center;justify-content:center;border-radius:10px}
 .ip-cell[data-dark]{${DARK}}
+.ip-cell[data-free]{contain:none;overflow:visible;border-radius:0}
 .ip-fit{width:max-content;max-width:420px;flex:none;transform-origin:center;transform:translateZ(0)}
 </style></head>
 <body><div id="cells"></div>
 <script type="module">
-const { app, css } = ${data};
+const { app, css, react } = ${data};
 const url = (p) => new URL(p, app).href;
 // The app's modules expect Vite's React refresh to be there before they load.
 try {
@@ -197,12 +252,22 @@ window.$RefreshReg$ = () => {};
 window.$RefreshSig$ = () => (type) => type;
 window.__vite_plugin_react_preamble_installed__ = true;
 const tell = (m) => parent.postMessage({ type: "inspa-library", ...m }, "*");
+// Vite packs a package the first time a part asks for it, and refuses what it had packed before (504); it also starts
+// again after an install. A page keeps the modules that failed, so it starts over; its name outlives that, and counts.
+const again = (most) => {
+  const times = Number(window.name || 0);
+  const packing = performance.getEntriesByType("resource").some((e) => e.responseStatus === 504);
+  if (times > (packing ? 9 : most)) return false;
+  window.name = String(times + 1);
+  setTimeout(() => location.reload(), 300 * (times + 1));
+  return true;
+};
 let React, Dom;
 try {
-  const [r, d] = await Promise.all([import(url("@id/react")), import(url("@id/react-dom/client")), ...css.map((c) => import(c).catch(() => null))]);
+  const [r, d] = await Promise.all([import(url(react[0])), import(url(react[1])), ...css.map((c) => import(c).catch(() => null))]);
   React = r.default ?? r; Dom = d.default ?? d;
 } catch (e) {
-  tell({ failed: true });
+  if (!again(9)) tell({ failed: true });
   throw e;
 }
 const pick = (m, name) => name === "*" ? m : name === "default" ? (m.default?.default ?? m.default ?? m) : (m[name] ?? m.default?.[name]);
@@ -213,18 +278,23 @@ const load = (id, plain) => {
     const p = await (await fetch(location.origin + "/part?id=" + at)).json();
     if (!p) return null;
     const names = {};
-    await Promise.all([...p.imports, ...(p.self ? [p.self] : [])].map(async (i) => { names[i.local] = pick(await import(i.url), i.imported); }));
-    if (!p.code) return { make: () => React.createElement(names[p.self.local], p.props, ...(p.words ? [p.words] : [])), words: p.words, kinds: p.kinds };
+    await Promise.all([...(p.css ?? []).map((c) => import(c).catch(() => null)), ...[...p.imports, ...(p.self ? [p.self] : [])].map(async (i) => { names[i.local] = pick(await import(i.url), i.imported); })]);
+    // With nothing but its own name inside.
+    if (!p.code) return { unfilled: !!p.words, make: () => React.createElement(names[p.self.local], p.props, ...(p.words ? [p.words] : [])) };
     const keys = Object.keys(names);
     const make = new Function("h", "Fragment", ...keys, "return " + p.code);
-    return { make: () => make(React.createElement, React.Fragment, ...keys.map((k) => names[k])), kinds: p.kinds };
+    const [first, piece] = (p.target ?? "").split(".");
+    const target = piece ? names[first]?.[piece] : names[first];
+    // Props and words are for the part itself, which may have more round it.
+    const set = (props, words) => (type, own, ...kids) => type === target ? React.createElement(type, { ...own, ...props }, ...(words !== undefined ? [words] : kids)) : React.createElement(type, own, ...kids);
+    return { own: !!target, make: (props, words) => make(target ? set(props, words) : React.createElement, React.Fragment, ...keys.map((k) => names[k])) };
   })());
   return parts.get(at);
 };
 class Boundary extends React.Component {
   constructor(p) { super(p); this.state = { failed: false }; }
   static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch() { this.props.onFail(); }
+  componentDidCatch(e) { console.debug("inspa preview", e); this.props.onFail(); }
   render() { return this.state.failed ? null : this.props.children; }
 }
 const forced = document.createElement("style");
@@ -263,17 +333,25 @@ function cell(key) {
   box.dataset.key = key;
   box.append(fit); host.append(box); seen.observe(box);
   const root = Dom.createRoot(fit, { onCaughtError() {}, onRecoverableError() {} });
-  let spec = null, on = false, said = "", n = 0, plain = false;
+  let spec = null, on = false, said = "", n = 0, plain = false, unfilled = false;
   // A use from a page that needs the page round it: the part itself, with its defaults, before giving up.
   const fail = () => { if (plain || !spec.id.includes("#")) return say("alone"); plain = true; draw(); };
   const say = (status, extra) => { const m = JSON.stringify([status, extra]); if (m !== said) { said = m; tell({ key, status, ...extra }); } };
   const measure = (last) => {
+    // Some libraries put their styles beside the part.
+    const first = [...fit.children].find((c) => c.tagName !== "STYLE");
+    // One as tall as the window is a page's frame: as tall as what is in it instead, or left out when that is as tall or nothing is.
+    if (first && innerHeight > 200 && fit.offsetHeight >= innerHeight && !first.dataset.cut) {
+      if (unfilled) return void (last === true && fail());
+      first.dataset.cut = "";
+      Object.assign(first.style, { height: "auto", minHeight: "0" });
+    }
     // A part that fills the space it is given has no width of its own: it gets a page column's.
-    const first = fit.firstElementChild;
     if (!fit.style.width && first && (fit.offsetWidth < 48 || fit.offsetHeight > 3 * fit.offsetWidth) && !getComputedStyle(first).display.startsWith("inline")
       && !(fit.offsetWidth > 2 && first.getBoundingClientRect().height && fit.offsetHeight <= 3 * fit.offsetWidth)) fit.style.width = "320px";
+    if (last === true && innerHeight > 200 && fit.offsetHeight >= innerHeight) return fail();
     const w = fit.offsetWidth, h = fit.offsetHeight;
-    const target = fit.querySelector("[data-inspa-part]") ?? fit.firstElementChild;
+    const target = fit.querySelector("[data-inspa-part]") ?? first;
     if (!on || !spec) return;
     const pad = box.clientHeight < 60 ? 6 : 22;
     fit.style.transform = "scale(" + Math.min(1, (box.clientWidth - pad) / (w || 1), (box.clientHeight - pad) / (h || 1)) + ")";
@@ -288,32 +366,42 @@ function cell(key) {
     if (!on || !spec) return;
     const mine = ++n, s = spec;
     let p;
-    try { p = await load(s.id, plain); } catch { p = null; }
+    try { p = await load(s.id, plain); } catch (e) { if (/fetch|import/i.test(e.message) && again(2)) return; console.debug("inspa preview", s.id, e); p = null; }
     if (mine !== n) return;
+    // Drawn after all while its plain form was asked for: a slow start, not a part that needs its page.
+    if (!p && fit.offsetWidth && fit.offsetHeight) return measure();
     if (!p) return fail();
+    unfilled = !!p.unfilled;
     let el;
-    try { el = p.make(); } catch { return fail(); }
     const props = { ...s.props, ...(s.state === "disabled" ? { disabled: true } : {}) };
-    const kids = s.words !== undefined ? [s.words] : [];
-    el = React.cloneElement(el, props, ...kids);
+    try { el = p.make(props, s.words); } catch { return fail(); }
+    if (!p.own) el = React.cloneElement(el, props, ...(s.words !== undefined ? [s.words] : []));
     root.render(React.createElement(Boundary, { key: JSON.stringify([s.id, s.props, plain]), onFail: fail }, el));
     setTimeout(() => { force(); measure(); }, 60);
     // Pictures and fonts arrive later; a part that is still nothing by then draws nothing alone.
-    setTimeout(() => mine === n && measure(true), 1200);
+    setTimeout(() => mine === n && measure(!!fit.firstElementChild), 1200);
+    setTimeout(() => mine === n && measure(true), 4000);
   };
   return {
     set(next) {
-      Object.assign(box.style, { left: next.x + "px", top: next.y + "px", width: next.w + "px", height: next.h + "px" });
-      box.toggleAttribute("data-dark", !!next.dark); box.classList.toggle("dark", !!next.dark);
-      const { x, y, w, h, dark, ...rest } = next;
+      Object.assign(box.style, { left: next.x + "px", top: next.y + "px", width: next.w + "px", height: next.h + "px", visibility: next.away ? "hidden" : "" });
+      box.toggleAttribute("data-dark", !!next.dark); box.toggleAttribute("data-free", !!next.free);
+      // What opens over the page is put on the page itself, so there the whole page is dark.
+      const all = document.documentElement;
+      for (const e of next.free ? [box, all] : [box]) e.classList.toggle("dark", !!next.dark);
+      if (next.free) next.dark ? (all.dataset.theme = "dark") : delete all.dataset.theme;
+      const { x, y, w, h, dark, away, free, ...rest } = next;
       const same = spec && JSON.stringify(spec) === JSON.stringify(rest);
       spec = rest;
-      if (same) measure(); else draw();
+      if (same) measure(); else { plain = false; draw(); }
     },
     start() { on = true; draw(); },
     end() { n++; seen.unobserve(box); sizes.disconnect(); root.unmount(); box.remove(); },
   };
 }
+// A part that can be used is not a way out of its preview.
+addEventListener("click", (e) => { if (e.target.closest?.("a[href]")) e.preventDefault(); }, true);
+addEventListener("submit", (e) => e.preventDefault(), true);
 addEventListener("message", (e) => {
   if (e.source !== parent || e.data?.type !== "inspa-library") return;
   const next = new Map(e.data.cells.map((c) => [c.key, c]));

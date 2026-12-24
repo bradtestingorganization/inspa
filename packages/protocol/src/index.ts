@@ -34,3 +34,4 @@ export * from "./draft-motion-preview.js";
 export * from "./said.js";
 export * from "./model-services.js";
 export * from "./figma.js";
+export * from "./component-jsx.js";

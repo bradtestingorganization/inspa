@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readLibrarySettings } from "@inspa/core";
-import { addLibrary, installPackages, type Runner, withShadcnStyles } from "./library-add.js";
+import { addLibrary, addParts, installPackages, type Runner, withShadcnStyles } from "./library-add.js";
 
 let dir: string;
 const at = (f: string) => path.join(dir, f);
@@ -71,6 +71,37 @@ describe("adding a library", () => {
     rmSync(at("src/index.css"));
     await expect(addLibrary(dir, "shadcn", fake().run)).rejects.toThrow("needs the stylesheet that loads Tailwind");
     await expect(addLibrary(dir, "left-pad", fake().run)).rejects.toThrow("isn't one Inspa can add");
+  });
+});
+
+describe("adding more of shadcn/ui", () => {
+  const own = "export const Button = () => <b>mine</b>;\n";
+  beforeEach(() => {
+    writeFileSync(at("components.json"), JSON.stringify({ aliases: { ui: "@/components/ui", lib: "@/lib" } }));
+    writeFileSync(at("tsconfig.json"), JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }));
+    mkdirSync(at("src/components/ui"), { recursive: true });
+    writeFileSync(at("src/components/ui/button.tsx"), own);
+  });
+  /** Its tool: writes the part, and over the button it builds on. */
+  const tool =
+    (fail: string | null = null): Runner =>
+    async () => {
+      writeFileSync(at("src/components/ui/pagination.tsx"), "export const Pagination = () => null;\n");
+      writeFileSync(at("src/components/ui/button.tsx"), "export const Button = () => null;\n");
+      writeFileSync(at("package.json"), "{}");
+      return fail;
+    };
+
+  it("brings the new part and leaves the project's own as they were", async () => {
+    expect(await addParts(dir, ["pagination"], tool())).toEqual(["src/components/ui/pagination.tsx", "package.json"]);
+    expect(read("src/components/ui/button.tsx")).toBe(own);
+  });
+
+  it("puts everything back when it fails", async () => {
+    await expect(addParts(dir, ["pagination"], tool("No network."))).rejects.toThrow("Nothing was changed.");
+    expect(existsSync(at("src/components/ui/pagination.tsx"))).toBe(false);
+    expect(read("src/components/ui/button.tsx")).toBe(own);
+    expect(read("package.json")).toBe(JSON.stringify(PKG));
   });
 });
 
