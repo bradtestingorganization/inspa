@@ -5,6 +5,7 @@ import {
   bindUrl,
   ignoreFrameWindow,
   noteFrameMessage,
+  noteTextAt,
   noteOwnEdit,
   noteTyping,
   noteSelectionUpdate,
@@ -933,5 +934,26 @@ describe("edits made straight on the files, one after the other (no build plugin
     }
     expect(seen).toHaveLength(1);
     expect(seen[0]).toContain(R1);
+  });
+
+  it("a typed text goes at once: where its words are written is no element, so no page is asked to prove it", async () => {
+    const asked: string[] = [];
+    const win = {
+      postMessage: (m: { src: string }) => (asked.push(m.src), queueMicrotask(() => m.src === THREE && noteFrameMessage(select(THREE, R1)))),
+    };
+    const real = document.querySelectorAll.bind(document);
+    (document as unknown as { querySelectorAll: unknown }).querySelectorAll = () => [{ contentWindow: win }];
+    try {
+      noteFrameMessage({ type: "inspa:source", version: 1, source: "runtime" });
+      noteTextAt("src/Page.tsx:9:20");
+      const send = withSelection(async () => json(200, { ok: true }));
+      const from = Date.now();
+      await send(`/api/usages?src=${encodeURIComponent("src/Page.tsx:9:20")}`);
+      await send("/api/text-edit", { method: "POST", body: JSON.stringify({ src: THREE, text: "Bills", at: "src/Page.tsx:9:20" }) });
+      expect(Date.now() - from).toBeLessThan(1000);
+    } finally {
+      (document as unknown as { querySelectorAll: unknown }).querySelectorAll = real;
+    }
+    expect(asked).toEqual([THREE]);
   });
 });

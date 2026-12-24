@@ -189,27 +189,39 @@ export function sendToAgent(req: DesignWrite, here?: string): void {
 }
 
 let last: Promise<unknown> = Promise.resolve();
-/** Hand edits and their undos one after another: the daemon refuses a write while one is running, and that edit would be lost. */
-export function inTurn<T>(write: () => Promise<T>): Promise<T> {
-  const next = last.then(write);
-  last = next.catch(() => undefined);
-  return next;
-}
-
-const asked = new Set<Promise<unknown>>();
-/** A hand edit from the moment it is made: it can look up how many places it changes, and ask about them, before its turn to write. */
-export function handEdit<T>(edit: () => Promise<T>): Promise<T> {
-  const made = edit();
-  asked.add(made);
-  const over = () => void asked.delete(made);
+/** Hand edits, undos and redos that are not in the code yet. */
+const unsaved = new Set<Promise<unknown>>();
+function track<T>(made: Promise<T>): Promise<T> {
+  unsaved.add(made);
+  const over = () => void unsaved.delete(made);
   made.then(over, over);
   return made;
 }
 
+/** Hand edits and their undos one after another: the daemon refuses a write while one is running, and that edit would be lost. */
+export function inTurn<T>(write: () => Promise<T>): Promise<T> {
+  const next = last.then(write);
+  last = next.catch(() => undefined);
+  return track(next);
+}
+
+/** A hand edit from the moment it is made: it can look up how many places it changes, and ask about them, before its turn to write. */
+export const handEdit = <T>(edit: () => Promise<T>): Promise<T> => track(edit());
+
 /** A step back or forward, after every hand edit made before it, so it never takes back the edit before the one just made. */
-export async function afterEdits<T>(step: () => Promise<T>): Promise<T> {
-  await Promise.allSettled([...asked]);
-  return inTurn(step);
+export function afterEdits<T>(step: () => Promise<T>): Promise<T> {
+  const before = [...unsaved];
+  return track(Promise.allSettled(before).then(() => inTurn(step)));
+}
+
+/** Whether something done by hand is still on its way to the code: leaving the page now would lose it. */
+export const saving = (): boolean => unsaved.size > 0;
+
+/** The most that leaving waits for: an edit can be waiting for an answer ("Only here, or everywhere?") that never comes. */
+const LEAVE_WAIT_MS = 5000;
+/** Before leaving the page: what was done by hand is in the code, or did not get there in time (the browser then asks). */
+export async function saved(): Promise<void> {
+  if (saving()) await Promise.race([Promise.allSettled([...unsaved]), new Promise((r) => setTimeout(r, LEAVE_WAIT_MS))]);
 }
 
 /** Why a change wasn't saved, where the refusal says what to do about it: the page changed since, or the design's app can't start. */

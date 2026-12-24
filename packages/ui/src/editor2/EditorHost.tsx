@@ -42,7 +42,7 @@ import {
 } from "@inspa/editor";
 import { changesInApp } from "@inspa/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { inspectorCommands, writeDesign } from "./hostInspector.js";
+import { inspectorCommands, saved, saving, writeDesign } from "./hostInspector.js";
 import "../tokens.css";
 import "../kit.css";
 import { setupNotices } from "../api/setup.js";
@@ -316,7 +316,7 @@ function openAtOf(query: string): OpenAt | undefined {
   return page?.startsWith("/") ? { page, alone: q.get("alone") === "1" } : undefined;
 }
 
-const defaultGo = (url: string) => window.location.assign(url);
+const defaultGo = (url: string) => void saved().then(() => window.location.assign(url));
 
 export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeProp, doc: docProp }: EditorHostProps) {
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
@@ -326,6 +326,15 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   const doc = docProp ?? ownDoc;
   const query = search ?? window.location.search;
   const [agentSetup, setAgentSetup] = useState<AgentSetup | null>(null);
+
+  // Reloading or closing the tab while a change is on its way to the code would lose it: the browser asks first.
+  useEffect(() => {
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (saving()) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, []);
 
   // The canvas layout, once the app's URL is known (the frames load the app). A first open has none yet, and one left empty depends on
   // the app's pages: usePagesHost

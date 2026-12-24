@@ -4,6 +4,7 @@ import { answerReach, createDocStore, createSessionStore, reach, type DesignWrit
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { InspaApi } from "../api.js";
 import { askedStyle, withEdits } from "./hostEdits.js";
+import { saved, saving } from "./hostInspector.js";
 import { sessionCommands } from "./sessionHost.js";
 import { createRunsController, ONLY_THIS_PLACE, PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
@@ -66,9 +67,14 @@ describe("a hand edit inside a shared part", () => {
     sessionCommands(api, session).undo!();
     await new Promise((r) => setTimeout(r, 20));
     expect(calls).toEqual([]);
+    // Leaving the page now waits for both.
+    expect(saving()).toBe(true);
+    const left = saved().then(() => calls.push("left"));
     found(null);
     await doing;
-    await expect.poll(() => calls).toEqual(["edit", "undo"]);
+    await left;
+    expect(saving()).toBe(false);
+    await expect.poll(() => calls).toEqual(["edit", "undo", "left"]);
   });
 
   it("deleting a piece of it waits too", async () => {
