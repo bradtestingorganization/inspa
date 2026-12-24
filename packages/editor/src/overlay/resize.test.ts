@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cssSize } from "../inspector/designModel.js";
 import { axesOf, canResize, handleRects, isHug, resizeChanges, resizeLabel, resizeSize, SIZE_PROPS } from "./resize.js";
 
 const start = { width: 120, height: 40 };
@@ -29,6 +30,14 @@ describe("resize (OV-7)", () => {
     expect(resizeChanges({ width: 160 }, start)).toEqual([{ prop: "width", value: "160px", from: "120px" }]);
     expect(resizeChanges({ width: 120, height: 48 }, start)).toEqual([{ prop: "height", value: "48px", from: "40px" }]);
     expect(resizeChanges({ width: 120 }, start)).toEqual([]);
+  });
+
+  it("writes the size as the element's CSS counts it", () => {
+    const css = (prop: "width" | "height", size: string) => cssSize({ "edges-width": "42px" }, prop, size);
+    expect(resizeChanges({ width: 160, height: 48 }, start, css)).toEqual([
+      { prop: "width", value: "118px", from: "78px" },
+      { prop: "height", value: "48px", from: "40px" },
+    ]);
   });
 
   it("only ever produces size props", () => {

@@ -101,9 +101,10 @@ export class RunDesk {
     }
   }
 
-  /** A run starts: it holds its element until it ends. Returns the way to hear its items, and to end it. */
-  begin(runId: string, src: string, stop: (reason: string) => void) {
-    this.runs.set(runId, { src, text: this.read(src), stop, send: new Set() });
+  /** A run starts: it holds its element until it ends. Returns the way to hear its items, and to end it.
+   * One in its own copy of the app can't clash here: its change is held to the files when it lands. */
+  begin(runId: string, src: string, stop: (reason: string) => void, inCopy = false) {
+    this.runs.set(runId, { src, text: inCopy ? undefined : this.read(src), stop, send: new Set() });
     return {
       listen: (fn: (item: DeskItem) => void) => {
         this.runs.get(runId)?.send.add(fn);

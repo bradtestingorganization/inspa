@@ -296,8 +296,15 @@ test("three versions of a page beside it as it is now: they survive a reload, tw
 test("Keep it as it is takes the versions away for good", async ({ page }) => {
   const before = readFileSync(join(designDir(app), REL), "utf8");
   await pickHeader(page);
+  // One page open alone: the versions show all the same.
+  const canvas = page.getByTestId("editor-canvas");
+  await page.keyboard.press("f");
+  await expect(canvas).toHaveAttribute("data-focused-any", "");
   await say(page, "Try three versions of the label");
   const e = entry(page, "Try three versions of the label");
+  await expect(e.getByTestId("run-option")).toHaveCount(3, { timeout: 120_000 });
+  await expect(canvas).not.toHaveAttribute("data-focused-any", "");
+  for (const v of await page.locator('[data-testid="editor-frame"][data-frame^="option-"]').all()) await expect(v).toBeInViewport({ ratio: 0.9 });
   await e.getByTestId("run-option-none").click({ timeout: 120_000 });
   await expect(e).toContainText("Kept as it is.");
   await open(page);

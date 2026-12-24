@@ -147,6 +147,13 @@ describe("style rule helpers (#1373)", () => {
     expect(rendersAs("font-weight", "bold", "700", TOKENS)).toBe(true);
     expect(rendersAs("font-weight", "var(--font-weight-medium)", "500", TOKENS)).toBe(true);
     expect(rendersAs("line-height", "1.5", "21px", TOKENS)).toBe(false); // can't tell without the font size
+    expect(rendersAs("line-height", "1.5", "21px", TOKENS, "14px")).toBe(true);
+    expect(rendersAs("line-height", "150%", "21px", TOKENS, "14px")).toBe(true);
+    expect(rendersAs("line-height", "1.5", "24px", TOKENS, "14px")).toBe(false);
+    expect(rendersAs("line-height", "21px", "21px", TOKENS, "14px")).toBe(true);
+    expect(rendersAs("padding", "0.5em 1em", "7px 14px", TOKENS, "14px")).toBe(true);
+    // Its own font size is measured by its parent's.
+    expect(rendersAs("font-size", "1em", "14px", TOKENS, "14px")).toBe(false);
     expect(rendersAs("gap", "var(--space-2)", "8px 8px", TOKENS)).toBe(true);
   });
 

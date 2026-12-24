@@ -167,9 +167,7 @@ export function createDesignsApi(o: {
   const busy = (slug: string): boolean => {
     const d = running.get(slug);
     const s = d?.session.current();
-    return (
-      !!d && !!s && (core.isEditRunning(s.root) || d.session.isBusy() || !!d.inspa.runs?.scheduler.list().some((r) => ACTIVE_RUN_STATES.includes(r.state)))
-    );
+    return !!d && !!s && (core.agentsAtWork(s.root) || d.session.isBusy() || !!d.inspa.runs?.scheduler.list().some((r) => ACTIVE_RUN_STATES.includes(r.state)));
   };
 
   /** Stops what the agent does in a design, and waits until it has. */

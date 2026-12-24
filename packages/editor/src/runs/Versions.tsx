@@ -45,7 +45,12 @@ export function Versions({ host }: { host: RunsHost }) {
     const frames = ids ? versions : theirs.length ? theirs : pages;
     routes.current = versions.map((f) => f.route);
     if (!canvas?.clientWidth || !frames.length) return;
-    glide(view, fitFrames(frames, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)), undefined, "focus");
+    const go = () => glide(view, fitFrames(frames, canvas.clientWidth, canvas.clientHeight, canvasSafeArea(canvas)), undefined, "focus");
+    if (!view.getState().focusedFrame) return void go();
+    // A page open alone hides every other one, the versions too: all pages again. Closing it flies back to where the
+    // canvas was, so this goes after.
+    view.getState().focusFrame(null);
+    requestAnimationFrame(go);
   }, [ids, doc, view]);
   return null;
 }

@@ -23,7 +23,8 @@ export function OpenPageBar() {
 
 const NOWHERE = { subscribe: () => () => undefined, getState: () => ({ landed: {} as Readonly<Record<string, string>> }) };
 
-/** A link followed on the open page opens the page it goes to. A page that sends you on by itself (a sign-in) stays. */
+/** A link followed on the open page opens the page it goes to. A page that sends you on by itself (a sign-in) stays, and
+ *  a version of a page isn't the page. */
 function useFollowLinks(page: Frame) {
   const view = useViewApi();
   const overlay = useContext(OverlayContext) ?? NOWHERE;
@@ -34,7 +35,7 @@ function useFollowLinks(page: Frame) {
     if (!landed) return;
     if (bare(landed) === bare(page.route)) arrived.current = page.id;
     else if (arrived.current === page.id) {
-      const to = pagesOf(frames).find((f) => bare(f.route) === bare(landed));
+      const to = pagesOf(frames).find((f) => !f.id.startsWith("option-") && bare(f.route) === bare(landed));
       if (to) view.getState().focusFrame(to.id);
     }
   }, [landed, page, frames, view]);

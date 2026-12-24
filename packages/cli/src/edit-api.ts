@@ -102,6 +102,7 @@ import { openComments } from "./mcp/tools/notes.js";
 import { checkViews, pageRenderer } from "./check-render.js";
 import { pinnedRecipes } from "./pinned-state.js";
 import { describeIssues } from "./command-check.js";
+import { editInCopy } from "./edit-in-copy.js";
 import { RunDesk, type DeskItem } from "./runs-desk.js";
 import type { SessionState } from "./session-state.js";
 import { ChatError, progressLine, Thread, type ChatPage } from "./thread.js";
@@ -145,6 +146,10 @@ import {
   type StepShooter,
   checkpoint,
   checkpointAs,
+  applyStep,
+  openAgentCopy,
+  type AgentCopy,
+  type Checkpoint,
   handEditedFiles,
   dropHeldRun,
   HeldRunError,
@@ -352,6 +357,8 @@ function selectionScreenTake(root: string, src: string): { slug: string; take: s
  * edits. The shot is on disk by then on a warm browser; a slower one is still kept if the files were untouched.
  */
 export const OPEN_PLAN_SHOT_WAIT_MS = 3000;
+/** Agents working in copies of one design at once: each is a program of its own. */
+export const MAX_COPIES = 3;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref?.());
 
 /** The pages a change is on: the one the designer was on (or the plan named), and every page whose own file it changed. */
@@ -385,6 +392,10 @@ export function createEditApi(opts: EditApiOptions) {
   const st = editState(opts);
   const { history } = st;
   let current: EditJob | undefined;
+  /** Agents working in the app's own files, from the first check to the recorded step. A copy lands between them. */
+  let inPlace = 0;
+  /** Agents working in a copy of the app, or having one made. */
+  let inCopies = 0;
   /** The jobs going, parked ones too (a run waiting on a question lets another start): Stop reaches the newest. */
   const live = new Set<EditJob>();
   /** The chats of the project's designs (#256): every prompt edit is a message in one. */
@@ -429,25 +440,90 @@ export function createEditApi(opts: EditApiOptions) {
   /** `POST /api/edit`. */
   async function handleEdit(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const queuedAt = Date.now(); // #1372: the edit's time is counted from here
+    const held: { copy?: AgentCopy } = {};
+    let counted = false;
+    try {
+      let raw: string;
+      let input: ReturnType<typeof parseEditRequest>;
+      try {
+        raw = await readBody(req, MAX_EDIT_BODY);
+        input = parseEditRequest(raw);
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, error: (e as Error).message, reason: "invalid-request" });
+      }
+      if (input.background && !input.fromHeldStep && !selectionDraft(opts.root, input.selection.src)) {
+        const session = await opts.session?.ensure().catch(() => undefined);
+        if (session) {
+          if (inCopies >= MAX_COPIES)
+            return sendJson(res, 409, { ok: false, error: `${MAX_COPIES} agents are working already. This one starts when one is done.`, reason: "busy" });
+          inCopies++;
+          counted = true;
+          held.copy = await copyOf(session);
+        }
+      }
+      await edit(req, res, raw, held, queuedAt);
+    } finally {
+      await held.copy?.close();
+      if (counted) inCopies--;
+    }
+  }
+
+  /** A copy of the design as it is now, without what an agent in the app's own files has half written. */
+  async function copyOf(session: Session): Promise<AgentCopy> {
+    if (!inPlace && !st.busy && !isEditRunning(opts.root) && !opts.session?.isBusy()) {
+      st.busy = true;
+      try {
+        if ((await handEditedFiles(session)).length) await checkpoint(session, { kind: "manual", summary: "Edits made outside Inspa" });
+      } finally {
+        st.busy = false;
+      }
+    }
+    return openAgentCopy(opts.root, session.checkpoints[session.cur]!.sha);
+  }
+
+  /** Resolves once nothing changes the app's files. */
+  async function whenFree(signal: AbortSignal): Promise<void> {
+    while (inPlace || st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
+      signal.throwIfAborted();
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    signal.throwIfAborted();
+  }
+
+  /** Waits until nothing else changes the app's files, then holds them for `work`. */
+  async function inTurn<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+    await whenFree(signal);
+    st.busy = true;
+    try {
+      return await work();
+    } finally {
+      st.busy = false;
+    }
+  }
+
+  async function edit(req: IncomingMessage, res: ServerResponse, raw: string, held: { copy?: AgentCopy }, queuedAt: number): Promise<void> {
     let input: ReturnType<typeof parseEditRequest>;
     let agent: AgentAdapter;
     let images: EditImage[];
     let asset: PreparedAsset | undefined;
     let screenScoped: ScreenScope | undefined;
+    const { copy } = held;
+    /** The files the agent works on: the app's, or its copy's. */
+    const root = copy?.root ?? opts.root;
     try {
-      input = parseEditRequest(await readBody(req, MAX_EDIT_BODY));
+      input = parseEditRequest(raw);
       // Open run (#1133): nothing selected; the run is anchored on the app's entry (runJob gives it the screens). The
       // anchor is a selection token the server makes itself, as a screen run's is (#1387), so a zero-config app takes it.
       if (input.target) {
-        const anchor = openRunContext(opts.root, input.target).anchor;
+        const anchor = openRunContext(root, input.target).anchor;
         if (!anchor) throw new BadRequest("Couldn't find where this app starts, so there is nothing to search from. Select what to change first.");
         const [, file = anchor, line = "1"] = /^(.+):(\d+)$/.exec(anchor) ?? [];
-        input = { ...input, selection: { src: screenSelectionSrc(opts.root, { page: { file, line: Number(line) } }) } };
+        input = { ...input, selection: { src: screenSelectionSrc(root, { page: { file, line: Number(line) } }) } };
       }
       // Screen run (#1138, SR-2): resolved here from route discovery, never from the client's file list. A screen target
       // (no selection, or the route's declaration) is anchored on the page that draws it; an element keeps its own src.
       if (input.screen && !input.target) {
-        screenScoped = screenScope(opts.root, input.screen);
+        screenScoped = screenScope(root, input.screen);
         const src = input.selection.src.trim();
         // `src/App.tsx:18`, `src/App.tsx:18:9` and its token all name the route's declaration (today's frame target).
         const at = /^(.+?):(\d+)/.exec(src.split("#")[0]!);
@@ -460,17 +536,17 @@ export function createEditApi(opts: EditApiOptions) {
           !!at &&
           at[1] === screenScoped.page.file &&
           Number(at[2]) !== screenScoped.page.line &&
-          (!!splitSelectionToken(src) || !isRuntimeSession(opts.root));
-        if (screenScoped && (!src || !keep)) input = { ...input, selection: { src: screenSelectionSrc(opts.root, screenScoped) } };
+          (!!splitSelectionToken(src) || !isRuntimeSession(root));
+        if (screenScoped && (!src || !keep)) input = { ...input, selection: { src: screenSelectionSrc(root, screenScoped) } };
         else if (!src) throw new BadRequest(`Couldn't tell which file draws ${input.screen.route}. Select what to change on it first.`);
       }
       // The selection is held to the files before anything starts (#1422): the agent is told where
       // the element is, so a location that is out of date must not reach it.
-      resolveSelection(opts.root, input.selection);
+      resolveSelection(root, input.selection);
       // Asset drop (#296): check the file and pick its name now, so a bad one never starts a job.
       if (input.asset) {
         try {
-          asset = prepareAsset(opts.root, input.asset);
+          asset = prepareAsset(root, input.asset);
         } catch (e) {
           throw e instanceof AssetError ? new BadRequest(e.message) : e;
         }
@@ -495,7 +571,7 @@ export function createEditApi(opts: EditApiOptions) {
         throw e;
       }
     }
-    if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
+    if (!copy && (st.busy || isEditRunning(opts.root) || opts.session?.isBusy())) {
       // RN-7: one edit per project at a time (the landing check, undo point and chain history are per project; lifting that
       // is not safe yet). A run waiting on a question lets another start (see `ask` in core's runEdit); a second run on an
       // element a run that is working holds is refused as a clash, naming the holder, so it is not mistaken for plain busy.
@@ -531,10 +607,13 @@ export function createEditApi(opts: EditApiOptions) {
     // Snapshot the tree first so this edit can be undone. A new edit replaces the
     // previous undo point. If the snapshot fails (e.g. not a git repo), the edit
     // still runs (runEdit reports its own git errors); it just isn't undoable.
-    st.lastEdit = undefined;
-    st.busy = true;
     const controller = new AbortController();
-    setup = controller;
+    if (!copy) {
+      st.lastEdit = undefined;
+      st.busy = true;
+      inPlace++;
+      setup = controller;
+    }
     // Start the session before the first edit, so its checkpoint 0 is the tree before it.
     // Hand edits since the last step become their own step, so this edit's step (and its
     // undo) holds only what the agent changed.
@@ -575,6 +654,7 @@ export function createEditApi(opts: EditApiOptions) {
         session,
         entry.id,
         queuedAt,
+        held,
       );
       // #361 (#305): an edit to a screen's take (A, or a more-takes letter #138) refreshes that take's shot, once the run's files are on disk.
       const screen = selectionScreenTake(opts.root, input.selection.src);
@@ -583,6 +663,7 @@ export function createEditApi(opts: EditApiOptions) {
       stopped = e instanceof Error && e.message ? e.message : "The edit stopped unexpectedly";
       throw e;
     } finally {
+      if (!copy) inPlace--;
       if (entry && thread.get(entry.id)?.status === "running") {
         thread.finish(entry.id, { type: "error", message: "The edit stopped unexpectedly", reason: "agent-failed" });
       }
@@ -704,6 +785,7 @@ export function createEditApi(opts: EditApiOptions) {
     });
     // #564: what was asked, for the draft's intent.md.
     const ask: PrototypeAsk = { prompt: description, ...(agent.name ? { agent: agent.name } : {}), ...(kept ? { sketch: kept.file } : {}), takes: [take] };
+    inPlace++;
     try {
       const landed = await runJob(
         req,
@@ -732,6 +814,7 @@ export function createEditApi(opts: EditApiOptions) {
       if (landed) shootTake(slug, take, thread.get(entry.id)?.status);
       else afterPrototypeRun(opts.root, slug, "held", opts.shots, ask);
     } finally {
+      inPlace--;
       if (thread.get(entry.id)?.status === "running") {
         thread.finish(entry.id, { type: "error", message: "The edit stopped unexpectedly", reason: "agent-failed" });
       }
@@ -759,10 +842,14 @@ export function createEditApi(opts: EditApiOptions) {
     session: Awaited<ReturnType<SessionState["ensure"]>> | undefined,
     threadId: string,
     queuedAt: number,
+    /** The agent's own copy of the app: it works there, and the change lands in the app's files when it is done. */
+    own: { copy?: AgentCopy } = {},
   ): Promise<boolean> {
-    const tracked = st.timings.begin(queuedAt); // #1372: wait for this edit's hot reload
+    const copied = !!own.copy;
+    const root = own.copy?.root ?? opts.root;
+    let tracked: ReturnType<typeof st.timings.begin> = copied ? { queuedAt } : st.timings.begin(queuedAt); // #1372: wait for this edit's hot reload
     let snap: Snapshot | undefined;
-    if (session) {
+    if (session && !copied) {
       try {
         if ((await handEditedFiles(session)).length) {
           await checkpoint(session, { kind: "manual", summary: "Edits made outside Inspa" });
@@ -774,10 +861,10 @@ export function createEditApi(opts: EditApiOptions) {
     // Before / after (#214, #1369): the shots of the step this edit will make. The before shot starts
     // now and the edit does not wait for it: it is kept only if the files were still untouched when it
     // was on disk. The after shot is taken once the step exists (see `remember`).
-    const shotStep = session ? nextStep(session) : undefined;
-    const shotFrom = session?.cur;
+    let shotStep = session ? nextStep(session) : undefined;
+    let shotFrom = session?.cur;
     // Open run (#1133): its context once, for the agent and for finding the screen its plan changes (#1582).
-    const openRun = input.target ? await openRunFor(opts.root, input.target, input.planFiles) : undefined;
+    const openRun = input.target ? await openRunFor(root, input.target, input.planFiles) : undefined;
     /**
      * The route the step records and is shot at: the page the designer was on; for an open run, the screen its plan
      * changes (#1582), known once the plan is (`onOpenPlan` below), so History opens the change on that screen.
@@ -801,17 +888,19 @@ export function createEditApi(opts: EditApiOptions) {
       });
     };
     // An open run's before shot waits for its plan (#1582): until then nothing says which screen it changes.
-    let shotRun = openRun ? undefined : startShots(stepRoute);
+    let shotRun = openRun || copied ? undefined : startShots(stepRoute);
     /** Set once the step's after shot has been asked for; an edit that made no step drops its before shot. */
     let shotsKept = false;
     let agentStarted = false;
-    try {
-      snap = await snapshot(opts.root);
-    } catch {
-      snap = undefined;
-    } finally {
-      st.busy = false;
-      setup = undefined;
+    if (!copied) {
+      try {
+        snap = await snapshot(opts.root);
+      } catch {
+        snap = undefined;
+      } finally {
+        st.busy = false;
+        setup = undefined;
+      }
     }
 
     if (input.fresh) history.clear();
@@ -828,7 +917,8 @@ export function createEditApi(opts: EditApiOptions) {
     const vs = input.viewStates;
     const pins = opts.checkPass && opts.shots?.url && vs ? await pinnedRecipes(opts.root, [vs.state ?? "", ...(vs.states ?? [])]) : undefined;
     const render =
-      opts.checkPass && opts.shots?.url
+      // The app that runs doesn't show a copy.
+      !copied && opts.checkPass && opts.shots?.url
         ? pageRenderer(
             opts.root,
             shotUrl(opts.shots.url, input.route),
@@ -870,66 +960,133 @@ export function createEditApi(opts: EditApiOptions) {
       ...(input.route ? { route: input.route } : {}),
       model: agent.model ?? DEFAULT_MODEL,
     };
-    const job = runEdit({
-      root: opts.root,
-      selection: input.selection,
-      prompt: input.prompt,
-      agent,
-      ...(openRun
-        ? {
-            openRun,
-            // #1582: the plan names the screen: the step records its route, and the before shot is taken there now,
-            // while the plan step has changed nothing (waited for, at most OPEN_PLAN_SHOT_WAIT_MS).
-            onOpenPlan: async (plan: { items: ReadonlyArray<{ file: string; screen?: string }> }) => {
-              stepRoute = plannedRoute(plan, openRun.screens, input.target?.focus) ?? input.route;
-              if (stepRoute) askFirstStep.route = stepRoute;
-              const planned = new Set(plan.items.flatMap((i) => (i.screen ? [i.screen] : [])));
-              const at = planned.size > 1 || planned.has("*") ? undefined : reachFor(stepRoute);
-              if (at) askFirstOpts.reach = at;
-              else delete askFirstOpts.reach;
+    /**
+     * #361 (#392): the draft import check once the run's files are written, before `done` or the 200 goes
+     * out: a new screen's take, or the draft folder an edit's selection is in. Clean: no key, no extra text.
+     */
+    let draftImports: DraftImportWarning | undefined;
+    /** What the session records for the change. */
+    const stepOf = (last: Extract<EditEvent, { type: "done" }>): CheckpointInput => ({
+      kind: "prompt",
+      prompt: saidWords(input.prompt),
+      src: input.selection.src,
+      ...(input.selection.component ? { component: input.selection.component } : {}),
+      ...(input.selection.also?.length ? { also: checkpointAlso(input.selection.also) } : {}),
+      ...(input.selection.count ? { count: input.selection.count } : {}),
+      ...(draftImports
+        ? { summary: last.summary ? `${last.summary}. ${draftImports.sentence}` : draftImports.sentence }
+        : last.summary
+          ? { summary: last.summary }
+          : {}),
+      ...(stepRoute ? { route: stepRoute } : {}),
+      model: agent.model ?? DEFAULT_MODEL,
+      // #141: the adapter that ran; the session adds the person.
+      author: last.author ?? { agent: agent.name },
+      elapsedMs: Date.now() - started,
+      ...(last.usage ? { usage: last.usage } : {}),
+      ...(last.timing ? { timing: last.timing } : {}),
+      // #239: the change touches logic; the hand-off flags the step "Behaviour change".
+      ...(last.behaviourChange ? { behaviourChange: last.behaviourChange } : {}),
+      // #444: the check pass's look at the step (and the on-system score), for History.
+      ...(last.check ? { check: last.check } : {}),
+      // #879: the run the step belongs to: History shows a run's steps as one turn.
+      runId: job.id,
+    });
+    const start = (root: string, selection: Selection, note?: string, id?: string) =>
+      runEdit({
+        root,
+        ...(id ? { id } : {}),
+        selection,
+        prompt: note ? `${input.prompt}\n\n${note}` : input.prompt,
+        agent,
+        ...(openRun
+          ? {
+              openRun,
+              // #1582: the plan names the screen: the step records its route, and the before shot is taken there now,
+              // while the plan step has changed nothing (waited for, at most OPEN_PLAN_SHOT_WAIT_MS).
+              onOpenPlan: async (plan: { items: ReadonlyArray<{ file: string; screen?: string }> }) => {
+                stepRoute = plannedRoute(plan, openRun.screens, input.target?.focus) ?? input.route;
+                if (stepRoute) askFirstStep.route = stepRoute;
+                const planned = new Set(plan.items.flatMap((i) => (i.screen ? [i.screen] : [])));
+                const at = planned.size > 1 || planned.has("*") ? undefined : reachFor(stepRoute);
+                if (at) askFirstOpts.reach = at;
+                else delete askFirstOpts.reach;
+                if (copied) return;
+                shotRun = startShots(stepRoute);
+                if (shotRun) await Promise.race([shotRun.before, sleep(OPEN_PLAN_SHOT_WAIT_MS)]);
+              },
+            }
+          : {}),
+        ...(input.screenScope ? { screen: input.screenScope } : {}),
+        ...(steps.length ? { history: steps } : {}),
+        ...(followsRun ? { followsRun } : {}),
+        ...(input.chat ? { chat: input.chat } : {}),
+        ...(input.images.length ? { images: input.images } : {}),
+        ...(input.token ? { token: input.token } : {}),
+        ...(input.marks?.length ? { marks: input.marks } : {}),
+        ...(input.plan ? { plan: input.plan } : {}),
+        ...(input.oneFix ? { oneFix: true } : {}),
+        // One run for elements in several files: a run per file could not make what they share, and failed there.
+        parallel: 1,
+        ...(input.leash ? { leash: input.leash } : {}),
+        ...(input.asset
+          ? {
+              asset: {
+                path: input.asset.path,
+                bytes: input.asset.bytes,
+                importHint: assetImportHint(input.asset.path, resolveSource(root, selection.src).file),
+              },
+            }
+          : {}),
+        ...(input.seed ? { seed: input.seed } : {}),
+        ...(input.fix ? { fromHeldStep: input.fix } : {}),
+        queuedAt,
+        onSplit: (x) => (split = x),
+        ...(checkPass ? { checkPass } : {}),
+        // Ask first (#142): what the session step records if the run is held and then approved.
+        askFirst: Object.assign(askFirstOpts, { step: askFirstStep }),
+        // RN-6: the agent's ask_designer; the run waits on the designer's answer (and may clash, RN-7).
+        ask: (q) => desk.ask(job.id, q),
+        ...(copied ? {} : { look: lookServer(opts.root) }),
+        signal: controller.signal, // a cancel during setup cancels the job at once
+        ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
+      });
+    /** The step a change made in a copy landed as. */
+    let step: Checkpoint | undefined;
+    const job: EditJob =
+      copied && session
+        ? editInCopy({
+            own: own as { copy: AgentCopy },
+            selection: input.selection,
+            start,
+            again: () => copyOf(session),
+            waits: () => inPlace > 0 || isEditRunning(opts.root),
+            land: async (last, patch, signal) => {
+              // The page is shot before anything is held, so a change you make meanwhile isn't refused; one that lands
+              // first takes this step's number, and then there is no before shot.
+              await whenFree(signal);
+              shotStep = nextStep(session);
+              shotFrom = session.cur;
               shotRun = startShots(stepRoute);
               if (shotRun) await Promise.race([shotRun.before, sleep(OPEN_PLAN_SHOT_WAIT_MS)]);
+              await inTurn(signal, async () => {
+                if (opts.session?.current()?.id !== session.id) throw new Error("Another design was opened while this was being made, so it wasn't added.");
+                tracked = st.timings.begin(queuedAt);
+                st.timings.wrote(tracked);
+                step = await applyStep(session, patch, stepOf(last));
+                st.lastEdit = undefined;
+              }).catch((e: unknown) => {
+                void shotRun?.abandon();
+                shotRun = undefined;
+                throw e;
+              });
             },
-          }
-        : {}),
-      ...(input.screenScope ? { screen: input.screenScope } : {}),
-      ...(steps.length ? { history: steps } : {}),
-      ...(followsRun ? { followsRun } : {}),
-      ...(input.chat ? { chat: input.chat } : {}),
-      ...(input.images.length ? { images: input.images } : {}),
-      ...(input.token ? { token: input.token } : {}),
-      ...(input.marks?.length ? { marks: input.marks } : {}),
-      ...(input.plan ? { plan: input.plan } : {}),
-      ...(input.oneFix ? { oneFix: true } : {}),
-      // One run for elements in several files: a run per file could not make what they share, and failed there.
-      parallel: 1,
-      ...(input.leash ? { leash: input.leash } : {}),
-      ...(input.asset
-        ? {
-            asset: {
-              path: input.asset.path,
-              bytes: input.asset.bytes,
-              importHint: assetImportHint(input.asset.path, resolveSource(opts.root, input.selection.src).file),
-            },
-          }
-        : {}),
-      ...(input.seed ? { seed: input.seed } : {}),
-      ...(input.fix ? { fromHeldStep: input.fix } : {}),
-      queuedAt,
-      onSplit: (x) => (split = x),
-      ...(checkPass ? { checkPass } : {}),
-      // Ask first (#142): what the session step records if the run is held and then approved.
-      askFirst: Object.assign(askFirstOpts, { step: askFirstStep }),
-      // RN-6: the agent's ask_designer; the run waits on the designer's answer (and may clash, RN-7).
-      ask: (q) => desk.ask(job.id, q),
-      look: lookServer(opts.root),
-      signal: controller.signal, // a cancel during setup cancels the job at once
-      ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
-    });
+          })
+        : start(opts.root, input.selection);
     current = job;
     live.add(job);
     thread.run(threadId, job.id);
-    const held = desk.begin(job.id, input.selection.src, (reason) => job.cancel(reason));
+    const held = desk.begin(job.id, input.selection.src, (reason) => job.cancel(reason), copied);
     void job.result.finally(() => {
       if (current === job) current = undefined;
       live.delete(job);
@@ -939,13 +1096,9 @@ export function createEditApi(opts: EditApiOptions) {
     const dropUnusedShots = () => {
       if (shotRun && !shotsKept) void shotRun.abandon();
     };
-    /**
-     * #361 (#392): the draft import check once the run's files are written, before `done` or the 200 goes
-     * out: a new screen's take, or the draft folder an edit's selection is in. Clean: no key, no extra text.
-     */
-    let draftImports: DraftImportWarning | undefined;
     /** False for a run held for approval (#142), whose files are not in the tree yet. */
     let landed = false;
+    let landedStep: number | undefined;
     // Called before the client sees `done`, so Undo works as soon as it is shown.
     const remember = async (last: EditEvent) => {
       if (last.type === "done" && !last.needsApproval) {
@@ -973,7 +1126,7 @@ export function createEditApi(opts: EditApiOptions) {
       if (line) thread.progress(threadId, line);
       if (last.type === "agent-output") thread.step(threadId, last.event);
       // #1372: a hot reload seen from the first write on belongs to this edit.
-      if (last.type === "agent-output" && last.event.type === "file-changed") {
+      if (!copied && last.type === "agent-output" && last.event.type === "file-changed") {
         st.timings.wrote(tracked);
         // The event can come just before the file is written; the check pass looks at the page after it.
         if (input.prototype) setTimeout(reloadTailwind, 1000, opts.root);
@@ -1029,33 +1182,9 @@ export function createEditApi(opts: EditApiOptions) {
         if (outside) await checkpointAs(session, { kind: "manual", summary: "Edits made outside Inspa" }, outside.before).catch(() => undefined);
         const record = (input: Parameters<typeof checkpoint>[1]) =>
           outside?.after.size ? checkpointAs(session, input, outside.after).then((cp) => cp ?? checkpoint(session, input)) : checkpoint(session, input);
-        await record({
-          kind: "prompt",
-          prompt: saidWords(input.prompt),
-          src: input.selection.src,
-          ...(input.selection.component ? { component: input.selection.component } : {}),
-          ...(input.selection.also?.length ? { also: checkpointAlso(input.selection.also) } : {}),
-          ...(input.selection.count ? { count: input.selection.count } : {}),
-          ...(draftImports
-            ? { summary: last.summary ? `${last.summary}. ${draftImports.sentence}` : draftImports.sentence }
-            : last.summary
-              ? { summary: last.summary }
-              : {}),
-          ...(stepRoute ? { route: stepRoute } : {}),
-          model: agent.model ?? DEFAULT_MODEL,
-          // #141: the adapter that ran; the session adds the person.
-          author: last.author ?? { agent: agent.name },
-          elapsedMs: Date.now() - started,
-          ...(last.usage ? { usage: last.usage } : {}),
-          ...(last.timing ? { timing: last.timing } : {}),
-          // #239: the change touches logic; the hand-off flags the step "Behaviour change".
-          ...(last.behaviourChange ? { behaviourChange: last.behaviourChange } : {}),
-          // #444: the check pass's look at the step (and the on-system score), for History.
-          ...(last.check ? { check: last.check } : {}),
-          // #879: the run the step belongs to: History shows a run's steps as one turn.
-          runId: job.id,
-        }).then(
+        await (step ? Promise.resolve(step) : record(stepOf(last))).then(
           async (cp) => {
+            landedStep = session.checkpoints.findIndex((c) => c.at === cp.at);
             thread.setStep(threadId, cp.at);
             // #1372: the step exists, so Inspa's own part is over (and a reload seen meanwhile is its reload).
             if (last.files.length) st.timings.wrote(tracked);
@@ -1111,7 +1240,11 @@ export function createEditApi(opts: EditApiOptions) {
       for await (const event of job) {
         await remember(event);
         publishRun(event);
-        send(event.type === "done" ? { ...event, history: steps.length, ...(draftImports ? { draftImports } : {}) } : event);
+        send(
+          event.type === "done"
+            ? { ...event, ...(landedStep !== undefined ? { step: landedStep } : {}), history: steps.length, ...(draftImports ? { draftImports } : {}) }
+            : event,
+        );
       }
       dropUnusedShots();
       if (!gone && !res.destroyed) res.end();

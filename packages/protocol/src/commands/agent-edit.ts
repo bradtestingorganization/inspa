@@ -246,6 +246,8 @@ const DoneEventShape = {
   needsApproval: NeedsApprovalSchema.optional(),
   /** Every page the change shows on, as far as the code tells. */
   pages: z.array(z.string()).optional(),
+  /** The History step the change landed as. */
+  step: z.number().int().positive().optional(),
   /** The check pass (#444): what the step lands with, when it ran. */
   check: StepCheckSchema.optional(),
   /** A new screen's or a draft's edit whose draft now crosses the import boundary (#392, cli edit-api); absent when clean. */
@@ -446,6 +448,12 @@ export const runEditCommand = defineCommand({
       fresh: z.boolean().optional(),
       /** RN-10 (#443): when the agent's step fails, send it back once with the error before the failure card shows. */
       oneFix: z.boolean().optional(),
+      /**
+       * The agent works in its own copy of the app, beside whatever else is going, and its change lands when it is done.
+       * 409 `busy` when as many as are allowed work already. Ignored where a copy can't be made: a prototype's own page,
+       * the fix of a held step, or a project with no history yet.
+       */
+      background: z.boolean().optional(),
       /** The chat this message goes to; the agent gets that chat's earlier messages. Default: the design's most recent chat. */
       chat: ChatIdSchema.optional(),
       /** "Edit and rerun": the thread entry this one replaces. */

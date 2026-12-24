@@ -17,6 +17,8 @@ export interface DesignChange {
   token?: string;
   /** The element's computed value before the change. */
   from: string;
+  /** The element's computed font size, which `line-height: 1.2` and `1em` in its rule are measured by. */
+  fontSize?: string;
 }
 
 /** A Design-tab write: the element's source and its changes (#547). */
