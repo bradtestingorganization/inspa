@@ -141,8 +141,13 @@ export const MCP_TOOLS = {
     z.strictObject({
       title: z.string().describe('PR title, e.g. "Make the pricing header blue".'),
       notes: z.string().optional().describe("Notes for the reviewing engineer (goes in the PR body)."),
-      url: z.string().optional().describe("Dev server URL serving this working tree, e.g. http://localhost:5173. Without it, screenshots are skipped."),
-      routes: z.array(z.string()).optional().describe('Routes to screenshot on `url`. Default ["/"].'),
+      url: z
+        .string()
+        .optional()
+        .describe(
+          "Dev server URL serving this working tree, e.g. http://localhost:5173. Default: the running Inspa's app, when `routes` is given; with neither, screenshots are skipped.",
+        ),
+      routes: z.array(z.string()).optional().describe('Pages to screenshot, as paths. Default ["/"] when `url` is given.'),
       draft: z.boolean().optional().describe("Open the PR as a draft. Default true; Inspa only opens drafts."),
     }),
   ),

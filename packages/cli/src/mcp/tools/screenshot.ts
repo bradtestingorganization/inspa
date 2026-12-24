@@ -6,7 +6,7 @@
  *
  * In the master doc's set (#143): its input schema comes from `@inspa/protocol`.
  */
-import { SCREENSHOT_BROWSER_FIX, sharedScreenshotBrowser, shortError, srcSelector } from "@inspa/core";
+import { elementLocation, SCREENSHOT_BROWSER_FIX, sharedScreenshotBrowser, shortError, srcSelector } from "@inspa/core";
 import { pngSize } from "../../export-image-api.js";
 import { inspaHere } from "../../inspa-command.js";
 import { readServerInfo } from "../../selection-api.js";
@@ -193,7 +193,7 @@ export function createScreenshotTool(deps: ScreenshotToolDeps): McpTool {
             "Use fewer widths, or split light and dark into two calls.",
         );
       }
-      const srcValue = src === undefined ? undefined : src.trim();
+      const srcValue = src === undefined ? undefined : elementLocation(ctx.root, src.trim());
 
       let browser: ShotBrowser;
       try {
