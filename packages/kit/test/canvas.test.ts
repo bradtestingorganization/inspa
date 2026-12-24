@@ -234,7 +234,7 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect(decl(rule(".k-cursor span"), "background")).toBe("var(--k-color)");
     const pin = rule(".k-pin");
     expect(decl(pin, "width")).toBe("22px");
-    expect(decl(pin, "border-radius")).toBe("11px 11px 11px 2px");
+    expect(decl(pin, "border-radius")).toBe("var(--r-3) var(--r-3) var(--r-3) 2px");
     expect(decl(pin, "background")).toBe("var(--note)");
   });
 

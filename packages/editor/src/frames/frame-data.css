@@ -4,7 +4,7 @@
  * menus' own motion (docs/polish.md: menus, popovers), and its buttons change colour only, never size.
  */
 
-.ed-gap-note { margin: 0; padding: 0 4px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.ed-gap-note { margin: 0; padding: 0 4px; font-size: var(--fs-small); line-height: 1.4; color: var(--muted); }
 .ed-gap-note[data-error] { color: var(--danger); }
 .ed-chipmenu:has(.ed-gapmenu) { width: auto; }
 
@@ -34,19 +34,19 @@
   width: min(880px, calc(100vw - 48px));
   max-height: min(620px, calc(100vh - 96px));
   padding: 14px;
-  border-radius: 14px;
+  border-radius: var(--r-4);
   background: var(--float);
   box-shadow: var(--sh-isl);
   transform: translate(-50%, -50%);
-  font-size: 13px;
+  font-size: var(--fs-ui);
 }
 .ed-sampletable:focus { outline: none; }
 .ed-sampletable header { display: flex; align-items: center; gap: 6px; }
 .ed-sampletable header > b { font-weight: var(--fw-semibold); }
 .ed-sample-gap { flex: 1; }
-.ed-sample-scroll { overflow: auto; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); }
+.ed-sample-scroll { overflow: auto; border-radius: var(--r-3); box-shadow: inset 0 0 0 1px var(--line); }
 .ed-sampletable table { width: 100%; border-collapse: collapse; }
-.ed-sampletable th { position: sticky; top: 0; z-index: 1; padding: 8px 10px; background: var(--raised); color: var(--muted); font-weight: var(--fw-regular); font-size: 12px; text-align: left; white-space: nowrap; }
+.ed-sampletable th { position: sticky; top: 0; z-index: 1; padding: 8px 10px; background: var(--raised); color: var(--muted); font-weight: var(--fw-regular); font-size: var(--fs-small); text-align: left; white-space: nowrap; }
 .ed-sampletable td { padding: 0; border-top: 1px solid var(--line); }
 .ed-sampletable :is(td input, td select) { box-sizing: border-box; width: 100%; min-width: 120px; height: 32px; padding: 0 10px; border: 0; background: transparent; color: var(--ink); font: inherit; text-overflow: ellipsis; }
 .ed-sampletable td option { background: var(--float); color: var(--ink); }

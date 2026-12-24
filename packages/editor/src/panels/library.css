@@ -2,12 +2,12 @@
  * The Library panel (LibraryPanel.tsx, libraryInsert.tsx) and what its screens share with it (../system/stage.css):
  * the buttons, the rows, the small forms. The header, the search field and the states are the kit's. Prefix ed-lib.
  */
-.ed-lib-btn { appearance: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--fill); color: var(--ink); font: 500 13px / 18px var(--sans); white-space: nowrap; cursor: pointer; }
+.ed-lib-btn { appearance: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 0 12px; border: 0; border-radius: var(--r-3); background: var(--fill); color: var(--ink); font: 500 var(--fs-ui) / 18px var(--sans); white-space: nowrap; cursor: pointer; }
 .ed-lib-btn:hover { background: var(--fill-hover); }
 .ed-lib-btn:is(:active, [aria-expanded="true"], [aria-pressed="true"]) { background: var(--fill-on); }
 .ed-lib-btn:disabled { opacity: 0.5; cursor: default; }
-.ed-lib-btn--sm { min-height: 26px; border-radius: 8px; font-size: 12px; }
-.ed-lib-btn--in { min-height: 26px; padding: 0 9px; border-radius: 7px; background: var(--float); font-size: 12px; }
+.ed-lib-btn--sm { min-height: 26px; border-radius: var(--r-3); font-size: var(--fs-small); }
+.ed-lib-btn--in { min-height: 26px; padding: 0 9px; border-radius: var(--r-2); background: var(--float); font-size: var(--fs-small); }
 .ed-lib-btn--ink { font-weight: 600; background: var(--ink); color: var(--on-ink); }
 .ed-lib-btn--ink:is(:hover, :active) { background: var(--ink-2); }
 :is(.ed-lib-btn, .ed-lib-row, .ed-lib-rep, .ed-lib-new, .ed-lib-back, .ed-lib-tile):focus-visible { outline: none; box-shadow: var(--focus-ring); }
@@ -17,58 +17,58 @@
 
 .v-ph.ed-lib-ph { gap: 14px; }
 .ed-lib-ph .ed-ph-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ed-lib-back { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 2px 0 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 500 13px / 18px var(--sans); cursor: pointer; }
+.ed-lib-back { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 2px 0 0; border: 0; border-radius: var(--r-2); background: none; color: var(--muted); font: 500 var(--fs-ui) / 18px var(--sans); cursor: pointer; }
 .ed-lib-back:hover { color: var(--ink); }
 .ed-lib-back svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
 .ed-lib-scroll { flex: 1; min-height: 0; overflow: hidden auto; padding: 0 6px 4px; }
-.ed-lib-row { display: flex; align-items: center; justify-content: flex-start; gap: 9px; box-sizing: border-box; width: 100%; height: 34px; margin-bottom: 1px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 500 13px / 18px var(--sans); text-align: left; cursor: pointer; }
+.ed-lib-row { display: flex; align-items: center; justify-content: flex-start; gap: 9px; box-sizing: border-box; width: 100%; height: 34px; margin-bottom: 1px; padding: 0 8px; border: 0; border-radius: var(--r-2); background: none; color: var(--ink); font: 500 var(--fs-ui) / 18px var(--sans); text-align: left; cursor: pointer; }
 .ed-lib-row--in { height: 30px; padding-left: 24px; font-weight: 400; }
 .ed-lib-row:hover { background: var(--fill); }
 .ed-lib-row[aria-current="true"] { background: var(--sel-soft); color: var(--sel-text); }
 .ed-lib-row--in[aria-current="true"] { background: var(--fill); color: var(--ink); }
 .ed-lib-row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ed-lib-row .n, .ed-lib-rep .n { margin-left: auto; color: var(--muted); font: 400 11px / 16px var(--mono); font-variant-numeric: tabular-nums; }
+.ed-lib-row .n, .ed-lib-rep .n { margin-left: auto; color: var(--muted); font: 400 var(--fs-label) / 16px var(--mono); font-variant-numeric: tabular-nums; }
 .ed-lib-dia { flex: none; width: 12px; height: 12px; fill: none; stroke: var(--component); stroke-width: 1.4; stroke-linejoin: round; }
-.ed-lib-sw { flex: none; width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ed-lib-sw { flex: none; width: 16px; height: 16px; border-radius: var(--r-1); box-shadow: inset 0 0 0 1px var(--line-strong); }
 
 .ed-lib-foot { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 8px 12px 12px; }
-.ed-lib-card { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 12px; background: var(--fill); color: var(--ink); font: 400 12.5px / 17px var(--sans); }
+.ed-lib-card { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: var(--r-4); background: var(--fill); color: var(--ink); font: 400 var(--fs-ui) / 17px var(--sans); }
 .ed-lib-card > span { flex: 1; min-width: 0; }
 .ed-lib-card b { display: block; font-weight: 600; }
 
-.ed-lib-rep { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; box-sizing: border-box; width: 100%; margin-bottom: 2px; padding: 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: 400 13px / 18px var(--sans); text-align: left; cursor: pointer; }
+.ed-lib-rep { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; box-sizing: border-box; width: 100%; margin-bottom: 2px; padding: 10px; border: 0; border-radius: var(--r-3); background: none; color: var(--ink); font: 400 var(--fs-ui) / 18px var(--sans); text-align: left; cursor: pointer; }
 .ed-lib-rep:hover, .ed-lib-rep[aria-current="true"] { background: var(--fill); }
 .ed-lib-rep b { font-weight: 600; }
-.ed-lib-rep small { grid-column: 1 / -1; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.ed-lib-rep small { grid-column: 1 / -1; overflow: hidden; color: var(--muted); font-size: var(--fs-small); text-overflow: ellipsis; white-space: nowrap; }
 
 .ed-lib-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; padding: 6px; }
-.ed-lib-tiles > h3 { grid-column: 1 / -1; margin: 6px 0 -6px; font: 600 12px / 16px var(--sans); }
-.ed-lib-tile { display: block; min-width: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink); font: 600 12.5px / 18px var(--sans); text-align: left; cursor: grab; }
+.ed-lib-tiles > h3 { grid-column: 1 / -1; margin: 6px 0 -6px; font: 600 var(--fs-small) / 16px var(--sans); }
+.ed-lib-tile { display: block; min-width: 0; padding: 0; border: 0; border-radius: var(--r-3); background: none; color: var(--ink); font: 600 var(--fs-ui) / 18px var(--sans); text-align: left; cursor: grab; }
 .ed-lib-tile .ed-pv { height: 84px; }
 .ed-lib-tile b { display: block; overflow: hidden; padding: 6px 2px 0; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .ed-lib-tile:is(:hover, [aria-pressed="true"]) .ed-pv { box-shadow: 0 0 0 1.5px var(--sel); }
 .ed-lib-tile:disabled { cursor: default; }
 
-.ed-lib-hint, .ed-lib-note { flex: none; margin: 0; padding: 8px 14px 14px; color: var(--muted); font: 400 11.5px / 16px var(--sans); }
+.ed-lib-hint, .ed-lib-note { flex: none; margin: 0; padding: 8px 14px 14px; color: var(--muted); font: 400 var(--fs-small) / 16px var(--sans); }
 .ed-lib-note { color: var(--ink); }
 .ed-lib-note--err, .ed-lib-err { color: var(--danger); }
-.ed-lib-err { margin: 0; font: 400 12px / 17px var(--sans); }
+.ed-lib-err { margin: 0; font: 400 var(--fs-small) / 17px var(--sans); }
 
 .ed-pop.ed-lib-pop, .ed-lib-pop { box-sizing: border-box; width: 306px; padding: 8px; }
-.ed-lib-new { display: block; width: 100%; padding: 9px 10px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: 400 13px / 18px var(--sans); text-align: left; cursor: pointer; }
+.ed-lib-new { display: block; width: 100%; padding: 9px 10px; border: 0; border-radius: var(--r-3); background: none; color: var(--ink); font: 400 var(--fs-ui) / 18px var(--sans); text-align: left; cursor: pointer; }
 .ed-lib-new:hover { background: var(--fill); }
 .ed-lib-new b { display: block; font-weight: 600; }
-.ed-lib-new small { color: var(--muted); font-size: 12px; }
+.ed-lib-new small { color: var(--muted); font-size: var(--fs-small); }
 .ed-lib-form { display: flex; flex-direction: column; gap: 10px; padding: 4px; }
-.ed-lib-form b { display: block; margin-bottom: 5px; font: 600 12px / 16px var(--sans); }
-.ed-lib-form :is(input:not([type="color"]), textarea), .ed-la-input { box-sizing: border-box; width: 100%; min-height: 34px; padding: 7px 10px; border: 0; border-radius: 10px; background: var(--fill); color: var(--ink); font: 400 13px / 19px var(--sans); resize: vertical; }
+.ed-lib-form b { display: block; margin-bottom: 5px; font: 600 var(--fs-small) / 16px var(--sans); }
+.ed-lib-form :is(input:not([type="color"]), textarea), .ed-la-input { box-sizing: border-box; width: 100%; min-height: 34px; padding: 7px 10px; border: 0; border-radius: var(--r-3); background: var(--fill); color: var(--ink); font: 400 var(--fs-ui) / 19px var(--sans); resize: vertical; }
 .ed-lib-form :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
 :is(.ed-lib-form :is(input, textarea), .ed-la-input):focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .ed-lib-pair { display: flex; gap: 6px; }
-.ed-lib-pair input[type="color"] { flex: none; width: 34px; height: 34px; padding: 4px; border: 0; border-radius: 10px; background: var(--fill); }
+.ed-lib-pair input[type="color"] { flex: none; width: 34px; height: 34px; padding: 4px; border: 0; border-radius: var(--r-3); background: var(--fill); }
 .v-seg.ed-lib-seg { display: flex; width: 100%; }
-.v-seg.ed-lib-seg > * { flex: 1; justify-content: center; min-width: 0; font: 500 12px / 16px var(--sans); border: 0; }
+.v-seg.ed-lib-seg > * { flex: 1; justify-content: center; min-width: 0; font: 500 var(--fs-small) / 16px var(--sans); border: 0; }
 .v-seg.ed-lib-seg[data-many] { flex-wrap: wrap; }
 .v-seg.ed-lib-seg[data-many] > * { flex: 1 0 30%; }
 
@@ -92,7 +92,7 @@
 .ed-ld-box { box-sizing: border-box; border-radius: 2px; background: var(--sel-soft); box-shadow: inset 0 0 0 1.5px var(--sel); }
 /* MO-LS-10: the 2 px insertion line glides between slots on snap (reduced motion: it jumps). */
 .ed-ld-line { background: var(--sel); border-radius: 1px; box-shadow: 0 0 0 2px var(--sel-soft); transition: transform var(--dur-snap) var(--spring-snap); }
-.ed-ld-line[data-label]:not([data-label=""])::after { content: attr(data-label); position: absolute; left: 30px; top: 50%; padding: 2px 7px; border-radius: 9px; background: var(--sel); color: var(--on-sel); font: 600 11px / 15px var(--sans); white-space: nowrap; transform: translateY(-50%); }
+.ed-ld-line[data-label]:not([data-label=""])::after { content: attr(data-label); position: absolute; left: 30px; top: 50%; padding: 2px 7px; border-radius: var(--r-3); background: var(--sel); color: var(--on-sel); font: 600 var(--fs-label) / 15px var(--sans); white-space: nowrap; transform: translateY(-50%); }
 .ed-ld-mark { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--sel); box-shadow: 0 0 0 3px var(--sel-soft); }
 .ed-lg-pulse { position: fixed; top: 0; left: 0; z-index: 999; box-sizing: border-box; pointer-events: none; box-shadow: 0 0 0 2px var(--sel); border-radius: 2px; }
 /* A native drag's events go to the page under the pointer: the frames must not take them, or the canvas stops hearing the drag. */

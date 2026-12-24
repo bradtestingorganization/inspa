@@ -105,14 +105,14 @@ describe("@inspa/kit inspector (#313)", () => {
   });
 
   describe("v2 (E09, #419)", () => {
-    it("IN-1 frame: 296 px (280 to 420), 12 px radius, paper, sh-2, a clipped column with its own type", () => {
+    it("IN-1 frame: 296 px (280 to 420), 14 px radius, paper, sh-2, a clipped column with its own type", () => {
       const f = rule(".v-insp");
       expect(decl(f, "width")).toBe("var(--v-insp-w, var(--v-insp-base))");
       expect(decl(f, "--v-insp-base")).toBe("296px");
       expect(decl(f, "min-width")).toBe("280px");
       expect(decl(f, "max-width")).toBe("420px");
       expect(decl(f, "border-radius")).toBe("var(--r-4)");
-      expect(tokens).toMatch(/--r-4:\s*12px;/);
+      expect(tokens).toMatch(/--r-4:\s*14px;/);
       expect(decl(f, "background")).toBe("var(--paper)");
       expect(decl(f, "box-shadow")).toBe("var(--sh-2)");
       expect(decl(f, "display")).toBe("flex");
@@ -146,24 +146,24 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(px(":is(button.v-scope, button.v-sh, .v-ih :is(a, button).src):focus-visible", "box-shadow")).toBe(ring);
     });
 
-    it("IN-4 Applies to: a 2 px fill track, 24 px items at 11.5 px; the current one on paper with sh-1; a mono 10 px count", () => {
+    it("IN-4 Applies to: a 2 px fill track, 24 px items at 12 px; the current one on paper with sh-1; a mono 10 px count", () => {
       const track = rule(".v-iseg");
       expect(decl(track, "padding")).toBe("2px");
       expect(decl(track, "gap")).toBe("2px");
       expect(decl(track, "background")).toBe("var(--fill)");
-      expect(decl(track, "border-radius")).toBe("6px");
+      expect(decl(track, "border-radius")).toBe("var(--r-2)");
       const item = rule(".v-iseg > *");
       expect(decl(item, "height")).toBe("24px");
-      expect(decl(item, "font")).toBe("var(--fw-regular) 11.5px / 1 var(--sans)");
+      expect(decl(item, "font")).toBe("var(--fw-regular) var(--fs-small) / 1 var(--sans)");
       expect(decl(item, "color")).toBe("var(--muted)");
-      expect(decl(item, "border-radius")).toBe("4px");
+      expect(decl(item, "border-radius")).toBe("var(--r-1)");
       expect(decl(item, "flex")).toBe("1 1 0");
       const cur = rule(segOn);
       expect(decl(cur, "background")).toBe("var(--seg-on)");
       expect(decl(cur, "box-shadow")).toBe("var(--sh-1)");
       expect(decl(cur, "color")).toBe("var(--ink)");
       expect(decl(cur, "font-weight")).toBe("var(--fw-semibold)");
-      expect(px(".v-iseg .c", "font")).toBe("var(--fw-regular) 10px / 1 var(--mono)");
+      expect(px(".v-iseg .c", "font")).toBe("var(--fw-regular) var(--fs-mark) / 1 var(--mono)");
       expect(px(".v-iseg .c", "color")).toBe("var(--muted)");
       // Hover inks the label in the same frame and adds no fill: in dark the current segment's paper is below the
       // track's fill, so a hover fill would look more selected than the selection. Declared before the current state.
@@ -192,11 +192,11 @@ describe("@inspa/kit inspector (#313)", () => {
       const o = rule(".v-tokpick .o");
       expect(decl(o, "height")).toBe("30px");
       expect(decl(o, "gap")).toBe("8px");
-      expect(decl(o, "border-radius")).toBe("6px");
+      expect(decl(o, "border-radius")).toBe("var(--r-2)");
       expect(decl(o, "overflow")).toBe("hidden");
       expect(px(".v-tokpick .o > .r", "margin-left")).toBe("auto");
       expect(px(".v-tokpick .o > .r", "color")).toBe("var(--muted)");
-      expect(px(".v-tokpick .o > .r", "font")).toBe("var(--fw-regular) 10.5px / 1 var(--mono)");
+      expect(px(".v-tokpick .o > .r", "font")).toBe("var(--fw-regular) var(--fs-label) / 1 var(--mono)");
       expect(px(".v-tokpick .o.dim", "color")).toBe("var(--muted)");
       expect(px(".v-tokpick .sep", "background")).toBe("var(--line)");
       expect(px(".v-tokpick .sep", "height")).toBe("1px");

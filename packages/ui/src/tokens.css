@@ -130,12 +130,12 @@
   /* Pixel accents only (#743): empty-state headings, the logo wordmark, badges/counters, keyboard hints.
      Never body text or inputs; kit.css lists every selector that uses it. Falls back to the mono face. */
   --ip-font-pixel: "Geist Pixel", "IBM Plex Mono", ui-monospace, monospace;
-  --ip-fs-xs: 11px;
-  --ip-fs-sm: 12px;
-  --ip-fs-md: 13px;
-  --ip-fs-lg: 15px;
-  --ip-fs-xl: 18px;
-  --ip-fs-2xl: 24px;
+  --ip-fs-xs: var(--fs-label);
+  --ip-fs-sm: var(--fs-small);
+  --ip-fs-md: var(--fs-ui);
+  --ip-fs-lg: var(--fs-body);
+  --ip-fs-xl: var(--fs-heading);
+  --ip-fs-2xl: var(--fs-title);
   --ip-fs-3xl: 32px;
   --ip-lh-xs: 14px;
   --ip-lh-sm: 16px;

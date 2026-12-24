@@ -3,7 +3,7 @@
 .ed-ppl { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; }
 .ed-ppl-pins { position: absolute; inset: 0; }
 .ed-ppl-at { position: absolute; left: 0; top: 0; will-change: transform; }
-.ed-ppl-at > .v-pin { position: static; width: 26px; height: 26px; border-radius: 13px 13px 13px 3px; pointer-events: auto; border: 0; cursor: pointer; padding: 0; }
+.ed-ppl-at > .v-pin { position: static; width: 26px; height: 26px; border-radius: var(--r-4) var(--r-4) var(--r-4) var(--r-1); pointer-events: auto; border: 0; cursor: pointer; padding: 0; }
 .ed-ppl-at[data-detached] > .v-pin { outline: 1.5px dashed var(--note); outline-offset: 2px; }
 .ed-ppl-at > .v-pin:focus-visible { outline: none; box-shadow: var(--sh-1), var(--focus-ring); }
 .ed-ppl-thread { position: absolute; left: 0; top: 0; pointer-events: auto; max-height: 70%; }
@@ -14,16 +14,16 @@
 .ed-men { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 1; }
 
 /* The new-comment box (people/InlineComment.tsx), at the selected object. */
-.ed-icom { position: absolute; left: 0; top: 0; z-index: 3; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 14px; background: var(--float); color: var(--ink); box-shadow: var(--sh-lift); pointer-events: auto; animation: k-fade var(--dur-fade) var(--ease-fade) both; }
+.ed-icom { position: absolute; left: 0; top: 0; z-index: 3; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-4); background: var(--float); color: var(--ink); box-shadow: var(--sh-lift); pointer-events: auto; animation: k-fade var(--dur-fade) var(--ease-fade) both; }
 .v-thread-h, .ed-icom-a { cursor: grab; touch-action: none; user-select: none; }
 .v-thread-h:active, .ed-icom-a:active { cursor: grabbing; }
-.ed-icom-field { box-sizing: border-box; width: 100%; resize: none; padding: 0; border: 0; background: none; color: var(--ink); font: var(--fw-regular) 13px / 19px var(--sans); }
+.ed-icom-field { box-sizing: border-box; width: 100%; resize: none; padding: 0; border: 0; background: none; color: var(--ink); font: var(--fw-regular) var(--fs-ui) / 19px var(--sans); }
 .ed-icom-field::placeholder { color: var(--muted); opacity: 1; }
 .ed .ed-icom-field:focus-visible { outline: none; box-shadow: none; }
-.ed-icom-err { font-size: 11px; color: var(--danger); }
+.ed-icom-err { font-size: var(--fs-label); color: var(--danger); }
 .ed-icom-a { display: flex; align-items: center; gap: 6px; }
-.ed-icom-a .on { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); font: var(--fw-regular) 12px / 16px var(--sans); text-overflow: ellipsis; white-space: nowrap; }
-.ed-icom-a button { height: 26px; min-height: 0; margin: 0; padding: 0 9px; border: 0; border-radius: 7px; background: var(--fill); color: var(--ink); font: var(--fw-medium) 12.5px / 1 var(--sans); cursor: default; }
+.ed-icom-a .on { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); font: var(--fw-regular) var(--fs-small) / 16px var(--sans); text-overflow: ellipsis; white-space: nowrap; }
+.ed-icom-a button { height: 26px; min-height: 0; margin: 0; padding: 0 9px; border: 0; border-radius: var(--r-2); background: var(--fill); color: var(--ink); font: var(--fw-medium) var(--fs-ui) / 1 var(--sans); cursor: default; }
 .ed-icom-a button:hover { background: var(--fill-hover); }
 .ed-icom-a .p { background: var(--ink); color: var(--paper); font-weight: var(--fw-semibold); }
 .ed-icom-a .p:hover { background: var(--ink-2); }

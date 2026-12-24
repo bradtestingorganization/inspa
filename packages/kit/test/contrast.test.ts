@@ -85,7 +85,7 @@ describe("T-TH-01: light and dark contrast targets", () => {
 
   it("defines --sh-isl and radius 14 (--r-isl) tokens cleanly", () => {
     const tokens = read("tokens.css");
-    expect(tokens).toMatch(/--r-isl:\s*14px;/);
+    expect(tokens).toMatch(/--r-isl:\s*var\(--r-4\);/);
     expect(tokens).toMatch(/--sh-isl:/);
   });
 });

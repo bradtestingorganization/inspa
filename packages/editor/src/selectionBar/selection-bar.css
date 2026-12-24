@@ -14,10 +14,10 @@
   gap: 2px;
   height: 36px;
   padding: 0 4px;
-  border-radius: 12px;
+  border-radius: var(--r-4);
   background: var(--ink);
   color: var(--on-ink);
-  box-shadow: var(--sh-lift, var(--sh-2));
+  box-shadow: var(--sh-lift);
   font: var(--fw-medium) var(--fs-small) / 1 var(--sans);
   white-space: nowrap;
   will-change: transform;
@@ -43,9 +43,9 @@
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 4px;
+  border-radius: var(--r-1);
   background: color-mix(in srgb, var(--on-ink) 14%, transparent);
-  font-size: 11px;
+  font-size: var(--fs-label);
 }
 
 .ed-sbar-btn {
@@ -56,7 +56,7 @@
   height: 28px;
   padding: 0 8px;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--r-4);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -72,7 +72,7 @@
 .ed-sbar-btn:disabled:hover { background: transparent; }
 .ed-sbar-parent { padding: 0 10px; max-width: 160px; }
 .ed-sbar-parent span { overflow: hidden; text-overflow: ellipsis; }
-.ed-sbar-caret { font-size: 9px; opacity: 0.7; }
+.ed-sbar-caret { font-size: var(--fs-mark); opacity: 0.7; }
 .ed-sbar-bold { font-weight: var(--fw-bold, 700); }
 .ed-sbar-italic { font-style: italic; font-family: serif; }
 .ed-sbar-underline { text-decoration: underline; }
@@ -153,6 +153,6 @@
 .ed-sbar-btn[data-readout] { opacity: 0.75; }
 .ed-sbar-btn[data-readout]:hover { background: transparent; }
 /* A drawing's bar: put it in the message, and More. */
-.ed-sbar[data-source="scene"] { height: 40px; padding: 0 5px; border-radius: 14px; background: var(--float); color: var(--ink); box-shadow: var(--sh-isl); }
+.ed-sbar[data-source="scene"] { height: 40px; padding: 0 5px; border-radius: var(--r-4); background: var(--float); color: var(--ink); box-shadow: var(--sh-isl); }
 .ed-sbar[data-source="scene"] .ed-sbar-btn:is(:hover, [aria-expanded="true"]) { background: var(--fill); }
-.ed-sbar[data-source="scene"] .ed-sbar-btn.ed-sbar-add { height: 30px; padding: 0 12px; border-radius: 9px; background: var(--ink); color: var(--on-ink); font: var(--fw-semibold) 13px / 1 var(--sans); }
+.ed-sbar[data-source="scene"] .ed-sbar-btn.ed-sbar-add { height: 30px; padding: 0 12px; border-radius: var(--r-3); background: var(--ink); color: var(--on-ink); font: var(--fw-semibold) var(--fs-ui) / 1 var(--sans); }
