@@ -1,5 +1,5 @@
 /* The marks runs leave on the canvas, and the pages a held change touches. */
-.ed-line-mark { display: inline-grid; flex: none; place-items: center; width: 16px; height: 16px; border-radius: 50%; font: var(--fw-bold) 10px / 1 var(--sans); }
+.ed-line-mark { display: inline-grid; flex: none; place-items: center; width: 16px; height: 16px; border-radius: 50%; font: var(--fw-bold) var(--fs-mark) / 1 var(--sans); }
 .ed-line-mark[data-mark="running"] { background: conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1)); }
 .ed-line-mark[data-mark="need"] { background: var(--note); color: var(--on-ink); }
 .ed-run-steps { margin: 0; padding: 0; list-style: none; }
@@ -32,4 +32,4 @@
 .ed-run-blast-words { margin: 0; color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); }
 
 /* "Keep this" beside a version's name. */
-.ed-keep.v-act { margin-left: auto; height: 26px; padding: 0 9px; border-radius: var(--r-2); font-size: 12px; pointer-events: auto; }
+.ed-keep.v-act { margin-left: auto; height: 26px; padding: 0 9px; border-radius: var(--r-2); font-size: var(--fs-small); pointer-events: auto; }

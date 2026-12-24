@@ -159,6 +159,8 @@
   --fs-small: 12px;
   --lh-small: 17px;
   --fs-label: 11px;
+  /* Counts and initials inside a bubble, never a sentence. */
+  --fs-mark: 10px;
   --lh-label: 14px;
   --fs-code: 12px;
   --lh-code: 18px;
@@ -172,34 +174,41 @@
   --space-32: 32px;
   --space-48: 48px;
   --space-64: 64px;
-  /* Sizes: controls 30 (24 small, 38 large), rows 28, bars 44; panels pad 14, popovers pad 4. */
-  --control: 30px;
-  --control-sm: 24px;
+  /* Sizes (the V3 boards): controls 32 (26 small, 38 large), rows 30, bars 44; panels pad 14, popovers pad 5. */
+  --control: 32px;
+  --control-sm: 26px;
   --control-lg: 38px;
-  --row: 28px;
+  --row: 30px;
   --bar: 44px;
   --pad-panel: 14px;
-  --pad-popover: 4px;
+  --pad-popover: 5px;
 
-  /* Shape: near-square, like paper. 3 controls, 5 tabs and chips, 8 menus and the omnibar, 12 dialogs and cards;
-     pills only for avatars and the live dot. Inner radius = outer minus padding. */
-  --r-1: 3px;
-  --r-2: 5px;
-  --r-3: 8px;
-  --r-4: 12px;
-  --r-isl: 14px;
+  /* Shape (the V3 boards' scale): 4 chips and marks, 6 rows, fields and small buttons, 9 controls, 14 islands, menus
+     and cards, 20 dialogs; pills only for avatars, status and the live dot. Inner radius = outer minus padding, which
+     the steps already are: 9 in a menu (14 less 5), 6 in a switch (9 less 3). scripts/lint-design-scale.mjs keeps
+     every corner and text size on these steps. */
+  --r-1: 4px;
+  --r-2: 6px;
+  --r-3: 9px;
+  --r-4: 14px;
+  --r-5: 20px;
+  --r-isl: var(--r-4);
   --r-pill: 999px;
 
-  /* Elevation: sh-1 cards, sh-2 menus, omnibar and toasts, sh-3 dialogs. Docked panels have no shadow, only a hairline. */
+  /* Elevation: sh-1 cards, sh-isl the islands, sh-lift what floats over them (menus, pop-ups, toasts), sh-3 dialogs;
+     sh-2 is the earlier menu shadow. */
   --sh-1: 0 1px 2px rgba(28, 27, 24, 0.08);
   --sh-2: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 8px 24px rgba(28, 27, 24, 0.1);
-  --sh-isl: var(--sh-2);
+  --sh-isl: 0 0 0 0.5px rgba(28, 27, 24, 0.1), 0 1px 2px rgba(28, 27, 24, 0.06), 0 6px 18px -4px rgba(28, 27, 24, 0.1);
+  --sh-lift: 0 0 0 0.5px rgba(28, 27, 24, 0.1), 0 2px 4px rgba(28, 27, 24, 0.06), 0 18px 44px -10px rgba(28, 27, 24, 0.22);
   --sh-3: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 24px 64px rgba(28, 27, 24, 0.18);
   /* The app frame (FR-1, #518; E04, project/editor2.css .v-frame): a contact shadow and a soft drop, from --ink.
      --sh-frame-drop is the drop alone, for the selected and hovered frames, whose ring takes the contact layer's place
      with the drop still under it. Dark has no drop: a 1 px line, as --sh-1. */
   --sh-frame: 0 1px 2px color-mix(in srgb, var(--ink) 10%, transparent), 0 6px 20px color-mix(in srgb, var(--ink) 8%, transparent);
   --sh-frame-drop: 0 6px 20px color-mix(in srgb, var(--ink) 8%, transparent);
+  /* The one chevron of every select, in the mid grey that reads on both themes' fills. */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='gray' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
   /* Focus (#295; DS-Components "Focus is the two-tone ring: 1 px paper, 2 px blue"): a 1 px band of --paper that
      parts the ring from the control, then 2 px of --sel (3 px out in all). The inset form draws inside the box for
      controls in tight rows: 2 px of --sel at the edge, then 1 px of --paper inside it. Dark lifts --sel and --paper on
@@ -338,7 +347,8 @@
     /* Depth without shadows: shadows stay, but a 1 px line (--line) does the work they did on paper. */
     --sh-1: 0 0 0 1px rgba(0, 0, 0, 0.35);
     --sh-2: 0 0 0 1px #36342f, 0 8px 24px rgba(0, 0, 0, 0.45);
-    --sh-isl: var(--sh-2);
+    --sh-isl: 0 0 0 1px #36342f, 0 6px 18px -4px rgba(0, 0, 0, 0.5);
+    --sh-lift: 0 0 0 1px #36342f, 0 18px 44px -10px rgba(0, 0, 0, 0.6);
     --sh-3: 0 0 0 1px #36342f, 0 24px 64px rgba(0, 0, 0, 0.6);
     /* The app frame (#518): the master doc has no dark variant. The frame is already the brightest thing on screen,
        so its depth is the 1 px line of --sh-1, and the "drop" under a selected or hovered ring is that same line. */

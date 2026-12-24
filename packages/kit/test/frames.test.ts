@@ -25,7 +25,7 @@ describe("@inspa/kit frames (#313)", () => {
     const c = rule(".v-chip");
     expect(decl(c, "height")).toBe("22px");
     expect(decl(c, "box-sizing")).toBe("border-box");
-    expect(decl(c, "border-radius")).toBe("6px");
+    expect(decl(c, "border-radius")).toBe("var(--r-2)");
     expect(decl(c, "padding")).toBe("0 7px");
     expect(decl(c, "gap")).toBe("4px");
     expect(decl(c, "flex")).toBe("none");
@@ -39,7 +39,7 @@ describe("@inspa/kit frames (#313)", () => {
     expect(decl(rule(".v-chip svg"), "width")).toBe("11px");
     expect(decl(rule(".v-chip svg"), "height")).toBe("11px");
     const n = rule(".v-chip .c");
-    expect(decl(n, "font")).toBe("var(--fw-semibold) 10px / 1 var(--mono)");
+    expect(decl(n, "font")).toBe("var(--fw-semibold) var(--fs-mark) / 1 var(--mono)");
     expect(decl(n, "color")).toBe("var(--muted)");
   });
 

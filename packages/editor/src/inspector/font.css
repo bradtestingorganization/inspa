@@ -6,18 +6,18 @@
 .ed-fonts-in p { margin: 0; }
 .ed-fonts-list { display: flex; flex-direction: column; height: min(320px, 45vh); overflow-y: auto; overscroll-behavior: contain; }
 .ed-fonts-list > .ed-label { padding: 6px 8px 4px; }
-.ed-fonts-list > .ed-quiet { padding: 6px 8px; font-size: 12px; }
+.ed-fonts-list > .ed-quiet { padding: 6px 8px; font-size: var(--fs-small); }
 .ed-fonts-list > .ed-li { flex: none; width: 100%; border: 0; background: none; text-align: left; }
 .ed-fonts-list > .ed-li:is(:hover, :focus-visible) { background: var(--fill-hover); }
 .ed-fonts-list > .ed-li[aria-pressed="true"] { background: var(--fill); font-weight: var(--fw-semibold); }
-.ed-fonts-note { color: var(--danger); font-size: 12px; }
+.ed-fonts-note { color: var(--danger); font-size: var(--fs-small); }
 
 /* The picture of what is picked: which one it is, and the others to swap it for. */
 .ed-image { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.ed-image > img, .ed-image > .none { flex: none; box-sizing: border-box; width: 40px; height: 40px; border-radius: 6px; background: var(--fill); object-fit: contain; }
+.ed-image > img, .ed-image > .none { flex: none; box-sizing: border-box; width: 40px; height: 40px; border-radius: var(--r-2); background: var(--fill); object-fit: contain; }
 .ed-image > .n { flex: 1 1 auto; min-width: 0; overflow: hidden; font-size: var(--fs-small); text-overflow: ellipsis; white-space: nowrap; }
 .ed-images { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; padding: 2px; }
-.ed-insp .ed-images > button { display: block; width: auto; height: auto; min-height: 0; aspect-ratio: 1; margin: 0; padding: 4px; overflow: hidden; border: 0; border-radius: 6px; background: var(--fill); cursor: pointer; }
+.ed-insp .ed-images > button { display: block; width: auto; height: auto; min-height: 0; aspect-ratio: 1; margin: 0; padding: 4px; overflow: hidden; border: 0; border-radius: var(--r-2); background: var(--fill); cursor: pointer; }
 .ed-insp .ed-images > button:hover { background: var(--fill-hover); }
 .ed-insp .ed-images > button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--sel); }
 .ed-insp .ed-images > button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
