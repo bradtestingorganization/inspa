@@ -5,7 +5,7 @@
  *   newest first. `missing` is true when the folder is no longer there; it stays listed until removed.
  * - `POST /api/launcher/recents {path, replaces?}`: record that a project is being opened (the launcher
  *   page sends it for every open it starts). `replaces` is the path of a missing entry this folder was
- *   located for. 422 with the reason when the folder is not a project. Answers the new list.
+ *   located for. 422 with the reason when the folder is not a project (with `askUrl: true` when it may be one, as open.ts). Answers the new list.
  * - `POST /api/launcher/recents/remove {path}`: take one project off the list. Nothing on disk is touched
  *   except the list. Answers the new list.
  *
@@ -45,7 +45,13 @@ export const routes: LauncherRoute[] = [
       // Undo of a removal: back where it stood.
       const { lastOpened } = body as { lastOpened?: unknown };
       const now = typeof lastOpened === "string" && !Number.isNaN(Date.parse(lastOpened)) ? new Date(lastOpened) : undefined;
-      recordRecent(file, folder, { replaces, ...(now ? { now } : {}) });
+      try {
+        recordRecent(file, folder, { replaces, ...(now ? { now } : {}) });
+      } catch (e) {
+        // A folder that is there, but whose app Inspa can't place: it opens on the address the app runs on (open.ts).
+        if (e instanceof OpenError && (e as { askUrl?: boolean }).askUrl) return { status: e.status, body: { error: e.message, askUrl: true } };
+        throw e;
+      }
       return { body: { projects: listRecents(file) } };
     },
   },
