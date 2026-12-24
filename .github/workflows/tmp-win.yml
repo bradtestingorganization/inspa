@@ -1,0 +1,51 @@
+name: tmp-win
+on:
+  push:
+    branches: ["claude/project-thread-2n4zev"]
+    paths: [".github/workflows/tmp-win.yml"]
+permissions:
+  contents: read
+  actions: read
+env:
+  RUN: "51606636844"
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - run: |
+          for i in $(seq 130); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[].name' | grep -q windows && exit 0
+            sleep 30
+          done
+          exit 1
+  look:
+    needs: wait
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - shell: pwsh
+        run: |
+          gh run download $env:RUN --repo $env:GITHUB_REPOSITORY --name inspa-x86_64-pc-windows-msvc --dir in
+          New-Item -ItemType Directory out | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($n) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+            $i.Save("$pwd/out/$n.png")
+          }
+          $exe = (Get-ChildItem in/*.exe).FullName
+          [System.Drawing.Icon]::ExtractAssociatedIcon($exe).ToBitmap().Save("$pwd/out/icon-setup.png")
+          $p = Start-Process $exe -PassThru
+          Start-Sleep 12
+          $sh = New-Object -ComObject WScript.Shell
+          Shot "1"
+          foreach ($n in 2..4) { $sh.AppActivate("Inspa Setup") | Out-Null; $sh.SendKeys("{ENTER}"); Start-Sleep 3; Shot "$n" }
+          Start-Sleep 60; Shot "5"
+          $sh.AppActivate("Inspa Setup") | Out-Null; $sh.SendKeys("{ENTER}"); Start-Sleep 3; Shot "6"
+          Get-ChildItem "$env:LOCALAPPDATA\Inspa\*.exe" | ForEach-Object { $_.FullName; [System.Drawing.Icon]::ExtractAssociatedIcon($_.FullName).ToBitmap().Save("$pwd/out/icon-$($_.BaseName).png") }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: tmp-win, path: out }
