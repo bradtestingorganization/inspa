@@ -624,6 +624,8 @@ export function createDesignsApi(o: {
         const publish = () => core.publishProject(root, { ...asked, run: o.run ?? githubRunner, ...(base ? { branches: [base] } : {}) });
         let done: core.PublishResult | undefined;
         if (await core.startedHere(root)) {
+          // An agent in a copy of the project would come back to a history that is over.
+          if (core.agentsAtWork(root)) throw new core.SessionBusyError();
           // Its changes are in what GitHub has now, so they stop being changes: from here on it is like any other app.
           const { status, body } = await o.original.act("publish", { work: async () => !!(done = await publish()).url });
           if (status !== 200 && !done?.url) throw new Refusal(status, String(body.reason), String(body.error));
