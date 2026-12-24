@@ -50,6 +50,8 @@ export interface EditRequest {
   plan?: { steps: string[]; answers?: Array<{ question: string; answer: string }> };
   /** RN-10 (#443): when the agent's step fails, the server sends it back once with the error before the failure card. */
   oneFix?: boolean;
+  /** The agent works in its own copy of the app, beside what else is going; its change lands when it is done. */
+  background?: boolean;
   /** RN-10 Fix it (#443): start from the step this failed run held back, after `runs.resolve { kind: "failure", choice: "fix" }`. */
   fromHeldStep?: string;
   /** CM-3e (#1009): this run's leash, over the project's controls for this run only (never saved). */
@@ -91,6 +93,8 @@ export interface EditStreamEvent {
   id?: string;
   jobId?: string;
   summary?: string;
+  /** On `done`: the History step it landed as. */
+  step?: number;
   /** On `done`: one plain-language line (#334). */
   headline?: string;
   message?: string;
