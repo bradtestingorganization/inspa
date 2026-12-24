@@ -101,7 +101,7 @@
 .ed-ov .k-sel > i:nth-child(-n + 2) { top: -4px; }
 .ed-ov .k-sel > i:nth-child(n + 3) { bottom: -4px; }
 /* What is picked is on the page: only it wears the ring. */
-.ed-canvas:has(.ed-ov .k-sel) .ed-fr[data-selected] > .ed-frame { box-shadow: var(--sh-1); }
+.ed-canvas:has(.ed-ov .k-sel:not([hidden])) .ed-fr[data-selected] > .ed-frame { box-shadow: var(--sh-1); }
 .ed-ov .ed-sel-member {
   border: var(--k-px) solid color-mix(in srgb, var(--sel) 60%, transparent);
   opacity: 0.85;
