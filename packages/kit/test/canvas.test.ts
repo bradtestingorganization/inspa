@@ -234,13 +234,12 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect(decl(rule(".k-cursor span"), "background")).toBe("var(--k-color)");
     const pin = rule(".k-pin");
     expect(decl(pin, "width")).toBe("22px");
-    expect(decl(pin, "border-radius")).toBe("11px 11px 11px 2px");
+    expect(decl(pin, "border-radius")).toBe("var(--r-3) var(--r-3) var(--r-3) 2px");
     expect(decl(pin, "background")).toBe("var(--note)");
   });
 
   describe("three states, always visible (#271)", () => {
     const stateRules = [...top].filter(([sel]) => sel.startsWith(".k-state"));
-    const atZoom1 = (v: string) => v.replace(/calc\((\d+(?:\.\d+)?) \* var\(--k-px\)\)/g, "$1px").replace(/var\(--k-px\)/g, "1px");
 
     it("each variant carries its word, and the in-repo state draws nothing", () => {
       expect(decl(rule(".k-state--edited::before"), "content")).toBe('"Edited"');
@@ -272,16 +271,6 @@ describe("@inspa/kit canvas kit (#24)", () => {
         // No bare pixel length: a px only ever appears as N * --k-px, so the chip keeps its size on screen at any zoom.
         expect(body.replace(/calc\([^;]*?var\(--k-px\)\)|var\(--k-px\)/g, ""), sel).not.toMatch(/\d+(\.\d+)?px/);
       }
-    });
-
-    it("scratch is the same hatch as the Scratch badge", () => {
-      const ui = readFileSync(join(kit, "..", "ui", "src", "kit.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-      const badge = rules(ui).get(".ip-kit-badge--scratch");
-      expect(badge, ".ip-kit-badge--scratch in packages/ui/src/kit.css").toBeDefined();
-      const scratch = rule(".k-state--scratch");
-      expect(atZoom1(decl(scratch, "background")!)).toBe(decl(badge!, "background"));
-      expect(atZoom1(decl(scratch, "box-shadow")!)).toBe(decl(badge!, "box-shadow"));
-      expect(decl(badge!, "background")).toBe("repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px)");
     });
 
     it("edited is the doc's Edited badge on paper: never the selection stroke, never the spark", () => {

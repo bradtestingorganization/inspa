@@ -5,7 +5,7 @@
  * the edit runner (`edit/run.ts`) gathers a step's change set, asks {@link askFirst}, and holds the step on its own
  * ref when the answer is yes (`edit/held-runs.ts`).
  */
-import ts from "typescript";
+import ts = require("typescript");
 import type { AskFirstRules } from "../controls.js";
 import type { SharedPart } from "./shared-parts.js";
 import { findJsxElement } from "../edit/text.js";
@@ -117,16 +117,18 @@ const JSX_FILE = /\.(?:[jt]sx|[cm]?js)$/i;
 
 /**
  * The lines a locked element spans in `text`: the JSX element that starts on `line` (from its `<` to its closing
- * tag), or just that line when there is none (a CSS rule, a non-JSX file, a line that moved).
+ * tag), the whole component when `line` is where one is declared (a page locked from its menu), or just that line when
+ * there is neither (a CSS rule, a non-JSX file, a line that moved).
  */
 export function lockedSpan(file: string, text: string, line: number): [number, number] {
   if (!JSX_FILE.test(file)) return [line, line];
   try {
     const kind = /\.tsx$/i.test(file) ? ts.ScriptKind.TSX : /\.ts$/i.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.JSX;
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
-    const el = findJsxElement(sf, line, 1);
+    const lineOf = (pos: number) => sf.getLineAndCharacterOfPosition(pos).line + 1;
+    const el = findJsxElement(sf, line, 1) ?? sf.statements.find((st) => lineOf(st.getStart(sf)) === line && !ts.isImportDeclaration(st));
     if (!el) return [line, line];
-    const end = sf.getLineAndCharacterOfPosition(el.getEnd()).line + 1;
+    const end = lineOf(el.getEnd());
     return [line, Math.max(line, end)];
   } catch {
     return [line, line];

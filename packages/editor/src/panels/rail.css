@@ -20,7 +20,7 @@
  * panel is laid out at its full width and revealed by the island's clip-path (Rail.tsx useSideMorph, MO-LS-1, 2);
  * nothing here animates width.
  */
-.ed-side { border-radius: 14px; background: var(--float); }
+.ed-side { border-radius: var(--r-4); background: var(--float); }
 .ed-side .v-railcol { position: relative; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; width: 44px; height: 100%; padding: 6px; }
 .ed-side .ed-rail-end { margin-top: auto; }
 .ed-side .v-railcol > .v-ib { position: relative; z-index: 1; }
@@ -32,7 +32,7 @@
   width: 32px;
   height: 32px;
   z-index: 0;
-  border-radius: 9px;
+  border-radius: var(--r-3);
   background: var(--fill-on);
   opacity: 0;
   pointer-events: none;
@@ -60,24 +60,6 @@
 .ed-side :is(button, a, [role^="menuitem"], [role="option"]).v-li:not(.v-li--on, .v-li--sel):hover,
 .ed-side .v-li[data-highlighted]:not(.v-li--on, .v-li--sel) { background: transparent; }
 
-/* MO-LS-15: a filter row's one ink marker (FilterThumb, data-glide=filter) carries the pressed filter's fill. */
-.ed-side .v-filters:has(> .ed-filter-hl) { position: relative; }
-.ed-side .v-filters:has(> .ed-filter-hl) > .v-filter { position: relative; z-index: 1; }
-.ed-side .v-filters:has(> .ed-filter-hl) > .v-filter[aria-pressed="true"] { background: transparent; }
-.ed-filter-hl {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 40px;
-  height: 24px;
-  z-index: 0;
-  border-radius: var(--r-pill);
-  background: var(--ink);
-  opacity: 0;
-  pointer-events: none;
-}
-.ed-filter-hl[data-on] { opacity: 1; }
-
 /* ⌘\ hides it with the islands (the kit's [data-hidden] pose on .e-isl, which the dock can't wear: its padding and
    alignment are an island row's): it slides 8 px toward its edge, fades, and takes no input. */
 .ed-rail[data-hidden] { opacity: 0; transform: translateX(-8px); visibility: hidden; pointer-events: none; }
@@ -96,41 +78,11 @@
 
 /* The search field draws its focus inside (.v-search:focus-within); its input doesn't add the editor's ring too. */
 .ed-rail .v-search input:focus-visible { box-shadow: none; }
-
-/* The Screens list's groups wrap their rows for screen readers only: the rows lay out as the list's own, and keep
-   the kit's inset from the drag edge (rail.css drops a direct row's right margin; these rows are one level down). */
-.ed-pan-group { display: contents; }
-.v-list:has(~ .v-pan-edge) > .ed-pan-group > .v-li { margin-right: 0; }
 .ed-pan-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-
-/* DX-12: Screens › Explore › Earlier explorations: the set's name keeps its room, then "3 drafts", then Bring back. */
-.ed-earlier > .ed-pan-name { flex: 1 1 auto; min-width: 4ch; }
-.ed-earlier > .r { margin-left: 0; flex: none; }
-.ed-earlier > .v-tb { flex: none; height: 22px; padding: 0 8px; font-size: var(--fs-label); }
-
-/* PN-8: a Checks finding's actions (Fix, then the 24 px × Dismiss, as E08 draws them), and a dismissed finding
-   listed under Show dismissed: greyed, with Restore. */
-.ed-chk-a { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
-.v-chk .ed-chk-x { width: 24px; height: 24px; border-radius: 6px; color: var(--muted); }
-.v-chk .ed-chk-x svg { width: 12px; height: 12px; }
-.v-chk .ed-chk-x:focus-visible { box-shadow: var(--focus-ring); outline: none; }
-.ed-chk--dismissed > :not(.ed-chk-a) { opacity: 0.5; }
-.ed-chk--dismissed code { color: var(--muted); }
 .v-gh .v-tb--sm { margin-left: -8px; }
 .ed-rail .v-li .r { flex: none; }
-
-/* V3-06 MO-LS-12: Checks › Fix (or Dismiss). The dot becomes a 16 px ok check on snap; 300 ms later the row fades and
-   slides 8 px left on the exit fade (the rows below FLIP up, rowFlip.ts). Reduced motion: no scale, no slide. */
-.v-chk > .ed-chk-ok { flex: none; width: 16px; height: 16px; color: var(--ok); }
-.v-chk[data-leaving] { animation: ed-chk-out var(--dur-fade) var(--ease-exit) forwards; }
 @keyframes ed-chk-out { to { opacity: 0; transform: translateX(-8px); } }
 @keyframes ed-chk-ok { from { opacity: 0; transform: scale(0.5); } }
-@media (prefers-reduced-motion: no-preference) {
-  .v-chk > .ed-chk-ok { animation: ed-chk-ok var(--dur-snap) var(--spring-snap) backwards; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .v-chk[data-leaving] { animation-name: ed-chk-fade; }
-}
 @keyframes ed-chk-fade { to { opacity: 0; } }
 
 /* V3-06 MO-LS-13: a loading panel's skeleton rows each carry a highlight band that moves across them (a transform on a
@@ -159,7 +111,7 @@
   position: absolute;
   inset: 0;
   z-index: 1;
-  border-radius: 4px;
+  border-radius: var(--r-1);
   box-shadow: 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel);
   pointer-events: none;
   animation: ed-ring-pulse var(--dur-glide) linear forwards;
@@ -181,7 +133,6 @@
   border: 1.5px solid var(--ink-2);
   border-radius: 1.5px;
 }
-.ed-sec-row[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 
 .ed-side .v-ph { height: 44px; padding: 0 6px 0 14px; }
-.ed-side .v-ph b { font-size: 13px; }
+.ed-side .v-ph b { font-size: var(--fs-ui); }

@@ -11,6 +11,5 @@
 .hp-form > .st-lab { margin-bottom: -5px; }
 .st-in.hp-message { flex: none; height: auto; padding: 9px 10px; resize: vertical; }
 .hp-check { display: flex; align-items: center; gap: 8px; }
-.hp-check > input { margin: 0; accent-color: var(--ink); }
 .hp-sent { max-height: 180px; margin-top: 5px; overflow: auto; }
 .st-dlg[data-testid="report"] a { color: inherit; }

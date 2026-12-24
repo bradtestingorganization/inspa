@@ -6,11 +6,12 @@
 import { ORIGINAL_APP } from "@inspa/protocol";
 import { startsDesign } from "../designs/model.js";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ThumbsContext } from "../inspector/thumbs.js";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { Composer } from "../composer/Composer.js";
-import { compose } from "../composer/compose.js";
+import { beforeCompose, compose } from "../composer/compose.js";
 import { createComposerStore } from "../composer/store.js";
 import { NewPrototype } from "../drafts/PrototypeCard.js";
 import { prototypeOfChat, usePrototypes } from "../drafts/prototypes.js";
@@ -21,14 +22,18 @@ import { useRole } from "../people/useRole.js";
 import { announce } from "../regions.js";
 import type { RunsHost } from "../runs/cards.js";
 import { agoText, chatItems, chatLine, type ChatsData, type ChatsHost } from "../runs/chats.js";
-import { createRunsStore, needsYou, SOLO } from "../runs/store.js";
+import { workOf } from "../runs/work.js";
+import { Doing } from "../runs/WorkLine.js";
+import { createRunsStore, isLive, needsYou, SOLO, type Run } from "../runs/store.js";
 import { useRunsKeys } from "../runs/useRunsKeys.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { useDoc, useSession, useView } from "../stores.js";
 import { RowMenu } from "../surfaces/RowMenu.js";
 import { Agents } from "./Agents.js";
+import { OutsideQuestions } from "./OutsideQuestions.js";
 import { useArrivals } from "./arrivals.js";
 import { ChatEntry } from "./ChatMessages.js";
+import { ReviewsLine, ReviewsList } from "./Reviews.js";
 import { firstAsks, type FirstAsk } from "./suggest.js";
 import { tip } from "../surfaces/tips.js";
 import "./chat.css";
@@ -105,6 +110,7 @@ const NO_CHATS = createStore<ChatsData>(() => ({ original: false, list: [], open
 
 export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snapshots?: SnapshotSource }) {
   const [listing, setListing] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const role = useRole();
   const you = useSession((s) => s.you?.id ?? SOLO);
   const chats = runs.chats;
@@ -136,6 +142,17 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
     if (shown.current !== null && data.openId !== null) setListing(false);
     shown.current = data.openId;
   }, [data.openId]);
+  useEffect(
+    () =>
+      beforeCompose((r) =>
+        flushSync(() => {
+          setListing(false);
+          setReviewing(false);
+          if (r.newChat) chats?.open(null);
+        }),
+      ),
+    [chats],
+  );
   // What is new is never below the fold, unless you scrolled up to read; a message you sent, or another chat, always is.
   const body = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -151,7 +168,8 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
 
   useArrivals(body, listing);
 
-  if (listing && chats) return <ChatList chats={chats} data={data} onOpen={() => setListing(false)} />;
+  if (listing && chats) return <ChatList chats={chats} data={data} runs={live} onOpen={() => setListing(false)} />;
+  if (reviewing) return <ReviewsList runs={runs} onBack={() => setReviewing(false)} />;
   const working = items.flatMap((i) => (i.run && (i.run.state === "running" || i.run.state === "waiting") && !i.run.needs && !i.run.options ? [i.run.id] : []));
   return (
     <>
@@ -170,6 +188,8 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
         {chats && <NewChat onNew={() => chats.open(null)} />}
       </header>
       {chats && <Agents runs={runs} chats={chats} />}
+      <ReviewsLine onOpen={() => setReviewing(true)} />
+      <OutsideQuestions />
       <div
         className="ed-chat"
         data-testid="chat-body"
@@ -258,7 +278,7 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
 }
 
 /** Every chat of the open design, newest first, with search. */
-function ChatList({ chats, data, onOpen }: { chats: ChatsHost; data: ChatsData; onOpen: () => void }) {
+function ChatList({ chats, data, runs, onOpen }: { chats: ChatsHost; data: ChatsData; runs: readonly Run[]; onOpen: () => void }) {
   const design = useSession((s) => s.session);
   const deletes = useDeletes();
   const [q, setQ] = useState("");
@@ -310,31 +330,34 @@ function ChatList({ chats, data, onOpen }: { chats: ChatsHost; data: ChatsData; 
         {!data.error && !data.list.length && (
           <p className="ed-muted">{q.trim() ? "No chat has those words." : "No chats yet. Your first message starts one."}</p>
         )}
-        {data.list.map((c) => (
-          <div key={c.id} className="ed-chat-item">
-            <button
-              type="button"
-              className="ed-chat-row"
-              data-testid="chat-row"
-              aria-current={c.id === data.openId ? "true" : undefined}
-              onClick={() => open(c.id)}
-            >
-              <span className="t">
-                <b>{c.title}</b>
-                <time dateTime={c.activeAt}>{agoText(c.activeAt)}</time>
-              </span>
-              <span className="s">{chatLine(c)}</span>
-            </button>
-            {deletes && (
-              <RowMenu
-                label={`More for ${c.title}`}
-                testId="chat-more"
-                className="ed-more--quiet"
-                items={[{ id: "delete", label: "Delete chat", danger: true, run: (opener) => void deletes.chat(c, opener) }]}
-              />
-            )}
-          </div>
-        ))}
+        {data.list.map((c) => {
+          const run = c.status === "running" ? runs.find((r) => r.chat === c.id && isLive(r) && !needsYou(r)) : undefined;
+          return (
+            <div key={c.id} className="ed-chat-item">
+              <button
+                type="button"
+                className="ed-chat-row"
+                data-testid="chat-row"
+                aria-current={c.id === data.openId ? "true" : undefined}
+                onClick={() => open(c.id)}
+              >
+                <span className="t">
+                  <b>{c.title}</b>
+                  <time dateTime={c.activeAt}>{agoText(c.activeAt)}</time>
+                </span>
+                <span className="s">{run ? <Doing work={workOf(run, undefined)} /> : chatLine(c)}</span>
+              </button>
+              {deletes && (
+                <RowMenu
+                  label={`More for ${c.title}`}
+                  testId="chat-more"
+                  className="ed-more--quiet"
+                  items={[{ id: "delete", label: "Delete chat", danger: true, run: (opener) => void deletes.chat(c, opener) }]}
+                />
+              )}
+            </div>
+          );
+        })}
       </div>
     </>
   );

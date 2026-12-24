@@ -149,3 +149,19 @@ describe("T-INS-04 scrub", () => {
     expect(s.move(12)).toEqual({ raw: "16px" });
   });
 });
+
+describe("the project's own screens (RS-2)", () => {
+  const app = [
+    { name: "desk", width: 1200, source: "tailwind-theme" as const, file: "a.css" },
+    { name: "tablet", width: 900, source: "tailwind-theme" as const, file: "a.css" },
+    { width: 700, source: "css-media" as const, file: "a.css" },
+  ];
+  it("write their own names, whatever widths the CSS has", () => {
+    const at = sizeAt(1000, namedBreakpoints([700, 900], app));
+    expect(at).toMatchObject({ name: "tablet", next: { name: "desk" } });
+    expect(sizeOptions(at, true).map((o) => o.prefix)).toEqual(["", "tablet:", "tablet:max-desk:"]);
+  });
+  it("are not guessed from a CSS app's queries", () => {
+    expect(namedBreakpoints([700], app.slice(2))).toEqual([{ name: "700", width: 700 }]);
+  });
+});

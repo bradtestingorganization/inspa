@@ -128,17 +128,17 @@ test("the chip shows the state and the count; the menu lists fixtures first and 
   await open(page);
   const c = chip(page, "s2");
   await expect(c).toHaveAttribute("data-state", "");
-  await expect(c).toContainText("Data");
-  // AU-4 (#1193): the state and its place, "Data · 1 of 5", never "Data 5".
+  await expect(c).toContainText("Normal");
+  // AU-4 (#1193): the state and its place, "Normal · 1 of 5", never "Normal 5".
   await expect(c.locator(".c")).toHaveText("· 1 of 5");
-  await expect(c).toHaveAttribute("aria-label", "State: Data · 1 of 5");
+  await expect(c).toHaveAttribute("aria-label", "State: Normal · 1 of 5");
 
   await showChips(page, "s2");
   await c.click();
   const rows = await menuRows(page);
   // Ledgerly declares empty and error; the held request states follow. No pinned states are fed yet (FR-10).
-  expect(rows.map((r) => r.id)).toEqual(["", "empty", "error", "loading", "request-error"]);
-  expect(rows.map((r) => r.text)).toEqual(["Data", "Empty", "Error", "Loading", "Request error"]);
+  expect(rows.map((r) => r.id)).toEqual(["", "empty", "loading", "error", "request-error"]);
+  expect(rows.map((r) => r.text)).toEqual(["Normal", "Empty", "Loading", "Error", "Request error"]);
   // Fixtures come before pinned: every fixture row sits in the fixtures group, and no fixture follows a pinned row.
   const groups = rows.map((r) => r.group);
   expect(groups.every((g) => g === "fixtures" || g === "pinned")).toBe(true);
@@ -247,7 +247,7 @@ test("→ then ← cycle the selected frame's states; the neighbour stays put", 
   await page.keyboard.press("ArrowRight");
   await expect(c).toHaveAttribute("data-state", "empty");
   await page.keyboard.press("ArrowRight");
-  await expect(c).toHaveAttribute("data-state", "error");
+  await expect(c).toHaveAttribute("data-state", "loading");
   await page.keyboard.press("ArrowLeft");
   await expect(c).toHaveAttribute("data-state", "empty");
   await page.keyboard.press("ArrowLeft");
@@ -255,6 +255,8 @@ test("→ then ← cycle the selected frame's states; the neighbour stays put", 
   // Wraps round: ← from the first state lands on the last.
   await page.keyboard.press("ArrowLeft");
   await expect(c).toHaveAttribute("data-state", "request-error");
+  // Saved, so the next save is the one waited for below.
+  await expect.poll(() => savedScreen("s2").dataState).toBe("request-error");
   await page.keyboard.press("ArrowRight");
   await expect(c).toHaveAttribute("data-state", "");
   await expect(chip(page, "s1")).toHaveAttribute("data-state", "");
@@ -434,8 +436,8 @@ test("a pin is listed under Pinned in its screen's state menu; picking it restor
     expect(rows.map((r) => [r.id, r.group])).toEqual([
       ["", "fixtures"],
       ["empty", "fixtures"],
-      ["error", "fixtures"],
       ["loading", "fixtures"],
+      ["error", "fixtures"],
       ["request-error", "fixtures"],
       [pinId, "pinned"],
     ]);

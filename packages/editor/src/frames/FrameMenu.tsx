@@ -217,7 +217,7 @@ function FrameMenu({
   host: HTMLElement;
 }) {
   // OV-11: Lock from agents locks the frame's root element through the overlay's lock path when the host gives no slot.
-  const { commands, locked } = useFrameLock(useFrameCommands(), frame.id, frame.name);
+  const { commands, locked } = useFrameLock(useFrameCommands(), frame);
   const facts = useFrameFacts(frame.id);
   const slow = useFrameSlow(frame.id);
   const simple = useView((s) => s.depth === "draft");
@@ -239,6 +239,7 @@ function FrameMenu({
     live: !!frame.src,
     comment: !!hostCommands.panels?.addNote && can(role, "comment"),
     picture: !!hostCommands.exports,
+    pinned: !!frame.stateOf && frame.recipe !== undefined,
     locked,
     slow,
     ...(frame.id.startsWith("option-") && frame.id !== "option-now"
@@ -305,6 +306,7 @@ function FrameMenu({
       openInChrome: () => commands.openInChrome?.(inSelection(id)),
       copyUrl: () => commands.copyUrl?.(id),
       picture: () => savePicture(frame, hostCommands.exports!, () => view.getState().popover === "export"),
+      shareLink: () => view.getState().open("share"),
       compareWithMain: () => commands.compareWithMain?.(id),
       // The same: a frame in the selection takes the whole selection.
       comment: () => view.getState().openComment(commentTargetOf({ frame: { id, name: frame.name } })),

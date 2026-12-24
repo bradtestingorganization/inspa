@@ -36,6 +36,7 @@ export * from "./headline.js";
 export * from "./history.js";
 export * from "./leases.js";
 export * from "./look-tools.js";
+export * from "./extra-servers.js";
 export * from "./mode.js";
 export * from "./model-services.js";
 export * from "./open-run.js";

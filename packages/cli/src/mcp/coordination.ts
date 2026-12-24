@@ -173,7 +173,10 @@ export class ScopeCoordinator {
         this.waiting.delete(question.id);
         resolve(answer);
       };
-      const onAbort = () => settle(undefined);
+      const onAbort = () => {
+        settle(undefined);
+        this.opts.onEvent?.({ type: "question.answered", questionId: question.id });
+      };
       signal?.addEventListener("abort", onAbort, { once: true });
       this.waiting.set(question.id, { question, resolve: settle });
       this.opts.onEvent?.({ type: "question.asked", question });

@@ -3,8 +3,9 @@ import { startsDesign } from "../designs/model.js";
 import { useContext, useState, useSyncExternalStore } from "react";
 import { ApprovalCard, ClashCard, FailureCard, QuestionCard, useFlyTo, VersionsCard } from "../runs/cards.js";
 import { aboutText, saidText, spoken, versionName, type ChatItem, type ChatMessage } from "../runs/chats.js";
-import { TRYING_FIX } from "../runs/failure.js";
 import { partOf, stepLines, type StepLine } from "../runs/steps.js";
+import { workOf } from "../runs/work.js";
+import { WorkLine } from "../runs/WorkLine.js";
 import { canResend, isLive, needsYou, optionsDecided, type Run, type RunsCommands } from "../runs/store.js";
 import { AddedCard, PrototypeCard } from "../drafts/PrototypeCard.js";
 import { matchRoute, needsExample } from "../flow/routes.js";
@@ -17,11 +18,12 @@ import { toast } from "../surfaces/toasts.js";
 const EYE = "M1.800 8S4 3.800 8 3.800 14.200 8 14.200 8 12 12.200 8 12.200 1.800 8 1.800 8zM8 9.600a1.600 1.600 0 1 0 0-3.200 1.600 1.600 0 0 0 0 3.200z";
 const PENCIL = "M2.5 13.5l2.5-.6 8-8L11.1 3l-8 8z";
 const CHECK = "M3 8.500l3.300 3.300L13 4.500";
-const ICON = { look: EYE, change: PENCIL, check: CHECK } as const;
+const PLUG = "M6 2v3.500M10 2v3.500M4 5.500h8v2a4 4 0 0 1-8 0zM8 11.500V14";
+const ICON = { look: EYE, change: PENCIL, check: CHECK, use: PLUG } as const;
 
-function Step({ line, now = false }: { line: StepLine; now?: boolean }) {
+function Step({ line }: { line: StepLine }) {
   return (
-    <li {...(now ? { "data-now": "" } : {})}>
+    <li>
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d={ICON[line.kind]} />
       </svg>
@@ -30,35 +32,13 @@ function Step({ line, now = false }: { line: StepLine; now?: boolean }) {
   );
 }
 
-/** The lines shown while it works; the ones before them are in "What it did" at the end. */
-const SHOWN = 4;
-
+/** While it works, the one line that says what it is doing; then everything it did, folded. */
 function Steps({ message, run, working }: { message: ChatMessage | undefined; run: Run | undefined; working: boolean }) {
   // The first change to the original app makes a design and starts its app, which takes a few seconds.
   const first = useSession((s) => startsDesign(s.designs));
-  const landing = run?.state === "landing";
-  const lines = stepLines(message?.steps ?? [], working && !landing && !run?.stopping);
-  if (working) {
-    const now = run?.stopping
-      ? "Stopping"
-      : landing
-        ? "Making sure it looks right"
-        : run?.activity === TRYING_FIX || run?.asksVersions
-          ? run.activity
-          : lines.length
-            ? undefined
-            : first
-              ? "Making a design for this change"
-              : "Getting started";
-    return (
-      <ul className="ed-steps" data-testid="chat-steps" aria-live="polite">
-        {lines.slice(-SHOWN).map((l, i, all) => (
-          <Step key={`${lines.length - all.length + i}`} line={l} now={!now && i === all.length - 1} />
-        ))}
-        {now && <Step line={{ kind: landing ? "check" : "look", text: now }} now />}
-      </ul>
-    );
-  }
+  // Timed from its saved message: before that it may only have waited its turn.
+  if (working) return <WorkLine work={workOf(run, message?.steps, first)} {...(message ? { since: Date.parse(message.startedAt) } : {})} />;
+  const lines = stepLines(message?.steps ?? []);
   if (!lines.length) return null;
   return (
     <details className="ed-did" data-testid="chat-did">
@@ -190,6 +170,7 @@ export function ChatEntry({ item, commands, last = false }: { item: ChatItem; co
   const failed = run ? run.state === "failed" : m?.status === "error";
   const prompt = m?.prompt ?? run!.prompt;
   const drawn = drawnIn(prompt);
+  const review = m?.review ?? run?.review;
   const about = run?.about ?? (m && aboutText(m));
   const changed =
     m?.status === "done" && (!!m.pages?.length || m.files.length > 0) && (!m.approval || m.approval.decision === "approved") && (!m.options || !!m.kept);
@@ -213,6 +194,7 @@ export function ChatEntry({ item, commands, last = false }: { item: ChatItem; co
           </span>
         )}
         <Words text={saidText({ prompt })} />
+        {review && <blockquote>{review.said[0]!.text}</blockquote>}
       </div>
       {run?.state === "queued" ? (
         <div className="ed-wait">

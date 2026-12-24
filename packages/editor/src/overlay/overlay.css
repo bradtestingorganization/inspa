@@ -67,7 +67,7 @@
   height: auto;
   min-height: 34px;
   padding-block: 5px;
-  border-radius: 17px;
+  border-radius: var(--r-5);
   white-space: normal;
 }
 .ed-edit-notice__text { min-width: 0; }
@@ -80,20 +80,20 @@
 /* V3-03 Selection & overlay: hover (1 px 55% blue), selection ring (1.5 px), fused 18 px tab, member rings, text-edit halo, MO-SEL motion. */
 .ed-ov .k-hover {
   border: var(--k-px) solid color-mix(in srgb, var(--k-color) 55%, transparent);
-  border-radius: 3px;
+  border-radius: var(--r-1);
 }
 .ed-ov .k-next {
   position: absolute;
   box-sizing: border-box;
   border: var(--k-px) dashed color-mix(in srgb, var(--sel) 55%, transparent);
-  border-radius: 3px;
+  border-radius: var(--r-1);
   opacity: 0.35;
   pointer-events: none;
 }
 .ed-ov .k-next[hidden] { display: none; }
 .ed-ov .k-sel {
   border-width: calc(1.5 * var(--k-px));
-  border-radius: 3px;
+  border-radius: var(--r-1);
 }
 .ed-ov .k-sel > i { width: 7px; height: 7px; border-width: 1.5px; border-radius: 1.5px; }
 .ed-ov .k-sel > i:nth-child(odd) { left: -4px; }
@@ -101,24 +101,24 @@
 .ed-ov .k-sel > i:nth-child(-n + 2) { top: -4px; }
 .ed-ov .k-sel > i:nth-child(n + 3) { bottom: -4px; }
 /* What is picked is on the page: only it wears the ring. */
-.ed-canvas:has(.ed-ov .k-sel) .ed-fr[data-selected] > .ed-frame { box-shadow: var(--sh-1); }
+.ed-canvas:has(.ed-ov .k-sel:not([hidden])) .ed-fr[data-selected] > .ed-frame { box-shadow: var(--sh-1); }
 .ed-ov .ed-sel-member {
   border: var(--k-px) solid color-mix(in srgb, var(--sel) 60%, transparent);
   opacity: 0.85;
 }
 .ed-ov .k-selchip {
   height: 18px;
-  border-radius: 4px 4px 4px 0;
-  font: 600 10.5px / 1 var(--sans);
+  border-radius: var(--r-1) var(--r-1) var(--r-1) 0;
+  font: 600 var(--fs-label) / 1 var(--sans);
 }
 .ed-ov .k-selchip[data-inside] {
-  border-radius: 4px;
+  border-radius: var(--r-1);
 }
 .ed-ov .k-sel[data-editing]::after {
   content: "";
   position: absolute;
   inset: -4px;
-  border-radius: 5px;
+  border-radius: var(--r-1);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--sel) 22%, transparent);
   pointer-events: none;
 }

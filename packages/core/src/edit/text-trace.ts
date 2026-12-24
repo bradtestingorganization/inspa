@@ -26,7 +26,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { decodeJsxEntities, findJsxElement, normalizeText } from "./text.js";
 
 /** Where the literal sits, for the editor chip. */

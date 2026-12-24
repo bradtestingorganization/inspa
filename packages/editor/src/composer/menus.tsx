@@ -185,13 +185,14 @@ export function AgentMenu({
           type="button"
           role="menuitemradio"
           aria-checked={a.inUse}
-          className={`v-li${a.inUse ? " v-li--sel" : ""}`}
+          className={`v-li${a.inUse ? " v-li--on" : ""}`}
           data-testid={`composer-agent-${a.id}`}
           onMouseDown={noBlur}
           onClick={() => (a.state !== "ready" ? onSignIn() : a.inUse ? undefined : void act("use", a.id).then(onSwitched))}
         >
           <span>{a.name}</span>
           <span className="v-kind">{a.inUse && a.state === "ready" ? "In use" : ACCOUNT_NOTE[a.state]}</span>
+          {a.inUse && <Tick />}
         </button>
       ))}
       {more ? (
@@ -229,7 +230,7 @@ export function AgentMenu({
               type="button"
               role="menuitemradio"
               aria-checked={m.id === models.resolved.edit}
-              className={`v-li${m.id === models.resolved.edit ? " v-li--sel" : ""}`}
+              className={`v-li${m.id === models.resolved.edit ? " v-li--on" : ""}`}
               data-testid={`composer-model-${m.id}`}
               onMouseDown={noBlur}
               onClick={() =>
@@ -242,6 +243,7 @@ export function AgentMenu({
             >
               <span>{m.id === "default" ? "Your usual one" : (modelName({ ...models, resolved: { ...models.resolved, edit: m.id } }) ?? m.id)}</span>
               {m.name && m.hint && <span className="v-kind">{m.hint}</span>}
+              {m.id === models.resolved.edit && <Tick />}
             </button>
           ))}
         </>
@@ -255,6 +257,13 @@ export function AgentMenu({
     </div>
   );
 }
+
+/** Beside the one in use, as in every menu that picks one of a set. */
+const Tick = () => (
+  <svg className="v-tick" viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M3.5 8.5l3 3 6-7" />
+  </svg>
+);
 
 const money = (n: number) => `$${n.toFixed(2)}`;
 
@@ -295,13 +304,14 @@ function ModeRows({ mode, onPick }: { mode: PermissionMode; onPick: (m: Permissi
           type="button"
           role="menuitemradio"
           aria-checked={m === mode}
-          className={`v-li${m === mode ? " v-li--sel" : ""}`}
+          className={`v-li${m === mode ? " v-li--on" : ""}`}
           data-testid={`composer-mode-${m}`}
           onMouseDown={noBlur}
           onClick={() => (m === "auto" && !autoAllowed() ? setAsking(true) : onPick(m))}
         >
           <span>{PERMISSION_LABEL[m]}</span>
           <span className="v-kind">{MODE_HINT[m]}</span>
+          {m === mode && <Tick />}
         </button>
       ))}
       {asking && (

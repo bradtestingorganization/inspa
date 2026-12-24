@@ -18,7 +18,7 @@ import { readFileSync, statSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { findJsxElement } from "./text.js";
 import { PropEditError, rewriteJsxProp } from "./props.js";

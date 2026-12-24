@@ -15,6 +15,7 @@ import {
   mcpServerEntry,
   UI_EDIT_SKILL,
   claudeHooksChange,
+  claudePluginOn,
   codexHooksChange,
   cursorHooksChange,
   cursorRuleFile,
@@ -50,6 +51,31 @@ function tree(at = ""): string[] {
 }
 
 describe("inspa init --agent claude", () => {
+  it("writes nothing when Inspa's plugin is on, still takes out what it wrote before, and a plugin turned off here doesn't count", async () => {
+    const settings = (rel: string, on: boolean) => {
+      mkdirSync(join(dir, rel, ".."), { recursive: true });
+      writeFileSync(join(dir, rel), JSON.stringify({ enabledPlugins: { "inspa@inspa": on } }));
+    };
+    await initAgent({ agent: "claude" });
+    settings(".claude/settings.local.json", true);
+    const before = tree();
+    const again = await initAgent({ agent: "claude" });
+    expect(again).toMatchObject({ code: 0, err: "" });
+    expect(again.out).toContain("plugin is on");
+    expect(again.out).toContain("inspa init --agent claude --remove");
+    expect(tree()).toEqual(before);
+    await initAgent({ agent: "claude", remove: true });
+    expect(tree()).toEqual([".claude/settings.local.json"]);
+    expect((await initAgent({ agent: "claude" })).out).not.toContain("--remove");
+    expect(tree()).toEqual([".claude/settings.local.json"]);
+
+    settings("home/settings.json", true);
+    settings(".claude/settings.local.json", false);
+    expect(claudePluginOn(dir, join(dir, "home"))).toBe(false);
+    rmSync(join(dir, ".claude/settings.local.json"));
+    expect(claudePluginOn(dir, join(dir, "home"))).toBe(true);
+  });
+
   it("writes .mcp.json and the skill on a fresh folder, and says what to do next", async () => {
     const r = await initAgent({ agent: "claude" });
     expect(r.code).toBe(0);

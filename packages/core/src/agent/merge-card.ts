@@ -16,7 +16,7 @@
  */
 import { basename } from "node:path";
 import { MAX_MERGE_SNIPPET, MAX_RUN_LINE, type RunRecord } from "@inspa/protocol";
-import ts from "typescript";
+import ts = require("typescript");
 import { findJsxElement } from "../edit/text.js";
 
 /** Two changes clashed on one element (`@inspa/protocol` `RunMergeSchema`, RN-7): `ours` is the run's version, `theirs` the session's. */

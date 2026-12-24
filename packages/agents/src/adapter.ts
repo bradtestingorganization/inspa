@@ -2,6 +2,7 @@
  * The agent adapter interface. Every agent Inspa can drive (Claude Agent SDK,
  * the deterministic FakeAgent, later Codex/Cursor) implements `AgentAdapter`.
  */
+import type { ExtraServer } from "./extra-servers.js";
 import type { LookServer } from "./look-tools.js";
 import type { CheckFinding, CheckShot } from "@inspa/protocol";
 import type { SourceLocation } from "@inspa/protocol";
@@ -366,6 +367,8 @@ export interface RunOptions {
   ask?: (question: { text: string; quickAnswers?: string[]; target?: string }) => Promise<string>;
   /** Inspa's MCP server for the app open in `cwd`: the run gets its looking tools (look-tools.ts). Unset: none. */
   look?: LookServer;
+  /** The MCP servers the person added to the chat (extra-servers.ts). Never for a guest's run. Unset: none. */
+  servers?: readonly ExtraServer[];
 }
 
 /** Result of an agent run. */
@@ -435,7 +438,7 @@ export interface AgentAdapter {
    * there; it shuts it down itself when idle. Never throws; adapters without it leave it out.
    * `primer` is only called when a new warm agent starts.
    */
-  prepare?(opts: { cwd: string; primer?: () => SessionPrimer; look?: LookServer }): void;
+  prepare?(opts: { cwd: string; primer?: () => SessionPrimer; look?: LookServer; servers?: readonly ExtraServer[] }): void;
 }
 
 /** Hand a mark of the run's start to whoever asked for them (#1701). A mark is a measurement: it never fails the run. */

@@ -140,7 +140,7 @@ describe("make_options MCP tool (was variants)", () => {
     const rules = optionRules(repo)!;
     expect(rules).toContain("Never use pure black.");
     expect(rules).toContain("Designer controls (set by the designer in Inspa for this project):");
-    expect(rules).toContain("- Locked: leave these elements exactly as they are (markup, classes, styles and text): src/App.tsx:9.");
+    expect(rules).toContain("- Locked: leave these elements and everything inside them exactly as they are");
   });
 
   it("option metrics (#456): every option carries the check pass's numbers; no bundle size when the app can't be built", async () => {

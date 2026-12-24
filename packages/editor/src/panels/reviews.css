@@ -1,0 +1,34 @@
+/* The comments on the design's pull request: the line above the messages, and the list. */
+.ed-rail .ed-reviews-line { display: flex; flex: none; align-items: center; gap: 8px; height: 34px; margin: 0 8px 8px; padding: 0 10px; border: 0; border-radius: var(--r-3); background: var(--fill); color: var(--muted); font: var(--fw-medium) var(--fs-ui) / 1 var(--sans); text-align: left; cursor: default; }
+.ed-rail .ed-reviews-line[data-open] { background: var(--sel-soft); color: var(--ink); }
+.ed-rail .ed-reviews-line:hover { background: var(--fill-hover); }
+.ed-reviews-line span { flex: 1; min-width: 0; overflow: hidden; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.ed-reviews-line svg { flex: none; width: 14px; height: 14px; }
+.ed-rail :is(.ed-reviews-line, .ed-reviews-link, .ed-review-at, .ed-review-quiet):focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-reviews-link { flex: none; padding: 6px 8px; border-radius: var(--r-2); color: var(--muted); font: var(--fw-medium) var(--fs-ui) / 16px var(--sans); text-decoration: none; }
+.ed-reviews-link:hover { background: var(--fill); color: var(--ink); }
+
+.ed-reviews { gap: 10px; }
+.ed-reviews-send { display: flex; flex: none; flex-direction: column; gap: 10px; align-items: flex-start; padding: 12px; border-radius: var(--r-4); background: var(--sel-soft); color: var(--ink); }
+.ed-reviews-rest { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.ed-review { display: flex; flex: none; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; border-radius: var(--r-4); box-shadow: inset 0 0 0 1px var(--line); }
+.ed-review header { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-small); line-height: 18px; }
+.ed-review header time { flex: none; margin-left: auto; }
+.ed-review-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-rail .ed-review-at { flex: none; max-width: 60%; margin: 0; padding: 0 6px; overflow: hidden; border: 0; border-radius: var(--r-1); background: var(--fill); color: var(--ink); font: var(--fw-medium) var(--fs-small) / 18px var(--sans); text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.ed-rail .ed-review-at:hover { background: var(--fill-hover); }
+.ed-review-said { display: flex; flex-direction: column; gap: 4px; color: var(--ink-2); overflow-wrap: anywhere; }
+.ed-review-said + .ed-review-said { padding-left: 10px; box-shadow: inset 2px 0 0 var(--line); }
+.ed-review-said p { white-space: pre-wrap; }
+.ed-review-said code { padding: 1px 4px; border-radius: var(--r-1); background: var(--fill); font: var(--fw-regular) var(--fs-label) / 16px var(--mono); }
+.ed-review-said figure { margin: 0; }
+.ed-review-said figcaption { color: var(--muted); font-size: var(--fs-small); }
+.ed-review-said pre { max-height: 160px; margin: 2px 0 0; padding: 8px; overflow: auto; border-radius: var(--r-3); background: var(--fill); font: var(--fw-regular) var(--fs-label) / 16px var(--mono); white-space: pre-wrap; }
+.ed-review footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.ed-review-is { flex-basis: 100%; color: var(--muted); font-size: var(--fs-small); line-height: 17px; }
+.ed-review[data-standing="sent"] .ed-review-is { color: var(--ok); }
+.ed-review[data-standing="failed"] .ed-review-is { color: var(--danger); }
+.ed-rail .ed-review-quiet { margin: 0; padding: 5px 6px; border: 0; border-radius: var(--r-2); background: transparent; color: var(--muted); font: var(--fw-medium) var(--fs-small) / 16px var(--sans); text-decoration: none; cursor: default; }
+.ed-rail .ed-review-is + .ed-review-quiet { margin-left: -6px; }
+.ed-rail .ed-review-quiet:hover { background: var(--fill); color: var(--ink); }
+.ed-you blockquote { display: -webkit-box; margin: 6px 0 0; padding-left: 8px; overflow: hidden; box-shadow: inset 2px 0 0 var(--line-strong); color: var(--muted); font-size: var(--fs-small); line-height: 17px; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }

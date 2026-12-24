@@ -29,7 +29,6 @@ import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import { liquid } from "@inspa/kit/motion";
 import { chromeScale, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
 import { PinDialog, usePinKey } from "./frames/PinDialog.js";
-import { picking, showsVersions } from "./frames/picking.js";
 import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
 import { CompareSlider } from "./surfaces/compare.js";
@@ -78,7 +77,9 @@ import type { DrawnRef } from "./view.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import type { RunsStore } from "./runs/store.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
-import { openFrameRun, useFrameAura } from "./runs/editingFrames.js";
+import { AURA_WORK_MS } from "./runs/editing.js";
+import { type FrameAuraState, openFrameRun, useFrameAura } from "./runs/editingFrames.js";
+import { useSampleWriter } from "./frames/SampleChip.js";
 import { canMutateWhileViewing } from "./history/readOnly.js";
 import { toast } from "./surfaces/toasts.js";
 import { ViewingCover } from "./history/ViewingCover.js";
@@ -284,7 +285,7 @@ export function Canvas({ snapshots, runs }: { snapshots?: SnapshotSource; runs?:
   useCanvasArrival(root);
   useOpenPage(view, framesRef, root, motion, touched);
 
-  // A picked page that left the canvas (a version, once one is kept) is no longer picked: the rest would stay dimmed for it.
+  // A picked page that left the canvas (a version, once one is kept) is no longer picked.
   const were = useRef(frames);
   useEffect(() => {
     const gone = were.current.filter((f) => !frames.some((x) => x.id === f.id)).map((f) => f.id);
@@ -305,7 +306,7 @@ export function Canvas({ snapshots, runs }: { snapshots?: SnapshotSource; runs?:
   }, [frames, view, safe, glideFit]);
 
   const focusedAny = useView((s) => s.focusedFrame !== null);
-  const picks = useView(picking) && !showsVersions(frames);
+  const several = useView((s) => s.selection.length > 1);
   const placed = useView((s) => s.placed);
   const debugSafe = useMemo(() => typeof location !== "undefined" && new URLSearchParams(location.search).get("debug") === "safe", []);
   return (
@@ -319,7 +320,7 @@ export function Canvas({ snapshots, runs }: { snapshots?: SnapshotSource; runs?:
       data-region="canvas"
       data-testid="editor-canvas"
       data-focused-any={focusedAny ? "" : undefined}
-      data-picking={picks ? "" : undefined}
+      data-several={several ? "" : undefined}
       data-placed={placed ? "" : undefined}
     >
       <div ref={marquee} className="ed-marquee" aria-hidden="true" data-testid="editor-marquee" hidden />
@@ -697,7 +698,10 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
 
 /** V3-09 frame aura (`editing-live`) and bottom-left agent tag(s) (`agent-tag`) outside `.ed-frame` so the aura blooms past the edge. */
 function FrameAura({ frame: f }: { frame: Frame }) {
-  const aura = useFrameAura(f.id);
+  const run = useFrameAura(f.id);
+  const writer = useSampleWriter(f.id);
+  const aura: FrameAuraState | null =
+    run?.state !== "open" && writer ? { state: "open", phase: "working", agent: writer, periodMs: AURA_WORK_MS, dim: false, tags: [] } : run;
   const wasOpen = useRef(false);
   useEffect(() => {
     const openNow = !!aura && aura.state === "open" && aura.tags.length > 0;

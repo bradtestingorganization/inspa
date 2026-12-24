@@ -14,7 +14,8 @@
  *
  * `not-found` (the file moved on, or isn't JSX) comes back as `direct: null`: nothing is known.
  */
-import { checkStyleRuleTarget, StyleRuleError } from "./style-rule.js";
+import { checkStyleRuleTarget } from "./own-class.js";
+import { StyleRuleError } from "./style-rule.js";
 import { checkTailwindTarget, TailwindEditError } from "./tailwind.js";
 import { readResolved, resolveSource } from "../source-resolve.js";
 

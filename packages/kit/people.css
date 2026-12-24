@@ -94,7 +94,7 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  border-radius: 12px 12px 12px 3px;
+  border-radius: var(--r-4) var(--r-4) var(--r-4) var(--r-1);
   background: var(--note);
   color: var(--on-note);
   font: var(--fw-bold) var(--fs-label) / 1 var(--sans);
@@ -104,14 +104,14 @@
 .v-pin--res { background: var(--muted); }
 .v-pin--agent { background: conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1)); }
 .v-pin--detached { position: static; box-shadow: var(--sh-1), 0 0 0 2px var(--white); outline: 1.5px dashed var(--note); outline-offset: 2px; }
-.v-pin--sm { width: 20px; height: 20px; font-size: 10px; box-shadow: none; }
+.v-pin--sm { width: 20px; height: 20px; font-size: var(--fs-mark); box-shadow: none; }
 
 /* PP-6 Thread */
 .v-pop--thread { width: 330px; gap: 12px; }
 .v-thread-h { display: flex; align-items: center; gap: 8px; }
 .v-thread-h .r { margin-left: auto; }
-.v-msg { display: flex; gap: 8px; color: var(--ink-2); font-size: 12.5px; line-height: 18px; }
-.v-msg .v-av { width: 22px; height: 22px; font-size: 9px; box-shadow: none; }
+.v-msg { display: flex; gap: 8px; color: var(--ink-2); font-size: var(--fs-ui); line-height: 18px; }
+.v-msg .v-av { width: 22px; height: 22px; font-size: var(--fs-mark); box-shadow: none; }
 .v-msg .n { color: var(--ink); font-weight: var(--fw-semibold); }
 .v-msg .age { margin-left: 6px; color: var(--muted); font-size: var(--fs-label); }
 .v-thread-a { display: flex; gap: 6px; }
@@ -133,7 +133,7 @@
 .v-card--propose { box-shadow: var(--sh-1), inset 0 0 0 1px var(--line); }
 .v-card .q { color: var(--ink); }
 .v-card :is(.w, .sbx) { color: var(--muted); }
-.v-card .t .v-pin, .v-card .t .v-av { position: static; width: 20px; height: 20px; font-size: 9px; box-shadow: none; }
+.v-card .t .v-pin, .v-card .t .v-av { position: static; width: 20px; height: 20px; font-size: var(--fs-mark); box-shadow: none; }
 
 @media (prefers-reduced-motion: no-preference) {
   .k-cursor { transition: opacity var(--dur-4) var(--ease-out); }

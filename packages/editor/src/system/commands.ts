@@ -30,10 +30,31 @@ export interface LibraryPart {
   drawn: boolean;
   /** When to use it, a line each. */
   note?: string;
+  /** The library it came with ({@link LibraryGroup} id); none for the project's own. */
+  library?: string;
+  /** The package it comes from, when it is no file of the project (`file` is empty then). */
+  from?: string;
+  /** What it is for, in a few words. */
+  about?: string;
+  /** An ordinary use of it, with what goes inside: `tag` is the part itself in it. */
+  snippet?: { jsx: string; tag: string };
+  /** The props that can be switched on and off. */
+  flags: string[];
+  /** The prop that opens it, when part of it opens over the page. */
+  opens?: string;
+}
+
+/** A library the project uses, and its parts the project hasn't got. */
+export interface LibraryGroup {
+  id: string;
+  name: string;
+  docs: string;
+  missing: Array<{ name: string; line: string }>;
 }
 
 export interface LibraryData {
   parts: LibraryPart[];
+  groups: LibraryGroup[];
   /** Each token's uses, in classes and in `var()`; one nothing uses is left out. */
   uses: Record<string, { n: number; files: Array<{ file: string; n: number }> }>;
   /** The page that draws the parts, or null when this app has none to draw them with. */
@@ -82,6 +103,8 @@ export interface LibraryEdits {
   notComponent: (id: string) => Promise<void>;
   setNote: (id: string, text: string) => Promise<void>;
   add: (id: string) => Promise<{ message: string }>;
+  /** Copies more of shadcn/ui's parts into the project, by their names there. */
+  addParts: (names: string[]) => Promise<{ message: string }>;
   /** The library new screens are made with; null is the project's own. */
   setNewScreens: (id: string | null) => Promise<void>;
   /** An agent run that writes one new component, used nowhere yet. */

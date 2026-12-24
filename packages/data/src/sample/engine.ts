@@ -30,14 +30,28 @@ export interface SampleModel {
   words: Record<string, string[]>;
   /** What the person changed: `customer/3` → `{ name: "…" }`. */
   edits: Record<string, Record<string, unknown>>;
+  /** What the person's AI wrote, by record like `edits`; an edit wins over it. */
+  written?: Record<string, Record<string, unknown>>;
+  /** Requests whose answer the code never describes, and the shape the AI read out of how it is used. */
+  learned?: Record<string, Shape>;
+  /** The AI that wrote it (its adapter's name), and what the person asked it for. */
+  writtenBy?: { agent: string; about?: string };
 }
-/** `empty` and `lots` are states a page can be put in; anything else is the normal data. */
-export type SampleState = "normal" | "empty" | "lots";
+/** `empty`, `few` and `lots` are states a page can be put in; anything else is the normal data. */
+export type SampleState = "normal" | "empty" | "few" | "lots";
 export interface SampleRequest {
   method: string;
   url: string;
   body?: string | undefined;
   state?: SampleState;
+  /** The record the page is about has this value: a {@link SampleLook}'s id. */
+  look?: string | undefined;
+}
+/** A way one record's page can look because of a word in it: an invoice that is overdue. */
+export interface SampleLook {
+  /** `status-overdue`. */
+  id: string;
+  label: string;
 }
 export interface SampleAnswer {
   status: number;
@@ -222,7 +236,7 @@ export function createSample(model: SampleModel) {
   // ---- Their records ----
 
   const sizeOf = (e: string, state: SampleState = "normal"): number => (e === "user" ? 8 : MANY.test(e) ? 24 : 12) * (state === "lots" ? 20 : 1);
-  const editsOf = (e: Entity, i: number): Obj => model.edits[`${e.name}/${i}`] ?? {};
+  const editsOf = (e: Entity, i: number): Obj => ({ ...model.written?.[`${e.name}/${i}`], ...model.edits[`${e.name}/${i}`] });
 
   /** Which record of `to` the record `i` belongs to. Every one of them is used before any is used twice. */
   const linkOf = (role: string, i: number, to: Entity): number => (i * 7 + (norm(role) === to.name ? 0 : (hash(norm(role)) % 5) + 1)) % sizeOf(to.name);
@@ -230,6 +244,7 @@ export function createSample(model: SampleModel) {
   interface Ctx {
     state: SampleState;
     session: SampleSession;
+    look?: string | undefined;
     /** How deep records are inside records: a customer's invoices name the customer, not the customer's invoices again. */
     depth: number;
   }
@@ -241,7 +256,7 @@ export function createSample(model: SampleModel) {
   function allOf(e: Entity, c: Ctx): Rec[] {
     if (c.state === "empty") return [];
     const ch = c.session.get(e.name);
-    const base = Array.from({ length: sizeOf(e.name, c.state) }, (_, i) => i).filter((i) => !ch?.removed.has(i));
+    const base = Array.from({ length: c.state === "few" ? 2 : sizeOf(e.name, c.state) }, (_, i) => i).filter((i) => !ch?.removed.has(i));
     return [...(ch?.added ?? []), ...base.map((i) => recordAt(e, i, c))];
   }
 
@@ -791,7 +806,23 @@ export function createSample(model: SampleModel) {
             : l.total;
   const isTheRecord = (s: ObjectShape, e: Entity, a: Asked): boolean =>
     a.one || Object.keys(s.props).filter((k) => k in e.props).length > Object.keys(s.props).length / 2;
+  /** The words a thing's records can have in its fields that say how it is doing: `status` can be `paid` or `overdue`. */
+  const looksOf = (e: Entity): Array<SampleLook & { field: string; value: string }> =>
+    Object.entries(e.props).flatMap(([name, shape]) => {
+      if (!/status|state$|stage|phase|plan|tier|type$|kind$|role$/i.test(name)) return [];
+      const s = solid(shape);
+      const values = s.type === "enum" ? s.values : s.type === "string" ? (model.words[name] ?? []) : [];
+      const all = values.filter((v): v is string => typeof v === "string" && !!slug(v));
+      return all.length < 2
+        ? []
+        : all.slice(0, 6).map((value) => ({ id: `${norm(name)}-${slug(value)}`.slice(0, 50), label: cap(parts(value).join(" ")), field: name, value }));
+    });
   function theOne(e: Entity, a: Asked, c: Ctx): Rec {
+    const r = oneOf(e, a, c);
+    const look = a.one && c.look ? looksOf(e).find((l) => l.id === c.look) : undefined;
+    return look ? { i: r.i, own: { ...r.own, [look.field]: look.value } } : r;
+  }
+  function oneOf(e: Entity, a: Asked, c: Ctx): Rec {
     const ids = Object.values(a.params);
     return a.one && ids.length ? findRecord(e, ids.at(-1)!, c) : a.parent && a.parent.e === e ? a.parent.r : recordAt(e, 0, c);
   }
@@ -922,7 +953,7 @@ export function createSample(model: SampleModel) {
   function answer(req: SampleRequest, session: SampleSession): SampleAnswer {
     const url = new URL(req.url, "http://sample.local");
     const method = req.method.toUpperCase();
-    const c: Ctx = { state: req.state ?? "normal", session, depth: 0 };
+    const c: Ctx = { state: req.state ?? "normal", session, depth: 0, look: req.look };
     let sent: unknown;
     try {
       sent = req.body ? JSON.parse(req.body) : undefined;
@@ -1014,5 +1045,17 @@ export function createSample(model: SampleModel) {
     });
   }
 
-  return { answer, tables };
+  /** The ways a page that asked for these addresses can look, when it is about one record. */
+  function looks(paths: readonly string[]): SampleLook[] {
+    const c: Ctx = { state: "normal", session: new Map(), depth: 0 };
+    for (const p of paths) {
+      const a = askedOf(p, new URLSearchParams(), describe("GET", p), c);
+      const e = a.one ? entities.get(a.resource) : undefined;
+      const found = e ? looksOf(e) : [];
+      if (found.length) return found.slice(0, 6).map(({ id, label }) => ({ id, label }));
+    }
+    return [];
+  }
+
+  return { answer, tables, looks };
 }

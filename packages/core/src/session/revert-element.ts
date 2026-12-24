@@ -26,7 +26,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { writeFileAtomic } from "../atomic-write.js";
 import { resolveInsideRoot } from "../context.js";
 import { buildFileDiff, type FileDiff } from "../edit/diff.js";
@@ -119,7 +119,8 @@ export function matchLines(base: string[], cur: string[]): Int32Array {
   const n = a.length;
   const m = b.length;
   if (!n || !m) return map;
-  if ((n + 1) * (m + 1) > MAX_CELLS) throw new RevertElementError("unmapped", "This file changed too much in the session to match the element to its start. Use Undo or History instead.");
+  if ((n + 1) * (m + 1) > MAX_CELLS)
+    throw new RevertElementError("unmapped", "This file changed too much in the session to match the element to its start. Use Undo or History instead.");
   const w = m + 1;
   const dp = new Uint32Array((n + 1) * w);
   for (let i = n - 1; i >= 0; i--) {
@@ -166,13 +167,17 @@ function mapElement(curSf: ts.SourceFile, baseSf: ts.SourceFile, el: El, map: In
     });
   const curCands = inRange(curSf, pc, nc);
   const baseCands = inRange(baseSf, pb, nb);
-  if (!baseCands.length) throw new RevertElementError("new", `This <${tag}> was added in this session, so it has no session-start version. Delete it or use Undo instead.`);
+  if (!baseCands.length)
+    throw new RevertElementError("new", `This <${tag}> was added in this session, so it has no session-start version. Delete it or use Undo instead.`);
   const idx = curCands.indexOf(el);
   if (curCands.length === baseCands.length && idx >= 0) return baseCands[idx]!;
   const head = squash(opening(el).getText(curSf));
   const same = baseCands.filter((e) => squash(opening(e).getText(baseSf)) === head);
   if (same.length === 1) return same[0]!;
-  throw new RevertElementError("unmapped", `Can't tell which <${tag}> this was at the session start: the code around it changed too much. Use Undo or History instead.`);
+  throw new RevertElementError(
+    "unmapped",
+    `Can't tell which <${tag}> this was at the session start: the code around it changed too much. Use Undo or History instead.`,
+  );
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -301,7 +306,9 @@ function revertCss(cur: string, base: string | null, owned: Set<string>, file: s
         const at = cur.length;
         edits.push({ start: at, end: at, text: (cur.endsWith("\n") || !cur ? "" : "\n") + (cur ? "\n" : "") + text + "\n" });
       } else {
-        const parent = cssBlocks(cur).find((p) => squash(p.prelude) === squash(b.ctx[b.ctx.length - 1]!) && p.ctx.map(squash).join("§") === b.ctx.slice(0, -1).map(squash).join("§"));
+        const parent = cssBlocks(cur).find(
+          (p) => squash(p.prelude) === squash(b.ctx[b.ctx.length - 1]!) && p.ctx.map(squash).join("§") === b.ctx.slice(0, -1).map(squash).join("§"),
+        );
         if (!parent) continue;
         let indent = "";
         for (let k = b.start - 1; k >= 0 && (base![k] === " " || base![k] === "\t"); k--) indent = base![k] + indent;
@@ -323,7 +330,14 @@ function revertCss(cur: string, base: string | null, owned: Set<string>, file: s
 const outside = (code: string, start: number, end: number) => code.slice(0, start) + " ".repeat(end - start) + code.slice(end);
 
 /** Reset the element at `line:column` of `current` to its version in `base` (see the module comment). Pure. */
-export function revertElementSource(input: { file: string; current: string; base: string | null; line: number; column: number; css?: RevertCssFile[] }): RevertSourceResult {
+export function revertElementSource(input: {
+  file: string;
+  current: string;
+  base: string | null;
+  line: number;
+  column: number;
+  css?: RevertCssFile[];
+}): RevertSourceResult {
   const curSf = parse(input.file, input.current);
   const el = findJsxElement(curSf, input.line, input.column);
   if (!el) throw new RevertElementError("not-found", `No element starts at ${input.file}:${input.line}:${input.column}. Reload the app and select it again.`);
@@ -341,9 +355,7 @@ export function revertElementSource(input: { file: string; current: string; base
 
   const restCur = outside(input.current, start, el.end);
   const restBase = outside(input.base, oldStart, old.end);
-  const owned = new Set(
-    [...classWords(el, curSf), ...classWords(old, baseSf)].filter((w) => !wordRe(w).test(restCur) && !wordRe(w).test(restBase)),
-  );
+  const owned = new Set([...classWords(el, curSf), ...classWords(old, baseSf)].filter((w) => !wordRe(w).test(restCur) && !wordRe(w).test(restBase)));
   const css: Record<string, string> = {};
   const cssChanges: RevertCssChange[] = [];
   if (owned.size) {
@@ -385,7 +397,12 @@ async function readOrNull(abs: string): Promise<string | null> {
   return readFile(abs, "utf8").catch(() => null);
 }
 
-async function onDisk(root: string, session: Session, target: string, write: boolean): Promise<{ plan: RevertElementPlan; before: Record<string, string>; after: Record<string, string> }> {
+async function onDisk(
+  root: string,
+  session: Session,
+  target: string,
+  write: boolean,
+): Promise<{ plan: RevertElementPlan; before: Record<string, string>; after: Record<string, string> }> {
   let loc;
   try {
     loc = resolveSource(root, target);

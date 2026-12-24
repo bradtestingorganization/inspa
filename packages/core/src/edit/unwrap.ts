@@ -22,7 +22,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { resolveInsideRoot } from "../context.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { findJsxElement } from "./text.js";
@@ -166,7 +166,11 @@ function dropUnusedImport(code: string, file: string, name: string, pos: number)
 export function unwrapJsxElement(code: string, file: string, loc: { line: number; column?: number }, opts: UnwrapOptions = {}): UnwrapResult {
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
   const el = findJsxElement(sf, loc.line, loc.column ?? 1);
-  if (!el) throw new UnwrapError("not-found", `No JSX element starts at ${file}:${loc.line}:${loc.column ?? 1}; the file may have changed. Reload the app and try again.`);
+  if (!el)
+    throw new UnwrapError(
+      "not-found",
+      `No JSX element starts at ${file}:${loc.line}:${loc.column ?? 1}; the file may have changed. Reload the app and try again.`,
+    );
   const tag = tagText(el, sf);
   const primitive = !isIntrinsic(tag) && !isFragmentTag(tag) && (opts.primitives ?? []).includes(tag);
   if (!isIntrinsic(tag) && !isFragmentTag(tag) && !primitive) {
@@ -183,7 +187,10 @@ export function unwrapJsxElement(code: string, file: string, loc: { line: number
   const inJsx = ts.isJsxElement(parent) || ts.isJsxFragment(parent);
   const single = kids.length === 1 && (ts.isJsxElement(kids[0]!) || ts.isJsxSelfClosingElement(kids[0]!) || ts.isJsxFragment(kids[0]!));
   if (!inJsx && attrsOf(el).properties.some((p) => ts.isJsxAttribute(p) && p.name.getText(sf) === "key")) {
-    throw new UnwrapError("list", `<${tag}> is the keyed item of a list, and its key can't move to its children. Ask the agent to restructure the list instead.`);
+    throw new UnwrapError(
+      "list",
+      `<${tag}> is the keyed item of a list, and its key can't move to its children. Ask the agent to restructure the list instead.`,
+    );
   }
   const fragment = !inJsx && !single;
 

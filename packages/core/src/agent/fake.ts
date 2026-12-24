@@ -19,7 +19,7 @@ import type { EditPlan, EditPlanRequest } from "../edit-plan.js";
 import { writeFileAtomic } from "../atomic-write.js";
 import { applyMediaRule, parseMediaStyles } from "../breakpoints.js";
 import { applyStateRule } from "../state-rules.js";
-import { parseFixturesBrief, writeFakeFixtures } from "@inspa/agents";
+import { fakeSampleData, parseFixturesBrief, writeFakeFixtures } from "@inspa/agents";
 import { fakeOpenEdit, fakeOpenPlan } from "@inspa/agents";
 import { formatOpenPlan } from "@inspa/agents";
 import { addUnionMember, copyVariantRules, parseAddVariant } from "../add-variant.js";
@@ -1111,8 +1111,13 @@ export class FakeAgent implements AgentAdapter {
   }
 
   /** Open run (#1133): `fakeOpenPlan`'s plan as `PLAN:` lines (nothing at all when it finds no file). */
-  async planOpen(task: EditTask, _prompt: string, opts: RunOptions): Promise<string> {
+  async planOpen(task: EditTask, prompt: string, opts: RunOptions): Promise<string> {
     throwIfAborted(opts.signal);
+    const data = fakeSampleData(prompt);
+    if (data) {
+      await this.wait(opts);
+      return (await this.failing(opts)) ? "" : data;
+    }
     opts.onEvent?.({ type: "status", message: "FakeAgent: finding what to change" });
     const plan = fakeOpenPlan(task);
     return plan ? `Here's what I'll change:\n${formatOpenPlan(plan)}` : "I couldn't tell what to change.";

@@ -40,6 +40,10 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
   const [note, setNote] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
+  // A reload of the page gives the same call site a new mark (`file:line:col#rev`). It is the same instance: its rows stay
+  // while they are read again, or a pick made meanwhile would be lost with the menu it was made in.
+  const place = `${el.name}|${el.src.split("#")[0]}|${el.usage?.split("#")[0] ?? ""}`;
+
   useEffect(() => {
     if (!getProps) return;
     let live = true;
@@ -61,7 +65,7 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
     setNote(null);
     setPending({});
     setLoad({ kind: "loading" });
-  }, [el.src, el.usage, el.name]);
+  }, [place]);
 
   if (!getProps) return null;
   if (load.kind !== "ok") {
@@ -80,7 +84,9 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
     if (!site || !setProp) return;
     setNote(null);
     setPending((p) => ({ ...p, [row.name]: applied(row, input) }));
-    const ok = await Promise.resolve(setProp({ site, row, input, ...(route ? { route } : {}) })).then(
+    // The rows may be from before a reload; the instance's own mark is the newest.
+    const at = el.usage && el.usage.split("#")[0] === site.split("#")[0] ? el.usage : site;
+    const ok = await Promise.resolve(setProp({ site: at, row, input, ...(route ? { route } : {}) })).then(
       (r) => r !== false,
       () => false,
     );
@@ -106,7 +112,7 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
         )}
       </span>
       {props.map((p) => (
-        <PropField key={`${p.name}:${version}`} row={pending[p.name] ?? p} ro={readOnly(p, site) || !setProp} onSet={(input) => void set(p, input)} />
+        <PropField key={p.name} row={pending[p.name] ?? p} ro={readOnly(p, site) || !setProp} onSet={(input) => void set(p, input)} />
       ))}
       {adding && variantProps.length > 0 && (
         <VariantForm component={el.name} rows={variantProps} {...(route ? { route } : {})} onDone={() => setAdding(false)} />

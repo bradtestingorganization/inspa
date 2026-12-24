@@ -26,6 +26,8 @@ export interface FakeGithub {
   held: Array<() => void>;
   /** The pull requests that were opened, as they were asked for. */
   pulls: Array<Record<string, unknown>>;
+  /** What reviewers wrote on the pull requests: review threads as GitHub's GraphQL gives them. */
+  threads: unknown[];
   /** The repositories that were made here, as they were asked for. */
   made: Array<{ name: string; private: boolean }>;
   /** Where the repositories are. */
@@ -110,7 +112,7 @@ export async function startFakeGithub(dir: string): Promise<FakeGithub> {
     git(work, "clone", "-q", "--bare", work, bare);
   }
 
-  const fake: FakeGithub = { url: "", entered: false, held: [], pulls: [], made: [], gitRoot, close: async () => {} };
+  const fake: FakeGithub = { url: "", entered: false, held: [], pulls: [], made: [], threads: [], gitRoot, close: async () => {} };
   const row = (r: Omit<(typeof REPOS)[number], "description"> & { description: string | null }) => ({
     ...r,
     default_branch: "main",
@@ -156,6 +158,10 @@ export async function startFakeGithub(dir: string): Promise<FakeGithub> {
       return send(200, fake.entered ? { access_token: TOKEN, token_type: "bearer", scope: "repo" } : { error: "authorization_pending" });
     }
     if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { message: "Bad credentials" });
+    if (url.pathname === "/api/graphql") {
+      const pullRequest = { state: "OPEN", isDraft: true, reviewThreads: { nodes: fake.threads }, reviews: { nodes: [] }, comments: { nodes: [] } };
+      return send(200, { data: { repository: { pullRequest } } });
+    }
     if (url.pathname === "/api/user") return send(200, { login: "ana", avatar_url: null });
     if (url.pathname === "/api/user/repos") {
       const size = Number(url.searchParams.get("per_page") ?? 30);

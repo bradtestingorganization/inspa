@@ -35,7 +35,7 @@ const packagesInclude = [
   "scripts/*.test.mjs",
   "scripts/gate11/*.test.mjs",
   "scripts/eval/*.test.mjs",
-  "packages/*/src/**/*.test.ts",
+  "packages/*/src/**/*.test.{ts,tsx}",
   "packages/*/test/**/*.test.ts",
   "apps/*/src/**/*.test.ts",
   "apps/*/test/**/*.test.ts",
@@ -53,6 +53,8 @@ const ISOLATED = [
   // vi.mock("node:fs"): in a shared worker the session module is already loaded with the real fs, so the mock
   // silently doesn't apply.
   "packages/core/src/session/session-atomic.test.ts",
+  // Expects the shared screenshot browser not to be started: in a shared worker an earlier file may have started it.
+  "packages/core/src/variants-metrics.test.ts",
   // vi.mock("next/font/google").
   "packages/next/test/client.test.ts",
 ];

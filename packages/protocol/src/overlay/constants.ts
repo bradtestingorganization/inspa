@@ -59,7 +59,7 @@ export const AUDIT_PROPERTIES = [
 export const STRESS_MODES = ["long-text", "rtl", "text-200", "empty-text", "long-words"] as const;
 
 /** Forced request states (#307): the modes the overlay can hold the page's requests in (`RequestHoldModeSchema` in `./requests.ts`). */
-export const REQUEST_HOLD_MODES = ["loading", "error", "network"] as const;
+export const REQUEST_HOLD_MODES = ["loading", "error", "network", "not-found", "no-access"] as const;
 
 /** Interaction states the overlay can force on the selection (#265). */
 export const INTERACTION_STATES = ["hover", "focus-visible", "active", "disabled"] as const;

@@ -9,7 +9,8 @@
  * - `fixtures`: one fixtures file (`inspa/fixtures/<name>.json`, #242) replayed for this frame only. Its kind
  *   (Data, Empty, Loading or Error) is read from its fixtures (`fixturesStateKind` in `@inspa/core`).
  * - `declared`: a data state the app declared itself (`inspa({ dataStates })`, #291), shown with its query value.
- * - `held`: the app's requests held (#307): `loading` keeps them pending, `error` answers them with a failure. The
+ * - `held`: the app's requests held (#307): `loading` keeps them pending, `error` answers them with a failure, `not-found`
+ *   and `no-access` with a 404 or a 403 (listed only when the app's code tells those apart and the page looks different). The
  *   frame loads with the overlay's request hold (`__inspa_requests`), as the editor's Loading and Request error rows do.
  * - A `fixtures` state is also one of the project's saved state folders (`inspa/fixtures/<name>/`, DA-7), Signed out
  *   among them: answered from that folder through the frame URL's `__inspa_state`.
@@ -52,7 +53,7 @@ export function isPinnedStateKind(kind: FrameStateKind): kind is PinnedStateKind
 }
 
 /** Most states one frame keeps (the header's switcher stays one short row). */
-export const MAX_FRAME_STATES = 12;
+export const MAX_FRAME_STATES = 24;
 
 /** A frame id: the canvas screen's id. */
 export const FrameIdSchema = z.string().min(1).max(128);
@@ -67,7 +68,7 @@ export const FrameStateSourceSchema = z.discriminatedUnion("from", [
   z.object({ from: z.literal("live") }),
   z.object({ from: z.literal("fixtures"), name: FixturesNameSchema }),
   z.object({ from: z.literal("declared"), query: z.string().regex(/^[\w.-]{1,64}$/), value: z.string().regex(/^[\w.-]{1,64}$/) }),
-  z.object({ from: z.literal("held"), mode: z.enum(["loading", "error"]) }),
+  z.object({ from: z.literal("held"), mode: z.enum(["loading", "error", "not-found", "no-access"]) }),
   z.object({
     from: z.literal("pinned"),
     /** The state the modal or drawer opens over: a state of the same frame that is not itself pinned. */
@@ -89,6 +90,10 @@ export type UnreachableReason = z.infer<typeof UnreachableReasonSchema>;
 /** A state thumbnail's size in px: 2× of the state menu's 132 × 90 box (FR-3, #1456). */
 export const FRAME_STATE_THUMB_WIDTH = 264;
 export const FRAME_STATE_THUMB_HEIGHT = 180;
+
+/** What a page shows in a state it has no look for: the normal page, nothing at all, or what it shows while loading or empty. */
+export const FRAME_STATE_MISSING = ["normal", "blank", "loading", "empty"] as const;
+export type FrameStateMissing = (typeof FRAME_STATE_MISSING)[number];
 
 export const FrameStateSchema = z
   .object({
@@ -117,6 +122,8 @@ export const FrameStateSchema = z
       .max(512)
       .regex(/^\/api\/frames\/[^\s]+\/thumb\.png(\?[^\s]*)?$/)
       .optional(),
+    /** The page can be in this state but has no look of its own for it: what it shows instead, read from its picture. */
+    missing: z.enum(FRAME_STATE_MISSING).optional(),
   })
   .refine((s) => isPinnedStateKind(s.kind) === (s.source.from === "pinned"), {
     message: "a modal or drawer state is pinned, and a pinned state is a modal or drawer",
@@ -137,6 +144,10 @@ export const FrameStatesSchema = z
     route: z.string().startsWith("/"),
     states: z.array(FrameStateSchema).min(1).max(MAX_FRAME_STATES),
     current: FrameStateIdSchema,
+    /** Whether the page asks for data when it loads. Absent: it was never loaded. */
+    loads: z.boolean().optional(),
+    /** The list may still change: which states the page has is read from their pictures, and some aren't taken yet. */
+    pending: z.literal(true).optional(),
   })
   .superRefine((f, ctx) => {
     const ids = f.states.map((s) => s.id);

@@ -20,7 +20,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
+import { appBreakpoints } from "../app-viewports.js";
 import { rewriteClassList, type ClassChange } from "../tailwind/classes.js";
 import type { TailwindTheme } from "../tailwind/theme.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
@@ -277,6 +278,10 @@ export interface TailwindEditResult {
  */
 export async function editTailwindClasses(root: string, items: readonly TailwindEditItem[], theme: TailwindTheme): Promise<TailwindEditResult> {
   if (!items.length) throw new TailwindEditError("invalid", "No elements to edit.");
+  if (items.some((i) => i.width)) {
+    const own = appBreakpoints(root).filter((b) => b.name && /^tailwind-/.test(b.source));
+    if (own.length) theme = { ...theme, screens: Object.fromEntries(own.map((b) => [b.name!, b.width])) };
+  }
   const byFile = new Map<string, Array<{ item: TailwindEditItem; line: number; column: number }>>();
   /** Per file: the text every edit of it is made on, and the one it is written back over. */
   const sources = new Map<string, ResolvedSource>();

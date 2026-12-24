@@ -216,6 +216,28 @@ describe("insertJsxElement (on disk)", () => {
     root = "";
   });
 
+  it("puts a library's whole example in, with what goes round it and its styles, once", async () => {
+    root = await mkdtemp(join(tmpdir(), "inspa-insert-"));
+    await mkdir(join(root, "src"), { recursive: true });
+    await writeFile(join(root, "package.json"), JSON.stringify({ dependencies: { react: "^19", "@mantine/core": "^8" } }));
+    await writeFile(
+      join(root, "src/Page.tsx"),
+      'import { Text } from "@mantine/core";\nexport const Page = () => (\n  <main>\n    <Text>Hi</Text>\n  </main>\n);\n',
+    );
+    const put = (target: string, name: string) =>
+      insertJsxElement(root, { target, where: "after", component: { name, file: "@mantine/core" }, part: `@mantine/core#${name}` });
+    await put("src/Page.tsx:4:5", "Tabs");
+    const code = await readFile(join(root, "src/Page.tsx"), "utf8");
+    expect(code).toContain('import "@mantine/core/styles.css";');
+    expect(code.match(/from "@mantine\/core"/g)).toHaveLength(1);
+    expect(code).toMatch(/import \{ Text, [^}]*Tabs[^}]* \} from/);
+    expect(code).toMatch(/\n {4}<MantineProvider>\n {6}<Tabs [^>]*>\n {8}<Tabs\.List>/);
+    expect(code).toMatch(/\n {4}<\/MantineProvider>\n {2}<\/main>/);
+    // The project draws the provider now, so the next part goes in without another.
+    await put(`src/Page.tsx:${code.split("\n").findIndex((l) => l.includes("<Text>")) + 1}:5`, "Button");
+    expect((await readFile(join(root, "src/Page.tsx"), "utf8")).match(/<MantineProvider>/g)).toHaveLength(1);
+  });
+
   it("inserts the component and its import, and says where the new element starts", async () => {
     root = await mkdtemp(join(tmpdir(), "inspa-insert-"));
     await mkdir(join(root, "src", "components"), { recursive: true });

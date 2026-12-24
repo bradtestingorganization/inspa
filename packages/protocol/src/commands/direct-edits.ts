@@ -37,9 +37,12 @@ export const insertElementCommand = defineCommand({
     /** The element it was dropped on: its call site when it is a component instance. */
     target: SourceLocationSchema,
     where: z.enum(["before", "after", "inside"]),
+    /** `file` is the package's name for a part of a library that is no file of the project. */
     component: LibraryComponentRefSchema,
     props: z.record(z.string(), InsertPropValueSchema).nullable().optional(),
     children: z.string().optional(),
+    /** The Library's id of it: its whole example goes in, with `props` on the part itself. */
+    part: z.string().optional(),
     route: PageRouteSchema.optional(),
   }),
   response: z.object({

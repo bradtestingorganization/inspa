@@ -22,7 +22,19 @@ import {
 import { setDraftSceneStorage } from "@inspa/editor/scene";
 import { useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
-import { isPinId, MAX_SCREEN_STATES, pinState, removeScreen, rerecordPinnedState, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
+import {
+  isPinId,
+  MAX_SCREEN_STATES,
+  type PinnedState,
+  pinState,
+  putBackPinnedState,
+  removePinnedState,
+  removeScreen,
+  rerecordPinnedState,
+  setScreenStates,
+  type Screen,
+  type WorkspaceDoc,
+} from "../canvasModel.js";
 import { addDraft, removeItem } from "../scratchModel.js";
 import { captureState, type StateRecipe } from "../stateRecipe.js";
 import { docOf, frameSrc } from "./EditorHost.js";
@@ -45,6 +57,22 @@ export function pinOfFrame(id: string): string | null {
 
 /** The frames drafts add (hostDrafts.ts): explore drafts, blank drafts and proposals. */
 const DRAFT_FRAME = /^(?:explore|bd|proposal|proto):/;
+
+/** What the AI is asked for a state the page has no look for: when it shows, and what it should do. */
+const DESIGN_STATE: Record<string, { when: string; what: string }> = {
+  loading: {
+    when: "while it loads",
+    what: "While this page's data is on its way it needs a loading look: placeholders in the shape of what is coming (or the app's own loading part), so nothing jumps when the data arrives.",
+  },
+  "request-error": {
+    when: "when its data can't be loaded",
+    what: "When this page's requests fail (an error status, or no connection) it needs an error look: say in plain words what didn't load, and give a way to try again that asks for the data again.",
+  },
+  "sample-empty": {
+    when: "with nothing in it",
+    what: "When this page's data comes back empty it needs an empty look: say what will be here, and offer the first thing to do if the app has it.",
+  },
+};
 
 /**
  * A saved drawing that couldn't be read opens empty (#1150, AC4): say so, in the route's plain words, so nobody
@@ -113,7 +141,7 @@ export function useHostFrameOps(
     const states = (id: string) =>
       store
         .getState()
-        .frames[id]?.states.filter((s) => s.kind === "fixture")
+        .frames[id]?.states.filter((s) => s.kind === "fixture" && !s.missing)
         .map((s) => s.id)
         .filter(Boolean) ?? [];
 
@@ -122,11 +150,46 @@ export function useHostFrameOps(
     let rerecording: string | null = null;
     // Its "Open the state in this frame…" toast, which goes once the state is recorded again.
     let rerecordHint: number | null = null;
+    /** FR-10: a pinned state goes with its frame. A page showing it goes back to normal (hostStates.ts). */
+    const deletePin = (s: string, pinId: string): void => {
+      let gone: { pin: PinnedState; at: number } | null = null;
+      const without = (ws: WorkspaceDoc) => {
+        const pins = ws.screens.find((x) => x.id === s)?.pinned ?? [];
+        const at = pins.findIndex((p) => p.id === pinId);
+        if (at >= 0) gone = { pin: pins[at]!, at };
+        return removePinnedState(ws, s, pinId);
+      };
+      void save(without).then((ok) => {
+        if (!ok || !gone) return;
+        const { pin, at } = gone;
+        toast(`Deleted ${pin.name}`, {
+          undo: () => void save((ws) => putBackPinnedState(ws, s, pin, at)),
+          redo: () => void save(without),
+        });
+      });
+    };
     const commands: FrameCommands = {
+      deletePinned: (id, pinId) => deletePin(screenOf(id), pinId),
+      designState: (id, state) => {
+        const f = doc.getState().frames.find((x) => x.id === id);
+        const s = store.getState().frames[id]?.states.find((x) => x.id === state);
+        const ask = DESIGN_STATE[state];
+        if (!f || !s || !ask) return;
+        const detail: PromptDetail = {
+          prompt: `Design how ${f.name} looks ${ask.when}`,
+          selection: screenSelection(f.route, f),
+          context: `${ask.what} ${s.missing === "blank" ? "Today the whole page goes blank." : "Today the page shows nothing for it."} Use the parts, words and tokens this app already uses, keep the rest of the page (its title, its menu) in place, and change nothing about how the page looks when its data is there.\n\n${promptContext(f, [])}`,
+          route: f.route,
+          mode: "auto",
+        };
+        window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
+      },
       // Drafts aren't in the layout's screens: an explore draft, a blank draft or a proposal goes through the drafts'
       // own Remove (hostDrafts.ts), which this one used to shadow, so Remove from canvas did nothing on them.
       remove: (id) => {
         if (DRAFT_FRAME.test(id) && frames.commands?.remove) return frames.commands.remove(id);
+        const pin = pinOfFrame(id);
+        if (pin) return deletePin(screenOf(id), pin);
         // Undoable: the layout as it was goes back.
         const without = (ws: WorkspaceDoc) =>
           ws.scratch?.some((d) => d.id === id) ? { ...ws, scratch: removeItem(ws.scratch, id) } : screen(ws, id) ? removeScreen(ws, id) : null;

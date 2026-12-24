@@ -6,7 +6,6 @@
  * In the editor the mark is also the agent's status (LiveMark in TopBar.tsx): it keeps its state and its words in the
  * tooltip, and the status menu sits on the chevron beside it.
  */
-import "../inspa-home.css";
 
 /** Ask the local server where the launcher is. Rejects with the server's reason. */
 export async function requestLauncher(fetchImpl: typeof fetch = (...a) => fetch(...a)): Promise<string> {

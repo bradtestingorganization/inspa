@@ -1,9 +1,9 @@
 /**
  * The state chip and its menu (FR-3; master doc › E04 Frames, anatomy callout 2 and the "Every part, specified" row):
  * "Overdue · 2 of 3", the state showing and its place among the states (V3-02 › Header chips, AU-4), then a chevron;
- * "Data" is a row of its menu, not the chip's label. Its menu lists the states
- * "How the page can look", then "Pinned", each row with a thumbnail, and after them "Add one from sample data", "Pin the
- * app's current state ⌘⇧S" and "Spread states ⇧S". Picking switches this frame only (`FrameCommands.switchState`);
+ * Its menu lists the looks the page really has under "How the page can look", then "Pinned" (each with a delete button),
+ * then "Not designed yet": the states the page can be in but shows nothing for, with what it shows instead, where a pick
+ * has the AI design one. Each row has a thumbnail. After them come "Pin the app's current state ⌘⇧S" and "Spread states ⇧S". Picking switches this frame only (`FrameCommands.switchState`);
  * ⌥-pick asks for that state as its own frame (`FrameCommands.openState`). ← → cycle the states while the frame is
  * selected and nothing else has the keyboard (`useStateKeys`). Simple (SY-3) calls it "Looks like": Normal, Empty,
  * Loading, Problem.
@@ -19,15 +19,17 @@
  */
 import type { Frame } from "../doc.js";
 import { keyText } from "../keyText.js";
+import { agentName } from "../history/turns.js";
 import { useDoc, useView } from "../stores.js";
 import { COMING_SOON } from "./commands.js";
 import { useFrameCommands, useFrameFacts, type FrameStateFact } from "./facts.js";
 import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
 import { headerMode } from "./header.js";
 import { tip } from "../surfaces/tips.js";
+import { useSampleFacts } from "./SampleChip.js";
 import { ChipMenu, Chevron, useChipMenu } from "./SizeChip.js";
 import { isSpreadOf } from "./spread.js";
-import { chipLine, chipText, currentState, menuStates, stateHint, stateLabelOf } from "./states.js";
+import { chipLine, chipText, currentState, menuStates, MISSING_WORDS, orderedStates, stateHint, stateLabelOf } from "./states.js";
 import { useStateKeys } from "./useStateKeys.js";
 import "./frame-states.css";
 
@@ -72,6 +74,7 @@ export function StateChip({ frame }: { frame: Frame }) {
   const facts = useFrameFacts(frame.id);
   const commands = useFrameCommands();
   const simple = useView((s) => s.depth === "draft");
+  const sample = useSampleFacts(frame.id);
   const { chip, at, toggle, close } = useChipMenu();
   // Any spread row (states, sizes or themes) makes ⇧S Collapse, as the bracket's "Collapse ⇧S" says.
   const spreadOut = useDoc((d) => d.frames.some((f) => isSpreadOf(f, frame.id)));
@@ -105,6 +108,9 @@ export function StateChip({ frame }: { frame: Frame }) {
     if (s.id !== cur) commands.switchState?.(frame.id, s.id);
   };
   const pin = commands.pinState;
+  // A role that can't change the design still sees which are missing.
+  const missing = facts.statesPending ? [] : orderedStates(facts.states).filter((s) => s.missing);
+  const design = sample.agent ? commands.designState : undefined;
   return (
     <>
       <button
@@ -118,6 +124,7 @@ export function StateChip({ frame }: { frame: Frame }) {
         data-open={at ? "" : undefined}
         data-state={cur}
         data-testid="editor-frame-state"
+        data-pending={facts.statesPending ? "" : undefined}
         data-tone={tone}
         onPointerDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
@@ -125,11 +132,11 @@ export function StateChip({ frame }: { frame: Frame }) {
       >
         {/* FR-3 (#1450): no position until the app's states are known, so "1 of 3" never turns into "1 of 5". */}
         {badge ? (
-          <span className="c">{facts.statesPending ? "…" : `${text.index}/${text.count}`}</span>
+          <span className="c">{facts.statesPending ? "…" : text.count > 1 ? `${text.index}/${text.count}` : text.label}</span>
         ) : (
           <>
             {text.label}{" "}
-            {!facts.statesPending && (
+            {!facts.statesPending && text.count > 1 && (
               <span className="c">
                 · {text.index} of {text.count}
               </span>
@@ -168,21 +175,75 @@ export function StateChip({ frame }: { frame: Frame }) {
                         >
                           <Thumb state={s} />
                           <span>{stateLabelOf(s, simple)}</span>
-                          {!simple && <span className="r">{stateHint(s)}</span>}
+                          {!simple && s.kind === "fixture" && <span className="r">{stateHint(s)}</span>}
+                          {s.kind === "pinned" && commands.deletePinned && (
+                            <button
+                              type="button"
+                              className="v-ib ed-state-delete"
+                              aria-label={`Delete ${s.label}`}
+                              data-testid="state-delete"
+                              {...tip("Delete")}
+                              onKeyDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                close(true);
+                                commands.deletePinned!(frame.id, s.id);
+                              }}
+                            >
+                              <svg viewBox="0 0 16 16" aria-hidden="true">
+                                <path
+                                  d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5M7 7v3.5M9 7v3.5"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.3"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
+                            </button>
+                          )}
                         </div>
                       );
                     })}
                   </div>
                 ),
             )}
-            <div className="v-sep" role="separator" />
-            {!simple && (
-              <ActionRow
-                id="add-fixture"
-                label="Add one from sample data"
-                run={commands.addFixtureState && (() => (close(true), commands.addFixtureState!(frame.id)))}
-              />
+            {missing.length > 0 && (
+              <div role="group" aria-label="Not designed yet" data-group="missing" className="ed-chipmenu-group">
+                <span className="v-gh">Not designed yet</span>
+                {missing.map((s) => {
+                  const run = design && (() => (close(true), design(frame.id, s.id)));
+                  return (
+                    <div
+                      key={s.id}
+                      role="menuitem"
+                      tabIndex={-1}
+                      className={`v-li${run ? "" : " v-li--dim"}`}
+                      aria-disabled={run ? undefined : true}
+                      data-item={s.id}
+                      {...tip(run ? `Have ${agentName(sample.agent)} design it` : "Connect an AI to design it")}
+                      onClick={run}
+                      onKeyDown={(e) => {
+                        if (run && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          run();
+                        }
+                      }}
+                    >
+                      <Thumb state={s} />
+                      <span>{stateLabelOf(s, simple)}</span>
+                      <span className="r">{MISSING_WORDS[s.missing!]}</span>
+                      {run && <span className="ed-state-design">Design it</span>}
+                    </div>
+                  );
+                })}
+              </div>
             )}
+            {facts.loads === false && <p className="ed-gap-note ed-state-note">This page loads nothing, so it has no loading, empty or error state.</p>}
+            {sample.missing && commands.fillSampleData && (
+              <ActionRow id="fill" label="Fill with sample data to see more" run={() => (close(true), commands.fillSampleData!(frame.id))} />
+            )}
+            <div className="v-sep" role="separator" />
             <ActionRow
               id="pin"
               label={simple ? "Save this view" : "Pin the app's current state"}

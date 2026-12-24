@@ -29,7 +29,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { writeFileAtomic } from "../atomic-write.js";
 import { assertInDesignerScope } from "../designer-scope.js";
 import { tokenNamePattern, tokenSourceFiles } from "../token-refs.js";
@@ -140,8 +140,26 @@ function isInitial(prop: string, value: string): boolean {
   return v === "0px" || v === "0";
 }
 
-/** The classes the JSX element at `line:column` always has, from a static `className`. Throws `not-found` / `no-class` / `mismatch`. */
-export function staticClasses(code: string, file: string, line: number, column: number): { tag: string; classes: string[] } {
+/** The stylesheet modules a file imports: `import styles from "./Card.module.css"`, by the name it uses. */
+function moduleImports(code: string): Array<{ name: string; path: string }> {
+  return [...code.matchAll(/^\s*import\s+(?:\*\s+as\s+)?([\w$]+)\s+from\s+["']([^"'\n]+\.module\.css)["']/gm)].map((m) => ({ name: m[1]!, path: m[2]! }));
+}
+
+/** Nothing sets the property on the element, or it only inherits it. */
+export const isUnset = (c: StyleRuleChange) => INHERITED.has(c.prop) || SIZING.test(c.prop) || isInitial(c.prop, c.from);
+
+/** What an element says about its classes, and where one more goes. */
+export interface ClassSource {
+  tag: string;
+  classes: string[];
+  /** The classes are a module's (`styles.card`): the name the file uses for it, and the path it imports. */
+  module?: { name: string; path: string };
+  /** The file's text with one more class on the element. */
+  add: (cls: string, module?: string) => string;
+}
+
+/** The classes the JSX element at `line:column` always has. Throws `not-found` / `no-class` / `mismatch`; with `bare`, an element without a className has none. */
+export function readClasses(code: string, file: string, line: number, column: number, bare = false): ClassSource {
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
   const el = findJsxElement(sf, line, column);
   if (!el)
@@ -149,26 +167,72 @@ export function staticClasses(code: string, file: string, line: number, column: 
   const open = ts.isJsxElement(el) ? el.openingElement : el;
   const tag = open.tagName.getText(sf);
   let attr: ts.JsxAttribute | undefined;
+  let spread = false;
   for (const p of open.attributes.properties) {
-    if (!ts.isJsxAttribute(p)) continue;
+    if (!ts.isJsxAttribute(p)) {
+      spread = true;
+      continue;
+    }
     const name = p.name.getText(sf);
     if (name === "style") throw new StyleRuleError("mismatch", `<${tag}> has inline styles, which win over its stylesheet rule.`);
     if (name === "className" || name === "class") attr = p;
   }
-  if (!attr) throw new StyleRuleError("no-class", `<${tag}> has no className, so there is no rule of its own to change.`);
+  const splice = (at: number, end: number, text: string) => code.slice(0, at) + text + code.slice(end);
+  if (!attr) {
+    if (!bare || spread) throw new StyleRuleError("no-class", `<${tag}> has no className, so there is no rule of its own to change.`);
+    const at = (open.typeArguments ?? open.tagName).end;
+    return { tag, classes: [], add: (cls, module) => splice(at, at, module ? ` className={${member(module, cls)}}` : ` className="${cls}"`) };
+  }
   const init = attr.initializer;
   const expr = init && ts.isJsxExpression(init) ? init.expression : init;
   const isLit = (n: ts.Node): n is ts.StringLiteral | ts.NoSubstitutionTemplateLiteral => ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n);
-  let text: string | null = null;
-  if (expr && isLit(expr)) text = expr.text;
-  else if (expr && ts.isCallExpression(expr) && CLASS_FNS.test(expr.expression.getText(sf)))
-    text = expr.arguments
-      .filter(isLit)
-      .map((l) => l.text)
-      .join(" ");
-  const classes = [...new Set((text ?? "").split(/\s+/).filter(Boolean))];
-  if (text === null || !classes.length)
+  const isCall = !!expr && ts.isCallExpression(expr) && CLASS_FNS.test(expr.expression.getText(sf));
+  const imports = moduleImports(code);
+  /** `styles.card`, `styles["card"]`. */
+  const refOf = (n: ts.Node): { from: string; cls: string } | null => {
+    if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression)) return { from: n.expression.text, cls: n.name.text };
+    if (ts.isElementAccessExpression(n) && ts.isIdentifier(n.expression) && isLit(n.argumentExpression))
+      return { from: n.expression.text, cls: n.argumentExpression.text };
+    return null;
+  };
+  const parts: readonly ts.Node[] = !expr
+    ? []
+    : isCall
+      ? (expr as ts.CallExpression).arguments
+      : ts.isTemplateExpression(expr)
+        ? expr.templateSpans.map((t) => t.expression)
+        : [expr];
+  const refs = parts.map(refOf).filter((r) => r !== null && imports.some((i) => i.name === r.from)) as Array<{ from: string; cls: string }>;
+  const module = imports.find((i) => i.name === refs[0]?.from);
+  const text =
+    expr && isLit(expr)
+      ? expr.text
+      : isCall
+        ? parts
+            .filter(isLit)
+            .map((l) => l.text)
+            .join(" ")
+        : null;
+  const classes = module ? [...new Set(refs.map((r) => r.cls))] : [...new Set((text ?? "").split(/\s+/).filter(Boolean))];
+  if (!expr || (!module && text === null) || !classes.length || refs.some((r) => r.from !== module?.name))
     throw new StyleRuleError("no-class", `The className of <${tag}> isn't a plain string, so its rule can't be found for certain.`);
+  const add = (cls: string) => {
+    if (isCall) {
+      const last = parts.at(-1)!.end;
+      return splice(last, last, `, ${module ? member(module.name, cls) : JSON.stringify(cls)}`);
+    }
+    if (isLit(expr) || ts.isTemplateExpression(expr)) return splice(expr.end - 1, expr.end - 1, ` ${module ? `\${${member(module.name, cls)}}` : cls}`);
+    return splice(expr.getStart(sf), expr.end, `\`\${${expr.getText(sf)}} \${${member(module!.name, cls)}}\``);
+  };
+  return { tag, classes, ...(module ? { module } : {}), add };
+}
+
+const member = (module: string, cls: string) => (/^[A-Za-z_$][\w$]*$/.test(cls) ? `${module}.${cls}` : `${module}[${JSON.stringify(cls)}]`);
+
+/** {@link readClasses}, for an element whose classes are plain ones. */
+export function staticClasses(code: string, file: string, line: number, column: number): { tag: string; classes: string[] } {
+  const { tag, classes, module } = readClasses(code, file, line, column);
+  if (module) throw new StyleRuleError("no-class", `The className of <${tag}> isn't a plain string, so its rule can't be found for certain.`);
   return { tag, classes };
 }
 
@@ -436,7 +500,7 @@ const STRING = /(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g;
  * points at the class (a test's `querySelector(".card")`), not another element using it. Inspa's own drafts are
  * sketches of the app's pages, not elements of the app.
  */
-function classUses(root: string, cls: string): number {
+export function classUses(root: string, cls: string): number {
   const re = new RegExp(`(?<![.#])${tokenNamePattern(cls).source}`, "g");
   let n = 0;
   for (const f of tokenSourceFiles(root)) {
@@ -450,7 +514,7 @@ function classUses(root: string, cls: string): number {
 /** A media condition the scope chip sends: `(min-width: 768px)`, `(min-width: 768px) and (max-width: 1023px)`. Letters, digits, spaces, `( ) : - . ,` only. */
 const MEDIA = /^[a-z0-9 ().:,-]+$/i;
 
-function validate(req: StyleRuleEditRequest): void {
+export function validate(req: StyleRuleEditRequest): void {
   if (!req.changes.length) throw new StyleRuleError("invalid", "No changes to write.");
   const props = new Set<string>();
   for (const c of req.changes) {
@@ -469,52 +533,111 @@ function validate(req: StyleRuleEditRequest): void {
   }
 }
 
+/** Where an element's classes are declared, and how often each is used. */
+export interface ClassScope {
+  /** The stylesheets that hold them: the project's plain ones, or the one module. */
+  sheets: Sheet[];
+  /** The plain ones, when `sheets` is a module: their rules can still reach the element by its tag. */
+  around: Sheet[];
+  uses: (cls: string) => number;
+}
+
+const camelCase = (s: string) => s.replace(/-+([a-zA-Z0-9])/g, (_, c: string) => c.toUpperCase());
+
+/** The stylesheet module `spec` is, imported by `file`: beside it, or under an alias (`@/ui/Card.module.css`) when only one fits. */
+function moduleSheet(root: string, file: string, spec: string): Sheet | undefined {
+  const all = [...tokenSourceFiles(root)].filter((f) => /\.module\.css$/i.test(f.rel)).map((f) => ({ rel: f.rel, abs: f.abs, text: f.text }));
+  return moduleOf(
+    all.map((s) => s.rel),
+    file,
+    spec,
+  )
+    .map((rel) => all.find((s) => s.rel === rel)!)
+    .at(0);
+}
+
+function moduleOf(rels: string[], file: string, spec: string): string[] {
+  if (spec.startsWith(".")) {
+    const rel = path.posix.normalize(path.posix.join(path.posix.dirname(file.replace(/\\/g, "/")), spec));
+    return rels.filter((r) => r === rel);
+  }
+  const tail = spec.replace(/^[@~#][^/]*\//, "/").replace(/^(?!\/)/, "/");
+  const found = rels.filter((r) => `/${r}`.endsWith(tail));
+  return found.length === 1 ? found : [];
+}
+
+/** How many times a module's class is used: `styles.card` in the files that import it, and `composes: card`. */
+function moduleUses(root: string, sheet: Sheet, cls: string): number {
+  const names = [...new Set([cls, camelCase(cls)])].map((n) => n.replace(/[-\\^$*+?.()|[\]{}]/g, "\\$&")).join("|");
+  let n = 0;
+  for (const f of tokenSourceFiles(root)) {
+    if (/\.css$/i.test(f.rel)) {
+      if (f.rel === sheet.rel || f.text.includes(path.posix.basename(sheet.rel)))
+        n += f.text.match(new RegExp(`composes:[^;}]*(?<![\\w-])(?:${names})(?![\\w-])`, "g"))?.length ?? 0;
+      continue;
+    }
+    if (!f.text.includes(path.posix.basename(sheet.rel))) continue;
+    // Imported in a way this doesn't read (`import { card } from`): it may be used there.
+    const imports = moduleImports(f.text).filter((i) => moduleOf([sheet.rel], f.rel, i.path).length);
+    if (!imports.length && /\{[^}]*\}\s*from\s*["'][^"']*\.module\.css/.test(f.text)) n += 2;
+    for (const i of imports) {
+      const re = new RegExp(`(?<![\\w$.])${i.name.replace(/\$/g, "\\$")}(?:\\.(?:${names})(?![\\w$])|\\[["'\`](?:${names})["'\`]\\])`, "g");
+      n += f.text.match(re)?.length ?? 0;
+    }
+  }
+  return n;
+}
+
+/** Where `el`'s classes live; a module's as its stylesheet spells them (`styles.cardTitle` can be `.card-title`). */
+export function scopeOf(root: string, file: string, el: Pick<ClassSource, "tag" | "classes" | "module">): ClassScope & { classes: string[] } {
+  const plain = plainSheets(root);
+  if (!el.module) return { classes: el.classes, sheets: plain, around: [], uses: (cls) => classUses(root, cls) };
+  const sheet = moduleSheet(root, file, el.module.path);
+  if (!sheet) throw new StyleRuleError("no-rule", `The stylesheet <${el.tag}> gets its class from can't be found, so the agent will make this change.`);
+  const inSheet = [...sheet.text.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]!);
+  const classes = el.classes.map((c) => (inSheet.includes(c) ? c : (inSheet.find((k) => camelCase(k) === c) ?? c)));
+  return { classes, sheets: [sheet], around: plain, uses: (cls) => moduleUses(root, sheet, cls) };
+}
+
 /**
- * The element's own rules: every top-level `.class { … }` rule of its static classes, in the
- * project's plain stylesheets. Throws the refusals that hold whatever property is asked for
- * (`not-found`, `no-class`, inline styles, `no-rule`, a nested or repeated rule).
+ * The element's own rules: every top-level `.class { … }` rule of its static classes, in the project's plain
+ * stylesheets or the module they come from, and one of several of them (`.card.card-new`). Throws the refusals that hold
+ * whatever property is asked for (`not-found`, `no-class`, inline styles, `no-rule`, a nested or repeated rule).
  */
 async function ownRules(
   root: string,
   src: string,
   own: readonly string[] = [],
-): Promise<{ tag: string; classes: string[]; candidates: Candidate[]; lists: boolean }> {
-  let loc;
-  try {
-    loc = resolveSource(root, src);
-  } catch (e) {
-    throw new StyleRuleError("invalid", (e as Error).message);
-  }
-  let code: string;
-  try {
-    code = await readResolved(loc);
-  } catch {
-    throw new StyleRuleError("not-found", `Can't read ${loc.file}; reload the app and try again.`);
-  }
-  const { tag, classes } = staticClasses(code, loc.file, loc.line, loc.column ?? 1);
+): Promise<{ tag: string; classes: string[]; candidates: Candidate[]; lists: boolean; scope: ClassScope }> {
+  const at = await readAt(root, src);
+  const el = readClasses(at.code, at.file, at.line, at.column);
+  const { tag } = el;
+  const { classes, ...scope } = scopeOf(root, at.file, el);
 
-  const candidates: Candidate[] = [];
+  let candidates: Candidate[] = [];
   let lists = false;
-  for (const f of tokenSourceFiles(root)) {
-    if (!/\.css$/i.test(f.rel) || /\.module\.css$/i.test(f.rel)) continue;
+  for (const f of scope.sheets) {
     if (!classes.some((c) => f.text.includes(`.${c}`))) continue;
     for (const rule of topLevelRules(f.text)) {
-      const wins = own.length > 0 && classes.find((c) => own.some((o) => rule.selector === `.${o}.${c}`));
-      const cls = wins || classes.find((c) => rule.selector === `.${c}`);
+      const parts = /^(?:\.[\w-]+){2,}$/.test(rule.selector) ? rule.selector.slice(1).split(".") : [];
+      const wins = parts.length > 1 && classes.includes(parts.at(-1)!) && parts.every((c) => classes.includes(c) || own.includes(c));
+      const cls = wins ? parts.at(-1)! : classes.find((c) => rule.selector === `.${c}`);
       if (!cls) {
         if (rule.selector.split(",").some((p) => classes.some((c) => p.trim() === `.${c}`))) lists = true;
         continue;
       }
       if (rule.nested) throw new StyleRuleError("ambiguous", `The rule .${cls} in ${f.rel} nests other rules, so the agent will make this change.`);
-      candidates.push({ cls, wins: !!wins, file: f.rel, abs: f.abs, css: f.text, rule, decls: declarationsOf(f.text.slice(rule.bodyStart, rule.close)) });
+      candidates.push({ cls, wins, file: f.rel, abs: f.abs, css: f.text, rule, decls: declarationsOf(f.text.slice(rule.bodyStart, rule.close)) });
     }
   }
+  // `.card.is-wide` beside a rule for `.is-wide` alone: that one is the class's own.
+  if (!own.length) candidates = candidates.filter((c) => !c.wins || !candidates.some((o) => o !== c && o.cls === c.cls && !o.wins));
   if (!candidates.length) {
     throw new StyleRuleError("no-rule", `No stylesheet rule styles <${tag}> by one of its classes alone (${classes.map((c) => `.${c}`).join(", ")}).`);
   }
   const dup = candidates.find((c, i) => candidates.findIndex((o) => o.cls === c.cls) !== i);
   if (dup) throw new StyleRuleError("ambiguous", `.${dup.cls} has more than one rule, so which one to change isn't certain.`);
-  return { tag, classes, candidates, lists };
+  return { tag, classes, candidates, lists, scope };
 }
 
 function sharedError(cls: string): StyleRuleError {
@@ -522,18 +645,18 @@ function sharedError(cls: string): StyleRuleError {
 }
 
 /**
- * Whether `editStyleRule` could write any property of the element at `src` (#1493): the checks
+ * Whether `editOwnRule` could write any property of the element at `src` (#1493): the checks
  * above that don't depend on the property. Resolves when it could; throws the same
  * `StyleRuleError` the edit would when no change to this element can be written directly.
  * A change can still be refused later for its own property (`mismatch`, `no-rule`).
  */
-export async function checkStyleRuleTarget(root: string, src: string): Promise<void> {
+export async function checkOwnRule(root: string, src: string): Promise<void> {
   const el = await readAt(root, src);
   const inline = inlineStyleEdit(el.code, el.file, el.line, el.column, []);
   if (inline && "code" in inline) return;
-  const { candidates } = await ownRules(root, src);
+  const { candidates, scope } = await ownRules(root, src);
   // Every rule it could write to styles other elements too: whichever is picked, the edit refuses.
-  if (candidates.every((c) => classUses(root, c.cls) > 1)) throw sharedError(candidates[0]!.cls);
+  if (candidates.every((c) => scope.uses(c.cls) > 1)) throw sharedError(candidates[0]!.cls);
 }
 
 export interface MediaBlock {
@@ -630,17 +753,17 @@ const DARK_PREFIX = /^(?:html|:root|body)?(?:\.dark|\[data-theme=(["']?)dark\1\]
 
 type DarkKind = "class" | "attr" | "media";
 
-interface Sheet {
+export interface Sheet {
   rel: string;
   abs: string;
   text: string;
 }
 
 /** A pseudo-element: a rule for it styles the generated box, not the element. */
-const PSEUDO_ELEMENT = /::|:(?:before|after|first-line|first-letter)\b/i;
+export const PSEUDO_ELEMENT = /::|:(?:before|after|first-line|first-letter)\b/i;
 
 /** The last compound of a selector (`.card > h1.title` is `h1.title`): the element it styles. */
-const subjectOf = (selector: string) =>
+export const subjectOf = (selector: string) =>
   selector
     .trim()
     .split(/\s*[\s>+~]\s*/)
@@ -734,11 +857,11 @@ function ruleTarget(sheet: Sheet, cls: string, rule: TopRule, selector: string, 
 }
 
 function candidateTarget(c: Candidate): Target {
-  return ruleTarget({ rel: c.file, abs: c.abs, text: c.css }, c.cls, c.rule, `.${c.cls}`);
+  return ruleTarget({ rel: c.file, abs: c.abs, text: c.css }, c.cls, c.rule, c.rule.selector);
 }
 
 /** The indentation a stylesheet's rule body uses. */
-function indentOf(css: string, rule: TopRule): string {
+export function indentOf(css: string, rule: TopRule): string {
   return /\n([ \t]+)\S/.exec(css.slice(rule.bodyStart, rule.close))?.[1] ?? "  ";
 }
 
@@ -807,10 +930,10 @@ function newScopedTarget(base: Target, scope: { media: string } | { prefix: stri
  * `tokens` and the variables a class of the project's own declares (`.dash { --ink: … }`), which are no design tokens.
  * One declared twice with different values at the top level is left out: which one the element gets isn't certain.
  */
-function withLocalVars(root: string, tokens: TokenValues): TokenValues {
+function withLocalVars(sheets: Sheet[], tokens: TokenValues): TokenValues {
   const known = new Set(tokens.map((t) => t.name));
   const found = new Map<string, Set<string>>();
-  for (const s of plainSheets(root))
+  for (const s of sheets)
     for (const r of topLevelRules(s.text))
       for (const d of declarationsOf(s.text.slice(r.bodyStart, r.close)))
         if (d.prop.startsWith("--") && !known.has(d.prop)) found.set(d.prop, (found.get(d.prop) ?? new Set()).add(d.value));
@@ -850,17 +973,18 @@ async function editInline(root: string, req: StyleRuleEditRequest): Promise<Styl
 }
 
 /** Write the changes into the element's own rule, or the scope's (`media`, `themes`). Throws {@link StyleRuleError}; nothing is written on a refusal. */
-export async function editStyleRule(root: string, req: StyleRuleEditRequest, tokens: TokenValues, own: readonly string[] = []): Promise<StyleRuleEditResult> {
+export async function editOwnRule(root: string, req: StyleRuleEditRequest, tokens: TokenValues, own: readonly string[] = []): Promise<StyleRuleEditResult> {
   validate(req);
   const inline = await editInline(root, req);
   if (inline) return inline;
-  tokens = withLocalVars(root, tokens);
+  tokens = withLocalVars(plainSheets(root), tokens);
   const usage = req.usage?.trim();
   if (usage && usage !== req.src.trim()) {
     const done = await instanceEdit(root, req, usage, tokens);
     if (done) return done;
   }
-  const { tag, classes, candidates, lists } = await ownRules(root, req.src, own);
+  const { tag, classes, candidates, lists, scope: from } = await ownRules(root, req.src, own);
+  if (from.around.length) tokens = withLocalVars(from.sheets, tokens);
   const media = req.media?.trim() || undefined;
   const dark = req.themes?.includes("dark") ?? false;
   const light = !req.themes?.length || req.themes.includes("light");
@@ -868,7 +992,7 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     throw new StyleRuleError("ambiguous", `A change for one size in the dark theme isn't written directly yet, so the agent will make this change.`);
   }
   const scope: { media: string } | "dark" | null = media ? { media } : dark && !light ? "dark" : null;
-  const sheets = scope || dark ? plainSheets(root) : [];
+  const sheets = scope || dark ? from.sheets : [];
   const scoped = scope ? scopedRules(sheets, classes, scope) : [];
   const scopeName = scope === "dark" ? "the dark theme" : media ? `@media ${media}` : "";
   if (scoped.length > 1) throw new StyleRuleError("ambiguous", `<${tag}> has more than one rule for ${scopeName}, so which one to change isn't certain.`);
@@ -899,7 +1023,7 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
       const sizing = SIZING.test(change.prop);
       const unset = INHERITED.has(change.prop) || (!sizing && isInitial(change.prop, change.from)) || (newBorder && change.prop === "border-color");
       if (!(single && (candidates[0]!.wins || unset))) {
-        const other = otherSetter(plainSheets(root), tag, classes, names);
+        const other = otherSetter(from.sheets, tag, classes, names) ?? otherSetter(from.around, tag, [], names);
         // A class with no rule in the project's stylesheets can come from a library's, which can't be read here.
         const foreign = !unset && !sizing && classes.some((c) => !candidates.some((k) => k.cls === c));
         if (other || foreign) {
@@ -908,10 +1032,12 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
         }
       }
       // Of several, the class only this element has.
-      const own = single ? candidates[0]! : (candidates.find((c) => c.wins) ?? candidates.filter((c) => classUses(root, c.cls) <= 1).at(-1) ?? candidates[0]!);
+      const own = single ? candidates[0]! : (candidates.find((c) => c.wins) ?? candidates.filter((c) => from.uses(c.cls) <= 1).at(-1) ?? candidates[0]!);
       return { target: candidateTarget(own), decl: null };
     }
-    const matching = setters.filter((s) => fits(change, s.d));
+    const fitting = setters.filter((s) => fits(change, s.d));
+    const winning = fitting.filter((s) => s.c.wins);
+    const matching = winning.length ? winning : fitting;
     if (!matching.length) {
       throw new StyleRuleError(
         "mismatch",
@@ -922,6 +1048,9 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     if (matching.length > 1 || setters.filter((s) => s.c === matching[0]!.c).length > 1) {
       throw new StyleRuleError("ambiguous", `More than one declaration sets ${change.prop} for <${tag}>, so which one to change isn't certain.`);
     }
+    // Set in a class other elements have, with a rule of its own that wins over it: that one takes the change.
+    const alone = from.uses(matching[0]!.c.cls) > 1 ? candidates.find((c) => c.wins && from.uses(c.cls) <= 1) : undefined;
+    if (alone) return { target: candidateTarget(alone), decl: null };
     return { target: candidateTarget(matching[0]!.c), decl: matching[0]!.d };
   };
 
@@ -1038,7 +1167,7 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
   }
 
   for (const cls of new Set(plan.map((p) => p.target.cls))) {
-    if (classUses(root, cls) > 1) throw sharedError(cls);
+    if (from.uses(cls) > 1) throw sharedError(cls);
   }
 
   // Per file, every rule's new text as one splice, applied from the end so earlier offsets stay valid.
@@ -1201,6 +1330,13 @@ function callSite(
       const init = p.initializer;
       const expr = init && ts.isJsxExpression(init) ? init.expression : init;
       className = expr && (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) ? "static" : "dynamic";
+      if (className === "dynamic" && /\.module\.css["']/.test(code)) {
+        try {
+          if (readClasses(code, file, line, column).module) className = "static";
+        } catch {
+          /* worked out in the code */
+        }
+      }
     }
   }
   const tagEnd = (open.typeArguments ?? open.tagName).end;
@@ -1246,7 +1382,7 @@ export function importedSheet(code: string, file: string, sheets: Sheet[]): Shee
   return found.length === 1 ? found[0] : undefined;
 }
 
-async function diffsOf(writes: ReadonlyArray<{ file: string; before: string; after: string }>): Promise<FileDiff[]> {
+export async function diffsOf(writes: ReadonlyArray<{ file: string; before: string; after: string }>): Promise<FileDiff[]> {
   const diffs: FileDiff[] = [];
   const dir = await mkdtemp(join(tmpdir(), "inspa-style-diff-"));
   try {
@@ -1263,7 +1399,7 @@ async function diffsOf(writes: ReadonlyArray<{ file: string; before: string; aft
   return diffs;
 }
 
-async function readAt(root: string, src: string): Promise<{ file: string; abs: string; line: number; column: number; code: string }> {
+export async function readAt(root: string, src: string): Promise<{ file: string; abs: string; line: number; column: number; code: string }> {
   let loc;
   try {
     loc = resolveSource(root, src);
@@ -1294,7 +1430,7 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
   const el = await readAt(root, req.src);
   let refusal: StyleRuleError;
   try {
-    const { tag } = staticClasses(el.code, el.file, el.line, el.column);
+    const { tag } = readClasses(el.code, el.file, el.line, el.column);
     if (!req.only) return null;
     throw new StyleRuleError("shared", `<${tag}> has the same class everywhere it is used, so the agent will make this change.`);
   } catch (e) {
@@ -1305,7 +1441,7 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
   if (!fwd) throw refusal;
   const site = await readAt(root, usage);
   const call = callSite(site.code, site.file, site.line, site.column);
-  if (call.className === "static") return editStyleRule(root, { ...req, src: usage, usage: undefined }, tokens, req.only ? fwd.classes : []);
+  if (call.className === "static") return editOwnRule(root, { ...req, src: usage, usage: undefined }, tokens, req.only ? fwd.classes : []);
   if (call.className === "dynamic")
     throw new StyleRuleError("no-class", `The className of <${call.name}> here isn't a plain string, so its rule can't be found for certain.`);
   if (req.media || req.themes?.includes("dark")) {

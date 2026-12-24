@@ -1,0 +1,117 @@
+/**
+ * Sample data written by the person's AI: what it is asked for one thing at a time (customers, then invoices), and what
+ * is kept of its answer. `engine.ts` still works out everything that has to agree (ids, links, totals, emails), so the
+ * AI only writes the words and numbers a person reads, and a wrong or missing one falls back to the made-up value.
+ */
+import type { Shape } from "../shape.js";
+import { parseFixtureName } from "../codec.js";
+import { shapeOfValue } from "./store.js";
+import type { SampleModel, SampleState, SampleTable } from "./engine.js";
+
+/** Longest list asked for: more rows than this keep the built-in words. */
+const ROWS = 24;
+const MAX_TEXT = 2000;
+
+/** The state a page's address asks for (`empty`, `is-status-overdue`), as a request to the engine says it. */
+export function sampleAsk(state: string | null | undefined): { state: SampleState; look?: string } {
+  if (state === "empty" || state === "few" || state === "lots") return { state };
+  return state?.startsWith("is-") ? { state: "normal", look: state.slice(3) } : { state: "normal" };
+}
+
+/** What the app asks for (`GET api.customers`) without its code saying what comes back. */
+export const unknownRequests = (m: SampleModel): string[] =>
+  m.shapes.filter((s) => s.shape.type === "any" && !/^(?:POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /.test(s.key)).map((s) => s.key);
+
+/** Asks the AI to read what those requests answer out of the code that uses the answers. */
+export function sampleReadingPrompt(keys: readonly string[]): string {
+  const calls = keys.map((key) => {
+    const k = parseFixtureName(key);
+    return { key, request: k?.kind === "rest" ? `${k.method} ${k.path}` : key };
+  });
+  return `This app asks a backend that does not exist yet for data. Find the code that makes each of these requests, follow where its answer goes, and work out what the answer has to look like for the pages to draw.
+
+${JSON.stringify(calls, null, 1)}
+
+Give one example answer for each: every field the code reads, with its exact name and a value of the right kind, in the wrapper the code expects. A list has 2 records, and each record has an \`id\`. Do not change any file.
+
+Answer with only a JSON object from \`key\` to its example answer, and nothing around it.`;
+}
+
+/** The shapes in the AI's answer to {@link sampleReadingPrompt}. */
+export function takeRead(keys: readonly string[], answer: string): Record<string, Shape> {
+  let got: unknown;
+  try {
+    got = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1));
+  } catch {
+    return {};
+  }
+  if (!got || typeof got !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(got)
+      .filter(([k, v]) => keys.includes(k) && v !== null && typeof v === "object")
+      .map(([k, v]) => [k, shapeOfValue(v)]),
+  );
+}
+
+/** The fields worth asking for: an email follows from the name, so the engine keeps it right. */
+const asked = (t: SampleTable) => t.fields.filter((f) => !/email|slug|username|handle/i.test(f.name));
+
+export function sampleWritingPrompt(t: SampleTable, o: { app: string; about?: string | undefined; others: readonly string[]; today: string }): string {
+  const rows = t.rows.slice(0, ROWS);
+  const fields = asked(t).map((f) => ({
+    name: f.name,
+    kind: f.kind,
+    ...(f.choices ? { oneOf: f.choices } : {}),
+    now: rows.slice(0, 3).map((r) => r.values[f.name]),
+  }));
+  return `Write made-up data for an app that has no backend yet, so its designer can see its pages full.
+
+The app:
+${o.app || "(nothing is written about it; look at its code)"}
+${o.about ? `\nWhat the designer wants the data to be about: ${o.about}\n` : ""}
+Write ${rows.length} records of "${t.id}".${o.others.length ? ` The app also has: ${o.others.join(", ")}.` : ""} Today is ${o.today}.
+
+Fields (\`now\` shows the placeholder values and their format):
+${JSON.stringify(fields, null, 1)}
+
+Rules:
+- Make them fit this app and each other, varied the way real records are: short and long names, small and large amounts, different dates.
+- Keep each field's format. A field with \`oneOf\` takes one of those words exactly.
+- Invented people and companies only. No real person's details, no phone numbers or addresses that could be real.
+- Do not change any file. You may read a file or two if you need to know what the app is.
+
+Answer with only a JSON array of ${rows.length} objects with these fields, and nothing around it.`;
+}
+
+/** The records in the AI's answer that fit the table, by the engine's keys (`customer/3`). Null when there are none. */
+export function takeWritten(t: SampleTable, answer: string): NonNullable<SampleModel["written"]> | null {
+  const from = answer.indexOf("[");
+  const to = answer.lastIndexOf("]");
+  let list: unknown;
+  try {
+    list = JSON.parse(answer.slice(from, to + 1));
+  } catch {
+    return null;
+  }
+  if (from < 0 || !Array.isArray(list)) return null;
+  const out: NonNullable<SampleModel["written"]> = {};
+  for (const [n, row] of t.rows.slice(0, ROWS).entries()) {
+    const got: unknown = list[n];
+    if (!got || typeof got !== "object") continue;
+    const values = Object.fromEntries(
+      asked(t).flatMap((f) => {
+        const v = (got as Record<string, unknown>)[f.name];
+        const fits =
+          f.kind === "number"
+            ? typeof v === "number" && Number.isFinite(v)
+            : typeof v === "string" && v.trim() !== "" && v.length <= MAX_TEXT && (f.kind !== "choice" || !!f.choices?.includes(v));
+        // A date the app can't read would break its page.
+        const was = row.values[f.name];
+        const dated = typeof was === "string" && /^\d{4}-\d\d-\d\d/.test(was);
+        return fits && !(dated && !(/^\d{4}-\d\d-\d\d/.test(String(v)) && Number.isFinite(Date.parse(String(v))))) ? [[f.name, v] as const] : [];
+      }),
+    );
+    if (Object.keys(values).length) out[`${t.id}/${row.i}`] = values;
+  }
+  return Object.keys(out).length ? out : null;
+}

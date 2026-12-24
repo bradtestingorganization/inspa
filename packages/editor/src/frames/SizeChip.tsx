@@ -22,6 +22,8 @@ import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js
 import {
   canvasSizes,
   currentRow,
+  makeRoom,
+  noteTyped,
   parseCustomWidth,
   sizeChipLine,
   sizeChipText,
@@ -270,7 +272,10 @@ export function SizeRows({ frame, width, simple, close }: { frame: Frame; width:
     close(true);
     if (alt && commands.addSized) return commands.addSized(frame.id, w, h);
     if (!commands.resize || (w === frame.w && h === frame.h)) return;
-    const undo = undoRouter.asOne(() => commands.resize?.(frame.id, w, h));
+    const undo = undoRouter.asOne(() => {
+      for (const m of commands.move ? makeRoom(frame, w, h, frames) : []) commands.move!(m.id, m.x, m.y);
+      commands.resize?.(frame.id, w, h);
+    });
     toast(`Resized to ${sizeText(w, h)}`, { undo });
   };
   const disabled = !commands.resize;
@@ -281,7 +286,9 @@ export function SizeRows({ frame, width, simple, close }: { frame: Frame; width:
   const customW = custom === null ? null : parseCustomWidth(custom.w);
   const customH = custom === null ? null : parseCustomWidth(custom.h);
   const applyCustom = (alt: boolean) => {
-    if (customW !== null && customH !== null) apply(customW, alt, customH);
+    if (customW === null || customH === null) return;
+    if (!alt) noteTyped(frame.id, customW, customH);
+    apply(customW, alt, customH);
   };
   // FR-7: Spread sizes fans this screen out at every breakpoint (Simple: the three devices), as its own row. A spread or
   // pinned frame (`stateOf`) is part of a row already, so only a screen's own frame offers it.

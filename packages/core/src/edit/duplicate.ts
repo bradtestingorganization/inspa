@@ -25,7 +25,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { findJsxElement } from "./text.js";
 import { MAX_SELECTED } from "./events.js";
@@ -127,20 +127,29 @@ function resolve(code: string, file: string, locs: JsxLoc[], op: StructureOp): {
   for (const loc of locs) {
     const node = findJsxElement(sf, loc.line, loc.column);
     if (!node) {
-      throw new StructureEditError("not-found", `No JSX element starts at ${file}:${loc.line}:${loc.column}; the file may have changed. Reload the app and try again.`);
+      throw new StructureEditError(
+        "not-found",
+        `No JSX element starts at ${file}:${loc.line}:${loc.column}; the file may have changed. Reload the app and try again.`,
+      );
     }
     if (seen.has(node)) continue;
     seen.add(node);
     const tag = tagOf(node, sf);
     const why = placement(node);
     if (why === "root") {
-      throw new StructureEditError("root", `<${tag}> is the element its component returns (${file}:${loc.line}), so it can't be ${verb} on its own. Select where the component is used instead.`);
+      throw new StructureEditError(
+        "root",
+        `<${tag}> is the element its component returns (${file}:${loc.line}), so it can't be ${verb} on its own. Select where the component is used instead.`,
+      );
     }
     if (why === "list") {
       throw new StructureEditError("list", `<${tag}> is rendered from a list (\`.map\`), so it can't be ${verb} on its own: change the data instead.`);
     }
     if (why === "expression") {
-      throw new StructureEditError("expression", `<${tag}> sits inside an expression (a condition or a prop) in ${file}, so it can't be ${verb} in place; ask your agent.`);
+      throw new StructureEditError(
+        "expression",
+        `<${tag}> sits inside an expression (a condition or a prop) in ${file}, so it can't be ${verb} in place; ask your agent.`,
+      );
     }
     items.push({ node, start: node.getStart(sf), end: node.end, tag });
   }
@@ -292,7 +301,8 @@ export async function editJsxStructure(root: string, opts: { op: StructureOp; sr
     byFile.set(loc.file, list);
     if (!sources.has(loc.file)) sources.set(loc.file, loc);
   }
-  const planned: Array<{ file: string; abs: string; before: string; after: string; copies: JsxLoc[]; tags: string[]; at: JsxLoc[]; source: ResolvedSource }> = [];
+  const planned: Array<{ file: string; abs: string; before: string; after: string; copies: JsxLoc[]; tags: string[]; at: JsxLoc[]; source: ResolvedSource }> =
+    [];
   for (const [file, locs] of byFile) {
     let abs: string;
     let before: string;
@@ -310,7 +320,10 @@ export async function editJsxStructure(root: string, opts: { op: StructureOp; sr
       planned.push({ file, abs, before, after: r.code, copies: [], tags: r.tags, at: r.at, source: sources.get(file)! });
     }
   }
-  assertInDesignerScope(root, planned.map((p) => p.abs));
+  assertInDesignerScope(
+    root,
+    planned.map((p) => p.abs),
+  );
   for (const p of planned) commitSource(p.source, p.after);
   const diffs: FileDiff[] = [];
   const dir = await mkdtemp(join(tmpdir(), "inspa-structure-diff-"));

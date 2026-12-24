@@ -1,0 +1,47 @@
+/* The Share menu (prefix sh-), on the Export menu's surface. */
+.ed-pop.sh-menu { width: 380px; max-height: min(720px, calc(100vh - 88px)); overflow-y: auto; }
+.sh-head { justify-content: flex-start; }
+.sh-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-back { display: flex; align-items: center; margin-left: -6px; padding: 0 6px; }
+.sh-back svg { width: 16px; height: 16px; }
+.sh-error { white-space: pre-line; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto; }
+.sh-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 10px 10px; }
+.sh-body p { margin: 0; }
+.ed .sh-menu a.ip-kit-btn { text-decoration: none; }
+.sh-wide { width: 100%; justify-content: center; }
+.sh-tick { display: flex; align-items: center; gap: 8px; }
+.sh-note { display: flex; flex-direction: column; margin: 0; padding: 10px 12px; border-radius: var(--r-3); background: var(--fill); font-size: var(--fs-small); line-height: 17px; }
+.sh-note b { font-weight: var(--fw-semibold); }
+.sh-left { margin: 0 10px 8px; }
+.sh-url { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; border-radius: var(--r-4); background: var(--fill); }
+.sh-url a { flex: 1; min-width: 0; overflow: hidden; border-radius: var(--r-1); color: var(--ink); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.sh-url a:is(:hover, :focus-visible) { text-decoration: underline; }
+.sh-url[data-off] a { color: var(--muted); text-decoration: line-through; }
+.sh-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sh-line .ds-in { flex: 1; min-width: 0; }
+.sh-line .ip-kit-btn { flex: none; }
+.sh-verdicts { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.sh-verdicts li { padding: 6px 10px; border-radius: var(--r-3); background: var(--fill); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.sh-verdicts b { margin-right: 6px; font-weight: var(--fw-semibold); }
+.sh-verdicts li::before { content: "✎"; margin-right: 6px; }
+.sh-verdicts li[data-good]::before { content: "✓"; }
+.sh-rows { margin: 0; list-style: none; }
+.sh-rows li { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.sh-rows li > div { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.sh-rows a { width: fit-content; color: var(--ink); font-weight: var(--fw-semibold); text-decoration: none; }
+.sh-rows a:is(:hover, :focus-visible) { text-decoration: underline; }
+.sh-now { flex: none; color: var(--muted); font-size: var(--fs-small); }
+.sh-settings { padding-top: 10px; border-top: 1px solid var(--line); }
+.sh-talk { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-top: 1px solid var(--line); }
+.sh-talk summary { padding: 6px 0; color: var(--muted); font-size: var(--fs-small); }
+.sh-comment { padding: 8px 0; }
+.sh-comment + .sh-comment { border-top: 1px solid var(--line); }
+.sh-comment header { display: flex; align-items: baseline; gap: 8px; }
+.sh-comment header b { font-weight: var(--fw-semibold); }
+.sh-comment p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.sh-answer { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--line); }
+.sh-do { display: flex; margin: 4px 0 0 -10px; }
+.sh-count { flex: none; padding: 1px 8px; border-radius: var(--r-pill); background: var(--ink); color: var(--on-ink); font-size: var(--fs-label); }
+.sh-foot { justify-content: space-between; }
+.ed-share { position: relative; padding: 0 10px; }
+.ed-share-dot { position: absolute; top: 6px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--sel); }

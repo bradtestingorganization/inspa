@@ -66,14 +66,13 @@
   flex-direction: column;
   width: 248px;
   padding: var(--pad-popover);
-  border-radius: var(--r-3);
+  border-radius: var(--r-4);
   background: var(--float);
-  box-shadow: var(--sh-3);
+  box-shadow: var(--sh-lift);
   color: var(--ink);
-  font: var(--fw-regular) 12.5px / var(--lh-ui) var(--sans);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
   transform-origin: var(--transform-origin, top left);
 }
-.v-menu--wide { width: 290px; }
 .v-menu:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.97); }
 
 /* Group headers */
@@ -100,7 +99,7 @@
   height: var(--row);
   margin: 0 6px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--r-2);
   background: transparent;
   color: var(--ink);
   font-size: var(--fs-small);
@@ -109,9 +108,11 @@
   cursor: default;
   outline: none;
 }
-.v-menu .v-li { margin: 0; }
+.v-menu .v-li { margin: 0; border-radius: var(--r-3); }
+/* The current one of a set (role="menuitemradio"): a check at the end of its row, as in every menu that picks. */
+.v-tick { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .v-li:has(> .v-tn) { height: 38px; }
-.v-li .r { margin-left: auto; font: var(--fw-regular) 10.5px var(--mono); color: var(--muted); }
+.v-li .r { margin-left: auto; font: var(--fw-regular) var(--fs-label) var(--mono); color: var(--muted); }
 .v-li .q { color: var(--muted); font-style: italic; }
 .v-li .k2 { display: inline-flex; gap: 3px; margin-left: auto; color: var(--muted); font: var(--fw-regular) var(--fs-label) var(--mono); }
 .v-li--on { background: var(--fill); font-weight: var(--fw-semibold); }
@@ -137,31 +138,9 @@ button.v-li { width: auto; border: 0; font-family: inherit; text-align: left; }
 }
 .v-tn--loading { background: var(--fill); }
 .v-tn--err { box-shadow: inset 0 0 0 1.5px var(--danger); }
-.v-tn--explore,
-.v-thumb--explore { outline: 1px dashed var(--ink-2); outline-offset: 1px; }
 
 /* Separators */
 .v-sep { flex: none; height: 1px; margin: 4px 6px; border: 0; background: var(--line); }
-
-/* Type to filter (E12 SF-3) */
-.v-find {
-  box-sizing: border-box;
-  display: block;
-  flex: none;
-  width: 100%;
-  height: var(--row);
-  margin: 0 0 4px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--fill);
-  color: var(--ink);
-  font: var(--fw-regular) var(--fs-small) / var(--row) var(--sans);
-  outline: none;
-}
-.v-find::placeholder { color: var(--muted); opacity: 1; }
-.v-find:hover:not(:focus) { background: var(--fill-hover); }
-.v-find:focus { background: var(--paper); box-shadow: var(--focus-ring-inset); }
 .v-li mark { background: transparent; color: inherit; font-weight: var(--fw-semibold); }
 .v-none { display: flex; flex: none; align-items: center; height: var(--row); padding: 0 8px; color: var(--muted); font-size: var(--fs-small); }
 

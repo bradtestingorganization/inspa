@@ -4,7 +4,7 @@
  * change as insertions at token positions. Nothing here decides where to edit from the text of a
  * line, so a comment, a string or an odd layout can't move an edit (#1556).
  */
-import ts from "typescript";
+import ts = require("typescript");
 
 /** A replacement of `[pos, end)` with `text`; an insertion when `pos === end`. */
 export interface ConfigTextEdit {

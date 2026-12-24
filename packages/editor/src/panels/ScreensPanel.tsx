@@ -1,7 +1,8 @@
 /**
  * Pages, a part of the left panel: every page on the canvas in the canvas's order, with its picture and its address, and
  * a blue dot on the ones the open design changes. A click picks a page and flies to it (⇧ or ⌘-click adds it to the picked
- * ones); Focus, a double-click or F opens it alone.
+ * ones); Focus, a double-click or F opens it alone. Under them are the app's pages that are not on the canvas: a click
+ * adds one.
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
 import { fitFrames } from "../camera.js";
@@ -21,7 +22,7 @@ import type { PanelCamera } from "./flights.js";
 import { SearchGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { onRowKeys } from "./rowKeys.js";
-import { detailOf, markSegments, matchesPage } from "./screens.js";
+import { detailOf, markSegments, matchesPage, offCanvas } from "./screens.js";
 import { SHARED_SECTIONS_TITLE, sectionRows, selectSectionOn, type SectionRow } from "./sections.js";
 import "./pages.css";
 
@@ -32,13 +33,14 @@ const FIT_MARGIN = 64;
 
 export function ScreensPanel({ camera, snapshots = NO_SNAPSHOTS }: { camera: PanelCamera; snapshots?: SnapshotSource }) {
   const view = useViewApi();
-  const { addPreviewUrl, pointAtRoute } = useCommands();
+  const { addPreviewUrl, pointAtRoute, addPages } = useCommands();
   const addPage = pointAtRoute ?? addPreviewUrl;
   const all = useDoc((s) => s.frames);
   // A prototype's steps are listed with it, not as pages.
   const frames = useMemo(() => all.filter((f) => !f.id.startsWith("proto:")), [all]);
   const loaded = useDoc((s) => s.loaded);
   const blank = useDoc((s) => s.pages.blank === true);
+  const { missing, names } = useDoc((s) => s.pages);
   const sections = useDoc((s) => s.sections);
   const selection = useView((s) => s.selection);
   const design = useSession((s) => s.designs?.designs.find((d) => d.slug === s.designs?.open));
@@ -49,8 +51,14 @@ export function ScreensPanel({ camera, snapshots = NO_SNAPSHOTS }: { camera: Pan
 
   const rows = frames.filter((f) => matchesPage(f, query));
   const sectionList = sectionRows(sections, frames).filter((r) => r.section.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const off = addPages && loaded ? offCanvas(missing, names, query) : [];
   // The list's one tab stop.
   const stop = (rows.find((f) => selection.includes(f.id)) ?? rows[0])?.id;
+  const add = (routes: readonly string[]) => {
+    // Its row goes with the click: the keys stay in the list.
+    list.current?.querySelector<HTMLElement>("[data-row]")?.focus();
+    addPages?.(routes);
+  };
 
   const go = (f: Frame) => {
     const { focusedFrame, select, focusFrame } = view.getState();
@@ -117,7 +125,7 @@ export function ScreensPanel({ camera, snapshots = NO_SNAPSHOTS }: { camera: Pan
             </div>
           ))}
         </div>
-      ) : !rows.length && !sectionList.length ? (
+      ) : !rows.length && !sectionList.length && !off.length ? (
         <div className="v-list">
           <div className="v-pstate" data-testid={frames.length ? "screens-none" : "screens-empty"}>
             <b>{frames.length ? `No pages match “${query.trim()}”` : "No pages yet"}</b>
@@ -186,6 +194,41 @@ export function ScreensPanel({ camera, snapshots = NO_SNAPSHOTS }: { camera: Pan
               </li>
             );
           })}
+          {off.length > 0 && (
+            <li className="pl-head" data-testid="screens-off">
+              Not on the canvas
+              {off.length > 1 && (
+                <button type="button" className="pl-focus" data-testid="screens-add-all" onClick={() => add(off.map((p) => p.route))}>
+                  Add all
+                </button>
+              )}
+            </li>
+          )}
+          {off.map((p, i) => (
+            <li key={p.route} className="pl-off">
+              <button
+                type="button"
+                className="pl-row"
+                data-row=""
+                tabIndex={!stop && i === 0 ? 0 : -1}
+                aria-label={`Add ${p.name}, ${p.route}, to the canvas`}
+                title={`Add ${p.name} to the canvas`}
+                data-testid="screens-add"
+                data-route={p.route}
+                onClick={() => add([p.route])}
+              >
+                <span className="pl-plus">
+                  <Plus />
+                </span>
+                <span className="pl-name">
+                  <Marked text={p.name} query={query} />
+                </span>
+              </button>
+              <span className="pl-route">
+                <Marked text={p.route} query={query} />
+              </span>
+            </li>
+          ))}
           {sectionList.length > 0 && (
             <li className="pl-head" data-testid="screens-sections">
               {SHARED_SECTIONS_TITLE}

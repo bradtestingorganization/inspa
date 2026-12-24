@@ -9,6 +9,7 @@
  *   GET  /api/library/code?id=file#Name       → { code }: the file it is written in
  *   GET  /api/library/libraries               → { libraries, newScreens }: each with what adding it does here
  *   POST /api/library/add { id }              → { message }
+ *   POST /api/library/add-parts { names }     → { message }: more of shadcn/ui's parts
  *   POST /api/library/new-screens { id|null } → { ok }
  *
  * Every write is one step in History, undone like any other. Writes answer 409 while another edit runs.
@@ -20,6 +21,7 @@ import {
   findRepeats,
   LIBRARY_FILE,
   libraryById,
+  libraryGroups,
   libraryParts,
   libraryStatuses,
   makeRepeat,
@@ -34,7 +36,7 @@ import type { EditApiOptions } from "./edit-api.js";
 import { stepRecorder } from "./edit-routes/record-step.js";
 import { parseRoute } from "./edit-routes/request.js";
 import { readJsonBody, sendJson } from "./http.js";
-import { addLibrary, addPlan, LibraryAddError } from "./library-add.js";
+import { addLibrary, addParts, addPlan, LibraryAddError } from "./library-add.js";
 import { createLibraryPreview } from "./library-preview.js";
 import { readTokens } from "./routes/tokens.js";
 import { failure } from "./scope-refusal.js";
@@ -102,6 +104,15 @@ export function createLibraryApi(opts: EditApiOptions) {
         return { kind: "manual", message: `Added ${name}`, files: ["package.json", LIBRARY_FILE] };
       });
     }
+    if (what === "add-parts") {
+      const known = libraryGroups(root).find((l) => l.id === "shadcn");
+      const names = strings("names").filter((n) => known?.missing.some((m) => m.name === n));
+      if (!names.length) throw new Refused("Those parts are in this project already, or aren't ones Inspa can add.");
+      return step(res, route, async () => {
+        const files = await addParts(root, names);
+        return { kind: "manual", message: `Added ${names.map((n) => n.replace(/-/g, " ")).join(", ")} from shadcn/ui`, files };
+      });
+    }
     sendJson(res, 404, { error: "not found" });
   };
 
@@ -109,8 +120,9 @@ export function createLibraryApi(opts: EditApiOptions) {
     if (what === "") {
       const parts = libraryParts(root);
       return sendJson(res, 200, {
-        parts: parts.map(({ example, props0, ...p }) => ({
+        parts: parts.map(({ example, props0, snippet, ...p }) => ({
           ...p,
+          ...(snippet ? { snippet: { jsx: snippet.jsx, tag: snippet.tag } } : {}),
           words: example ? (example.words ?? null) : p.takesChildren && !p.with.length ? p.name : null,
           drawn: !!example || (!!props0 && !p.with.length),
         })),
@@ -118,6 +130,7 @@ export function createLibraryApi(opts: EditApiOptions) {
           root,
           readTokens(root).tokens.map((t) => t.name),
         ),
+        groups: libraryGroups(root),
         preview: await preview.url(),
         newScreens: readLibrarySettings(root).newScreens ?? null,
       });
@@ -131,6 +144,7 @@ export function createLibraryApi(opts: EditApiOptions) {
       const id = new URL(req.url ?? "/", "http://x").searchParams.get("id");
       const part = libraryParts(root).find((p) => p.id === id);
       if (!part) return sendJson(res, 404, { error: "That component isn't in the project any more." });
+      if (part.from) return sendJson(res, 200, { code: part.snippet!.jsx });
       return sendJson(res, 200, { code: readFileSync(resolveInsideRoot(root, part.file), "utf8") });
     }
     if (what === "libraries") {

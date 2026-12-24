@@ -85,6 +85,8 @@ export interface PromptDetail {
   x3?: boolean;
   /** Try it as a prototype (`POST /api/prototypes`): nothing goes in the app. */
   prototype?: boolean;
+  /** The pull request comment it asks to fix. The server starts the run where the comment is, when it is on a file. */
+  review?: EditRequest["review"];
   /** Works in a chat and a copy of its own from the start, so you can keep designing. */
   background?: boolean;
   /** The run is itself a fix (a frame's Fix it, FR-8): it never tries another fix by itself. */
@@ -367,7 +369,7 @@ function aboutOf(p: Pending): Pick<Run, "about"> {
 
 /** A saved message, to run again: on the component it was about, else on its page, found afresh. */
 function againOf(m: ChatMessage): Pending {
-  const { selection: s, route, images, marks } = m;
+  const { selection: s, route, images, marks, review } = m;
   const picked = typeof s.component === "string" && !!s.component && m.kind === "app" && !m.options;
   return {
     ...(picked
@@ -384,6 +386,7 @@ function againOf(m: ChatMessage): Pending {
         }
       : { target: { kind: "open" as const, ...(route?.startsWith("/") ? { visible: [route], focus: route } : {}) } }),
     ...(route ? { route } : {}),
+    ...(review ? { review } : {}),
     ...(m.kind === "prototype" ? { prototype: true } : {}),
     ...(m.options ? { x3: true } : {}),
     ...(images?.length ? { images: images.filter((i) => i.url).map((i) => ({ ref: i.ref })) } : {}),
@@ -418,6 +421,8 @@ export function createRunsController(
   const stopping = new Set<string>();
   /** The daemon's id for each run that is going (it names the run in `/api/runs/answer` and `/resolve`). */
   const serverIds = new Map<string, string>();
+  /** The new chat a run was sent from while it had no id (`HostChats.sentNew`). */
+  const sentFrom = new Map<string, number>();
   /** Runs whose clash was answered with Combine or Send back: they start again once the daemon stops them. */
   const again = new Set<string>();
   /** RN-10: failed runs whose step the server held back, by the daemon's id for the run (`runs.resolve`, `fromHeldStep`). */
@@ -560,6 +565,7 @@ export function createRunsController(
           // CM-3e (#1019): the leash rides with the request, so two runs in flight each keep their own.
           ...(p.mode ? { mode: p.mode } : {}),
           ...(p.reach ? { reach: p.reach } : {}),
+          ...(p.review ? { review: p.review } : {}),
           ...(p.replaces ? { replaces: p.replaces } : {}),
         },
         {
@@ -569,8 +575,13 @@ export function createRunsController(
               patch(run.id, { ...(id ? { message: id } : {}), ...(at ? { chat: at } : {}) });
               // The design's first change made its chat: the new chat that is open is that one now.
               if (at && !chat) {
-                for (const q of store.getState().runs) if (q.state === "queued" && !q.chat) patch(q.id, { chat: at });
-                chats?.joined(at);
+                const from = sentFrom.get(run.id) ?? 0;
+                for (const q of store.getState().runs) {
+                  if (q.state !== "queued" || q.chat) continue;
+                  if ((sentFrom.get(q.id) ?? 0) === from) patch(q.id, { chat: at });
+                  else chatOf(q.id);
+                }
+                chats?.joined(at, from);
                 pump();
               }
             }
@@ -837,6 +848,18 @@ export function createRunsController(
     store.getState().say(`${saidWords(run.prompt)} needs you: ${items.length} versions ready`);
   };
 
+  /** Finds the chat of a waiting run that was sent from a new one. */
+  const chatOf = (id: string) => {
+    chats?.forNext().then(
+      (chat) => {
+        if (!chat) return;
+        patch(id, { chat });
+        pump();
+      },
+      () => undefined, // Asked again when it starts.
+    );
+  };
+
   const queue = ({ prompt, ...rest }: PromptDetail & Pick<Pending, "isFix" | "fromHeldStep" | "replaces">): string => {
     const { selection } = rest;
     // #1134: an open run is about no one element or screen until its plan names them.
@@ -861,6 +884,7 @@ export function createRunsController(
       ...(me?.name ? { byName: me.name } : {}),
       ...where,
       ...(rest.route ? { route: rest.route } : {}),
+      ...(rest.review ? { review: rest.review } : {}),
       ...aboutOf(rest),
       at: Date.now(),
     };
@@ -873,19 +897,12 @@ export function createRunsController(
       chats.fresh().then(add, () => add(openId ?? undefined));
       return id;
     }
+    if (chats && !openId) sentFrom.set(id, chats.sentNew());
     store.getState().add({ ...card, ...(openId ? { chat: openId } : {}) });
     pump();
     // One that waits its turn goes to the chat it was sent from, whichever is open when it starts.
     const waiting = store.getState().runs.find((r) => r.id === id);
-    if (waiting?.state === "queued" && !waiting.chat)
-      chats?.forNext().then(
-        (chat) => {
-          if (!chat) return;
-          patch(id, { chat });
-          pump();
-        },
-        () => undefined, // Asked again when it starts.
-      );
+    if (waiting?.state === "queued" && !waiting.chat) chatOf(id);
     return id;
   };
 
@@ -1673,6 +1690,7 @@ export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<Doc
         ...(d.prototype ? { prototype: true } : {}),
         ...(d.background ? { background: true } : {}),
         ...(d.isFix ? { isFix: true } : {}),
+        ...(d.review ? { review: d.review } : {}),
         ...(Array.isArray(d.images) && d.images.length ? { images: d.images } : {}),
         ...(Array.isArray(d.marks) && d.marks.length ? { marks: d.marks } : {}),
         ...withPromptView(d.view),

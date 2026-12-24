@@ -29,8 +29,8 @@ const model: SampleModel = {
   edits: {},
 };
 type Row = Record<string, any>;
-const get = (m: SampleModel, url: string, state?: "empty" | "lots") =>
-  createSample(m).answer({ method: "GET", url: `http://dead.test${url}`, ...(state ? { state } : {}) }, new Map()).body as any;
+const get = (m: SampleModel, url: string, state?: "empty" | "few" | "lots", look?: string) =>
+  createSample(m).answer({ method: "GET", url: `http://dead.test${url}`, ...(state ? { state } : {}), ...(look ? { look } : {}) }, new Map()).body as any;
 
 describe("sample data", () => {
   it("gives the same customer in the list, on its own page and on its invoices", () => {
@@ -56,7 +56,24 @@ describe("sample data", () => {
   it("can be empty or have a lot", () => {
     expect(get(model, "/v1/customers", "empty")).toEqual([]);
     expect(get(model, "/v1/invoices", "empty")).toEqual({ data: [], total: 0 });
+    expect(get(model, "/v1/customers", "few")).toHaveLength(2);
     expect(get(model, "/v1/customers", "lots").length).toBeGreaterThan(100);
+  });
+
+  it("shows one record in each of its statuses, on its own page only", () => {
+    const looks = createSample(model).looks(["/v1/customers/abc"]);
+    expect(looks).toEqual([
+      { id: "status-active", label: "Active" },
+      { id: "status-paused", label: "Paused" },
+    ]);
+    expect(createSample(model).looks(["/v1/customers"])).toEqual([]);
+    const { id } = (get(model, "/v1/customers") as Row[])[0]!;
+    for (const l of looks) expect(get(model, `/v1/customers/${id}`, undefined, l.id).status).toBe(l.label.toLowerCase());
+  });
+
+  it("shows what the AI wrote, and a person's change over it", () => {
+    const m = { ...model, written: { "customer/0": { name: "Fern & Co", status: "paused" } }, edits: { "customer/0": { status: "active" } } };
+    expect((get(m, "/v1/customers") as Row[])[0]).toMatchObject({ name: "Fern & Co", status: "active" });
   });
 
   it("shows a person's change everywhere the record is", () => {

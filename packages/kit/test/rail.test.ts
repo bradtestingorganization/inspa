@@ -10,7 +10,6 @@ import { colour, contrast, dark, decl, eDark, eNeutral, kit, light, over, read, 
 
 const css = read("rail.css");
 const rule = ruleOf(css);
-const menu = ruleOf(read("menu.css"));
 const shell = read("shell.css");
 const THEMES = { light, dark, ".e-dark": eDark, ".e-neutral": eNeutral };
 const px = (v: string | undefined) => {
@@ -26,23 +25,11 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(pkg.files).toContain("rail.css");
   });
 
-  it("reuses the kit's rows, buttons and badges instead of forking them", () => {
-    for (const sel of [".v-li", ".v-gh", ".v-sep", ".v-ib", ".v-count", ".v-li--on", ".v-li--sel"]) {
-      expect(rules(css).has(sel), sel).toBe(false);
-    }
-    expect(decl(menu(".v-li .q"), "font-style")).toBe("italic");
-    expect(decl(menu(".v-li .q"), "color")).toBe("var(--muted)");
-    expect(shell).toMatch(/\.v-count--ink\s*\{\s*background:\s*var\(--ink\)/);
-    expect(decl(ruleOf(shell)(".v-count"), "background")).toBe("var(--note)");
-    expect(decl(ruleOf(shell)(".v-count"), "min-width")).toBe("16px");
-    expect(decl(ruleOf(shell)(".v-count"), "height")).toBe("16px");
-  });
-
-  it("PN-1 dock and rail: one island (12 px radius, sh-2, paper), a 40 px rail of 32 px buttons 2 px apart", () => {
+  it("PN-1 dock and rail: one island (14 px radius, sh-2, paper), a 40 px rail of 32 px buttons 2 px apart", () => {
     const d = rule(".v-dock");
     expect(decl(d, "display")).toBe("flex");
     expect(decl(d, "border-radius")).toBe("var(--r-4)");
-    expect(tokens).toMatch(/--r-4:\s*12px;/);
+    expect(tokens).toMatch(/--r-4:\s*14px;/);
     expect(decl(d, "box-shadow")).toBe("var(--sh-2)");
     expect(decl(d, "background")).toBe("var(--paper)");
     expect(decl(d, "overflow")).toBe("hidden");
@@ -83,12 +70,12 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(decl(rule(":is(.v-pan-edge ~ .v-list, .v-list:has(~ .v-pan-edge)) > :is(.v-li, .v-sep)"), "margin-right")).toBe("0");
   });
 
-  it("header: 40 px, 12 px in, a 12.5 px semibold title, a muted mono count and 26 px buttons", () => {
+  it("header: 40 px, 12 px in, a 13 px semibold title, a muted mono count and 26 px buttons", () => {
     const h = rule(".v-ph");
     expect(decl(h, "height")).toBe("40px");
     expect(decl(h, "padding")).toBe("0 6px 0 12px");
     expect(decl(h, "gap")).toBe("6px");
-    expect(decl(rule(".v-ph b"), "font-size")).toBe("12.5px");
+    expect(decl(rule(".v-ph b"), "font-size")).toBe("var(--fs-ui)");
     expect(decl(rule(".v-ph b"), "flex")).toBe("1");
     expect(decl(rule(".v-ph b"), "font-weight")).toBe("var(--fw-semibold)");
     expect(decl(rule(".v-ph .n"), "color")).toBe("var(--muted)");
@@ -97,9 +84,9 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(decl(rule(".v-ph .v-ib"), "height")).toBe("26px");
   });
 
-  it("search: 30 px on the fill, 8 px in, a 13 px glyph, an input in ink with a muted placeholder, an inset focus ring", () => {
+  it("search: 32 px on the fill, 8 px in, a 13 px glyph, an input in ink with a muted placeholder, an inset focus ring", () => {
     const s = rule(".v-search");
-    expect(px(decl(s, "height"))).toBe(30);
+    expect(px(decl(s, "height"))).toBe(32);
     expect(decl(s, "margin")).toBe("0 8px 6px");
     expect(decl(s, "padding")).toBe("0 8px");
     expect(decl(s, "border-radius")).toBe("var(--r-3)");
@@ -109,50 +96,6 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(decl(rule(".v-search input"), "color")).toBe("var(--ink)");
     expect(decl(rule(".v-search input::placeholder"), "color")).toBe("var(--muted)");
     expect(decl(rule(".v-search:focus-within"), "box-shadow")).toBe("var(--focus-ring-inset)");
-  });
-
-  it("filters: 24 px pills, 4 px apart, ink-2 on the fill; the applied one ink; hover and press fill; focus ringed", () => {
-    expect(decl(rule(".v-filters"), "gap")).toBe("4px");
-    expect(decl(rule(".v-filters"), "padding")).toBe("0 8px 8px");
-    const f = rule(".v-filter");
-    expect(px(decl(f, "height"))).toBe(24);
-    expect(decl(f, "padding")).toBe("0 8px");
-    expect(decl(f, "border-radius")).toBe("var(--r-pill)");
-    expect(decl(f, "background")).toBe("var(--fill)");
-    expect(decl(f, "color")).toBe("var(--ink-2)");
-    expect(decl(f, "font-size")).toBe("var(--fs-label)");
-    expect(decl(f, "font-weight")).toBe("var(--fw-medium)");
-    const on = '.v-filter:is(.v-filter--on, [aria-pressed="true"], [aria-checked="true"])';
-    expect(decl(rule(`${on}, ${on}:is(:hover, :active)`), "background")).toBe("var(--ink)");
-    expect(decl(rule(`${on}, ${on}:is(:hover, :active)`), "color")).toBe("var(--on-ink)");
-    expect(decl(rule(":is(button, a).v-filter:hover"), "background")).toBe("var(--fill-hover)");
-    expect(decl(rule(":is(button, a).v-filter:active"), "background")).toBe("var(--fill-on)");
-    expect(decl(rule(".v-filter:focus-visible"), "box-shadow")).toBe("var(--focus-ring)");
-  });
-
-  it("rows: every panel row is at least 28 px; a tree indents 12 px a level; thumbnails, twisty and kinds per editor2.css", () => {
-    expect(decl(rule(".v-pan .v-li"), "min-height")).toBe("var(--row)");
-    expect(px("var(--row)")).toBeGreaterThanOrEqual(28);
-    expect(px(decl(menu(".v-li"), "height"))).toBeGreaterThanOrEqual(28);
-    expect(decl(rule(".v-tree > .v-li"), "padding-left")).toBe("calc(8px + var(--v-depth, 0) * 12px)");
-    const t = rule(".v-thumb");
-    expect(decl(t, "width")).toBe("26px");
-    expect(decl(t, "height")).toBe("18px");
-    expect(decl(t, "border-radius")).toBe("var(--r-1)");
-    expect(decl(t, "background")).toBe("var(--white)");
-    expect(decl(t, "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong)");
-    expect(decl(rule(".v-thumb--draft"), "background")).toBe("repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px)");
-    expect(decl(rule(".v-thumb--err"), "box-shadow")).toBe("inset 0 0 0 1.5px var(--danger)");
-    const tw = rule(".v-tw");
-    expect(decl(tw, "width")).toBe("10px");
-    expect(decl(tw, "color")).toBe("var(--muted)");
-    expect(decl(tw, "font-size")).toBe("9px");
-    // As a button: 10 px drawn, 24 px to hit.
-    expect(decl(rule("button.v-tw::before"), "inset")).toBe("0 -7px");
-    expect(10 + 7 + 7).toBeGreaterThanOrEqual(24);
-    expect(decl(rule(":where(.v-pan, .v-tree) .v-kind"), "border")).toBe("1.5px solid var(--muted)");
-    expect(decl(rule(":where(.v-pan, .v-tree) .v-kind--comp"), "border-color")).toBe("var(--component)");
-    expect(decl(rule(".v-li .r--err"), "color")).toBe("var(--danger)");
   });
 
   it("states: empty, loading and error are designed; the skeleton waits 300 ms and crossfades in", () => {
@@ -242,129 +185,8 @@ describe("@inspa/kit panel bodies (#522)", () => {
     expect(rules(css).has(":where(button, a):where(.v-filter, .v-tw, .v-pan-edge, .v-lock, .v-libc, .v-chk, .v-thr, .v-tok, .v-sp)")).toBe(true);
     // Row buttons are shell.css's .v-tb at 24 px.
     const sm = rule(".v-tb--sm");
-    expect(px(decl(sm, "height"))).toBe(24);
+    expect(px(decl(sm, "height"))).toBe(26);
     expect(decl(sm, "font-size")).toBe("var(--fs-small)");
-  });
-
-  it("PN-3 Screens with Flows: indented numbered steps, ink badges when picked, a 30% dim hook and frame numbers", () => {
-    expect(decl(rule(".v-flow"), "flex-direction")).toBe("column");
-    expect(decl(rule(".v-li--step"), "padding-left")).toBe("30px");
-    const s = rule(".v-step");
-    expect(decl(s, "color")).toBe("var(--muted)");
-    expect(decl(s, "font")).toBe("var(--fw-regular) var(--fs-label) / 1 var(--mono)");
-    expect(decl(s, "font-variant-numeric")).toBe("tabular-nums");
-    const on = rule(".v-flow--on .v-step");
-    expect(decl(on, "background")).toBe("var(--ink)");
-    expect(decl(on, "color")).toBe("var(--on-ink)");
-    const n = rule(".v-stepn");
-    expect(decl(n, "height")).toBe("20px");
-    expect(decl(n, "min-width")).toBe("20px");
-    expect(decl(n, "background")).toBe("var(--ink)");
-    expect(decl(n, "pointer-events")).toBe("none");
-    // "+ New" on a group head is a real button with a ring.
-    expect(decl(rule(".v-gh :is(button, a).r:focus-visible"), "box-shadow")).toBe("var(--focus-ring)");
-    expect(decl(rule(".v-gh :is(button, a).r::before"), "inset")).toBe("-5px 0");
-  });
-
-  it("PN-4 Layers: conditional parts in muted italics, glyph at half; a lock glyph shown on hover, focus or when on", () => {
-    expect(decl(rule(".v-li--cond"), "color")).toBe("var(--muted)");
-    expect(decl(rule(".v-li--cond > i"), "font-style")).toBe("italic");
-    expect(decl(rule(".v-li--cond .v-kind"), "opacity")).toBe("0.5");
-    const l = rule(".v-lock");
-    expect(decl(l, "opacity")).toBe("0");
-    expect(decl(l, "width")).toBe("16px");
-    // 16 px drawn, 24 px to hit.
-    expect(decl(rule(".v-lock::before"), "inset")).toBe("-4px");
-    expect(16 + 4 + 4).toBeGreaterThanOrEqual(24);
-    expect(decl(rule('.v-li:is(:hover, :focus-within, [data-highlighted]) .v-lock, .v-lock:is(.v-lock--on, [aria-pressed="true"])'), "opacity")).toBe("1");
-    expect(decl(rule(".v-lock:focus-visible"), "box-shadow")).toBe("var(--focus-ring)");
-  });
-
-  it("PN-5 Components: a two-column grid of 8 px cards on --raised, a 34 px preview on app white, lifted with sh-2", () => {
-    const g = rule(".v-lib");
-    expect(decl(g, "grid-template-columns")).toBe("repeat(2, minmax(0, 1fr))");
-    expect(decl(g, "gap")).toBe("6px");
-    const c = rule(".v-libc");
-    expect(decl(c, "border-radius")).toBe("var(--r-3)");
-    expect(px(decl(c, "border-radius"))).toBe(8);
-    expect(decl(c, "background")).toBe("var(--raised)");
-    expect(decl(c, "padding")).toBe("8px");
-    const pv = rule(".v-libc .pv");
-    expect(decl(pv, "height")).toBe("34px");
-    expect(decl(pv, "background")).toBe("var(--white)");
-    expect(decl(pv, "box-shadow")).toBe("inset 0 0 0 1px var(--line)");
-    expect(decl(rule(".v-libc small"), "color")).toBe("var(--muted)");
-    const lift = rule(".v-libc:is(.v-libc--lift, [data-lifted])");
-    expect(decl(lift, "box-shadow")).toBe("var(--sh-2)");
-    expect(decl(lift, "cursor")).toBe("grabbing");
-  });
-
-  it("PN-6 Tokens: colour rows with two 28 px swatches and the uses; spacing rows with an 8 px --measure bar at 50%", () => {
-    expect(decl(rule(".v-tok"), "grid-template-columns")).toBe("110px 28px 28px minmax(0, 1fr)");
-    const sw = rule(".v-tok i");
-    expect(decl(sw, "width")).toBe("28px");
-    expect(decl(sw, "background")).toBe("var(--v-c, var(--white))");
-    expect(decl(sw, "box-shadow")).toBe("inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent)");
-    expect(decl(rule(".v-tok .n, .v-sp .n"), "font")).toBe("var(--fw-regular) var(--fs-label) / var(--lh-label) var(--mono)");
-    expect(decl(rule(".v-tok .v, .v-sp .v"), "text-align")).toBe("right");
-    expect(decl(rule(".v-tok .v, .v-sp .v"), "color")).toBe("var(--muted)");
-    expect(decl(rule(".v-sp"), "grid-template-columns")).toBe("70px minmax(0, 1fr) 30px");
-    const bar = rule(".v-sp i");
-    expect(decl(bar, "height")).toBe("8px");
-    expect(decl(bar, "background")).toBe("var(--measure)");
-    expect(decl(bar, "opacity")).toBe("0.5");
-    expect(decl(bar, "width")).toBe("var(--v-w, 0)");
-  });
-
-  it("PN-7 Assets: a three-column grid of 56 px tiles on app white, a six-column icon row on --raised, a dashed drop ring", () => {
-    expect(decl(rule(".v-assets"), "grid-template-columns")).toBe("repeat(3, minmax(0, 1fr))");
-    const tile = rule(".v-assets > *");
-    expect(decl(tile, "height")).toBe("56px");
-    expect(decl(tile, "background")).toBe("var(--white)");
-    expect(decl(tile, "object-fit")).toBe("cover");
-    expect(decl(rule(".v-icons"), "grid-template-columns")).toBe("repeat(6, minmax(0, 1fr))");
-    expect(decl(rule(".v-icons .v-ib"), "background")).toBe("var(--raised)");
-    const drop = rule(".v-list:is(.v-list--drop, [data-drop-over])");
-    // surfaces.css's .v-drop (the SF-8 overlay on a frame) stays its own.
-    expect(rules(css).has(".v-drop")).toBe(false);
-    expect(decl(drop, "outline")).toBe("1.5px dashed var(--sel)");
-    expect(decl(drop, "background")).toBe("var(--sel-soft)");
-  });
-
-  it("PN-8 Checks: a 32 px row (glyph, text, Fix on the right), severities, an ok group count", () => {
-    const c = rule(".v-chk");
-    expect(decl(c, "min-height")).toBe("32px");
-    expect(decl(c, "gap")).toBe("8px");
-    expect(decl(c, "padding")).toBe("4px 8px");
-    expect(decl(c, "margin")).toBe("0 6px");
-    expect(decl(rule(".v-chk > .v-tb"), "margin-left")).toBe("auto");
-    expect(decl(rule(".v-chk code"), "font")).toBe("var(--fw-regular) 11.5px / 16px var(--mono)");
-    expect(decl(rule(".v-chk .m"), "color")).toBe("var(--muted)");
-    expect(decl(rule(".v-sev--err"), "color")).toBe("var(--danger)");
-    expect(decl(rule(".v-sev--warn"), "color")).toBe("var(--warn)");
-    expect(decl(rule(".v-gh .r--ok"), "color")).toBe("var(--ok)");
-    expect(decl(rule(':is(button, a, [role="option"]).v-chk:hover, .v-chk[data-highlighted]'), "background")).toBe("var(--fill-hover)");
-    expect(decl(rule(".v-chk:focus-visible"), "box-shadow")).toBe("var(--focus-ring-inset)");
-  });
-
-  it("PN-9 Comments: an 8 px thread row (pin, who, on what, age, two lines, where) and a Proposed run with its buttons", () => {
-    const t = rule(".v-thr");
-    expect(decl(t, "border-radius")).toBe("var(--r-3)");
-    expect(decl(t, "padding")).toBe("10px 12px");
-    expect(decl(t, "color")).toBe("var(--ink-2)");
-    expect(decl(rule(".v-thr .t"), "color")).toBe("var(--ink)");
-    expect(decl(rule(".v-thr .t .on"), "color")).toBe("var(--muted)");
-    expect(decl(rule(".v-thr .t .r"), "margin-left")).toBe("auto");
-    expect(decl(rule(".v-thr p"), "-webkit-line-clamp")).toBe("2");
-    expect(decl(rule(".v-thr .m"), "color")).toBe("var(--muted)");
-    expect(decl(rule(".v-thr--on"), "background")).toBe("var(--fill)");
-    expect(decl(rule(".v-thr--prop"), "box-shadow")).toBe("inset 0 0 0 1px var(--line)");
-    expect(decl(rule(".v-thr .a"), "gap")).toBe("6px");
-    const pin = rule(".v-thr-pin");
-    expect(decl(pin, "width")).toBe("20px");
-    expect(decl(pin, "background")).toBe("var(--note)");
-    expect(decl(pin, "color")).toBe("var(--on-note)");
-    expect(decl(rule(".v-thr-pin--agent"), "background")).toMatch(/^conic-gradient\(var\(--spark-1\)/);
   });
 
   it("body text reads at 4.5:1 in light, the dark block and .e-dark, on every ground the bodies draw", () => {

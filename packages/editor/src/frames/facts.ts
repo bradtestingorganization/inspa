@@ -25,6 +25,8 @@ export interface FrameStateFact {
   thumbnail?: string;
   /** How many rows (or items) the state holds, shown in mono after its name ("Data 6"). */
   count: number;
+  /** The page can be in this state but has no look of its own for it: what it shows instead. It isn't one of the frame's looks. */
+  missing?: "normal" | "blank" | "loading" | "empty";
 }
 
 /**
@@ -54,6 +56,8 @@ export interface FrameFacts {
    * sent `inspa:ready`). The chip leaves out its "· 2 of 5" until then, so the count never jumps from 3 to 5.
    */
   statesPending?: boolean;
+  /** False: the page asks for no data, so it is never loading, failed or empty. */
+  loads?: boolean;
   /** The state shown, or null for the live app. */
   current: string | null;
   /** The viewport width, in CSS px. */

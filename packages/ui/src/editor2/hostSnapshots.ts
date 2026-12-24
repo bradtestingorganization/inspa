@@ -37,6 +37,8 @@ export function createDaemonSnapshots(
   const asking = new Map<string, AbortController>();
   /** Pages the app answered with "not found". */
   const missing = new Set<string>();
+  /** Pages whose picture is of an error. */
+  const crashed = new Set<string>();
   const sound = new Set<string>();
   /** By frame id: its last picture that was sound (often the one it shows). */
   const good = new Map<string, string>();
@@ -99,6 +101,8 @@ export function createDaemonSnapshots(
       shown.set(id, { path, url });
       if (note === "missing") missing.add(id);
       else missing.delete(id);
+      if (note === "crashed") crashed.add(id);
+      else crashed.delete(id);
       const wasGood = good.get(id);
       if (!note) good.set(id, url);
       if (was) drop(id, was.url);
@@ -107,6 +111,11 @@ export function createDaemonSnapshots(
       if (note === "busy") {
         tell(id);
         throw new Error("the page was still loading");
+      }
+      // A server that is only just starting may fail once.
+      if (note === "crashed" && tries.get(id)?.path !== path) {
+        tell(id);
+        throw new Error("the page has an error");
       }
       tries.delete(id);
       if (!note) sound.add(id);
@@ -135,6 +144,7 @@ export function createDaemonSnapshots(
     for (const id of [...shown.keys()])
       if (!ids.includes(id)) {
         missing.delete(id);
+        crashed.delete(id);
         forget(id);
       }
     // A version that was kept or thrown away: its picture is wanted no more.
@@ -177,6 +187,7 @@ export function createDaemonSnapshots(
     get: (id) => shown.get(id)?.url ?? null,
     failed: (id) => !shown.has(id) && (tries.get(id)?.n ?? 0) >= MAX_TRIES,
     missing: (id) => missing.has(id),
+    crashed: (id) => crashed.has(id),
     sound: (id) => sound.has(id),
     good: (id) => good.get(id) ?? null,
     subscribe(l) {

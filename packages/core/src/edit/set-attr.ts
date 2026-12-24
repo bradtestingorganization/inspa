@@ -17,7 +17,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { resolveInsideRoot } from "../context.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { PropEditError, readJsxProps, rewriteJsxProp, type JsxPropInfo } from "./props.js";
@@ -97,7 +97,13 @@ export function readAttr(code: string, file: string, target: AttrTarget, name: s
   const info = wrap(() => readJsxProps(code, file, target.line, target.column));
   const cur = info.props.find((p) => p.name === name);
   const suggestion = suggestLabelAt(code, file, target);
-  const base: AttrInfo = { tag: info.tag, name, editable: true, ...(cur ? { current: { kind: cur.kind, value: cur.value } } : {}), ...(suggestion ? { suggestion } : {}) };
+  const base: AttrInfo = {
+    tag: info.tag,
+    name,
+    editable: true,
+    ...(cur ? { current: { kind: cur.kind, value: cur.value } } : {}),
+    ...(suggestion ? { suggestion } : {}),
+  };
   if (isDependencyFile(file)) return { ...base, editable: false, reason: `This element comes from ${file}; Inspa doesn't edit dependencies.` };
   if (cur && cur.kind !== "string") return { ...base, editable: false, reason: expressionReason(name, cur.value) };
   return base;
@@ -179,7 +185,23 @@ const ICON_WORDS: Record<string, string> = {
 };
 /** Directional icons: `ChevronLeft` → "Back". */
 const DIRECTION: Record<string, string> = { left: "Back", right: "Next", up: "Move up", down: "Move down" };
-const ICON_NOISE = new Set(["icon", "outline", "outlined", "solid", "filled", "fill", "mini", "micro", "round", "rounded", "sharp", "line", "svg", "img", "image"]);
+const ICON_NOISE = new Set([
+  "icon",
+  "outline",
+  "outlined",
+  "solid",
+  "filled",
+  "fill",
+  "mini",
+  "micro",
+  "round",
+  "rounded",
+  "sharp",
+  "line",
+  "svg",
+  "img",
+  "image",
+]);
 /** react-icons' library prefixes (`FiTrash2`, `MdDelete`). */
 const LIB_PREFIX = /^(Fi|Md|Hi|Ai|Bs|Fa|Io|Ri|Tb|Lu|Bi|Gi|Go|Ci|Pi|Si|Vsc|Gr|Im|Wi|Cg|Rx)(?=[A-Z])/;
 
@@ -243,7 +265,8 @@ export function suggestLabelAt(code: string, file: string, target: AttrTarget): 
       if (e && (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e))) return fileLabel(e.text);
       if (e && ts.isIdentifier(e)) {
         for (const st of sf.statements) {
-          if (ts.isImportDeclaration(st) && st.importClause?.name?.text === e.text && ts.isStringLiteral(st.moduleSpecifier)) return fileLabel(st.moduleSpecifier.text);
+          if (ts.isImportDeclaration(st) && st.importClause?.name?.text === e.text && ts.isStringLiteral(st.moduleSpecifier))
+            return fileLabel(st.moduleSpecifier.text);
         }
         return fileLabel(e.text);
       }

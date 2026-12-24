@@ -28,17 +28,3 @@
 .ip-live[data-state="unknown"]::after { background: var(--ip-border-strong); }
 /* Failed (#1508): the spiral in --ip-danger, and still. It has no rule in the motion block below: a failure waits for you. */
 .ip-live[data-state="error"]::after { background: var(--ip-danger); }
-.ip-live--lg { width: 28px; height: 28px; }
-/* DS-Canvas "The live mark", Rule 29 Nov: the mark never spins as a whole. This spiral is a CSS mask, so it can't wind
-   its line the way the top bar's .v-mark does (packages/kit/shell.css); busy, it is a still spark spiral, in every
-   motion setting. It retires with this mark (#562). */
-
-/* The live mark opens the agent's status (§10.4). */
-.ip-menu-trigger.ip-live-btn { width: var(--ip-control-lg); height: var(--ip-control-lg); padding: 0; justify-content: center; }
-.ip-live-pop { display: flex; flex-direction: column; gap: var(--ip-space-8); width: 300px; padding: var(--ip-space-8); font-size: var(--ip-fs-sm); white-space: normal; }
-.ip-live-pop-head { display: flex; align-items: center; gap: var(--ip-space-8); }
-.ip-live-pop-head strong { font-weight: 600; }
-.ip-live-pop-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ip-space-8); min-width: 0; color: var(--ip-text-2); }
-.ip-live-pop-row > span:first-child { flex: 1 1 0; min-width: 0; color: var(--ip-text); }
-.ip-live-pop-url > span:first-child { color: var(--ip-text-2); }
-.ip-live-pop-url code { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); overflow: hidden; text-overflow: ellipsis; }

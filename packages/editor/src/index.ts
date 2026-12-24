@@ -8,6 +8,7 @@ export type {
   ContextInput,
   DesignCommands,
   ExportCommands,
+  ShareCommands,
   EditorCommands,
   ContextItem,
 } from "./stores.js";
@@ -21,7 +22,9 @@ export { saidText } from "./runs/chats.js";
 export { type RunsHost } from "./runs/cards.js";
 export {
   createRunsStore,
+  isLive,
   keepOptions,
+  needsYou,
   SOLO,
   type Run,
   type RunOption,
@@ -151,6 +154,7 @@ export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/Fram
 export { SizeChip } from "./frames/SizeChip.js";
 export {
   missesData,
+  sampleActions,
   sampleData,
   setSampleData,
   setSamplePages,
@@ -158,6 +162,7 @@ export {
   takeSampleReport,
   type SampleAction,
   type SampleCommands,
+  type SampleWriting,
   type SampleTable,
 } from "./frames/SampleChip.js";
 export { setFrameSlow, useFrameSlow } from "./frames/slow.js";
@@ -225,7 +230,7 @@ export {
   type ToastQueue,
 } from "./surfaces/toasts.js";
 export { undoRouter } from "./undo/undoRouter.js";
-export type { StepShotsView } from "./history/turns.js";
+export { agentName, type StepShotsView } from "./history/turns.js";
 export { BANNER_ORDER, START_IT_YOURSELF, banners, pickBanner, sessionSignals, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
@@ -264,6 +269,7 @@ export { HISTORY_MOVED_EVENT } from "./overlay/useDirectEdit.js";
 export type { NoticeOffer, OverlayCommands, OverlayFeed, OverlayRect, OverlayRedline, OverlayTarget } from "./overlay/commands.js";
 export type { KnownLibrary, LibraryApi, LibraryData, LibraryEdits, LibraryPart, Repeat } from "./system/commands.js";
 export { confirm, type ConfirmOptions } from "./surfaces/Overlays.js";
+export { QUESTIONS_CHANGED } from "./panels/OutsideQuestions.js";
 export { inBackground, runNotes, type NoteTarget, type NotifyCommand, type SystemNote } from "./surfaces/notify.js";
 export { gridStates } from "./frames/spread.js";
 export {
@@ -274,3 +280,4 @@ export {
   type Prototype,
   type PrototypeCommands,
 } from "./drafts/prototypes.js";
+export { NO_REVIEWS, reviews, type ReviewCommands } from "./panels/review-store.js";

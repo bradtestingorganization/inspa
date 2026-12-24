@@ -46,6 +46,8 @@ export interface StateThumbsOptions {
 export interface StateThumbs {
   /** The picture's URL when its PNG is ready, else undefined (and its render starts). `at`: see StateThumbSpec. */
   url(screen: ThumbScreen, state: string, at?: string): Promise<string | undefined>;
+  /** The picture's PNG when it is ready, else undefined; starts nothing. */
+  peek(screen: ThumbScreen, state: string, at?: string): Promise<Buffer | undefined>;
   /** The picture's PNG, rendered now if it isn't yet. Null while there is no app to shoot. */
   png(screen: ThumbScreen, state: string, at?: string): Promise<Buffer | null>;
   /** The app's declared data states (#291): null for none, undefined while not known yet (`FrameShots.dataStates`). */
@@ -92,7 +94,7 @@ export function createStateThumbs(opts: StateThumbsOptions): StateThumbs {
       fp = await shots.fingerprint(true);
       source.set(route, fp);
     }
-    return `${fp}:${landed.get(route) ?? 0}`;
+    return `${fp}:${landed.get(route) ?? 0}${shots.data?.() ?? ""}`;
   };
 
   const specOf = (screen: ThumbScreen, state: string, at?: string): StateThumbSpec => ({
@@ -170,6 +172,11 @@ export function createStateThumbs(opts: StateThumbsOptions): StateThumbs {
       const failedAt = failed.get(key);
       if (failedAt === undefined || Date.now() - failedAt > RETRY_FAILED_MS) void render(shots, screen, spec, b, key);
       return undefined;
+    },
+    async peek(screen, state, at) {
+      const shots = opts.shots();
+      if (!shots) return undefined;
+      return (await shots.peekThumb(specOf(screen, state, at), await build(shots, routePath(screen.route)))) ?? undefined;
     },
     async png(screen, state, at) {
       const shots = opts.shots();

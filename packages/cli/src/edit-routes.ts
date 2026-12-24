@@ -11,6 +11,7 @@ import { createTokenRenameApi } from "./token-rename-api.js";
 import { createStyleEditApi } from "./style-edit-api.js";
 import { createLibraryApi } from "./library-api.js";
 import { createSkillsApi } from "./skills-api.js";
+import { createMcpServersApi } from "./mcp-servers-api.js";
 import { createRemoveApi } from "./remove-api.js";
 import { createMotionApi } from "./motion-api.js";
 import { createTailwindApi } from "./tailwind-api.js";
@@ -92,6 +93,7 @@ export const EDIT_ROUTES: readonly EditRouteFactory[] = [
   createRouteWireApi, // Add a route to the app's router: POST /api/routes/add (SR-5, #1141)
   createLibraryApi, // The project's own library: /api/library/*
   createSkillsApi, // The project's skills: /api/skills/*
+  createMcpServersApi, // The MCP servers added to the chat: /api/mcp-servers/*
   createRemoveApi, // Delete a page, a prototype or a component: /api/remove
   createDraftSceneApi, // A draft's drawing in its canvas document: /api/draft-scene (#1150)
 ];

@@ -26,7 +26,7 @@ import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from "nod
 import { mkdir, mkdtemp, rm, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { componentCatalog } from "./components.js";
 import { resolveInsideRoot } from "./context.js";
 import { assertInDesignerScope } from "./designer-scope.js";

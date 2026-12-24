@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { SCREEN_GAP, sectionsOf, TITLE_BAR, type WorkspaceDoc, isFree, placeBox, placeScreen, type Bounds, type Screen, parseDoc } from "./canvasModel.js";
+import {
+  SCREEN_GAP,
+  sectionsOf,
+  TITLE_BAR,
+  type WorkspaceDoc,
+  isFree,
+  placeBox,
+  placeScreen,
+  type Bounds,
+  type Screen,
+  type PinnedState,
+  parseDoc,
+  putBackPinnedState,
+  removePinnedState,
+} from "./canvasModel.js";
 
 const boxOf = (s: Screen): Bounds => ({ x: s.x, y: s.y - TITLE_BAR, w: s.w, h: s.h + TITLE_BAR });
 const hit = (a: Bounds, b: Bounds) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -138,5 +152,24 @@ describe("workspace schema version 2 (#1375, #1377)", () => {
     expect(sectionsOf(doc).map((s) => s.components)).toEqual([["c1"], undefined]);
     // Round trip.
     expect(parseDoc(JSON.parse(JSON.stringify(doc)))).toEqual(doc);
+  });
+});
+
+describe("deleting a pinned state", () => {
+  const pin = (n: number) => ({ id: `pin-p${n}`, name: `P${n}`, kind: "modal", route: "/a", recipe: { version: 1, steps: [] } }) as unknown as PinnedState;
+  const doc: WorkspaceDoc = { schemaVersion: 2, screens: [{ ...scr("a", 0, 0), pinned: [pin(1), pin(2), pin(3)] }, scr("b", 9000, 0)] };
+  const names = (d: WorkspaceDoc | null) => d?.screens[0]!.pinned?.map((p) => p.name);
+
+  it("takes only that one, and undo puts it back in its place", () => {
+    const without = removePinnedState(doc, "a", "pin-p2")!;
+    expect(names(without)).toEqual(["P1", "P3"]);
+    expect(names(putBackPinnedState(without, "a", pin(2), 1))).toEqual(["P1", "P2", "P3"]);
+    expect(putBackPinnedState(doc, "a", pin(2), 1)).toBeNull();
+    expect(removePinnedState(doc, "b", "pin-p2")).toBeNull();
+  });
+
+  it("leaves no empty list behind", () => {
+    const one = removePinnedState({ ...doc, screens: [{ ...scr("a", 0, 0), pinned: [pin(1)] }] }, "a", "pin-p1")!;
+    expect(one.screens[0]).not.toHaveProperty("pinned");
   });
 });

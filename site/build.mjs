@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Marked } from "marked";
+import { build as buildShop } from "vite";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRAND = join(HERE, "../brand");
@@ -16,12 +17,14 @@ const require = createRequire(import.meta.url);
 /** Where the site is served. The deploy passes the real address, so a custom domain needs no change here. */
 const SITE_URL = `${(process.env.SITE_URL || "https://bradtestingorganization.github.io/inspa").replace(/\/+$/, "")}/`;
 const REPO = "https://github.com/bradtestingorganization/inspa";
+/** Opens sign-in, or your shared links when you are signed in. Accounts are by invitation. */
+const CLOUD = "https://inspa-cloud.grumpygame.workers.dev/";
 
 /** The docs, in reading order. Each file starts with its title and description. */
 const SECTIONS = [
   { title: "Start here", pages: ["index", "quickstart", "install", "supported-apps"] },
   { title: "Using inspa", pages: ["canvas", "edit-by-hand", "chat", "versions", "prototypes", "draw-and-comment", "library", "designs", "export"] },
-  { title: "Your AI", pages: ["agents", "skills", "mcp"] },
+  { title: "Your AI", pages: ["agents", "skills", "mcp-servers", "mcp"] },
   { title: "Reference", pages: ["shortcuts", "cli", "troubleshooting", "security"] },
 ];
 /** Built and linked to, but not in the menu. */
@@ -63,7 +66,7 @@ function webpSize(file) {
 }
 
 function film(name, label, root) {
-  return `<div class="film"><video muted loop playsinline preload="none" width="1600" height="1000" poster="${root}media/${name}.webp" data-src="${root}media/${name}.mp4" data-small="${root}media/${name}-small.mp4" aria-label="${escape(label)}"></video><button class="film-toggle" type="button" aria-label="Play the film"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5 3.2v9.6L12.6 8z"/><path class="i-pause" d="M4.5 3.5h2.4v9H4.5zM9.1 3.5h2.4v9H9.1z"/></svg></button></div>`;
+  return `<div class="film"><video muted loop playsinline preload="none" width="2400" height="1500" poster="${root}media/${name}.webp" data-src="${root}media/${name}.mp4" data-small="${root}media/${name}-small.mp4" aria-label="${escape(label)}"></video><button class="film-toggle" type="button" aria-label="Play the film"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5 3.2v9.6L12.6 8z"/><path class="i-pause" d="M4.5 3.5h2.4v9H4.5zM9.1 3.5h2.4v9H9.1z"/></svg></button></div>`;
 }
 
 /** Screenshots are taken at double density, so they show at half their pixel size. */
@@ -110,17 +113,66 @@ function renderDoc(file) {
   return { file, ...meta, html, headings };
 }
 
+/** The logo as parts the home page can move and recolor: the ink, the blue frame, its handles, the spiral and the name. */
+function lockup() {
+  let paths = 0;
+  return readFileSync(join(BRAND, "inspa-logo.svg"), "utf8")
+    .replace(/<svg [^>]*viewBox="([^"]+)"[^>]*><title>.*?<\/title>/, '<svg class="lockup" viewBox="$1" aria-hidden="true">')
+    .replace(/<(path|rect) ([^>]*)>/g, (_, tag, rest) => {
+      const kind = tag === "rect" ? (rest.includes('fill="none"') ? "blue" : "grip") : ["ink", "ink spiral", "word"][paths++];
+      return `<${tag} class="${kind}" ${rest}>`;
+    });
+}
+
+/** What inspa works with. The logos in src/logos are from Simple Icons (CC0) and LobeHub Icons (MIT), in their own colors. */
+const LOGOS = {
+  frameworks: [
+    ["react", "React", "#087ea4"],
+    ["vite", "Vite", "#9135ff"],
+    ["nextjs", "Next.js"],
+    ["reactrouter", "React Router", "#ca4245"],
+    ["remix", "Remix"],
+    ["astro", "Astro", "#bc52ee"],
+    ["tanstack", "TanStack"],
+    ["webpack", "webpack", "#1c78c0"],
+    ["html5", "HTML", "#e34f26"],
+  ],
+  ais: [
+    ["claudecode", "Claude Code"],
+    ["codex", "Codex"],
+    ["opencode", "OpenCode"],
+    ["openrouter", "OpenRouter"],
+    ["zai", "Z.ai"],
+    ["kimi", "Kimi"],
+    ["deepseek", "DeepSeek"],
+  ],
+};
+/** Four of the same list, so the row is wider than any screen and starts over without a jump. Only the first is read out. */
+function logos(kind) {
+  const items = LOGOS[kind].map(([file, name, color = "#1c1b18"]) => {
+    const icon = read("src/logos", `${file}.svg`)
+      .trim()
+      .replace(/<title>.*?<\/title>/, "")
+      .replace(/<svg [^>]*?viewBox="([^"]+)"[^>]*>/, `<svg viewBox="$1" fill="${color}" aria-hidden="true">`)
+      .replaceAll('"currentColor"', `"${color}"`);
+    return `<li>${icon}${name}</li>`;
+  });
+  return `<ul>${items.join("")}</ul>${`<ul aria-hidden="true">${items.join("")}</ul>`.repeat(3)}`;
+}
+
 const shell = read("src/shell.html");
-function page({ path, title, description, body, bodyClass, root }) {
+function page({ path, title, description, body, bodyClass, root, head = "" }) {
   return fill(shell, {
     title: escape(title),
     description: escape(description),
     url: SITE_URL + path.replace(/index\.html$/, ""),
     site: SITE_URL,
     repo: REPO,
+    cloud: CLOUD,
     body: body.replaceAll("{{repo}}", REPO).replaceAll("{{root}}", root),
     bodyClass,
     root,
+    head,
   });
 }
 
@@ -128,7 +180,7 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(join(OUT, "docs"), { recursive: true });
 mkdirSync(join(OUT, "fonts"));
 cpSync(at("media"), join(OUT, "media"), { recursive: true });
-for (const file of ["site.css", "site.js", "hero.js", "docs.js"]) cpSync(at("src", file), join(OUT, file));
+for (const file of ["site.css", "site.js", "home.css", "home.js", "docs.js"]) cpSync(at("src", file), join(OUT, file));
 for (const file of ["inspa-logo.svg", "inspa-logo-on-dark.svg", "favicon.svg"]) cpSync(join(BRAND, file), join(OUT, file));
 for (const font of [
   "instrument-sans-latin-400-normal",
@@ -144,20 +196,27 @@ for (const font of [
 // GitHub Pages would otherwise run the files through Jekyll.
 writeFileSync(join(OUT, ".nojekyll"), "");
 
+await buildShop({ configFile: at("shop/vite.config.js") });
 const home = read("src/home.html")
+  .replaceAll("{{downloads}}", read("src/downloads.html").trim())
+  .replace("{{lockup}}", lockup())
   .replace(/\{\{film:(\S+) (.+?)\}\}/g, (_, name, label) => film(name, label, ""))
-  .replace(/\{\{shot:(\S+) (.+?)\}\}/g, (_, name, label) => shot(name, label, ""));
+  .replace(/\{\{logos:(\w+)\}\}/g, (_, kind) => logos(kind));
 writeFileSync(
   join(OUT, "index.html"),
+  // It has its own colors, so it is the same page in the dark.
   page({
     path: "index.html",
-    title: "inspa: design on the real product",
+    title: "inspa: design on the real app",
     description:
-      "inspa opens your running app on a canvas. Change it by hand or ask your own AI, and every change lands in your code. Free and source-available.",
+      "Superpowers for design that isn't slop. inspa puts your running app on a canvas: change it by hand or with your own AI, and what you change is the code.",
     body: home,
     bodyClass: "home",
+    head: '\n<link rel="stylesheet" href="home.css">',
     root: "",
-  }),
+  })
+    .replace("<html ", '<html data-theme="light" ')
+    .replace(/<script>try.*<\/script>\n/, ""),
 );
 
 // One page that every wrong address shows, however deep, so its links are absolute.

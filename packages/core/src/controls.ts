@@ -27,6 +27,7 @@ import path from "node:path";
 import { RunLeashSchema } from "@inspa/protocol";
 import { writeFileAtomicSync } from "./atomic-write.js";
 import { resolveInsideRoot } from "./context.js";
+import { lockAround } from "./guardrails/shared-parts.js";
 
 export const CONTROLS_FILE = ".inspa/controls.json";
 
@@ -204,7 +205,7 @@ export type RunMode = "ask" | "visual" | "auto";
  */
 export interface RunLeash {
   visualOnly?: boolean;
-  approval?: { maxFiles?: number };
+  approval?: { maxFiles?: number; newDependencies?: boolean };
 }
 
 /**
@@ -237,7 +238,7 @@ export function applyLeash(controls: AgentControls, leash: RunLeash | undefined)
   return {
     ...controls,
     ...(leash.visualOnly === undefined ? {} : { visualOnly: leash.visualOnly }),
-    approval: { ...controls.approval, ...(leash.approval?.maxFiles === undefined ? {} : { maxFiles: leash.approval.maxFiles }) },
+    approval: { ...controls.approval, ...leash.approval },
   };
 }
 
@@ -245,7 +246,7 @@ export function applyLeash(controls: AgentControls, leash: RunLeash | undefined)
  * The first lock, as saved, that one of `srcs` meets, or null. Without `root`, a location meets a lock when its
  * {@link lockKey} is the same text. With `root`, also when both resolve to the same file and line (`locationKey`:
  * `./`, `x/../`, an absolute path inside the root, a symlink, case), so the edit path refuses whatever an admission
- * check would. It only ever refuses more.
+ * check would, and when the location is inside a locked element ({@link lockAround}). It only ever refuses more.
  */
 export function lockedAmong(controls: Pick<AgentControls, "locks">, srcs: readonly string[], root?: string): string | null {
   const locks = new Set(controls.locks);
@@ -263,6 +264,8 @@ export function lockedAmong(controls: Pick<AgentControls, "locks">, srcs: readon
     const resolved = locationKey(root, s);
     const lock = resolved ? byKey.get(resolved) : undefined;
     if (lock) return lock;
+    const around = controls.locks.length ? lockAround(root, controls.locks, k ?? s) : null;
+    if (around) return around;
   }
   return null;
 }
@@ -278,7 +281,10 @@ const SCOPE_LINE: Record<AgentScope, string> = {
 export function describeControls(controls: AgentControls): string[] {
   const lines: string[] = [];
   if (controls.scope !== DEFAULT_CONTROLS.scope) lines.push(`- Scope: ${SCOPE_LINE[controls.scope]}`);
-  if (controls.locks.length) lines.push(`- Locked: leave these elements exactly as they are (markup, classes, styles and text): ${controls.locks.join(", ")}.`);
+  if (controls.locks.length)
+    lines.push(
+      `- Locked: leave these elements and everything inside them exactly as they are (markup, classes, styles and text), the components that only they show too: ${controls.locks.join(", ")}.`,
+    );
   if (!lines.length) return [];
   return ["", "Designer controls (set by the designer in Inspa for this project):", ...lines];
 }

@@ -61,15 +61,16 @@ export function createRequestInterceptor(win: Window, onChange: () => void = () 
     url: string;
     go: () => void;
     fail: (e: unknown) => void;
-    answer: () => void;
+    answer: (mode: RequestHold["mode"]) => void;
   }
   const queue: Held[] = [];
   const origin = () => String(win.location?.origin ?? "");
-  const errorResponse = (): Response => {
+  const errorResponse = (mode: RequestHold["mode"]): Response => {
     const R = (win as unknown as { Response?: typeof Response }).Response ?? Response;
-    return new R(JSON.stringify({ error: `Internal Server Error (${FORCED_BY})` }), {
-      status: 500,
-      statusText: `Internal Server Error (${FORCED_BY})`,
+    const [status, words] = mode === "not-found" ? [404, "Not Found"] : mode === "no-access" ? [403, "Forbidden"] : [500, "Internal Server Error"];
+    return new R(JSON.stringify({ error: `${words} (${FORCED_BY})` }), {
+      status,
+      statusText: `${words} (${FORCED_BY})`,
       headers: { "Content-Type": "application/json" },
     });
   };
@@ -85,8 +86,8 @@ export function createRequestInterceptor(win: Window, onChange: () => void = () 
       if (!h || !requestMatches(url, origin(), h.match)) return real.call(win, input, init);
       caught++;
       if (h.mode !== "loading") onChange();
-      if (h.mode === "error") return Promise.resolve(errorResponse());
       if (h.mode === "network") return Promise.reject(networkError());
+      if (h.mode !== "loading") return Promise.resolve(errorResponse(h.mode));
       const signal = init?.signal ?? (typeof input === "object" && !(input instanceof URL) ? (input as Request).signal : undefined);
       if (signal?.aborted) return Promise.reject(abortError(win));
       return new Promise<Response>((resolve, reject) => {
@@ -110,9 +111,9 @@ export function createRequestInterceptor(win: Window, onChange: () => void = () 
             drop();
             reject(e);
           },
-          answer: () => {
+          answer: (mode) => {
             drop();
-            resolve(errorResponse());
+            resolve(errorResponse(mode));
           },
         };
         signal?.addEventListener?.("abort", onAbort);
@@ -145,8 +146,8 @@ export function createRequestInterceptor(win: Window, onChange: () => void = () 
       if (next) install();
       for (const q of [...queue]) {
         if (!next || !requestMatches(q.url, origin(), next.match)) q.go();
-        else if (next.mode === "error") q.answer();
         else if (next.mode === "network") q.fail(networkError());
+        else if (next.mode !== "loading") q.answer(next.mode);
       }
       if (!next) uninstall();
       onChange();

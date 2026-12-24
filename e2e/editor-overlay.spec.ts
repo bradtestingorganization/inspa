@@ -1232,16 +1232,11 @@ test("OV-11: the frame menu's Lock from agents locks the frame's root element; t
     await expect(page.getByTestId("editor-frame-menu")).toBeVisible();
   };
   try {
-    // The page's srcs arrive after it settles; until then the row says there is no page to lock. Retry until it locks.
-    await expect(async () => {
-      // A lock that landed on an earlier attempt (its announcement was slow) is done: don't toggle it back.
-      if ((await controls(page)).includes(rootKey)) return;
-      await openMenu();
-      await expect(menuRow(/^Lock from agents/)).not.toHaveAttribute("aria-disabled", "true");
-      await page.screenshot({ path: test.info().outputPath("frame-lock-menu.png") });
-      await menuRow(/^Lock from agents/).click();
-      await expect(page.getByTestId("editor-overlay-live")).toHaveText("Invoices locked from agents", { timeout: 5_000 });
-    }).toPass({ timeout: 30_000 });
+    await openMenu();
+    await page.screenshot({ path: test.info().outputPath("frame-lock-menu.png") });
+    await menuRow(/^Lock from agents/).click();
+    // This app has no route table, so the lock goes on the shell every page has, and the toast says so.
+    await expect(page.getByTestId("editor-toasts")).toContainText("Every page locked from agents");
     await expect.poll(() => controls(page)).toEqual([rootKey]);
 
     // An agent edit on the root is refused before the agent runs (core's check).
@@ -1260,7 +1255,7 @@ test("OV-11: the frame menu's Lock from agents locks the frame's root element; t
     await expect(menuRow(/^Unlock from agents/)).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("frame-unlock-menu.png") });
     await menuRow(/^Unlock from agents/).click();
-    await expect(page.getByTestId("editor-overlay-live")).toHaveText("Invoices unlocked for agents");
+    await expect(page.getByTestId("editor-toasts")).toContainText("Every page unlocked for agents");
     await expect.poll(() => controls(page)).toEqual([]);
   } finally {
     // Leave no lock behind for the other cases in this worker.

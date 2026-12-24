@@ -22,7 +22,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { parseCssBreakpoints, projectCssFiles } from "./breakpoints.js";
 import { walkProjectFiles } from "./context.js";
 import { themeDeclarations } from "./tailwind/theme.js";

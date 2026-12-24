@@ -118,3 +118,38 @@ export function writeFakeFixtures(brief: FixturesBrief, cwd: string, onWrite?: (
   }
   return written;
 }
+
+/**
+ * The FakeAgent's answer to the two sample-data prompts (@inspa/data sample/write.ts): one example answer per request it
+ * is asked to read, or "Written name 1", "Written name 2"… for the records it is asked to write. Undefined for any other prompt.
+ */
+export function fakeSampleData(prompt: string): string | undefined {
+  const json = (from: RegExp): unknown => {
+    const at = from.exec(prompt);
+    if (!at) return undefined;
+    const start = at.index + at[0].length;
+    return JSON.parse(prompt.slice(start, prompt.indexOf("\n]", start) + 2));
+  };
+  if (prompt.startsWith("This app asks a backend that does not exist yet")) {
+    const calls = json(/for the pages to draw\.\n\n/) as { key: string }[];
+    return JSON.stringify(
+      Object.fromEntries(
+        calls.map(({ key }) => [
+          key,
+          [
+            { id: 1, name: "Ada Park", status: "active" },
+            { id: 2, name: "Bo Lind", status: "paused" },
+          ],
+        ]),
+      ),
+    );
+  }
+  const count = /^Write made-up data for an app[\s\S]*?\nWrite (\d+) records of/.exec(prompt)?.[1];
+  if (!count) return undefined;
+  const fields = json(/their format\):\n/) as { name: string; kind: string; oneOf?: string[] }[];
+  return `Here you go:\n${JSON.stringify(
+    Array.from({ length: Number(count) }, (_, n) =>
+      Object.fromEntries(fields.map((f) => [f.name, f.kind === "number" ? 1000 + n : f.kind === "choice" ? f.oneOf?.[0] : `Written ${f.name} ${n + 1}`])),
+    ),
+  )}`;
+}

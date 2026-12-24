@@ -21,7 +21,7 @@ import {
   type ScreenRequest,
   type Selection,
 } from "@inspa/core";
-import { base64Bytes, ChatIdSchema, isBase64, RunIdSchema, runEditCommand } from "@inspa/protocol";
+import { base64Bytes, ChatIdSchema, isBase64, type ReviewAsk, ReviewAskSchema, RunIdSchema, runEditCommand } from "@inspa/protocol";
 import { BadRequest } from "./shared.js";
 
 /** A reference image as the request sent it (#269): the bytes, or a ref to an earlier entry's. */
@@ -337,6 +337,8 @@ export function parseEditRequest(raw: string): {
   planFiles?: string[];
   /** The answer to "Only here, or everywhere?", when it was already given. */
   reach?: "here" | "all";
+  /** The pull request comment it asks to fix. */
+  review?: ReviewAsk;
   /** CM-3e (#1009): the body's `mode`, this run's leash over the project's controls (never saved). */
   leash?: RunLeash;
 } {
@@ -406,6 +408,10 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
   }
   const { reach: rawReach } = body as { reach?: unknown };
   const reach = rawReach === "here" || rawReach === "all" ? { reach: rawReach as "here" | "all" } : {};
+  const { review: rawReview } = body as { review?: unknown };
+  const asked = rawReview === undefined ? undefined : ReviewAskSchema.safeParse(rawReview);
+  if (asked && !asked.success) throw new BadRequest("review must be a comment of the pull request");
+  const review = asked ? { review: asked.data } : {};
   const route = parseRoute(rawRoute);
   const view = parseShotView(rawView);
   const viewStates = view ? parseViewStates(rawView) : undefined;
@@ -437,6 +443,7 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
       ...(viewStates ? { viewStates } : {}),
       ...(leash ? { leash } : {}),
       ...reach,
+      ...review,
     };
   }
   // Screen run (#1138): a screen target may come with no selection; edit-api anchors it on the screen's page.
@@ -538,6 +545,7 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
     ...(typeof held === "string" ? { fromHeldStep: held } : {}),
     ...(leash ? { leash } : {}),
     ...reach,
+    ...review,
   };
 }
 

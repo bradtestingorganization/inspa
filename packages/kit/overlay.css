@@ -138,20 +138,6 @@
   box-shadow: inset 0 0 0 var(--k-px) var(--measure);
 }
 
-/* OV-7: edge bars, 5 × 20 px, 2.5 px radius, white with a 2 px ring in the box's colour. */
-.k-sel > .k-edge {
-  width: calc(5 * var(--k-px));
-  height: calc(20 * var(--k-px));
-  border-radius: calc(2.5 * var(--k-px));
-  background: var(--white);
-  box-shadow: 0 0 0 calc(2 * var(--k-px)) var(--k-color);
-}
-.k-sel > .k-edge:is([data-edge="n"], [data-edge="s"]) { width: calc(20 * var(--k-px)); height: calc(5 * var(--k-px)); }
-.k-sel > .k-edge[data-edge="n"] { top: calc(-3.75 * var(--k-px)); left: calc(50% - 10 * var(--k-px)); }
-.k-sel > .k-edge[data-edge="s"] { bottom: calc(-3.75 * var(--k-px)); left: calc(50% - 10 * var(--k-px)); }
-.k-sel > .k-edge[data-edge="e"] { right: calc(-3.75 * var(--k-px)); top: calc(50% - 10 * var(--k-px)); }
-.k-sel > .k-edge[data-edge="w"] { left: calc(-3.75 * var(--k-px)); top: calc(50% - 10 * var(--k-px)); }
-
 /* OV-7, OV-6, OV-13: a readout on the measure label (.k-measure: mono, tabular), at 4.5:1 in both themes. */
 .k-measure.k-readout {
   background: color-mix(in srgb, var(--measure) 85%, var(--ink));
@@ -179,10 +165,6 @@
 .k-insert--v::before { top: calc(-3 * var(--k-px)); }
 .k-insert--v::after { bottom: calc(-3 * var(--k-px)); }
 
-/* OV-9: the text box (1.5 px, 2 px radius, no handles) and the 1.5 px caret. The caret does not blink. */
-.k-textedit { border: calc(1.5 * var(--k-px)) solid var(--k-color); border-radius: calc(2 * var(--k-px)); }
-.k-caret { width: calc(1.5 * var(--k-px)); height: 14px; background: var(--k-color); }
-
 /* OV-10: the component boundary, a one-pixel purple edge; the frame outside it dims to 35% under a 65% --white scrim
    (the box-shadow's spread), clipped to the frame by .k-boundary-clip. */
 .k-boundary-clip { overflow: hidden; }
@@ -206,20 +188,6 @@
 }
 /* Its outgoing label sits after the glyph (6 px padding, 11 px glyph, 4 px gap), never over it. */
 .k-selchip--lock > .k-label-out { left: 21px; }
-
-/* OV-12: sketch marks in note orange, 2 px strokes whatever the scale; the word in the serif italic. */
-.k-sketch { color: var(--note); overflow: visible; }
-.k-sketch :is(path, line, polyline, circle, ellipse, rect) {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: calc(2 * var(--k-px));
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-.k-sketch--ring { border: calc(2 * var(--k-px)) solid currentColor; border-radius: 50%; }
-.k-sketch-word { font: italic var(--fw-regular) 18px / 1 var(--serif); white-space: nowrap; }
-.k-sketch--faded { opacity: 0.4; }
 
 /* OV-13: alignment guides, one-pixel pink lines. */
 .k-guide { background: var(--measure); }

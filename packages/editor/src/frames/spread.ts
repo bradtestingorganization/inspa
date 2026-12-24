@@ -103,7 +103,7 @@ export const SPREAD_CONFIRM_OVER = 12;
 /** The fixture states a states × sizes Spread puts in rows under the size row: every one but the state the frame shows. */
 export function gridStates(facts: Pick<FrameFacts, "states" | "current"> | null): string[] {
   if (!facts) return [];
-  return [...new Set(facts.states.filter((s) => s.kind === "fixture" && s.id && s.id !== facts.current).map((s) => s.id))].slice(0, 8);
+  return [...new Set(facts.states.filter((s) => s.kind === "fixture" && s.id && !s.missing && s.id !== facts.current).map((s) => s.id))].slice(0, 8);
 }
 
 /**

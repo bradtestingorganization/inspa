@@ -248,6 +248,45 @@
         "edit": { "element": "title", "text": "A solid start", "file": "src/app/routes/landing.tsx" }
       },
       "verified": true
+    },
+    {
+      "name": "tailadmin",
+      "$comment": "An admin dashboard of 19 pages: Vite, React 19, React Router 7, Tailwind v4. Its chart library is one 7 MB file that every page loads at once, which left pages empty while Inspa's proxy sent it without its length. Its menu names a 404 page, which is not the page being one. Pinned 2026-12-24 (MIT).",
+      "repo": "https://github.com/TailAdmin/free-react-tailwind-admin-dashboard",
+      "sha": "619329f9e21048a4e607200d94387a41302ea1eb",
+      "licence": "MIT",
+      "framework": "vite-react",
+      "packageManager": "npm",
+      "lockfile": "package-lock.json",
+      "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+      "dev": ["npm", "run", "dev", "--", "--port", "{port}", "--strictPort"],
+      "routes": ["/", "/profile", "/signin"],
+      "canvas": {
+        "route": "/profile",
+        "elements": [{ "id": "profile", "selector": "h3:text-is(\"Profile\")", "source": "src/pages/main/profile/index.tsx:17:9" }],
+        "edit": { "element": "profile", "text": "Your account", "file": "src/pages/main/profile/index.tsx" }
+      },
+      "verified": true
+    },
+    {
+      "name": "horizon-ui-chakra",
+      "$comment": "Create React App (webpack), React 19, Chakra UI, plain JavaScript with JSX in .js files, pages declared as { layout, path } objects. Its packages disagree about React's version, so npm needs --force, and its lockfile is behind its package.json, so npm ci refuses it. Its first build is slow: pages come up empty at first and must be drawn again. Pinned 2026-12-24 (MIT).",
+      "repo": "https://github.com/horizon-ui/horizon-ui-chakra",
+      "sha": "27a99f9fb391e9da126e91cf109b3afd953fb58b",
+      "licence": "MIT",
+      "framework": "webpack-react",
+      "packageManager": "npm",
+      "lockfile": "package-lock.json",
+      "install": ["npm", "install", "--no-save", "--force", "--ignore-scripts", "--no-audit", "--no-fund"],
+      "dev": ["npm", "run", "start"],
+      "routes": ["/auth/sign-in", "/admin/default"],
+      "canvas": {
+        "startedByInspa": true,
+        "route": "/auth/sign-in",
+        "elements": [{ "id": "title", "selector": "h2:text-is(\"Sign In\")", "source": "src/views/auth/signIn/index.jsx:85:11" }],
+        "edit": { "element": "title", "text": "Welcome back", "file": "src/views/auth/signIn/index.jsx" }
+      },
+      "verified": true
     }
   ]
 }

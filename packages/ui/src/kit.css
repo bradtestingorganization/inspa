@@ -5,12 +5,7 @@
  * blue means "selected" and nothing else. There are no bevels.
  */
 /* allow-accent: 1 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
-
-/* Text levels (#898): title 12/600, label 11/500, value 12/400. Panel tabs and section labels
-   in styles.css follow the same sizes; new markup uses these classes. */
-.ip-t-title { font-size: var(--ip-fs-sm); line-height: var(--ip-lh-sm); font-weight: 600; color: var(--ip-text); }
 .ip-t-label { font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); font-weight: 500; color: var(--ip-text-2); }
-.ip-t-value { font-size: var(--ip-fs-sm); line-height: var(--ip-lh-sm); font-weight: 400; color: var(--ip-text); }
 
 /* Control heights (#898): 24 inline (--ip-control-sm), 28 default (--ip-control-md), 32 prominent
    (--ip-control-lg). styles.tokens.test.ts rejects any other height here. */
@@ -34,19 +29,6 @@
 :where(button):where(:hover):where(:not(:disabled, [aria-disabled="true"])) { background-color: var(--ip-fill-hover); }
 :where(button):where(:active):where(:not(:disabled, [aria-disabled="true"])) { background-color: var(--ip-fill-pressed); }
 :where(button):where(:disabled, [aria-disabled="true"]) { opacity: 0.45; cursor: default; }
-
-/* Secondary button: the default. A fill, no outline. */
-.ip-toggle, .ip-cancel, .ip-undo, .ip-options, .ip-insp-state, .ip-attach-btn, .ip-fs-btn, .ip-tile-open,
-  .ip-plan-x, .ip-plan-add, .ip-plan-cancel, .ip-continue, .ip-audit-snap-all, .ip-audit-use,
-  .ip-token-usage-head button, .ip-present-btn, .ip-compare-close, .ip-dnote-save, .ip-preview-btn,
-  .ip-show-in-library, .ip-result-view, .ip-state-retry {
-  display: inline-flex; align-items: center; justify-content: center; gap: var(--ip-space-6);
-  min-height: var(--ip-control-md); padding: 0 var(--ip-space-12); white-space: nowrap;
-  font: inherit; font-size: var(--ip-fs-sm); font-weight: 500; line-height: 1.2;
-  color: var(--ip-text); background: var(--ip-fill);
-  border: 1px solid transparent; border-radius: var(--ip-radius-md); cursor: pointer;
-  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
-}
 :is(.ip-toggle, .ip-undo, .ip-options, .ip-insp-state, .ip-attach-btn, .ip-fs-btn, .ip-tile-open,
   .ip-plan-x, .ip-plan-add, .ip-plan-cancel, .ip-continue, .ip-audit-snap-all, .ip-audit-use,
   .ip-token-usage-head button, .ip-present-btn, .ip-compare-close, .ip-dnote-save, .ip-preview-btn,
@@ -57,34 +39,8 @@
   .ip-show-in-library, .ip-result-view, .ip-state-retry):not(:disabled, [aria-disabled="true"]):active { background-color: var(--ip-fill-pressed); }
 /* Pressed toggles are neutral: the pressed fill and ink text. Never the accent. */
 :is(.ip-toggle, .ip-insp-state, .ip-fs-btn, .ip-present-btn)[aria-pressed="true"] { color: var(--ip-text); background-color: var(--ip-fill-pressed); }
-/* Small: dense rows inside panels. */
-.ip-insp-state, .ip-tile-open, .ip-audit-snap-all, .ip-audit-use, .ip-token-usage-head button, .ip-result-view, .ip-present-btn {
-  min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs);
-}
-
-/* Primary button: the one most important action in a region. Ink. */
-.ip-handoff, .ip-submit, .ip-pick, .ip-replace-apply {
-  display: inline-flex; align-items: center; justify-content: center; gap: var(--ip-space-6);
-  min-height: var(--ip-control-md); padding: 0 var(--ip-space-12); white-space: nowrap;
-  font: inherit; font-size: var(--ip-fs-sm); font-weight: 600; line-height: 1.2;
-  color: var(--ip-on-primary); background: var(--ip-primary);
-  border: 1px solid transparent; border-radius: var(--ip-radius-md); cursor: pointer;
-  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
-}
 :is(.ip-handoff, .ip-submit, .ip-pick, .ip-replace-apply):hover:not(:disabled, [aria-disabled="true"]) { background: var(--ip-primary-hover); }
 :is(.ip-handoff, .ip-submit, .ip-pick, .ip-replace-apply):not(:disabled, [aria-disabled="true"]):active { background-color: var(--ip-primary-hover); }
-
-/* Ghost: Cancel and quiet toolbar actions. */
-.ip-cancel { color: var(--ip-text-2); background: transparent; }
-
-/* Icon buttons. */
-.ip-icon-btn, .ip-insp-step, .ip-insp-revert, .ip-audit-close, .ip-dv-close {
-  display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: var(--ip-control-sm); height: var(--ip-control-sm); padding: 0;
-  font: inherit; font-size: var(--ip-fs-md); line-height: 1; color: var(--ip-muted);
-  background: transparent; border: 1px solid transparent; border-radius: var(--ip-radius-md); cursor: pointer;
-  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
-}
 /* Ghost and icon buttons have no surface at rest: hover gives them one, pressing deepens it. */
 :is(.ip-cancel, .ip-icon-btn, .ip-insp-step, .ip-insp-revert, .ip-audit-close, .ip-dv-close):not(:disabled, [aria-disabled="true"]):hover { color: var(--ip-text); background-color: var(--ip-hover); }
 :is(.ip-cancel, .ip-icon-btn, .ip-insp-step, .ip-insp-revert, .ip-audit-close, .ip-dv-close):not(:disabled, [aria-disabled="true"]):active { color: var(--ip-text); background-color: var(--ip-fill-hover); }
@@ -92,7 +48,7 @@
 
 /* Ghost text buttons (ui-revamp §2.1, #1235): the old blue text links are quiet ghost buttons.
    Transparent at rest, --ip-hover on hover; no underline. */
-.ip-link-btn, .ip-insp-suggest {
+.ip-link-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--ip-space-4);
   min-height: var(--ip-control-sm); padding: 0 var(--ip-space-6); white-space: nowrap; vertical-align: middle;
   font: inherit; font-size: inherit; line-height: 1.2; color: var(--ip-text);
@@ -100,7 +56,6 @@
   cursor: pointer; text-decoration: none;
   transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
 }
-.ip-insp-suggest { color: var(--ip-muted); }
 :is(.ip-link-btn, .ip-insp-suggest):not(:disabled, [aria-disabled="true"]):hover { color: var(--ip-text); background: var(--ip-hover); text-decoration: none; }
 :is(.ip-link-btn, .ip-insp-suggest):not(:disabled, [aria-disabled="true"]):active { color: var(--ip-text); background: var(--ip-fill-hover); text-decoration: none; }
 
@@ -114,36 +69,6 @@
   .ip-link-btn, .ip-insp-suggest):is(:disabled, [aria-disabled="true"]) {
   opacity: 0.45; cursor: default; box-shadow: none;
 }
-
-/* Segmented control: toggles inside one filled track; the pressed one is a raised chip.
-   24px chips + 1px padding + 1px border = a 28px (default) control. */
-.ip-seg { display: inline-flex; gap: var(--ip-space-2); padding: 1px; background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md); }
-.ip-seg .ip-toggle { min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8); color: var(--ip-text-2); background: transparent; border-color: transparent; border-radius: var(--ip-radius-sm); box-shadow: none; }
-.ip-seg .ip-toggle:not([aria-pressed="true"]):not(:disabled, [aria-disabled="true"]):hover { color: var(--ip-text); background-color: transparent; }
-.ip-seg .ip-toggle:not([aria-pressed="true"]):not(:disabled, [aria-disabled="true"]):active { color: var(--ip-text); background-color: var(--ip-fill-hover); }
-.ip-seg .ip-toggle[aria-pressed="true"],
-.ip-seg .ip-toggle[aria-pressed="true"]:not(:disabled, [aria-disabled="true"]):is(:hover, :active) { color: var(--ip-text); background-color: var(--seg-on); }
-.ip-seg > .ip-toggle[aria-pressed="true"]:not(:disabled, [aria-disabled="true"]) { box-shadow: var(--ip-shadow-sm); }
-.ip-seg .ip-toggle:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; cursor: default; box-shadow: none; }
-
-/* Fields: inputs, selects and textareas share one look: a fill, no outline until hover or focus. */
-.ip-input, .ip-insp-input, .ip-insp-control select, .ip-insp-req-kind, .ip-insp-req-match, .ip-comps-search,
-  .ip-layers-find-input, .ip-pages-go input, .ip-bp-width input, .ip-recipe-name, .ip-canvas-new-screen input,
-  .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
-  .ip-flow-name, .ip-flow-add select, .ip-replace-form input[type="text"], .ip-sheet-notes textarea,
-  .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change {
-  min-width: 0; font: inherit; font-size: var(--ip-fs-sm); color: var(--ip-text);
-  background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md);
-  min-height: var(--ip-control-md); line-height: var(--ip-lh-sm);
-  padding: var(--ip-space-4) var(--ip-space-8); outline: none;
-  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
-}
-.ip-input { font-size: var(--ip-fs-md); padding: var(--ip-space-4) var(--ip-space-12); }
-/* The one prominent field (the request box): 32px. */
-input.ip-input:not(.ip-mock-repo) { min-height: var(--ip-control-lg); }
-/* Inspector fields sit in dense rows: inline, 24px. */
-.ip-insp-input, .ip-insp-control select { min-height: var(--ip-control-sm); padding-block: 0; }
-.ip-insp-input, .ip-insp-control select, .ip-pages-go input, .ip-bp-width input { font-family: var(--ip-mono); }
 /* Field states: hover shows an edge; pressing a select shows the accent edge; disabled fields are dimmed and do not
    react. A focused field is paper and the ring only, no border (#360, DS-Components .i-field--focus: "a fill or a
    line, never both"), so the pressed edge skips a field that already has keyboard-visible focus. */
@@ -171,7 +96,7 @@ input.ip-input:not(.ip-mock-repo) { min-height: var(--ip-control-lg); }
   .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change):focus-visible {
   border-color: transparent; background-color: var(--paper); box-shadow: var(--ip-focus-ring);
 }
-.ip-input::placeholder, textarea::placeholder, input::placeholder { color: var(--ip-muted); }
+textarea::placeholder, input::placeholder { color: var(--ip-muted); }
 /* More contrast asked for: controls gain an outline. */
 @media (prefers-contrast: more) {
   :is(.ip-toggle, .ip-undo, .ip-options, .ip-insp-state, .ip-attach-btn, .ip-fs-btn, .ip-tile-open,
@@ -201,370 +126,69 @@ input.ip-input:not(.ip-mock-repo) { min-height: var(--ip-control-lg); }
   .ip-link-btn, .ip-insp-suggest,
   .ip-seg .ip-toggle):focus-visible:focus-visible { box-shadow: var(--ip-focus-ring); }
 
-/* Checkboxes, radios and ranges are ink when on: blue is not "on", blue is "selected". */
-:where(input[type="checkbox"], input[type="radio"], input[type="range"]) { accent-color: var(--ip-primary); }
+/* Checkboxes and radios are drawn, not the browser's: a hairline box, and when on the same box in ink with an ink tick
+   (or dot) in it, never a solid block. It is the ring a picked card wears. Ink, not blue: blue is "selected". */
+:where(input[type="range"]) { accent-color: var(--ip-primary); }
+:is(input[type="checkbox"], input[type="radio"]) {
+  appearance: none; box-sizing: border-box; flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 40%, transparent); border-radius: var(--r-1); background: transparent; color: var(--ink);
+}
+:where(input[type="checkbox"], input[type="radio"]) { margin: 0; }
+input[type="radio"] { border-radius: 50%; }
+:is(input[type="checkbox"], input[type="radio"]):checked { border-color: currentColor; }
+:is(input[type="checkbox"], input[type="radio"]):checked::before { content: ""; background: currentColor; }
+input[type="checkbox"]:checked::before { width: 16px; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 8.3l2.4 2.4 4.6-5'/%3E%3C/svg%3E") center / 16px no-repeat; }
+input[type="radio"]:checked::before { width: 7px; height: 7px; border-radius: 50%; }
+/* Forced colors drop the drawn tick's ground: the browser's own control again. */
+@media (forced-colors: active) { :is(input[type="checkbox"], input[type="radio"]) { appearance: auto; } }
 :where(input[type="checkbox"], input[type="radio"], input[type="range"]) { cursor: pointer; }
-/* Checkboxes, radios and switches (role="switch" on a checkbox): hover and pressed nudge the native control,
+/* Checkboxes, radios and switches (role="switch" on a checkbox): hover darkens the box, a press nudges it,
    focus uses the ring above, disabled dims it and drops the pointer. */
-:where(input[type="checkbox"], input[type="radio"]):not(:disabled, [aria-disabled="true"]):hover { filter: brightness(0.96); }
+:is(input[type="checkbox"], input[type="radio"]):not(:disabled, [aria-disabled="true"]):hover { border-color: var(--ink); }
 :where(input[type="checkbox"], input[type="radio"]):not(:disabled, [aria-disabled="true"]):active { transform: scale(0.92); }
 :where(input[type="checkbox"], input[type="radio"], input[type="range"]):is(:disabled, [aria-disabled="true"]) { opacity: 0.45; cursor: default; }
 
 /* Pixel accents (#743): the only places --ip-font-pixel is used. Keyboard hints, the logo wordmark,
    badges/counters and the heading line of an empty state. Never body text or inputs. */
-kbd, .ip-kbd,
-.ip-logo,
-.ip-cm-badge, .ip-tokens-count, .ip-audit-count,
-.ip-empty > p:first-child { font-family: var(--ip-font-pixel); }
-/* 9px matrix-cell badges stay in the UI font: a pixel face is not legible that small. */
-.ip-cm-cell .ip-cm-badge { font-family: var(--ip-font); }
-
-/* ---------------------------------------------------------------------------------------------
- * Base UI kit (#899, restyled in #22): the look of the wrappers in ./kit/ (Button, Field, Menu, ContextMenu,
- * Popover, Tooltip, Select, Dialog, Tabs, ToggleGroup, Switch, Checkbox, ScrollArea), on the inspa design system (master doc,
- * Design system › Components) and its unprefixed tokens in tokens.css: controls 30 px (24 small, 38 large),
- * radii 3 controls / 5 tabs and chips / 8 menus / 12 dialogs, sh-1 chips, sh-2 menus, sh-3 dialogs.
- * Base UI ships no styles; state comes from its data attributes ([data-highlighted], [data-popup-open],
- * [data-pressed], [data-active], ...). Hover and press change colour in the same frame and nothing on a kit
- * control transitions (docs/polish.md: hover 0 ms). Focus is the two-tone ring in --sel (--ip-focus-ring).
- * Popup enter/exit motion lives in motion.css.
- * ------------------------------------------------------------------------------------------- */
-
-/* Floating layers (#1236 stacking scale): popups sit above panels, sheets and the full-screen
- * board/diff viewer; tooltips sit above popups. */
-.ip-kit-positioner { z-index: var(--ip-z-popover); }
-.ip-kit-positioner.ip-kit-tooltip-positioner { z-index: var(--ip-z-tooltip); }
+kbd { font-family: var(--ip-font-pixel); }
 
 /* Button: a fill with no outline. Primary is ink, never blue; danger is the soft red. */
 .ip-kit-btn {
   box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-4);
-  height: var(--control); padding: 0 var(--space-12); white-space: nowrap; flex: none;
+  height: var(--control); padding: 0 12px; white-space: nowrap; flex: none;
   font: inherit; font-family: var(--sans); font-size: var(--ip-fs-md); font-weight: var(--fw-medium); line-height: 1;
-  color: var(--ink); background: var(--fill); border: 0; border-radius: var(--r-1); cursor: pointer;
+  color: var(--ink); background: var(--fill); border: 0; border-radius: var(--r-3); cursor: pointer;
 }
 .ip-kit-btn:not(:disabled, [aria-disabled="true"], [data-disabled]):hover { background-color: var(--fill-hover); }
 .ip-kit-btn:not(:disabled, [aria-disabled="true"], [data-disabled]):active { background-color: var(--fill-on); }
 .ip-kit-btn--primary { color: var(--on-ink); background: var(--ink); font-weight: var(--fw-semibold); }
 .ip-kit-btn--primary:not(:disabled, [aria-disabled="true"], [data-disabled]):is(:hover, :active) { background-color: var(--ink-2); }
 .ip-kit-btn--ghost { background: transparent; }
-.ip-kit-btn--danger { color: var(--danger); background: var(--danger-soft); }
-.ip-kit-btn--sm { height: var(--control-sm); padding: 0 var(--space-8); font-size: var(--ip-fs-sm); }
-.ip-kit-btn--lg { height: var(--control-lg); padding: 0 var(--space-16); font-size: var(--ip-fs-md); }
-.ip-kit-btn--icon { width: var(--control); padding: 0; color: var(--ink-2); }
-.ip-kit-btn--icon.ip-kit-btn--sm { width: var(--control-sm); }
-.ip-kit-btn--icon.ip-kit-btn--lg { width: var(--control-lg); }
-.ip-kit-btn--icon svg { width: var(--ip-icon); height: var(--ip-icon); flex: none; }
+.ip-kit-btn--sm { height: var(--control-sm); padding: 0 9px; border-radius: var(--r-2); font-size: var(--ip-fs-sm); }
 .ip-kit-btn:is(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--muted); opacity: 0.6; cursor: default; }
 .ip-kit-btn:focus-visible:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
-
-/* Field: label over a 30 px fill; focus turns the fill to paper and shows the ring. */
-.ip-kit-field { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.ip-kit-field-label { font-size: var(--ip-fs-xs); line-height: var(--lh-label); font-weight: var(--fw-medium); color: var(--muted); }
-.ip-kit-field-desc { margin: 0; font-size: var(--ip-fs-xs); line-height: var(--lh-label); color: var(--muted); }
-.ip-kit-field-error { margin: 0; font-size: var(--ip-fs-xs); line-height: var(--lh-label); color: var(--danger); }
 .ip-kit-input {
   box-sizing: border-box; height: var(--control); min-width: 0; padding: 0 var(--space-8);
   font: inherit; font-family: var(--sans); font-size: var(--ip-fs-md); color: var(--ink);
-  background: var(--fill); border: 0; border-radius: var(--r-1); outline: none;
+  background: var(--fill); border: 0; border-radius: var(--r-3); outline: none;
 }
-.ip-kit-input--sm { height: var(--control-sm); font-size: var(--ip-fs-sm); }
 .ip-kit-input::placeholder { color: var(--muted); }
 .ip-kit-input:not(:disabled, [aria-disabled="true"], [data-disabled], :focus):hover { background-color: var(--fill-hover); }
 .ip-kit-input:focus-visible, .ip-kit-input:focus { background-color: var(--paper); box-shadow: var(--ip-focus-ring); }
 .ip-kit-input[data-invalid] { box-shadow: inset 0 0 0 1px var(--danger); }
 .ip-kit-input[data-invalid]:focus { box-shadow: inset 0 0 0 1px var(--danger), var(--ip-focus-ring); }
 .ip-kit-input:is(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--muted); opacity: 0.6; cursor: not-allowed; }
-
-/* Shared floating surface: menus, select lists and popovers. 8 px radius, sh-2, on the floating ground (--float: paper
-   in light, one step above the panel in dark; #297). */
-.ip-kit-popup {
-  box-sizing: border-box; color: var(--ink); background: var(--float);
-  border: 0; border-radius: var(--r-3); box-shadow: var(--sh-2);
-  font-family: var(--sans); font-size: var(--ip-fs-sm); outline: none; /* allow-focus: Base UI popup container (#899) focused by script on open (tabIndex -1), not a tab stop; its items carry the ring */
-  transform-origin: var(--transform-origin);
-}
-
-/* Menu and select lists: 4 px padding, 28 px rows at 3 px radius; the highlighted row is the fill. */
-.ip-kit-menu { min-width: 160px; max-height: var(--available-height); overflow-y: auto; padding: var(--pad-popover); /* allow-height: max-height: var(--available-height) -- a popup list is bounded by the space Base UI measures, not a control */ }
-.ip-kit-menu-item {
-  box-sizing: border-box; display: flex; align-items: center; gap: var(--space-8); height: var(--row);
-  padding: 0 var(--space-8); border-radius: var(--r-1); cursor: default; user-select: none; outline: none;
-  color: var(--ink); white-space: nowrap;
-}
-.ip-kit-menu-item[data-highlighted] { background: var(--fill); }
-.ip-kit-menu-item:focus-visible { box-shadow: var(--ip-focus-ring-inset); }
-.ip-kit-menu-item[data-disabled] { color: var(--muted); opacity: 0.6; }
-.ip-kit-menu-item[data-danger] { color: var(--danger); }
-.ip-kit-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ip-kit-menu-kbd { margin-left: auto; color: var(--muted); font-family: var(--mono); font-size: var(--ip-fs-xs); }
-.ip-kit-menu-sep { height: 0; margin: var(--space-4) calc(-1 * var(--pad-popover)); border: 0; border-top: 1px solid var(--line); }
 /* Dark (#297): --fill is only half a step above --float (1.05:1, where light's --fill on --paper is 1.11:1), so a
    highlighted item, and a Row hovered or on inside a menu, take --fill-hover (1.18:1); on and hovered, --fill-on.
    A selected Row keeps its soft blue. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) :is(.ip-kit-menu-item[data-highlighted], .ip-kit-menu .ip-kit-row--on:not(.ip-kit-row--sel), .ip-kit-menu .ip-kit-row:not(:disabled, [aria-disabled="true"], .ip-kit-row--sel):hover) { background: var(--fill-hover); }
-  :root:not([data-theme="light"]) .ip-kit-menu .ip-kit-row--on:not(:disabled, [aria-disabled="true"], .ip-kit-row--sel):hover { background: var(--fill-on); }
 }
 :root[data-theme="dark"] :is(.ip-kit-menu-item[data-highlighted], .ip-kit-menu .ip-kit-row--on:not(.ip-kit-row--sel), .ip-kit-menu .ip-kit-row:not(:disabled, [aria-disabled="true"], .ip-kit-row--sel):hover) { background: var(--fill-hover); }
-:root[data-theme="dark"] .ip-kit-menu .ip-kit-row--on:not(:disabled, [aria-disabled="true"], .ip-kit-row--sel):hover { background: var(--fill-on); }
-
-/* Select trigger: looks like a field; the list is a menu. */
-.ip-kit-select {
-  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: space-between; gap: var(--space-8);
-  min-width: 0; height: var(--control); padding: 0 var(--space-8);
-  font: inherit; font-family: var(--sans); font-size: var(--ip-fs-md); color: var(--ink); text-align: left;
-  background: var(--fill); border: 0; border-radius: var(--r-1); cursor: pointer;
-}
-.ip-kit-select:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { background-color: var(--fill-hover); }
-.ip-kit-select[data-popup-open] { background-color: var(--fill-on); }
-.ip-kit-select[data-disabled] { color: var(--muted); opacity: 0.6; cursor: default; }
-.ip-kit-select:focus-visible:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
-.ip-kit-select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ip-kit-select-icon { display: inline-flex; color: var(--muted); flex: none; }
-.ip-kit-select-popup { min-width: var(--anchor-width); }
-.ip-kit-select-icon svg { width: var(--ip-icon); height: var(--ip-icon); }
-.ip-kit-select-check { display: inline-flex; color: var(--sel-text); }
-.ip-kit-select-check svg { width: var(--ip-icon); height: var(--ip-icon); }
-
-/* Popover: a small panel anchored to its trigger. */
-.ip-kit-popover { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-12); max-width: min(360px, calc(100vw - 24px)); }
-.ip-kit-popover-title { margin: 0; font-size: var(--ip-fs-md); font-weight: var(--fw-semibold); }
-
-/* Tooltip: the ink chip, 5 px radius; a shortcut inside it is a translucent key. */
-.ip-kit-tooltip {
-  box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--space-8);
-  max-width: 280px; padding: var(--space-4) var(--space-8);
-  font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-ui);
-  color: var(--on-ink); background: var(--ink); border-radius: var(--r-2);
-}
-.ip-kit-tooltip kbd {
-  display: inline-flex; align-items: center; padding: 0 var(--space-4); border-radius: var(--r-1);
-  font-family: var(--mono); font-size: var(--ip-fs-xs); font-weight: var(--fw-medium); line-height: var(--lh-small); color: var(--on-ink);
-  background: color-mix(in srgb, var(--on-ink) 14%, transparent);
-}
-
-/* Dialog: a centred sheet over the scrim, 12 px radius and sh-3. */
-/* Backdrop and dialog share --ip-z-sheet; the popup follows the backdrop in the portal, so it paints on top. */
-.ip-kit-backdrop {
-  position: fixed; inset: 0; z-index: var(--ip-z-sheet); background: var(--ip-scrim);
-}
-.ip-kit-dialog {
-  /* Same layer as the backdrop; the popup is portalled after it, so it paints on top. */
-  position: fixed; z-index: var(--ip-z-sheet); top: 12vh; left: 50%; transform: translateX(-50%);
-  box-sizing: border-box; width: min(480px, calc(100vw - 32px)); max-height: 76vh; overflow: auto; /* allow-height: max-height: 76vh -- a sheet is bounded by the viewport, not a control */
-  display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-24);
-  color: var(--ink); background: var(--float); font-family: var(--sans); font-size: var(--ip-fs-md);
-  border: 0; border-radius: var(--r-4); box-shadow: var(--sh-3); outline: none; /* allow-focus: Base UI dialog container (#899) focused by script when it has no focusable child, not a tab stop */
-}
-.ip-kit-dialog-title { margin: 0; font-size: var(--ip-fs-lg); line-height: var(--ip-lh-lg); font-weight: var(--fw-semibold); }
-.ip-kit-dialog-desc { margin: 0; color: var(--muted); font-size: var(--ip-fs-md); }
-
-/* Tabs: a filled track (5 px radius) of 24 px tabs, 28 px overall (the master doc pads 3 px; 2 px keeps the 4 px grid and
-   a 28 px row); the active tab is a paper chip with sh-1. */
-.ip-kit-tabs { display: flex; flex-direction: column; gap: var(--space-8); min-height: 0; }
-.ip-kit-tablist {
-  position: relative; display: flex; align-self: flex-start; gap: 2px; padding: 2px;
-  background: var(--fill); border-radius: var(--r-2);
-}
-.ip-kit-tab {
-  box-sizing: border-box; display: inline-flex; align-items: center; height: var(--control-sm); padding: 0 var(--space-8);
-  font: inherit; font-family: var(--sans); font-size: var(--ip-fs-sm); font-weight: var(--fw-medium); color: var(--muted);
-  background: transparent; border: 0; border-radius: var(--r-1); cursor: pointer;
-}
-.ip-kit-tab:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--ink); }
-.ip-kit-tab[data-active] { color: var(--ink); font-weight: var(--fw-semibold); background: var(--paper); box-shadow: var(--sh-1); }
-.ip-kit-tab[data-disabled] { opacity: 0.6; cursor: default; }
-.ip-kit-tab:focus-visible:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
-.ip-kit-tabpanel { outline: none; }
-.ip-kit-tabpanel:focus-visible { box-shadow: var(--ip-focus-ring); }
-
-/* ToggleGroup: the same track and chip as Tabs. */
-.ip-kit-seg { display: inline-flex; gap: 2px; padding: 2px; background: var(--fill); border: 0; border-radius: var(--r-2); }
-.ip-kit-seg-item {
-  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-4);
-  height: var(--control-sm); padding: 0 var(--space-8);
-  font: inherit; font-family: var(--sans); font-size: var(--ip-fs-sm); font-weight: var(--fw-medium); color: var(--muted);
-  background: transparent; border: 0; border-radius: var(--r-1); cursor: pointer;
-}
-.ip-kit-seg-item:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--ink); }
-.ip-kit-seg-item[data-pressed] { color: var(--ink); font-weight: var(--fw-semibold); background: var(--seg-on); box-shadow: var(--sh-1); }
-.ip-kit-seg-item[data-disabled] { opacity: 0.6; cursor: default; }
-.ip-kit-seg-item:focus-visible:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
-
-/* Switch and Checkbox (#131, master doc › Components › Fields and toggles: i-toggle, i-check). A fill, no outline:
-   at rest --fill-on, on or checked --ink (never blue). Hover changes colour in the same frame, from the control or
-   its label; nothing here transitions, the thumb jumps. Each control's ::before widens its hit target to 24 px. */
-.ip-kit-toggle-row {
-  display: inline-flex; align-items: center; gap: var(--space-8); min-height: var(--control-sm);
-  font-family: var(--sans); font-size: var(--ip-fs-md); line-height: var(--lh-ui); color: var(--ink); cursor: pointer;
-}
-.ip-kit-toggle-row[data-disabled] { color: var(--muted); cursor: default; }
-.ip-kit-toggle-row[data-disabled] > .ip-kit-toggle-label { opacity: 0.6; }
-.ip-kit-switch, .ip-kit-check {
-  box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
-  height: var(--ip-icon); background: var(--fill-on); border: 0; cursor: pointer;
-}
-.ip-kit-switch::before, .ip-kit-check::before { content: ""; position: absolute; inset: -4px; }
-.ip-kit-switch { width: 28px; border-radius: var(--r-pill); }
-.ip-kit-check { width: var(--ip-icon); border-radius: var(--r-1); color: var(--on-ink); }
-:is(.ip-kit-switch, .ip-kit-check):not(:disabled, [aria-disabled="true"], [data-disabled]):hover,
-.ip-kit-toggle-row:hover > :is(.ip-kit-switch, .ip-kit-check):not(:disabled, [aria-disabled="true"], [data-disabled]) { background-color: var(--line-strong); }
-.ip-kit-switch[data-checked], .ip-kit-check:is([data-checked], [data-indeterminate]) { background-color: var(--ink); }
-:is(.ip-kit-switch[data-checked], .ip-kit-check:is([data-checked], [data-indeterminate])):not(:disabled, [aria-disabled="true"], [data-disabled]):hover,
-.ip-kit-toggle-row:hover > :is(.ip-kit-switch[data-checked], .ip-kit-check:is([data-checked], [data-indeterminate])):not(:disabled, [aria-disabled="true"], [data-disabled]) { background-color: var(--ink-2); }
-.ip-kit-switch-thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; width: 12px; border-radius: 50%; background: var(--paper); box-shadow: var(--sh-1); }
-.ip-kit-switch-thumb[data-checked] { left: auto; right: 2px; }
-.ip-kit-check-mark { display: flex; width: 100%; height: 100%; }
-.ip-kit-check-mark svg { width: 100%; height: 100%; }
-.ip-kit-switch[data-disabled], .ip-kit-check[data-disabled] { opacity: 0.6; cursor: default; }
-.ip-kit-switch:focus-visible:focus-visible, .ip-kit-check:focus-visible:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
-
-/* ScrollArea: native scrolling, thin overlay bar. */
-.ip-kit-scroll { position: relative; min-height: 0; overflow: hidden; }
-.ip-kit-scroll-viewport { height: 100%; overscroll-behavior: contain; outline: none; scrollbar-width: none; }
-.ip-kit-scroll-viewport:focus-visible { box-shadow: var(--ip-focus-ring-inset); }
-.ip-kit-scrollbar { display: flex; padding: 2px; opacity: 0; }
-.ip-kit-scrollbar[data-orientation="vertical"] { width: 8px; }
-.ip-kit-scrollbar[data-orientation="horizontal"] { height: 8px; /* allow-height: height: 8px -- scrollbar track thickness, matches the vertical bar's 8px width */ }
-.ip-kit-scroll:not(:disabled, [aria-disabled="true"]):hover .ip-kit-scrollbar, .ip-kit-scrollbar[data-scrolling] { opacity: 1; }
-.ip-kit-scroll-thumb { flex: 1; background: var(--line-strong); border-radius: var(--r-pill); }
-
-/* Badge (#132): a status word on its soft fill, 20 px tall (1 + 18 + 1), 3 px radius as the master doc draws it, 11/600.
-   Never a colour alone: the component throws without text. Scratch (not in the repo) is the hatched one. */
-.ip-kit-badge {
-  box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--space-4); flex: none;
-  padding: 1px var(--space-8); white-space: nowrap;
-  font-family: var(--sans); font-size: var(--ip-fs-xs); line-height: var(--lh-ui); font-weight: var(--fw-semibold);
-  color: var(--ink-2); background: var(--fill); border-radius: var(--r-1);
-}
-.ip-kit-badge--ok { color: var(--ok-text); background: var(--ok-soft); }
-.ip-kit-badge--sel { color: var(--sel-text); background: var(--sel-soft); }
-.ip-kit-badge--warn { color: var(--warn-text); background: var(--warn-soft); }
-.ip-kit-badge--danger { color: var(--danger); background: var(--danger-soft); }
-.ip-kit-badge--note { color: var(--note-text); background: var(--note-soft); }
-.ip-kit-badge--scratch {
-  background: repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-}
-/* The live dot: a pill in the current colour (a badge's text colour), or --live on the "here now" label. Where the
-   word takes a darker --*-text (#219), the dot keeps the signal itself. */
-.ip-kit-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-pill); background: currentColor; /* allow-height: height: 8px -- the live dot is a mark as tall as it is wide, not a control */ }
-.ip-kit-badge--ok > .ip-kit-dot { background: var(--ok); }
-.ip-kit-badge--warn > .ip-kit-dot { background: var(--warn); }
-.ip-kit-badge--note > .ip-kit-dot { background: var(--note); }
-
-/* Kbd (#132): the doc's i-kbd. Mono 11/500 on the fill, 3 px radius, a hairline under it; 18 px tall from its line. */
-.ip-kit-kbd {
-  box-sizing: border-box; display: inline-flex; align-items: center; flex: none; padding: 0 var(--space-4);
-  font-family: var(--mono); font-size: var(--ip-fs-xs); line-height: var(--lh-ui); font-weight: var(--fw-medium); white-space: nowrap;
-  color: var(--ink-2); background: var(--fill); border-radius: var(--r-1); box-shadow: inset 0 -1px 0 var(--line-strong);
-}
-.ip-kit-tooltip .ip-kit-kbd { color: var(--on-ink); background: color-mix(in srgb, var(--on-ink) 14%, transparent); box-shadow: none; }
-
-/* Avatars (#132): initials on the person's colour (the fixed --person-1..4 set, the same in both themes) in that
-   person's --on-person-n (#219: ink on the green, white on the rest), a pill, a 2 px paper ring so the stack overlaps. */
-.ip-kit-people { display: inline-flex; align-items: center; gap: var(--space-8); }
-.ip-kit-avs { display: inline-flex; align-items: center; }
-.ip-kit-av {
-  --ip-kit-person: var(--person-1);
-  --ip-kit-on-person: var(--on-person-1);
-  box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: var(--control-sm); height: var(--control-sm); overflow: hidden;
-  font-family: var(--sans); font-size: var(--ip-fs-xs); line-height: 1; font-weight: var(--fw-semibold); color: var(--ip-kit-on-person);
-  background: var(--ip-kit-person); border-radius: var(--r-pill); box-shadow: 0 0 0 2px var(--paper);
-  user-select: none;
-}
-.ip-kit-av[data-person="2"] { --ip-kit-person: var(--person-2); --ip-kit-on-person: var(--on-person-2); }
-.ip-kit-av[data-person="3"] { --ip-kit-person: var(--person-3); --ip-kit-on-person: var(--on-person-3); }
-.ip-kit-av[data-person="4"] { --ip-kit-person: var(--person-4); --ip-kit-on-person: var(--on-person-4); }
-.ip-kit-av--more { color: var(--ink-2); background: var(--fill-on); }
-.ip-kit-avs > .ip-kit-av + .ip-kit-av { margin-left: calc(-1 * var(--space-4)); }
-.ip-kit-av-img { width: 100%; height: 100%; object-fit: cover; }
-.ip-kit-live {
-  display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap;
-  font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-small); font-weight: var(--fw-semibold); color: var(--live-text);
-}
-/* The word is --live-text (#219); the dot stays the signal. */
-.ip-kit-live > .ip-kit-dot { background: var(--live); }
-
-/* Progress (#132): a 4 px ink bar on the pressed fill; the caption under it names the file. The bar is always full
-   width and scaled from the start edge (motion.css eases the scale), so nothing is sized by width. Indeterminate is a
-   40% sweep made of transform (motion.css); under reduced motion it is a still, dimmed full bar. */
-.ip-kit-progress { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.ip-kit-progress-track { position: relative; height: 4px; overflow: hidden; background: var(--fill-on); border-radius: var(--r-1); /* allow-height: height: 4px -- the progress track is a 4 px bar, not a control */ }
-.ip-kit-progress-bar { height: 100%; background: var(--ink); transform-origin: left center; transform: scaleX(var(--ip-kit-progress, 0)); }
-.ip-kit-progress-bar:dir(rtl) { transform-origin: right center; }
-.ip-kit-progress[data-indeterminate] .ip-kit-progress-bar { transform: none; opacity: 0.4; }
-.ip-kit-progress-caption {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-small); color: var(--muted);
-}
-
-/* Chip (#221): the doc's i-chip. A name from the user's code in Mono 11/500, 24 px, 3 px radius. The component chip
-   is the selection's soft blue with a 1 px blue line; the token chip is the plain fill with no line. Not a control. */
-.ip-kit-chip {
-  box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--ip-space-6); flex: none;
-  height: var(--control-sm); padding: 0 var(--space-8); white-space: nowrap;
-  font-family: var(--mono); font-size: var(--ip-fs-xs); line-height: 1; font-weight: var(--fw-medium);
-  border-radius: var(--r-1);
-}
-.ip-kit-chip--component { color: var(--sel-text); background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
-.ip-kit-chip--token { color: var(--ink-2); background: var(--fill); box-shadow: none; }
-
-/* Row (#221): the doc's i-row. 28 px, 10 px side padding, 6 px side margin, 3 px radius, 12 px; the trailing value is
-   muted 11 px. on = the fill and semibold; sel = soft blue with a 1 px blue line, semibold; in/in2 indent to 26/42 px.
-   Hover changes the fill in the same frame (no transition). In a kit Menu it sits on the menu's 4 px padding. */
-.ip-kit-row {
-  --ip-kit-row-pad: calc(var(--space-8) + var(--ip-space-2));
-  box-sizing: border-box; display: flex; align-items: center; gap: var(--space-8); min-width: 0;
-  height: var(--row); padding: 0 var(--ip-kit-row-pad); margin: 0 var(--ip-space-6); overflow: hidden;
-  font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-small); font-weight: var(--fw-regular);
-  color: var(--ink); white-space: nowrap; border-radius: var(--r-1); cursor: default; user-select: none;
-}
-.ip-kit-row:not(:disabled, [aria-disabled="true"]):hover { background: var(--fill); }
-.ip-kit-row--on { background: var(--fill); font-weight: var(--fw-semibold); }
-.ip-kit-row--on:not(:disabled, [aria-disabled="true"]):hover { background: var(--fill-hover); }
-.ip-kit-row--sel, .ip-kit-row--sel:not(:disabled, [aria-disabled="true"]):hover { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); font-weight: var(--fw-semibold); }
-.ip-kit-row--in { padding-left: calc(var(--ip-kit-row-pad) + var(--space-16)); }
-.ip-kit-row--in2 { padding-left: calc(var(--ip-kit-row-pad) + var(--space-32)); }
-.ip-kit-row:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
-.ip-kit-row-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ip-kit-row-value { margin-left: auto; flex: none; color: var(--muted); font-size: var(--ip-fs-xs); font-weight: var(--fw-regular); }
-.ip-kit-menu .ip-kit-row { margin: 0; }
-/* The icon: a 9 px square in --muted for a screen or element; an 8 px diamond in --component for a user component. */
-.ip-kit-row-icon { box-sizing: border-box; flex: none; border: 1.5px solid var(--muted); }
-.ip-kit-row-icon--square { width: 9px; height: 9px; border-radius: 2px; /* allow-height: height: 9px -- the row's screen and element mark is a 9 px square, not a control */ /* allow-off-grid: 2 */ /* allow-literal: 2px -- the doc's i-sq corner on a 9 px mark */ }
-.ip-kit-row-icon--component { width: 8px; height: 8px; border-color: var(--component); transform: rotate(45deg); /* allow-height: height: 8px -- the component diamond is an 8 px mark, not a control */ }
-
-/* Toast (#221): the doc's i-toast. 38 px, 8 px radius, 13 px, 14 px in front and 8 px behind the action, sh-2. Ink is
-   the default (its small button is on-ink at 12%, 10% in dark, as DS-Dark draws it); paper is the teammate toast with
-   the --live dot. The region sits bottom left, 8 px above the omnibar's line: ToastRegion measures that line in its
-   .ip-home (kit/omnibarLine.ts) and sets --ip-kit-toasts-line on itself, so it rises with the bar as the home tool
-   group wraps; without it, the bar's resting line (omnibar.css: lift + 24 px + its 40 px bar). So a toast never covers
-   the omnibar. motion.css raises it in; outside that block (reduced motion) it is still. */
-.ip-kit-toasts {
-  position: absolute; left: var(--space-24); z-index: var(--ip-z-toast);
-  bottom: calc(var(--ip-kit-toasts-line, calc(var(--ip-omnibar-lift, var(--ip-bar)) + var(--space-24) + var(--ip-bar))) + var(--space-8));
-  display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-8);
-  max-width: calc(100% - var(--space-48)); pointer-events: none;
-}
-.ip-kit-toast {
-  --ip-kit-toast-action: 12%;
-  box-sizing: border-box; display: inline-flex; align-items: center; gap: calc(var(--space-8) + var(--ip-space-2)); max-width: 100%;
-  height: var(--control-lg); padding: 0 var(--space-8) 0 calc(var(--space-12) + var(--ip-space-2));
-  font-family: var(--sans); font-size: var(--ip-fs-md); line-height: var(--lh-ui); white-space: nowrap;
-  border-radius: var(--r-3); box-shadow: var(--sh-2); pointer-events: auto;
-}
-.ip-kit-toast--ink { color: var(--on-ink); background: var(--ink); }
-.ip-kit-toast--paper { color: var(--ink); background: var(--float); }
-.ip-kit-toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ip-kit-toast-live { color: var(--live); }
-.ip-kit-toast--ink .ip-kit-btn { color: var(--on-ink); background: color-mix(in srgb, var(--on-ink) var(--ip-kit-toast-action), transparent); }
-.ip-kit-toast--ink .ip-kit-btn:not(:disabled, [aria-disabled="true"], [data-disabled]):hover { background: color-mix(in srgb, var(--on-ink) calc(var(--ip-kit-toast-action) * 2), transparent); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ip-kit-toast { --ip-kit-toast-action: 10%; } }
-:root[data-theme="dark"] .ip-kit-toast { --ip-kit-toast-action: 10%; }
+:is(.ip-kit-switch, .ip-kit-check):not(:disabled, [aria-disabled="true"], [data-disabled]):hover { background-color: var(--line-strong); }
+:is(.ip-kit-switch[data-checked], .ip-kit-check:is([data-checked], [data-indeterminate])):not(:disabled, [aria-disabled="true"], [data-disabled]):hover { background-color: var(--ink-2); }
 
 /* Tabular numbers (POL-Feel, Visual craft, #563): every field, shortcut, progress caption and count badge sets its
    figures on one width, so a value doesn't jitter while it is scrubbed or ticks over. The kit area sheets set the same
    on their own number-bearing parts (inspector.css .v-f, frame.css, frames.css, canvas.css chips). */
-.ip-kit-field, .ip-kit-input, .ip-kit-kbd, .ip-kit-progress-caption, .ip-kit-badge { font-variant-numeric: tabular-nums; }
+.ip-kit-input { font-variant-numeric: tabular-nums; }

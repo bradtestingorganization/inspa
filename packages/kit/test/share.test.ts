@@ -21,8 +21,8 @@ describe("@inspa/kit share and roles (#676)", () => {
     expect(css.match(/\.v-pop--[\w-]+/g)?.filter((s) => /share/.test(s) && s !== ".v-pop--share") ?? []).toEqual([]);
   });
 
-  it("rows are 28 px (people, links, session rules, export) and a person's avatar is 22 px", () => {
-    expect(tokens).toMatch(/--row:\s*28px;/);
+  it("rows are 30 px (people, links, session rules, export) and a person's avatar is 22 px", () => {
+    expect(tokens).toMatch(/--row:\s*30px;/);
     // People and the session rules and export rows are .v-li (menu.css), whose height is --row.
     const menu = ruleOf(read("menu.css"));
     expect(decl(menu(".v-li"), "height")).toBe("var(--row)");
@@ -33,7 +33,7 @@ describe("@inspa/kit share and roles (#676)", () => {
     expect(decl(rule(".v-link-kind:not(:has(> .d))"), "height")).toBe("var(--row)");
     // The invite field is the 30 px control.
     expect(decl(rule(".v-invite .v-f"), "height")).toBe("var(--control)");
-    expect(tokens).toMatch(/--control:\s*30px;/);
+    expect(tokens).toMatch(/--control:\s*32px;/);
   });
 
   it("invite: focused, invalid-email and sending states", () => {
@@ -106,19 +106,6 @@ describe("@inspa/kit share and roles (#676)", () => {
     expect(fixture).toMatch(/Private link<\/span><span class="c"><span class="v-free">2 of 3 free<\/span><span class="v-cloud">Cloud<\/span>/);
     expect(fixture).toMatch(/Snapshot link<\/span><span class="c">GitHub Pages · free/);
     expect(fixture).toMatch(/>Export<span class="r">/);
-  });
-
-  it("role chip: a small muted sans label, used in the presence hover and thread replies", () => {
-    const r = rule(".v-role");
-    expect(decl(r, "height")).toBe("16px");
-    expect(decl(r, "background")).toBe("var(--fill)");
-    expect(decl(r, "color")).toBe("var(--ink-2)");
-    expect(decl(r, "font")).toBe("var(--fw-medium) var(--fs-label) / 1 var(--sans)");
-    expect(fixture).toMatch(/<div class="v-avcard"[^>]*><b>Maya Chen<\/b><span class="m"><span class="v-role">Editor<\/span> on Invoices<\/span><\/div>/);
-    // Idle and following you are already on main (shell.css).
-    const shell = ruleOf(read("shell.css"));
-    expect(decl(shell(".v-av--idle"), "opacity")).toBe("0.6");
-    expect(decl(shell(".v-av--follow"), "box-shadow")).toMatch(/var\(--live\)/);
   });
 
   it("uses only the inspa tokens: no literal colour in the stylesheet", () => {

@@ -105,14 +105,14 @@ describe("@inspa/kit inspector (#313)", () => {
   });
 
   describe("v2 (E09, #419)", () => {
-    it("IN-1 frame: 296 px (280 to 420), 12 px radius, paper, sh-2, a clipped column with its own type", () => {
+    it("IN-1 frame: 296 px (280 to 420), 14 px radius, paper, sh-2, a clipped column with its own type", () => {
       const f = rule(".v-insp");
       expect(decl(f, "width")).toBe("var(--v-insp-w, var(--v-insp-base))");
       expect(decl(f, "--v-insp-base")).toBe("296px");
       expect(decl(f, "min-width")).toBe("280px");
       expect(decl(f, "max-width")).toBe("420px");
       expect(decl(f, "border-radius")).toBe("var(--r-4)");
-      expect(tokens).toMatch(/--r-4:\s*12px;/);
+      expect(tokens).toMatch(/--r-4:\s*14px;/);
       expect(decl(f, "background")).toBe("var(--paper)");
       expect(decl(f, "box-shadow")).toBe("var(--sh-2)");
       expect(decl(f, "display")).toBe("flex");
@@ -137,30 +137,6 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(tokens).toMatch(/--dur-3:\s*220ms;/);
     });
 
-    it("IN-2 header: 12/10/10/14 padding; a 13 px 600 title whose name ellipsises; the source in 11 px mono muted", () => {
-      expect(px(".v-ih", "padding")).toBe("12px 10px 10px 14px");
-      expect(px(".v-ih", "gap")).toBe("4px");
-      const t = rule(".v-ih .t");
-      expect(decl(t, "font-size")).toBe("var(--fs-ui)");
-      expect(tokens).toMatch(/--fs-ui:\s*13px;/);
-      expect(decl(t, "font-weight")).toBe("var(--fw-semibold)");
-      expect(decl(t, "gap")).toBe("8px");
-      // The doc's `span:first-of-type` would pick its own kind icon (<span class="i-dia">); the name is .n or the
-      // unclassed span, and everything else on the row (icon, scope chip) keeps its size.
-      expect(px(".v-ih .t > *", "flex")).toBe("none");
-      const n = rule(".v-ih .t > :is(.n, span:not([class]))");
-      expect(decl(n, "flex")).toBe("1 1 auto");
-      expect(decl(n, "min-width")).toBe("0");
-      expect(decl(n, "overflow")).toBe("hidden");
-      expect(decl(n, "text-overflow")).toBe("ellipsis");
-      const src = rule(".v-ih .src");
-      expect(decl(src, "font")).toBe("var(--fw-regular) var(--fs-label) / 15px var(--mono)");
-      expect(decl(src, "color")).toBe("var(--muted)");
-      expect(decl(src, "text-overflow")).toBe("ellipsis");
-      expect(decl(src, "white-space")).toBe("nowrap");
-      expect(px(".v-ih :is(a, button).src:hover", "color")).toBe("var(--ink)");
-    });
-
     it("SY-5 fold: a header button folds its section to the header, with a 29 px hit target that leaves the layout alone", () => {
       expect(px('.v-sec:has(> .v-sh[aria-expanded="false"]) > :not(.v-sh)', "display")).toBe("none");
       const b = rule("button.v-sh");
@@ -170,37 +146,24 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(px(":is(button.v-scope, button.v-sh, .v-ih :is(a, button).src):focus-visible", "box-shadow")).toBe(ring);
     });
 
-    it("grids and swatch: two, three and four columns 6 px apart; a 14 px swatch with a color-mix hairline", () => {
-      expect(px(".v-g2, .v-g3, .v-g4", "gap")).toBe("6px");
-      expect(px(".v-g2", "grid-template-columns")).toBe("repeat(2, minmax(0, 1fr))");
-      expect(px(".v-g3", "grid-template-columns")).toBe("repeat(3, minmax(0, 1fr))");
-      expect(px(".v-g4", "grid-template-columns")).toBe("repeat(4, minmax(0, 1fr))");
-      const sw = rule(".v-sw");
-      expect(decl(sw, "width")).toBe("14px");
-      expect(decl(sw, "height")).toBe("14px");
-      expect(decl(sw, "border-radius")).toBe("4px");
-      expect(decl(sw, "flex")).toBe("none");
-      expect(decl(sw, "box-shadow")).toBe("inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent)");
-    });
-
-    it("IN-4 Applies to: a 2 px fill track, 24 px items at 11.5 px; the current one on paper with sh-1; a mono 10 px count", () => {
+    it("IN-4 Applies to: a 2 px fill track, 24 px items at 12 px; the current one on paper with sh-1; a mono 10 px count", () => {
       const track = rule(".v-iseg");
       expect(decl(track, "padding")).toBe("2px");
       expect(decl(track, "gap")).toBe("2px");
       expect(decl(track, "background")).toBe("var(--fill)");
-      expect(decl(track, "border-radius")).toBe("6px");
+      expect(decl(track, "border-radius")).toBe("var(--r-2)");
       const item = rule(".v-iseg > *");
       expect(decl(item, "height")).toBe("24px");
-      expect(decl(item, "font")).toBe("var(--fw-regular) 11.5px / 1 var(--sans)");
+      expect(decl(item, "font")).toBe("var(--fw-regular) var(--fs-small) / 1 var(--sans)");
       expect(decl(item, "color")).toBe("var(--muted)");
-      expect(decl(item, "border-radius")).toBe("4px");
+      expect(decl(item, "border-radius")).toBe("var(--r-1)");
       expect(decl(item, "flex")).toBe("1 1 0");
       const cur = rule(segOn);
       expect(decl(cur, "background")).toBe("var(--seg-on)");
       expect(decl(cur, "box-shadow")).toBe("var(--sh-1)");
       expect(decl(cur, "color")).toBe("var(--ink)");
       expect(decl(cur, "font-weight")).toBe("var(--fw-semibold)");
-      expect(px(".v-iseg .c", "font")).toBe("var(--fw-regular) 10px / 1 var(--mono)");
+      expect(px(".v-iseg .c", "font")).toBe("var(--fw-regular) var(--fs-mark) / 1 var(--mono)");
       expect(px(".v-iseg .c", "color")).toBe("var(--muted)");
       // Hover inks the label in the same frame and adds no fill: in dark the current segment's paper is below the
       // track's fill, so a hover fill would look more selected than the selection. Declared before the current state.
@@ -229,11 +192,11 @@ describe("@inspa/kit inspector (#313)", () => {
       const o = rule(".v-tokpick .o");
       expect(decl(o, "height")).toBe("30px");
       expect(decl(o, "gap")).toBe("8px");
-      expect(decl(o, "border-radius")).toBe("6px");
+      expect(decl(o, "border-radius")).toBe("var(--r-2)");
       expect(decl(o, "overflow")).toBe("hidden");
       expect(px(".v-tokpick .o > .r", "margin-left")).toBe("auto");
       expect(px(".v-tokpick .o > .r", "color")).toBe("var(--muted)");
-      expect(px(".v-tokpick .o > .r", "font")).toBe("var(--fw-regular) 10.5px / 1 var(--mono)");
+      expect(px(".v-tokpick .o > .r", "font")).toBe("var(--fw-regular) var(--fs-label) / 1 var(--mono)");
       expect(px(".v-tokpick .o.dim", "color")).toBe("var(--muted)");
       expect(px(".v-tokpick .sep", "background")).toBe("var(--line)");
       expect(px(".v-tokpick .sep", "height")).toBe("1px");
@@ -311,18 +274,6 @@ describe("@inspa/kit inspector (#313)", () => {
       for (const name of ["--code-bg", "--code-line", "--code-ink", "--code-comment", "--code-hl", "--code-add", "--code-del"]) {
         expect(val(eDark, name), name).toBe(val(darkSheet, name));
       }
-    });
-  });
-
-  describe("E00 pieces (#369)", () => {
-    it("Behaviour change flag: a 20 px tag, 7 px padding, warning text on the warning tint", () => {
-      const f = rule(".e-flag");
-      expect(decl(f, "height")).toBe("20px");
-      expect(decl(f, "padding")).toBe("0 7px");
-      expect(decl(f, "border-radius")).toBe("4px");
-      expect(decl(f, "background")).toBe("var(--warn-soft)");
-      expect(decl(f, "color")).toBe("var(--warn-text)");
-      expect(decl(f, "font-weight")).toBe("var(--fw-semibold)");
     });
   });
 

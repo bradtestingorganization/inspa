@@ -21,7 +21,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { writeFileAtomic } from "./atomic-write.js";
 import { discoverTokens, walkProjectFiles } from "./context.js";
 import { DRAFT_FIRST_TAKE, draftDir, ensureDesignWorkspace, isDraftName } from "./design-workspace.js";
@@ -397,7 +397,7 @@ function exportsName(index: string, name: string, file: string): boolean {
   } catch {
     return false;
   }
-  const sf = ts.createSourceFile(index, text, ts.ScriptTarget.Latest, false, index.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const sf = ts.createSourceFile(index, text, ts.ScriptTarget.Latest, false, /\.[cm]?ts$/.test(index) ? ts.ScriptKind.TS : ts.ScriptKind.TSX);
   for (const st of sf.statements) {
     if (ts.isExportDeclaration(st)) {
       if (st.isTypeOnly) continue;

@@ -1,0 +1,28 @@
+/* The line that says what an agent is doing: the agent's spark, winding; the words, with a light passing over them; the
+   time. New words rise into place. Reduced motion keeps the spark still and crossfades the words. */
+.ed-work { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; font: var(--fw-medium) var(--fs-ui) / 18px var(--sans); }
+.ed-work > i { flex: none; width: 12px; height: 12px; border-radius: 50%; background: conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1)); }
+.ed-work-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ed-work-row { position: relative; display: flex; min-width: 0; }
+.ed-work-l { display: flex; flex: 1; align-items: baseline; gap: 8px; min-width: 0; }
+.ed-work-w { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.ed-work-l time { flex: none; color: var(--muted); font-size: var(--fs-small); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+@keyframes ed-work-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes ed-work-light { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-work > i { animation: v3-wind var(--agent-wind) linear infinite; }
+  .ed-work-w {
+    background: linear-gradient(90deg, var(--muted) 40%, var(--ink) 50%, var(--muted) 60%) 100% 0 / 300% 100% no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: ed-work-in var(--dur-snap) var(--spring-snap) backwards, ed-work-light var(--agent-wind) linear infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-work-w { animation: k-fade var(--dur-fade) linear backwards; }
+}
+/* Forced colours drop the gradient: the words take the system's text colour. */
+@media (forced-colors: active) {
+  .ed-work-w { background: none; -webkit-text-fill-color: currentColor; }
+}

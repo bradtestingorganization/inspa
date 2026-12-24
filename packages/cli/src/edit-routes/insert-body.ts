@@ -19,6 +19,7 @@ export const INSERT_BAD_WHERE = "where must be before, after or inside";
 export const INSERT_BAD_COMPONENT = "component must be { name, file }";
 export const INSERT_BAD_PROPS = "props must map names to strings, numbers or booleans";
 export const INSERT_BAD_CHILDREN = "children must be a string";
+export const INSERT_BAD_PART = "part must be the id of a component";
 
 /** An insert as the route runs it: core's request, and the page it was made on (a bad `route` is dropped). */
 export type InsertBody = { body: Parameters<typeof insertJsxElement>[1]; route: string | undefined };
@@ -40,6 +41,7 @@ export function parseInsertBody(value: unknown): InsertBody {
   const props = parseInsertProps(raw.props);
   if (!props) throw new BadRequest(INSERT_BAD_PROPS);
   if (raw.children !== undefined && typeof raw.children !== "string") throw new BadRequest(INSERT_BAD_CHILDREN);
+  if (raw.part !== undefined && typeof raw.part !== "string") throw new BadRequest(INSERT_BAD_PART);
   return {
     body: {
       target: raw.target,
@@ -47,6 +49,7 @@ export function parseInsertBody(value: unknown): InsertBody {
       component: { name: c.name, file: c.file },
       props,
       ...(typeof raw.children === "string" ? { children: raw.children } : {}),
+      ...(typeof raw.part === "string" ? { part: raw.part } : {}),
     },
     route: parseRoute(raw.route),
   };

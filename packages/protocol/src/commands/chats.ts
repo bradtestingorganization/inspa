@@ -14,6 +14,7 @@ import { z } from "zod";
 import { RunQuestionSchema } from "../run.js";
 import { defineCommand } from "./command.js";
 import { DrawnMarkSchema } from "./agent-edit.js";
+import { ReviewAskSchema } from "./reviews.js";
 import { ChatIdSchema, NeedsApprovalSchema, RunIdSchema } from "./runs.js";
 import { SessionThreadEntrySchema } from "./session.js";
 
@@ -46,6 +47,8 @@ export const ChatMessageSchema = SessionThreadEntrySchema.extend({
   route: z.string().optional(),
   /** What the designer drew on the page. */
   marks: z.array(DrawnMarkSchema).optional(),
+  /** The pull request comment it asks to fix. */
+  review: ReviewAskSchema.optional(),
   /** The run that answered it, as the `run.*` events name it. */
   runId: RunIdSchema.optional(),
   steps: z.array(ChatStepSchema),

@@ -65,6 +65,10 @@ import type { ReplayOutcome } from "./canvas-shot-api.js";
 import type { StateThumbs } from "./frame-state-thumbs.js";
 import { describeIssues } from "./command-check.js";
 import { savedDataStates } from "./data-state-api.js";
+import { rendersOnServer } from "./data-env.js";
+import { sampleReports } from "./proxy/sample-data.js";
+import { asksForData, judgeLooks, type Looks, type PageRequests, statusesHandled } from "./state-looks.js";
+import { createSampleReader, sampleDirOf, sampleOn } from "@inspa/data/node";
 import type { EventBus } from "./event-bus.js";
 import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 
@@ -129,6 +133,7 @@ export function stateAt(route: string, state: Pick<FrameState, "id" | "source">,
   let param: [string, string] | undefined;
   if (src.from === "pinned") return undefined;
   if (declared?.values.includes(state.id)) param = [declared.query, state.id];
+  else if (src.from === "held" && src.mode !== "loading" && src.mode !== "error") param = [REQUESTS_QUERY, src.mode];
   else if (state.id === "loading" || state.id === "request-error") param = [REQUESTS_QUERY, state.id === "loading" ? "loading" : "error"];
   else if (src.from === "declared") param = [src.query, src.value];
   else if (src.from === "held") param = [REQUESTS_QUERY, src.mode];
@@ -152,6 +157,16 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
     if (!f) return state;
     return { ...state, reachable: false, reason: f.reason, ...(f.reason === "unreachable" ? { step: f.step ?? 0 } : {}) };
   };
+  const sampleDir = sampleDirOf(opts.root);
+  const sample = createSampleReader(sampleDir);
+  /** What the page's requests did when it was last loaded; undefined when it never was. */
+  const requestsOf = (route: string): PageRequests | undefined => {
+    const at = route.split(/[?#]/)[0] || "/";
+    const all = sampleReports(opts.root) as Record<string, PageRequests>;
+    return all[at] ?? all[encodeURI(at)];
+  };
+  /** Pictures only change with their address, so a page is judged once per set of them. */
+  const judged = new Map<string, { of: string; looks: Looks }>();
   // Pins and unpins read, change and save the workspace one at a time.
   let writing: Promise<unknown> = Promise.resolve();
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -168,6 +183,9 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
     } catch {
       /* an unreadable fixtures folder lists no saved states */
     }
+    // A page about one thing (an invoice) also looks different per status of that thing.
+    if (sampleOn(sampleDir))
+      for (const l of sample()?.sample.looks(requestsOf(screen.route)?.used ?? []) ?? []) saved.push({ id: `sample-is-${l.id}`, label: l.label });
     const declared = opts.thumbs?.declared();
     return frameStatesFromFixtures({
       frameId: screen.id,
@@ -175,6 +193,7 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
       files: await readFixturesFiles(opts.root),
       ...(declared ? { declared } : {}),
       held: true,
+      statuses: opts.thumbs ? await statusesHandled(opts.root) : [],
       saved,
       pinned: (screen.pinned ?? []).map(pinState),
       ...(withCurrent && current.has(screen.id) ? { current: current.get(screen.id) } : {}),
@@ -188,16 +207,44 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
     // While the app's declaration isn't known, the held states wait: a held page takes seconds to settle.
     const declared = thumbs.declared();
     const waitHeld = declared === undefined;
+    const page = requestsOf(screen.route);
+    const onServer = rendersOnServer(opts.root);
+    // Known without a picture: a page that asks for nothing is never loading, failed or empty.
+    const none = judgeLooks(r.states, new Map(), page, onServer);
+    const kept = r.states.filter((s) => !none.dropped.has(s.id));
     // A state whose picture isn't rendered yet has no thumbnail (asking starts it); an unreachable pin never gets one.
     const states = await Promise.all(
-      r.states.map(async (s) => {
+      kept.map(async (s) => {
         const at = stateAt(screen.route, s, declared);
         if (s.reachable === false || (waitHeld && at?.includes(REQUESTS_QUERY))) return s;
         const thumbnail = await thumbs.url(screen, s.id, at).catch(() => undefined);
         return thumbnail ? { ...s, thumbnail } : s;
       }),
     );
-    return { ...r, states };
+    const of = JSON.stringify([states.map((s) => [s.id, s.thumbnail]), page]);
+    let looks = judged.get(screen.id)?.of === of ? judged.get(screen.id)!.looks : undefined;
+    if (!looks) {
+      const pics = new Map<string, Buffer>();
+      for (const s of states) {
+        const png =
+          s.thumbnail && s.source.from !== "pinned" ? await thumbs.peek(screen, s.id, stateAt(screen.route, s, declared)).catch(() => undefined) : undefined;
+        if (png) pics.set(s.id, png);
+      }
+      looks = judgeLooks(states, pics, page, onServer);
+      judged.set(screen.id, { of, looks });
+    }
+    const { dropped, missing, pending } = looks;
+    // A guess (Not found, one status) is only a state once its picture says so. The one showing always stays.
+    const guess = (s: FrameState) => !s.thumbnail && (s.id.startsWith("sample-is-") || s.id === "not-found" || s.id === "no-access");
+    return {
+      ...r,
+      states: states
+        .filter((s) => (!dropped.has(s.id) && !guess(s)) || s.id === r.current)
+        .map((s) => (missing.has(s.id) ? { ...s, missing: missing.get(s.id)! } : s)),
+      ...(states.some((s) => s.id === r.current) ? {} : { current: states[0]!.id }),
+      ...(page ? { loads: asksForData(page) || onServer } : {}),
+      ...(pending || waitHeld ? { pending: true as const } : {}),
+    };
   };
 
   const screenOf = async (frameId: string) => (await loadWorkspace(opts.root)).workspace.screens.find((s) => s.id === frameId);

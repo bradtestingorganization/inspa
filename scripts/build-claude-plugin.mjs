@@ -224,7 +224,8 @@ export function runInit(project, shimDir) {
   if (!existsSync(join(REPO, "packages", "cli", "dist"))) throw new Error("packages/cli isn't built: run `npm run build` first");
   execFileSync(process.execPath, [CLI_BIN, "init", "--agent", "claude", "--yes"], {
     cwd: project,
-    env: withPathDir({ ...process.env, INSPA_AGENT: "fake" }, shimDir),
+    // Not this person's Claude Code settings: with the plugin on there, init writes nothing.
+    env: withPathDir({ ...process.env, INSPA_AGENT: "fake", CLAUDE_CONFIG_DIR: join(project, "no-settings") }, shimDir),
     stdio: "pipe",
   });
   return readTree(project);

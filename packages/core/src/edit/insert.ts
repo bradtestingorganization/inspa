@@ -26,11 +26,14 @@
  * - `name-clash`: the file already has another `Button` (imported from elsewhere, or declared).
  * And `not-found`, `void` (`<input>` can't have children), `invalid`.
  */
+import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
-import ts from "typescript";
-import { resolveInsideRoot } from "../context.js";
+import ts = require("typescript");
+import { componentJsx } from "@inspa/protocol";
+import { resolveInsideRoot, walkProjectFiles } from "../context.js";
+import { libraryParts, type PartSnippet, shadcnFolder } from "../library.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { findJsxElement } from "./text.js";
 import { draftImportResolver } from "../draft-imports.js";
@@ -190,6 +193,46 @@ export function importBinding(sf: ts.SourceFile, name: string): { kind: "import"
   return null;
 }
 
+/**
+ * The edits that give a file every name a use of a library part needs: added to an import the file already has from the
+ * same module, else in a line of their own. A name the file has for something else throws `name-clash`.
+ */
+export function importEdits(
+  code: string,
+  sf: ts.SourceFile,
+  file: string,
+  wanted: ReadonlyArray<{ names: string[]; from: string }>,
+): Array<{ at: number; text: string }> {
+  const edits: Array<{ at: number; text: string }> = [];
+  for (const { names, from } of wanted) {
+    const add = names.filter((name) => {
+      const has = importBinding(sf, name);
+      if (!has) return true;
+      if (has.kind === "import" && bareSpecifier(has.from) === bareSpecifier(from)) return false;
+      throw new InsertEditError(
+        "name-clash",
+        has.kind === "import" ? `${file} already uses another \`${name}\` (from "${has.from}").` : `${file} already has its own \`${name}\`.`,
+      );
+    });
+    if (!add.length) continue;
+    const there = sf.statements.find(
+      (st): st is ts.ImportDeclaration =>
+        ts.isImportDeclaration(st) &&
+        ts.isStringLiteral(st.moduleSpecifier) &&
+        bareSpecifier(st.moduleSpecifier.text) === bareSpecifier(from) &&
+        !st.importClause?.isTypeOnly &&
+        !!st.importClause?.namedBindings &&
+        ts.isNamedImports(st.importClause.namedBindings) &&
+        st.importClause.namedBindings.elements.length > 0,
+    );
+    if (there) {
+      const last = (there.importClause!.namedBindings as ts.NamedImports).elements.at(-1)!;
+      edits.push({ at: last.end, text: `, ${add.join(", ")}` });
+    } else edits.push(importStatementEdit(code, sf, { name: add.join(", "), from }));
+  }
+  return edits;
+}
+
 /** Strip a JS/TS extension so `./Button.js`, `./Button.tsx` and `./Button` compare equal. */
 export const bareSpecifier = (spec: string) => spec.replace(/\.(?:[cm]?[jt]sx?)$/, "").replace(/\/index$/, "");
 
@@ -224,6 +267,7 @@ export function rewriteJsxInsert(
   where: InsertWhere,
   jsx: string,
   imp?: InsertImport,
+  use?: { imports: ReadonlyArray<{ names: string[]; from: string }>; css?: readonly string[] },
 ): JsxInsertResult {
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
   const el = findJsxElement(sf, target.line, target.column);
@@ -238,6 +282,16 @@ export function rewriteJsxInsert(
   const eol = eolOf(code);
   const unit = indentUnit(code);
   const own = ownLines(code, start, el.end);
+
+  if (jsx.includes("\n")) {
+    // Written with two spaces a step: the file's own step, under the place it goes.
+    const kids = where === "inside" && ts.isJsxElement(el) ? el.children.filter((c) => !(ts.isJsxText(c) && c.containsOnlyTriviaWhiteSpaces)) : [];
+    const base = where !== "inside" ? indentOf(code, start) : kids.length ? indentOf(code, kids.at(-1)!.getStart(sf)) : indentOf(code, start) + unit;
+    jsx = jsx
+      .split("\n")
+      .map((l, i) => (i && l.trim() ? base + unit.repeat(/^ */.exec(l)![0].length / 2) + l.trimStart() : l))
+      .join(eol);
+  }
 
   /** Replace [from, to) with `text`; `lead` is where the new element starts inside `text`. */
   let from: number;
@@ -344,6 +398,20 @@ export function rewriteJsxInsert(
       imported = true;
     }
   }
+  if (use) {
+    const edits = importEdits(code, sf, file, use.imports);
+    const css = (use.css ?? []).filter((c) => !new RegExp(`import\\s+["']${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["']`).test(code));
+    for (const c of css) {
+      const e = importStatementEdit(code, sf, { name: "x", from: c });
+      edits.push({ ...e, text: e.text.replace("{ x } from ", "") });
+    }
+    if (edits.some((e) => e.at > from)) throw new InsertEditError("invalid", "The element sits before the file's imports.");
+    for (const e of edits.map((e, i) => ({ ...e, i })).sort((a, b) => b.at - a.at || b.i - a.i)) {
+      next = next.slice(0, e.at) + e.text + next.slice(e.at);
+      at += e.text.length;
+      imported = true;
+    }
+  }
   const before = next.slice(0, at);
   const line = before.split("\n").length;
   const column = at - (before.lastIndexOf("\n") + 1) + 1;
@@ -441,6 +509,8 @@ export async function insertJsxElement(
     component: { name: string; file: string };
     props?: Readonly<Record<string, InsertPropValue>>;
     children?: string;
+    /** A part of the Library by its id: its whole example goes in, with these props on the part itself. */
+    part?: string;
   },
 ): Promise<InsertEditResult> {
   let loc;
@@ -450,8 +520,11 @@ export async function insertJsxElement(
     throw new InsertEditError("invalid", (e as Error).message);
   }
   if (!INSERT_WHERE.includes(opts.where)) throw new InsertEditError("invalid", "where must be before, after or inside.");
-  const jsx = jsxFor(opts.component.name, opts.props, opts.children);
   const abs = resolveInsideRoot(root, loc.file);
+  const known = opts.part === undefined ? undefined : libraryParts(root).find((p) => p.id === opts.part);
+  if (opts.part !== undefined && !known) throw new InsertEditError("invalid", "That component isn't in the project any more.");
+  if (known?.snippet) return insertSnippet(root, loc, abs, opts, known.name, known.snippet);
+  const jsx = jsxFor(opts.component.name, opts.props, opts.children);
   const compFile = opts.component.file.replace(/\\/g, "/");
   const compAbs = resolveInsideRoot(root, compFile);
   const code = await readResolved(loc);
@@ -467,6 +540,66 @@ export async function insertJsxElement(
     };
   }
   const r = rewriteJsxInsert(code, loc.file, { line: loc.line, column: loc.column ?? 1 }, opts.where, jsx, imp);
+  return write(root, loc, abs, code, r, opts, opts.component.name, jsx);
+}
+
+type Loc = ReturnType<typeof resolveSource>;
+
+/** The import path a page writes for one of shadcn/ui's files: the alias components.json gives, as its own tool does. */
+function shadcnSpecifier(root: string, file: string): string | null {
+  const folder = shadcnFolder(root);
+  if (!folder || path.posix.dirname(file) !== folder) return null;
+  try {
+    const { aliases } = JSON.parse(readFileSync(path.join(root, "components.json"), "utf8")) as { aliases?: Record<string, string> };
+    const ui = aliases?.ui ?? (aliases?.components ? `${aliases.components}/ui` : undefined);
+    return ui ? `${ui}/${path.posix.basename(file).replace(/\.\w+$/, "")}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The project draws `<tag>` somewhere: what a library asks to have round its parts is there already. */
+function hasTag(root: string, tag: string): boolean {
+  const open = new RegExp(`<${tag}[\\s>]`);
+  for (const abs of walkProjectFiles(path.resolve(root))) if (/\.[jt]sx$/.test(abs) && open.test(readFileSync(abs, "utf8"))) return true;
+  return false;
+}
+
+async function insertSnippet(
+  root: string,
+  loc: Loc,
+  abs: string,
+  opts: { target: string; where: InsertWhere; props?: Readonly<Record<string, InsertPropValue>>; children?: string },
+  name: string,
+  s: PartSnippet,
+): Promise<InsertEditResult> {
+  const code = await readResolved(loc);
+  let jsx = componentJsx(s.jsx, s.tag, opts.props ?? {}, opts.children);
+  const around = s.around && !hasTag(root, s.around.tag) ? s.around : undefined;
+  if (around) jsx = `${around.open}\n${jsx.replace(/^(?=.)/gm, "  ")}\n</${around.tag}>`;
+  const imports = [...s.imports, ...(around?.imports ?? [])]
+    // A part's own file never imports itself.
+    .filter((i) => !i.file || path.resolve(root, i.file) !== path.resolve(abs))
+    .map((i) => ({ names: i.names, from: i.from ?? shadcnSpecifier(root, i.file!) ?? importSpecifier(code, loc.file, i.file!, root) }));
+  const merged = imports.filter((i, at) => imports.findIndex((x) => x.from === i.from) === at);
+  for (const i of merged) i.names = [...new Set(imports.filter((x) => x.from === i.from).flatMap((x) => x.names))];
+  const r = rewriteJsxInsert(code, loc.file, { line: loc.line, column: loc.column ?? 1 }, opts.where, jsx, undefined, {
+    imports: merged,
+    ...(around && s.css ? { css: s.css } : {}),
+  });
+  return write(root, loc, abs, code, r, opts, name, jsx);
+}
+
+async function write(
+  root: string,
+  loc: Loc,
+  abs: string,
+  code: string,
+  r: JsxInsertResult,
+  opts: { target: string; where: InsertWhere },
+  tag: string,
+  jsx: string,
+): Promise<InsertEditResult> {
   assertInDesignerScope(root, [abs]);
   commitSource(loc, r.code);
   const dir = await mkdtemp(join(tmpdir(), "inspa-insert-diff-"));
@@ -483,7 +616,7 @@ export async function insertJsxElement(
     src: `${loc.file}:${r.line}:${r.column}`,
     target: opts.target,
     where: opts.where,
-    tag: opts.component.name,
+    tag,
     targetTag: r.targetTag,
     jsx,
     imported: r.imported,

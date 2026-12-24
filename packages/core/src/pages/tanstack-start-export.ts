@@ -11,18 +11,18 @@
  * config imports `@tanstack/<framework>-start/plugin/vite`, it gets a wrapper whose `tanstackStart(opts)` calls the
  * real one with `prerender` on. The designer's files are never edited.
  *
- * Like the Next and React Router exports, the build runs on a staged copy of the project (`node_modules` linked,
- * build output and `.git` left out), never in the designer's folder, with a bare env (bareBuildEnv); the project's
+ * Like the Next and React Router exports, the build runs on a staged copy of the project (without its
+ * packages, build output and `.git`), never in the designer's folder, with a bare env (bareBuildEnv); the project's
  * `.env*` files come along because Vite reads them, and the publish scan searches the build for every built env value.
  *
  * Known limits: a route with a dynamic segment (`/invoices/$id`) is prerendered only when a link reaches it or it is a
  * frame's route; a route whose server function or loader can't run at build time fails the build with Start's error.
  */
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { stageProject } from "./staging.js";
 import { bareBuildEnv, resolveViteBin, SnapshotBuildError } from "./build.js";
 import { flattenReactRouterClient, reactRouterBase } from "./react-router-export.js";
 
@@ -41,8 +41,8 @@ export const START_PLUGIN_SPECIFIER = /^@tanstack\/(?:react-|solid-|vue-)?start\
 /** The same entries as files, once resolved (`.../@tanstack/react-start/dist/esm/plugin/vite.js`). */
 export const START_PLUGIN_FILE = /\/@tanstack\/(?:react-|solid-|vue-)?start\/(?:dist\/(?:esm\/)?)?plugin\/vite\.m?js$/;
 
-/** Never copied into the staged build: dependencies are linked, the rest is build output, generated files or history. */
-const NOT_STAGED = new Set(["node_modules", "dist", ".output", ".tanstack", ".nitro", ".vinxi", ".git"]);
+/** Never copied into the staged build: build output, generated files. */
+const NOT_STAGED = new Set(["dist", ".output", ".tanstack", ".nitro", ".vinxi"]);
 
 /** A frame's route as a Start prerender page path (no query or hash), or null when it isn't one. */
 function pagePath(route: string): string | null {
@@ -109,20 +109,14 @@ export default async function inspaSnapshotViteConfig(env) {
 
 /**
  * Copy the Start project at `root` into a fresh folder for the build: no build output or `.git`, `node_modules`
- * linked, the generated Vite config and module hook written. Returns the folder; the caller removes it.
+ * , the generated Vite config and module hook written. Returns the folder; the caller removes it.
  */
 export function stageTanStackStartProject(root: string, base: string, pages: string[]): string {
   const abs = path.resolve(root);
   const viteConfig = VITE_CONFIGS.find((f) => existsSync(path.join(abs, f)));
-  if (!viteConfig)
-    throw new SnapshotBuildError("This TanStack Start app has no vite.config, so it can't be built for a snapshot. Share a Live or Private link instead.");
-  const stage = mkdtempSync(path.join(tmpdir(), "inspa-tanstack-start-"));
+  if (!viteConfig) throw new SnapshotBuildError("This TanStack Start app has no vite.config, so it can't be built for a link.");
+  const stage = stageProject(abs, NOT_STAGED);
   try {
-    cpSync(abs, stage, {
-      recursive: true,
-      filter: (src) => src === abs || !NOT_STAGED.has(path.relative(abs, src).split(path.sep)[0]!),
-    });
-    if (existsSync(path.join(abs, "node_modules"))) symlinkSync(path.join(abs, "node_modules"), path.join(stage, "node_modules"), "junction");
     writeFileSync(path.join(stage, TANSTACK_START_VITE_WRAPPER), startViteWrapper(viteConfig, base));
     writeFileSync(path.join(stage, "inspa.snapshot.start-loader.mjs"), startLoaderSource(pages));
     writeFileSync(path.join(stage, START_HOOKS), HOOKS_SOURCE);

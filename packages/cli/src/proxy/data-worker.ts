@@ -33,7 +33,7 @@ export interface DataWorker {
 }
 
 /** The built worker next to `@inspa/data`, or null when it is not built. */
-function defaultWorkerFile(): string | null {
+export function builtDataWorker(): string | null {
   try {
     return fileURLToPath(import.meta.resolve("@inspa/data/sw"));
   } catch {
@@ -41,7 +41,7 @@ function defaultWorkerFile(): string | null {
   }
 }
 
-export function createDataWorker(root: string | undefined, workerFile: string | null = defaultWorkerFile()): DataWorker {
+export function createDataWorker(root: string | undefined, workerFile: string | null = builtDataWorker()): DataWorker {
   const token = randomBytes(16).toString("hex");
   const reader = root && workerFile && existsSync(workerFile) ? createFixtureDirReader(fixturesDirOf(root)) : null;
   const send = (res: ServerResponse, status: number, body: string | Buffer, headers: Record<string, string> = {}, head = false): true => {

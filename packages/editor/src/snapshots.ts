@@ -16,6 +16,8 @@ export interface SnapshotSource {
   failed?(frameId: string): boolean;
   /** Whether the app answered that this page does not exist (its picture is the app's own "not found"). */
   missing?(frameId: string): boolean;
+  /** Whether the page ran into an error when its picture was taken, and no picture from before that is there to show. */
+  crashed?(frameId: string): boolean;
   /** Whether the frame's newest picture shows its page as it should be: drawn, found, not crashed. */
   sound?(frameId: string): boolean;
   /** The frame's last picture that showed its page as it should be, kept while its page is broken. Null when it has none. */

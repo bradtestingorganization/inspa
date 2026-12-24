@@ -253,7 +253,7 @@ function oneLine(text: string): string {
 }
 
 /**
- * Forced request states (#307): the overlay keeps `?__inspa_requests=loading|error|network`
+ * Forced request states (#307): the overlay keeps `?__inspa_requests=loading|error|network|not-found|no-access`
  * on the app's URL while a request state is forced, so a step's route says which one it was.
  */
 export function forcedRequestState(route: string | undefined): SessionStep["forced"] | undefined {
@@ -264,7 +264,7 @@ export function forcedRequestState(route: string | undefined): SessionStep["forc
   } catch {
     return undefined;
   }
-  return v === "loading" ? "loading" : v === "error" || v === "network" ? "request error" : undefined;
+  return v === "loading" ? "loading" : v && ["error", "network", "not-found", "no-access"].includes(v) ? "request error" : undefined;
 }
 
 function stepText(cp: Checkpoint): string {

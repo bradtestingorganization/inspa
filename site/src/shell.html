@@ -21,7 +21,7 @@
 <meta name="theme-color" content="#100f0d" media="(prefers-color-scheme: dark)">
 <link rel="preload" href="{{root}}fonts/instrument-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{{root}}fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="{{root}}site.css">
+<link rel="stylesheet" href="{{root}}site.css">{{head}}
 <script>try{var t=localStorage.getItem("inspa-site-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <script type="module" src="{{root}}site.js"></script>
 </head>
@@ -35,7 +35,8 @@
     <a class="bar-link" href="{{root}}docs/index.html">Docs</a>
     <a class="bar-link" href="{{repo}}">GitHub</a>
     <button class="theme" type="button" aria-label="Switch to the dark theme"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg></button>
-    <a class="btn btn-ink bar-get" href="{{root}}index.html#get">Get inspa</a>
+    <a class="btn bar-cloud" href="{{cloud}}" aria-label="Cloud: sign in to inspa Cloud">Cloud</a>
+    <a class="btn btn-ink bar-get" href="{{root}}index.html#get">Download</a>
   </nav>
 </header>
 {{body}}
