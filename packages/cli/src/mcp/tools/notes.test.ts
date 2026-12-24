@@ -1,11 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { addNote, createSession, updateNote } from "@inspa/core";
 import { writeServerInfo } from "../../selection-api.js";
-import { MAX_NOTE_CHARS, MAX_NOTES, NO_NOTES, NOT_RUNNING, tool } from "./notes.js";
+import { MAX_NOTE_CHARS, MAX_NOTES, NO_NOTES, NOT_RUNNING, openComments, tool } from "./notes.js";
 
 const text = (r: { content: Array<{ type: string; text?: string }> }) => r.content.map((c) => c.text ?? "").join("\n");
 
@@ -96,6 +98,31 @@ describe("MCP get_comments (#1077, was get_notes)", () => {
     const r = await tool.run({}, { root: await running([]) });
     expect(r.isError).toBeFalsy();
     expect(text(r)).toBe(NO_NOTES);
+  });
+
+  it("in a design, also lists the open comments left on the app it started from", async () => {
+    const root = tmpRoot();
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root });
+    git("init", "-q");
+    git("commit", "-q", "--allow-empty", "-m", "init");
+    const app = await createSession(root, { name: "Design session" });
+    for (const n of NOTES) await addNote(app, n);
+    const done = await addNote(app, { src: "src/Hero.tsx:9:5", text: "done already" });
+    await updateNote(app, done.id, { resolved: true });
+    const design = path.join(root, ".inspa", "worktrees", "designs", "one");
+    mkdirSync(design, { recursive: true });
+    const own = createServer((_req, res) => res.end(JSON.stringify({ notes: [] })));
+    await new Promise<void>((r) => own.listen(0, "127.0.0.1", r));
+    await writeServerInfo(design, { url: `http://127.0.0.1:${(own.address() as AddressInfo).port}`, pid: process.pid });
+    const out = text(await tool.run({}, { root: design }));
+    expect(await openComments(design)).toEqual([
+      "#3 bigger CTA (src/Hero.tsx:4:5)",
+      "#2 use the brand blue here (src/Card.tsx:6:7, route /pricing)",
+      "#1 keep the headline on one line (Hero at src/Hero.tsx:4:5, route /)",
+    ]);
+    own.close();
+    expect(out).toMatch(/^Left on the original app, before this design:\n#1 keep the headline on one line/);
+    expect(out).not.toContain("done already");
   });
 
   it("without .inspa/server.json answers the not-running hint, not an error", async () => {

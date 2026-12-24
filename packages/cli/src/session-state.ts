@@ -486,7 +486,7 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
 }
 
 /** The newest saved session that still starts from HEAD, if any. */
-async function resumable(root: string): Promise<Session | undefined> {
+export async function resumable(root: string): Promise<Session | undefined> {
   const head = await headOf(root);
   if (!head) return undefined;
   const list = await core.listSessions(root).catch(() => [] as Session[]);

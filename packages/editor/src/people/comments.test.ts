@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { frameMenuItems } from "../frames/menuItems.js";
 import { createViewStore } from "../view.js";
 import { commentsPrompt } from "./CommentsTab.js";
+import { noteSpot, srcOnPage } from "./place.js";
 import { commentTargetOf } from "./target.js";
 
 const el = { frameId: "f", src: "src/a.tsx:3:5", nth: 2, name: "Pill", isComponent: true, box: { x: 0, y: 0, width: 1, height: 1 } };
@@ -59,5 +60,22 @@ describe("comments sent to the chat", () => {
     expect(commentsPrompt([a, { ...a, id: "2", n: 2, text: "Smaller", replies: [] }], where)).toBe(
       "Comments:\n1. Invoices, Button (src/a.tsx:3:5): Too loud\n   Sam: Agreed\n2. Invoices, Button (src/a.tsx:3:5): Smaller",
     );
+  });
+});
+
+describe("an agent's comment", () => {
+  const srcs = ["src/a.tsx:4:7", "src/a.tsx:46:11", "src/a.tsx:46:20"];
+  it("goes on the element of its line, when the column is missing or off", () => {
+    expect(srcOnPage("src/a.tsx:46:20", srcs)).toBe("src/a.tsx:46:20");
+    expect(srcOnPage("src/a.tsx:46:1", srcs)).toBe("src/a.tsx:46:11");
+    expect(srcOnPage("src/a.tsx:4", srcs)).toBe("src/a.tsx:4:7");
+    expect(srcOnPage("src/a.tsx:6", srcs)).toBeUndefined();
+  });
+  it("shows on its page's header while the page is only a picture, and as detached once the page says it has no such element", () => {
+    const frame = { id: "f", name: "Home", route: "/", x: 10, y: 20, w: 100, h: 100, src: "http://localhost/" };
+    const spot = (list?: string[]) => noteSpot(createViewStore(), frame, "src/a.tsx:9", list, 0);
+    expect(spot()).toMatchObject({ detached: false });
+    expect(spot(srcs)).toMatchObject({ detached: true });
+    expect(spot(["src/a.tsx:9:3"])).toBeNull(); // on the page, its box not in yet
   });
 });

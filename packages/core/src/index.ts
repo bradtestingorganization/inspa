@@ -88,6 +88,7 @@ export * from "./edit/token-source.js";
 export * from "./edit/token-value.js";
 export * from "./edit/unwrap.js";
 export * from "./edit/wrap.js";
+export * from "./element-location.js";
 export * from "./explore-drafts.js";
 export * from "./explore-variant-instead.js";
 export * from "./export/project.js";

@@ -237,6 +237,20 @@ describe("editStyleRule (#1373)", () => {
     expect(await readFile(join(root, "src/Card.css"), "utf8")).toBe(CARD_CSS);
   });
 
+  it("a copy in one of Inspa's own drafts is not another element of the app", async () => {
+    const root = await project();
+    await mkdir(join(root, "inspa/drafts/home"), { recursive: true });
+    await writeFile(join(root, "inspa/drafts/home/A.tsx"), `export const Draft = () => <h3 className="card-title">Draft</h3>;\n`);
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", from: "8px" }] }, TOKENS))).toBe("written");
+  });
+
+  it("reads a variable the page's own class declares, unless two rules disagree on it", async () => {
+    const change = { src: TITLE, changes: [{ prop: "color", value: "red", from: "rgb(102, 102, 102)" }] };
+    const css = `.page { --ink-2: #666; }\n@media (prefers-color-scheme: dark) { .page { --ink-2: #999; } }\n.card-title { color: var(--ink-2); }\n`;
+    expect(await reason(editStyleRule(await project({ "src/Card.css": css }), change, TOKENS))).toBe("written");
+    expect(await reason(editStyleRule(await project({ "src/Card.css": `${css}.other { --ink-2: blue; }\n` }), change, TOKENS))).toBe("mismatch");
+  });
+
   it("a longer class name, a selector in a test, or a word outside a string is not another use", async () => {
     const root = await project({
       "src/Other.tsx": `// card-title is styled in Card.css\nexport const Other = () => <h3 className="card-title-large">Other</h3>;\n`,

@@ -110,7 +110,7 @@ export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
     name: "handoff",
     description:
       "Hand off the uncommitted working-tree changes as a draft GitHub PR: commits them on a new branch inspa/<slug>, " +
-      "takes before/after screenshots of `routes` on the dev server `url`, runs the design check, pushes and opens a draft PR " +
+      "takes before/after screenshots of `routes` on the running Inspa's app (or the dev server `url`), runs the design check, pushes and opens a draft PR " +
       "with `gh`. Never merges and never pushes the default branch. Returns the PR URL and branch.",
     async run(args, ctx) {
       const a = args;
@@ -126,11 +126,12 @@ export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
       if (a.routes !== undefined && a.routes.some((r) => !r.trim())) {
         return error('`routes` must be an array of paths, e.g. ["/", "/pricing"].');
       }
-      if (typeof a.url === "string" && Array.isArray(a.routes)) {
-        const origin = originOf(a.url);
+      const appUrl = a.url ?? readServerInfo(ctx.root)?.appUrl;
+      if (typeof appUrl === "string" && Array.isArray(a.routes)) {
+        const origin = originOf(appUrl);
         const off = (a.routes as string[]).find((r) => {
           try {
-            return new URL(r.startsWith("/") ? r : `/${r}`, a.url as string).origin !== origin;
+            return new URL(r.startsWith("/") ? r : `/${r}`, appUrl).origin !== origin;
           } catch {
             return true;
           }
@@ -140,7 +141,8 @@ export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
       if (a.draft === false) return error("Inspa only opens draft PRs (an engineer reviews and merges); call handoff without `draft: false`.");
       const title = a.title.trim().replace(/\s+/g, " ");
       const notes = a.notes as string | undefined;
-      const page = a.url === undefined ? undefined : appPage(ctx.root, a.url);
+      // Pages named without a `url`: the app the running Inspa shows.
+      const page = a.url === undefined && !a.routes?.length ? undefined : appPage(ctx.root, a.url);
       const url = page instanceof URL ? page.href : a.url;
       const routes = url ? ((a.routes as string[] | undefined) ?? ["/"]).map((r) => (r.startsWith("/") ? r : `/${r}`)) : [];
 

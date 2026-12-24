@@ -57,6 +57,8 @@ export interface OpenRunContext {
   entry?: string[];
   /** A new project with no pages yet: the file whose `<Routes>` is empty. */
   emptyRouter?: string;
+  /** The designer's open comments, newest first, one line each: "do my comments" is planned from them. */
+  comments?: string[];
   /** The plan the run stated before editing; its files are the edit scope. */
   plan?: OpenPlan;
 }
@@ -119,6 +121,10 @@ export function describeOpenRun(ctx: OpenRunContext): string[] {
         : ": when the app can't show different screens at different addresses yet, add that too, with `/` still working."),
   );
   if (ctx.focus) lines.push(`The designer is looking at ${ctx.focus}: prefer it when the request could mean several screens.`);
+  if (ctx.comments?.length) {
+    lines.push("Comments left on the app in Inspa. Act on one only when the request is about the comments:");
+    lines.push(...ctx.comments.map((c) => `- ${c}`));
+  }
   lines.push("");
   return lines;
 }
