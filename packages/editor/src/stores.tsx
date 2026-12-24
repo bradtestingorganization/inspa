@@ -27,11 +27,10 @@ export interface EditorCommands {
   notify?: (note: { title: string; body: string; tag: string }, onClick: () => void) => void;
   /** The mark's menu: back to your projects (the launcher). */
   home?: () => void;
-  /** The mark's menu (SH-8): Connections, Settings, Keyboard shortcuts, What's new, Quit. */
+  /** The mark's menu (SH-8): Connections, Settings, Keyboard shortcuts, Help, Quit. */
   connections?: () => void;
   settings?: () => void;
   shortcuts?: () => void;
-  whatsNew?: () => void;
   quit?: () => void;
   /**
    * The project popover (SH-9): switch to a recent project, open a folder. A folder dropped on the window (E12 SF-8)

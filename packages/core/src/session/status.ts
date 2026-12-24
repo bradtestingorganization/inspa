@@ -74,10 +74,11 @@ export type PrReader = (root: string, ref: string) => Promise<PullRequestState |
 /** How long one `gh pr view` may take before the status falls back to "Handed off". */
 export const GH_PR_TIMEOUT_MS = 10_000;
 
-const ghRunner: CommandRunner = (cmd, args, { cwd }) =>
+/** Runs `gh` for {@link ghPrReader}: a program that is not there answers 127, as `defaultRunner` does. */
+export const ghRunner: CommandRunner = (cmd, args, { cwd }) =>
   new Promise((done) => {
     execFile(cmd, args, { cwd, timeout: GH_PR_TIMEOUT_MS, maxBuffer: 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
-      const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+      const code = error ? (typeof error.code === "number" ? error.code : typeof error.code === "string" ? 127 : 1) : 0;
       done({ code, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
     });
   });

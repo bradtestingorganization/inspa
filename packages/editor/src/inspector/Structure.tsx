@@ -1,6 +1,6 @@
 /**
  * The Design tab's structure rows (#547, master doc › E09 Inspector): Replace text (an element's static text, as one
- * direct edit), Replace image (an `<img>`'s source, from the project's assets), Swap component (an instance to another
+ * direct edit), Swap component (an instance to another
  * Library component, with what it keeps and drops shown first) and Slots (what an instance puts in its component's
  * slots: add, replace, edit text, remove, reorder). Each is one History step the daemon writes, no agent; a refusal
  * shows the daemon's words and nothing changes. The Library's lists come from the Library panel's own commands.
@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { useOverlay, type ElementRef } from "../overlay/selection.js";
-import type { LibAsset, LibComponent } from "../panels/commands.js";
+import type { LibComponent } from "../panels/commands.js";
 import { useCommands } from "../stores.js";
 import type { SlotDetail, SlotOpLite } from "./propsCommands.js";
 
@@ -108,62 +108,6 @@ export function TextSection({ el, frame, onDone }: { el: ElementRef; frame: Fram
       </label>
       {note && (
         <p className="ed-insp-note" role="status" data-testid="editor-text-note">
-          {note}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** IN-5 Replace image: an `<img>`'s source from the project's assets. */
-export function ImageSection({ el, onDone }: { el: ElementRef; onDone: () => void }) {
-  const { panels } = useCommands();
-  const [assets, setAssets] = useState<readonly LibAsset[] | null>(null);
-  const [open, setOpen] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const isImg = !el.isComponent && /^(img|image)$/i.test(el.name);
-  useEffect(() => {
-    setOpen(false);
-    setNote(null);
-  }, [el.src]);
-  if (!isImg || !panels?.replaceImage || !panels.loadAssets) return null;
-  const show = () => {
-    setOpen((o) => !o);
-    if (!assets)
-      void panels.loadAssets!().then(
-        (r) => setAssets(r.assets),
-        () => setAssets([]),
-      );
-  };
-  const pick = async (a: LibAsset) => {
-    try {
-      const r = await panels.replaceImage!(el.src, a.path);
-      setNote(r.message);
-      setOpen(false);
-      onDone();
-    } catch (e) {
-      setNote(words(e));
-    }
-  };
-  return (
-    <div className="v-sec ed-insp-actions" data-testid="editor-design-image">
-      <button type="button" className="ip-kit-btn ip-kit-btn--sm" aria-expanded={open} data-testid="editor-image-replace" onClick={show}>
-        Replace image…
-      </button>
-      {open && (
-        <div className="ed-insp-pick" role="listbox" aria-label="Project images">
-          {assets === null && <p className="ed-insp-note">Reading the assets…</p>}
-          {assets?.length === 0 && <p className="ed-insp-note">No images in the assets folder.</p>}
-          {assets?.map((a) => (
-            <button key={a.path} type="button" role="option" aria-selected={false} className="ed-insp-pick-row" onClick={() => void pick(a)}>
-              <img src={a.url} alt="" width={20} height={20} />
-              <span>{a.name}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {note && (
-        <p className="ed-insp-note" role="status">
           {note}
         </p>
       )}

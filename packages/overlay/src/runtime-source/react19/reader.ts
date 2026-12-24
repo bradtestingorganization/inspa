@@ -705,7 +705,14 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
         hints,
         (instance) => {
           const call = capture.lookup(instance.memoizedProps) ?? handedOver(instance, instance.memoizedProps, capture, hints);
-          if (!call || !isObject(call.element)) return null;
+          if (!call || !isObject(call.element)) {
+            // A package's Client Component that a Server Component uses (`<Image>` of next/image, `<Link>`): the server's stack names the place.
+            if (!isServerElement(instance)) return null;
+            const { versions, win } = pageOf(host.stateNode);
+            const at = locateServerElement(instance, win, root, hints);
+            if (at === "pending") return "pending";
+            return typeof at === "string" ? null : check(at, root, versions, true);
+          }
           const at = locateCall(call, capture, root); // by its argument on webpack and Turbopack (#1530)
           if (at === "pending") return "pending";
           return typeof at === "string" ? null : check(at, root, versions);

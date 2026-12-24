@@ -5,12 +5,13 @@
  */
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, release } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findAgentExecutable, nodeFindAgentDeps } from "@inspa/agents";
 import { branchBase, readAgentControls, writeAgentControls, writeSettings } from "@inspa/core";
 import { agentAccounts, isAccountId, SignInRefused, type AgentAccount } from "../agent-sign-in.js";
+import { githubAccount } from "../github-account.js";
 import { devCommand } from "../attach/start.js";
 import { detectProject, nodeDetectFs } from "../detect/index.js";
 import { AGENTS, codexToml, isAgentName, mcpServerEntry, planAgent, runInitAgent, type AgentName } from "../init-agent.js";
@@ -97,6 +98,16 @@ async function onAccount(action: string, { agent, code }: Record<string, unknown
   return { body: { accounts: await accounts.list() } };
 }
 
+/** Connect, stop waiting or sign out; answers with how it is now. */
+async function onGithub(action: string): Promise<LauncherReply | null> {
+  const github = githubAccount();
+  if (action === "connect") github.connect();
+  else if (action === "cancel") github.cancel();
+  else if (action === "sign-out") github.signOut();
+  else return null;
+  return { body: { github: await github.state() } };
+}
+
 const added = (root: string, agent: AgentName): boolean => {
   if (agent === "codex") {
     // Codex reads its servers from the home folder, which Inspa never writes to.
@@ -118,15 +129,13 @@ const here = (agent: AgentName): boolean =>
   existsSync(path.join(homedir(), `.${agent}`)) || (agent !== "cursor" && findAgentExecutable(agent, nodeFindAgentDeps()) !== undefined);
 
 async function agents(root: string | null) {
-  // Local questions: neither asks GitHub anything.
-  const gh = (await run(root ?? homedir(), "gh", ["--version"])) !== null;
-  const github = !gh ? "missing" : (await run(root ?? homedir(), "gh", ["auth", "token"])) !== null ? "connected" : "sign-in";
+  const github = (await githubAccount().state()).state;
   const { command, args } = mcpServerEntry();
   const accounts = await agentAccounts().list();
   return {
     chat: chat(accounts),
     accounts,
-    github,
+    github: github === "connected" || github === "missing" ? github : "sign-in",
     own: AGENTS.map((id) => ({ id, state: root && added(root, id) ? "added" : here(id) ? "found" : "missing" })),
     command: [command, ...args].map((w) => (/\s/.test(w) ? `"${w}"` : w)).join(" "),
   };
@@ -164,15 +173,27 @@ function licenses() {
   return { packages: [...seen.values()].filter((p) => !p.name.startsWith("@inspa/")).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
+const SYSTEM: Partial<Record<NodeJS.Platform, string>> = { darwin: "macOS", win32: "Windows", linux: "Linux" };
+
+/** What a problem report says about where Inspa runs: nothing of the person or their projects. */
+async function about() {
+  const os = (process.platform === "darwin" && (await run(homedir(), "sw_vers", ["-productVersion"]))) || release();
+  const version = json(fileURLToPath(new URL("../../package.json", import.meta.url)))?.version;
+  return { version: String(version ?? ""), system: `${SYSTEM[process.platform] ?? process.platform} ${os} (${process.arch})` };
+}
+
 /** Answer `<SETUP_PATH><action>` for the project at `root` (null: no project yet); null when there is no such action. */
 export async function setupReply(root: string | null, method: string, action: string, body: () => Promise<unknown>): Promise<LauncherReply | null> {
   const asked = `${method} ${action}`;
   if (asked === "GET /licenses") return { body: licenses() };
+  if (asked === "GET /about") return { body: await about() };
   if (asked === "GET /agents") return { body: await agents(root) };
   if (asked === "GET /accounts") return { body: { accounts: await agentAccounts().list() } };
+  if (asked === "GET /github") return { body: { github: await githubAccount().state() } };
   if (asked === "GET ") return { body: { project: root ? await projectSettings(root) : null } };
   if (method === "POST" && action.startsWith("/accounts/"))
     return onAccount(action.slice("/accounts/".length), ((await body()) ?? {}) as Record<string, unknown>);
+  if (method === "POST" && action.startsWith("/github/")) return onGithub(action.slice("/github/".length));
   if (method !== "POST" || !["", "/agents"].includes(action)) return null;
   if (!root || projectFramework(root) === "unknown") throw new OpenError(400, "Open a project first.");
   const sent = ((await body()) ?? {}) as Record<string, unknown>;

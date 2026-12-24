@@ -14,7 +14,6 @@ import path from "node:path";
 import {
   designsUnavailable,
   discoverRoutes,
-  ghPrReader,
   listDesigns,
   newPrototypes,
   originalApp,
@@ -25,6 +24,7 @@ import {
 } from "@inspa/core";
 import { ORIGINAL_APP } from "@inspa/protocol";
 import { SHOT_CACHE_DIR } from "../../canvas-shot-api.js";
+import { githubPrReader } from "../../github-runner.js";
 import { TOKEN_HEADER } from "../../guard.js";
 import { readServerInfo } from "../../selection-api.js";
 import { changesOf } from "../../session-state.js";
@@ -68,7 +68,7 @@ function wholePage(file: string): boolean {
 }
 
 async function designOf(s: Session, prs: boolean) {
-  const [{ status, pr }, prototypes, changes] = await Promise.all([sessionStatus(s, prs ? ghPrReader() : null), newPrototypes(s), changesOf(s)]);
+  const [{ status, pr }, prototypes, changes] = await Promise.all([sessionStatus(s, prs ? githubPrReader() : null), newPrototypes(s), changesOf(s)]);
   return {
     slug: s.design!.slug,
     name: s.name,

@@ -66,8 +66,8 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
 
   // A screen of tiles asks for every part at once: they are read together.
   let read: { at: number; parts: LibraryPart[] } | undefined;
-  const parts = (): LibraryPart[] => {
-    if (!read || Date.now() - read.at > 3000) {
+  const parts = (again = false): LibraryPart[] => {
+    if (!read || again || Date.now() - read.at > 3000) {
       const next = libraryParts(opts.root);
       read = { at: Date.now(), parts: next };
     }
@@ -81,7 +81,9 @@ export function createLibraryPreview(opts: { root: string; devUrl: string | unde
       const e = exampleAt(opts.root, id);
       return e ? { code: e.code, imports: await urls(e.imports, id.replace(/(:\d+){2}$/, "")), kinds: {} } : null;
     }
-    const part = parts().find((p) => p.id === id);
+    const known = (p: LibraryPart) => p.id === id;
+    // One written since the last read is not in it yet, and the page keeps the first answer it gets.
+    const part = parts().find(known) ?? parts(true).find(known);
     if (!part) return null;
     const kinds = Object.fromEntries(part.kinds.map((k) => [k.prop, k.default]));
     if (part.example && !plain)
