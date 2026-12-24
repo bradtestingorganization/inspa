@@ -103,6 +103,41 @@ describe("the frames' pictures", () => {
     snaps.dispose();
   });
 
+  it("keeps the last good picture while a page is broken in the middle of a change, and shows the broken one if it stays", async () => {
+    let working = true;
+    const snaps = createDaemonSnapshots(createDocStore(layout("/a")), undefined, "", () => working);
+    snaps.subscribe(() => undefined);
+    asked[0]!.answer();
+    await flush();
+    const first = snaps.get("f0");
+    expect(snaps.good!("f0")).toBe(first);
+    snaps.refresh();
+    await vi.advanceTimersByTimeAsync(RELOAD_TILE_DELAY_MS);
+    for (let i = 1; i <= MAX_TRIES + 2; i++) {
+      asked[i]!.answer(200, "crashed");
+      await vi.advanceTimersByTimeAsync(RETRY_MS * 3);
+      expect(snaps.get("f0")).toBe(first);
+    }
+    working = false;
+    for (let i = asked.length - 1; asked[i]; i++) {
+      asked[i]!.answer(200, "crashed");
+      await vi.advanceTimersByTimeAsync(RETRY_MS);
+    }
+    expect(snaps.get("f0")).not.toBe(first);
+    expect(snaps.good!("f0")).toBe(first);
+    expect(snaps.sound!("f0")).toBe(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(first);
+    snaps.refresh();
+    await vi.advanceTimersByTimeAsync(RELOAD_TILE_DELAY_MS);
+    asked.at(-1)!.answer();
+    await flush();
+    expect(snaps.good!("f0")).toBe(snaps.get("f0"));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(first);
+    snaps.dispose();
+  });
+
   it("stops asking for a page that left the canvas", () => {
     const doc = createDocStore(layout("/a", "/b"));
     createDaemonSnapshots(doc).subscribe(() => undefined);

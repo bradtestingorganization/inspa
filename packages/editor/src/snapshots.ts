@@ -18,6 +18,8 @@ export interface SnapshotSource {
   missing?(frameId: string): boolean;
   /** Whether the frame's newest picture shows its page as it should be: drawn, found, not crashed. */
   sound?(frameId: string): boolean;
+  /** The frame's last picture that showed its page as it should be, kept while its page is broken. Null when it has none. */
+  good?(frameId: string): string | null;
   /** The app changed: every tile is out of date. */
   refresh?(): void;
 }

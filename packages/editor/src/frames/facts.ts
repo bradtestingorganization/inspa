@@ -44,6 +44,9 @@ export type FrameStatusFact =
  */
 export type FrameFix = "trying" | "tried";
 
+/** Why a frame shows its last good picture over its page. */
+export type FrameCover = "updating" | "broken";
+
 export interface FrameFacts {
   states: readonly FrameStateFact[];
   /**
@@ -57,6 +60,11 @@ export interface FrameFacts {
   viewport: number;
   theme: FrameTheme;
   status: FrameStatusFact;
+  /**
+   * The page has nothing of its screen to show, so its last good picture stays up: `updating` while a change is under way,
+   * `broken` when the build is broken and that was told. Absent: the frame shows the page itself.
+   */
+  cover?: FrameCover;
   /** The agent's own one fix for this frame's crash, on a draft file (FR-8 Simple). */
   fix?: FrameFix;
   kind: FrameKind;

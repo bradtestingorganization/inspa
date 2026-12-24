@@ -525,7 +525,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     })().then(
       (png) => {
         const note = notes.get(key);
-        if (!note || note === "missing" || note === "crashed") cache.set(key, png);
+        if (!note || note === "missing") cache.set(key, png);
         inflight.delete(key);
         return png;
       },
@@ -872,6 +872,13 @@ export const PAGE_READY = `(() => {
   w.__inspaObs.disconnect();
   return true;
 })()`;
+const HIDE_DEV_OVERLAY = `(() => {
+  if (document.querySelector("style[data-inspa-shot]")) return;
+  const s = document.createElement("style");
+  s.setAttribute("data-inspa-shot", "");
+  s.textContent = "vite-error-overlay,nextjs-portal{display:none!important}";
+  (document.head || document.documentElement).append(s);
+})()`;
 /** What was wrong with the page when its picture was taken, read just before it. `status` is its document's. */
 export const PAGE_NOTE = (status: number) => `(() => {
   const b = document.body;
@@ -881,6 +888,8 @@ export const PAGE_NOTE = (status: number) => `(() => {
   const says = text.length < 600 && text.split("\\n").some((l) => /^((error )?404\\b.{0,40}|(oops[!.,]* )?((this|the|that) )?(page|route) (was |is |could )?not (be )?found[.!]?|not found[.!]?)$/i.test(l.trim()));
   // Not on the app's own 404 page, which is on the canvas to be designed.
   if ((${status === 404} || (next && next.content === "not-found") || says) && !/(^|[/_-])(404|not-?found)([/_-]|$)/i.test(location.pathname)) return "missing";
+  // An error page of the server; not where Next then drew the page in the browser after all.
+  if (${status >= 500} && !(window.__next_f && document.documentElement.id !== "__next_error__")) return "crashed";
   if (window.__INSPA__ && window.__INSPA__.crashed) return "crashed";
   if (!b || !(text || b.querySelector("img, svg, canvas, video, input, button"))) return "blank";
   return [...b.querySelectorAll('[aria-busy="true"], .animate-spin, .animate-pulse')].some((e) => e.checkVisibility()) ? "busy" : null;
@@ -1101,6 +1110,8 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
         }
         await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
       }
+      // The dev server's own error screen and corner button are not the app's.
+      await page.evaluate(HIDE_DEV_OVERLAY).catch(() => undefined);
       const png = scaleTo ? await scaledShot(page, width, height, scaleTo) : await page.screenshot({ type: "png", animations: "disabled" });
       // The theme and the replayed state stay in the page.
       if (theme || recipe) leave(tab);

@@ -19,6 +19,7 @@ import {
   FLIGHT_MAX_MS,
   FLIGHT_MIN_MS,
   gridSpacing,
+  hasSavedCamera,
   loadCamera,
   runFlight,
   saveCamera,
@@ -346,6 +347,16 @@ describe("the saved camera (SH-2: per person, per project)", () => {
     expect(loadCamera("ledgerly", s)).toEqual({ x: 12, y: -30, zoom: 0.75 });
     expect(loadCamera("other", s)).toEqual({ x: 1, y: 2, zoom: 2 });
     expect(loadCamera("never-opened", s)).toBeNull();
+  });
+
+  it("knows whether a project, or one of its designs, was left at a camera", () => {
+    const keys = (...k: string[]) => ({ length: k.length, key: (i: number) => k[i] ?? null });
+    const s = keys("inspa.editor.welcomed", "inspa.editor.camera:ledgerly/d1");
+    expect(hasSavedCamera("ledgerly", s)).toBe(true);
+    expect(hasSavedCamera("ledger", s)).toBe(false);
+    expect(hasSavedCamera(null, s)).toBe(true); // the project is not named yet
+    expect(hasSavedCamera(null, keys("inspa.editor.welcomed"))).toBe(false);
+    expect(hasSavedCamera("ledgerly", null)).toBe(false);
   });
 
   it("ignores a bad value and a blocked storage", () => {
