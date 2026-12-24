@@ -82,6 +82,25 @@ export async function originalApp(root: string): Promise<{ baseRef: string; comm
   return { commit, baseRef: branch.out.trim() || (await configuredBaseBranch(root)) || "main" };
 }
 
+/**
+ * A project Inspa started ("Start <name> with Inspa" is its first commit) that is only on this computer. There is no
+ * finished app in it to protect: what is made goes into the project itself, and a design is only made when it is asked
+ * for. Once it has a remote it is like any other app.
+ */
+export async function startedHere(root: string): Promise<boolean> {
+  const [first, remotes] = await Promise.all([git(root, ["log", "--max-parents=0", "--format=%s", "HEAD"]), git(root, ["remote"])]);
+  return first.code === 0 && remotes.code === 0 && !remotes.out.trim() && /^Start .+ with Inspa$/.test(first.out.trim());
+}
+
+/** Commit what a project Inspa started has now, so a design made from it has all of it. */
+async function commitWork(root: string, name: string): Promise<void> {
+  if (!(await uncommittedWork(root)).length) return;
+  await must(root, ["add", "-A", "--", "."]);
+  const named = (await git(root, ["config", "user.email"])).out.trim();
+  const who = named ? [] : ["-c", "user.name=inspa", "-c", "user.email=inspa@localhost"];
+  await must(root, [...who, "commit", "-q", "--no-verify", "--no-gpg-sign", "-m", `Save the project before ${name}`, "--", "."]);
+}
+
 /** The branch a new design's pull request goes into. */
 export const branchBase = async (root: string): Promise<string> => (await configuredBaseBranch(root)) ?? (await originalApp(root)).baseRef;
 
@@ -124,6 +143,7 @@ export async function createDesign(root: string, opts: { name: string; from?: Se
   if (unavailable) throw unavailable;
   const name = opts.name.replace(/\s+/g, " ").trim().slice(0, 120);
   if (!name) throw new DesignError("failed", "Give the design a name.");
+  if (!opts.from && (await startedHere(root))) await commitWork(root, name);
   const { prefix } = await repoPaths(root);
   const [{ commit }, baseRef] = await Promise.all([originalApp(root), branchBase(root)]);
   const taken = lines(await must(root, ["for-each-ref", "--format=%(refname)", "refs/heads/inspa", "refs/remotes"])).map((r) => r.toLowerCase());

@@ -12,7 +12,7 @@ it("keeps the first change's chat open when the design's list doesn't have it ye
       ? { chat: { title: "Add a page", messages: [message] } }
       : path.startsWith("/api/chats")
         ? { session, chats: [], unreadable: [] }
-        : { open: "original" };
+        : { open: "original", original: {} };
     return new Response(JSON.stringify(body));
   });
   const chats = createHostChats(createSessionStore(), fetchImpl as unknown as typeof fetch);
@@ -32,14 +32,14 @@ it("closes a chat of the user's folder once the original app is open, so the fir
       ? { chat: old }
       : path.startsWith("/api/chats")
         ? { session, chats: session ? [old] : [], unreadable: [] }
-        : { open: session ? null : "original" };
+        : { open: session ? null : "original", original: {} };
     return new Response(JSON.stringify(body));
   });
   const store = createSessionStore();
   const chats = createHostChats(store, fetchImpl as unknown as typeof fetch);
   await vi.waitFor(() => expect(chats.store.getState().title).toBe("Add a footer"));
   session = null;
-  store.getState().mirror({ designs: { open: "original", designs: [] } as unknown as NonNullable<ReturnType<typeof store.getState>["designs"]> });
+  store.getState().mirror({ designs: { open: "original", designs: [], original: {} } as unknown as NonNullable<ReturnType<typeof store.getState>["designs"]> });
   await vi.waitFor(() => expect(chats.store.getState().openId).toBeNull());
   expect(await chats.forNext()).toBeUndefined();
 });

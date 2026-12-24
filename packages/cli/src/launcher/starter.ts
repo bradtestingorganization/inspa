@@ -150,7 +150,7 @@ export function starterFiles(name: string, slug: string, look: Look = DEFAULT_LO
       type: "module",
       scripts: { dev: "vite", build: "vite build", preview: "vite preview" },
       dependencies: { react: "^19.2.0", "react-dom": "^19.2.0", "react-router": "^8.5.5", ...lib?.packages },
-      devDependencies: { "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0", "@vitejs/plugin-react": "^6.0.0", vite: "^8.0.0" },
+      devDependencies: { "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0", "@vitejs/plugin-react": "^6.0.0", typescript: "^7.1.0", vite: "^8.0.0" },
     }),
     "tsconfig.json": json({
       compilerOptions: {

@@ -204,6 +204,9 @@ describe("bundle-runtime.mjs", () => {
     writeFileSync(join(nm, "a", "index.js.map"), "x");
     writeFileSync(join(nm, "a", "index.d.ts"), "x");
     writeFileSync(join(nm, "@scope", "b", "x.d.mts"), "x");
+    // The type check reads TypeScript's own library at run time.
+    mkdirSync(join(nm, "typescript", "lib"), { recursive: true });
+    for (const f of ["lib.d.ts", "lib.es2023.array.d.ts", "typescript.d.ts"]) writeFileSync(join(nm, "typescript", "lib", f), "x");
     // A real Mach-O: this machine's own /bin/sh copied in (macOS only), and a Java class file's magic, which is not.
     const names = bundle.listPackages(nm).map((p: { name: string }) => p.name);
     expect(names).toEqual(expect.arrayContaining(["a", "@openai/codex-darwin-arm64", "@scope/b"]));
@@ -213,6 +216,7 @@ describe("bundle-runtime.mjs", () => {
     expect(existsSync(join(nm, "a", "index.js.map"))).toBe(false);
     expect(existsSync(join(nm, "a", "index.d.ts"))).toBe(false);
     expect(existsSync(join(nm, "@scope", "b", "x.d.mts"))).toBe(false);
+    expect(readdirSync(join(nm, "typescript", "lib")).sort()).toEqual(["lib.d.ts", "lib.es2023.array.d.ts"]);
     writeFileSync(join(nm, "a", "Klass.class"), Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52]));
     if (process.platform === "darwin") {
       writeFileSync(join(nm, "a", "tool"), readFileSync("/bin/sh"));

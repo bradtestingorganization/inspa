@@ -171,6 +171,36 @@ it("puts the first change on the original app in a new design", { timeout: 60_00
   expect(readFileSync(file, "utf8")).toContain("Changed");
 });
 
+it("puts the changes to a project Inspa started into the project itself, and a design made from it has them all", { timeout: 60_000 }, async () => {
+  git("commit", "-q", "--amend", "-m", "Start Smart home with Inspa");
+  await launch();
+  // Before anything is open too.
+  expect(await retitle("First")).toMatchObject({ status: 200, design: null });
+  expect(await list()).toMatchObject({ open: "original", designs: [], original: { direct: true, uncommitted: [] } });
+  expect(readFileSync(join(root, "index.html"), "utf8")).toContain("First");
+  expect((await api("POST", "/api/chats", { title: "Its chat" })).status).toBe(200);
+  expect((await api("POST", "/api/session/new", {})).status).toBe(409);
+  expect((await api("POST", "/api/session/undo", {})).status).toBe(200);
+  expect(await shown(inspa!.appUrl)).toBe("Hello");
+  expect((await api("POST", "/api/session/redo", {})).status).toBe(200);
+
+  expect((await api("POST", "/api/designs", { name: "Aside" })).status).toBe(200);
+  expect(git("log", "-1", "--format=%s").trim()).toBe("Save the project before Aside");
+  const aside = (await api<{ url: string }>("POST", "/api/designs/open", { slug: "aside" })).body.url;
+  expect(await shown(aside)).toBe("First");
+  await retitle("On the side");
+  expect([await shown(aside), await shown(inspa!.appUrl)]).toEqual(["On the side", "First"]);
+  // Back in the project, it goes on taking changes.
+  await api("POST", "/api/designs/open", { slug: "original" });
+  expect(await retitle("Second")).toMatchObject({ status: 200, design: null });
+  expect([await shown(aside), await shown(inspa!.appUrl)]).toEqual(["On the side", "Second"]);
+
+  // On GitHub it is an app like any other.
+  git("remote", "add", "origin", "https://example.invalid/smart-home.git");
+  expect((await list()).original).not.toHaveProperty("direct");
+  expect(await retitle("Third")).toMatchObject({ status: 200, design: "new-design" });
+});
+
 it("a change sent before anything is open goes to a new design too, and opening the original then leaves that one open", { timeout: 60_000 }, async () => {
   await launch();
   const before = users();

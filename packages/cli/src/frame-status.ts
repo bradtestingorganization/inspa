@@ -123,6 +123,8 @@ export interface FrameStatusTracker {
    * cleared when its file changes ({@link filesChanged}).
    */
   buildMessage(via: HmrKind, message: unknown): void;
+  /** Inspa started the dev server again: what the one before said of the build is over. */
+  restarted(): void;
   /** Settles once the work started by the signals so far is done (tests). */
   idle(): Promise<void>;
   /** Stop the probe timer. */
@@ -523,6 +525,9 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
       } catch (e) {
         opts.onError?.(e);
       }
+    },
+    restarted() {
+      if (!closed) setBuild({ ok: true });
     },
     build: () => build,
     status: (frameId) => set.get(frameId),

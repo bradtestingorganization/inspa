@@ -5,7 +5,8 @@
  * `POST /api/designs/open` decides what every other route answers for: from then on `/api/…` and the event socket are
  * the open design's own (the socket is closed, so the client connects again). While `original` is open, the first request
  * that changes the project makes a new design and is answered by it; the answer's `X-Inspa-Design` header has its slug,
- * and `GET /api/designs` its address. Undo and hand-off are refused there (409 `original`). Before anything was opened,
+ * and `GET /api/designs` its address. In a project Inspa started (`original.direct`) there is nothing to protect yet: its
+ * changes go into the project itself. Undo and hand-off are refused there (409 `original`). Before anything was opened,
  * the routes work on the user's folder as they always did.
  *
  * Refusals are {@link ErrorReplySchema}: 404 `no-design`, 409 `no-git`, `no-commits`, `no-base`, `busy`, `conflict` (with
@@ -67,6 +68,8 @@ export const listDesignsCommand = defineCommand({
       baseRef: z.string().nullable(),
       /** Files with work that is not committed, so it is in no design. */
       uncommitted: z.array(z.string()),
+      /** Changes go straight into it, with their own history: a project Inspa started, only on this computer. */
+      direct: z.boolean().optional(),
     }),
     /** Why this project can't have designs. */
     unavailable: z.object({ reason: z.enum(["no-git", "no-commits"]), error: z.string() }).optional(),

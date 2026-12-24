@@ -38,8 +38,9 @@ import {
   type SessionStore,
   type SnapshotSource,
   type Step,
+  startsDesign,
 } from "@inspa/editor";
-import { changesInApp, ORIGINAL_APP } from "@inspa/protocol";
+import { changesInApp } from "@inspa/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inspectorCommands, writeDesign } from "./hostInspector.js";
 import "../tokens.css";
@@ -265,7 +266,7 @@ export async function readRepoLinked(fetchImpl: typeof fetch = fetch): Promise<b
 }
 
 /** The original app has no changes of its own: what an earlier Inspa did in the user's folder is not a design's history. */
-const onOriginal = (store: SessionStore) => store.getState().designs?.open === ORIGINAL_APP;
+const onOriginal = (store: SessionStore) => startsDesign(store.getState().designs);
 
 /** A step while this page is on the original app: the first change made a design, and the word of it was missed. */
 function takeSession(store: SessionStore, s: SessionInfo | null): void {
@@ -577,7 +578,11 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
   useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "draft", agentConnected(agentSetup));
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
-  useHostFrameStatus(frames.store, undefined, undefined, snapshots);
+  const working = useCallback(
+    () => runs.store.getState().runs.some((r) => (r.state === "running" || r.state === "landing") && !r.needs && !r.question),
+    [runs.store],
+  );
+  useHostFrameStatus(frames.store, undefined, undefined, snapshots, working);
   useEffect(
     () => store.subscribe((s, prev) => void ((s.cur !== prev.cur || s.steps.length !== prev.steps.length) && snapshots.refresh?.())),
     [store, snapshots],

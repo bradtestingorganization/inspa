@@ -7,6 +7,7 @@ import { liquid } from "@inspa/kit/motion";
 import { keyText } from "./keyText.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
+import { originalName } from "./designs/model.js";
 import { PageCrumb } from "./frames/OpenPage.js";
 import { Chevron, External, HomeGrid } from "./icons.js";
 import { statusKind } from "./islands.js";
@@ -214,7 +215,7 @@ function AppStatus() {
 
 /** The design you are on, or "Original app". It opens the designs. */
 function DesignCrumb() {
-  const name = useSession((s) => s.designs?.designs.find((d) => d.slug === s.designs?.open)?.name ?? (s.designs && "Original app"));
+  const name = useSession((s) => s.designs?.designs.find((d) => d.slug === s.designs?.open)?.name ?? (s.designs && originalName(s.designs)));
   const button = usePopoverButton("designs");
   // Until the daemon says which design is open, it names none.
   if (!name) return null;

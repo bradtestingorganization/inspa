@@ -79,6 +79,20 @@ describe("useHostFrameStatus", () => {
     unmount();
   });
 
+  it("tells of a broken build only when it is still broken after the agent is done", async () => {
+    const store = createFramesStore({ frames: { s1: FACTS } });
+    let working = true;
+    let reads = 0;
+    const read = () => (reads++, Promise.resolve(ANSWER));
+    const isWorking = () => working;
+    const { unmount } = renderHook(() => useHostFrameStatus(store, read, 10, undefined, isWorking));
+    await waitFor(() => expect(reads).toBeGreaterThan(2));
+    expect(store.getState().build.ok).toBe(true);
+    working = false;
+    await waitFor(() => expect(store.getState().build.ok).toBe(false));
+    unmount();
+  });
+
   it("says hello to a frame and keeps its crash when the page loads before the layout feed fills the store (#560)", async () => {
     const fetchSpy = vi.fn(() => Promise.resolve(new Response("{}")));
     vi.stubGlobal("fetch", fetchSpy);

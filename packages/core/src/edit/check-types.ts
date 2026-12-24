@@ -218,6 +218,8 @@ export function checkTypes(input: TypeCheckInput, options: TypeCheckOptions = {}
   const project = projectFor(root, abs(files[0]!));
   if (!project) return [couldNot("no tsconfig.json covers the changed files.")];
   const options_: ts.CompilerOptions = { ...project.options, noEmit: true, skipLibCheck: true, incremental: false, composite: false };
+  // Without it every file has errors, and the agent is sent back to fix what is not in the project.
+  if (!options_.noLib && !existsSync(ts.getDefaultLibFilePath(options_))) return [couldNot("TypeScript's standard library is missing from Inspa.")];
   const rootNames = [...new Set([...project.fileNames.map((f) => slash(resolve(f))), ...files.map(abs)])];
   const targets = files.map(abs);
   const overBudget = () => now() - t0 > budget;

@@ -88,8 +88,8 @@ export function NewDesign({ onClose, closing }: { onClose: () => void; closing: 
               value={ORIGINAL_APP}
               from={from}
               onPick={setFrom}
-              title="The original app"
-              text={base ? `${capital(base)}, with nothing changed` : "With nothing changed"}
+              title={list?.original.direct ? "The project" : "The original app"}
+              text={list?.original.direct ? "With everything made so far" : base ? `${capital(base)}, with nothing changed` : "With nothing changed"}
             />
             {current ? (
               <Card

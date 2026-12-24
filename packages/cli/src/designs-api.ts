@@ -116,6 +116,8 @@ export function createDesignsApi(o: {
   /** A design's folder is locked until its daemon is down. */
   const stopping = new Map<string, Promise<void>>();
   let open: string | null = null;
+  /** The original app takes changes itself (core `startedHere`). Read again whenever it is opened or listed. */
+  let direct = false;
   let closed = false;
   const sockets = new Set<Duplex>();
   /** Git allows one worktree change at a time. */
@@ -200,6 +202,7 @@ export function createDesignsApi(o: {
     if (slug === ORIGINAL_APP) {
       const unavailable = await core.designsUnavailable(root);
       if (unavailable) throw unavailable;
+      direct = await core.startedHere(root);
       url = o.originalUrl();
     } else {
       const d = await run(slug);
@@ -242,10 +245,26 @@ export function createDesignsApi(o: {
       const { reason, message } = unavailable;
       return { open, designs: [], original: { url: o.originalUrl(), baseRef: null, uncommitted: [] }, unavailable: { reason, error: message } };
     }
-    const [saved, original, uncommitted] = await Promise.all([core.listDesigns(root), core.originalApp(root), core.uncommittedWork(root)]);
+    const [saved, original, uncommitted, own] = await Promise.all([
+      core.listDesigns(root),
+      core.originalApp(root),
+      core.uncommittedWork(root),
+      core.startedHere(root),
+    ]);
+    direct = own;
     // A running design's own session may be newer than what was just read.
     const sessions = saved.map((s) => running.get(s.design!.slug)?.session.current() ?? s).sort((a, b) => lastUsed(b).localeCompare(lastUsed(a)));
-    return { open, designs: await Promise.all(sessions.map(publicDesign)), original: { url: o.originalUrl(), baseRef: original.baseRef, uncommitted } };
+    return {
+      open,
+      designs: await Promise.all(sessions.map(publicDesign)),
+      original: {
+        url: o.originalUrl(),
+        baseRef: original.baseRef,
+        // A new design takes this work along (core `createDesign`).
+        uncommitted: direct ? [] : uncommitted,
+        ...(direct ? { direct } : {}),
+      },
+    };
   }
 
   /** The first change on the original app: the design it goes to, one for changes that arrive together. */
@@ -433,8 +452,9 @@ export function createDesignsApi(o: {
           () => false, // No designs here (no git): changes go to the project's own files.
         );
       }
-      if (open !== ORIGINAL_APP) {
+      if (open !== ORIGINAL_APP || direct) {
         if (ONE_SESSION.test(path)) refuse(res, new Refusal(409, "design", "A design is one session: use the designs commands."));
+        else if (open === ORIGINAL_APP) return false;
         else answerFrom(running.get(open)!, req, res);
         return true;
       }

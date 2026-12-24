@@ -334,7 +334,8 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
   };
 
   api.thumbsReady = async (frameId) => {
-    const screen = await screenOf(frameId);
+    // Pictures finish on their own time: the design they are of may be deleted by then.
+    const screen = await screenOf(frameId).catch(() => undefined);
     if (screen) publish(frameId, await report(screen));
   };
 

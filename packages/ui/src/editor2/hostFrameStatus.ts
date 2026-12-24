@@ -117,22 +117,28 @@ async function fetchStatus(): Promise<unknown> {
   return r.json();
 }
 
-/** Keeps the store's frame statuses and build in step with the daemon's. */
+/**
+ * Keeps the store's frame statuses and build in step with the daemon's. While the agent is writing (`working`), a build
+ * that breaks is a change half made: it is told only if it is still broken once the agent is done.
+ */
 export function useHostFrameStatus(
   store: FramesStore,
   read: () => Promise<unknown> = fetchStatus,
   every: number = STATUS_POLL_MS,
   snapshots?: SnapshotSource,
+  working?: () => boolean,
 ): void {
   useEffect(() => {
     let live = true;
     let last: StatusRead = { statuses: {}, build: { ok: true } };
     /** Bumped by every change a page reports: an answer the daemon gave before it is out of date. */
     let heard = 0;
+    /** The agent was at work when the build was last read. */
+    let halfMade = false;
     const apply = () => {
       const s = store.getState();
       const frames = withStatuses(s.frames, last.statuses);
-      s.mirror({ ...(frames !== s.frames ? { frames } : {}), build: last.build });
+      s.mirror({ ...(frames !== s.frames ? { frames } : {}), build: halfMade ? { ok: true } : last.build });
     };
     // The overlay's `inspa:frame-error` (a crash) and `inspa:ready` (loaded again) are relayed to the daemon (FR-8, #442).
     // One after another, so a crash right after a load is never overtaken by it.
@@ -203,6 +209,7 @@ export function useHostFrameStatus(
           (body) => {
             if (!live || asked !== heard) return;
             last = readStatus(body);
+            halfMade = working?.() === true;
             apply();
           },
           () => undefined,
@@ -219,7 +226,7 @@ export function useHostFrameStatus(
       offPictures?.();
       if (timer) clearTimeout(timer);
     };
-  }, [store, snapshots, read, every]);
+  }, [store, snapshots, read, every, working]);
 }
 
 /**
