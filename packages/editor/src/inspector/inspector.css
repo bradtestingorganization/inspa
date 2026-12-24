@@ -54,6 +54,7 @@
   left: 3px;
   width: 40px;
   height: 26px;
+  transform-origin: 0 0;
   border-radius: var(--r-2);
   background: var(--seg-on);
   box-shadow: var(--sh-1);

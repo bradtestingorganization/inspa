@@ -17,11 +17,22 @@
 .sh-url a { flex: 1; min-width: 0; overflow: hidden; border-radius: var(--r-1); color: var(--ink); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .sh-url a:is(:hover, :focus-visible) { text-decoration: underline; }
 .sh-url[data-off] a { color: var(--muted); text-decoration: line-through; }
-.sh-acts, .sh-line { display: flex; gap: 8px; }
-.sh-acts > :first-child, .sh-line .ds-in { flex: 1; }
-.sh-acts .ip-kit-btn { justify-content: center; }
+.sh-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sh-line .ds-in { flex: 1; min-width: 0; }
+.sh-line .ip-kit-btn { flex: none; }
+.sh-verdicts { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.sh-verdicts li { padding: 6px 10px; border-radius: var(--r-3); background: var(--fill); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.sh-verdicts b { margin-right: 6px; font-weight: var(--fw-semibold); }
+.sh-verdicts li::before { content: "✎"; margin-right: 6px; }
+.sh-verdicts li[data-good]::before { content: "✓"; }
+.sh-rows { margin: 0; list-style: none; }
+.sh-rows li { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.sh-rows li > div { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.sh-rows a { width: fit-content; color: var(--ink); font-weight: var(--fw-semibold); text-decoration: none; }
+.sh-rows a:is(:hover, :focus-visible) { text-decoration: underline; }
+.sh-now { flex: none; color: var(--muted); font-size: var(--fs-small); }
+.sh-settings { padding-top: 10px; border-top: 1px solid var(--line); }
 .sh-talk { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-top: 1px solid var(--line); }
-.sh-talk h3 { margin: 0; font-weight: var(--fw-semibold); font-size: var(--fs-small); }
 .sh-talk summary { padding: 6px 0; color: var(--muted); font-size: var(--fs-small); }
 .sh-comment { padding: 8px 0; }
 .sh-comment + .sh-comment { border-top: 1px solid var(--line); }
@@ -32,6 +43,5 @@
 .sh-do { display: flex; margin: 4px 0 0 -10px; }
 .sh-count { flex: none; padding: 1px 8px; border-radius: var(--r-pill); background: var(--ink); color: var(--on-ink); font-size: var(--fs-label); }
 .sh-foot { justify-content: space-between; }
-.sh-foot .ds-quiet { flex: 1; padding-left: 8px; }
 .ed-share { position: relative; padding: 0 10px; }
 .ed-share-dot { position: absolute; top: 6px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--sel); }

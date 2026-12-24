@@ -139,7 +139,6 @@
 .ed-steps li { display: flex; gap: 7px; min-width: 0; }
 .ed-steps svg { flex: none; width: 13px; height: 13px; margin-top: 2px; }
 .ed-steps span { min-width: 0; overflow-wrap: anywhere; }
-.ed-steps li[data-now] { color: var(--ink-2); }
 .ed-steps code, .ed-changes code { font: var(--fw-regular) var(--fs-small) / 17px var(--mono); }
 .ed-did { color: var(--muted); font-size: var(--fs-small); line-height: 17px; }
 .ed-did .ed-steps { margin-top: 8px; }

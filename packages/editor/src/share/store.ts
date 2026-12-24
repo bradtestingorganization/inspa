@@ -41,7 +41,7 @@ export const show = (view: ShareView) => set({ view, link: null, error: null, le
 /** Takes the link as it is now, in the list too. */
 export function keep(link: SharedLinkDetail): void {
   const { state, view } = shareStore.getState();
-  const { thread: _thread, ...row } = link;
+  const { thread: _thread, versions: _versions, verdicts: _verdicts, ...row } = link;
   if (state)
     set({ state: { ...state, links: state.links.some((l) => l.id === row.id) ? state.links.map((l) => (l.id === row.id ? row : l)) : [row, ...state.links] } });
   if (view.is === "link" && view.id === link.id) set({ link });
@@ -54,6 +54,16 @@ export const sharePages = (frames: readonly Frame[]): (SharePage & { id: string 
     const { pathname, search } = new URL(f.src, "http://app");
     return [{ id: f.id, name: f.name, route: `${pathname}${search}`, width: f.w, height: f.h }];
   });
+
+/** The page on the canvas a comment is about. */
+export function pageOf(frames: readonly Frame[], route: string): Frame | undefined {
+  const plain = (r: string) =>
+    r
+      .replace(/[?#].*$/, "")
+      .replace(/index\.html?$/, "")
+      .replace(/\/+$/, "") || "/";
+  return appPages(frames).find((f) => f.src && !f.draft && plain(new URL(f.src, "http://app").pathname) === plain(route));
+}
 
 /** Makes a link, or the next version of one. `watched`: whether the menu is open, asked when it ends. */
 export async function makeLink(cmd: ShareCommands, opts: Parameters<ShareCommands["create"]>[0], watched: () => boolean): Promise<void> {

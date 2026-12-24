@@ -59,11 +59,21 @@ test("`inspa` in a project folder starts at Home; the project is one click away,
   await page.waitForURL(launcher.url);
   await expect(first.getByText("Running")).toBeVisible();
 
+  // Closing it stops its canvas and its app; it opens again below.
+  const app = async () => ((await (await page.request.get(`${launcher.url}api/launcher/devserver`)).json()) as { servers: { url: string }[] }).servers;
+  const [server] = await app();
+  expect((await page.request.get(server!.url)).ok()).toBe(true);
+  await first.getByTestId("home-close").click();
+  await expect(page.getByText(/^Closed /)).toBeVisible({ timeout: 30_000 });
+  await expect(first.getByText("Running")).toHaveCount(0);
+  expect(await app()).toEqual([]);
+  for (const url of [canvas, server!.url]) await expect(page.request.get(url)).rejects.toThrow();
+
   // Search finds a page of it, which opens on its canvas.
   await page.keyboard.press("ControlOrMeta+p");
   await page.keyboard.type("invoices");
   await first.getByRole("button", { name: "/invoices", exact: false }).first().click();
-  await page.waitForURL(leftHome, { timeout: 60_000 });
+  await page.waitForURL(leftHome, { timeout: 180_000 });
   await expect(page.locator('[data-testid="editor-frame"][aria-label$=", /invoices"]').first()).toBeVisible({ timeout: 60_000 });
 });
 
