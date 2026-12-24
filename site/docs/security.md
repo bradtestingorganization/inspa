@@ -7,6 +7,7 @@ description: What inspa can touch, and what leaves your computer.
 | What | When | Where it goes |
 | --- | --- | --- |
 | Your message, and the parts of your code and pictures of pages the AI reads | You ask in the chat, or make a change that needs the AI | The AI you set up |
+| The address of a Figma frame, with your Figma token | You bring in a Figma design | Figma |
 | A branch, and pictures of before and after | You create a pull request | Your own repository on GitHub |
 
 inspa also fetches things when you ask for them: a project you clone, a package you install, a sign-in.

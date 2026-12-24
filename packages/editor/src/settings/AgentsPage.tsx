@@ -3,6 +3,7 @@ import "@inspa/kit/sheets.css";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AccountRows, useAccounts } from "./Accounts.js";
 import { CheckIcon } from "./Dialog.js";
+import { FigmaRow } from "./Figma.js";
 import { GithubRow } from "./Github.js";
 import type { AgentsSetup, OwnAgent, SetupApi } from "./setupApi.js";
 
@@ -103,6 +104,7 @@ export function AgentsPage({
             <AccountRows accounts={accounts} />
             <GithubRow api={api} />
             <p className="st-muted st-foot">Without GitHub you can still copy your changes as a patch.</p>
+            <FigmaRow api={api} />
           </section>
           <section>
             <h2 className="st-h3">Your own agent</h2>

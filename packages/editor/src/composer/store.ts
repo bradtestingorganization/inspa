@@ -4,6 +4,7 @@
  * target chip was removed, the highlighted suggestion and the last prompt sent (↑ in an empty input recalls it).
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
+import type { FigmaDesign } from "@inspa/protocol";
 import type { Mention } from "./mentions.js";
 import type { ComposerPrompt } from "./Composer.js";
 
@@ -37,6 +38,8 @@ export interface Attachment {
   src?: string;
   mediaType?: string;
   data?: string;
+  /** It is a design read from Figma: the message says which. */
+  figma?: Omit<FigmaDesign, "picture">;
   error?: string;
 }
 
