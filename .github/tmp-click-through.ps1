@@ -1,6 +1,7 @@
 # Temporary, never for main: clicks through the Inspa installer's pages as a person would, taking a picture of each.
 param([string]$Setup)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
 $A = [System.Windows.Automation.AutomationElement]
 $script:n = 0
 function Shot($name) {
@@ -28,7 +29,7 @@ for ($i = 0; $i -lt 150; $i++) {
   if ($state -ne $last) { Write-Output "PAGE: $state"; Shot "page"; $last = $state }
   foreach ($want in 'OK', 'Yes', 'Next >', 'Install', 'Uninstall', 'Finish', 'Close') {
     $b = $all | Where-Object { $_.Current.Name -eq $want -and $_.Current.IsEnabled -and -not $_.Current.IsOffscreen -and $_.Current.ClassName -eq 'Button' } | Select-Object -First 1
-    if ($b) { Write-Output "CLICK: $want"; $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); break }
+    if ($b) { Write-Output "CLICK: $want"; [void][W.U]::PostMessage([IntPtr]$b.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); break }
   }
 }
 if (-not $seen) { Write-Output "::error::the installer never showed a window" }
