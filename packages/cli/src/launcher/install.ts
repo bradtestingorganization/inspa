@@ -40,10 +40,14 @@
  * After a successful install node_modules gets the current time, so `needsInstall` is false from then on
  * whatever order the manager wrote its files in.
  *
+ * With the default arguments the project's lockfile is put back as it was: another version of npm writes it in its own
+ * way, and opening a project must not change its files. npm refuses packages whose `peerDependencies` disagree
+ * (ERESOLVE); such an install runs once more with `--force`, which still installs every peer (`--legacy-peer-deps` leaves them out, and Create React App then fails to start).
+ *
  * The install never asks anything (no stdin), and a run that hangs, is cancelled or outlives this
  * process is killed with its whole process tree.
  */
-import { existsSync, readFileSync, statSync, utimesSync } from "node:fs";
+import { existsSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRedactor, diagnoseStartFailure, nodeProjectFiles } from "../diagnose/index.js";
 import { MANAGER_NAMES, spawnLines, type PackageManager } from "./package-manager.js";
@@ -139,6 +143,35 @@ export function installArgs(pm: PackageManager): string[] {
   if (pm === "npm") return ["install", "--no-audit", "--no-fund", "--loglevel=info"];
   if (pm === "pnpm") return ["install", "--reporter=append-only"];
   return ["install"];
+}
+
+const LOCKFILES: Readonly<Record<PackageManager, readonly string[]>> = {
+  npm: ["package-lock.json", "npm-shrinkwrap.json"],
+  pnpm: ["pnpm-lock.yaml"],
+  yarn: ["yarn.lock"],
+  bun: ["bun.lock", "bun.lockb"],
+};
+
+/** Remembers the lockfiles in `dir`; the returned function puts back the ones that changed. */
+function keepLockfiles(dir: string, pm: PackageManager): () => void {
+  const read = (file: string) => {
+    try {
+      return readFileSync(file);
+    } catch {
+      return null;
+    }
+  };
+  const were = LOCKFILES[pm].map((f) => join(dir, f)).map((file) => ({ file, text: read(file) }));
+  return () => {
+    for (const { file, text } of were) {
+      if (!text || read(file)?.equals(text)) continue;
+      try {
+        writeFileSync(file, text);
+      } catch {
+        /* read-only: the manager could not have changed it either */
+      }
+    }
+  };
 }
 
 /** Settings that keep every manager quiet and non-interactive. */
@@ -288,7 +321,8 @@ export function lockfilePackageCount(dir: string, pm: PackageManager): number | 
       const file = ["package-lock.json", "npm-shrinkwrap.json"].map((f) => join(dir, f)).find((f) => existsSync(f));
       if (!file) return null;
       const packages = (JSON.parse(readFileSync(file, "utf8")) as { packages?: Record<string, Record<string, unknown>> }).packages ?? {};
-      const fits = (list: unknown, value: string) => !Array.isArray(list) || list.includes(value) || (list.some((x) => String(x).startsWith("!")) && !list.includes(`!${value}`));
+      const fits = (list: unknown, value: string) =>
+        !Array.isArray(list) || list.includes(value) || (list.some((x) => String(x).startsWith("!")) && !list.includes(`!${value}`));
       // Packages for another system (esbuild ships one per platform) are in the lockfile but never fetched.
       const count = Object.entries(packages).filter(
         ([path, p]) => path.includes("node_modules/") && p.link !== true && fits(p.os, process.platform) && fits(p.cpu, process.arch),
@@ -309,11 +343,15 @@ export function lockfilePackageCount(dir: string, pm: PackageManager): number | 
 
 // --- why did it fail? --------------------------------------------------------------------------------
 
-const AUTH = /\bE40[13]\b|fetch GET 40[13] |ERR_PNPM_FETCH_40[13]|ENEEDAUTH|authentication required|Unable to authenticate|authentication token|\b40[13] (?:Unauthorized|Forbidden)|Unauthorized - 401|Forbidden - 403|YN0041|^error: GET \S+ - 40[13]\b/im;
-const NOT_FOUND = /\bE404\b|ERR_PNPM_FETCH_404|ERR_PNPM_NO_MATCHING_VERSION|Couldn't find package|is not in th(?:is|e npm) registry|YN0035|^error: GET \S+ - 404\b/im;
-const OFFLINE = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET_TIMEOUT|getaddrinfo|socket hang up|trouble with your network connection|ConnectionRefused|FailedToOpenSocket|network request .*failed/i;
+const AUTH =
+  /\bE40[13]\b|fetch GET 40[13] |ERR_PNPM_FETCH_40[13]|ENEEDAUTH|authentication required|Unable to authenticate|authentication token|\b40[13] (?:Unauthorized|Forbidden)|Unauthorized - 401|Forbidden - 403|YN0041|^error: GET \S+ - 40[13]\b/im;
+const NOT_FOUND =
+  /\bE404\b|ERR_PNPM_FETCH_404|ERR_PNPM_NO_MATCHING_VERSION|Couldn't find package|is not in th(?:is|e npm) registry|YN0035|^error: GET \S+ - 404\b/im;
+const OFFLINE =
+  /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET_TIMEOUT|getaddrinfo|socket hang up|trouble with your network connection|ConnectionRefused|FailedToOpenSocket|network request .*failed/i;
 const NODE_FATAL = /npm (?:ERR!|error) code EBADENGINE|The engine "node" is incompatible|ERR_PNPM_UNSUPPORTED_ENGINE/;
-const BUILD = /gyp ERR!|node-pre-gyp|prebuild-install|ELIFECYCLE|YN0009|npm (?:ERR!|error) command failed|: Command failed\.|install: Failed|install script from .+ exited/i;
+const BUILD =
+  /gyp ERR!|node-pre-gyp|prebuild-install|ELIFECYCLE|YN0009|npm (?:ERR!|error) command failed|: Command failed\.|install: Failed|install script from .+ exited/i;
 const DISK = /ENOSPC|no space left on device/i;
 /**
  * npm 11+ (#1469): with its default `strict-allow-scripts=false` it runs every dependency's install scripts, as
@@ -344,7 +382,10 @@ export function scrubSecrets(line: string): string {
 
 const matching = (lines: string[], pattern: RegExp, max = 6): string[] => {
   const one = new RegExp(pattern.source, pattern.flags.replace(/[gm]/g, ""));
-  return lines.filter((l) => one.test(l)).slice(0, max).map((l) => l.trim());
+  return lines
+    .filter((l) => one.test(l))
+    .slice(0, max)
+    .map((l) => l.trim());
 };
 
 function hostIn(lines: string[]): string | undefined {
@@ -440,18 +481,22 @@ export function diagnoseInstallFailure(input: InstallFailureInput): InstallFailu
     };
   }
   if (DISK.test(text)) {
-    return { kind: "disk-full", what: "This computer ran out of disk space while installing the packages.", fix: "Free up some disk space, then try again.", evidence: matching(lines, DISK) };
+    return {
+      kind: "disk-full",
+      what: "This computer ran out of disk space while installing the packages.",
+      fix: "Free up some disk space, then try again.",
+      evidence: matching(lines, DISK),
+    };
   }
   if (BUILD.test(text)) {
     const evidence = matching(lines, BUILD);
-    const packageName = packageIn(matching(lines, /npm (?:ERR!|error) path |: Command failed\.|install: Failed|YN0009|install script from/)) ?? packageIn(evidence);
+    const packageName =
+      packageIn(matching(lines, /npm (?:ERR!|error) path |: Command failed\.|install: Failed|YN0009|install script from/)) ?? packageIn(evidence);
     const native = /gyp|prebuild-install/.test(text);
     return {
       kind: "native-build",
       what: `${packageName ? `The package ${packageName}` : "One of the packages"} could not be built on this computer${native ? ": it has code that must be compiled here" : ": its install script failed"}.`,
-      fix: native
-        ? `Compiling needs build tools (on a Mac: the Xcode Command Line Tools) and a Node.js version the package supports. ${askDev}`
-        : askDev,
+      fix: native ? `Compiling needs build tools (on a Mac: the Xcode Command Line Tools) and a Node.js version the package supports. ${askDev}` : askDev,
       evidence,
       ...(packageName ? { packageName } : {}),
     };
@@ -503,7 +548,10 @@ function ignoredBuilds(lines: string[]): string[] | null {
   const text = lines.join("\n");
   if (!/ERR_PNPM_IGNORED_BUILDS/.test(text)) return null;
   if ((text.match(/ERR_PNPM_\w+/g) ?? []).some((code) => code !== "ERR_PNPM_IGNORED_BUILDS")) return null;
-  return (/Ignored build scripts: (.+)/.exec(text)?.[1] ?? "").split(/,\s*/).map((s) => s.trim().replace(/\.$/, "")).filter(Boolean);
+  return (/Ignored build scripts: (.+)/.exec(text)?.[1] ?? "")
+    .split(/,\s*/)
+    .map((s) => s.trim().replace(/\.$/, ""))
+    .filter(Boolean);
 }
 
 // --- run it ------------------------------------------------------------------------------------------
@@ -555,22 +603,32 @@ export function runInstall(options: InstallOptions): InstallRun {
   };
   update();
 
-  const child = spawnLines(bin, args, {
-    cwd: options.dir,
-    env: { ...process.env, ...QUIET_ENV, ...options.env },
-    timeoutMs,
-    idleTimeoutMs,
-    onLine: (raw) => {
-      const line = scrubSecrets(raw);
-      log.push(line);
-      if (log.length > maxLogLines) log.splice(0, log.length - maxLogLines);
-      parseInstallLine(pm, line, state);
-      update();
-    },
+  const start = (withArgs: string[]) =>
+    spawnLines(bin, withArgs, {
+      cwd: options.dir,
+      env: { ...process.env, ...QUIET_ENV, ...options.env },
+      timeoutMs,
+      idleTimeoutMs,
+      onLine: (raw) => {
+        const line = scrubSecrets(raw);
+        log.push(line);
+        if (log.length > maxLogLines) log.splice(0, log.length - maxLogLines);
+        parseInstallLine(pm, line, state);
+        update();
+      },
+    });
+  const restoreLockfiles = options.args ? () => {} : keepLockfiles(options.dir, pm);
+  let child = start(args);
+  const done = child.done.then((exit) => {
+    if (options.args || pm !== "npm" || exit.stopped || !exit.code || !log.some((l) => /^npm (?:ERR!|error) code ERESOLVE\b/.test(l))) return exit;
+    log.length = 0;
+    child = start([...args, "--force"]);
+    return child.done;
   });
 
   const seconds = (ms: number) => Math.max(1, Math.round(ms / 1000));
-  const result: Promise<InstallResult> = child.done.then((exit): InstallResult => {
+  const result: Promise<InstallResult> = done.then((exit): InstallResult => {
+    restoreLockfiles();
     const durationMs = Math.max(0, now() - started);
     const skipped = exit.code !== null && exit.code !== 0 ? ignoredBuilds(log) : null;
     let outcome: InstallResult;
@@ -584,13 +642,18 @@ export function runInstall(options: InstallOptions): InstallRun {
           kind: "nothing-installed",
           what: `${name} said it finished, but the project's packages are not in the folder.`,
           fix: "Try again. If it happens again, show the details to a developer on the team: the package manager on this computer may be broken.",
-          evidence: [`${bin} ${args.join(" ")} exited ${exit.code ?? "?"} and ${join(options.dir, "node_modules")} is missing`, ...(state.lastLine ? [state.lastLine] : [])],
+          evidence: [
+            `${bin} ${args.join(" ")} exited ${exit.code ?? "?"} and ${join(options.dir, "node_modules")} is missing`,
+            ...(state.lastLine ? [state.lastLine] : []),
+          ],
         },
         log: [...log],
       };
     } else if (exit.code === 0 || skipped) {
       const warnings = skipped
-        ? [`pnpm did not run the build scripts of ${skipped.join(", ") || "some packages"}, because the project has not approved them. If something does not work, a developer can approve them with "pnpm approve-builds".`]
+        ? [
+            `pnpm did not run the build scripts of ${skipped.join(", ") || "some packages"}, because the project has not approved them. If something does not work, a developer can approve them with "pnpm approve-builds".`,
+          ]
         : [];
       // Date the install: Bun and npm write the lockfile last, which would make it look newer than node_modules.
       try {
@@ -615,7 +678,10 @@ export function runInstall(options: InstallOptions): InstallRun {
         const limit = exit.stopped === "idle" ? idleTimeoutMs : timeoutMs;
         cause = {
           kind: "timeout",
-          what: exit.stopped === "idle" ? `The install stopped responding: ${name} printed nothing for ${seconds(limit)} seconds.` : `The install took longer than ${seconds(limit)} seconds and was stopped.`,
+          what:
+            exit.stopped === "idle"
+              ? `The install stopped responding: ${name} printed nothing for ${seconds(limit)} seconds.`
+              : `The install took longer than ${seconds(limit)} seconds and was stopped.`,
           fix: "Check the internet connection, then try again. If it happens again, show the details to a developer on the team.",
           evidence: state.lastLine ? [state.lastLine] : [],
         };
@@ -629,7 +695,9 @@ export function runInstall(options: InstallOptions): InstallRun {
 
   return {
     result,
-    pid: child.pid,
+    get pid() {
+      return child.pid;
+    },
     cancel: async () => {
       await child.kill();
       return result;

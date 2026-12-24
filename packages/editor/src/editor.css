@@ -488,6 +488,8 @@
   color: var(--ink-2);
   font: var(--fw-regular) 13px / 1.4 var(--sans);
 }
+/* A line of words stays inside its page, however small the page is on screen. */
+div.ed-frame-note { display: block; max-width: calc(100% * var(--k-zoom, 1) - 16px); text-align: center; }
 .ed-frame-note label { display: grid; gap: 6px; }
 .ed-frame-note [role="alert"] { position: absolute; top: 100%; margin-top: 6px; }
 /* SH-3, SH-6 (#1419): the first tile of a frame, while the engine is still rendering it, leaves the paper (never the

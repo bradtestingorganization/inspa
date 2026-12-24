@@ -190,7 +190,7 @@ describe("Next.js route discovery (#1173)", () => {
       ["/docs/*", true],
       ["/invoices", false],
       ["/invoices/:id", true],
-      ["/shop/*", true],
+      ["/shop", false],
     ]);
     expect(found.routes.find((r) => r.path === "/about")).toMatchObject({
       label: "About",
@@ -248,7 +248,7 @@ describe("Next.js route discovery (#1173)", () => {
     });
     const found = discoverRoutes(root);
     expect(found.router).toBe("file-routes");
-    expect(found.routes.map((r) => r.path)).toEqual(["/", "/about", "/blog", "/blog/:slug", "/docs/*", "/settings"]);
+    expect(found.routes.map((r) => r.path)).toEqual(["/", "/about", "/blog", "/blog/:slug", "/docs", "/settings"]);
     expect(found.routes.find((r) => r.path === "/blog")).toMatchObject({ file: "pages/blog/index.tsx", line: 1, source: "file" });
   });
 
@@ -403,6 +403,42 @@ describe("routers as real apps write them", () => {
       ["/users", "src/Users.tsx"],
       ["/users/:id", "src/Users.tsx"],
     ]);
+  });
+
+  it("reads routes that load their page in a lazy method, and a list of addresses mapped to one page", () => {
+    const root = project({
+      "package.json": "{}",
+      "src/router.tsx": `
+        import { createBrowserRouter } from "react-router-dom";
+        const routes = [
+          ...["", "diagrams/:diagramId"].map((path) => ({
+            path,
+            async lazy() {
+              const { EditorPage } = await import("./pages/editor/editor-page");
+              return { element: <EditorPage /> };
+            },
+          })),
+          { path: "examples", async lazy() { const { ExamplesPage } = await import("./pages/examples"); return { element: <ExamplesPage /> }; } },
+        ];
+        export const router = createBrowserRouter(routes);`,
+      "src/pages/editor/editor-page.tsx": "export const EditorPage = () => <main />;",
+      "src/pages/editor/toolbar.tsx": page,
+      "src/pages/examples.tsx": "export const ExamplesPage = () => <main />;",
+    });
+    expect(discoverRoutes(root).routes.map((r) => [r.path, r.page?.file])).toEqual([
+      ["/", "src/pages/editor/editor-page.tsx"],
+      ["/diagrams/:diagramId", "src/pages/editor/editor-page.tsx"],
+      ["/examples", "src/pages/examples.tsx"],
+    ]);
+  });
+
+  it("reads a dashboard's page list, whose addresses are a layout and a path", () => {
+    expect(
+      paths({
+        "src/routes.js": `const routes = [{ name: "Data Tables", layout: "/admin", path: "/data-tables", component: <DataTables /> }, { name: "Sign In", layout: "/auth", path: "/sign-in", component: <SignIn /> }]; export default routes;`,
+        "src/App.js": `import { Routes, Route } from "react-router-dom"; export default () => <Routes><Route path="admin/*" element={<Admin />} /></Routes>;`,
+      }),
+    ).toEqual(["/admin", "/admin/data-tables", "/auth/sign-in"]);
   });
 
   it("puts a page's own <Routes> under the address it is shown at", () => {

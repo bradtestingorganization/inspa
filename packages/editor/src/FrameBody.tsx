@@ -91,11 +91,11 @@ function useSnapshotFailed(frameId: string): boolean {
   return useSyncExternalStore(subscribe, read, read);
 }
 
-/** Whether the app has no such page: what the frame shows is the app's own "not found". */
-function useMissing(frameId: string): boolean {
+/** What is wrong with the page the frame's picture shows: `missing` is the app's own "not found". */
+function usePictureNote(frameId: string, note: "missing" | "crashed"): boolean {
   const { snapshots } = useLod();
   const subscribe = useCallback((cb: () => void) => snapshots.subscribe((id) => id === frameId && cb()), [snapshots, frameId]);
-  const read = () => snapshots.missing?.(frameId) ?? false;
+  const read = () => snapshots[note]?.(frameId) ?? false;
   return useSyncExternalStore(subscribe, read, read);
 }
 
@@ -107,7 +107,9 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   const draft = !!f.draft && detail !== "block";
   const asks = !f.draft && needsExample(f.route);
   const failed = useSnapshotFailed(f.id);
-  const missing = useMissing(f.id) && !f.draft && detail !== "block";
+  const missing = usePictureNote(f.id, "missing") && !f.draft && detail !== "block";
+  // Live, the page says so itself (FrameStatus).
+  const crashed = usePictureNote(f.id, "crashed") && !f.draft && detail === "snapshot";
   // FR-8: a snapshot or a broken build fades the frame; a snapshot shows its last picture, not the app.
   const status = useFrameStatusClass(f.id);
   const stopped = useShowsSnapshot(f.id);
@@ -283,6 +285,12 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
         <div className="v-fstat ed-foot" role="note" data-testid="editor-frame-missing">
           <b>Page not found</b>
           <span>Your app has nothing at {f.route}</span>
+        </div>
+      )}
+      {crashed && (
+        <div className="v-fstat ed-foot" role="note" data-testid="editor-frame-broken">
+          <b>This page has an error</b>
+          <span>Open it to see why</span>
         </div>
       )}
     </div>

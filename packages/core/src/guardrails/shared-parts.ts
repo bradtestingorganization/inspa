@@ -262,7 +262,7 @@ function componentOf(r: Reach, file: string, st: ts.Statement): Component | unde
 
 function sourceParts(r: Reach, file: string, diff: string): SharedPart[] {
   const text = r.read(file);
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /x$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /\.[cm]?ts$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.TSX);
   const { lines, onlyAdds } = changedLines(diff);
   const starts = sf.getLineStarts();
   const mine = sf.statements.flatMap((st) => {

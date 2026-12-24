@@ -196,6 +196,11 @@ function lazyTarget(node: ts.Node | undefined): RouteTarget | undefined {
           const m = /\.\s*([A-Za-z_$][\w$]*)\s*[,})]/.exec(then.parent.arguments[0]?.getText() ?? "");
           if (m && m[1] !== "default") name = m[1];
         }
+        // `const { Invoices } = await import("./x")` does too.
+        const into = ts.isAwaitExpression(then) && ts.isVariableDeclaration(then.parent) ? then.parent.name : undefined;
+        const only = into && ts.isObjectBindingPattern(into) && into.elements.length === 1 ? into.elements[0]! : undefined;
+        const taken = only && (only.propertyName ?? only.name).getText();
+        if (taken && taken !== "default") name = taken;
         found = { kind: "import", spec: arg.text, ...(name ? { name } : {}) };
       }
       return;
@@ -268,8 +273,11 @@ export function emptyRoutesElement(sf: ts.SourceFile): ts.JsxElement | ts.JsxSel
 }
 
 /** Routes declared with react-router in one file (JSX `<Route>`s and route objects). */
-export function extractRouterRoutes(text: string, file = "routes.tsx", constant: ConstantReader = () => undefined): Found[] {
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+export function extractRouterRoutes(text: string, file = "routes.tsx", constants: ConstantReader = () => undefined): Found[] {
+  /** What the parameter of a `.map` being read stands for. */
+  const bound = new Map<string, string>();
+  const constant: ConstantReader = (names) => (names.length === 1 ? bound.get(names[0]!) : undefined) ?? constants(names);
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /\.[cm]?ts$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.TSX);
   const out: Found[] = [];
   const lineOf = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
   const add = (p: string, node: ts.Node, target: RouteTarget | undefined, parents: RouteTarget[]) => {
@@ -305,6 +313,21 @@ export function extractRouterRoutes(text: string, file = "routes.tsx", constant:
         return;
       }
     }
+    // ["", "drafts/:id"].map((path) => ({ path, element: … }))
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "map") {
+      const list = stripExpr(node.expression.expression);
+      const each = node.arguments[0];
+      const param = each && ts.isArrowFunction(each) ? each.parameters[0]?.name : undefined;
+      const texts = list && ts.isArrayLiteralExpression(list) ? list.elements.map(stringValue) : [];
+      if (param && ts.isIdentifier(param) && texts.length && texts.every((t) => t !== undefined)) {
+        for (const t of texts) {
+          bound.set(param.text, t);
+          visit((each as ts.ArrowFunction).body, base, parents);
+        }
+        bound.delete(param.text);
+        return;
+      }
+    }
     // { path: "invoices", element: …, children: [...] }
     if (ts.isObjectLiteralExpression(node)) {
       let p: string | undefined;
@@ -314,9 +337,14 @@ export function extractRouterRoutes(text: string, file = "routes.tsx", constant:
       let hasChildren = false;
       let target: RouteTarget | undefined;
       for (const prop of node.properties) {
+        // async lazy() { const { Invoices } = await import("./invoices"); return { Component: Invoices }; }
+        if (ts.isMethodDeclaration(prop) && propName(prop.name) === "lazy") {
+          hasElement = true;
+          target ??= lazyTarget(prop.body);
+        }
         if (!ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop)) continue;
         const name = propName(prop.name);
-        if (name === "path" && ts.isPropertyAssignment(prop)) p = pathText(prop.initializer, constant);
+        if (name === "path") p = ts.isPropertyAssignment(prop) ? pathText(prop.initializer, constant) : bound.get("path");
         if (name === "index" && ts.isPropertyAssignment(prop) && prop.initializer.kind === ts.SyntaxKind.TrueKeyword) index = true;
         if (name === "element" || name === "Component" || name === "component" || name === "lazy" || name === "children") hasElement = true;
         if (name === "children") hasChildren = true;
@@ -410,7 +438,7 @@ export function extractRouteConfig(text: string, file = "app/routes.ts", rootLay
  * components are the layouts.
  */
 export function extractTanStackRoutes(text: string, file = "router.tsx"): Found[] {
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /\.[cm]?ts$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.TSX);
   const lineOf = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
   interface Def {
     path?: string;
@@ -485,7 +513,7 @@ export function extractTanStackRoutes(text: string, file = "router.tsx"): Found[
 /** Static in-app link targets in one file, with the link's text or its object's `label`. */
 export function extractLinks(text: string, file = "App.tsx"): Found[] {
   if (!text.includes("/")) return [];
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /\.[cm]?ts$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.TSX);
   const out: Found[] = [];
   const lineOf = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
   const visit = (node: ts.Node): void => {
@@ -503,6 +531,8 @@ export function extractLinks(text: string, file = "App.tsx"): Found[] {
     } else if (ts.isObjectLiteralExpression(node)) {
       let p: string | null = null;
       let label: string | undefined;
+      // `{ layout: "/admin", path: "/profile", component: … }`: the page lists of Creative Tim's and Horizon's dashboards.
+      const inLayout: { layout?: string; path?: string } = {};
       for (const prop of node.properties) {
         if (!ts.isPropertyAssignment(prop)) continue;
         const name = propName(prop.name);
@@ -512,9 +542,11 @@ export function extractLinks(text: string, file = "App.tsx"): Found[] {
           p = null; // `{ rel: "icon", href: "/x" }`: a tag of the page's head
           break;
         }
+        if (name === "layout" || name === "path") inLayout[name] = v;
         if (name === "href" || name === "to") p = linkPath(v);
         else if (LABEL_KEYS.has(name) && v.trim()) label ??= v.trim();
       }
+      if (inLayout.layout?.startsWith("/") && inLayout.path?.startsWith("/")) p ??= linkPath(joinRoute(inLayout.layout, inLayout.path.slice(1)));
       if (p) out.push({ path: p, ...(label ? { label } : {}), source: "link", file, line: lineOf(node) });
     } else {
       // A page an app switches to by hand: `pathname === "/board"`, or `case "/board":`.
@@ -960,7 +992,11 @@ export function discoverRoutes(root: string): RouteDiscovery {
       ...(r.layouts?.length ? { layouts: r.layouts } : {}),
     });
   };
-  for (const r of primary) if (!(spent && r.path === "/*")) put(r);
+  for (const r of primary) {
+    // `sign-in/[[...step]]` answers `/sign-in` too: that page needs no example.
+    if (/\[\[\.\.\.[^/]+\]\][^/]*(?:\/page\.\w+)?$/.test(r.file)) put({ ...r, path: r.path.replace(/\/\*$/, "") || "/" });
+    else if (!(spent && r.path === "/*")) put(r);
+  }
   for (const r of links) if (byPath.has(r.path) || pages.includes(r)) put(r);
   const routes = [...byPath.values()].sort((a, b) => (a.path === "/" ? -1 : b.path === "/" ? 1 : a.path.localeCompare(b.path)));
   return { router: kind, routes };
