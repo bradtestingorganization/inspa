@@ -868,6 +868,19 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
         },
       };
     }
+    // Only for the designs API, like "update" and "copy" below: files `write` puts in this folder, as one step.
+    if (action === "write") {
+      const here = await ensure();
+      const { summary, write } = body as { summary: string; write: () => Promise<string[]> };
+      if ((await core.handEditedFiles(here)).length) await core.checkpoint(here, { kind: "manual", summary: "Edits made outside Inspa" });
+      const files = await write().catch((e: unknown) => {
+        if (e instanceof core.SessionConflictError) throw new ActionError(409, "conflict", e.message, e.files);
+        throw e;
+      });
+      if (files.length) await core.checkpoint(here, { kind: "manual", summary });
+      await syncHistory(here);
+      return { status: 200, body: { ok: true, files, session: await publicSessionWithFiles(here) } };
+    }
     if (!s) throw new ActionError(409, "no-session", "No edits yet: make one first.");
     if (action === "goto") {
       const n = stepNumber(body, s, 0);

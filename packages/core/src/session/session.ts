@@ -486,9 +486,22 @@ async function moveWorktree(s: Session, repo: Repo, from: string, to: string): P
   const conflicts = todo.filter((c) => dirty.has(c.path)).map((c) => rel(repo, c.path));
   if (conflicts.length) throw new SessionConflictError(conflicts.sort());
 
+  await writeChanges(s.root, repo, to, todo);
+}
+
+/**
+ * Writes the files under `root` that differ between two trees as they are in `to`, with no look at what is there now:
+ * the caller knows. Exported for put-in-app.ts, which works on the user's own folder.
+ */
+export async function writeDifference(root: string, from: string, to: string): Promise<void> {
+  const repo = await repoOf(root);
+  await writeChanges(root, repo, to, await changes(repo, from, to));
+}
+
+async function writeChanges(root: string, repo: Repo, to: string, todo: Change[]): Promise<void> {
   const write = todo.filter((c) => c.status !== "D");
   if (write.length) await writeFromCommit(repo, to, write);
-  const rootAbs = resolve(s.root);
+  const rootAbs = resolve(root);
   for (const c of todo.filter((c) => c.status === "D")) {
     const abs = join(repo.top, c.path);
     await rm(abs, { force: true });
