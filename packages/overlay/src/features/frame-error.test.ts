@@ -94,6 +94,25 @@ describe("the page crashed (FR-8, #442)", () => {
     unframe();
   });
 
+  it("reads what Next's older error document says was thrown (a middleware's error)", async () => {
+    vi.useFakeTimers();
+    const unframe = framed();
+    const nav = vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type: "navigate", responseStatus: 500 }] as never);
+    const data = { page: "/_error", err: { name: "Error", message: "Sign-in keys are missing", stack: "at middleware" } };
+    document.body.innerHTML = `<div id="__next"></div><script id="__NEXT_DATA__" type="application/json">${JSON.stringify(data)}</script>`;
+    try {
+      install({ reload: vi.fn(), askAgain: async () => false });
+      await vi.advanceTimersByTimeAsync(SERVER_ERROR_MS + STILL_SHOWN_MS);
+      expect(posted.map((p) => p.message)).toMatchObject([
+        { type: "inspa:frame-gone" },
+        { type: "inspa:frame-error", message: "Sign-in keys are missing", stack: "at middleware" },
+      ]);
+    } finally {
+      nav.mockRestore();
+      unframe();
+    }
+  });
+
   it("tells the server's error page as a crash, with what Next says was thrown, and not once Next drew the page after all", async () => {
     vi.useFakeTimers();
     const unframe = framed();

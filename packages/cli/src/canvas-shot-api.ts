@@ -764,12 +764,13 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         }
         // The same key means the same app source: the browser keeps it and asks again (a 304 when nothing changed).
         const note = notes.get(from);
+        // A picture to be taken again has no ETag: the browser would ask with it, and a 304 give it the same one back.
+        const again = note && note !== "missing";
         res.writeHead(200, {
           ...(note ? { [SHOT_NOTE_HEADER]: note } : {}),
           "content-type": "image/png",
           "content-length": png.length,
-          "cache-control": "private, no-cache",
-          etag: quoted,
+          ...(again ? { "cache-control": "no-store" } : { "cache-control": "private, no-cache", etag: quoted }),
         });
         res.end(req.method === "HEAD" ? undefined : png);
       })().catch((e: unknown) => {
@@ -885,7 +886,7 @@ const HIDE_DEV_OVERLAY = `(() => {
   if (document.querySelector("style[data-inspa-shot]")) return;
   const s = document.createElement("style");
   s.setAttribute("data-inspa-shot", "");
-  s.textContent = "vite-error-overlay,nextjs-portal{display:none!important}";
+  s.textContent = "vite-error-overlay,nextjs-portal,#webpack-dev-server-client-overlay{display:none!important}";
   (document.head || document.documentElement).append(s);
 })()`;
 /** What was wrong with the page when its picture was taken, read just before it. `status` is its document's. */
@@ -893,8 +894,11 @@ export const PAGE_NOTE = (status: number) => `(() => {
   const b = document.body;
   const next = document.querySelector('meta[name="next-error"]');
   const text = b ? b.innerText.trim() : "";
-  // An app that finds its pages in the browser answers every address: a short page that says so is one too.
-  const says = text.length < 600 && text.split("\\n").some((l) => /^((error )?404\\b.{0,40}|(oops[!.,]* )?((this|the|that) )?(page|route) (was |is |could )?not (be )?found[.!]?|not found[.!]?)$/i.test(l.trim()));
+  // An app that finds its pages in the browser answers every address: a short page that says so is one too. Not a menu
+  // with a link to the app's 404 page.
+  const lines = (s) => s.split("\\n").map((l) => l.trim());
+  const links = new Set(text.length < 600 ? [...b.querySelectorAll("a, button, nav")].flatMap((e) => lines(e.innerText)) : []);
+  const says = text.length < 600 && lines(text).some((l) => !links.has(l) && /^((error )?404\\b.{0,40}|(oops[!.,]* )?((this|the|that) )?(page|route) (was |is |could )?not (be )?found[.!]?|not found[.!]?|(sorry,? )?(we )?(can['’]?t|cannot|could ?n['’]?t) (seem to )?find (the|this|that) page.{0,40})$/i.test(l));
   // Not on the app's own 404 page, which is on the canvas to be designed.
   if ((${status === 404} || (next && next.content === "not-found") || says) && !/(^|[/_-])(404|not-?found)([/_-]|$)/i.test(location.pathname)) return "missing";
   // An error page of the server; not where Next then drew the page in the browser after all.
@@ -961,10 +965,17 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
     tab.page.on("pageerror", () => leave(tab));
     return tab;
   };
-  /** The document the server sends for `url`, when a picture of it can be taken from inside a running app. */
-  const docOf = async (c: Context, req: CanvasShotRequest): Promise<string | null> => {
+  /**
+   * The document the server sends for `url`, when a picture of it can be taken from inside a running app. "crashed": the
+   * server answered with an error and the browser gets nothing to draw the page with.
+   */
+  const docOf = async (c: Context, req: CanvasShotRequest): Promise<string | "crashed" | null> => {
     if (!req.source || req.recipe || req.theme || new URL(req.url).search) return null;
     const r = await c.request.get(req.url, { headers: { accept: "text/html" }, timeout: 30_000 }).catch(() => null);
+    if (r && r.status() >= 500) {
+      const text = await r.text();
+      return text.startsWith("Inspa proxy:") || text.includes("__next_f") ? null : "crashed";
+    }
     if (r?.status() !== 200) return null;
     return JSON.stringify([req.source, new URL(req.url).origin, await r.text()]);
   };
@@ -1029,7 +1040,10 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
         context = undefined;
         throw e;
       });
-      const doc = await docOf(c, req);
+      let doc = await docOf(c, req);
+      // Loading the error again takes as long once more, and an app that can't start does it on every page.
+      const failed = doc === "crashed";
+      if (failed) doc = null;
       let inside = false;
       while (doc !== null) {
         const app = apps.get(doc) ?? { tabs: 0, ready: false, failed: 0 };
@@ -1062,7 +1076,10 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
       }
       let status = 200;
       const holdsLoading = new URL(url).searchParams.get("__inspa_requests") === "loading";
-      if (!inside) {
+      if (failed) {
+        await page.setContent("");
+        status = 500;
+      } else if (!inside) {
         const answer = await page.goto(url, { waitUntil: "load", timeout: 30_000 });
         // The proxy's own page saying the dev server is not there (yet) is not a picture of the app, nor one to keep.
         if (answer?.status() === 502 && (await answer.text()).startsWith("Inspa proxy:")) throw new Error("The app's dev server did not answer");

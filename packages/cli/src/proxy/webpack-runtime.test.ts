@@ -52,7 +52,9 @@ describe("transformWebpackRuntime", () => {
       const lines = out.split("\n");
       expect(lines.find((l) => l.includes("__webpack_require__.i = [];"))).toContain("var __inspaWebpack__ = (function () {");
       expect(lines.find((l) => l.includes(chunkLine))).toContain("__inspaWebpack__.scripts(moreModules)");
-      expect(lines.find((l) => /\["webpackHotUpdate[^"]*"\] = \(chunkId, moreModules, runtime\) => \{/.test(l))).toContain("__inspaWebpack__.scripts(moreModules)");
+      expect(lines.find((l) => /\["webpackHotUpdate[^"]*"\] = \(chunkId, moreModules, runtime\) => \{/.test(l))).toContain(
+        "__inspaWebpack__.scripts(moreModules)",
+      );
       // Every other line is as webpack wrote it.
       expect(lines.filter((l, i) => l !== text.split("\n")[i])).toHaveLength(3);
       // Served twice (a proxy behind a proxy): changed once.
@@ -68,7 +70,9 @@ describe("transformWebpackRuntime", () => {
       .replace("__TMP__", "__webpack_require__.c = __webpack_module_cache__;");
     expect(transformWebpackRuntime(swapped)).toBeNull();
     // Something between the three statements other than blank lines and comments: not webpack's block.
-    expect(transformWebpackRuntime(CRA.replace("__webpack_require__.c = __webpack_module_cache__;", "__webpack_require__.c = __webpack_module_cache__; x();"))).toBeNull();
+    expect(
+      transformWebpackRuntime(CRA.replace("__webpack_require__.c = __webpack_module_cache__;", "__webpack_require__.c = __webpack_module_cache__; x();")),
+    ).toBeNull();
     // Without the optional callbacks it still hands the runtime over.
     const bare = transformWebpackRuntime(CRA.replace("let [chunkIds, moreModules, runtime] = data;", "let chunkIds = data[0];"))!;
     expect(bare.split("__inspaWebpack__.scripts").length - 1).toBe(1);
@@ -159,7 +163,8 @@ const appFactory = (file: string, line: number) =>
   function (module: { exports: Record<string, unknown> }, _e: unknown, require: ((id: string) => Record<string, unknown>) & Record<string, unknown>) {
     const rt = require(RUNTIME_ID);
     module.exports.helpers = ["d", "r", "o", "$Refresh$"].filter((k) => k in require);
-    module.exports.render = () => (rt.jsxDEV as (...a: unknown[]) => { _source: unknown })("h1", {}, undefined, false, { fileName: `/app/${file}`, lineNumber: line, columnNumber: 3 });
+    module.exports.render = () =>
+      (rt.jsxDEV as (...a: unknown[]) => { _source: unknown })("h1", {}, undefined, false, { fileName: `/app/${file}`, lineNumber: line, columnNumber: 3 });
   };
 
 type Require = ((id: string) => Record<string, unknown>) & Record<string, unknown>;
@@ -196,7 +201,10 @@ describe("the changed CRA runtime, run with the early script's capture", () => {
 
   it("each module version is known with the script it came in: the bundle, a lazy chunk, a hot update", () => {
     const capture = installCapture(win as unknown as Window) as Capture;
-    const req = runRuntime(CRA, BUNDLE, { [RUNTIME_ID]: (m: { exports: unknown }) => void (m.exports = fakeJsx()), "./src/index.tsx": appFactory("src/index.tsx", 4) });
+    const req = runRuntime(CRA, BUNDLE, {
+      [RUNTIME_ID]: (m: { exports: unknown }) => void (m.exports = fakeJsx()),
+      "./src/index.tsx": appFactory("src/index.tsx", 4),
+    });
     expect(typeof req).toBe("function");
     const exports = (req.c as Record<string, { exports: Record<string, unknown> }>)["./src/index.tsx"]!.exports;
     // HMR's and React Refresh's interceptors (after ours) still hand the module webpack's helpers.
@@ -213,7 +221,7 @@ describe("the changed CRA runtime, run with the early script's capture", () => {
     // A lazy chunk: its script pushes its modules onto the chunk array the runtime listens to.
     const lazy = appFactory("src/shapes/LazyPanel.tsx", 2);
     current = { src: CHUNK };
-    ((win.webpackChunkcompat_cra5_react18 as { push(e: unknown): void }).push)([["src_shapes_LazyPanel_tsx"], { "./src/shapes/LazyPanel.tsx": lazy }]);
+    (win.webpackChunkcompat_cra5_react18 as { push(e: unknown): void }).push([["src_shapes_LazyPanel_tsx"], { "./src/shapes/LazyPanel.tsx": lazy }]);
     current = null;
     const panel = (req("./src/shapes/LazyPanel.tsx").render as () => { _source: unknown })();
     expect(capture.moduleOfSource(panel._source)).toMatchObject({ factory: lazy, chunk: CHUNK });
@@ -256,15 +264,21 @@ describe("the changed CRA runtime, run with the early script's capture", () => {
       "./src/index.tsx": two,
     });
     expect(a).not.toBe(b);
-    const fromA = ((a.c as Record<string, { exports: Record<string, () => { _source: unknown }> }>)["./src/index.tsx"]!.exports.render!)();
-    const fromB = ((b.c as Record<string, { exports: Record<string, () => { _source: unknown }> }>)["./src/index.tsx"]!.exports.render!)();
+    const fromA = (a.c as Record<string, { exports: Record<string, () => { _source: unknown }> }>)["./src/index.tsx"]!.exports.render!();
+    const fromB = (b.c as Record<string, { exports: Record<string, () => { _source: unknown }> }>)["./src/index.tsx"]!.exports.render!();
     expect(capture.moduleOfSource(fromA._source)).toMatchObject({ factory: (a.m as Record<string, unknown>)["./src/index.tsx"], chunk: BUNDLE });
-    expect(capture.moduleOfSource(fromB._source)).toMatchObject({ factory: (b.m as Record<string, unknown>)["./src/index.tsx"], chunk: "http://127.0.0.1:3000/second.js" });
+    expect(capture.moduleOfSource(fromB._source)).toMatchObject({
+      factory: (b.m as Record<string, unknown>)["./src/index.tsx"],
+      chunk: "http://127.0.0.1:3000/second.js",
+    });
     expect((a.m as Record<string, unknown>)["./src/index.tsx"]).not.toBe((b.m as Record<string, unknown>)["./src/index.tsx"]);
   });
 
   it("with no early script on the page the changed runtime runs exactly as before", () => {
-    const req = runRuntime(CRA, BUNDLE, { [RUNTIME_ID]: (m: { exports: unknown }) => void (m.exports = fakeJsx()), "./src/index.tsx": appFactory("src/index.tsx", 4) });
+    const req = runRuntime(CRA, BUNDLE, {
+      [RUNTIME_ID]: (m: { exports: unknown }) => void (m.exports = fakeJsx()),
+      "./src/index.tsx": appFactory("src/index.tsx", 4),
+    });
     expect(win.__INSPA_R19__).toBeUndefined();
     // The entry ran, with webpack's helpers, and only HMR's and React Refresh's interceptors are in the list.
     expect((req.c as Record<string, { exports: Record<string, unknown> }>)["./src/index.tsx"]!.exports.helpers).toEqual(["d", "r", "o", "$Refresh$"]);
@@ -276,6 +290,7 @@ describe("the changed CRA runtime, run with the early script's capture", () => {
 
 describe("the proxy and pages with Subresource Integrity", () => {
   const RUNTIME = CRA;
+  const VITE_DEP = "export default 1;\n";
   let upstream: http.Server;
   let overlayDir: string;
   let proxy: ProxyHandle;
@@ -301,13 +316,21 @@ describe("the proxy and pages with Subresource Integrity", () => {
       } else if (req.url === "/static/js/bundle.js") {
         res.writeHead(200, { "content-type": "application/javascript; charset=utf-8" });
         res.end(RUNTIME);
+      } else if (req.url === "/node_modules/.vite/deps/react.js?v=1") {
+        res.writeHead(200, { "content-type": "text/javascript", "content-length": VITE_DEP.length });
+        res.end(VITE_DEP);
       } else {
         res.writeHead(404);
         res.end();
       }
     });
     await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r));
-    proxy = await startProxy({ target: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`, root: "/app", overlayDir, onRuntimeEditsOff: (why) => off.push(why) });
+    proxy = await startProxy({
+      target: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`,
+      root: "/app",
+      overlayDir,
+      onRuntimeEditsOff: (why) => off.push(why),
+    });
   });
   afterAll(async () => {
     await proxy.close();
@@ -316,6 +339,13 @@ describe("the proxy and pages with Subresource Integrity", () => {
   });
 
   const get = async (url: string, dest: string) => (await fetch(`${proxy.url}${url}`, { headers: { "sec-fetch-dest": dest } })).text();
+
+  it("keeps the length of Vite's bundled packages: without it Chrome drops a large one that several pages load at once", async () => {
+    await get("/plain", "document");
+    const dep = await fetch(`${proxy.url}/node_modules/.vite/deps/react.js?v=1`, { headers: { "sec-fetch-dest": "script" } });
+    expect(await dep.text()).toBe(VITE_DEP);
+    expect(dep.headers.get("content-length")).toBe(String(VITE_DEP.length));
+  });
 
   it("edits the runtime while no page uses integrity, and serves it exactly as sent from the first page that does on", async () => {
     await get("/plain", "document");

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ScreenshotsUnavailableError } from "@inspa/core";
 import type { CanvasShotRequest, ShotOption } from "./canvas-shot-api.js";
-import { createCanvasShotApi, PAGE_READY, parseShotQuery, prune, SHOT_CACHE_DIR, sourceFingerprint } from "./canvas-shot-api.js";
+import { createCanvasShotApi, PAGE_NOTE, PAGE_READY, parseShotQuery, prune, SHOT_CACHE_DIR, sourceFingerprint } from "./canvas-shot-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 
 const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
@@ -43,6 +43,27 @@ async function start(shoot: (r: CanvasShotRequest) => Promise<Buffer>, mainUrl?:
 }
 
 const get = (s: InspaServer, qs: string) => fetch(`${s.url}api/canvas/shot?${qs}`);
+
+describe("PAGE_NOTE", () => {
+  /** What the script says of a page at `at` with these lines, of which `links` are in its menu. */
+  const noteOf = (at: string, words: string[], links: string[] = []) => {
+    const document = {
+      body: {
+        innerText: [...links, ...words].join("\n"),
+        querySelectorAll: (q: string) => (q.startsWith("a,") ? links.map((innerText) => ({ innerText })) : []),
+      },
+      querySelector: () => null,
+    };
+    return new Function("document", "window", "location", `return ${PAGE_NOTE(200)}`)(document, {}, { pathname: at }) as unknown;
+  };
+
+  it("says a page isn't there by its own words, not by a menu's link to the 404 page", () => {
+    expect(noteOf("/ai", ["ERROR", "We can’t seem to find the page you are looking for!"])).toBe("missing");
+    expect(noteOf("/ai", ["404 Error"])).toBe("missing");
+    expect(noteOf("/blank", ["Blank Page"], ["Dashboard", "404 Error"])).toBeNull();
+    expect(noteOf("/error-404", ["404 Error"])).toBeNull();
+  });
+});
 
 describe("parseShotQuery (#415)", () => {
   it("takes the viewer's colour scheme, light or dark only", () => {
@@ -137,7 +158,11 @@ describe("GET /api/canvas/shot (#415)", () => {
       },
     });
     const note = async (route: string) => (await get(server!, `route=${route}&w=200&h=200&v=1`)).headers.get("x-inspa-picture");
-    expect(await note("/a")).toBe("blank");
+    const empty = await get(server!, "route=/a&w=200&h=200&v=1");
+    expect(empty.headers.get("x-inspa-picture")).toBe("blank");
+    // A browser that kept it would ask with its ETag and be told nothing changed.
+    expect(empty.headers.get("etag")).toBeNull();
+    expect(empty.headers.get("cache-control")).toBe("no-store");
     expect(await note("/a")).toBeNull();
     expect(await note("/a")).toBeNull();
     expect(await note("/b")).toBe("missing");

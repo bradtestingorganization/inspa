@@ -93,6 +93,20 @@ describe("the frames' pictures", () => {
     snaps.dispose();
   });
 
+  it("says when a page ran into an error, and stops once its picture shows it well", async () => {
+    const snaps = createDaemonSnapshots(createDocStore(layout("/broken")));
+    snaps.subscribe(() => undefined);
+    asked[0]!.answer(200, "crashed");
+    await flush();
+    expect([snaps.crashed?.("f0"), snaps.get("f0") !== null]).toEqual([true, true]);
+    snaps.refresh();
+    await vi.advanceTimersByTimeAsync(RELOAD_TILE_DELAY_MS);
+    asked[1]!.answer();
+    await flush();
+    expect(snaps.crashed?.("f0")).toBe(false);
+    snaps.dispose();
+  });
+
   it("asks again for a page that was empty or still loading, and says when the app has no such page", async () => {
     const snaps = createDaemonSnapshots(createDocStore(layout("/empty", "/slow", "/gone")));
     snaps.subscribe(() => undefined);

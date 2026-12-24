@@ -122,7 +122,7 @@ function literalArgs(o: ts.ObjectLiteralExpression): Record<string, FixtureValue
  * the default export's `args` under each. Only literal args are kept.
  */
 export function storyVariants(text: string, file = "Component.stories.tsx"): CatalogueVariant[] {
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /\.[cm]?ts$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.TSX);
   const unwrap = (e: ts.Expression): ts.Expression =>
     ts.isSatisfiesExpression(e) || ts.isAsExpression(e) || ts.isParenthesizedExpression(e) ? unwrap(e.expression) : e;
   const argsOf = (e: ts.Expression | undefined): Record<string, FixtureValue> | undefined => {

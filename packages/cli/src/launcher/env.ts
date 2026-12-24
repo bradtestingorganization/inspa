@@ -26,6 +26,7 @@ export const ENV_EXAMPLE_FILES = [
   ".env.development.example",
   ".env.dist",
   "env.example",
+  "env.example.txt",
   "example.env",
 ] as const;
 
