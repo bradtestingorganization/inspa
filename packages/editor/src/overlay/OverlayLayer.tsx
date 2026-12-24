@@ -1059,6 +1059,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       else press(hit, e.shiftKey, p);
       if (view.getState().tool === "comment" && view.getState().draw === null) {
         const frame = framesRef.current.find((f) => f.id === t.closest<HTMLElement>("[data-frame]")?.dataset.frame);
+        // The comment's box has the keyboard from here on: the rest of this press must not move it to the canvas.
+        if (hit || frame) root.addEventListener("mousedown", (m) => m.preventDefault(), { capture: true, once: true });
         if (hit) view.getState().openComment(commentTargetOf({ els: [hit] }));
         else if (frame) view.getState().openComment(commentTargetOf({ frame: { id: frame.id, name: frame.name } }));
       }
