@@ -8,6 +8,7 @@ import { Compare } from "../designs/Compare.js";
 import { NewDesign } from "../designs/NewDesign.js";
 import { PreviewUrlSheet, RouteSheet } from "../import/StartSheets.js";
 import { ShortcutsSheet } from "./ShortcutsSheet.js";
+import { HelpDialog } from "../help/HelpDialog.js";
 import { AgentsPage } from "../settings/AgentsPage.js";
 import { SettingsDialog } from "../settings/SettingsDialog.js";
 import { createSetupApi } from "../settings/setupApi.js";
@@ -56,6 +57,7 @@ export function Sheets() {
 
   const section = useView((s) => s.settingsSection);
   const project = useSession((s) => s.project);
+  const facts = useSession((s) => s.facts);
   const setup = useMemo(() => createSetupApi(), []);
   const close = useCallback(() => {
     view.getState().openSheet(null);
@@ -65,6 +67,17 @@ export function Sheets() {
   if (sheet === "settings" && (section === "agents" || section === "connections"))
     return <AgentsPage api={setup} project={project} doneLabel="Go to the canvas" onDone={close} />;
   if (sheet === "settings") return <SettingsDialog api={setup} onClose={close} onAgents={() => view.getState().setSettingsSection("agents")} />;
+  if (sheet === "help")
+    return (
+      <HelpDialog
+        key={section}
+        api={setup}
+        onClose={close}
+        report={section === "report"}
+        stack={[facts.framework, facts.styling].filter(Boolean).join(", ")}
+        onShortcuts={() => view.getState().openSheet("shortcuts")}
+      />
+    );
   if (shown === "shortcuts") return <ShortcutsSheet onClose={close} closing={closing} />;
   if (shown === "handoff") return <HandoffSheet onClose={close} closing={closing} />;
   if (shown === "new-design") return <NewDesign onClose={close} closing={closing} />;

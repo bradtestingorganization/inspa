@@ -2,17 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  addFont,
-  addFontToCss,
-  fontStack,
-  fontStepPrompt,
-  fontTokenName,
-  FontError,
-  googleFontsUrl,
-  parseAddFont,
-  searchFonts,
-} from "./fonts.js";
+import { addFont, addFontToCss, fontStack, fontStepPrompt, fontTokenName, FontError, googleFontsUrl, parseAddFont, searchFonts } from "./fonts.js";
 import { parseCssTokens } from "./context.js";
 import { sessionPrBody } from "./session/handoff.js";
 
@@ -45,14 +35,19 @@ describe("addFontToCss (#341)", () => {
 
   it("puts the @import after the leading comment and the token at the end of the first :root", () => {
     const out = addFontToCss(css, { family: "Inter", token: "--font-inter", value: fontStack("Inter"), importUrl: googleFontsUrl("Inter") });
-    expect(out.startsWith("/* Tokens */\n@import url(\"https://fonts.googleapis.com/css2?family=Inter")).toBe(true);
+    expect(out.startsWith('/* Tokens */\n@import url("https://fonts.googleapis.com/css2?family=Inter')).toBe(true);
     expect(out.indexOf("--font-inter")).toBeLessThan(out.indexOf("data-theme"));
     expect(parseCssTokens(out).find((t) => t.name === "--font-inter")?.value).toBe('"Inter", ui-sans-serif, system-ui, sans-serif');
     expect(parseCssTokens(out).filter((t) => t.name === "--color-ink")).toHaveLength(2);
   });
 
   it("writes an @font-face for a local file, and refuses a token that exists", () => {
-    const out = addFontToCss(css, { family: "Brand", token: "--font-brand", value: '"Brand", sans-serif', face: { url: "./fonts/brand.woff2", format: "woff2" } });
+    const out = addFontToCss(css, {
+      family: "Brand",
+      token: "--font-brand",
+      value: '"Brand", sans-serif',
+      face: { url: "./fonts/brand.woff2", format: "woff2" },
+    });
     expect(out).toContain('@font-face {\n  font-family: "Brand";\n  src: url("./fonts/brand.woff2") format("woff2");');
     expect(() => addFontToCss(css, { family: "Sans", token: "--font-sans", value: "x" })).toThrow(/already has --font-sans/);
   });
@@ -78,8 +73,20 @@ describe("addFontToCss (#341)", () => {
 
   it("skips quoted and single-quoted @imports and @charset containing ';'", () => {
     const css = `@charset "utf-8";\n@import 'a;b.css';\n@import url("c;d.css") screen;\n:root {\n  --a: 1px;\n}\n`;
+    const out = addFontToCss(css, { family: "Inter", token: "--font-inter", value: "x", face: { url: "u", format: "woff2" } });
+    expect(out.startsWith(`@charset "utf-8";\n@import 'a;b.css';\n@import url("c;d.css") screen;\n@font-face {`)).toBe(true);
+  });
+
+  it("puts a Google font before an import of a file, whose rules take its place in the built stylesheet", () => {
+    const css = `@charset "utf-8";\n@import "https://a.example/x.css";\n@import "tailwindcss";\n:root {\n  --a: 1px;\n}\n`;
     const out = addFontToCss(css, { family: "Inter", token: "--font-inter", value: "x", importUrl: "u" });
-    expect(out.startsWith(`@charset "utf-8";\n@import 'a;b.css';\n@import url("c;d.css") screen;\n@import url("u");\n\n:root {`)).toBe(true);
+    expect(out.startsWith(`@charset "utf-8";\n@import "https://a.example/x.css";\n@import url("u");\n\n@import "tailwindcss";\n:root {`)).toBe(true);
+  });
+
+  it("puts the token in Tailwind's @theme, not in :root and not in a comment about it", () => {
+    const css = `@import "tailwindcss";\n/* @theme { } */\n:root {\n  --a: 1px;\n}\n@theme inline {\n  --color-a: var(--a); /* } */\n}\n`;
+    const out = addFontToCss(css, { family: "Inter", token: "--font-inter", value: "x", importUrl: "u" });
+    expect(out).toContain("--color-a: var(--a); /* } */\n\n  /* Added with Inspa */\n  --font-inter: x;\n}");
   });
 
   it("adds a :root block when the file has none", () => {
@@ -102,7 +109,10 @@ describe("addFont (#341)", () => {
     expect(r).toMatchObject({ token: "--font-inter", tokensFile: "src/tokens.css", files: ["src/tokens.css"] });
     expect(readFileSync(join(root, "src", "tokens.css"), "utf8")).toContain("fonts.googleapis.com/css2?family=Inter");
     expect(fontStepPrompt(r)).toBe('Design system: added font "Inter" as --font-inter');
-    await expect(addFont(root, { source: "google", family: "Inter" })).rejects.toThrow(/already has/);
+    // Picked again: the project has it, so nothing is written.
+    const before = readFileSync(join(root, "src", "tokens.css"), "utf8");
+    expect(await addFont(root, { source: "google", family: "Inter" })).toMatchObject({ token: "--font-inter", files: [] });
+    expect(readFileSync(join(root, "src", "tokens.css"), "utf8")).toBe(before);
   });
 
   it("writes a local font file next to the tokens", async () => {
@@ -120,9 +130,17 @@ describe("addFont (#341)", () => {
     expect(parseCssTokens(out).map((t) => t.name)).toEqual(["--space-1", "--font-inter", "--font-brand-sans"]);
   });
 
-  it("needs a CSS tokens file", async () => {
+  it("without a tokens file, adds it to the stylesheet every page loads", async () => {
     rmSync(join(root, "src", "tokens.css"));
-    await expect(addFont(root, { source: "google", family: "Inter" })).rejects.toThrow(/needs a CSS tokens file/);
+    writeFileSync(join(root, "src", "main.tsx"), 'import App from "./App";\nimport "./card.module.css";\nimport "./look.css";\n');
+    writeFileSync(join(root, "src", "look.css"), "body { margin: 0 }\n");
+    expect(await addFont(root, { source: "google", family: "Inter" })).toMatchObject({ tokensFile: "src/look.css", files: ["src/look.css"] });
+    expect(readFileSync(join(root, "src", "look.css"), "utf8")).toMatch(/^@import url[\s\S]+body \{ margin: 0 \}[\s\S]+--font-inter/);
+  });
+
+  it("says so when there is no stylesheet to add it to", async () => {
+    rmSync(join(root, "src", "tokens.css"));
+    await expect(addFont(root, { source: "google", family: "Inter" })).rejects.toThrow(/didn't find the stylesheet/);
     expect(existsSync(join(root, "src", "fonts"))).toBe(false);
   });
 });

@@ -5,7 +5,7 @@
  * `/api/session/notes*`), kept structural: @inspa/editor does not import @inspa/ui. A command the host leaves out is
  * shown but disabled.
  */
-export {};
+import type { ImageUpload } from "../inspector/fitImage.js";
 
 /** A component in the repo (`GET /api/components`). */
 export interface LibComponent {
@@ -53,6 +53,18 @@ export interface LibAsset {
   path: string;
   /** Where the browser loads it from. */
   url: string;
+}
+
+/** Where a picture's `src` comes from (`GET /api/replace-image`): an address in the code, or an imported file. */
+export interface ImageSourceLite {
+  kind: "literal" | "import";
+  value: string;
+}
+
+/** A Google font (`GET /api/fonts`). */
+export interface LibFont {
+  family: string;
+  category: string;
 }
 
 /** `GET /api/system/audit`: each token's uses, and the values written by hand where a token could be. */
@@ -161,8 +173,16 @@ export interface PanelsApi {
   addToken?: (token: { name: string; value: string }) => Promise<void>;
   /** Library › Assets. */
   loadAssets?: () => Promise<{ folder: string; assets: LibAsset[] }>;
-  /** Library › Assets: point an image element's `src` at an asset, as one step (`POST /api/replace-image`). */
-  replaceImage?: (target: string, asset: string) => Promise<{ message: string }>;
+  /** Where an image element's `src` comes from; rejects with a `reason` (`computed`, `no-src`) when it can't be swapped. */
+  imageSource?: (target: string) => Promise<ImageSourceLite>;
+  /** Point an image element's `src` at an asset (its path) or a new file, as one step; `src`: where the element is written after it (`POST /api/replace-image`). */
+  replaceImage?: (target: string, image: string | ImageUpload) => Promise<{ message: string; src?: string }>;
+  /** Google Fonts by name; the popular ones for an empty `query`. */
+  searchFonts?: (query: string) => Promise<LibFont[]>;
+  /** Adds a font to the project's stylesheet as a token, as one step (`POST /api/fonts`). */
+  addFont?: (
+    font: { source: "google"; family: string; category: string } | { source: "local"; family: string; mediaType: string; data: string },
+  ) => Promise<{ token: string; value: string }>;
   /** Library › Tokens: each token's uses in code (`GET /api/system/audit`). */
   loadAudit?: () => Promise<SystemAuditLite>;
   /** Checks: classifies the overlay's `inspa:audit` facts against the project's tokens (the page audit's model). */

@@ -37,7 +37,10 @@ import {
   type Side,
   type SizeMode,
 } from "./designModel.js";
-import { ImageSection, SwapSection, TextSection } from "./Structure.js";
+import { SwapSection, TextSection } from "./Structure.js";
+import { FontRow } from "./FontRow.js";
+import { fontName, fontTokens, normStack } from "./fontModel.js";
+import { ImageRow } from "./ImageRow.js";
 import { AccessibilitySection, ElementActions } from "./Actions.js";
 import { Field } from "./Field.js";
 import { hexOf, isMixed, MIXED, normColour, parseLength, shortName, valueText, type FieldValue, type Token } from "./fieldModel.js";
@@ -611,6 +614,17 @@ export function DesignSections({
       },
       { label: "Direction", before: direction ? labelOf(DIRECTIONS, direction) : "None", after: labelOf(DIRECTIONS, d) },
     );
+  const pickFont = (token: Token) => {
+    const known = listed.some((t) => t.name === token.name);
+    const was = agreed(all, (s) => s["font-family"] ?? "");
+    const before = was === null ? "Mixed" : (fontTokens(tokens).find((t) => normStack(t.value) === normStack(was)) ?? { name: "", value: was });
+    apply((s) => [edit("font-family", { token }, s["font-family"])], {
+      label: "Font",
+      before: typeof before === "string" ? before : fontName(before),
+      after: fontName(token),
+    });
+    if (!known) reloadTokens();
+  };
   const boxed = all.every((s) => /flex|grid/.test(s.display ?? ""));
   const flex = direction === "row" || direction === "column";
   const radii = cornerSteps(radius);
@@ -629,6 +643,7 @@ export function DesignSections({
           {note}
         </p>
       )}
+      {one && <ImageRow el={one} onDone={target.refresh} />}
       <Section title="Layout">
         <Seg
           label="Direction"
@@ -684,6 +699,7 @@ export function DesignSections({
       </Section>
       {words && (
         <Section title="Text">
+          <FontRow stack={agreed(all, (s) => s["font-family"] ?? "")} tokens={tokens} onPick={commands.writeStyle ? pickFont : undefined} />
           <Seg
             label="Weight"
             testId="editor-design-weight"
@@ -794,7 +810,6 @@ export function DesignSections({
               </div>
             </Section>
             {one && <AccessibilitySection el={one} frame={frame} a11y={target.a11y} onDone={target.refresh} />}
-            {one && <ImageSection el={one} onDone={target.refresh} />}
             {one && <SwapSection el={one} frame={frame} onDone={target.refresh} />}
             <div className="v-sec ed-insp-actions" data-testid="editor-design-clip">
               {eyedropper && (

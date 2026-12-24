@@ -16,6 +16,7 @@ export const routes: LauncherRoute[] = [
   { method: "GET", path: "/api/launcher/setup/agents", handle },
   { method: "POST", path: "/api/launcher/setup/agents", handle },
   { method: "GET", path: "/api/launcher/setup/licenses", handle },
+  { method: "GET", path: "/api/launcher/setup/about", handle },
   { method: "GET", path: "/api/launcher/setup/accounts", handle },
   { method: "POST", path: "/api/launcher/setup/accounts/*", handle },
 ];

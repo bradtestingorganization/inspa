@@ -141,7 +141,7 @@ const SPACING_PREFIX = (base: "p" | "m") => new RegExp(`^-?${base}([xytrblse])?-
 const SIZE_KW: Record<string, string> = { "100%": "full", auto: "auto", "fit-content": "fit", "min-content": "min", "max-content": "max" };
 const TEXT_ALIGN = /^text-(left|center|right|justify|start|end)$/;
 const TEXT_NOT_COLOR = /^text-(left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)$/;
-const WEIGHTS = /^font-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black|\[\d+\]|\(.*\))$/;
+const WEIGHTS = /^font-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black|\[\d+\]|\((?!family-name:).*\))$/;
 const DISPLAY = /^(block|inline-block|inline|flex|inline-flex|grid|inline-grid|contents|flow-root|table|hidden|list-item)$/;
 
 function isTextSize(base: string, theme: TailwindTheme): boolean {
@@ -358,7 +358,8 @@ export function planChange(c: ClassChange, theme: TailwindTheme): Planned | null
   if (prop === "font-family") {
     const s = namedValue(theme.fonts, "--font-", v, token);
     if (!s || s.off) return null; // a raw font stack: the agent knows the project's fonts better
-    return simple(`font-${s.suffix}`, (b) => /^font-/.test(b) && !WEIGHTS.test(b));
+    // `font-[var(--x)]` is a weight to Tailwind unless it is told otherwise.
+    return simple(`font-${s.suffix.replace(/^\[(?=var\()/, "[family-name:")}`, (b) => /^font-/.test(b) && !WEIGHTS.test(b));
   }
   if (prop === "border-width") {
     const px = lengthPx(v);

@@ -20,11 +20,11 @@ export function useShellCommands(view: ViewStore, session: SessionStore, command
       { name: "home", description: "your projects and drafts", key: "⌘⇧H", run: () => v().openSheet("home") },
       { name: "history", description: "the session's history and changes", key: "⇧H", run: () => v().openHistory() },
       { name: "shortcuts", description: "every key", key: "?", run: () => v().openSheet("shortcuts") },
+      { name: "help", description: "how things work, and reporting a problem", run: () => v().openSheet("help") },
       { name: "hide-chrome", description: "hide or show all panels", key: "⌘\\", run: () => v().toggleChrome() },
       { name: "connectors", description: "show or hide the connector and flow arrows", key: "⇧C", run: () => v().toggleConnectors() },
       { name: "minimap", description: "the map of the canvas", key: "M", run: () => v().toggleMinimap() },
       ...(commands.designs ? [{ name: "designs", description: "the designs of this project", run: () => v().open("designs") }] : []),
-      ...(commands.whatsNew ? [{ name: "whats-new", description: "what changed in inspa", run: () => commands.whatsNew!() }] : []),
       ...(commands.undo ? [{ name: "undo", description: "the last step", key: "⌘Z", run: () => commands.undo!() }] : []),
       ...(commands.redo ? [{ name: "redo", description: "the step you undid", key: "⌘⇧Z", run: () => commands.redo!() }] : []),
       ...(commands.exports

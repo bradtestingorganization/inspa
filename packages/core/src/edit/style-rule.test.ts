@@ -131,6 +131,8 @@ describe("style rule helpers (#1373)", () => {
   });
 
   it("compares a declared value with what the browser computed", () => {
+    expect(rendersAs("font-family", "'Open  Sans',Georgia, serif", '"Open Sans", Georgia, serif', TOKENS)).toBe(true);
+    expect(rendersAs("font-family", "Lora, serif", "Georgia, serif", TOKENS)).toBe(false);
     expect(rendersAs("padding", "var(--space-2)", "8px", TOKENS)).toBe(true);
     expect(rendersAs("padding", "var(--space-2) var(--space-4)", "8px 16px", TOKENS)).toBe(true);
     expect(rendersAs("padding", "8px 16px 8px 16px", "8px 16px", TOKENS)).toBe(true);

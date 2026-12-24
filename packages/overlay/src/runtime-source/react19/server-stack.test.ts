@@ -156,6 +156,25 @@ describe("the React 19 reader on a Server Component's element (#1372)", () => {
     expect(reader.read(h1, ROOT)).toMatchObject({ usage: { file: "app/page.tsx", line: 3, column: 5 } });
   });
 
+  it("an element of a package's Client Component is picked where the Server Component uses it (`<Image>` of next/image)", async () => {
+    w.__next_f = [];
+    const page = PAGE.replace("<h1>Invoices</h1>", '<Image src="/a.png" />');
+    const maps: MapLoader = {
+      load: async () => null,
+      loadMap: async (url) => decodeSourceMap(JSON.stringify({ version: 3, sources: [`file://${ROOT}/app/page.tsx`], sourcesContent: [page], mappings: ";SAEI" }), url),
+    };
+    const reader = createReact19Reader({ maps });
+    installPageCapture(window, { lookup: () => undefined });
+    const img = serverFiber();
+    const image = { ...serverFiber(), tag: 11, type: { render: function Image() {} }, stateNode: null, memoizedProps: { src: "/a.png" } };
+    Object.assign(img, { type: "img", return: image, _debugOwner: image, _debugStack: { stack: "Error: react-stack-top-frame\n    at exports.jsx (http://x/react.js:1:1)" } });
+    for (let i = 0; i < 3; i++) {
+      reader.usage!(img, ROOT);
+      await new Promise((r) => setTimeout(r));
+    }
+    expect(reader.usage!(img, ROOT)).toMatchObject({ file: "app/page.tsx", line: 3, column: 5 });
+  });
+
   it("stays `server` off Next's App Router, or when the dev server has no map for the module", async () => {
     const { maps, asked } = loader();
     const reader = createReact19Reader({ maps });
