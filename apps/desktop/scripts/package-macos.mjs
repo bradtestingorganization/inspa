@@ -12,7 +12,10 @@
 // the ticket to it.
 //
 // The app is signed BEFORE the image is made, so the image holds the signed app (Tauri's own dmg would hold the app
-// as cargo left it). The image has the app and a link to /Applications.
+// as cargo left it). The image has the app and a link to /Applications, in a window laid out by src-tauri/installer/:
+// the background is drawn by brand-images.mjs, and dmg.DS_Store is the Finder's own record of the window (its size, the
+// background and where the two icons sit). That record names the volume "Inspa", so a renamed app needs a new one
+// (apps/desktop/README.md, "The disk image's window").
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,6 +24,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TAURI = join(DESKTOP, "src-tauri");
+const INSTALLER = join(TAURI, "installer");
 
 /** The environment variables --notarize reads: an App Store Connect API key. */
 export const NOTARY_ENV = ["APPLE_API_KEY_ID", "APPLE_API_ISSUER", "APPLE_API_KEY_PATH"];
@@ -50,7 +54,10 @@ export function parseArgs(argv) {
 
 /** The inventory's entries: paths under Contents/Resources, each relative and inside it. */
 export function readInventory(text) {
-  const entries = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const entries = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
   for (const e of entries) {
     const n = normalize(e);
     if (isAbsolute(e) || n.startsWith("..") || n !== e) throw new Error(`inventory entry outside the resources: ${JSON.stringify(e)}`);
@@ -74,12 +81,30 @@ export function plan({ app, out, identity, notarize, entitlements }, inventory, 
   steps.push(["codesign", ["--verify", "--deep", "--strict", "--verbose=2", app]]);
   steps.push(["ditto", [app, join(staging, basename(app))]]);
   steps.push(["ln", ["-s", "/Applications", join(staging, "Applications")]]);
-  steps.push(["hdiutil", ["create", "-volname", basename(app, ".app"), "-srcfolder", staging, "-ov", "-format", "UDZO", out]]);
+  // The names dmg.DS_Store points at, and the volume's own icon (on the desktop and in the window's title bar).
+  steps.push([
+    "tiffutil",
+    ["-cathidpicheck", join(INSTALLER, "dmg-background.png"), join(INSTALLER, "dmg-background@2x.png"), "-out", join(staging, ".background.tiff")],
+  ]);
+  steps.push(["cp", [join(INSTALLER, "dmg.DS_Store"), join(staging, ".DS_Store")]]);
+  steps.push(["cp", [join(TAURI, "icons", "icon.icns"), join(staging, ".VolumeIcon.icns")]]);
+  // The Finder shows that icon only when the volume's root has the "custom icon" flag, which hdiutil does not copy from
+  // the folder: so make a writable image, set the flag on the mounted volume, then compress it.
+  const writable = `${staging}.rw.dmg`;
+  const mount = `${staging}.mount`;
+  steps.push(["hdiutil", ["create", "-volname", basename(app, ".app"), "-srcfolder", staging, "-ov", "-format", "UDRW", writable]]);
+  steps.push(["hdiutil", ["attach", writable, "-nobrowse", "-noautoopen", "-mountpoint", mount]]);
+  steps.push(["SetFile", ["-a", "C", mount]]);
+  steps.push(["hdiutil", ["detach", mount, "-force"]]);
+  steps.push(["hdiutil", ["convert", writable, "-ov", "-format", "UDZO", "-o", out]]);
   if (identity) steps.push(["codesign", ["--force", "--timestamp", "--sign", identity, out]]);
   if (notarize) {
     const missing = NOTARY_ENV.filter((k) => !env[k]);
     if (missing.length) throw new Error(`--notarize needs ${missing.join(", ")} in the environment`);
-    steps.push(["xcrun", ["notarytool", "submit", out, "--key", env.APPLE_API_KEY_PATH, "--key-id", env.APPLE_API_KEY_ID, "--issuer", env.APPLE_API_ISSUER, "--wait"]]);
+    steps.push([
+      "xcrun",
+      ["notarytool", "submit", out, "--key", env.APPLE_API_KEY_PATH, "--key-id", env.APPLE_API_KEY_ID, "--issuer", env.APPLE_API_ISSUER, "--wait"],
+    ]);
     steps.push(["xcrun", ["stapler", "staple", out]]);
     steps.push(["xcrun", ["stapler", "validate", out]]);
   }
@@ -103,7 +128,9 @@ export function main(argv, env = process.env) {
       if (r.status !== 0) throw new Error(`${cmd} ${args[0]} failed (${r.error?.message ?? `exit ${r.status}`})`);
     }
   } finally {
-    rmSync(staging, { recursive: true, force: true });
+    // Still mounted only when a step failed in between; detaching what is not mounted just fails.
+    if (existsSync(`${staging}.mount`)) spawnSync("hdiutil", ["detach", `${staging}.mount`, "-force"], { stdio: "ignore" });
+    for (const path of [staging, `${staging}.rw.dmg`]) rmSync(path, { recursive: true, force: true });
   }
   const how = opts.notarize ? "signed, notarized and stapled" : opts.identity ? "signed, NOT notarized" : "ad-hoc signed only (Gatekeeper warns on first open)";
   console.log(`\n${opts.out}: ${how}`);
