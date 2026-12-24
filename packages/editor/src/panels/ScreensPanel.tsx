@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Keyboa
 import { fitFrames } from "../camera.js";
 import { canvasSafeArea } from "../canvasCamera.js";
 import { isPage, useDeletes } from "../deletes/deletes.js";
-import { PrototypeRows } from "../drafts/PrototypePanel.js";
+import { Plus, PrototypeRows } from "../drafts/PrototypePanel.js";
 import { compose } from "../composer/compose.js";
 import { bare } from "../designs/model.js";
 import type { Frame } from "../doc.js";
@@ -215,6 +215,14 @@ export function ScreensPanel({ camera, snapshots = NO_SNAPSHOTS }: { camera: Pan
             </li>
           ))}
         </ul>
+      )}
+      {!blank && frames.length > 0 && (
+        <div className="pt-list">
+          <button type="button" className="pt-new" data-testid="screens-new" onClick={() => compose({ text: "Add a page for ", where: "app", newChat: true })}>
+            <Plus />
+            New page
+          </button>
+        </div>
       )}
       <PrototypeRows />
       <p className="pl-foot">{design ? "A blue dot marks a page this design changes. " : ""}Focus opens one page alone, and the others stop loading.</p>
