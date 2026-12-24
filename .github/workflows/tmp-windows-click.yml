@@ -14,13 +14,12 @@ jobs:
         include:
           - { old: "51631282597", from: "0.2.9", open: "yes" }
           - { old: "51588517402", from: "0.2.6", open: "no" }
-          - { old: "51588517402", from: "0.2.6-to-0.2.9", open: "no", new: "51631282597" }
     name: over ${{ matrix.from }}, old app open ${{ matrix.open }}
     runs-on: windows-latest
     timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
-      NEW_RUN: ${{ matrix.new || '51668065760' }}
+      NEW_RUN: "51678659800"
     steps:
       - uses: actions/checkout@v4
       - name: Get both installers
