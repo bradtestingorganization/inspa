@@ -26,6 +26,11 @@ export interface McpServerOptions {
   /** Defaults to ALL_TOOLS (tests inject their own). */
   tools?: McpTool[];
   /**
+   * Offer only these, to the agent of Inspa's own chat: it is no agent of the user's, so it leaves no presence record
+   * (Settings would say "Running") and is told when to look instead of how to find source.
+   */
+  only?: readonly string[];
+  /**
    * The run scheduler's scope coordination (#199). Given, the server also offers `claim_scope`, `release_scope`,
    * `report_progress`, `post_comment` and `list_runs`, its `ask_designer` (a question card answered through
    * `questions.answer`) takes the place of the runs desk's, and every tool call renews the calling client's leases.
@@ -67,6 +72,12 @@ const INSTRUCTIONS =
   "Inspa knows where every element of this React app lives in source. Elements rendered in dev carry a " +
   "data-inspa-src attribute (file:line:column); call resolve_element with it to get the file, enclosing " +
   "component, surrounding source and design tokens.";
+
+const LOOK_INSTRUCTIONS =
+  "The app you are editing is running, and these tools look at it. After a change whose result you can't be sure of from the code " +
+  "(a new page, a layout, colours on each other), take one `screenshot` of the page you changed (pass `url` as its path, " +
+  'e.g. "/settings") and fix what is wrong. Skip that for a small change: Inspa checks the page itself afterwards. ' +
+  "Never start a dev server or look for its address.";
 
 /**
  * The calling client's name from a request's `_meta`: the 2026-07-28 key, or a bare `clientInfo` some clients send.
@@ -112,12 +123,14 @@ export function createMcpServer(opts: McpServerOptions): Server {
   // answered through `questions.answer` instead of the runs desk's).
   const bridge = !opts.coordination && opts.coordinationBridge === true;
   const extra = opts.coordination ? coordinationTools(opts.coordination) : bridge ? bridgedCoordinationTools() : [];
-  const tools = [...(opts.tools ?? ALL_TOOLS).filter((t) => !extra.some((e) => e.name === t.name)), ...extra];
+  const instructions = opts.only ? LOOK_INSTRUCTIONS : INSTRUCTIONS;
+  const all = [...(opts.tools ?? ALL_TOOLS).filter((t) => !extra.some((e) => e.name === t.name)), ...extra];
+  const tools = opts.only ? all.filter((t) => opts.only!.includes(t.name)) : all;
   // #1194: one order, whatever the registry or coordinator yields, so tools/list is the same twice and across restarts.
   tools.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const capabilities = { tools: {} };
   const serverInfo = { name: "inspa", version: opts.version ?? "0.0.0" };
-  const server = new Server(serverInfo, { capabilities, instructions: INSTRUCTIONS });
+  const server = new Server(serverInfo, { capabilities, instructions });
   let lastClient: string | undefined;
   /** The client behind one request: its `_meta` (2026-07-28), else what `initialize` said (older clients). */
   const clientOf = (meta: unknown): string | undefined => {
@@ -134,7 +147,7 @@ export function createMcpServer(opts: McpServerOptions): Server {
   server.fallbackRequestHandler = async (req) => {
     if (req.method !== "server/discover") throw new McpError(ErrorCode.MethodNotFound, "Method not found");
     clientOf(req.params?._meta);
-    return { supportedVersions: [...SERVER_PROTOCOL_VERSIONS], capabilities, serverInfo, instructions: INSTRUCTIONS };
+    return { supportedVersions: [...SERVER_PROTOCOL_VERSIONS], capabilities, serverInfo, instructions };
   };
   server.setRequestHandler(ListToolsRequestSchema, async (req) => {
     clientOf(req.params?._meta);
@@ -176,12 +189,12 @@ export async function runMcpServer(
   const pid = opts.pid ?? process.pid;
   const presence = { pid, startedAt: new Date().toISOString() };
   await ensureScratchDir(root).catch(() => undefined);
-  writeMcpPresence(root, presence);
+  if (!opts.only) writeMcpPresence(root, presence);
   // #314, #1194: the record names the client once any request (or initialize, for older clients) shows it.
   const server = createMcpServer({
     ...opts,
     onClient: (client) => {
-      writeMcpPresence(root, { ...presence, client });
+      if (!opts.only) writeMcpPresence(root, { ...presence, client });
       opts.onClient?.(client);
     },
   });

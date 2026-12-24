@@ -14,3 +14,6 @@ export const inspaHere = (sub?: string): string => localInspaCommand(sub, CLI_BI
 
 /** {@link inspaHere} as `{ command, args }`. */
 export const inspaHereParts = (sub?: string): { command: string; args: string[] } => localInspaCommandParts(sub, CLI_BIN);
+
+/** This very CLI's MCP server for the app open in `root`, for the chat's own agent: never another `inspa` on PATH. */
+export const lookServer = (root: string): { command: string; args: string[] } => ({ command: process.execPath, args: [CLI_BIN, "mcp", "--root", root] });

@@ -10,7 +10,7 @@
  * adapter (cursor.ts) with the working-tree snapshots it reads (git.ts), then the fake agent's open runs (fake-open.ts)
  * with the atomic writer they call (atomic-write.ts) and the write marks it sets (write-marks.ts), then the Codex
  * adapter (openai.ts), then the breakpoint helpers the fake agent calls (breakpoints.ts) with the per-file cache they
- * use (file-cache.ts). `@inspa/core` re-exports all of this, so its callers are unchanged.
+ * use (file-cache.ts), then the looking tools of Inspa's MCP server a run is given (look-tools.ts). `@inspa/core` re-exports all of this, so its callers are unchanged.
  */
 export * from "./adapter.js";
 export * from "./agent-fetch.js";
@@ -35,6 +35,7 @@ export * from "./guest-sandbox.js";
 export * from "./headline.js";
 export * from "./history.js";
 export * from "./leases.js";
+export * from "./look-tools.js";
 export * from "./mode.js";
 export * from "./open-run.js";
 export * from "./openai.js";

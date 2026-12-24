@@ -5,6 +5,8 @@ export interface CliOptions {
   command?: "init" | "doctor" | "mcp" | "canvas";
   /** Project root for `inspa mcp` (default: the current folder). */
   root?: string;
+  /** `inspa mcp --tools <a,b>`: offer only these tools (the chat's own agent gets the ones that look). */
+  tools?: string[];
   help: boolean;
   version: boolean;
   /** Attach to this already-running dev server instead of spawning `npm run dev`. */
@@ -122,6 +124,12 @@ export function parseArgs(argv: readonly string[]): CliOptions {
         opts.url = url;
         break;
       }
+      case "--tools":
+        opts.tools = value()
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean);
+        break;
       case "--root":
         opts.root = value();
         break;
@@ -187,6 +195,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
   }
   /** A command that opens no project, so what says how to open one does not apply. */
   const other = opts.command === "canvas" ? undefined : opts.command;
+  if (opts.tools && opts.command !== "mcp") throw new UsageError("--tools only applies to `inspa mcp`");
   if (opts.root !== undefined && opts.command !== "mcp") throw new UsageError("--root only applies to `inspa mcp`");
   if ((opts.agent || opts.writeAgentsMd) && opts.command !== "init") {
     throw new UsageError(`${opts.agent ? "--agent" : "--write-agents-md"} only works with \`inspa init\``);
