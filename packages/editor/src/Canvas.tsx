@@ -70,6 +70,7 @@ import { CanvasDraw, refOf } from "./scene/CanvasDraw.js";
 import { addDraftAt, draftBeside, draftSize, pasteTextAt, registerDraftAdder, topLevelBoxes, withDrawings } from "./scene/canvasMenu.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
+import { canvasBox } from "./scene/arrange.js";
 import { layersIn } from "./scene/draw.js";
 import { canvasScene } from "./scene/canvasScene.js";
 import { readScene } from "./scene/yscene.js";
@@ -1176,7 +1177,12 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       } else if (e.shiftKey && !mod && !e.altKey && (e.code === "Digit2" || e.key === "@")) {
         // ⇧2: zoom to the selection; nothing selected, nothing to do.
         e.preventDefault();
-        const sel = selectedFrames();
+        const { layers } = readScene(canvasScene().doc);
+        const drawn = view
+          .getState()
+          .drawSelection.filter((r) => layers[r.id])
+          .map((r) => canvasBox({ layers, children: {} }, r.id));
+        const sel = [...selectedFrames(), ...drawn];
         if (sel.length) {
           touched.current = true;
           motion.glideTo(fitFrames(sel, w, h, s));

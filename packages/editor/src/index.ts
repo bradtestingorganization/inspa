@@ -60,7 +60,6 @@ export {
 } from "./session.js";
 export { startsDesign } from "./designs/model.js";
 export {
-  arrowBetween,
   chromeScale,
   createDocStore,
   DOC_EMPTY,
@@ -68,7 +67,6 @@ export {
   frameBounds,
   zoomAt,
   type Arrow,
-  type ArrowPath,
   type Box,
   type Camera,
   type DocData,

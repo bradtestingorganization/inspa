@@ -1,12 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  findTailwindCssFiles,
-  isTailwindV4Css,
-  parseTailwindTheme,
-} from "./tailwind-tokens.js";
+import { describe, expect, it } from "vitest";
+import { isTailwindV4Css, parseTailwindTheme } from "./tailwind-tokens.js";
 
 const V4 = `@import "tailwindcss";
 
@@ -76,21 +69,5 @@ describe("parseTailwindTheme", () => {
   it("returns nothing without @theme", () => {
     expect(parseTailwindTheme(PLAIN)).toEqual([]);
     expect(parseTailwindTheme(`@import "tailwindcss";`)).toEqual([]);
-  });
-});
-
-describe("files", () => {
-  let dir: string;
-  beforeAll(() => {
-    dir = mkdtempSync(path.join(tmpdir(), "inspa-twt-"));
-    writeFileSync(path.join(dir, "app.css"), V4);
-    writeFileSync(path.join(dir, "plain.css"), PLAIN);
-    writeFileSync(path.join(dir, "notes.md"), "@theme {}");
-  });
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
-
-  it("findTailwindCssFiles keeps only Tailwind v4 stylesheets", () => {
-    const files = ["app.css", "plain.css", "notes.md", "missing.css"].map((f) => path.join(dir, f));
-    expect(findTailwindCssFiles(files)).toEqual([path.join(dir, "app.css")]);
   });
 });

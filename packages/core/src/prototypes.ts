@@ -32,7 +32,6 @@ import { discoverRoutes } from "./routes.js";
 import { addRouteDeclaration, checkRoutePath, repointRouteDeclaration, RouteWireError, type RouteWireReason } from "./route-wire.js";
 import { screenScope } from "./screen-scope.js";
 import { clipText, safeText } from "./pr-body.js";
-import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 
 /** The hidden dev route prefix the Vite plugin serves prototypes at. */
 export const PROTO_ROUTE = "/__inspa/proto";
@@ -1144,19 +1143,6 @@ export function htmlTakeCss(html: string): string {
     if (decl) parts.push(`.inline { ${decl.endsWith(";") ? decl : `${decl};`} }`);
   }
   return parts.join("\n");
-}
-
-/**
- * The off-token values an HTML take adds (DX-14, as for TSX takes): its CSS ({@link htmlTakeCss}) checked against the
- * project's tokens (every `:root` variable in its stylesheets), only what the file it replaces didn't already have.
- */
-export function htmlTakeOffToken(root: string, take: string, before?: string): Finding[] {
-  const tokens = discoverTokens(root, loadConfig(root)).tokens;
-  return checkDiff({
-    before: before === undefined ? {} : { "take.css": htmlTakeCss(before) },
-    after: { "take.css": htmlTakeCss(take) },
-    tokens,
-  });
 }
 
 /**

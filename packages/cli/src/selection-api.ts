@@ -80,11 +80,6 @@ function optString(raw: Record<string, unknown>, key: string): string | undefine
   return v;
 }
 
-/** Validate a PUT body: null clears, otherwise a selection. Throws SelectionBodyError. */
-export function parseSelectionBody(raw: unknown, now: () => Date = () => new Date()): SharedSelection | null {
-  return parseSharedSelection(raw, now).selection;
-}
-
 /** A location of the body without its selection token (which goes into `tokens`). */
 function plain(value: unknown, tokens: Map<string, string>): unknown {
   if (typeof value !== "string") return value;

@@ -66,11 +66,6 @@ export class SlotEditError extends Error {
   }
 }
 
-/** Refusals the agent can still do (the UI then asks the agent, with a precise instruction). */
-export function slotNeedsAgent(reason: string | undefined): boolean {
-  return reason === "code" || reason === "name-clash" || reason === "not-text";
-}
-
 export interface SlotItem {
   /** `element` (a JSX element or fragment), `text` (plain text) or `expression` (code in braces). */
   kind: "element" | "text" | "expression";

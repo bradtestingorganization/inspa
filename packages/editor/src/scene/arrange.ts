@@ -8,14 +8,12 @@
  * "Group" (the scene has only frames as parents), sized to what it holds.
  */
 import type { Layer, Scene, SceneOp } from "@inspa/protocol";
-import { absOrigin, newLayerId, type Rect } from "./draw.js";
+import { absOrigin, GROUP_NAME, newLayerId, type Rect } from "./draw.js";
+import { restick } from "./stroke.js";
 
 export type AlignEdge = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
 export type Axis = "h" | "v";
 export type ZMove = "front" | "forward" | "backward" | "back";
-
-/** The name a group's frame gets; ungroup only takes groups apart, never a drawn frame. */
-export const GROUP_NAME = "Group";
 
 /** The ids that are still in the scene, in the order given, without duplicates. */
 const live = (scene: Scene, ids: readonly string[]) => [...new Set(ids)].filter((id) => scene.layers[id]);
@@ -211,9 +209,11 @@ export function duplicateOps(scene: Scene, ids: readonly string[], offset = { x:
   };
   const roots = picked.filter((id) => !covered(id));
   const ops: SceneOp[] = [];
+  const copies = new Map<string, string>();
   const copy = (id: string, parent: string | null, top: boolean, index?: number): string => {
     const l = scene.layers[id]!;
     const nid = makeId();
+    copies.set(id, nid);
     const box = top ? { ...l.box, x: l.box.x + offset.x, y: l.box.y + offset.y } : l.box;
     ops.push({ op: "create", layer: { ...l, id: nid, parent, box } as Layer, ...(index !== undefined ? { index } : {}) });
     for (const kid of scene.children[id] ?? []) copy(kid, nid, false);
@@ -231,7 +231,7 @@ export function duplicateOps(scene: Scene, ids: readonly string[], offset = { x:
     made.set(id, copy(id, parent, true, place(id) + 1 + n));
     done.set(k, n + 1);
   }
-  return { ops, ids: roots.map((id) => made.get(id)!) };
+  return { ops: restick(ops, copies), ids: roots.map((id) => made.get(id)!) };
 }
 
 /** Where a row dropped in the Layers panel lands relative to the row under it: above it, below it, or into it (a frame). */
@@ -317,9 +317,11 @@ export function pasteOps(scene: Scene, clip: Clip, into: string | null | undefin
   const src = clip.scene;
   const ops: SceneOp[] = [];
   const ids: string[] = [];
+  const copies = new Map<string, string>();
   const copy = (id: string, parent: string | null, box: Layer["box"]): string => {
     const l = src.layers[id]!;
     const nid = makeId();
+    copies.set(id, nid);
     ops.push({ op: "create", layer: { ...l, id: nid, parent, box } as Layer });
     for (const kid of src.children[id] ?? []) copy(kid, nid, src.layers[kid]!.box);
     return nid;
@@ -339,5 +341,22 @@ export function pasteOps(scene: Scene, clip: Clip, into: string | null | undefin
     }
     ids.push(copy(id, parent, box));
   }
-  return { ops, ids };
+  return { ops: restick(ops, copies), ids };
+}
+
+/** Gives the layers `ids` the look of `from`: line, fill and see-through for shapes, colour and type for words. */
+export function lookOps(scene: Scene, from: Layer, ids: readonly string[]): SceneOp[] {
+  return live(scene, ids).flatMap((id): SceneOp[] => {
+    const l = scene.layers[id]!;
+    if (id === from.id) return [];
+    if (l.kind === "note") return from.kind === "note" && from.color ? [{ op: "update", id, patch: { color: from.color } }] : [];
+    if (l.kind === "text") {
+      if (from.kind !== "text") return from.style?.stroke ? [{ op: "update", id, patch: { color: from.style.stroke } }] : [];
+      const { color, typeStyle, bold, italic, underline, align } = from;
+      const patch = Object.fromEntries(Object.entries({ color, typeStyle, bold, italic, underline, align }).filter(([, v]) => v !== undefined));
+      return [{ op: "update", id, patch }];
+    }
+    if (from.kind === "text") return from.color ? [{ op: "update", id, patch: { style: { ...l.style, stroke: from.color } } }] : [];
+    return from.kind === "note" || !from.style ? [] : [{ op: "update", id, patch: { style: from.style } }];
+  });
 }

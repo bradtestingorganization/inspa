@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LibToken } from "./commands.js";
-import { swatches, tokenKind } from "./library.js";
+import { tokenKind } from "./library.js";
 
 // The tokens-cssvars fixture's tokens (e2e/fixtures/tokens-cssvars/src/tokens.css), as the model sends them.
 const tok = (name: string, value: string, dark?: string): LibToken => ({ name, value, file: "src/tokens.css", ...(dark ? { themes: { dark } } : {}) });
@@ -50,17 +50,5 @@ describe("tokenKind: type and shadow", () => {
     ["--space-gutter", "1.5rem", "spacing"],
   ])("%s: %s is %s", (name, value, kind) => {
     expect(tokenKind({ name, value })).toBe(kind);
-  });
-});
-
-describe("swatches per mode", () => {
-  it("resolves an alias's dark colour through the dark values", () => {
-    expect(swatches(by("--color-accent"), ALL)).toEqual({ light: "#2f4ac0", dark: "#91a7ff" });
-    expect(swatches(by("--button-bg"), ALL)).toEqual({ light: "#2f4ac0", dark: "#91a7ff" });
-  });
-
-  it("keeps a token's own dark value, and light when it has none", () => {
-    expect(swatches(by("--color-neutral-0"), ALL)).toEqual({ light: "#ffffff", dark: "#141517" });
-    expect(swatches(tok("--x", "#123456"), ALL)).toEqual({ light: "#123456", dark: "#123456" });
   });
 });

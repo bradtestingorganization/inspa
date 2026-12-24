@@ -124,13 +124,3 @@ export function typeAhead(
   }
   return { index: from, buffer, at: now };
 }
-
-/** ↑ ↓ (V3-11 SF-2): the next row that can act, wrapping; -1 when none can. -1 as `at` starts at the first or last. */
-export function stepEnabled(enabled: readonly boolean[], at: number, dir: 1 | -1): number {
-  const n = enabled.length;
-  for (let i = 1; i <= n; i++) {
-    const next = at < 0 ? (dir === 1 ? i - 1 : n - i) : (((at + dir * i) % n) + n) % n;
-    if (enabled[next]) return next;
-  }
-  return -1;
-}

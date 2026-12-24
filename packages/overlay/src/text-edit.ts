@@ -39,8 +39,6 @@ export interface TextEditHost {
   schedule(): void;
 }
 
-export type TextEditing = ReturnType<typeof createTextEdit>;
-
 export function createTextEdit(host: TextEditHost) {
   const { win, doc, post } = host;
   /** The element being edited in place, if any. */

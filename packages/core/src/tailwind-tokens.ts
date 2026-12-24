@@ -8,7 +8,6 @@
  * Tailwind v3 (`tailwind.config.{js,cjs,mjs,ts}`) is not read: point `"tokens"` in
  * `inspa.config.json` at a CSS file instead (https://inspa.app/docs/use-in-your-repo.html).
  */
-import { readFileSync } from "node:fs";
 
 /** Theme namespaces read as tokens. `--spacing` alone (v4's base unit) counts too. */
 const TOKEN_NAME = /^--(?:color-|spacing(?:-|$)|radius-|text-|font-|shadow-)/;
@@ -88,22 +87,6 @@ function removeNestedBlocks(body: string): string {
       if (depth === 1) out = out.replace(/[^;{}]*$/, "");
     } else if (c === "}") depth = Math.max(0, depth - 1);
     else if (depth === 0) out += c;
-  }
-  return out;
-}
-
-/** The Tailwind v4 stylesheets among `files` (absolute paths): `.css` files that import Tailwind or declare `@theme`. */
-export function findTailwindCssFiles(files: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const f of files) {
-    if (!f.endsWith(".css")) continue;
-    let text: string;
-    try {
-      text = readFileSync(f, "utf8");
-    } catch {
-      continue;
-    }
-    if (isTailwindV4Css(text)) out.push(f);
   }
   return out;
 }

@@ -46,21 +46,6 @@ export function resolveValue(value: string, tokens: readonly Pick<LibToken, "nam
   return null;
 }
 
-const darkOf = (t: Pick<LibToken, "themes">): string | null => (t.themes ? (Object.entries(t.themes).find(([k]) => /dark/i.test(k))?.[1] ?? null) : null);
-
-/**
- * A token's colour in the light and dark theme, resolved; dark falls back to light. Null when it isn't a colour. The
- * dark colour reads every alias through the dark values, so `--color-accent: var(--color-brand-600)` with no dark value
- * of its own shows brand-600's dark colour.
- */
-export function swatches(t: LibToken, all: readonly LibToken[]): { light: string; dark: string } | null {
-  const light = resolveValue(t.value, all);
-  if (!light || !COLOR_VALUE.test(light)) return null;
-  const darkAll = all.map((x) => ({ name: x.name, value: darkOf(x) ?? x.value }));
-  const dark = resolveValue(darkOf(t) ?? t.value, darkAll);
-  return { light, dark: dark && COLOR_VALUE.test(dark) ? dark : light };
-}
-
 /** `16px` → 16, `1.5rem` → 24; anything else (%, vw, calc()) → null. */
 export function lengthPx(value: string): number | null {
   const m = /^(-?\d*\.?\d+)(px|rem|em)?$/.exec(value.trim());

@@ -73,19 +73,25 @@ async function inTemp<T>(work: (dir: string) => Promise<T>): Promise<T> {
   }
 }
 
+/** Whether `file` holds passwords or keys, by its name. */
+export function isSecretFile(file: string): boolean {
+  const parts = file.split("/");
+  const name = parts.at(-1)!;
+  if (KEY_FILE.test(name)) return true;
+  if (ENV_EXAMPLE.test(name) || PACKAGE_SETTINGS.has(name)) return false;
+  // `.config` and `.docker` hold sign-ins in a home folder, and build settings in a project.
+  return isSecretPath(parts.filter((p) => p !== ".config" && p !== ".docker").join("/"), path.resolve("/project"));
+}
+
+/** Whether `text` of the package settings file `file` (`.npmrc`) signs in to somewhere. */
+export const holdsSignIn = (file: string, text: string): boolean => PACKAGE_SETTINGS.has(path.posix.basename(file)) && SIGN_IN.test(text);
+
 /** Whether `file` may leave the computer, by its name. `app`: the app's folder inside what is exported, "" or ending in `/`. */
 export function mayExport(file: string, app: string, committed: boolean): boolean {
   const parts = file.split("/");
   const name = parts.at(-1)!;
   if (parts.some((p) => INSTALLED.has(p)) || file.startsWith(`${app}${DESIGN_DIR}/`)) return false;
-  if (KEY_FILE.test(name)) return false;
-  // `.config` and `.docker` hold sign-ins in a home folder, and build settings in a project.
-  if (
-    !ENV_EXAMPLE.test(name) &&
-    !PACKAGE_SETTINGS.has(name) &&
-    isSecretPath(parts.filter((p) => p !== ".config" && p !== ".docker").join("/"), path.resolve("/project"))
-  )
-    return false;
+  if (isSecretFile(file)) return false;
   return committed || !(isGeneratedOutput(file) || parts.slice(0, -1).some((p) => BUILT.has(p)) || JUNK.test(name));
 }
 

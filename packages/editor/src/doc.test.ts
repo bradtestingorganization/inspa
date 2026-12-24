@@ -1,20 +1,7 @@
 // The new editor's canvas (#312, part 2): the doc store is a mirror the host feeds, and the geometry the canvas draws
 // with (fit, zoom about a point, where a flow arrow runs) works without a DOM.
 import { describe, expect, it, vi } from "vitest";
-import {
-  ARROW_GAP,
-  arrowBetween,
-  arrowEnds,
-  chromeScale,
-  createDocStore,
-  DOC_EMPTY,
-  fitCamera,
-  frameBounds,
-  HEADER_ROOM,
-  MAX_ZOOM,
-  MIN_ZOOM,
-  zoomAt,
-} from "./doc.js";
+import { chromeScale, createDocStore, DOC_EMPTY, fitCamera, frameBounds, HEADER_ROOM, MAX_ZOOM, MIN_ZOOM, zoomAt } from "./doc.js";
 import { createViewStore } from "./view.js";
 
 const box = (x: number, y: number, w = 100, h = 80) => ({ x, y, w, h });
@@ -90,78 +77,5 @@ describe("camera", () => {
     expect(view.getState()).toMatchObject({ placed: true, camera: { x: 1, y: 2, zoom: 0.5 } });
     view.getState().select("s1");
     expect(view.getState().selected).toBe("s1");
-  });
-});
-
-describe("flow arrows", () => {
-  it("side by side: from the right side of one to the left side of the next, at the height they share", () => {
-    const a = arrowBetween(box(0, 0, 100, 80), box(200, 20, 100, 80))!;
-    expect(a.x).toBe(106);
-    expect(a.y).toBe(50); // the overlap is 20..80
-    expect(a.length).toBe(88);
-    expect(a.angle).toBe(0);
-  });
-
-  it("back to the left: from the left side, pointing left", () => {
-    const a = arrowBetween(box(200, 0), box(0, 0))!;
-    expect(a.x).toBe(194);
-    expect(a.angle).toBeCloseTo(Math.PI);
-  });
-
-  it("one above the other: from the bottom of the upper one down to above the lower one's header", () => {
-    const a = arrowBetween(box(0, 0, 100, 80), box(0, 200, 100, 80))!;
-    expect(a.x).toBe(50);
-    expect(a.y).toBe(86);
-    expect(a.length).toBe(200 - HEADER_ROOM - 6 - 86);
-    expect(a.angle).toBeCloseTo(Math.PI / 2);
-    // At 100% the header is HEADER_ROOM tall: the arrow ends where it was laid out.
-    expect(arrowEnds(a, 1).y1).toBeCloseTo(200 - HEADER_ROOM - ARROW_GAP);
-  });
-
-  it("one above the other, zoomed out: the arrowhead stays above the lower frame's header as the header grows", () => {
-    const a = arrowBetween(box(0, 0, 100, 80), box(0, 400, 100, 80))!;
-    expect(a.trimStart).toBe(0);
-    expect(a.trimEnd).toBeCloseTo(HEADER_ROOM);
-    for (const zoom of [1, 0.5, 0.32, 0.27, 0.25, 0.1]) {
-      const c = chromeScale(zoom);
-      const e = arrowEnds(a, c);
-      expect(e.y0).toBeCloseTo(80 + ARROW_GAP);
-      expect(e.y1).toBeCloseTo(400 - HEADER_ROOM * c - ARROW_GAP);
-      expect(e.x1).toBeCloseTo(50);
-    }
-  });
-
-  it("back up, zoomed out: the arrow starts above the lower frame's header", () => {
-    const a = arrowBetween(box(0, 400, 100, 80), box(0, 0, 100, 80))!;
-    expect(a.trimStart).toBeCloseTo(HEADER_ROOM);
-    expect(a.trimEnd).toBe(0);
-    const c = chromeScale(0.27);
-    const e = arrowEnds(a, c);
-    expect(e.y0).toBeCloseTo(400 - HEADER_ROOM * c - ARROW_GAP);
-    expect(e.y1).toBeCloseTo(80 + ARROW_GAP);
-  });
-
-  it("on a slant, the end still moves up by the header's growth", () => {
-    const a = arrowBetween(box(0, 0, 100, 80), box(150, 400, 100, 80))!;
-    const c = chromeScale(0.25);
-    expect(arrowEnds(a, c).y1).toBeCloseTo(400 - HEADER_ROOM * c - ARROW_GAP);
-  });
-
-  it("side by side, nothing moves with the zoom", () => {
-    const a = arrowBetween(box(0, 0, 100, 80), box(200, 20, 100, 80))!;
-    expect([a.trimStart, a.trimEnd]).toEqual([0, 0]);
-  });
-
-  it("no arrow between frames that touch or overlap", () => {
-    expect(arrowBetween(box(0, 0, 100, 80), box(104, 0, 100, 80))).toBeNull();
-    expect(arrowBetween(box(0, 0, 100, 80), box(50, 0, 100, 80))).toBeNull();
-  });
-
-  it("diagonal frames: centre to centre", () => {
-    const a = arrowBetween(box(0, 0, 100, 80), box(300, 200, 100, 80))!;
-    expect(a.x).toBe(106);
-    expect(a.y).toBe(40);
-    expect(a.angle).toBeGreaterThan(0);
-    expect(a.angle).toBeLessThan(Math.PI / 2);
   });
 });

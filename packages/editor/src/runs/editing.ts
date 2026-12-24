@@ -25,17 +25,6 @@ export const DRAIN_MS = dur[4];
 
 export type EditPhase = "working" | "waiting" | "landed" | "failed";
 
-export interface EditTarget {
-  key: string;
-  run: Run;
-  phase: EditPhase;
-  /** The element targeted, or null for a whole frame. */
-  el: ElementRef | null;
-  frameId: string;
-  /** The name for announcements/tags: the element's, else the frame's. */
-  name: string;
-}
-
 export interface AgentTag {
   runId: string;
   agent: string;
@@ -108,29 +97,6 @@ function tagTargetFor(run: Run, el: ElementRef | null): string {
   if (run.file) return run.file.split(/[\\/]/).pop() || run.file;
   if (run.src) return fileOf(run.src).split(/[\\/]/).pop() || fileOf(run.src);
   return "";
-}
-
-/** What each run is editing at `now`: element runs by selection, screen runs by route; locked elements never. */
-export function editingTargets(
-  runs: readonly Run[],
-  selection: readonly ElementRef[],
-  frames: readonly Frame[],
-  now: number,
-  locks: readonly string[] = [],
-  keyOf?: (src: string) => string,
-): EditTarget[] {
-  return runs.flatMap((run): EditTarget[] => {
-    const phase = phaseOf(run, now);
-    if (!phase) return [];
-    const els = (run.scope === "screen" ? [] : washTargets(run, selection)).filter((el) => !isLocked(locks, el.src, keyOf));
-    if (els.length) return els.map((el) => ({ key: `${run.id}:${el.frameId}:${el.src}#${el.nth}`, run, phase, el, frameId: el.frameId, name: el.name }));
-    const planned = plannedFrames(run, frames);
-    if (planned.length) return planned.map((f) => ({ key: `${run.id}:${f.id}`, run, phase, el: null, frameId: f.id, name: f.name }));
-    if (!run.route) return [];
-    return frames
-      .filter((f) => !f.draft && f.route === run.route && !f.id.startsWith("option-"))
-      .map((f) => ({ key: `${run.id}:${f.id}`, run, phase, el: null, frameId: f.id, name: f.name }));
-  });
 }
 
 /**
@@ -232,16 +198,4 @@ export function frameAuras(
       tags: data.tags,
     };
   });
-}
-
-/** The ids of the frames something is working in now: their headers show the spinner. */
-export function workingFrames(targets: readonly EditTarget[]): Set<string> {
-  return new Set(targets.filter((t) => t.phase === "working").map((t) => t.frameId));
-}
-
-/** The polite announcement: "Claude is editing Invoices", or how it ended. */
-export function editingSay(t: EditTarget): string {
-  const who = t.run.agent ?? "Claude";
-  if (t.phase === "working") return `${who} is editing ${t.name}`;
-  return t.phase === "landed" ? `${who} finished editing ${t.name}` : `${who} couldn't finish editing ${t.name}`;
 }

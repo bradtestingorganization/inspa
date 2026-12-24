@@ -47,7 +47,7 @@ export const TOPICS: ReadonlyArray<{ title: string; topics: readonly Topic[] }> 
       },
       {
         q: "I can't create a pull request",
-        a: "Open Settings, then Agents and GitHub, to see if GitHub is connected. The project also has to be on GitHub. Until then, Export gives you the changes.",
+        a: "Open Settings, then Agents and GitHub, to see if GitHub is connected. The project also has to be on GitHub. If it is only on this computer, open Export and choose Put this project on GitHub.",
       },
     ],
   },

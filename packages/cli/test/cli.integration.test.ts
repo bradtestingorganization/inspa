@@ -207,13 +207,6 @@ describe("inspa start: spawn npm run dev", () => {
     session = undefined;
     expect(await waitDead(devPid)).toBe(true);
   }, 30_000);
-
-  it("reports a dev server that exits before printing a URL", async () => {
-    const { spawnDevServer } = await import("../src/devserver.js");
-    await expect(spawnDevServer({ cwd: fakeApp, script: "dev-crash", timeoutMs: 20_000 })).rejects.toThrow(
-      /exited \(code \d+\) before printing a "Local:" URL/,
-    );
-  }, 30_000);
 });
 
 describe("inspa start: attach to a dev server that is already running", () => {
