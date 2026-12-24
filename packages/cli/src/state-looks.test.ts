@@ -112,6 +112,12 @@ describe("the looks of a page", () => {
     expect(judge(states, pics).dropped).toEqual(["not-found", "sample-is-paid"]);
   });
 
+  it("keeps a long list that runs off the page, not one on a page with no list", () => {
+    const lots = sample("sample-lots");
+    expect(judge([EMPTY, lots], { live: full, "sample-lots": full, "sample-empty": picture(10) }).dropped).toEqual([]);
+    expect(judge([EMPTY, lots], { live: full, "sample-lots": full, "sample-empty": full }).dropped).toEqual(["sample-empty", "sample-lots"]);
+  });
+
   it("goes by the pictures alone when nobody saw the page's requests", () => {
     const pics = new Map([
       ["live", full],

@@ -101,7 +101,9 @@ export function judgeLooks(states: readonly FrameState[], pics: ReadonlyMap<stri
     // The page says the same whatever went wrong, or doesn't show what the look is about.
     else if (id === "not-found" || id === "no-access") {
       if (asNow || isBlank(pic) || like(id, "request-error")) dropped.add(id);
-    } else if (id !== "sample-lots" && asNow) dropped.add(id);
+    }
+    // A long list can look the same with more rows below the edge, unless the page looks the same with none at all.
+    else if (asNow && (id !== "sample-lots" || like("sample-empty", "live"))) dropped.add(id);
   }
   return { dropped, missing, pending: !live || waits };
 }

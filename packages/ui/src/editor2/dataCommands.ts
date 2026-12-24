@@ -258,5 +258,8 @@ export function sampleCommands(root: ParentNode): SampleCommands {
 /** The frame menu's "Fill with sample data". Only a page opened through Inspa's own address can be filled. */
 export async function fillSampleData(root: ParentNode): Promise<void> {
   if (!Object.keys(sampleData().pages).length) throw new Error("This app is opened at its own address, so Inspa can't fill it with sample data.");
-  await sampleActions(sampleCommands(root)).fill();
+  const sample = sampleCommands(root);
+  // Thrown, not toasted: whoever asked says what went wrong in its own place.
+  await sample.act({ action: "fill" });
+  if (sampleData().agent) sampleActions(sample).write();
 }
