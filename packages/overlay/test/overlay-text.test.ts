@@ -146,6 +146,26 @@ describe("inline text editing (#236)", () => {
     expect(node.data).toBe("Invoices");
   });
 
+  it("undone before React rendered the new text: the typed words go; once it has rendered them, React's own render decides", () => {
+    const title = $("title") as HTMLElement & { __reactProps$t?: unknown };
+    const undone = () => fromParent({ type: "inspa:text-revert", src: "src/App.tsx:4:7", undone: true });
+    const type = (text: string) => {
+      startEditing();
+      title.textContent = text;
+      key(title, "Enter");
+    };
+    title.__reactProps$t = { children: "Invoices" };
+    type("Bills");
+    undone();
+    expect(title.textContent).toBe("Invoices");
+
+    type("Bills");
+    title.__reactProps$t = { children: "Bills" };
+    undone();
+    expect(title.textContent).toBe("Bills");
+    delete title.__reactProps$t;
+  });
+
   it("Space inside a <button> types a space instead of activating it (#374)", () => {
     let clicks = 0;
     $("pay").addEventListener("click", () => clicks++);

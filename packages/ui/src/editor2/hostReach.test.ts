@@ -4,6 +4,7 @@ import { answerReach, createDocStore, createSessionStore, reach, type DesignWrit
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { InspaApi } from "../api.js";
 import { askedStyle, withEdits } from "./hostEdits.js";
+import { sessionCommands } from "./sessionHost.js";
 import { createRunsController, ONLY_THIS_PLACE, PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
 const HEADER = { name: "PageHeader", file: "src/PageHeader.tsx", places: 4, pages: ["/", "/a"] };
@@ -48,6 +49,26 @@ describe("a hand edit inside a shared part", () => {
     const wrote: unknown[] = [];
     await askedStyle({ partAt: async () => ({ ...HEADER, places: 1, pages: ["/"] }) }, async (r) => !!wrote.push(r))(style);
     expect(wrote).toHaveLength(1);
+  });
+
+  it("an undo pressed while an edit is still looking up what it changes comes after it", async () => {
+    const calls: string[] = [];
+    let found = (_: null) => {};
+    const api = {
+      partAt: () => new Promise<null>((resolve) => (found = resolve)),
+      readText: async () => ({}),
+      editText: async () => (calls.push("edit"), { message: "Text changed" }),
+      sessionAction: async (action: string) => (calls.push(action), { session: { steps: [], cur: 0 } }),
+    } as unknown as InspaApi;
+    const session = createSessionStore();
+    session.setState({ cur: 1 });
+    const doing = withEdits(api, createDocStore(), {} as OverlayCommands).editText!("f", { src: SRC, text: "Bills", before: "Invoices" });
+    sessionCommands(api, session).undo!();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toEqual([]);
+    found(null);
+    await doing;
+    await expect.poll(() => calls).toEqual(["edit", "undo"]);
   });
 
   it("deleting a piece of it waits too", async () => {

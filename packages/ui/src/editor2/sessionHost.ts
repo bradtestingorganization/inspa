@@ -6,7 +6,7 @@ import { START_IT_YOURSELF, toast, type EditorCommands, type SessionData, type S
 import type { InspaApi } from "../api.js";
 import { stepsOf } from "./EditorHost.js";
 import { HISTORY_MOVED_EVENT } from "./hostPages.js";
-import { inTurn } from "./hostInspector.js";
+import { afterEdits } from "./hostInspector.js";
 import { shotsCache } from "./stepShots.js";
 
 export function sessionCommands(
@@ -53,7 +53,7 @@ export function sessionCommands(
   };
   /** After any edit still being saved; with nothing left to go back to, it says so and asks nothing of the server. */
   const step = (action: "undo" | "redo", done: string, back?: () => void) =>
-    void inTurn(async () => {
+    void afterEdits(async () => {
       const left = (s: Pick<SessionData, "steps" | "cur">) => (action === "undo" ? s.cur > 0 : s.steps.some((x) => x.n > s.cur));
       if (!left(store.getState())) {
         const now = stepsOf((await api.getSession?.().catch(() => null)) ?? null);
@@ -66,11 +66,11 @@ export function sessionCommands(
     ...appCommands,
     undo: () => step("undo", "Undid the last change", redo),
     redo,
-    gotoStep: (n) => void act("goto", { n }),
+    gotoStep: (n) => void afterEdits(() => act("goto", { n })),
     // History's Revert this change / this turn (C11): one new step that undoes them, the later steps kept.
     // `quiet`: the caller shows its own toast (Restore to here, ⌘Z's "Undid …"), so there is one toast per action.
     revertSteps: async (ns, opts) => {
-      const r = await inTurn(() => api.sessionAction!("revert", ns.length === 1 ? { n: ns[0] } : { steps: [...ns] }));
+      const r = await afterEdits(() => api.sessionAction!("revert", ns.length === 1 ? { n: ns[0] } : { steps: [...ns] }));
       store.getState().mirror(stepsOf(r.session));
       window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
       if (!opts?.quiet) toast(ns.length === 1 ? "Reverted the change" : `Reverted ${ns.length} changes`);

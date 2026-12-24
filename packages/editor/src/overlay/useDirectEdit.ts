@@ -20,6 +20,9 @@ import { canvasHasKeys } from "./useOverlayKeys.js";
 import { textEditingOf } from "./text-editing.js";
 import { typeAhead, type TypedAhead } from "./typeAhead.js";
 
+/** The host fires this on the window when a step was undone, redone or gone to. */
+export const HISTORY_MOVED_EVENT = "inspa:history-moved";
+
 export interface DirectEditDeps {
   store: OverlayStore;
   commands: OverlayCommands;
@@ -48,6 +51,18 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
   d.current = deps;
   /** Where the text being edited lives (`at`) and the `usage` it was found through, by src, for the commit. */
   const editing = useRef(new Map<string, { at?: string; usage?: string }>());
+
+  /** The last text written, until History moves: undone before the page rendered it, its frame has to be told. */
+  const written = useRef<{ frameId: string; src: string } | null>(null);
+  useEffect(() => {
+    const onMoved = () => {
+      const w = written.current;
+      written.current = null;
+      if (w) d.current.bridge(w.frameId)?.post({ type: "inspa:text-revert", version: PROTOCOL_VERSION, src: w.src, undone: true });
+    };
+    window.addEventListener(HISTORY_MOVED_EVENT, onMoved);
+    return () => window.removeEventListener(HISTORY_MOVED_EVENT, onMoved);
+  }, []);
 
   /** The text edit asked for and not ended yet, to ask again when the page is replaced (a first change's new design). */
   const asking = useRef<{ frameId: string; src: string; usage?: string; stop: () => TypedAhead } | null>(null);
@@ -180,6 +195,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     void commands.editText?.(frameId, { src: m.src, ...(usage ? { usage } : {}), text: m.text, before: m.before, ...(at ? { at } : {}) }).then(
       (msg) => {
         notify(msg || "Text changed");
+        written.current = { frameId, src: m.src };
         // Written: what shows the element's source reads it now, not when the page's hot update comes.
         d.current.store.setState((s) => ({ rev: s.rev + 1 }));
       },

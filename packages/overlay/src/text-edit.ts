@@ -7,6 +7,7 @@
 import { SRC_ATTRIBUTE, USAGE_ATTRIBUTE } from "./constants.js";
 import type { MessageHandlers } from "./features.js";
 import { type OverlayToUiMessage, PROTOCOL_VERSION } from "./protocol.js";
+import { domProps } from "./runtime-source/fibers.js";
 import { sameStamp } from "./selection-key.js";
 
 /** An element being edited in place. */
@@ -48,6 +49,8 @@ export function createTextEdit(host: TextEditHost) {
   let textAsked: string | null = null;
   /** The last committed edit, until the UI says it failed (`inspa:text-revert`) or something else happens. */
   let committed: TextEdit | null = null;
+  /** The last committed edit and its words, until it is undone or another begins. */
+  let typed: { edit: TextEdit; text: string } | null = null;
 
   const collapse = (t: string | null | undefined) => (t ?? "").replace(/[\s\u00a0]+/g, " ").trim();
 
@@ -146,6 +149,7 @@ export function createTextEdit(host: TextEditHost) {
     }
     finishText(t, text); // shown until hot reload brings the real change
     committed = t;
+    typed = { edit: t, text };
     post(
       {
         type: "inspa:text-commit",
@@ -183,6 +187,16 @@ export function createTextEdit(host: TextEditHost) {
     const t = committed;
     committed = null;
     if (t && t.src === src && t.el.isConnected) finishText(t);
+  }
+
+  /** The edit was undone. React puts the old words back only if it had rendered the new ones: if it had not, this does. */
+  function undoText(src: string) {
+    const t = typed;
+    typed = null;
+    if (!t || t.edit.src !== src || !t.edit.el.isConnected || collapse(t.edit.el.textContent) !== t.text) return;
+    const children = (domProps(t.edit.el) as { children?: unknown } | undefined)?.children;
+    const rendered = (Array.isArray(children) ? children : [children]).filter((c) => typeof c === "string" || typeof c === "number").join("");
+    if (collapse(rendered) === t.edit.before) finishText(t.edit);
   }
 
   function onTextBlur() {
@@ -236,7 +250,7 @@ export function createTextEdit(host: TextEditHost) {
       if (data.done === true) commitText();
     },
     "inspa:text-revert": (data) => {
-      if (typeof data.src === "string") revertText(data.src);
+      if (typeof data.src === "string") (data.undone === true ? undoText : revertText)(data.src);
     },
   };
 

@@ -22,7 +22,7 @@ import { useMemo } from "react";
 import { ApiError, type InspaApi } from "../api.js";
 import type { TextInfo } from "../api/text.js";
 import { fillSampleData } from "./dataCommands.js";
-import { inTurn, sendToAgent } from "./hostInspector.js";
+import { handEdit, inTurn, sendToAgent } from "./hostInspector.js";
 import { hereNote, PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
 /**
@@ -103,7 +103,7 @@ async function reachOf(api: Pick<InspaApi, "partAt">, src: string): Promise<{ pa
 
 /** The Design tab's writes and the handles on the page, asked about first when they would change more than what is picked. */
 export function askedStyle(api: Pick<InspaApi, "partAt">, write: (req: DesignWrite) => Promise<boolean>): (req: DesignWrite) => Promise<boolean> {
-  return async (req) => {
+  const edit = async (req: DesignWrite) => {
     const one = !!req.usage && !!req.isComponent;
     const appliesTo = one ? (req.appliesTo ?? (reach.getState().answers[req.name ?? ""] === "all" ? "component" : "one")) : undefined;
     if (appliesTo === "component") return write({ ...req, appliesTo });
@@ -114,6 +114,7 @@ export function askedStyle(api: Pick<InspaApi, "partAt">, write: (req: DesignWri
     }
     return write(appliesTo ? { ...req, appliesTo } : req);
   };
+  return (req) => handEdit(() => edit(req));
 }
 
 /** Another hand edit for one place of a shared part: no plain write can do that, so the agent makes it. */
@@ -201,5 +202,9 @@ export function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStor
         );
       return (await inTurn(() => api.moveElement!({ src, target, where, ...route(frameId) }))).message;
     };
+  const { editText, structure, reorder } = out;
+  if (editText) out.editText = (...a) => handEdit(() => editText(...a));
+  if (structure) out.structure = (...a) => handEdit(() => structure(...a));
+  if (reorder) out.reorder = (...a) => handEdit(() => reorder(...a));
   return { ...base, ...out };
 }

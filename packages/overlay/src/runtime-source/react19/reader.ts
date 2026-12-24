@@ -454,13 +454,21 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     loader.loadMap!(fetchUrl).then(done, () => done(null));
   }
 
+  /** What React Flight's lazy node holds once it has come: an element it had to wait for, such as a Client Component's. */
+  function arrived(node: unknown): unknown {
+    for (let hops = 0; hops < 5 && isObject(node) && isObject(node._payload) && node._payload.status === "fulfilled"; hops++) node = node._payload.value;
+    return node;
+  }
+
   /** Per props object, the element that holds it: filled once per `children` array, so a list of 3,000 rows is one scan per render. */
   const elementByProps = new WeakMap<object, object>();
   const indexed = new WeakSet<unknown[]>();
-  function index(children: unknown, depth = 0): void {
+  function index(node: unknown, depth = 0): void {
+    const children = arrived(node);
     if (Array.isArray(children)) {
       if (depth > 3 || indexed.has(children)) return;
-      indexed.add(children);
+      // One that is still on its way is looked for again.
+      if (!children.some((child) => isObject(arrived(child)) && isObject((arrived(child) as Record<string, unknown>)._payload))) indexed.add(children);
       for (const child of children) index(child, depth + 1);
     } else if (isObject(children) && isObject(children.props)) elementByProps.set(children.props, children);
   }

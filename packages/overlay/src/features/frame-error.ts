@@ -20,6 +20,8 @@
  *   some parts still read from the old module), which stays crashed though the code is fine. A crash a boundary caught
  *   within {@link AFTER_UPDATE_MS} of a hot update loads the page again and posts nothing; code that is really broken
  *   crashes on that load too, and posts then.
+ * - **Not a script that never came.** A dev server that is still building can leave a chunk unanswered until webpack gives
+ *   up (`ChunkLoadError`). The page loads again, once: a page that was loaded again already posts it.
  * - **Not noise.** `ResizeObserver loop …` (a browser warning sent as an error), a cross-origin `Script error.` with no
  *   error object (nothing to say), and errors thrown by the overlay's own script are left out.
  * - **Where, never a guess.** `source` comes from the first frame of the stack in a script of the page's own origin
@@ -224,6 +226,7 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
   const reload = options.reload ?? (() => win.location.reload());
   /** When the page last took a hot update. */
   let updatedAt = -Infinity;
+  const loadedAgain = () => (win.performance?.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload";
   const isSelf = (url: string) => (options.selfUrl ? url.includes(options.selfUrl) : OVERLAY_SCRIPT.test(url));
   const origin = (() => {
     try {
@@ -318,6 +321,7 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
     const waited = via === "boundary" && surviving.delete(key);
     if ((seen.has(key) && !waited) || seen.size >= MAX_FRAME_ERRORS) return;
     seen.add(key);
+    if (name === "ChunkLoadError" && framed && !loadedAgain()) return reload();
     if (via === "boundary" && framed && Date.now() - updatedAt < AFTER_UPDATE_MS) {
       updatedAt = -Infinity;
       reload();
