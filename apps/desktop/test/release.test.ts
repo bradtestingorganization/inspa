@@ -103,9 +103,12 @@ describe("installer pictures", () => {
     for (const icon of [nsis.installerIcon, nsis.uninstallerIcon]) expect(read(icon).readUInt16LE(2)).toBe(1);
   });
 
-  it("has the Windows installer refresh the shell's saved icons, so an update shows the new one", () => {
-    const { nsis } = JSON.parse(read("tauri.windows.conf.json").toString()).bundle.windows;
-    expect(read(nsis.installerHooks).toString()).toMatch(/!macro NSIS_HOOK_POSTINSTALL\n\s+System::Call 'shell32::SHChangeNotify\(i 0x08000000, /);
+  it("names the Windows app Inspa.exe and takes an update from inspa-desktop.exe with it, so Windows shows the new icon", () => {
+    const conf = JSON.parse(read("tauri.windows.conf.json").toString());
+    expect(conf.mainBinaryName).toBe("Inspa");
+    const hooks = read(conf.bundle.windows.nsis.installerHooks).toString();
+    expect(hooks).toMatch(/!macro NSIS_HOOK_PREINSTALL\n\s+!insertmacro CheckIfAppIsRunning "\$INSTDIR\\inspa-desktop\.exe"/);
+    expect(hooks).toMatch(/!macro NSIS_HOOK_POSTINSTALL\n[\s\S]*SetShortcutTarget "\$\{TASKBAR_PIN\}" "\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe"/);
   });
 
   it("has the Mac window's background at both scales, and the record that lays it out", () => {

@@ -10,7 +10,7 @@
 // The result is `src-tauri/target/release/bundle/nsis/Inspa_<version>_x64-setup.exe`: it installs for the current
 // user (no administrator prompt) and needs no Node on the machine. It is NOT code-signed unless a --config sets
 // `bundle.windows.certificateThumbprint` (the release workflow writes one when its certificate secret exists; Tauri
-// then signs inspa-desktop.exe and the installer with signtool): otherwise SmartScreen warns on first run.
+// then signs Inspa.exe and the installer with signtool): otherwise SmartScreen warns on first run.
 //
 // --version   the app's version (default: the CLI's, packages/cli/package.json), exactly x.y.z
 // --no-bundle reuse src-tauri/resources/ as it is (after a change to the Rust shell only)

@@ -9,47 +9,61 @@ permissions:
 env:
   GH_TOKEN: ${{ github.token }}
 jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: apps/desktop/src-tauri, key: x86_64-pc-windows-msvc }
+      - shell: bash
+        run: |
+          cargo tauri --version 2>/dev/null | grep -q 2.12.4 || cargo install tauri-cli --version 2.12.4 --locked
+          npm ci --no-audit --no-fund && npm run build
+          node apps/desktop/scripts/build-windows.mjs --version 0.2.10 --no-build
+          ls -l apps/desktop/src-tauri/target/release/*.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: fixed, path: "apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe" }
   win:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
-        v: [nsis-item, nsis-item-hold, nsis-assoc-hold, nsis-item-assoc, ps64-exit]
+        v: [from-026, from-029, from-026-then-029]
         r: [a, b]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - shell: pwsh
         run: |
-          foreach ($v in @(@("old","51588517402"), @("new","51631282597"))) { gh run download $v[1] --repo $env:GITHUB_REPOSITORY --name inspa-x86_64-pc-windows-msvc --dir $v[0] }
+          gh run download 51588517402 --repo $env:GITHUB_REPOSITORY --name inspa-x86_64-pc-windows-msvc --dir s026
+          gh run download 51631282597 --repo $env:GITHUB_REPOSITORY --name inspa-x86_64-pc-windows-msvc --dir s029
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name fixed --dir fixed
           New-Item -ItemType Directory out | Out-Null
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $def = '[DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern void SHChangeNotify(int e, uint f, IntPtr a, IntPtr b); [DllImport("shell32.dll", CharSet=CharSet.Unicode, EntryPoint="SHChangeNotify")] public static extern void Path(int e, uint f, string a, IntPtr b);'
-          Add-Type -Namespace W -Name S -MemberDefinition $def
           function Shot($n) {
             (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 6
             $i = New-Object System.Drawing.Bitmap 120, 768
             [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
             $i.Save("$pwd/out/${{ matrix.v }}-${{ matrix.r }}-$n.png")
           }
+          function Install($d) { $p = Start-Process (Get-ChildItem $d/*.exe).FullName -ArgumentList "/S" -Wait -PassThru; "$d exit $($p.ExitCode)" }
           $v = "${{ matrix.v }}"
-          if ($v -like "nsis*") {
-            $mk = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe") | Where-Object { Test-Path $_ }
-            if (-not $mk) { choco install nsis -y --no-progress | Out-Null; $mk = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
-            $assoc = "System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'"
-            $item = "System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x1005, w `"`$LOCALAPPDATA\Inspa\inspa-desktop.exe`", p 0)'`nSystem::Call 'shell32::SHChangeNotify(i 0x2000, i 0x1005, w `"`$DESKTOP\Inspa.lnk`", p 0)'"
-            $body = @{ "nsis-item" = $item; "nsis-item-hold" = "$item`nSleep 5000"; "nsis-assoc-hold" = "$assoc`nSleep 5000"; "nsis-item-assoc" = "$item`n$assoc" }[$v]
-            "Unicode true`nRequestExecutionLevel user`nOutFile n.exe`nSilentInstall silent`nSection`n$body`nSectionEnd" | Set-Content n.nsi
-            Get-Content n.nsi
-            & $mk n.nsi | Select-Object -Last 3
-          }
-          Start-Process (Get-ChildItem old/*.exe).FullName -ArgumentList "/S" -Wait
+          if ($v -like "*026*") { Install s026; Shot "0" }
+          if ($v -like "*029*") { Install s029 }
           Shot "1"
-          Start-Process (Get-ChildItem new/*.exe).FullName -ArgumentList "/S" -Wait
-          switch ($v) {
-            "ps64-exit" { "Add-Type -Namespace W -Name S -MemberDefinition '$def'; [W.S]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero)" | Set-Content p.ps1; & pwsh -File p.ps1 }
-            default { Start-Process .\n.exe -Wait }
-          }
-          Shot "2"; Start-Sleep 20; Shot "3"
+          $bar = "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+          New-Item -ItemType Directory -Force $bar | Out-Null
+          $sh = New-Object -ComObject WScript.Shell
+          $l = $sh.CreateShortcut("$bar\Inspa.lnk"); $l.TargetPath = "$env:LOCALAPPDATA\Inspa\inspa-desktop.exe"; $l.Save()
+          Install fixed; Shot "2"; Start-Sleep 15; Shot "3"
+          foreach ($f in "$bar\Inspa.lnk", "$([Environment]::GetFolderPath('Desktop'))\Inspa.lnk", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Inspa.lnk") { "$f -> $($sh.CreateShortcut($f).TargetPath)" }
+          Get-ChildItem "$env:LOCALAPPDATA\Inspa\*.exe" | ForEach-Object Name
+          $a = Start-Process "$env:LOCALAPPDATA\Inspa\Inspa.exe" -PassThru; Start-Sleep 12; "running: $(-not $a.HasExited)"
+          Install fixed
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "v-${{ matrix.v }}-${{ matrix.r }}", path: out }
