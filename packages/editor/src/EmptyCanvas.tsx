@@ -5,8 +5,8 @@
  *   it, start from a ready-made page, draw it), and the chat has the keys.
  * - **Every page taken off**: a card that brings them back.
  * - **One page** (#1543): the first open of an app inspa found no routes in (a single-page app with no router) shows
- *   the app's one screen, `/`, with a card over it, saying so. Close (or Esc, or any of its ways in) puts it away for
- *   good; it also goes once a second screen is on the canvas.
+ *   the app's one screen, `/`, with a card over it, saying so. Close (or Esc, or any of its ways in, or picking the
+ *   page or anything on it) puts it away for good; it also goes once a second screen is on the canvas.
  * - **First open** (V3-02 MO-CV-5): each frame rises 12 px and fades in on soft after its first paint, 40 ms apart in
  *   flow order, once (useCanvasArrival). Reduced motion: opacity only, 120 ms, together. Frames added later enter
  *   where they land (MO-CV-11). The empty card enters on soft with its buttons staggered (MO-CV-12).
@@ -53,7 +53,7 @@ export function emptyWords(project: string | null, card: Exclude<CanvasCard, nul
   if (card === "no-routes")
     return {
       title: `One page found in ${project ?? "this app"}`,
-      body: "It is the page your app opens on. Close this to work on it, or ask for another page in the chat.",
+      body: "It is the page your app opens on. Click anything on it to change it, or ask for another page in the chat.",
     };
   return { title: "No pages on the canvas", body: "Your app still has its pages. They are only off the canvas." };
 }
@@ -93,6 +93,7 @@ export function EmptyCanvas({ runs }: { runs?: RunsStore }) {
   const [closed, setClosed] = useState(false);
   const drawing = useView((s) => s.draw !== null);
   const drawn = useDrawn();
+  const picked = useView((s) => s.selected !== null);
   const making = useStore(runs ?? NO_RUNS, (s) => s.runs.some(isLive));
   const view = useViewApi();
   const edits = can(useRole(), "edit");
@@ -104,6 +105,12 @@ export function EmptyCanvas({ runs }: { runs?: RunsStore }) {
     met.current = true;
     if (card === "first-page") compose({});
   }, [loaded, card]);
+  // Picking the page or something on it is working on it: the card would cover the middle of the page and take its clicks.
+  useEffect(() => {
+    if (card !== "no-routes" || !picked) return;
+    setClosed(true);
+    dismissNoRoutes?.();
+  }, [card, picked, dismissNoRoutes]);
   if (!card || (card !== "no-routes" && (drawing || drawn))) return null;
   // The page asked for shows up when it is written; until then the card says so, with no other way to start one.
   if (card === "first-page" && making)

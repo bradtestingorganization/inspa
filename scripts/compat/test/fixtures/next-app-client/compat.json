@@ -1,5 +1,5 @@
 {
-  "$comment": "Next.js 15 App Router (webpack) + React 19 with no Inspa plugin (#1431). title, lede and footer-link are rendered by the Server Component app/page.tsx (`server: true`: without the plugin they must select nothing, #1433); the other 17 by Client Components, and the edit is on a Client Component's text. Each source is the opening < of the JSX element that renders the clicked DOM node, read from the file, not from what Inspa reports.",
+  "$comment": "Next.js 15 App Router (webpack) + React 19 with no Inspa plugin (#1431). title, lede and footer-link are rendered by the Server Component app/page.tsx (`server: true`: without the plugin they may select nothing, #1433, or their exact place, #1372); the other 17 by Client Components, and the edit is on a Client Component's text. Each source is the opening < of the JSX element that renders the clicked DOM node, read from the file, not from what Inspa reports.",
   "schemaVersion": 1,
   "name": "next-app-client",
   "labels": {
