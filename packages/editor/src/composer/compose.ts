@@ -12,6 +12,8 @@ export interface ComposeRequest {
   mentions?: readonly Mention[];
   target?: PromptTarget;
   where?: Where;
+  /** The skill it is about (`listSkills`), as a chip. */
+  skill?: string;
   /** In a new chat. */
   newChat?: true;
 }

@@ -13,6 +13,8 @@ export interface SkillInfo {
   name: string;
   description: string;
   source: "project" | "team";
+  /** Its folder, root-relative with forward slashes. */
+  dir: string;
 }
 
 /** A skill's instructions, as the agent gets them. */
@@ -38,22 +40,33 @@ const FRONT = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[^\S\n]*(?:\r?\n|$)/;
 
 function frontField(text: string, key: string): string {
   const front = FRONT.exec(text)?.[1] ?? "";
-  return (
-    new RegExp(`^${key}:[^\\S\\n]*(.*)$`, "m")
-      .exec(front)?.[1]
-      ?.trim()
-      .replace(/^["']|["']$/g, "") ?? ""
-  );
+  const found = new RegExp(`^${key}:[^\\S\\n]*(.*)$`, "m").exec(front);
+  const value = found?.[1]?.trim() ?? "";
+  // Written over the lines below, indented (`description: >`).
+  if (/^[>|][+-]?$/.test(value)) {
+    const below = /^(?:[^\S\n]+\S.*(?:\n|$)|[^\S\n]*\n)*/.exec(front.slice(found!.index + found![0].length + 1))![0];
+    return below.replace(/\s+/g, " ").trim();
+  }
+  if (/^".*"$/.test(value)) {
+    try {
+      return String(JSON.parse(value));
+    } catch {
+      // quoted another way
+    }
+  }
+  return value.replace(/^["']|["']$/g, "");
 }
 
-/** `name:` and `description:` from a SKILL.md's frontmatter (one line each, optionally quoted). */
+/** `name:` and `description:` from a SKILL.md's frontmatter (optionally quoted). */
 export function parseSkill(text: string, fallback: string): { name: string; description: string } {
   return { name: frontField(text, "name") || fallback, description: frontField(text, "description") };
 }
 
+/** A SKILL.md without its frontmatter. */
+export const skillBody = (text: string): string => text.replace(FRONT, "").trim();
+
 interface FoundSkill extends SkillInfo {
   folder: string;
-  dir: string;
   raw: string;
 }
 
@@ -85,7 +98,7 @@ function findSkills(root: string): FoundSkill[] {
 
 /** The project's skills, then the team's, each name once. */
 export function listSkills(root: string): SkillInfo[] {
-  return findSkills(root).map(({ name, description, source }) => ({ name, description: description.slice(0, 200), source }));
+  return findSkills(root).map(({ name, description, source, dir }) => ({ name, description: description.slice(0, 200), source, dir }));
 }
 
 /** The names Claude Code may call the project's skills by: the folder's, and the one in SKILL.md. */
@@ -94,7 +107,7 @@ export function skillNames(root: string): string[] {
 }
 
 function textOf(skill: FoundSkill): SkillText {
-  const body = skill.raw.replace(FRONT, "").trim();
+  const body = skillBody(skill.raw);
   const text = body.length > MAX_SKILL_CHARS ? `${body.slice(0, MAX_SKILL_CHARS).trimEnd()}\n(The rest of this skill was left out: it is too long.)` : body;
   return { name: skill.name, dir: skill.dir, text };
 }

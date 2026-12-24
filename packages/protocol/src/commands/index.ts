@@ -43,6 +43,7 @@ import { homeCommands } from "./home.js";
 import { connectorsCommands } from "./connectors.js";
 import { designsCommands } from "./designs.js";
 import { libraryCommands } from "./library.js";
+import { skillCommands } from "./skills.js";
 import { removeCommands } from "./remove.js";
 import { designSystemCommands } from "./design-system.js";
 import { blankDraftsCommands } from "./blank-drafts.js";
@@ -98,6 +99,7 @@ export * from "./connectors.js";
 export * from "./designs.js";
 export * from "./design-system.js";
 export * from "./library.js";
+export * from "./skills.js";
 export * from "./remove.js";
 export * from "./fixtures.js";
 
@@ -118,6 +120,7 @@ export const COMMANDS: readonly Command[] = [
   ...compareMainCommands,
   ...designsCommands,
   ...libraryCommands,
+  ...skillCommands,
   ...removeCommands,
   ...systemCommands,
   ...agentEditCommands,

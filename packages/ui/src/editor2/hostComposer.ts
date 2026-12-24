@@ -20,7 +20,16 @@
  * (`POST /api/edit` or `/api/variants { mode }`), never touching `.inspa/controls.json`; ×3 goes to `/api/variants` and
  * draws the options as frames.
  */
-import { prototypeOfChat, prototypes, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
+import {
+  prototypeOfChat,
+  prototypes,
+  type ComposerCommands,
+  type ComposerPrompt,
+  type DocStore,
+  type Mention,
+  type RunsHost,
+  type SessionStore,
+} from "@inspa/editor";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isModelService } from "@inspa/protocol";
 import type { AppRoute, InspaApi } from "../api.js";
@@ -339,7 +348,7 @@ export function spendToday(steps: ReadonlyArray<{ at?: string; usage?: { costUsd
   return any ? sum : null;
 }
 
-/** CM-11 / CM-3b: the project's skills (`GET /api/skills`), listed after the commands when / is typed. */
+/** CM-11 / CM-3b: the project's skills (`GET /api/skills`), listed before the commands when / is typed. */
 export async function hostSkills(
   fetchImpl: typeof fetch = (...a) => fetch(...a),
 ): Promise<Array<{ name: string; description: string; source: "project" | "team" }>> {
@@ -422,7 +431,14 @@ export interface AgentSetup {
  * (null until it arrives): the hook never asks a second time, so the composer flips to connected in the render that
  * learns the agent, not in a later one of its own.
  */
-export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, setup: AgentSetup | null, recheck?: () => void): ComposerCommands {
+export function useHostComposer(
+  api: InspaApi,
+  doc: DocStore,
+  runs: RunsHost,
+  setup: AgentSetup | null,
+  recheck?: () => void,
+  session?: SessionStore,
+): ComposerCommands {
   // Kept in a ref, read when the @ list opens: their arrival re-renders nothing (the editor's commands stay the same
   // object, so nothing under them churns while the canvas loads).
   // An @ list already open when they land is told (`onMentionables`), and re-reads them itself.
@@ -447,11 +463,19 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, se
   const [spend, setSpend] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
-    void hostSkills().then((l) => live && setSkills(l));
+    let cur = session?.getState().cur;
+    const read = () => void hostSkills().then((l) => live && setSkills(l));
+    read();
+    // One was added, changed or removed: each is a step, and undoing it is too.
+    const stop = session?.subscribe((s) => {
+      if (s.cur !== cur) read();
+      cur = s.cur;
+    });
     return () => {
       live = false;
+      stop?.();
     };
-  }, []);
+  }, [session]);
   // Today's spend: read on open and again each time a run lands (its step carries the cost).
   const landed = useSyncExternalStore(
     runs.store.subscribe,
