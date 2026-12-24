@@ -195,8 +195,9 @@ describe("optionAskFirst (#848)", () => {
     const { verdict, change } = await optionAskFirst(root, v, { ...controls, locks: ["src/Button.tsx:2"] });
     expect(verdict).toEqual({ needsApproval: true, reasons: ["locked"] });
     expect(change.locked).toEqual(["src/Button.tsx:2"]);
-    // A lock elsewhere in the file, and the rule turned off, let it land.
-    const other = await optionAskFirst(root, v, { ...controls, locks: ["src/Button.tsx:1"] });
+    // Line 1 declares the component: that lock is on all of it. A lock elsewhere, and the rule turned off, let it land.
+    expect((await optionAskFirst(root, v, { ...controls, locks: ["src/Button.tsx:1"] })).verdict.reasons).toEqual(["locked"]);
+    const other = await optionAskFirst(root, v, { ...controls, locks: ["src/Button.tsx:3"] });
     expect(other.verdict.reasons).toEqual([]);
     const off = await optionAskFirst(root, v, { ...controls, locks: ["src/Button.tsx:2"], approval: { ...DEFAULT_ASK_FIRST, lockedElements: false } });
     expect(off.verdict.needsApproval).toBe(false);
