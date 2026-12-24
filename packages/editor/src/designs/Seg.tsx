@@ -9,7 +9,8 @@ export function Seg<T extends string>({
   testId,
 }: {
   label: string;
-  value: T;
+  /** Null: nothing is picked yet. */
+  value: T | null;
   options: readonly (readonly [T, string])[];
   onPick: (v: T) => void;
   testId?: string;

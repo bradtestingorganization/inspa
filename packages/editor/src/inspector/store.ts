@@ -29,8 +29,11 @@ export interface InspectorData {
   hidden: boolean;
   tab: InspectorTab;
   width: number;
-  /** IN-3: the scope chosen in the chip's menu, and the frame it was chosen on. On another frame the default applies. */
-  scope: { frameId: string; scope: Scope } | null;
+  /**
+   * IN-3: the scope chosen, and the frame and size it was chosen at. On another frame the default applies, and at another
+   * size too: "Phone only" must not turn into "Desktop only" when the frame does.
+   */
+  scope: { frameId: string; scope: Scope; size?: string } | null;
   /** Copy style: the field values of the element copied, by field id, and its name; Paste style writes them. */
   clip: { source: string; values: Record<string, FieldValue> } | null;
   /** The Design tab's More is open; it stays so from one selection to the next. */
@@ -41,8 +44,8 @@ export interface InspectorState extends InspectorData {
   setHidden: (on: boolean) => void;
   setTab: (tab: InspectorTab) => void;
   setWidth: (w: number) => void;
-  /** Records the scope chip's choice for `frameId`. */
-  setScope: (frameId: string, scope: Scope) => void;
+  /** Records the scope chip's choice for `frameId`, made at the breakpoint `size`. */
+  setScope: (frameId: string, scope: Scope, size?: string) => void;
   setClip: (clip: InspectorData["clip"]) => void;
   setMore: (on: boolean) => void;
 }
@@ -61,7 +64,7 @@ export function createInspectorStore(view: ViewStore, init: Partial<InspectorDat
     setHidden: (on) => set((s) => (s.hidden === on ? s : { hidden: on })),
     setTab: (tab) => set((s) => (s.tab === tab ? s : { tab })),
     setWidth: (w) => set((s) => (s.width === clampWidth(w) ? s : { width: clampWidth(w) })),
-    setScope: (frameId, scope) => set({ scope: { frameId, scope } }),
+    setScope: (frameId, scope, size) => set({ scope: { frameId, scope, ...(size ? { size } : {}) } }),
     setClip: (clip) => set({ clip }),
     setMore: (on) => set((s) => (s.more === on ? s : { more: on })),
   }));
@@ -71,9 +74,10 @@ export function createInspectorStore(view: ViewStore, init: Partial<InspectorDat
   return store;
 }
 
-/** The scope chip's choice on `frameId`, or null when none was made there (the default applies). */
-export function chosenScope(s: InspectorData, frameId: string | null): Scope | null {
-  return frameId && s.scope?.frameId === frameId ? s.scope.scope : null;
+/** The scope chip's choice on `frameId` at the breakpoint `size`, or null when none was made there (the default applies). */
+export function chosenScope(s: InspectorData, frameId: string | null, size?: string): Scope | null {
+  if (!frameId || s.scope?.frameId !== frameId) return null;
+  return size && s.scope.size && s.scope.size !== size ? null : s.scope.scope;
 }
 
 export const InspectorContext = createContext<InspectorStore | null>(null);

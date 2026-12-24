@@ -518,6 +518,34 @@ export function normalizeMedia(media: string): string {
     .trim();
 }
 
+/** The widths a condition holds at, in px; null when it asks for anything but a width. */
+function widthsOf(condition: string): { min: number; max: number } | null {
+  let min = 0;
+  let max = Infinity;
+  for (const part of condition.split(" and ")) {
+    const m = /^\((min|max)-width: (\d+(?:\.\d+)?)(px|em|rem)\)$/.exec(part);
+    if (!m) return null;
+    const px = Number(m[2]) * (m[3] === "px" ? 1 : 16);
+    if (m[1] === "min") min = Math.max(min, px);
+    else max = Math.min(max, px);
+  }
+  return { min, max };
+}
+
+/** Whether no window is wide enough for one and narrow enough for the other, so neither rule can override the other. */
+function neverTogether(a: string, b: string): boolean {
+  const x = widthsOf(a);
+  const y = widthsOf(b);
+  return !!x && !!y && (x.max < y.min || y.max < x.min);
+}
+
+/** Both "this wide and up", and `b` starts wider: `b` keeps its own value as long as it comes later in the file. */
+function widerAndUp(a: string, b: string): boolean {
+  const x = widthsOf(a);
+  const y = widthsOf(b);
+  return !!x && !!y && x.max === Infinity && y.max === Infinity && x.min < y.min;
+}
+
 /** The `@media` blocks at the top level of a stylesheet, with the rules directly inside them. */
 export function mediaBlocks(css: string): MediaBlock[] {
   const mask = opaque(css);
@@ -828,7 +856,16 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
       const condition = normalizeMedia(media);
       const sets = (s: Sheet, r: TopRule) =>
         classes.some((c) => r.selector === `.${c}`) && declarationsOf(s.text.slice(r.bodyStart, r.close)).some((d) => names.includes(d.prop));
-      const rival = sheets.some((s) => mediaBlocks(s.text).some((b) => b.condition !== condition && b.rules.some((r) => sets(s, r))));
+      // A new block goes right after the element's own rule, so a wider size's rule further down still wins at its size.
+      const isNew = !sheets.some((s) => mediaBlocks(s.text).some((b) => b.condition === condition));
+      const only = candidates.length === 1 ? candidates[0]! : null;
+      const staysAbove = (s: Sheet, b: MediaBlock) =>
+        isNew && !!only && s.rel === only.file && b.bodyStart > only.rule.close && widerAndUp(condition, b.condition);
+      const rival = sheets.some((s) =>
+        mediaBlocks(s.text).some(
+          (b) => b.condition !== condition && !neverTogether(condition, b.condition) && !staysAbove(s, b) && b.rules.some((r) => sets(s, r)),
+        ),
+      );
       if (rival || darkRules.some((t) => t.decls.some((d) => names.includes(d.prop)))) {
         throw new StyleRuleError("ambiguous", `Another rule for a size or theme of <${tag}> sets ${change.prop}, so the agent will make this change.`);
       }

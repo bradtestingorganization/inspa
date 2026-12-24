@@ -289,6 +289,15 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
       if (bridge.current === b) bridge.current = null;
     };
   }, [id, src]);
+  // Desktop to Phone: the element can look different there, once the page has laid out and its own transitions are over.
+  const width = frame?.w;
+  const was = useRef(width);
+  useEffect(() => {
+    if (was.current === width) return;
+    was.current = width;
+    const again = [100, SETTLE_MS].map((ms) => setTimeout(() => setTick((n) => n + 1), ms));
+    return () => again.forEach(clearTimeout);
+  }, [width]);
   const targets = useMemo(
     () => els.map((e) => ({ src: e.src, ...(e.usage ? { usage: e.usage } : {}), component: e.isComponent ? e.name : "", tag: e.isComponent ? "" : e.name })),
     [key],
