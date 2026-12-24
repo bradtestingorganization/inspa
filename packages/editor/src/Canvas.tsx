@@ -53,6 +53,7 @@ import {
   clearOfChrome,
   fitFrames,
   gridSpacing,
+  hasSavedCamera,
   keepInSafe,
   NO_INSETS,
   stepCamera,
@@ -92,8 +93,13 @@ import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
 const CLICK_SLOP = 4;
 /** Zooms this close (relative) draw the connectors the same: a settled zoom that moved less is not written again. */
 const SAME_ZOOM = 1e-3;
-/** CS-1: how long the first fit waits for the project's name (and so its saved camera) before it fits all the same. */
+/** CS-1: how long the first fit waits for the project's name and which design is open before it fits all the same. */
 const FIRST_FIT_WAIT_MS = 600;
+/**
+ * The same wait when a camera is saved here: on a busy computer the names can take over a second, and a fit before them
+ * loses the person's place. With none saved a long wait would only move the pages under a person who has begun.
+ */
+const RESTORE_WAIT_MS = 3000;
 
 export function Canvas({ snapshots, runs }: { snapshots?: SnapshotSource; runs?: RunsStore }) {
   useShowArrivals();
@@ -195,15 +201,16 @@ export function Canvas({ snapshots, runs }: { snapshots?: SnapshotSource; runs?:
 
   // The frames' first arrival fits them in the window, once: after that the camera is the person's. CS-1: reload never
   // moves the camera, so the fit waits for the project's name (its saved camera, put back by useCameraMemory above,
-  // places the camera first and the fit never runs), or FIRST_FIT_WAIT_MS for a host that never names one.
+  // places the camera first and the fit never runs), or for as long as the wait below, for a host that never names one.
   const [waited, setWaited] = useState(false);
   const hasFrames = frames.length > 0;
+  const project = useSession((s) => s.project);
   // One wait from the frames' first arrival (not restarted by each later batch of frames).
   useEffect(() => {
     if (!loaded || !hasFrames || place || waited) return;
-    const t = setTimeout(() => setWaited(true), FIRST_FIT_WAIT_MS);
+    const t = setTimeout(() => setWaited(true), hasSavedCamera(project ?? null) ? RESTORE_WAIT_MS : FIRST_FIT_WAIT_MS);
     return () => clearTimeout(t);
-  }, [loaded, hasFrames, place, waited]);
+  }, [loaded, hasFrames, place, waited, project]);
   useEffect(() => {
     if (!loaded || !frames.length || view.getState().placed) return;
     if (place || waited) fit();

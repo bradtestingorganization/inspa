@@ -142,7 +142,7 @@ describe("inspa:hot-update in proxy mode (FR-8, #950)", () => {
     const heard: string[] = [];
     const hear = (e: Event) => void heard.push(e.type);
     for (const name of [HOT_UPDATE_EVENT, SERVER_UPDATE_EVENT]) window.addEventListener(name, hear);
-    const ws = open("ws://127.0.0.1:53586/_next/webpack-hmr");
+    const ws = open("ws://127.0.0.1:53586/_next/hmr");
     ws.receive({ type: "turbopack-connected", data: { sessionId: 1 } });
     ws.receive({ type: "turbopack-message", data: [{ type: "partial" }] });
     expect(heard).toEqual([HOT_UPDATE_EVENT]);

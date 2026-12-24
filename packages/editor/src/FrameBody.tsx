@@ -23,8 +23,8 @@ import { matchRoute, needsExample } from "./flow/routes.js";
 import { EditorContext, useCommands, useSession, useView, useViewApi } from "./stores.js";
 import { FrameStatus, useFrameStatusClass, useShowsSnapshot } from "./frames/FrameStatus.js";
 import { COMING_SOON } from "./frames/commands.js";
-import { useFrameCommands } from "./frames/facts.js";
-import { useFrameHolding, useFrameRipples, useFrameSkeletons } from "./runs/editingFrames.js";
+import { useFrameCommands, useFrameFacts } from "./frames/facts.js";
+import { useFrameAura, useFrameHolding, useFrameRipples, useFrameSkeletons } from "./runs/editingFrames.js";
 
 interface LodContextValue {
   detail: DetailStore;
@@ -114,11 +114,19 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   const skeletons = useFrameSkeletons(f.id);
   const ripples = useFrameRipples(f.id);
   const holding = useFrameHolding(f.id);
+  // FR-8: broken in the middle of a change, or with the build: its last good picture stays over the page.
+  const { snapshots } = useLod();
+  const facts = useFrameFacts(f.id);
+  const cover = detail === "live" ? facts?.cover : undefined;
+  // Said on the opened page only, and not where the agent's own tag already says it is working there.
+  const opened = useView((s) => s.focusedFrame === f.id);
+  const agentHere = useFrameAura(f.id) !== null;
+  const kept = cover ? (snapshots.good?.(f.id) ?? null) : null;
   const [settledSnap, setSettledSnap] = useState<string | null>(null);
   const [holdBanner, setHoldBanner] = useState<{ url: string; closing: boolean } | null>(null);
   useEffect(() => {
-    if (holding) {
-      const url = settledSnap ?? snap;
+    if (holding || kept) {
+      const url = kept ?? settledSnap ?? snap;
       if (url) setHoldBanner({ url, closing: false });
       return;
     }
@@ -126,7 +134,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
       if (!cur) return null;
       return reduced ? null : { ...cur, closing: true };
     });
-  }, [holding, settledSnap, snap, reduced]);
+  }, [holding, kept, settledSnap, snap, reduced]);
   useEffect(() => {
     if (!holdBanner?.closing) return;
     const t = setTimeout(() => setHoldBanner(null), CROSSFADE_MS);
@@ -213,7 +221,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
         />
       )}
       {held && <LiveApp key={held} frame={f} src={held} snapshot held onPaint={() => undefined} />}
-      {live && <PageComing frame={f} moving={!!held} />}
+      {live && !cover && <PageComing frame={f} moving={!!held} />}
       {holdBanner && (
         <img
           className="ed-snap ed-snap--hold"
@@ -227,6 +235,16 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
             if (holdBanner.closing) setHoldBanner(null);
           }}
         />
+      )}
+      {cover && !kept && !holdBanner && (
+        <div className="ed-cover">
+          <FrameSkeleton opening={false} />
+        </div>
+      )}
+      {cover === "updating" && opened && !agentHere && (
+        <div className="v-fstat ed-updating" role="status" data-testid="editor-frame-updating">
+          Updating the page…
+        </div>
       )}
       {skeletons.map((s) => (
         <div

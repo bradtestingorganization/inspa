@@ -9,7 +9,9 @@ import {
   appFrame,
   type FrameErrorOptions,
   installFrameErrorWith,
+  LOOK_AGAIN_MS,
   MAX_FRAME_ERRORS,
+  SERVER_ERROR_MS,
   SOURCE_LOOKUP_MS,
   STILL_SHOWN_MS,
   WAIT_FOR_HELLO_MAX_MS,
@@ -45,6 +47,9 @@ function typeError(line = 42): TypeError {
   e.stack = `TypeError: items is undefined\n    at onClick (${ORIGIN}/src/billing/InvoiceTable.tsx?t=1732850000:${line}:13)\n    at callCallback (${ORIGIN}/node_modules/.vite/deps/react-dom_client.js?v=1:3672:14)`;
   return e;
 }
+
+/** What was posted of errors: a page with nothing to show says that first (`inspa:frame-gone`). */
+const errors = () => posted.filter((p) => p.message.type !== "inspa:frame-gone");
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -82,11 +87,44 @@ describe("the page crashed (FR-8, #442)", () => {
     document.body.textContent = "";
     uncaught(typeError());
     await vi.advanceTimersByTimeAsync(SOURCE_LOOKUP_MS + STILL_SHOWN_MS);
-    expect(posted.map((p) => p.message.type)).toEqual(["inspa:frame-error"]);
+    expect(posted.map((p) => p.message.type)).toEqual(["inspa:frame-gone", "inspa:frame-error"]);
     document.body.textContent = "Invoices";
     await vi.advanceTimersByTimeAsync(STILL_SHOWN_MS + 1);
-    expect(posted.map((p) => p.message.type)).toEqual(["inspa:frame-error", "inspa:frame-shown"]);
+    expect(posted.map((p) => p.message.type)).toEqual(["inspa:frame-gone", "inspa:frame-error", "inspa:frame-shown"]);
     unframe();
+  });
+
+  it("tells the server's error page as a crash, with what Next says was thrown, and not once Next drew the page after all", async () => {
+    vi.useFakeTimers();
+    const unframe = framed();
+    const nav = vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type: "navigate", responseStatus: 500 }] as never);
+    document.documentElement.id = "__next_error__";
+    document.body.innerHTML = `This page couldn't load<template data-next-error-message="items is undefined" data-next-error-stack="at Page"></template>`;
+    let fine = false;
+    const reload = vi.fn();
+    const options = { reload, askAgain: async () => fine };
+    try {
+      install(options);
+      await vi.advanceTimersByTimeAsync(SERVER_ERROR_MS + STILL_SHOWN_MS * 2);
+      expect(posted.map((p) => p.message)).toMatchObject([
+        { type: "inspa:frame-gone" },
+        { type: "inspa:frame-error", message: "items is undefined", stack: "at Page" },
+      ]);
+      expect(reload).not.toHaveBeenCalled();
+      fine = true;
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS * 4);
+      expect(reload).toHaveBeenCalledTimes(1);
+      dispose?.();
+      posted = [];
+      install(options);
+      document.documentElement.id = "";
+      await vi.advanceTimersByTimeAsync(SERVER_ERROR_MS * 2);
+      expect(errors()).toEqual([]);
+    } finally {
+      document.documentElement.id = "";
+      nav.mockRestore();
+      unframe();
+    }
   });
 
   it("posts one inspa:frame-error for a TypeError thrown in a click handler", async () => {
@@ -208,8 +246,8 @@ describe("the page crashed (FR-8, #442)", () => {
       expect(posted).toHaveLength(0);
       parentOrigin = EDITOR;
       await vi.advanceTimersByTimeAsync(300);
-      expect(posted).toHaveLength(1);
-      expect(posted[0]!.to).toBe(EDITOR);
+      expect(errors()).toHaveLength(1);
+      expect(errors()[0]!.to).toBe(EDITOR);
     } finally {
       unframe();
     }
@@ -326,14 +364,14 @@ describe("errors a React error boundary caught (FR-8, #442)", () => {
     reactCaught(typeError());
     await flush();
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(posted).toEqual([]);
+    expect(posted.map((p) => p.message)).toEqual([{ type: "inspa:frame-gone", version: 1, afterUpdate: true }]);
     // The page that load makes.
     dispose?.();
     install({ reload });
     reactCaught(typeError());
     await flush();
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(posted.map((p) => p.message.type)).toEqual(["inspa:frame-error"]);
+    expect(errors().map((p) => p.message.type)).toEqual(["inspa:frame-error"]);
     unframe();
   });
 
@@ -346,14 +384,14 @@ describe("errors a React error boundary caught (FR-8, #442)", () => {
     reactCaught(timedOut());
     await flush();
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(posted).toEqual([]);
+    expect(errors()).toEqual([]);
     dispose?.();
     type.mockReturnValue([{ type: "reload" }] as never);
     install({ reload });
     reactCaught(timedOut());
     await flush();
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(posted).toHaveLength(1);
+    expect(errors()).toHaveLength(1);
     type.mockRestore();
     unframe();
   });
@@ -367,8 +405,8 @@ describe("errors a React error boundary caught (FR-8, #442)", () => {
     );
     reactCaught(typeError());
     await flush();
-    expect(posted).toHaveLength(1);
-    expect(posted[0]!.message).toMatchObject({ via: "error" });
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0]!.message).toMatchObject({ via: "error" });
   });
 
   it("leaves the app's own console.error calls alone", async () => {

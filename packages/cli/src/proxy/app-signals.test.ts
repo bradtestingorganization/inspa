@@ -79,6 +79,7 @@ describe("hmrKind", () => {
   it("knows Vite's, Next's and webpack-dev-server's sockets, and no other", () => {
     expect(hmrKind({ url: "/?token=abc", headers: { "sec-websocket-protocol": "vite-hmr" } })).toBe("vite");
     expect(hmrKind({ url: "/_next/webpack-hmr?id=1", headers: {} })).toBe("next");
+    expect(hmrKind({ url: "/_next/hmr?id=1", headers: {} })).toBe("next");
     expect(hmrKind({ url: "/ws", headers: {} })).toBe("webpack");
     expect(hmrKind({ url: "/api/chat", headers: { "sec-websocket-protocol": "chat" } })).toBeNull();
   });

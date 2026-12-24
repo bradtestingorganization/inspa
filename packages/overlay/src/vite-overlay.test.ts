@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { hideViteErrorOverlay } from "./vite-overlay.js";
+import { hideDevErrorOverlay } from "./vite-overlay.js";
 
-describe("hideViteErrorOverlay (#1763)", () => {
+describe("hideDevErrorOverlay (#1763)", () => {
   it("hides Vite's error overlay, including one Vite adds later, and adds its rule once", () => {
     document.head.innerHTML = "";
     document.body.innerHTML = "";
@@ -10,8 +10,8 @@ describe("hideViteErrorOverlay (#1763)", () => {
     document.body.appendChild(before);
     expect(getComputedStyle(before).display).not.toBe("none");
 
-    hideViteErrorOverlay();
-    hideViteErrorOverlay();
+    hideDevErrorOverlay();
+    hideDevErrorOverlay();
 
     expect(document.querySelectorAll("style[data-inspa-vite-overlay]")).toHaveLength(1);
     expect(getComputedStyle(before).display).toBe("none");
@@ -22,7 +22,7 @@ describe("hideViteErrorOverlay (#1763)", () => {
 
   it("leaves the app's own elements alone", () => {
     document.body.innerHTML = "<div id='app'>Invoices</div>";
-    hideViteErrorOverlay();
+    hideDevErrorOverlay();
     expect(getComputedStyle(document.getElementById("app")!).display).not.toBe("none");
   });
 });

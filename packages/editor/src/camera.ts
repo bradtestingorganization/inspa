@@ -609,6 +609,21 @@ export function loadCamera(project: string, storage?: Pick<Storage, "getItem" | 
   }
 }
 
+/** Whether this browser holds a camera for `project` or one of its designs (`project/design`); for any while it is null. */
+export function hasSavedCamera(project: string | null, storage?: Pick<Storage, "key" | "length"> | null): boolean {
+  try {
+    const s = storage === undefined ? window.localStorage : storage;
+    const own = CAMERA_KEY + (project ?? "");
+    for (let i = 0; s && i < s.length; i++) {
+      const key = s.key(i);
+      if (key && (project === null ? key.startsWith(own) : key === own || key.startsWith(`${own}/`))) return true;
+    }
+  } catch {
+    // Storage blocked: nothing was ever saved.
+  }
+  return false;
+}
+
 /** Saves this person's camera for `project` in this browser's storage. Best effort: a blocked storage is ignored. */
 export function saveCamera(project: string, cam: Camera, storage?: Pick<Storage, "getItem" | "setItem"> | null): void {
   try {

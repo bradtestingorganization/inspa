@@ -85,7 +85,7 @@ describe("useHostFrameStatus", () => {
     let reads = 0;
     const read = () => (reads++, Promise.resolve(ANSWER));
     const isWorking = () => working;
-    const { unmount } = renderHook(() => useHostFrameStatus(store, read, 10, undefined, isWorking));
+    const { unmount } = renderHook(() => useHostFrameStatus(store, read, 10, undefined, isWorking, 100));
     await waitFor(() => expect(reads).toBeGreaterThan(2));
     expect(store.getState().build.ok).toBe(true);
     working = false;
@@ -164,6 +164,44 @@ describe("useHostFrameStatus", () => {
         } else window.dispatchEvent(new MessageEvent("message", { data: { type: back }, source: iframe.contentWindow }));
         expect(kind()).toBe("live");
       }
+    } finally {
+      unmount();
+      holder.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the last good picture over a page that broke in the middle of a change, and tells the crash if it stays", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(new Response("{}"))),
+    );
+    const holder = document.createElement("div");
+    holder.dataset.frame = "s1";
+    const iframe = document.createElement("iframe");
+    holder.append(iframe);
+    document.body.append(holder);
+    const store = createFramesStore({ frames: { s1: FACTS } });
+    const snapshots = { get: () => "blob:1", good: () => "blob:1", subscribe: () => () => undefined };
+    const read = () => new Promise<unknown>(() => undefined);
+    const say = (data: object) => window.dispatchEvent(new MessageEvent("message", { data, source: iframe.contentWindow }));
+    const s1 = () => store.getState().frames.s1!;
+    const { unmount } = renderHook(() => useHostFrameStatus(store, read, 60_000, snapshots, undefined, 400));
+    try {
+      say({ type: "inspa:frame-gone", afterUpdate: true });
+      expect(s1()).toMatchObject({ cover: "updating", status: { kind: "live" } });
+      say({ type: "inspa:frame-error", message: "TypeError: x" });
+      expect(s1()).toMatchObject({ cover: "updating", status: { kind: "live" } });
+      // The layout feed rewrites the facts: the cover stays.
+      store.getState().mirror({ frames: { s1: FACTS } });
+      expect(s1().cover).toBe("updating");
+      await waitFor(() => expect(s1().status.kind).toBe("crashed"));
+      expect(s1().cover).toBeUndefined();
+      // A page that crashes with no change behind it says so at once.
+      say({ type: "inspa:frame-shown" });
+      expect(s1().status.kind).toBe("live");
+      say({ type: "inspa:frame-error", message: "TypeError: y" });
+      expect(s1().status.kind).toBe("crashed");
     } finally {
       unmount();
       holder.remove();
