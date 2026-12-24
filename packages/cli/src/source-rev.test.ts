@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createVariantsApi } from "./api.js";
+import { createGithubAccount } from "./github-account.js";
 import { createEditRoutes, EDIT_ROUTES } from "./edit-routes.js";
 import { startProxy, type ProxyHandle } from "./proxy/index.js";
 import {
@@ -534,7 +535,9 @@ describe("every route of both registries", () => {
     };
 
     const edit = createEditRoutes({ root, agent: spy as never });
-    const variants = createVariantsApi({ root, beforeUrl: "http://127.0.0.1:1", agent: () => spy as never });
+    // Every route is called, the GitHub sign-in's too: not this computer's, which the other test files share.
+    const github = createGithubAccount({ login: async () => ({ code: 1 }), gh: async () => false });
+    const variants = createVariantsApi({ root, beforeUrl: "http://127.0.0.1:1", agent: () => spy as never, github });
     const both = http.createServer((req, res) => {
       if (edit(req, res, decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname))) return;
       void variants.handle(req, res).then((handled) => {
