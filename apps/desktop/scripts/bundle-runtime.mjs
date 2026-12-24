@@ -52,6 +52,7 @@ import {
   readSync,
   closeSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -113,9 +114,11 @@ export function isNodeVersion(v) {
   return typeof v === "string" && /^\d+\.\d+\.\d+$/.test(v);
 }
 
-/** A temporary folder named after this process (`<prefix>-<pid>-…`), so a later run can tell an abandoned one. */
+/** A temporary folder named after this process (`<prefix>-<pid>-…`), so a later run can tell an abandoned one.
+ * On Windows TEMP can hold a short name (`RUNNER~1`), and Vite refuses to serve files from one: spelled out there. */
 export function tempDir(prefix) {
-  return mkdtempSync(join(tmpdir(), `${prefix}-${process.pid}-`));
+  const dir = hostPlatform() === "win32" ? realpathSync.native(tmpdir()) : tmpdir();
+  return mkdtempSync(join(dir, `${prefix}-${process.pid}-`));
 }
 
 const alive = (pid) => {

@@ -370,7 +370,7 @@ def red_tests(failed: list[tuple[dict, dict, set[str]]], main_failed: list[tuple
         e = tests.setdefault(t, {"branches": set(), "jobs": 0, "main": set(), "first": at, "last": at, "run": ""})
         e["first"], e["last"] = min(e["first"], at), max(e["last"], at)
         # The newest red run's created_at: when its code was fixed (a PR run tests the merge ref of that moment; a
-        # rerun keeps it), so a fix that closed its ticket after it came too late for that run (red_ledger's "fixed").
+        # rerun keeps it), so a fix that closed its ticket after it came too late for that run.
         e["run"] = max(e["run"], run.get("created_at") or at)
         return e
 
