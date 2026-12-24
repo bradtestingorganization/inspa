@@ -14,6 +14,7 @@
  * - The default follows the frame being edited: its size and up, its theme only. The chip only records a choice (the
  *   inspector store); the writes are the next ticket's.
  */
+import { deviceName } from "../frames/sizes.js";
 
 export interface Breakpoint {
   name: string;
@@ -109,6 +110,14 @@ export function sizeOptions(size: SizeAt, tailwind = true): ScopeOption<SizeScop
     out.push({ id: "only", label: `${size.name} only`, prefix });
   }
   return out;
+}
+
+/** "Phone only" when the size is that device, else its width in words. Null on a desktop, or with nothing wider: every size it is. */
+export function deviceOnly(width: number, size: SizeAt): string | null {
+  const device = deviceName(width);
+  if (device === "Desktop" || !size.next) return null;
+  const fits = device === "Phone" ? size.next.width <= 768 : size.width >= 600 && size.next.width <= 1280;
+  return fits ? `${device} only` : size.width ? `${size.width} to ${size.next.width - 1} wide` : `Under ${size.next.width} wide`;
 }
 
 /** The theme rows: this theme only, or light and dark (which writes the other theme's variant too). */

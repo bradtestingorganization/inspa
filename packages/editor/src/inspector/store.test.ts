@@ -48,6 +48,10 @@ describe("inspector store", () => {
     });
     expect(chosenScope(store.getState(), "cus")).toBeNull();
     expect(chosenScope(store.getState(), null)).toBeNull();
+    // Nor at another size of the same frame.
+    store.getState().setScope("inv", { size: "only", theme: "only" }, "base");
+    expect(chosenScope(store.getState(), "inv", "base")).toEqual({ size: "only", theme: "only" });
+    expect(chosenScope(store.getState(), "inv", "xl")).toBeNull();
   });
 
   it("joined to the view: Simple has no Code tab, so switching to Simple goes back to Design", () => {

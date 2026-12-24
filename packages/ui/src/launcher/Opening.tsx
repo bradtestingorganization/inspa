@@ -11,6 +11,9 @@ import { Stopped } from "./Stopped.js";
 
 export interface OpenFailure {
   message: string;
+  /** The folder was refused: no step after reading it has run. */
+  unread?: boolean;
+  /** The address that was tried. */
   url?: string;
 }
 
@@ -63,7 +66,15 @@ export function Opening({
   // Said to a screen reader, and a keyboard starts from here, each time the dialog turns into something else.
   useEffect(() => heading.current?.focus(), [said, phase === "step" ? current : null]);
 
-  const app = items.find((i) => i.id === "devserver")?.state ?? (phase === "opening" ? "done" : "pending");
+  // The row it stopped at holds why; the ones after it never ran, so none of them is ticked.
+  const stoppedAt = !failure ? null : failure.unread ? "read" : failure.url ? "app" : "canvas";
+  const why = failure ? <Stopped project={title} reason={failure.message} url={failure.url} onRetry={() => onRetry()} onUrl={onRetry} /> : null;
+  const app: RowState =
+    stoppedAt === "read"
+      ? "pending"
+      : stoppedAt === "app"
+        ? "failed"
+        : (items.find((i) => i.id === "devserver")?.state ?? (phase === "opening" ? "done" : "pending"));
   const opening = phase === "opening";
   const found = pages?.pages.length;
   return (
@@ -75,7 +86,13 @@ export function Opening({
         <p className="st-mono st-muted">{path}</p>
       </div>
       <ol className="hm-steps" data-phase={failure ? "failed" : phase}>
-        <Row title="Reading the project" state={phase === "checking" ? "running" : "done"} detail={pages?.stack.join(", ")} />
+        <Row
+          title="Reading the project"
+          state={stoppedAt === "read" ? "failed" : phase === "checking" ? "running" : "done"}
+          detail={stoppedAt === "read" ? undefined : pages?.stack.join(", ")}
+        >
+          {stoppedAt === "read" ? why : null}
+        </Row>
         {items
           .filter((i) => i.id !== "devserver")
           .map((i) => (
@@ -84,17 +101,17 @@ export function Opening({
             </Row>
           ))}
         <Row id="devserver" title="Starting your app" state={app}>
-          {current === "devserver" && phase === "step" ? step : null}
+          {stoppedAt === "app" ? why : current === "devserver" && phase === "step" ? step : null}
         </Row>
         {crashed ? null : (
           <>
             <Row
               title="Finding its pages"
-              state={!opening ? "pending" : pages ? "done" : "running"}
-              detail={opening && found !== undefined ? (found ? `${found} page${found === 1 ? "" : "s"}` : "None yet") : undefined}
+              state={!opening || stoppedAt === "read" || stoppedAt === "app" ? "pending" : pages ? "done" : failure ? "pending" : "running"}
+              detail={opening && !failure && found !== undefined ? (found ? `${found} page${found === 1 ? "" : "s"}` : "None yet") : undefined}
             />
-            <Row title="Opening the canvas" state={failure ? "failed" : opening && pages ? "running" : "pending"}>
-              {failure ? <Stopped project={title} reason={failure.message} url={failure.url} onRetry={() => onRetry()} onUrl={onRetry} /> : null}
+            <Row title="Opening the canvas" state={stoppedAt === "canvas" ? "failed" : !failure && opening && pages ? "running" : "pending"}>
+              {stoppedAt === "canvas" ? why : null}
             </Row>
           </>
         )}

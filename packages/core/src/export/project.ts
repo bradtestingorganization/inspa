@@ -13,6 +13,7 @@ import { DESIGN_DIR } from "../design-workspace.js";
 import { isGeneratedOutput, repoPaths } from "../edit/git.js";
 import { SCRATCH_DIR } from "../scratch.js";
 import { designContents, withoutNextBlocks } from "../session/contents.js";
+import { startedHere } from "../session/designs.js";
 import { listSessions, type Session } from "../session/session.js";
 import { ExportError, filesUnder, zipFolder } from "./zip.js";
 
@@ -114,15 +115,29 @@ async function designAt(root: string): Promise<Session | undefined> {
   return (await listSessions(root).catch(() => [])).find((s) => s.design);
 }
 
+/** Whose changes a patch holds: the open design's, or the project's own in a project Inspa started, which takes changes itself. */
+async function changesAt(root: string): Promise<Session | undefined> {
+  const sessions = await listSessions(root).catch(() => []);
+  const design = sessions.find((s) => s.design);
+  if (design || !(await startedHere(root))) return design;
+  // The one Inspa opens again: the last used that starts from the last commit.
+  const head = await text(root, ["rev-parse", "HEAD"]);
+  const when = (s: Session) => (s.activeAt && s.activeAt > s.createdAt ? s.activeAt : s.createdAt);
+  return sessions
+    .filter((s) => s.base === head)
+    .sort((a, b) => when(a).localeCompare(when(b)))
+    .pop();
+}
+
 /** A name for the export: the project's folder, and the design's name when it is one. */
 async function exportName(root: string, design?: Session): Promise<string> {
-  const home = design ? root.slice(0, root.lastIndexOf(`${path.sep}${SCRATCH_DIR}${path.sep}worktrees${path.sep}`)) : path.resolve(root);
+  const home = design?.design ? root.slice(0, root.lastIndexOf(`${path.sep}${SCRATCH_DIR}${path.sep}worktrees${path.sep}`)) : path.resolve(root);
   return [
     path
       .basename(home)
       .replace(/[^\p{L}\p{N}._-]+/gu, "-")
       .replace(/^[-.]+|[-.]+$/g, "") || "project",
-    ...(design ? [design.design!.slug] : []),
+    ...(design?.design ? [design.design.slug] : []),
   ].join("-");
 }
 
@@ -134,13 +149,25 @@ export interface ExportInfo {
 }
 
 export async function exportInfo(root: string): Promise<ExportInfo> {
-  const design = await designAt(root);
+  const design = await changesAt(root);
   return { name: await exportName(root, design), changed: design ? (await changedPaths(design)).files.length : 0 };
+}
+
+/** What a project Inspa started has that it did not start with: making a design from it commits its work, and that is still its own. */
+async function sinceStart(root: string, tree: string): Promise<{ base: string; tree: string; files: { file: string; status: string }[] }> {
+  const base = await text(root, ["rev-list", "--max-parents=0", "HEAD"]);
+  // `-z --name-status` lists a letter, then its path.
+  const listed = await paths(root, ["diff-tree", "-r", "-z", "--no-renames", "--name-status", "--relative", base, tree]);
+  const files = listed.flatMap((letter, i) =>
+    i % 2 ? [] : [{ file: listed[i + 1]!, status: letter === "A" ? "added" : letter === "D" ? "deleted" : "changed" }],
+  );
+  return { base, tree, files };
 }
 
 /** The design's changed files that may leave the computer, from the top of the repo. */
 async function changedPaths(design: Session): Promise<{ top: string; base: string; tree: string; files: string[] }> {
-  const [{ top, prefix }, { base, tree, files }] = await Promise.all([repoPaths(design.root), designContents(design)]);
+  const [{ top, prefix }, contents] = await Promise.all([repoPaths(design.root), designContents(design)]);
+  const { base, tree, files } = design.design ? contents : await sinceStart(design.root, contents.tree);
   const keep: string[] = [];
   for (const { file, status } of files) {
     const at = `${prefix}${file}`;
@@ -151,9 +178,9 @@ async function changedPaths(design: Session): Promise<{ top: string; base: strin
   return { top, base, tree, files: keep };
 }
 
-/** The open design's changes, for `git apply` in the user's own folder. */
+/** The open design's changes, or those of a project Inspa started, for `git apply` in the user's own folder. */
 export async function exportPatch(root: string): Promise<{ name: string; patch: Buffer }> {
-  const design = await designAt(root);
+  const design = await changesAt(root);
   const changes = design && (await changedPaths(design));
   if (!changes?.files.length) throw new ExportError("There are no changes to save yet.");
   const { top, base, tree, files } = changes;
