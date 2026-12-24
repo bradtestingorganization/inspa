@@ -10,6 +10,10 @@ const GLYPH: Record<DrawTool | "component", ReactElement> = {
   rect: <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" {...stroke} />,
   ellipse: <circle cx="8" cy="8" r="5.5" {...stroke} />,
   arrow: <path d="M3 13L13 3M7.5 3H13v5.5" {...stroke} />,
+  line: <path d="M3 13L13 3" {...stroke} />,
+  // A broad nib over the line it left.
+  highlighter: <path d="M6 9.500l5-6.500 2.500 2-5 6.500zM6 9.500l-1 2.500 3.500-.5M2.500 14h11" {...stroke} />,
+  eraser: <path d="M9.500 3l4 4-6 6h-3l-2-2zM6 6.500l4 4M7.500 13h6" {...stroke} />,
   // A freehand squiggle.
   pencil: <path d="M2.5 11.5c1.5-4 3-6 4.2-6 1.6 0 .3 5 2 5s1.8-3.2 4.8-3.2" {...stroke} />,
   text: <path d="M3.5 4.5v-1h9v1M8 3.5v9M6.2 12.5h3.6" {...stroke} />,

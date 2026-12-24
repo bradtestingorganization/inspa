@@ -3,7 +3,7 @@ import { applySceneOps, emptyScene, type SceneOp } from "@inspa/protocol";
 import { createViewStore } from "../view.js";
 import { TOOLS, TOOL_KEYS, layersIn, pickInScope } from "./draw.js";
 import { INITIAL_MODE, endGesture, enterDraw, escStep, leaveDraw, modeOf, pressTarget, selectionOf, toggleLock } from "./mode.js";
-import { drawOps } from "./CanvasDraw.js";
+import { drawOps } from "./gesture.js";
 import { STROKE_ONLY } from "./SceneView.js";
 
 const frameAt = (id: string, x: number, y: number, w: number, h: number): SceneOp => ({
@@ -19,11 +19,10 @@ describe("the mode machine (E16)", () => {
     expect(modeOf(leaveDraw(enterDraw(INITIAL_MODE, "rect")))).toBe("select");
   });
 
-  it("a one-shot tool ends with its gesture; Pencil is sticky; a locked tool stays; ⇧ keeps the tool", () => {
+  it("a one-shot tool ends with its gesture; Pencil is sticky; a locked tool stays", () => {
     expect(endGesture(enterDraw(INITIAL_MODE, "rect")).draw).toBeNull();
     expect(endGesture(enterDraw(INITIAL_MODE, "pencil")).draw).toBe("pencil");
     expect(endGesture(enterDraw(INITIAL_MODE, "rect", true)).draw).toBe("rect");
-    expect(endGesture(enterDraw(INITIAL_MODE, "rect"), true).draw).toBe("rect");
     // Q toggles the lock
     const locked = toggleLock(enterDraw(INITIAL_MODE, "ellipse"));
     expect(locked.drawLocked).toBe(true);
@@ -67,7 +66,7 @@ describe("the mode machine (E16)", () => {
     expect(Object.values(TOOL_KEYS)).not.toContain("move");
     expect(TOOL_KEYS["v"]).toBeUndefined();
     // A new screen, then the shapes, then a note
-    expect(TOOLS.map((t) => t.tool)).toEqual(["frame", "rect", "ellipse", "arrow", "pencil", "text", "note"]);
+    expect(TOOLS.map((t) => t.tool)).toEqual(["frame", "rect", "ellipse", "arrow", "line", "pencil", "highlighter", "eraser", "text", "note"]);
   });
 
   it("presses go to the chrome, then the tool in hand, then a scene layer, then the app's element, then its frame", () => {

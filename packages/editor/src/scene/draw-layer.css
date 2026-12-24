@@ -11,23 +11,27 @@
 .ed-canvas[data-draw] .ed-draw [data-layer] { pointer-events: auto; }
 .ed-canvas[data-draw] { cursor: default; }
 .ed-canvas[data-draw]:not([data-draw="move"]) { cursor: crosshair; }
-.ed-draw-ghost { position: absolute; box-sizing: border-box; pointer-events: none; outline: calc(2 * var(--ed-px, 1px)) solid var(--sel); background: var(--sel-soft); }
-.ed-draw-ghost[data-kind="move"] { background: transparent; outline-style: dashed; }
-.ed-draw [data-selected] { outline: calc(2 * var(--ed-px, 1px)) solid var(--sel) !important; outline-offset: calc(0 * var(--ed-px, 1px)) !important; box-shadow: none !important; }
-.ed-dc-edit { position: absolute; box-sizing: border-box; resize: none; margin: 0; padding: 4px 6px; border: 0; outline: calc(1.5 * var(--ed-px, 1px)) solid var(--sel); background: var(--white); color: var(--ink); font: 14px / 1.35 var(--sans); pointer-events: auto; }
-.ed-draw-stroke { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.ed-draw-stroke polyline { fill: none; stroke-width: 2.5px; stroke-linecap: round; stroke-linejoin: round; }
+.ed-canvas[data-draw="text"] { cursor: text; }
+.ed-canvas[data-draw="eraser"] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='6' fill='white' stroke='black'/%3E%3C/svg%3E") 8 8, crosshair; }
+.ed-draw [data-selected]:not([data-kind="line"], [data-kind="arrow"]) { outline: calc(2 * var(--ed-px, 1px)) solid var(--sel) !important; outline-offset: calc(0 * var(--ed-px, 1px)) !important; box-shadow: none !important; }
+/* The field words are typed in: over itself, unseen, the same words give it its size. */
+.ed-dc-edit { position: absolute; display: grid; box-sizing: border-box; min-width: calc(2 * var(--ed-px, 1px)); outline: calc(1.5 * var(--ed-px, 1px)) solid var(--sel); outline-offset: calc(3 * var(--ed-px, 1px)); pointer-events: auto; }
+.ed-dc-edit[data-kind="note"] { outline-offset: 0; color: var(--sticky-ink); }
+.ed-dc-edit > * { grid-area: 1 / 1; min-width: 0; }
+.ed-dc-edit > span { visibility: hidden; }
+.ed-dc-edit > textarea { width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: inherit; white-space: inherit; overflow-wrap: inherit; }
 
 /* A screen drawn on the canvas: its name and "Drawing" above it, like a page's header; dashed once a message used it. */
 .ed-draw [data-sketch] { color: var(--sketch-frame-ink); }
 .ed-sketch-tag { position: absolute; left: 0; top: calc(-22 * var(--ed-px, 1px)); display: flex; align-items: baseline; gap: calc(7 * var(--ed-px, 1px)); max-width: 100%; overflow: hidden; color: var(--tag-ink); font: var(--fw-semibold) calc(12 * var(--ed-px, 1px)) / 1.4 var(--sans); white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
 .ed-sketch-tag i { color: var(--tag-muted); font: var(--fw-regular) calc(11 * var(--ed-px, 1px)) / 1.4 var(--mono); }
-.ed-note-by { position: absolute; left: 12px; right: 12px; bottom: 12px; overflow: hidden; color: var(--sticky-ink); opacity: 0.8; font: 400 11.5px/16px var(--sans); text-overflow: ellipsis; white-space: nowrap; }
+.ed-note-by { position: absolute; left: 0.9em; right: 0.9em; bottom: 0.75em; overflow: hidden; color: var(--sticky-ink); opacity: 0.8; font-size: 0.85em; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Select mode owns the layers: always pointer-active, above the frames and what is in them. A thin stroke is easy to hit:
-   its hit area reaches 8 px (screen) past the line. */
+/* Select mode owns the layers: always pointer-active, above the frames and what is in them. A line, an empty shape or a
+   group takes the pointer only where it shows, up to 8 px (screen) away. */
 .ed-draw [data-layer] { pointer-events: auto; }
-.ed-draw :is([data-kind="pencil"], [data-kind="line"], [data-kind="arrow"], [data-kind="path"])::after { content: ""; position: absolute; inset: calc(-8 * var(--ed-px, 1px)); }
+.ed-canvas .ed-draw :is([data-kind="pencil"], [data-kind="line"], [data-kind="arrow"], [data-open]) { pointer-events: none; }
+.ed-draw .ed-hit { stroke-width: calc(16 * var(--ed-px, 1px)); pointer-events: stroke; }
 .ed-draw a { pointer-events: none; cursor: inherit; }
 
 /* WF-2: the drawn frame a move would drop into is outlined while the drag is over it. */
@@ -38,14 +42,26 @@
 .ed-draw-handle { position: absolute; box-sizing: border-box; width: calc(8 * var(--ed-px, 1px)); height: calc(8 * var(--ed-px, 1px)); margin: calc(-4 * var(--ed-px, 1px)) 0 0 calc(-4 * var(--ed-px, 1px)); border: calc(1 * var(--ed-px, 1px)) solid var(--sel); border-radius: calc(2 * var(--ed-px, 1px)); background: var(--white); pointer-events: auto; }
 /* POL-Motion: a hover changes in the same frame as the pointer, never animated. */
 .ed-draw-handle:hover { transform: scale(1.25); }
-.ed-draw-handle[data-draw-handle="nw"] { left: 0; top: 0; cursor: nwse-resize; }
-.ed-draw-handle[data-draw-handle="n"] { left: 50%; top: 0; cursor: ns-resize; }
-.ed-draw-handle[data-draw-handle="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
-.ed-draw-handle[data-draw-handle="e"] { left: 100%; top: 50%; cursor: ew-resize; }
-.ed-draw-handle[data-draw-handle="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
-.ed-draw-handle[data-draw-handle="s"] { left: 50%; top: 100%; cursor: ns-resize; }
-.ed-draw-handle[data-draw-handle="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
-.ed-draw-handle[data-draw-handle="w"] { left: 0; top: 50%; cursor: ew-resize; }
+/* A handle is easy to hit: it reaches 7 px past itself. Round something small the handles stand outside, clear of it. */
+.ed-draw-handle::before { content: ""; position: absolute; inset: calc(-7 * var(--ed-px, 1px)); border-radius: 50%; }
+.ed-draw-handles[data-small] { outline-offset: calc(6 * var(--ed-px, 1px)); }
+.ed-draw-handles[data-small] .ed-draw-handle:is([data-draw-handle="n"], [data-draw-handle="e"], [data-draw-handle="s"], [data-draw-handle="w"]) { display: none; }
+.ed-draw-handles[data-small] [data-draw-handle="nw"] { translate: calc(-9 * var(--ed-px, 1px)) calc(-9 * var(--ed-px, 1px)); }
+.ed-draw-handles[data-small] [data-draw-handle="ne"] { translate: calc(9 * var(--ed-px, 1px)) calc(-9 * var(--ed-px, 1px)); }
+.ed-draw-handles[data-small] [data-draw-handle="sw"] { translate: calc(-9 * var(--ed-px, 1px)) calc(9 * var(--ed-px, 1px)); }
+.ed-draw-handles[data-small] [data-draw-handle="se"] { translate: calc(9 * var(--ed-px, 1px)) calc(9 * var(--ed-px, 1px)); }
+.ed-draw-handles[data-small] [data-draw-handle="rotate"] { translate: 0 calc(-9 * var(--ed-px, 1px)); }
+.ed-draw-ends .ed-draw-handle { border-radius: 50%; cursor: move; }
+.ed-draw-outline { position: absolute; overflow: visible; pointer-events: none; fill: none; stroke: var(--sel); stroke-width: calc(1.5 * var(--ed-px, 1px)); }
+.ed-draw-says { position: absolute; transform: translate(-50%, calc(8 * var(--ed-px, 1px))) scale(calc(1 / var(--k-zoom, 1))); transform-origin: 50% 0; pointer-events: none; }
+.ed-draw-handle[data-draw-handle="nw"] { left: 0; top: 0; }
+.ed-draw-handle[data-draw-handle="n"] { left: 50%; top: 0; }
+.ed-draw-handle[data-draw-handle="ne"] { left: 100%; top: 0; }
+.ed-draw-handle[data-draw-handle="e"] { left: 100%; top: 50%; }
+.ed-draw-handle[data-draw-handle="se"] { left: 100%; top: 100%; }
+.ed-draw-handle[data-draw-handle="s"] { left: 50%; top: 100%; }
+.ed-draw-handle[data-draw-handle="sw"] { left: 0; top: 100%; }
+.ed-draw-handle[data-draw-handle="w"] { left: 0; top: 50%; }
 /* The rotate handle: a round knob above the top edge's middle (⇧ turns in 15° steps). */
 .ed-draw-rotate { left: 50%; top: calc(-20 * var(--ed-px, 1px)); border-radius: 50%; cursor: grab; }
 .ed-draw-handles[data-turn] .ed-draw-rotate { cursor: grabbing; }

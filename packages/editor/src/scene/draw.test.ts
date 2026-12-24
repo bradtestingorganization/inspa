@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { applySceneOps, emptyScene, type SceneOp } from "@inspa/protocol";
-import { absOrigin, createFor, dropTarget, frameAt, hitTest, moveOps, rectBetween, resizeBox, resizeOps, rotateBy, rotateOps, type Tool } from "./draw.js";
+import {
+  absOrigin,
+  centreOf,
+  createFor,
+  dropTarget,
+  flipsOf,
+  frameAt,
+  hitTest,
+  moveOps,
+  rectBetween,
+  resizeBox,
+  resizeOps,
+  resizeTurned,
+  rotateBy,
+  rotateOps,
+  turn,
+  type Tool,
+} from "./draw.js";
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 // frame f (100,100 200x200) holding frame g (20,20 100x100, so 120..220 on the draft) holding rect r (10,10 30x30, so 130..160)
@@ -19,6 +36,31 @@ describe("hit testing", () => {
     expect(hitTest(scene, { x: 290, y: 290 })).toBe("f");
     expect(hitTest(scene, { x: 420, y: 20 })).toBe("n");
     expect(hitTest(scene, { x: 50, y: 50 })).toBeNull();
+  });
+  it("an empty shape is picked by its outline when something is behind it, and a line where it runs", () => {
+    const s = applySceneOps(emptyScene(), [
+      { op: "create", layer: { id: "o", kind: "ellipse", parent: null, box: box(0, 0, 100, 100), style: { stroke: { value: "red" } } } },
+      {
+        op: "create",
+        layer: {
+          id: "l",
+          kind: "line",
+          parent: null,
+          box: box(200, 0, 100, 100),
+          points: [
+            [0, 0],
+            [100, 100],
+          ],
+        },
+      },
+    ]);
+    const at = (x: number, y: number, through: boolean) => hitTest(s, { x, y }, null, { x: 0, y: 0 }, 4, true, through);
+    expect(at(50, 50, true)).toBeNull();
+    expect(at(50, 50, false)).toBe("o");
+    expect(at(1, 50, true)).toBe("o");
+    expect(at(2, 2, true)).toBeNull();
+    expect(at(252, 250 - 200, true)).toBe("l");
+    expect(at(280, 20, true)).toBeNull();
   });
   it("skips hidden layers", () => {
     const hidden = applySceneOps(scene, [{ op: "update", id: "r", patch: { hidden: true } }]);
@@ -130,8 +172,43 @@ describe("resizing drawn layers (WF-2)", () => {
     expect(resizeBox(b, "e", { x: 10, y: 0 }, { centre: true })).toEqual(box(90, 100, 220, 100));
     expect(resizeBox(b, "se", { x: 10, y: 10 }, { centre: true })).toEqual(box(90, 90, 220, 120));
   });
-  it("never goes below 1 px", () => {
-    expect(resizeBox(b, "e", { x: -500, y: 0 })).toMatchObject({ w: 1 });
+  it("a drag past the opposite edge goes on on the other side, and never goes below 1 px", () => {
+    expect(resizeBox(b, "e", { x: -500, y: 0 })).toEqual(box(-200, 100, 300, 100));
+    expect(flipsOf(b, "e", { x: -500, y: 0 })).toEqual({ x: true, y: false });
+    expect(resizeBox(b, "nw", { x: 250, y: 0 })).toEqual(box(300, 100, 50, 100));
+    expect(resizeBox(b, "e", { x: -200, y: 0 })).toMatchObject({ w: 1 });
+  });
+  it("a turned box keeps its opposite corner where it was", () => {
+    const corner = (r: typeof b) => turn({ x: r.x, y: r.y }, centreOf(r), 90);
+    const to = resizeTurned(b, resizeBox(b, "se", { x: 40, y: 20 }), 90);
+    expect(Math.hypot(corner(to).x - corner(b).x, corner(to).y - corner(b).y)).toBeLessThan(1);
+  });
+  it("a line's points scale with its box, and turn over with it", () => {
+    const s = applySceneOps(emptyScene(), [
+      {
+        op: "create",
+        layer: {
+          id: "l",
+          kind: "arrow",
+          parent: null,
+          box: box(0, 0, 100, 50),
+          points: [
+            [0, 0],
+            [100, 50],
+          ],
+        },
+      },
+    ]);
+    const patch = (flip?: { x: boolean; y: boolean }) =>
+      (resizeOps(s, ["l"], box(0, 0, 100, 50), box(0, 0, 200, 50), flip)[0] as unknown as { patch: { points: unknown } }).patch.points;
+    expect(patch()).toEqual([
+      [0, 0],
+      [200, 50],
+    ]);
+    expect(patch({ x: true, y: false })).toEqual([
+      [200, 0],
+      [0, 50],
+    ]);
   });
   it("scales each picked layer with the union box, in its parent's coordinates", () => {
     // r is at 130,130 (30×30) inside g: doubling a box anchored at 130,130 doubles r in place.
