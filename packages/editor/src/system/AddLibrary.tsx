@@ -6,18 +6,19 @@ import { useEffect, useRef, useState } from "react";
 import { PanelSearch } from "../panels/PanelParts.js";
 import { useCommands, useSession } from "../stores.js";
 import type { KnownLibrary } from "./commands.js";
+import { LibraryLogo } from "./LibraryLogo.js";
 import { useLibrary, useLibraryApi } from "./libraryView.js";
 
-/** How each one is known: its main color and corner, and a line. */
-const KNOWN: Record<string, { color: string; corner: number; line: string }> = {
-  shadcn: { color: "#18181b", corner: 8, line: "Copied into your code, easy to change" }, // allow-raw-hex: shadcn/ui's own color, data
-  mui: { color: "#1976d2", corner: 4, line: "Google's Material look" }, // allow-raw-hex: Material UI's own color, data
-  radix: { color: "#3e63dd", corner: 6, line: "Quiet and accessible" }, // allow-raw-hex: Radix Themes' own color, data
-  mantine: { color: "#228be6", corner: 4, line: "A big set, good for dashboards" }, // allow-raw-hex: Mantine's own color, data
-  chakra: { color: "#27272a", corner: 4, line: "Simple parts you can restyle" }, // allow-raw-hex: Chakra UI's own color, data
-  heroui: { color: "#006fee", corner: 12, line: "Rounded and friendly" }, // allow-raw-hex: HeroUI's own color, data
-  antd: { color: "#1677ff", corner: 6, line: "Compact, made for business apps" }, // allow-raw-hex: Ant Design's own color, data
-  "react-aria": { color: "#4f46e5", corner: 7, line: "No look of its own, so it takes yours" }, // allow-raw-hex: React Aria's own color, data
+/** Each one in a line. */
+const KNOWN: Record<string, string> = {
+  shadcn: "Copied into your code, easy to change",
+  mui: "Google's Material look",
+  radix: "Quiet and accessible",
+  mantine: "A big set, good for dashboards",
+  chakra: "Simple parts you can restyle",
+  heroui: "Rounded and friendly",
+  antd: "Compact, made for business apps",
+  "react-aria": "No look of its own, so it takes yours",
 };
 const OWN = "own";
 
@@ -104,9 +105,9 @@ export function AddLibrary() {
             )}
             {list.map((l) => (
               <button key={l.id} type="button" aria-pressed={picked === l.id} onClick={() => pick(l.id)} data-testid={`library-add-${l.id}`}>
-                <i style={{ background: KNOWN[l.id]?.color, borderRadius: KNOWN[l.id]?.corner }} />
+                <LibraryLogo id={l.id} size={22} />
                 <b>{l.name}</b>
-                <small>{KNOWN[l.id]?.line}</small>
+                <small>{KNOWN[l.id]}</small>
                 {l.inUse && <em>In use</em>}
               </button>
             ))}
@@ -115,7 +116,7 @@ export function AddLibrary() {
         </div>
         <div className="ed-add-one">
           <h3>{name}</h3>
-          <p>{lib ? KNOWN[lib.id]?.line : "What your pages are made of today"}</p>
+          <p>{lib ? KNOWN[lib.id] : "What your pages are made of today"}</p>
           {known && (
             <>
               {lib?.blocked && (

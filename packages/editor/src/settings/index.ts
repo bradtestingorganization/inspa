@@ -9,3 +9,4 @@ export { confirm, ConfirmDialog } from "../surfaces/Confirm.js";
 export { deleteWords } from "../designs/model.js";
 export { RowMenu, type RowMenuItem } from "../surfaces/RowMenu.js";
 export { toast, toasts } from "../surfaces/toasts.js";
+export { LibraryLogo } from "../system/LibraryLogo.js";
