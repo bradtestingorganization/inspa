@@ -10,7 +10,15 @@ const fix = (css) => scan(css).fixed;
 describe("lint-design-scale", () => {
   it("puts a corner or a text size on the nearest step", () => {
     expect([4, 6, 9, 14, 20, 99].map(radiusToken)).toEqual(["--r-1", "--r-2", "--r-3", "--r-4", "--r-5", "--r-pill"]);
-    expect([10, 11, 12, 13, 14, 17, 26].map(sizeToken)).toEqual(["--fs-mark", "--fs-label", "--fs-small", "--fs-ui", "--fs-body", "--fs-heading", "--fs-title"]);
+    expect([10, 11, 12, 13, 14, 17, 26].map(sizeToken)).toEqual([
+      "--fs-mark",
+      "--fs-label",
+      "--fs-small",
+      "--fs-ui",
+      "--fs-body",
+      "--fs-heading",
+      "--fs-title",
+    ]);
     expect(fix(".a { border-radius: 10px 10px 0 0; font-size: 12.5px; }")).toBe(".a { border-radius: var(--r-3) var(--r-3) 0 0; font-size: var(--fs-ui); }");
   });
 

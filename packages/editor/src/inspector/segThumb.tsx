@@ -3,42 +3,19 @@
  * Tabs, Applies to; MO-INS-4, MO-INS-5): `[data-glide="seg-thumb"]` carries the paper chip and travels between the
  * items on snap (liquid.glide, transform only). The items have no chip of their own.
  *
- * The target is the thumb's own laid-out box (the box liquid.glide measures on its first call, read just before it)
- * moved by the item's offset in the track and scaled to the item's size, so a track that moves or scales as a whole
- * (the sheet entering, the body scrolling) never puts the thumb off its item. The first placement, a resize and
- * reduced motion place it at once.
+ * The thumb is laid out at the item's own size and only its place moves, so its corners and shadow are never stretched,
+ * and a track that moves or scales as a whole (the sheet entering, the body scrolling) never puts it off its item.
+ * The first placement, a resize and reduced motion place it at once.
  */
 import { liquid, prefersReducedMotion } from "@inspa/kit/motion";
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
-type Box = { left: number; top: number; width: number; height: number };
-const bases = new WeakMap<HTMLElement, Box>();
-
-function baseOf(node: HTMLElement): Box {
-  let b = bases.get(node);
-  if (!b) {
-    const saved = node.style.transform;
-    node.style.transform = "";
-    const r = node.getBoundingClientRect();
-    node.style.transform = saved;
-    b = { left: r.left, top: r.top, width: r.width || 1, height: r.height || 1 };
-    bases.set(node, b);
-  }
-  return b;
-}
-
 /** Moves `thumb` onto `on` in their shared track: on snap when `animate`, else at once. */
 export function placeThumb(thumb: HTMLElement, on: HTMLElement, animate: boolean, reduced = false): void {
-  const b = baseOf(thumb);
-  const w = thumb.offsetWidth || 1;
-  const h = thumb.offsetHeight || 1;
-  const target = {
-    left: b.left + (on.offsetLeft - thumb.offsetLeft),
-    top: b.top + (on.offsetTop - thumb.offsetTop),
-    width: (b.width * on.offsetWidth) / w,
-    height: (b.height * on.offsetHeight) / h,
-  };
-  void liquid.glide(thumb, target, animate ? { spring: "snap", reduce: false } : { reduce: true });
+  thumb.style.width = `${on.offsetWidth}px`;
+  thumb.style.height = `${on.offsetHeight}px`;
+  const target = { left: on.offsetLeft - thumb.offsetLeft, top: on.offsetTop - thumb.offsetTop, width: on.offsetWidth, height: on.offsetHeight };
+  void liquid.glide(thumb, target, animate ? { offset: true, spring: "snap", reduce: false } : { offset: true, reduce: true });
   if (animate) return;
   // An instant placement still names the token it moves with (V3-01's contract), unless reduced motion said fade.
   if (!reduced) thumb.dataset.motion = "snap";

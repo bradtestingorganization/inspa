@@ -42,12 +42,10 @@ const DECL = /(^|[\s;{])(border-(?:(?:top|bottom)-(?:left|right)-)?radius|font-s
 
 function onScale(prop, value) {
   if (prop.endsWith("radius")) {
-    return value
-      .replace(/var\((--r-[\w]+),\s*[\d.]+px\)/g, "var($1)")
-      .replace(/(^|\s)([\d.]+)px(?=\s|$|\/)/g, (m, before, n) => {
-        const token = radiusToken(Number(n));
-        return token ? `${before}var(${token})` : m;
-      });
+    return value.replace(/var\((--r-[\w]+),\s*[\d.]+px\)/g, "var($1)").replace(/(^|\s)([\d.]+)px(?=\s|$|\/)/g, (m, before, n) => {
+      const token = radiusToken(Number(n));
+      return token ? `${before}var(${token})` : m;
+    });
   }
   // In `font`, only the size, never the line height after the "/".
   const slash = value.search(/\/(?![^(]*\))/);
