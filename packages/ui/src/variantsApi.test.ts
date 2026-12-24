@@ -1,33 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createVariantsClient, optionsFromPrompt, slugify, variantBranches } from "./variantsApi.js";
-
-describe("optionsFromPrompt", () => {
-  it.each([
-    ["Give me 3 options", 3],
-    ["dense pill, two variants please", 2],
-    ["show four different versions", 4],
-    ["5 alternatives", 5],
-    ["give me 40 options", 6],
-  ])("%s → %d", (prompt, n) => expect(optionsFromPrompt(prompt)).toBe(n));
-
-  it.each(["make it blue", "1 option", "add 3 rows", "options menu"])("%s → none", (prompt) =>
-    expect(optionsFromPrompt(prompt)).toBeUndefined(),
-  );
-});
+import { createVariantsClient, slugify } from "./variantsApi.js";
 
 describe("slugify / variantBranches", () => {
   it("matches the core slug rules", () => {
     expect(slugify("Dense pill, give me 3 options!")).toBe("dense-pill");
     expect(slugify("!!!")).toBe("variant");
     expect(slugify("a".repeat(50))).toHaveLength(40);
-  });
-
-  it("names branches inspa/<slug>-a|b|c", () => {
-    expect(variantBranches("dense-pill", 3)).toEqual([
-      "inspa/dense-pill-a",
-      "inspa/dense-pill-b",
-      "inspa/dense-pill-c",
-    ]);
   });
 });
 

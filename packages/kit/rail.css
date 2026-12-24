@@ -37,16 +37,14 @@
  *   .v-flow         PN-3 a flow in Screens: its .v-li (a .v-tw, the name, .r the step count) then .v-li--step rows,
  *                   indented 30 px, each with a .v-step number (muted mono). .v-flow--on is the picked flow: its steps
  *                   take ink number badges. Drafts and Explore are plain .v-gh groups; a .v-gh's .r can be a button
- *                   ("+ New"). On the canvas, the editor marks frames outside the picked flow .v-flow-dim (or
- *                   [data-flow-dim]), the alias of connectors.css's .v-flow-out (#748): one API, drawn there, 30% over
- *                   220 ms and at once under reduced motion; .v-stepn is the 20 px ink number on a frame's corner
+ *                   ("+ New").
  *   .v-li--cond     PN-4 a conditional part in Layers: the name (i) in italics, muted, its glyph at half strength,
  *                   the condition in .r ("when empty"). Quoted text rows are menu.css's .q. .v-lock is the lock glyph
  *                   (24 px to hit, at the row's end): hidden until the row is hovered or holds focus, always shown
  *                   when on (.v-lock--on or aria-pressed="true")
  *   .v-lib          PN-5 Library › Components: a two-column grid of .v-libc cards (8 px radius on --raised): .pv a
  *                   34 px live preview on app white with a hairline, b the name, small the muted folder or variants.
- *                   Lifted while dragged (.v-libc--lift or reorder's [data-lifted]): sh-2, @inspa/kit/reorder's look
+ *                   Lifted while dragged (.v-libc--lift or [data-lifted]): sh-2
  *   .v-tok          PN-6 Library › Tokens, a colour row: .n the mono name, two 28 px swatches (i, light then dark;
  *                   the editor sets each swatch's colour as --v-c), .v the uses on the right
  *   .v-sp           a spacing row: .n the name, i a --measure bar at 50% whose width is the value (--v-w), .v the px

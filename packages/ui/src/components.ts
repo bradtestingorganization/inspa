@@ -43,33 +43,6 @@ export interface CatalogDetail extends CatalogComponent {
   tokens?: string[];
 }
 
-/** `file#Name` when another component shares the name, else `Name`: what `GET /api/components/:id` takes. */
-export function componentId(c: Pick<CatalogComponent, "name" | "file">, all: Array<Pick<CatalogComponent, "name">>): string {
-  return all.filter((x) => x.name === c.name).length > 1 ? `${c.file}#${c.name}` : c.name;
-}
-
-/** Case-insensitive match on name, folder or prop names. */
-export function filterComponents<T extends CatalogComponent>(list: T[], query: string): T[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return list;
-  return list.filter(
-    (c) => c.name.toLowerCase().includes(q) || c.folder.toLowerCase().includes(q) || c.props.some((p) => p.name.toLowerCase() === q),
-  );
-}
-
-/** Group by folder, keeping the server's order (shared components first). */
-export function groupByFolder<T extends CatalogComponent>(list: T[]): Array<{ folder: string; shared: boolean; components: T[] }> {
-  const groups: Array<{ folder: string; shared: boolean; components: T[] }> = [];
-  for (const c of list) {
-    let g = groups.find((x) => x.folder === c.folder);
-    if (!g) groups.push((g = { folder: c.folder, shared: c.shared, components: [] }));
-    g.components.push(c);
-  }
-  return groups;
-}
-
-export const usesText = (n: number) => `${n} use${n === 1 ? "" : "s"}`;
-
 /** The isolated component view (#211): which component the canvas shows instead of the app. */
 export interface ComponentView {
   name: string;

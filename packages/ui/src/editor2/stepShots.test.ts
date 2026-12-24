@@ -4,7 +4,7 @@ import { createSessionStore } from "@inspa/editor";
 import { describe, expect, it, vi } from "vitest";
 import type { InspaApi, SessionShots, StepShots } from "../api.js";
 import { sessionViewCommands, shotsKey } from "./sessionHost.js";
-import { conditionsText, noBrowser, PENDING_STALE_MS, SHOTS_FRESH_MS, shotsCache, stepShotsView, thumbOf } from "./stepShots.js";
+import { noBrowser, PENDING_STALE_MS, SHOTS_FRESH_MS, shotsCache, stepShotsView } from "./stepShots.js";
 
 const U = "http://ui/api/session/shots/s-1/";
 const FULL: StepShots = {
@@ -17,19 +17,6 @@ const FIX = "Install Microsoft Edge or Google Chrome.";
 const shots = (steps: StepShots[], fix?: string): SessionShots => ({ session: "s-1", cur: 2, steps, compare: {}, ...(fix ? { fix } : {}) });
 
 describe("thumbOf and conditionsText (editor 1's ChangeShots, #1369)", () => {
-  it("prefers the element close-up, falls back to the screen, and is null with neither", () => {
-    expect(thumbOf(FULL.before)).toEqual({ src: `${U}2-before-element.png`, of: "element" });
-    expect(thumbOf({ page: `${U}1-after-page.png` })).toEqual({ src: `${U}1-after-page.png`, of: "screen" });
-    expect(thumbOf(undefined)).toBeNull();
-    expect(thumbOf({ skipped: "no screenshot browser" })).toBeNull();
-  });
-
-  it("says what both sides were shot in", () => {
-    expect(conditionsText(FULL.conditions)).toBe("1280 × 800 · the app's own theme · /invoices");
-    expect(conditionsText({ width: 390, height: 844, theme: "dark" })).toBe("390 × 844 · dark theme");
-    expect(conditionsText(undefined)).toBe("");
-  });
-
   it("knows a missing screenshot browser from one still being set up", () => {
     expect(noBrowser("no screenshot browser (offline)")).toBe(true);
     expect(noBrowser("the screenshot browser wasn't set up yet")).toBe(false);
