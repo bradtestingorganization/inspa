@@ -968,11 +968,15 @@ function proxyHost(req: IncomingMessage, port: number): string {
   return host === `localhost:${port}` || host === `${HOST}:${port}` ? host : `${HOST}:${port}`;
 }
 
-/** A request for a script the proxy may edit as a webpack runtime: a `.js` GET, not Next's (`/_next/`). */
+/**
+ * A request for a script the proxy may edit as a webpack runtime: a `.js` GET, not Next's (`/_next/`), and not one from
+ * `/node_modules/`, which only Vite serves. Those keep their `content-length`: without it, Chrome fails a large one
+ * (`ERR_CACHE_WRITE_FAILURE`) when several pages load it at once, and all but one of the pages stay empty.
+ */
 function mayBeWebpackRuntime(req: IncomingMessage): boolean {
   const scriptPath = (req.url ?? "").split(/[?#]/)[0]!;
   const dest = first(req.headers["sec-fetch-dest"]);
-  return req.method === "GET" && /\.js$/i.test(scriptPath) && !scriptPath.startsWith("/_next/") && (dest === "" || dest === "script");
+  return req.method === "GET" && /\.js$/i.test(scriptPath) && !/^\/_next\/|\/node_modules\//.test(scriptPath) && (dest === "" || dest === "script");
 }
 
 /** Whether webpack runtimes may be edited now, and the watch over each HTML page for what turns that off. */

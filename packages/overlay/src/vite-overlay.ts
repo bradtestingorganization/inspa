@@ -5,12 +5,12 @@
  * broken"). So once the editor said `inspa:hello`, a style rule hides the element in this page, wherever and however
  * often Vite adds it again (it makes a new one per error). The page opened on its own, outside the editor, keeps
  * Vite's overlay. Next draws its error screen and its corner button in `<nextjs-portal>`, over the page, which is still
- * whole under it while the code can't be read: hidden the same way.
+ * whole under it while the code can't be read: hidden the same way. Webpack's is an iframe, by its id.
  */
 const STYLE_ATTR = "data-inspa-vite-overlay";
 
-/** The rule that hides Vite's and Next's (custom elements on the page, their content in their shadow roots). */
-export const HIDE_DEV_OVERLAY_CSS = "vite-error-overlay,nextjs-portal{display:none!important}";
+/** The rule that hides Vite's, Next's (custom elements on the page, their content in their shadow roots) and webpack's. */
+export const HIDE_DEV_OVERLAY_CSS = "vite-error-overlay,nextjs-portal,#webpack-dev-server-client-overlay{display:none!important}";
 
 /** Add the rule that hides the dev server's error screen to `doc`, once. */
 export function hideDevErrorOverlay(doc: Document = document): void {

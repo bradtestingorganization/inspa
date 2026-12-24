@@ -177,7 +177,7 @@ function isRedirectCall(call: ts.CallExpression): boolean {
 /** Every link and redirect in one file's source. */
 export function extractConnectors(text: string, file = "App.tsx"): FoundConnector[] {
   if (!text.includes("/")) return [];
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /\.[cm]?ts$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.TSX);
   const out: FoundConnector[] = [];
   const add = (kind: ConnectorKind, href: string, node: ts.Node, label?: string) => {
     const at = sf.getLineAndCharacterOfPosition(node.getStart(sf));

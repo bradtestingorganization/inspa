@@ -118,6 +118,17 @@ function serverErrorPage(win: Window): () => boolean {
   return () => status >= 400 && win.location?.href === href && (!wasNext || ofNext());
 }
 
+/** What Next's older error document says was thrown (a middleware's error comes in it): its page data. */
+function nextDataError(win: Window): { message?: string; stack?: string } | null {
+  try {
+    const err = (JSON.parse(win.document.getElementById("__NEXT_DATA__")?.textContent ?? "null") as { err?: Record<string, unknown> } | null)?.err;
+    const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+    return err ? { message: text(err.message), stack: text(err.stack) } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Whether the page shows anything: words, or a picture or a control with a size. */
 function showsSomething(win: Window): boolean {
   const body = win.document?.body;
@@ -506,12 +517,13 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
       if (crashed || !answeredError()) return;
       // Next puts what the server threw in its error document.
       const next = win.document.querySelector("[data-next-error-message]");
-      const message = next?.getAttribute("data-next-error-message") || `The server answered this page with an error (${status})`;
+      const thrown = next ? null : nextDataError(win);
+      const message = next?.getAttribute("data-next-error-message") || thrown?.message || `The server answered this page with an error (${status})`;
       send({
         type: "inspa:frame-error",
         version: PROTOCOL_VERSION,
         message: cut(message, MESSAGE_MAX),
-        stack: cut(next?.getAttribute("data-next-error-stack") ?? "", STACK_MAX),
+        stack: cut(next?.getAttribute("data-next-error-stack") ?? thrown?.stack ?? "", STACK_MAX),
         via: "error",
       });
     }, SERVER_ERROR_MS);

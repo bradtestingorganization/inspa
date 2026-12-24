@@ -95,8 +95,12 @@ export function devCommand(packageManager: PackageManager, script: string, extra
   return { command: packageManager, args };
 }
 
-/** Astro 7 puts its server in the background and exits when an AI agent runs it: this is its own way to say no. */
-export const FOREGROUND = { ASTRO_DEV_BACKGROUND: "0" };
+/**
+ * What an app's own server is told, by its framework's own switches. Astro 7 puts its server in the background and exits
+ * when an AI agent runs it. Create React App treats a lint error, or lint settings that don't load, as a broken build,
+ * and a broken build never updates the page: the app is linted by whoever builds it, not here.
+ */
+export const SERVER_ENV = { ASTRO_DEV_BACKGROUND: "0", DISABLE_ESLINT_PLUGIN: "true" };
 
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
@@ -203,7 +207,7 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
         ...kitEnv(),
         ...jsx,
         ...next,
-        ...FOREGROUND,
+        ...SERVER_ENV,
         BROWSER: "none",
         FORCE_COLOR: "0",
         ...opts.env,

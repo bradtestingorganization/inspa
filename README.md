@@ -62,6 +62,8 @@ Every night the harness installs and starts each app, opens it on the canvas and
 | [next-app-router-playground](https://github.com/vercel/next-app-router-playground) | Next.js app router | MIT |
 | [patternfly-seed](https://github.com/patternfly/patternfly-react-seed) | webpack + React | MIT |
 | [bulletproof-react-vite](https://github.com/alan2207/bulletproof-react) (`apps/react-vite`) | Vite + React | MIT |
+| [tailadmin](https://github.com/TailAdmin/free-react-tailwind-admin-dashboard) | Vite + React | MIT |
+| [horizon-ui-chakra](https://github.com/horizon-ui/horizon-ui-chakra) | webpack + React | MIT |
 
 ## Install
 

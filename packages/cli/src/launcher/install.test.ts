@@ -32,7 +32,7 @@ const RECORDED: Record<string, string[]> = {
     "Resolving dependencies",
     "Resolved, downloaded and extracted [1]",
     "error: GET http://127.0.0.1:48731/@acme%2fui - 401",
-    "error: @acme/ui@1.0.0 failed to resolve"
+    "error: @acme/ui@1.0.0 failed to resolve",
   ],
   "auth-npm": [
     "npm info using npm@10.9.9",
@@ -43,7 +43,7 @@ const RECORDED: Record<string, string[]> = {
     "npm error Unable to authenticate, your authentication token seems to be invalid.",
     "npm error To correct this please try logging in again with:",
     "npm error   npm login",
-    "npm error A complete log of this run can be found in: /Users/me/c-e2/_logs/2026-11-14T23_00_48_736Z-debug-0.log"
+    "npm error A complete log of this run can be found in: /Users/me/c-e2/_logs/2026-11-14T23_00_48_736Z-debug-0.log",
   ],
   "auth-pnpm": [
     " ERR_PNPM_FETCH_401  GET http://127.0.0.1:48731/@acme%2Fui: Unauthorized - 401",
@@ -53,8 +53,8 @@ const RECORDED: Record<string, string[]> = {
     "No authorization header was set for the request.",
     "",
     "No authorization settings were found in the configs.",
-    "Try to log in to the registry by running \"pnpm login\"",
-    "or add the auth tokens manually to the ~/.npmrc file."
+    'Try to log in to the registry by running "pnpm login"',
+    "or add the auth tokens manually to the ~/.npmrc file.",
   ],
   "auth-yarn": [
     "yarn install v1.22.22",
@@ -67,7 +67,7 @@ const RECORDED: Record<string, string[]> = {
     "    at IncomingMessage.emit (node:events:531:35)",
     "    at endReadableNT (node:internal/streams/readable:1698:12)",
     "    at process.processTicksAndRejections (node:internal/process/task_queues:89:21)",
-    "info Visit https://yarnpkg.com/en/docs/cli/install for documentation about this command."
+    "info Visit https://yarnpkg.com/en/docs/cli/install for documentation about this command.",
   ],
   "eng-npm": [
     "npm info using npm@10.9.9",
@@ -76,17 +76,17 @@ const RECORDED: Record<string, string[]> = {
     "npm error engine Unsupported engine",
     "npm error engine Not compatible with your version of node/npm: undefined",
     "npm error notsup Not compatible with your version of node/npm: undefined",
-    "npm error notsup Required: {\"node\":\">=99\"}",
-    "npm error notsup Actual:   {\"npm\":\"10.9.9\",\"node\":\"v22.23.4\"}",
-    "npm error A complete log of this run can be found in: /Users/me/.npm/_logs/2026-11-14T23_00_50_228Z-debug-0.log"
+    'npm error notsup Required: {"node":">=99"}',
+    'npm error notsup Actual:   {"npm":"10.9.9","node":"v22.23.4"}',
+    "npm error A complete log of this run can be found in: /Users/me/.npm/_logs/2026-11-14T23_00_50_228Z-debug-0.log",
   ],
   "eng-yarn": [
     "yarn install v1.22.22",
     "info No lockfile found.",
     "[1/5] Validating package.json...",
-    "error tiny@: The engine \"node\" is incompatible with this module. Expected version \">=99\". Got \"22.23.4\"",
+    'error tiny@: The engine "node" is incompatible with this module. Expected version ">=99". Got "22.23.4"',
     "error Found incompatible module.",
-    "info Visit https://yarnpkg.com/en/docs/cli/install for documentation about this command."
+    "info Visit https://yarnpkg.com/en/docs/cli/install for documentation about this command.",
   ],
   "nat-npm": [
     "npm info using npm@10.9.9",
@@ -101,18 +101,18 @@ const RECORDED: Record<string, string[]> = {
     "npm error gyp info it worked if it ends with ok",
     "npm error gyp info using node-gyp@11.5.0",
     "npm error gyp info using node@22.23.4 | darwin | arm64",
-    "npm error gyp info find Python using Python version 3.9.6 found at \"/Library/Developer/CommandLineTools/usr/bin/python3\"",
+    'npm error gyp info find Python using Python version 3.9.6 found at "/Library/Developer/CommandLineTools/usr/bin/python3"',
     "npm error gyp info spawn /Library/Developer/CommandLineTools/usr/bin/python3",
     "npm error gyp: binding.gyp not found (cwd: /Users/me/nat-npm/node_modules/fast-native) while trying to load binding.gyp",
     "npm error gyp ERR! configure error ",
     "npm error gyp ERR! stack Error: `gyp` failed with exit code: 1",
     "npm error gyp ERR! System Darwin 25.4.0",
-    "npm error gyp ERR! command \"/usr/local/bin/node\" \"/usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js\" \"rebuild\"",
+    'npm error gyp ERR! command "/usr/local/bin/node" "/usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js" "rebuild"',
     "npm error gyp ERR! cwd /Users/me/nat-npm/node_modules/fast-native",
     "npm error gyp ERR! node -v v22.23.4",
     "npm error gyp ERR! node-gyp -v v11.5.0",
     "npm error gyp ERR! not ok",
-    "npm error A complete log of this run can be found in: /Users/me/.npm/_logs/2026-11-14T23_00_51_215Z-debug-0.log"
+    "npm error A complete log of this run can be found in: /Users/me/.npm/_logs/2026-11-14T23_00_51_215Z-debug-0.log",
   ],
   "nat-pnpm": [
     "Progress: resolved 1, reused 0, downloaded 0, added 0",
@@ -123,19 +123,19 @@ const RECORDED: Record<string, string[]> = {
     ".../node_modules/fast-native install: gyp info it worked if it ends with ok",
     ".../node_modules/fast-native install: gyp info using node-gyp@10.3.1",
     ".../node_modules/fast-native install: gyp info using node@22.23.4 | darwin | arm64",
-    ".../node_modules/fast-native install: gyp info find Python using Python version 3.9.6 found at \"/Library/Developer/CommandLineTools/usr/bin/python3\"",
+    '.../node_modules/fast-native install: gyp info find Python using Python version 3.9.6 found at "/Library/Developer/CommandLineTools/usr/bin/python3"',
     ".../node_modules/fast-native install: gyp info spawn /Library/Developer/CommandLineTools/usr/bin/python3",
     ".../node_modules/fast-native install: gyp: binding.gyp not found (cwd: /Users/me/nat-pnpm/node_modules/.pnpm/fast-native@file+..+native-dep/node_modules/fast-native) while trying to load binding.gyp",
     ".../node_modules/fast-native install: gyp ERR! configure error ",
     ".../node_modules/fast-native install: gyp ERR! stack Error: `gyp` failed with exit code: 1",
     ".../node_modules/fast-native install: gyp ERR! System Darwin 25.4.0",
-    ".../node_modules/fast-native install: gyp ERR! command \"/usr/local/bin/node\" \"/Users/me/corepack/v1/pnpm/9.15.4/dist/node_modules/node-gyp/bin/node-gyp.js\" \"rebuild\"",
+    '.../node_modules/fast-native install: gyp ERR! command "/usr/local/bin/node" "/Users/me/corepack/v1/pnpm/9.15.4/dist/node_modules/node-gyp/bin/node-gyp.js" "rebuild"',
     ".../node_modules/fast-native install: gyp ERR! cwd /Users/me/nat-pnpm/node_modules/.pnpm/fast-native@file+..+native-dep/node_modules/fast-native",
     ".../node_modules/fast-native install: gyp ERR! node -v v22.23.4",
     ".../node_modules/fast-native install: gyp ERR! node-gyp -v v10.3.1",
     ".../node_modules/fast-native install: gyp ERR! not ok ",
     ".../node_modules/fast-native install: Failed",
-    " ELIFECYCLE  Command failed with exit code 1."
+    " ELIFECYCLE  Command failed with exit code 1.",
   ],
   "nat-yarn": [
     "yarn install v1.22.22",
@@ -153,26 +153,26 @@ const RECORDED: Record<string, string[]> = {
     "gyp info it worked if it ends with ok",
     "gyp info using node-gyp@11.5.0",
     "gyp info using node@22.23.4 | darwin | arm64",
-    "gyp info find Python using Python version 3.9.6 found at \"/Library/Developer/CommandLineTools/usr/bin/python3\"",
+    'gyp info find Python using Python version 3.9.6 found at "/Library/Developer/CommandLineTools/usr/bin/python3"',
     "",
     "gyp info spawn /Library/Developer/CommandLineTools/usr/bin/python3",
     "gyp: binding.gyp not found (cwd: /Users/me/nat-yarn/node_modules/fast-native) while trying to load binding.gyp",
     "gyp ERR! configure error ",
     "gyp ERR! stack Error: `gyp` failed with exit code: 1",
     "gyp ERR! System Darwin 25.4.0",
-    "gyp ERR! command \"/usr/local/bin/node\" \"/usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js\" \"rebuild\"",
+    'gyp ERR! command "/usr/local/bin/node" "/usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js" "rebuild"',
     "gyp ERR! cwd /Users/me/nat-yarn/node_modules/fast-native",
     "gyp ERR! node -v v22.23.4",
     "gyp ERR! node-gyp -v v11.5.0",
     "gyp ERR! not ok",
-    "info Visit https://yarnpkg.com/en/docs/cli/install for documentation about this command."
+    "info Visit https://yarnpkg.com/en/docs/cli/install for documentation about this command.",
   ],
   "off-bun": [
     "bun install v1.4.4 (38afee6c8)",
     "Resolving dependencies",
     "Resolved, downloaded and extracted [6]",
     "error: ConnectionRefused downloading package manifest is-odd",
-    "error: is-odd@3.0.1 failed to resolve"
+    "error: is-odd@3.0.1 failed to resolve",
   ],
   "off-npm": [
     "npm info using npm@10.9.9",
@@ -194,12 +194,12 @@ const RECORDED: Record<string, string[]> = {
     "npm error",
     "npm error If you are behind a proxy, please make sure that the",
     "npm error 'proxy' config is set properly.  See: 'npm help config'",
-    "npm error A complete log of this run can be found in: /Users/me/c-e1/_logs/2026-11-14T23_00_44_439Z-debug-0.log"
+    "npm error A complete log of this run can be found in: /Users/me/c-e1/_logs/2026-11-14T23_00_44_439Z-debug-0.log",
   ],
   "off-pnpm": [
     " ERR_PNPM_META_FETCH_FAIL  GET http://127.0.0.1:9/is-odd: request to http://127.0.0.1:9/is-odd failed, reason: connect ECONNREFUSED 127.0.0.1:9",
     "",
-    "This error happened while installing a direct dependency of /Users/me/off-pnpm"
+    "This error happened while installing a direct dependency of /Users/me/off-pnpm",
   ],
   "off-yarn": [
     "yarn install v1.22.22",
@@ -207,7 +207,7 @@ const RECORDED: Record<string, string[]> = {
     "[1/4] Resolving packages...",
     "error Error: connect ECONNREFUSED 127.0.0.1:9",
     "    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1638:16)",
-    "info Visit https://yarnpkg.com/en/docs/cli/install for documentation about this command."
+    "info Visit https://yarnpkg.com/en/docs/cli/install for documentation about this command.",
   ],
   "ok-bun": [
     "bun install v1.4.4 (38afee6c8)",
@@ -218,7 +218,7 @@ const RECORDED: Record<string, string[]> = {
     "+ esbuild@0.21.5 (v0.28.2 available)",
     "+ is-odd@3.0.1",
     "",
-    "4 packages installed [346.00ms]"
+    "4 packages installed [346.00ms]",
   ],
   "ok-npm": [
     "npm info using npm@10.9.9",
@@ -267,7 +267,7 @@ const RECORDED: Record<string, string[]> = {
     "npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.2",
     "npm notice To update run: npm install -g npm@12.2.2",
     "npm notice",
-    "npm info ok"
+    "npm info ok",
   ],
   "ok-pnpm12": [
     "Downloading the pnpm 12.18.0 binary for darwin-arm64...",
@@ -287,8 +287,8 @@ const RECORDED: Record<string, string[]> = {
     "",
     "  × installing dependencies",
     "  ╰─▶ Ignored build scripts: esbuild@0.21.5",
-    "  help: Run \"pnpm approve-builds\" to pick which dependencies should be allowed",
-    "        to run scripts."
+    '  help: Run "pnpm approve-builds" to pick which dependencies should be allowed',
+    "        to run scripts.",
   ],
   "ok-pnpm9": [
     "Progress: resolved 1, reused 0, downloaded 0, added 0",
@@ -302,7 +302,7 @@ const RECORDED: Record<string, string[]> = {
     "+ esbuild 0.21.5 (0.28.2 is available)",
     "+ is-odd 3.0.1",
     "",
-    "Done in 1.7s"
+    "Done in 1.7s",
   ],
   "ok-yarn1": [
     "yarn install v1.22.22",
@@ -312,7 +312,7 @@ const RECORDED: Record<string, string[]> = {
     "[3/4] Linking dependencies...",
     "[4/4] Building fresh packages...",
     "success Saved lockfile.",
-    "Done in 3.71s."
+    "Done in 3.71s.",
   ],
   "ok-yarn4": [
     "➤ YN0000: · Yarn 4.5.3",
@@ -325,8 +325,8 @@ const RECORDED: Record<string, string[]> = {
     "➤ YN0000: ┌ Link step",
     "➤ YN0007: │ esbuild@npm:0.21.5 must be built because it never has been before or the last one failed",
     "➤ YN0000: └ Completed in 0s 800ms",
-    "➤ YN0000: · Done in 1s 576ms"
-  ]
+    "➤ YN0000: · Done in 1s 576ms",
+  ],
 };
 
 const rec = (name: string): string[] => {
@@ -470,8 +470,14 @@ describe("diagnoseInstallFailure on recorded failures", () => {
   });
 
   it("knows a full disk, a missing package and a folder it may not write", () => {
-    expect(diagnoseInstallFailure({ log: ["npm error code ENOSPC", "npm error nospc ENOSPC: no space left on device, write"], exitCode: 1, pm: "npm" }).kind).toBe("disk-full");
-    const missing = diagnoseInstallFailure({ log: ["npm error code E404", "npm error 404  '@acme/tokens@^2.0.0' is not in this registry."], exitCode: 1, pm: "npm" });
+    expect(
+      diagnoseInstallFailure({ log: ["npm error code ENOSPC", "npm error nospc ENOSPC: no space left on device, write"], exitCode: 1, pm: "npm" }).kind,
+    ).toBe("disk-full");
+    const missing = diagnoseInstallFailure({
+      log: ["npm error code E404", "npm error 404  '@acme/tokens@^2.0.0' is not in this registry."],
+      exitCode: 1,
+      pm: "npm",
+    });
     expect(missing).toMatchObject({ kind: "package-not-found", packageName: "@acme/tokens" });
     expect(missing.fix).toMatch(/private/);
     expect(diagnoseInstallFailure({ log: ["npm error code EACCES", "npm error syscall mkdir"], exitCode: 1, pm: "npm" }).kind).toBe("no-permission");
@@ -482,7 +488,11 @@ describe("diagnoseInstallFailure on recorded failures", () => {
     expect(scrubSecrets(`//registry.acme.dev/:_authToken=${secret}`)).not.toContain(secret);
     expect(scrubSecrets(`GET ${fakeCredentialUrl("https", "bob", "hunter2secret", "registry.acme.dev/@acme%2fui")} - 401`)).not.toContain("hunter2secret");
     expect(scrubSecrets(`authorization: Bearer ${secret}`)).not.toContain(secret);
-    const cause = diagnoseInstallFailure({ log: [`npm error code E401`, `npm error _authToken=${secret} was rejected by https://registry.acme.dev/`], exitCode: 1, pm: "npm" });
+    const cause = diagnoseInstallFailure({
+      log: [`npm error code E401`, `npm error _authToken=${secret} was rejected by https://registry.acme.dev/`],
+      exitCode: 1,
+      pm: "npm",
+    });
     expect(JSON.stringify(cause)).not.toContain(secret);
     expect(cause.host).toBe("registry.acme.dev");
   });
@@ -505,7 +515,10 @@ describe("lockfilePackageCount", () => {
   });
 
   it("counts a v1 yarn.lock's entries and leaves the others to the manager's own output", () => {
-    writeFileSync(join(dir, "yarn.lock"), '# yarn lockfile v1\n\n\nis-number@^6.0.0:\n  version "6.0.0"\n\n"is-odd@3.0.1", is-odd@^3.0.0:\n  version "3.0.1"\n  dependencies:\n    is-number "^6.0.0"\n');
+    writeFileSync(
+      join(dir, "yarn.lock"),
+      '# yarn lockfile v1\n\n\nis-number@^6.0.0:\n  version "6.0.0"\n\n"is-odd@3.0.1", is-odd@^3.0.0:\n  version "3.0.1"\n  dependencies:\n    is-number "^6.0.0"\n',
+    );
     expect(lockfilePackageCount(dir, "yarn")).toBe(2);
     expect(lockfilePackageCount(dir, "pnpm")).toBeNull();
     expect(lockfilePackageCount(join(dir, "nowhere"), "npm")).toBeNull();
@@ -612,7 +625,9 @@ describe.skipIf(process.platform === "win32")("runInstall with fake package mana
     expect(result.ok && result.added).toBe(name === "ok-yarn1" ? null : 4); // Yarn 1 prints no count
     // Plain words only: no step is a raw line of the manager's output, none carries control codes.
     for (const step of steps) {
-      expect(step.text).toMatch(/^(Getting ready|Working out which packages are needed|Getting( \d+)? packages?( \(\d+ so far\))?|Putting the packages in place|Building( \d+)? packages?|Done in \d+ s)$/);
+      expect(step.text).toMatch(
+        /^(Getting ready|Working out which packages are needed|Getting( \d+)? packages?( \(\d+ so far\))?|Putting the packages in place|Building( \d+)? packages?|Done in \d+ s)$/,
+      );
       expect(step.elapsedMs).toBeGreaterThanOrEqual(0);
     }
     expect(new Set(steps.map((s) => s.phase)).size).toBeGreaterThanOrEqual(4);
@@ -695,6 +710,26 @@ describe.skipIf(process.platform === "win32")("runInstall with fake package mana
     utimesSync(join(project, "node_modules"), old, old);
     expect((await start("bun", rec("off-bun"), { FAKE_EXIT: "1" }).result).ok).toBe(false);
     expect(needsInstall(project)).toBe(true);
+  });
+
+  it("puts the project's lockfile back, and installs past packages that disagree on their peers", async () => {
+    // npm as it behaves: it rewrites the lockfile its own way, and refuses until told to let the peers be.
+    writeFileSync(
+      join(bin, "npm"),
+      `#!${process.execPath}
+const fs = require("node:fs");
+fs.appendFileSync(process.env.FAKE_PIDS, process.pid + "\\n");
+fs.writeFileSync("package-lock.json", "npm's own");
+if (process.argv.includes("--force")) fs.mkdirSync("node_modules");
+else { console.error("npm error code ERESOLVE"); process.exitCode = 1; }
+`,
+    );
+    writeFileSync(join(project, "package-lock.json"), "the team's");
+    const result = await start("npm", []).result;
+    expect(result).toMatchObject({ ok: true, exitCode: 0 });
+    expect(pids()).toHaveLength(2);
+    expect(readFileSync(join(project, "package-lock.json"), "utf8")).toBe("the team's");
+    expect(needsInstall(project)).toBe(false);
   });
 
   it("stops an install that prints nothing any more, with its whole process tree", async () => {
