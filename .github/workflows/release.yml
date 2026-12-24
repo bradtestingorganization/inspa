@@ -206,7 +206,7 @@ jobs:
 
       # ---- Windows --------------------------------------------------------------------------------------------
       # Imports the certificate into the runner's user store and writes tauri.sign.json with its thumbprint: Tauri
-      # then signs inspa-desktop.exe and the installer with signtool (sha256, timestamped).
+      # then signs Inspa.exe and the installer with signtool (sha256, timestamped).
       - name: Windows signing certificate
         if: matrix.kind == 'windows' && env.WIN_SIGN == 'true'
         shell: pwsh
@@ -236,7 +236,7 @@ jobs:
         if: matrix.kind == 'windows' && env.WIN_SIGN == 'true'
         shell: pwsh
         run: |
-          foreach ($f in @("out/Inspa-$env:VERSION-windows-x64-setup.exe", "apps/desktop/src-tauri/target/release/inspa-desktop.exe")) {
+          foreach ($f in @("out/Inspa-$env:VERSION-windows-x64-setup.exe", "apps/desktop/src-tauri/target/release/Inspa.exe")) {
             $s = Get-AuthenticodeSignature $f
             if ($s.Status -ne "Valid") { Write-Output "::error::$f is not validly signed ($($s.Status))"; exit 1 }
           }
