@@ -16,6 +16,7 @@ import {
   frameAt,
   GROUP_NAME,
   handleAxes,
+  hitTest,
   moveOps,
   newLayerId,
   pencilOp,
@@ -58,7 +59,8 @@ export type Gesture =
   | { kind: "resize"; ids: string[]; a: Pt; handle: Handle; base: Rect; turned: number; snaps: Snaps }
   | { kind: "rotate"; ids: string[]; c: Pt; a0: number; base: Rect }
   | { kind: "end"; id: string; end: 0 | 1 }
-  | { kind: "erase"; ids: Set<string> };
+  /** `on`: the drawn screens the press is in; a drag that starts there rubs out what is on them, not them. `tap`: what a plain click takes. */
+  | { kind: "erase"; ids: Set<string>; on: ReadonlySet<string>; tap: string | null };
 
 export interface Step {
   /** What the release does; also what shows until then, unless `shows` says otherwise. */
@@ -279,7 +281,7 @@ export function stepOf(scene: Scene, g: Gesture, p: Pt, held: Held, zoom: number
     case "end":
       return endStep(scene, g, p, held, zoom);
     case "erase": {
-      const ids = [...g.ids].filter((id) => scene.layers[id]);
+      const ids = erased(scene, g.tap ? [...g.ids, g.tap] : [...g.ids]);
       return {
         ...NOTHING,
         ops: ids.map((id) => ({ op: "delete", id })),
@@ -287,6 +289,33 @@ export function stepOf(scene: Scene, g: Gesture, p: Pt, held: Held, zoom: number
       };
     }
   }
+}
+
+/** The eraser is put down at `p`, with a reach of `pad`. */
+export function eraseAt(scene: Scene, p: Pt, pad: number): Extract<Gesture, { kind: "erase" }> {
+  const on = new Set<string>();
+  for (let id = hitTest(scene, p, null, { x: 0, y: 0 }, pad, true); id; id = scene.layers[id]!.parent) if (scene.layers[id]!.kind === "frame") on.add(id);
+  const g: Extract<Gesture, { kind: "erase" }> = { kind: "erase", ids: new Set(), on, tap: null };
+  eraseOver(scene, g, p, pad);
+  if (!g.ids.size) g.tap = hitTest(scene, p, null, { x: 0, y: 0 }, pad, true);
+  return g;
+}
+
+/** The eraser passes `p`. */
+export function eraseOver(scene: Scene, g: Extract<Gesture, { kind: "erase" }>, p: Pt, pad: number): void {
+  const id = hitTest(scene, p, null, { x: 0, y: 0 }, pad, true, true);
+  if (id && !g.on.has(id)) g.ids.add(id);
+}
+
+/** `ids` without what goes with another of them, and with each group that would be left empty. */
+function erased(scene: Scene, ids: readonly string[]): string[] {
+  const gone = new Set(ids.filter((id) => scene.layers[id]));
+  for (const id of gone) {
+    const up = scene.layers[id]!.parent;
+    if (up && scene.layers[up]?.name === GROUP_NAME && scene.children[up]!.every((k) => gone.has(k))) gone.add(up);
+  }
+  const inGone = (id: string | null | undefined): boolean => !!id && (gone.has(id) || inGone(scene.layers[id]?.parent));
+  return [...gone].filter((id) => !inGone(scene.layers[id]!.parent));
 }
 
 /** Where the box around `ids` turns with them: one turned layer has its handles on its own corners. */

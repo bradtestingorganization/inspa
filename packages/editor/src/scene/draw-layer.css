@@ -1,7 +1,7 @@
 /* The canvas's drawing (scene/CanvasDraw.tsx, E16): in the world layer, in canvas px, above the frames. It takes no
    pointer until a tool is in hand; then only the drawn layers do (the draw handler picks them). */
 /* The names over drawings are the editor's: the project's own --ink and --muted hold inside the scene. */
-.ed-draw { --tag-ink: var(--ink); --tag-muted: var(--muted); position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none; z-index: 1; }
+.ed-draw { --tag-ink: var(--ink); --tag-bg: var(--float); --tag-muted: var(--muted); position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none; z-index: 1; }
 .ed-draw > [data-scene] { width: 0 !important; height: 0 !important; overflow: visible; }
 /* The inks are dark in both themes (message.ts): on the dark canvas a drawing gets a light edge, unseen over a light page. */
 :root[data-theme="dark"] .ed-draw > [data-scene] > [data-layer] { filter: drop-shadow(0 0 calc(1 * var(--ed-px, 1px)) white) drop-shadow(0 0 calc(1 * var(--ed-px, 1px)) white); }
@@ -23,7 +23,7 @@
 
 /* A screen drawn on the canvas: its name and "Drawing" above it, like a page's header; dashed once a message used it. */
 .ed-draw [data-sketch] { color: var(--sketch-frame-ink); }
-.ed-sketch-tag { position: absolute; left: 0; top: calc(-22 * var(--ed-px, 1px)); display: flex; align-items: baseline; gap: calc(7 * var(--ed-px, 1px)); max-width: 100%; overflow: hidden; color: var(--tag-ink); font: var(--fw-semibold) calc(12 * var(--ed-px, 1px)) / 1.4 var(--sans); white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+.ed-sketch-tag { position: absolute; left: 0; top: calc(-26 * var(--ed-px, 1px)); display: flex; align-items: baseline; gap: calc(7 * var(--ed-px, 1px)); max-width: max(100%, calc(200 * var(--ed-px, 1px))); box-sizing: border-box; padding: calc(2 * var(--ed-px, 1px)) calc(6 * var(--ed-px, 1px)); border-radius: calc(5 * var(--ed-px, 1px)); overflow: hidden; background: var(--tag-bg); color: var(--tag-ink); font: var(--fw-semibold) calc(12 * var(--ed-px, 1px)) / 1.4 var(--sans); white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
 .ed-sketch-tag i { color: var(--tag-muted); font: var(--fw-regular) calc(11 * var(--ed-px, 1px)) / 1.4 var(--mono); }
 .ed-note-by { position: absolute; left: 0.9em; right: 0.9em; bottom: 0.75em; overflow: hidden; color: var(--sticky-ink); opacity: 0.8; font-size: 0.85em; text-overflow: ellipsis; white-space: nowrap; }
 
