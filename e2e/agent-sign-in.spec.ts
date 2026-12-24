@@ -176,18 +176,21 @@ test("another AI: a key OpenCode refuses, one it takes, a model from the menu, a
   await page.getByTestId("composer-agent-more").click();
   await press(page, "Add a key: OpenCode");
   const key = page.getByLabel("OpenCode API key");
-  await key.fill("nope");
-  await press(page, "Add");
+  await key.fill(`not-${GOOD_KEY}`);
+  await key.press("Enter");
   await expect(row(page, "opencode")).toContainText("OpenCode didn't accept this key");
   await page.screenshot({ path: info.outputPath("key-refused.png") });
   await key.fill(GOOD_KEY);
-  await press(page, "Add");
+  await key.press("Enter");
   await expect(page.getByTestId("sign-in")).toHaveCount(0);
 
   await expect(page.getByTestId("composer-agent")).toContainText("GLM-5.3-Flash");
   await page.getByTestId("composer-agent").click();
   await expect(page.getByTestId("composer-agent-opencode")).toContainText("In use");
   await page.screenshot({ path: info.outputPath("models.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: info.outputPath("models-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
   const [saved] = await Promise.all([
     page.waitForRequest((r) => r.method() === "PUT" && r.url().includes("/api/settings")),
     page.getByTestId("composer-model-glm-5.4").click(),
@@ -196,4 +199,13 @@ test("another AI: a key OpenCode refuses, one it takes, a model from the menu, a
   await expect(page.getByTestId("composer-agent")).toContainText("GLM-5.4");
   expect(launcher.output()).not.toContain(GOOD_KEY);
   expect(await page.content()).not.toContain(GOOD_KEY);
+
+  await page.goto(launcher.url);
+  await page.getByTestId("home-settings").click();
+  await page.getByRole("button", { name: "Set up" }).click();
+  await press(page, "Remove key: OpenCode");
+  await expect(row(page, "opencode")).toContainText("deletes the key from this computer");
+  await page.screenshot({ path: info.outputPath("remove-key.png") });
+  await row(page, "opencode").getByRole("button", { name: "Remove key", exact: true }).click();
+  await expect(row(page, "opencode")).toHaveAttribute("data-state", "no-key");
 });
