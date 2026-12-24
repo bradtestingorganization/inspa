@@ -170,6 +170,12 @@ export function withRefusal(error, refused) {
 
 async function waitLanded(page, base, until) {
   for (; Date.now() < until; await sleep(500)) {
+    // A part that other pages show too is asked about before the message is sent, or before what it wrote is kept.
+    await page
+      .locator('[data-testid="editor-reach-all"], [data-testid="run-allow"]')
+      .first()
+      .click({ timeout: 200 })
+      .catch(() => {});
     const now = await runCounts(page);
     if (now.failed > base.failed) {
       const why = await page
