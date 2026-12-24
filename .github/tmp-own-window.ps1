@@ -16,10 +16,15 @@ $win = [System.Windows.Automation.AutomationElement]::FromHandle($h)
 Shot "w1-own-window"
 $all = $win.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)
 $all | Where-Object { $_.Current.Name } | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" } | Select-Object -First 50
-$card = $all | Where-Object { $_.Current.Name -match 'New design|Original app' -and $_.Current.ControlType.ProgrammaticName -match 'Button' -and $_.Current.Name -ne 'New design' } | Select-Object -First 1
-if ($card) {
-  $r = $card.Current.BoundingRectangle; "clicking $($card.Current.Name) at $r"
-  [void][W.U]::SetCursorPos([int]($r.X + 60), [int]($r.Y + 40)); Start-Sleep 1
+function Press($name) {
+  $el = $win.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq $name -and $_.Current.ControlType.ProgrammaticName -match 'Button|Edit' } | Select-Object -Last 1
+  if (-not $el) { "no $name"; return }
+  $r = $el.Current.BoundingRectangle; "clicking $name at $r"
+  [void][W.U]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); Start-Sleep 1
   [W.U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [W.U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
-  Start-Sleep 5; Shot "w2-own-window"; Start-Sleep 30; Shot "w3-own-window"
-} else { "no project card in the window" }
+}
+Press "Open a project"; Start-Sleep 3
+Press "Its folder"; Start-Sleep 1
+[System.Windows.Forms.SendKeys]::SendWait('C:\work\shadcn-admin'); Start-Sleep 1; Shot "w2-typed"
+[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+Start-Sleep 60; Shot "w3-opened"; Start-Sleep 30; Shot "w4-later"
