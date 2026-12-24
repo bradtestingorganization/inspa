@@ -17,14 +17,12 @@ import path from "node:path";
 import {
   createSampleReader,
   dataCall,
-  readSampleModel,
   refreshSampleModel,
   sampleAsk,
   sampleDirOf,
   sampleOn,
   samplePaths,
   type SampleSession,
-  writeSampleModel,
 } from "@inspa/data/node";
 import { rendersOnServer } from "../data-env.js";
 import { readBody } from "../http.js";
