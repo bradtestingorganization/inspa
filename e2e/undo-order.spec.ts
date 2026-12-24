@@ -186,7 +186,7 @@ test("a change made after an undo keeps the undone one in History, and going bac
   await row.click();
   await page.getByTestId("history-banner-restore").click();
   await expect.poll(() => source(TABLE), { timeout: 30_000 }).toBe(after);
-  expect(bold()).toBe(false);
+  await expect.poll(bold).toBe(false);
   await undo(page);
   await expect.poll(bold, { timeout: 30_000 }).toBe(true);
   expect(source(TABLE)).not.toBe(after);
