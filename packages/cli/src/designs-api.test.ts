@@ -16,6 +16,12 @@ vi.mock("./app-proxy.js", async (original) => {
     openApp: async (o: Parameters<typeof real.openApp>[0]) => ({ ...(await real.openApp(o)), frameUi: (port: number) => void framedBy.push(port) }),
   };
 });
+/** Whether the first change's design is made ahead, as it is for a Next.js app. */
+const first = vi.hoisted(() => ({ ahead: false }));
+vi.mock("./designs-api.js", async (original) => {
+  const real = await original<typeof import("./designs-api.js")>();
+  return { ...real, createDesignsApi: (o: Parameters<typeof real.createDesignsApi>[0]) => real.createDesignsApi({ ...o, ...first }) };
+});
 
 let top: string;
 let root: string;
@@ -73,6 +79,7 @@ beforeEach(() => {
 afterEach(async () => {
   await inspa?.stop();
   inspa = undefined;
+  first.ahead = false;
   rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
@@ -169,6 +176,63 @@ it("puts the first change on the original app in a new design", { timeout: 60_00
   const at = statSync(file).mtimeMs;
   await expect.poll(() => statSync(file).mtimeMs, { timeout: 5000 }).toBeGreaterThan(at);
   expect(readFileSync(file, "utf8")).toContain("Changed");
+});
+
+it("makes the first change's design when something is selected, and shows it only once a change is in it", { timeout: 120_000 }, async () => {
+  first.ahead = true;
+  const folders = () => readdirSync(join(root, ".inspa/worktrees/designs"));
+  const made = async (n: number) => {
+    await expect.poll(() => existsSync(join(root, ".inspa/worktrees/designs")) && folders().length, { timeout: 20_000 }).toBe(n);
+  };
+  const select = () => api("PUT", "/api/selection", { src: "index.html:4:5", component: "h1", page: "/" });
+  await launch();
+  const before = users();
+  const branches = git("branch", "--list");
+  await api("POST", "/api/designs/open", { slug: "original" });
+  expect((await select()).status).toBe(200);
+  await made(1);
+  await select(); // still the one
+  expect(await list()).toMatchObject({ open: "original", designs: [] });
+  expect(git("branch", "--list")).toBe(branches);
+
+  // The app moves on: the change starts from its newest commit, not from the one the design was made at.
+  writeFileSync(join(root, "index.html"), page("Newer"));
+  git("commit", "-qam", "main moved");
+  await api("POST", "/api/text-edit", { src: "index.html:5:5", text: "Mine" });
+  const one = (await list()).designs;
+  expect(one).toMatchObject([{ name: "New design", changes: 1 }]);
+  expect(await shown(one[0]!.url!)).toBe("Newer");
+  await made(1);
+
+  // Ready and still current: it takes both of two changes that arrive together, under the next free name.
+  await api("POST", "/api/designs/open", { slug: "original" });
+  await select();
+  await made(2);
+  const spare = folders().find((f) => f !== one[0]!.slug)!;
+  const both = await Promise.all([retitle("One"), api("POST", "/api/text-edit", { src: "index.html:5:5", text: "Also" })]);
+  expect(both.map((m) => m.design)).toEqual([spare, spare]);
+  const kept = both.filter((m) => m.status === 200).length; // a design takes one write at a time, and refuses another
+  expect(kept).toBeGreaterThan(0);
+  expect((await retitle("Changed")).status).toBe(200);
+  const two = await list();
+  expect(two.open).toBe(spare);
+  expect(two.designs.find((d) => d.slug === spare)).toMatchObject({ name: "New design 2", changes: kept + 1 });
+  expect(await shown(two.designs.find((d) => d.slug === spare)!.url!)).toBe("Changed");
+  expect(git("branch", "--list")).toContain(`inspa/${spare}`);
+
+  // Not needed: it goes when another design is opened, and when Inspa stops.
+  await api("POST", "/api/designs/open", { slug: "original" });
+  await select();
+  await made(3);
+  await api("POST", "/api/designs/open", { slug: spare });
+  await made(2);
+  await api("POST", "/api/designs/open", { slug: "original" });
+  await select();
+  await made(3);
+  await inspa!.stop();
+  inspa = undefined;
+  expect(folders()).toHaveLength(2);
+  expect({ ...users(), index: "", head: "", page: "" }).toEqual({ ...before, index: "", head: "", page: "" });
 });
 
 it("puts the changes to a project Inspa started into the project itself, and a design made from it has them all", { timeout: 60_000 }, async () => {

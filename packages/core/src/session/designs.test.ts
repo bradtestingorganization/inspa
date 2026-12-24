@@ -14,6 +14,8 @@ import {
   listDesigns,
   newPrototypes,
   removeDesign,
+  spareDesigns,
+  takeSpare,
   uncommittedWork,
   updateDesign,
 } from "./designs.js";
@@ -268,4 +270,25 @@ it("a prototype's picture, which Inspa keeps by itself, is no one's edit and no 
   await saved();
   const [page] = (await compareDesigns(a, b)).pages;
   expect(page!.differences.map((d) => [d.what, d.a?.steps])).toEqual([["Edits made outside Inspa", [2]]]);
+});
+
+it("gives a design made ahead to the first change as if it was made then", async () => {
+  const s = await createDesign(root, { name: "New design", spare: true });
+  expect([await listDesigns(root), (await spareDesigns(root)).map((d) => d.id)]).toEqual([[], [s.id]]);
+  expect(git(top, "branch", "--list", "inspa/*")).toBe("");
+  // The app's own build writes a file while it waits, and the user changes a setting.
+  write(s.root, "package.json", '{"by":"the build"}');
+  write(top, ".env.local", "KEY=now\n");
+  expect(await takeSpare(root, s, "Mine")).toBe(true);
+  expect([(await listDesigns(root)).map((d) => d.name), await spareDesigns(root)]).toEqual([["Mine"], []]);
+  expect(read(designWorktree(root, s), ".env.local")).toBe("KEY=now\n");
+  await edit(s, "app.txt", list(20, { 3: "changed" }));
+  expect(git(s.root, "diff", "--name-only", s.checkpoints[0]!.sha, s.checkpoints[1]!.sha).trim()).toBe("apps/web/app.txt");
+  await undo(s);
+  expect([read(s.root, "app.txt"), read(s.root, "package.json")]).toEqual([list(20), '{"by":"the build"}']);
+  await expect(takeSpare(root, s, "Again")).rejects.toThrow("in use already");
+
+  const old = await createDesign(root, { name: "New design", spare: true });
+  git(top, "commit", "-q", "--allow-empty", "-m", "main moved");
+  expect(await takeSpare(root, old, "Late")).toBe(false);
 });

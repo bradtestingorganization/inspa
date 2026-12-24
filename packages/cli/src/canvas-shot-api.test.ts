@@ -335,6 +335,27 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
     }
   });
 
+  it("holds the pictures nobody asked for yet back while a design's app starts, never one that is asked for", async () => {
+    const urls: string[] = [];
+    let go!: () => void;
+    const started = new Promise<void>((r) => (go = r));
+    const api = createCanvasShotApi({
+      appUrl: "http://127.0.0.1:5173/",
+      shoot: async (req) => (urls.push(new URL(req.url).pathname), PNG),
+      fingerprint: async () => "fp",
+      warm: async () => ["/", "/a"],
+      hold: () => started,
+    });
+    try {
+      await api.frames.take({ route: "/asked", width: 1280, height: 800, theme: null }, "fp");
+      expect(urls).toEqual(["/asked"]);
+      go();
+      await vi.waitFor(() => expect(urls).toEqual(["/asked", "/", "/a"]));
+    } finally {
+      await api.close();
+    }
+  });
+
   it("answers a new v with the shot of the same source under another v, never another source's (#1631)", async () => {
     const urls: string[] = [];
     let source = "fp-1";
