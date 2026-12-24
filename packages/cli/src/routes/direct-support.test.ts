@@ -18,7 +18,7 @@ beforeEach(async () => {
   writeFileSync(join(dir, "src", "Card.css"), ".card-title { padding: 8px; }\n");
   writeFileSync(
     join(dir, "src", "Card.tsx"),
-    `export const Card = () => (\n  <section>\n    <h2 className="card-title">Title</h2>\n    <p style={{ margin: 0 }} className="card-title-2">Body</p>\n  </section>\n);\n`,
+    `export const Card = () => (\n  <section>\n    <h2 className="card-title">Title</h2>\n    <p style={look} className="card-title-2">Body</p>\n  </section>\n);\n`,
   );
   server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://localhost:5999/", port: 0, projectRoot: dir });
 });

@@ -33,8 +33,8 @@ export interface NamedToken {
 const WORDS: Record<string, string> = {
   background: "Background",
   "background-color": "Background",
-  color: "Text colour",
-  "border-color": "Border colour",
+  color: "Text color",
+  "border-color": "Border color",
   "border-radius": "Corner radius",
   "font-size": "Text size",
   "font-weight": "Weight",

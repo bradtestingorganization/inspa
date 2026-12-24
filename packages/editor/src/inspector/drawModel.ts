@@ -52,7 +52,7 @@ function slotsOf(layer: Layer): Array<{ field: string; label: string; kind: Valu
   const s = layer.style ?? {};
   const out: Array<{ field: string; label: string; kind: ValueKind; ref: ValueRef | undefined }> = [];
   if (layer.kind === "text") {
-    out.push({ field: "color", label: "Colour", kind: "color", ref: layer.color });
+    out.push({ field: "color", label: "Color", kind: "color", ref: layer.color });
     out.push({ field: "typeStyle", label: "Type", kind: "font-size", ref: layer.typeStyle });
     return out;
   }

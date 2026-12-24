@@ -550,7 +550,7 @@ export function SelectionBar(props: SelectionBarProps) {
   const pickerLabel = (c: ControlId): string =>
     ({
       style: "Type style",
-      textColor: "Text colour",
+      textColor: "Text color",
       fill: "Fill",
       stroke: "Stroke",
       weight: "Stroke weight",

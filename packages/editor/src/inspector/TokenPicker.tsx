@@ -11,7 +11,7 @@
  * - A search (name or value; a length or a colour lists the nearest first) filters either. Swatches and rows are
  *   `role="option"` with `data-token`; the focused one is `aria-selected` and `data-highlighted`, and focus starts on
  *   the field's current token.
- * - "Make a token from this colour" (or value) and "Use a raw value…" (flagged by Checks) after the tokens.
+ * - "Make a token from this color" (or value) and "Use a raw value…" (flagged by Checks) after the tokens.
  * - Hovering or moving to a token previews it on the frame; ↵ or a click applies it; Esc closes and focus goes back to
  *   the field. Applying the value the field already has only closes: no write, no run.
  * - TK-2 (#1534): on a field that holds a token, "Just this one | Edit token" sits on top. Just this one is the picker
@@ -33,7 +33,7 @@ export interface TokenPickerProps {
   name: string;
   value: FieldValue;
   tokens: readonly Token[];
-  /** The group a token without one is listed under ("Colour", "Space"). */
+  /** The group a token without one is listed under ("Color", "Space"). */
   kind: string;
   /** Show the tokens as colour swatches. */
   swatches?: boolean;
@@ -335,7 +335,7 @@ export function TokenPicker({
           {swatches && hex !== null && (
             <input
               type="color"
-              aria-label={`Pick a colour for ${tokenLabel(t.name)}`}
+              aria-label={`Pick a color for ${tokenLabel(t.name)}`}
               data-testid="editor-tokpick-edit-colour"
               value={hex}
               onChange={(e) => type(e.target.value)}
@@ -478,7 +478,7 @@ export function TokenPicker({
           )}
         </form>
       );
-    const label = makeValue !== null ? (swatches ? "Make a token from this colour" : "Make a token from this value") : "Propose a new token…";
+    const label = makeValue !== null ? (swatches ? "Make a token from this color" : "Make a token from this value") : "Propose a new token…";
     return option({ kind: "propose" }, label, "", { dim: true, testId: "editor-tokpick-propose" });
   }
 }

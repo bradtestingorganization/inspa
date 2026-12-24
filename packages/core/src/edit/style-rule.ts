@@ -21,6 +21,8 @@
  * - the class is used by this element only: it is written once in the project's source, so the
  *   change can't restyle anything the designer didn't select (`shared`).
  *
+ * An element styled in the page's code (`style={{ … }}`) has no rule: its own style object takes the change (inline-style.ts).
+ *
  * Only the declaration's value changes (or one line is added); the rest of the file stays byte
  * for byte.
  */
@@ -33,6 +35,8 @@ import { assertInDesignerScope } from "../designer-scope.js";
 import { tokenNamePattern, tokenSourceFiles } from "../token-refs.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { parseColour } from "./selection-colours.js";
+import { inlineStyleEdit, type InlineStyleEdit } from "./inline-style.js";
+import { longhandsOf, namesFor, scriptKind, valueParts } from "./style-values.js";
 import { findJsxElement } from "./text.js";
 import { readResolved, resolveSource } from "../source-resolve.js";
 
@@ -118,25 +122,6 @@ function isInitial(prop: string, value: string): boolean {
   if (prop === "gap") return v === "normal" || v === "0px" || v === "normal normal";
   if (prop === "box-shadow") return v === "none";
   return v === "0px" || v === "0";
-}
-
-/** Longhands that, next to their shorthand in one rule, make the result depend on their order. */
-function longhandsOf(prop: string): RegExp | null {
-  if (prop === "padding" || prop === "margin") return new RegExp(`^${prop}-(?:top|right|bottom|left|inline|block)`);
-  if (prop === "gap") return /^(?:row|column)-gap$/;
-  if (prop === "border-radius") return /^border-(?:top|bottom|start|end)-(?:left|right|start|end)-radius$/;
-  return null;
-}
-
-/** The property names that set `prop` in a rule: itself, and `background` for a background colour. */
-function namesFor(prop: string): string[] {
-  return prop === "background-color" ? ["background-color", "background"] : [prop];
-}
-
-function scriptKind(file: string): ts.ScriptKind {
-  if (/\.tsx$/i.test(file)) return ts.ScriptKind.TSX;
-  if (/\.ts$/i.test(file)) return ts.ScriptKind.TS;
-  return ts.ScriptKind.JSX;
 }
 
 /** The classes the JSX element at `line:column` always has, from a static `className`. Throws `not-found` / `no-class` / `mismatch`. */
@@ -284,23 +269,6 @@ export function appendDeclaration(body: string, prop: string, value: string): st
   const head = body.replace(/\s*$/, "");
   const sep = head.trim() && !/;$|\*\/$/.test(head) ? ";" : "";
   return body.includes("\n") || !head.trim() ? `${head}${sep}\n${indent}${prop}: ${value};\n` : `${head}${sep} ${prop}: ${value}; `;
-}
-
-/** Split a CSS value on top-level whitespace: `var(--a) 16px` → [`var(--a)`, `16px`]. */
-function valueParts(value: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let cur = "";
-  for (const ch of value.trim()) {
-    if (ch === "(") depth++;
-    else if (ch === ")") depth = Math.max(0, depth - 1);
-    if (/\s/.test(ch) && depth === 0) {
-      if (cur) parts.push(cur);
-      cur = "";
-    } else cur += ch;
-  }
-  if (cur) parts.push(cur);
-  return parts;
 }
 
 const VAR = /var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\)[^()]*)*))?\)/g;
@@ -500,6 +468,9 @@ function sharedError(cls: string): StyleRuleError {
  * A change can still be refused later for its own property (`mismatch`, `no-rule`).
  */
 export async function checkStyleRuleTarget(root: string, src: string): Promise<void> {
+  const el = await readAt(root, src);
+  const inline = inlineStyleEdit(el.code, el.file, el.line, el.column, []);
+  if (inline && "code" in inline) return;
   const { candidates } = await ownRules(root, src);
   // Every rule it could write to styles other elements too: whichever is picked, the edit refuses.
   if (candidates.every((c) => classUses(root, c.cls) > 1)) throw sharedError(candidates[0]!.cls);
@@ -778,9 +749,43 @@ function withLocalVars(root: string, tokens: TokenValues): TokenValues {
   return [...tokens, ...[...found].filter(([, v]) => v.size === 1).map(([name, v]) => ({ name, value: [...v][0]! }))];
 }
 
+/**
+ * The change in the element's own `style={{ … }}`, or null when it has none and its stylesheet rule is the place. One use of
+ * a component that hands its `style` on (`<Button style={{ … }}>`) gets the change where it is used, so the others stay.
+ */
+async function editInline(root: string, req: StyleRuleEditRequest): Promise<StyleRuleEditResult | null> {
+  const el = await readAt(root, req.src);
+  let at = el;
+  let done: InlineStyleEdit | null = inlineStyleEdit(el.code, el.file, el.line, el.column, req.changes);
+  if (!done) return null;
+  if (req.media || (req.themes?.length === 1 && req.themes[0] === "dark"))
+    throw new StyleRuleError("ambiguous", "A style in the page's code holds for every size and theme, so the agent will make this change.");
+  const usage = req.usage?.trim();
+  if (usage && usage !== req.src.trim()) {
+    if (done.forwards) {
+      at = await readAt(root, usage);
+      done = inlineStyleEdit(at.code, at.file, at.line, at.column, req.changes, true);
+      if (!done) throw new StyleRuleError("not-found", `No JSX element starts at ${usage}; the file may have changed. Reload the app and try again.`);
+    } else if (req.only) throw new StyleRuleError("shared", "This part looks the same everywhere it is used, so the agent will make this change.");
+  }
+  if (!("code" in done)) throw new StyleRuleError(done.reason, done.message);
+  const { code: after, tag, before } = done;
+  if (after === at.code) throw new StyleRuleError("unchanged", "Nothing to change.");
+  assertInDesignerScope(root, [at.abs]);
+  await writeFileAtomic(at.abs, after, "utf8");
+  return {
+    files: [at.file],
+    diffs: await diffsOf([{ file: at.file, before: at.code, after }]),
+    tag,
+    changes: req.changes.map((c, i) => ({ prop: c.prop, file: at.file, selector: `<${tag}>`, before: before[i] ?? null, after: c.value.trim() })),
+  };
+}
+
 /** Write the changes into the element's own rule, or the scope's (`media`, `themes`). Throws {@link StyleRuleError}; nothing is written on a refusal. */
 export async function editStyleRule(root: string, req: StyleRuleEditRequest, tokens: TokenValues, own: readonly string[] = []): Promise<StyleRuleEditResult> {
   validate(req);
+  const inline = await editInline(root, req);
+  if (inline) return inline;
   tokens = withLocalVars(root, tokens);
   const usage = req.usage?.trim();
   if (usage && usage !== req.src.trim()) {
@@ -987,19 +992,7 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
   );
   for (const w of writes) await writeFileAtomic(w.abs, w.after, "utf8");
 
-  const diffs: FileDiff[] = [];
-  const dir = await mkdtemp(join(tmpdir(), "inspa-style-diff-"));
-  try {
-    for (const w of writes) {
-      try {
-        diffs.push(await buildFileDiff(dir, w.file, Buffer.from(w.before), Buffer.from(w.after)));
-      } catch {
-        diffs.push({ file: w.file, status: "modified", diff: "", added: 0, removed: 0 });
-      }
-    }
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-  }
+  const diffs = await diffsOf(writes);
   return {
     files: writes.map((w) => w.file),
     diffs,
@@ -1177,6 +1170,23 @@ export function importedSheet(code: string, file: string, sheets: Sheet[]): Shee
   return found.length === 1 ? found[0] : undefined;
 }
 
+async function diffsOf(writes: ReadonlyArray<{ file: string; before: string; after: string }>): Promise<FileDiff[]> {
+  const diffs: FileDiff[] = [];
+  const dir = await mkdtemp(join(tmpdir(), "inspa-style-diff-"));
+  try {
+    for (const w of writes) {
+      try {
+        diffs.push(await buildFileDiff(dir, w.file, Buffer.from(w.before), Buffer.from(w.after)));
+      } catch {
+        diffs.push({ file: w.file, status: "modified", diff: "", added: 0, removed: 0 });
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+  return diffs;
+}
+
 async function readAt(root: string, src: string): Promise<{ file: string; abs: string; line: number; column: number; code: string }> {
   let loc;
   try {
@@ -1280,19 +1290,7 @@ async function instanceEdit(root: string, req: StyleRuleEditRequest, usage: stri
     writes.map((w) => w.abs),
   );
   for (const w of writes) await writeFileAtomic(w.abs, w.after, "utf8");
-  const diffs: FileDiff[] = [];
-  const dir = await mkdtemp(join(tmpdir(), "inspa-style-diff-"));
-  try {
-    for (const w of writes) {
-      try {
-        diffs.push(await buildFileDiff(dir, w.file, Buffer.from(w.before), Buffer.from(w.after)));
-      } catch {
-        diffs.push({ file: w.file, status: "modified", diff: "", added: 0, removed: 0 });
-      }
-    }
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-  }
+  const diffs = await diffsOf(writes);
   return {
     files: writes.map((w) => w.file),
     diffs,

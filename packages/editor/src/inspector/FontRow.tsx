@@ -165,6 +165,13 @@ function Fonts({ stack, own, onPick }: { stack: string | null; own: readonly Tok
           spellCheck={false}
           data-testid="editor-fonts-search"
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || !q) return;
+            e.preventDefault();
+            // The rows of the search before stay until the new ones are here: only one that fits the words is meant.
+            const rows = [...(list.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [])];
+            rows.find((r) => r.querySelector(".ed-li-t")?.textContent?.toLowerCase().includes(q))?.click();
+          }}
         />
       </label>
       <div ref={list} className="ed-fonts-list">
