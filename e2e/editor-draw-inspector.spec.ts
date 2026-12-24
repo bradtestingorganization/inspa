@@ -129,12 +129,12 @@ test("Draw section: a token fill is stored as a token reference; a raw hex gets 
   await expect(off).toBeVisible();
   await expect.poll(() => savedFill(request), { timeout: 15_000 }).toEqual({ value: "#3b82f6" });
   const snap = page.getByTestId("editor-draw-style-fill-snap");
-  await expect(snap).toHaveText(/^Snap to /);
-  const to = (await snap.textContent())!.replace(/^Snap to /, "");
+  await expect(snap).toHaveText(/^Use /);
+  const to = (await snap.textContent())!.replace(/^Use /, "");
   await page.screenshot({ path: test.info().outputPath("3-off-token.png") });
   await snap.click();
   await expect(off).toBeHidden();
-  await expect.poll(async () => (await savedFill(request))?.token?.replace(/^--/, ""), { timeout: 15_000 }).toBe(to);
+  await expect.poll(async () => (await savedFill(request))?.token?.replace(/^--(color-)?/, ""), { timeout: 15_000 }).toBe(to);
   await page.screenshot({ path: test.info().outputPath("4-snapped.png") });
 
   // 3. 0 raw values on the edited properties.
