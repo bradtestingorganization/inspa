@@ -495,7 +495,7 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
       ),
     [api],
   );
-  const composer = useHostComposer(api, doc, runs, agentSetup, recheckAgent);
+  const composer = useHostComposer(api, doc, runs, agentSetup, recheckAgent, store);
 
   const pages = usePagesHost(api, doc, query);
   useHostConnectors(doc);

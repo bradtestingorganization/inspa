@@ -30,7 +30,6 @@ import { createFrameStatesApi } from "./frame-states-api.js";
 import { createStateThumbs } from "./frame-state-thumbs.js";
 import { createAppControlApi } from "./app-control-api.js";
 import { closeCheckRenderBrowser } from "./check-render.js";
-import { createSkillsApi } from "./skills-api.js";
 import { createAgentAsksApi } from "./agent-asks-api.js";
 import { createDesignsApi } from "./designs-api.js";
 import { httpProbe } from "./attach/probe.js";
@@ -561,8 +560,6 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     events,
     thumbs: stateThumbs,
   });
-  // The project's skills for the composer's / list (./skills-api.ts).
-  const skillsApi = createSkillsApi(opts.cwd);
   // @agent asks, the Comments panel's "proposed runs" (E13 PP-7, ./agent-asks-api.ts).
   const agentAsksApi = createAgentAsksApi(opts.cwd, async () => session.current());
   const branchApi = createBranchApi(opts.cwd);
@@ -672,7 +669,6 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         (await frameStatusApi(req, res)) ||
         (await frameStatesApi(req, res)) ||
         (await appControlApi(req, res)) ||
-        (await skillsApi(req, res)) ||
         (await agentAsksApi(req, res)) ||
         (await branchApi(req, res)) ||
         (await dataApi(req, res)) ||

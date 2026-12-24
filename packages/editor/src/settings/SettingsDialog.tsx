@@ -27,7 +27,17 @@ export function agentsLine(a: AgentsSetup | null): string {
   return `${a.chat.name} ${chat}, GitHub ${a.github === "connected" ? "is connected" : "isn't connected"}`;
 }
 
-export function SettingsDialog({ api, onClose, onAgents }: { api: SetupApi; onClose: () => void; onAgents: () => void }) {
+export function SettingsDialog({
+  api,
+  onClose,
+  onAgents,
+  onExtras,
+}: {
+  api: SetupApi;
+  onClose: () => void;
+  onAgents: () => void /** In a project: its libraries and skills. */;
+  onExtras?: () => void;
+}) {
   const [project, setProject] = useState<ProjectSetup | null>(null);
   const [agents, setAgents] = useState<AgentsSetup | null>(null);
   const [theme, setTheme] = useState<Theme>(() => readTheme());
@@ -150,6 +160,13 @@ export function SettingsDialog({ api, onClose, onAgents }: { api: SetupApi; onCl
               Set up
             </button>
           </Row>
+          {onExtras ? (
+            <Row title="Libraries and skills" line="What your agent builds with, and how you like things done">
+              <button type="button" className="st-btn" onClick={onExtras}>
+                Open
+              </button>
+            </Row>
+          ) : null}
         </section>
         <section>
           <h3 className="st-h3">Inspa</h3>

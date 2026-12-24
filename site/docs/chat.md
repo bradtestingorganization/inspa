@@ -13,6 +13,8 @@ Write in the message box on the left, or press [[⌘K]] from anywhere, and send 
 - **A picture:** paste it, or add it with the paper clip.
 - **Something you can't name:** [draw a circle around it](draw-and-comment.html).
 
+Type `/` to use one of your [skills](skills.html).
+
 What you picked shows above your message. Take it off with the cross.
 
 ## In my app, in the background, or a prototype
