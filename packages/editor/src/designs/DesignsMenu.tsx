@@ -8,7 +8,7 @@ import { useCommands, useDoc, useSession, useSessionApi, useViewApi } from "../s
 import { confirm } from "../surfaces/Overlays.js";
 import { RowMenu } from "../surfaces/RowMenu.js";
 import { toast } from "../surfaces/toasts.js";
-import { capital, deleteWords, designLine, originalName, pagesOf, plural, when, why } from "./model.js";
+import { capital, deleteWords, designLine, inApp, originalName, pagesOf, plural, when, why } from "./model.js";
 import "./designs.css";
 
 const crumb = () => document.querySelector<HTMLElement>('[data-testid="editor-session"]');
@@ -103,6 +103,30 @@ export function DesignsMenu() {
       )}
       {current ? (
         <>
+          {current.changes ? (
+            <div className="ds-update" data-testid="designs-put-in">
+              <span>
+                <b>{current.inApp ? `It's in ${inApp(list)}` : `Finished with ${current.name}?`}</b>
+                <span>
+                  {current.inApp
+                    ? "You can still undo that."
+                    : `Put ${current.changes === 1 ? "its change" : `its ${current.changes} changes`} in ${original.direct ? "Main" : "your own files"}.`}
+                </span>
+              </span>
+              <button
+                type="button"
+                className="ip-kit-btn ip-kit-btn--sm"
+                disabled={busy !== null}
+                onClick={() => {
+                  // Focus comes back to the crumb when the sheet closes.
+                  crumb()?.focus();
+                  view.getState().openSheet("put-in");
+                }}
+              >
+                {current.inApp ? "Show" : `Put in ${original.direct ? "Main" : "app"}`}
+              </button>
+            </div>
+          ) : null}
           <Update slug={current.slug} busy={busy !== null} />
           {renaming ? (
             <form className="ds-foot" onSubmit={rename}>

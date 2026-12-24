@@ -7,7 +7,7 @@
  */
 import { mkdir, readFile, utimes, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import type { Duplex } from "node:stream";
 import { ACTIVE_RUN_STATES } from "@inspa/agents";
 import * as core from "@inspa/core";
@@ -21,14 +21,19 @@ import {
   listDesignsCommand,
   openDesignCommand,
   ORIGINAL_APP,
+  planPutInCommand,
+  putInCommand,
   renameDesignCommand,
   startDesignCommand,
+  takeOutCommand,
   updateDesignCommand,
   type Command,
 } from "@inspa/protocol";
 import { type CommandReply, type CommandRoute, commandReadReply, commandRoute } from "./command-routes.js";
 import { TOKEN_HEADER } from "./guard.js";
 import { sendJson } from "./http.js";
+import { detectPackageManager } from "./launcher/package-manager.js";
+import { installPackages } from "./library-add.js";
 import type { InspaServer } from "./server.js";
 import { changesOf, type SessionState } from "./session-state.js";
 
@@ -101,6 +106,10 @@ export function createDesignsApi(o: {
   /** The user's folder. */
   root: string;
   originalUrl: () => string;
+  /** The history of the user's folder: a project Inspa started gets a step when a design is put in it. */
+  original: SessionState;
+  /** Installs what a changed package.json asks for; why it failed, or null. */
+  install?: (root: string) => Promise<string | null>;
   /** Start a daemon on a design's folder. */
   start: (design: Session) => Promise<DesignDaemon>;
   /** A design was deleted. */
@@ -220,7 +229,12 @@ export function createDesignsApi(o: {
 
   async function publicDesign(s: Session) {
     const { slug, branch, baseRef, pages } = s.design!;
-    const [{ status, pr }, prototypes, changes] = await Promise.all([core.sessionStatus(s, prReader), core.newPrototypes(s), changesOf(s)]);
+    const [{ status, pr }, prototypes, changes, inApp] = await Promise.all([
+      core.sessionStatus(s, prReader),
+      core.newPrototypes(s),
+      changesOf(s),
+      core.isInApp(root, s).catch(() => false),
+    ]);
     const url = running.get(slug)?.appUrl;
     return {
       slug,
@@ -236,6 +250,7 @@ export function createDesignsApi(o: {
       created: s.createdAt,
       lastUsed: lastUsed(s),
       ...(url ? { url } : {}),
+      ...(inApp ? { inApp } : {}),
     };
   }
 
@@ -350,6 +365,26 @@ export function createDesignsApi(o: {
       : commandRoute(command, { body: { maxBytes: 100_000 } }, (body) => reply(body));
   };
 
+  /** Installs packages when a written package.json asks for others than before. */
+  const packagesAfter = () => {
+    let notInstalled: string | null = null;
+    return {
+      run: async (files: string[]) => {
+        if (!files.some((f) => /(^|\/)package\.json$/.test(f))) return;
+        notInstalled = await (o.install ?? installPackages)(root).catch((e: unknown) => (e as Error).message);
+      },
+      said: () => (notInstalled ? { notInstalled } : {}),
+    };
+  };
+
+  /** Writes to the user's folder. In a project Inspa started that is a step of its History, which can be undone there too. */
+  async function writeOriginal(summary: string, write: () => Promise<string[]>): Promise<string[]> {
+    if (!(await core.startedHere(root))) return write();
+    const { status, body } = await o.original.act("write", { summary, write });
+    if (status !== 200) throw new Refusal(status, String(body.reason), String(body.error), body.files as string[] | undefined);
+    return body.files as string[];
+  }
+
   const routes = [
     designRoute(listDesignsCommand, list),
     designRoute(createDesignCommand, async ({ name, from, pages }: { name: string; from?: string; pages?: string[] }) => {
@@ -414,6 +449,30 @@ export function createDesignsApi(o: {
         const { status, body } = await d.session.act("copy", change);
         if (status === 200) return { ok: true };
         throw body.reason === "conflict" ? taken() : new Refusal(status, String(body.reason), String(body.error));
+      }),
+    ),
+    designRoute(planPutInCommand, async ({ slug }: { slug: string }) => ({ folder: root, ...(await core.planPutIn(root, await find(slug))) })),
+    designRoute(putInCommand, ({ slug, picks }: { slug: string; picks: Record<string, core.PutInPick> }) =>
+      inTurn(async () => {
+        const s = await find(slug);
+        if (busy(slug)) throw new core.SessionBusyError();
+        const packages = packagesAfter();
+        // The install writes the lockfile too.
+        const lock = detectPackageManager(root).lockfile;
+        const writes = lock ? [relative(root, lock).replace(/\\/g, "/")].filter((f) => !f.startsWith("..")) : [];
+        const needs = (await core.planPutIn(root, s)).files.some((f) => /(^|\/)package\.json$/.test(f.file));
+        const files = await writeOriginal(`Put in ${s.name}`, () =>
+          core.putInApp(root, s, { picks, ...(needs ? { then: { writes, run: packages.run } } : {}) }),
+        );
+        return { ok: true, files, ...packages.said() };
+      }),
+    ),
+    designRoute(takeOutCommand, ({ slug }: { slug: string }) =>
+      inTurn(async () => {
+        const s = await find(slug);
+        const packages = packagesAfter();
+        const files = await writeOriginal(`Took out ${s.name}`, () => core.takeOut(root, s, packages.run));
+        return { ok: true, files, ...packages.said() };
       }),
     ),
   ];

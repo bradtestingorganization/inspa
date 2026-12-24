@@ -269,6 +269,7 @@ async function emptyPoint(page: Page) {
 
 test("SF-8: dragging files says where they land and what happens; leaving takes it away", async ({ page }) => {
   await open(page);
+  await settled(page);
   const overlay = page.getByTestId("editor-drop");
 
   // Empty canvas, away from the frames and the islands.

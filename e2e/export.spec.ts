@@ -142,3 +142,46 @@ test("a design: the patch applies to the app, the folder has the change, and nei
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("editor-handoff")).toBeFocused();
 });
+
+test("a design goes into the app's own files next to work that is there, and comes out again", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  await openDesign(url);
+  await step(request, "Louder header", 0);
+  await page.goto(url);
+  await expect(page.getByTestId("editor-handoff-count")).toHaveText("1", { timeout: 60_000 });
+  const original = readFileSync(join(app, TABLE), "utf8");
+  const mine = `${original}// mine, not committed\n`;
+  writeFileSync(join(app, TABLE), mine);
+  const design = readFileSync(join(app, ".inspa", "worktrees", "designs", "e2e-design", TABLE), "utf8");
+
+  await page.getByTestId("editor-handoff").click();
+  await page.getByTestId("export-put-in").click();
+  const sheet = page.getByTestId("put-in");
+  await expect(sheet.getByTestId("put-in-file")).toContainText("your own changes stay");
+  const axe = await new AxeBuilder({ page }).include('[data-testid="put-in"]').analyze();
+  expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+  await sheet.getByTestId("put-in-go").click();
+  await expect(sheet.getByTestId("put-in-done")).toBeVisible({ timeout: 30_000 });
+  expect(readFileSync(join(app, TABLE), "utf8")).toBe(`${design}// mine, not committed\n`);
+  await sheet.getByTestId("put-in-undo").click();
+  await expect(sheet.getByTestId("put-in-file")).toBeVisible({ timeout: 30_000 });
+  expect(readFileSync(join(app, TABLE), "utf8")).toBe(mine);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-handoff")).toBeFocused();
+
+  // Everything in the file is the person's own now: nothing is written until they pick.
+  const all = original.replace(/^/gm, "// ");
+  writeFileSync(join(app, TABLE), all);
+  await page.getByTestId("editor-session").click();
+  await page.getByTestId("designs-put-in").getByRole("button").click();
+  await expect(sheet.getByTestId("put-in-clash")).toBeVisible();
+  await expect(sheet.getByTestId("put-in-go")).toBeDisabled();
+  expect(readFileSync(join(app, TABLE), "utf8")).toBe(all);
+  await sheet.getByRole("radio", { name: "Use the design's" }).click();
+  await sheet.getByTestId("put-in-go").click();
+  await expect(sheet.getByTestId("put-in-done")).toBeVisible({ timeout: 30_000 });
+  expect(readFileSync(join(app, TABLE), "utf8")).not.toBe(all);
+  await sheet.getByTestId("put-in-undo").click();
+  await expect(sheet.getByTestId("put-in-clash")).toBeVisible({ timeout: 30_000 });
+  expect(readFileSync(join(app, TABLE), "utf8")).toBe(all);
+});

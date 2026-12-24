@@ -282,7 +282,18 @@ export function Canvas({ snapshots, runs }: { snapshots?: SnapshotSource; runs?:
     were.current = frames;
     const { selection, selectMany } = view.getState();
     if (frames.length && selection.some((id) => gone.includes(id))) selectMany(selection.filter((id) => !gone.includes(id)));
-  }, [frames, view]);
+    // Undoing a new page takes it away from under the camera: go to the pages that are left, not to an empty canvas.
+    const el = root.current;
+    const { placed, focusedFrame, camera: c } = view.getState();
+    if (!gone.length || !frames.length || !el || !placed || focusedFrame) return;
+    const s = safe();
+    const inSight = frames.some((f) => {
+      const x = f.x * c.zoom + c.x;
+      const y = f.y * c.zoom + c.y;
+      return x + f.w * c.zoom > s.left && x < el.clientWidth - s.right && y + f.h * c.zoom > s.top && y < el.clientHeight - s.bottom;
+    });
+    if (!inSight) glideFit();
+  }, [frames, view, safe, glideFit]);
 
   const focusedAny = useView((s) => s.focusedFrame !== null);
   const picks = useView(picking) && !showsVersions(frames);
@@ -1143,7 +1154,12 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         touched.current = true;
         motion.glideTo(boundCamera(c, frameBounds(withDrawings(frames.current)), w, h));
       };
-      if (e.shiftKey && !mod && !e.altKey && (e.code === "Digit1" || e.key === "!")) {
+      if (mod && !e.shiftKey && !e.altKey && (e.key === "a" || e.key === "A")) {
+        // Every page, and never the words of the panels around them.
+        e.preventDefault();
+        const { tool, draw, focusedFrame, selectMany } = view.getState();
+        if (tool === "move" && draw === null && !focusedFrame) selectMany(frames.current.map((f) => f.id));
+      } else if (e.shiftKey && !mod && !e.altKey && (e.code === "Digit1" || e.key === "!")) {
         e.preventDefault();
         touched.current = true;
         fit();
