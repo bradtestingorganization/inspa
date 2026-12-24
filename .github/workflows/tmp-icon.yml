@@ -1,0 +1,55 @@
+name: tmp-icon
+on:
+  push:
+    branches: ["claude/project-thread-2n4zev"]
+    paths: [".github/workflows/tmp-icon.yml"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - shell: pwsh
+        run: |
+          foreach ($v in @(@("old","51588517402"), @("new","51631282597"))) { gh run download $v[1] --repo $env:GITHUB_REPOSITORY --name inspa-x86_64-pc-windows-msvc --dir $v[0] }
+          New-Item -ItemType Directory out | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -Namespace W -Name S -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int e, uint f, IntPtr a, IntPtr b);'
+          function Shot($n) {
+            (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 6
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+            $i.Save("$pwd/out/$n.png")
+          }
+          function Icon($n) { [System.Drawing.Icon]::ExtractAssociatedIcon("$env:LOCALAPPDATA\Inspa\inspa-desktop.exe").ToBitmap().Save("$pwd/out/exe-$n.png") }
+          Start-Process (Get-ChildItem old/*.exe).FullName -ArgumentList "/S" -Wait
+          Icon "1-old"; Shot "1-old"
+          Start-Process (Get-ChildItem new/*.exe).FullName -ArgumentList "/S" -Wait
+          Icon "2-new"; Shot "2-new-over-old"
+          Start-Sleep 20; Shot "3-later"
+          [W.S]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero); Shot "4-assocchanged"
+          & ie4uinit.exe -show; Shot "5-ie4uinit"
+          Get-ChildItem "$env:USERPROFILE\Desktop", "C:\Users\Public\Desktop" | Select-Object FullName
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: win, path: out }
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - run: |
+          set -x
+          mkdir out
+          get() { gh run download "$2" --repo "$GITHUB_REPOSITORY" --name inspa-aarch64-apple-darwin --dir "$1"; hdiutil attach "$1"/*.dmg -nobrowse -mountpoint "/tmp/$1" > /dev/null; }
+          get old 51588517402; get new 51631282597
+          open -R /Applications/Safari.app || true
+          put() { rm -rf /Applications/Inspa.app; ditto "/tmp/$1/Inspa.app" /Applications/Inspa.app; shasum /Applications/Inspa.app/Contents/Resources/*.icns; plutil -p /Applications/Inspa.app/Contents/Info.plist | grep -iE "icon|version"; open -R /Applications/Inspa.app; sleep 8; screencapture -x "out/$1.png"; }
+          put old; put new; sleep 20; screencapture -x out/new-later.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mac, path: out }
