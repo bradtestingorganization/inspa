@@ -272,6 +272,11 @@ export async function visitLibrary(page: Page, errors: PageErrors): Promise<numb
   await page.keyboard.press("ControlOrMeta+4");
   await expect(page.getByTestId("library-parts")).toBeVisible({ timeout: 30_000 });
   const parts = page.getByTestId("library-part");
+  // The parts come after their section. A project may have none.
+  await parts
+    .first()
+    .waitFor({ timeout: 10_000 })
+    .catch(() => undefined);
   let drawn = 0;
   for (const part of await parts.all()) {
     errors.step = `Library › ${await part.getAttribute("data-name")}`;
