@@ -84,12 +84,4 @@ export const removeSkillCommand = defineCommand({
 });
 
 /** The skill commands, for `COMMANDS`. */
-export const skillCommands = [
-  skillsCommand,
-  skillTextCommand,
-  findSkillsCommand,
-  lookAtSkillCommand,
-  addSkillCommand,
-  saveSkillCommand,
-  removeSkillCommand,
-];
+export const skillCommands = [skillsCommand, skillTextCommand, findSkillsCommand, lookAtSkillCommand, addSkillCommand, saveSkillCommand, removeSkillCommand];

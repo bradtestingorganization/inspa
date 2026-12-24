@@ -73,7 +73,10 @@ describe("inspector asset commands", () => {
     expect(add.request.safeParse({ source: "local", family: "Brand Sans", mediaType: "font/woff2", data: png("wOF2") }).success).toBe(true);
     expect(add.request.safeParse({ source: "local", family: "Brand Sans", mediaType: "font/eot", data: png("x") }).success).toBe(false);
     expect(add.request.safeParse({ source: "local", family: "Brand Sans", mediaType: "font/woff2" }).success, "local needs data").toBe(false);
-    expect(add.request.safeParse({ source: "local", family: "Brand Sans", mediaType: "font/ttf", data: "A".repeat(7 * 1024 * 1024) }).success, "over 5 MB").toBe(false);
+    expect(
+      add.request.safeParse({ source: "local", family: "Brand Sans", mediaType: "font/ttf", data: "A".repeat(7 * 1024 * 1024) }).success,
+      "over 5 MB",
+    ).toBe(false);
     expect(add.request.safeParse({ source: "adobe", family: "Inter" }).success).toBe(false);
     for (const family of ["", "  ", "<script>", "A".repeat(61), "-Inter"]) {
       expect(add.request.safeParse({ source: "google", family }).success, family).toBe(false);
@@ -130,7 +133,9 @@ describe("inspector asset commands", () => {
     expect(swap.request.safeParse({ target: " ", icon: info }).success).toBe(false);
     const swapped = { ...edit, from: { ...found, src: undefined }, to: { ...info, source: "local", preview: true } };
     expect(swap.response.safeParse(swapped).success).toBe(true);
-    expect(swap.response.safeParse({ ...swapped, importAdded: 'import { InfoIcon } from "./components/icons/InfoIcon"', importRemoved: "HelpIcon" }).success).toBe(true);
+    expect(
+      swap.response.safeParse({ ...swapped, importAdded: 'import { InfoIcon } from "./components/icons/InfoIcon"', importRemoved: "HelpIcon" }).success,
+    ).toBe(true);
     expect(swap.response.safeParse({ ...swapped, to: info }).success, "to is a RepoIcon").toBe(false);
   });
 
@@ -185,7 +190,15 @@ describe("inspector asset commands", () => {
     expect(shot.request.safeParse({ scale: 2 }).success).toBe(true);
     expect(shot.request.safeParse({ scale: 1, route: "/invoices", src, width: 1440, height: 900 }).success).toBe(true);
     expect(shot.request.safeParse({ scale: 3, usage: src, src: null, width: null, height: null }).success).toBe(true);
-    for (const bad of [{}, { scale: 4 }, { scale: "2" }, { scale: 2, width: 49 }, { scale: 2, height: 4001 }, { scale: 2, src: "a\nb" }, { scale: 2, src: "  " }]) {
+    for (const bad of [
+      {},
+      { scale: 4 },
+      { scale: "2" },
+      { scale: 2, width: 49 },
+      { scale: 2, height: 4001 },
+      { scale: 2, src: "a\nb" },
+      { scale: 2, src: "  " },
+    ]) {
       expect(shot.request.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
     expect(shot.response.safeParse(new Uint8Array([0x89, 0x50, 0x4e, 0x47])).success).toBe(true);

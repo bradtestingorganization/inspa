@@ -40,7 +40,10 @@ export const intentionalListCommand = defineCommand({
     /** The elements, `file:line:col`. */
     srcs: z.array(ShortSchema).max(MAX_INTENTIONAL),
     /** What the page check found: each value the rules' `allow` list covers is answered as `<kind>=<value>`. */
-    values: z.array(z.object({ src: ShortSchema, kind: ShortSchema, value: ShortSchema })).max(MAX_INTENTIONAL).optional(),
+    values: z
+      .array(z.object({ src: ShortSchema, kind: ShortSchema, value: ShortSchema }))
+      .max(MAX_INTENTIONAL)
+      .optional(),
   }),
   response: z.object({
     /** By element: the kinds marked (`spacing`), `*` for every kind, and `<kind>=<value>` for an allowed value. */
