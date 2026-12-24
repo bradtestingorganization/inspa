@@ -241,14 +241,28 @@ const ENUMS: Record<string, { prefix: string; family: RegExp; map: Record<string
   "border-style": {
     prefix: "border",
     family: /^border-(solid|dashed|dotted|double|none)$/,
-    map: { solid: "solid", dashed: "dashed", dotted: "dotted", none: "none" },
+    map: { solid: "solid", dashed: "dashed", dotted: "dotted", double: "double", none: "none" },
   },
   overflow: {
     prefix: "overflow",
     family: /^overflow-(visible|hidden|auto|scroll|clip)$/,
     map: { visible: "visible", hidden: "hidden", auto: "auto", scroll: "scroll", clip: "clip" },
   },
+  "flex-wrap": { prefix: "flex", family: /^flex-(wrap|nowrap|wrap-reverse)$/, map: { wrap: "wrap", nowrap: "nowrap", "wrap-reverse": "wrap-reverse" } },
+  "object-fit": {
+    prefix: "object",
+    family: /^object-(contain|cover|fill|none|scale-down)$/,
+    map: { contain: "contain", cover: "cover", fill: "fill", none: "none", "scale-down": "scale-down" },
+  },
   "text-align": { prefix: "text", family: TEXT_ALIGN, map: { left: "left", center: "center", right: "right", justify: "justify", start: "start", end: "end" } },
+};
+
+/** Properties whose values are classes of their own: `italic`, `uppercase`, `absolute`. */
+const WORDS: Record<string, Record<string, string>> = {
+  position: { static: "static", relative: "relative", absolute: "absolute", fixed: "fixed", sticky: "sticky" },
+  "font-style": { italic: "italic", normal: "not-italic" },
+  "text-transform": { uppercase: "uppercase", lowercase: "lowercase", capitalize: "capitalize", none: "normal-case" },
+  "text-decoration": { underline: "underline", "line-through": "line-through", overline: "overline", none: "no-underline" },
 };
 
 /** What one change adds and replaces; null when Tailwind can't say it (the agent does it). */
@@ -336,8 +350,20 @@ export function planChange(c: ClassChange, theme: TailwindTheme): Planned | null
   if (prop === "border-radius") {
     if (/^(9999px|50%|calc\(infinity)/.test(v)) return simple("rounded-full", /^rounded(-|$)/);
     if (/^0(px)?$/.test(v)) return simple("rounded-none", /^rounded(-|$)/);
+    // A size for each corner: `8px 8px 0px 0px`.
+    if (/\s/.test(v)) return simple(`rounded-${arbitrary(v)}`, /^rounded(-|$)/);
     const s = namedPx(theme.radius, "--radius-", v, token);
-    return s && simple(`rounded-${s.suffix}`, (b) => b === "rounded" || /^rounded-(?![tblrse]{1,2}-|[tblrse]{1,2}$)/.test(b), s.off);
+    return s && simple(`rounded-${s.suffix}`, /^rounded(-|$)/, s.off);
+  }
+  const corner = /^border-(top|bottom)-(left|right)-radius$/.exec(prop);
+  if (corner) {
+    const base = `rounded-${corner[1]![0]}${corner[2]![0]}`;
+    const s = /^(9999px|50%|calc\(infinity)/.test(v)
+      ? { suffix: "full", off: false }
+      : /^0(px)?$/.test(v)
+        ? { suffix: "none", off: false }
+        : namedPx(theme.radius, "--radius-", v, token);
+    return s && simple(`${base}-${s.suffix}`, new RegExp(`^${base}(-|$)`), s.off);
   }
   if (prop === "font-size") {
     const s = namedPx(theme.fontSize, "--text-", v, token);
@@ -375,6 +401,52 @@ export function planChange(c: ClassChange, theme: TailwindTheme): Planned | null
       (b) => own.test(b) || b === `shadow-${named}`,
       !named && v !== "none",
     );
+  }
+  const words = WORDS[prop];
+  if (words) {
+    const all = Object.values(words);
+    return words[v] ? simple(words[v], (b) => all.includes(b)) : null;
+  }
+  if (/^(top|right|bottom|left)$/.test(prop)) {
+    const neg = /^-/.test(v) && !/^-?0(px)?$/.test(v);
+    const s = spacingSuffix(neg ? v.slice(1) : v, token, theme, { auto: "auto", "100%": "full", "50%": "1/2" });
+    return s && simple(`${neg ? "-" : ""}${prop}-${s.suffix}`, new RegExp(`^-?${prop}-`), s.off);
+  }
+  if (prop === "z-index") {
+    if (v !== "auto" && !/^-?\d+$/.test(v)) return null;
+    const named = v === "auto" || /^[1-5]?0$/.test(v);
+    return simple(named ? `z-${v}` : `z-[${v}]`, /^-?z-/);
+  }
+  if (prop === "object-position") {
+    const side = { "50% 50%": "center", "50% 0%": "top", "50% 100%": "bottom", "0% 50%": "left", "100% 50%": "right" }[v];
+    return simple(`object-${side ?? arbitrary(v)}`, /^object-(center|top|bottom|left|right|\[|\()/);
+  }
+  if (prop === "background-image") {
+    // The stops of Tailwind's own gradient go with it: they do nothing on another one.
+    return simple(v === "none" ? "bg-none" : `bg-${arbitrary(v.replace(/,\s+/g, ","))}`, (b) =>
+      /^(bg-(none$|gradient-|linear-|radial(-|$)|-?conic(-|$)|\[(url|image:|(repeating-)?(linear|radial|conic)-gradient))|(from|via|to)-)/.test(b),
+    );
+  }
+  if (prop === "aspect-ratio") {
+    const r = v.replace(/\s+/g, "");
+    const named = { auto: "auto", "1/1": "square", "1": "square", "16/9": "video" }[r];
+    return simple(`aspect-${named ?? `[${r}]`}`, /^aspect-/);
+  }
+  if (prop === "rotate") {
+    const deg = v === "none" ? 0 : Number(/^(-?[\d.]+)deg$/.exec(v)?.[1] ?? NaN);
+    if (!Number.isFinite(deg)) return null;
+    const n = Math.abs(deg);
+    return simple(`${deg < 0 ? "-" : ""}rotate-${[0, 1, 2, 3, 6, 12, 45, 90, 180].includes(n) ? n : `[${fmt(n)}deg]`}`, /^-?rotate-(?![xyz]-)/);
+  }
+  if (prop === "filter" || prop === "backdrop-filter") {
+    const px = v === "none" ? 0 : lengthPx(/^blur\(([^()]+)\)$/.exec(v)?.[1] ?? "");
+    if (Number.isNaN(px)) return null;
+    const p = prop === "filter" ? "blur" : "backdrop-blur";
+    return simple(px ? `${p}-[${fmt(px)}px]` : `${p}-none`, new RegExp(`^${p}(-|$)`));
+  }
+  if (prop === "grid-template-columns") {
+    const n = /^repeat\((\d+), minmax\(0(?:px)?, 1fr\)\)$/.exec(v)?.[1];
+    return simple(n && Number(n) <= 12 ? `grid-cols-${n}` : `grid-cols-${arbitrary(v)}`, /^grid-cols-/);
   }
   if (prop === "opacity") {
     const n = v.endsWith("%") ? parseFloat(v) : parseFloat(v) * 100;

@@ -140,6 +140,8 @@ describe("design data", () => {
     expect(asField("13px", space, "space")).toEqual({ raw: "13px" });
     expect(asField("rgb(220, 38, 38)", tokensOf("colour", TOKENS), "colour")).toEqual({ token: TOKENS[3] });
     expect(normColour("#fff")).toBe("rgb(255, 255, 255)");
+    expect(normColour("oklch(21.6% 0.006 56.043)")).toBe(normColour("oklch(0.216 0.006 56.043)"));
+    expect(normColour("oklch(50% 0.1 200 / 0.5)")).toBe("oklch(0.5 0.1 200 / 0.5)");
   });
 
   it("writes a token as var(), and shares values across a selection", () => {

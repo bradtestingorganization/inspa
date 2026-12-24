@@ -28,6 +28,7 @@ const byHand = (s: Step) => BY_HAND.has(s.kind ?? "") || (s.kind === "prompt" &&
 /** Why an edit is back as it was. */
 export function unsaved(e?: unknown): string {
   if ((e as { reason?: string } | undefined)?.reason === "busy") return "Another change is still being saved. Try again in a moment.";
+  if ((e as { reason?: string } | undefined)?.reason === "value") return "That isn't a value it can have. It's back as it was.";
   if (e instanceof TypeError) return "Inspa isn't answering, so that wasn't saved. It's back as it was.";
   return "Couldn't save that. It's back as it was.";
 }

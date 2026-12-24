@@ -36,7 +36,7 @@ import { tokenNamePattern, tokenSourceFiles } from "../token-refs.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { parseColour } from "./selection-colours.js";
 import { inlineStyleEdit, type InlineStyleEdit } from "./inline-style.js";
-import { longhandsOf, namesFor, scriptKind, valueParts } from "./style-values.js";
+import { borderPart, longhandsOf, namesFor, saysAbout, scriptKind, valueParts, withBorderPart } from "./style-values.js";
 import { findJsxElement } from "./text.js";
 import { readResolved, resolveSource } from "../source-resolve.js";
 
@@ -60,6 +60,8 @@ export interface StyleRuleChange {
   from: string;
   /** The element's computed font size before the change (`32px`): what `line-height: 1.2` and `1em` are worth on it. */
   fontSize?: string;
+  /** What the page's own CSS says there, where the browser computes something else (`width: 50%` is `640px`). */
+  authored?: string;
 }
 
 export interface StyleRuleEditRequest {
@@ -101,10 +103,10 @@ const CLASS_FNS = /^(cn|clsx|cx|classnames|classNames|twMerge|twJoin)$/;
 const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html|mdx)$/i;
 
 /** Properties that inherit: an element's rule often doesn't set them, and adding them there is how they are set. */
-const INHERITED = new Set(["color", "font-size", "font-weight", "font-family", "line-height", "letter-spacing", "text-align"]);
+const INHERITED = new Set(["color", "font-size", "font-weight", "font-family", "font-style", "line-height", "letter-spacing", "text-align", "text-transform"]);
 
-/** A Hug element's first size comes from layout, not a rule: its own rule takes the declaration (resize handles, Fixed size; #867). */
-const SIZING = /^(?:min-|max-)?(?:width|height)$/;
+/** A Hug element's first size, or where it sits, comes from layout, not a rule: its own rule takes the declaration (resize handles, Fixed size; #867). */
+const SIZING = /^(?:(?:min-|max-)?(?:width|height)|top|right|bottom|left)$/;
 
 /** What the browser shows when no rule sets the property. */
 const INITIAL: Readonly<Record<string, RegExp>> = {
@@ -114,6 +116,18 @@ const INITIAL: Readonly<Record<string, RegExp>> = {
   "flex-direction": /^row$/,
   display: /^(?:block|inline)$/,
   opacity: /^1$/,
+  "background-image": /^none$/,
+  "text-decoration": /^none$/,
+  "object-fit": /^fill$/,
+  "object-position": /^50% 50%$/,
+  "flex-wrap": /^nowrap$/,
+  "aspect-ratio": /^auto$/,
+  position: /^static$/,
+  "z-index": /^auto$/,
+  overflow: /^visible$/,
+  rotate: /^none$/,
+  filter: /^none$/,
+  "backdrop-filter": /^none$/,
 };
 
 /** A computed value that means "nothing sets this property". */
@@ -341,6 +355,37 @@ const families = (stack: string) =>
     .map((f) => f.replace(/["']/g, "").trim().replace(/\s+/g, " ").toLowerCase())
     .join();
 
+/** A gradient as its parts, however its colours and spaces are written: `to bottom` is what it does when it doesn't say. */
+const pictureKey = (value: string) =>
+  value
+    .replace(/#[0-9a-f]{3,8}\b|(?:rgb|hsl)a?\([^()]*\)|\b[a-z]+\b(?!\()/gi, (c) => parseColour(c)?.join("|") ?? c)
+    .toLowerCase()
+    .replace(/gradient\(\s*(?:to bottom|180deg)\s*,/g, "gradient(")
+    .split(/([(),]|\s+)/)
+    .filter((t) => t.trim())
+    .map((t) => t.replace(/^(-?\d*\.?\d+)(?=[a-z%]*$)/, (n) => String(Math.round(Number(n) * 100) / 100)))
+    .join(" ");
+
+/** A shadow's layers as their colour and four sizes: a browser puts the colour first and writes every size out. */
+const shadowKey = (value: string) =>
+  value
+    .split(/,(?![^(]*\))/)
+    .map((layer) => {
+      const parts = valueParts(layer);
+      const sizes = parts.map(numberOf).filter((n) => !Number.isNaN(n));
+      const words = parts.filter((p) => Number.isNaN(numberOf(p))).map((p) => parseColour(p)?.join("|") ?? p.toLowerCase());
+      return [...words.sort(), ...[...sizes, 0, 0, 0, 0].slice(0, 4)].join(" ");
+    })
+    .join();
+
+/** A value without the spaces and units a browser adds when it writes a stylesheet out. */
+const spelled = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/(?<![\d.])0px/g, "0")
+    .replace(/(?<!\d)\./g, "0.");
+
 /**
  * Does the declared value (as written in the rule) render as `computed` (what the browser
  * reported)? Tokens are resolved, lengths and colours compared by value, box shorthands by side. `fontSize`, the
@@ -351,6 +396,8 @@ export function rendersAs(prop: string, declared: string, computed: string, toke
   const resolved = resolveVars(declared, tokens);
   if (resolved === null) return false;
   if (prop === "font-family") return families(resolved) === families(computed);
+  if (prop === "box-shadow") return shadowKey(resolved) === shadowKey(computed);
+  if (prop === "background-image") return pictureKey(resolved) === pictureKey(computed);
   const size = fontSize ? numberOf(fontSize) : NaN;
   let a = valueParts(resolved).map((p) => ofFontSize(prop, p, size));
   let b = valueParts(computed);
@@ -592,29 +639,37 @@ interface Sheet {
 /** A pseudo-element: a rule for it styles the generated box, not the element. */
 const PSEUDO_ELEMENT = /::|:(?:before|after|first-line|first-letter)\b/i;
 
+/** The last compound of a selector (`.card > h1.title` is `h1.title`): the element it styles. */
+const subjectOf = (selector: string) =>
+  selector
+    .trim()
+    .split(/\s*[\s>+~]\s*/)
+    .pop() ?? "";
+
 /**
  * Another rule that sets one of `names` on the element (#867): a selector whose subject (its last
- * compound, `.card .card-title`, `.card-title.is-wide`, `.card-title:hover`) has one of its classes,
- * at the top level or inside `@media`. Its own `.class` rules (top level, or a size's) are not
- * others, nor a pseudo-element's or a descendant's. Returns that rule's selector, or null.
- * Rules that reach it only by tag, id or `*` are not seen.
+ * compound, `.card .card-title`, `.card-title.is-wide`, `.card-title:hover`) has one of its classes, or could be it by its
+ * tag (`.card h1`, `.card > *`), at the top level or inside `@media`. Its own `.class` rules (top level, or a size's) are not
+ * others, nor a pseudo-element's or a descendant's, nor `h1` and `*` alone, which its class rule wins over.
+ * Returns that rule's selector, or null.
  */
-function otherSetter(sheets: Sheet[], classes: string[], names: string[]): string | null {
+function otherSetter(sheets: Sheet[], tag: string, classes: string[], names: string[]): string | null {
   const pats = classes.map((c) => new RegExp(`\\.${tokenNamePattern(c).source}`));
-  const subject = (part: string): boolean => {
-    const last =
-      part
-        .trim()
-        .split(/\s*[\s>+~]\s*/)
-        .pop() ?? "";
-    return !PSEUDO_ELEMENT.test(last) && pats.some((p) => p.test(last));
+  // A component's own tag isn't known from here.
+  const html = /^[a-z][a-z0-9]*$/.test(tag);
+  const reaches = (part: string): boolean => {
+    const last = subjectOf(part);
+    if (PSEUDO_ELEMENT.test(last)) return false;
+    if (pats.some((p) => p.test(last))) return true;
+    if (!html || !/[.#[]/.test(part) || /[.]/.test(last)) return false;
+    const type = /^[a-z][a-z0-9-]*/i.exec(last)?.[0];
+    return type ? type.toLowerCase() === tag : true;
   };
   for (const s of sheets) {
-    if (!classes.some((c) => s.text.includes(`.${c}`))) continue;
     const rules = [...topLevelRules(s.text), ...mediaBlocks(s.text).flatMap((b) => b.rules)];
     for (const r of rules) {
       if (classes.some((c) => r.selector === `.${c}`)) continue;
-      if (!r.selector.split(",").some(subject)) continue;
+      if (!r.selector.split(",").some(reaches)) continue;
       if (declarationsOf(s.text.slice(r.bodyStart, r.close)).some((d) => names.includes(d.prop))) return r.selector;
     }
   }
@@ -821,34 +876,42 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
   // `from` is read on the frame in the theme it shows: a dark-only write checks it with the tokens' dark values,
   // a both-themes write (the frame may show either) with either theme's.
   const darkTokens = dark ? tokens.map((t) => ({ name: t.name, value: t.themes?.dark ?? t.value })) : tokens;
-  const fits = ({ prop, from, fontSize }: StyleRuleChange, declared: string) =>
-    (light && rendersAs(prop, declared, from, tokens, fontSize)) || (dark && rendersAs(prop, declared, from, darkTokens, fontSize));
+  const renders = ({ prop, from, fontSize, authored }: StyleRuleChange, declared: string) =>
+    (light && rendersAs(prop, declared, from, tokens, fontSize)) ||
+    (dark && rendersAs(prop, declared, from, darkTokens, fontSize)) ||
+    (!!authored && (rendersAs(prop, declared, authored, tokens) || spelled(declared) === spelled(authored)));
+  const fits = (change: StyleRuleChange, d: Declaration) => {
+    if (d.prop !== "border") return renders(change, d.value);
+    const part = borderPart(change.prop, d.value);
+    // `border: none` has no width to compare.
+    return part === undefined ? isInitial(change.prop, change.from) || newBorder : part !== null && renders(change, part);
+  };
+  const says = (prop: string, d: Declaration) => namesFor(prop).includes(d.prop) && saysAbout(prop, d.prop, d.value);
 
   // A border that isn't drawn has a colour all the same (the text's), which no rule needs to have set.
   const newBorder = req.changes.some((c) => /^border-(style|width)$/.test(c.prop) && isInitial(c.prop, c.from));
   /** The element's own rule that sets the property (or takes it), checked against the page. */
   const base = (change: StyleRuleChange): { target: Target; decl: Declaration | null } => {
     const names = namesFor(change.prop);
-    const setters = candidates.flatMap((c) => c.decls.filter((d) => names.includes(d.prop)).map((d) => ({ c, d })));
+    const setters = candidates.flatMap((c) => c.decls.filter((d) => says(change.prop, d)).map((d) => ({ c, d })));
     if (!setters.length) {
-      if (candidates.length > 1 || lists)
-        throw new StyleRuleError("ambiguous", `None of the rules of <${tag}> sets ${change.prop}, and it has several: which one should isn't certain.`);
+      const single = candidates.length === 1 && !lists;
       const sizing = SIZING.test(change.prop);
-      const other = sizing && !candidates[0]!.wins ? otherSetter(plainSheets(root), classes, names) : null;
-      if (
-        other ||
-        (!candidates[0]!.wins &&
-          !INHERITED.has(change.prop) &&
-          !sizing &&
-          !isInitial(change.prop, change.from) &&
-          !(newBorder && change.prop === "border-color"))
-      ) {
-        const by = other ? ` (${other})` : "";
-        throw new StyleRuleError("no-rule", `.${candidates[0]!.cls} doesn't set ${change.prop}; another rule does${by}, so the agent will make this change.`);
+      const unset = INHERITED.has(change.prop) || (!sizing && isInitial(change.prop, change.from)) || (newBorder && change.prop === "border-color");
+      if (!(single && (candidates[0]!.wins || unset))) {
+        const other = otherSetter(plainSheets(root), tag, classes, names);
+        // A class with no rule in the project's stylesheets can come from a library's, which can't be read here.
+        const foreign = !unset && !sizing && classes.some((c) => !candidates.some((k) => k.cls === c));
+        if (other || foreign) {
+          const by = other ? ` (${other})` : "";
+          throw new StyleRuleError("no-rule", `.${candidates[0]!.cls} doesn't set ${change.prop}; another rule does${by}, so the agent will make this change.`);
+        }
       }
-      return { target: candidateTarget(candidates[0]!), decl: null };
+      // Of several, the class only this element has.
+      const own = single ? candidates[0]! : (candidates.find((c) => c.wins) ?? candidates.filter((c) => classUses(root, c.cls) <= 1).at(-1) ?? candidates[0]!);
+      return { target: candidateTarget(own), decl: null };
     }
-    const matching = setters.filter((s) => fits(change, s.d.value));
+    const matching = setters.filter((s) => fits(change, s.d));
     if (!matching.length) {
       throw new StyleRuleError(
         "mismatch",
@@ -864,11 +927,11 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
 
   /** The declaration in a scoped rule that sets the property: one, matching the page when `check`. */
   const scopedDecl = (t: Target, change: StyleRuleChange, check: boolean): Declaration | null => {
-    const set = t.decls.filter((d) => namesFor(change.prop).includes(d.prop));
+    const set = t.decls.filter((d) => says(change.prop, d));
     if (!set.length) return null;
     if (set.length > 1)
       throw new StyleRuleError("ambiguous", `More than one declaration sets ${change.prop} in ${t.selector}, so which one to change isn't certain.`);
-    if (check && !fits(change, set[0]!.value)) {
+    if (check && !fits(change, set[0]!)) {
       throw new StyleRuleError(
         "mismatch",
         `The ${change.prop} of <${tag}> on the page (${change.from}) isn't what ${t.selector} sets (${set[0]!.value}); something else styles it.`,
@@ -885,6 +948,9 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     targets.set(t.key, t);
     return t;
   };
+  /** What the declaration says after the change: a `border` keeps its other parts. */
+  const written = (d: Declaration, change: StyleRuleChange, now = d.value) =>
+    d.prop === "border" ? withBorderPart(change.prop, now, change.value.trim()) : change.value.trim();
   const same = (a: string, b: string) => a.replace(/\s+/g, " ") === b.trim().replace(/\s+/g, " ");
 
   for (const change of req.changes) {
@@ -956,18 +1022,18 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
         target = newScopedTarget(b.target, { media: media! });
         decl = null;
       }
-      if (scope && b.decl && same(b.decl.value, change.value)) throw new StyleRuleError("unchanged", `${change.prop} is already ${change.value}.`);
+      if (scope && b.decl && same(written(b.decl, change), b.decl.value)) throw new StyleRuleError("unchanged", `${change.prop} is already ${change.value}.`);
     }
     if (decl?.prop === "background" && valueParts(decl.value).length !== 1) {
       throw new StyleRuleError("mismatch", `The background of <${tag}> is more than a colour, so the agent will make this change.`);
     }
-    if (decl && same(decl.value, change.value)) throw new StyleRuleError("unchanged", `${change.prop} is already ${change.value}.`);
+    if (decl && same(written(decl, change), decl.value)) throw new StyleRuleError("unchanged", `${change.prop} is already ${change.value}.`);
     plan.push({ change, target: use(target), decl });
 
     // Both themes: a dark rule that sets the property takes the new value too, or the change would show in light only.
     for (const t of darkRules) {
       const d = scopedDecl(t, change, false);
-      if (d && !same(d.value, change.value)) plan.push({ change, target: use(t), decl: d });
+      if (d && !same(written(d, change), d.value)) plan.push({ change, target: use(t), decl: d });
     }
   }
 
@@ -983,9 +1049,10 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     const mine = plan.filter((p) => p.target === t);
     if (t.rule) {
       let body = t.css.slice(t.rule.bodyStart, t.rule.close);
-      for (const p of mine.filter((x) => x.decl).sort((a, b) => b.decl!.start - a.decl!.start)) {
-        body = body.slice(0, p.decl!.start) + p.change.value.trim() + body.slice(p.decl!.end);
-      }
+      // Several changes can be parts of one declaration (`border`).
+      const values = new Map<number, { end: number; text: string }>();
+      for (const { decl: d, change } of mine) if (d) values.set(d.start, { end: d.end, text: written(d, change, values.get(d.start)?.text) });
+      for (const [start, v] of [...values].sort((a, b) => b[0] - a[0])) body = body.slice(0, start) + v.text + body.slice(v.end);
       for (const p of mine.filter((x) => !x.decl)) body = appendDeclaration(body, p.change.prop, p.change.value.trim());
       entry.splices.push({ start: t.rule.bodyStart, end: t.rule.close, text: body });
     } else {
@@ -1015,7 +1082,7 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
       file: p.target.file,
       selector: p.target.selector,
       before: p.decl?.value ?? null,
-      after: p.change.value.trim(),
+      after: p.decl ? written(p.decl, p.change) : p.change.value.trim(),
       ...(p.target.media ? { media: p.target.media } : {}),
     })),
   };
@@ -1160,11 +1227,7 @@ function componentSetter(sheets: Sheet[], f: Forwarded, names: string[]): string
     const rules = [...topLevelRules(s.text), ...mediaBlocks(s.text).flatMap((b) => b.rules)];
     for (const r of rules) {
       const hit = r.selector.split(",").some((part) => {
-        const last =
-          part
-            .trim()
-            .split(/\s*[\s>+~]\s*/)
-            .pop() ?? "";
+        const last = subjectOf(part);
         return !PSEUDO_ELEMENT.test(last) && pats.some((p) => p.test(last));
       });
       if (hit && declarationsOf(s.text.slice(r.bodyStart, r.close)).some((d) => names.includes(d.prop))) return r.selector;
@@ -1328,6 +1391,7 @@ export function parseStyleRuleEdit(raw: unknown): StyleRuleEditRequest {
       from: x.from,
       ...(typeof x.token === "string" ? { token: x.token } : {}),
       ...(typeof x.fontSize === "string" ? { fontSize: x.fontSize } : {}),
+      ...(typeof x.authored === "string" && x.authored.trim() ? { authored: x.authored } : {}),
     };
   });
   const req: StyleRuleEditRequest = { src: o.src, changes };
