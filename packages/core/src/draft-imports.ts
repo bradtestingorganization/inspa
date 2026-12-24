@@ -117,7 +117,8 @@ export function checkDraftImports(root: string, options: CheckDraftImportsOption
 
 /**
  * Where `specifier`, imported from `fromDir`, points on disk (absolute), with the same rules the check
- * uses: relative and absolute paths, then the root tsconfig/jsconfig `paths` and `baseUrl`. Undefined
+ * uses: relative and absolute paths, then the root tsconfig/jsconfig `paths` and `baseUrl`, then package.json's own
+ * `imports` (`#components/*`). Undefined
  * for a package import. The blank-draft writer (`draft-blank.ts`) resolves through this, so the code it
  * writes and the check that reads it agree.
  */
@@ -198,14 +199,58 @@ function isFile(p: string): boolean {
 }
 
 interface Aliases {
-  /** `compilerOptions.paths` patterns, each with its substitutions as absolute paths (holding `*` where the pattern does). */
+  /** `compilerOptions.paths` patterns, then package.json's `imports`, each with its substitutions as absolute paths (holding `*` where the pattern does). */
   paths: { prefix: string; suffix: string; wildcard: boolean; targets: string[] }[];
   /** `compilerOptions.baseUrl`, absolute, when set. */
   baseUrl?: string;
 }
 
-/** The root tsconfig's (or jsconfig's) path aliases, `extends` followed, through the compiler API. */
+type Alias = Aliases["paths"][number];
+
+function aliasOf(pattern: string, targets: string[]): Alias {
+  const star = pattern.indexOf("*");
+  return {
+    prefix: star < 0 ? pattern : pattern.slice(0, star),
+    suffix: star < 0 ? "" : pattern.slice(star + 1),
+    wildcard: star >= 0,
+    targets,
+  };
+}
+
+/** Longest prefix first, as TypeScript and Node match. */
+const longestFirst = (aliases: Alias[]) => aliases.sort((a, b) => b.prefix.length - a.prefix.length);
+
+/** The project's own files a package.json `imports` value names, through its conditions; one that names a package gives none. */
+function importTargets(value: unknown): string[] {
+  if (typeof value === "string") return value.startsWith("./") ? [value] : [];
+  return value && typeof value === "object" ? Object.values(value).flatMap(importTargets) : [];
+}
+
+/** The root package.json's `imports` (`"#components/*": "./src/components/*.tsx"`), which Inspa writes for shadcn/ui's parts. */
+function readPackageImports(top: string): Alias[] {
+  let imports: unknown;
+  try {
+    imports = (JSON.parse(readFileSync(path.join(top, "package.json"), "utf8")) as { imports?: unknown } | null)?.imports;
+  } catch {
+    return [];
+  }
+  if (!imports || typeof imports !== "object") return [];
+  const out: Alias[] = [];
+  for (const [pattern, value] of Object.entries(imports)) {
+    const targets = importTargets(value).map((t) => path.resolve(top, t));
+    if (pattern.startsWith("#") && targets.length) out.push(aliasOf(pattern, targets));
+  }
+  return longestFirst(out);
+}
+
+/** The project's path aliases: the root tsconfig's (or jsconfig's), then package.json's `imports`. */
 function readAliases(top: string): Aliases {
+  const config = readConfigAliases(top);
+  return { ...config, paths: [...config.paths, ...readPackageImports(top)] };
+}
+
+/** The root tsconfig's (or jsconfig's) path aliases, `extends` followed, through the compiler API. */
+function readConfigAliases(top: string): Aliases {
   const configPath = ["tsconfig.json", "jsconfig.json"].map((f) => path.join(top, f)).find((f) => existsSync(f));
   if (!configPath) return { paths: [] };
   const read = ts.readConfigFile(configPath, ts.sys.readFile);
@@ -214,24 +259,18 @@ function readAliases(top: string): Aliases {
   const parsed = ts.parseJsonConfigFileContent({ ...read.config, files: [], include: [] }, ts.sys, path.dirname(configPath));
   const { baseUrl, paths } = parsed.options;
   const base = baseUrl ?? (parsed.options.pathsBasePath as string | undefined) ?? path.dirname(configPath);
-  const out: Aliases = { paths: [], baseUrl };
-  for (const [pattern, targets] of Object.entries(paths ?? {})) {
-    const star = pattern.indexOf("*");
-    out.paths.push({
-      prefix: star < 0 ? pattern : pattern.slice(0, star),
-      suffix: star < 0 ? "" : pattern.slice(star + 1),
-      wildcard: star >= 0,
-      targets: targets.map((t) => path.resolve(base, t)),
-    });
-  }
-  // Longest prefix first, as TypeScript matches.
-  out.paths.sort((a, b) => b.prefix.length - a.prefix.length);
-  return out;
+  const found = Object.entries(paths ?? {}).map(([pattern, targets]) =>
+    aliasOf(
+      pattern,
+      targets.map((t) => path.resolve(base, t)),
+    ),
+  );
+  return { paths: longestFirst(found), baseUrl };
 }
 
 /**
  * Where a specifier points on disk, absolute, or `undefined` for a package (bare) import. Relative
- * and absolute paths resolve against the importing folder; a `paths` alias against its target (the
+ * and absolute paths resolve against the importing folder; an alias against its target (the
  * first that exists, else the first); a bare name against `baseUrl` only when a file is there.
  */
 function resolveTarget(specifier: string, fromDir: string, aliases: Aliases): string | undefined {

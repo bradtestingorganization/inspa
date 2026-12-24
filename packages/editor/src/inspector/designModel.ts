@@ -202,6 +202,13 @@ export function sizeMode(s: Record<string, string | undefined>, side: "width" | 
     : "hug";
 }
 
+/** The CSS size that makes a box `size` wide or high: without its padding and borders where the CSS doesn't count them. Anything but px is as written. */
+export function cssSize(s: Record<string, string | undefined>, side: "width" | "height", size: string | undefined): string {
+  const edges = parseLength(s[`edges-${side}`] ?? "") ?? 0;
+  const px = /^-?[\d.]+px$/.test(size ?? "") ? parseLength(size!) : null;
+  return edges && px !== null ? `${Math.max(0, Math.round((px - edges) * 100) / 100)}px` : (size ?? "");
+}
+
 const PLACE: Readonly<Record<string, number>> = { "flex-start": 0, start: 0, left: 0, normal: 0, center: 1, "flex-end": 2, end: 2, right: 2 };
 const PLACES = ["flex-start", "center", "flex-end"] as const;
 
@@ -239,8 +246,10 @@ export interface DesignTarget {
   a11y: A11yLite | null;
   /** Shows `changes` on the frame at once (`[]` drops the preview). */
   preview: (changes: Array<{ prop: string; value: string }>) => void;
-  /** Asks the styles again (after a write lands). */
-  refresh: () => void;
+  /** Asks the styles again (after a write lands). `at`: what `mark` gave when it was sent, so a newer preview isn't read as written. */
+  refresh: (at?: number) => void;
+  /** Which preview is on the frame now. */
+  mark: () => number;
   /** After a write lands: drops the preview once the frame has had time to show the code (unless previewed again). */
   settle: () => void;
   /** MO-1: pin an interaction state on the selection for preview (`inspa:force-state`; null lets it go). Writes nothing. */
@@ -258,6 +267,11 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
   const [a11y, setA11y] = useState<A11yLite | null>(null);
   const bridge = useRef<Bridge | null>(null);
   const seq = useRef(0);
+  // A preview nothing has written yet is on the frame. It can change the element's size, and what the frame would answer
+  // then is the preview: a write that starts from it says the code has that value already. So nothing is read until it is
+  // written or gone; `missed` says a reading was due.
+  const trying = useRef(false);
+  const missed = useRef(false);
   const [tick, setTick] = useState(0);
   const rev = useOverlay((s) => s.rev);
   // An edit made elsewhere, or an undo, shows as new code on the page or as a box of another size.
@@ -302,14 +316,28 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
     () => els.map((e) => ({ src: e.src, ...(e.usage ? { usage: e.usage } : {}), component: e.isComponent ? e.name : "", tag: e.isComponent ? "" : e.name })),
     [key],
   );
+  const read = useRef(targets);
   useEffect(() => {
     const b = bridge.current;
     if (!b || !targets.length) return;
+    // Another element: what is tried on the one before says nothing about it.
+    if (read.current !== targets) trying.current = false;
+    read.current = targets;
+    if (trying.current) {
+      missed.current = true;
+      return;
+    }
+    missed.current = false;
     let live = true;
     // Each by its own row: a list's items share a source and can look different.
     const ask = targets.map((t, i) => b.request({ type: "inspa:inspect", ...t, nth: els[i]!.nth } as never, "inspa:styles", 4000));
     void Promise.all(ask).then((answers) => {
       if (!live) return;
+      // Asked before the preview, and answered with it on the page.
+      if (trying.current) {
+        missed.current = true;
+        return;
+      }
       // No answer says nothing about the element: what was read stands.
       setStyles((was) => answers.map((a, i) => (a?.found ? (a.styles ?? {}) : (was?.[i] ?? {}))));
       setA11y((answers[0]?.a11y as A11yLite | undefined) ?? null);
@@ -322,6 +350,8 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
   return useMemo(() => {
     const preview = (changes: Array<{ prop: string; value: string }>) => {
       seq.current++;
+      trying.current = changes.length > 0;
+      if (!changes.length && missed.current) setTick((n) => n + 1);
       const b = bridge.current;
       if (!b) return;
       const uniq = [...new Map(targets.map((t) => [`${t.src}|${t.usage ?? ""}`, t])).values()];
@@ -346,7 +376,11 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
           ...targets.at(-1)!,
           nth: els.at(-1)!.nth,
         }),
-      refresh: () => setTick((n) => n + 1),
+      mark: () => seq.current,
+      refresh: (at?: number) => {
+        if (at === undefined || at === seq.current) trying.current = false;
+        setTick((n) => n + 1);
+      },
       settle: () => {
         // The file has the value now and the frame's hot update follows: once it has (--dur-settle), the preview steps
         // aside, so the frame shows the code again (an undo that follows is seen), with nothing moving. A newer

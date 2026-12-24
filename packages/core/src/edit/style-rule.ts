@@ -58,6 +58,8 @@ export interface StyleRuleChange {
   token?: string;
   /** What the browser computed for the element before the change (`8px`, `rgb(14, 15, 18)`). */
   from: string;
+  /** The element's computed font size before the change (`32px`): what `line-height: 1.2` and `1em` are worth on it. */
+  fontSize?: string;
 }
 
 export interface StyleRuleEditRequest {
@@ -303,6 +305,15 @@ function numberOf(part: string): number {
   return m[2] === "rem" ? Number(m[1]) * 16 : Number(m[1]);
 }
 
+/** A part measured by the element's font size, in px: `1.2` and `120%` for a line height, `1em` for anything but the font size itself (its parent's). */
+function ofFontSize(prop: string, part: string, size: number): string {
+  const m = /^(-?\d*\.?\d+)(em|%)?$/i.exec(part);
+  if (!m || Number.isNaN(size) || prop === "font-size") return part;
+  const unit = m[2]?.toLowerCase();
+  if (unit !== "em" && prop !== "line-height") return part;
+  return `${(Number(m[1]) * size) / (unit === "%" ? 100 : 1)}px`;
+}
+
 function samePart(a: string, b: string): boolean {
   if (a.trim().toLowerCase() === b.trim().toLowerCase()) return true;
   const x = numberOf(a);
@@ -332,14 +343,16 @@ const families = (stack: string) =>
 
 /**
  * Does the declared value (as written in the rule) render as `computed` (what the browser
- * reported)? Tokens are resolved, lengths and colours compared by value, box shorthands by side.
+ * reported)? Tokens are resolved, lengths and colours compared by value, box shorthands by side. `fontSize`, the
+ * element's own, tells what `line-height: 1.2` and `1em` come to.
  */
-export function rendersAs(prop: string, declared: string, computed: string, tokens: TokenValues): boolean {
+export function rendersAs(prop: string, declared: string, computed: string, tokens: TokenValues, fontSize?: string): boolean {
   if (/!important/i.test(declared)) return false;
   const resolved = resolveVars(declared, tokens);
   if (resolved === null) return false;
   if (prop === "font-family") return families(resolved) === families(computed);
-  let a = valueParts(resolved);
+  const size = fontSize ? numberOf(fontSize) : NaN;
+  let a = valueParts(resolved).map((p) => ofFontSize(prop, p, size));
   let b = valueParts(computed);
   if (!a.length || !b.length) return false;
   if (prop === "gap") {
@@ -808,8 +821,8 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
   // `from` is read on the frame in the theme it shows: a dark-only write checks it with the tokens' dark values,
   // a both-themes write (the frame may show either) with either theme's.
   const darkTokens = dark ? tokens.map((t) => ({ name: t.name, value: t.themes?.dark ?? t.value })) : tokens;
-  const fits = (prop: string, declared: string, from: string) =>
-    (light && rendersAs(prop, declared, from, tokens)) || (dark && rendersAs(prop, declared, from, darkTokens));
+  const fits = ({ prop, from, fontSize }: StyleRuleChange, declared: string) =>
+    (light && rendersAs(prop, declared, from, tokens, fontSize)) || (dark && rendersAs(prop, declared, from, darkTokens, fontSize));
 
   // A border that isn't drawn has a colour all the same (the text's), which no rule needs to have set.
   const newBorder = req.changes.some((c) => /^border-(style|width)$/.test(c.prop) && isInitial(c.prop, c.from));
@@ -835,7 +848,7 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
       }
       return { target: candidateTarget(candidates[0]!), decl: null };
     }
-    const matching = setters.filter((s) => fits(change.prop, s.d.value, change.from));
+    const matching = setters.filter((s) => fits(change, s.d.value));
     if (!matching.length) {
       throw new StyleRuleError(
         "mismatch",
@@ -855,7 +868,7 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     if (!set.length) return null;
     if (set.length > 1)
       throw new StyleRuleError("ambiguous", `More than one declaration sets ${change.prop} in ${t.selector}, so which one to change isn't certain.`);
-    if (check && !fits(change.prop, set[0]!.value, change.from)) {
+    if (check && !fits(change, set[0]!.value)) {
       throw new StyleRuleError(
         "mismatch",
         `The ${change.prop} of <${tag}> on the page (${change.from}) isn't what ${t.selector} sets (${set[0]!.value}); something else styles it.`,
@@ -1309,7 +1322,13 @@ export function parseStyleRuleEdit(raw: unknown): StyleRuleEditRequest {
     if (typeof x.prop !== "string" || typeof x.value !== "string" || typeof x.from !== "string") {
       throw new StyleRuleError("invalid", "Each change needs `prop`, `value` and `from` strings.");
     }
-    return { prop: x.prop, value: x.value, from: x.from, ...(typeof x.token === "string" ? { token: x.token } : {}) };
+    return {
+      prop: x.prop,
+      value: x.value,
+      from: x.from,
+      ...(typeof x.token === "string" ? { token: x.token } : {}),
+      ...(typeof x.fontSize === "string" ? { fontSize: x.fontSize } : {}),
+    };
   });
   const req: StyleRuleEditRequest = { src: o.src, changes };
   if (o.media !== undefined && o.media !== null) {

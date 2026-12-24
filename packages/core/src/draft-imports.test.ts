@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkDraftImports } from "./draft-imports.js";
+import { checkDraftImports, resolveDraftImport } from "./draft-imports.js";
 
 let root: string;
 
@@ -151,3 +151,20 @@ describe("checkDraftImports with { draft } (#392: the on-write check)", () => {
 function git(...args: string[]): void {
   execFileSync("git", args, { cwd: root, stdio: "ignore" });
 }
+
+describe("resolveDraftImport", () => {
+  it("follows package.json's own `#` names, through conditions, and leaves one that names a package", () => {
+    app();
+    const imports = {
+      "#components/*": "./src/components/*.tsx",
+      "#tokens": { types: "./none.d.ts", default: "./src/tokens.css" },
+      "#icon": "some-icons",
+    };
+    write("package.json", JSON.stringify({ name: "app", imports }));
+    expect(resolveDraftImport(root, "#components/Button", root)).toBe(path.join(root, "src/components/Button.tsx"));
+    expect(resolveDraftImport(root, "#tokens", root)).toBe(path.join(root, "src/tokens.css"));
+    expect(resolveDraftImport(root, "#icon", root)).toBeUndefined();
+    write("inspa/drafts/welcome/A.tsx", 'import { Button } from "#components/Button";\nexport default Button;\n');
+    expect(checkDraftImports(root)).toEqual([]);
+  });
+});
