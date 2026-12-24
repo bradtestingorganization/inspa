@@ -76,7 +76,7 @@ require("module").syncBuiltinESMExports();
  * error. Such a path that is not in the design leads to the same one in the project. A folder with a dot in front is a
  * tool's own cache, and stays the design's.
  */
-const packagePaths = (worktree: string, top: string) => `const mine = ${JSON.stringify(worktree + path.sep)};
+const packagePaths = (worktree: string) => `const mine = ${JSON.stringify(worktree + path.sep)};
 for (const name of ["resolve", "join"]) {
   const plain = path[name];
   path[name] = (...parts) => {
@@ -99,7 +99,7 @@ export function viteRootEnv(dir: string, env: NodeJS.ProcessEnv = process.env): 
   const modules = path.join(path.resolve(dir), "node_modules");
   if (!home || !existsSync(modules) || isNextProject(dir)) return {};
   const file = path.join(modules, ".inspa-vite-root.cjs");
-  writeFileSync(file, preload(home.top) + sidePorts + packagePaths(home.worktree, home.top));
+  writeFileSync(file, preload(home.top) + sidePorts + packagePaths(home.worktree));
   const mine = `--require ${JSON.stringify(file)}`;
   const existing = env.NODE_OPTIONS?.trim();
   return { NODE_OPTIONS: existing ? `${existing} ${mine}` : mine };
