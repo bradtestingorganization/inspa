@@ -113,4 +113,25 @@ describe("createLibraryPreview", () => {
       preview.close();
     }
   });
+
+  it("draws a part imported by a package.json `#` name from its file, and never asks the dev server for a `#` address", async () => {
+    writeFileSync(path.join(dir, "vite.config.ts"), "export default {};\n");
+    writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "app", imports: { "#components/*": "./src/components/*.tsx", "#icon": "some-icons" } }),
+    );
+    writeFileSync(
+      path.join(dir, "src/Page.tsx"),
+      'import { Card } from "#components/Card";\nimport { Icon } from "#icon";\n\nexport const Page = () => (\n  <main>\n    <Card>One</Card>\n    <Icon />\n  </main>\n);\n',
+    );
+    const preview = createLibraryPreview({ root: dir, devUrl: base });
+    try {
+      const part = async (id: string) => (await fetch(`${await preview.url()}part?id=${encodeURIComponent(id)}`)).json();
+      const card = await part("src/components/Card.tsx#Card");
+      expect(card.imports.map((i: { url: string }) => new URL(i.url).pathname.endsWith("/src/components/Card.tsx"))).toEqual([true]);
+      expect(await part("src/Page.tsx:7:5")).toBeNull();
+    } finally {
+      preview.close();
+    }
+  });
 });
