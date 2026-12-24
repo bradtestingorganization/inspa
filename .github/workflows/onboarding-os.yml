@@ -108,7 +108,8 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/onboarding-os/playwright.json
         run: |
           mkdir -p "$RUNNER_TEMP/onboarding-os"
-          npx playwright test ${{ steps.specs.outputs.projects }} --reporter=list,json
+          # One at a time: two flows side by side slow each other, and each is timed.
+          npx playwright test ${{ steps.specs.outputs.projects }} --workers=1 --reporter=list,json
       - name: phase times
         if: always()
         run: |

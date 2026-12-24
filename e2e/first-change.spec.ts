@@ -19,7 +19,8 @@
 // first hour on CI vite was over in 5 of 10 attempts and next16 in 6 of 10, on unrelated PRs, select and edit by up
 // to 3x on a contended shard). A phase fails over its budget as written plus perf-budgets.json's `tolerance` (20%, CI runner noise) only
 // when the machine read fit before the launch and after the edit, and the failure names the phase that grew; over on
-// a busy machine is "perf not measured: machine busy", a skip, never a pass. Budgets are never scaled. One run per
+// a busy machine is "perf not measured: machine busy", a skip, never a pass. Budgets are never scaled. They were
+// measured on Linux, so they are held there; macOS and Windows report their phases and are held to the total. One run per
 // stack is one round (the whole flow takes 10 to 30 s), so a phase is judged on that run alone.
 //
 // Stacks: Vite (react-router-app, a copy under examples/ so the repo's vite resolves), Next 16 (next16-app) and webpack
@@ -210,10 +211,14 @@ for (const s of STACKS) {
       });
       onEditor.catch(() => {});
       // The launcher's open answer carries the support matrix's note for the stack (#1532, ON-2); kept to check below.
-      const openAnswers: Promise<unknown>[] = [];
-      page.on("response", (r) => {
-        if (r.request().method() === "POST" && /^\/api\/launcher\/(open|devserver\/session)$/.test(new URL(r.url()).pathname) && r.ok())
-          openAnswers.push(r.json().catch(() => null));
+      // Read on the way to the page: once the page has moved on to the editor, the browser no longer has the answer.
+      const openAnswers: unknown[] = [];
+      await page.route(/\/api\/launcher\/(open|devserver\/session)$/, async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        const answer = await route.fetch({ timeout: 0 });
+        const body = await answer.text();
+        if (answer.ok()) openAnswers.push(JSON.parse(body));
+        await route.fulfill({ response: answer, body });
       });
       await openFolder(page, dir);
       const refused = page.getByText(/doesn.t look like an app/i);
@@ -230,7 +235,7 @@ for (const s of STACKS) {
       at.dev = Date.now();
       if (s.key === "next16") {
         // Next 16 runs on Turbopack: the launcher says what the matrix's App Router + Turbopack row says (#1532).
-        const notes = (await Promise.all(openAnswers)).map((a) => (a as { note?: { text?: string } } | null)?.note?.text).filter(Boolean);
+        const notes = openAnswers.map((a) => (a as { note?: { text?: string } } | null)?.note?.text).filter(Boolean);
         expect(notes[0]).toMatch(/^Next\.js, App Router, Turbopack, React 19\.\d+\.\d+, without a build plugin: partly supported \(#950\): /);
       }
       await page.waitForFunction(() => (window as unknown as { __readyAt?: number }).__readyAt !== undefined, null, { timeout: 180_000 });
@@ -336,6 +341,7 @@ for (const s of STACKS) {
           key: p,
           label: `${s.key}: ${p}`,
           budget: budget[p],
+          enforce: process.platform === "linux",
           rounds: [ms[p]],
           machine,
           verdict: finalVerdict(within ? "ok" : "over", machine),
