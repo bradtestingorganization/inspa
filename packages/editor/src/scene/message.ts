@@ -118,7 +118,8 @@ export function drawnContext(scene: Scene, ids: readonly string[]): string {
     const l = scene.layers[id];
     if (!l || l.hidden) return;
     const { x, y, w, h } = l.box;
-    const what = l.kind === "component" ? `component ${l.component}` : l.kind;
+    const props = l.kind === "component" && l.props && Object.keys(l.props).length ? ` with ${JSON.stringify(l.props)}` : "";
+    const what = l.kind === "component" ? `component ${l.component}${props}` : l.kind;
     const text = "text" in l && l.text ? `: "${l.text.replace(/\s+/g, " ").trim()}"` : "";
     lines.push(
       `${"  ".repeat(depth)}- ${drawingName(scene, l)} (${what}, ${Math.round(w)} × ${Math.round(h)} at ${Math.round(x)}, ${Math.round(y)})${joins(scene, l)}${text}`,
