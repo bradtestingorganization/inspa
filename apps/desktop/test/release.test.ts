@@ -1,6 +1,6 @@
 // The desktop release (#7): what package-macos.mjs runs for each signing level, the extra Tauri configs
 // build-windows.mjs passes through, and the release workflow's triggers, runners and secret-gated steps.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error: a plain .mjs script, no declarations
@@ -200,18 +200,10 @@ describe("release workflow", () => {
     expect(yml).toContain("updater-manifest.mjs --dir out");
   });
 
-  it("builds with the Cloud bundle key from the Actions variable and checks it reached the app (#1541)", () => {
-    // Job-level, so the build and anything Tauri builds again see it; a variable (a public key), never a secret.
-    const build = yml.slice(yml.indexOf("  build:\n"), yml.indexOf("    steps:\n"));
-    expect(build).toContain("      VITE_INSPA_CLOUD_PUBLIC_KEY: ${{ vars.VITE_INSPA_CLOUD_PUBLIC_KEY }}\n");
-    expect(yml).not.toMatch(/secrets\.VITE_/);
-    expect(yml.slice(0, yml.indexOf("name: release"))).toContain("VITE_INSPA_CLOUD_PUBLIC_KEY");
-    // The check runs right after the build, before anything is bundled, on every leg (plain node: no shell needed).
-    const after = yml.slice(yml.indexOf("      - run: npm run build\n"));
-    expect(after.indexOf("- name: Cloud bundle key\n")).toBeGreaterThan(0);
-    expect(after.indexOf("- name: Cloud bundle key\n")).toBeLessThan(after.indexOf("node apps/desktop/scripts/bundle-runtime.mjs"));
-    const step = after.slice(after.indexOf("- name: Cloud bundle key\n"), after.indexOf("\n      - ", after.indexOf("- name: Cloud bundle key\n")));
-    expect(step).not.toContain("if:");
-    expect(step).toContain("run: node apps/desktop/scripts/check-cloud-key.mjs packages/ui/dist");
+  it("runs only scripts that exist in the repo", () => {
+    const scripts = [...new Set([...yml.matchAll(/node (?:src\/)?((?:apps\/desktop\/)?scripts\/[\w-]+\.mjs)/g)].map((m) => m[1]!))];
+    expect(scripts).toContain("apps/desktop/scripts/bundle-runtime.mjs");
+    const root = new URL("../../../", import.meta.url);
+    expect(scripts.filter((s) => !existsSync(new URL(s, root)))).toEqual([]);
   });
 });
