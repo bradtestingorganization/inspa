@@ -190,6 +190,7 @@ export function ChatEntry({ item, commands, last = false }: { item: ChatItem; co
   const failed = run ? run.state === "failed" : m?.status === "error";
   const prompt = m?.prompt ?? run!.prompt;
   const drawn = drawnIn(prompt);
+  const review = m?.review ?? run?.review;
   const about = run?.about ?? (m && aboutText(m));
   const changed =
     m?.status === "done" && (!!m.pages?.length || m.files.length > 0) && (!m.approval || m.approval.decision === "approved") && (!m.options || !!m.kept);
@@ -213,6 +214,7 @@ export function ChatEntry({ item, commands, last = false }: { item: ChatItem; co
           </span>
         )}
         <Words text={saidText({ prompt })} />
+        {review && <blockquote>{review.said[0]!.text}</blockquote>}
       </div>
       {run?.state === "queued" ? (
         <div className="ed-wait">

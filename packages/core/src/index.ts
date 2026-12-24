@@ -142,6 +142,7 @@ export * from "./session/notes.js";
 export * from "./session/put-in-app.js";
 export * from "./session/remove-things.js";
 export * from "./session/revert-element.js";
+export * from "./session/reviews.js";
 export * from "./session/session.js";
 export * from "./session/shots.js";
 export * from "./session/status.js";

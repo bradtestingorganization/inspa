@@ -21,7 +21,9 @@ export { saidText } from "./runs/chats.js";
 export { type RunsHost } from "./runs/cards.js";
 export {
   createRunsStore,
+  isLive,
   keepOptions,
+  needsYou,
   SOLO,
   type Run,
   type RunOption,
@@ -276,3 +278,4 @@ export {
   type Prototype,
   type PrototypeCommands,
 } from "./drafts/prototypes.js";
+export { NO_REVIEWS, reviews, type ReviewCommands } from "./panels/reviews.js";

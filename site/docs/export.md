@@ -16,6 +16,12 @@ inspa never merges it.
 
 Your project has to be on GitHub, and inspa uses GitHub's own tool: install [gh](https://cli.github.com) and sign in with `gh auth login`. The branch it compares with is under **Settings**, **Pull requests go into**.
 
+## Answer review comments
+
+Once a design has a pull request, **Chat** shows what reviewers wrote on it, each comment with its file and line. **Ask to fix** has your AI make the change where the comment is, and the same pull request gets the fix. If the design has other changes the pull request doesn't have yet, or the comment is from someone outside the project's team, the fix waits until you press **Send to pull request**.
+
+inspa only reads the comments. It doesn't reply to them or resolve them: that is done on GitHub.
+
 ## Put it in your app
 
 This writes a design's changes into your app's own files. They aren't committed, and you can undo it.

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { CommandRunner } from "@inspa/core";
-import { handoffProblem, parsePrView } from "@inspa/core";
+import { ghReviewReader, handoffProblem, parsePrView } from "@inspa/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGithubRunner } from "./github-runner.js";
 import { githubAuthPath, writeGithubAuth } from "./launcher/github-auth.js";
@@ -201,4 +201,18 @@ describe("gh answered by GitHub's API", () => {
     expect(JSON.stringify(out)).not.toContain(TOKEN);
     expect(await run("gh", "release", "create")).toEqual(NO_GH);
   });
+});
+
+it("the comments on a pull request are asked with the sign-in when there is no gh, and an error is no comments", async () => {
+  signIn();
+  const pullRequest = { state: "OPEN", comments: { nodes: [{ id: "c1", body: "Too loud", author: { login: "bo" }, createdAt: "2026-12-01T00:00:00Z" }] } };
+  github = () => [200, { data: { repository: { pullRequest } } }];
+  const read = ghReviewReader(createGithubRunner({ base, env, fetch: fetchFake }));
+  expect((await read(dir, "https://github.com/acme/42/pull/7"))?.comments).toMatchObject([
+    { id: "c1", said: [{ author: "bo", text: "Too loud" }], team: false },
+  ]);
+  expect(asked).toMatchObject([{ method: "POST", path: "/graphql", body: { variables: { owner: "acme", name: "42", number: 7 } }, auth: `Bearer ${TOKEN}` }]);
+  github = () => [200, { errors: [{ message: "no" }] }];
+  expect(await read(dir, "https://github.com/acme/app/pull/7")).toBeUndefined();
+  expect(await read(dir, "https://gitlab.com/acme/app/pull/7")).toBeUndefined();
 });

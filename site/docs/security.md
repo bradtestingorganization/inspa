@@ -9,6 +9,8 @@ description: What inspa can touch, and what leaves your computer.
 | Your message, and the parts of your code and pictures of pages the AI reads | You ask in the chat, or make a change that needs the AI | The AI you set up |
 | A branch, and pictures of before and after | You create a pull request | Your own repository on GitHub |
 
+While a design with an open pull request is open, inspa asks GitHub for the comments on it, with your own GitHub sign-in. When you press **Ask to fix**, that comment goes to the AI too.
+
 inspa also fetches things when you ask for them: a project you clone, a package you install, a sign-in.
 
 That's all. inspa sends no analytics and no crash reports, and it doesn't check for updates. You don't need an account.
@@ -25,7 +27,7 @@ Your app itself does what it always does. If it calls your servers, it still cal
 
 In the chat it can read and edit files in your project and look at your pages. It has no terminal and no web access, and requests for files outside the project are refused.
 
-Your code can still contain text that tries to mislead an AI, so read its changes before you merge them.
+Your code, or a comment on a pull request, can still contain text that tries to mislead an AI, so read its changes before you merge them.
 
 An agent you [connect yourself](mcp.html) follows its own settings, not these.
 

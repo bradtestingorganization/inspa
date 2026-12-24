@@ -158,6 +158,16 @@ export function createGithubRunner(deps: GithubRunnerDeps = {}): core.CommandRun
         const open = await ask("GET", `/repos/${repo}/pulls?state=open&head=${encodeURIComponent(from)}`);
         return bad(`${why}\n${text((Object.values(open.body)[0] as Record<string, unknown> | undefined)?.html_url)}`);
       }
+      if (what === "api graphql") {
+        // As gh reads them: -f is text, and a number after -F is one.
+        const given = args.flatMap((a, i) => {
+          const [, name, value] = (/^-[fF]$/.test(args[i - 1] ?? "") && /^([^=]+)=(.*)$/s.exec(a)) || [];
+          return name ? [[name, args[i - 1] === "-F" && /^\d+$/.test(value!) ? Number(value) : value!] as const] : [];
+        });
+        const { query, ...variables } = Object.fromEntries(given);
+        const got = await ask("POST", "/graphql", { query, variables });
+        return worked(got) && !got.body.errors ? ok(JSON.stringify(got.body)) : bad(refusal(got));
+      }
       if (what === "pr view") return await prView(ask, rest[0] ?? "", here);
       if (what === "issue create") {
         const body = readFileSync(flags.get("body-file")!, "utf8");
@@ -211,3 +221,5 @@ async function prView(ask: (method: string, path: string, body?: unknown) => Pro
 export const githubRunner = createGithubRunner();
 /** The state of a pull request, asked the same way. */
 export const githubPrReader = (): core.PrReader => core.ghPrReader(createGithubRunner({ base: core.ghRunner }));
+/** The comments on a pull request, asked the same way. */
+export const githubReviewReader = (): core.ReviewReader => core.ghReviewReader(createGithubRunner({ base: core.ghRunner }));
