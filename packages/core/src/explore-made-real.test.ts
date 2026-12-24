@@ -14,7 +14,7 @@ import {
   reconcileMadeReal,
   starterKitHome,
 } from "./explore-drafts.js";
-import { checkpoint, createSession, dropStep, redo, stepDiff, undo, type Session } from "./session/session.js";
+import { checkpoint, createSession, dropStep, redo, stepDiff, goBackTo, undo, type Session } from "./session/session.js";
 
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -79,15 +79,17 @@ describe("undoing Make it real (#656, FR-19)", () => {
     ]);
   });
 
-  it("a new step after Undo keeps the draft on the ref for good, and its note goes", async () => {
+  it("a new step after Undo keeps the draft on the ref, and going back to Make it real takes it off again", async () => {
     await createExploreDraft(root, s.id, { name: "plans", intent: { asked: "make this: plans" }, files: { "A.tsx": "export default () => null;\n" } });
     await makeExploreDraftReal(s, "plans");
     await undo(s);
     write("src/pages/Home.tsx", "export default () => 1;\n");
     await checkpoint(s, { kind: "manual", summary: "an edit" });
     expect(await reconcileMadeReal(s)).toEqual({ restored: ["plans"], cleared: [] });
-    expect(notes()).toBe("");
     expect(await ids()).toEqual(["plans"]);
+    await goBackTo(s, 1);
+    expect(await reconcileMadeReal(s)).toEqual({ restored: [], cleared: ["plans"] });
+    expect(await ids()).toEqual([]);
   });
 
   it("dropping the Make it real step from History puts the draft back too", async () => {
