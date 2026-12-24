@@ -813,7 +813,10 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
   }
 
   async function run(action: string, body: Record<string, unknown>): Promise<ActionResult> {
-    if (action === "new") {
+    // Only for the designs API: the files go to GitHub and are committed there, so what comes next starts from them.
+    if (action === "publish" && !(await (body as { work: () => Promise<boolean> }).work()))
+      return { status: 200, body: { ok: true, files: [], session: session ? await publicSessionWithFiles(session) : null } };
+    if (action === "new" || action === "publish") {
       const n = typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 120) : name;
       let s: Session;
       try {

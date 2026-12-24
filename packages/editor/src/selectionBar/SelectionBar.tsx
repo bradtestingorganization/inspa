@@ -28,7 +28,7 @@ import { tip } from "../surfaces/tips.js";
 import { canvasSafeArea } from "../canvasCamera.js";
 import { headerLaneOnScreen } from "../frames/header.js";
 import { CANVAS_ORIGIN, canvasScene } from "../scene/canvasScene.js";
-import { absOrigin, newLayerId } from "../scene/draw.js";
+import { absOrigin, centreOf, newLayerId, turn } from "../scene/draw.js";
 import { applyOp, readScene } from "../scene/yscene.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
@@ -133,7 +133,18 @@ function anchorOf(
   if (t.source === "scene")
     for (const l of t.layers) {
       const o = absOrigin(scene, l.id);
-      boxes.push({ x: o.x, y: o.y, w: l.box.w, h: l.box.h });
+      const box = { x: o.x, y: o.y, w: l.box.w, h: l.box.h };
+      const mid = centreOf(box);
+      // A turned shape's bar sits clear of its corners, where its handles are.
+      const at = [
+        { x: box.x, y: box.y },
+        { x: box.x + box.w, y: box.y },
+        { x: box.x + box.w, y: box.y + box.h },
+        { x: box.x, y: box.y + box.h },
+      ].map((p) => turn(p, mid, l.box.rotation ?? 0));
+      const x = Math.min(...at.map((p) => p.x));
+      const y = Math.min(...at.map((p) => p.y));
+      boxes.push({ x, y, w: Math.max(...at.map((p) => p.x)) - x, h: Math.max(...at.map((p) => p.y)) - y });
     }
   else
     for (const e of allLikeBoxes && allLikeBoxes.length > 1 ? allLikeBoxes : t.els) {
@@ -142,7 +153,9 @@ function anchorOf(
     }
   if (!boxes.length) return null;
   const b = boundsOf(boxes);
-  return { x: cam.x + b.x * cam.zoom, y: cam.y + b.y * cam.zoom, w: b.w * cam.zoom, h: b.h * cam.zoom };
+  // Clear of a drawing's handles, which can be grabbed from a little outside it.
+  const out = t.source === "scene" ? 6 : 0;
+  return { x: cam.x + b.x * cam.zoom, y: cam.y + b.y * cam.zoom - out, w: b.w * cam.zoom, h: b.h * cam.zoom + 2 * out };
 }
 
 export function SelectionBar(props: SelectionBarProps) {

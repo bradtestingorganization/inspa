@@ -98,11 +98,6 @@ const KIND_PREFIXES: Record<string, string[]> = {
   border: ["--border-"],
 };
 
-/** The default name prefix for a field kind: `color` → `--color-`. */
-export function tokenPrefix(kind: string | undefined): string {
-  return (kind && KIND_PREFIXES[kind]?.[0]) || "--token-";
-}
-
 /** `--font-size-xxl` → [`--font-size-`, `--font-`]: the name's own prefixes, longest first. */
 function namePrefixes(name: string): string[] {
   const parts = name.slice(2).split("-");

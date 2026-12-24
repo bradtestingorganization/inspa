@@ -1,7 +1,7 @@
 // T-SF-05 (master doc › V3-11 Surfaces, SF-2 menus): type-ahead jumps to the first row starting with the typed letters
 // (a 500 ms buffer), ↑ ↓ wrap, and rows that can't act are skipped.
 import { describe, expect, it } from "vitest";
-import { submenuItems, stepEnabled, TYPE_AHEAD_MS, typeAhead } from "./menu.js";
+import { submenuItems, TYPE_AHEAD_MS, typeAhead } from "./menu.js";
 
 const ROWS = ["Focus screen", "Spread states", "Reload", "Remove from canvas", "Rename"];
 
@@ -32,16 +32,6 @@ describe("T-SF-05: menu keys (V3-11 SF-2)", () => {
 
   it("type-ahead finds nothing: the highlight stays", () => {
     expect(typeAhead(ROWS, { buffer: "", at: 0 }, "z", 1000, 3).index).toBe(3);
-  });
-
-  it("↑ ↓ wrap and skip rows that can't act", () => {
-    const enabled = [true, false, true, false, true];
-    expect(stepEnabled(enabled, 0, 1)).toBe(2);
-    expect(stepEnabled(enabled, 2, 1)).toBe(4);
-    expect(stepEnabled(enabled, 4, 1)).toBe(0);
-    expect(stepEnabled(enabled, 0, -1)).toBe(4);
-    expect(stepEnabled(enabled, -1, 1)).toBe(0);
-    expect(stepEnabled([false, false], 0, 1)).toBe(-1);
   });
 
   it("MO-SF-3: returns submenu items when a parent row defines runnable children", () => {

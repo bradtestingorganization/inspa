@@ -264,11 +264,6 @@ async function heldCommit(top: string, id: string): Promise<{ ref: string; sha: 
   return { ref, sha, info };
 }
 
-/** One held run, or throws `not-found`. */
-export async function readHeldRun(root: string, id: string): Promise<HeldRunInfo> {
-  return (await heldCommit((await repoPaths(root)).top, id)).info;
-}
-
 /**
  * Approve: write the held step back to the files and drop its ref. Throws `conflict` (nothing written) when one of
  * its files is no longer as it was before the step. The caller records the session step from `info.step`.

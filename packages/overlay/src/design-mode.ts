@@ -56,8 +56,6 @@ export interface DesignModeHost {
   typing?(): boolean;
 }
 
-export type DesignMode = ReturnType<typeof createDesignMode>;
-
 function zero(): Sides {
   return { top: 0, right: 0, bottom: 0, left: 0 };
 }

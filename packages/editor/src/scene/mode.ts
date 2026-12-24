@@ -4,8 +4,7 @@
  * mode.
  *
  * - There is no Move tool: select mode owns the scene's layers (pick, drag, delete), so a finished one-shot tool goes
- *   back to select with the layer it made selected. Pencil is sticky; any tool can be locked (double-click it, hold ⇧ when
- *   the gesture ends, or Q).
+ *   back to select with the layer it made selected. Pencil is sticky; any tool can be locked (double-click it, or Q).
  * - Esc is a ladder (`escStep`): the first thing in the list that applies is the one Esc does. A tool in hand, locked or
  *   not, goes back to Select on one Esc (V3-04 › Esc rung 3; #1192): the lock is Q's, never a rung of its own.
  */
@@ -16,7 +15,7 @@ export type Mode = "select" | "draw" | "interact";
 /** The part of the view store the mode lives in. */
 export interface ModeState {
   draw: DrawTool | null;
-  /** The tool stays after a gesture (Pencil by default, any tool by a double-click, ⇧ or Q). */
+  /** The tool stays after a gesture (Pencil by default, any tool by a double-click or Q). */
   drawLocked: boolean;
 }
 
@@ -25,16 +24,16 @@ export const INITIAL_MODE: ModeState = { draw: null, drawLocked: false };
 export const modeOf = (s: ModeState, interact = false): Mode => (s.draw !== null ? "draw" : interact ? "interact" : "select");
 
 /** Tools that stay in hand after a stroke without being locked. */
-export const STICKY_TOOLS: ReadonlySet<DrawTool> = new Set(["pencil"]);
+export const STICKY_TOOLS: ReadonlySet<DrawTool> = new Set(["pencil", "highlighter", "eraser"]);
 
-/** Enter draw mode with `tool`; Pencil is sticky, `locked` keeps any other. */
+/** Enter draw mode with `tool`; the pens and the eraser are sticky, `locked` keeps any other. */
 export function enterDraw(s: ModeState, tool: DrawTool, locked = false): ModeState {
   return { ...s, draw: tool, drawLocked: locked || STICKY_TOOLS.has(tool) };
 }
 
 /** A gesture made its layer: a one-shot tool is done (back to select), a locked or sticky one stays. */
-export function endGesture(s: ModeState, keep = false): ModeState {
-  return s.draw !== null && !s.drawLocked && !keep ? { ...s, draw: null } : s;
+export function endGesture(s: ModeState): ModeState {
+  return s.draw !== null && !s.drawLocked ? { ...s, draw: null } : s;
 }
 
 /** Leave draw mode whatever the tool (V, Esc at the end of the ladder, the strip's Draw key). */

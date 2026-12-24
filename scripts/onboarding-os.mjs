@@ -155,7 +155,7 @@ export function summaryMarkdown(results, { runUrl = "" } = {}) {
     out.push("");
   }
   out.push(
-    "Budgets per phase: e2e/first-change-budget.json (ON-6) and e2e/first-accepted-budget.json (ON-8), the same row on every OS; " +
+    "Budgets per phase: e2e/first-change-budget.json (ON-6) and e2e/first-accepted-budget.json (ON-8), held on Linux, where they were measured; macOS and Windows report them and are held to the total; " +
       "a phase over budget fails only on a machine that read fit (e2e/perf-fitness.ts), so a busy runner shows `skipped`, never green. " +
       "`expected failure` is a test the spec marks as waiting on a named ticket.",
   );

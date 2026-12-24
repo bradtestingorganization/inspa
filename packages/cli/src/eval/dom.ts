@@ -38,11 +38,6 @@ export function nodeModulesWith(appDir: string, pkg: string): string | null {
   }
 }
 
-/** The nearest `node_modules` from `appDir` up that has Vite in it. */
-export function nodeModulesWithVite(appDir: string): string | null {
-  return nodeModulesWith(appDir, "vite");
-}
-
 interface ViteServer {
   listen(): Promise<unknown>;
   close(): Promise<void>;

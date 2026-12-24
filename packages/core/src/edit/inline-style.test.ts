@@ -44,10 +44,18 @@ describe("inlineStyleEdit", () => {
 
   it("changes one part of a border, or several at once, and a background that is one color", () => {
     expect(one(`style={{ border: "1px solid var(--line)" }}`, { "border-color": "red" })).toBe(`style={{ border: "1px solid red" }}`);
+    expect(one(`style={{ background: "white" }}`, { "background-image": "linear-gradient(red, blue)" })).toBe(
+      `style={{ background: "white", backgroundImage: "linear-gradient(red, blue)" }}`,
+    );
+    expect(one(`style={{ background: "linear-gradient(red, blue)" }}`, { "background-image": "none", "background-color": "red" })).toBe(
+      `style={{ background: "none", backgroundColor: "red" }}`,
+    );
     expect(one(`style={{ border: "1px solid var(--line)" }}`, { "border-color": "red", "border-width": "2px" })).toBe(`style={{ border: "2px solid red" }}`);
     expect(one(`style={{ background: "white" }}`, { "background-color": "red" })).toBe(`style={{ background: "red" }}`);
     expect(one(`style={{ background: "url(a.png) no-repeat" }}`, { "background-color": "red" })).toBe("mismatch");
-    expect(one(`style={{ border: "none" }}`, { "border-color": "red" })).toBe("mismatch");
+    expect(one(`style={{ border: "none" }}`, { "border-width": "1px", "border-style": "solid", "border-color": "red" })).toBe(
+      `style={{ border: "1px solid red" }}`,
+    );
   });
 
   it("leaves what is worked out in the code to the agent", () => {

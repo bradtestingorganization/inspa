@@ -12,7 +12,6 @@ import { approvalSummary, approvalTitle, sharedWords } from "./approval.js";
 import type { ChatMessage, ChatsHost } from "./chats.js";
 import { RowMenu } from "../surfaces/RowMenu.js";
 import { versionName, versionNumber } from "./chats.js";
-import type { CheckRow } from "./check.js";
 import { clashLabels } from "./clash.js";
 import { failedOf, failureKind, failureWhere, failureWords, triedFixLine } from "./failure.js";
 import { RunBlast } from "./RunBlast.js";
@@ -326,20 +325,3 @@ export function VersionsCard({ run, commands }: { run: Run; commands: RunsComman
 /** How many versions a message asks for (the host sends `n: 3`). */
 const ASKED = 3;
 const COUNT: Readonly<Record<number, string>> = { 2: "two", 3: "three", 4: "four", 5: "five" };
-
-/** The check pass of a step (Edited → Check → Retry 1 → Check), in History. */
-export function CheckRows({ rows }: { rows: CheckRow[] }) {
-  return (
-    <ol className="v-steps ed-run-steps" data-testid="run-checks" aria-label="Check pass">
-      {rows.map((r) => (
-        <li key={r.n} className={r.retry ? "retry" : undefined}>
-          <span className="r">{r.n}</span>
-          <span>
-            <b>{r.verb}</b> {r.text}
-          </span>
-          {r.result ? <span className={r.result.ok ? "ok" : "no"}>{r.result.text}</span> : <span />}
-        </li>
-      ))}
-    </ol>
-  );
-}

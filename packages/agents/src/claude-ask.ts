@@ -7,8 +7,6 @@
 import { z } from "zod";
 import type { RunOptions } from "./adapter.js";
 
-export const ASK_TOOL = "mcp__inspa__ask_designer";
-
 /** The slice of the SDK this needs. */
 export interface AskSdk {
   tool: (name: string, description: string, shape: Record<string, unknown>, handler: (args: never) => Promise<unknown>) => unknown;

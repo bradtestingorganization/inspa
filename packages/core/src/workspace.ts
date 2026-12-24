@@ -37,7 +37,6 @@ import { SCRATCH_IMAGE_NAME } from "./scratch-images.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 
 export const WORKSPACE_FILE = "workspace.json";
-export const WORKSPACE_SCHEMA_VERSION = 2;
 /** Most state frames one screen keeps, and most rows (and values per row) of a component node. */
 const MAX_SCREEN_STATES = 8;
 const MAX_COMPONENT_ROWS = 24;
@@ -188,9 +187,6 @@ export interface WorkspaceBlankDraft {
   h: number;
   items: WorkspaceBlankDraftItem[];
 }
-
-/** The canvas page open (design-system canvas): the screens, or the Design system page. */
-export type WorkspacePage = "screens" | "system";
 
 export interface Workspace {
   schemaVersion: 2;

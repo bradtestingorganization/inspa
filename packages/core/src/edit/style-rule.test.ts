@@ -214,24 +214,76 @@ describe("editStyleRule (#1373)", () => {
     expect(styleRuleEditSummary(res)).toBe(".card-title font-size: var(--font-size-lg) (Card.css)");
   });
 
-  it("adds a property still at its initial value, but not one another rule sets", async () => {
-    const root = await project();
-    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "border-radius", value: "var(--radius-md)", from: "4px" }] }, TOKENS))).toBe(
-      "no-rule",
-    );
-    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "border-radius", value: "var(--radius-md)", from: "0px" }] }, TOKENS))).toBe(
-      "written",
-    );
-    expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain("  border-radius: var(--radius-md);\n}\n\n.card-body");
+  it("adds a property no other rule sets on the element, by its class or its tag", async () => {
+    const change = (from: string) => ({ src: TITLE, changes: [{ prop: "border-radius", value: "var(--radius-md)", from }] });
+    for (const other of [
+      ".card h2 { border-radius: 4px; }",
+      ".card > * { border-radius: 4px; }",
+      ".card-title.big { border-radius: 4px; }",
+      "h2, .card h2 { border-radius: 4px }",
+    ])
+      expect(await reason(editStyleRule(await project({ "src/Card.css": `${CARD_CSS}${other}\n` }), change("4px"), TOKENS))).toBe("no-rule");
+    // The browser's own look, a plain `h2` rule, or a rule for something else doesn't win over the class.
+    for (const other of ["", "h2 { border-radius: 4px; }", ".card h3 { border-radius: 4px; }", ".card h2 .icon { border-radius: 4px; }"]) {
+      const root = await project({ "src/Card.css": `${CARD_CSS}${other}\n` });
+      expect(await reason(editStyleRule(root, change("4px"), TOKENS))).toBe("written");
+      expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain("  border-radius: var(--radius-md);\n}\n\n.card-body");
+    }
+    // A class the project's own stylesheets don't have can be a library's.
+    const lib = await project({ "src/Card.tsx": CARD_TSX.replace('"card-title"', '"card-title btn"') });
+    expect(await reason(editStyleRule(lib, change("4px"), TOKENS))).toBe("no-rule");
   });
 
-  it("adds a whole border where none is drawn, but a colour alone only where a rule has it", async () => {
+  it("changes one part of a border, or all of them, whatever their order", async () => {
+    const border = async (css: string, ...changes: Array<[string, string, string]>) => {
+      const root = await project({ "src/Card.css": `.card-title { border: ${css}; }\n` });
+      const did = await reason(
+        editStyleRule(root, { src: TITLE, changes: changes.map(([prop, value, from]) => ({ prop: `border-${prop}`, value, from })) }, TOKENS),
+      );
+      return did === "written" ? /border: (.*);/.exec(await readFile(join(root, "src/Card.css"), "utf8"))![1] : did;
+    };
+    expect(await border("1px solid var(--color-ink)", ["color", "var(--color-danger)", "rgb(14, 15, 18)"])).toBe("1px solid var(--color-danger)");
+    expect(await border("solid #0e0f12 1px", ["width", "2px", "1px"])).toBe("2px solid #0e0f12");
+    expect(await border("1px solid red", ["width", "0px", "1px"])).toBe("0px solid red");
+    expect(await border("none", ["width", "1px", "0px"], ["style", "solid", "none"], ["color", "red", "rgb(0, 0, 0)"])).toBe("1px solid red");
+    expect(await border("1px solid red", ["color", "blue", "rgb(0, 128, 0)"])).toBe("mismatch");
+  });
+
+  it("changes a gradient, and keeps the color under one that is added", async () => {
+    const to = "linear-gradient(90deg, var(--color-ink) 0%, #fff 100%)";
+    const picture = async (css: string, from: string, value = to) => {
+      const root = await project({ "src/Card.css": `.card-title { ${css} }\n` });
+      const did = await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "background-image", value, from }] }, TOKENS));
+      return did === "written" ? /{([^}]*)}/.exec(await readFile(join(root, "src/Card.css"), "utf8"))![1]!.trim() : did;
+    };
+    expect(await picture("background: #fff;", "none")).toBe(`background: #fff; background-image: ${to};`);
+    const was = "linear-gradient(rgb(14, 15, 18) 0%, rgb(255, 255, 255) 100%)";
+    for (const name of ["background", "background-image"])
+      expect(await picture(`${name}: linear-gradient(180deg,var(--color-ink) 0%, white 100%);`, was)).toBe(`${name}: ${to};`);
+    expect(await picture("background: linear-gradient(red, blue);", was)).toBe("mismatch");
+    expect(await picture("background: url(a.png) no-repeat;", 'url("http://x/a.png")')).toBe("mismatch");
+  });
+
+  it("knows a size by what the page's CSS says, where the browser only has px", async () => {
+    const change = { prop: "width", value: "320px", from: "640px" };
+    const css = { "src/Card.css": ".card-title { width: 50%; }\n" };
+    expect(await reason(editStyleRule(await project(css), { src: TITLE, changes: [change] }, TOKENS))).toBe("mismatch");
+    expect(await reason(editStyleRule(await project(css), { src: TITLE, changes: [{ ...change, authored: "100%" }] }, TOKENS))).toBe("mismatch");
+    const root = await project(css);
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ ...change, authored: "50%" }] }, TOKENS))).toBe("written");
+    expect(await readFile(join(root, "src/Card.css"), "utf8")).toBe(".card-title { width: 320px; }\n");
+  });
+
+  it("adds a whole border where none is drawn, and a colour alone unless another rule sets it", async () => {
     const root = await project();
     const colour = { prop: "border-color", value: "red", from: "rgb(0, 0, 0)" };
-    expect(await reason(editStyleRule(root, { src: TITLE, changes: [colour] }, TOKENS))).toBe("no-rule");
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [colour] }, TOKENS))).toBe("written");
+    const other = await project({ "src/Card.css": `${CARD_CSS}.card h2 { border-color: blue; }\n` });
+    expect(await reason(editStyleRule(other, { src: TITLE, changes: [colour] }, TOKENS))).toBe("no-rule");
     const changes = [{ prop: "border-width", value: "1px", from: "0px" }, { prop: "border-style", value: "solid", from: "none" }, colour];
-    expect(await reason(editStyleRule(root, { src: TITLE, changes }, TOKENS))).toBe("written");
-    expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain("  border-width: 1px;\n  border-style: solid;\n  border-color: red;\n}");
+    const plain = await project();
+    expect(await reason(editStyleRule(plain, { src: TITLE, changes }, TOKENS))).toBe("written");
+    expect(await readFile(join(plain, "src/Card.css"), "utf8")).toContain("  border-width: 1px;\n  border-style: solid;\n  border-color: red;\n}");
   });
 
   it("refuses when the page doesn't render what the rule sets (something else styles it)", async () => {
@@ -295,9 +347,20 @@ describe("editStyleRule (#1373)", () => {
         editStyleRule(await project({ "src/Card.css": ".card-title { padding: 4px; padding: 8px; }\n" }), { src: TITLE, changes: [change] }, TOKENS),
       ),
     ).toBe("ambiguous");
-    // Nothing sets font-size, and the element's class is also in a selector list: which rule gets it isn't certain.
+    // The element's class is also in a selector list: what that sets stays, the rest goes in the class's own rule.
     const lists = await project({ "src/Card.css": ".card-title { padding: 8px; }\n.card-title, .card-sub { margin: 0; }\n" });
-    expect(await reason(editStyleRule(lists, { src: TITLE, changes: [{ prop: "font-size", value: "var(--x)", from: "14px" }] }, TOKENS))).toBe("ambiguous");
+    expect(await reason(editStyleRule(lists, { src: TITLE, changes: [{ prop: "font-size", value: "var(--x)", from: "14px" }] }, TOKENS))).toBe("written");
+    expect(await reason(editStyleRule(lists, { src: TITLE, changes: [{ prop: "margin", value: "4px", from: "0px" }] }, TOKENS))).toBe("no-rule");
+  });
+
+  it("of an element's several classes, takes the one only it has", async () => {
+    const root = await project({
+      "src/Card.tsx": CARD_TSX.replace('"card-title"', '"heading card-title"'),
+      "src/Other.tsx": `export const Other = () => <h3 className="heading">Other</h3>;\n`,
+      "src/Card.css": ".card-title { color: red; }\n.heading { padding: 8px; }\n",
+    });
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "margin", value: "4px", from: "21px 0px" }] }, TOKENS))).toBe("written");
+    expect(await readFile(join(root, "src/Card.css"), "utf8")).toBe(".card-title { color: red; margin: 4px; }\n.heading { padding: 8px; }\n");
   });
 
   it("refuses a className it can't read, a module stylesheet, and an unchanged value", async () => {

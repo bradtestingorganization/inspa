@@ -49,6 +49,8 @@ const StyleRuleChangeSchema = z.object({
   from: z.string().refine((v) => v.trim() !== "", "the element's computed value"),
   /** The element's computed font size (`32px`), which `line-height: 1.2` and `1em` are measured by. */
   fontSize: z.string().optional(),
+  /** What the page's CSS says there, where the browser computes something else (`width: 50%` is `640px`). */
+  authored: z.string().optional(),
 });
 
 /** A media condition from the scope chip (IN-3): `(min-width: 768px)`, `(min-width: 768px) and (max-width: 1023px)` (core `MEDIA`). */

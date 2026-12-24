@@ -56,6 +56,35 @@ describe("one side of the padding", () => {
   });
 });
 
+describe("the Design panel's other controls", () => {
+  const one = (classes: string, prop: string, value: string) => rw(classes, { prop, value }).classes;
+  it("writes the class Tailwind has, over the one it replaces", () => {
+    expect(one("absolute p-4", "position", "relative")).toBe("relative p-4");
+    expect(one("-top-2 left-4", "top", "8px")).toBe("top-2 left-4");
+    expect(one("left-4", "left", "-13px")).toBe("-left-[13px]");
+    expect(one("z-10", "z-index", "7")).toBe("z-[7]");
+    expect(one("object-cover object-top", "object-fit", "contain")).toBe("object-contain object-top");
+    expect(one("object-cover object-top", "object-position", "100% 0%")).toBe("object-cover object-[100%_0%]");
+    expect(one("object-top", "object-position", "50% 50%")).toBe("object-center");
+    expect(one("underline text-sm", "text-decoration", "none")).toBe("no-underline text-sm");
+    expect(one("text-sm", "text-transform", "uppercase")).toBe("text-sm uppercase");
+    expect(one("flex flex-row", "flex-wrap", "wrap")).toBe("flex flex-row flex-wrap");
+    expect(one("aspect-video", "aspect-ratio", "1 / 1")).toBe("aspect-square");
+    expect(one("aspect-video", "aspect-ratio", "4 / 3")).toBe("aspect-[4/3]");
+    expect(one("rotate-45", "rotate", "-12deg")).toBe("-rotate-12");
+    expect(one("blur-sm grayscale", "filter", "blur(3px)")).toBe("blur-[3px] grayscale");
+    expect(one("grid grid-cols-2", "grid-template-columns", "repeat(3, minmax(0, 1fr))")).toBe("grid grid-cols-3");
+    expect(one("rounded-md rounded-t-lg", "border-radius", "8px 8px 0px 0px")).toBe("rounded-[8px_8px_0px_0px]");
+  });
+  it("writes a gradient over Tailwind's own and its stops, and takes one away", () => {
+    const to = "linear-gradient(90deg, var(--color-brand) 0%, #fff 100%)";
+    expect(one("bg-white bg-linear-to-r from-red-500 to-blue-600 p-4", "background-image", to)).toBe(
+      "bg-white bg-[linear-gradient(90deg,var(--color-brand)_0%,#fff_100%)] p-4",
+    );
+    expect(one("bg-white bg-[linear-gradient(red,blue)]", "background-image", "none")).toBe("bg-white bg-none");
+  });
+});
+
 describe("themeFrom", () => {
   it("reads the scale and skips per-utility sub-variables", () => {
     expect(theme.spacingPx).toBe(4);
@@ -135,7 +164,9 @@ describe("rewriteClassList", () => {
   });
 
   it("radius, opacity, alignment and hide", () => {
-    expect(rw("rounded rounded-t-lg", { prop: "border-radius", value: "8px" }).classes).toBe("rounded-lg rounded-t-lg");
+    expect(rw("rounded rounded-t-lg", { prop: "border-radius", value: "8px" }).classes).toBe("rounded-lg");
+    expect(rw("rounded rounded-tl-lg", { prop: "border-top-left-radius", value: "30px" }).classes).toBe("rounded rounded-tl-[30px]");
+    expect(rw("rounded-xl", { prop: "border-bottom-right-radius", value: "0px" }).classes).toBe("rounded-xl rounded-br-none");
     expect(rw("rounded-md", { prop: "border-radius", value: "9999px" }).classes).toBe("rounded-full");
     expect(rw("opacity-100", { prop: "opacity", value: "0.5" }).classes).toBe("opacity-50");
     expect(rw("text-left text-sm", { prop: "text-align", value: "center" }).classes).toBe("text-center text-sm");

@@ -8,7 +8,10 @@ import { type CSSProperties, memo, useSyncExternalStore } from "react";
 import { WIREFRAME_COMPONENTS, WireframeRoot } from "@inspa/kit/wireframe";
 import "@inspa/kit/wireframe.css";
 import type { Layer, Style, ValueRef } from "@inspa/protocol";
+import { isGroup } from "./arrange.js";
+import { isHollow } from "./draw.js";
 import { arrowHead, drawingName } from "./message.js";
+import { strokePath } from "./stroke.js";
 import { relativeTime } from "../history/turns.js";
 import type { HostStore } from "./hostStore.js";
 
@@ -34,10 +37,12 @@ export const STROKE_ONLY: ReadonlySet<string> = new Set(["pencil", "path", "line
 function strokeOf(s: Style | undefined): {
   stroke: string;
   strokeWidth: number;
+  opacity?: number;
 } {
   return {
     stroke: ref(s?.stroke) ?? "var(--sel)",
     strokeWidth: s?.strokeWidth ?? 1.5,
+    ...(s?.opacity !== undefined ? { opacity: s.opacity } : {}),
   };
 }
 
@@ -62,7 +67,7 @@ function place(l: Layer, inFlow: boolean): CSSProperties {
   return {
     position: inFlow ? "relative" : "absolute",
     ...(inFlow ? {} : { left: x, top: y }),
-    width: l.sizing?.w === "fill" ? "100%" : l.sizing?.w === "hug" ? "auto" : w,
+    width: l.sizing?.w === "fill" ? "100%" : l.sizing?.w === "hug" ? "max-content" : w,
     height: l.sizing?.h === "fill" ? "100%" : l.sizing?.h === "hug" ? "auto" : h,
     ...(rotation ? { transform: `rotate(${rotation}deg)` } : {}),
     boxSizing: "border-box",
@@ -89,16 +94,43 @@ function layout(l: Layer): CSSProperties {
   };
 }
 
-/** A text layer's words: whole-layer bold/italic/underline/align, a list (one item per line) and a link. */
-function TextBody({ layer }: { layer: Extract<Layer, { kind: "text" }> }) {
-  const style: CSSProperties = {
+/** How a text layer's words are set, on the canvas and in the field they are typed in. */
+export function textLook(layer: Extract<Layer, { kind: "text" }>): CSSProperties {
+  const type = ref(layer.typeStyle);
+  // A bare size is only that; anything longer is a whole font.
+  const sized = type && (/^[\d.]+px$/.test(type) || /size/.test(type));
+  return {
     color: ref(layer.color),
-    font: ref(layer.typeStyle),
+    fontSize: 14,
+    lineHeight: 1.35,
+    ...(type && (sized ? { fontSize: type } : { font: type })),
     ...(layer.bold ? { fontWeight: 700 } : {}),
     ...(layer.italic ? { fontStyle: "italic" } : {}),
     ...(layer.underline ? { textDecoration: "underline" } : {}),
-    ...(layer.align ? { textAlign: layer.align, display: "block" } : {}),
+    ...(layer.align ? { textAlign: layer.align } : {}),
+    whiteSpace: layer.sizing?.w === "hug" ? "pre" : "pre-wrap",
+    overflowWrap: "break-word",
   };
+}
+
+/** How a note's words are set: never under 11 px on screen, however far away. */
+export function noteLook(layer: Extract<Layer, { kind: "note" }>): CSSProperties {
+  const k = layer.scale ?? 1;
+  return {
+    padding: 12 * k,
+    fontFamily: "var(--sans)",
+    fontSize: `max(${13.5 * k}px, calc(11 * var(--ed-px, 1px)))`,
+    lineHeight: 1.33,
+    whiteSpace: "pre-wrap",
+    overflowWrap: "break-word",
+    // allow-raw-hex: the sticky note's own shadow, as its palette below
+    boxShadow: "0 1px 3px rgb(0 0 0 / 0.14)",
+  };
+}
+
+/** A text layer's words: whole-layer bold/italic/underline/align, a list (one item per line) and a link. */
+function TextBody({ layer }: { layer: Extract<Layer, { kind: "text" }> }) {
+  const style: CSSProperties = { ...textLook(layer), display: "block" };
   const List = layer.listStyle === "number" ? "ol" : layer.listStyle === "bullet" ? "ul" : null;
   const words = List ? (
     <List style={{ margin: 0, paddingLeft: "1.25em" }}>
@@ -122,6 +154,14 @@ function TextBody({ layer }: { layer: Extract<Layer, { kind: "text" }> }) {
     </span>
   );
 }
+
+/** A line, and round it what the pointer takes for it: a thin line is easy to hit. */
+const Stroke = ({ d }: { d: string }) => (
+  <>
+    <path d={d} strokeLinecap="round" strokeLinejoin="round" />
+    <path className="ed-hit" d={d} stroke="transparent" />
+  </>
+);
 
 function Body({ layer }: { layer: Layer }) {
   switch (layer.kind) {
@@ -175,7 +215,7 @@ function Body({ layer }: { layer: Layer }) {
           aria-hidden="true"
           overflow="visible"
         >
-          <polyline strokeLinecap="round" strokeLinejoin="round" points={layer.points.map((p) => p.join(",")).join(" ")} />
+          <Stroke d={strokePath(layer.points)} />
         </svg>
       );
     case "line":
@@ -191,7 +231,7 @@ function Body({ layer }: { layer: Layer }) {
           aria-hidden="true"
           overflow="visible"
         >
-          <line strokeLinecap="round" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />
+          <Stroke d={`M${a[0]} ${a[1]}L${b[0]} ${b[1]}`} />
           {layer.kind === "arrow" && (
             <polyline
               strokeLinecap="round"
@@ -227,13 +267,21 @@ function Body({ layer }: { layer: Layer }) {
         </WireframeRoot>
       );
     }
+    case "rect":
+    case "ellipse":
+      // Only the outline of an empty shape takes the pointer: what it goes round can still be picked.
+      return isHollow(layer) ? (
+        <svg width="100%" height="100%" fill="none" stroke="transparent" aria-hidden="true" overflow="visible">
+          {layer.kind === "rect" ? <rect className="ed-hit" width="100%" height="100%" /> : <ellipse className="ed-hit" cx="50%" cy="50%" rx="50%" ry="50%" />}
+        </svg>
+      ) : null;
     default:
       return null;
   }
 }
 
 // allow-raw-hex: the sticky-note palette is data the master doc fixes (E16 › DR-13), not editor chrome
-const NOTE_FILL = { yellow: "#fde9a8", blue: "#cfe3fb", green: "#d6f0dc", pink: "#f7d4e2", grey: "#e3e1da" } as const;
+export const NOTE_FILL = { yellow: "#fde9a8", blue: "#cfe3fb", green: "#d6f0dc", pink: "#f7d4e2", grey: "#e3e1da" } as const;
 
 const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: string; inFlow: boolean }) {
   const layer = useSyncExternalStore(store.subscribe, () => store.scene().layers[id]);
@@ -242,7 +290,7 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
   if (!layer) return null;
   // A frame drawn on the canvas (top level) is a screen on paper, with its name over it. Frames inside it
   // stay neutral wireframes. This is the editor's look only; nothing of it is written to code.
-  const sketch = layer.kind === "frame" && layer.parent === null;
+  const sketch = layer.kind === "frame" && layer.parent === null && !isGroup(layer);
   const flow = layer.kind === "frame" && !!layer.layout && layer.layout.mode !== "free";
   const style: CSSProperties = {
     ...place(layer, inFlow),
@@ -259,8 +307,7 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
     ...layout(layer),
     ...(layer.kind === "ellipse" ? { borderRadius: "50%" } : {}),
     ...(layer.kind === "frame" && layer.clip ? { overflow: "hidden" } : {}),
-    // allow-raw-hex: the sticky note's own shadow, as its palette above
-    ...(layer.kind === "note" ? { padding: 12, font: "400 13.5px/18px var(--sans)", boxShadow: "0 1px 3px rgb(0 0 0 / 0.14)" } : {}),
+    ...(layer.kind === "note" ? { ...noteLook(layer), overflow: "hidden" } : {}),
     ...(sketch
       ? {
           background: "var(--sketch-frame-bg)",
@@ -272,7 +319,14 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
     ...(selected ? { boxShadow: "0 0 0 1.5px var(--sel)" } : {}),
   };
   return (
-    <div data-layer={id} data-kind={layer.kind} data-sketch={sketch || undefined} data-selected={selected || undefined} style={style}>
+    <div
+      data-layer={id}
+      data-kind={layer.kind}
+      data-sketch={sketch || undefined}
+      data-open={isHollow(layer) || isGroup(layer) || undefined}
+      data-selected={selected || undefined}
+      style={style}
+    >
       {sketch && (
         <span className="ed-sketch-tag" data-testid="scene-sketch-tag">
           {drawingName(store.scene(), layer)}

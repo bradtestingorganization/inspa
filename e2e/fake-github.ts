@@ -28,6 +28,8 @@ export interface FakeGithub {
   pulls: Array<Record<string, unknown>>;
   /** What reviewers wrote on the pull requests: review threads as GitHub's GraphQL gives them. */
   threads: unknown[];
+  /** The repositories that were made here, as they were asked for. */
+  made: Array<{ name: string; private: boolean }>;
   /** Where the repositories are. */
   gitRoot: string;
   close(): Promise<void>;
@@ -110,8 +112,8 @@ export async function startFakeGithub(dir: string): Promise<FakeGithub> {
     git(work, "clone", "-q", "--bare", work, bare);
   }
 
-  const fake: FakeGithub = { url: "", entered: false, held: [], pulls: [], threads: [], gitRoot, close: async () => {} };
-  const row = (r: (typeof REPOS)[number]) => ({
+  const fake: FakeGithub = { url: "", entered: false, held: [], pulls: [], made: [], threads: [], gitRoot, close: async () => {} };
+  const row = (r: Omit<(typeof REPOS)[number], "description"> & { description: string | null }) => ({
     ...r,
     default_branch: "main",
     permissions: { push: true, pull: true },
@@ -124,13 +126,27 @@ export async function startFakeGithub(dir: string): Promise<FakeGithub> {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
-    const made = req.method === "POST" && /^\/api\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(url.pathname)?.[1];
-    if (made && req.headers.authorization === `Bearer ${TOKEN}`) {
+    const pullIn = req.method === "POST" && /^\/api\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(url.pathname)?.[1];
+    if (pullIn && req.headers.authorization === `Bearer ${TOKEN}`) {
       let body = "";
       req.on("data", (c: Buffer) => (body += c.toString()));
       req.on("end", () => {
         fake.pulls.push(JSON.parse(body) as Record<string, unknown>);
-        send(201, { html_url: `https://github.com/${made}/pull/${fake.pulls.length}` });
+        send(201, { html_url: `https://github.com/${pullIn}/pull/${fake.pulls.length}` });
+      });
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/user/repos" && req.headers.authorization === `Bearer ${TOKEN}`) {
+      let body = "";
+      req.on("data", (c: Buffer) => (body += c.toString()));
+      req.on("end", () => {
+        const asked = JSON.parse(body) as FakeGithub["made"][number];
+        const full = `ana/${asked.name}`;
+        if ([...REPOS.map((r) => r.full_name), ...fake.made.map((r) => `ana/${r.name}`)].includes(full))
+          return send(422, { message: "Repository creation failed.", errors: [{ message: "name already exists on this account" }] });
+        fake.made.push(asked);
+        git(dir, "init", "-q", "--bare", "-b", "main", join(gitRoot, `${full}.git`));
+        send(201, { full_name: full, html_url: `https://github.com/${full}` });
       });
       return;
     }
@@ -154,6 +170,8 @@ export async function startFakeGithub(dir: string): Promise<FakeGithub> {
       return send(200, sorted.slice((page - 1) * size, page * size).map(row));
     }
     const one = /^\/api\/repos\/([^/]+\/[^/]+)$/.exec(url.pathname)?.[1];
+    const made = fake.made.find((r) => `ana/${r.name}` === one);
+    if (made) return send(200, row({ full_name: one!, private: made.private, pushed_at: "", description: null }));
     const repo = REPOS.find((r) => r.full_name === one);
     return repo ? send(200, row(repo)) : send(404, { message: "Not Found" });
   });

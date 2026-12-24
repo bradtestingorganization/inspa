@@ -309,7 +309,15 @@ for (const s of STACKS) {
       if (!budget) return;
       const results: Result[] = PHASES.map((p) => {
         const within = ms[p] <= allowedMs(budget[p], 0, rules.tolerance ?? 0);
-        return { key: p, label: `${s.key}: ${p}`, budget: budget[p], rounds: [ms[p]], machine, verdict: finalVerdict(within ? "ok" : "over", machine) };
+        return {
+          key: p,
+          label: `${s.key}: ${p}`,
+          budget: budget[p],
+          enforce: process.platform === "linux",
+          rounds: [ms[p]],
+          machine,
+          verdict: finalVerdict(within ? "ok" : "over", machine),
+        };
       });
       await conclude(`Install to first accepted change (#1530), ${s.key}: phases against e2e/first-accepted-budget.json`, results, info);
     });

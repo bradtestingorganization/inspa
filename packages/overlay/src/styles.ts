@@ -48,6 +48,33 @@ export function readComputedStyle(el: Element, win: Window = window): Record<str
   return out;
 }
 
+/** What the Design panel edits besides `STYLE_PROPERTIES`; read when it asks, not with every selection. */
+const PANEL_PROPERTIES = [
+  "min-width",
+  "max-width",
+  "min-height",
+  "max-height",
+  "aspect-ratio",
+  "overflow",
+  "top",
+  "right",
+  "bottom",
+  "left",
+  "z-index",
+  "background-image",
+  "object-fit",
+  "object-position",
+  "font-style",
+  "rotate",
+] as const;
+
+export function readPanelStyles(el: Element, win: Window = window): Record<string, string> {
+  const cs = win.getComputedStyle(el);
+  const out: Record<string, string> = { "text-decoration": cs.getPropertyValue("text-decoration-line").trim() || "none" };
+  for (const prop of PANEL_PROPERTIES) out[prop] = cs.getPropertyValue(prop).trim();
+  return out;
+}
+
 /** At most this many child boxes go into `child-boxes` (enough to see the first row). */
 export const MAX_CHILD_BOXES = 48;
 
@@ -127,11 +154,24 @@ function matchesSafely(el: Element, selector: string): boolean {
   }
 }
 
-/** The size properties whose authored value tells Hug from Fixed (#1133). */
-const AUTHORED_SIZE_PROPS = ["width", "height", "flex-basis"] as const;
+/** What the browser gives in px, whatever the CSS says: sizes (their authored value tells Hug from Fixed, #1133) and their limits, offsets, columns. */
+const AUTHORED_SIZE_PROPS = [
+  "width",
+  "height",
+  "flex-basis",
+  "min-width",
+  "max-width",
+  "min-height",
+  "max-height",
+  "top",
+  "right",
+  "bottom",
+  "left",
+  "grid-template-columns",
+] as const;
 
 /**
- * What the app's CSS says for `width` / `height` / `flex-basis` on `el` (#1133),
+ * What the app's CSS says for `width` / `height` / `flex-basis` and the offsets on `el` (#1133),
  * not the computed px box: "" when no rule or inline style sets it, so the
  * Inspector can show an `h1` with no height as Hug rather than Fixed.
  * Matching rules from readable stylesheets (inside `@media` only when it
