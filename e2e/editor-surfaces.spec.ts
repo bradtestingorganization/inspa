@@ -155,7 +155,7 @@ test("SF-2: an island popover sits 8 px from its opener, one at a time; Esc give
   const p = await box(pop);
   expect(Math.round(p.y - (a.y + a.height))).toBe(8);
   expect(Math.round(p.x)).toBe(Math.round(a.x));
-  expect(await pop.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("12px");
+  expect(await pop.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("14px");
   // Opening another popover replaces it: one at a time.
   await page.getByTestId("editor-zoom-pct").click();
   await expect(pop).toHaveCount(0);

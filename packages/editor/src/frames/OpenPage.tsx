@@ -4,10 +4,13 @@ import { Seg } from "../designs/Seg.js";
 import { bare, pagesOf } from "../designs/model.js";
 import type { Frame } from "../doc.js";
 import { OverlayContext } from "../overlay/selection.js";
+import { tip } from "../surfaces/tips.js";
+import { undoRouter } from "../undo/undoRouter.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
 import { currentState, menuStates, simpleLabel } from "./states.js";
-import { canvasSizes, deviceName, sizeRows } from "./sizes.js";
+import { SizeFields } from "./SizeFields.js";
+import { canvasSizes, makeRoom, noteTyped, sizeRows } from "./sizes.js";
 import "./pages.css";
 
 function useOpenPage(): Frame | null {
@@ -44,10 +47,17 @@ function useFollowLinks(page: Frame) {
 function Bar({ page }: { page: Frame }) {
   const view = useViewApi();
   const facts = useFrameFacts(page.id);
-  const { resize, switchState } = useFrameCommands();
+  const { resize, move, switchState } = useFrameCommands();
   useFollowLinks(page);
   const frames = useDoc((s) => s.frames);
   const sizes = sizeRows(useAppViewports(), true, page.h, canvasSizes(page, frames)).sort((a, b) => b.width - a.width);
+  const setSize = (w: number, h: number) => {
+    noteTyped(page.id, w, h);
+    undoRouter.asOne(() => {
+      for (const m of move ? makeRoom(page, w, h, frames) : []) move!(m.id, m.x, m.y);
+      resize?.(page.id, w, h);
+    });
+  };
   const states = facts && !facts.statesPending ? menuStates(facts.states, true) : [];
   const now = facts?.states.find((s) => s.id === currentState(facts));
   const shown = states.find((s) => now && simpleLabel(s) === simpleLabel(now));
@@ -57,7 +67,7 @@ function Bar({ page }: { page: Frame }) {
         <Seg
           label="Size"
           testId="open-page-size"
-          value={deviceName(page.w)}
+          value={sizes.find((d) => d.width === page.w)?.label ?? null}
           options={sizes.map((d) => [d.label, d.label] as const)}
           onPick={(v) => {
             const d = sizes.find((x) => x.label === v)!;
@@ -65,11 +75,10 @@ function Bar({ page }: { page: Frame }) {
           }}
         />
       )}
-      <span className="ed-mono pg-w">{page.w}</span>
+      {resize ? <SizeFields key={page.id} w={page.w} h={page.h} onSize={setSize} /> : <span className="ed-mono pg-w">{page.w}</span>}
       <i aria-hidden="true" />
       {switchState && states.length > 1 && (
         <>
-          <span className="pg-w">State</span>
           <Seg
             label="State"
             testId="open-page-state"
@@ -80,8 +89,14 @@ function Bar({ page }: { page: Frame }) {
           <i aria-hidden="true" />
         </>
       )}
-      <button type="button" className="ed-tool pg-all" aria-keyshortcuts="Escape" data-testid="open-page-all" onClick={() => view.getState().focusFrame(null)}>
-        Show all pages <kbd>Esc</kbd>
+      <button
+        type="button"
+        className="ed-tool pg-all"
+        {...tip("Back to every page", "Esc")}
+        data-testid="open-page-all"
+        onClick={() => view.getState().focusFrame(null)}
+      >
+        Show all pages
       </button>
     </div>
   );
