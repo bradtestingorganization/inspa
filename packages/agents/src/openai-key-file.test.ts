@@ -4,7 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EditTask } from "./adapter.js";
-import { codexKeyFileProfile, OpenAIAgent, takesProfile, type CodexClientOptions, type CodexThreadOptions } from "./openai.js";
+import {
+  codexKeyFileProfile,
+  codexWindowsSandbox,
+  OpenAIAgent,
+  takesProfile,
+  type CodexClientOptions,
+  type CodexThreadOptions,
+  type OpenAIAgentOptions,
+} from "./openai.js";
 
 let root: string;
 let design: string;
@@ -17,11 +25,12 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 const running = () => writeFileSync(join(root, ".inspa", "server.json"), "{}");
 
-async function started(executable?: string) {
+async function started(executable?: string, more: Partial<OpenAIAgentOptions> = {}) {
   let client: CodexClientOptions | undefined;
   let thread: CodexThreadOptions | undefined;
   const agent = new OpenAIAgent({
     env: {},
+    ...more,
     ...(executable ? { executable: () => executable } : {}),
     createCodex: (options) => {
       client = options;
@@ -64,8 +73,8 @@ describe("codexKeyFileProfile", () => {
   });
 
   it("is for a Codex that is known to hold it", () => {
-    expect(["codex-cli 0.167.0", "codex-cli 0.170.2", "codex-cli 1.0.0"].map(takesProfile)).toEqual([true, true, true]);
-    expect(["codex-cli 0.166.9", "", "codex"].map(takesProfile)).toEqual([false, false, false]);
+    expect(["codex-cli 0.135.0", "codex-cli 0.167.0", "codex-cli 1.0.0"].map(takesProfile)).toEqual([true, true, true]);
+    expect(["codex-cli 0.134.9", "", "codex"].map(takesProfile)).toEqual([false, false, false]);
   });
 });
 
@@ -82,11 +91,45 @@ describe.skipIf(process.platform === "win32")("a Codex run while Inspa is runnin
 
   it("keeps the older sandbox with an older Codex of the user's", async () => {
     const exe = join(root, "codex");
-    writeFileSync(exe, "#!/bin/sh\necho codex-cli 0.150.0\n");
+    writeFileSync(exe, "#!/bin/sh\necho codex-cli 0.130.0\n");
     chmodSync(exe, 0o755);
     const { client, thread } = await started(exe);
     expect(client.configOverrides).toBeUndefined();
     expect(client.config).toHaveProperty("sandbox_workspace_write");
     expect(thread).toMatchObject({ sandboxMode: "workspace-write", networkAccessEnabled: false });
+  });
+});
+
+describe("Codex on Windows", () => {
+  const config = (toml: string) => writeFileSync(join(root, "config.toml"), toml);
+  const windows = () => started(undefined, { platform: "win32", env: { CODEX_HOME: root } });
+  beforeEach(running);
+
+  it("asks for the sandbox that can leave files out when the user never picked one: without any, Codex can't write a file", async () => {
+    const { client, thread } = await windows();
+    expect(client.config).toMatchObject({ windows: { sandbox: "elevated" } });
+    expect(client.configOverrides).toEqual(codexKeyFileProfile(design, "edit"));
+    expect(thread).not.toHaveProperty("sandboxMode");
+  });
+
+  it("keeps the one the user picked, and leaves Inspa's file out where that sandbox can", async () => {
+    config('[windows]\nsandbox = "unelevated"\n');
+    const plain = await windows();
+    expect(plain.client.config).not.toHaveProperty("windows");
+    expect(plain.client.configOverrides).toBeUndefined();
+
+    config('model = "x"\r\n[windows]\r\nsandbox = "elevated"\r\n');
+    const elevated = await windows();
+    expect(elevated.client.config).not.toHaveProperty("windows");
+    expect(elevated.client.configOverrides).toEqual(codexKeyFileProfile(design, "edit"));
+    expect(elevated.thread).not.toHaveProperty("sandboxMode");
+  });
+
+  it("reads the choice from Codex's config, however it is written", () => {
+    const read = (toml: string) => (config(toml), codexWindowsSandbox({ CODEX_HOME: root }));
+    expect(read("windows.sandbox = 'elevated'\n")).toBe("elevated");
+    expect(read('[ windows ] # mine\nsandbox="elevated"')).toBe("elevated");
+    expect(read('[other]\nsandbox = "elevated"\n')).toBeUndefined();
+    expect(read('[windows]\n# sandbox = "elevated"\n')).toBeUndefined();
   });
 });

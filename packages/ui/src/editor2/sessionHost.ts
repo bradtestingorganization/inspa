@@ -3,6 +3,7 @@
  * the session again and mirrors it, so the island's step count follows at once; a refusal (a conflict, busy) is a toast.
  */
 import { START_IT_YOURSELF, toast, type EditorCommands, type SessionData, type SessionStore } from "@inspa/editor";
+import { stepsTaken } from "@inspa/protocol";
 import type { InspaApi } from "../api.js";
 import { stepsOf } from "./EditorHost.js";
 import { HISTORY_MOVED_EVENT } from "./hostPages.js";
@@ -32,41 +33,42 @@ export function sessionCommands(
   };
   const appCommands = { startApp: app("start"), restartApp: app("restart") };
   if (!api.sessionAction) return appCommands;
-  const act = async (
-    action: Parameters<NonNullable<InspaApi["sessionAction"]>>[0],
-    body?: Parameters<NonNullable<InspaApi["sessionAction"]>>[1],
-    done?: string,
-    back?: () => void,
-  ) => {
+  /** Moves in the steps, and mirrors where the files are now. */
+  const move = async (action: "undo" | "redo" | "goto", body?: { n: number }) => {
+    const r = await api.sessionAction!(action, body);
+    store.getState().mirror(stepsOf(r.session));
+    // A step can change explore drafts (DX-9 Brought back, Picked instead; FR-19 Make it real): read them again.
+    window.dispatchEvent(new Event("inspa:drafts-changed"));
+    window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
+    return r;
+  };
+  const act = async (action: "undo" | "redo", done: string, back?: () => void) => {
     try {
-      const r = await api.sessionAction!(action, body);
-      store.getState().mirror(stepsOf(r.session));
-      // A step can change explore drafts (DX-9 Brought back, Picked instead; FR-19 Make it real): read them again.
-      if (action === "undo" || action === "redo" || action === "goto") {
-        window.dispatchEvent(new Event("inspa:drafts-changed"));
-        window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
-      }
-      if (done) toast(done, back ? { action: { label: "Redo", run: back } } : {});
+      await move(action);
+      toast(done, back ? { action: { label: "Redo", run: back } } : {});
     } catch (e) {
       toast(e instanceof Error && e.message ? e.message : "That didn't work");
     }
   };
   /** After any edit still being saved; with nothing left to go back to, it says so and asks nothing of the server. */
   const step = (action: "undo" | "redo", done: string, back?: () => void) =>
-    void afterEdits(async () => {
-      const left = (s: Pick<SessionData, "steps" | "cur">) => (action === "undo" ? s.cur > 0 : s.steps.some((x) => x.n > s.cur));
+    afterEdits(async () => {
+      const left = (s: Pick<SessionData, "steps" | "cur">) => (action === "undo" ? stepsTaken(s.steps, s.cur).length > 0 : s.steps.some((x) => x.n > s.cur));
       if (!left(store.getState())) {
         const now = stepsOf((await api.getSession?.().catch(() => null)) ?? null);
         if (!left(now)) return void toast(`Nothing to ${action}`);
       }
-      await act(action, undefined, done, back);
+      await act(action, done, back);
     });
   const redo = () => step("redo", "Brought the change back");
   return {
     ...appCommands,
-    undo: () => step("undo", "Undid the last change", redo),
+    undo: () => step("undo", "Undid the last change", () => void redo()),
     redo,
-    gotoStep: (n) => void afterEdits(() => act("goto", { n })),
+    gotoStep: async (n) => {
+      const was = store.getState().cur;
+      return (await afterEdits(() => move("goto", { n }))).from ?? was;
+    },
     // History's Revert this change / this turn (C11): one new step that undoes them, the later steps kept.
     // `quiet`: the caller shows its own toast (Restore to here, ⌘Z's "Undid …"), so there is one toast per action.
     revertSteps: async (ns, opts) => {

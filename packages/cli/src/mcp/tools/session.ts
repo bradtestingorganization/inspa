@@ -6,6 +6,7 @@
  * `/api/session/diff?step=n` (what the History panel's diff viewer shows), capped at
  * `MAX_DIFF_LINES`. Not running / no session is a plain text hint, not an error.
  */
+import { stepsTaken } from "@inspa/protocol";
 import { readServerInfo } from "../../selection-api.js";
 import type { McpTool, McpToolResult } from "../types.js";
 import { inspaHere } from "../../inspa-command.js";
@@ -17,6 +18,7 @@ export const MAX_DIFF_LINES = 400;
 const FETCH_TIMEOUT_MS = 3000;
 
 interface WireStep {
+  back?: number;
   n: number;
   kind: string;
   prompt?: string;
@@ -61,26 +63,27 @@ const oneLine = (s: string, max = 160) => {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
 
-function stepLine(s: WireStep, cur: number): string {
+function stepLine(s: WireStep, live: ReadonlySet<number>): string {
   const what = s.prompt ?? s.summary;
   const where = [s.src, s.route].filter(Boolean).join(", ");
   let line = `${s.n}. ${s.kind}`;
   if (what) line += `: ${oneLine(what)}`;
   if (where) line += ` (${where})`;
   if (s.files?.length) line += ` - ${s.files.join(", ")}`;
-  if (s.n > cur) line += " [undone]";
+  if (!live.has(s.n)) line += " [undone]";
   return line;
 }
 
 export function formatSession(s: WireSession): string {
-  const steps = s.steps.filter((st) => st.n > 0); // step 0 is the session's starting point
+  const steps = s.steps.filter((st) => st.n > 0 && st.back === undefined); // step 0 is the session's starting point
   const last = steps.length ? steps[steps.length - 1]!.n : 0;
+  const live = new Set(stepsTaken(s.steps, s.cur));
   const lines = [
     `Inspa session "${s.name ?? s.id}" (id ${s.id})`,
     `Current step: ${s.cur} of ${last}${s.cur < last ? ` (steps ${s.cur + 1}-${last} are undone: not in the files now)` : ""}`,
   ];
   if (!steps.length) lines.push("No steps yet.");
-  else lines.push("", "Steps:", ...steps.map((st) => stepLine(st, s.cur)));
+  else lines.push("", "Steps:", ...steps.map((st) => stepLine(st, live)));
   return lines.join("\n");
 }
 

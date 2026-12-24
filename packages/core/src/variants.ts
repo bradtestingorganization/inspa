@@ -20,7 +20,7 @@ import { DEFAULT_MODEL } from "./settings.js";
 import { fileContents, fileDiffs, headBaseline, type FileDiff } from "./edit/diff.js";
 import { repoPaths, snapshotTree } from "./edit/git.js";
 import { DRAFTS_PATH, isDraftName } from "./design-workspace.js";
-import { applyStep, type Checkpoint, type CheckpointInput, type Session } from "./session/session.js";
+import { applyStep, nextStep, type Checkpoint, type CheckpointInput, type Session } from "./session/session.js";
 import { startStepShots, type StepShotRunOptions } from "./session/shots.js";
 import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 import type { BehaviourChange } from "./guardrails/visual-only.js";
@@ -796,7 +796,7 @@ export function optionLabel(v: Pick<Variant, "letter"> & Partial<Pick<Variant, "
 export async function continueWithVariant(opts: ContinueOptions): Promise<Checkpoint> {
   const { session, variant } = opts;
   const patch = await variantPatch(session.root, variant);
-  const stepRun = opts.stepShots ? startStepShots({ session, step: session.cur + 1, ...opts.stepShots }) : undefined;
+  const stepRun = opts.stepShots ? startStepShots({ session, step: nextStep(session), ...opts.stepShots }) : undefined;
   await stepRun?.before;
   const cp = await applyStep(session, patch, optionStep(opts)).catch((e: unknown) => {
     void stepRun?.abandon(); // no step: its before shot goes too

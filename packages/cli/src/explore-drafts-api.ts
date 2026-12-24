@@ -100,7 +100,7 @@ import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
 import type { EditApiOptions } from "./edit-api.js";
 import { exploreFromPrompt, type ExplorePromptInput, MAX_EXPLORE_PROMPT_TAKES } from "./explore-prompt.js";
 import { BadRequest, readBody, sendJson } from "./edit-routes/shared.js";
-import { applyStep, applyVariantInstead, isVariantPickOption, planVariantPickInstead } from "@inspa/core";
+import { applyStep, applyVariantInstead, isVariantPickOption, nextStep, planVariantPickInstead } from "@inspa/core";
 
 export const EXPLORE_DRAFTS_PATH = "/api/explore-drafts";
 /** Most files one explore draft sends. */
@@ -581,7 +581,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       const input = parsePickInsteadRequest(await body(req));
       const s = await session();
       const hand = (await handEditedFiles(s).catch(() => [])).length > 0;
-      const plan = await planVariantPickInstead(s, id, { ...input, step: s.cur + 1 + (hand ? 1 : 0) });
+      const plan = await planVariantPickInstead(s, id, { ...input, step: nextStep(s) + (hand ? 1 : 0) });
       const step = await applyStep(s, plan.patch, {
         kind: "pick",
         prompt: `Picked ${plan.option} instead of ${plan.instead} · ${plan.name}`,
@@ -597,7 +597,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       // PF-Explore › "It remembers": the pick is a History step, "Picked B · plans". The step is a checkpoint on the
       // session's own ref: the working tree, the index and every branch stay as they are. Hand edits go in first.
       if ((await handEditedFiles(s).catch(() => [])).length) await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
-      const picked = await pickExploreDraft(opts.root, earlier ?? s.id, { ...input, step: { n: s.cur + 1, session: s.id } });
+      const picked = await pickExploreDraft(opts.root, earlier ?? s.id, { ...input, step: { n: nextStep(s), session: s.id } });
       const option = picked.trail.option;
       await checkpoint(s, {
         kind: "pick",
@@ -625,7 +625,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       const plan =
         action === "bring-back"
           ? await planBringBack(opts.root, s.id, id)
-          : await planPickInstead(opts.root, s.id, id, { ...input, step: { n: s.cur + 1 + (hand ? 1 : 0), session: s.id } });
+          : await planPickInstead(opts.root, s.id, id, { ...input, step: { n: nextStep(s) + (hand ? 1 : 0), session: s.id } });
       if (hand) await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
       const step = await checkpoint(s, {
         kind: "pick",

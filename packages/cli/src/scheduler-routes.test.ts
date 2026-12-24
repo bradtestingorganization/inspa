@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { FakeAgent, makeSelectionToken, noteRuntimeSession, writeAgentControls, type RunWork } from "@inspa/core";
+import { FakeAgent, listNotes, makeSelectionToken, noteRuntimeSession, writeAgentControls, type RunWork } from "@inspa/core";
 import {
   answerQuestionCommand,
   cancelRunCommand,
@@ -39,6 +39,7 @@ const component = (name: string) => `export function ${name}() {\n  return <div 
 
 let root: string;
 let server: InspaServer;
+let session: ReturnType<typeof createSessionState>;
 let events: DaemonEvent[];
 
 beforeEach(async () => {
@@ -48,7 +49,7 @@ beforeEach(async () => {
   git(root, "init", "-q", "-b", "main");
   git(root, "add", "-A");
   git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init");
-  const session = createSessionState(root, { resume: false, prReader: null });
+  session = createSessionState(root, { resume: false, prReader: null });
   server = await startInspaServer({
     uiDir: fakeUi,
     appUrl: "http://127.0.0.1:1/",
@@ -434,10 +435,14 @@ describe("the daemon's run scheduler (#556)", () => {
       json: { reason: "not-found" },
     });
 
-    coordinator.comment("claude-code", "src/C.tsx:2:10", "This label wraps at 320px.");
+    const pinned = await coordinator.comment("claude-code", "src/C.tsx:2:10", "This label wraps at 320px.");
     const comments = events.filter((e) => e.type === "comment.created");
     expect(comments).toHaveLength(1);
     expect(comments[0]).toMatchObject({ comment: { agent: "claude-code", elementId: "src/C.tsx:2:10", body: "This label wraps at 320px." } });
+    // It is one of the session's comments, which the canvas, the Comments tab and get_comments read.
+    expect(await listNotes(await session.ensure())).toMatchObject([
+      { id: pinned.id, src: "src/C.tsx:2:10", text: "This label wraps at 320px.", author: "claude" },
+    ]);
     for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
   });
 

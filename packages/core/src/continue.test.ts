@@ -229,7 +229,7 @@ describe("applyStep", () => {
     await expect(applyStep(s, Buffer.alloc(0), { kind: "variant" })).rejects.toThrow(/didn't change any files/);
   });
 
-  it("drops the redo tail like checkpoint does", async () => {
+  it("keeps what was undone, like checkpoint does", async () => {
     await writeFile(path.join(repo, "a.txt"), "1\n");
     await checkpoint(s, { kind: "manual" });
     await undo(s);
@@ -240,8 +240,9 @@ describe("applyStep", () => {
     const patch = execFileSync("git", ["diff", "--binary", base, "HEAD"], { cwd: repo });
     git(repo, "reset", "-q", "--hard", base);
     await applyStep(s, patch, { kind: "variant", summary: "option A" });
-    expect(s.checkpoints).toHaveLength(2);
-    expect(s.checkpoints[1]!.summary).toBe("option A");
+    expect(s.checkpoints.map((c) => c.back)).toEqual([undefined, undefined, 0, undefined]);
+    expect(s.checkpoints.at(-1)!.summary).toBe("option A");
+    expect(existsSync(path.join(repo, "a.txt"))).toBe(false);
     expect(await read(repo, "b.txt")).toBe("b\n");
   });
 });

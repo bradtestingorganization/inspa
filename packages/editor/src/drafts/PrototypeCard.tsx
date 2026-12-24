@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { compose } from "../composer/compose.js";
 import type { Frame } from "../doc.js";
+import { isUndone } from "../history/restore.js";
 import type { ChatMessage } from "../runs/chats.js";
 import { useCommands, useDoc, useSession } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
@@ -28,9 +29,7 @@ export function PrototypeCard({ m, last }: { m: ChatMessage; last: boolean }) {
   const look = useLookAt();
   const { prototypes: cmd, revertSteps } = useCommands();
   const [busy, setBusy] = useState(false);
-  const undone = useSession(
-    (s) => m.undone || s.steps.some((x) => m.step !== undefined && x.reverts?.includes(m.step) && !s.steps.some((y) => y.reverts?.includes(x.n))),
-  );
+  const undone = useSession((s) => m.undone || (m.step !== undefined && isUndone(s.steps, s.cur, m.step)));
   if (!proto) return null;
   const { slug, doc, takes = [], picked } = proto;
   const made = m.prompt.startsWith("New screen: ");
@@ -119,12 +118,7 @@ export function AddedCard({ m }: { m: ChatMessage & { added: NonNullable<ChatMes
   const show = useShow();
   const { openSource, revertSteps } = useCommands();
   // A step that was undone and then replaced by a new change is gone, and its message has none.
-  const undone = useSession(
-    (s) =>
-      m.undone ||
-      m.step === undefined ||
-      s.steps.some((x) => m.step !== undefined && x.reverts?.includes(m.step) && !s.steps.some((y) => y.reverts?.includes(x.n))),
-  );
+  const undone = useSession((s) => m.undone || m.step === undefined || (m.step !== undefined && isUndone(s.steps, s.cur, m.step)));
   const step = m.step;
   const pageAt = (route?: string) => route && frames.find((f) => f.route === route && !f.id.startsWith("proto:"));
   return (

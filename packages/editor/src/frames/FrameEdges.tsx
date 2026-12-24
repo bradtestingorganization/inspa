@@ -2,15 +2,17 @@
  * The frame's viewport edges (FR-1; master doc › E04 Frames): drag the right edge to change the viewport's width, the
  * bottom edge its height. The width snaps to the app's breakpoints (to Phone, Tablet and Desktop in Simple) and a
  * label beside the edge says which ("md · 768 → lg 1024"). The size is written to the DOM while dragging and asked
- * of the host (`resize`) on release, with a "Resized to W × H" toast and Undo (resizeUndo.ts). No handles: the edges are invisible strips that show a resize cursor.
+ * of the host (`resize`) on release, with a "Resized to W × H" toast and Undo. No handles: the edges are invisible strips that show a resize cursor.
  *
  * Also here: an empty draft's dashed area and its words (FR-9), and ⌥-scroll inside a frame (the app takes the
  * wheel while ⌥ is held; frame-parts.css).
  */
 import { useEffect, useState, type PointerEvent } from "react";
 import type { Frame } from "../doc.js";
-import { useDocApi, useView, useViewApi } from "../stores.js";
-import { listenResizeUndo, resized } from "./resizeUndo.js";
+import { useView, useViewApi } from "../stores.js";
+import { sizeText } from "./sizes.js";
+import { toast } from "../surfaces/toasts.js";
+import { undoRouter } from "../undo/undoRouter.js";
 import { useAppViewports, useFrameCommands } from "./facts.js";
 import { resizeLabel, snapStops, snapWidth, MIN_VIEWPORT } from "./header.js";
 import "./frame-parts.css";
@@ -21,9 +23,7 @@ export function FrameEdges({ frame: f }: { frame: Frame }) {
   const simple = useView((s) => s.depth === "draft");
   const view = useViewApi();
   const [label, setLabel] = useState<string | null>(null);
-  const doc = useDocApi();
   useAltScroll();
-  useEffect(() => listenResizeUndo(), []);
   const resize = commands.resize;
   if (!resize) return null;
 
@@ -71,12 +71,9 @@ export function FrameEdges({ frame: f }: { frame: Frame }) {
       delete el.dataset.resizing;
       setLabel(null);
       if (w === f.w && h === f.h) return;
-      resize(f.id, w, h);
-      // FR-1: "Resized to W × H" with Undo; ⌘Z takes it back too, while it is still the frame's size.
-      resized({ id: f.id, from: { w: f.w, h: f.h }, to: { w, h } }, resize, () => {
-        const now = doc.getState().frames.find((x) => x.id === f.id);
-        return now ? { w: now.w, h: now.h } : null;
-      });
+      // FR-1: "Resized to W × H" with Undo.
+      const undo = undoRouter.asOne(() => resize(f.id, w, h));
+      toast(`Resized to ${sizeText(w, h)}`, { undo });
     };
     handle.addEventListener("pointermove", onMove);
     handle.addEventListener("pointerup", onUp);

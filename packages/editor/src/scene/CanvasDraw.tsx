@@ -7,7 +7,7 @@
  *   inside it move into it. A shape started inside a drawn frame becomes its child. Over an app frame a drawing is a
  *   canvas-only annotation on top: it never edits the app.
  * - The tools are V (move: pick, ⇧ adds, drag), F, R, O, L, P, T, N. A tool key out of draw mode enters it; Esc leaves it.
- *   Delete removes the picked layers; ⌘Z / ⇧⌘Z undo and redo the drawing (one step per draw).
+ *   Delete removes the picked layers; ⌘Z / ⇧⌘Z are the editor's one Undo (keys.ts), one step per draw.
  * - The picked layers ride to the composer as chips (`view.drawSelection`).
  *
  * - WF-2 (DR-3): the picked layers get eight resize handles (⇧ keeps the aspect, ⌥ from the centre) and a rotate knob
@@ -242,7 +242,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   const editable = can(role, "edit");
   const tool = useView((s) => s.draw);
   const selection = useView((s) => s.drawSelection);
-  const { doc, undo } = canvasScene();
+  const { doc } = canvasScene();
   const store = useMemo(() => {
     const s = createHostStore();
     s.load(readScene(doc));
@@ -695,15 +695,6 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       }
       // An open menu or panel/inspector control takes the keys (typing filters it; F on a Screens row focuses the screen).
       if (inUi) return;
-      // ⌘Z and ⇧⌘Z undo and redo the drawing whenever it has something to undo (one stroke, one step; the selection is left as it is).
-      if (mod && (k === "z" || k === "y")) {
-        const redo = k === "y" || e.shiftKey;
-        if (!(redo ? undo.redoStack.length : undo.undoStack.length)) return;
-        eat();
-        if (redo) undo.redo();
-        else undo.undo();
-        return;
-      }
       if ((e.key === "Delete" || e.key === "Backspace") && !mod && v.drawSelection.length) {
         eat();
         const scene = readScene(doc);
@@ -787,7 +778,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [view, doc, undo, editable, editing, layers, run, select, setDragBoth, overlayStore, arrange]);
+  }, [view, doc, editable, editing, layers, run, select, setDragBoth, overlayStore, arrange]);
 
   const first = drag?.kind === "move" ? layers.layers[drag.ids[0]!] : undefined;
   const ghost: Rect | null =

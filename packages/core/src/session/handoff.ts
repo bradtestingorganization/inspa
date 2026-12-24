@@ -59,7 +59,17 @@ import { appTree, designContents } from "./contents.js";
 import { designerNotesSection, type DesignerNote } from "./notes.js";
 import type { DesignerScope } from "../context.js";
 import { designerScope, designerScopeSection } from "../designer-scope.js";
-import { changedFiles, checkpointTree, stepAuthor, withoutSteps, type Checkpoint, type CheckpointInput, type CheckpointKind, type Session } from "./session.js";
+import {
+  changedFiles,
+  checkpointTree,
+  liveSteps,
+  stepAuthor,
+  withoutSteps,
+  type Checkpoint,
+  type CheckpointInput,
+  type CheckpointKind,
+  type Session,
+} from "./session.js";
 import type { Decision, OnSystemScore } from "@inspa/protocol";
 import { threeWay } from "../agent/scheduler.js";
 import { repoPaths } from "../edit/git.js";
@@ -743,7 +753,7 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
   };
   if (opts.commitPerStep) {
     let prevTree = forkTree;
-    for (let i = 1; i <= copy.cur; i++) {
+    for (const i of liveSteps(copy)) {
       const tree = i === copy.cur ? finalTree : await onStart(await branchTree(i));
       if (tree === prevTree) continue;
       await commit(tree, prTitle(stepText(copy.checkpoints[i]!)));

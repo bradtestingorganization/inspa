@@ -50,15 +50,16 @@ export interface EditorCommands {
   prototypes?: PrototypeCommands;
   /** History › compare: a step's picture before and after it (the screen, the element close-up pair, what it was shot in). */
   loadStepShots?: (n: number) => Promise<StepShotsView>;
-  /** History (SH-12, SF-10): scrub to a step, Undo and Redo (⌘Z, ⌘⇧Z). Steps after the current one stay and redo brings them back. */
-  gotoStep?: (n: number) => void;
+  /** History: brings back how it was after step `n`, one that was undone. Resolves to the step the files were at; rejects with the reason. */
+  gotoStep?: (n: number) => Promise<number>;
   /**
    * History and changes (C11, SF-10 rules): revert these steps' changes, keeping every later step. Always one new step
    * (`POST /api/session/revert`), never a rewind. Resolves once the session is read again; rejects with the reason.
    */
   revertSteps?: (ns: readonly number[], opts?: { quiet?: boolean }) => Promise<void>;
-  undo?: () => void;
-  redo?: () => void;
+  /** Undo and Redo of the session's steps (⌘Z, ⌘⇧Z). A promise settles once the session is read again. */
+  undo?: () => unknown;
+  redo?: () => unknown;
   /** Presence: where your pointer is on the canvas, in canvas px (null: it left). Throttled by the editor. */
   pointer?: (at: { x: number; y: number } | null) => void;
   /** Presence (SH-14): follow someone (PP-4). */

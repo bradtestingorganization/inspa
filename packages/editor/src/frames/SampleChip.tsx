@@ -97,7 +97,7 @@ function useActions() {
   };
   return {
     fill: () => run({ action: "fill" }),
-    off: () => run({ action: "off" }, () => void toast("Sample data is off", { undo: () => run({ action: "fill" }) })),
+    off: () => run({ action: "off" }, () => void toast("Sample data is off", { undo: () => run({ action: "fill" }), redo: () => run({ action: "off" }) })),
     again: () => run({ action: "new" }, () => void toast("New sample data", { undo: () => run({ action: "back" }) })),
     edit: (thing: string, i: number, values: Record<string, unknown>) => run({ action: "edit", thing, i, values }),
     tables: sample.tables,
