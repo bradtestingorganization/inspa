@@ -27,7 +27,7 @@ import type {
   EditTask,
 } from "@inspa/agents";
 import type { CheckFinding, CheckResult, StepCheck } from "@inspa/protocol";
-import { checkLine, checkStep, retryNote, stepCheck, type CheckPassOptions, type CheckStepInput } from "./check-pass.js";
+import { checkLine, checkStep, looksOnly, retryNote, stepCheck, type CheckPassOptions, type CheckStepInput } from "./check-pass.js";
 import { writeAsset } from "../assets.js";
 import { bringDesigns, type BroughtDesign } from "../figma/bring.js";
 import type { ApprovedPlan } from "../edit-plan.js";
@@ -1227,7 +1227,11 @@ async function execute(
         else if (outside.length) why = `changed ${outside.join(", ")}, outside its own file`;
         else {
           const v = await r.guard.verify(second.reported, baseOf, second.result?.announced === true);
+          const left = new Set(await changedSoFar());
           if (v.refusal) why = "was refused by the landing check";
+          // As for a single call: a retry that leaves nothing of the call's change is not what lands.
+          else if (looksOnly(r.own) && o.group.files.some((f) => firstTexts.has(f)) && !o.group.files.some((f) => left.has(f)))
+            why = "took the change out again";
           else {
             if (v.split) splits.push(v.split);
             if (v.alsoChanged) alsoChanged.push(...v.alsoChanged);
@@ -1651,6 +1655,12 @@ async function execute(
               const v = await guard.verify(rewrote, baseOf, again.announced === true);
               if (v.refusal) {
                 checkNotes.push(`The retry after the check was put back: ${refusedMessage(await guard.restore())}`);
+              } else if (looksOnly(looked) && firstFiles.length && !(await changedSoFar()).some((f) => !notOurs.has(f))) {
+                // The retry "fixed" the value by taking the whole change out, so the designer would be told it worked and
+                // see nothing: the first result lands instead, marked.
+                const back = await putBackRetry(guard, rewrote, firstTexts);
+                const undid = "The retry after the check took the change out again";
+                checkNotes.push(back.clean ? `${undid}; the first result lands.` : `${undid}, and not all of it could be put back: ${back.message}`);
               } else {
                 if (v.split) splits.push(v.split);
                 if (v.alsoChanged) alsoChanged.push(...v.alsoChanged);
