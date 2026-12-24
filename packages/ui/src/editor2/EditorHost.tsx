@@ -305,9 +305,9 @@ export function watchLandings(runs: Pick<RunsStore, "getState" | "subscribe">, o
  * Where the frames' snapshot tiles come from (SH-3): the daemon's shots. `?snapshots=fake` paints a fake tile for
  * every frame instead (e2e and demos of the level of detail): never the default, so nobody mistakes it for their app.
  */
-export function snapshotsFor(search: string, doc?: DocStore, frames?: FramesStore): SnapshotSource {
+export function snapshotsFor(search: string, doc?: DocStore, frames?: FramesStore, working?: () => boolean): SnapshotSource {
   if (new URLSearchParams(search).get("snapshots") === "fake") return createFakeSnapshotSource();
-  return doc ? createDaemonSnapshots(doc, frames) : NO_SNAPSHOTS;
+  return doc ? createDaemonSnapshots(doc, frames, "", working) : NO_SNAPSHOTS;
 }
 
 /** The page an address asks for (launcher/projects.ts writes it). */
@@ -587,11 +587,11 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   useHostFrameUpdates(frames.store);
   // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
   useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "draft", agentConnected(agentSetup));
-  const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
   const working = useCallback(
     () => runs.store.getState().runs.some((r) => (r.state === "running" || r.state === "landing") && !r.needs && !r.question),
     [runs.store],
   );
+  const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store, working), [query, doc, frames.store, working]);
   useHostFrameStatus(frames.store, undefined, undefined, snapshots, working);
   useEffect(
     () => store.subscribe((s, prev) => void ((s.cur !== prev.cur || s.steps.length !== prev.steps.length) && snapshots.refresh?.())),

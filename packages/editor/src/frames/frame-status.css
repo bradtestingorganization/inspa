@@ -10,6 +10,19 @@
 .ed-frame > .ed-foot { top: auto; bottom: calc(14 * var(--v-px)); translate: -50% 0; pointer-events: none; }
 /* A word about the state just picked, by the page's State buttons: an open page's foot is often off the screen. */
 .ed-frame > .ed-head { top: calc(14 * var(--v-px)); translate: -50% 0; pointer-events: none; }
+/* A page that broke in the middle of a change keeps its last good picture; the word comes only when it takes a while. */
+.ed-frame > .ed-cover { position: absolute; inset: 0; z-index: 3; }
+.ed-frame > .ed-updating {
+  top: auto;
+  bottom: calc(14 * var(--v-px));
+  translate: -50% 0;
+  z-index: 4;
+  width: auto;
+  padding: calc(6 * var(--v-px)) calc(10 * var(--v-px));
+  white-space: nowrap;
+  pointer-events: none;
+  animation: k-fade var(--dur-fade) linear 400ms both;
+}
 .ed-fstat-line { display: block; overflow-wrap: anywhere; }
 
 /* RN-8, FR-9: an option that lost a pick is drawn at 60%, as a snapshot is; its header and Rejected chip stay full. */

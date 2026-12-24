@@ -410,7 +410,8 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
     if (socket === undefined) return;
     const msg =
       message && typeof message === "object" ? (message as { action?: unknown; type?: unknown; errors?: unknown; hash?: unknown; data?: unknown }) : null;
-    const what = via === "next" ? msg?.action : msg?.type;
+    // Next 16 names it `type`, as the others do.
+    const what = via === "next" ? (msg?.action ?? msg?.type) : msg?.type;
     if (via === "next" && what === "turbopack-connected") {
       turbopack.add(socket);
       return;

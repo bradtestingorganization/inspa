@@ -73,7 +73,7 @@ export function tapHotUpdates(win: object, eventName: string, serverEventName: s
       if (sse) return path.indexOf("/__webpack_hmr") === 0 ? "next" : null;
       const list = Array.isArray(protocols) ? protocols : typeof protocols === "string" ? [protocols] : [];
       if (list.indexOf("vite-hmr") >= 0) return "vite";
-      if (path.indexOf("/_next/webpack-hmr") === 0) return "next";
+      if (path.indexOf("/_next/webpack-hmr") === 0 || path.indexOf("/_next/hmr") === 0) return "next";
       if (path === "/ws" || path.indexOf("/sockjs-node") === 0) return "webpack";
       return null;
     };
