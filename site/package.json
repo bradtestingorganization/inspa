@@ -1,0 +1,16 @@
+{
+  "name": "inspa-site",
+  "private": true,
+  "type": "module",
+  "description": "The inspa website and docs, published to GitHub Pages",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node dev.mjs"
+  },
+  "devDependencies": {
+    "@fontsource/ibm-plex-mono": "^5.2.7",
+    "@fontsource/instrument-sans": "^5.2.8",
+    "@fontsource/instrument-serif": "^5.2.8",
+    "marked": "^18.4.4"
+  }
+}
