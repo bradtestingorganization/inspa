@@ -113,6 +113,16 @@ ad-hoc without a certificate; with one, every file in `macho.txt` and then the a
 On Windows, a certificate makes the workflow write `src-tauri/tauri.sign.json` (its thumbprint), which `build-windows.mjs --config tauri.sign.json` hands to Tauri to sign the app and the installer.
 Each switches on only when its secrets exist; the list is at the top of `release.yml`. Without them the run warns and still releases unsigned builds.
 
+### Icons and installer pictures
+
+`node apps/desktop/scripts/brand-images.mjs` draws them from the logo files in `brand/`: the app icons in `src-tauri/icons/`, and in `src-tauri/installer/` the Windows installer's header and side pictures and the background of the Mac disk image's window.
+Run it after a change to `brand/` and commit the results; the builds only read them.
+
+**The disk image's window.**
+`src-tauri/installer/dmg.DS_Store` is the Finder's record of that window: its size, its background (`.background.tiff`) and where the app and the Applications link sit.
+It holds the volume name (`Inspa`) and the positions in `DMG` in `brand-images.mjs`.
+To change any of them, make an image with the same contents on a Mac with [dmgbuild](https://pypi.org/project/dmgbuild/) and copy the `.DS_Store` out of it.
+
 ## Auto-update
 
 A released app checks `https://github.com/bradtestingorganization/inspa/releases/latest/download/latest.json` (`plugins.updater` in `tauri.conf.json`) about 8 s after launch, and again from **Inspa › Check for Updates…** (macOS).
