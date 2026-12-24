@@ -85,6 +85,8 @@ export interface DocData {
   /** Pages of the app with no frame yet ("Add N more"). */
   pages: {
     missing: readonly string[];
+    /** What each of them is called ("/settings/billing" is "Billing"). */
+    names?: Readonly<Record<string, string>>;
     /** SR-4: the layout files the app's routes share (`GET /api/routes` `layouts`), the shell until frames report theirs. */
     layouts?: readonly string[];
     /**

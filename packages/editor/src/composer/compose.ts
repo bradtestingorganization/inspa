@@ -19,9 +19,11 @@ export interface ComposeRequest {
 }
 
 const subs = new Set<(r: ComposeRequest) => void>();
+const openers = new Set<(r: ComposeRequest) => void>();
 
 /** Hands the composer a prompt to finish. False (nothing done) while no composer is mounted. */
 export function compose(r: ComposeRequest): boolean {
+  for (const fn of openers) fn(r);
   for (const fn of subs) fn(r);
   return subs.size > 0;
 }
@@ -31,5 +33,16 @@ export function onCompose(fn: (r: ComposeRequest) => void): () => void {
   subs.add(fn);
   return () => {
     subs.delete(fn);
+  };
+}
+
+/**
+ * Called before the composer hears of it: the chat panel puts the right chat, and its composer, on screen. A list of
+ * chats has no composer, and opening another chat resets where its messages go, which would undo what is asked here.
+ */
+export function beforeCompose(fn: (r: ComposeRequest) => void): () => void {
+  openers.add(fn);
+  return () => {
+    openers.delete(fn);
   };
 }

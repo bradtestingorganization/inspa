@@ -15,6 +15,12 @@ export function matchesPage(f: Frame, query: string): boolean {
   return f.name.toLowerCase().includes(q) || detailOf(f).detail.toLowerCase().includes(q);
 }
 
+/** The app's pages that are not on the canvas, the ones the query finds. */
+export function offCanvas(missing: readonly string[], names: Readonly<Record<string, string>> = {}, query = ""): { route: string; name: string }[] {
+  const q = norm(query);
+  return missing.map((route) => ({ route, name: names[route] ?? route })).filter((p) => `${p.name}\n${p.route}`.toLowerCase().includes(q));
+}
+
 export interface Segment {
   text: string;
   hit: boolean;

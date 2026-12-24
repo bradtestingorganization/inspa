@@ -58,6 +58,21 @@ test("a link from sign-in to turned off", async ({ page, context }) => {
   await page.keyboard.press("Enter");
   await expect.poll(() => cloud!.comments.length).toBe(1);
 
+  await expect(page.getByTestId("share-verdicts")).toContainText("Theo");
+  const camera = () => page.evaluate(() => document.querySelector(".ed-canvas [style*='transform']")?.getAttribute("style"));
+  const before = await camera();
+  await page.getByTestId("share-show").click();
+  await expect.poll(camera).not.toBe(before);
+
+  await page.locator("[name=note]").fill("Warmer");
+  await page.getByTestId("share-update").click();
+  await expect.poll(() => cloud!.published[1], { timeout: 90_000 }).toMatchObject({ note: "Warmer" });
+  const tab = (name: string) => page.getByTestId("share-tabs").getByRole("radio", { name });
+  await tab("Versions").click();
+  await expect(page.getByTestId("share-versions")).toContainText("Warmer");
+  await tab("Settings").click();
+  expect((await new AxeBuilder({ page }).include("[data-testid=editor-share-pop]").analyze()).violations.map((v) => v.id)).toEqual([]);
+
   await page.getByTestId("share-off").click();
   await expect.poll(() => cloud!.off).toBe(true);
   await expect(page.locator(".sh-url[data-off]")).toBeVisible();

@@ -236,6 +236,16 @@ export const homeDeleteDesignCommand = defineCommand({
   response: z.object({ ok: z.literal(true) }),
 });
 
+export const homeCloseCommand = defineCommand({
+  name: "launcher.homeClose",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/home/close",
+  summary: "Close a project that is running: its canvas and the app Inspa runs for it stop. 409 while the agent works in it, unless `stop`.",
+  request: z.object({ path: LauncherFolderSchema, stop: z.boolean().optional() }),
+  response: z.object({ ok: z.literal(true) }),
+});
+
 export const homeTrashCommand = defineCommand({
   name: "launcher.homeTrash",
   group: "launcher",
@@ -649,6 +659,7 @@ export const launcherProjectCommands = [
   homePagesCommand,
   homeDesignCommand,
   homeDeleteDesignCommand,
+  homeCloseCommand,
   homeTrashCommand,
   setupProjectCommand,
   saveSetupCommand,

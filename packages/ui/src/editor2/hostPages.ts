@@ -5,7 +5,7 @@
  * grid shaped to the canvas's free area, saved to `.inspa/workspace.json` through `/api/workspace`. Nothing moves them
  * again: a page found later goes at the end of the grid. A route with parameters has its frame with no page in it; the
  * app's screens are then asked for their links in one hidden frame, and a real URL found for it fills that frame.
- * Pages left out are offered as "Add N more" (doc.pages.missing).
+ * Pages left out, or taken off since, are offered as "Add N more" and in the Pages list (doc.pages.missing).
  *
  * A new project has no page yet (`GET /api/routes` says `emptyRouter`): the canvas stays empty (doc.pages.blank) until the
  * first page is made, and is empty again when that is undone.
@@ -43,7 +43,7 @@ import { ignoreFrameWindow } from "../api/source-rev.js";
 import { newId, type WorkspaceDoc } from "../canvasModel.js";
 import { parsePageLinks, PROTOCOL_VERSION } from "../protocol.js";
 import type { ListedRoute } from "../modes/screenPages.js";
-import { nameFromComponent } from "../screenName.js";
+import { nameFromComponent, screenName } from "../screenName.js";
 import { docOf } from "./EditorHost.js";
 import { SAMPLE_CHANGED } from "./dataCommands.js";
 import { ROUTES_ADDED_EVENT } from "./hostRuns.js";
@@ -187,6 +187,22 @@ export function usePagesHost(
   const blank = useRef(false);
   /** Pages deleted since the editor opened that something still links to: not offered as pages to add. */
   const dead = useRef(new Set<string>());
+  /** The app's pages at the last look. */
+  const known = useRef<ListedRoute[] | null>(null);
+  const offCanvas = useCallback((have: readonly { route: string }[], routes: readonly ListedPage[]) => {
+    const missing = missingPages(have, routes).filter((r) => !dead.current.has(r));
+    const component = (route: string) => routes.find((r) => r.path === route)?.page?.component;
+    return { missing, names: Object.fromEntries(missing.map((route) => [route, screenName({ route }, component(route))])) };
+  }, []);
+  // A page taken off the canvas, or put back, on its own.
+  useEffect(
+    () =>
+      doc.subscribe((s, was) => {
+        if (s.frames === was.frames || s.pages !== was.pages || !s.loaded || !known.current) return;
+        s.mirror({ pages: { ...s.pages, ...offCanvas(s.frames, known.current) } });
+      }),
+    [doc, offCanvas],
+  );
   const save = useMemo(() => {
     let queue: Promise<unknown> = Promise.resolve();
     // Each write reads the layout fresh and saves; the doc store follows the saved layout.
@@ -209,7 +225,7 @@ export function usePagesHost(
             ...(changed || !doc.getState().loaded ? docOf(saved, appUrl) : {}),
             loaded: true,
             pages: {
-              missing: missingPages(saved.screens, routes).filter((r) => !dead.current.has(r)),
+              ...offCanvas(saved.screens, routes),
               // SR-4: the routes' shared layout files, the editor's shell until two frames report their page's sources.
               layouts: [...new Set(routes.flatMap((r) => r.layouts ?? []))],
               ...(noRoutes ? { noRoutes: true } : {}),
@@ -219,10 +235,7 @@ export function usePagesHost(
         });
       return queue;
     };
-  }, [api, doc, query]);
-
-  /** The app's pages at the last look. */
-  const known = useRef<ListedRoute[] | null>(null);
+  }, [api, doc, query, offCanvas]);
 
   /** A page whose address needs an example (`/invoices/:id`) gets one that another of the app's pages links to. */
   const fillExamples = useCallback(
@@ -401,10 +414,14 @@ export function usePagesHost(
                 }
               : {}),
             addPages: (paths: readonly string[]) => {
-              void api.getRoutes!().then((list) => {
+              const had = new Set(doc.getState().frames.map((f) => f.id));
+              void api.getRoutes!().then(async (list) => {
                 // Undo compares with this, to take the page off again.
                 known.current = list.routes;
-                return save((ws) => withPages(ws, paths, list.routes, doc.getState().frames), list.routes);
+                await save((ws) => withPages(ws, paths, list.routes, doc.getState().frames), list.routes);
+                // One picked from the list: the canvas goes to it.
+                const added = doc.getState().frames.find((f) => paths.length === 1 && !had.has(f.id));
+                if (added) window.dispatchEvent(new CustomEvent(SHOW_FRAMES_EVENT, { detail: { ids: [added.id] } }));
               });
             },
             // #1543: the card goes at once; the layout is saved as it is, so the next open is not a first run.

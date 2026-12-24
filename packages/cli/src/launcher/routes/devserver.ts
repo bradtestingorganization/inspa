@@ -119,6 +119,23 @@ function entriesOf(launcher: LauncherContext): Map<string, Entry> {
   return entries;
 }
 
+/** Whether an agent is working in the project whose editor is at `editorUrl`. One that doesn't answer has none. */
+export async function agentWorking(editorUrl: string): Promise<boolean> {
+  const chats = await fetch(new URL("/api/chats", editorUrl), { signal: AbortSignal.timeout(3000) }).then(
+    (r) => r.text(),
+    () => "",
+  );
+  return /"status":\s*"running"/.test(chats);
+}
+
+/** Stop a project's editor and the app this launcher runs for it. */
+export async function closeProject(launcher: LauncherContext, root: string): Promise<void> {
+  const entries = entriesOf(launcher);
+  await launcher.sessions.stop(root);
+  await entries.get(root)?.manager.stop();
+  entries.delete(root);
+}
+
 /** One project is open at a time: the others' editors and apps stop, except one whose agent is still working. */
 export async function closeOthers(launcher: LauncherContext, root: string): Promise<void> {
   const entries = entriesOf(launcher);
@@ -126,16 +143,8 @@ export async function closeOthers(launcher: LauncherContext, root: string): Prom
   for (const other of new Set([...open.map((s) => s.root), ...entries.keys()])) {
     if (other === root) continue;
     const url = open.find((s) => s.root === other)?.editorUrl;
-    const chats = url
-      ? await fetch(new URL("/api/chats", url), { signal: AbortSignal.timeout(3000) }).then(
-          (r) => r.text(),
-          () => "",
-        )
-      : "";
-    if (/"status":\s*"running"/.test(chats)) continue;
-    await launcher.sessions.stop(other);
-    await entries.get(other)?.manager.stop();
-    entries.delete(other);
+    if (url && (await agentWorking(url))) continue;
+    await closeProject(launcher, other);
   }
 }
 

@@ -5,7 +5,7 @@
 .ds-cmp > .ds-quiet { margin: auto; font-size: 13px; line-height: 18px; }
 .ds-in { box-sizing: border-box; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 9px; background: var(--fill); font: inherit; font-weight: var(--fw-regular); font-size: 13px; color: var(--ink); }
 
-.ed :is(.ds-menu, .ds-cmp, [data-testid="new-design"], [data-testid="put-in"]) .ip-kit-btn { height: 32px; border-radius: 9px; }
+.ed :is(.ds-menu, .ds-cmp, [data-testid="new-design"], [data-testid="make-prototype"], [data-testid="put-in"]) .ip-kit-btn { height: 32px; border-radius: 9px; }
 .ed :is(.ds-menu, .ds-cmp) .ip-kit-btn--sm { height: 28px; border-radius: 8px; }
 
 /* The menu */
@@ -44,16 +44,17 @@ form.ds-foot { gap: 8px; padding: 6px; }
 .ds-ghost[data-danger] { margin-left: auto; color: var(--danger); }
 
 /* New design */
-.e-sheet[data-testid="new-design"] { width: 560px; }
+.e-sheet:is([data-testid="new-design"], [data-testid="make-prototype"]) { width: 560px; }
 .e-sheet[data-testid="put-in"] { width: 620px; }
-.e-sheet:is([data-testid="new-design"], [data-testid="put-in"]) { margin-top: 128px; border-radius: 20px; background: var(--float); }
-:is([data-testid="new-design"], [data-testid="put-in"]) > .e-sheet-h { height: auto; padding: 24px 16px 0 24px; border: 0; align-items: flex-start; }
-:is([data-testid="new-design"], [data-testid="put-in"]) > .e-sheet-h h2 { font-size: 17px; line-height: 23px; }
-:is([data-testid="new-design"], [data-testid="put-in"]) > .e-sheet-b { padding: 16px 24px; }
-:is([data-testid="new-design"], [data-testid="put-in"]) > .e-sheet-f { margin: 0 24px; padding: 15px 0 24px; }
+.e-sheet:is([data-testid="new-design"], [data-testid="make-prototype"], [data-testid="put-in"]) { margin-top: 128px; border-radius: 20px; background: var(--float); }
+:is([data-testid="new-design"], [data-testid="make-prototype"], [data-testid="put-in"]) > .e-sheet-h { height: auto; padding: 24px 16px 0 24px; border: 0; align-items: flex-start; }
+:is([data-testid="new-design"], [data-testid="make-prototype"], [data-testid="put-in"]) > .e-sheet-h h2 { font-size: 17px; line-height: 23px; }
+:is([data-testid="new-design"], [data-testid="make-prototype"], [data-testid="put-in"]) > .e-sheet-b { padding: 16px 24px; }
+:is([data-testid="new-design"], [data-testid="make-prototype"], [data-testid="put-in"]) > .e-sheet-f { margin: 0 24px; padding: 15px 0 24px; }
 .ds-form { display: flex; flex-direction: column; gap: 18px; font-size: 13px; line-height: 19px; }
 .ds-lab { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; font-weight: var(--fw-semibold); font-size: 12px; }
 .ds-lab legend { padding: 0 0 6px; }
+textarea.ds-in { display: block; height: 78px; padding: 8px 10px; line-height: 19px; resize: none; }
 .ds-note { flex: 1; color: var(--muted); font-weight: var(--fw-regular); font-size: 12px; line-height: 17px; }
 .ds-note[data-error] { color: var(--danger-text, var(--danger)); }
 .ds-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -96,7 +97,8 @@ form.ds-foot { gap: 8px; padding: 6px; }
 .ds-bar { position: absolute; top: 12px; left: 50%; z-index: 3; display: flex; align-items: center; gap: 6px; height: 44px; box-sizing: border-box; padding: 6px; transform: translateX(-50%); border-radius: var(--r-isl, 14px); background: var(--float); box-shadow: var(--sh-isl); white-space: nowrap; }
 .ds-bar .ds-seg { width: 196px; }
 .ds-bar select { appearance: none; max-width: 200px; height: 32px; padding: 0 24px 0 6px; border: 0; background: transparent; font: inherit; font-weight: var(--fw-medium); color: inherit; }
-.ds-pick, .ds-which { background: no-repeat right 8px center / 12px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23808080' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E"); }
+.ds-pick, .ds-which, select.ds-in { background: no-repeat right 8px center / 12px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23808080' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E"); }
+select.ds-in { appearance: none; padding-right: 28px; background-color: var(--fill); text-overflow: ellipsis; }
 .ds-pick { display: inline-flex; align-items: center; padding-left: 10px; border-radius: 9px; }
 .ds-pick > svg { width: 16px; height: 16px; }
 .ds-pick:hover { background-color: var(--fill); }

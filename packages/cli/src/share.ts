@@ -86,6 +86,8 @@ export interface CreateLink {
   title?: string;
   password?: string;
   comments?: boolean;
+  /** What changed, for the people who open it. */
+  note?: string;
 }
 
 export async function createLink(deps: CloudDeps, root: string, opts: CreateLink): Promise<{ link: SharedLinkDetail; leftOut: string[] }> {
@@ -129,6 +131,7 @@ export async function createLink(deps: CloudDeps, root: string, opts: CreateLink
     title: opts.title,
     password: opts.password,
     comments: opts.comments,
+    note: opts.note,
   });
   return { link, leftOut: made.leftOut };
 }

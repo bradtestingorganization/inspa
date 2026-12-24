@@ -44,7 +44,7 @@ import {
   type Handle,
   type Pt,
 } from "./draw.js";
-import { clickOps, cursorOf, handlesOf, isDrag, isStroke, stepOf, unionBox, type Gesture, type Held, type Step } from "./gesture.js";
+import { clickOps, cursorOf, eraseAt, eraseOver, handlesOf, isDrag, isStroke, stepOf, unionBox, type Gesture, type Held, type Step } from "./gesture.js";
 import { lineEnds, preview, stickTo, straight, strokePath, withArrows } from "./stroke.js";
 import { onScreen, viewRect } from "../frames/guides-geometry.js";
 import { showGuides } from "../frames/Guides.js";
@@ -521,9 +521,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     };
     const eraseTo = (d: Drag, g: Extract<Gesture, { kind: "erase" }>, a: Pt, b: Pt) => {
       for (const p of [a, ...straight(a, b, 6 / zoom())]) {
-        const id = hitTest(d.scene, p, null, { x: 0, y: 0 }, 6 / zoom(), true, true);
-        // A drawn screen goes with Delete: rubbing out what is on it must not take it too.
-        if (id && d.scene.layers[id]!.kind !== "frame") g.ids.add(id);
+        eraseOver(d.scene, g, p, 6 / zoom());
       }
     };
 
@@ -611,7 +609,10 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       }
       d.at = { x: e.clientX, y: e.clientY };
       const p = toWorld(d.at);
-      if (g.kind === "erase") eraseTo(d, g, was, p);
+      if (g.kind === "erase" && (!g.tap || isDrag(d.from, d.at, 1))) {
+        g.tap = null;
+        eraseTo(d, g, was, p);
+      }
       if (g.kind === "draw" && d.space) g.a = { x: g.a.x + p.x - was.x, y: g.a.y + p.y - was.y };
       d.on ||= isDrag(d.from, d.at, 1);
     };
@@ -729,9 +730,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         e.preventDefault();
         if (selRef.current.length) select([]);
         if (t === "eraser") {
-          const g: Gesture = { kind: "erase", ids: new Set() };
-          begin(e, scene, g, { on: true });
-          eraseTo(dragRef.current!, g, p, p);
+          begin(e, scene, eraseAt(scene, p, 6 / zoom()), { on: true });
         } else {
           const snaps = snapsOf(scene, t === "note" ? null : frameAt(scene, p), [], t === "frame");
           begin(e, scene, { kind: "draw", tool: t!, id: newLayerId(), a: p, path: [p], snaps }, isStroke(t!) ? { on: true } : {});
