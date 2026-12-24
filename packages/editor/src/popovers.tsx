@@ -258,7 +258,7 @@ function MainMenu({ animate }: { animate: boolean }) {
   const c = useCommands();
   const view = useViewApi();
   // Connections live in Settings (Decisions, 29 Nov): the editor opens its own sheet, on the right section.
-  const sheet = (section: "general" | "connections" | "shortcuts") => () =>
+  const sheet = (section: "general" | "connections" | "extras" | "shortcuts") => () =>
     section === "shortcuts" ? view.getState().openSheet("shortcuts") : view.getState().openSheet("settings", section);
   return (
     <Pop label="Inspa menu" role="menu" animate={animate} testId="editor-menu" className="ed-menu">
@@ -267,6 +267,9 @@ function MainMenu({ animate }: { animate: boolean }) {
       </Item>
       <Item cmd={() => panelLink(view)?.getState().setOpen("library")} testId="editor-menu-library">
         Your library
+      </Item>
+      <Item cmd={sheet("extras")} testId="editor-menu-extras">
+        Libraries and skills
       </Item>
       <Item cmd={sheet("connections")} testId="editor-menu-connections">
         Connections

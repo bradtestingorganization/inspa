@@ -32,10 +32,10 @@ const asked = (name: string) => `Use the "${name}" skill: make it calmer`;
 describe("listSkills", () => {
   it("lists every agent's folder, then the team's, a name once", () => {
     expect(listSkills(root)).toEqual([
-      { name: "brand", description: "Our look", source: "project" },
-      { name: "Form rules", description: "Forms", source: "project" },
-      { name: "type", description: "Type", source: "project" },
-      { name: "voice", description: "How we write", source: "team" },
+      { name: "brand", description: "Our look", source: "project", dir: ".claude/skills/brand" },
+      { name: "Form rules", description: "Forms", source: "project", dir: ".claude/skills/forms" },
+      { name: "type", description: "Type", source: "project", dir: ".agents/skills/type" },
+      { name: "voice", description: "How we write", source: "team", dir: "inspa/extensions/voice" },
     ]);
     expect(listSkills(join(root, "src"))).toEqual([]);
   });
@@ -49,6 +49,7 @@ describe("listSkills", () => {
 
   it("an empty field is empty, not the next line", () => {
     expect(parseSkill("---\nname:\ndescription: Look\n---\nBody", "folder")).toEqual({ name: "folder", description: "Look" });
+    expect(parseSkill("---\ndescription: >-\n  Over two\n  lines\nname: x\n---\nBody", "folder")).toEqual({ name: "x", description: "Over two lines" });
   });
 });
 

@@ -27,13 +27,6 @@
 /* ---------------------------------------------------------------- the three choices (#596) */
 
 export type Appearance = "system" | "light" | "dark";
-export const APPEARANCES: readonly Appearance[] = ["system", "light", "dark"];
-/** What Settings > Appearance calls each choice (E14 SY-4). */
-export const APPEARANCE_LABELS: Readonly<Record<Appearance, string>> = {
-  system: "System",
-  light: "Light",
-  dark: "Dark",
-};
 /** What the editor shows: the pinned theme, or the OS's under System. */
 export type ResolvedAppearance = Exclude<Appearance, "system">;
 
@@ -50,16 +43,10 @@ const LIGHTS: ReadonlySet<string> = new Set(["light", "neutral", "warm", "warm-l
 /** The stored value for each choice; System stores nothing. */
 const STORED: Readonly<Record<Appearance, string | null>> = { system: null, light: "light", dark: "dark" };
 
-/** The choice made on this page, which wins over storage (storage may have refused it). */
-let chosen: Appearance | undefined;
 /** The OS query we listen to, only while the choice is System. */
 let osQuery: MediaQueryList | undefined;
 const themeListeners = new Set<(theme: ResolvedTheme) => void>();
 const appearanceListeners = new Set<(appearance: ResolvedAppearance) => void>();
-
-function asAppearance(v: unknown): Appearance {
-  return v === "light" || v === "dark" ? v : "system";
-}
 
 /** A stored theme value and the legacy canvas tone, as one choice. Exported for the boot script's test. */
 export function migrateStored(theme: string | null, tone: string | null): Appearance {
@@ -145,77 +132,15 @@ function show(appearance: Appearance, doc: Document | undefined): void {
 
 /** The viewer's choice: System unless they picked a theme. */
 export function getAppearance(): Appearance {
-  return chosen ?? readStored();
-}
-
-/** The theme on screen now: the pinned one, or the OS's under System (Light or Dark). */
-export function getResolvedAppearance(): ResolvedAppearance {
-  return resolve(getAppearance());
-}
-
-/** Show `appearance` on the editor now, with no reload, and remember it for this viewer. */
-export function setAppearance(appearance: Appearance, doc: Document | undefined = globalThis.document): void {
-  const before = getResolvedAppearance();
-  chosen = asAppearance(appearance);
-  show(chosen, doc);
-  store(chosen);
-  notify(before, getResolvedAppearance());
-}
-
-/** Calls `fn` with the resolved theme whenever it changes (a pick, or the OS under System). Returns unsubscribe. */
-export function onAppearanceChange(fn: (appearance: ResolvedAppearance) => void): () => void {
-  appearanceListeners.add(fn);
-  return () => {
-    appearanceListeners.delete(fn);
-  };
+  return readStored();
 }
 
 /* ---------------------------------------------------------------- theme: System / Light / Dark (#218) */
 
-/** Since #596 the theme and the appearance are the same three choices; these names stay for their callers. */
-export type Theme = Appearance;
-export const THEMES: readonly Theme[] = APPEARANCES;
 /** Light or dark: what an `<img>` that needs the on-dark brand file asks. */
 export type ResolvedTheme = ResolvedAppearance;
 
-/** The viewer's theme: System, Light or Dark. */
-export function getTheme(): Theme {
-  return getAppearance();
-}
-
-/** Light or dark on screen now. */
-export function getResolvedTheme(): ResolvedTheme {
-  return getResolvedAppearance();
-}
-
-/** Pick System, Light or Dark. */
-export function setTheme(theme: Theme, doc: Document | undefined = globalThis.document): void {
-  setAppearance(theme, doc);
-}
-
-/** Calls `fn` when the editor goes from light to dark or back. Returns unsubscribe. */
-export function onThemeChange(fn: (theme: ResolvedTheme) => void): () => void {
-  themeListeners.add(fn);
-  return () => {
-    themeListeners.delete(fn);
-  };
-}
-
 /* ---------------------------------------------------------------- canvas tone (#216): an alias that does nothing new */
-
-export type CanvasTone = "warm" | "neutral";
-/** @deprecated One light theme since #596: the tone is always "neutral". Kept until CanvasToneControl.tsx goes (#312). */
-export const CANVAS_TONES: readonly CanvasTone[] = ["neutral"];
-
-/** @deprecated Always "neutral": Light is the neutral theme (#596). */
-export function getCanvasTone(): CanvasTone {
-  return "neutral";
-}
-
-/** @deprecated Does nothing (#596): there is no warm light theme to switch to. */
-export function setCanvasTone(_tone: CanvasTone, _doc: Document | undefined = globalThis.document): void {
-  /* one light theme: nothing to change */
-}
 
 /* ---------------------------------------------------------------- boot */
 

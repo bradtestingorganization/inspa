@@ -115,7 +115,7 @@ export interface ComposerCommands {
   signedOut?: boolean;
   /** Read again which agent is in use and whether it can run, after signing in or switching. */
   recheckAgent?: () => void;
-  /** CM-3b: this project's skills, then the team's, listed after the built-in commands when / is typed. */
+  /** CM-3b: this project's skills, then the team's, listed before the built-in commands when / is typed. */
   skills?: ReadonlyArray<{
     name: string;
     description: string;
@@ -295,13 +295,14 @@ export function Composer({
   const skillRows = commands.skills;
   const list = useMemo<readonly ComposerCommand[]>(
     () => [
-      ...built,
+      // First: the list shows only so many, and the built-in ones have buttons and keys too.
       ...(skillRows ?? []).map((k) => ({
         name: k.name,
         description: `${k.source === "team" ? "team skill" : "skill"}: ${k.description}`,
         skill: true,
         run: () => store.getState().setSkill(k.name),
       })),
+      ...built,
     ],
     [built, skillRows, store],
   );
@@ -473,6 +474,7 @@ export function Composer({
       onCompose((r) => {
         const st = store.getState();
         if (r.text !== undefined) st.setText(r.text);
+        if (r.skill !== undefined) st.setSkill(r.skill);
         for (const m of r.mentions ?? []) if (!st.mentions.some((x) => x.kind === m.kind && x.id === m.id)) st.addMention(m);
         setComposeTarget(r.target ?? null);
         if (r.where) st.setWhere(r.where);

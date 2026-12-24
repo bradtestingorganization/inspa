@@ -8,8 +8,6 @@
 /** Mirrors core's EDIT_IMAGE_TYPES / MAX_EDIT_IMAGES / MAX_EDIT_IMAGE_BYTES. */
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type ImageType = (typeof IMAGE_TYPES)[number];
-export const MAX_IMAGES = 4;
-export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
 /** One attached image: shown as a thumbnail (`src`) and sent as bytes (`data`) or by `ref`. */
 export interface PromptImage {
@@ -25,52 +23,6 @@ export interface PromptImage {
 
 /** What `POST /api/edit` takes for one image. */
 export type RequestImage = { mediaType: ImageType; data: string; name?: string } | { ref: string };
-
-/** Why a file can't be attached (a message for the designer), or null when it can. */
-export function imageProblem(file: { type: string; size: number; name?: string }, attached: number): string | null {
-  const name = file.name ? `${file.name}: ` : "";
-  if (attached >= MAX_IMAGES) return `You can attach up to ${MAX_IMAGES} images to one prompt.`;
-  if (!(IMAGE_TYPES as readonly string[]).includes(file.type)) return `${name}only PNG, JPEG or WebP images can be attached.`;
-  if (file.size > MAX_IMAGE_BYTES) {
-    return `${name}that image is ${(file.size / (1024 * 1024)).toFixed(1)} MB; images can be at most ${MAX_IMAGE_BYTES / (1024 * 1024)} MB.`;
-  }
-  return null;
-}
-
-/** A `data:<type>;base64,<data>` URL → its base64 part (or null if it isn't one). */
-export function dataUrlBase64(url: string): string | null {
-  const m = /^data:[^;,]+;base64,(.*)$/.exec(url);
-  return m ? m[1]! : null;
-}
-
-/** The request payload for the attached images. */
-export function requestImages(images: PromptImage[]): RequestImage[] {
-  return images.flatMap((img): RequestImage[] => {
-    if (img.data) return [{ mediaType: img.mediaType, data: img.data, ...(img.name ? { name: img.name } : {}) }];
-    if (img.ref) return [{ ref: img.ref }];
-    return [];
-  });
-}
-
-/** Read a File into a PromptImage (a data URL for the thumbnail, base64 for the request). */
-export function readImageFile(file: File): Promise<PromptImage> {
-  return new Promise((ok, fail) => {
-    const r = new FileReader();
-    r.onerror = () => fail(r.error ?? new Error("Couldn't read the image"));
-    r.onload = () => {
-      const src = String(r.result);
-      const data = dataUrlBase64(src);
-      if (!data) return fail(new Error("Couldn't read the image"));
-      ok({ mediaType: file.type as ImageType, src, data, ...(file.name && file.name !== "image.png" ? { name: file.name } : {}) });
-    };
-    r.readAsDataURL(file);
-  });
-}
-
-/** The image files among a paste/drop's items. */
-export function imageFiles(list: FileList | File[] | null | undefined): File[] {
-  return list ? Array.from(list).filter((f) => f.type.startsWith("image/")) : [];
-}
 
 /** Keep only well-formed images from the server's thread JSON (they come by ref + url). */
 export function parseImages(v: unknown): PromptImage[] | undefined {

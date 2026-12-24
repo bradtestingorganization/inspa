@@ -6,7 +6,7 @@
  * `list_tokens` is in the master doc's set (#143): its input schema comes from `@inspa/protocol`.
  * `list_components` is outside the set and keeps its own schema.
  */
-import { countUsages, discoverComponents, discoverTokens, loadConfig } from "@inspa/core";
+import { countUsages, discoverComponents, loadConfig, readTokenModel, type TokenModelEntry, tokenUsageCounts } from "@inspa/core";
 import { protocolTool } from "../protocol-tool.js";
 import { clip, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
@@ -48,26 +48,38 @@ function capNote(total: number, shown: number): string[] {
   return total > shown ? [`… ${total - shown} more, narrow with query.`] : [];
 }
 
+/** The token's value in each mode where it differs from its base value: `dark: #1c1c1f`. */
+function modeValues(t: TokenModelEntry): string[] {
+  const base = t.values.base ?? "";
+  return Object.keys(t.resolved)
+    .filter((mode) => mode !== "base" && (mode in t.values ? t.values[mode] !== base : t.resolved[mode] !== t.resolved.base))
+    .map((mode) => `${mode}: ${t.values[mode] ?? t.resolved[mode]}`);
+}
+
+function tokenLine(t: TokenModelEntry, uses: number): string {
+  return [`${t.name}: ${t.values.base ?? ""}  (${t.file})`, ...modeValues(t), uses === 1 ? "1 use" : `${uses} uses`].join("; ");
+}
+
 export const listTokens: McpTool = protocolTool({
   name: "list_tokens",
   description:
-    "List the project's design tokens (CSS custom properties / tokens.json): name, value and file. " +
+    "List the project's design tokens (CSS custom properties / tokens.json): name, value, file, its value in each other " +
+    "mode (such as dark), and how many places use it. " +
     "Use these instead of hard-coded colors, spacing or fonts. Optional `query` filters by name or value.",
   async run(args, ctx) {
     const q = readQuery(args);
     if ("error" in q) return errorResult(q.error);
     try {
-      const { tokens } = discoverTokens(ctx.root, loadConfig(ctx.root));
-      const matches = q.query
-        ? tokens.filter((t) => t.name.toLowerCase().includes(q.query!) || t.value.toLowerCase().includes(q.query!))
-        : tokens;
+      const tokens = readTokenModel(ctx.root);
+      const matches = q.query ? tokens.filter((t) => [t.name, ...Object.values(t.values)].some((v) => v.toLowerCase().includes(q.query!))) : tokens;
       if (matches.length === 0) {
         return textResult(q.query ? `No tokens match ${quote(q.query)} (${tokens.length} tokens in total).` : "No design tokens found.");
       }
       const shown = matches.slice(0, LIST_CAP);
+      const uses = new Map(tokenUsageCounts(ctx.root).tokens.map((t) => [t.token, t.count]));
       const lines = [
         `${matches.length} token${matches.length === 1 ? "" : "s"}${q.query ? ` matching ${quote(q.query)}` : ""}:`,
-        ...shown.map((t) => `${t.name}: ${t.value}  (${t.file})`),
+        ...shown.map((t) => tokenLine(t, uses.get(t.name) ?? 0)),
         ...capNote(matches.length, shown.length),
       ];
       return textResult(lines.join("\n"));
@@ -89,9 +101,7 @@ export const listComponents: McpTool = {
     if ("error" in q) return errorResult(q.error);
     try {
       const all = discoverComponents(ctx.root, loadConfig(ctx.root));
-      const matches = q.query
-        ? all.filter((c) => c.name.toLowerCase().includes(q.query!) || c.file.toLowerCase().includes(q.query!))
-        : all;
+      const matches = q.query ? all.filter((c) => c.name.toLowerCase().includes(q.query!) || c.file.toLowerCase().includes(q.query!)) : all;
       if (matches.length === 0) {
         return textResult(q.query ? `No components match ${quote(q.query)} (${all.length} in total).` : "No shared components found.");
       }

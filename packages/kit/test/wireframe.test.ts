@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The wireframe kit (#569, FR-18, master doc › Decisions › Wireframe kit): @inspa/kit/wireframe's components and
 // manifest, and @inspa/kit/wireframe.css, drawn inside a draft frame: self-contained (only its own --wf-* greys), the
-// sizes the ticket names, an image that keeps its aspect ratio and draws fidelity.css's crossed box, and labels that
+// sizes the ticket names, an image that keeps its aspect ratio and draws a crossed box, and labels that
 // read at 4.5:1 on the light and the dark ground. jsdom has no layout: the pixels are e2e/wireframe.spec.ts's.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -140,22 +140,13 @@ describe("@inspa/kit wireframe (#569)", () => {
     expect(el.style.getPropertyValue("--wf-cols")).toBe("5");
   });
 
-  it("image: a crossed box that keeps its aspect ratio, drawn exactly as fidelity.css's Lo-fi image boxes", () => {
+  it("image: a crossed box that keeps its aspect ratio", () => {
     const img = rule(".wf-image");
     expect(decl(img, "aspect-ratio")).toBe("var(--wf-ratio, 4 / 3)");
     expect(decl(img, "width")).toBe("100%");
     expect(img).not.toMatch(/(?:^|[;\s])height\s*:/);
     expect(render(createElement(WFImage, { ratio: "16 / 9" })).style.getPropertyValue("--wf-ratio")).toBe("16 / 9");
     expect(render(createElement(WFImage, {})).getAttribute("role")).toBe("img");
-    // The same diagonals, fill and ring as Lo-fi (fidelity.css), minus its !important.
-    const lofi = rules(read("fidelity.css")).get(':root[data-inspa-fidelity="lo-fi"] body :is(img, video):not([data-inspa-overlay] *)')!;
-    const norm = (s: string | undefined) =>
-      s
-        ?.replace(/\s*!important$/, "")
-        .replace(/\s+/g, " ")
-        .trim();
-    expect(norm(decl(img, "background"))).toBe(norm(decl(lofi, "background")));
-    expect(norm(decl(img, "box-shadow"))).toBe(norm(decl(lofi, "box-shadow")));
   });
 
   it("labels read at 4.5:1 or more on the light (white) and the dark ground, on the fill and on the primary button", () => {

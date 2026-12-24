@@ -395,7 +395,7 @@
 .ed-mark { width: 22px; height: 22px; display: block; }
 .ed-mark-back, .ed-mark-spiral { stroke: var(--ink); }
 .ed-mark-sel, .ed-mark-handle { stroke: var(--sel); }
-.ed-mark-handle { fill: var(--white); }
+.ed-mark-handle { fill: var(--on-ink); }
 .ed-mark-stop1 { stop-color: var(--spark-1); }
 .ed-mark-stop2 { stop-color: var(--spark-2); }
 .ed-mark-stop3 { stop-color: var(--spark-3); }

@@ -35,6 +35,21 @@ describe("design-system MCP tools", () => {
       expect(text(r)).toContain("--space-1: 4px");
     });
 
+    it("says a token's value in each mode and how many places use it", async () => {
+      const root = tmpProject();
+      writeFileSync(
+        path.join(root, "tokens.css"),
+        ":root {\n  --surface: #fff;\n  --panel: var(--surface);\n  --gap: 8px;\n}\n[data-theme=dark] {\n  --surface: #111;\n}\n",
+      );
+      writeFileSync(path.join(root, "app.css"), ".a {\n  background: var(--surface);\n}\n.b {\n  gap: var(--gap);\n}\n.c {\n  margin: var(--gap);\n}\n");
+      const lines = text(await listTokens.run({}, { root })).split("\n");
+      expect(lines).toContain("--surface: #fff  (tokens.css); dark: #111; 2 uses");
+      // It has no dark value of its own, but what it points at does.
+      expect(lines).toContain("--panel: var(--surface)  (tokens.css); dark: #111; 0 uses");
+      expect(lines).toContain("--gap: 8px  (tokens.css); 2 uses");
+      expect(text(await listTokens.run({ query: "#111" }, { root }))).toContain("--surface");
+    });
+
     it("filters case-insensitively by name or value", async () => {
       const byName = text(await listTokens.run({ query: "SPACE" }, { root: INVOICES }));
       expect(byName).toContain("--space-1: 4px");

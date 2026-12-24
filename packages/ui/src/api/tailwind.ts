@@ -45,11 +45,6 @@ export interface TailwindApi {
   tailwindEdit?(req: TailwindEditRequest): Promise<TailwindEditResponse>;
 }
 
-/** Refusals of `POST /api/tailwind-edit` the agent can still do: Apply falls back to it with the reason as a note. */
-export function tailwindNeedsAgent(reason: string | undefined): boolean {
-  return reason === "expression" || reason === "no-classname" || reason === "unsupported" || reason === "not-found" || reason === "not-tailwind";
-}
-
 export function tailwindApi({ base, fetchImpl, call }: Http): TailwindApi {
   return {
     async getTailwind() {
