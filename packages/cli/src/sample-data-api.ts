@@ -189,8 +189,7 @@ export function createSampleDataApi(opts: { root: string; agent?: () => AgentAda
       const agent = agentOf();
       if (!agent) return refuse(409, "Connect an AI in Settings first.");
       if (writing?.state !== "writing") void write(agent, typeof body.about === "string" ? body.about.trim().slice(0, 500) || undefined : undefined);
-    }
-    else if (body.action === "new") {
+    } else if (body.action === "new") {
       halt();
       before = model;
       const { written: _, writtenBy: __, ...rest } = model;

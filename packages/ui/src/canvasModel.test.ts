@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { SCREEN_GAP, sectionsOf, TITLE_BAR, type WorkspaceDoc, isFree, placeBox, placeScreen, type Bounds, type Screen, type PinnedState, parseDoc, putBackPinnedState, removePinnedState } from "./canvasModel.js";
+import {
+  SCREEN_GAP,
+  sectionsOf,
+  TITLE_BAR,
+  type WorkspaceDoc,
+  isFree,
+  placeBox,
+  placeScreen,
+  type Bounds,
+  type Screen,
+  type PinnedState,
+  parseDoc,
+  putBackPinnedState,
+  removePinnedState,
+} from "./canvasModel.js";
 
 const boxOf = (s: Screen): Bounds => ({ x: s.x, y: s.y - TITLE_BAR, w: s.w, h: s.h + TITLE_BAR });
 const hit = (a: Bounds, b: Bounds) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;

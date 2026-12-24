@@ -143,7 +143,9 @@ const OWN_STATE = /^(?:sample-is-|not-found$|no-access$)/;
 export function pageReportOf(report: unknown): PageReport {
   const r = report as { states?: unknown; loads?: unknown; pending?: unknown } | null;
   const states = (Array.isArray(r?.states) ? r.states : []) as { id?: unknown; name?: unknown; missing?: unknown }[];
-  const known = states.filter((s): s is { id: string; name: string; missing?: StateFact["missing"] } => typeof s?.id === "string" && typeof s.name === "string");
+  const known = states.filter(
+    (s): s is { id: string; name: string; missing?: StateFact["missing"] } => typeof s?.id === "string" && typeof s.name === "string",
+  );
   return {
     thumbs: thumbsOf(report),
     has: known.map((s) => s.id),
@@ -264,7 +266,15 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
     const store = frames.store;
     const sync = () => {
       const cur = store.getState().frames;
-      const next = withStates(cur, decl.current, pinsOf(doc.getState().frames), extra.current, !known.current, waited.current ? settled(reports.current) : reports.current, !waited.current);
+      const next = withStates(
+        cur,
+        decl.current,
+        pinsOf(doc.getState().frames),
+        extra.current,
+        !known.current,
+        waited.current ? settled(reports.current) : reports.current,
+        !waited.current,
+      );
       if (Object.entries(next).some(([id, f]) => f !== cur[id])) store.getState().mirror({ frames: next });
     };
     /** Frames saved in a declared state load their plain route until the declaration is known: point them now. */

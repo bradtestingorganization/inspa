@@ -231,7 +231,11 @@ export function followSampleWriting(root: ParentNode, wait = 900): Promise<boole
 export function sampleCommands(root: ParentNode): SampleCommands {
   return {
     ask: (about) => {
-      const detail: PromptDetail = { prompt: about ? `Fill the pages with sample data: ${about}` : "Fill the pages with sample data", target: { kind: "open" }, context: DATA_IN_CODE };
+      const detail: PromptDetail = {
+        prompt: about ? `Fill the pages with sample data: ${about}` : "Fill the pages with sample data",
+        target: { kind: "open" },
+        context: DATA_IN_CODE,
+      };
       window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
     },
     act: async (a) => {

@@ -25,7 +25,10 @@ export interface SampleTable {
   fields: { name: string; kind: "text" | "number" | "choice"; choices?: string[] }[];
   rows: { i: number; values: Record<string, unknown> }[];
 }
-export type SampleAction = { action: "fill" | "off" | "new" | "back" | "stop" } | { action: "write"; about?: string | undefined } | { action: "edit"; thing: string; i: number; values: Record<string, unknown> };
+export type SampleAction =
+  | { action: "fill" | "off" | "new" | "back" | "stop" }
+  | { action: "write"; about?: string | undefined }
+  | { action: "edit"; thing: string; i: number; values: Record<string, unknown> };
 /** The AI writing the data: what it is on (`customer`), and how many things are done. `total` is 0 while it reads the code. */
 export interface SampleWriting {
   now: string[];
@@ -137,9 +140,7 @@ export function sampleActions(sample: SampleCommands) {
   };
   const write = (about?: string) => {
     const by = agentName(state.agent);
-    void sample
-      .act({ action: "write", about })
-      .then((ok) => ok && toast(`${by} wrote your sample data`, { undo: () => void run({ action: "back" }) }), failed);
+    void sample.act({ action: "write", about }).then((ok) => ok && toast(`${by} wrote your sample data`, { undo: () => void run({ action: "back" }) }), failed);
   };
   /** Built-in data at once, so nothing waits; then the AI's in its place. */
   const fill = async (about?: string) => {
@@ -228,7 +229,8 @@ export function SampleChip({ frame }: { frame: Frame }) {
           <div className="v-sep" role="separator" />
           <ChipAction id="off" label="Turn off sample data" run={pick(act.off)} />
           <p className="ed-gap-note ed-sample-note">
-            Made up by {s.writtenBy ? agentName(s.writtenBy.agent) : "Inspa"}, not your real data. Nothing you do here is sent anywhere.{s.onServer ? ` ${OF_SERVER}` : ""}
+            Made up by {s.writtenBy ? agentName(s.writtenBy.agent) : "Inspa"}, not your real data. Nothing you do here is sent anywhere.
+            {s.onServer ? ` ${OF_SERVER}` : ""}
           </p>
         </ChipMenu>
       )}
@@ -409,7 +411,11 @@ function SampleWindow({ asked, act }: { asked: string[]; act: SampleActs }) {
           <p className="ed-gap-note">
             {inCode ? "Connect an AI to have it write the data." : "Connect an AI to have it write data about your app. Without one, Inspa uses its own."}
           </p>
-          <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" onClick={() => (close(), view.getState().openSheet("settings", "agents"))}>
+          <button
+            type="button"
+            className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
+            onClick={() => (close(), view.getState().openSheet("settings", "agents"))}
+          >
             Connect an AI
           </button>
         </div>
@@ -417,7 +423,12 @@ function SampleWindow({ asked, act }: { asked: string[]; act: SampleActs }) {
       {!s.on && !inCode && (
         <div className="ed-sample-ask">
           <p className="ed-gap-note">{by ? `Or use Inspa's own data: it is there at once, but it isn't about your app.` : ""}</p>
-          <button type="button" className={`ip-kit-btn ip-kit-btn--sm ${by ? "ip-kit-btn--ghost" : "ip-kit-btn--primary"}`} disabled={s.busy} onClick={act.plain}>
+          <button
+            type="button"
+            className={`ip-kit-btn ip-kit-btn--sm ${by ? "ip-kit-btn--ghost" : "ip-kit-btn--primary"}`}
+            disabled={s.busy}
+            onClick={act.plain}
+          >
             {s.busy ? "Making data…" : "Fill with Inspa's own"}
           </button>
         </div>

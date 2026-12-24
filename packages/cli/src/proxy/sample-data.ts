@@ -279,8 +279,7 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
       if (kind === "drop") return Promise.resolve(new w.Response(null, { status: 204 }));
       saw("used", url);
       const status = failure(hold);
-      if (status)
-        return Promise.resolve(new w.Response('{"message":"Something went wrong"}', { status, headers: { "content-type": "application/json" } }));
+      if (status) return Promise.resolve(new w.Response('{"message":"Something went wrong"}', { status, headers: { "content-type": "application/json" } }));
       if (hold === "network") return Promise.reject(new TypeError("Failed to fetch"));
       const signal = init?.signal ?? input?.signal;
       if (hold === "loading" || waits(method, url, (n) => headers.get(n)))

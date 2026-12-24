@@ -202,10 +202,10 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
                       : r.id === "remove" && ctx.pinned
                         ? "Delete pinned state"
                         : r.id === "remove" && ctx.deletes === "prototype"
-                        ? "Remove this step"
-                        : r.id === "throwAwaySet" && ctx.exploreSet
-                          ? `Throw away the set (${ctx.exploreSet.size})`
-                          : r.label;
+                          ? "Remove this step"
+                          : r.id === "throwAwaySet" && ctx.exploreSet
+                            ? `Throw away the set (${ctx.exploreSet.size})`
+                            : r.label;
     out.push({
       id: r.id,
       label,

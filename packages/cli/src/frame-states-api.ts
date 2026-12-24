@@ -226,7 +226,8 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
     if (!looks) {
       const pics = new Map<string, Buffer>();
       for (const s of states) {
-        const png = s.thumbnail && s.source.from !== "pinned" ? await thumbs.peek(screen, s.id, stateAt(screen.route, s, declared)).catch(() => undefined) : undefined;
+        const png =
+          s.thumbnail && s.source.from !== "pinned" ? await thumbs.peek(screen, s.id, stateAt(screen.route, s, declared)).catch(() => undefined) : undefined;
         if (png) pics.set(s.id, png);
       }
       looks = judgeLooks(states, pics, page, onServer);

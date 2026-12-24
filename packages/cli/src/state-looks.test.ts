@@ -85,7 +85,10 @@ describe("the looks of a page", () => {
 
   it("doesn't judge by a page whose own backend is down", () => {
     const down = { failed: ["/api/customers"], used: [], ok: 0 };
-    expect(judge([LOADING, FAILED], { live: picture(10), loading: picture(20), "request-error": picture(10) }, down)).toMatchObject({ dropped: [], missing: {} });
+    expect(judge([LOADING, FAILED], { live: picture(10), loading: picture(20), "request-error": picture(10) }, down)).toMatchObject({
+      dropped: [],
+      missing: {},
+    });
   });
 
   it("claims nothing about data an app loads on its own server", () => {
@@ -97,7 +100,14 @@ describe("the looks of a page", () => {
   });
 
   it("lists a guess only when the page looks different for it", () => {
-    const pics = { live: full, "request-error": picture(20), "not-found": picture(20), "no-access": picture(40), "sample-is-paid": full, "sample-is-late": picture(70) };
+    const pics = {
+      live: full,
+      "request-error": picture(20),
+      "not-found": picture(20),
+      "no-access": picture(40),
+      "sample-is-paid": full,
+      "sample-is-late": picture(70),
+    };
     const states = [FAILED, held("not-found", "not-found"), held("no-access", "no-access"), sample("sample-is-paid"), sample("sample-is-late")];
     expect(judge(states, pics).dropped).toEqual(["not-found", "sample-is-paid"]);
   });
