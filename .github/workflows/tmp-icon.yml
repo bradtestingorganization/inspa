@@ -11,11 +11,23 @@ env:
 jobs:
   win:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: apps/desktop/src-tauri, key: x86_64-pc-windows-msvc }
+      - shell: bash
+        run: |
+          cargo tauri --version 2>/dev/null | grep -q 2.12.4 || cargo install tauri-cli --version 2.12.4 --locked
+          npm ci --no-audit --no-fund && npm run build
+          node apps/desktop/scripts/build-windows.mjs --version 0.2.10 --no-build
+          mkdir new && cp apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe new/
       - shell: pwsh
         run: |
-          foreach ($v in @(@("old","51588517402"), @("new","51631282597"))) { gh run download $v[1] --repo $env:GITHUB_REPOSITORY --name inspa-x86_64-pc-windows-msvc --dir $v[0] }
+          gh run download 51588517402 --repo $env:GITHUB_REPOSITORY --name inspa-x86_64-pc-windows-msvc --dir old
           New-Item -ItemType Directory out | Out-Null
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           Add-Type -Namespace W -Name S -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int e, uint f, IntPtr a, IntPtr b);'
@@ -31,25 +43,7 @@ jobs:
           Icon "1-old"; Shot "1-old"
           Start-Process (Get-ChildItem new/*.exe).FullName -ArgumentList "/S" -Wait
           Icon "2-new"; Shot "2-new-over-old"
-          Start-Sleep 20; Shot "3-later"
-          [W.S]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero); Shot "4-assocchanged"
-          & ie4uinit.exe -show; Shot "5-ie4uinit"
           Get-ChildItem "$env:USERPROFILE\Desktop", "C:\Users\Public\Desktop" | Select-Object FullName
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: win, path: out }
-  mac:
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - run: |
-          set -x
-          mkdir out
-          get() { gh run download "$2" --repo "$GITHUB_REPOSITORY" --name inspa-aarch64-apple-darwin --dir "$1"; hdiutil attach "$1"/*.dmg -nobrowse -mountpoint "/tmp/$1" > /dev/null; }
-          get old 51588517402; get new 51631282597
-          open -R /Applications/Safari.app || true
-          put() { rm -rf /Applications/Inspa.app; ditto "/tmp/$1/Inspa.app" /Applications/Inspa.app; shasum /Applications/Inspa.app/Contents/Resources/*.icns; plutil -p /Applications/Inspa.app/Contents/Info.plist | grep -iE "icon|version"; open -R /Applications/Inspa.app; sleep 8; screencapture -x "out/$1.png"; }
-          put old; put new; sleep 20; screencapture -x out/new-later.png
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: mac, path: out }
