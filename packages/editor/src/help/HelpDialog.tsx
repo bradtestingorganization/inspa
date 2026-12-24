@@ -3,21 +3,11 @@ import "@inspa/kit/sheets.css";
 import "./help.css";
 import { useEffect, useId, useState } from "react";
 import { keyText } from "../keyText.js";
+import { openOutside } from "../openOutside.js";
 import { CloseIcon, Dialog } from "../settings/Dialog.js";
 import type { SetupApi } from "../settings/setupApi.js";
 import { reportText, reportUrl, takesReports, withoutHome, type Report } from "./report.js";
 import { TOPICS } from "./topics.js";
-
-/** The desktop app hands an address to the browser when its window is sent there; a browser opens a tab. */
-function openOutside(url: string): boolean {
-  if ("__TAURI__" in window) {
-    window.location.assign(url);
-    return true;
-  }
-  const tab = window.open(url, "_blank");
-  if (tab) tab.opener = null;
-  return tab !== null;
-}
 
 export interface HelpDialogProps {
   api: SetupApi;

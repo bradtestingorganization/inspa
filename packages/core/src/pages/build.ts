@@ -14,7 +14,6 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSyn
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { PagesFile } from "./git-publish.js";
 import type { BuiltEnvOptions } from "./scan.js";
 
 export class SnapshotBuildError extends Error {}
@@ -261,9 +260,15 @@ export function buildViteApp(opts: BuildOptions): Promise<void> {
 
 const SOURCE_MAP_COMMENT = /\n?\/[/*][#@] sourceMappingURL=[^\n*]*(?:\*\/)?/g;
 
+export interface SnapshotFile {
+  /** POSIX path (`assets/index-abc.js`). */
+  path: string;
+  data: Buffer | string;
+}
+
 /** The files under `dir`, POSIX paths in order, without source maps (and without the comments that point at them). */
-export function readBuildDir(dir: string): PagesFile[] {
-  const out: PagesFile[] = [];
+export function readBuildDir(dir: string): SnapshotFile[] {
+  const out: SnapshotFile[] = [];
   const walk = (rel: string) => {
     for (const name of readdirSync(path.join(dir, rel)).sort()) {
       const r = rel ? `${rel}/${name}` : name;

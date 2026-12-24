@@ -1,10 +1,8 @@
 /**
  * #445 FR-17 "Snapshot": a TanStack Start app is detected before the plain Vite path (it has a vite.config, and a
  * plain Vite build of it has no index.html) and gets its own build (tanstack-start-export.ts; the build itself is
- * covered in tanstack-start-snapshot.test.ts). The project carries only a package.json and a stub vite.config: nothing is installed,
- * and the remote is a local bare repo, so GitHub is never called.
+ * covered in tanstack-start-snapshot.test.ts). The project carries only a package.json and a stub vite.config: nothing is installed.
  */
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,8 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { isTanStackStartApp, isViteApp, SnapshotBuildError } from "./build.js";
 import { isNextApp } from "./next-export.js";
 import { isReactRouterApp } from "./react-router-export.js";
-import { publishSnapshot, type SnapshotFrame } from "./snapshot.js";
-import { classifyPagesSupport } from "./support.js";
+import { buildSnapshot, type SnapshotFrame } from "./snapshot.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -41,27 +38,11 @@ function project(deps: Record<string, string>, devDeps: Record<string, string> =
   return root;
 }
 
-function bareRemote(): string {
-  const remote = path.join(tmp("inspa-tss-remote-"), "site.git");
-  execFileSync("git", ["init", "-q", "--bare", remote]);
-  return remote;
-}
-
+const siteUrl = "https://files.invalid/shop/";
 const frames: SnapshotFrame[] = [
   { name: "Home", route: "/" },
   { name: "Invoices", route: "/invoices" },
 ];
-const live = classifyPagesSupport({
-  owner: "acme",
-  repo: "shop",
-  private: false,
-  plan: "free",
-  pages: {
-    buildType: "legacy",
-    source: { branch: "inspa-pages", path: "/" },
-    htmlUrl: "https://acme.github.io/shop/",
-  },
-});
 
 describe("TanStack Start snapshots (#445)", () => {
   it("detects a Start app by any of its packages, in dependencies or devDependencies", () => {
@@ -81,58 +62,15 @@ describe("TanStack Start snapshots (#445)", () => {
     expect([isNextApp(next), isTanStackStartApp(next)]).toEqual([true, false]);
   });
 
-  it("builds a Start app with its own build, not the plain Vite path; without its dependencies it says so and pushes nothing", async () => {
+  it("builds a Start app with its own build, not the plain Vite path; without its dependencies it says so", async () => {
     const root = project({ "@tanstack/react-start": "^1.0.0" }, { vite: "^6.0.0" });
-    const remote = bareRemote();
-    const r = publishSnapshot({
+    const r = buildSnapshot({
       root,
-      remote,
-      title: "Shop",
+      siteUrl,
       frames,
-      publicAcknowledged: true,
-      support: live,
       env: new Map(),
     });
     await expect(r).rejects.toThrow(SnapshotBuildError);
     await expect(r).rejects.toThrow("Couldn't find Vite");
-    expect(() =>
-      execFileSync("git", ["rev-parse", "inspa-pages"], {
-        cwd: remote,
-        stdio: "ignore",
-      }),
-    ).toThrow();
-  });
-
-  it("still asks for the public notice and reports Pages problems first", async () => {
-    const root = project({ "@tanstack/react-start": "^1.0.0" });
-    const remote = bareRemote();
-    const unacked = await publishSnapshot({
-      root,
-      remote,
-      title: "Shop",
-      frames,
-      publicAcknowledged: false,
-      support: live,
-    });
-    expect(unacked).toMatchObject({
-      ok: false,
-      reason: "public-unacknowledged",
-    });
-    const privateFree = classifyPagesSupport({
-      owner: "acme",
-      repo: "shop",
-      private: true,
-      plan: "free",
-      pages: null,
-    });
-    const blocked = await publishSnapshot({
-      root,
-      remote,
-      title: "Shop",
-      frames,
-      publicAcknowledged: true,
-      support: privateFree,
-    });
-    expect(blocked).toMatchObject({ ok: false, reason: "unsupported" });
   });
 });
