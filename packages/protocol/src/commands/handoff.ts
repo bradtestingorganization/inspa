@@ -91,6 +91,8 @@ export const HandoffStatusSchema = z.object({
   repo: z.string().nullable(),
   /** Whether the project is on GitHub or another host at all: without one there is nowhere to send a pull request. */
   hosted: z.boolean(),
+  /** Not hosted, and `designs.publish` can put it on GitHub: a name for it there. */
+  publishAs: z.string().optional(),
   /** The session's pull request, once it has one. `changed`: the session has changed since. */
   pr: z.object({ number: z.number(), url: z.string(), open: z.boolean(), changed: z.boolean() }).optional(),
   /** The hand-off that runs, or what came of the last one while the session is as it was; else null. */

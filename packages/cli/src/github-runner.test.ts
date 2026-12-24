@@ -116,6 +116,22 @@ describe("gh answered by GitHub's API", () => {
     expect(handoffProblem(out.stderr)).toBe("sign-in");
   });
 
+  it("repo create: on the account, or in an organization", async () => {
+    github = (_method, path) => (path === "/user" ? [200, { login: "ana" }] : [201, { html_url: "https://github.com/x/notes" }]);
+    expect(await run("gh", "repo", "create", "notes", "--private")).toMatchObject({ code: 0, stdout: "https://github.com/x/notes\n" });
+    await run("gh", "repo", "create", "Ana/notes", "--public");
+    await run("gh", "repo", "create", "acme/notes", "--private");
+    expect(asked.filter((a) => a.method === "POST").map(({ path, body }) => [path, body])).toEqual([
+      ["/user/repos", { name: "notes", private: true }],
+      ["/user/repos", { name: "notes", private: false }],
+      ["/orgs/acme/repos", { name: "notes", private: true }],
+    ]);
+    github = () => [422, { message: "Repository creation failed.", errors: [{ message: "name already exists on this account" }] }];
+    const taken = await run("gh", "repo", "create", "notes", "--private");
+    expect(taken.code).toBe(1);
+    expect(taken.stderr).toContain("already exists");
+  });
+
   it("repo view: what the account may do", async () => {
     const view = () => run("gh", "repo", "view", "acme/app", "--json", "viewerPermission", "--jq", ".viewerPermission");
     github = () => [200, { permissions: { admin: false, maintain: false, push: true, pull: true } }];

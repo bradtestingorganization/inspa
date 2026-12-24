@@ -22,6 +22,7 @@ import {
   openDesignCommand,
   ORIGINAL_APP,
   planPutInCommand,
+  publishProjectCommand,
   putInCommand,
   renameDesignCommand,
   startDesignCommand,
@@ -30,13 +31,26 @@ import {
   type Command,
 } from "@inspa/protocol";
 import { type CommandReply, type CommandRoute, commandReadReply, commandRoute } from "./command-routes.js";
-import { githubPrReader } from "./github-runner.js";
+import { githubAccount } from "./github-account.js";
+import { githubPrReader, githubRunner } from "./github-runner.js";
 import { TOKEN_HEADER } from "./guard.js";
 import { sendJson } from "./http.js";
 import { detectPackageManager } from "./launcher/package-manager.js";
 import { installPackages } from "./library-add.js";
 import type { InspaServer } from "./server.js";
 import { changesOf, type SessionState } from "./session-state.js";
+
+/** Why the project didn't get to GitHub, and what to do about it. */
+const NOT_PUBLISHED: Partial<Record<core.PublishProblem, string>> = {
+  "name-taken": "There is already a project with that name on GitHub. Choose another name.",
+  "no-access": "Your GitHub account can't make projects there. Check the name in front of the slash, or leave it out to use your own account.",
+  "not-allowed":
+    "That organization on GitHub hasn't approved Inspa yet. Ask one of its owners to approve it (Settings, then Third-party Access), or use your own account.",
+  "sign-in": "GitHub didn't accept the sign-in on this computer. Connect GitHub again, then try again.",
+  "own-checks": "This project checks its code before it is sent, and the checks didn't pass. Ask an engineer to look, then try again.",
+  refused: "GitHub didn't take the code. It may hold a password or a key, or a file over 100 MB. Take that out, then try again.",
+  offline: "GitHub can't be reached. Check your internet connection, then try again.",
+};
 
 /** The most designs that run at once: the open one and the two in Compare. */
 const MAX_RUNNING = 3;
@@ -134,6 +148,8 @@ export function createDesignsApi(o: {
   ahead?: boolean;
   /** A design was deleted. */
   removed?: (design: Session) => void;
+  /** Runs `git` and `gh` when the project is put on GitHub; default {@link githubRunner}. */
+  run?: core.CommandRunner;
   /** Reads a pull request's state; default `gh`, null never asks. */
   prReader?: core.PrReader | null;
 }): DesignsApi {
@@ -602,6 +618,27 @@ export function createDesignsApi(o: {
         const packages = packagesAfter();
         const files = await writeOriginal(`Took out ${s.name}`, () => core.takeOut(root, s, packages.run));
         return { ok: true, files, ...packages.said() };
+      }),
+    ),
+    designRoute(publishProjectCommand, (asked: { name: string; private: boolean; anyway?: boolean }) =>
+      inTurn(async () => {
+        const base = open && open !== ORIGINAL_APP ? (await find(open)).design!.baseRef : undefined;
+        const publish = () => core.publishProject(root, { ...asked, run: o.run ?? githubRunner, ...(base ? { branches: [base] } : {}) });
+        let done: core.PublishResult | undefined;
+        if (await core.startedHere(root)) {
+          // Its changes are in what GitHub has now, so they stop being changes: from here on it is like any other app.
+          const { status, body } = await o.original.act("publish", { work: async () => !!(done = await publish()).url });
+          if (status !== 200 && !done?.url) throw new Refusal(status, String(body.reason), String(body.error));
+          direct = await core.startedHere(root);
+        } else done = await publish();
+        const { problem, needsGithub, ...rest } = done!;
+        return {
+          ok: true,
+          ...rest,
+          // Without `gh`, Inspa's own sign-in is the way on.
+          ...(needsGithub ? { needsGithub: githubAccount().ownSignIn ? "sign-in" : needsGithub } : {}),
+          ...(problem ? { problem: NOT_PUBLISHED[problem] ?? "GitHub didn't take the project. Try again in a moment." } : {}),
+        };
       }),
     ),
   ];

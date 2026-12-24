@@ -4,12 +4,13 @@
  * project. None of it writes the project's files.
  */
 import type { EditorCommands } from "@inspa/editor";
-import { stepsInApp, type DesignSchema, type HandoffStatus } from "@inspa/protocol";
+import { stepsInApp, type DesignSchema, type HandoffStatus, type PublishReply } from "@inspa/protocol";
 import type { InspaApi } from "../api.js";
 import type { Infer } from "../api/infer.js";
 import { stepTitle } from "../History.js";
+import { saved } from "./hostInspector.js";
 
-type Keys = "loadHandoff" | "handoffStatus" | "handoffOverlap" | "sendHandoff" | "connectGithub" | "sendToEngineers";
+type Keys = "loadHandoff" | "handoffStatus" | "handoffOverlap" | "sendHandoff" | "connectGithub" | "publishProject" | "sendToEngineers";
 type Design = Infer<typeof DesignSchema>;
 
 /** `Text: "Invoices" → "All invoices"` is a change and what it is now; any other sentence is the change. */
@@ -61,6 +62,10 @@ export function handoffCommands(api: InspaApi): Pick<EditorCommands, Keys> {
     },
     connectGithub: async () => {
       await call("/api/session/handoff/connect", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    },
+    publishProject: async (req) => {
+      await saved();
+      return call<PublishReply>("/api/designs/publish", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req) });
     },
     ...(api.sendStaticHandoff ? { sendToEngineers: (req) => api.sendStaticHandoff!(req) } : {}),
   };
