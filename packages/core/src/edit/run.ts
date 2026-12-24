@@ -76,7 +76,7 @@ import {
   type PartOutcome,
   type PartRun,
 } from "./groups.js";
-import { sumUsage } from "@inspa/agents";
+import { pickedSkill, sumUsage } from "@inspa/agents";
 import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, type OpenPlan, type OpenRunContext } from "@inspa/agents";
 import { type ScreenScope, screenScopeFiles } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
@@ -892,6 +892,8 @@ async function execute(
     const parts: PartRun[] = [];
     // Saved project context (Decisions > Context): named in the prompt and listed on the run.
     const contextFiles = listContextFiles(root);
+    // The skill picked in the composer. Not for a guest's run, which may not read the agents' folders.
+    const skill = opts.sandbox ? undefined : pickedSkill(root, prompt);
     let context: EditContext;
     try {
       const build = opts.buildContext ?? projectContext;
@@ -1146,6 +1148,7 @@ async function execute(
             prompt: `${scope ? `${own}\n\n${scopeInstructions(scope)}` : own}\n\n${retryNote(r.own)}`,
             context: part.context,
             ...(rulesText ? { rules: rulesText } : {}),
+            ...(skill ? { skill } : {}),
             ...(contextFiles.length ? { contextFiles } : {}),
             visualOnly: controls.visualOnly,
             ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
@@ -1260,6 +1263,7 @@ async function execute(
             prompt: scope ? `${own}\n\n${scopeInstructions(scope)}` : own,
             context: part.context,
             ...(rulesText ? { rules: rulesText } : {}),
+            ...(skill ? { skill } : {}),
             ...(contextFiles.length ? { contextFiles } : {}),
             visualOnly: controls.visualOnly,
             ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
@@ -1343,6 +1347,7 @@ async function execute(
         prompt: agentPrompt,
         context,
         ...(rulesText ? { rules: rulesText } : {}),
+        ...(skill ? { skill } : {}),
         ...(contextFiles.length ? { contextFiles } : {}),
         visualOnly: controls.visualOnly,
         ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),

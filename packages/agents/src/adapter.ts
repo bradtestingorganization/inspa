@@ -11,6 +11,7 @@ import type { AgentUsage, WriteExpectation } from "./types.js";
 import type { RunSandbox } from "./guest-sandbox.js";
 import type { OpenRunContext } from "./open-run.js";
 import type { ScreenScope } from "./screen.js";
+import type { SkillText } from "./skills.js";
 
 // moved to @inspa/agents
 export type { AgentUsage, WriteExpectation } from "./types.js";
@@ -205,6 +206,8 @@ export interface EditTask {
    * capped. Every edit prompt carries it. Omitted when the project has none.
    */
   rules?: string;
+  /** The skill the designer picked in the composer (skills.ts): its instructions go in the prompt. Never set on a guest's run. */
+  skill?: SkillText;
   /** Saved project context (`inspa/context/`, root-relative): named in the prompt so the run reads what is relevant. */
   contextFiles?: string[];
   /**

@@ -25,6 +25,7 @@ import {
   type OpenRunContext,
   type OpenScreen,
   type OpenShellFile,
+  pickedSkill,
 } from "@inspa/agents";
 import { discoverRoutes } from "./routes.js";
 import { discoveredScreens } from "./screen-scope.js";
@@ -166,8 +167,9 @@ export async function planOpenEdit(opts: {
   const planOpen = opts.agent.planOpen?.bind(opts.agent);
   if (!planOpen) throw new EditPlanError(openRunUnsupported(opts.agent.name));
   const file = opts.anchor.replace(/:\d+(?::\d+)?$/, "");
-  // Only `prompt` and `openRun` are read by the plan step (buildOpenPlanPrompt, the adapters' planOpen).
-  const task = { prompt: opts.prompt, openRun: opts.openRun, context: { target: { file, line: 1 } } } as unknown as EditTask;
+  // Only `prompt`, `openRun` and `skill` are read by the plan step (buildOpenPlanPrompt, the adapters' planOpen).
+  const skill = pickedSkill(opts.cwd, opts.prompt);
+  const task = { prompt: opts.prompt, openRun: opts.openRun, ...(skill ? { skill } : {}), context: { target: { file, line: 1 } } } as unknown as EditTask;
   const reply = await planOpen(task, buildOpenPlanPrompt(task), { cwd: opts.cwd, ...(opts.signal ? { signal: opts.signal } : {}) });
   const open = parseOpenPlan(reply);
   if (!open) throw new EditPlanError(new OpenPlanMissing(reply).message);

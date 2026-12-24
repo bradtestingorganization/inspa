@@ -11,6 +11,7 @@ import type { EditPlan } from "@inspa/protocol";
 import { formatSourceLabel } from "@inspa/protocol";
 import { extractJson, PlanParseError } from "./plan.js";
 import { describeElementContext } from "./prompt-parts.js";
+import { describeSkill, pickedSkill } from "./skills.js";
 import type { AgentAdapter, AgentEvent } from "./adapter.js";
 import type { ApprovedPlan, EditPlanRequest } from "./plan-requests.js";
 
@@ -102,6 +103,7 @@ export function buildEditPlanPrompt(req: EditPlanRequest): string {
     ...(req.context.also?.length
       ? ["", "Also selected (the request applies to these too):", ...req.context.also.map((a) => `- ${formatSourceLabel(a.target)}`)]
       : []),
+    ...describeSkill(req.skill),
     "",
     "Reply with JSON only, no prose, in this shape:",
     '{"steps":["Raise the header weight to 600 (--font-weight-strong)","…"],"files":["src/…"],"components":["…"],"tokens":["--…"],"questions":["…?"]}',
@@ -147,10 +149,11 @@ export class EditPlanError extends Error {
 export async function planEdit(opts: PlanEditOptions): Promise<EditPlan> {
   const { agent } = opts;
   if (!agent.planEdit) throw new EditPlanError(`The ${agent.name} agent can't plan before editing; turn Plan off to run the prompt directly.`);
+  const skill = pickedSkill(opts.cwd, opts.prompt);
   let raw: string;
   try {
     raw = await agent.planEdit(
-      { prompt: opts.prompt, context: opts.context },
+      { prompt: opts.prompt, context: opts.context, ...(skill ? { skill } : {}) },
       { cwd: opts.cwd, ...(opts.signal ? { signal: opts.signal } : {}), ...(opts.onEvent ? { onEvent: opts.onEvent } : {}) },
     );
   } catch (err) {
