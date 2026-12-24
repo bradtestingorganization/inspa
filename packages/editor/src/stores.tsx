@@ -212,16 +212,29 @@ export interface ExportCommands {
 }
 
 /** Links to the design on Inspa Cloud. Each rejects with a sentence. */
+/** What can be changed about a link that is there. */
+export interface LinkChange {
+  title?: string;
+  off?: boolean;
+  /** Null takes it off. */
+  password?: string | null;
+  comments?: boolean;
+  history?: boolean;
+  /** Null: it always works. */
+  expiresAt?: number | null;
+  version?: number;
+}
+
 export interface ShareCommands {
   state: () => Promise<ShareState>;
   signIn: (action: "start" | "cancel" | "sign-out") => Promise<ShareState>;
   /** Builds the app and puts it at a new link, or at `link` as its next version. */
-  create: (o: { pages: SharePage[]; link?: string; title?: string; password?: string; comments?: boolean }) => Promise<{
+  create: (o: { pages: SharePage[]; link?: string; title?: string; password?: string; comments?: boolean; note?: string }) => Promise<{
     link: SharedLinkDetail;
     leftOut: string[];
   }>;
   read: (id: string) => Promise<SharedLinkDetail>;
-  change: (id: string, to: { off?: boolean; password?: string | null; comments?: boolean }) => Promise<SharedLinkDetail>;
+  change: (id: string, to: LinkChange) => Promise<SharedLinkDetail>;
   remove: (id: string) => Promise<void>;
   answer: (id: string, comment: string, body: string) => Promise<SharedLinkDetail>;
   resolve: (id: string, comment: string, resolved: boolean) => Promise<SharedLinkDetail>;
