@@ -85,6 +85,31 @@ describe("editTailwindClasses", () => {
     expect(tailwindEditSummary(r)).toBe("<div> p-4 → p-6; <p> bg-blue-600 (Tailwind classes)");
   });
 
+  it("changes what an inline style sets there, where a class would not show", async () => {
+    dir = mkdtempSync(join(tmpdir(), "tw-edit-"));
+    const file = join(dir, "A.tsx");
+    const at = (style: string) => `export const A = () => <p className="p-4" style={{ ${style} }}>x</p>;\n`;
+    const edit = (changes: Array<{ prop: string; value: string; state?: string }>) => editTailwindClasses(dir, [{ src: "A.tsx:1:24", changes }], theme);
+    writeFileSync(file, at(`padding: 16, background: "white"`));
+    await edit([
+      { prop: "background-color", value: "#2563eb" },
+      { prop: "padding-left", value: "8px" },
+      { prop: "text-align", value: "center" },
+    ]);
+    expect(readFileSync(file, "utf8")).toBe(
+      `export const A = () => <p className="p-4 text-center" style={{ padding: 16, background: "#2563eb", paddingLeft: "8px" }}>x</p>;\n`,
+    );
+    // `background: white` takes a class's picture away too.
+    writeFileSync(file, at(`background: "white"`));
+    await edit([{ prop: "background-image", value: "linear-gradient(red, blue)" }]);
+    expect(readFileSync(file, "utf8")).toContain(`style={{ background: "white", backgroundImage: "linear-gradient(red, blue)" }}`);
+    // Worked out in the code: the agent's. A hover is a class whatever the style says.
+    writeFileSync(file, at(`color: tone`));
+    await expect(edit([{ prop: "color", value: "#2563eb" }])).rejects.toMatchObject({ reason: "expression" });
+    await edit([{ prop: "background-color", value: "#2563eb" }]);
+    expect(readFileSync(file, "utf8")).toContain(`className="p-4 bg-blue-600"`);
+  });
+
   it("adds a className to a component's call site only when the component passes it on", async () => {
     dir = mkdtempSync(join(tmpdir(), "tw-edit-"));
     mkdirSync(join(dir, "src"));
