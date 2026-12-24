@@ -13,7 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        v: [ps-now, ps32-now, nsis-now, nsis-wait, item-now, ie4-now]
+        v: [nsis-item, nsis-item-hold, nsis-assoc-hold, nsis-item-assoc, ps64-exit]
+        r: [a, b]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -28,27 +29,27 @@ jobs:
             (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 6
             $i = New-Object System.Drawing.Bitmap 120, 768
             [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
-            $i.Save("$pwd/out/${{ matrix.v }}-$n.png")
+            $i.Save("$pwd/out/${{ matrix.v }}-${{ matrix.r }}-$n.png")
           }
           $v = "${{ matrix.v }}"
           if ($v -like "nsis*") {
             $mk = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe") | Where-Object { Test-Path $_ }
             if (-not $mk) { choco install nsis -y --no-progress | Out-Null; $mk = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
-            "Unicode true`nRequestExecutionLevel user`nOutFile n.exe`nSilentInstall silent`nSection`nSystem::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'`nSectionEnd" | Set-Content n.nsi
+            $assoc = "System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'"
+            $item = "System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x1005, w `"`$LOCALAPPDATA\Inspa\inspa-desktop.exe`", p 0)'`nSystem::Call 'shell32::SHChangeNotify(i 0x2000, i 0x1005, w `"`$DESKTOP\Inspa.lnk`", p 0)'"
+            $body = @{ "nsis-item" = $item; "nsis-item-hold" = "$item`nSleep 5000"; "nsis-assoc-hold" = "$assoc`nSleep 5000"; "nsis-item-assoc" = "$item`n$assoc" }[$v]
+            "Unicode true`nRequestExecutionLevel user`nOutFile n.exe`nSilentInstall silent`nSection`n$body`nSectionEnd" | Set-Content n.nsi
+            Get-Content n.nsi
             & $mk n.nsi | Select-Object -Last 3
           }
           Start-Process (Get-ChildItem old/*.exe).FullName -ArgumentList "/S" -Wait
           Shot "1"
           Start-Process (Get-ChildItem new/*.exe).FullName -ArgumentList "/S" -Wait
           switch ($v) {
-            "ps-now" { [W.S]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero) }
-            "ps32-now" { "Add-Type -Namespace W -Name S -MemberDefinition '$def'; [W.S]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero)" | Set-Content p.ps1; & "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -File p.ps1 }
-            "nsis-now" { Start-Process .\n.exe -Wait }
-            "nsis-wait" { Start-Sleep 20; Start-Process .\n.exe -Wait }
-            "item-now" { foreach ($f in "$env:LOCALAPPDATA\Inspa\inspa-desktop.exe", "$([Environment]::GetFolderPath('Desktop'))\Inspa.lnk") { [W.S]::Path(0x2000, 0x1005, $f, [IntPtr]::Zero) } }
-            "ie4-now" { & ie4uinit.exe -show }
+            "ps64-exit" { "Add-Type -Namespace W -Name S -MemberDefinition '$def'; [W.S]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero)" | Set-Content p.ps1; & pwsh -File p.ps1 }
+            default { Start-Process .\n.exe -Wait }
           }
           Shot "2"; Start-Sleep 20; Shot "3"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "v-${{ matrix.v }}", path: out }
+        with: { name: "v-${{ matrix.v }}-${{ matrix.r }}", path: out }
