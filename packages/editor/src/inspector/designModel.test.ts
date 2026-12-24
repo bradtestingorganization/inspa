@@ -16,6 +16,7 @@ import {
   resolveTokens,
   sharedStyles,
   sideChange,
+  cssSize,
   sizeMode,
   tokensOf,
 } from "./designModel.js";
@@ -83,6 +84,11 @@ describe("what the drawn sections read", () => {
     expect(sizeMode({ "authored-width": "240px" }, "width")).toBe("fixed");
     expect(sizeMode({ "authored-width": "100%" }, "width")).toBe("fill");
     expect(sizeMode({ "authored-width": "", display: "block", "outer-width": "800px", "parent-width": "800px" }, "width")).toBe("fill");
+    // A box on the page is its CSS size plus the padding and borders that size leaves out.
+    expect(cssSize({ "edges-width": "72px" }, "width", "1242px")).toBe("1170px");
+    expect(cssSize({ "edges-width": "72px" }, "width", "40px")).toBe("0px");
+    expect(cssSize({ "edges-width": "72px" }, "width", "100%")).toBe("100%");
+    expect(cssSize({}, "width", "1242px")).toBe("1242px");
     expect(sizeMode({ "authored-width": "", display: "flex", "outer-width": "104px", "parent-width": "800px" }, "width")).toBe("hug");
   });
 

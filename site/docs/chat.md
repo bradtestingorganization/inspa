@@ -15,11 +15,11 @@ Write in the message box on the left, or press [[⌘K]] from anywhere, and send 
 
 What you picked shows above your message. Take it off with the cross.
 
-## In my app, or a prototype
+## In my app, in the background, or a prototype
 
-![The menu with two choices, In my app and Prototype](app-where)
+![The menu with three choices, In my app, In the background and Prototype](app-where)
 
-**In my app** changes your pages, and goes in the pull request. **Prototype** tries the idea on top of your app and stays out of the pull request until you add it. See [prototypes](prototypes.html).
+**In my app** changes your pages, and goes in the pull request. **In the background** does too, but an agent works on its own copy and adds the change when it is done, so you can keep designing. **Prototype** tries the idea on top of your app and stays out of the pull request until you add it. See [prototypes](prototypes.html).
 
 ## What it may do
 
@@ -35,7 +35,11 @@ To keep the AI away from one thing, pick it and press [[L]].
 
 ## While it works
 
-You can keep working. The logo's spiral moves while the AI does. Stop it with [[⌘.]].
+The logo's spiral moves while the AI does. Stop it with [[⌘.]].
+
+Several agents can work at once. Send a message **In the background**, or start another chat and send one there. The agents in your other chats are listed at the top of the chat, with what each is doing. Click one to open its chat, or stop it there. Up to three work in the background; the next one waits its turn.
+
+If you changed the same thing meanwhile, the agent makes its change again on top of yours.
 
 ## Afterwards
 

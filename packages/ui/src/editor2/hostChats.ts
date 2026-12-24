@@ -17,6 +17,8 @@ const LOST_MS = 3000;
 export interface HostChats extends ChatsHost {
   /** The chat the next message goes to, made now when it is a new one. Undefined: the design's first change makes it. */
   forNext(): Promise<string | undefined>;
+  /** A new chat for one message, without opening it. Undefined: the design's first change makes it. */
+  fresh(): Promise<string | undefined>;
   /** A message was taken into chat `id`: the new chat that sent it is that one now. */
   joined(id: string): void;
   /** Chat `id` is not the open design's: a new one takes its place. */
@@ -134,20 +136,25 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
   };
 
   let making: Promise<string | undefined> | undefined;
-  const next = async (): Promise<string | undefined> => {
-    const { openId } = store.getState();
-    if (openId) return openId;
+  const fresh = async (): Promise<string | undefined> => {
     try {
       const { chat } = await read<{ chat: ChatSummary }>("/api/chats", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-      made = chat.id;
-      // Another chat may have been opened meanwhile: it stays open.
-      if (store.getState().openId === null) open(chat.id);
-      else poke();
+      poke();
       return chat.id;
     } catch (e) {
       if ((e as { reason?: string }).reason === "no-design") return undefined;
       throw e;
     }
+  };
+  const next = async (): Promise<string | undefined> => {
+    const { openId } = store.getState();
+    if (openId) return openId;
+    const id = await fresh();
+    if (!id) return undefined;
+    made = id;
+    // Another chat may have been opened meanwhile: it stays open.
+    if (store.getState().openId === null) open(id);
+    return id;
   };
 
   session.subscribe((s, prev) => {
@@ -171,6 +178,7 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
     gone: (id) => {
       if (store.getState().openId === id) show(null);
     },
+    fresh,
     // Messages sent together from a new chat share the one chat.
     forNext: () => (making ??= next().finally(() => (making = undefined))),
     poke: () => poke(),

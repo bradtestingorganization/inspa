@@ -26,6 +26,7 @@ import { useRunsKeys } from "../runs/useRunsKeys.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { useDoc, useSession, useView } from "../stores.js";
 import { RowMenu } from "../surfaces/RowMenu.js";
+import { Agents } from "./Agents.js";
 import { useArrivals } from "./arrivals.js";
 import { ChatEntry } from "./ChatMessages.js";
 import { firstAsks, type FirstAsk } from "./suggest.js";
@@ -168,6 +169,7 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
         </h2>
         {chats && <NewChat onNew={() => chats.open(null)} />}
       </header>
+      {chats && <Agents runs={runs} chats={chats} />}
       <div
         className="ed-chat"
         data-testid="chat-body"
