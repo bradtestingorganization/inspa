@@ -3,12 +3,13 @@
  * Detach instance and the Code tab's diff, each over the daemon's direct-edit endpoints (no agent). Each is one History
  * step the daemon records itself; a refusal rejects with the daemon's own words.
  */
-import { BY_HAND_NOTE, toast, type DesignWrite, type EditorCommands, type MotionPatch } from "@inspa/editor";
+import { BY_HAND_NOTE, toast, type DesignWrite, type EditorCommands, type MotionPatch, type SessionData } from "@inspa/editor";
 import { ApiError, type InspaApi } from "../api.js";
 import { STALE_SOURCE } from "../api/http.js";
 import { designHeadline, designPrompt } from "../design.js";
 import { directNeedsAgent } from "../directWrite.js";
 import { editTarget, type Selection } from "../protocol.js";
+import { isReloadMessage } from "../reload-seen.js";
 import { tailwindChanges } from "./designWrites.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
@@ -198,12 +199,66 @@ function track<T>(made: Promise<T>): Promise<T> {
   return made;
 }
 
-/** Hand edits and their undos one after another: the daemon refuses a write while one is running, and that edit would be lost. */
-export function inTurn<T>(write: () => Promise<T>): Promise<T> {
-  const next = last.then(write);
-  last = next.catch(() => undefined);
+/** The most a page is said to be on its way: a change can be to something no open page shows, and then nothing comes. */
+const PAGE_WAIT_MS = 30_000;
+type Progress = NonNullable<SessionData["saving"]> | null;
+let progress: Progress = null;
+let hears: ((now: Progress) => void) | undefined;
+let writes = 0;
+/** A page took new code since the write that is running, or ran last, began. */
+let arrived = false;
+let waiting: ReturnType<typeof setTimeout> | undefined;
+function say(now: Progress): void {
+  clearTimeout(waiting);
+  if (now === "page") waiting = setTimeout(() => say(null), PAGE_WAIT_MS);
+  if (now === progress) return;
+  progress = now;
+  hears?.(now);
+}
+
+export const progressNow = (): Progress => progress;
+
+/** Tells `hear` how far what was done by hand is: on its way to the code, then to the page. Returns the unsubscribe. */
+export function watchProgress(hear: (now: Progress) => void): () => void {
+  hears = hear;
+  const on = (e: MessageEvent) => {
+    if (e.source === window || !isReloadMessage(e.data)) return;
+    arrived = true;
+    if (progress === "page") say(null);
+  };
+  window.addEventListener("message", on);
+  return () => {
+    window.removeEventListener("message", on);
+    if (hears === hear) hears = undefined;
+  };
+}
+
+/** The code has changed: the page shows it once the app has built it. */
+let changed = false;
+export const codeChanged = (): void => void (changed = true);
+
+/** One write after another: the daemon refuses a write while one is running, and that edit would be lost. */
+function oneByOne<T>(write: () => Promise<T>): Promise<T> {
+  writes++;
+  say("code");
+  const next = last.then(() => {
+    arrived = changed = false;
+    return write();
+  });
+  const over = () => {
+    if (--writes === 0) say(changed && !arrived ? "page" : null);
+  };
+  last = next.then(over, over);
   return track(next);
 }
+
+/** A write by hand, in its turn. */
+export const inTurn = <T>(write: () => Promise<T>): Promise<T> =>
+  oneByOne(async () => {
+    const done = await write();
+    codeChanged();
+    return done;
+  });
 
 /** A hand edit from the moment it is made: it can look up how many places it changes, and ask about them, before its turn to write. */
 export const handEdit = <T>(edit: () => Promise<T>): Promise<T> => track(edit());
@@ -211,7 +266,7 @@ export const handEdit = <T>(edit: () => Promise<T>): Promise<T> => track(edit())
 /** A step back or forward, after every hand edit made before it, so it never takes back the edit before the one just made. */
 export function afterEdits<T>(step: () => Promise<T>): Promise<T> {
   const before = [...unsaved];
-  return track(Promise.allSettled(before).then(() => inTurn(step)));
+  return track(Promise.allSettled(before).then(() => oneByOne(step)));
 }
 
 /** Whether something done by hand is still on its way to the code: leaving the page now would lose it. */

@@ -20,6 +20,7 @@ export function YourEdits() {
 
 function Bar() {
   const steps = useSession((s) => s.steps);
+  const saving = useSession((s) => s.saving === "code");
   const cur = useSession((s) => s.cur);
   const frames = useDoc((s) => s.frames);
   const { revertSteps } = useCommands();
@@ -72,7 +73,7 @@ function Bar() {
         <span className="d" aria-hidden="true" />
         {edits.length === 0 ? (
           <span className="none" role="status">
-            No changes yet
+            {saving ? "Saving…" : "No changes yet"}
           </span>
         ) : (
           <>
@@ -80,10 +81,16 @@ function Bar() {
               {edits.length} {edits.length === 1 ? "change" : "changes"}
               <Icon d="M4.5 6.5L8 10l3.5-3.5" />
             </button>
-            <span className="ok" role="status">
-              <Icon d="M3 8.5l3.2 3L13 4.5" />
-              Saved in your code
-            </span>
+            {saving ? (
+              <span className="none" role="status">
+                Saving…
+              </span>
+            ) : (
+              <span className="ok" role="status">
+                <Icon d="M3 8.5l3.2 3L13 4.5" />
+                Saved in your code
+              </span>
+            )}
             {revertSteps && (
               <button
                 type="button"

@@ -6,7 +6,7 @@ import { START_IT_YOURSELF, toast, type EditorCommands, type SessionData, type S
 import type { InspaApi } from "../api.js";
 import { stepsOf } from "./EditorHost.js";
 import { HISTORY_MOVED_EVENT } from "./hostPages.js";
-import { afterEdits } from "./hostInspector.js";
+import { afterEdits, codeChanged } from "./hostInspector.js";
 import { shotsCache } from "./stepShots.js";
 
 export function sessionCommands(
@@ -40,6 +40,7 @@ export function sessionCommands(
   ) => {
     try {
       const r = await api.sessionAction!(action, body);
+      codeChanged();
       store.getState().mirror(stepsOf(r.session));
       // A step can change explore drafts (DX-9 Brought back, Picked instead; FR-19 Make it real): read them again.
       if (action === "undo" || action === "redo" || action === "goto") {
@@ -70,7 +71,11 @@ export function sessionCommands(
     // History's Revert this change / this turn (C11): one new step that undoes them, the later steps kept.
     // `quiet`: the caller shows its own toast (Restore to here, ⌘Z's "Undid …"), so there is one toast per action.
     revertSteps: async (ns, opts) => {
-      const r = await afterEdits(() => api.sessionAction!("revert", ns.length === 1 ? { n: ns[0] } : { steps: [...ns] }));
+      const r = await afterEdits(async () => {
+        const done = await api.sessionAction!("revert", ns.length === 1 ? { n: ns[0] } : { steps: [...ns] });
+        codeChanged();
+        return done;
+      });
       store.getState().mirror(stepsOf(r.session));
       window.dispatchEvent(new Event(HISTORY_MOVED_EVENT));
       if (!opts?.quiet) toast(ns.length === 1 ? "Reverted the change" : `Reverted ${ns.length} changes`);

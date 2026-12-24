@@ -214,6 +214,8 @@ export interface DesignInfo {
   baseRef: string;
   /** The pages picked for it; none: all of them. */
   pages?: string[];
+  /** Made ahead for the first change, and nothing is in it yet: no list has it and it has no branch, until {@link useSpare}. */
+  spare?: true;
 }
 
 /** A held run the designer skipped (#879), as History lists it. */
@@ -552,7 +554,7 @@ async function save(s: Session): Promise<void> {
   } finally {
     if (saving.get(file) === next) saving.delete(file);
   }
-  if (s.design && !s.handoff) {
+  if (s.design && !s.design.spare && !s.handoff) {
     const sha = shaOf(s.checkpoints, s.cur);
     if (branchAt.get(s) === sha) return;
     // `git branch -f` refuses (128) a branch that is checked out somewhere, so it never moves under the user's files.
@@ -657,6 +659,23 @@ export async function createSession(root: string, opts: { name: string; design?:
   };
   await save(s);
   return s;
+}
+
+/**
+ * A design made ahead ({@link DesignInfo.spare}) becomes a real one named `name`. It starts from its files as they are now:
+ * what the app's own build wrote while it waited is not a change.
+ */
+export async function useSpare(s: Session, name: string): Promise<void> {
+  if (!s.design?.spare || s.checkpoints.length > 1) throw new Error(`${s.name} is in use already`);
+  const start = s.checkpoints[0]!;
+  const sha = await commitTree(s.root, await worktreeTree(s.root, s.base), s.base, message(0, start));
+  await git(s.root, ["update-ref", s.ref, sha]);
+  const at = new Date().toISOString();
+  s.checkpoints = [{ ...start, sha, at }];
+  s.createdAt = at;
+  s.name = name;
+  delete s.design.spare;
+  await save(s);
 }
 
 /**

@@ -157,6 +157,8 @@ export interface SessionData {
   handoff: { ready: number; available: boolean; behaviour?: boolean };
   /** Any agent in this session, for the mark: ink at rest, the spiral winds while one works. */
   agent: "idle" | "working";
+  /** A change made by hand, an undo or a redo: on its way to the code, then in the code and not on the page yet. */
+  saving?: "code" | "page" | null;
   /** What the top-centre banner says is true now (E12 SF-6): build broken, relay lost, following, update ready. */
   banners?: BannerSignals;
   /** The id of the person you follow (PP-4): the camera goes where their pointer goes. Esc stops. */

@@ -20,7 +20,7 @@ import type { Frame } from "./doc.js";
 import { CROSSFADE_MS, showSkeleton, showSnapshotSkeleton, SKELETON_MS, tierChange, type Detail, type TierChange } from "./lod.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { matchRoute, needsExample } from "./flow/routes.js";
-import { EditorContext, useCommands, useView, useViewApi } from "./stores.js";
+import { EditorContext, useCommands, useSession, useView, useViewApi } from "./stores.js";
 import { FrameStatus, useFrameStatusClass, useShowsSnapshot } from "./frames/FrameStatus.js";
 import { COMING_SOON } from "./frames/commands.js";
 import { useFrameCommands } from "./frames/facts.js";
@@ -213,6 +213,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
         />
       )}
       {held && <LiveApp key={held} frame={f} src={held} snapshot held onPaint={() => undefined} />}
+      {live && <PageComing frame={f} moving={!!held} />}
       {holdBanner && (
         <img
           className="ed-snap ed-snap--hold"
@@ -268,6 +269,27 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
     </div>
   );
 });
+
+/** Long enough that a page which takes a change at once says nothing. */
+const COMING_MS = 600;
+
+/** The change is in the code and the page does not show it yet: the app is building it, or starting in a new design (`moving`). */
+function PageComing({ frame: f, moving }: { frame: Frame; moving: boolean }) {
+  const opened = useView((s) => s.focusedFrame === f.id);
+  const coming = useSession((s) => s.saving === "page");
+  const waits = moving || (opened && coming);
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!waits) return setLate(false);
+    const t = setTimeout(() => setLate(true), COMING_MS);
+    return () => clearTimeout(t);
+  }, [waits]);
+  return waits && late ? (
+    <div className="ed-coming" role="status" data-testid="editor-frame-coming">
+      Updating the page…
+    </div>
+  ) : null;
+}
 
 /** A route with parameters (`/invoices/:id`) has no page to load until it has an example: a quiet line, and the question once it is opened. */
 function ExampleAsk({ frame: f }: { frame: Frame }) {

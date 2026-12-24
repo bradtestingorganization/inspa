@@ -192,7 +192,10 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   // so it is warm by the time the designer sends a prompt.
   const editOpts = opts.edit;
   const selectionApi = createSelectionApi({
-    ...(editOpts ? { onSelect: () => prepareEditAgent(editOpts) } : {}),
+    onSelect: ({ page }) => {
+      if (editOpts) prepareEditAgent(editOpts);
+      opts.designs?.selected(page);
+    },
     ...(projectRoot ? { root: projectRoot } : {}),
   });
   const token = newSessionToken();
