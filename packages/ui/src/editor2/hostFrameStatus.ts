@@ -24,6 +24,7 @@ export const STATUS_POLL_MS = 3000;
 export const BROKEN_POLL_MS = 1000;
 /** How often a held break is looked at again. */
 const LOOK_MS = 250;
+const ASK_SOON_MS = 50;
 
 export interface StatusRead {
   statuses: Record<string, Status>;
@@ -198,18 +199,19 @@ export function useHostFrameStatus(
       if (m.type === "inspa:frame-gone") {
         hold.gone(id);
         apply();
-        // The build may just have broken: ask now.
+        // The build may just have broken: ask now, once for all the pages it took away.
         clearTimeout(timer);
-        tick();
+        timer = setTimeout(tick, ASK_SOON_MS);
         return;
       }
       heard++;
       if (m.type !== "inspa:frame-error") {
-        hold.back(id);
+        const wasGone = hold.back(id);
         // The overlay posts a page's errors only to a parent that said hello.
         if (m.type === "inspa:ready") (e.source as Window).postMessage({ type: "inspa:hello", version: 1 }, "*");
         // Told even when no crash is known here: the daemon may hold one from before this window opened.
-        post(id, { kind: "live" });
+        // A page that was only slow to draw never told of a crash.
+        if (m.type === "inspa:ready" || !wasGone || last.statuses[id]?.kind === "crashed") post(id, { kind: "live" });
         if (last.statuses[id]?.kind === "crashed") delete last.statuses[id];
         else if (!covers[id]) return;
         apply();

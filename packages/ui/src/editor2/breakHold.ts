@@ -39,8 +39,8 @@ export interface BreakHold {
   changed(): void;
   /** The frame's page has nothing of its screen to show. */
   gone(id: string): void;
-  /** The frame's page shows its screen, or loads anew. */
-  back(id: string): void;
+  /** The frame's page shows its screen, or loads anew. True when it had nothing to show. */
+  back(id: string): boolean;
   /** What to hold back, with these frames crashed and this build error (null: the build is fine). */
   look(crashed: readonly string[], buildError: string | null): Held;
 }
@@ -58,7 +58,7 @@ export function createBreakHold({ working = () => false, canKeep = () => false, 
   return {
     changed: () => void (changedAt = now()),
     gone: (id) => void gone.add(id),
-    back: (id) => void gone.delete(id),
+    back: (id) => gone.delete(id),
     look(crashed, buildError) {
       const t = now();
       const busy = working();

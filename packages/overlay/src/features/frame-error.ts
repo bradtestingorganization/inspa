@@ -90,6 +90,8 @@ export const AFTER_UPDATE_MS = 3000;
 
 /** What goes wrong this soon after a hot update may be a change half made. */
 export const HALF_MADE_MS = 5000;
+/** How long a loaded page may take to draw before it counts as showing nothing. */
+export const BLANK_MS = 1000;
 /** How often a page with nothing to show is looked at again. */
 export const GONE_LOOK_MS = 250;
 
@@ -495,7 +497,7 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
       else lookAgain(Math.min(wait * 2, LOOK_AGAIN_MAX_MS));
     }, wait);
   const onLoaded = () => {
-    later(() => (answeredError() || !showsSomething(win)) && gone(), answeredError() ? 0 : GONE_LOOK_MS);
+    later(() => (answeredError() || !showsSomething(win)) && gone(), answeredError() ? 0 : BLANK_MS);
     // The server's error page throws nothing here: it is told in its place, unless the page itself says more first.
     const status = answerOf(win);
     if (status < 500 || /(^|[/_-])(5\d\d|error)([/_-]|$)/i.test(win.location?.pathname ?? "")) return;
