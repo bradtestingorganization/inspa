@@ -88,6 +88,11 @@ export function listSkills(root: string): SkillInfo[] {
   return findSkills(root).map(({ name, description, source }) => ({ name, description: description.slice(0, 200), source }));
 }
 
+/** The names Claude Code may call the project's skills by: the folder's, and the one in SKILL.md. */
+export function skillNames(root: string): string[] {
+  return [...new Set(findSkills(root).flatMap((s) => [s.folder, s.name]))];
+}
+
 function textOf(skill: FoundSkill): SkillText {
   const body = skill.raw.replace(FRONT, "").trim();
   const text = body.length > MAX_SKILL_CHARS ? `${body.slice(0, MAX_SKILL_CHARS).trimEnd()}\n(The rest of this skill was left out: it is too long.)` : body;

@@ -58,7 +58,10 @@ export const MCP_TOOLS = {
   screenshot: spec(
     "reads",
     z.strictObject({
-      url: z.string().describe("Page on the local dev server, e.g. http://localhost:5173/settings"),
+      url: z
+        .string()
+        .optional()
+        .describe("Page on the local dev server, e.g. http://localhost:5173/settings. Default: the first page of the app open in Inspa."),
       src: Src.optional().describe("Optional data-inspa-src value (file:line:col) of the element to capture."),
       width: z.number().optional().describe(`Viewport width in px (default ${SCREENSHOT_DEFAULT_WIDTH}). Don't combine with \`widths\`.`),
       widths: z
@@ -126,7 +129,7 @@ export const MCP_TOOLS = {
   reply_comment: spec(
     "acts",
     z.strictObject({
-      id: z.string().describe("The comment's id, as get_comments reported it."),
+      id: z.string().describe("The comment's number, as get_comments lists it (`#1`)."),
       text: z.string().optional().describe("The reply. Leave it out to only resolve."),
       resolve: z.boolean().default(false).describe("Mark the comment resolved (default false)."),
     }),

@@ -68,12 +68,12 @@ export const tool: McpTool = protocolTool({
   name: "reply_comment",
   description:
     "Answer or resolve a comment the designer left in Inspa (one listed by get_comments), once you have addressed it. " +
-    "`id` is the comment's id; `text` is your reply, posted in the comment's thread and credited to you; `resolve: true` " +
+    "`id` is the comment's number (`#1`); `text` is your reply, posted in the comment's thread and credited to you; `resolve: true` " +
     "marks it resolved. Pass `text`, `resolve`, or both. Refused for a comment on an element locked from the agent.",
   async run(args, ctx) {
-    const id = args.id.trim();
+    const asked = args.id.trim();
     const reply = args.text?.trim();
-    if (!id) return fail("`id` must be the comment's id, as get_comments reported it.");
+    if (!asked) return fail("`id` must be the comment's id, as get_comments reported it.");
     if (args.text !== undefined && !reply) return fail("`text` must be a non-empty reply; leave it out to only resolve.");
     if (!reply && !args.resolve) return fail("Nothing to do: pass `text` to reply, `resolve: true` to resolve, or both.");
 
@@ -83,8 +83,12 @@ export const tool: McpTool = protocolTool({
       const listed = await call(info, "/api/session/notes");
       if (listed.status !== 200) return refused("read the comments", listed.status, listed.answer);
       const notes = Array.isArray(listed.answer.notes) ? (listed.answer.notes as WireNote[]) : [];
-      const note = notes.find((n) => n && n.id === id);
-      if (!note) return fail(`No comment ${quote(id)} in this session; call get_comments for the current ids.`);
+      // get_comments lists a comment by its number, as the designer sees it on the pin.
+      const number = /^#?(\d+)$/.exec(asked)?.[1];
+      const note = notes.find((n) => n && n.id === asked) ?? notes.find((n) => n && number !== undefined && n.n === Number(number));
+      if (!note) return fail(`No comment ${quote(asked)} in this session; call get_comments for the current ids.`);
+
+      const { id } = note;
 
       if (typeof note.src === "string" && note.src) {
         const locked = lockedAmong(readAgentControls(ctx.root), [note.src], ctx.root);

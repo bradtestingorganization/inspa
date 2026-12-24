@@ -6,6 +6,7 @@
  */
 import type { MeasureLine } from "@inspa/protocol";
 import { createContext, useContext } from "react";
+import type { ElementRef } from "./selection.js";
 
 /** A box in a frame's own CSS px (OV-5). */
 export interface OverlayRect {
@@ -54,6 +55,8 @@ export interface OverlayCommands {
   move?(target: OverlayTarget, index: number): Promise<void>;
   /** OV-9: replace the element's text. */
   text?(target: OverlayTarget, text: string): Promise<void>;
+  /** The selection changed (empty: nothing is selected): the host tells agents outside Inspa what "this" is. */
+  selected?(elements: readonly ElementRef[]): void;
   /** OV-11: lock or unlock the element written at `src` from agents (agents can never lease it; hand edits work). */
   setLock?(src: string, locked: boolean): Promise<void>;
   /** OV-11: the elements locked from agents, as the host's keys (`file:line`). */

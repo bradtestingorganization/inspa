@@ -71,6 +71,15 @@ describe("MCP reply_comment (#143)", () => {
     expect(seen.every((s) => s.token === "tok")).toBe(true);
   });
 
+  it("takes the number get_comments lists, with or without its #", async () => {
+    const root = tmpRoot();
+    const seen: Seen[] = [];
+    await stubServer(root, seen);
+    for (const id of ["#1", "1"]) expect(text(await tool.run({ id, text: "On it" }, { root }))).toMatch(/^Comment #1: replied/);
+    expect(seen.filter((s) => s.method === "POST").map((s) => (s.body as { id: string }).id)).toEqual(["n1", "n1"]);
+    expect((await tool.run({ id: "#9", text: "hi" }, { root })).isError).toBe(true);
+  });
+
   it("replies and resolves in one call", async () => {
     const root = tmpRoot();
     const seen: Seen[] = [];

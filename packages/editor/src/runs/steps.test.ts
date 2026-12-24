@@ -10,6 +10,8 @@ it("names a file as the part of the app it is", () => {
   expect(partOf("app/layout.tsx")).toBe("what every page shares");
   expect(partOf("src/tokens.css")).toBe("the colors and styles");
   expect(partOf("package.json")).toBe("how the project is set up");
+  expect(partOf("inspa/drafts/send-a-reminder/A.tsx")).toBe("the prototype");
+  expect(partOf("inspa/drafts/send-a-reminder/prototype.json")).toBe("the prototype");
   expect(partOf("src/lib/sort.ts")).toBe("how it works");
 });
 

@@ -77,7 +77,6 @@ describe("mcp tool: screenshot (stubbed browser)", () => {
     expect(tool.name).toBe("screenshot");
     expect(tool.inputSchema).toMatchObject({
       type: "object",
-      required: ["url"],
       properties: { url: { type: "string" }, src: { type: "string" }, widths: { type: "array" }, colorScheme: { enum: ["light", "dark", "both"] } },
     });
     expect(tool.description).toContain("375");

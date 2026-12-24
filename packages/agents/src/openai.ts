@@ -29,6 +29,7 @@
  * `model_provider` for the endpoint and runs the deployment as its model; Codex reads the key from the
  * user's environment variable (`env_key`), so inspa never passes it on.
  */
+import { statSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -265,6 +266,33 @@ export const CODEX_GUEST_UNAVAILABLE =
 /** Items that count as one agent step against `maxTurns`. */
 const STEP_ITEMS = new Set(["command_execution", "file_change", "mcp_tool_call", "web_search"]);
 
+/** A shell command that can write a file; reading ones (`sed -n`, `cat a`, `rg`) don't match. */
+const WRITING_COMMAND =
+  /\bapply_patch\b|>(?!\s*\/dev\/null|&)|\b(?:tee|rm|mv|cp|touch|truncate|install|patch|python3?|node|perl|ruby|npx|prettier)\b|\bsed\b[^|;&]*\s-[a-zA-Z]*i/;
+/** How much earlier than its start event a command's write may be: Codex reports a start a moment after it happens. */
+const COMMAND_SLACK_MS = 1000;
+
+/**
+ * The project files a shell command wrote, root-relative. Codex reports what its patch tool changed, but it also
+ * writes through the shell (`apply_patch` inside a longer command, `sed -i`, a script), and says nothing of those
+ * files. Unreported, such a write reads as a save by the designer, and the landing check then undoes the whole run.
+ * A file counts when the command can write, names it, and it was written (or is gone) since `startedAt`.
+ */
+export function commandWrites(command: string, cwd: string, startedAt: number): string[] {
+  if (!WRITING_COMMAND.test(command)) return [];
+  const removed = new Set([...command.matchAll(/\*\*\* Delete File: ([^\n\\]+)/g)].map((m) => m[1]!.trim()));
+  const out = new Set<string>();
+  for (const word of new Set([...removed, ...command.split(/[\s'"`()<>=;,|&\\]+/)])) {
+    if (!/[./]/.test(word) || word.length > 400) continue;
+    const abs = resolve(cwd, word);
+    if (abs === resolve(cwd) || !isInside(cwd, abs)) continue;
+    const stat = statSync(abs, { throwIfNoEntry: false });
+    const wrote = stat ? stat.isFile() && stat.mtimeMs >= startedAt - COMMAND_SLACK_MS : removed.has(word);
+    if (wrote) out.add(resolveInside(cwd, abs).rel);
+  }
+  return [...out];
+}
+
 /** The run was stopped at its step limit; `wrote` is what it had changed by then. */
 class StepLimitError extends Error {
   constructor(
@@ -303,6 +331,8 @@ async function runTurn(
   opts.signal?.addEventListener("abort", onAbort, { once: true });
   const changed = new Set<string>();
   const counted = new Set<string>();
+  /** When each running command was reported started. */
+  const started = new Map<string, number>();
   let answer = "";
   let completed = false;
   let usage: unknown;
@@ -339,8 +369,10 @@ async function runTurn(
         }
       }
       if (ev.type === "item.started") {
-        if (item.type === "command_execution") emit({ type: "tool", tool: "command", message: `Run ${item.command}` });
-        else if (item.type === "mcp_tool_call") emit({ type: "tool", tool: item.tool, message: `${item.server}: ${item.tool}` });
+        if (item.type === "command_execution") {
+          started.set(item.id, Date.now());
+          emit({ type: "tool", tool: "command", message: `Run ${item.command}` });
+        } else if (item.type === "mcp_tool_call") emit({ type: "tool", tool: item.tool, message: `${item.server}: ${item.tool}` });
         continue;
       }
       // item.completed
@@ -365,6 +397,11 @@ async function runTurn(
             message: `${change.kind === "add" ? "Creating" : change.kind === "delete" ? "Deleting" : "Editing"} ${rel}`,
             file: rel,
           });
+        }
+      } else if (item.type === "command_execution" && what === "run") {
+        for (const rel of commandWrites(item.command, cwd, started.get(item.id) ?? Date.now())) {
+          changed.add(rel);
+          emit({ type: "file-changed", message: `Editing ${rel}`, file: rel });
         }
       } else if (item.type === "error") {
         emit({ type: "status", message: `Codex: ${item.message}` });

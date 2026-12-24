@@ -565,7 +565,7 @@ async function proveLocations(locations: Set<string>): Promise<boolean> {
     const waiting = newTokenFor(src, undefined, PROOF_WAIT_MS);
     for (const frame of frames) {
       try {
-        frame.contentWindow?.postMessage({ type: "inspa:select-src", version: PROTOCOL_VERSION, src }, "*");
+        frame.contentWindow?.postMessage({ type: "inspa:select-src", version: PROTOCOL_VERSION, src, stay: true }, "*");
       } catch {
         // a frame that cannot be reached does not prove anything
       }

@@ -106,7 +106,8 @@ export function ApprovalCard({ run, commands }: { run: Run; commands: RunsComman
 export function FailureCard({ run, message, commands }: { run?: Run | undefined; message?: ChatMessage | undefined; commands: RunsCommands }) {
   const view = useViewApi();
   const f = failedOf(run, message);
-  const w = failureWords(failureKind(f), agentShort(run?.agent));
+  // A chat read back after a reload doesn't say which agent ran, so it isn't named.
+  const w = failureWords(failureKind(f), run ? agentShort(run.agent) : "AI");
   const whole = (f.error ?? "").trim();
   const again = !!run && canResend(commands, run.id);
   const retry = again && commands.retry && (

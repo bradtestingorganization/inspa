@@ -181,7 +181,7 @@ describe("the @ list (CM-3c, CM-5) and the agents (CM-8)", () => {
       "Attach file or image",
       "Add context from the project",
       "Paste a reference",
-      "Connect an MCP tool…",
+      "Connect your own agent…",
       "Connect another agent",
     ];
     for (const w of words) expect(w).not.toMatch(GIT_WORDS);

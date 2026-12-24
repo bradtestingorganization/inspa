@@ -15,7 +15,7 @@ import { inflateSync } from "node:zlib";
 import { createCompareBase, sharedScreenshotBrowser, shortError, SCREENSHOT_BROWSER_FIX, type CompareBase, type DevServerStarter } from "@inspa/core";
 import { readServerInfo } from "../../selection-api.js";
 import type { McpTool, McpToolResult } from "../types.js";
-import { DEFAULT_HEIGHT, DEFAULT_WIDTH, ElementMissing, localUrl, shootOnce, type ShotBrowser } from "./screenshot.js";
+import { appPage, DEFAULT_HEIGHT, DEFAULT_WIDTH, ElementMissing, shootOnce, type ShotBrowser } from "./screenshot.js";
 import { inspaHere } from "../../inspa-command.js";
 
 export const NOT_RUNNING = `Inspa isn't running here, so there is no working-tree app to compare: run \`${inspaHere()}\` (or pass \`url\`, your local dev server).`;
@@ -202,7 +202,12 @@ const image = (png: Uint8Array) => ({ type: "image" as const, data: Buffer.from(
 export function createCompareWithMainTool(deps: CompareToolDeps = {}): McpTool {
   const shoot = deps.shoot ?? defaultShoot;
   const runningBase = deps.runningBase ?? defaultRunningBase;
-  const currentUrl = deps.currentUrl ?? ((root: string) => readServerInfo(root)?.url);
+  const currentUrl =
+    deps.currentUrl ??
+    ((root: string) => {
+      const info = readServerInfo(root);
+      return info?.appUrl ?? info?.url;
+    });
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   return {
@@ -242,7 +247,7 @@ export function createCompareWithMainTool(deps: CompareToolDeps = {}): McpTool {
       const refValue = typeof ref === "string" ? ref.trim() : undefined;
       const rawCurrent = args?.url ?? currentUrl(ctx.root);
       if (rawCurrent === undefined) return error(NOT_RUNNING);
-      const current = localUrl(rawCurrent);
+      const current = appPage(ctx.root, rawCurrent) ?? NOT_RUNNING;
       if (typeof current === "string") return error(current);
 
       let own: CompareBase | undefined;

@@ -16,14 +16,14 @@ export type Finds = ReturnType<typeof installFind>;
 export function installFind(ctx: OverlayContext) {
   const { doc, post, select, selectAll } = ctx;
   /** `inspa:select-src` (#210): select a call site or source location, preferring the call site stamp. */
-  function selectSrc(src: string) {
+  function selectSrc(src: string, stay: boolean) {
     const el = findBySrc(doc, src);
     if (!el) {
       post({ type: "inspa:select-missing", version: PROTOCOL_VERSION, src });
       return;
     }
     try {
-      el.scrollIntoView({ block: "center", inline: "nearest" });
+      if (!stay) el.scrollIntoView({ block: "center", inline: "nearest" });
     } catch {
       // No layout (e.g. a test DOM): selecting still works.
     }
@@ -62,7 +62,7 @@ export function installFind(ctx: OverlayContext) {
       if (typeof data.src === "string" && data.src) {
         const srcs = Array.isArray(data.srcs) ? data.srcs.filter((x: unknown): x is string => typeof x === "string") : null;
         if (srcs) selectInstances(data.src, srcs);
-        else selectSrc(data.src);
+        else selectSrc(data.src, data.stay === true);
       }
     },
     "inspa:select-matching": (data) => selectMatching(parseMatchScope(data.scope)),

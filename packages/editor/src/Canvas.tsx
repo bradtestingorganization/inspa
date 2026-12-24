@@ -73,6 +73,7 @@ import { canvasScene } from "./scene/canvasScene.js";
 import { readScene } from "./scene/yscene.js";
 import type { DrawnRef } from "./view.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
+import type { RunsStore } from "./runs/store.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { openFrameRun, useFrameAura } from "./runs/editingFrames.js";
 import { canMutateWhileViewing } from "./history/readOnly.js";
@@ -94,7 +95,7 @@ const SAME_ZOOM = 1e-3;
 /** CS-1: how long the first fit waits for the project's name (and so its saved camera) before it fits all the same. */
 const FIRST_FIT_WAIT_MS = 600;
 
-export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
+export function Canvas({ snapshots, runs }: { snapshots?: SnapshotSource; runs?: RunsStore }) {
   useShowArrivals();
   const view = useViewApi();
   const docApi = useDocApi();
@@ -321,7 +322,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       <CanvasDraw root={root} world={world} />
       <OverlayLayer />
       <BuildBanner />
-      <EmptyCanvas />
+      <EmptyCanvas {...(runs ? { runs } : {})} />
       <PagesBar />
       <PinDialog />
       <Navigator onFit={personFit} onInput={personInput} onSettle={settle} canvas={root} />

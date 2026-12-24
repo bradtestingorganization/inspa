@@ -57,7 +57,7 @@ describe("MCP tools", () => {
     expect(schema.required.sort()).toEqual(["prompt", "src"]);
     expect(schema.properties.count).toMatchObject({ type: "integer", minimum: 1, maximum: 4, default: 3 });
     expect(schema.properties.prompt?.description).toMatch(/stand out/);
-    expect((mcpToolJsonSchema("screenshot") as { required: string[] }).required).toEqual(["url"]);
+    expect((mcpToolJsonSchema("screenshot") as { required?: string[] }).required).toBeUndefined(); // `url` defaults to the open app
     expect((mcpToolJsonSchema("handoff") as { required: string[] }).required).toEqual(["title"]);
   });
 

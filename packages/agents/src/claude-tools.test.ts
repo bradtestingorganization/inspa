@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkToolUse } from "./claude-tools.js";
+import { checkToolUse, EditGuard, toolOptionsFor } from "./claude-tools.js";
 import { guestWriteRefusal, isSecretPath, isUnplainPath, normaliseSegment, realTarget } from "./guest-sandbox.js";
 
 let dir: string;
@@ -214,5 +214,29 @@ describe("checkToolUse in a guest's run (#240)", () => {
   it("leaves the host's own run as it was", () => {
     expect(checkToolUse("Read", { file_path: ".env" }, dir).behavior).toBe("allow");
     expect(checkToolUse("Glob", { pattern: "**/*.tsx" }, dir).behavior).toBe("allow");
+  });
+});
+
+describe("the host's own open run", () => {
+  const guard = () => new EditGuard({ cwd: dir, emit: () => {}, stopped: () => false });
+
+  it("starts Claude Code with Inspa's tools and the project's skills only", async () => {
+    expect(toolOptionsFor(dir, false)).toEqual({ tools: ["Read", "Edit", "MultiEdit", "Write", "Glob", "Grep", "LS"], skills: [] });
+    await mkdir(join(dir, ".claude/skills/brand"), { recursive: true });
+    await writeFile(join(dir, ".claude/skills/brand/SKILL.md"), "---\nname: Brand rules\ndescription: Look\n---\nButtons are round.\n");
+    expect(toolOptionsFor(dir, false)).toMatchObject({ tools: expect.arrayContaining(["Skill"]) as string[], skills: ["brand", "Brand rules"] });
+    expect(toolOptionsFor(dir, true)).toEqual({ tools: ["Read", "Edit", "MultiEdit", "Skill"], skills: ["brand", "Brand rules"] });
+    expect(toolOptionsFor(dir, false, "guest").tools).not.toContain("Skill");
+    // Claude Code opens a skill without asking, so the hook answers it.
+    expect(guard().preToolUse("Skill", { skill: "brand" })).toContain("Buttons are round.");
+    expect(guard().preToolUse("Skill", { skill: "dataviz" })).toContain("not allowed");
+  });
+
+  it("does not read the running Inspa's address and token", () => {
+    for (const file_path of [".inspa/server.json", join(dir, ".inspa", "server.json"), "src/../.inspa/server.json"]) {
+      expect(guard().preToolUse("Read", { file_path })).toContain("Inspa's own");
+      expect(guard().permit("Read", { file_path }).behavior).toBe("deny");
+    }
+    expect(guard().preToolUse("Read", { file_path: ".inspa/rules.md" })).toBeUndefined();
   });
 });

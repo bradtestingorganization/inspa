@@ -3,6 +3,7 @@
  * coding agent (Claude Code, Cursor) knows exactly which JSX element "this" is.
  *
  *   PUT /api/selection { src, component?, usage?, also?: string[], page? }  →  { ok: true, selection }
+ *   … a plain location on a project whose locations need their token →  409 { reason: "stale-source", why: "no-token" }
  *   PUT /api/selection null                                                  →  { ok: true, selection: null }
  *   GET /api/selection                                                       →  { selection } (null when none)
  *
@@ -241,7 +242,10 @@ export function createSelectionApi(opts: SelectionApiOptions = {}): SelectionApi
           const shared = parseSharedSelection(parsed);
           selection = shared.selection;
           hold(selection, shared.tokens, shared.revs);
-          sendJson(res, 200, { ok: true, selection });
+          // The edit routes' refusal (#1422): the UI has the page prove the location and shares it again with its token.
+          const plain = held.find((h) => h.why === "no-token");
+          if (plain) sendJson(res, 409, { ok: false, error: SELECTION_NOT_FOUND, reason: "stale-source", why: "no-token", at: plain.location });
+          else sendJson(res, 200, { ok: true, selection });
           if (selection) opts.onSelect?.(selection);
         })
         .catch((e: Error) => {
@@ -262,7 +266,10 @@ export function createSelectionApi(opts: SelectionApiOptions = {}): SelectionApi
 export const SERVER_INFO_FILE = "server.json";
 
 export interface ServerInfo {
+  /** Inspa's own window and API. */
   url: string;
+  /** Where the designer's app is served, for tools that open its pages: `url` shows Inspa around it. */
+  appUrl?: string;
   pid: number;
   /** The server's `X-Inspa-Token` (#990), for MCP tools that POST. */
   token?: string;
@@ -297,7 +304,12 @@ export function readServerInfo(root: string): ServerInfo | null {
   try {
     const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<ServerInfo>;
     if (typeof raw.url !== "string" || !raw.url) return null;
-    return { url: raw.url, pid: typeof raw.pid === "number" ? raw.pid : 0, ...(typeof raw.token === "string" && raw.token ? { token: raw.token } : {}) };
+    return {
+      url: raw.url,
+      ...(typeof raw.appUrl === "string" && raw.appUrl ? { appUrl: raw.appUrl } : {}),
+      pid: typeof raw.pid === "number" ? raw.pid : 0,
+      ...(typeof raw.token === "string" && raw.token ? { token: raw.token } : {}),
+    };
   } catch {
     return null;
   }

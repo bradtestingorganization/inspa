@@ -10,6 +10,10 @@ describe("headlines (#334)", () => {
       summary: "Set font-size to var(--text-xl) in src/Header.tsx.",
     });
     expect(splitHeadline("**Headline:** Softer card\n\nDetails.").headline).toBe("Softer card");
+    expect(splitHeadline("Clean, no leftovers. Both files updated.\n\n**Headline:** Security card leads with its status\n\nDetails.")).toEqual({
+      headline: "Security card leads with its status",
+      summary: "Details.",
+    });
     expect(splitHeadline("Headline: Only this").summary).toBe("Only this");
   });
 

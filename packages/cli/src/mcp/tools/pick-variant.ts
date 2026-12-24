@@ -19,7 +19,6 @@ import {
   createSession,
   askFirstNote,
   holdOption,
-  listSessions,
   optionAskFirst,
   readAgentControls,
   SessionConflictError,
@@ -28,7 +27,7 @@ import {
   type Session,
   type VariantSet,
 } from "@inspa/core";
-import { execFile } from "node:child_process";
+import { currentSession } from "../current-session.js";
 import { lockedChangeRefusal, locksTouchedBetween } from "../locks.js";
 import { protocolTool } from "../protocol-tool.js";
 import { clip } from "../quote.js";
@@ -36,20 +35,8 @@ import type { McpTool, McpToolResult } from "../types.js";
 
 const error = (text: string): McpToolResult => ({ isError: true, content: [{ type: "text", text }] });
 
-function head(root: string): Promise<string | undefined> {
-  return new Promise((ok) => execFile("git", ["rev-parse", "--verify", "HEAD^{commit}"], { cwd: root }, (err, out) => ok(err ? undefined : out.trim())));
-}
-
 /** The session `inspa` would resume (newest one starting from HEAD), else a new one. */
-async function sessionFor(root: string): Promise<Session> {
-  const h = await head(root);
-  const when = (x: Session) => (x.activeAt && x.activeAt > x.createdAt ? x.activeAt : x.createdAt);
-  const found = (await listSessions(root).catch(() => [] as Session[]))
-    .filter((x) => x.base === h)
-    .sort((a, b) => when(a).localeCompare(when(b)))
-    .pop();
-  return found ?? createSession(root, { name: "Design session" });
-}
+const sessionFor = async (root: string): Promise<Session> => (await currentSession(root)) ?? createSession(root, { name: "Design session" });
 
 export const tool: McpTool = protocolTool({
   name: "pick_option",

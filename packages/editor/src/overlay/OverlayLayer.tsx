@@ -269,6 +269,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     announce(text);
   });
   useLockKeys(store, commands, locks, announceLock);
+  const { selected } = commands;
+  useEffect(() => selected?.(selection), [selected, selection]);
   useEffect(() => registerLockAnnouncer(store, announceLock), [store, announceLock]);
   // Direct edits (↵ / double-click text, ⌘D, Delete, ⌘↑ ⌘↓): written to the code with no agent; the notice says how it went.
   const [notice, setNotice] = useState<{ text: string; failed: boolean; offer?: NoticeOffer } | null>(null);

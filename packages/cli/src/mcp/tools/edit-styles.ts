@@ -16,10 +16,11 @@
 import { lockedAmong, readAgentControls, sharedScreenshotBrowser } from "@inspa/core";
 import { TOKEN_HEADER } from "../../guard.js";
 import { readServerInfo } from "../../selection-api.js";
+import { holdLocation, proveHeld } from "../../selection-proof.js";
 import { protocolTool } from "../protocol-tool.js";
 import { clip, quote, QUOTE_MAX } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
-import { localUrl } from "./screenshot.js";
+import { appPage } from "./screenshot.js";
 import { lockedRefusal } from "../locks.js";
 import { readComputedStyles, type StyleBrowser, type StylesToolDeps } from "./styles.js";
 import { inspaHere } from "../../inspa-command.js";
@@ -58,7 +59,7 @@ export function editStylesTool(deps: StylesToolDeps): McpTool {
       "Change an element's styles through Inspa, so the edit lands in the element's own CSS rule as one step the designer " +
       "can undo in History. `src` is its data-inspa-src (file:line:col, from get_selection); `styles` the CSS properties to set, e.g. " +
       '{"padding-top": "var(--space-3)", "color": "var(--color-accent)"}. Prefer token values (list_tokens). Needs Inspa running. ' +
-      "Pass `url`, the dev server page showing the element (e.g. http://localhost:5173/invoices). " +
+      "Pass `url` when the element isn't on the app's first page: the page showing it (e.g. http://localhost:5173/invoices). " +
       "When Inspa can't write it directly (the rule isn't certain), it says why and changes nothing: edit the source then, and call record_step.",
     async run(args, ctx) {
       const src = args.src.trim();
@@ -80,7 +81,7 @@ export function editStylesTool(deps: StylesToolDeps): McpTool {
 
       const info = readServerInfo(ctx.root);
       if (!info) return fail(NOT_RUNNING);
-      const page = localUrl(args.url ?? info.url);
+      const page = appPage(ctx.root, args.url) ?? NOT_RUNNING;
       if (typeof page === "string") return fail(page);
 
       const read = await readComputedStyles(
@@ -90,7 +91,11 @@ export function editStylesTool(deps: StylesToolDeps): McpTool {
         changes.map((c) => c.prop),
       );
       if ("error" in read) return read.error;
-      const body = { src, changes: changes.map((c) => ({ ...c, from: read.computed[c.prop] ?? "" })) };
+      // The page just drew the element at `src`, so its token is made from the file as it is now: a project without
+      // Inspa's build plugin takes no location without one (#1422).
+      const proof = proveHeld(holdLocation(ctx.root, src));
+      const proven = "token" in proof && proof.token ? proof.token : src;
+      const body = { src: proven, changes: changes.map((c) => ({ ...c, from: read.computed[c.prop] ?? "" })) };
 
       let res: Response;
       try {

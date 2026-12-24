@@ -40,7 +40,7 @@ export function PlusMenu({ items, tools, onConnect }: { items: readonly PlusItem
       ))}
       {onConnect && (
         <button type="button" role="menuitem" className="v-li" data-testid="composer-plus-connect-mcp" onMouseDown={noBlur} onClick={onConnect}>
-          <span>Connect an MCP tool…</span>
+          <span>Connect your own agent…</span>
         </button>
       )}
     </div>

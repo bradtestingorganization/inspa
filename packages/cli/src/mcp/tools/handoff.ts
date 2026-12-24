@@ -39,7 +39,7 @@ import { protocolTool } from "../protocol-tool.js";
 import { clip } from "../quote.js";
 import { readServerInfo } from "../../selection-api.js";
 import type { McpTool, McpToolResult } from "../types.js";
-import { localUrl } from "./screenshot.js";
+import { appPage, localUrl } from "./screenshot.js";
 
 export interface HandoffToolDeps {
   run?: CommandRunner;
@@ -140,7 +140,8 @@ export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
       if (a.draft === false) return error("Inspa only opens draft PRs (an engineer reviews and merges); call handoff without `draft: false`.");
       const title = a.title.trim().replace(/\s+/g, " ");
       const notes = a.notes as string | undefined;
-      const url = a.url as string | undefined;
+      const page = a.url === undefined ? undefined : appPage(ctx.root, a.url);
+      const url = page instanceof URL ? page.href : a.url;
       const routes = url ? ((a.routes as string[] | undefined) ?? ["/"]).map((r) => (r.startsWith("/") ? r : `/${r}`)) : [];
 
       const root = path.resolve(ctx.root);

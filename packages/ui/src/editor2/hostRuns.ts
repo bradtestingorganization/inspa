@@ -1342,11 +1342,18 @@ export function createRunsController(
       const q = m.questions?.find((x) => x.answer === undefined);
       return q ? { question: { ...q, id: q.questionId }, state: "waiting" } : { question: undefined, state: "running" };
     };
+    // The run's name, where its request doesn't say it as it goes (a prototype). Stop may have been pressed before that.
+    const named = (run: Run, m: ChatMessage) => {
+      if (!m.runId || m.status !== "running" || !going.has(run.id) || serverIds.has(run.id)) return;
+      serverIds.set(run.id, m.runId);
+      if (stopping.has(run.id)) void api.cancelEdit?.(m.runId).catch(() => undefined);
+    };
     for (const m of messages) {
       const run = runs().find((r) => r.message === m.id);
       // Stopped, or didn't work, before this window opened: it can still be run again.
       const ended = m === messages.at(-1) && (m.status === "error" || m.status === "stopped") && !m.approval && !m.added;
       if (run) {
+        named(run, m);
         if (!adopted.has(run.id) || run.options) continue;
         if (m.status === "running") {
           const now = asking(m);
@@ -1370,11 +1377,7 @@ export function createRunsController(
       const started = Date.parse(m.startedAt);
       const mine = runs().find((r) => !r.message && r.state !== "queued" && !r.needs && r.at <= started + 1000 && saidWords(r.prompt) === said);
       if (mine) {
-        if (m.runId && going.has(mine.id) && !serverIds.has(mine.id)) {
-          serverIds.set(mine.id, m.runId);
-          // Stop was pressed before it had a name.
-          if (stopping.has(mine.id)) void api.cancelEdit?.(m.runId).catch(() => undefined);
-        }
+        named(mine, m);
         patch(mine.id, { message: m.id, chat });
         continue;
       }

@@ -4,7 +4,16 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EditTask } from "./adapter.js";
 import { scopedFiles } from "./mode.js";
-import { buildOpenPlanPrompt, describeOpenPlan, formatOpenPlan, parseOpenPlan, planOpenRun, planScreens, type OpenRunContext } from "./open-run.js";
+import {
+  buildOpenPlanPrompt,
+  describeOpenPlan,
+  formatOpenPlan,
+  parseOpenPlan,
+  planOpenRun,
+  planScreens,
+  withFirstPages,
+  type OpenRunContext,
+} from "./open-run.js";
 import { buildEditPrompt } from "./prompt.js";
 
 const SCREENS: OpenRunContext = {
@@ -33,6 +42,12 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("parseOpenPlan", () => {
+  it("reads the route alone when the agent copies the screen's label from the prompt", () => {
+    const screens = ["/ (Home)", "/settings (Settings)", "Home (/)", "* (every screen)", "/users/:id", "`/a`, `/b`"];
+    const plan = parseOpenPlan(screens.map((s, i) => `PLAN: src/${i}.tsx | ${s} | why`).join("\n"));
+    expect(plan?.items.map((i) => i.screen)).toEqual(["/", "/settings", "/", "*", "/users/:id", "/a"]);
+  });
+
   it("reads PLAN lines in order, each file once, with screen and why", () => {
     const plan = parseOpenPlan(
       [
@@ -145,5 +160,20 @@ describe("an open run's edit", () => {
     expect(text).toContain("- src/billing/InvoicesPage.tsx (/invoices): bold header");
     expect(text).toContain("- --ink: #111");
     expect(text).not.toContain("Selected element:");
+  });
+});
+
+describe("withFirstPages", () => {
+  it("says which pages there are now, not that there are none", () => {
+    const plan = {
+      items: [
+        { file: "src/pages/Home.tsx", screen: "/" },
+        { file: "src/pages/Home.css", screen: "/" },
+        { file: "src/App.tsx", screen: "*" },
+      ],
+    };
+    const now = withFirstPages({ screens: [], emptyRouter: "src/App.tsx", plan });
+    expect(now).toEqual({ screens: [{ route: "/", file: "src/pages/Home.tsx" }], plan });
+    expect(buildEditPrompt(openTask(now))).not.toContain("has no pages yet");
   });
 });

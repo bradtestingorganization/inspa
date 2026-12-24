@@ -43,6 +43,7 @@ import {
   claudeUserMessage,
   describeTool,
   preToolUseHooks,
+  toolOptionsFor,
   type ToolDecision,
 } from "./claude-tools.js";
 import type { QueryFn, SdkUserMessage } from "./claude-sdk.js";
@@ -297,6 +298,7 @@ export class ClaudeAgent implements AgentAdapter {
       maxTurns,
       permissionMode: "default",
       disallowedTools: disallowedToolsFor(!!scope, task.sandbox),
+      ...toolOptionsFor(cwd, !!scope, task.sandbox),
       settingSources: ["project"],
       canUseTool: async (toolName: string, input: Record<string, unknown>): Promise<ToolDecision> => guard.permit(toolName, input),
       ...guestQueryOptions(task.sandbox, this.options.env ?? process.env),
@@ -407,7 +409,14 @@ async function runPlan(
     maxTurns: 8,
     permissionMode: "default",
     disallowedTools: [...DISALLOWED_TOOLS, ...WRITE_TOOLS],
+    tools: toolOptionsFor(opts.cwd, false).tools.filter((t) => !WRITE_TOOLS.has(t)),
+    skills: toolOptionsFor(opts.cwd, false).skills,
     settingSources: ["project"],
+    hooks: preToolUseHooks((toolName, input) => {
+      // A skill opens without asking `canUseTool`.
+      const decision = toolName === "Skill" ? checkToolUse(toolName, input, opts.cwd) : undefined;
+      return decision?.behavior === "deny" ? decision.message : undefined;
+    }),
     canUseTool: async (toolName: string, input: Record<string, unknown>) => {
       const skill = toolName === "Skill" ? skillAnswer(input, opts.cwd) : undefined;
       if (skill) return { behavior: "deny", message: skill };

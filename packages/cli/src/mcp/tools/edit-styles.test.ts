@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -122,6 +122,16 @@ describe("MCP edit_styles (#143)", () => {
         },
       },
     ]);
+  });
+
+  it("sends the element's token, which a project without the build plugin asks for", async () => {
+    const root = tmpRoot();
+    mkdirSync(path.join(root, "src"));
+    writeFileSync(path.join(root, "src/Card.tsx"), "export const Card = () => (\n  <div />\n);\n");
+    const seen: Seen[] = [];
+    await stubServer(root, 200, { ok: true, files: [], message: "ok" }, seen);
+    await editStylesTool({ launch: fakeBrowser({ gap: "16px" }).launch }).run({ src: "src/Card.tsx:2:3", styles: { gap: "8px" } }, { root });
+    expect((seen[0]!.body as { src: string }).src).toMatch(/^src\/Card\.tsx:2:3#[0-9a-f]{16}\.[0-9a-f]{16}$/);
   });
 
   it("reads the page at `url` when given (the dev server), and refuses a non-local one", async () => {

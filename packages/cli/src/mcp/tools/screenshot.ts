@@ -8,6 +8,8 @@
  */
 import { SCREENSHOT_BROWSER_FIX, sharedScreenshotBrowser, shortError, srcSelector } from "@inspa/core";
 import { pngSize } from "../../export-image-api.js";
+import { inspaHere } from "../../inspa-command.js";
+import { readServerInfo } from "../../selection-api.js";
 import { protocolTool } from "../protocol-tool.js";
 import { clip, QUOTE_MAX, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
@@ -26,10 +28,7 @@ export interface ShotPage {
 }
 /** The slice of a Playwright `Browser` this tool uses. */
 export interface ShotBrowser {
-  newContext(opts: {
-    viewport: { width: number; height: number };
-    colorScheme?: "light" | "dark";
-  }): Promise<{ newPage(): Promise<ShotPage> }>;
+  newContext(opts: { viewport: { width: number; height: number }; colorScheme?: "light" | "dark" }): Promise<{ newPage(): Promise<ShotPage> }>;
   close(): Promise<void>;
 }
 export interface ScreenshotToolDeps {
@@ -54,12 +53,11 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 const error = (text: string): McpToolResult => ({ isError: true, content: [{ type: "text", text }] });
 
-export const notFoundMessage = (src: string) =>
-  `No element with data-inspa-src=${quote(src)} on that page; is the Inspa plugin enabled?`;
+export const notFoundMessage = (src: string) => `No element with data-inspa-src=${quote(src)} on that page; is the Inspa plugin enabled?`;
 
 /** Parse and check `url`: http(s) on localhost / 127.0.0.1 / [::1] only. Returns the URL or an error message. */
 export function localUrl(raw: unknown): URL | string {
-  if (typeof raw !== "string" || raw.trim() === "") return "`url` must be the dev server URL, e.g. \"http://localhost:5173/\".";
+  if (typeof raw !== "string" || raw.trim() === "") return '`url` must be the dev server URL, e.g. "http://localhost:5173/".';
   let u: URL;
   try {
     u = new URL(raw.trim());
@@ -71,6 +69,21 @@ export function localUrl(raw: unknown): URL | string {
     return `Refusing ${quote(u.hostname)}: this tool only screenshots the local dev server (localhost, 127.0.0.1 or [::1]).`;
   }
   return u;
+}
+
+/**
+ * The page a tool opens: `raw`, else the designer's running app; undefined when neither is there. Inspa's own window
+ * is served at another address than the app, so a `raw` on that address (it is what other tools used to report)
+ * means the same page of the app, never a picture of Inspa itself.
+ */
+export function appPage(root: string, raw: unknown): URL | string | undefined {
+  const info = readServerInfo(root);
+  if (raw === undefined || raw === null) return info ? localUrl(info.appUrl ?? info.url) : undefined;
+  const page = localUrl(raw);
+  if (typeof page === "string" || !info?.appUrl) return page;
+  const own = localUrl(info.url);
+  if (typeof own === "string" || own.port !== page.port) return page;
+  return localUrl(new URL(page.pathname + page.search + page.hash, info.appUrl).href);
 }
 
 function side(v: unknown, name: string, fallback: number): number | string {
@@ -140,16 +153,17 @@ export function createScreenshotTool(deps: ScreenshotToolDeps): McpTool {
   return protocolTool({
     name: "screenshot",
     description:
-      "Screenshot the local dev server (http(s) on localhost only) as a PNG, so you can see the UI you just changed. " +
+      "Screenshot the app as a PNG, so you can see the UI you just changed. `url` defaults to the app open in Inspa and must be local. " +
       "Pass `src` (a data-inspa-src value, file:line:col) to capture just that element, else the viewport is captured. " +
       "Before saying a UI change is done, check it at phone and desktop widths in light and dark mode in ONE call: " +
       '`widths: [375, 1280], colorScheme: "both"` returns one labelled image per width and scheme (at most 6 images).',
-    async run(args) {
-      const url = localUrl(args?.url);
+    async run(args, ctx) {
+      const url = appPage(ctx.root, args?.url);
+      if (url === undefined) return error(`Inspa isn't running here and no \`url\` was given: run \`${inspaHere()}\`, or pass the dev server \`url\`.`);
       if (typeof url === "string") return error(url);
       const src = args?.src;
       if (src !== undefined && (typeof src !== "string" || src.trim() === "")) {
-        return error("`src` must be a data-inspa-src value, e.g. \"src/App.tsx:12:5\".");
+        return error('`src` must be a data-inspa-src value, e.g. "src/App.tsx:12:5".');
       }
       if (args?.width !== undefined && args?.widths !== undefined) {
         return error("Pass either `width` or `widths`, not both.");
@@ -222,9 +236,7 @@ export function createScreenshotTool(deps: ScreenshotToolDeps): McpTool {
         };
       }
       const what = srcValue === undefined ? `viewport height ${height}` : `element ${quote(srcValue)}`;
-      const content: McpToolResult["content"] = [
-        { type: "text", text: `${shots.length} screenshot(s) of ${clip(url.href, QUOTE_MAX)} (${what}):` },
-      ];
+      const content: McpToolResult["content"] = [{ type: "text", text: `${shots.length} screenshot(s) of ${clip(url.href, QUOTE_MAX)} (${what}):` }];
       for (const shot of shots) {
         content.push({ type: "text", text: `width ${shot.width}, ${shot.scheme}: ${dimsOf(shot.png)}` });
         content.push(image(shot.png));
