@@ -8,6 +8,7 @@ export type {
   ContextInput,
   DesignCommands,
   ExportCommands,
+  ShareCommands,
   EditorCommands,
   ContextItem,
 } from "./stores.js";

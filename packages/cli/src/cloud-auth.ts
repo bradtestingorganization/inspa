@@ -1,6 +1,6 @@
 /**
  * `inspa login` / `inspa logout` / `inspa whoami` (#665): sign the CLI in to Inspa
- * Cloud so `inspa share` can upload review packets.
+ * Cloud, where share links live (`share.ts`).
  *
  * login: `POST <cloud>/api/cli/login/start` → open `<cloud>/cli/login?code=…` in the browser →
  * the signed-in user clicks Allow → poll `POST /api/cli/login/poll {code}` until it returns a
@@ -17,10 +17,7 @@ import { configDir, type Env } from "./config-dir.js";
 
 export { configDir, type Env };
 
-export const DEFAULT_CLOUD_URL = "http://localhost:4500";
-
-/** Cloud's endpoint for the signed UI bundle (#1062, `cloud-bundle.ts`; private Cloud repo, which enforces payment). */
-export const CLOUD_BUNDLE_PATH = "/api/ui-bundle";
+export const DEFAULT_CLOUD_URL = "https://inspa-cloud.grumpygame.workers.dev";
 
 export const LOGIN_HELP = `Usage: inspa login [--cloud <url>] [--no-open]
 
@@ -388,68 +385,4 @@ export function runWhoami(argv: readonly string[], io: CloudIO, deps: CloudDeps 
     io.out(`${lines.join("\n")}\n`);
     return 0;
   });
-}
-
-/** What the editor may know about the Inspa Cloud sign-in (Ink v8: Share and the "you" avatar). Never the token. */
-export interface CloudStatus {
-  signedIn: boolean;
-  cloud?: string;
-  user?: { name: string | null; email: string | null };
-  workspaces?: Array<{ slug: string; name: string; role: string }>;
-  /** The account's plan (#1062): only "paid" mounts the Cloud bundle (#953). Absent when Cloud didn't answer. */
-  plan?: "free" | "paid";
-  /** Set when the account couldn't be read (offline, revoked): the editor says so, the sign-in still shows. */
-  error?: string;
-  /**
-   * Set when signing in would fix it (#1789): signed out, or the token was revoked or expired. The editor offers its own
-   * Sign in (`POST /api/cloud/sign-in`); no message here names a terminal command.
-   */
-  signIn?: true;
-}
-
-/** Plain words for a token Cloud no longer accepts (revoked, or expired), for the editor. */
-export const SIGN_IN_ENDED = "Your inspa Cloud sign-in was revoked or has expired. Sign in again.";
-
-/** Plan names Cloud may use that are not paid. Anything else Cloud names (paid, team, trial, enterprise…) is paid. */
-const FREE_PLANS = new Set(["", "free", "none", "expired", "canceled", "cancelled"]);
-
-const isPaidName = (v: unknown) => typeof v === "string" && !FREE_PLANS.has(v.trim().toLowerCase());
-
-/**
- * Whether Cloud's `GET /api/me` answer is a paid account (#1062). Cloud's contract lives in the private Cloud repo; this
- * reads the account's `plan` (top level, or on `user`/`account`), or `paid: true`, or any workspace whose `plan` is
- * paid (Cloud is billed per workspace; a trial counts as paid for its 7 days). Anything unknown is free: the bundle
- * only mounts on a clear yes, and payment is enforced by Cloud's bundle endpoint either way.
- */
-export function planOf(me: unknown): "free" | "paid" {
-  if (!me || typeof me !== "object") return "free";
-  const m = me as { plan?: unknown; paid?: unknown; user?: { plan?: unknown }; account?: { plan?: unknown }; workspaces?: unknown };
-  if (m.paid === true) return "paid";
-  if ([m.plan, m.user?.plan, m.account?.plan].some(isPaidName)) return "paid";
-  const ws = Array.isArray(m.workspaces) ? (m.workspaces as Array<{ plan?: unknown } | null>) : [];
-  return ws.some((w) => isPaidName(w?.plan)) ? "paid" : "free";
-}
-
-/** The sign-in from the credentials file, and the account's workspaces from Cloud (`GET /api/me`) when it answers. */
-export async function cloudStatus(deps: CloudDeps = {}): Promise<CloudStatus> {
-  const creds = readCredentials(credentialsPath(deps.env ?? process.env));
-  if (!creds) return { signedIn: false, signIn: true };
-  const base: CloudStatus = { signedIn: true, cloud: creds.cloud, user: { name: creds.user?.name ?? null, email: creds.user?.email ?? null } };
-  try {
-    const r = await api(deps, creds.cloud, "GET", "/api/me", { token: creds.token });
-    if (r.status === 401) return { ...base, error: SIGN_IN_ENDED, signIn: true };
-    if (r.status !== 200 || !r.body?.user) return { ...base, error: `Inspa Cloud answered ${r.status}` };
-    const u = r.body.user as Credentials["user"];
-    const ws = Array.isArray(r.body.workspaces) ? (r.body.workspaces as Array<{ slug?: unknown; name?: unknown; role?: unknown }>) : [];
-    return {
-      ...base,
-      plan: planOf(r.body),
-      user: { name: u.name ?? null, email: u.email ?? null },
-      workspaces: ws
-        .filter((w) => typeof w.slug === "string" && typeof w.name === "string")
-        .map((w) => ({ slug: w.slug as string, name: w.name as string, role: typeof w.role === "string" ? w.role : "member" })),
-    };
-  } catch (e) {
-    return { ...base, error: e instanceof Error ? e.message : String(e) };
-  }
 }

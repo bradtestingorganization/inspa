@@ -12,6 +12,7 @@ import { createMcpStatusRoutes } from "./mcp-status.js";
 import { createMetaRoutes } from "./meta.js";
 import { createAgentSignInRoutes } from "./agent-sign-in.js";
 import { createScratchImageRoutes } from "./scratch-images.js";
+import { createShareRoutes } from "./share.js";
 import { createStaticHandoffRoutes } from "./static-handoff.js";
 import { createBreakpointsRoutes } from "./tokens.js";
 import type { Route, RouteContext, RouteFactory } from "./types.js";
@@ -47,6 +48,7 @@ export const ROUTES: readonly RouteFactory[] = [
   createAgentSignInRoutes, // POST /api/agents/:agent/sign-in (#1442 ON-4: the agent's own login, or a key it stores)
   createFileSourceRoutes, // GET /api/file-source (the Code tab)
   createExportRoutes, // /api/export: the changes as a patch, the code as a zip or a folder
+  createShareRoutes, // /api/share: links anyone can open, on Inspa Cloud
   createDesignSystemRoutes, // GET/POST /api/design-system (#1509 DS-1: build the design-system site from tokens, components, rules)
 ];
 

@@ -305,6 +305,7 @@ function FrameMenu({
       openInChrome: () => commands.openInChrome?.(inSelection(id)),
       copyUrl: () => commands.copyUrl?.(id),
       picture: () => savePicture(frame, hostCommands.exports!, () => view.getState().popover === "export"),
+      shareLink: () => view.getState().open("share"),
       compareWithMain: () => commands.compareWithMain?.(id),
       // The same: a frame in the selection takes the whole selection.
       comment: () => view.getState().openComment(commentTargetOf({ frame: { id, name: frame.name } })),

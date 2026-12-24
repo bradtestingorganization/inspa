@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { builtEnvOptions, readViteEnvConfig } from "./build.js";
 import { readBuiltEnv } from "./scan.js";
-import { publishSnapshot } from "./snapshot.js";
+import { buildSnapshot } from "./snapshot.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 /** A value that identifies nothing but itself, made at run time. */
@@ -75,16 +75,14 @@ describe("a Vite app with a custom envPrefix and envDir", () => {
     });
   }, 30_000);
 
-  it("blocks the publish when the build inlined a custom-prefix value, naming the file, line and column", async () => {
-    const result = await publishSnapshot({
+  it("blocks the link when the build inlined a custom-prefix value, naming the file, line and column", async () => {
+    const result = await buildSnapshot({
       root: app,
-      remote: path.join(app, "no-remote.git"),
-      title: "Env check",
+      siteUrl: "https://files.invalid/",
       frames: [{ name: "Home", route: "/" }],
-      publicAcknowledged: true,
     });
     expect(result.ok).toBe(false);
-    if (result.ok || result.reason !== "scan") throw new Error(`expected a scan block, got ${JSON.stringify(result)}`);
+    if (result.ok) throw new Error(`expected a scan block, got ${JSON.stringify(result)}`);
     expect(result.findings).toEqual([
       expect.objectContaining({
         file: "app/index.html",

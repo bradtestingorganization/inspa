@@ -5,15 +5,14 @@
  * `app/<route>/index.html`, and each frame opens its route's folder. Neither Vite nor Start is a workspace dependency
  * at the versions a Start app uses, so the project carries stand-ins: a `vite` whose `build` loads the config the way
  * Vite does and writes what a prerendered Start build writes, and a `@tanstack/react-start` whose plugin hands back its
- * options. Pushed to a local bare remote; GitHub is never called.
+ * options.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { publishSnapshot, type SnapshotFrame } from "./snapshot.js";
-import { classifyPagesSupport } from "./support.js";
+import { buildSnapshot, type SnapshotFrame } from "./snapshot.js";
 import { START_HOOKS, START_PLUGIN_FILE, START_PLUGIN_SPECIFIER, stageTanStackStartProject, TANSTACK_START_VITE_WRAPPER } from "./tanstack-start-export.js";
 
 const git = (cwd: string, ...args: string[]) =>
@@ -123,33 +122,11 @@ function startApp(opts: { pages?: string[]; env?: string } = {}): string {
   return root;
 }
 
-function bareRemote(): string {
-  const remote = path.join(tmp("inspa-tss-remote-"), "site.git");
-  execFileSync("git", ["init", "-q", "--bare", remote]);
-  return remote;
-}
-
+const siteUrl = "https://files.invalid/shop/";
 const frames: SnapshotFrame[] = [
   { name: "Home", route: "/" },
   { name: "Invoices", route: "/invoices" },
 ];
-const live = classifyPagesSupport({
-  owner: "acme",
-  repo: "shop",
-  private: false,
-  plan: "free",
-  pages: {
-    buildType: "legacy",
-    source: { branch: "inspa-pages", path: "/" },
-    htmlUrl: "https://acme.github.io/shop/",
-  },
-});
-const gitEnv = {
-  GIT_AUTHOR_NAME: "t",
-  GIT_AUTHOR_EMAIL: "t@example.invalid",
-  GIT_COMMITTER_NAME: "t",
-  GIT_COMMITTER_EMAIL: "t@example.invalid",
-};
 
 describe("TanStack Start snapshot builds (#445)", () => {
   it("wraps the Start plugin by its import name and by its resolved file", () => {
@@ -188,72 +165,39 @@ describe("TanStack Start snapshot builds (#445)", () => {
 
   it("builds under the snapshot's own path with prerender on, the frames' routes added, and opens each route's folder", async () => {
     const root = startApp({ pages: ["/about"] });
-    const remote = bareRemote();
-    const r = await publishSnapshot({
+    const r = await buildSnapshot({
       root,
-      remote,
+      siteUrl,
       id: "tss1",
-      title: "Shop",
       frames,
-      publicAcknowledged: true,
-      support: live,
       env: new Map(),
-      gitEnv,
     });
-    expect(r.ok).toBe(true);
-    const show = (f: string) => git(remote, "show", `inspa-pages:s/tss1/${f}`);
-    const record = JSON.parse(show("snapshot.json")) as {
-      kind: string;
-      frames: { route: string; page: string }[];
-    };
-    expect(record.kind).toBe("tanstack-start");
-    expect(record.frames.map((f) => f.page)).toEqual(["index.html", "invoices/index.html"]);
-    const files = git(remote, "ls-tree", "-r", "--name-only", "inspa-pages", "s/tss1/").split("\n");
+    if (!r.ok) throw new Error(r.message);
+    const show = (f: string) => String(r.files.find((x) => x.path === f)!.data);
+    expect(r.kind).toBe("tanstack-start");
+    expect(r.pages.map((p) => p.src)).toEqual(["app/", "app/invoices/"]);
+    const files = r.files.map((f) => f.path);
     // The designer's own page, the frame's route, and the root; prerender on with link crawling; no server build or maps.
-    expect(files).toEqual(
-      expect.arrayContaining(["s/tss1/app/index.html", "s/tss1/app/invoices/index.html", "s/tss1/app/about/index.html", "s/tss1/app/assets/app.js"]),
-    );
+    expect(files).toEqual(expect.arrayContaining(["app/index.html", "app/invoices/index.html", "app/about/index.html", "app/assets/app.js"]));
     expect(files.some((f) => f.includes("server") || f.endsWith(".map"))).toBe(false);
     const inv = show("app/invoices/index.html");
     expect(inv).toContain('src="/shop/s/tss1/app/assets/app.js"');
     expect(inv).toContain('data-crawl="true"');
     expect(show("app/assets/app.js")).not.toContain("sourceMappingURL");
-    expect(show("index.html")).toContain("app/invoices/");
     expect(git(root, "status", "--porcelain")).toBe("");
   });
 
-  it("blocks a planted VITE_ key with its file and line, and pushes nothing", async () => {
+  it("blocks a planted VITE_ key with its file and line", async () => {
     const key = ["sk", "live", "x".repeat(4), "9f8e7d6c5b4a39281706f5e4d3c2b1a0"].join("_");
     const root = startApp({ env: `VITE_STRIPE_KEY=${key}\n` });
-    const remote = bareRemote();
-    const r = await publishSnapshot({
+    const r = await buildSnapshot({
       root,
-      remote,
+      siteUrl,
       id: "tss2",
-      title: "Shop",
       frames,
-      publicAcknowledged: true,
-      support: live,
-      gitEnv,
     });
     expect(r.ok).toBe(false);
-    if (r.ok || r.reason !== "scan") throw new Error("expected a scan block");
+    if (r.ok) throw new Error("expected a scan block");
     expect(r.message).toMatch(/app\/assets\/app\.js:1/);
-    expect(() => git(remote, "rev-parse", "inspa-pages")).toThrow();
-  });
-
-  it("refuses before building when the site's address can't be known", async () => {
-    const root = startApp();
-    const remote = bareRemote();
-    await expect(
-      publishSnapshot({
-        root,
-        remote,
-        title: "Shop",
-        frames,
-        publicAcknowledged: true,
-        env: new Map(),
-      }),
-    ).rejects.toThrow("A TanStack Start app's snapshot needs its GitHub Pages address");
   });
 });
