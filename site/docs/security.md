@@ -1,0 +1,42 @@
+---
+title: Privacy and security
+description: What inspa can touch, and what leaves your computer.
+---
+## What leaves your computer
+
+| What | When | Where it goes |
+| --- | --- | --- |
+| Your message, and the parts of your code and pictures of pages the AI reads | You ask in the chat, or make a change that needs the AI | The AI you set up |
+| A branch, and pictures of before and after | You create a pull request | Your own repository on GitHub |
+
+inspa also fetches things when you ask for them: a project you clone, a package you install, a sign-in.
+
+That's all. inspa sends no analytics and no crash reports, and it doesn't check for updates. You don't need an account.
+
+Your app itself does what it always does. If it calls your servers, it still calls them on the canvas.
+
+## On your computer
+
+- inspa's server answers to your own computer only. Nobody else on your network can reach it.
+- It checks where each request comes from, so a website you have open can't use it.
+- Keys you paste are kept in your own settings folder, outside your projects, in a file only your user can read.
+
+## What the AI can do
+
+In the chat it can read and edit files in your project and look at your pages. It has no terminal and no web access, and requests for files outside the project are refused.
+
+Your code can still contain text that tries to mislead an AI, so read its changes before you merge them.
+
+An agent you [connect yourself](mcp.html) follows its own settings, not these.
+
+## What inspa never does
+
+- merge a pull request
+- push to your main branch
+- put passwords, keys or installed packages in the code you export
+
+## For a security review
+
+[SECURITY.md](https://github.com/bradtestingorganization/inspa/blob/main/SECURITY.md) has the details, and points at the code behind each claim.
+
+To report a security problem, please don't put the details in a public issue. Open an [issue](https://github.com/bradtestingorganization/inspa/issues) titled "security contact request" with nothing else in it, and we'll arrange a private way to talk.

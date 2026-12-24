@@ -1,0 +1,25 @@
+---
+title: Your library
+description: The components, colors and text styles your app already has.
+---
+![The library, with the app's own Flower, Nav and Seed card components and how often each is used](app-library)
+
+**Library**, in the bar on the left, is read from your code. There is nothing to import and nothing that can drift: when the code changes, so does this.
+
+## Use a component
+
+Drag it onto a page. The real component goes into your code, not a copy of its looks.
+
+## Make a component
+
+Pick something on a page and press [[⌥⌘K]].
+
+inspa also looks for things that were built by hand more than once and suggests them. Turning those into components is how a library grows.
+
+## Colors, text styles and spacing
+
+They show up in every color and text menu. Add one here and it goes into your app's own styles.
+
+## Add a library
+
+**Add a library** brings a set of ready-made components into your project. Settings has a choice for whether inspa asks before it installs packages.
