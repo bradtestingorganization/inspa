@@ -24,7 +24,6 @@ function Press($name) {
   [W.U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [W.U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
 }
 Press "Open a project"; Start-Sleep 3
-Press "Its folder"; Start-Sleep 1
-[System.Windows.Forms.SendKeys]::SendWait('C:\work\shadcn-admin'); Start-Sleep 1; Shot "w2-typed"
-[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-Start-Sleep 60; Shot "w3-opened"; Start-Sleep 30; Shot "w4-later"
+[System.Windows.Forms.SendKeys]::SendWait('C:\work\shadcn-admin{ENTER}'); Start-Sleep 3; Shot "w2-picker"
+[System.Windows.Forms.SendKeys]::SendWait('%s'); Start-Sleep 5; Shot "w3-picked"
+Start-Sleep 60; Shot "w4-opened"

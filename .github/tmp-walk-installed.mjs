@@ -17,22 +17,43 @@ const errors = new Set();
 let bad = 0;
 
 let browser;
-for (let i = 0; !browser && i < 25; i++) {
+for (let i = 0; !browser && !process.env.WALK_URL && i < 25; i++) {
   browser = await chromium.connectOverCDP("http://127.0.0.1:9222").catch(() => undefined);
   if (!browser) await sleep(1000);
 }
 let page = browser?.contexts()[0].pages()[0];
 console.log(page ? "driving Inspa's own window" : "driving the installed app's server from Chrome");
 if (!page) {
-  browser = await chromium.launch({ channel: "chrome" });
+  browser = await chromium.launch({ channel: process.env.WALK_URL ? undefined : "chrome" });
   page = await browser.newPage();
-  await page.goto(/url: (http:[^,]+),/.exec(readFileSync("shell-err.log", "utf8"))[1]);
+  await page.goto(process.env.WALK_URL ?? /url: (http:[^,]+),/.exec(readFileSync("shell-err.log", "utf8"))[1]);
 }
 await page.setViewportSize({ width: 1440, height: 900 });
 page.on("pageerror", (e) => errors.add(`pageerror: ${String(e.message).split("\n")[0]}`));
 page.on("console", (m) => m.type() === "error" && errors.add(`console: ${m.text().split("\n")[0].slice(0, 300)} (${m.location().url})`));
 page.on("response", (r) => r.status() >= 400 && errors.add(`${r.status()} ${r.url().slice(0, 200)}`));
 
+// How long Inspa's server takes to answer a small request, all the way through: a stall shows as a slow one.
+let stop = false;
+const probe = (async () => {
+  for (; !stop; await sleep(250)) {
+    const at = Date.now();
+    const origin = new URL(page.url()).origin;
+    await fetch(`${origin}/favicon.ico`)
+      .then((r) => r.arrayBuffer())
+      .catch(() => {});
+    if (Date.now() - at > 700) console.log(`${secs()}s   SLOW answer: ${Date.now() - at} ms`);
+  }
+})();
+const sent = new Map();
+page.on("request", (r) => r.url().includes("/api/") && sent.set(r, Date.now()));
+const done = (r) => {
+  const ms = Date.now() - (sent.get(r) ?? Date.now());
+  sent.delete(r);
+  if (ms > 1500 && !/events|stream/.test(r.url())) console.log(`${secs()}s   ${r.method()} ${new URL(r.url()).pathname} took ${ms} ms`);
+};
+page.on("requestfinished", done);
+page.on("requestfailed", done);
 let n = 0;
 const shot = (name) =>
   page.screenshot({ path: join(out, `${String(++n).padStart(2, "0")}-${name}.png`) }).catch((e) => console.log(`no picture: ${e.message.split("\n")[0]}`));
@@ -164,8 +185,21 @@ await step("chat", async () => {
   await page.getByTestId("composer-input").click();
   await page.getByTestId("composer-input").fill("Make this louder");
   await page.keyboard.press("Enter");
+  console.log(`${secs()}s   sent`);
+  const waiting = () => [...sent].map(([r, at]) => `${r.method()} ${new URL(r.url()).pathname} ${Date.now() - at}ms`).join(", ");
+  for (const at of [1, 4, 5, 10])
+    setTimeout(async () => {
+      console.log(`${secs()}s   waiting for: ${waiting()}`);
+      console.log(
+        `${secs()}s   box: "${await page
+          .getByTestId("composer-input")
+          .innerText()
+          .catch(() => "?")}" entries: ${await page.getByTestId("chat-entry").count()}`,
+      );
+    }, at * 1000);
   const entry = page.getByTestId("chat-entry").first();
-  await entry.waitFor({ timeout: 15_000 });
+  await entry.waitFor({ timeout: 90_000 });
+  console.log(`${secs()}s   the message shows in the chat`);
   await shot("chat-sent");
   let d = "";
   let status = "";
@@ -190,6 +224,9 @@ for (const [name, id] of [
     await sleep(8000);
     return (await page.getByTestId("rail-panel").innerText()).replace(/\s+/g, " ").slice(0, 300);
   });
+stop = true;
+await probe;
+for (const [r, at] of sent) console.log(`  still waiting after ${Date.now() - at} ms: ${r.method()} ${r.url()}`);
 console.log(`${errors.size} page errors`);
 for (const e of errors) console.log(`  ${e}`);
 await browser.close();

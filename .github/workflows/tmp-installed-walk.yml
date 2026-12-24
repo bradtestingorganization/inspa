@@ -8,6 +8,7 @@ permissions:
   contents: read
 jobs:
   walk:
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -45,4 +46,4 @@ jobs:
           exit $code
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: walk, path: pics/* }
+        with: { name: "walk-${{ matrix.n }}", path: pics/* }
