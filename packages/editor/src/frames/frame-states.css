@@ -11,11 +11,11 @@ img.v-tn { object-fit: cover; object-position: top left; }
 .ed-statechip--badge .c { color: inherit; font-variant-numeric: tabular-nums; }
 
 /* A pinned row's delete button and a missing state's offer show where the hint is, on the row being pointed at. */
-.ed-state-delete { width: 24px; height: 24px; min-height: 0; margin: -2px 0 -2px auto; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); opacity: 0; }
+.ed-state-delete { width: 24px; height: 24px; min-height: 0; margin: -2px 0 -2px auto; padding: 0; border: 0; border-radius: var(--r-2); background: transparent; color: var(--muted); opacity: 0; }
 .ed-state-delete svg { width: 14px; height: 14px; }
 .v-li:is(:hover, :focus-within, :focus) > .ed-state-delete { opacity: 1; }
 .ed-state-delete:is(:hover, :focus-visible) { background: var(--fill); color: var(--danger); }
-.ed-state-design { display: none; margin-left: auto; color: var(--sel-text); }
+.ed-state-design { display: none; margin-left: auto; color: var(--ink); }
 .v-li:is(:hover, :focus) > .ed-state-design { display: inline; }
 .v-li:is(:hover, :focus):has(> .ed-state-design) > .r { display: none; }
 .ed-state-note { max-width: 250px; padding: 6px 8px; }
