@@ -14,16 +14,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import {
-  createSampleReader,
-  dataCall,
-  refreshSampleModel,
-  sampleAsk,
-  sampleDirOf,
-  sampleOn,
-  samplePaths,
-  type SampleSession,
-} from "@inspa/data/node";
+import { createSampleReader, dataCall, refreshSampleModel, sampleAsk, sampleDirOf, sampleOn, samplePaths, type SampleSession } from "@inspa/data/node";
 import { rendersOnServer } from "../data-env.js";
 import { readBody } from "../http.js";
 
