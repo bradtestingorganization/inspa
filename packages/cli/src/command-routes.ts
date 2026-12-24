@@ -25,11 +25,12 @@
 import {
   HOUSE_RULES_FILE,
   loadWorkspace,
-  PROVIDER_CATALOG,
+  providerCatalog,
   ProviderConfigError,
   providerLabel,
   readAgentControls,
   readAgentProvider,
+  readModelService,
   readProjectHouseRules,
   readSettings,
   resolveAgentSettings,
@@ -37,20 +38,25 @@ import {
   writeAgentControls,
   writeAgentProvider,
   writeHouseRules,
+  writeModelService,
   writeSettings,
 } from "@inspa/core";
+import { fetchServiceModels, firstModel } from "@inspa/agents";
 import {
   getAgentProviderCommand,
   getControlsCommand,
   getRulesCommand,
   getSettingsCommand,
   getWorkspaceCommand,
+  isModelService,
+  MODEL_SERVICE_NAMES,
   putAgentProviderCommand,
   putControlsCommand,
   putRulesCommand,
   putSettingsCommand,
   putWorkspaceCommand,
   type Command,
+  type ModelServiceId,
 } from "@inspa/protocol";
 import type { Context } from "hono";
 import type { NodeEnv } from "./guard.js";
@@ -163,7 +169,35 @@ export const NO_PROJECT: CommandReply = [404, { error: "no project root" }];
 
 /** Agent settings (#524): what is saved, what each run uses (env wins), and the provider/model lists. */
 export function settingsBody(projectRoot: string) {
-  return { settings: readSettings(projectRoot), resolved: resolveAgentSettings(projectRoot), providers: PROVIDER_CATALOG };
+  const resolved = resolveAgentSettings(projectRoot);
+  if (isModelService(resolved.provider)) refreshModels(resolved.provider);
+  return { settings: readSettings(projectRoot), resolved, providers: providerCatalog() };
+}
+
+const DAY = 24 * 3_600_000;
+const refreshing = new Set<string>();
+
+/** Read a service's model list again once it is a day old, for the next time the picker opens. */
+function refreshModels(id: ModelServiceId): void {
+  const saved = readModelService(id);
+  if (!saved?.readAt || Date.now() - saved.readAt < DAY || refreshing.has(id)) return;
+  refreshing.add(id);
+  void fetchServiceModels(id, saved.address, { signal: AbortSignal.timeout(20_000) })
+    .then((models) => (models && readModelService(id) ? writeModelService(id, { models, readAt: Date.now() }) : undefined))
+    .catch(() => undefined)
+    .finally(() => refreshing.delete(id));
+}
+
+/** On a model service the picked model is the person's, saved with its key: it is taken out of what the project keeps. */
+async function keepServiceModel(root: string, body: unknown): Promise<unknown> {
+  const { provider } = resolveAgentSettings(root);
+  if (!isModelService(provider) || !body || typeof body !== "object" || Array.isArray(body) || !("model" in body)) return body;
+  const { model, ...rest } = body as Record<string, unknown>;
+  const saved = readModelService(provider);
+  const id = model === "" || model === null ? saved && firstModel(provider, saved.models) : model;
+  if (!saved || !saved.models.some((m) => m.id === id)) throw new Error(`${MODEL_SERVICE_NAMES[provider]} doesn't offer that model.`);
+  await writeModelService(provider, { model: id as string });
+  return rest;
 }
 
 /** The agent provider (#241), saved per user: the provider, or the problem with the saved file. */
@@ -213,7 +247,7 @@ export function createProjectCommands(ctx: ProjectCommandsContext): CommandRoute
     }),
     commandRoute(putSettingsCommand, { ...asPut, body: { maxBytes: 100_000, empty: {} } }, async (body) => {
       try {
-        await writeSettings(root!, body);
+        await writeSettings(root!, await keepServiceModel(root!, body));
         return [200, settingsBody(root!)];
       } catch (e) {
         return [400, { error: (e as Error).message }];

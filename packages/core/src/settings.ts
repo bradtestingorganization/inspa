@@ -30,7 +30,9 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
-import { OPENAI_MODELS } from "@inspa/agents";
+import { MODEL_SERVICES, OPENAI_MODELS } from "@inspa/agents";
+import { isModelService, MODEL_SERVICE_NAMES, type ModelServiceId } from "@inspa/protocol";
+import { addedModelServices, readModelService } from "./model-keys.js";
 import { readAgentChoice } from "./user-settings.js";
 
 export const SETTINGS_FILE = "settings.json";
@@ -44,11 +46,15 @@ export const DEFAULT_MODEL = "default";
 
 export interface ModelChoice {
   id: string;
+  /** What to call it, when that isn't its id. */
+  name?: string;
+  /** One of a long list to offer first; when none is, all are. */
+  pick?: true;
   hint: string;
 }
 
 export interface ProviderInfo {
-  id: Provider;
+  id: Provider | ModelServiceId;
   label: string;
   /** False = shown greyed ("coming soon"); it can't be picked. */
   available: boolean;
@@ -87,6 +93,14 @@ export const PROVIDER_CATALOG: ProviderInfo[] = [
     models: [{ id: DEFAULT_MODEL, hint: "Ignored by the fake agent" }],
   },
 ];
+
+/** {@link PROVIDER_CATALOG} plus the model services the person added, each with its own models. */
+export function providerCatalog(env: NodeJS.ProcessEnv = process.env): ProviderInfo[] {
+  const added = addedModelServices({ env }).map((id): ProviderInfo => {
+    return { id, label: MODEL_SERVICE_NAMES[id], available: true, models: [...readModelService(id, { env })!.models] };
+  });
+  return [...PROVIDER_CATALOG, ...added];
+}
 
 export interface AgentSettings {
   schemaVersion: number;
@@ -156,7 +170,7 @@ export const MAX_COST_CAP = 10_000;
 
 /** What runs each kind of agent call, after the file, the env and the defaults. */
 export interface ResolvedAgentSettings {
-  provider: Provider;
+  provider: Provider | ModelServiceId;
   /** Single edits (and every other one-agent run). */
   edit: string;
   /** Each option worktree of "give me N options" (and retry / more like this / combine). */
@@ -275,8 +289,13 @@ export function resolveAgentSettings(root: string, env: NodeJS.ProcessEnv = proc
   const envModel = e("INSPA_MODEL");
   const envOptions = e("INSPA_OPTIONS_MODEL");
   const envPlan = e("INSPA_PLAN_MODEL");
-  const provider = ((envProvider?.toLowerCase() as Provider | undefined) ?? readAgentChoice({ env }) ?? saved.provider ?? "claude") as Provider;
+  const provider = ((envProvider?.toLowerCase() as Provider | undefined) ?? readAgentChoice({ env }) ?? saved.provider ?? "claude") as
+    | Provider
+    | ModelServiceId;
+  // A service's model is the person's, kept with its key: the project's model names another agent's.
+  const service = isModelService(provider) ? (readModelService(provider, { env })?.model ?? MODEL_SERVICES[provider].models[0].id) : undefined;
   const own = (model: string | undefined) => {
+    if (service) return service;
     const of = PROVIDER_CATALOG.filter((p) => model !== DEFAULT_MODEL && p.models.some((m) => m.id === model));
     return of.length && !of.some((p) => p.id === provider) && provider !== "fake" ? undefined : model;
   };

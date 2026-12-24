@@ -61,6 +61,13 @@ export function claudeUsage(msg: { usage?: unknown; total_cost_usd?: unknown; mo
   });
 }
 
+/** A Claude Code run on a model service: its own name, and no dollars, since Claude Code reckons them at Claude's prices. */
+export function serviceUsage(usage: AgentUsage | undefined, service: string | undefined): AgentUsage | undefined {
+  if (!usage || !service) return usage;
+  const { costUsd: _claudePrice, ...rest } = usage;
+  return makeUsage(service, rest);
+}
+
 /** OpenAI Codex SDK `turn.completed` usage → usage. `cached_input_tokens` is part of `input_tokens`. */
 export function codexUsage(usage: unknown, model?: string): AgentUsage | undefined {
   const u = record(usage);
@@ -73,11 +80,7 @@ export function cursorUsage(usage: unknown, model?: string): AgentUsage | undefi
   const u = record(usage);
   if (!u) return undefined;
   return makeUsage("cursor", {
-    inputTokens: add(
-      num(u.inputTokens ?? u.input_tokens),
-      num(u.cacheReadTokens ?? u.cache_read_tokens),
-      num(u.cacheWriteTokens ?? u.cache_write_tokens),
-    ),
+    inputTokens: add(num(u.inputTokens ?? u.input_tokens), num(u.cacheReadTokens ?? u.cache_read_tokens), num(u.cacheWriteTokens ?? u.cache_write_tokens)),
     outputTokens: num(u.outputTokens ?? u.output_tokens),
     model,
   });

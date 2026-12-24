@@ -1,6 +1,7 @@
 /**
  * The agents the chat can run: is each here, is it signed in, which is in use, and the one thing to do about it. Shown in
- * Agents, on Home, and at the message box when someone sends a message signed out (`SignIn`).
+ * Agents, on Home, and at the message box when someone sends a message signed out (`SignIn`). The model services that take
+ * the person's own API key are under "Use another AI" until they are added.
  */
 import "@inspa/kit/sheets.css";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -19,6 +20,10 @@ export interface Accounts {
   /** Ask again; `afresh` says Checking until the answer. */
   check: (afresh?: boolean) => void;
   act: (action: AccountAction, agent: AgentAccount["id"], code?: string) => Promise<void>;
+  /** Add a model service with this key; why not, when it was refused. */
+  addKey: (agent: AgentAccount["id"], key: string) => Promise<string | null>;
+  /** How many keys were added or changed here. */
+  added: number;
 }
 
 /** The agents as they are now: asked again while one is signing in or downloading, and when the person comes back. */
@@ -26,6 +31,7 @@ export function useAccounts(api: SetupApi): Accounts {
   const [all, setAll] = useState<AgentAccount[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [pressed, setPressed] = useState<AgentAccount["id"] | null>(null);
+  const [added, setAdded] = useState(0);
   const asked = useRef(0);
   const take = useCallback(async (work: Promise<AgentAccount[]>) => {
     const id = ++asked.current;
@@ -68,11 +74,128 @@ export function useAccounts(api: SetupApi): Accounts {
     },
     [api, take],
   );
-  return { all, failed, pressed, check, act };
+  const addKey = useCallback(
+    async (agent: AgentAccount["id"], key: string) => {
+      setPressed(agent);
+      try {
+        const now = await api.onAccount("key", agent, key);
+        asked.current++;
+        setAll(now);
+        setFailed(null);
+        setAdded((n) => n + 1);
+        return null;
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      } finally {
+        setPressed(null);
+      }
+    },
+    [api],
+  );
+  return { all, failed, pressed, check, act, addKey, added };
 }
 
-function Account({ a, refused, canLeave, accounts: { act, check, pressed } }: { a: AgentAccount; refused: boolean; canLeave: boolean; accounts: Accounts }) {
+/** Paste a key. It goes to Inspa on this computer, which asks the service whether it works. */
+function KeyForm({ a, accounts: { addKey, pressed }, onAdded }: { a: AgentAccount; accounts: Accounts; onAdded: () => void }) {
+  const [refused, setRefused] = useState<string | null>(null);
+  const checking = pressed === a.id;
+  return (
+    <form
+      className="st-step"
+      data-testid={`key-${a.id}`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const key = String(new FormData(e.currentTarget).get("key")).trim();
+        if (!key || pressed !== null) return;
+        setRefused(null);
+        void addKey(a.id, key).then((why) => (why === null ? onAdded() : setRefused(why)));
+      }}
+    >
+      <p>
+        {a.link ? (
+          <a href={a.link} target="_blank" rel="noreferrer">
+            Get a key from {a.name}
+          </a>
+        ) : null}
+        , then paste it here. You pay {a.name} for what you use.
+      </p>
+      <div className="st-line">
+        <input
+          className="st-in grow"
+          type="password"
+          name="key"
+          aria-label={`${a.name} API key`}
+          placeholder="API key"
+          autoComplete="off"
+          spellCheck={false}
+          autoFocus
+          disabled={checking}
+        />
+        <button type="submit" className="st-btn st-btn--primary" disabled={pressed !== null}>
+          {checking ? "Checking…" : "Add"}
+        </button>
+      </div>
+      {refused ? (
+        <p className="st-bad" role="alert">
+          {refused}
+        </p>
+      ) : (
+        <p className="st-muted">The key stays on this computer, outside your project.</p>
+      )}
+    </form>
+  );
+}
+
+/** The model services that aren't added yet, one open at a time. */
+function MoreAgents({ offers, accounts, open: first }: { offers: AgentAccount[]; accounts: Accounts; open: boolean }) {
+  const [open, setOpen] = useState(first);
+  const [picked, setPicked] = useState<AgentAccount["id"] | null>(null);
+  if (!offers.length) return null;
+  if (!open)
+    return (
+      <div className="st-agent">
+        <div>
+          <b>Another AI</b>
+          <br />
+          <span className="st-muted">GLM, Kimi, Gemini, GPT and more, with your own key</span>
+        </div>
+        <button type="button" className="st-btn" onClick={() => setOpen(true)}>
+          Choose
+        </button>
+      </div>
+    );
+  return (
+    <div data-testid="more-agents">
+      {offers.map((a) => (
+        <div key={a.id} data-testid={`account-${a.id}`} data-state={a.state}>
+          <div className="st-agent">
+            <div>
+              <b>{a.name}</b>
+              <br />
+              <span className="st-muted">{a.detail}</span>
+            </div>
+            <button
+              type="button"
+              className="st-btn"
+              aria-label={picked === a.id ? `Close: ${a.name}` : `Add a key: ${a.name}`}
+              aria-expanded={picked === a.id}
+              disabled={accounts.pressed !== null}
+              onClick={() => setPicked(picked === a.id ? null : a.id)}
+            >
+              {picked === a.id ? "Close" : "Add a key"}
+            </button>
+          </div>
+          {picked === a.id ? <KeyForm a={a} accounts={accounts} onAdded={() => setPicked(null)} /> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Account({ a, refused, canLeave, accounts }: { a: AgentAccount; refused: boolean; canLeave: boolean; accounts: Accounts }) {
+  const { act, check, pressed } = accounts;
   const [leaving, setLeaving] = useState(false);
+  const [renewing, setRenewing] = useState(false);
   const off = pressed !== null;
   const button = (label: string, action: AccountAction, look = "") => (
     <button type="button" className={`st-btn${look}`} aria-label={`${label}: ${a.name}`} disabled={off} onClick={() => void act(action, a.id)}>
@@ -97,7 +220,7 @@ function Account({ a, refused, canLeave, accounts: { act, check, pressed } }: { 
         </div>
         {a.state === "missing" ? (
           <>
-            {a.canGet ? button(a.problem ? "Try again" : "Get it", "get") : link}
+            {a.canGet ? button(a.problem ? "Try again" : a.service ? "Get Claude Code" : "Get it", "get") : link}
             {a.canGet ? null : (
               <button type="button" className="st-btn" onClick={() => check(true)}>
                 Check again
@@ -113,12 +236,21 @@ function Account({ a, refused, canLeave, accounts: { act, check, pressed } }: { 
           </button>
         ) : null}
         {a.state === "ready" && canLeave && a.canSignOut && !leaving ? (
-          <button type="button" className="st-btn st-btn--ghost" aria-label={`Sign out: ${a.name}`} onClick={() => setLeaving(true)}>
-            Sign out
+          <button
+            type="button"
+            className="st-btn st-btn--ghost"
+            aria-label={`${a.service ? "Remove key" : "Sign out"}: ${a.name}`}
+            onClick={() => setLeaving(true)}
+          >
+            {a.service ? "Remove key" : "Sign out"}
           </button>
         ) : null}
         {a.state === "ready" ? (
-          a.inUse && refused ? (
+          a.inUse && refused && a.service ? (
+            <button type="button" className="st-btn st-btn--primary" aria-label={`Change the key: ${a.name}`} disabled={off} onClick={() => setRenewing(true)}>
+              Change the key
+            </button>
+          ) : a.inUse && refused ? (
             button("Sign in again", "sign-in", " st-btn--primary")
           ) : a.inUse ? (
             <span className="st-ok">
@@ -132,18 +264,23 @@ function Account({ a, refused, canLeave, accounts: { act, check, pressed } }: { 
       </div>
       {a.state === "ready" && leaving ? (
         <div className="st-step">
-          <p>This signs {a.name} out everywhere on this computer, not only in Inspa.</p>
+          <p>
+            {a.service
+              ? `This deletes the key from this computer. It still works until you delete it at ${a.name} too.`
+              : `This signs ${a.name} out everywhere on this computer, not only in Inspa.`}
+          </p>
           <div className="st-line">
             <button type="button" className="st-btn" disabled={off} onClick={() => void act("sign-out", a.id).then(() => setLeaving(false))}>
-              Sign out
+              {a.service ? "Remove key" : "Sign out"}
             </button>
             <button type="button" className="st-btn st-btn--ghost" onClick={() => setLeaving(false)}>
-              Stay signed in
+              {a.service ? "Keep it" : "Stay signed in"}
             </button>
           </div>
         </div>
       ) : null}
-      {a.state === "missing" && a.canGet && a.link ? (
+      {renewing ? <KeyForm a={a} accounts={accounts} onAdded={() => setRenewing(false)} /> : null}
+      {a.state === "missing" && a.canGet && a.link && !a.service ? (
         <div className="st-step">
           <p className="st-muted">
             Get it adds {a.name} to this computer, from {a.id === "claude" ? "Anthropic" : "OpenAI"}. You can also{" "}
@@ -190,8 +327,18 @@ function Account({ a, refused, canLeave, accounts: { act, check, pressed } }: { 
   );
 }
 
-/** `refused`: the agent in use says it is signed in, and a message just failed because it isn't. */
-export function AccountRows({ accounts, refused = false, canLeave = true }: { accounts: Accounts; refused?: boolean; canLeave?: boolean }) {
+/** `refused`: the agent in use says it is signed in, and a message just failed because it isn't. `more`: show what can be added. */
+export function AccountRows({
+  accounts,
+  refused = false,
+  canLeave = true,
+  more = false,
+}: {
+  accounts: Accounts;
+  refused?: boolean;
+  canLeave?: boolean;
+  more?: boolean;
+}) {
   const { all, failed } = accounts;
   return (
     <div aria-busy={!all}>
@@ -201,7 +348,27 @@ export function AccountRows({ accounts, refused = false, canLeave = true }: { ac
         </p>
       ) : null}
       {all ? (
-        all.map((a) => <Account key={a.id} a={a} refused={refused} canLeave={canLeave} accounts={accounts} />)
+        <>
+          {all
+            .filter((a) => a.state !== "no-key" || a.inUse)
+            .map((a) =>
+              a.state === "no-key" ? (
+                <div key={a.id} data-testid={`account-${a.id}`} data-state={a.state} data-in-use>
+                  <div className="st-agent">
+                    <div>
+                      <b>{a.name}</b>
+                      <br />
+                      <span className="st-muted">It needs your key</span>
+                    </div>
+                  </div>
+                  <KeyForm a={a} accounts={accounts} onAdded={() => {}} />
+                </div>
+              ) : (
+                <Account key={a.id} a={a} refused={refused} canLeave={canLeave} accounts={accounts} />
+              ),
+            )}
+          <MoreAgents offers={all.filter((a) => a.state === "no-key" && !a.inUse)} accounts={accounts} open={more} />
+        </>
       ) : (
         <div className="st-agent">
           <span className="st-muted">{failed ? "Couldn't check your agents" : "Checking Claude Code and Codex…"}</span>
@@ -221,6 +388,7 @@ export function SignIn({
   api,
   line,
   refused = false,
+  more = false,
   onReady,
   onClose,
 }: {
@@ -228,6 +396,8 @@ export function SignIn({
   line: string;
   /** A message just failed as signed out, whatever the agent says of itself. */
   refused?: boolean;
+  /** They asked for another AI: done once one is added or picked. */
+  more?: boolean;
   onReady: () => void;
   onClose: () => void;
 }) {
@@ -235,9 +405,9 @@ export function SignIn({
   const used = usedAccount(accounts.all);
   // Refused: ready once it has been signed in to again, or the other one is picked.
   const first = useRef<AgentAccount["id"] | null>(null);
-  const [renewed, setRenewed] = useState(!refused);
+  const [renewed, setRenewed] = useState(!refused && !more);
   if (used && !first.current) first.current = used.id;
-  if (used && !renewed && (used.state !== "ready" || used.id !== first.current)) setRenewed(true);
+  if (used && !renewed && (used.state !== "ready" || used.id !== first.current || accounts.added > 0)) setRenewed(true);
   const ready = renewed && used?.state === "ready";
   const done = useRef(onReady);
   done.current = onReady;
@@ -251,7 +421,7 @@ export function SignIn({
       ref={box}
       tabIndex={-1}
       className="st-signin"
-      aria-label="Sign in to chat"
+      aria-label={more ? "Use another AI" : "Sign in to chat"}
       data-testid="sign-in"
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
@@ -259,13 +429,13 @@ export function SignIn({
       }}
     >
       <div className="st-line">
-        <h2 className="st-h3 grow">Sign in to chat</h2>
+        <h2 className="st-h3 grow">{more ? "Use another AI" : "Sign in to chat"}</h2>
         <button type="button" className="st-ib" aria-label="Close" title="Close" onClick={onClose}>
           <CloseIcon />
         </button>
       </div>
       <p className="st-muted">{line}</p>
-      <AccountRows accounts={accounts} refused={!renewed} canLeave={false} />
+      <AccountRows accounts={accounts} refused={refused && !renewed} canLeave={false} more={more} />
     </section>
   );
 }

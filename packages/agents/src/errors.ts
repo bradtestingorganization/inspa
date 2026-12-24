@@ -98,6 +98,9 @@ const PATTERNS: Array<{ kind: Exclude<AgentErrorKind, "other">; any: RegExp[]; o
       /out of credits?/i,
       /\bbilling_(?:error|not_active|hard_limit)/i,
       /payment required/i,
+      /insufficient balance/i,
+      /balance is empty/i,
+      /requires more credits/i,
     ],
   },
   {
@@ -182,6 +185,25 @@ export function toAgentError(provider: AgentProvider, err: unknown): unknown {
   const { kind, hint } = classifyAgentError(provider, err);
   const message = err instanceof Error ? err.message : String(err);
   return new AgentError(message, kind, provider, hint, { cause: err });
+}
+
+/**
+ * A failure of a run on a model service (model-services.ts): the same kinds as Claude's, with what to do about it at that
+ * service. `say` takes the key out of what the service said.
+ */
+export function toServiceError(name: string, say: (text: string) => string, err: unknown): unknown {
+  const e = toAgentError("claude", err);
+  if (!(e instanceof AgentError)) return e;
+  const hints: Partial<Record<AgentErrorKind, string>> = {
+    // The editor opens signing in on these first words.
+    auth: `You are signed out of ${name}. Add your key again, then try again.`,
+    "no-credit": `Your ${name} account is out of credit. Add credit there, or use another agent, then try again.`,
+    "rate-limited": `${name}'s limit is reached; wait a few minutes (or check your plan), then try again.`,
+    "model-unavailable": `${name} doesn't offer that model to you now; pick another one.`,
+  };
+  const hint = hints[e.kind] ?? e.hint;
+  // No `cause`: it may hold the reply as it came.
+  return new AgentError(say(e.message), e.kind, "claude", hint);
 }
 
 /** Run `fn`, rethrowing any failure through `toAgentError`. */

@@ -1,5 +1,6 @@
 /**
- * The coding agents the chat can run, Claude Code and Codex: is each one here, is it signed in, and which is in use.
+ * The coding agents the chat can run, Claude Code and Codex, and the model services the person added with a key
+ * (agents `model-services.ts`; those run in Claude Code): is each one here, is it signed in, and which is in use.
  * Everything about an account is done by the agent's own program, started here and never through a shell:
  *
  *   status    `claude auth status` (JSON)    `codex login status`
@@ -15,11 +16,15 @@ import { rmSync } from "node:fs";
 import {
   agentDataDir,
   bundledAgentPath,
+  checkServiceKey,
   CLAUDE_INSTALL_HINT,
   CODEX_INSTALL_HINT,
   fetchClaudeCode,
   fetchCodexInstaller,
+  fetchServiceModels,
   findAgentExecutable,
+  firstModel,
+  MODEL_SERVICES,
   nodeFindAgentDeps,
   signInHint,
   type FindAgentDeps,
@@ -30,12 +35,15 @@ import {
   nodeDoctorDeps,
   openaiSignInStatus,
   readAgentChoice,
+  readModelService,
   userConfigDir,
   userSettingsPath,
   writeAgentChoice,
+  writeModelService,
+  type AgentChoice,
   type DoctorDeps,
 } from "@inspa/core";
-import type { AgentInstall, AgentSignInEvent } from "@inspa/protocol";
+import { isModelService, MODEL_SERVICE_IDS, MODEL_SERVICE_NAMES, type AgentInstall, type AgentSignInEvent, type ModelServiceId } from "@inspa/protocol";
 import { createRedactor } from "./diagnose/redact.js";
 
 /** Why something was refused: the HTTP status and one line for the person. */
@@ -48,7 +56,8 @@ export class SignInRefused extends Error {
   }
 }
 
-export type AccountId = "claude" | "codex" | "fake";
+type ProgramId = "claude" | "codex" | "fake";
+export type AccountId = ProgramId | ModelServiceId;
 
 /** One agent, as Home, Agents and the message box show it. */
 export interface AgentAccount {
@@ -56,7 +65,8 @@ export interface AgentAccount {
   name: string;
   /** The chat runs this one. */
   inUse: boolean;
-  state: "missing" | "getting" | "signed-out" | "waiting" | "ready" | "unknown";
+  /** `no-key`: a model service that isn't added. */
+  state: "missing" | "getting" | "signed-out" | "waiting" | "ready" | "unknown" | "no-key";
   /** One line: who is signed in, what is going on, or what is wrong. */
   detail: string;
   /** The last sign-in or download didn't work, or was cancelled. */
@@ -69,6 +79,8 @@ export interface AgentAccount {
   canGet?: boolean;
   link?: string;
   canSignOut?: boolean;
+  /** A model service, which runs on the person's key. `link` is where to get one. */
+  service?: true;
 }
 
 export interface AgentAccountsOptions {
@@ -93,6 +105,8 @@ export interface AgentAccounts {
   /** Stop a sign-in or a download. */
   cancel(id: AccountId): void;
   signOut(id: AccountId): Promise<void>;
+  /** Check a model service's key, save it, and run the chat with that service. */
+  addKey(id: AccountId, key: string): Promise<void>;
   /** Run the chat with this one from now on. */
   use(id: AccountId): Promise<void>;
   get(id: AccountId): void;
@@ -125,16 +139,20 @@ type ToolId = keyof typeof TOOLS;
 const IDS: ToolId[] = ["claude", "codex"];
 
 export const accountOf = (agent: string): AccountId | undefined =>
-  agent === "openai" || agent === "codex" ? "codex" : agent === "claude" || agent === "fake" ? agent : undefined;
+  agent === "openai" || agent === "codex" ? "codex" : agent === "claude" || agent === "fake" || isModelService(agent) ? agent : undefined;
 
-export const isAccountId = (id: unknown): id is AccountId => id === "claude" || id === "codex" || id === "fake";
+/** The name a run is started by and credited to. */
+const agentOf = (id: AccountId): AgentChoice | "fake" => (id === "codex" ? "openai" : id);
+
+export const isAccountId = (id: unknown): id is AccountId => id === "claude" || id === "codex" || id === "fake" || isModelService(id);
 
 export const GET_CLAUDE_CODE = { id: "get-claude-code", label: "Get Claude Code" } as const;
 
 /** Is the agent's program on this computer: the person's own, Inspa's copy, or the one its SDK ships with. */
 export function agentInstallInfo(agent: string, find: FindAgentDeps, bundled: (bin: ToolId) => string | undefined): AgentInstall | null {
-  const id = accountOf(agent);
-  if (!id || id === "fake") return null;
+  // A model service runs in Claude Code.
+  const id = isModelService(agent) ? "claude" : accountOf(agent);
+  if (!id || id === "fake" || isModelService(id)) return null;
   const found = findAgentExecutable(id, find);
   if (found) return { state: "installed", source: found.source, path: found.path };
   if (bundled(id)) return { state: "installed", source: "bundled" };
@@ -240,6 +258,7 @@ export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccou
   // INSPA_NO_BUNDLED_AGENT=1 acts like the desktop build, which has none (e2e).
   const bundled = opts.bundled ?? ((bin: ToolId) => (env.INSPA_NO_BUNDLED_AGENT === "1" ? undefined : bundledAgentPath(bin)));
   const where = { env: deps.env, ...(deps.platform ? { platform: deps.platform } : {}), ...(deps.homeDir ? { home: deps.homeDir } : {}) };
+  const keysAt = { ...where, readFile: deps.readFile };
   const settingsFile = userSettingsPath(deps.env, deps.platform, deps.homeDir);
   const redact = createRedactor({ env });
 
@@ -251,7 +270,7 @@ export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccou
   const inUse = () => agentInUse(deps);
   const tool = (id: AccountId): ToolId => {
     if (id === "fake") throw new SignInRefused(409, "The fake agent has nothing to set up.");
-    return id;
+    return isModelService(id) ? "claude" : id;
   };
   const binOf = (id: ToolId) => findAgentExecutable(id, find)?.path ?? bundled(id);
   const mustHave = (id: ToolId) => {
@@ -283,6 +302,26 @@ export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccou
     const status = askTool(id);
     known.set(id, { at: Date.now(), status });
     return status;
+  };
+
+  /** A model service: ready with a key, once Claude Code, which runs it, is here. */
+  const serviceAccount = (id: ModelServiceId, claude: AgentAccount): AgentAccount => {
+    const { keyUrl, about } = MODEL_SERVICES[id];
+    const base = { id, name: MODEL_SERVICE_NAMES[id], inUse: inUse() === id, service: true as const, link: keyUrl };
+    if (!readModelService(id, keysAt)) return { ...base, state: "no-key", detail: about };
+    if (claude.state === "getting") return { ...base, state: "getting", detail: claude.detail };
+    if (claude.state === "missing") {
+      const { problem } = claude;
+      return {
+        ...base,
+        state: "missing",
+        detail: "It runs in Claude Code, which isn't on this computer yet",
+        canGet: true,
+        canSignOut: true,
+        ...(problem ? { problem } : {}),
+      };
+    }
+    return { ...base, state: "ready", detail: "Runs on your own key", canSignOut: true };
   };
 
   const canGet = (id: ToolId) => id === "claude" || process.platform !== "win32";
@@ -321,19 +360,21 @@ export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccou
 
   const list = async (): Promise<AgentAccount[]> => {
     if (inUse() === "fake") return [fakeAccount()];
-    const all = await Promise.all(IDS.map(account));
+    const programs = await Promise.all(IDS.map(account));
+    const all = [...programs, ...MODEL_SERVICE_IDS.map((id) => serviceAccount(id, programs[0]!))];
     // Nobody chose yet, and only the other one is ready: that is the one to run.
     const other = all.find((a) => !a.inUse && a.state === "ready");
     const now = all.find((a) => a.inUse);
     if (!env.INSPA_AGENT?.trim() && readAgentChoice(where) === undefined && other && (now?.state === "missing" || now?.state === "signed-out")) {
-      await writeAgentChoice(TOOLS[other.id as ToolId].agent, where);
+      await writeAgentChoice(agentOf(other.id) as AgentChoice, where);
       return all.map((a) => ({ ...a, inUse: a === other }));
     }
     return all;
   };
 
-  const install = (id: AccountId): AgentInstall | null => {
-    if (id === "fake") return null;
+  const install = (account: AccountId): AgentInstall | null => {
+    if (account === "fake") return null;
+    const id = tool(account);
     const down = downloads.get(id);
     const action = id === "claude" ? { action: GET_CLAUDE_CODE } : {};
     if (down) {
@@ -361,13 +402,14 @@ export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccou
 
   const signIn: AgentAccounts["signIn"] = (account, { apiKey, publish } = {}) => {
     const tell = (state: AgentSignInEvent["state"], more: { url?: string; message?: string } = {}) =>
-      publish?.({ type: "agent.signin", agent: account === "codex" ? "openai" : account, state, ...more });
+      publish?.({ type: "agent.signin", agent: agentOf(account), state, ...more });
     if (account === "fake") {
       const file = env.INSPA_FAKE_FAIL_FILE?.trim();
       if (file) rmSync(file, { force: true });
       tell("signed-in", { message: "Signed in." });
       return { done: Promise.resolve() };
     }
+    if (isModelService(account)) throw new SignInRefused(400, `Add your ${MODEL_SERVICE_NAMES[account]} key instead.`);
     const id = account;
     if (logins.has(id)) throw new SignInRefused(409, `You are already signing in to ${TOOLS[id].name}.`);
     if (apiKey && id === "claude") {
@@ -409,7 +451,7 @@ export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccou
       if (now.state === "ready") {
         const used = accountOf(inUse());
         // They chose this one by signing in to it, unless the one in use works.
-        if (!env.INSPA_AGENT?.trim() && used !== id && (!used || used === "fake" || !binOf(used) || (await statusOf(used)).state !== "ready")) await use(id);
+        if (!env.INSPA_AGENT?.trim() && used !== id && !(await works(used))) await use(id);
       } else if (login.stopped === "cancelled") problems.set(id, "You cancelled signing in.");
       else if (login.stopped === "timed-out") problems.set(id, "Signing in took too long. Try again.");
       else if (code === null) problems.set(id, `Couldn't start ${TOOLS[id].name}. Check again, or get it again.`);
@@ -426,12 +468,20 @@ export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccou
     };
   };
 
+  /** Can the chat run with it as things are? */
+  const works = async (id: AccountId | undefined): Promise<boolean> => {
+    if (!id || id === "fake" || !binOf(tool(id))) return false;
+    return isModelService(id) ? !!readModelService(id, keysAt) : (await statusOf(id as ToolId)).state === "ready";
+  };
+
   const use = async (id: AccountId): Promise<void> => {
-    const { agent, name } = TOOLS[tool(id)];
+    const agent = agentOf(id);
+    const name = isModelService(id) ? MODEL_SERVICE_NAMES[id] : TOOLS[tool(id)].name;
+    if (isModelService(id) && !readModelService(id, keysAt)) throw new SignInRefused(409, `Add your ${name} key first.`);
     const pinned = env.INSPA_AGENT?.trim();
     if (pinned && inUse() !== agent)
       throw new SignInRefused(409, `Inspa was started to use another agent, so it can't switch to ${name}. Start it again without INSPA_AGENT.`);
-    await writeAgentChoice(agent, where);
+    await writeAgentChoice(agent as AgentChoice, where);
   };
 
   const get = (account: AccountId): void => {
@@ -469,8 +519,26 @@ export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccou
       });
   };
 
+  const addKey = async (id: AccountId, text: string): Promise<void> => {
+    if (!isModelService(id)) throw new SignInRefused(400, "This agent signs in instead of taking a key.");
+    const name = MODEL_SERVICE_NAMES[id];
+    const key = text.trim();
+    if (!/^[\x21-\x7e]{8,500}$/.test(key)) throw new SignInRefused(400, `That doesn't look like a key. Copy all of it from ${name}.`);
+    const get = { ...(opts.fetch ? { fetch: opts.fetch } : {}), signal: AbortSignal.timeout(20_000) };
+    const checked = await checkServiceKey(id, key, get);
+    if (!checked.ok) throw new SignInRefused(400, checked.message);
+    const models = await fetchServiceModels(id, checked.address, get);
+    const before = readModelService(id, keysAt);
+    const offered = models ?? MODEL_SERVICES[id].models;
+    const keep = before && offered.some((m) => m.id === before.model) ? before.model : firstModel(id, offered);
+    await writeModelService(id, { key, address: checked.address, model: keep, models: offered, readAt: models ? Date.now() : 0 }, keysAt);
+    // They chose it by adding it.
+    if (!env.INSPA_AGENT?.trim()) await use(id);
+  };
+
   const accounts: AgentAccounts = {
     list,
+    addKey,
     install,
     signIn,
     use,
@@ -480,10 +548,10 @@ export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccou
       const id = accountOf(agent);
       if (!id) return { agent, signIn: null, install: null };
       const now = (await list()).find((a) => a.inUse);
-      const used = now?.id === "codex" ? "openai" : (now?.id ?? agent);
+      const used = now ? agentOf(now.id) : agent;
       if (now?.id === "fake" && now.state === "ready") return { agent: used, signIn: null, install: null };
       const signedIn = now?.state === "ready";
-      const fix = used === "fake" ? "Sign in to go on." : signInHint(used as "claude" | "openai");
+      const fix = used === "claude" || used === "openai" ? signInHint(used) : isModelService(used) ? "Add your key to go on." : "Sign in to go on.";
       return { agent: used, signIn: { signedIn, message: now?.detail ?? "", ...(signedIn ? {} : { fix }) }, install: install(now?.id ?? id) };
     },
     code(account, code) {
@@ -505,6 +573,7 @@ export function createAgentAccounts(opts: AgentAccountsOptions = {}): AgentAccou
       downloads.delete(id);
     },
     async signOut(account) {
+      if (isModelService(account)) return writeModelService(account, null, keysAt);
       const id = tool(account);
       const run = start(mustHave(id), [...TOOLS[id].logout], { env, ...(deps.homeDir ? { cwd: deps.homeDir } : {}) });
       run.child.stdin?.end();

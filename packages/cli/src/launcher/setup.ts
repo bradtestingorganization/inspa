@@ -90,6 +90,7 @@ async function onAccount(action: string, { agent, code }: Record<string, unknown
     else if (action === "sign-out") await accounts.signOut(agent);
     else if (action === "use") await accounts.use(agent);
     else if (action === "get") accounts.get(agent);
+    else if (action === "key") await accounts.addKey(agent, String(code ?? ""));
     else return null;
   } catch (e) {
     throw e instanceof SignInRefused ? new OpenError(e.status, e.message) : e;

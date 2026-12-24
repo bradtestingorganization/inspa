@@ -3,11 +3,11 @@
  * (`$INSPA_CONFIG_DIR`, else `$XDG_CONFIG_HOME/inspa`, `%APPDATA%\inspa` on Windows, `~/.config/inspa`;
  * the same folder as the Cloud login and the launcher's recents).
  *
- * `{ schemaVersion: 1, agent?: "claude" | "openai", agentProvider?: AgentProviderConfig }`: the agent the person chose
+ * `{ schemaVersion: 1, agent?: AgentChoice, agentProvider?: AgentProviderConfig }`: the agent the person chose
  * for the chat, and the cloud the agents run through
  * (agent/provider.ts). It lives here and never in the project (`.inspa/settings.json` or `inspa/`), so a
- * company's account ids and the name of its key variable never land in a repo. The key itself is never
- * stored anywhere: it stays in the user's environment.
+ * company's account ids and the name of its key variable never land in a repo. That provider's key is never
+ * stored anywhere: it stays in the user's environment. The keys of model services are in their own file (model-keys.ts).
  *
  * Read on every run, so a change applies to the next run without a restart.
  */
@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { isModelService, type ModelServiceId } from "@inspa/protocol";
 import { writeFileAtomic } from "./atomic-write.js";
 import { ANTHROPIC_PROVIDER, parseAgentProvider, ProviderConfigError, type AgentProviderConfig } from "@inspa/agents";
 
@@ -121,13 +122,13 @@ function userSettings(raw: string | undefined): Record<string, unknown> {
 }
 
 /** The agents a person can choose to run the chat with (`agent` in the user settings file). */
-export type AgentChoice = "claude" | "openai";
+export type AgentChoice = "claude" | "openai" | ModelServiceId;
 
 /** The agent the person chose on Home or in Settings; undefined: none yet. */
 export function readAgentChoice(opts: ReadProviderOptions = {}): AgentChoice | undefined {
   const file = userSettingsPath(opts.env ?? process.env, opts.platform ?? process.platform, opts.home ?? homedir());
   const { agent } = userSettings((opts.readFile ?? readText)(file));
-  return agent === "claude" || agent === "openai" ? agent : undefined;
+  return agent === "claude" || agent === "openai" || isModelService(agent) ? agent : undefined;
 }
 
 export const writeAgentChoice = (agent: AgentChoice, opts: UserSettingsPlace = {}): Promise<void> => saveUserSettings({ agent }, opts);

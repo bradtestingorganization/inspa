@@ -22,17 +22,22 @@
  * Providers (#241, provider.ts): with Amazon Bedrock or Google Vertex AI picked, every Claude Code
  * process this adapter starts (cold, warm and planning) gets that provider's env; with none, it
  * inherits inspa's own env, as before.
+ *
+ * Model services (model-services.ts): with `service`, the same agent runs on another company's model with the
+ * person's key. Only the process's env and the name differ, so every limit here holds for those models too.
  */
-import { formatSourceLabel } from "@inspa/protocol";
+import { createHash } from "node:crypto";
+import { formatSourceLabel, MODEL_SERVICE_NAMES, type ModelServiceId } from "@inspa/protocol";
 import { splitHeadline } from "./headline.js";
 import { buildPlanPrompt } from "./plan.js";
 import type { EditPlanRequest, PlanRequest } from "./plan-requests.js";
 import { buildEditPlanPrompt } from "./edit-plan.js";
 import { buildEditPrompt, type EditPromptOptions } from "./prompt.js";
-import { AgentError, withAgentErrors } from "./errors.js";
+import { AgentError, toServiceError, withAgentErrors } from "./errors.js";
+import { serviceEnv, serviceVars, withoutKey, type ServiceConnection } from "./model-services.js";
 import { providerEnv, providerFor, providerKey, type AgentProviderConfig, type ProviderConfigError } from "./provider.js";
 import { throwIfAborted } from "./adapter.js";
-import { claudeUsage } from "./usage.js";
+import { claudeUsage, serviceUsage } from "./usage.js";
 import { assertKnownSandbox, guestEnv, SandboxUnavailable, type RunSandbox } from "./guest-sandbox.js";
 import {
   DISALLOWED_TOOLS,
@@ -110,6 +115,8 @@ export interface ClaudeAgentOptions {
   provider?: AgentProviderConfig;
   /** The saved provider can't be used (#241): every run fails with its plain fix instead of starting. */
   providerError?: ProviderConfigError;
+  /** Run on this model service, with the person's key. `key: ""`: it was removed, so a run says to add it. Needs `model`. */
+  service?: ServiceConnection;
   /**
    * The env the provider's switches are added to (#241), and the one a guest's run (#240) is reduced from
    * (`guestEnv`). Default: `process.env`; tests pass their own.
@@ -160,8 +167,23 @@ export function withExecutable<P extends { options: Record<string, unknown> }, R
 }
 
 export class ClaudeAgent implements AgentAdapter {
-  readonly name = "claude";
-  constructor(private readonly options: ClaudeAgentOptions = {}) {}
+  /** Who a run is credited to: the model service, else `claude`. */
+  readonly name: "claude" | ModelServiceId;
+  /** The same, for a person. */
+  private readonly label: string;
+  constructor(private readonly options: ClaudeAgentOptions = {}) {
+    this.name = options.service?.id ?? "claude";
+    this.label = options.service ? MODEL_SERVICE_NAMES[options.service.id] : "Claude";
+  }
+
+  /** Classified failures: in the service's name, and without its key. */
+  private guarded<T>(fn: () => Promise<T>): Promise<T> {
+    const service = this.options.service;
+    if (!service) return withAgentErrors("claude", fn);
+    return fn().catch((err: unknown) => {
+      throw toServiceError(this.label, (text) => withoutKey(text, service.key), err);
+    });
+  }
 
   /** The model passed to the SDK (#524); undefined = the user's Claude Code default. */
   get model(): string | undefined {
@@ -194,19 +216,26 @@ export class ClaudeAgent implements AgentAdapter {
   childEnv(): Record<string, string | undefined> | undefined {
     const bad = this.options.providerError;
     if (bad) throw new AgentError(bad.message, "auth", "claude", bad.fix, { cause: bad });
+    const service = this.options.service;
+    if (service) {
+      if (!service.key) throw new Error("authentication required: no key is saved");
+      return serviceEnv(service, this.options.model ?? "", this.options.env ?? process.env);
+    }
     const p = this.provider;
     return p.kind === "anthropic" ? undefined : providerEnv(p, this.options.env ?? process.env).env;
   }
 
   /** The warm pool's key for this adapter's provider; undefined for Claude Code's own login (#241). */
   private get warmProviderKey(): string | undefined {
+    const service = this.options.service;
+    if (service) return `${service.id}:${service.address ?? 0}:${createHash("sha256").update(service.key).digest("hex")}`;
     const p = this.provider;
     return p.kind === "anthropic" ? undefined : providerKey(p);
   }
 
   /** Failures are classified (#1222): `AgentError` with a kind and a one-line fix. */
   run(task: EditTask, opts: RunOptions): Promise<EditResult> {
-    return withAgentErrors("claude", async () => {
+    return this.guarded(async () => {
       throwIfAborted(opts.signal);
       assertKnownSandbox("Claude", task.sandbox);
       this.childEnv(); // #241: a provider that can't be used fails here, before any warm or cold start
@@ -260,17 +289,20 @@ export class ClaudeAgent implements AgentAdapter {
     const session = warmable ? this.pool.take(opts.cwd, this.options.model, this.warmProviderKey, task.chat) : undefined;
     if (session) {
       try {
-        return await session.run(task, attempt, opts, { maxTurns });
+        const done = await session.run(task, attempt, opts, { maxTurns });
+        const usage = serviceUsage(done.usage, this.options.service?.id);
+        return usage ? { ...done, usage } : done;
       } catch (err) {
         // Only a warm-path failure that wrote nothing is retried cold; the rest is the edit's own outcome.
         if (!(err instanceof WarmFailure)) throw err;
         if (err.wrote) throw err.reason;
-        (opts.onEvent ?? (() => {}))({ type: "status", message: "Claude: starting a fresh agent for this edit" });
+        (opts.onEvent ?? (() => {}))({ type: "status", message: `${this.label}: starting a fresh agent for this edit` });
       }
     } else if (warmable) {
       // #1701: a warm agent that could not start used to be silent, and the edit just ran cold. Say why, once.
       const why = this.pool.startFailure(opts.cwd);
-      if (why) (opts.onEvent ?? (() => {}))({ type: "status", message: `Claude: the warm agent could not start (${why}); this edit runs on a fresh agent` });
+      if (why)
+        (opts.onEvent ?? (() => {}))({ type: "status", message: `${this.label}: the warm agent could not start (${why}); this edit runs on a fresh agent` });
     }
     return this.coldAttempt(task, attempt, opts, maxTurns);
   }
@@ -317,6 +349,8 @@ export class ClaudeAgent implements AgentAdapter {
     // #241: Bedrock / Vertex. Never for a guest's run (#240), whose env is `guestEnv` (run() refuses one with a provider).
     const env = this.childEnv();
     if (env && task.sandbox === undefined) options.env = env;
+    // A guest's run keeps its own short env; the service's address, key and model are all it adds.
+    else if (this.options.service) options.env = { ...(options.env as Record<string, string>), ...serviceVars(this.options.service, this.options.model ?? "") };
     if (opts.look && task.sandbox === undefined) options.mcpServers = claudeLookServer(opts.look);
     // RN-6: a run that can ask the designer (an editor run) gets the in-process ask_designer tool.
     if (opts.ask && task.sandbox === undefined && !this.options.query) {
@@ -326,7 +360,7 @@ export class ClaudeAgent implements AgentAdapter {
     }
 
     const prompt: EditPromptOptions = { ...(scope ? { scopedFiles: scope.files } : {}), ...(attempt.retry ? { retry: attempt.retry } : {}) };
-    emit({ type: "status", message: `Claude: working on ${formatSourceLabel(task.context.target)}` });
+    emit({ type: "status", message: `${this.label}: working on ${formatSourceLabel(task.context.target)}` });
     // #1701: where the start of the run goes. A cold run is a new process and a new session: turn 1.
     const marks = new StartMarks({ onMark: opts.onMark, turn: 1, warm: false });
     if (opts.onMark) marks.prompt(buildEditPrompt(task, prompt).length, scope?.files.length, task.images?.length);
@@ -344,11 +378,11 @@ export class ClaudeAgent implements AgentAdapter {
             }
           }
         } else if (msg.type === "result") {
-          usage = claudeUsage(msg, this.options.model);
+          usage = serviceUsage(claudeUsage(msg, this.options.model), this.options.service?.id);
           if (msg.subtype === "success") summary = msg.result ?? "";
           else if (scope && msg.subtype === "error_max_turns") {
             throw new ScopedRunIncomplete(`it hit the limit of ${maxTurns} turns`, [...guard.changed].sort(), usage);
-          } else throw new Error(`Claude run failed (${msg.subtype ?? "error"}): ${(msg.errors ?? []).join("; ")}`);
+          } else throw new Error(`${this.label} run failed (${msg.subtype ?? "error"}): ${(msg.errors ?? []).join("; ")}`);
         }
       }
     } finally {
@@ -363,32 +397,32 @@ export class ClaudeAgent implements AgentAdapter {
     return {
       changedFiles: [...guard.changed].sort(),
       announced: true, // every write goes through the guard first (#1592)
-      summary: reply.summary || "Claude finished without a summary.",
+      summary: reply.summary || `${this.label} finished without a summary.`,
       ...(reply.headline ? { headline: reply.headline } : {}),
       ...(usage ? { usage } : {}),
     };
   }
 
   plan(req: PlanRequest, opts: RunOptions): Promise<string> {
-    return withAgentErrors("claude", async () => {
+    return this.guarded(async () => {
       const env = this.childEnv();
-      return runPlan(await this.query(), buildPlanPrompt(req), `planning ${req.n} directions`, opts, this.options.model, env);
+      return runPlan(await this.query(), buildPlanPrompt(req), `planning ${req.n} directions`, opts, this.options.model, env, this.label);
     });
   }
 
   /** Plan first (#736): the same read-only planning query, asking for a plan and questions. */
   planEdit(req: EditPlanRequest, opts: RunOptions): Promise<string> {
-    return withAgentErrors("claude", async () => {
+    return this.guarded(async () => {
       const env = this.childEnv();
-      return runPlan(await this.query(), buildEditPlanPrompt(req), "planning the change", opts, this.options.model, env);
+      return runPlan(await this.query(), buildEditPlanPrompt(req), "planning the change", opts, this.options.model, env, this.label);
     });
   }
 
   /** Open run (#1133): the same read-only planning query, answered with the plan's `PLAN:` lines. */
   planOpen(_task: EditTask, prompt: string, opts: RunOptions): Promise<string> {
-    return withAgentErrors("claude", async () => {
+    return this.guarded(async () => {
       const env = this.childEnv();
-      return runPlan(await this.query(), prompt, "finding what to change", opts, this.options.model, env);
+      return runPlan(await this.query(), prompt, "finding what to change", opts, this.options.model, env, this.label);
     });
   }
 }
@@ -404,6 +438,7 @@ async function runPlan(
   opts: RunOptions,
   model?: string,
   env?: Record<string, string | undefined>,
+  label = "Claude",
 ): Promise<string> {
   throwIfAborted(opts.signal);
   const emit = opts.onEvent ?? (() => {});
@@ -435,13 +470,13 @@ async function runPlan(
   };
   if (model) options.model = model;
   if (env) options.env = env; // #241
-  emit({ type: "status", message: `Claude: ${what}` });
+  emit({ type: "status", message: `${label}: ${what}` });
   let answer = "";
   try {
     for await (const msg of query({ prompt, options })) {
       if (msg.type === "result") {
         if (msg.subtype === "success") answer = msg.result ?? "";
-        else throw new Error(`Claude planning failed (${msg.subtype ?? "error"}): ${(msg.errors ?? []).join("; ")}`);
+        else throw new Error(`${label} planning failed (${msg.subtype ?? "error"}): ${(msg.errors ?? []).join("; ")}`);
       }
     }
   } finally {

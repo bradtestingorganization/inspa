@@ -236,7 +236,7 @@ export function Home({
           <div className="hm-signin" data-testid="home-sign-in">
             <p>
               <b>Sign in to change your app by chatting.</b>{" "}
-              <span className="st-muted">Use Claude Code or Codex, on your own plan. Looking at an app works without it.</span>
+              <span className="st-muted">Use Claude Code or Codex on your own plan, or another AI with your own key. Looking at an app works without it.</span>
             </p>
             <button type="button" className="st-btn" onClick={onSignIn}>
               Sign in

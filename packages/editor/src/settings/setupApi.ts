@@ -1,3 +1,5 @@
+import type { ModelServiceId } from "@inspa/protocol";
+
 /** What Settings and Agents read and change: packages/cli/src/launcher/setup.ts, on Home and in a project alike. */
 export interface ProjectSetup {
   path: string;
@@ -14,11 +16,11 @@ export type OwnAgent = "claude" | "codex" | "cursor";
 
 /** An agent the chat can run (packages/cli/src/agent-sign-in.ts `AgentAccount`). */
 export interface AgentAccount {
-  id: "claude" | "codex" | "fake";
+  id: "claude" | "codex" | "fake" | ModelServiceId;
   name: string;
   /** The chat runs this one. */
   inUse: boolean;
-  state: "missing" | "getting" | "signed-out" | "waiting" | "ready" | "unknown";
+  state: "missing" | "getting" | "signed-out" | "waiting" | "ready" | "unknown" | "no-key";
   /** One line: who is signed in, what is going on, or what is wrong. */
   detail: string;
   /** The last sign-in or download didn't work, or was cancelled. */
@@ -31,9 +33,11 @@ export interface AgentAccount {
   canGet?: boolean;
   link?: string;
   canSignOut?: boolean;
+  /** A model service, on the person's own key (`no-key`: not added). `link` is where to get one. */
+  service?: true;
 }
 
-export type AccountAction = "sign-in" | "code" | "cancel" | "sign-out" | "use" | "get";
+export type AccountAction = "sign-in" | "code" | "cancel" | "sign-out" | "use" | "get" | "key";
 
 export interface AgentsSetup {
   /** The agent the chat runs. */
