@@ -12,7 +12,15 @@
  * unit tests need neither a real dev server nor a browser. No MCP SDK import.
  */
 import { inflateSync } from "node:zlib";
-import { createCompareBase, sharedScreenshotBrowser, shortError, SCREENSHOT_BROWSER_FIX, type CompareBase, type DevServerStarter } from "@inspa/core";
+import {
+  createCompareBase,
+  elementLocation,
+  sharedScreenshotBrowser,
+  shortError,
+  SCREENSHOT_BROWSER_FIX,
+  type CompareBase,
+  type DevServerStarter,
+} from "@inspa/core";
 import { readServerInfo } from "../../selection-api.js";
 import type { McpTool, McpToolResult } from "../types.js";
 import { appPage, DEFAULT_HEIGHT, DEFAULT_WIDTH, ElementMissing, shootOnce, type ShotBrowser } from "./screenshot.js";
@@ -234,7 +242,7 @@ export function createCompareWithMainTool(deps: CompareToolDeps = {}): McpTool {
       if (src !== undefined && (typeof src !== "string" || src.trim() === "")) {
         return error('`src` must be a data-inspa-src value, e.g. "src/App.tsx:12:5".');
       }
-      const srcValue = typeof src === "string" ? src.trim() : undefined;
+      const srcValue = typeof src === "string" ? elementLocation(ctx.root, src.trim()) : undefined;
       const w = args?.width;
       if (w !== undefined && (typeof w !== "number" || !Number.isFinite(w) || w < 50 || w > 4000)) {
         return error("`width` must be a number between 50 and 4000.");

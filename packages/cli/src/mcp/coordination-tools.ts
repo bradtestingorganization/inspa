@@ -96,9 +96,15 @@ export function coordinationTools(coordinator: ScopeCoordinator): McpTool[] {
     coordinationTool(
       "post_comment",
       COORDINATION_TOOL_DESCRIPTIONS.post_comment,
-      (args, ctx, c) => {
-        const comment = c.comment(ctx.client, args.elementId, args.body);
-        return json({ commentId: comment.id, elementId: comment.elementId });
+      async (args, ctx, c) => {
+        if (!/^[^\s:][^:]*:\d+(:\d+)?$/.test(args.elementId))
+          return json({ error: "`elementId` is the element's place in the source, file:line[:col], like src/pages/Home.tsx:42:7." }, true);
+        try {
+          const comment = await c.comment(ctx.client, args.elementId, args.body);
+          return json({ commentId: comment.id, elementId: comment.elementId });
+        } catch (e) {
+          return json({ error: `The comment wasn't posted: ${(e as Error).message}` }, true);
+        }
       },
       coordinator,
     ),

@@ -36,6 +36,8 @@ export interface ScopeCoordinatorOptions {
   onProgress?: (runId: string, progress: RunProgress) => void;
   /** `question.*` and `comment.*` events, for the editor (and the daemon's event socket). */
   onEvent?: (event: CoordinationEvent) => void;
+  /** Keep a comment where the designer reads comments; answers with its id there. A throw refuses the comment. */
+  saveComment?: (comment: { client: string; elementId: string; body: string }) => Promise<string>;
   /** How often a waiting `ask_designer` renews its client's leases (ms). Default 5 s, well inside the 30 s expiry. */
   keepAliveMs?: number;
   /** Clock for question and comment times (tests). */
@@ -192,11 +194,12 @@ export class ScopeCoordinator {
     return [...this.waiting.values()].map((w) => w.question);
   }
 
-  /** `post_comment`: pin `body` to `elementId` and send `comment.created`. Also renews the client's leases. */
-  comment(client: string | undefined, elementId: string, body: string): AgentComment {
+  /** `post_comment`: pin `body` to `elementId`, keep it and send `comment.created`. Also renews the client's leases. */
+  async comment(client: string | undefined, elementId: string, body: string): Promise<AgentComment> {
     const who = client || UNNAMED_CLIENT;
+    const id = (await this.opts.saveComment?.({ client: who, elementId, body })) ?? this.nextId("c");
     const runId = this.runOf(who);
-    const comment: AgentComment = { id: this.nextId("c"), agent: who, ...(runId ? { runId } : {}), elementId, body, at: this.now() };
+    const comment: AgentComment = { id, agent: who, ...(runId ? { runId } : {}), elementId, body, at: this.now() };
     this.comments.push(comment);
     this.opts.onEvent?.({ type: "comment.created", comment });
     return comment;
