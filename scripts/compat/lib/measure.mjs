@@ -391,6 +391,14 @@ export function snapshotFiles(dir) {
   return out;
 }
 
+/** `files` of the app in `dir` without those git ignores: what a dev server writes for itself (`.astro/`) is no change to the app. */
+export function notIgnored(dir, files) {
+  if (!files.length) return files;
+  const r = spawnSync("git", ["check-ignore", "-z", "--stdin"], { cwd: dir, encoding: "utf8", env: cleanEnv(), input: files.join("\0") });
+  const ignored = new Set(r.status === 0 ? r.stdout.split("\0") : []);
+  return files.filter((file) => !ignored.has(file));
+}
+
 /** Paths whose content differs between two snapshots (changed or new). */
 export function changedFiles(before, after) {
   return [...after.keys()].filter((file) => before.get(file) !== after.get(file)).sort();
@@ -978,8 +986,8 @@ export async function measure({
         const written = editedDir(workDir, appDir);
         out.edit.inDesign = written !== workDir;
         const after = snapshotFiles(written);
-        out.edit.changedFiles = changedFiles(before, after);
-        out.edit.originalChanged = out.edit.inDesign ? changedFiles(before, snapshotFiles(workDir)) : [];
+        out.edit.changedFiles = notIgnored(written, changedFiles(before, after));
+        out.edit.originalChanged = out.edit.inDesign ? notIgnored(workDir, changedFiles(before, snapshotFiles(workDir))) : [];
         const wrote = out.edit.changedFiles.filter((file) => after.get(file).includes(manifest.edit.text));
         out.edit.fileChanged = manifest.edit.file ? wrote.includes(manifest.edit.file) : wrote.length > 0;
       }

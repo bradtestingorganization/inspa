@@ -19,6 +19,7 @@ import {
   snapshotSources,
   uncarriedFiles,
 } from "./compat/lib/real-world-prompt.mjs";
+import { notIgnored } from "./compat/lib/measure.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "compat-real-world-prompt-test-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -220,6 +221,7 @@ it("files git does not carry are named, and stay when the rest is put back", () 
   for (const file of ["built.json", "notes.json", "src/a.ts"]) writeFileSync(join(dir, file), "new");
   const uncarried = uncarriedFiles(dir);
   expect([...uncarried].sort()).toEqual(["built.json", "notes.json"]);
+  expect(notIgnored(dir, ["built.json", "notes.json", "src/a.ts"])).toEqual(["notes.json", "src/a.ts"]);
   restoreSources(dir, before, uncarried);
   expect(readFileSync(join(dir, "src/a.ts"), "utf8")).toBe("a");
   expect(existsSync(join(dir, "built.json"))).toBe(true);

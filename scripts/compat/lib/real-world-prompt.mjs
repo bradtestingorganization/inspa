@@ -26,7 +26,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync 
 import { join, relative } from "node:path";
 import { INSPA_OWN, inspaLaunch } from "./real-world-canvas.mjs";
 import { cleanEnv, COPY_SKIP } from "./prepare.mjs";
-import { clearCanvasPoint, dropDesigns, editedDir, loadPlaywright, openScreen, placeInFrame, startInspa, stopInspa } from "./measure.mjs";
+import { clearCanvasPoint, dropDesigns, editedDir, loadPlaywright, notIgnored, openScreen, placeInFrame, startInspa, stopInspa } from "./measure.mjs";
 
 /** The two prompts, as a designer types them. The fake agent's edits do not depend on the words. */
 export const SELECTED_PROMPT = "Make this stand out";
@@ -225,6 +225,7 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
   // The first change starts a design, a copy of the app: what a prompt wrote is there, and the app's own files stay.
   // Files git does not carry (the harness's own notes, what a build wrote) are not in that copy, and no prompt took them out.
   const uncarried = uncarriedFiles(appDir);
+  const changedIn = (before) => notIgnored(editedDir(appDir), changedSources(before, written()));
   const written = () => new Map([...snapshotSources(editedDir(appDir))].filter(([file]) => !uncarried.has(file)));
   const browser = await loadPlaywright()[browserName].launch({ headless });
   try {
@@ -288,8 +289,8 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
       await shot("selected-landed");
       if (refused) s.refused = refused;
       if (failed) throw new Error(withRefusal(failed, refused));
-      await until(async () => changedSources(before, written()).length > 0, Math.min(deadline, Date.now() + 15_000), 500);
-      s.changedFiles = changedSources(before, written());
+      await until(async () => changedIn(before).length > 0, Math.min(deadline, Date.now() + 15_000), 500);
+      s.changedFiles = changedIn(before);
       s.shownInFrame = await until(
         async () =>
           (await app
@@ -304,8 +305,8 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
       // ⌘Z, from the editor, not the composer. A click on the canvas, not Escape: that leaves the open page.
       await clickCanvas();
       await page.keyboard.press("ControlOrMeta+z");
-      await until(async () => changedSources(before, written()).length === 0, Math.min(deadline, Date.now() + 15_000), 500);
-      s.undoneFiles = changedSources(before, written());
+      await until(async () => changedIn(before).length === 0, Math.min(deadline, Date.now() + 15_000), 500);
+      s.undoneFiles = changedIn(before);
       // Whatever ⌘Z did, the open prompt starts from the checkout as it was.
       restoreSources(editedDir(appDir), before, uncarried);
     } catch (err) {
@@ -346,8 +347,8 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
       await shot("open-landed");
       if (refused) o.refused = refused;
       if (failed) throw new Error(withRefusal(failed, refused));
-      await until(async () => changedSources(before, written()).length > 0, Math.min(deadline, Date.now() + 15_000), 500);
-      o.changedFiles = changedSources(before, written());
+      await until(async () => changedIn(before).length > 0, Math.min(deadline, Date.now() + 15_000), 500);
+      o.changedFiles = changedIn(before);
       const file = join(editedDir(appDir), targets.openFile);
       // When the run was an open one, the fake's line (for the log; the verdict is on the files).
       o.line = existsSync(file)
