@@ -1,5 +1,5 @@
 /** New project: a React app with its own parts in a look you choose, with another project's, or on a library. */
-import { Dialog, Segments } from "@inspa/editor/settings";
+import { Dialog, LibraryLogo, Segments } from "@inspa/editor/settings";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import type { LauncherApi } from "./api.js";
 import { folderName } from "./context.js";
@@ -26,14 +26,14 @@ const LETTERING = [
   { id: "technical", label: "Technical", font: "ui-monospace, Consolas, monospace" },
 ] as const;
 const LIBRARIES = [
-  { id: "shadcn", name: "shadcn/ui", line: "Its parts are copied into your code, yours to change", color: "#18181b", radius: 8 }, // allow-raw-hex: a colour the new project is made in
-  { id: "mui", name: "Material UI", line: "Google's Material look", color: "#1976d2", radius: 4 }, // allow-raw-hex: a colour the new project is made in
-  { id: "radix", name: "Radix Themes", line: "Quiet and accessible", color: "#3e63dd", radius: 6 }, // allow-raw-hex: a colour the new project is made in
-  { id: "mantine", name: "Mantine", line: "A big set, good for dashboards", color: "#1c7ed6", radius: 4 }, // allow-raw-hex: a colour the new project is made in
-  { id: "chakra", name: "Chakra UI", line: "Simple parts you can restyle", color: "#27272a", radius: 4 }, // allow-raw-hex: a colour the new project is made in
-  { id: "heroui", name: "HeroUI", line: "Rounded and friendly", color: "#006fee", radius: 12 }, // allow-raw-hex: a colour the new project is made in
-  { id: "antd", name: "Ant Design", line: "Compact, made for business apps", color: "#1677ff", radius: 6 }, // allow-raw-hex: a colour the new project is made in
-  { id: "react-aria", name: "React Aria", line: "No look of its own, so it takes yours", color: "#4f46e5", radius: 7 }, // allow-raw-hex: a colour the new project is made in
+  { id: "shadcn", name: "shadcn/ui", line: "Its parts are copied into your code, yours to change" },
+  { id: "mui", name: "Material UI", line: "Google's Material look" },
+  { id: "radix", name: "Radix Themes", line: "Quiet and accessible" },
+  { id: "mantine", name: "Mantine", line: "A big set, good for dashboards" },
+  { id: "chakra", name: "Chakra UI", line: "Simple parts you can restyle" },
+  { id: "heroui", name: "HeroUI", line: "Rounded and friendly" },
+  { id: "antd", name: "Ant Design", line: "Compact, made for business apps" },
+  { id: "react-aria", name: "React Aria", line: "No look of its own, so it takes yours" },
 ] as const;
 
 const WAYS = [
@@ -241,9 +241,7 @@ export function NewProject({
             <div className="np-libs">
               {LIBRARIES.map((l) => (
                 <button key={l.id} type="button" className="st-pick" aria-pressed={library === l.id} onClick={() => setLibrary(l.id)}>
-                  <i aria-hidden="true" style={{ background: l.color, borderRadius: l.radius, ...(l.id === "mui" ? { textTransform: "uppercase" } : {}) }}>
-                    Create
-                  </i>
+                  <LibraryLogo id={l.id} size={28} />
                   <b>{l.name}</b>
                   <span className="st-muted st-small">{l.line}</span>
                 </button>
