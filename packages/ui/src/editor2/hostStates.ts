@@ -72,7 +72,7 @@ export function pinsOf(frames: readonly Pick<Frame, "id" | "name" | "route" | "s
 
 /**
  * Each route frame's facts with its states listed: the app's fixture states, then the screen's pinned states (FR-3:
- * "From fixtures", then "Pinned"). `thumbs` (frame → state → URL, `thumbsOf`) puts the daemon's pictures on their rows;
+ * "How the page can look", then "Pinned"). `thumbs` (frame → state → URL, `thumbsOf`) puts the daemon's pictures on their rows;
  * a row without one shows the loading fill. `pending`: the app's declaration isn't known yet, so the list may still grow (`statesPending`, #1450). Unchanged
  * frames keep their object.
  */

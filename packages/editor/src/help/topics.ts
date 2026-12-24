@@ -26,7 +26,7 @@ export const TOPICS: ReadonlyArray<{ title: string; topics: readonly Topic[] }> 
       },
       {
         q: "Get my changes out",
-        a: "Export, at the top right, has every way out: a pull request on GitHub for your team to review, a picture, the changes, or the code.",
+        a: "Export, at the top right, has every way out: a pull request on GitHub for your team to review, a picture, the changes, or the code. To have a design in your app's own files, open the design's name at the top and choose Put in app.",
       },
     ],
   },

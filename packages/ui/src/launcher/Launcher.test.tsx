@@ -191,6 +191,21 @@ describe("Home", () => {
     fireEvent.click(page.getByRole("button", { name: "Open" }));
     await waitFor(() => expect(typed.open).toHaveBeenCalledWith("/work/other", undefined, undefined));
   });
+
+  it("says a typed folder isn't there where it was typed, and opens nothing", async () => {
+    const post = vi.fn(async () => {
+      throw new LauncherApiError(422, "There is no folder at /work/shpo.");
+    });
+    const { open } = draw({ pickFolder: null, post });
+    openShop();
+    fireEvent.change(page.getByLabelText("Its folder"), { target: { value: "/work/shpo" } });
+    fireEvent.click(page.getByRole("button", { name: "Open" }));
+    expect((await page.findByRole("alert")).textContent).toBe("There is no folder at /work/shpo. Check the path.");
+    expect(page.queryByTestId("launcher-setup")).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.change(page.getByLabelText("Its folder"), { target: { value: "/work/shop" } });
+    expect(page.queryByRole("alert")).toBeNull();
+  });
 });
 
 describe("opening a project", () => {
@@ -301,6 +316,15 @@ describe("opening a project", () => {
     });
     openShop();
     expect((await page.findByRole("alert")).textContent).toBe(NOT_A_PROJECT);
+    // Nothing after the step it stopped at is ticked.
+    expect(page.getAllByRole("img", { name: /Done|Stopped|Not started/ }).map((m) => m.getAttribute("aria-label"))).toContain("Stopped");
+    const row = (title: string) => page.getByText(title).closest("li")!.dataset.state;
+    expect([row("Reading the project"), row("Starting your app"), row("Finding its pages"), row("Opening the canvas")]).toEqual([
+      "failed",
+      "pending",
+      "pending",
+      "pending",
+    ]);
     const field = () => page.getByLabelText<HTMLInputElement>("Or use an app that is already running");
     fireEvent.change(field(), { target: { value: "nope" } });
     fireEvent.click(page.getByRole("button", { name: "Use it" }));

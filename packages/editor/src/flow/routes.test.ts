@@ -45,6 +45,13 @@ describe("nextPlace", () => {
   });
 });
 
+describe("the app's pages", () => {
+  it("are in route order, with the error pages last", () => {
+    const routes = ["/", "/401", "/404", "/apps", "/errors/:code", "/not-found", "/orders/404-lamp", "/tasks"].map((path) => ({ path }));
+    expect(pagesOf(routes)).toEqual(["/", "/apps", "/orders/404-lamp", "/tasks", "/401", "/404", "/errors/:code", "/not-found"]);
+  });
+});
+
 describe("routes with parameters", () => {
   it("have a page of their own on the canvas, which an example of them fills", () => {
     expect(needsExample("/invoices/:id")).toBe(true);

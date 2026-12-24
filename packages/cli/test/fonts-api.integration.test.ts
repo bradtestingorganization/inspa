@@ -81,8 +81,9 @@ describe("font library API (#341)", () => {
     expect(agentRuns).toBe(0);
 
     const again = await post("/api/fonts", { source: "google", family: "Playfair Display" });
-    expect(again.status).toBe(422);
-    expect(await again.json()).toMatchObject({ reason: "font-refused" });
+    // Picked again, it is there already: nothing is written and no step is made, so the undo below takes back the first.
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ token: "--font-playfair-display", files: [] });
 
     expect((await post("/api/undo")).status).toBe(200);
     expect(read(TOKENS)).toBe(original);

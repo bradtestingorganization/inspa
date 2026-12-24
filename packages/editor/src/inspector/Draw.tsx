@@ -19,7 +19,7 @@ import { usePresence } from "../sheets/Sheet.js";
 import { CANVAS_ORIGIN, canvasScene } from "../scene/canvasScene.js";
 import { applyOp, readScene } from "../scene/yscene.js";
 import { Field } from "./Field.js";
-import type { FieldValue, Token } from "./fieldModel.js";
+import { shortName, type FieldValue, type Token } from "./fieldModel.js";
 import { TokenPicker } from "./TokenPicker.js";
 import { type DraftTokens, type DrawRow, drawRows, loadDraftTokens, propRows, setProp, setSlot, snapSlot } from "./drawModel.js";
 
@@ -180,8 +180,8 @@ function DrawSection({ layer }: { layer: Layer }) {
             />
             {row.off && (
               <p className="ed-f-match" data-testid={`${testId}-off`} data-off-token="">
-                <span className="ed-f-match-n">Off-token</span>
-                {row.off.snapLabel && (
+                <span className="ed-f-match-n">Not in your library</span>
+                {row.off.nearest && (
                   <button
                     type="button"
                     className="v-tb v-tb--sm"
@@ -191,7 +191,7 @@ function DrawSection({ layer }: { layer: Layer }) {
                       if (op) run([op]);
                     }}
                   >
-                    {row.off.snapLabel}
+                    Use {shortName(row.off.nearest.token)}
                   </button>
                 )}
               </p>

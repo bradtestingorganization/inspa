@@ -30,6 +30,18 @@ export function useShellCommands(view: ViewStore, session: SessionStore, command
       ...(commands.exports
         ? [{ name: "export", description: "a picture, the changes or the code", run: () => v().depth !== "draft" && v().open("export") }]
         : []),
+      ...(commands.designs
+        ? [
+            {
+              name: "put-in-app",
+              description: "your changes in your own files",
+              run: () => {
+                const d = session.getState().designs;
+                if (view.getState().depth !== "draft" && d?.designs.some((x) => x.slug === d.open && x.changes > 0)) v().openSheet("put-in");
+              },
+            },
+          ]
+        : []),
       ...(commands.loadHandoff
         ? [
             {

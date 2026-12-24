@@ -282,7 +282,18 @@ export function Canvas({ snapshots, runs }: { snapshots?: SnapshotSource; runs?:
     were.current = frames;
     const { selection, selectMany } = view.getState();
     if (frames.length && selection.some((id) => gone.includes(id))) selectMany(selection.filter((id) => !gone.includes(id)));
-  }, [frames, view]);
+    // Undoing a new page takes it away from under the camera: go to the pages that are left, not to an empty canvas.
+    const el = root.current;
+    const { placed, focusedFrame, camera: c } = view.getState();
+    if (!gone.length || !frames.length || !el || !placed || focusedFrame) return;
+    const s = safe();
+    const inSight = frames.some((f) => {
+      const x = f.x * c.zoom + c.x;
+      const y = f.y * c.zoom + c.y;
+      return x + f.w * c.zoom > s.left && x < el.clientWidth - s.right && y + f.h * c.zoom > s.top && y < el.clientHeight - s.bottom;
+    });
+    if (!inSight) glideFit();
+  }, [frames, view, safe, glideFit]);
 
   const focusedAny = useView((s) => s.focusedFrame !== null);
   const picks = useView(picking) && !showsVersions(frames);
@@ -347,11 +358,18 @@ function useOpenPage(
     const f = id ? s.frames.find((x) => x.id === id) : undefined;
     return f ? `${f.w}x${f.h}` : null;
   });
-  const back = useRef<Camera | null>(null);
+  const back = useRef<{ camera: Camera; safe: Insets } | null>(null);
   useEffect(() => {
     if (!id) {
-      if (back.current) motion.fly(back.current, "user");
+      const was = back.current;
+      const el = root.current;
       back.current = null;
+      if (!was || !el) return;
+      // A panel that opened over the page is still there: the pages that were in sight stay clear of it.
+      const now = canvasSafeArea(el);
+      const less = now.left > was.safe.left + 0.5 || now.right > was.safe.right + 0.5;
+      const to = less ? keepInSafe(was.camera, frames.current.map(frameBox), was.safe, now, el.clientWidth, el.clientHeight) : null;
+      motion.fly(to ?? was.camera, "user");
       return;
     }
     // The page was taken off the canvas: all pages again.
@@ -360,7 +378,7 @@ function useOpenPage(
     const page = frames.current.find((f) => f.id === id);
     if (!canvas || !page) return;
     touched.current = true;
-    back.current ??= view.getState().camera;
+    back.current ??= { camera: view.getState().camera, safe: canvasSafeArea(canvas) };
     motion.fly(openPageCamera(canvas, page));
   }, [id, size, view, frames, root, motion, touched]);
 }
@@ -1136,7 +1154,12 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         touched.current = true;
         motion.glideTo(boundCamera(c, frameBounds(withDrawings(frames.current)), w, h));
       };
-      if (e.shiftKey && !mod && !e.altKey && (e.code === "Digit1" || e.key === "!")) {
+      if (mod && !e.shiftKey && !e.altKey && (e.key === "a" || e.key === "A")) {
+        // Every page, and never the words of the panels around them.
+        e.preventDefault();
+        const { tool, draw, focusedFrame, selectMany } = view.getState();
+        if (tool === "move" && draw === null && !focusedFrame) selectMany(frames.current.map((f) => f.id));
+      } else if (e.shiftKey && !mod && !e.altKey && (e.code === "Digit1" || e.key === "!")) {
         e.preventDefault();
         touched.current = true;
         fit();

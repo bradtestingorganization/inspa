@@ -89,7 +89,8 @@ export interface LibraryStyles {
 
 /** Tailwind's own values, which a project has without writing them. */
 const BUILT_IN = "tailwind";
-const styleLabel = (name: string) => tokenLabel(name).replace(/^(font-size|text|type|font)-(?=.)/, "");
+/** A color keeps its "text-": `--color-text-2` is "text-2", not "2". */
+const styleLabel = (name: string, kind: string) => (kind === "color" ? tokenLabel(name) : tokenLabel(name).replace(/^(font-size|text|type|font)-(?=.)/, ""));
 
 /**
  * The project's own styles. A name written twice (`--primary` and `--color-primary: var(--primary)`) is one. A project
@@ -105,7 +106,7 @@ export function libraryStyles(tokens: readonly LibToken[], uses: Readonly<Record
       if (value === null) continue;
       const px = kind === "color" ? null : pxOf(value);
       if (kind !== "color" && (px === null || (kind === "type" && !/size|text-/.test(token.name)))) continue;
-      const label = styleLabel(token.name);
+      const label = styleLabel(token.name, kind);
       const had = out.get(label);
       if (!had || (aliasOf(had.token.value) && !aliasOf(token.value))) out.set(label, { token, label, value, px });
     }
