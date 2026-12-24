@@ -4,7 +4,7 @@
  */
 import type { ChatMessage } from "./chats.js";
 
-export type StepKind = "look" | "change" | "check";
+export type StepKind = "look" | "change" | "check" | "use";
 export interface StepLine {
   kind: StepKind;
   text: string;
@@ -42,7 +42,11 @@ export function partOf(file: string): string {
   return `the ${words(base)}`;
 }
 
+/** An MCP server the person added, by its id: `mcp__my_notion__search` in Claude Code, `my_notion: search` in Codex. */
+const SERVER = /^(?:mcp__)?my_([a-z0-9_]+?)(?:__|: )/;
+
 function kindOf(activity: string): StepKind {
+  if (SERVER.test(activity)) return "use";
   if (/^(?:Edit|Writ|Wrote|Creat|Delet|Add|Chang)/.test(activity)) return "change";
   return /^(?:Run|Bash|command)\b/i.test(activity) ? "check" : "look";
 }
@@ -51,8 +55,8 @@ const list = (parts: string[]) => {
   if (parts.length > 3) return `${parts.slice(0, 2).join(", ")} and ${parts.length - 2} more`;
   return parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 };
-const DONE = { look: "Looked at", change: "Changed", check: "Ran a quick check" } as const;
-const DOING = { look: "Looking at", change: "Changing", check: "Running a quick check" } as const;
+const DONE = { look: "Looked at", change: "Changed", check: "Ran a quick check", use: "Used" } as const;
+const DOING = { look: "Looking at", change: "Changing", check: "Running a quick check", use: "Using" } as const;
 
 /** The steps as lines; with `going`, the last one is still happening. */
 export function stepLines(steps: ChatMessage["steps"], going = false): StepLine[] {
@@ -60,7 +64,8 @@ export function stepLines(steps: ChatMessage["steps"], going = false): StepLine[
   for (const s of steps) {
     const kind = kindOf(s.activity);
     const path = s.file ?? /^\w+ ([^\s*]+\.\w+)$/.exec(s.activity)?.[1];
-    const part = kind === "check" ? [] : path ? [partOf(path)] : [];
+    const server = SERVER.exec(s.activity)?.[1];
+    const part = server ? [upper(words(server))] : kind === "check" ? [] : path ? [partOf(path)] : [];
     const at = groups.at(-1);
     if (at?.kind === kind) at.parts = [...new Set([...at.parts, ...part])];
     else groups.push({ kind, parts: part });

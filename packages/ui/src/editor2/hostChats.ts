@@ -19,8 +19,10 @@ export interface HostChats extends ChatsHost {
   forNext(): Promise<string | undefined>;
   /** A new chat for one message, without opening it. Undefined: the design's first change makes it. */
   fresh(): Promise<string | undefined>;
-  /** A message was taken into chat `id`: the new chat that sent it is that one now. */
-  joined(id: string): void;
+  /** A message goes from the new chat that is open and has no id yet. Which one: New chat pressed again is another. */
+  sentNew(): number;
+  /** A message was taken into chat `id`: the new chat that sent it (`from`, of `sentNew`) is that one now. */
+  joined(id: string, from: number): void;
   /** Chat `id` is not the open design's: a new one takes its place. */
   gone(id: string): void;
   /** Read again: something happened. */
@@ -92,6 +94,8 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
         // A chat just made is open before this list has it. Any other open one is another design's.
         const { openId } = store.getState();
         if (openId && openId === made) remember(design, openId);
+        // New chat was pressed while the first message was making this design: it stays open.
+        else if (!openId && sentFrom !== undefined && sentFrom !== pressed) remember(design, null);
         else show(remembered(design, r.chats));
       }
       const id = store.getState().openId;
@@ -129,7 +133,11 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
     if (id === store.getState().openId) return;
     store.setState({ openId: id, title: null, messages: [] });
   };
+  /** The new chat that is open, by how often New chat was pressed, and the one the last message went from. */
+  let pressed = 0;
+  let sentFrom: number | undefined;
   const open = (id: string | null) => {
+    if (id === null) pressed++;
     show(id);
     remember(design ?? null, id);
     void refresh();
@@ -170,9 +178,10 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
       query = q;
       poke();
     },
-    joined: (id) => {
+    sentNew: () => (sentFrom = pressed),
+    joined: (id, from) => {
       made = id;
-      if (store.getState().openId === null) open(id);
+      if (store.getState().openId === null && from === pressed) open(id);
       else poke();
     },
     gone: (id) => {

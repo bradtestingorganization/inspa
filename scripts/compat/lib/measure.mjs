@@ -535,7 +535,7 @@ export async function measure({
   log = () => {},
   diagDir = null,
 }) {
-  // A Server Component's element (`server: true`) has no source without the build plugin (#1530, #1433): it must select nothing.
+  // A Server Component's element (`server: true`) can have no source without the build plugin (#1530, #1433): it may select nothing.
   const refuses = (el) => el.server === true && via === "proxy";
   const out = {
     firstSelectableMs: null,
@@ -609,7 +609,10 @@ export async function measure({
       window.__compatSelects = [];
       window.addEventListener("message", (event) => {
         const d = event.data;
-        if (d && d.type === "inspa:select") window.__compatSelects.push({ src: typeof d.src === "string" ? d.src : "", tag: d.tag, t: Date.now() });
+        // A ⌘-click on an icon picks the shape drawn inside its svg. `pressOn` notes the svg, and which of the two came last
+        // was chance.
+        const shape = /^(path|g|circle|rect|line|polyline|polygon|ellipse|use)$/.test(d?.tag);
+        if (d && d.type === "inspa:select" && !shape) window.__compatSelects.push({ src: typeof d.src === "string" ? d.src : "", tag: d.tag, t: Date.now() });
         if (d && (d.type === "inspa:tree" || (typeof d.type === "string" && d.type.startsWith("inspa:text-"))))
           // A commit says what it carries (#969): typed text that never reached the field commits the wrong words.
           trace({

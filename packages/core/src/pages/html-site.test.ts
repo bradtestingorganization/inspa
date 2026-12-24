@@ -1,8 +1,7 @@
 /**
  * #445 on an HTML/CSS project (Decisions › HTML/CSS projects: "published like any snapshot"): the template's files
  * are copied, not built, each frame opens its own page, and only web files go (no `.env`, no `inspa/` data, no
- * sources). Pushed to a local bare remote; GitHub is never called. The pushed site is served from a Pages-style
- * sub-path and checked in a real browser (skipped when Playwright's Chromium isn't installed).
+ * sources). The site is then served from a sub-path and checked in a real browser (skipped when Playwright's Chromium isn't installed).
  */
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,8 +13,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fakeSecret } from "../../test-secrets.js";
 import { isStaticSite } from "./build.js";
-import { publishSnapshot, resolvePage, type SnapshotFrame, SnapshotRefusedError, type SnapshotRecord } from "./snapshot.js";
-import { classifyPagesSupport } from "./support.js";
+import { type BuildSnapshotResult, buildSnapshot, resolvePage, type SnapshotFrame, SnapshotRefusedError } from "./snapshot.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const template = path.join(repoRoot, "templates/html-css");
@@ -26,18 +24,12 @@ const git = (cwd: string, ...args: string[]) =>
     env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" },
   }).trim();
 
+const siteUrl = "https://files.invalid/site/";
 const frames: SnapshotFrame[] = [
   { name: "Home", route: "/" },
   { name: "Pricing", route: "/pricing.html" },
   { name: "About", route: "/about", search: "?state=sample" },
 ];
-const support = classifyPagesSupport({
-  owner: "acme",
-  repo: "site",
-  private: false,
-  plan: "free",
-  pages: { buildType: "legacy", source: { branch: "inspa-pages", path: "/" }, htmlUrl: "https://acme.github.io/site/" },
-});
 const probe = {
   method: "GET",
   urlPattern: "/api/team",
@@ -49,8 +41,6 @@ const probe = {
 };
 
 let site: string;
-let remoteDir: string;
-let remote: string;
 
 beforeAll(() => {
   site = mkdtempSync(path.join(tmpdir(), "inspa-html-site-"));
@@ -86,13 +76,9 @@ beforeAll(() => {
   git(site, "init", "-q", "-b", "main");
   git(site, "add", "-A");
   git(site, "commit", "-q", "-m", "baseline", "--no-gpg-sign");
-  remoteDir = mkdtempSync(path.join(tmpdir(), "inspa-html-remote-"));
-  remote = path.join(remoteDir, "site.git");
-  git(remoteDir, "init", "-q", "--bare", remote);
 });
 afterAll(() => {
   rmSync(site, { recursive: true, force: true });
-  rmSync(remoteDir, { recursive: true, force: true });
 });
 
 const chromiumAvailable = await (async () => {
@@ -140,7 +126,7 @@ describe("isStaticSite", () => {
       writeFileSync(path.join(app, "index.html"), "<!doctype html><html><head></head><body></body></html>\n");
       writeFileSync(path.join(app, "package.json"), '{"scripts":{"dev":"parcel index.html"}}\n');
       expect(isStaticSite(app)).toBe(false);
-      await expect(publishSnapshot({ root: app, remote: "unused", title: "x", frames, publicAcknowledged: true, support })).rejects.toThrow(
+      await expect(buildSnapshot({ root: app, siteUrl, frames })).rejects.toThrow(
         /Vite, Next, React Router and TanStack Start apps and HTML\/CSS projects for now/,
       );
       writeFileSync(path.join(app, "package.json"), '{"scripts":{"build":"x"}}\n');
@@ -154,49 +140,48 @@ describe("isStaticSite", () => {
 });
 
 describe("HTML/CSS project snapshot (#445)", () => {
-  let published: { id: string } | undefined;
+  let published: Extract<BuildSnapshotResult, { ok: true }> | undefined;
 
-  it("copies the site's web files, one page per frame, and pushes", { timeout: 60_000 }, async () => {
+  it("copies the site's web files, one page per frame", { timeout: 60_000 }, async () => {
     expect(isStaticSite(site)).toBe(true);
-    const r = await publishSnapshot({ root: site, remote, title: "Site", frames, publicAcknowledged: true, support, fixtures: [probe] });
+    const r = await buildSnapshot({ root: site, siteUrl, frames, fixtures: [probe] });
     if (!r.ok) throw new Error(r.message);
-    expect(r.url).toBe(`https://acme.github.io/site/s/${r.id}/`);
-    const files = git(remote, "ls-tree", "-r", "--name-only", "inspa-pages").split("\n");
-    const mine = files.filter((f) => f.startsWith(`s/${r.id}/app/`)).map((f) => f.slice(`s/${r.id}/app/`.length));
+    const mine = r.files.map((f) => f.path.replace(/^app\//, ""));
     expect(mine).toEqual(
       expect.arrayContaining(["index.html", "pricing.html", "about/index.html", "components/site-header.html", "styles/tokens.css", "scripts/include.js"]),
     );
     expect(mine).toContain("data.json");
     for (const never of [".env", ".gitignore", "notes.md", "README.md", "inspa/fixtures/recorded.json", "package.json", "tsconfig.json"])
       expect(mine).not.toContain(never);
-    const record = JSON.parse(git(remote, "show", `inspa-pages:s/${r.id}/snapshot.json`)) as SnapshotRecord;
-    expect(record.kind).toBe("pages");
-    expect(record.frames.map((f) => f.page)).toEqual(["index.html", "pricing.html", "about/index.html"]);
-    const viewer = git(remote, "show", `inspa-pages:s/${r.id}/index.html`);
-    expect(viewer).toContain('src="app/index.html"');
-    expect(viewer).toContain('src="app/pricing.html"');
-    expect(viewer).toContain('src="app/about/index.html?state=sample"');
+    expect(r.kind).toBe("pages");
+    expect(r.pages.map((p) => p.src)).toEqual(["app/index.html", "app/pricing.html", "app/about/index.html?state=sample"]);
+    const show = (f: string) => String(r.files.find((x) => x.path === f)!.data);
     // Pages get the boot script; a partial stays as it is.
-    expect(git(remote, "show", `inspa-pages:s/${r.id}/app/pricing.html`)).toContain("data-inspa-snapshot");
-    expect(git(remote, "show", `inspa-pages:s/${r.id}/app/components/site-header.html`)).not.toContain("data-inspa-snapshot");
+    expect(show("app/pricing.html")).toContain("data-inspa-snapshot");
+    expect(show("app/components/site-header.html")).not.toContain("data-inspa-snapshot");
     expect(git(site, "status", "--porcelain")).toBe("");
     published = r;
   });
 
-  it.skipIf(!chromiumAvailable)("every frame renders its page, partials and styles from a Pages-style sub-path", { timeout: 60_000 }, async () => {
-    if (!published) throw new Error("the publish test didn't run");
+  it.skipIf(!chromiumAvailable)("every frame renders its page, partials and styles from a sub-path", { timeout: 60_000 }, async () => {
+    if (!published) throw new Error("the build test didn't run");
     const out = mkdtempSync(path.join(tmpdir(), "inspa-html-served-"));
     const { chromium } = await import("playwright");
     const browser = await chromium.launch({ headless: true });
     let server: Server | undefined;
     try {
-      execFileSync("sh", ["-c", `git archive inspa-pages | tar -x -C "${out}"`], { cwd: remote });
+      for (const f of published.files) {
+        mkdirSync(path.dirname(path.join(out, published.id, f.path)), { recursive: true });
+        writeFileSync(path.join(out, published.id, f.path), f.data);
+      }
       const s = await serveAt(out, "site");
       server = s.server;
-      const page = await browser.newPage();
-      await page.goto(`${s.origin}/site/s/${published.id}/`);
-      const [home, pricing, about] = page.frames().filter((f) => f !== page.mainFrame());
-      expect(home && pricing && about).toBeTruthy();
+      const open = async (i: number) => {
+        const page = await browser.newPage();
+        await page.goto(`${s.origin}/site/${published!.id}/${published!.pages[i]!.src}`);
+        return page;
+      };
+      const [home, pricing, about] = [await open(0), await open(1), await open(2)];
       await pricing!.getByRole("heading", { name: "Pricing" }).waitFor({ timeout: 15_000 });
       await about!.getByRole("heading", { name: "About us" }).waitFor({ timeout: 15_000 });
       // The partials came in (relative fetches from the page's own folder) on every page, nested or not.
@@ -204,7 +189,7 @@ describe("HTML/CSS project snapshot (#445)", () => {
       expect(await about!.locator("a.brand").textContent()).toBe("Acme");
       // The nested page's stylesheet loaded from ../styles.
       expect(await about!.evaluate(() => [...document.styleSheets].some((s) => (s.href ?? "").endsWith("/app/styles/tokens.css")))).toBe(true);
-      expect(about!.url()).toContain(`/site/s/${published.id}/app/about/index.html?state=sample`);
+      expect(about!.url()).toContain(`/site/${published.id}/app/about/index.html?state=sample`);
       // Fixtures answer on a nested page too, and a root-absolute request goes under app/, not the page's folder.
       const seen = await about!.evaluate(async () => {
         const team = await fetch("/api/team");
@@ -225,26 +210,20 @@ describe("HTML/CSS project snapshot (#445)", () => {
     }
   });
 
-  it("a key in a page's script blocks the publish with the file and line", { timeout: 60_000 }, async () => {
-    const before = git(remote, "rev-parse", "inspa-pages");
+  it("a key in a page's script blocks the link with the file and line", { timeout: 60_000 }, async () => {
     const key = fakeSecret("stripe-live", "plantedHtmlKey");
     writeFileSync(path.join(site, "scripts/pay.js"), `export const key = "${key}";\n`);
     try {
-      const r = await publishSnapshot({ root: site, remote, title: "Site", frames, publicAcknowledged: true, support });
-      if (r.ok || r.reason !== "scan") throw new Error(`expected a scan block, got ${JSON.stringify(r)}`);
+      const r = await buildSnapshot({ root: site, siteUrl, frames });
+      if (r.ok) throw new Error(`expected a scan block, got ${JSON.stringify(r)}`);
       expect(r.message).toMatch(/app\/scripts\/pay\.js:1:\d+: Stripe API key/);
       expect(r.message).not.toContain(key);
-      expect(git(remote, "rev-parse", "inspa-pages")).toBe(before);
     } finally {
       rmSync(path.join(site, "scripts/pay.js"));
     }
   });
 
-  it("a frame on a page the project doesn't have is refused before anything is pushed", async () => {
-    const before = git(remote, "rev-parse", "inspa-pages");
-    await expect(
-      publishSnapshot({ root: site, remote, title: "Site", frames: [{ name: "Gone", route: "/gone" }], publicAcknowledged: true, support }),
-    ).rejects.toThrow(/no page for \/gone/);
-    expect(git(remote, "rev-parse", "inspa-pages")).toBe(before);
+  it("a frame on a page the project doesn't have is refused", async () => {
+    await expect(buildSnapshot({ root: site, siteUrl, frames: [{ name: "Gone", route: "/gone" }] })).rejects.toThrow(/no page for \/gone/);
   });
 });

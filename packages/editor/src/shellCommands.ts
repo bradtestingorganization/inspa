@@ -30,6 +30,7 @@ export function useShellCommands(view: ViewStore, session: SessionStore, command
       ...(commands.exports
         ? [{ name: "export", description: "a picture, the changes or the code", run: () => v().depth !== "draft" && v().open("export") }]
         : []),
+      ...(commands.share ? [{ name: "share", description: "a link anyone can open", run: () => v().depth !== "draft" && v().open("share") }] : []),
       ...(commands.designs
         ? [
             {

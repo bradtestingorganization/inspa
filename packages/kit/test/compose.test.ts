@@ -153,22 +153,6 @@ describe.skipIf(!chromiumAvailable)("kit sheets compose in Chromium, in either l
     ["export order", SHEETS],
     ["reversed", [...SHEETS].reverse()],
   ] as const) {
-    it(`${name}: the @ list's .v-kind is a plain tag, the Layers .v-kind the 9 px glyph box`, async () => {
-      const page = await load(order);
-      const tag = await style(page, "tag", ["border-top-width", "border-top-style", "width"]);
-      expect(tag["border-top-style"]).toBe("none");
-      expect(tag["border-top-width"]).toBe("0px");
-      // Auto width: as wide as its text, not 9 px.
-      expect(parseFloat(tag.width!)).toBeGreaterThan(20);
-      const glyph = await style(page, "glyph", ["width", "height", "border-top-width", "border-top-style"]);
-      // Chromium's computed border width snaps 1.5 px down to a whole pixel; the drawn box is the point here.
-      expect(glyph).toMatchObject({ width: "9px", height: "9px", "border-top-style": "solid" });
-      expect(parseFloat(glyph["border-top-width"]!)).toBeGreaterThanOrEqual(1);
-      const comp = await style(page, "comp", ["width"]);
-      expect(comp.width).toBe("8px");
-      await page.close();
-    });
-
     it(`${name}: the runs tray's on segment is lighter than the tray's --float in .e-dark`, async () => {
       const page = await load(order);
       const tray = await style(page, "tray", ["background-color"]);

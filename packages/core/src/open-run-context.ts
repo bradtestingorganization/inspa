@@ -28,7 +28,8 @@ import {
   pickedSkill,
 } from "@inspa/agents";
 import { discoverRoutes } from "./routes.js";
-import { discoveredScreens } from "./screen-scope.js";
+import { discoveredScreens, screenSelectionSrc } from "./screen-scope.js";
+import { splitSelectionToken } from "./source-resolve.js";
 
 /** Where an app's entry usually is, in order. */
 const ENTRY_CANDIDATES = ["src/main.tsx", "src/main.jsx", "src/index.tsx", "src/index.jsx", "src/main.ts", "src/main.js", "src/index.ts", "src/index.js"];
@@ -104,7 +105,7 @@ function pageFileFor(route: string, files: readonly string[]): string | undefine
 
 /**
  * An open run's context for the project at `root` (see the module comment), plus `anchor`: the `file:line` the run is
- * anchored on in place of a selection (the entry, else the first route's file), or undefined for an empty project.
+ * anchored on in place of a selection (the first file from the entry on that draws something), or undefined for an empty project.
  */
 export function openRunContext(root: string, view: { visible?: string[]; focus?: string } = {}): { openRun: OpenRunContext; anchor?: string } {
   const discovery = discoverRoutes(root);
@@ -136,7 +137,11 @@ export function openRunContext(root: string, view: { visible?: string[]; focus?:
     ...(!screens.length && walked.length ? { entry: walked } : {}),
     ...(discovery.emptyRouter ? { emptyRouter: discovery.emptyRouter } : {}),
   };
-  const anchorFile = walked[0] ?? discovery.routes[0]?.file ?? ["index.html", "package.json"].find((f) => existsSync(join(root, f)));
+  // A location is proved by the tag at it, so the first file that has one: a home page that only redirects has none.
+  const drawn = [...walked, ...discovery.routes.flatMap((r) => r.page?.file ?? [])].find((file) =>
+    splitSelectionToken(screenSelectionSrc(root, { page: { file, line: 1 } })),
+  );
+  const anchorFile = drawn ?? walked[0] ?? discovery.routes[0]?.file ?? ["index.html", "package.json"].find((f) => existsSync(join(root, f)));
   return { openRun, ...(anchorFile ? { anchor: `${anchorFile}:1` } : {}) };
 }
 

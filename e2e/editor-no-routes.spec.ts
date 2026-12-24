@@ -7,7 +7,8 @@
 //   2. Close puts it away at once and saves the layout: a reload is not a first open, so the card stays away and the
 //      one frame is still there.
 //   3. Esc closes it too (a fresh first open again, the saved layout removed).
-//   4. Control: the same first open with the app's real routes lays out its pages and shows no card.
+//   4. Picking something on the page closes it, so it never covers what is being worked on.
+//   5. Control: the same first open with the app's real routes lays out its pages and shows no card.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -93,6 +94,26 @@ test("Esc closes the no-routes card", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(card).toHaveCount(0);
   await expect(page.getByTestId("editor-frame")).toHaveCount(1);
+  await expect.poll(() => existsSync(saved()), { timeout: 10_000 }).toBe(true);
+});
+
+test("picking something on the page closes the no-routes card", async ({ page }) => {
+  test.setTimeout(120_000);
+  rmSync(saved(), { force: true });
+  await noRouter(page);
+  await open(page);
+  const card = page.getByTestId("editor-canvas-empty");
+  await expect(card).toHaveAttribute("data-card", "no-routes", { timeout: 30_000 });
+  const frame = page.locator("iframe.ed-app").first();
+  await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 90_000 });
+  await page.keyboard.press("e");
+  // The page's top left corner, clear of the card in the middle.
+  const box = (await frame.boundingBox())!;
+  await expect(async () => {
+    await page.mouse.click(box.x + 40, box.y + 40);
+    await expect(page.getByTestId("editor-sel").first()).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(card).toHaveCount(0);
   await expect.poll(() => existsSync(saved()), { timeout: 10_000 }).toBe(true);
 });
 

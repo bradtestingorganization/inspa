@@ -29,7 +29,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { resolveInsideRoot } from "../context.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { findJsxElement } from "./text.js";

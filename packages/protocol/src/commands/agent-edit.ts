@@ -26,6 +26,7 @@
  */
 
 import { z } from "zod";
+import { ReviewAskSchema } from "./reviews.js";
 import { PrototypeDocSchema } from "./prototype-doc.js";
 import { base64Of } from "../base64.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
@@ -476,6 +477,8 @@ export const runEditCommand = defineCommand({
       mode: RunLeashSchema.optional(),
       /** What a change to a shared part may reach. Left out, one is held until the person says. */
       reach: ReachSchema.optional(),
+      /** The pull request comment the message asks to fix. One on a line of a file is where the run starts. */
+      review: ReviewAskSchema.optional(),
     })
     .refine((r) => r.selection !== undefined || r.target?.kind === "open", "a selection, or target kind open"),
   response: EditReplySchema,

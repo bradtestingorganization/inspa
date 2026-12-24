@@ -2,10 +2,11 @@
  * Find a skill: what people use most on skills.sh, or any skill on GitHub by its link. Its instructions are shown before
  * it is added, and adding copies that version into the project.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { PanelSearch } from "../panels/PanelParts.js";
 import { PickDialog } from "../system/PickDialog.js";
 import type { ExtrasApi, FoundSkill, Skill, SkillLook } from "./extrasApi.js";
+import { useFinder } from "./useFinder.js";
 import "./extras.css";
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -14,38 +15,17 @@ const count = new Intl.NumberFormat("en", { notation: "compact" });
 
 export function AddSkill({ api, have, onClose, onAdded }: { api: ExtrasApi; have: readonly Skill[]; onClose: () => void; onAdded: () => void }) {
   const [query, setQuery] = useState("");
-  const [list, setList] = useState<FoundSkill[] | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
   const [picked, setPicked] = useState<FoundSkill | null>(null);
   const [look, setLook] = useState<SkillLook | null>(null);
   const [lookFailed, setLookFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; err?: boolean } | null>(null);
-  const first = useRef(true);
-
+  const { list, failed } = useFinder(query, api.findSkills);
+  // A link to one skill is that skill. What was picked goes when a new search doesn't have it.
   useEffect(() => {
-    const abort = new AbortController();
-    const wait = setTimeout(
-      () => {
-        first.current = false;
-        setList(null);
-        setFailed(null);
-        api.findSkills(query, abort.signal).then(
-          (found) => {
-            setList(found);
-            // A link to one skill is that skill.
-            if (found.length === 1) setPicked(found[0]!);
-          },
-          (e: unknown) => abort.signal.aborted || (setList([]), setFailed(said(e))),
-        );
-      },
-      first.current ? 0 : 350,
-    );
-    return () => {
-      clearTimeout(wait);
-      abort.abort();
-    };
-  }, [api, query]);
+    if (list?.length === 1) setPicked(list[0]!);
+    else if (picked && list && !busy && !list.some((s) => keyOf(s) === keyOf(picked))) setPicked(null);
+  }, [list]);
 
   useEffect(() => {
     if (!picked) return;

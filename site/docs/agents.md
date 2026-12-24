@@ -34,7 +34,7 @@ The key is kept on your computer, outside your project. These run through Claude
 
 ## What it can and can't do
 
-The AI in the chat can read and edit files inside your project, and look at the pages on your canvas. It can't run commands, browse the web or touch files outside the project. How freely it edits is [your choice](chat.html#what-it-may-do).
+The AI in the chat can read and edit files inside your project, and look at the pages on your canvas. It can't run commands, browse the web or touch files outside the project. It reaches other apps only through the [MCP servers](mcp-servers.html) you add. How freely it edits is [your choice](chat.html#what-it-may-do).
 
 ## Use the agent you already have open
 

@@ -3,7 +3,7 @@
  * also carry the column of the element's `<`, which it often leaves out or miscounts.
  */
 import { readFileSync } from "node:fs";
-import ts from "typescript";
+import ts = require("typescript");
 import { resolveInsideRoot } from "./context.js";
 
 /**

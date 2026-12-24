@@ -1,4 +1,4 @@
-/** What the skills screens ask of Inspa (packages/cli/src/skills-api.ts). */
+/** What the page of libraries, skills and MCP servers asks of Inspa (packages/cli/src/skills-api.ts, mcp-servers-api.ts). */
 
 export interface Skill {
   name: string;
@@ -32,7 +32,65 @@ export interface SkillLook {
   rev: string;
 }
 
+export interface ServerTool {
+  name: string;
+  about: string;
+  /** It says it only reads. */
+  reads: boolean;
+}
+
+/** An MCP server of the chat. */
+export interface McpServer {
+  id: string;
+  name: string;
+  /** Its address, or the command that starts it. */
+  runs: string;
+  program: boolean;
+  tools: ServerTool[];
+  /** What the chat may do with it. */
+  may: "read" | "all";
+  state: "ready" | "sign-in" | "problem";
+  problem?: string;
+  /** The page to sign in on, while Inspa waits for it. */
+  url?: string;
+  signedIn?: boolean;
+}
+
+export interface ServerField {
+  key: string;
+  label: string;
+  hint?: string;
+  needed: boolean;
+  secret: boolean;
+  /** What is sent, with `{}` where the person's words go. */
+  as?: string;
+  value?: string;
+}
+
+export type ServerAt = { url: string; sse?: boolean; headers?: Record<string, string> } | { command: string; args?: string[]; env?: Record<string, string> };
+
+/** One that can be added. */
+export interface FoundServer {
+  name: string;
+  about: string;
+  at: ServerAt;
+  runs: string;
+  fields: ServerField[];
+  from?: string;
+  link?: string;
+  /** Named by Inspa, so the person may want another name. */
+  pasted?: true;
+}
+
+export type ServerAction = "check" | "sign-in" | { may: "read" | "all" };
+
 export interface ExtrasApi {
+  servers(): Promise<McpServer[]>;
+  /** Words to search, or what was pasted. */
+  findServers(q: string, signal?: AbortSignal): Promise<FoundServer[]>;
+  addServer(name: string, at: ServerAt): Promise<McpServer>;
+  onServer(id: string, action: ServerAction): Promise<McpServer>;
+  removeServer(id: string): Promise<void>;
   skills(): Promise<Skill[]>;
   skillText(dir: string): Promise<string>;
   /** Words to search, or a link. */
@@ -54,9 +112,15 @@ export function createExtrasApi(fetchImpl: typeof fetch = (...a) => fetch(...a))
     if (!res.ok || !reply) throw new Error(reply?.error ?? `Something went wrong (${res.status}). Try again.`);
     return reply;
   };
-  const post = <T>(path: string, body: unknown) =>
-    call<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const post = <T>(path: string, body: unknown, signal?: AbortSignal) =>
+    call<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
+  const server = (what: string, body: unknown) => post<{ server: McpServer }>(`mcp-servers/${what}`, body).then((r) => r.server);
   return {
+    servers: () => call<{ servers: McpServer[] }>("mcp-servers").then((r) => r.servers),
+    findServers: (q, signal) => post<{ servers: FoundServer[] }>("mcp-servers/find", { q }, signal).then((r) => r.servers),
+    addServer: (name, at) => server("add", { name, at }),
+    onServer: (id, action) => (typeof action === "string" ? server(action, { id }) : server("allow", { id, ...action })),
+    removeServer: async (id) => void (await post("mcp-servers/remove", { id })),
     skills: () => call<{ skills: Skill[] }>("skills").then((r) => r.skills),
     skillText: (dir) => call<{ text: string }>(`skills/text?dir=${encodeURIComponent(dir)}`).then((r) => r.text),
     findSkills: (q, signal) =>

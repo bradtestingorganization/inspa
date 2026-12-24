@@ -26,13 +26,13 @@ import { attachedIn, drawings, drawingPicture, drawingsSent, drawnContext, useDr
 import { canvasScene } from "../scene/canvasScene.js";
 import { readScene } from "../scene/yscene.js";
 import type { DrawnMark } from "../overlay/drawModel.js";
-import type { Scene } from "@inspa/protocol";
+import { figmaNote, takeFigmaLink, type Scene } from "@inspa/protocol";
 import { markFrames, promptMarks } from "./marks.js";
 import { ThumbsContext, useThumb } from "../inspector/thumbs.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import type { EditorCommands } from "../stores.js";
 import { commandList, onCommandsChange, type ComposerCommand } from "./commands.js";
-import { attachmentProblem, createComposerStore, asksForVersions, promptAgent, type ComposerStore, type PermissionMode } from "./store.js";
+import { attachmentProblem, createComposerStore, asksForVersions, MAX_ATTACHMENTS, promptAgent, type ComposerStore, type PermissionMode } from "./store.js";
 import { activeIndex, suggestions, type Suggestion } from "./suggest.js";
 import { inputKey, useComposerKeys } from "./useComposerKeys.js";
 import { flyDrop } from "./flight.js";
@@ -40,7 +40,8 @@ import { chipsFor } from "./chip.js";
 import { onComposerAttach, onComposerFiles, withAttached } from "./attach.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
 import { SignIn } from "../settings/Accounts.js";
-import { createSetupApi } from "../settings/setupApi.js";
+import { BringFigma } from "../settings/Figma.js";
+import { createSetupApi, SetupError } from "../settings/setupApi.js";
 import { AgentMenu, useModel, MentionChip, MentionMenu, PlusMenu, WhereMenu, type PlusItem } from "./menus.js";
 import { can } from "../people/roles.js";
 import { peopleApi } from "../people/api.js";
@@ -237,6 +238,9 @@ export function placeholderFor(targets: readonly PromptTarget[], canPrompt: bool
   return talking ? "Add to this, or ask something else" : "Describe a change";
 }
 
+/** What a design sent without words asks for. */
+const BUILD_DESIGN = "Build this design";
+
 const SIGN_IN_EVENT = "inspa:sign-in";
 /** Open signing in over the message box, from anywhere in the editor: a message that failed because the agent was signed out. */
 export const askToSignIn = (): void => void window.dispatchEvent(new Event(SIGN_IN_EVENT));
@@ -319,6 +323,35 @@ export function Composer({
     window.addEventListener(SIGN_IN_EVENT, ask);
     return () => window.removeEventListener(SIGN_IN_EVENT, ask);
   }, []);
+  // Bringing in a Figma design: the card over the message box, for its link, a token, or why it couldn't be read.
+  const [bringing, setBringing] = useState<{ link?: string; problem?: string; connect?: boolean } | null>(null);
+  const readFigma = useCallback(
+    (link: string) => {
+      const st = store.getState();
+      if (st.attachments.filter((a) => a.status !== "failed").length >= MAX_ATTACHMENTS)
+        return setBringing({ link, connect: false, problem: `A message takes up to ${MAX_ATTACHMENTS} pictures and designs. Take one out first.` });
+      setBringing(null);
+      const id = `figma-${Date.now().toString(36)}`;
+      st.addAttachment({ id, name: "Figma design", status: "uploading" });
+      requestAnimationFrame(() => inputRef.current?.focus());
+      setup.readFigma(link).then(
+        ({ picture, ...figma }) =>
+          store.getState().patchAttachment(id, {
+            status: "attached",
+            name: figma.name,
+            figma,
+            ...(picture ? { ...picture, src: `data:${picture.mediaType};base64,${picture.data}` } : {}),
+          }),
+        (e: unknown) => {
+          // Taken out of the message meanwhile: nothing to say.
+          if (!store.getState().attachments.some((a) => a.id === id)) return;
+          store.getState().removeAttachment(id);
+          setBringing({ link, connect: e instanceof SetupError && e.connect, problem: e instanceof Error ? e.message : String(e) });
+        },
+      );
+    },
+    [store, setup],
+  );
   // A reviewer in a shared session can't prompt: what they write is a comment, and @agent proposes a change (PP-7).
   const role = useRole();
   const you = useYou();
@@ -565,15 +598,23 @@ export function Composer({
   const send = useCallback(
     async (x3: boolean) => {
       const st = store.getState();
-      const typed = st.text.trim();
+      const design = st.attachments.some((a) => a.figma);
+      const typed = st.text.trim() || (design && !reviewer ? BUILD_DESIGN : "");
       if (typed && reviewer) return void comment(typed);
       if (!typed || viewingAt) return;
+      const linked = takeFigmaLink(typed);
+      if (linked) {
+        st.setText(linked.rest);
+        return readFigma(linked.link);
+      }
+      // Still being read: it would go without it.
+      if (st.attachments.some((a) => a.status === "uploading")) return;
       if (!commands.prompt) return void (commands.signedOut && setSigningIn({ send: true, x3 }));
       const said = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
       // E16: the drawn layers selected ride with the prompt, as an element selected would.
       const scene = readScene(canvasScene().doc);
       const with_ = attachedIn(scene, drawings.getState().attached);
-      const text = said + drawnContext(scene, with_);
+      const text = said + drawnContext(scene, with_) + st.attachments.map((a) => (a.figma ? figmaNote(a.figma) : "")).join("");
       const picture = with_.length ? drawingPicture(scene, with_) : null;
       // Nothing picked, and what is drawn is on one page: the message is about that page.
       const on = targets.length ? [] : frames.filter((f) => marksFor([{ frameId: f.id }], frames, scene, with_).length);
@@ -614,7 +655,7 @@ export function Composer({
       launch(words, to[0]!);
       await run(ps);
     },
-    [store, commands, targets, run, overlay, frames, reviewer, comment, viewingAt, launch, draftFile],
+    [store, commands, targets, run, overlay, frames, reviewer, comment, viewingAt, launch, draftFile, readFigma],
   );
 
   // Signed in: the message that was waiting for it goes.
@@ -743,6 +784,7 @@ export function Composer({
     key: "⌘U",
     run: closeThen(() => (commands.attach ? commands.attach() : pickFiles())),
   });
+  if (canPrompt && !reviewer) plusItems.push({ id: "figma", label: "Bring in a Figma design", run: closeThen(() => setBringing({})) });
   plusItems.push({
     id: "context",
     label: "Add context from the project",
@@ -781,6 +823,9 @@ export function Composer({
       }),
     });
 
+  // A design needs no words: sent alone, it is to be built.
+  const hasText = s.text.trim().length > 0 || (!reviewer && s.attachments.some((a) => a.figma));
+  const reading = s.attachments.some((a) => a.status === "uploading");
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
     const el = e.currentTarget;
@@ -829,7 +874,7 @@ export function Composer({
       case "send-x3":
         e.preventDefault();
         if (rows.length) pick(rows[active], k === "send-x3");
-        else if (k === "send-x3" || s.text.trim()) void send(k === "send-x3");
+        else if (k === "send-x3" || hasText) void send(k === "send-x3");
         return;
       case "accept": {
         const row = rows[active];
@@ -938,7 +983,6 @@ export function Composer({
   // ⌘\ (V3-05 MO-ISL-2, 3): hidden with the other islands, not unmounted, so it keeps its draft, takes no input and
   // slides back on glide (editor.css). (Returning early here also skipped the hooks below it.)
   const open = s.open;
-  const hasText = s.text.trim().length > 0;
   const runsWith = promptAgent(s);
   const agent = runsWith === "claude" && commands.agentName ? commands.agentName : agentName(runsWith);
   const [model, setModel] = useModel(commands.agent);
@@ -1037,6 +1081,20 @@ export function Composer({
               onClose={() => {
                 setSigningIn(null);
                 commands.recheckAgent?.();
+                inputRef.current?.focus();
+              }}
+            />
+          </div>
+        )}
+        {bringing && !signingIn && (
+          <div className="ed-signin">
+            <BringFigma
+              key={`${bringing.link} ${bringing.problem}`}
+              api={setup}
+              {...bringing}
+              onLink={readFigma}
+              onClose={() => {
+                setBringing(null);
                 inputRef.current?.focus();
               }}
             />
@@ -1188,7 +1246,7 @@ export function Composer({
               {!s.goTo && s.mentions.map((m) => <MentionChip key={`${m.kind}:${m.id}`} m={m} />)}
               {!s.goTo &&
                 s.attachments.map((a) => (
-                  <span key={a.id} className="v-mention" data-testid="composer-attachment" data-status={a.status} title={a.error ?? a.name}>
+                  <span key={a.id} className="v-mention" data-testid="composer-attachment" data-status={a.status} title={a.error ?? a.figma?.left ?? a.name}>
                     {a.src && (
                       <img
                         src={a.src}
@@ -1202,12 +1260,27 @@ export function Composer({
                         }}
                       />
                     )}
-                    {a.status === "uploading" ? "Reading…" : a.status === "failed" ? `${a.name}: ${a.error}` : a.name}
+                    {a.status === "uploading"
+                      ? a.id.startsWith("figma-")
+                        ? "Reading from Figma…"
+                        : "Reading…"
+                      : a.status === "failed"
+                        ? `${a.name}: ${a.error}`
+                        : a.name}
                     <button type="button" className="v-cib" aria-label={`Remove ${a.name}`} onClick={() => store.getState().removeAttachment(a.id)}>
                       ×
                     </button>
                   </span>
                 ))}
+              {!s.goTo &&
+                s.attachments.map(
+                  (a) =>
+                    a.figma?.left && (
+                      <span key={a.id} className="v-cnote">
+                        {a.figma.left}
+                      </span>
+                    ),
+                )}
               <textarea
                 ref={inputRef}
                 rows={2}
@@ -1240,6 +1313,13 @@ export function Composer({
                 onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
                 onPaste={(e) => {
                   const imgs = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+                  const linked = imgs.length || !canPrompt || reviewer ? null : takeFigmaLink(e.clipboardData?.getData("text/plain") ?? "");
+                  if (linked) {
+                    e.preventDefault();
+                    const { selectionStart: from, selectionEnd: to, value } = e.currentTarget;
+                    store.getState().setText(value.slice(0, from) + linked.rest + value.slice(to));
+                    return readFigma(linked.link);
+                  }
                   if (!imgs.length || !canPrompt) return;
                   e.preventDefault();
                   attachFiles(imgs);
@@ -1321,9 +1401,9 @@ export function Composer({
                 ) : (
                   <button
                     type="button"
-                    className={`v-send${hasText && !viewingAt ? "" : " v-send--off"}`}
+                    className={`v-send${hasText && !viewingAt && !reading ? "" : " v-send--off"}`}
                     aria-label="Send"
-                    aria-disabled={!hasText || !!viewingAt}
+                    aria-disabled={!hasText || !!viewingAt || reading}
                     {...(viewingAt ? tip(viewingPlaceholder(viewingAt)) : tip("Send · new line ⇧↵ · three versions ⌘↵", "↵"))}
                     data-testid="composer-send"
                     onClick={() => void send(false)}

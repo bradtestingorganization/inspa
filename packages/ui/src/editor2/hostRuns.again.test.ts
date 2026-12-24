@@ -28,6 +28,7 @@ function setup(refuse?: (r: EditRequest) => string | undefined, list?: Promise<u
     search: () => undefined,
     fresh: async () => undefined,
     forNext: async () => store.getState().openId ?? undefined,
+    sentNew: () => 0,
     joined: () => undefined,
     gone: () => store.setState({ openId: null }),
     poke: () => undefined,

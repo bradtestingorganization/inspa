@@ -2,11 +2,11 @@
 title: Skills
 description: Instructions your AI follows, like how your brand writes or how a form should behave.
 ---
-![What your agent works with: the libraries on the left, the skills on the right](app-skills)
+![What your agent works with: the libraries and MCP servers on the left, the skills on the right](app-skills)
 
-Press the logo, then **Libraries and skills**.
+Press the logo, then **Skills and MCP servers**.
 
-On the left are the libraries your pages are built from, and which one new screens use. On the right are your project's skills.
+On the left are the libraries your pages are built from, and which one new screens use. On the right are your project's skills. Below the libraries are your [MCP servers](mcp-servers.html).
 
 ## Use a skill
 

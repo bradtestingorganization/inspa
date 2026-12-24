@@ -11,7 +11,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { walkProjectFiles } from "@inspa/core";
-import ts from "typescript";
+import ts = require("typescript");
 import { fixtureStem } from "../codec.js";
 
 export interface RepoMock {

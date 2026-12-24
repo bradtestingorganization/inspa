@@ -1,4 +1,4 @@
-import type { ModelServiceId } from "@inspa/protocol";
+import type { FigmaDesign, ModelServiceId } from "@inspa/protocol";
 
 /** What Settings and Agents read and change: packages/cli/src/launcher/setup.ts, on Home and in a project alike. */
 export interface ProjectSetup {
@@ -83,6 +83,19 @@ export interface SetupApi {
   onAccount(action: AccountAction, agent: AgentAccount["id"], code?: string): Promise<AgentAccount[]>;
   github(): Promise<GithubAccount>;
   onGithub(action: GithubAction): Promise<GithubAccount>;
+  figma(): Promise<{ connected: boolean }>;
+  onFigma(action: "connect" | "disconnect", token?: string): Promise<{ connected: boolean }>;
+  /** The frame a link is to. Refused with a {@link SetupError}: `connect` when a token is what it takes. */
+  readFigma(link: string): Promise<FigmaDesign>;
+}
+
+export class SetupError extends Error {
+  constructor(
+    message: string,
+    readonly connect = false,
+  ) {
+    super(message);
+  }
 }
 
 /** `project`: the folder to ask Home about. In a project's own editor there is one, so none is named. */
@@ -95,8 +108,8 @@ export function createSetupApi(project?: string | null, fetchImpl: typeof fetch 
     ).catch(() => {
       throw new Error("Inspa isn't answering. Quit Inspa and start it again.");
     });
-    const reply = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-    if (!res.ok || !reply) throw new Error(reply?.error ?? `Something went wrong (${res.status}). Try again.`);
+    const reply = (await res.json().catch(() => null)) as (T & { error?: string; connect?: boolean }) | null;
+    if (!res.ok || !reply) throw new SetupError(reply?.error ?? `Something went wrong (${res.status}). Try again.`, reply?.connect);
     return reply;
   };
   return {
@@ -110,5 +123,8 @@ export function createSetupApi(project?: string | null, fetchImpl: typeof fetch 
     onAccount: (action, agent, code) => call<{ accounts: AgentAccount[] }>(`/accounts/${action}`, { agent, ...(code ? { code } : {}) }).then((r) => r.accounts),
     github: () => call<{ github: GithubAccount }>("/github").then((r) => r.github),
     onGithub: (action) => call<{ github: GithubAccount }>(`/github/${action}`, {}).then((r) => r.github),
+    figma: () => call<{ figma: { connected: boolean } }>("/figma").then((r) => r.figma),
+    onFigma: (action, token) => call<{ figma: { connected: boolean } }>(`/figma/${action}`, token ? { token } : {}).then((r) => r.figma),
+    readFigma: (link) => call<{ design: FigmaDesign }>("/figma/read", { link }).then((r) => r.design),
   };
 }

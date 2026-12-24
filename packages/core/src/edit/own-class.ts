@@ -7,7 +7,7 @@
  * Only where the new rule is sure to show: a rule that would win over it, or one for a size that sets the same property,
  * leaves the change to the agent, as does an element that isn't written in JSX or whose className is worked out.
  */
-import ts from "typescript";
+import ts = require("typescript");
 import { writeFileAtomic } from "../atomic-write.js";
 import { assertInDesignerScope } from "../designer-scope.js";
 import {
