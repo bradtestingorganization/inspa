@@ -8,7 +8,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { writeFileAtomicSync } from "@inspa/agents";
 import { type CallSite, type CatalogComponent, type ComponentProp, componentScan } from "./components.js";
 import { type CatalogueUse, usedOnRoutes } from "./component-catalogue.js";

@@ -25,40 +25,6 @@
   overflow: hidden;
 }
 
-/* IN-2 Header: the name ellipsises before the scope chip moves; the path ellipsises too */
-.v-ih { display: flex; flex-direction: column; gap: 4px; flex: none; min-width: 0; padding: 12px 10px 10px 14px; }
-.v-ih .t {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  color: var(--ink);
-  font-size: var(--fs-ui);
-  font-weight: var(--fw-semibold);
-  line-height: var(--lh-ui);
-  white-space: nowrap;
-}
-.v-ih .t > * { flex: none; }
-.v-ih .t > :is(.n, span:not([class])) { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.v-ih .src {
-  display: block;
-  min-width: 0;
-  max-width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: var(--fw-regular) var(--fs-label) / 15px var(--mono);
-  text-align: left;
-  text-decoration: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.v-ih :is(a, button).src { cursor: default; border-radius: var(--r-1); }
-.v-ih :is(a, button).src:hover { color: var(--ink); }
-
 /* IN-3 Scope chip: what an edit writes to */
 .v-scope {
   box-sizing: border-box;
@@ -81,7 +47,6 @@ button.v-scope:is(:hover, [aria-expanded="true"], [data-popup-open]) { box-shado
 
 /* Sections: the first one under the header has no rule above it */
 .v-sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px var(--pad-panel); border-top: 1px solid var(--line); }
-.v-ih + .v-sec { border-top: 0; }
 .v-sh {
   display: flex;
   align-items: center;
@@ -156,12 +121,8 @@ button.v-sh:hover { background: var(--fill); }
 .v-f--warn { box-shadow: inset 0 0 0 1px var(--warn); }
 .v-f--warn .u { color: var(--warn-text); }
 :is(label, button).v-f { cursor: default; }
-.v-g2,
-.v-g3,
-.v-g4 { display: grid; gap: 6px; min-width: 0; }
+.v-g2 { display: grid; gap: 6px; min-width: 0; }
 .v-g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.v-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.v-g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .v-sw {
   flex: none;
   width: 14px;
@@ -374,23 +335,6 @@ button.v-scope,
 .v-sec > .v-li { max-width: none; margin: 0 -8px; }
 /* A section's buttons (Check in Chrome, Compare with main; Go to source, Play from here; Revert to here): kit buttons */
 .v-acts { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-
-/* Behaviour change flag */
-.e-flag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 4px;
-  background: var(--warn-soft);
-  color: var(--warn-text);
-  font-size: var(--fs-label);
-  font-weight: var(--fw-semibold);
-  line-height: 1;
-  white-space: nowrap;
-}
 
 /* Keyboard focus: the kit focus ring. A field takes paper and the ring (DS-Components: a fill or a line, never both);
    an off-system field keeps its warn edge inside the ring; a thumbnail keeps its edge inside the ring. */

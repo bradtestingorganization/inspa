@@ -57,6 +57,21 @@ export default tseslint.config(
     },
     rules: {
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" }],
+      "@typescript-eslint/no-require-imports": ["error", { allowAsImport: true }],
+    },
+  },
+  // One file that loads the TypeScript compiler as an ES module makes every start load it twice (#671).
+  {
+    files: ["packages/{core,cli,data,agents}/src/**/*.ts"],
+    ignores: ["**/*.test.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "ImportDeclaration[source.value='typescript'][importKind!='type']",
+          message: 'Write `import ts = require("typescript")`: the ES import adds about 0.1 s to every start (#671).',
+        },
+      ],
     },
   },
   // Packages import only each other's public entry points (#5, scripts/eslint-boundaries.mjs).

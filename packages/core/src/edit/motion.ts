@@ -16,7 +16,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { writeFileAtomic } from "../atomic-write.js";
 import { assertInDesignerScope } from "../designer-scope.js";
 import { commitSource, readResolved, resolveSource, type ResolvedSource } from "../source-resolve.js";

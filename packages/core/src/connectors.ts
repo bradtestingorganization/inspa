@@ -21,7 +21,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { walkProjectFiles } from "./context.js";
 import { renderedJsxText } from "./edit/text.js";
 import { discoverRoutes, type AppRoute, type RouteDiscovery } from "./routes.js";

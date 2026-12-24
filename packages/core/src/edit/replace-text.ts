@@ -25,7 +25,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { writeFileAtomic } from "../atomic-write.js";
 import { resolveInsideRoot } from "../context.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
@@ -343,7 +343,10 @@ export async function replaceTextOnDisk(root: string, req: ReplaceTextRequest, p
     const now = await readFile(resolveInsideRoot(root, f.file), "utf8");
     if (now !== f.before) throw new ReplaceTextError("stale", `${f.file} changed while replacing; search again.`);
   }
-  assertInDesignerScope(root, plan.files.map((f) => f.file));
+  assertInDesignerScope(
+    root,
+    plan.files.map((f) => f.file),
+  );
   for (const f of plan.files) await writeFileAtomic(resolveInsideRoot(root, f.file), f.after, "utf8");
   const diffs: FileDiff[] = [];
   const dir = await mkdtemp(join(tmpdir(), "inspa-replace-diff-"));

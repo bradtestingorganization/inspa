@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { walkProjectFiles } from "@inspa/core";
 import type { ShapeSource } from "@inspa/protocol";
-import ts from "typescript";
+import ts = require("typescript");
 import { fixtureStem } from "../codec.js";
 import { type Shape } from "../shape.js";
 import { shapeHash } from "../shape-hash.js";

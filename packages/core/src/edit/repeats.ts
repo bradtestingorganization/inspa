@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { componentCatalog } from "../components.js";
 import { loadConfig, resolveInsideRoot, walkProjectFiles } from "../context.js";
 import { FileCache } from "../file-cache.js";

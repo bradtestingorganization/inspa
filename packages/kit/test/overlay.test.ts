@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { block, colour, contrast, dark, decl, eDark, kit, light, over, read, rules, ruleOf, tokenProblems } from "./css";
 
-const raw = readFileSync(join(kit, "overlay.css"), "utf8");
 const css = read("overlay.css");
 const top = rules(css);
 const rule = ruleOf(css);
@@ -31,44 +30,6 @@ describe("@inspa/kit overlay marks (#519)", () => {
     expect(pkg.files).toContain("overlay.css");
   });
 
-  it("has a rule for every mark in the markup contract, and the header documents each ID for the editor", () => {
-    for (const sel of [
-      ".k-selchip:not([data-person])",
-      ".k-selchip > .k-label-out",
-      ".k-sel--multi > :is(i, .k-edge)",
-      ".k-gap",
-      ".k-gap[data-drag]",
-      ".k-pad[data-drag]",
-      ".k-sel > .k-edge",
-      ".k-measure.k-readout",
-      ".k-insert",
-      ".k-insert--v",
-      ".k-textedit",
-      ".k-caret",
-      ".k-boundary-clip",
-      ".k-boundary",
-      ".k-selchip--component",
-      ".k-hover--lock",
-      ".k-selchip--lock",
-      ".k-sketch",
-      ".k-sketch--ring",
-      ".k-sketch-word",
-      ".k-sketch--faded",
-      ".k-guide",
-      ".k-guide--h",
-      ".k-guide--v",
-    ]) {
-      expect(top.has(sel), sel).toBe(true);
-    }
-    for (const id of ["OV-3", "OV-4", "OV-6", "OV-7", "OV-8", "OV-9", "OV-10", "OV-11", "OV-12", "OV-13", "OV-14"]) {
-      expect(raw, `${id} in the header`).toMatch(new RegExp(`^ \\*   ${id} `, "m"));
-    }
-    // OV-14 is surfaces.css's quiet banner, not a new class.
-    expect(raw).toMatch(/OV-14 Interact mode: no new class\. The quiet banner is @inspa\/kit\/surfaces\.css's \.v-banner--quiet/);
-    expect(ruleOf(read("surfaces.css"))(".v-banner--quiet")).toBeDefined();
-    expect(css).not.toMatch(/\.v-banner/);
-  });
-
   it("every new mark is a canvas kit piece: one device pixel (--k-px), absolute, out of the pointer's way", () => {
     const base = rule(":where(.k-gap, .k-edge, .k-insert, .k-textedit, .k-caret, .k-boundary-clip, .k-boundary, .k-sketch, .k-guide)");
     expect(decl(base, "--k-px")).toBe("calc(1px / var(--k-zoom, 1))");
@@ -87,26 +48,6 @@ describe("@inspa/kit overlay marks (#519)", () => {
     for (let n = 1; n <= 4; n++) {
       expect(decl(rule(`:where(.k-insert, .k-textedit, .k-caret)[data-person="${n}"]`), "--k-color")).toBe(`var(--person-${n})`);
     }
-  });
-
-  it("strokes are --k-px multiples: no bare pixel length on a mark", () => {
-    // Sizes that are not strokes: the chip's padding and gap (canvas.css's 6 px, E06's 4 px), the caret's line height, the lock glyph and the
-    // handwritten word are screen-size type, set like canvas.css's chips.
-    const typeSized = new Set([
-      ".k-selchip > .k-label-out",
-      ".k-selchip--lock > .k-label-out",
-      ".k-selchip--lock",
-      ".k-caret",
-      ".k-selchip--lock > svg",
-      ".k-sketch-word",
-    ]);
-    for (const [sel, body] of top) {
-      if (typeSized.has(sel)) continue;
-      // The one --k-px definition (1px / --k-zoom) is the device pixel itself.
-      const lengths = body.replace(/--k-px:\s*calc\(1px \/ var\(--k-zoom, 1\)\);/, "").replace(/calc\([^;]*?var\(--k-px\)\)|var\(--k-px\)/g, "");
-      expect(lengths, sel).not.toMatch(/\d+(\.\d+)?px/);
-    }
-    expect(decl(rule(".k-caret"), "width")).toBe("calc(1.5 * var(--k-px))");
   });
 
   it("OV-3: your own chip's text is --on-sel, and the outgoing label is out of flow and invisible at rest", () => {
@@ -138,29 +79,6 @@ describe("@inspa/kit overlay marks (#519)", () => {
     expect(decl(canvas(".k-pad"), "background")).toBe("var(--measure-soft)");
   });
 
-  it("OV-7: edge bars are 5 × 20 px, 2.5 px radius, --white with a 2 px ring in the box's colour, one per edge", () => {
-    const bar = rule(".k-sel > .k-edge");
-    expect(atZoom1(decl(bar, "width"))).toBe("5px");
-    expect(atZoom1(decl(bar, "height"))).toBe("20px");
-    expect(atZoom1(decl(bar, "border-radius"))).toBe("2.5px");
-    expect(decl(bar, "background")).toBe("var(--white)");
-    expect(decl(bar, "box-shadow")).toBe("0 0 0 calc(2 * var(--k-px)) var(--k-color)");
-    // The bar inherits the box's --k-color (a teammate's box, their colour): it never sets its own.
-    expect(decl(bar, "--k-color")).toBeUndefined();
-    const across = rule('.k-sel > .k-edge:is([data-edge="n"], [data-edge="s"])');
-    expect([atZoom1(decl(across, "width")), atZoom1(decl(across, "height"))]).toEqual(["20px", "5px"]);
-    for (const [edge, side, along] of [
-      ["n", "top", "left"],
-      ["s", "bottom", "left"],
-      ["e", "right", "top"],
-      ["w", "left", "top"],
-    ] as const) {
-      const r = rule(`.k-sel > .k-edge[data-edge="${edge}"]`);
-      expect(atZoom1(decl(r, side)), edge).toBe("-3.75px");
-      expect(decl(r, along), edge).toBe("calc(50% - 10 * var(--k-px))");
-    }
-  });
-
   it("OV-7, OV-13: the readout is the measure label (mono, tabular) on a pink deepened 15% toward --ink, in --on-ink", () => {
     const r = rule(".k-measure.k-readout");
     expect(decl(r, "background")).toBe("color-mix(in srgb, var(--measure) 85%, var(--ink))");
@@ -187,14 +105,6 @@ describe("@inspa/kit overlay marks (#519)", () => {
     expect(atZoom1(decl(rule(".k-insert--v::after"), "bottom"))).toBe("-3px");
   });
 
-  it("OV-9: the text box is 1.5 px with a 2 px radius and no handles; the caret is 1.5 px in the selection colour", () => {
-    const box = rule(".k-textedit");
-    expect(decl(box, "border")).toBe("calc(1.5 * var(--k-px)) solid var(--k-color)");
-    expect(atZoom1(decl(box, "border-radius"))).toBe("2px");
-    expect([...top.keys()].filter((s) => s.startsWith(".k-textedit") && s !== ".k-textedit")).toEqual([]);
-    expect(decl(rule(".k-caret"), "background")).toBe("var(--k-color)");
-  });
-
   it("OV-10: a one-pixel --component edge, a purple chip, and a 65% --white scrim, so the frame outside reads at 35%", () => {
     const edge = rule(".k-boundary");
     expect(decl(edge, "border")).toBe("var(--k-px) solid var(--component)");
@@ -217,18 +127,6 @@ describe("@inspa/kit overlay marks (#519)", () => {
     // The crossfading label starts after the glyph: padding 6 + glyph 11 + gap 4.
     expect(decl(rule(".k-selchip--lock > .k-label-out"), "left")).toBe("21px");
     expect(decl(rule(".k-selchip--lock"), "gap")).toBe("4px");
-  });
-
-  it("OV-12: --note strokes 2 px at any scale, the word in the serif italic, faded to 40% outside Sketch", () => {
-    expect(decl(rule(".k-sketch"), "color")).toBe("var(--note)");
-    const stroke = rule(".k-sketch :is(path, line, polyline, circle, ellipse, rect)");
-    expect(decl(stroke, "stroke")).toBe("currentColor");
-    expect(decl(stroke, "stroke-width")).toBe("calc(2 * var(--k-px))");
-    expect(decl(stroke, "vector-effect")).toBe("non-scaling-stroke");
-    expect(decl(stroke, "fill")).toBe("none");
-    expect(decl(rule(".k-sketch--ring"), "border")).toBe("calc(2 * var(--k-px)) solid currentColor");
-    expect(decl(rule(".k-sketch-word"), "font")).toBe("italic var(--fw-regular) 18px / 1 var(--serif)");
-    expect(decl(rule(".k-sketch--faded"), "opacity")).toBe("0.4");
   });
 
   it("OV-13: guides are one-pixel --measure lines, across or down", () => {

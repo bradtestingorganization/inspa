@@ -24,7 +24,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { findJsxElement } from "./text.js";
 import { assertInDesignerScope } from "../designer-scope.js";
@@ -278,10 +278,7 @@ export async function inspectProps(root: string, src: string): Promise<JsxPropsI
  * the designer saw, as {@link JsxPropInfo.value}, or null for "not set"), refuses
  * (`stale`) when the source no longer matches, so it never edits the wrong thing.
  */
-export async function editJsxProp(
-  root: string,
-  opts: { src: string; name: string; value: PropValue; expect?: string | null },
-): Promise<PropEditResult> {
+export async function editJsxProp(root: string, opts: { src: string; name: string; value: PropValue; expect?: string | null }): Promise<PropEditResult> {
   const loc = resolveSource(root, opts.src);
   const abs = loc.abs;
   const code = await readResolved(loc);

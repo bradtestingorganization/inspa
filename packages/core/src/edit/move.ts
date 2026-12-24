@@ -24,7 +24,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { findJsxElement } from "./text.js";
 import { assertInDesignerScope } from "../designer-scope.js";
@@ -139,7 +139,10 @@ export function rewriteJsxMove(
   if ((bStart >= aStart && b.end <= a.end) || (aStart >= bStart && a.end <= b.end)) {
     throw new MoveEditError("nested", "One element is inside the other; it can't move there.");
   }
-  for (const [n, who] of [[a, "This element"], [b, "The target"]] as const) {
+  for (const [n, who] of [
+    [a, "This element"],
+    [b, "The target"],
+  ] as const) {
     const why = placement(n);
     if (why === "list") {
       throw new MoveEditError("list", `${who} is rendered from a list (\`.map\`), so it can't move on its own: reorder the data instead.`);

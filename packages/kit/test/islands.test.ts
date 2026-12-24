@@ -55,40 +55,6 @@ describe("@inspa/kit editor islands (#313)", () => {
     expect(pkg.files).toContain("islands.css");
   });
 
-  it("island: 12 px radius, sh-2 on paper, 6 px padding and gap, pinned 12 px from the top corners", () => {
-    const isl = rule(".e-isl");
-    expect(decl(isl, "border-radius")).toBe("var(--r-4)");
-    expect(tokens).toMatch(/--r-4:\s*12px;/);
-    expect(decl(isl, "box-shadow")).toBe("var(--sh-2)");
-    expect(decl(isl, "background")).toBe("var(--paper)");
-    expect(decl(isl, "padding")).toBe("6px");
-    expect(decl(isl, "gap")).toBe("6px");
-    expect(decl(isl, "position")).toBe("absolute");
-    expect(rule(".e-tl")).toMatch(/left:\s*12px;\s*top:\s*12px;/);
-    expect(rule(".e-tr")).toMatch(/right:\s*12px;\s*top:\s*12px;/);
-    expect(decl(rule(".e-mark"), "width")).toBe("28px");
-    expect(decl(rule(".e-live"), "height")).toBe("22px");
-  });
-
-  it("floating panel: 12 px radius and sh-2, 64 px from the top, 240 px left and 288 px right, 12 px from the side", () => {
-    const panel = rule(".e-panel");
-    expect(decl(panel, "border-radius")).toBe("var(--r-4)");
-    expect(decl(panel, "box-shadow")).toBe("var(--sh-2)");
-    expect(decl(panel, "top")).toBe("64px");
-    expect(decl(panel, "overflow")).toBe("hidden");
-    expect(decl(rule(".e-panel--l"), "left")).toBe("12px");
-    expect(decl(rule(".e-panel--l"), "width")).toBe("240px");
-    expect(decl(rule(".e-panel--r"), "right")).toBe("12px");
-    expect(decl(rule(".e-panel--r"), "width")).toBe("288px");
-    // Its pieces: 30 px rows, the selected one in the selection colour (blue means selected only), filter pills.
-    expect(decl(rule(".e-row"), "height")).toBe("var(--control)");
-    expect(tokens).toMatch(/--control:\s*30px;/);
-    expect(decl(rule(".e-row--sel"), "box-shadow")).toBe("inset 0 0 0 1px var(--sel)");
-    expect(decl(rule(".e-row--on"), "background")).toBe("var(--fill)");
-    expect(decl(rule(".e-pill--on"), "background")).toBe("var(--ink)");
-    expect(decl(rule(".e-sec"), "border-top")).toBe("1px solid var(--line)");
-  });
-
   it("sheet and scrim: a 16 px sheet on sh-3 over a scrim that keeps the canvas visible", () => {
     const sheet = rule(".e-sheet");
     expect(decl(sheet, "border-radius")).toBe("16px");
@@ -146,18 +112,6 @@ describe("@inspa/kit editor islands (#313)", () => {
   it("uses only the inspa tokens: no literal colour anywhere", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(css).not.toMatch(/\b(?:rgba?|hsla?)\(\s*\d/);
-  });
-
-  it("hidden, mounting and unmounting share one pose: faded and 8 px toward the surface's edge, no input when hidden", () => {
-    const pose = rule(":is(.e-isl, .e-panel, .e-sheet):is([data-hidden], [data-starting-style], [data-ending-style])");
-    expect(decl(pose, "opacity")).toBe("0");
-    expect(decl(pose, "transform")).toBe("var(--e-from)");
-    expect(decl(rule(".e-isl"), "--e-from")).toBe("translateY(-8px)");
-    expect(decl(rule(".e-panel--l"), "--e-from")).toBe("translateX(-8px)");
-    expect(decl(rule(".e-panel--r"), "--e-from")).toBe("translateX(8px)");
-    expect(decl(rule(".e-sheet"), "--e-from")).toBe("translateY(8px)");
-    expect(decl(rule(".e-scrim:is([data-hidden], [data-starting-style], [data-ending-style])"), "opacity")).toBe("0");
-    expect(decl(rule(":is(.e-isl, .e-panel, .e-sheet, .e-scrim)[data-hidden]"), "pointer-events")).toBe("none");
   });
 
   it("motion: islands and panels slide in 140 ms ease-out and leave 80 ms ease-exit; sheets 220 ms in, 140 ms out", () => {

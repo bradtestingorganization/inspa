@@ -8,7 +8,7 @@
  * is left out rather than guessed. Presets and plugins are not read.
  */
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 
 /** v3 theme key → the v4 variable namespace `classTokenNames` (check-pass.ts) and `themeFrom` use. */
 const NAMESPACES: Readonly<Record<string, string>> = {

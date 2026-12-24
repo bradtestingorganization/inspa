@@ -20,7 +20,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { rewriteClassList, type ClassChange } from "../tailwind/classes.js";
 import type { TailwindTheme } from "../tailwind/theme.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";

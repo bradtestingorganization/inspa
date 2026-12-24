@@ -10,10 +10,7 @@ import { kit, read } from "./css";
  * Names that more than one sheet defines today, each with why it is allowed. A new name is never added here without a
  * reason: rename one of the two instead.
  */
-const SHARED: Record<string, string> = {
-  // Pre-existing when this guard landed (#563); each still has to be checked and renamed or merged (listed on #563).
-  ".v-av": "pre-existing: rail.css and shell.css (avatar), to check on #563",
-};
+const SHARED: Record<string, string> = {};
 
 /** Every bare `.v-name` selector in `src`, at any depth (inside @media and @supports too). */
 function bases(src: string): Set<string> {

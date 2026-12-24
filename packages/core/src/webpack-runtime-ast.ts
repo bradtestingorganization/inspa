@@ -28,7 +28,7 @@
  * text in a script (the bundle's table, a chunk, a hot update), so a page's module code is compared with
  * a whole factory of the script, not looked for as any substring.
  */
-import ts from "typescript";
+import ts = require("typescript");
 
 /** A place in a runtime script's text (a UTF-16 offset) where the proxy adds a statement. */
 export interface WebpackRuntimeEdit {
@@ -42,7 +42,13 @@ const BLOCK = ["__webpack_require__.m = __webpack_modules__;", "__webpack_requir
 
 function parse(text: string): ts.SourceFile | null {
   // No JSDoc and no parent links: only the tree is needed, and a bundle of megabytes is mostly comments and code.
-  const source = ts.createSourceFile("bundle.js", text, { languageVersion: ts.ScriptTarget.Latest, jsDocParsingMode: ts.JSDocParsingMode.ParseNone }, false, ts.ScriptKind.JS);
+  const source = ts.createSourceFile(
+    "bundle.js",
+    text,
+    { languageVersion: ts.ScriptTarget.Latest, jsDocParsingMode: ts.JSDocParsingMode.ParseNone },
+    false,
+    ts.ScriptKind.JS,
+  );
   // Any syntax error: nothing about this script is certain.
   const diagnostics = (source as unknown as { parseDiagnostics?: readonly unknown[] }).parseDiagnostics;
   return diagnostics && diagnostics.length > 0 ? null : source;
@@ -73,7 +79,8 @@ const paramNames = (fn: ts.SignatureDeclarationBase): string[] => fn.parameters.
 function hotUpdateBody(node: ts.Node): ts.Block | null {
   if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return null;
   const left = node.left;
-  if (!ts.isElementAccessExpression(left) || !ts.isStringLiteral(left.argumentExpression) || !left.argumentExpression.text.startsWith("webpackHotUpdate")) return null;
+  if (!ts.isElementAccessExpression(left) || !ts.isStringLiteral(left.argumentExpression) || !left.argumentExpression.text.startsWith("webpackHotUpdate"))
+    return null;
   const target = left.expression;
   if (!(target.kind === ts.SyntaxKind.ThisKeyword || (ts.isIdentifier(target) && ["self", "globalThis", "window"].includes(target.text)))) return null;
   const fn = unwrap(node.right);
@@ -92,7 +99,9 @@ function chunkStatement(node: ts.Node): ts.VariableStatement | null {
   }
   if (ts.isIdentifier(d.name) && d.name.text === "moreModules" && ts.isElementAccessExpression(d.initializer)) {
     const e = d.initializer;
-    return ts.isIdentifier(e.expression) && e.expression.text === "data" && ts.isNumericLiteral(e.argumentExpression) && e.argumentExpression.text === "1" ? node : null;
+    return ts.isIdentifier(e.expression) && e.expression.text === "data" && ts.isNumericLiteral(e.argumentExpression) && e.argumentExpression.text === "1"
+      ? node
+      : null;
   }
   return null;
 }
