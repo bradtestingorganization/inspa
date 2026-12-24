@@ -53,7 +53,7 @@ export function PrototypeRows() {
   );
 }
 
-const Plus = () => (
+export const Plus = () => (
   <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
     <path d="M8 3v10M3 8h10" />
   </svg>
