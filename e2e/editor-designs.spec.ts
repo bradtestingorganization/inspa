@@ -125,3 +125,39 @@ test("pages are picked with their checkboxes, and one opens alone while the othe
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("open-page-bar")).toHaveCount(0);
 });
+
+test("an undo while the new design's page is still loading shows on that page", async ({ page }) => {
+  await open(page, "New design");
+  await crumb(page).click();
+  await page.locator('[data-design="original"]').click();
+  await expect(crumb(page)).toHaveText("Original app", { timeout: 60_000 });
+  await page.getByTestId("rail-screens").click();
+  await row(page, "Invoices").dblclick();
+  await expect(heading(page)).toHaveText("Invoices", { timeout: 30_000 });
+  await page.keyboard.press("e");
+  await expect(async () => {
+    await heading(page).dblclick();
+    await expect(heading(page)).toHaveAttribute("contenteditable", /.*/, { timeout: 3000 });
+  }).toPass({ timeout: 40_000 });
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Third words");
+  // A slow start: the design's page has been sent the code with the change, and runs it only once the undo is done.
+  let release = () => {};
+  const undone = new Promise<void>((resolve) => (release = resolve));
+  const sent = page.waitForEvent("console", { predicate: (m) => m.text() === "sent", timeout: 60_000 });
+  await page.route(/InvoicesPage\.tsx/, async (route) => {
+    const response = await route.fetch();
+    if ((await response.text()).includes("Third words")) {
+      await page.evaluate(() => console.log("sent"));
+      await undone;
+    }
+    await route.fulfill({ response });
+  });
+  await page.keyboard.press("Enter");
+  await sent;
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page.getByTestId("editor-toast").filter({ hasText: "Undid" })).toBeVisible({ timeout: 30_000 });
+  release();
+  await expect(page.locator("iframe.ed-held")).toHaveCount(0, { timeout: 30_000 });
+  await expect(heading(page)).toHaveText("Invoices", { timeout: 30_000 });
+});
