@@ -9,6 +9,7 @@ import { toast, type DesignCommands, type DocStore, type SessionStore } from "@i
 import { useEffect } from "react";
 import type { InspaApi } from "../api.js";
 import { createHttp } from "../api/http.js";
+import { saved } from "./hostInspector.js";
 
 /** The event socket closed: the daemon closes it when another design opens. */
 export const EVENTS_CLOSED = "inspa:events-closed";
@@ -94,6 +95,7 @@ export function designCommands(api: InspaApi, store: SessionStore): DesignComman
   const refresh = async () => store.getState().mirror({ designs: await read() });
   /** Opens `slug`, readies its canvas, and loads the page again on it. */
   const go = async (slug: string, ready?: () => Promise<unknown>) => {
+    await saved();
     leaving = true;
     try {
       await post("/open", { slug });

@@ -316,6 +316,7 @@ export function resetSelection(): void {
   tokenPaths.clear();
   provenPaths.clear();
   ownEdits.clear();
+  textAt = undefined;
   typingSince = undefined;
 }
 
@@ -466,10 +467,19 @@ const markOf = (token: string): string => token.slice(token.lastIndexOf(".") + 1
 /** A source location as an editor request names one (`src/A.tsx:42:5`): a file with an extension, a line and a column. */
 const SOURCE_LOCATION = /^[^\s:][^:\n]*\.[A-Za-z]+:\d+:\d+$/;
 
+/**
+ * Where the text being edited is written (`at` of `GET /api/text`): a string's place, not an element's. No page can prove
+ * it, so none is asked and nothing waits for it.
+ */
+let textAt: string | undefined;
+export function noteTextAt(at: string): void {
+  textAt = at;
+}
+
 /** The locations a JSON body names that no held token covers (a plain location next to the selection's tokens). */
 function untokened(value: unknown, into: Set<string>, depth = 0): void {
   if (typeof value === "string") {
-    if (value.length <= 512 && SOURCE_LOCATION.test(value) && !tokens.has(value)) into.add(value);
+    if (value.length <= 512 && SOURCE_LOCATION.test(value) && !tokens.has(value) && value !== textAt) into.add(value);
     // A saved link of a prototype carries the mark of what is written there: the server holds it to that.
   } else if (depth <= 12 && isObject(value) && typeof value.mark !== "string") for (const item of Object.values(value)) untokened(item, into, depth + 1);
 }
@@ -481,7 +491,7 @@ function untokenedQuery(input: RequestInfo | URL, into: Set<string>): void {
   if (at < 0) return;
   const hash = url.indexOf("#", at);
   for (const value of new URLSearchParams(url.slice(at + 1, hash < 0 ? undefined : hash)).values())
-    if (value.length <= 512 && SOURCE_LOCATION.test(value) && !tokens.has(value)) into.add(value);
+    if (value.length <= 512 && SOURCE_LOCATION.test(value) && !tokens.has(value) && value !== textAt) into.add(value);
 }
 
 /** The locations a request names (its query, and its JSON body) that no held token covers. */

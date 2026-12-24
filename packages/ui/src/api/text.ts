@@ -1,4 +1,5 @@
 // Inline text editing and find/replace text (`/api/text`, `/api/text-edit`, `/api/replace-text`). Also `TextEditResponse`, the answer shape of every no-agent source edit.
+import { noteTextAt } from "./source-rev.js";
 import { ApiError, readJson, type Http } from "./http.js";
 
 /** Whether a selected element's text is a static string in its source (#236). */
@@ -115,6 +116,7 @@ export function textApi({ base, fetchImpl, call }: Http): TextApi {
       }`;
       const body = await call<Record<string, unknown>>(`/api/text?${q}`);
       if (body.editable === true && typeof body.text === "string") {
+        if (typeof body.at === "string") noteTextAt(body.at);
         const kinds = ["jsx-text", "prop", "constant", "data", "locale"] as const;
         const kind = kinds.find((k) => k === body.kind);
         return {
