@@ -48,6 +48,13 @@ const MAX_RUNNING = 3;
  */
 const TOUCH_AGAIN_MS = [1000, 3000, 8000];
 
+/** A design made ahead for the first change goes again when nothing was selected for this long. */
+const SPARE_IDLE_MS = 10 * 60_000;
+/** A page is asked for again when it fails: an app's own build can still be writing what the page needs. */
+const PAGE_TRIES = 3;
+/** A page that hasn't come by then is not waited for. */
+const PAGE_WAIT_MS = 60_000;
+
 /** 200 ms apart. */
 const STOP_TRIES = 75;
 
@@ -76,6 +83,16 @@ export interface DesignsApi {
   take: (req: IncomingMessage, res: ServerResponse) => boolean | Promise<boolean>;
   /** The same for an event socket. */
   takeUpgrade: (req: IncomingMessage, socket: Duplex, head: Buffer) => boolean;
+  /**
+   * Something on `page` of the original app was selected, so a change to it is likely: make the design it would go to now,
+   * start its app and load the page there. Making it at the first change leaves the page waiting for all of that.
+   */
+  selected: (page?: string) => void;
+  /**
+   * What the original app's background work waits for: the page of the design made ahead, or, with a design open, the
+   * original app being opened again. Undefined: nothing. Never rejects.
+   */
+  first: () => Promise<void> | undefined;
   /** Stop every design. */
   close: () => Promise<void>;
 }
@@ -113,6 +130,8 @@ export function createDesignsApi(o: {
   install?: (root: string) => Promise<string | null>;
   /** Start a daemon on a design's folder. */
   start: (design: Session) => Promise<DesignDaemon>;
+  /** Make the first change's design ahead ({@link DesignsApi.selected}): for an app that takes long to show its first page. */
+  ahead?: boolean;
   /** A design was deleted. */
   removed?: (design: Session) => void;
   /** Reads a pull request's state; default `gh`, null never asks. */
@@ -176,7 +195,8 @@ export function createDesignsApi(o: {
     return down;
   }
 
-  async function run(slug: string): Promise<DesignDaemon> {
+  /** `known`: the design, when no list has it. */
+  async function run(slug: string, known?: Session): Promise<DesignDaemon> {
     const up = running.get(slug);
     if (up) {
       running.delete(slug);
@@ -185,7 +205,7 @@ export function createDesignsApi(o: {
     }
     const start = async () => {
       await stopping.get(slug)?.catch(() => undefined);
-      const s = await find(slug);
+      const s = known ?? (await find(slug));
       await core.prepareDesign(root, s.root, core.designWorktree(root, s));
       const d = await o.start(s).catch((e: unknown) => {
         throw new Refusal(502, "not-started", (e as Error).message);
@@ -207,6 +227,18 @@ export function createDesignsApi(o: {
     return going;
   }
 
+  /** Set while a design is open. */
+  let away: { over: Promise<void>; end: () => void } | undefined;
+  const leave = () => {
+    let end = () => {};
+    const over = new Promise<void>((ok) => (end = ok));
+    away ??= { over, end };
+  };
+  const back = () => {
+    away?.end();
+    away = undefined;
+  };
+
   async function openDesign(slug: string, ifNone = false): Promise<string> {
     let url: string;
     if (slug === ORIGINAL_APP) {
@@ -222,6 +254,11 @@ export function createDesignsApi(o: {
     if (ifNone && open !== null) return running.get(open)?.appUrl ?? o.originalUrl();
     if (open !== slug) {
       open = slug;
+      if (slug === ORIGINAL_APP) back();
+      else {
+        leave();
+        void dropSpare();
+      }
       // The client connects again, and gets the events of what is open now.
       for (const socket of sockets) socket.destroy();
     }
@@ -283,20 +320,111 @@ export function createDesignsApi(o: {
     };
   }
 
+  /** The design made ahead for the first change. */
+  interface Spare {
+    /** Its app runs. Never rejects: undefined when it could not be made. */
+    made: Promise<Session | undefined>;
+    /** The pages asked for in its app, and whether each has been shown there. */
+    pages: Map<string, boolean>;
+    idle?: ReturnType<typeof setTimeout>;
+  }
+  let spare: Spare | undefined;
+  let loading: Promise<void> | undefined;
+
+  /** Asks the spare design's app for a page, so that it is built by the time it is looked at. */
+  async function load(of: Spare, page: string): Promise<void> {
+    of.pages.set(page, false);
+    const s = await of.made;
+    for (let n = 0; s && n < PAGE_TRIES; n++) {
+      const app = running.get(s.design!.slug)?.appUrl;
+      if (!app) return;
+      const r = await fetch(new URL(page, app), { signal: AbortSignal.timeout(PAGE_WAIT_MS) }).catch(() => undefined);
+      await r?.arrayBuffer().catch(() => undefined);
+      if (r?.ok) return void of.pages.set(page, true);
+      await new Promise((ok) => setTimeout(ok, 1000));
+    }
+  }
+
+  function selected(page = "/"): void {
+    if (!o.ahead || closed || open !== ORIGINAL_APP || direct || making) return;
+    if (!spare) {
+      const made = async () => {
+        const s = await inTurn(async () => {
+          // One left behind when Inspa was killed.
+          for (const old of await core.spareDesigns(root)) await core.removeDesign(root, old);
+          return core.createDesign(root, { name: "New design", spare: true });
+        });
+        try {
+          if (!closed) await run(s.design!.slug, s);
+          return s;
+        } catch {
+          // The first change tries again, and says why it can't.
+          await inTurn(() => core.removeDesign(root, s)).catch(() => undefined);
+          return undefined;
+        }
+      };
+      spare = { made: made().catch(() => undefined), pages: new Map() };
+    }
+    clearTimeout(spare.idle);
+    spare.idle = setTimeout(() => void dropSpare(), SPARE_IDLE_MS);
+    spare.idle.unref();
+    if (!/^\/(?!\/)/.test(page) || spare.pages.has(page)) return;
+    const mine: Promise<void> = Promise.all([loading, load(spare, page)]).then(() => {
+      if (loading === mine) loading = undefined;
+    });
+    loading = mine;
+  }
+
+  async function removeSpare(s: Session | undefined): Promise<void> {
+    if (!s) return;
+    await stop(s.design!.slug);
+    await inTurn(() => core.removeDesign(root, s));
+  }
+
+  /** The spare design is not needed: nothing is in it. */
+  function dropSpare(): Promise<void> {
+    const was = spare;
+    spare = undefined;
+    clearTimeout(was?.idle);
+    return was ? was.made.then(removeSpare).catch(() => undefined) : Promise.resolve();
+  }
+
+  /** The spare design as the first change's own, named `name`; undefined when there is none, or the app has moved on since. */
+  async function useSpare(name: string): Promise<{ slug: string; daemon: DesignDaemon; shown: boolean } | undefined> {
+    const was = spare;
+    spare = undefined;
+    clearTimeout(was?.idle);
+    const s = await was?.made;
+    if (!was || !s) return undefined;
+    const { slug } = s.design!;
+    try {
+      const daemon = await run(slug, s);
+      // Its daemon has its own copy of the session, which is the one the change goes into.
+      if (await inTurn(() => core.takeSpare(root, daemon.session.current()!, name))) return { slug, daemon, shown: [...was.pages.values()].includes(true) };
+    } catch {
+      /* a new one then */
+    }
+    void removeSpare(s).catch(() => undefined);
+    return undefined;
+  }
+
   /** The first change on the original app: the design it goes to, one for changes that arrive together. */
-  let making: Promise<{ slug: string; daemon: DesignDaemon }> | undefined;
+  let making: Promise<{ slug: string; daemon: DesignDaemon; shown: boolean }> | undefined;
   const makeForChange = () =>
     (making ??= (async () => {
-      const s = await inTurn(async () => {
-        const names = new Set((await core.listDesigns(root)).map((x) => x.name));
-        let name = "New design";
-        for (let n = 2; names.has(name); n++) name = `New design ${n}`;
-        return core.createDesign(root, { name });
-      });
+      const names = new Set((await core.listDesigns(root)).map((x) => x.name));
+      let name = "New design";
+      for (let n = 2; names.has(name); n++) name = `New design ${n}`;
+      const ready = await useSpare(name);
+      if (ready) {
+        await openDesign(ready.slug);
+        return ready;
+      }
+      const s = await inTurn(() => core.createDesign(root, { name }));
       const { slug } = s.design!;
       try {
         await openDesign(slug);
-        return { slug, daemon: await run(slug) };
+        return { slug, daemon: await run(slug), shown: false };
       } catch (e) {
         await inTurn(() => core.removeDesign(root, s)).catch(() => undefined); // nothing is in it yet
         throw e;
@@ -528,9 +656,10 @@ export function createDesignsApi(o: {
       if (NEEDS_CHANGES.test(path)) refuse(res, new Refusal(409, "original", "This is the original app: it has no changes. Open a design first."));
       else
         makeForChange().then(
-          ({ slug, daemon }) => {
+          ({ slug, daemon, shown }) => {
             res.setHeader("x-inspa-design", slug);
-            res.once("finish", () => touchAgain(slug));
+            // An app that has shown a page watches its files.
+            if (!shown) res.once("finish", () => touchAgain(slug));
             answerFrom(daemon, req, res);
           },
           (e: unknown) => refuse(res, e),
@@ -546,10 +675,14 @@ export function createDesignsApi(o: {
       d.inspa.server.emit("upgrade", req, socket, head);
       return true;
     },
+    selected,
+    first: () => away?.over ?? loading,
     async close() {
       closed = true;
+      back();
+      const dropped = dropSpare();
       await Promise.all([...starting.values()].map((p) => p.catch(() => undefined)));
-      await Promise.all([...stopping.values(), ...[...running.keys()].map(stop)]);
+      await Promise.all([...stopping.values(), ...[...running.keys()].map(stop), dropped]);
     },
   };
   return designs;

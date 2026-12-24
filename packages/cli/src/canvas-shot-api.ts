@@ -134,6 +134,8 @@ export interface CanvasShotApiOptions {
   concurrency?: number;
   /** The pages to shoot as the API starts, under the keys of the editor's first tiles of them (#1631); off by default. */
   warm?: () => Promise<readonly string[]>;
+  /** What the pictures nobody asked for yet wait for: something the computer has to do first. */
+  hold?: () => Promise<unknown> | undefined;
 }
 
 /** An option (variant) to shoot: where its dev server runs and the folder its source is in. */
@@ -594,6 +596,9 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     };
     return { req, ...keyOf(url, view.width, view.height, null, null, `thumb:${spec.state}`, build, recipe) };
   };
+  const held = async () => {
+    for (let wait = opts.hold?.(); wait && !closed; wait = opts.hold?.()) await wait;
+  };
   let probed = false;
   const frames: FrameShots = {
     fingerprint: (fresh) => fingerprint(fresh),
@@ -620,6 +625,8 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       // a background render must not race the frame the designer is looking at. A failed one just has no picture.
       await warmed; // the pages on the canvas first
       const { req, key, etag } = await thumbRequest(spec, build);
+      await held();
+      if (closed) throw new Error("the canvas shots are closed");
       return get(key, etag, req, true);
     },
     async peek(spec, source) {
@@ -650,6 +657,8 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       const left = [...routes];
       const work = async () => {
         for (let route = left.shift(); route !== undefined && warming && !closed; route = left.shift()) {
+          await held();
+          if (closed) return;
           const req = frameRequest({ route, ...WARM_SIZE, theme: null, scheme: null });
           const { key, etag, same } = keyOf(req.url, req.width, req.height, null, null, WARM_V, (req.source = await fingerprint()));
           noteNewest(same, key, etag);

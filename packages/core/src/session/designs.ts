@@ -11,7 +11,7 @@ import type { PrototypeDoc } from "@inspa/protocol";
 import { partsOf, readPrototypeDoc } from "../draft-prototype.js";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, readdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { saidWords } from "@inspa/protocol";
 import { configuredBaseBranch } from "../compare-base.js";
@@ -32,6 +32,7 @@ import {
   listSessions,
   rebaseDesign,
   stepPatch,
+  useSpare,
   type Checkpoint,
   type DesignInfo,
   type Session,
@@ -116,7 +117,12 @@ export async function uncommittedWork(root: string): Promise<string[]> {
 }
 
 /** The designs of the project at `root`, oldest first. */
-export async function listDesigns(root: string): Promise<Session[]> {
+export const listDesigns = async (root: string): Promise<Session[]> => (await everyDesign(root)).filter((s) => !s.design!.spare);
+
+/** Designs made ahead that no change went into ({@link DesignInfo.spare}). */
+export const spareDesigns = async (root: string): Promise<Session[]> => (await everyDesign(root)).filter((s) => s.design!.spare);
+
+async function everyDesign(root: string): Promise<Session[]> {
   const repo = await repoPaths(root).catch(() => undefined);
   if (!repo) return [];
   const find = async (slug: string) => {
@@ -137,8 +143,8 @@ export function designWorktree(root: string, design: Session): string {
   return path.join(designsDir(root), design.design!.slug);
 }
 
-/** `from`: the design to copy, with its changes; none: the original app, at the last commit. */
-export async function createDesign(root: string, opts: { name: string; from?: Session; pages?: string[] }): Promise<Session> {
+/** `from`: the design to copy, with its changes; none: the original app, at the last commit. `spare`: made ahead ({@link DesignInfo.spare}). */
+export async function createDesign(root: string, opts: { name: string; from?: Session; pages?: string[]; spare?: boolean }): Promise<Session> {
   const unavailable = await designsUnavailable(root);
   if (unavailable) throw unavailable;
   const name = opts.name.replace(/\s+/g, " ").trim().slice(0, 120);
@@ -158,6 +164,7 @@ export async function createDesign(root: string, opts: { name: string; from?: Se
     slug,
     branch: `inspa/${slug}`,
     baseRef: opts.from?.design?.baseRef ?? baseRef,
+    ...(opts.spare ? { spare: true as const } : {}),
     ...(opts.pages?.length ? { pages: opts.pages } : opts.from?.design?.pages ? { pages: opts.from.design.pages } : {}),
   };
   try {
@@ -166,7 +173,7 @@ export async function createDesign(root: string, opts: { name: string; from?: Se
     await must(root, [...quiet, "worktree", "add", "--quiet", "--detach", worktree, opts.from?.base ?? commit]);
     const appDir = path.join(worktree, prefix);
     await prepareDesign(root, appDir, worktree);
-    await copyFile(path.join(opts.from?.root ?? root, SCRATCH_DIR, "workspace.json"), path.join(appDir, SCRATCH_DIR, "workspace.json")).catch(() => undefined);
+    await copyLayout(opts.from?.root ?? root, appDir);
     return opts.from ? await copyDesign(opts.from, appDir, { name, design }) : await createSession(appDir, { name, design });
   } catch (e) {
     await removeWorktree(root, worktree).catch(() => undefined);
@@ -175,13 +182,35 @@ export async function createDesign(root: string, opts: { name: string; from?: Se
   }
 }
 
+const copyLayout = (from: string, to: string) =>
+  copyFile(path.join(from, SCRATCH_DIR, "workspace.json"), path.join(to, SCRATCH_DIR, "workspace.json")).catch(() => undefined);
+
+/**
+ * Give the spare design to the first change, as if it was made now: the canvas, Inspa's settings and the `.env` files
+ * are the ones of this moment. False: the original app has moved on since, so the change needs a new design.
+ */
+export async function takeSpare(root: string, spare: Session, name: string): Promise<boolean> {
+  const [{ commit }, baseRef] = await Promise.all([originalApp(root), branchBase(root)]);
+  if (commit !== spare.base || baseRef !== spare.design!.baseRef) return false;
+  await prepareDesign(root, spare.root, designWorktree(root, spare));
+  await copyLayout(root, spare.root);
+  await useSpare(spare, name);
+  return true;
+}
+
+/** Copy a file that differs: a dev server starts again when its `.env` is written, the same or not. */
+async function copyChanged(from: string, to: string): Promise<void> {
+  const [now, was] = await Promise.all([readFile(from), readFile(to).catch(() => undefined)]);
+  if (!was?.equals(now)) await copyFile(from, to);
+}
+
 /** The project's Inspa settings a design follows; they are saved in the user's folder. */
 const SETTINGS = ["settings.json", "controls.json", "drafts-location.json"];
 
 /** Give a design what git does not carry: Inspa's settings and the app's git-ignored `.env` files, as they are now. Before each start. */
 export async function prepareDesign(root: string, appDir: string, worktree: string): Promise<void> {
   const scratch = await ensureScratchDir(appDir);
-  for (const f of SETTINGS) await copyFile(path.join(root, SCRATCH_DIR, f), path.join(scratch, f)).catch(() => undefined);
+  for (const f of SETTINGS) await copyChanged(path.join(root, SCRATCH_DIR, f), path.join(scratch, f)).catch(() => undefined);
   if (existsSync(path.join(appDir, "package.json")) && !existsSync(path.join(appDir, "node_modules"))) {
     // The dev server's cache goes here. It ignores itself: the user's own ignore rules may not, and are not ours to change.
     await mkdir(path.join(appDir, "node_modules"));
@@ -194,7 +223,7 @@ export async function prepareDesign(root: string, appDir: string, worktree: stri
   ])) {
     const env = (await readdir(from).catch(() => [])).filter((f) => /^\.env(\.|$)/.test(f));
     // Only what git ignores: anything else would become part of the design's steps, and its pull request.
-    if (env.length) for (const f of lines((await git(to, ["check-ignore", "--", ...env])).out)) await copyFile(path.join(from, f), path.join(to, f));
+    if (env.length) for (const f of lines((await git(to, ["check-ignore", "--", ...env])).out)) await copyChanged(path.join(from, f), path.join(to, f));
   }
 }
 

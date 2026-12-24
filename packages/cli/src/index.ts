@@ -3,6 +3,7 @@ import { openNote, renderOpenNote } from "./support-note.js";
 import { acquireProjectLock, EditHistory, getFreePort, ProjectLockedError, type DesignInfo, type ProjectLock } from "@inspa/core";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
+import { totalmem } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { doctor, doctorTimings, type DoctorOptions } from "./doctor.js";
@@ -623,6 +624,9 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     : createDesignsApi({
         root: opts.cwd,
         originalUrl: () => appUrl,
+        // Next.js builds a page when it is first asked for, which takes a large app many seconds. A second dev server
+        // while someone only looks around is too much for a small computer.
+        ahead: plan.project.framework === "next" && totalmem() > 7 * 1024 ** 3,
         original: session,
         removed: (s) => chats.deleteChatsOf(s.id),
         start: (s) =>
@@ -646,6 +650,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   try {
     inspa = await startInspaServer({
       ...(designs ? { designs } : { nested: true }),
+      ...(opts.design?.spare ? { spare: true } : {}),
       uiDir,
       appUrl,
       port: opts.port,

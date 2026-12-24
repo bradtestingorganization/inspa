@@ -83,6 +83,9 @@ test("server and client components are edited one change after another", async (
   // Between the heading's name and its bar, which sit over the middle and the start of the line below it.
   await retype(page, doc(page).locator("section > p"), "Overdue: two", { x: 90, y: 4 });
   await expect.poll(() => source("app/page.tsx"), { timeout: 30_000 }).toContain("<p>Overdue: two</p>");
+  await expect(doc(page).locator("section > p")).toHaveText("Overdue: two", { timeout: 30_000 });
+  // Nothing says that the page is on its way once it is there.
+  await expect(page.getByTestId("editor-frame-coming")).toHaveCount(0);
   expect(git(app, "status", "--short")).toBe("");
 
   // A second design starts from the app, and an edit in it leaves the first design as it was.

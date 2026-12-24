@@ -10,6 +10,8 @@
 .ed-frame > .ed-foot { top: auto; bottom: calc(14 * var(--v-px)); translate: -50% 0; pointer-events: none; }
 /* A word about the state just picked, by the page's State buttons: an open page's foot is often off the screen. */
 .ed-frame > .ed-head { top: calc(14 * var(--v-px)); translate: -50% 0; pointer-events: none; }
+/* The page as it is now is about to change: a word at its top, the same size at every zoom. */
+.ed-coming { position: absolute; left: 50%; top: calc(14px / var(--k-zoom, 1)); z-index: 2; padding: 7px 14px; border-radius: 99px; background: var(--float); box-shadow: var(--sh-isl); color: var(--ink); font: var(--fw-medium) 13px / 18px var(--sans); white-space: nowrap; transform-origin: top center; transform: translateX(-50%) scale(calc(1 / var(--k-zoom, 1))); pointer-events: none; animation: k-fade var(--dur-fade) linear; }
 /* A page that broke in the middle of a change keeps its last good picture; the word comes only when it takes a while. */
 .ed-frame > .ed-cover { position: absolute; inset: 0; z-index: 3; }
 .ed-frame > .ed-updating {

@@ -28,8 +28,9 @@ it("Next.js 15's prerender manifest is never left half written when many pages o
   mkdirSync(next, { recursive: true });
   const installed = (version: string) => writeFileSync(path.join(next, "package.json"), JSON.stringify({ name: "next", version }));
   installed("16.0.0");
-  expect(nextEnv(top, {})).toEqual({});
+  const watchOnly = nextEnv(top, {});
   installed("15.5.12");
+  expect(nextEnv(top, {})).not.toEqual(watchOnly);
   const env = nextEnv(top, { NODE_OPTIONS: "--no-deprecation" });
   expect(env.NODE_OPTIONS).toMatch(/^--no-deprecation --import=data:\S+$/);
 
@@ -52,4 +53,21 @@ it("Next.js 15's prerender manifest is never left half written when many pages o
   });
   expect(seen.toString().trim()).toBe("true 1");
   expect(nextEnv(top, { NODE_OPTIONS: "--import some-package" })).toEqual({});
+});
+
+it("Next.js's file watcher sees nothing in the app's .inspa folder, whatever the version", () => {
+  const next = path.join(top, "node_modules", "next");
+  mkdirSync(next, { recursive: true });
+  writeFileSync(path.join(next, "package.json"), JSON.stringify({ name: "next", version: "16.0.0" }));
+  for (const d of [".inspa/worktrees", "src"]) mkdirSync(path.join(top, d), { recursive: true });
+  writeFileSync(path.join(top, "src", "page.tsx"), "");
+  // As watchpack looks at a folder: it reads it, and is told of what changes in it.
+  const script = `const fs = require("fs"), path = require("path"); const seen = [];
+    for (const d of [".inspa", ".inspa/worktrees", "src"]) fs.watch(path.join(process.argv[1], d)).on("change", () => seen.push(d)).on("error", () => {});
+    fs.readdir(path.join(process.argv[1], ".inspa"), (e, own) => fs.readdir(path.join(process.argv[1], "src"), (e2, src) => {
+      for (const d of [".inspa", ".inspa/worktrees", "src"]) fs.writeFileSync(path.join(process.argv[1], d, "new.txt"), "");
+      setTimeout(() => { console.log(JSON.stringify([own, src, [...new Set(seen)]])); process.exit(); }, 500);
+    }));`;
+  const out = execFileSync(process.execPath, ["-e", script, top], { env: { ...process.env, ...nextEnv(top, {}) }, encoding: "utf8" });
+  expect(JSON.parse(out)).toEqual([[], ["page.tsx"], ["src"]]);
 });

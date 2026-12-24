@@ -42,7 +42,7 @@ import {
 } from "@inspa/editor";
 import { changesInApp } from "@inspa/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { inspectorCommands, saved, saving, writeDesign } from "./hostInspector.js";
+import { inspectorCommands, progressNow, saved, saving, watchProgress, writeDesign } from "./hostInspector.js";
 import "../tokens.css";
 import "../kit.css";
 import { setupNotices } from "../api/setup.js";
@@ -411,16 +411,29 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     const read = () => {
       if (document.visibilityState === "hidden") return;
       api.getSession!().then(
-        (s) => live && takeSession(store, s),
-        () => undefined,
+        (s) => {
+          if (!live) return;
+          takeSession(store, s);
+          // The first change is in a design this page has not followed yet: its step shows once it has.
+          if (!(onOriginal(store) && s?.cur)) tell();
+        },
+        () => live && tell(),
       );
     };
+    const tell = () => store.getState().mirror({ saving: progressNow() });
+    // A change that was being saved is said to be saved when its step is there too.
+    const offProgress = watchProgress((now) =>
+      now !== "code" && store.getState().saving === "code" && document.visibilityState !== "hidden" ? read() : tell(),
+    );
+    const offDesign = store.subscribe((s, prev) => void (s.designs?.open !== prev.designs?.open && read()));
     read();
     const t = setInterval(read, SESSION_POLL_MS);
     document.addEventListener("visibilitychange", read);
     window.addEventListener("focus", read);
     return () => {
       live = false;
+      offProgress();
+      offDesign();
       clearInterval(t);
       document.removeEventListener("visibilitychange", read);
       window.removeEventListener("focus", read);

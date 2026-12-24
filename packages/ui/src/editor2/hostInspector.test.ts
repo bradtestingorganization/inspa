@@ -5,7 +5,7 @@ import { BY_HAND_NOTE } from "@inspa/editor";
 import { ApiError } from "../api.js";
 import type { MotionReadResponse } from "../api/motion.js";
 import { motionApi } from "../api/motion.js";
-import { inspectorCommands, motionPrompt, writeDesign } from "./hostInspector.js";
+import { afterEdits, codeChanged, inTurn, inspectorCommands, motionPrompt, watchProgress, writeDesign } from "./hostInspector.js";
 import { PROMPT_EVENT } from "./hostRuns.js";
 
 const read: MotionReadResponse = {
@@ -186,4 +186,42 @@ it("a change whose new design can't start says how to start it, without the comm
   const req = { src: "a.tsx:1:1", changes: [{ prop: "color", value: "red", from: "" }], name: "p", isComponent: false };
   await expect(writeDesign({ styleEdit } as never, null, req)).rejects.toThrow();
   expect(toasts.list().at(-1)?.text).toBe("Couldn't save that change. The new design's app can't start. Add DATABASE_URL to .env.local, then start again");
+});
+
+describe("how far a change by hand is", () => {
+  const page = () => window.dispatchEvent(new MessageEvent("message", { data: { type: "inspa:redrawn" }, source: null }));
+  const follow = () => {
+    const said: unknown[] = [];
+    return { said, off: watchProgress((now) => said.push(now)) };
+  };
+
+  it("is on its way to the code until the last write ends, then to the page until one takes new code", async () => {
+    const { said, off } = follow();
+    await Promise.all([inTurn(async () => 1), inTurn(async () => 2)]);
+    await vi.waitFor(() => expect(said).toEqual(["code", "page"]));
+    page();
+    expect(said).toEqual(["code", "page", null]);
+    off();
+  });
+
+  it("waits for no page after a refusal, a step back with nothing to take back, or a page that was faster", async () => {
+    const { said, off } = follow();
+    await expect(inTurn(() => Promise.reject(new Error("no")))).rejects.toThrow("no");
+    await vi.waitFor(() => expect(said).toEqual(["code", null]));
+    await afterEdits(async () => undefined);
+    await vi.waitFor(() => expect(said).toEqual(["code", null, "code", null]));
+    await afterEdits(async () => (codeChanged(), page()));
+    await vi.waitFor(() => expect(said).toEqual(["code", null, "code", null, "code", null]));
+    off();
+  });
+
+  it("stops saying so when no page shows the change", async () => {
+    vi.useFakeTimers();
+    const { said, off } = follow();
+    await inTurn(async () => 1);
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(said).toEqual(["code", "page", null]);
+    off();
+    vi.useRealTimers();
+  });
 });
