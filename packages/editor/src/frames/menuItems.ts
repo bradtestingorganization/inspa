@@ -103,6 +103,8 @@ export interface MenuContext {
   exploreSet?: { name: string; size: number };
   /** SR-8: the screen an explore draft was made beside: "Replace <name>" leads its Make it real rows. */
   origin?: ExploreOrigin;
+  /** FR-10: the frame is a pinned state, so taking it off the canvas deletes it. */
+  pinned?: boolean;
   /** What Delete takes when the frame is a page of the app, a step of a prototype, or a version waiting for a pick. */
   deletes?: "page" | "prototype" | "version";
   /** #1412: the size chip's words ("Desktop · 1280") while the header has no room for the chip: a Size row leads. */
@@ -197,7 +199,9 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
                     ? "Make it real in Drafts"
                     : r.id === "remove" && ctx.exploreDraft
                       ? "Throw away"
-                      : r.id === "remove" && ctx.deletes === "prototype"
+                      : r.id === "remove" && ctx.pinned
+                        ? "Delete pinned state"
+                        : r.id === "remove" && ctx.deletes === "prototype"
                         ? "Remove this step"
                         : r.id === "throwAwaySet" && ctx.exploreSet
                           ? `Throw away the set (${ctx.exploreSet.size})`
@@ -218,7 +222,7 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
                   : COMING_SOON,
           }),
       ...(r.sep || (lead && r.id === "focus") ? { sep: true } : {}),
-      ...(r.danger || (r.id === "remove" && ctx.exploreDraft) ? { danger: true } : {}),
+      ...(r.danger || (r.id === "remove" && (ctx.exploreDraft || ctx.pinned)) ? { danger: true } : {}),
     });
   }
   return out;

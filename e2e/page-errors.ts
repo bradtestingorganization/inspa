@@ -247,7 +247,7 @@ export async function visitStates(page: Page, errors: PageErrors, ids: readonly 
     const rows = await stateRows(page, id);
     // Every other state first, then back to the first (the live data).
     for (const row of [...rows.slice(1), ...rows.slice(0, 1)]) {
-      errors.step = `${labels[i]} › ${row.text || row.id || "Data"}`;
+      errors.step = `${labels[i]} › ${row.text || row.id || "Normal"}`;
       const before = (await appIframe(page, id).getAttribute("src")) ?? "";
       await openStateMenu(page, id);
       await page.getByTestId("editor-frame-state-menu").locator(`[data-item="${row.id}"]`).click();

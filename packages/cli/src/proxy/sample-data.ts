@@ -6,8 +6,9 @@
  * on, every data request of the page, to any address, goes to `POST /__inspa/sample` here instead of out: writes too, so
  * a real backend never hears of it. A write that reaches the proxy another way (a plain form, a worker) is answered here.
  *
- *   POST /__inspa/sample?m=<method>&u=<address>&c=<page load>&s=<empty|lots>   the answer
+ *   POST /__inspa/sample?m=<method>&u=<address>&c=<page load>&s=<empty|few|lots|is-…>   the answer
  *   POST /__inspa/sample/saw?p=<page>         what a page's requests did, also from the ones only photographed for the canvas
+ *   ANY  /__inspa/sample/failed?s=<status>   that status, for a request of a page held in a failed state
  *   GET  /__inspa/sample/server?since=<ms>    what the dev server's own requests did since: { failed, used } paths
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -18,6 +19,7 @@ import {
   dataCall,
   readAppForSample,
   readSampleModel,
+  sampleAsk,
   sampleDirOf,
   sampleOn,
   samplePaths,
@@ -30,6 +32,7 @@ import { readBody } from "../http.js";
 const ANSWER = "/__inspa/sample";
 const SERVER = "/__inspa/sample/server";
 const SAW = "/__inspa/sample/saw";
+const FAILED = "/__inspa/sample/failed";
 const MAX_BODY = 20 * 1024 * 1024;
 
 /** What each page's requests did at its last load, by path: `/api/fixtures/sample` tells the editor. Kept beside the pages' pictures, as those are. */
@@ -92,7 +95,7 @@ export function createSampleHandler(root: string | undefined): SampleHandler {
   const reply = async (req: IncomingMessage, res: ServerResponse, method: string, url: string, session: string, state: string | null): Promise<void> => {
     try {
       const body = await readBody(req, { maxBytes: MAX_BODY });
-      const ask = () => read()?.sample.answer({ method, url, body, state: state === "empty" || state === "lots" ? state : "normal" }, sessionOf(session));
+      const ask = () => read()?.sample.answer({ method, url, body, ...sampleAsk(state) }, sessionOf(session));
       let a = ask();
       if (a?.guessed && method === "GET" && (await learn().catch(() => false))) a = ask();
       a ??= { status: 503, body: { message: "No sample data yet" }, guessed: true };
@@ -127,6 +130,12 @@ export function createSampleHandler(root: string | undefined): SampleHandler {
           .then((text) => keepReport(root, url.searchParams.get("p") ?? "/", JSON.parse(text)))
           .catch(() => undefined)
           .finally(() => (res.writeHead(204, { "Cache-Control": "no-store" }), res.end()));
+        return true;
+      }
+      if (url.pathname === FAILED) {
+        const s = Number(url.searchParams.get("s"));
+        res.writeHead(s >= 400 && s < 600 ? s : 500, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end('{"message":"Something went wrong"}');
         return true;
       }
       if (url.pathname !== ANSWER) return false;
@@ -180,11 +189,20 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
   const here = w.location;
   const realFetch = w.fetch;
   const asked = new URLSearchParams(here.search);
-  const hold = cfg.on ? asked.get("__inspa_requests") : null;
+  // The overlay holds the page's own `fetch` calls to its own address; everything else is held here, also while sample data is off.
+  const hold = asked.has("__inspa_requests_match") ? null : asked.get("__inspa_requests");
   const state = (asked.get("__inspa_state") ?? "").replace("sample-", "");
+  /** The status a page held in a failed state gets for its requests; 0 when it isn't. */
+  const failure = (h: string | null) => (h === "error" ? 500 : h === "not-found" ? 404 : h === "no-access" ? 403 : 0);
   const load = Math.random().toString(36).slice(2);
   const report = { type: "inspa:sample", on: cfg.on, failed: [] as string[], used: [] as string[], ok: 0 };
-  const page = here.pathname;
+  let page = here.pathname;
+  /** An app that changes page by itself: what the last page asked for is not this one's. */
+  const moved = () => {
+    if (here.pathname === page) return;
+    page = here.pathname;
+    Object.assign(report, { failed: [], used: [], ok: 0 });
+  };
   let timer = 0;
   /** Data requests still out: a page is only judged once they are back, and never once it is being left. */
   let out = 0;
@@ -197,10 +215,13 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
     if (out > 0 || left) return;
     timer = w.setTimeout(() => {
       if (w.parent !== w) w.parent.postMessage(report, "*");
-      realFetch?.call(w, `/__inspa/sample/saw?p=${encodeURIComponent(page)}`, { method: "POST", body: JSON.stringify(report) }).catch(() => {});
+      // A page shown loading or failing on purpose says nothing about the backend.
+      if (!asked.has("__inspa_requests") && !asked.has("__inspa_state"))
+        realFetch?.call(w, `/__inspa/sample/saw?p=${encodeURIComponent(page)}`, { method: "POST", body: JSON.stringify(report) }).catch(() => {});
     }, 150);
   };
   const saw = (list: "failed" | "used", url: URL) => {
+    moved();
     if (!report[list].includes(url.pathname) && report[list].length < 50) report[list].push(url.pathname);
     tell();
   };
@@ -212,7 +233,7 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
     }
   };
   const answerUrl = (method: string, url: URL) =>
-    `${here.origin}/__inspa/sample?${new URLSearchParams({ m: method, u: url.href, c: load, s: state === "empty" || state === "lots" ? state : "" })}`;
+    `${here.origin}/__inspa/sample?${new URLSearchParams({ m: method, u: url.href, c: load, s: asked.get("__inspa_state")?.startsWith("sample-") ? state : "" })}`;
   /** A server action or a router's own write: the app's server would pass it on, and only it knows the answer. It waits. */
   const waits = (method: string, url: URL, header: (n: string) => string | null) =>
     method !== "GET" && url.origin === here.origin && (!!header("next-action") || /\.data$/.test(url.pathname) || url.searchParams.has("_data"));
@@ -232,7 +253,7 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
       const accept = headers.get("accept") ?? "";
       const kind = url ? kindOf(method, url, here.origin, accept, cfg.known) : "pass";
       if (!url || kind === "pass") return realFetch.call(w, input, init);
-      if (!cfg.on) {
+      if (!cfg.on && !(hold && kind === "data" && url.origin !== here.origin)) {
         const sent = realFetch.call(w, input, init);
         if (kind === "data" && method === "GET") {
           out++;
@@ -241,7 +262,10 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
               (r: Page) => {
                 if (r.type === "opaque") return;
                 if (broken(r.status, r.headers.get("content-type") ?? "", url, accept)) saw("failed", url);
-                else if (r.ok) report.ok++;
+                else if (r.ok) {
+                  moved();
+                  report.ok++;
+                }
               },
               (e: Page) => void (e?.name !== "AbortError" && !(init?.signal ?? input?.signal)?.aborted && saw("failed", url)),
             )
@@ -254,8 +278,9 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
       }
       if (kind === "drop") return Promise.resolve(new w.Response(null, { status: 204 }));
       saw("used", url);
-      if (hold === "error")
-        return Promise.resolve(new w.Response('{"message":"Something went wrong"}', { status: 500, headers: { "content-type": "application/json" } }));
+      const status = failure(hold);
+      if (status)
+        return Promise.resolve(new w.Response('{"message":"Something went wrong"}', { status, headers: { "content-type": "application/json" } }));
       if (hold === "network") return Promise.reject(new TypeError("Failed to fetch"));
       const signal = init?.signal ?? input?.signal;
       if (hold === "loading" || waits(method, url, (n) => headers.get(n)))
@@ -282,7 +307,7 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
       const r = this.__inspa;
       const kind = r?.url ? kindOf(r.method, r.url, here.origin, r.accept, cfg.known) : "pass";
       if (kind === "pass") return send.call(this, body);
-      if (!cfg.on) {
+      if (!cfg.on && !(hold && kind === "data")) {
         if (kind === "data" && r.method === "GET") {
           let stopped = false;
           out++;
@@ -293,7 +318,10 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
             out--;
             if (stopped) return tell();
             if (this.status === 0 || broken(this.status, this.getResponseHeader("content-type") ?? "", r.url, r.accept)) saw("failed", r.url);
-            else if (this.status < 400) report.ok++;
+            else if (this.status < 400) {
+              moved();
+              report.ok++;
+            }
             tell();
           });
         }
@@ -302,7 +330,7 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
       if (kind === "data") saw("used", r.url);
       if (hold === "loading") return undefined;
       const { responseType, timeout } = this;
-      const to = hold === "error" || hold === "network" ? `${here.origin}/__inspa/sample/failed` : answerUrl(r.method, r.url);
+      const to = hold === "network" || failure(hold) ? `${here.origin}/__inspa/sample/failed?s=${failure(hold) || 500}` : answerUrl(r.method, r.url);
       open.call(this, "POST", to, r.rest[0] ?? true);
       this.withCredentials = false;
       if (r.rest[0] !== false) {
@@ -347,6 +375,12 @@ function pageSample(w: Page, cfg: { on: boolean; server: boolean; known: string[
   }
   // A page that asks for nothing says so too: its header had the last page's word.
   w.addEventListener("load", () => w.setTimeout(tell, 600));
+  w.addEventListener("popstate", () =>
+    w.setTimeout(() => {
+      moved();
+      tell();
+    }, 300),
+  );
   if (cfg.server)
     w.addEventListener("load", () => {
       const since = Math.floor(w.performance.timeOrigin) - 50;

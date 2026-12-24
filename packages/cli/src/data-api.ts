@@ -92,17 +92,18 @@ const toRun = (runId: string, state: DataRun["state"], r?: GenerateResult, error
   ...(r?.usage ? { usage: r.usage } : {}),
 });
 
+/** The project's edit agent from its settings and the env; null when none is ready. */
+export function editAgentOf(root: string): AgentAdapter | null {
+  try {
+    return checkAgent(root, nodeDoctorDeps(), [coreModuleDir()]).ok ? getAgentFor(root, "edit") : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The handler for `startInspaServer`'s `api`: true when it answered the request. */
 export function createDataApi(options: DataApiOptions) {
-  const resolveAgent = (): AgentAdapter | null => {
-    if (options.agent) return options.agent();
-    try {
-      if (!checkAgent(options.root, nodeDoctorDeps(), [coreModuleDir()]).ok) return null;
-      return getAgentFor(options.root, "edit");
-    } catch {
-      return null;
-    }
-  };
+  const resolveAgent = (): AgentAdapter | null => (options.agent ? options.agent() : editAgentOf(options.root));
   let latest: DataRun | null = null;
   let seq = 0;
   const announce = (e: Parameters<EventBus["publish"]>[0]) => {

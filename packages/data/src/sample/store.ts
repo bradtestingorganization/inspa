@@ -46,7 +46,7 @@ export function writeSampleModel(dir: string, model: SampleModel): void {
 }
 
 /** The shape of a mock the project already has, for a request nothing else describes. */
-function shapeOfValue(v: unknown): Shape {
+export function shapeOfValue(v: unknown): Shape {
   if (v === null) return { type: "null" };
   if (Array.isArray(v)) return { type: "array", items: v.length ? unionOf(v.slice(0, 5).map(shapeOfValue)) : { type: "any" } };
   if (typeof v === "object") return objectOf(Object.fromEntries(Object.entries(v as object).map(([k, x]) => [k, shapeOfValue(x)])));
@@ -67,7 +67,19 @@ export function makeSampleModel(root: string, old: SampleModel | null, today: Da
     // Mocks are a bonus.
   }
   for (const key of report.unresolved) if (!shapes.some((s) => s.key === key)) shapes.push({ key, shape: { type: "any" } });
-  return { version: 1, seed: old?.seed ?? 1, made: today.toISOString().slice(0, 10), shapes, words: report.words, edits: old?.edits ?? {} };
+  const learned = old?.learned ?? {};
+  for (const s of shapes) if (s.shape.type === "any" && learned[s.key]) s.shape = learned[s.key]!;
+  return {
+    version: 1,
+    seed: old?.seed ?? 1,
+    made: today.toISOString().slice(0, 10),
+    shapes,
+    words: report.words,
+    edits: old?.edits ?? {},
+    ...(old?.learned ? { learned } : {}),
+    ...(old?.written ? { written: old.written } : {}),
+    ...(old?.writtenBy ? { writtenBy: old.writtenBy } : {}),
+  };
 }
 
 /** {@link makeSampleModel} beside this process's own work: reading a big project takes seconds. */

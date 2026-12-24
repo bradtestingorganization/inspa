@@ -239,6 +239,7 @@ function FrameMenu({
     live: !!frame.src,
     comment: !!hostCommands.panels?.addNote && can(role, "comment"),
     picture: !!hostCommands.exports,
+    pinned: !!frame.stateOf && frame.recipe !== undefined,
     locked,
     slow,
     ...(frame.id.startsWith("option-") && frame.id !== "option-now"

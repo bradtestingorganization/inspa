@@ -27,8 +27,6 @@ export interface FrameCommands {
   switchState?: (id: string, state: string) => void;
   /** FR-3: ⌥-pick in the state menu: that state as its own frame, beside this one. */
   openState?: (id: string, state: string) => void;
-  /** FR-3: "Add one from sample data": the recorder's fixtures (P0-1). */
-  addFixtureState?: (id: string) => void;
   /** FR-7: "Spread states ⇧S" in the state menu. */
   spreadStates?: (id: string) => void;
   /** FR-7: "Collapse": fold the spread state, size and theme frames back into this frame. */
@@ -46,6 +44,10 @@ export interface FrameCommands {
    * pin's route and recipe (same pin, same name), instead of adding a pin.
    */
   rerecordState?: (id: string) => void;
+  /** FR-10: delete one of the frame's pinned states, with an Undo. */
+  deletePinned?: (id: string, state: string) => void;
+  /** Have the AI design a state the page has no look for (`FrameStateFact.missing`). */
+  designState?: (id: string, state: string) => void;
   /** FR-10: the pin dialog's Pin (with the name) and Cancel. */
   pinConfirm?: (name: string) => void;
   pinCancel?: () => void;

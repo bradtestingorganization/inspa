@@ -35,7 +35,7 @@ describe("frame states (#314)", () => {
     });
     expect(FrameStatesSchema.safeParse(report).success).toBe(true);
     expect(report.states.map((s) => [s.id, s.name, s.kind])).toEqual([
-      ["default", "Data", "data"],
+      ["default", "Normal", "data"],
       ["big-customer", "Big customer", "data"],
       ["empty", "Empty", "empty"],
       ["server-error", "Server error", "error"],
@@ -76,7 +76,7 @@ describe("frame states (#314)", () => {
     });
     expect(FrameStatesSchema.parse(report)).toEqual(report);
     expect(report.states.map((s) => [s.id, s.name, s.kind, s.source.from])).toEqual([
-      ["live", "Data", "data", "live"],
+      ["live", "Normal", "data", "live"],
       ["big-one", "Big One", "data", "declared"],
       ["big-customer", "Big customer", "data", "fixtures"],
       ["signed-out", "Signed out", "data", "fixtures"],
@@ -99,7 +99,7 @@ describe("frame states (#314)", () => {
     });
     expect(FrameStatesSchema.safeParse(report).success).toBe(true);
     expect(report.states.map((s) => [s.id, s.name, s.kind, s.reachable ?? true, s.reason ?? null])).toEqual([
-      ["default", "Data", "data", true, null],
+      ["default", "Normal", "data", true, null],
       ["pin-new-invoice", "New invoice modal", "modal", true, null],
       ["pin-orphan", "New invoice modal", "modal", false, "missing-base"],
       ["pin-filters", "Filters", "drawer", true, null],
@@ -133,7 +133,7 @@ describe("frame states (#314)", () => {
     });
     expect(FrameStatesSchema.safeParse(report).success).toBe(true);
     expect(report.states.map((s) => [s.id, s.name, s.kind])).toEqual([
-      ["default", "Data", "data"],
+      ["default", "Normal", "data"],
       ["no-invoices", "No invoices", "empty"],
       ["loading", "Loading", "loading"],
       ["pending", "Pending", "loading"],
@@ -142,7 +142,7 @@ describe("frame states (#314)", () => {
   });
 
   it("keeps at most MAX_FRAME_STATES and the first of a repeated id", () => {
-    const files = Array.from({ length: 20 }, (_, i) => ({ name: `case-${i}`, fixtures: [ok([i])] }));
+    const files = Array.from({ length: 30 }, (_, i) => ({ name: `case-${i}`, fixtures: [ok([i])] }));
     const report = frameStatesFromFixtures({ frameId: "s1", route: "/", files: [...files, { name: "case-0", fixtures: [] }] });
     expect(report.states).toHaveLength(MAX_FRAME_STATES);
     expect(report.states.filter((s) => s.id === "case-0")).toHaveLength(1);

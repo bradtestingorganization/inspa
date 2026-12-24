@@ -168,6 +168,8 @@ export interface FrameShotSpec {
 export interface FrameShots {
   /** The project's source fingerprint. `fresh`: read it again now, not the one memoised in the last second. */
   fingerprint(fresh?: boolean): Promise<string>;
+  /** Which sample data answers the app now: it changes with no edit to the code. */
+  data?(): string;
   /** The shot of `spec` at source `source`, from memory or disk only (null when not taken), and when it was taken. */
   peek(spec: FrameShotSpec, source: string): Promise<{ png: Buffer; takenAt: number } | null>;
   /** Take the shot of `spec` at source `source` (or reuse the one already taken). */
@@ -519,7 +521,10 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       notes.delete(key);
       const png = await limit(() => shoot(req, (note) => notes.set(key, note)), later);
       // Still "loading" the second time: that is how the page looks (a dot that always pulses).
-      if (before === "busy" && notes.get(key) === "busy") notes.delete(key);
+      const now = notes.get(key);
+      if (before === "busy" && now === "busy") notes.delete(key);
+      // A state's small picture of a page that went blank or broke twice is what that state looks like, for this source.
+      if (req.scaleTo && now && before === now) cache.set(key, png);
       noteTaken(key, Date.now());
       // A picture that isn't the page as it should be is taken again next time, never kept as if it were.
       if (!notes.has(key)) track(toDisk(etag, png));
@@ -602,6 +607,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   let probed = false;
   const frames: FrameShots = {
     fingerprint: (fresh) => fingerprint(fresh),
+    data: () => (opts.root ? sampleVersion(sampleDirOf(opts.root)) : ""),
     dataStates() {
       // Unknown, and no shot on its way will tell (every one so far came from the caches): load the app's `/` once to read it.
       if (declared === undefined && !probed && !inflight.size && !closed && !opts.shoot) {

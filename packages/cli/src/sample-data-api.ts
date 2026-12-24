@@ -1,26 +1,35 @@
 /**
  * Sample data for an app with no backend: made-up answers with the app's own shapes, kept in `.inspa/sample-data/` (so
- * never in a pull request) and given by the app's proxy (proxy/sample-data.ts) while it is on. No agent is needed.
+ * never in a pull request) and given by the app's proxy (proxy/sample-data.ts) while it is on. It is there at once and
+ * needs no agent; with one, `write` has the person's AI replace the made-up words and numbers with ones about this app.
  *
- *   GET  /api/fixtures/sample          -> { on, made, onServer, pages: what each page's requests did, by path }; with `?rows` also `tables`: the records, to change them
+ *   GET  /api/fixtures/sample          -> { on, made, onServer, agent, writtenBy, writing, pages: what each page's requests did, by path }; with `?rows` also `tables`: the records, to change them
  *   POST /api/fixtures/sample {}       -> fill: read the app's code (again) and switch it on
  *        { action: "off" }             -> switch it off; what was made and changed is kept
  *        { action: "new" }             -> other made-up records, without the person's changes
  *        { action: "back" }            -> what "new" replaced
  *        { action: "edit", thing, i, values }  -> change one record; a value of null puts the made-up one back
+ *        { action: "write", about? }   -> the AI writes it, one thing after another; `writing` says how far it is
+ *        { action: "stop" }            -> stop it writing; nothing it wrote is kept
  *        each answers what GET does, with `ok: true`.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { ensureScratchDir } from "@inspa/core";
+import { type AgentAdapter, ensureScratchDir } from "@inspa/core";
 import {
   createSampleReader,
+  projectContext,
   readAppForSample,
   readSampleModel,
+  sampleReadingPrompt,
   type SampleModel,
   sampleDirOf,
   sampleOn,
+  sampleWritingPrompt,
   setSampleOn,
+  takeRead,
+  takeWritten,
+  unknownRequests,
   writeSampleModel,
 } from "@inspa/data/node";
 import { rendersOnServer } from "./data-env.js";
@@ -29,17 +38,112 @@ import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 
 export const SAMPLE_PATH = "/api/fixtures/sample";
 
-export function createSampleDataApi(opts: { root: string }) {
+/** How many things the AI writes at once. */
+const AT_ONCE = 3;
+
+/** The AI at work: which thing it is on, how many are done, and why it gave up. Kept once it has ended, until the next one. */
+interface Writing {
+  /** `writing` also while it reads the code first, for an app that never says what its data looks like: `total` is 0 then. */
+  state: "writing" | "done" | "failed" | "stopped";
+  now: string[];
+  done: number;
+  total: number;
+  error?: string;
+}
+
+export function createSampleDataApi(opts: { root: string; agent?: () => AgentAdapter | null }) {
   const dir = sampleDirOf(opts.root);
   const read = createSampleReader(dir);
   const status = (rows = false) => ({
     on: sampleOn(dir),
     made: read() !== null,
     onServer: rendersOnServer(opts.root),
+    agent: agentOf()?.name ?? null,
+    writtenBy: read()?.model.writtenBy ?? null,
+    writing,
     pages: sampleReports(opts.root),
     ...(rows ? { tables: read()?.sample.tables() ?? [] } : {}),
   });
   let before: SampleModel | null = null;
+  let writing: Writing | null = null;
+  let stop: AbortController | null = null;
+  /** The person's AI, when it can answer without changing files. */
+  const agentOf = (): AgentAdapter | null => {
+    try {
+      const a = opts.agent?.() ?? null;
+      return a?.planOpen ? a : null;
+    } catch {
+      return null;
+    }
+  };
+
+  /** Has the AI write every thing's records, a few at a time, and keeps them together at the end: the pages change once. */
+  async function write(agent: AgentAdapter, about: string | undefined): Promise<void> {
+    const run: Writing = { state: "writing", now: [], done: 0, total: 0 };
+    const mine = new AbortController();
+    writing = run;
+    stop = mine;
+    const ask = (prompt: string) =>
+      agent.planOpen!({ prompt, context: { target: { file: "package.json", line: 1 } } }, prompt, { cwd: opts.root, signal: mine.signal });
+    let wrong: string | undefined;
+    const old = readSampleModel(dir);
+    const unknown = old ? unknownRequests(old) : [];
+    if (old && unknown.length) {
+      try {
+        const learned = takeRead(unknown, await ask(sampleReadingPrompt(unknown)));
+        if (mine.signal.aborted) return;
+        if (Object.keys(learned).length)
+          writeSampleModel(dir, {
+            ...old,
+            learned: { ...old.learned, ...learned },
+            shapes: old.shapes.map((s) => (learned[s.key] ? { ...s, shape: learned[s.key]! } : s)),
+          });
+      } catch (e) {
+        wrong = e instanceof Error ? e.message : String(e);
+      }
+    }
+    const tables = read()?.sample.tables() ?? [];
+    run.total = tables.length;
+    const written: NonNullable<SampleModel["written"]> = {};
+    const app = projectContext(opts.root);
+    const left = [...tables];
+    const next = async (): Promise<void> => {
+      for (let t = left.shift(); t && !mine.signal.aborted; t = left.shift()) {
+        const { id } = t;
+        run.now.push(id);
+        try {
+          const prompt = sampleWritingPrompt(t, {
+            app,
+            about,
+            others: tables.filter((x) => x.id !== id).map((x) => x.id),
+            today: new Date().toISOString().slice(0, 10),
+          });
+          const got = takeWritten(t, await ask(prompt));
+          if (got) Object.assign(written, got);
+          else wrong ??= "Its answer wasn't a list of records.";
+        } catch (e) {
+          wrong ??= e instanceof Error ? e.message : String(e);
+        }
+        run.now = run.now.filter((x) => x !== id);
+        run.done++;
+      }
+    };
+    await Promise.all(Array.from({ length: AT_ONCE }, next));
+    if (mine.signal.aborted) return;
+    const model = readSampleModel(dir);
+    if (!Object.keys(written).length || !model) {
+      run.state = "failed";
+      run.error = wrong ?? "This app's code doesn't say what its data looks like.";
+      return;
+    }
+    before = model;
+    writeSampleModel(dir, { ...model, edits: {}, written, writtenBy: { agent: agent.name, ...(about ? { about } : {}) } });
+    run.state = "done";
+  }
+  const halt = () => {
+    stop?.abort();
+    if (writing?.state === "writing") writing.state = "stopped";
+  };
   /** One reading of the app at a time: two presses are one fill. */
   let filling: Promise<void> | null = null;
 
@@ -54,7 +158,7 @@ export function createSampleDataApi(opts: { root: string }) {
       sendJson(res, 405, { ok: false, error: "Sample data is a GET or a POST" });
       return true;
     }
-    let body: { action?: unknown; thing?: unknown; i?: unknown; values?: unknown };
+    let body: { action?: unknown; thing?: unknown; i?: unknown; values?: unknown; about?: unknown };
     try {
       body = ((await readJsonBody(req, { maxBytes: 1_000_000 })) ?? {}) as typeof body;
     } catch (e) {
@@ -63,7 +167,10 @@ export function createSampleDataApi(opts: { root: string }) {
     }
     const refuse = (code: number, error: string): true => (sendJson(res, code, { ok: false, error }), true);
     const model = readSampleModel(dir);
-    if (body.action === "off") setSampleOn(dir, false);
+    if (body.action === "off") {
+      halt();
+      setSampleOn(dir, false);
+    } else if (body.action === "stop") halt();
     else if (body.action === undefined || body.action === "fill") {
       try {
         // Its own ignore file, so what is made here is in no pull request.
@@ -78,9 +185,16 @@ export function createSampleDataApi(opts: { root: string }) {
       }
       setSampleOn(dir, true);
     } else if (!model) return refuse(409, "There is no sample data yet.");
+    else if (body.action === "write") {
+      const agent = agentOf();
+      if (!agent) return refuse(409, "Connect an AI in Settings first.");
+      if (writing?.state !== "writing") void write(agent, typeof body.about === "string" ? body.about.trim().slice(0, 500) || undefined : undefined);
+    }
     else if (body.action === "new") {
+      halt();
       before = model;
-      writeSampleModel(dir, { ...model, seed: model.seed + 1, edits: {} });
+      const { written: _, writtenBy: __, ...rest } = model;
+      writeSampleModel(dir, { ...rest, seed: model.seed + 1, edits: {} });
     } else if (body.action === "back") writeSampleModel(dir, before ?? model);
     else if (body.action === "edit") {
       const { thing, i, values } = body;

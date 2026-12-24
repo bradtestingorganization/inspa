@@ -39,6 +39,7 @@ import {
   type SnapshotSource,
   type Step,
   startsDesign,
+  sampleData,
 } from "@inspa/editor";
 import { changesInApp } from "@inspa/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -53,7 +54,7 @@ import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { claimProjectState } from "./projectState.js";
 import { launcherLink, nativeFolderPicker } from "../shell/launcherLink.js";
-import { SAMPLE_CHANGED } from "./dataCommands.js";
+import { followSampleWriting, SAMPLE_CHANGED } from "./dataCommands.js";
 import { importCommands, readSampleData } from "./importHost.js";
 import { designTokens } from "./designTokens.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
@@ -617,7 +618,8 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
   );
   // Sample data changed: new pictures. A new picture: its page has just said whether it has its data.
   useEffect(() => {
-    void readSampleData(doc);
+    // The AI may still be writing from before this window was loaded.
+    void readSampleData(doc).then(() => sampleData().writing && followSampleWriting(document).catch(() => undefined));
     const changed = () => snapshots.refresh?.();
     window.addEventListener(SAMPLE_CHANGED, changed);
     let timer: ReturnType<typeof setTimeout> | undefined;

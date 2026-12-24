@@ -446,6 +446,7 @@ export function screenRoute(s: Screen, decl: DataStates | null): string {
     if (decl?.values.includes(v)) return withDataState(s.route, decl.query, v);
     if (v === "loading") return withRequestHold(s.route, { mode: "loading" });
     if (v === "request-error") return withRequestHold(s.route, { mode: "error" });
+    if (v === "not-found" || v === "no-access") return withRequestHold(s.route, { mode: v });
     // DA-7: a saved state or Signed out is a fixtures folder; the data worker reads it from the frame URL's `__inspa_state`.
     if (v !== "empty" && v !== "error" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v)) return withDataState(s.route, "__inspa_state", v);
   } catch {
@@ -760,6 +761,29 @@ export function pinState(
   const added: PinnedState = { id: pinId, name: label, kind: pin.kind ?? "modal", route: pin.route, recipe: pin.recipe };
   const screens = doc.screens.map((x) => (x.id === id ? { ...x, pinned: [...(x.pinned ?? []), added] } : x));
   return { doc: withRoomFor({ ...doc, screens }, id), id: added.id };
+}
+
+/** The layout without that pinned state; null when the screen has none. The rest of its row closes up. */
+export function removePinnedState(doc: WorkspaceDoc, id: string, pinId: string): WorkspaceDoc | null {
+  if (!doc.screens.find((x) => x.id === id)?.pinned?.some((p) => p.id === pinId)) return null;
+  return {
+    ...doc,
+    screens: doc.screens.map((x) => {
+      if (x.id !== id) return x;
+      const { pinned, ...rest } = x;
+      const left = pinned!.filter((p) => p.id !== pinId);
+      return left.length ? { ...rest, pinned: left } : rest;
+    }),
+  };
+}
+
+/** The layout with a deleted pinned state back in its place in the row; null when it is there, or its screen is gone. */
+export function putBackPinnedState(doc: WorkspaceDoc, id: string, pin: PinnedState, at: number): WorkspaceDoc | null {
+  const s = doc.screens.find((x) => x.id === id);
+  if (!s || s.pinned?.some((p) => p.id === pin.id)) return null;
+  const pinned = [...(s.pinned ?? [])];
+  pinned.splice(at, 0, pin);
+  return withRoomFor({ ...doc, screens: doc.screens.map((x) => (x.id === id ? { ...x, pinned } : x)) }, id);
 }
 
 /**

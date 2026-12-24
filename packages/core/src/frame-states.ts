@@ -49,7 +49,7 @@ export function fixturesStateKind(fixtures: readonly Pick<Fixture, "status" | "b
 
 const KIND_ORDER: Record<FrameStateKind, number> = { data: 0, empty: 1, loading: 2, error: 3, modal: 4, drawer: 4 };
 const KIND_NAME: Record<FrameStateKind, string> = {
-  data: "Data",
+  data: "Normal",
   empty: "Empty",
   loading: "Loading",
   error: "Error",
@@ -84,6 +84,8 @@ export interface FrameStatesInput {
   declared?: DataStates | null;
   /** List the held request states, Loading (`loading`) and Request error (`request-error`) (#307). */
   held?: boolean;
+  /** With `held`: the app's code tells a 404 or a 403 apart from other failures, so those are candidates too. */
+  statuses?: readonly ("not-found" | "no-access")[];
   /** The project's saved state folders and Signed out (DA-7, `GET /api/data/states`), by their ids. */
   saved?: readonly { id: string; label: string }[];
   /** The frame's pinned states, kept as they were pinned (one whose replay failed may carry `reachable: false`). */
@@ -96,7 +98,7 @@ export interface FrameStatesInput {
 const STATE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /**
- * A frame's states: Data first (the `default` fixtures file, else the live app), then the other fixtures files,
+ * A frame's states: Normal first (the `default` fixtures file, else the live app), then the other fixtures files,
  * declared values, held request states and saved states by kind (Data, Empty, Loading, Error), then the pinned modals
  * and drawers in pin order. A declared state's id is its value (the editor's row id) when that is a valid id. At most
  * `MAX_FRAME_STATES`; a repeated id keeps its first state. A pinned state whose base state is gone stays, marked
@@ -126,6 +128,8 @@ export function frameStatesFromFixtures(input: FrameStatesInput): FrameStates {
   if (input.held) {
     found.push({ id: "loading", name: "Loading", kind: "loading", source: { from: "held", mode: "loading" } });
     found.push({ id: "request-error", name: "Request error", kind: "error", source: { from: "held", mode: "error" } });
+    for (const mode of input.statuses ?? [])
+      found.push({ id: mode, name: mode === "not-found" ? "Not found" : "No access", kind: "error", source: { from: "held", mode } });
   }
   for (const s of input.saved ?? []) {
     if (!STATE_ID.test(s.id)) continue;
@@ -137,7 +141,7 @@ export function frameStatesFromFixtures(input: FrameStatesInput): FrameStates {
   const states: FrameState[] = [];
   // The live app is Data unless a fixtures file is (a declared, held or saved state never stands in for it).
   if (!found.some((s) => s.kind === "data" && s.source.from === "fixtures" && files.has(s.id)))
-    states.push({ id: "live", name: "Data", kind: "data", source: { from: "live" } });
+    states.push({ id: "live", name: "Normal", kind: "data", source: { from: "live" } });
   for (const s of [...found, ...(input.pinned ?? [])]) {
     if (states.length === MAX_FRAME_STATES || states.some((x) => x.id === s.id)) continue;
     if (s.source.from === "pinned") {

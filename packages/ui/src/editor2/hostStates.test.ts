@@ -1,7 +1,7 @@
 import type { FrameFacts } from "@inspa/editor";
 import { describe, expect, it } from "vitest";
 import type { WorkspaceDoc } from "../canvasModel.js";
-import { pinsOf, srcFor, statesChangedOf, thumbsOf, withDataState, withStates } from "./hostStates.js";
+import { pageReportOf, pinsOf, srcFor, statesChangedOf, thumbsOf, withDataState, withStates } from "./hostStates.js";
 
 const ws = {
   schemaVersion: 2,
@@ -80,7 +80,7 @@ describe("hostStates (FR-3)", () => {
     expect(withStates(out, { query: "state", values: ["empty"] }, {}).s1!.states.some((s) => s.kind === "pinned")).toBe(false);
   });
 
-  it("puts each of the daemon's pictures on the row with its id, Data's on Data, and makes none up (#1456, #1873)", () => {
+  it("puts each of the daemon's pictures on the row with its id, the live one on Normal, and makes none up (#1456, #1873)", () => {
     const pic = (id: string) => `/api/frames/s1/states/${id}/thumb.png?v=1`;
     const live = pic("live");
     const pin = pic("pin-new-ab12cd");
@@ -89,7 +89,7 @@ describe("hostStates (FR-3)", () => {
       route: "/invoices",
       current: "live",
       states: [
-        { id: "live", name: "Data", kind: "data", source: { from: "live" }, thumbnail: live },
+        { id: "live", name: "Normal", kind: "data", source: { from: "live" }, thumbnail: live },
         // The app's `?state=` value and a held request, pictured on the route the editor's row loads (#1873).
         { id: "empty", name: "Empty", kind: "empty", source: { from: "declared", value: "empty" }, thumbnail: pic("empty") },
         { id: "loading", name: "Loading", kind: "loading", source: { from: "held" }, thumbnail: pic("loading") },
@@ -121,7 +121,8 @@ describe("hostStates (FR-3)", () => {
     const pins = pinsOf([{ id: "s1~pin-pin-new-ab12cd", name: "New", route: "/invoices", stateOf: "s1", recipe }]);
     const frames = { s1: facts("route"), s2: facts("route") };
     const decl = { query: "state", values: ["empty"] };
-    const out = withStates(frames, decl, pins, [], false, { s1: pics });
+    const page = pageReportOf(report);
+    const out = withStates(frames, decl, pins, [], false, { s1: page });
     const row = (id: string) => out.s1!.states.find((s) => s.id === id);
     expect(row("")!.thumbnail).toBe(live);
     expect(row("pin-new-ab12cd")!.thumbnail).toBe(pin);
@@ -133,10 +134,40 @@ describe("hostStates (FR-3)", () => {
     expect(out.s1!.states.some((s) => s.id === "signed-out")).toBe(false);
     expect(out.s2!.states.some((s) => s.thumbnail)).toBe(false);
     // The same pictures keep the object; a new picture is a new one.
-    expect(withStates(out, decl, pins, [], false, { s1: pics }).s1).toBe(out.s1);
-    const newer = withStates(out, decl, pins, [], false, { s1: { ...pics, "": "/api/frames/s1/states/live/thumb.png?v=2" } });
+    expect(withStates(out, decl, pins, [], false, { s1: page }).s1).toBe(out.s1);
+    const newer = withStates(out, decl, pins, [], false, { s1: { ...page, thumbs: { ...pics, "": "/api/frames/s1/states/live/thumb.png?v=2" } } });
     expect(newer.s1).not.toBe(out.s1);
     expect(newer.s2).toBe(out.s2);
+  });
+
+  it("lists only the states the daemon says a page has, and marks the ones it has no look for", () => {
+    const state = (id: string, name: string, more = {}) => ({ id, name, kind: "data", source: { from: id === "live" ? "live" : "held" }, ...more });
+    const page = pageReportOf({
+      loads: true,
+      states: [
+        state("live", "Normal"),
+        state("loading", "Loading", { missing: "normal" }),
+        state("not-found", "Not found"),
+        state("sample-is-status-overdue", "Overdue"),
+      ],
+    });
+    const sample = [
+      { id: "sample-empty", label: "Empty" },
+      { id: "sample-lots", label: "Lots of data" },
+    ];
+    const frames = { s1: facts("route"), s2: { ...facts("route"), current: "request-error" } };
+    const out = withStates(frames, null, {}, sample, false, { s1: page, s2: pageReportOf({ loads: false, states: [state("live", "Normal")] }) });
+    expect(out.s1!.states.map((s) => [s.label, s.missing])).toEqual([
+      ["Normal", undefined],
+      ["Loading", "normal"],
+      ["Not found", undefined],
+      ["Overdue", undefined],
+    ]);
+    // A page that loads nothing has only its normal look, and the one it is showing.
+    expect(out.s2!.states.map((s) => s.id)).toEqual(["", "request-error"]);
+    expect(out.s2!.loads).toBe(false);
+    // Until the pictures are in, no count.
+    expect(withStates(frames, null, {}, sample, false, { s1: { ...page, pending: true } }).s1!.statesPending).toBe(true);
   });
 
   it("reads frames.states.changed off the event socket and ignores every other frame", () => {
