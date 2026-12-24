@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { ClaudeAgent } from "@inspa/agents";
 import { CursorAgent } from "@inspa/agents";
 import { FAKE_LOCATE_MODES, FakeAgent, type FakeLocate } from "./fake.js";
@@ -15,6 +15,9 @@ import { readAgentProvider, userConfigDir } from "../user-settings.js";
 export function agentExecutable(bin: AgentBinary): string | undefined {
   return findAgentExecutable(bin, nodeFindAgentDeps(agentDataDir(userConfigDir())))?.path;
 }
+
+/** Where the GitHub and Cloud sign-ins are kept (cli `github-auth.ts`, `cloud-auth.ts`): no agent may read them. */
+const signInFiles = () => ["github.json", "credentials.json"].map((f) => join(userConfigDir(), f));
 
 export const AGENT_NAMES = ["claude", "fake", "openai", "cursor"] as const;
 export type AgentName = (typeof AGENT_NAMES)[number];
@@ -62,7 +65,12 @@ export function getAgent(name: string | undefined = process.env.INSPA_AGENT, opt
       });
     case "openai":
       // `default` is mapped to Codex's own default by `openaiModelId`; INSPA_MODEL is the fallback (#530).
-      return new OpenAIAgent({ model: opts.model ?? process.env.INSPA_MODEL, ...provider, executable: () => agentExecutable("codex") });
+      return new OpenAIAgent({
+        model: opts.model ?? process.env.INSPA_MODEL,
+        ...provider,
+        executable: () => agentExecutable("codex"),
+        privateFiles: signInFiles,
+      });
     case "cursor":
       // `default` is mapped to Cursor's own default by `cursorModelId` (#597).
       return new CursorAgent({ model: opts.model ?? process.env.INSPA_MODEL });

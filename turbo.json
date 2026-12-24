@@ -17,7 +17,7 @@
   "cacheDir": "node_modules/.cache/turbo",
   "cacheMaxAge": "7d",
   // Tasks see the whole environment (INSPA_*, CI, PATH...). Only a variable a task reads at build time belongs in a
-  // cache key, and a task that reads one lists it in its `env`. One does: @inspa/ui#build inlines
+  // cache key, and a task that reads one lists it in its `env`. Two do: inspa#build (INSPA_GITHUB_CLIENT_ID), and @inspa/ui#build, which inlines
   // VITE_INSPA_CLOUD_PUBLIC_KEY (the Cloud bundle key, #1541). turbo's Vite inference hashes VITE_* into the key
   // already; the task names it too, so a build with another key (or none) never restores the wrong bundle.
   "envMode": "loose",
@@ -68,8 +68,10 @@
     },
     // The CLI copies @inspa/overlay's built dist/ into its own (packages/cli/scripts/copy-overlay.mjs, #140). The
     // overlay is a devDependency of the CLI, so `^build` covers it too; named here so the copy's source is explicit.
+    // It also writes INSPA_GITHUB_CLIENT_ID into dist/ (packages/cli/scripts/write-github-client.mjs).
     "inspa#build": {
       "dependsOn": ["^build", "@inspa/overlay#build"],
+      "env": ["INSPA_GITHUB_CLIENT_ID"],
       "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-cli-tsconfig.build.tsbuildinfo"]
     },
     // The UI compiles parts of @inspa/core, @inspa/vite-plugin and @inspa/overlay (the overlay protocol, #140) from

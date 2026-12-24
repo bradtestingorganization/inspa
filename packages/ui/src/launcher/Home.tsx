@@ -91,6 +91,7 @@ export interface HomeProps {
   onNew: () => void;
   onOpenFolder: () => void;
   onSettings: () => void;
+  onHelp: () => void;
   /** Neither agent is ready: the way to sign in. */
   onSignIn: (() => void) | null;
 }
@@ -112,6 +113,7 @@ export function Home({
   onNew,
   onOpenFolder,
   onSettings,
+  onHelp,
   onSignIn,
 }: HomeProps) {
   const [typed, setTyped] = useState("");
@@ -191,6 +193,12 @@ export function Home({
           </span>
         </nav>
         <div className="hm-isl hm-isl--end">
+          <button type="button" className="st-ib" aria-label="Help" title="Help" data-testid="home-help" onClick={onHelp}>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="6" />
+              <path d="M6.3 6.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.6-.9 1.2M8 11.4v.01" />
+            </svg>
+          </button>
           <button type="button" className="st-ib" aria-label="Settings" title="Settings" data-testid="home-settings" onClick={onSettings}>
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
               <circle cx="8" cy="8" r="2.2" />

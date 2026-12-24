@@ -27,7 +27,7 @@ export const HandoffResultSchema = z.looseObject({
   compareUrl: z.string().optional(),
   prTitle: z.string().optional(),
   prBody: z.string().optional(),
-  /** On GitHub with `gh` missing or signed out: nothing was pushed. */
+  /** On GitHub, which isn't connected: nothing was pushed. */
   needsGithub: z.enum(["install", "sign-in"]).optional(),
   /** The changes went onto this open pull request's branch. */
   addedToPr: z.string().optional(),
@@ -166,7 +166,7 @@ export const connectGithubCommand = defineCommand({
   group: "handoff",
   method: "POST",
   path: "/api/session/handoff/connect",
-  summary: "Start GitHub's own sign-in (`gh auth login`); `handoff.status` has its code and whether it is done.",
+  summary: "Start signing in to GitHub; `handoff.status` has its code and whether it is done.",
   request: NoRequestSchema,
   response: z.object({ ok: z.literal(true) }),
 });

@@ -47,6 +47,8 @@ export function Dialog({
       aria-label={label}
       data-testid={testId}
       onCancel={(e) => {
+        // Another dialog opened over this one, or a file picker left without a file.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         onClose();
       }}

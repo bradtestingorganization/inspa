@@ -53,8 +53,15 @@ export interface CommandResult {
   stderr: string;
 }
 
-/** Runs `cmd args…` in `cwd` without a shell. Never throws for a non-zero exit. `onError`: what it prints to stderr, as it comes. */
-export type CommandRunner = (cmd: string, args: string[], opts: { cwd: string; onError?: (text: string) => void }) => Promise<CommandResult>;
+/**
+ * Runs `cmd args…` in `cwd` without a shell. Never throws for a non-zero exit. `onError`: what it prints to stderr, as it
+ * comes. `env` is added to this process's environment.
+ */
+export type CommandRunner = (
+  cmd: string,
+  args: string[],
+  opts: { cwd: string; onError?: (text: string) => void; env?: Readonly<Record<string, string>> },
+) => Promise<CommandResult>;
 
 export interface ScreenshotRequest {
   url: string;
@@ -209,7 +216,18 @@ export const gitFailed = (args: string[], r: CommandResult) =>
   });
 
 /** Why nothing was sent, or why no pull request was opened. */
-export type HandoffProblem = "no-remote" | "no-base" | "no-access" | "sign-in" | "behind" | "own-checks" | "refused" | "offline" | "not-opened" | "failed";
+export type HandoffProblem =
+  | "no-remote"
+  | "no-base"
+  | "no-access"
+  | "not-allowed"
+  | "sign-in"
+  | "behind"
+  | "own-checks"
+  | "refused"
+  | "offline"
+  | "not-opened"
+  | "failed";
 
 /** The {@link HandoffProblem} behind what git or `gh` printed. */
 export function handoffProblem(output: string): HandoffProblem {
@@ -220,6 +238,8 @@ export function handoffProblem(output: string): HandoffProblem {
     )
   )
     return "offline";
+  // An organization can keep apps out until an owner approves them; GitHub says so with a 403.
+  if (/OAuth App access restrictions/i.test(output)) return "not-allowed";
   if (/could not read (Username|Password)|Authentication failed|terminal prompts disabled|Bad credentials|HTTP 401/i.test(output)) return "sign-in";
   if (
     /Permission denied|Permission to .* denied|Repository not found|returned error: 40[34]|HTTP 40[34]|Could not resolve to a Repository|Resource not accessible/i.test(
@@ -234,12 +254,12 @@ export function handoffProblem(output: string): HandoffProblem {
 }
 
 /** Default runner: `execFile` (no shell), collecting output. */
-export const defaultRunner: CommandRunner = (cmd, args, { cwd, onError }) =>
+export const defaultRunner: CommandRunner = (cmd, args, { cwd, onError, env }) =>
   new Promise((resolve) => {
     const child = execFile(
       cmd,
       args,
-      { cwd, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" } },
+      { cwd, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, ...env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" } },
       (error, stdout, stderr) => {
         if (error && typeof (error as NodeJS.ErrnoException).code === "string") {
           // Spawn failure, e.g. ENOENT when the binary isn't on PATH.

@@ -130,6 +130,8 @@ export function createAssetsApi(opts: EditApiOptions) {
         throw e;
       }
       const prompt = fontStepPrompt(result);
+      // The project had it already: nothing changed, so there is no step.
+      if (!result.files.length) return sendJson(res, 200, { ok: true, ...result, message: prompt });
       let step: number | undefined;
       if (session) {
         try {

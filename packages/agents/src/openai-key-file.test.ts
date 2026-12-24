@@ -56,6 +56,13 @@ describe("codexKeyFileProfile", () => {
     expect(codexKeyFileProfile(design, "plan")![1]).toBe(`permissions.inspa-chat={extends=":read-only",filesystem={${file}="deny"}}`);
   });
 
+  it("leaves out a sign-in kept outside the project, once there is one", () => {
+    const signIn = join(root, "github.json");
+    expect(codexKeyFileProfile(design, "plan", [signIn])).toBeUndefined();
+    writeFileSync(signIn, "{}");
+    expect(codexKeyFileProfile(design, "plan", [signIn])![1]).toContain(`${JSON.stringify(signIn)}="deny"`);
+  });
+
   it("is for a Codex that is known to hold it", () => {
     expect(["codex-cli 0.167.0", "codex-cli 0.170.2", "codex-cli 1.0.0"].map(takesProfile)).toEqual([true, true, true]);
     expect(["codex-cli 0.166.9", "", "codex"].map(takesProfile)).toEqual([false, false, false]);

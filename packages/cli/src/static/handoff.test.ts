@@ -219,7 +219,8 @@ describe("sendToEngineers", () => {
     expect(git(["status", "--porcelain"])).toBe("");
     expect(result.commit).toBe(git(["rev-parse", "HEAD"]));
     expect(calls.some((c) => c.cmd === "git" && c.args.join(" ") === "push origin HEAD")).toBe(true);
-    const issue = calls.find((c) => c.cmd === "gh")!;
+    expect(calls.filter((c) => c.cmd === "gh")[0]!.args).toEqual(["auth", "status"]);
+    const issue = calls.filter((c) => c.cmd === "gh")[1]!;
     expect(issue.args.slice(0, 6)).toEqual(["issue", "create", "--repo", "acme/web", "--title", "Design hand-off: New pricing"]);
     expect(issue.args[6]).toBe("--body-file");
     expect(issue.body).toContain(`https://github.com/designer/acme-design/commit/${result.commit}`);
@@ -245,7 +246,7 @@ describe("sendToEngineers", () => {
   it("refuses an issue for a design folder that is not on GitHub, and says what to do", async () => {
     const { run, calls } = recorder();
     await expect(sendToEngineers(project, { title: "x", to: "acme/web", run, screenshot: null })).rejects.toThrow(/not on GitHub.*--draft-pr/);
-    expect(calls.filter((c) => c.cmd === "gh")).toEqual([]);
+    expect(calls.filter((c) => c.cmd === "gh").map((c) => c.args.join(" "))).toEqual(["auth status"]);
   });
 
   it("as a draft pull request: forks, adds the package under design/handoffs/ on a branch, and opens a draft PR", async () => {
@@ -253,6 +254,7 @@ describe("sendToEngineers", () => {
     const result = await sendToEngineers(project, { title: "New pricing", to: "acme/web", mode: "draft-pr", date: "2026-11-23", run, screenshot: null });
     const gh = calls.filter((c) => c.cmd === "gh").map((c) => c.args.slice(0, 4).join(" "));
     expect(gh).toEqual([
+      "auth status",
       "api user --jq .login",
       "repo fork acme/web --clone=false",
       expect.stringMatching(/^repo clone designer\/web /),
@@ -289,6 +291,14 @@ describe("inspa handoff", () => {
       pageNotes: { "index.html": "Hero is new" },
       dryRun: true,
     });
+  });
+
+  it("sends and writes nothing when GitHub isn't connected", async () => {
+    const run: CommandRunner = async (cmd, args, o) => (cmd === "gh" ? { code: 4, stdout: "", stderr: "gh auth login" } : defaultRunner(cmd, args, o));
+    await expect(sendToEngineers(project, { title: "Hello", to: "acme/web", run, screenshot: null })).rejects.toThrow(
+      /GitHub isn't connected, so nothing was sent/,
+    );
+    expect(existsSync(path.join(project, "handoffs"))).toBe(false);
   });
 
   it("--dry-run prints the gh command and pushes nothing", async () => {

@@ -52,6 +52,9 @@ concurrency:
 env:
   VERSION: ${{ inputs.version || github.ref_name }}
   TAURI_CLI_VERSION: 2.12.4
+  # The GitHub sign-in's client id, which is public (packages/cli/scripts/write-github-client.mjs). Its client secret is
+  # not needed and must never be added.
+  INSPA_GITHUB_CLIENT_ID: ${{ vars.INSPA_GITHUB_CLIENT_ID }}
 
 jobs:
   build:
@@ -100,6 +103,11 @@ jobs:
       - run: npm run build
       - run: mkdir out
         shell: bash
+
+      - name: GitHub sign-in skipped
+        if: env.INSPA_GITHUB_CLIENT_ID == ''
+        shell: bash
+        run: echo "::warning::No INSPA_GITHUB_CLIENT_ID variable, so GitHub sign-in is off in this build. See docs/github-sign-in.md"
 
       # ---- Auto-update key (#129) -----------------------------------------------------------------------------
       # Only the PUBLIC key goes into the app, through a config merged at build time (never committed). Without the
