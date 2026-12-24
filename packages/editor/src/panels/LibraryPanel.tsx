@@ -10,7 +10,8 @@ import "./library.css";
 import { useCommands, useSession, useViewApi } from "../stores.js";
 import { Popover } from "../surfaces/Popover.js";
 import type { LibraryPart, Repeat } from "../system/commands.js";
-import { hexOf, useLibrary, useLibraryApi, useStyles, type LibraryAt, type LibrarySection } from "../system/libraryView.js";
+import { LibraryLogo } from "../system/LibraryLogo.js";
+import { hexOf, useLibrary, useLibraryApi, useShownParts, useStyles, type LibraryAt, type LibrarySection } from "../system/libraryView.js";
 import { newTokenName, textName, words, type LibraryStyle } from "../system/model.js";
 import "./commands.js";
 import { panelLink } from "./panelLink.js";
@@ -26,6 +27,7 @@ export function LibraryPanel() {
   const at = useLibrary((s) => s.at);
   const { library, libraryEdits } = useCommands();
   const data = useLibrary((s) => s.data);
+  const shown = useShownParts();
   const error = useLibrary((s) => s.error);
   const project = useSession((s) => s.project);
   const [query, setQuery] = useState("");
@@ -77,13 +79,7 @@ export function LibraryPanel() {
         </header>
       )}
       <PanelSearch value={query} onChange={setQuery} label={insert ? "Find a component" : "Find a component or style"} testid="library-search" />
-      {!data ? (
-        <Skeleton label="Your library" thumb={false} />
-      ) : insert ? (
-        <InsertView query={query} />
-      ) : (
-        <Everything at={at} query={query} parts={data.parts} />
-      )}
+      {!data ? <Skeleton label="Your library" thumb={false} /> : insert ? <InsertView query={query} /> : <Everything at={at} query={query} parts={shown} />}
       {!insert && (
         <div className="ed-lib-foot">
           <RepeatCard />
@@ -109,6 +105,8 @@ function Everything({ at, query, parts }: { at: LibraryAt; query: string; parts:
   const go = useLibraryApi().getState().go;
   const styles = useStyles();
   const uses = useLibrary((s) => s.data!.uses);
+  const groups = useLibrary((s) => s.data!.groups);
+  const open = at.at === "component" ? parts.find((p) => p.id === at.id)?.library : at.at === "library" ? at.id : undefined;
   const q = query.trim().toLowerCase();
   const by: Record<Exclude<LibrarySection, "components">, LibraryStyle[]> = {
     colors: styles.colors,
@@ -120,25 +118,28 @@ function Everything({ at, query, parts }: { at: LibraryAt; query: string; parts:
     at.at === "everything"
       ? at.section === id
       : id === "components"
-        ? at.at === "component"
+        ? at.at === "component" && !open
         : at.at === "style" && by[id].some((s) => s.token.name === current);
   const hit = (label: string) => !q || label.toLowerCase().includes(q);
+  const own = parts.filter((p) => !p.library);
+  const partRows = (list: readonly LibraryPart[]) =>
+    list
+      .filter((p) => hit(p.name) || hit(words(p.name)))
+      .map((p) => (
+        <Row
+          key={p.id}
+          on={current === p.id}
+          label={words(p.name)}
+          name={p.name}
+          n={p.uses}
+          query={query}
+          onPick={() => go({ at: "component", id: p.id })}
+          mark={<Diamond />}
+        />
+      ));
   const rows = (id: LibrarySection): ReactNode[] =>
     id === "components"
-      ? parts
-          .filter((p) => hit(p.name) || hit(words(p.name)))
-          .map((p) => (
-            <Row
-              key={p.id}
-              on={current === p.id}
-              label={words(p.name)}
-              name={p.name}
-              n={p.uses}
-              query={query}
-              onPick={() => go({ at: "component", id: p.id })}
-              mark={<Diamond />}
-            />
-          ))
+      ? partRows(own)
       : by[id]
           .filter((s) => hit(s.label) || (id === "text" && hit(textName(s.label))))
           .map((s) => (
@@ -153,6 +154,10 @@ function Everything({ at, query, parts }: { at: LibraryAt; query: string; parts:
             />
           ));
   const shown = SECTIONS.map((s) => ({ ...s, open: !!q || holds(s.id), rows: q || holds(s.id) ? rows(s.id) : [] })).filter((s) => !q || s.rows.length);
+  const libraries = groups
+    .map((g) => ({ ...g, parts: parts.filter((p) => p.library === g.id) }))
+    .map((g) => ({ ...g, rows: q || open === g.id ? partRows(g.parts) : [] }))
+    .filter((g) => !q || g.rows.length);
   return (
     <div className="ed-lib-scroll" data-testid="library-list">
       {!q && (
@@ -160,23 +165,41 @@ function Everything({ at, query, parts }: { at: LibraryAt; query: string; parts:
           Everything
         </button>
       )}
-      {q && !shown.length && <p className="ed-lib-hint">Nothing in your library matches "{query.trim()}".</p>}
-      {shown.map((s) => (
-        <div key={s.id} role="group" aria-label={s.label}>
-          <button
-            type="button"
-            className="ed-lib-row"
-            aria-expanded={s.open}
-            aria-current={at.at === "everything" && at.section === s.id}
-            onClick={() => go(at.at === "everything" && at.section === s.id ? { at: "everything" } : { at: "everything", section: s.id })}
-            data-testid={`library-${s.id}`}
-          >
-            {s.label}
-            <span className="n">{s.id === "components" ? parts.length : by[s.id].length}</span>
-          </button>
-          {s.rows}
-        </div>
-      ))}
+      {q && !shown.length && !libraries.length && <p className="ed-lib-hint">Nothing in your library matches "{query.trim()}".</p>}
+      {[...shown.filter((s) => s.id === "components"), ...libraries, ...shown.filter((s) => s.id !== "components")].map((s) =>
+        "docs" in s ? (
+          <div key={s.id} role="group" aria-label={s.name}>
+            <button
+              type="button"
+              className="ed-lib-row"
+              aria-expanded={!!q || open === s.id}
+              aria-current={at.at === "library" && at.id === s.id}
+              onClick={() => go(at.at === "library" && at.id === s.id ? { at: "everything" } : { at: "library", id: s.id })}
+              data-testid={`library-of-${s.id}`}
+            >
+              <LibraryLogo id={s.id} size={16} />
+              {s.name}
+              <span className="n">{s.parts.length}</span>
+            </button>
+            {s.rows}
+          </div>
+        ) : (
+          <div key={s.id} role="group" aria-label={s.label}>
+            <button
+              type="button"
+              className="ed-lib-row"
+              aria-expanded={s.open}
+              aria-current={at.at === "everything" && at.section === s.id}
+              onClick={() => go(at.at === "everything" && at.section === s.id ? { at: "everything" } : { at: "everything", section: s.id })}
+              data-testid={`library-${s.id}`}
+            >
+              {s.label}
+              <span className="n">{s.id === "components" ? own.length : by[s.id].length}</span>
+            </button>
+            {s.rows}
+          </div>
+        ),
+      )}
     </div>
   );
 }

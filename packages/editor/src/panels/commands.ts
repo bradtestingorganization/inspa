@@ -159,6 +159,8 @@ export interface PanelsApi {
     props?: Record<string, string | number | boolean>;
     /** The words inside it. */
     children?: string;
+    /** The Library's id of it: its whole example goes in, with `props` on the part itself. */
+    part?: string;
     route?: string;
   }) => Promise<{ message: string; src: string }>;
   /** Library › Components › Add variant: asks the agent to add `value` to a union prop, starting from `base` (`GET /api/add-variant`, then the run). */
