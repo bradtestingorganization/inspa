@@ -1,7 +1,7 @@
 import { applySceneOps, emptyScene, type Layer, type Scene } from "@inspa/protocol";
 import { describe, expect, it } from "vitest";
 import { duplicateOps } from "./arrange.js";
-import { unionBox, stepOf, clickOps, type Gesture, type Held, type Look } from "./gesture.js";
+import { unionBox, stepOf, clickOps, eraseAt, eraseOver, type Gesture, type Held, type Look } from "./gesture.js";
 import { lineEnds, preview, stickTo, straight, strokePath, withArrows } from "./stroke.js";
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
@@ -22,6 +22,39 @@ const draw = (tool: "rect" | "ellipse" | "arrow" | "text" | "pencil", a: { x: nu
 });
 const after = (s: Scene, g: Gesture, p: { x: number; y: number }, held: Partial<Held> = {}, zoom = 1) =>
   preview(s, stepOf(s, g, p, { ...none, ...held }, zoom, look).ops);
+
+describe("the eraser", () => {
+  const s = make(
+    { id: "screen", kind: "frame", name: "New screen", box: box(0, 0, 200, 200) },
+    {
+      id: "line",
+      kind: "line",
+      name: "Line",
+      parent: "screen",
+      box: box(50, 0, 1, 200),
+      points: [
+        [0, 0],
+        [0, 200],
+      ],
+    },
+    { id: "group", kind: "frame", name: "Group", box: box(300, 0, 100, 100) },
+    { id: "in", kind: "rect", name: "Rectangle", parent: "group", box: box(0, 0, 100, 100), style: { stroke: { value: "red" } } },
+  );
+  const left = (g: Gesture) => Object.keys(after(s, g, { x: 0, y: 0 }).layers).sort();
+  it("takes what it is pressed on: a drawn screen, or an empty shape by its middle, with the group it leaves empty", () => {
+    expect(left(eraseAt(s, { x: 120, y: 100 }, 6))).toEqual(["group", "in"]);
+    expect(left(eraseAt(s, { x: 350, y: 50 }, 6))).toEqual(["line", "screen"]);
+  });
+  it("a swipe that starts in a screen takes what is on it; one that comes in from outside takes the screen", () => {
+    const within = { ...eraseAt(s, { x: 120, y: 100 }, 6), tap: null };
+    eraseOver(s, within, { x: 50, y: 100 }, 6);
+    eraseOver(s, within, { x: 20, y: 100 }, 6);
+    expect(left(within)).toEqual(["group", "in", "screen"]);
+    const into = eraseAt(s, { x: 250, y: 100 }, 6);
+    eraseOver(s, into, { x: 180, y: 100 }, 6);
+    expect(left(into)).toEqual(["group", "in"]);
+  });
+});
 
 describe("drawing", () => {
   it("⇧ makes a square whichever way it is dragged, ⌥ draws from the middle", () => {

@@ -17,11 +17,17 @@ export const SharedLinkSchema = z.object({
   comments: z.boolean(),
   expiresAt: z.number().nullable(),
   off: z.boolean(),
+  /** Whether people can look back at earlier versions and compare them. */
+  history: z.boolean(),
+  /** The version people see. */
   version: z.number().int(),
   updatedAt: z.number(),
   views: z.number().int(),
   /** Comments not marked done. */
   openComments: z.number().int(),
+  /** How many people say this version looks good, and how many want changes. */
+  good: z.number().int(),
+  changes: z.number().int(),
 });
 export type SharedLink = z.infer<typeof SharedLinkSchema>;
 
@@ -41,7 +47,12 @@ export const LinkCommentSchema = z.object({
 });
 export type LinkComment = z.infer<typeof LinkCommentSchema>;
 
-export const SharedLinkDetailSchema = SharedLinkSchema.extend({ thread: z.array(LinkCommentSchema) });
+export const SharedLinkDetailSchema = SharedLinkSchema.extend({
+  thread: z.array(LinkCommentSchema),
+  /** The newest first. */
+  versions: z.array(z.object({ number: z.number().int(), note: z.string().nullable(), at: z.number() })),
+  verdicts: z.array(z.object({ name: z.string(), good: z.boolean(), version: z.number().int(), at: z.number() })),
+});
 export type SharedLinkDetail = z.infer<typeof SharedLinkDetailSchema>;
 
 export const ShareStateSchema = z.object({
@@ -69,7 +80,9 @@ export const SharePageSchema = z.object({
 });
 export type SharePage = z.infer<typeof SharePageSchema>;
 
-const Password = z.string().min(4).max(200);
+/** Inspa Cloud takes no shorter one. */
+export const LINK_PASSWORD_MIN = 6;
+const Password = z.string().min(LINK_PASSWORD_MIN).max(200);
 
 export const shareStateCommand = defineCommand({
   name: "share.state",
@@ -103,6 +116,8 @@ export const createLinkCommand = defineCommand({
     title: z.string().min(1).max(100).optional(),
     password: Password.optional(),
     comments: z.boolean().optional(),
+    /** What changed, for the people who open it. */
+    note: z.string().max(300).optional(),
   }),
   response: z.object({
     link: SharedLinkDetailSchema,
@@ -126,8 +141,18 @@ export const changeLinkCommand = defineCommand({
   group: "share",
   method: "PATCH",
   path: "/api/share/links/:id",
-  summary: "Turn a link off or on, set or remove its password, allow comments or not.",
-  request: z.object({ off: z.boolean(), password: Password.nullable(), comments: z.boolean() }).partial(),
+  summary: "Change a link: its name, on or off, password, comments, earlier versions, its last day, or which version people see.",
+  request: z
+    .object({
+      title: z.string().min(1).max(100),
+      off: z.boolean(),
+      password: Password.nullable(),
+      comments: z.boolean(),
+      history: z.boolean(),
+      expiresAt: z.number().int().nullable(),
+      version: z.number().int().positive(),
+    })
+    .partial(),
   response: SharedLinkDetailSchema,
 });
 
@@ -147,7 +172,7 @@ export const answerCommentCommand = defineCommand({
   method: "POST",
   path: "/api/share/links/:id/comments",
   summary: "Answer a comment on a link.",
-  request: z.object({ parent: z.string().min(1).max(40), body: z.string().trim().min(1).max(4000) }),
+  request: z.object({ parent: z.string().min(1).max(40), body: z.string().trim().min(1).max(2000) }),
   response: SharedLinkDetailSchema,
 });
 

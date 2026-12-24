@@ -15,12 +15,15 @@ import { useContext, useMemo } from "react";
 import { useStore, type StoreApi } from "zustand";
 import { createStore } from "zustand/vanilla";
 import "@inspa/kit/inspector.css";
+import { SAFE_MARGIN } from "../camera.js";
+import { canvasSafeArea } from "../canvasCamera.js";
 import type { Frame } from "../doc.js";
 import { matchRoute } from "../flow/routes.js";
 import { flyTo } from "../inspector/glide.js";
 import { useThumb } from "../inspector/thumbs.js";
 import { OverlayContext, type OverlayState } from "../overlay/selection.js";
 import { useDoc, useViewApi } from "../stores.js";
+import type { ViewStore } from "../view.js";
 import { affectedScreens, planTargets } from "../usedOn.js";
 
 /** At most this many tiles (IN-11's six), then "+n". */
@@ -31,10 +34,14 @@ export function blastWords(n: number): string {
   return n === 1 ? "Changes 1 screen" : `Changes ${n} screens`;
 }
 
-/** The right-slot island's width when it is open (the run inspector or the inspector), else 0: what flyTo keeps clear. */
-function slotWidth(from: Element | null): number {
-  const slot = from?.closest('[data-testid="editor"]')?.querySelector<HTMLElement>('[data-testid="editor-inspector"]:not([data-hidden])');
-  return slot?.offsetWidth ?? 0;
+/** Flies to a page, from anything drawn inside the editor. A menu it is pressed in stays open, and is kept clear too. */
+export function goToPage(view: ViewStore, f: Frame, from: HTMLElement): void {
+  const canvas = from.closest('[data-testid="editor"]')?.querySelector<HTMLElement>(".ed-canvas");
+  if (!canvas?.clientWidth || !canvas.clientHeight) return;
+  const insets = canvasSafeArea(canvas);
+  const menu = from.closest<HTMLElement>(".ed-pop")?.getBoundingClientRect();
+  if (menu) insets.right = Math.max(insets.right, canvas.getBoundingClientRect().right - menu.left + SAFE_MARGIN);
+  flyTo(view, f, canvas.clientWidth, canvas.clientHeight, insets);
 }
 
 type Srcs = OverlayState["srcs"];
@@ -93,10 +100,7 @@ export function RunBlast({
   const shown = hit.slice(0, TILES);
   const more = hit.length - shown.length;
   const words = pages ? `Changes ${pages.length} pages` : blastWords(hit.length);
-  const go = (f: Frame, el: HTMLElement) => {
-    const canvas = el.closest('[data-testid="editor"]')?.querySelector<HTMLElement>(".ed-canvas");
-    if (canvas?.clientWidth && canvas.clientHeight) flyTo(view, f, canvas.clientWidth, canvas.clientHeight, slotWidth(el));
-  };
+  const go = (f: Frame, el: HTMLElement) => goToPage(view, f, el);
   return (
     <div className="ed-run-blast" data-testid="run-blast" data-count={hit.length} role="group" aria-label={words}>
       <div className="v-blast">

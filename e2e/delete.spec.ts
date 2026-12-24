@@ -86,6 +86,7 @@ test("a prototype goes from the Pages list with no question, and Undo brings it 
 test("a version goes from its chat, stays gone after a reload, and comes back with Undo", async ({ page }) => {
   await page.getByTestId("chat-new").first().click();
   await page.getByTestId("chat-suggestion").filter({ hasText: "Try three versions of" }).click();
+  await expect(page.getByTestId("composer-input")).toBeFocused(); // else Enter presses the suggestion again
   await page.keyboard.press("Enter");
   const rows = page.getByTestId("run-option");
   await expect(rows).toHaveCount(3, { timeout: 240_000 });
