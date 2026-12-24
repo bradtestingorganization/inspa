@@ -46,6 +46,7 @@ import {
   parentSeedReference,
   seedDefaultExportLine,
   parseCssTokens,
+  pickedSkill,
   readExploreDraft,
   stateBranchOf,
   toEditContext,
@@ -251,6 +252,7 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
   if (!Number.isInteger(takes) || takes < 1 || takes > MAX_EXPLORE_PROMPT_TAKES)
     throw new ExploreDraftError("bad-input", `Ask for 1 to ${MAX_EXPLORE_PROMPT_TAKES} takes`);
   const abs = path.resolve(root);
+  const skill = pickedSkill(abs, prompt);
   const top = (await run("git", ["rev-parse", "--show-toplevel"], { cwd: abs }).catch(() => undefined))?.stdout.trim();
   const head = top && (await run("git", ["rev-parse", "--verify", "--quiet", "HEAD"], { cwd: top }).catch(() => undefined))?.stdout.trim();
   if (!top || !head) throw new ExploreDraftError("no-history", "Explore drafts need the project's history, and this folder has none yet");
@@ -317,6 +319,7 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
         const context = toEditContext(buildContext({ root: cwd, src: seed.src(file), prompt }));
         task = { prompt: prototypePrompt(file, prompt), context, ...(takes > 1 ? { variant: i, variantCount: takes } : {}) };
       }
+      if (skill) task = { ...task, skill };
       await agent.run(task, { cwd });
       // The check pass (RN-11, #444): off-token values send the take back once with the tokens they should be.
       // What is left after that stays in the draft as proposals (the render route reports them), never an error.

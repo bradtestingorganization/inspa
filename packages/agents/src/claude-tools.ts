@@ -11,6 +11,7 @@ import { GUEST_DISALLOWED_TOOLS, guestToolRefusal, type RunSandbox } from "./gue
 import { WIDER_MARKER } from "./mode.js";
 import { isInside, resolveInside } from "./paths.js";
 import { buildEditPrompt, type EditPromptOptions } from "./prompt.js";
+import { skillAnswer } from "./skills.js";
 import type { AgentEvent, EditTask, WriteExpectation } from "./adapter.js";
 import { expectedWrite } from "./write-expect.js";
 import type { ClaudeContentBlock, SdkMessage, SdkUserMessage } from "./claude-sdk.js";
@@ -35,7 +36,8 @@ export function disallowedToolsFor(scoped: boolean, sandbox?: RunSandbox): strin
 /** Tool input keys that carry a filesystem path. */
 const PATH_KEYS = ["file_path", "path", "notebook_path"] as const;
 
-export type ToolDecision = { behavior: "allow"; updatedInput: Record<string, unknown> } | { behavior: "deny"; message: string };
+/** `answered`: the call was not run, but the message holds what it asked for (a skill's instructions), so it is no refusal. */
+export type ToolDecision = { behavior: "allow"; updatedInput: Record<string, unknown> } | { behavior: "deny"; message: string; answered?: true };
 
 /** Scoped mode (#1370): the only tools and files (root-relative, forward slashes) a run may use. */
 export interface ToolScope {
@@ -57,6 +59,9 @@ export function checkToolUse(toolName: string, input: Record<string, unknown>, c
     if (refusal) return { behavior: "deny", message: refusal };
     if (toolName.startsWith("mcp__")) return { behavior: "allow", updatedInput: input }; // inspa's own read tools
   }
+  // A skill is opened as text, never through the tool: that would also apply the tools, hooks and commands it lists.
+  const skill = toolName === "Skill" && sandbox !== "guest" ? skillAnswer(input, cwd) : undefined;
+  if (skill) return { behavior: "deny", message: skill, answered: true };
   if (scope && !scope.tools.includes(toolName)) {
     return {
       behavior: "deny",
@@ -118,6 +123,7 @@ export class EditGuard {
     if (this.o.stopped()) return { behavior: "deny", message: "The designer stopped this run; do not change anything." };
     const decision = checkToolUse(toolName, input, this.o.cwd, this.o.scope, this.o.sandbox);
     if (decision.behavior === "deny") {
+      if (decision.answered) return { behavior: "deny", message: decision.message };
       if (this.o.scope) this.refused.push(this.describe(toolName, input));
       return decision;
     }
@@ -150,7 +156,7 @@ export class EditGuard {
       if (WRITE_TOOLS.has(toolName) && typeof input.file_path === "string") this.announce(toolName, input, input.file_path);
       return undefined;
     }
-    if (this.o.scope) this.refused.push(this.describe(toolName, input));
+    if (this.o.scope && !decision.answered) this.refused.push(this.describe(toolName, input));
     return decision.message;
   }
 

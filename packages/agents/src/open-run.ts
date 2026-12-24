@@ -16,6 +16,7 @@
  */
 import type { EditTask } from "./adapter.js";
 import { ONE_OPTION } from "./prompt-parts.js";
+import { describeSkill } from "./skills.js";
 
 /** One screen of the project, as route discovery found it. */
 export interface OpenScreen {
@@ -201,13 +202,14 @@ export function openRunUnsupported(agent: string): string {
 }
 
 /** The prompt that asks an open run's agent for its plan (no file is changed by it). */
-export function buildOpenPlanPrompt(task: Pick<EditTask, "prompt" | "openRun" | "variant" | "variantCount">): string {
+export function buildOpenPlanPrompt(task: Pick<EditTask, "prompt" | "openRun" | "variant" | "variantCount" | "skill">): string {
   return [
     "You are planning a change to an app on behalf of a designer using Inspa.",
     "",
     `Designer's request: ${task.prompt}`,
     "",
     ...(task.variant === undefined ? [] : [`This is option ${task.variant + 1} of ${task.variantCount ?? task.variant + 1}. ${ONE_OPTION}`, ""]),
+    ...(task.skill ? [...describeSkill(task.skill).slice(1), ""] : []),
     ...openPlanInstructions(task.openRun ?? { screens: [] }),
   ].join("\n");
 }
