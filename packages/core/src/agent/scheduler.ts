@@ -88,7 +88,7 @@ export const DEFAULT_MAX_RUNS = 3;
 /** Lanes at once, when lanes are allowed (master doc › AG-Runtime › Lease rules › Limits). */
 export const DEFAULT_MAX_LANES = 3;
 /** Beside each lane's folder under `.inspa/worktrees/`: marks it a lane, so a crashed one is found and removed. */
-const LANE_MARK = ".lane";
+export const LANE_MARK = ".lane";
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 const IDENTITY = { GIT_AUTHOR_NAME: "Inspa", GIT_AUTHOR_EMAIL: "inspa@localhost", GIT_COMMITTER_NAME: "Inspa", GIT_COMMITTER_EMAIL: "inspa@localhost" };

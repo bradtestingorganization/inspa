@@ -189,6 +189,54 @@ describe("Design writes follow the scope chip (IN-3)", () => {
     await waitFor(() => expect(field.value).toBe("20"));
   });
 
+  /** The page is measured again with the preview on it, which reads as its padding now. */
+  const redraw = async (shown: string) => {
+    padding = shown;
+    const win = document.querySelector<HTMLIFrameElement>(`[data-frame="inv"] iframe`)!.contentWindow!;
+    await act(async () => send(win, { type: "inspa:hot-update", version: 1 }));
+    await act(async () => new Promise((r) => setTimeout(r, 30)));
+  };
+
+  it("a value typed key by key starts from what the code has, not from its own preview", async () => {
+    const writes = await mount("Tailwind v4");
+    const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Padding X" });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: "2" } });
+    await redraw("4px 2px");
+    fireEvent.change(field, { target: { value: "24" } });
+    await redraw("4px 24px");
+    await act(async () => void fireEvent.keyDown(field, { key: "Enter" }));
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.changes[0]).toMatchObject({ value: "24px", from: "12px" });
+    // Written: the page is read again, and the next change starts from there.
+    await waitFor(() => expect(field.value).toBe("24"));
+    await stepPaddingX();
+    expect(writes[1]!.changes[0]).toMatchObject({ from: "24px" });
+  });
+
+  it("a drag that redraws the page is written, and one given up is read again", async () => {
+    const writes = await mount("Tailwind v4");
+    const label = (await screen.findByTestId("editor-field-pad-x")).querySelector(".ed-f-k")!;
+    const drag = (type: string, clientX: number) => fireEvent(label, new MouseEvent(type, { bubbles: true, button: 0, clientX }));
+    drag("pointerdown", 0);
+    drag("pointermove", 40);
+    const shown = (previews.at(-1)![0] as { value: string }).value;
+    expect(shown).not.toBe("12px");
+    await redraw(`4px ${shown}`);
+    drag("pointermove", 41);
+    await act(async () => void drag("pointerup", 41));
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.changes[0]).toMatchObject({ from: "12px" });
+
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Padding X" });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: "99" } });
+    await redraw("4px 30px");
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => expect(field.value).toBe("30"));
+    expect(writes).toHaveLength(1);
+  });
+
   it("Light and dark writes the class and its dark: twin", async () => {
     const writes = await mount("Tailwind v4");
     await pick("editor-scope-size-all");

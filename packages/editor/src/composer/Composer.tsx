@@ -81,6 +81,8 @@ export interface ComposerPrompt {
   mentions: Mention[];
   /** Try the idea as a prototype: nothing goes in the app. */
   prototype?: boolean;
+  /** An agent does it in a chat and a copy of its own, while you keep designing. */
+  background?: boolean;
   /** CM-6: the attached reference images, base64. */
   images?: Array<{ mediaType: string; data: string; name?: string }>;
   /** CM-6 (#1515): the marks drawn over the target's screen (nothing selected: over the live screens), as sent. */
@@ -624,6 +626,7 @@ export function Composer({
         agent: promptAgent(st),
         mentions: st.mentions,
         ...(st.where === "prototype" && !draftFile ? { prototype: true } : {}),
+        ...(st.where === "background" && !draftFile ? { background: true } : {}),
         ...withView(runView(frames, target.frameId, target.element?.src, overlay?.getState().srcs)),
         ...(target.frameId && !target.element && overlay ? { pageSrcs: overlay.getState().srcs, pageSrcsNow: () => overlay.getState().srcs } : {}),
         ...landedOf(target.frameId, frames, overlay?.getState().landed),
@@ -1417,7 +1420,7 @@ export function Composer({
   );
 }
 
-const WHERE_LABEL = { app: "In my app", prototype: "Prototype" } as const;
+const WHERE_LABEL = { app: "In my app", background: "Background", prototype: "Prototype" } as const;
 const CHEVRON = (
   <svg
     viewBox="0 0 16 16"

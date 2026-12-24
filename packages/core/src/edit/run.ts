@@ -108,6 +108,8 @@ export interface BuildContextInput {
 export type BuildContextFn = (input: BuildContextInput) => EditContext | Promise<EditContext>;
 
 export interface RunEditOptions {
+  /** The job's id. Default: a new one. A change made again under the same message keeps its id. */
+  id?: string;
   /** Project root (the dev server's root). Must be inside a git work tree. */
   root: string;
   selection: Selection;
@@ -546,7 +548,7 @@ class EventQueue {
  * an `error` event (and as `job.result`).
  */
 export function runEdit(opts: RunEditOptions): EditJob {
-  const id = randomUUID();
+  const id = opts.id ?? randomUUID();
   const root = resolve(opts.root);
   const queue = new EventQueue();
   const controller = new AbortController();

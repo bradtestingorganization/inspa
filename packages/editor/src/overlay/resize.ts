@@ -54,13 +54,16 @@ export interface SizeChange {
   from: string;
 }
 
-/** The writes for a drag's end: a fixed px width and/or height, only for the axes that changed. */
-export function resizeChanges(next: Partial<Size>, start: Size): SizeChange[] {
+/**
+ * The writes for a drag's end: a fixed px width and/or height, only for the axes that changed. `css` says what a box of
+ * that size is in the element's CSS, which may leave its padding and borders out.
+ */
+export function resizeChanges(next: Partial<Size>, start: Size, css: (prop: SizeProp, size: string) => string = (_, size) => size): SizeChange[] {
   const out: SizeChange[] = [];
   for (const prop of SIZE_PROPS) {
     const v = next[prop];
     if (v === undefined || v === Math.round(start[prop])) continue;
-    out.push({ prop, value: `${v}px`, from: `${Math.round(start[prop])}px` });
+    out.push({ prop, value: css(prop, `${v}px`), from: css(prop, `${Math.round(start[prop])}px`) });
   }
   return out;
 }

@@ -29,6 +29,7 @@ import {
   sharedStyles,
   sideChange,
   SIDES,
+  cssSize,
   sizeMode,
   tailwindSides,
   tokensOf,
@@ -83,6 +84,8 @@ interface Edit {
   from: string;
   preview: string;
   token?: string;
+  /** Written even where the page has the value already: nothing in the code says it yet. */
+  always?: true;
 }
 
 interface FieldSpec {
@@ -277,6 +280,9 @@ export function DesignSections({
   const more = useInspector((s) => s.more);
   const inspector = useInspectorApi();
   const target = useDesignTarget(frame, els, !onlyHere);
+  // What was written since the values were last read, by place and property: a change that follows at once starts from it.
+  const written = useRef(new Map<string, { from: string | undefined; now: string }>());
+  useEffect(() => written.current.clear(), [target.styles]);
   const scope = useWriteScope(frame);
   const plain = scope.states.length === 1 && scope.states[0] === "";
   const [picking, setPicking] = useState<string | null>(null);
@@ -368,17 +374,25 @@ export function DesignSections({
   /** Writes what `build` says for each picked element, once per place in the code. `said` is how Your edits lists it. */
   const write = async (build: (s: Styles) => readonly Edit[], said: Said) => {
     if (!commands.writeStyle) return false;
+    const at = target.mark();
     const done = new Set<string>();
     for (const [i, el] of els.entries()) {
       const here = onlyHere && el.isComponent && !!el.usage;
       const key = here ? `${el.src}|${el.usage}` : el.src;
       if (done.has(key)) continue;
       done.add(key);
-      const changes: DesignChange[] = build(all[i] ?? {})
-        .filter((c) => c.value !== c.from)
-        .map(({ preview: _p, ...c }) => c);
+      const edits = build(all[i] ?? {}).map((c) => {
+        const last = written.current.get(`${key}|${c.prop}`);
+        return last && last.from === c.from ? { ...c, was: c.from, from: last.now } : { ...c, was: c.from };
+      });
+      const fontSize = scope.tailwind ? undefined : all[i]?.["font-size"];
+      const changes: DesignChange[] = edits
+        .filter((c) => c.always || c.value !== c.from)
+        .map(({ preview: _p, was: _w, always: _a, ...c }) => ({ ...c, ...(fontSize && c.prop !== "font-size" ? { fontSize } : {}) }));
       if (!changes.length) continue;
-      const ok = await commands.writeStyle({
+      const before = new Map(written.current);
+      for (const c of edits) written.current.set(`${key}|${c.prop}`, { from: c.was, now: c.preview });
+      const sent = commands.writeStyle({
         src: el.src,
         changes,
         title: editTitle(what, said.label, said.before ?? null, said.after ?? null),
@@ -390,9 +404,15 @@ export function DesignSections({
         ...(plain ? (frame ? { width: frame.w } : {}) : { states: scope.states }),
         ...cssFields,
       });
+      let ok: unknown = false;
+      try {
+        ok = await sent;
+      } finally {
+        if (ok === false) written.current = before;
+      }
       if (ok === false) return false;
     }
-    target.refresh();
+    target.refresh(at);
     target.settle();
     return true;
   };
@@ -582,7 +602,9 @@ export function DesignSections({
     const mode = agreed(all, (s) => sizeMode(s, side));
     const label = side === "width" ? "Width" : "Height";
     return field(
-      prop(side[0]!, side[0]!.toUpperCase(), label, side, "raw", NO_TOKENS),
+      prop(side[0]!, side[0]!.toUpperCase(), label, side, "raw", NO_TOKENS, {
+        change: (v, s) => raw(side, cssSize(s, side, cssOf(v)), cssSize(s, side, s[side])),
+      }),
       NO_TOKENS,
       <select
         className="ed-size-mode"
@@ -592,7 +614,8 @@ export function DesignSections({
         disabled={!commands.writeStyle}
         onChange={(e) => {
           const next = MODES.find((m) => m.id === e.target.value)!;
-          apply((s) => [{ ...raw(side, next.css ?? s[side] ?? "", s[side]), ...(next.css ? {} : { from: "" }) }], {
+          const now = (s: Styles) => cssSize(s, side, s[side]);
+          apply((s) => [{ ...raw(side, next.css ?? now(s), now(s)), ...(next.css ? {} : { always: true as const }) }], {
             label,
             before: labelOf(MODES, mode),
             after: next.label,

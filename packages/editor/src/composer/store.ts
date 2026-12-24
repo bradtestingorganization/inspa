@@ -55,7 +55,8 @@ export function attachmentProblem(file: { name?: string; type: string; size: num
   return null;
 }
 
-export type Where = "app" | "prototype";
+/** `background`: your pages too, by an agent in a chat and a copy of its own. */
+export type Where = "app" | "background" | "prototype";
 
 /** The words ask for a set of versions to choose from. */
 export const asksForVersions = (text: string): boolean => /\b(three|3)\s+(different\s+)?(versions|options|takes|variations|variants)\b/i.test(text);
