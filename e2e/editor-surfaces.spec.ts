@@ -351,8 +351,9 @@ test("SF-8: a file dropped on an element attaches as a reference for a prompt ab
   // Hit-tested as hover is: the component instance round the deepest element there, not the frame or "this screen".
   const frameName = (await frame.getAttribute("data-frame-name")) ?? "";
   await expect(page.getByTestId("editor-drop-where")).toHaveText(/^Drop on [A-Z]\w+$/);
+  // It says the frame's name until the page has answered what is under the pointer.
+  await expect(page.getByTestId("editor-drop-where")).not.toHaveText(`Drop on ${frameName}`);
   const picked = (await page.getByTestId("editor-drop-where").innerText()).replace(/^Drop on /, "");
-  expect(picked).not.toBe(frameName);
   await expect(page.getByTestId("editor-drop-does")).toHaveText("to attach as a reference");
   expect(await page.getByTestId("editor-drop").innerText()).not.toMatch(GIT_WORDS);
   const b = await box(page.getByTestId("editor-drop-box"));

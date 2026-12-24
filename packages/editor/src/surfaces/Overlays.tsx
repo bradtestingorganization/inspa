@@ -180,9 +180,18 @@ export function DropOverlay() {
         const mine = trees;
         void boxTreeOf(at.frame).then((tree) => {
           // A reply after the drag ended (or a new drag began) is dropped.
-          if (mine !== trees || !tree) return;
-          trees.set(frameId, tree);
-          if (last) target(last.x, last.y, document.elementFromPoint(last.x, last.y));
+          if (mine !== trees) return;
+          const aimAgain = () => {
+            if (mine === trees && last) target(last.x, last.y, document.elementFromPoint(last.x, last.y));
+          };
+          if (tree) {
+            trees.set(frameId, tree);
+            aimAgain();
+            return;
+          }
+          // A page that is still starting doesn't answer: ask again, or the whole drag would only name the page.
+          trees.delete(frameId);
+          setTimeout(aimAgain, 250);
         });
         return null;
       }
