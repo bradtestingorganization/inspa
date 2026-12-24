@@ -10,7 +10,7 @@ import type { EditorCommands } from "./stores.js";
 import type { ViewStore } from "./view.js";
 import type { Region } from "./focus.js";
 
-export { escRung, nextRegion, routeKey, type EscRung, type EscState, type KeyAction, type KeyFocus, type Region } from "./focus.js";
+export { nextRegion, type Region } from "./focus.js";
 
 /** A focused text field (or anything editable) owns the keyboard. */
 export function isTextField(t: EventTarget | null): boolean {

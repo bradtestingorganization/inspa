@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getFreePort } from "@inspa/core";
-import { detectFramework, findNextConfig, frameworkDevServer, parseLocalUrl } from "./devserver.js";
+import { detectFramework, findNextConfig, frameworkDevServer } from "./devserver.js";
 
 let dir: string;
 beforeEach(() => {
@@ -57,35 +57,6 @@ describe("detectFramework", () => {
     pkg({ dependencies: { next: "15.0.0" } });
     detectFramework(dir);
     expect(readdirSync(dir)).toEqual(["package.json"]);
-  });
-});
-
-describe("parseLocalUrl: Next.js ready lines", () => {
-  it("Next 15", () => {
-    const out =
-      "\n> app@0.1.0 dev\n> next dev\n\n   ▲ Next.js 15.0.3\n   - Local:        http://localhost:3000\n   - Network:      http://192.168.1.4:3000\n\n ✓ Starting...\n ✓ Ready in 1234ms\n";
-    expect(parseLocalUrl(out)).toBe("http://localhost:3000");
-  });
-
-  it("Next 15 with Turbopack and colours", () => {
-    const out =
-      "   \u001b[1m\u001b[38;2;173;127;168m▲ Next.js 15.1.0\u001b[39m\u001b[22m (Turbopack)\n   - Local:        \u001b[36mhttp://localhost:3001\u001b[39m\n";
-    expect(parseLocalUrl(out)).toBe("http://localhost:3001");
-  });
-
-  it("Next 14", () => {
-    const out = "  ▲ Next.js 14.2.5\n  - Local:        http://localhost:3000\n\n ✓ Starting...\n ✓ Ready in 2.1s\n";
-    expect(parseLocalUrl(out)).toBe("http://localhost:3000");
-  });
-
-  it("older Next (12/13) 'ready - started server on' line", () => {
-    expect(parseLocalUrl("ready - started server on 0.0.0.0:3000, url: http://localhost:3000\n")).toBe("http://localhost:3000");
-    expect(parseLocalUrl("\u001b[32mready\u001b[39m - started server on [::]:3002, url: http://localhost:3002\n")).toBe("http://localhost:3002");
-  });
-
-  it("nothing before the ready line", () => {
-    expect(parseLocalUrl("   ▲ Next.js 15.0.3\n")).toBeUndefined();
-    expect(parseLocalUrl("event - compiled client and server successfully")).toBeUndefined();
   });
 });
 

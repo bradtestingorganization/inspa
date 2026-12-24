@@ -23,7 +23,6 @@ import path from "node:path";
 export const DESIGN_DIR = "inspa";
 /** Files and folders inside {@link DESIGN_DIR}. */
 export const DESIGN_README_FILE = "README.md";
-export const DESIGN_CANVAS_FILE = "canvas.json";
 export const DESIGN_RULES_FILE = "rules.md";
 export const DESIGN_DRAFTS_DIR = "drafts";
 /** Files and folders inside one draft, `inspa/drafts/<name>/`. */

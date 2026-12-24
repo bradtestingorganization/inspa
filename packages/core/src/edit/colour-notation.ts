@@ -336,12 +336,6 @@ function write(n: Notation, [r, g, b, a]: Rgba, keepAlphaSyntax: boolean): strin
 
 const sameColour = (x: Rgba, y: Rgba) => x.slice(0, 3).every((c, i) => byte(c) === byte(y[i]!)) && Math.round(x[3] * 255) === Math.round(y[3] * 255);
 
-/** Whether `value` is a form a colour picker writes (hex or `rgb()`), the only forms {@link formatColourLike} converts. */
-export function isPickerColour(value: string): boolean {
-  const p = parseColour(value);
-  return !!p && (p.notation.kind === "hex" || p.notation.kind === "rgb");
-}
-
 /**
  * `next` written in `previous`'s colour notation and precision (see the module comment). Returns `next` unchanged
  * when either isn't a colour this reads, or `next` isn't a picker form; returns `previous` unchanged when `next` is

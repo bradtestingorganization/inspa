@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkExploreDraft, createExploreDraft, listExploreDrafts, makeExploreDraftReal, parentSeedReference, pickExploreDraft } from "./explore-drafts.js";
-import { htmlTakeCss, htmlTakeOffToken, htmlTakePage, htmlTakePageUrl, htmlTakePreview, htmlTakeTarget } from "./prototypes.js";
+import { htmlTakeCss, htmlTakePage, htmlTakePageUrl, htmlTakePreview, htmlTakeTarget } from "./prototypes.js";
 import { createSession, undo, type Session } from "./session/session.js";
 
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -157,12 +157,6 @@ describe("the HTML take writer's token check (DX-14)", () => {
   it("reads <style> blocks and inline styles as one stylesheet", () => {
     const css = htmlTakeCss(`<style>.a { color: var(--leaf); }</style><div style="padding: 13px">x</div><p style='gap: var(--space-4)'></p>`);
     expect(css).toBe(".a { color: var(--leaf); }\n.inline { padding: 13px; }\n.inline { gap: var(--space-4); }");
-  });
-
-  it("counts raw values that aren't the project's :root tokens, and none for an on-token take", () => {
-    expect(htmlTakeOffToken(root, TAKE("A", "background: var(--paper); gap: var(--space-4)"))).toEqual([]);
-    const off = htmlTakeOffToken(root, TAKE("C", "background: #ff00aa; padding: 13px"));
-    expect(off.map((f) => f.value).sort()).toEqual(["#ff00aa", "13px"]);
   });
 
   it("a ×3 take's pick metric counts its off-token values, as for TSX", async () => {
