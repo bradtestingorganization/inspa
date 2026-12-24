@@ -21,7 +21,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dropDesigns, measure, startInspa, stopInspa } from "./measure.mjs";
 
-const CANVAS_KEYS = ["$comment", "route", "elements", "edit", "prompt"];
+const CANVAS_KEYS = ["$comment", "route", "elements", "edit", "prompt", "startedByInspa"];
 const PROMPT_KEYS = ["$comment", "page"];
 const ELEMENT_KEYS = ["id", "selector", "source", "optional"];
 const EDIT_KEYS = ["element", "text", "file"];
@@ -40,6 +40,7 @@ export function validateCanvas(canvas, where) {
   if (!isObject(canvas)) return [`${at} must be an object with elements and edit`];
   for (const key of Object.keys(canvas)) if (!CANVAS_KEYS.includes(key)) errors.push(`${at}: unknown key "${key}"`);
   if (canvas.route !== undefined && !(isText(canvas.route) && canvas.route.startsWith("/"))) errors.push(`${at}.route must start with "/"`);
+  if (canvas.startedByInspa !== undefined && typeof canvas.startedByInspa !== "boolean") errors.push(`${at}.startedByInspa must be true or false`);
   const ids = new Set();
   if (!Array.isArray(canvas.elements) || canvas.elements.length === 0) errors.push(`${at}.elements must list at least one element to click`);
   else
@@ -77,10 +78,12 @@ export function validateCanvas(canvas, where) {
 
 /**
  * How the harness starts Inspa on an app, and what `measure` is told about the path: an html-css app is
- * served by Inspa itself (`static`); every other app through the proxy on its own dev server.
+ * served by Inspa itself (`static`); every other app through the proxy on its own dev server, or on the one Inspa starts
+ * when `canvas.startedByInspa` says so: what makes an app editable can be something only Inspa's own start adds.
  */
 export function inspaLaunch(app, devUrl) {
   if (app.framework === "html-css") return { args: [], via: "static" };
+  if (app.canvas?.startedByInspa) return { args: ["--proxy"], via: "proxy" };
   return { args: ["--url", devUrl, "--proxy"], via: "proxy" };
 }
 

@@ -988,7 +988,8 @@ export async function measure({
         app
           .getByText(manifest.edit.text, { exact: true })
           .first()
-          .waitFor({ state: "visible", timeout: 15_000 })
+          // A design has its own dev server, and a webpack app's can take over a minute to build.
+          .waitFor({ state: "visible", timeout: Math.max(15_000, Math.min(150_000, deadline - Date.now())) })
           .then(() => true)
           .catch(() => false);
       // The optimistic text in the page isn't proof; only look once the edit left edit mode.

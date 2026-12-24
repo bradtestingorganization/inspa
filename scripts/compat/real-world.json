@@ -209,7 +209,7 @@
     },
     {
       "name": "patternfly-seed",
-      "$comment": "webpack 5 + React 18 + React Router 7 (declarative), PatternFly components. Its dev script is `start:dev` (`start` serves the built files), it has `vite` only for vitest, and package.json names yarn while its lockfile is npm's. Pinned 2026-12-23 (MIT). PORT is read by webpack.dev.js.",
+      "$comment": "webpack 5 + React 18 + React Router 7 (declarative), PatternFly components. Its dev script is `start:dev` (`start` serves the built files), it has `vite` only for vitest, and package.json names yarn while its lockfile is npm's. Pinned 2026-12-23 (MIT). PORT is read by webpack.dev.js. Its ts-loader leaves out where an element is written, which Inspa adds when it starts the app (packages/cli/src/ts-jsx-env.ts), so Inspa starts it here. One build takes over a minute, and the design needs its own.",
       "repo": "https://github.com/patternfly/patternfly-react-seed",
       "sha": "6fd01f5db1db56eb9083c7f8a5c996ded3234695",
       "licence": "MIT",
@@ -220,6 +220,7 @@
       "dev": ["npm", "run", "start:dev", "--", "--no-open"],
       "routes": ["/", "/support"],
       "canvas": {
+        "startedByInspa": true,
         "route": "/",
         "elements": [{ "id": "title", "selector": "h1:text-is(\"Dashboard Page Title!\")", "source": "src/app/Dashboard/Dashboard.tsx:6:5" }],
         "edit": { "element": "title", "text": "Overview", "file": "src/app/Dashboard/Dashboard.tsx" }

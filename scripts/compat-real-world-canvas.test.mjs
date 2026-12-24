@@ -184,6 +184,12 @@ describe("runCanvas", () => {
     expect(inspaLaunch(app({ framework: "html-css" }), "http://x")).toEqual({ args: [], via: "static" });
     for (const framework of ["next-app", "next-pages", "vite-react", "react-router7", "tanstack-start", "astro-react"])
       expect(inspaLaunch(app({ framework }), "http://x")).toEqual({ args: ["--url", "http://x", "--proxy"], via: "proxy" });
+    // An app Inspa must start itself is not handed the server the harness ran.
+    expect(inspaLaunch(app({ framework: "webpack-react", canvas: { ...canvas(), startedByInspa: true } }), "http://x")).toEqual({
+      args: ["--proxy"],
+      via: "proxy",
+    });
+    expect(validateCanvas({ ...canvas(), startedByInspa: "yes" }, "app")).toEqual(["app.canvas.startedByInspa must be true or false"]);
   });
 
   it("every html-css app in real-world.json has a canvas entry that edits an .html file in place (C07)", () => {
@@ -274,6 +280,19 @@ describe("matrix.mjs --real-world with a canvas entry", () => {
     };
     return { deps, ran };
   };
+
+  it("stops the harness's own dev server before the canvas of an app that Inspa starts", async () => {
+    const { deps } = setup();
+    const apps = [app({ name: "drawn", canvas: canvas() }), app({ name: "own", canvas: { ...canvas(), startedByInspa: true } })];
+    writeFileSync(deps.file, JSON.stringify({ schemaVersion: 1, apps }));
+    const order = [];
+    deps.stop = async (child) => void order.push(`stop ${child.pid}`);
+    const canvasOk = deps.canvas;
+    deps.canvas = (a, ...rest) => (order.push(`canvas ${a.name}`), canvasOk(a, ...rest));
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await realWorldMain(parseArgs(["--real-world", "all", "--out", fresh()]), deps).finally(() => stdout.mockRestore());
+    expect(order.slice(0, 4)).toEqual(["canvas drawn", "stop drawn", "stop own", "canvas own"]);
+  });
 
   it("never retries a canvas that throws once the dev server is up: a product failure in the engine lane", async () => {
     const { deps, ran } = setup();
