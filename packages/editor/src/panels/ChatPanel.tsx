@@ -21,7 +21,9 @@ import { useRole } from "../people/useRole.js";
 import { announce } from "../regions.js";
 import type { RunsHost } from "../runs/cards.js";
 import { agoText, chatItems, chatLine, type ChatsData, type ChatsHost } from "../runs/chats.js";
-import { createRunsStore, needsYou, SOLO } from "../runs/store.js";
+import { workOf } from "../runs/work.js";
+import { Doing } from "../runs/WorkLine.js";
+import { createRunsStore, isLive, needsYou, SOLO, type Run } from "../runs/store.js";
 import { useRunsKeys } from "../runs/useRunsKeys.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { useDoc, useSession, useView } from "../stores.js";
@@ -154,7 +156,7 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
 
   useArrivals(body, listing);
 
-  if (listing && chats) return <ChatList chats={chats} data={data} onOpen={() => setListing(false)} />;
+  if (listing && chats) return <ChatList chats={chats} data={data} runs={live} onOpen={() => setListing(false)} />;
   if (reviewing) return <ReviewsList runs={runs} onBack={() => setReviewing(false)} />;
   const working = items.flatMap((i) => (i.run && (i.run.state === "running" || i.run.state === "waiting") && !i.run.needs && !i.run.options ? [i.run.id] : []));
   return (
@@ -264,7 +266,7 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
 }
 
 /** Every chat of the open design, newest first, with search. */
-function ChatList({ chats, data, onOpen }: { chats: ChatsHost; data: ChatsData; onOpen: () => void }) {
+function ChatList({ chats, data, runs, onOpen }: { chats: ChatsHost; data: ChatsData; runs: readonly Run[]; onOpen: () => void }) {
   const design = useSession((s) => s.session);
   const deletes = useDeletes();
   const [q, setQ] = useState("");
@@ -316,31 +318,34 @@ function ChatList({ chats, data, onOpen }: { chats: ChatsHost; data: ChatsData; 
         {!data.error && !data.list.length && (
           <p className="ed-muted">{q.trim() ? "No chat has those words." : "No chats yet. Your first message starts one."}</p>
         )}
-        {data.list.map((c) => (
-          <div key={c.id} className="ed-chat-item">
-            <button
-              type="button"
-              className="ed-chat-row"
-              data-testid="chat-row"
-              aria-current={c.id === data.openId ? "true" : undefined}
-              onClick={() => open(c.id)}
-            >
-              <span className="t">
-                <b>{c.title}</b>
-                <time dateTime={c.activeAt}>{agoText(c.activeAt)}</time>
-              </span>
-              <span className="s">{chatLine(c)}</span>
-            </button>
-            {deletes && (
-              <RowMenu
-                label={`More for ${c.title}`}
-                testId="chat-more"
-                className="ed-more--quiet"
-                items={[{ id: "delete", label: "Delete chat", danger: true, run: (opener) => void deletes.chat(c, opener) }]}
-              />
-            )}
-          </div>
-        ))}
+        {data.list.map((c) => {
+          const run = c.status === "running" ? runs.find((r) => r.chat === c.id && isLive(r) && !needsYou(r)) : undefined;
+          return (
+            <div key={c.id} className="ed-chat-item">
+              <button
+                type="button"
+                className="ed-chat-row"
+                data-testid="chat-row"
+                aria-current={c.id === data.openId ? "true" : undefined}
+                onClick={() => open(c.id)}
+              >
+                <span className="t">
+                  <b>{c.title}</b>
+                  <time dateTime={c.activeAt}>{agoText(c.activeAt)}</time>
+                </span>
+                <span className="s">{run ? <Doing work={workOf(run, undefined)} /> : chatLine(c)}</span>
+              </button>
+              {deletes && (
+                <RowMenu
+                  label={`More for ${c.title}`}
+                  testId="chat-more"
+                  className="ed-more--quiet"
+                  items={[{ id: "delete", label: "Delete chat", danger: true, run: (opener) => void deletes.chat(c, opener) }]}
+                />
+              )}
+            </div>
+          );
+        })}
       </div>
     </>
   );
