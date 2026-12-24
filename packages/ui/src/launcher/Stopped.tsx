@@ -1,5 +1,6 @@
 /** Why a project did not open, and the ways forward: try again, ask an agent, fill in what is missing, or use an app that already runs. */
-import { useState, type FormEvent } from "react";
+import { createSetupApi, HelpDialog } from "@inspa/editor/settings";
+import { useMemo, useState, type FormEvent } from "react";
 
 /**
  * The address as the server takes it (`http(s)://host[:port]/...`), or null when it is not one.
@@ -76,6 +77,8 @@ export function Stopped({
   const [text, setText] = useState(url ?? "");
   const [invalid, setInvalid] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
+  const [reporting, setReporting] = useState(false);
+  const setup = useMemo(() => createSetupApi(), []);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -126,10 +129,14 @@ export function Stopped({
             Open {envFile}
           </button>
         ) : null}
+        <button type="button" className="st-btn st-btn--ghost" data-testid="stopped-report" onClick={() => setReporting(true)}>
+          Report a problem
+        </button>
       </div>
       <p className="st-muted st-small" role="status">
         {said}
       </p>
+      {reporting ? <HelpDialog api={setup} report printed={[reason, ...failureLines(lines, 20)].join("\n")} onClose={() => setReporting(false)} /> : null}
       <form className="hm-running" onSubmit={submit} noValidate data-testid="launcher-ask-url">
         <label className="st-lab">
           Or use an app that is already running

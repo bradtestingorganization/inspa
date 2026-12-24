@@ -28,7 +28,6 @@ import path from "node:path";
 import {
   cssToDtcgColor,
   cssToDtcgDimension,
-  defaultRunner,
   githubRepoUrl,
   htmlComponentName,
   playwrightScreenshotter,
@@ -36,6 +35,7 @@ import {
   type ScreenshotRequest,
   type Screenshotter,
 } from "@inspa/core";
+import { githubRunner } from "../github-runner.js";
 import { projectSlug } from "../launcher/starter.js";
 import { startStaticServer } from "./server.js";
 
@@ -354,7 +354,7 @@ function copyDesign(from: string, to: string): void {
 }
 
 export async function buildHandoffPackage(root: string, opts: BuildOptions): Promise<HandoffPackage> {
-  const run = opts.run ?? defaultRunner;
+  const run = opts.run ?? githubRunner;
   const now = new Date();
   const date = opts.date ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const slug = projectSlug(opts.title);
@@ -497,7 +497,7 @@ async function must(run: CommandRunner, cmd: string, args: string[], cwd: string
 }
 
 export async function sendToEngineers(root: string, opts: SendOptions): Promise<SendResult> {
-  const run = opts.run ?? defaultRunner;
+  const run = opts.run ?? githubRunner;
   const say = opts.out ?? (() => undefined);
   const saved = readHandoffConfig(root);
   const repo = opts.to ?? saved.engineersRepo;
@@ -508,6 +508,9 @@ export async function sendToEngineers(root: string, opts: SendOptions): Promise<
       "Which repository do your engineers work in? Pass it once as owner/name (inspa handoff --to acme/web); it is saved in inspa-handoff.json.",
     );
   if (repo && (repo !== saved.engineersRepo || mode !== (saved.mode ?? "issue"))) writeHandoffConfig(root, { engineersRepo: repo, mode });
+
+  if (!opts.noSend && !opts.dryRun && (await run("gh", ["auth", "status"], { cwd: root })).code !== 0)
+    throw new HandoffSendError("GitHub isn't connected, so nothing was sent. Open Settings, then Agents and GitHub, and connect it. Then send this again.");
 
   const pkg = await buildHandoffPackage(root, opts);
   say(`Wrote the hand-off package to ${pkg.rel}\n`);
