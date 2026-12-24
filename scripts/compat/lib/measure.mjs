@@ -982,6 +982,12 @@ export async function measure({
       const answered = () => answers.find((a) => a.api === "/api/text-edit" && a.t >= committed);
       for (const until = committed + 60_000; Date.now() < until && !out.edit.fileChanged && !(answered()?.status >= 400); await sleep(250)) {
         await noteToasts();
+        // A part that other pages show too is asked about before anything is written.
+        if (!answered())
+          await page
+            .locator('[data-testid="editor-reach-all"]')
+            .click({ timeout: 200 })
+            .catch(() => {});
         // The first change starts a design, a copy of the app with the change; the app's own files stay as they were.
         const written = editedDir(workDir, appDir);
         out.edit.inDesign = written !== workDir;

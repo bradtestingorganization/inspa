@@ -120,6 +120,18 @@ test("pages are picked with their checkboxes, and one opens alone while the othe
   await row(page, "Invoices").dblclick();
   await expect(page.getByTestId("open-page-bar")).toBeVisible();
   await expect(page.locator("iframe.ed-app")).toHaveCount(1);
+  // A click beside the page lets go of the element, and the page stays open.
+  const source = page.getByTestId("editor-inspector-src").filter({ hasText: /:\d+/ });
+  await page.keyboard.press("e");
+  await expect(async () => {
+    await heading(page).click({ timeout: 3000 });
+    await expect(source).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 40_000 });
+  const canvas = (await page.getByTestId("editor-canvas").boundingBox())!;
+  const below = (await frame(page, "Invoices").boundingBox())!;
+  await page.mouse.click(below.x + 20, (below.y + below.height + canvas.y + canvas.height) / 2);
+  await expect(source).toHaveCount(0);
+  await expect(page.getByTestId("open-page-bar")).toBeVisible();
   await page.getByTestId("open-page-size").getByRole("radio", { name: "Phone" }).click();
   await expect(page.getByTestId("open-page-bar")).toContainText("390");
   await page.keyboard.press("Escape");
