@@ -35,7 +35,7 @@ const packagesInclude = [
   "scripts/*.test.mjs",
   "scripts/gate11/*.test.mjs",
   "scripts/eval/*.test.mjs",
-  "packages/*/src/**/*.test.ts",
+  "packages/*/src/**/*.test.{ts,tsx}",
   "packages/*/test/**/*.test.ts",
   "apps/*/src/**/*.test.ts",
   "apps/*/test/**/*.test.ts",
