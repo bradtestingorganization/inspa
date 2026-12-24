@@ -6,14 +6,7 @@
   <div class="top-side">
     <p class="lede">Superpowers for design that isn't slop. inspa puts your running app on a canvas, and what you change there is the code.</p>
     <div class="get" id="get">
-      <h2>Get inspa</h2>
-      <p>There is no Mac or Windows download yet. For now, run it from source. You need Git and Node&nbsp;22.</p>
-      <div class="code"><button class="copy" type="button">Copy</button><pre tabindex="0"><code>git clone {{repo}}
-cd inspa
-npm ci &amp;&amp; npm run build</code></pre></div>
-      <p>Then, in your app's folder:</p>
-      <div class="code"><button class="copy" type="button">Copy</button><pre tabindex="0"><code>node ../inspa/packages/cli/bin/inspa.js</code></pre></div>
-      <p class="get-more"><a class="more" href="docs/quickstart.html">Quickstart</a><a class="more" href="{{repo}}">Source code</a></p>
+      {{downloads}}
     </div>
   </div>
 </section>
@@ -86,9 +79,10 @@ npm ci &amp;&amp; npm run build</code></pre></div>
   <canvas class="sky" aria-hidden="true"></canvas>
   <h2>Your code stays yours</h2>
   <div><p>No account, no analytics, no upload. inspa runs on your computer and edits the files in your project.</p>
-  <p class="acts"><a class="btn b-1" href="#get">Get inspa</a><a class="btn b-2" href="docs/security.html">Privacy and security</a></p>
+  <p><a class="more" href="docs/security.html">Privacy and security</a></p>
+  <div class="get">{{downloads}}</div>
   <p class="filmed">The films show the real app. The AI's replies were prepared in advance.</p></div>
 </section>
 </main>
-<div class="get-pop" popover aria-label="Get inspa"></div>
+<div class="get-pop" popover aria-label="Download inspa"><p class="get-title">Download inspa</p><div class="get">{{downloads}}</div></div>
 <script type="module" src="home.js"></script>

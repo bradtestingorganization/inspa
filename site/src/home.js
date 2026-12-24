@@ -94,12 +94,9 @@ document.addEventListener("click", (e) => {
   goTo(a.dataset.go);
 });
 
-// How to get inspa is on the first screen. Further down, every "Get inspa" opens the same card where you are.
+// The downloads are on the first screen. Further down, "Download" in the bar opens them where you are.
 const card = $(".get");
 const pop = $(".get-pop");
-const copy = card.cloneNode(true);
-copy.removeAttribute("id");
-pop.append(copy);
 document.addEventListener("click", (e) => {
   const a = e.target.closest('a[href$="#get"]');
   if (!a || !pop.showPopover) return;
@@ -107,10 +104,10 @@ document.addEventListener("click", (e) => {
   const { top, bottom } = card.getBoundingClientRect();
   if (top >= 0 && bottom <= innerHeight + 40) {
     if (!still) card.animate([{ transform: "scale(1)" }, { transform: "scale(1.035)" }, { transform: "scale(1)" }], { duration: 360, easing: "ease-out" });
-    $(".copy", card).focus({ preventScroll: true });
+    $(".dl", card).focus({ preventScroll: true });
   } else {
     pop.showPopover();
-    $(".copy", pop).focus({ preventScroll: true });
+    $(".dl", pop).focus({ preventScroll: true });
   }
 });
 world.addEventListener("focusin", (e) => {

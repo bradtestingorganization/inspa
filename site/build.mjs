@@ -195,6 +195,7 @@ writeFileSync(join(OUT, ".nojekyll"), "");
 
 await buildShop({ configFile: at("shop/vite.config.js") });
 const home = read("src/home.html")
+  .replaceAll("{{downloads}}", read("src/downloads.html").trim())
   .replace("{{lockup}}", lockup())
   .replace(/\{\{film:(\S+) (.+?)\}\}/g, (_, name, label) => film(name, label, ""))
   .replace(/\{\{logos:(\w+)\}\}/g, (_, kind) => logos(kind));
