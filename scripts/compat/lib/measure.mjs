@@ -2,8 +2,8 @@
 // browser, and return the three numbers. Everything is read at the seam the UI itself uses: the
 // `inspa:select` messages the app frame posts to the Inspa page. That holds for the build plugin
 // and for the proxy alike, so a fixture's two modes are measured the same way.
-import { spawn } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,8 +46,9 @@ export function needsFlight({ attached, zoom, box, viewport }) {
 /**
  * Open the screen of `route` on editor 2's canvas and return the selector of its live app (#1007). With several screens
  * (a data router's routes) the editor opens at an overview zoom where every screen is a snapshot and no app runs
- * (master doc › E03 Canvas, SH-3: live from 40%). A double-click on a screen focuses it and flies the camera to it
- * (E04 FR-1), where it runs live; Escapes then leave the focus and the screen's selection, and the camera stays.
+ * (master doc › E03 Canvas, SH-3: live from 40%). A double-click on a screen opens it and flies the camera to it
+ * (E04 FR-1), where it runs live. The page is left open: Escape shows all pages again, and with a large app the page
+ * is a picture there, so there would be nothing to click. The Edit tool is then taken (E), as a person takes it.
  * A screen's `aria-label` is "<name>, <route>". With no screen for the route the first one is opened, and `matched` is
  * false (the caller then navigates its app).
  */
@@ -129,23 +130,95 @@ export async function openScreen(page, route, { deadline }) {
       }
     };
     await landed();
-    // The focus keeps the screen live only while it lasts (SH-3, "Focused"); the Escapes below end it, and a camera
-    // still below live zoom then drops the frame to a snapshot 10 s later (KEEP_ALIVE_MS), over and over (#1007,
-    // next-pages-react19 after the link scan's refit to 39%). ⇧2 zooms to the selected screen first (SH-2): that is a
-    // person's camera, which no later refit of the editor moves.
-    if (await screen.evaluate((el) => el.hasAttribute("data-selected") || el.hasAttribute("data-focused")).catch(() => false)) {
-      await page.keyboard.press("Shift+Digit2");
-      await sleep(300);
-      await landed();
-    }
-    for (let i = 0; i < 3 && (await screen.evaluate((el) => el.hasAttribute("data-focused") || el.hasAttribute("data-selected")).catch(() => false)); i++) {
-      await page.keyboard.press("Escape");
-      await sleep(150);
-    }
   }
+  // Its own page has answered, not only the placeholder over it.
+  await page
+    .locator(`${selector}[data-loaded]`)
+    .waitFor({ state: "attached", timeout: Math.max(1000, Math.min(60_000, deadline - Date.now())) })
+    .catch(() => {});
+  await takeEditTool(page);
   const zoom = await zoomNow();
   return { selector, matched: found.matched, screens: found.count, zoom: zoom === null ? null : `${zoom}%` };
 }
+/** In the editor's page: a point of the empty canvas, with no screen, bar or panel on it (null when there is none). */
+export function clearCanvasPoint() {
+  const canvas = document.querySelector('[data-testid="editor-canvas"]');
+  for (let y = innerHeight - 20; canvas && y > 60; y -= 40)
+    for (let x = 20; x < innerWidth; x += 40) {
+      // 12 px of room around it: a screen's resize edges reach outside its frame.
+      const around = [-12, 0, 12].flatMap((dx) => [-12, 0, 12].map((dy) => document.elementFromPoint(x + dx, y + dy)));
+      if (
+        around.every(
+          (el) =>
+            el &&
+            canvas.contains(el) &&
+            !el.closest('[data-testid="editor-frame"], button, form, [role="toolbar"], [role="dialog"]') &&
+            (el === canvas || el.contains(around[4]) || around[4].contains(el)),
+        )
+      )
+        return { x, y };
+    }
+  return null;
+}
+/** Take the Edit tool (E), and give the camera the moment it needs to glide clear of the right panel. */
+export async function takeEditTool(page) {
+  await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)).catch(() => {});
+  await page.keyboard.press("e");
+  await sleep(800);
+}
+/**
+ * Where the middle of an app element is on the editor's page. The canvas draws a screen scaled, and Playwright leaves
+ * that scale out: at 54% its own `click()` and `dblclick()` on an element of the app land beside it.
+ */
+export async function placeInFrame(frame, element, { timeout = 2000 } = {}) {
+  const f = await frame.evaluate(
+    (e) => {
+      const r = e.getBoundingClientRect();
+      return { x: r.left, y: r.top, k: r.width / (e.offsetWidth || r.width || 1) };
+    },
+    null,
+    { timeout },
+  );
+  const hit = await element.evaluate(
+    (e) => {
+      const b = e.getBoundingClientRect();
+      const stamped = e.closest("[data-inspa-src]");
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2, src: stamped?.getAttribute("data-inspa-src") ?? "", tag: e.tagName.toLowerCase() };
+    },
+    null,
+    { timeout },
+  );
+  return { x: f.x + hit.x * f.k, y: f.y + hit.y * f.k, src: hit.src, tag: hit.tag };
+}
+/**
+ * The folder a change made in Inspa is written to, for the files under `workDir`: the newest design's copy of the app
+ * (the first change starts one, and the original app stays as it was), or `workDir` itself while there is no design.
+ * `appDir` is where `inspa` runs, when that is a folder of `workDir`. A design is a copy of the whole repository, so an
+ * app in a folder of one has its files in the same folder of the design.
+ */
+export function editedDir(workDir, appDir = workDir) {
+  const designs = join(appDir, ".inspa", "worktrees", "designs");
+  if (!existsSync(designs)) return workDir;
+  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: workDir, encoding: "utf8", env: cleanEnv() });
+  const top = r.status === 0 ? r.stdout.trim() : realpathSync(workDir);
+  const inCopy = (dir, copy) => join(copy, relative(top, realpathSync(dir)));
+  const [last] = readdirSync(designs)
+    .map((d) => join(designs, d))
+    // One still being made has no session yet, and maybe not all its files.
+    .filter((d) => existsSync(join(inCopy(appDir, d), ".inspa", "sessions")))
+    .sort((a, b) => statSync(b).ctimeMs - statSync(a).ctimeMs);
+  return last ? inCopy(workDir, last) : workDir;
+}
+
+/** Take every design out of the app in `appDir`, with Inspa's own state about it: the next start opens the app itself. */
+export function dropDesigns(appDir) {
+  const git = (...args) => spawnSync("git", args, { cwd: appDir, encoding: "utf8", env: cleanEnv() });
+  rmSync(join(appDir, ".inspa"), { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  git("worktree", "prune");
+  const branches = (git("for-each-ref", "--format=%(refname:short)", "refs/heads/inspa/").stdout ?? "").split("\n").filter(Boolean);
+  if (branches.length) git("branch", "-D", ...branches);
+}
+
 /**
  * Double-click the frame `body` where nothing of the editor covers it. At an overview zoom a screen is a few dozen
  * pixels, and the editor's popovers can sit over it: on a second start the pages bar ("/posts/$postId/deep needs an
@@ -406,6 +479,8 @@ export async function measure({
   t0,
   manifest,
   workDir,
+  // Where `inspa` runs, when that is a folder of `workDir` (a monorepo).
+  appDir = workDir,
   via = "plugin",
   browser: browserName = "chromium",
   stacks = null,
@@ -512,26 +587,8 @@ export async function measure({
     const noteSelect = (src, tag) => page.evaluate(([src, tag]) => window.__compatSelects?.push({ src, tag, t: Date.now() }), [src, tag]).catch(() => {});
     const selRing = page.locator('[data-testid="editor-sel"]');
     const pressOn = async (el, { timeout = 2000 } = {}) => {
-      const frameEl = page.locator(appSel).first();
-      const f = await frameEl.evaluate(
-        (e) => {
-          const r = e.getBoundingClientRect();
-          return { x: r.left, y: r.top, k: r.width / (e.offsetWidth || r.width || 1) };
-        },
-        null,
-        { timeout },
-      );
-      const hit = await target(el).evaluate(
-        (e) => {
-          const b = e.getBoundingClientRect();
-          const stamped = e.closest("[data-inspa-src]");
-          return { x: b.left + b.width / 2, y: b.top + b.height / 2, src: stamped?.getAttribute("data-inspa-src") ?? "", tag: e.tagName.toLowerCase() };
-        },
-        null,
-        { timeout },
-      );
-      const x = f.x + hit.x * f.k;
-      const y = f.y + hit.y * f.k;
+      const hit = await placeInFrame(page.locator(appSel).first(), target(el), { timeout });
+      const { x, y } = hit;
       const mod = process.platform === "darwin" ? "Meta" : "Control";
       await page.mouse.move(x, y);
       await sleep(120); // the editor asks the frame's boxes when the pointer comes in (ENTER_MS)
@@ -652,10 +709,11 @@ export async function measure({
 
     // The selected element's quick-edit bar (the overlay's element bar) floats above or below it and
     // covers part of its neighbour: a click there lands on the bar, not on the element. Clear the
-    // selection first, as a person would with Escape, and wait for the bar to go.
-    // In editor 2 (#1007) the keys go to the editor page, and the selection's ring is the thing to wait on.
+    // selection first, as a person would with a click beside the page, and wait for the bar to go. Not with Escape: it
+    // leaves the open page and shows all pages again. The selection's ring is the thing to wait on.
     const deselect = async () => {
-      await page.keyboard.press("Escape").catch(() => {});
+      const beside = await page.evaluate(clearCanvasPoint).catch(() => null);
+      if (beside) await page.mouse.click(beside.x, beside.y).catch(() => {});
       await selRing
         .first()
         .waitFor({ state: "hidden", timeout: 2000 })
@@ -867,16 +925,19 @@ export async function measure({
       // The edit starts once the Inspa server said where the text is written (`GET /api/text`). On a hosted runner that
       // answer took over 10 s for app-rsc's first gesture and 2.3 s for its second (out.edit.trace of #1283's compat run;
       // locally about 10 ms), so a gesture waits 30 s; `startMs` says how long it took.
-      // One that still starts nothing gets one more try after an Escape and a fresh selection, as `locate` clicks
+      // One that still starts nothing gets one more try with a fresh selection, as `locate` clicks
       // twice; `gestures` says how many it took.
       for (let gesture = 1; ; gesture++) {
         await locate(el); // selected
         await sleep(600);
         const pressed = Date.now();
         editTrace.push({ t: pressed, gesture });
-        // A double-click Playwright could not make says why in its call log (what covered the element, say): kept in the trace.
-        await target(el)
-          .dblclick({ timeout: 5000 })
+        // A double-click that could not be made says why: kept in the trace.
+        await placeInFrame(page.locator(appSel).first(), target(el), { timeout: 5000 })
+          .then(async ({ x, y }) => {
+            await page.mouse.move(x, y);
+            await page.mouse.dblclick(x, y);
+          })
           .catch((err) => {
             editTrace.push({
               t: Date.now(),
@@ -902,7 +963,6 @@ export async function measure({
         }
         if (gesture === 2) throw new Error(`${editing.message}${whyNoField(answers, pressed)}`);
         log(`the double-click did not start a text edit${whyNoField(answers, pressed)}; trying once more`);
-        await page.keyboard.press("Escape").catch(() => {});
       }
       await page.keyboard.type(manifest.edit.text); // the text is selected when editing begins, so this replaces it
       await page.keyboard.press("Enter");
@@ -914,8 +974,12 @@ export async function measure({
       const answered = () => answers.find((a) => a.api === "/api/text-edit" && a.t >= committed);
       for (const until = committed + 60_000; Date.now() < until && !out.edit.fileChanged && !(answered()?.status >= 400); await sleep(250)) {
         await noteToasts();
-        const after = snapshotFiles(workDir);
+        // The first change starts a design, a copy of the app with the change; the app's own files stay as they were.
+        const written = editedDir(workDir, appDir);
+        out.edit.inDesign = written !== workDir;
+        const after = snapshotFiles(written);
         out.edit.changedFiles = changedFiles(before, after);
+        out.edit.originalChanged = out.edit.inDesign ? changedFiles(before, snapshotFiles(workDir)) : [];
         const wrote = out.edit.changedFiles.filter((file) => after.get(file).includes(manifest.edit.text));
         out.edit.fileChanged = manifest.edit.file ? wrote.includes(manifest.edit.file) : wrote.length > 0;
       }

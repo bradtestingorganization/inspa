@@ -1,7 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { afterAll, expect, it } from "vitest";
 import { sampleEnv } from "./data-env.js";
 import { viteRootEnv } from "./vite-root.js";
@@ -35,4 +37,53 @@ it("a design of a Next app gets one --require, which is all Next can hand on to 
   writeFileSync(path.join(design, "package.json"), JSON.stringify({ dependencies: { next: "16.0.0" } }));
   const env = { ...viteRootEnv(design, {}), ...sampleEnv(design, viteRootEnv(design, {})) };
   expect(env.NODE_OPTIONS?.match(/--require/g)).toHaveLength(1);
+});
+
+it("a plugin's own server on a port the original app holds moves over, and a search for a free port still gets its answer", async () => {
+  const design = path.join(top, "side", ".inspa", "worktrees", "designs", "one");
+  mkdirSync(path.join(design, "node_modules"), { recursive: true });
+  writeFileSync(path.join(design, "package.json"), "{}");
+  const original = createServer().listen(0, "127.0.0.1");
+  await new Promise((ready) => original.once("listening", ready));
+  const { port } = original.address() as AddressInfo;
+  const script = `import http from "node:http";
+    const side = http.createServer().listen(${port}, "127.0.0.1", () => {
+      const app = http.createServer().once("error", (e) => {
+        console.log(JSON.stringify([side.address().port !== ${port}, e.code]));
+        process.exit();
+      }).listen(${port}, "127.0.0.1");
+    });`;
+  const run = (env: Record<string, string>) =>
+    promisify(execFile)(process.execPath, ["--input-type=module", "-e", script], { cwd: design, env: { ...process.env, ...env } });
+  try {
+    await expect(run({})).rejects.toThrow("EADDRINUSE");
+    expect(JSON.parse((await run(viteRootEnv(design, {}))).stdout)).toEqual([true, "EADDRINUSE"]);
+  } finally {
+    original.close();
+  }
+});
+
+it("a design's pages get Vite's updates from the design, when the original app holds the port Vite sends them over", async () => {
+  const design = path.join(top, "updates", ".inspa", "worktrees", "designs", "one");
+  mkdirSync(path.join(design, "node_modules"), { recursive: true });
+  writeFileSync(path.join(design, "package.json"), "{}");
+  const original = createServer().listen(0);
+  await new Promise((ready) => original.once("listening", ready));
+  const { port } = original.address() as AddressInfo;
+  const script = `import { createServer } from ${JSON.stringify(import.meta.resolve("vite"))};
+    const vite = await createServer({ configFile: false, logLevel: "silent", appType: "custom", server: { middlewareMode: true, hmr: { port: ${port} } } });
+    await new Promise((r) => setTimeout(r, 200));
+    const { code } = await vite.transformRequest("/@vite/client");
+    const client = Number(/hmrPort = (\\d+)/.exec(code)[1]);
+    const socket = new WebSocket("ws://localhost:" + client + "/?token=" + vite.config.webSocketToken, "vite-hmr");
+    const first = await new Promise((r) => { socket.onmessage = (e) => r(JSON.parse(e.data).type); socket.onerror = () => r("refused"); });
+    console.log(JSON.stringify([client !== ${port}, first]));
+    process.exit();`;
+  const env = { ...process.env, ...viteRootEnv(design, {}) };
+  try {
+    const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", script], { cwd: design, env });
+    expect(JSON.parse(stdout)).toEqual([true, "connected"]);
+  } finally {
+    original.close();
+  }
 });

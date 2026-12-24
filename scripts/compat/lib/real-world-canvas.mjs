@@ -19,7 +19,7 @@
 // ends, pass or fail; otherwise the next run would start with the new text already there.
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { measure, startInspa, stopInspa } from "./measure.mjs";
+import { dropDesigns, measure, startInspa, stopInspa } from "./measure.mjs";
 
 const CANVAS_KEYS = ["$comment", "route", "elements", "edit", "prompt"];
 const PROMPT_KEYS = ["$comment", "page"];
@@ -106,6 +106,7 @@ export function judgeCanvas(measured, canvas) {
   if (measured.error) error = measured.error;
   else if (measured.firstSelectableMs == null) error = "nothing in the canvas frame was selectable";
   else if (!measured.edit?.success) error = `direct edit: ${measured.edit?.error ?? "did not land"}`;
+  else if (measured.edit.originalChanged?.length) error = `the edit changed the app's own ${measured.edit.originalChanged.join(", ")}, not only the design's`;
   else if (stray.length) error = `the edit also changed ${stray.join(", ")} (expected only ${canvas.edit.file})`;
   return { ok: error === null, error, changedFiles: changed };
 }
@@ -164,6 +165,8 @@ export async function runCanvas(
     // Put the checkout back as it was: the cache is reused by the next run.
     if (original === null) rmSync(target, { force: true });
     else writeFileSync(target, original);
+    // And without the design the edit started: the prompt stage and the next run open the app itself.
+    dropDesigns(appDir);
   }
   if (inspa?.log) out.log = inspa.log();
   else if (out.error?.startsWith("inspa: ")) out.log = out.error;
