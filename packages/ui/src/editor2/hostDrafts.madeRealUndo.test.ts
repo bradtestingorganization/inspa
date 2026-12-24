@@ -74,6 +74,17 @@ describe("withMadeRealUndone / withMadeRealRedone", () => {
     expect(withMadeRealRedone(after, rec())).toBe(after);
   });
 
+  it("finishes the swap when the pages' own look at History changed the canvas first", () => {
+    // Undo: /pricing is off the canvas already, the draft is not back yet.
+    const gone = { ...after, screens: [PROJECTS] } as WorkspaceDoc;
+    expect(blankDraftsOf(withMadeRealUndone(gone, rec()))).toEqual([DRAFT]);
+    // Redo: /pricing is back already, somewhere else and with an id of its own, beside the draft.
+    const beside = { ...before, screens: [PROJECTS, { ...LIVE, id: "s3", x: 2880 }] } as WorkspaceDoc;
+    const redone = withMadeRealRedone(beside, rec());
+    expect(redone.screens).toEqual([PROJECTS, { ...LIVE, id: "s3" }]);
+    expect(blankDraftsOf(redone)).toEqual([]);
+  });
+
   it("round-trips: undo then redo is the made-real layout", () => {
     const r = rec();
     const back = withMadeRealRedone(withMadeRealUndone(after, r), r);

@@ -151,9 +151,16 @@ test("Make it real on a drawn Pricing screen writes pricing.html, live where it 
   await expect(doc.getByRole("heading", { level: 1, name: "Pricing" })).toBeVisible({ timeout: 30_000 });
   // Styled: the project's stylesheet reached the page.
   await expect
-    .poll(() => doc.locator("body").evaluate((b) => Array.from(b.ownerDocument.styleSheets).some((s) => /tokens\.css/.test(s.href ?? ""))), {
-      timeout: 15_000,
-    })
+    .poll(
+      () =>
+        doc
+          .locator("body")
+          .evaluate((b) => Array.from(b.ownerDocument.styleSheets).some((s) => /tokens\.css/.test(s.href ?? "")))
+          .catch(() => false),
+      {
+        timeout: 15_000,
+      },
+    )
     .toBe(true);
   // Screens lists the new page.
   const routes = (await (

@@ -46,6 +46,7 @@ import { nameFromComponent } from "../screenName.js";
 import { docOf } from "./EditorHost.js";
 import { SAMPLE_CHANGED } from "./dataCommands.js";
 import { ROUTES_ADDED_EVENT } from "./hostRuns.js";
+import { layoutTurn } from "./layoutTurn.js";
 
 export const SCAN_PAGE_TIMEOUT_MS = 6000;
 export const SCAN_SETTLE_MS = 300;
@@ -192,12 +193,14 @@ export function usePagesHost(
       queue = queue
         .catch(() => undefined)
         .then(async () => {
-          const { workspace } = await api.getWorkspace!();
-          const next = change(workspace);
           // Nothing to save (any open but the first): only the pages facts. The layout read here may already be stale,
           // a move or an arrange saving meanwhile, and mirroring its frames would put them back where they were.
-          const changed = next !== workspace;
-          const saved = changed || opts.keep ? await api.saveWorkspace!(next) : workspace;
+          const { saved, changed } = await layoutTurn(api, async () => {
+            const { workspace } = await api.getWorkspace!();
+            const next = change(workspace);
+            const changed = next !== workspace;
+            return { changed, saved: changed || opts.keep ? await api.saveWorkspace!(next) : workspace };
+          });
           // Read last: a design can open while the pages are looked at, and its pages have an address of their own.
           const appUrl = await resolveAppUrl(api, query);
           const noRoutes = opts.noRoutes ?? doc.getState().pages.noRoutes;

@@ -17,6 +17,7 @@ import { newId, placeScreen, screenTitle, type Screen, type WorkspaceDoc } from 
 import { PROTOCOL_VERSION } from "../protocol.js";
 import { factsOf } from "./hostFrames.js";
 import { frameIframe } from "./hostFrameMenu.js";
+import { layoutTurn } from "./layoutTurn.js";
 
 type FrameTheme = FrameFacts["theme"];
 
@@ -63,7 +64,7 @@ export function viewportCommands(api: InspaApi, doc: DocStore, frames: FramesPro
       const before = store.getState().frames[id];
       if (before) store.getState().mirror({ frames: { ...store.getState().frames, [id]: { ...before, theme } } });
       postTheme(root, id, theme);
-      void (async () => {
+      void layoutTurn(api, async () => {
         try {
           const { workspace } = await api.getWorkspace!();
           const next = withTheme(workspace, id, theme);
@@ -76,10 +77,10 @@ export function viewportCommands(api: InspaApi, doc: DocStore, frames: FramesPro
             postTheme(root, id, before.theme);
           }
         }
-      })();
+      });
     },
     addSized: (id, w, h) => {
-      void (async () => {
+      void layoutTurn(api, async () => {
         try {
           const { workspace } = await api.getWorkspace!();
           const made = withSized(workspace, id, w, h);
@@ -94,7 +95,7 @@ export function viewportCommands(api: InspaApi, doc: DocStore, frames: FramesPro
         } catch {
           // Nothing was added; the canvas stays as it was.
         }
-      })();
+      });
     },
   };
 }

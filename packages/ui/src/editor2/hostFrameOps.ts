@@ -32,6 +32,7 @@ import { factsOf } from "./hostFrames.js";
 import { frameIframe, openInCodeEditor } from "./hostFrameMenu.js";
 import { unshielded } from "./hostFrameStatus.js";
 import { readAxes, readSpread, setAxes, setSpread } from "./hostSpread.js";
+import { layoutTurn } from "./layoutTurn.js";
 
 /** The screen a frame id stands for: a spread or pinned state frame is its screen's (`<screen>~state-x`, `~pin-p1`). */
 export const screenOf = (id: string) => id.split("~")[0]!;
@@ -70,10 +71,11 @@ export function useHostFrameOps(
     const save = (change: (ws: WorkspaceDoc) => WorkspaceDoc | null): Promise<boolean> => {
       const run = queue.then(async () => {
         try {
-          const { workspace } = await api.getWorkspace!();
-          const next = change(workspace);
-          if (!next) return false;
-          const saved = await api.saveWorkspace!(next);
+          const saved = await layoutTurn(api, async () => {
+            const next = change((await api.getWorkspace!()).workspace);
+            return next && (await api.saveWorkspace!(next));
+          });
+          if (!saved) return false;
           const d = docOf(saved, await appUrl(), main.current);
           doc.getState().mirror({ frames: d.frames, arrows: d.arrows, flows: d.flows });
           store.getState().mirror({ frames: { ...store.getState().frames, ...factsOf(saved) } });

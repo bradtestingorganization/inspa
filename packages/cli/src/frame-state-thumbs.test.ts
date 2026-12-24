@@ -167,7 +167,13 @@ describe("state thumbnails (FR-3, #1456)", () => {
         .sort(),
     ).toEqual(["default", "no-invoices"]);
     // The held states (#1873) load as the editor's rows do, with the request hold, once the first page has answered.
-    expect(shots.map((r) => new URL(r.url).searchParams.get("__inspa_requests")).filter(Boolean)).toEqual(["loading", "error"]);
+    // Thumbnails render side by side, so either can be first.
+    expect(
+      shots
+        .map((r) => new URL(r.url).searchParams.get("__inspa_requests"))
+        .filter(Boolean)
+        .sort(),
+    ).toEqual(["error", "loading"]);
     // The editor hears it: the report is sent again with the thumbnails (after the debounce, so wait for it).
     const changed = await untilEvent("frames.states.changed", 3000);
     expect(changed.frameId).toBe("invoices");

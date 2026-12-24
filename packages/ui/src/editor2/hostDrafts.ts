@@ -37,6 +37,7 @@ import { factsOf, withBoxes } from "./hostFrames.js";
 import { askAgentForPage } from "./hostComposer.js";
 import { prototypeSlugOf } from "../PrototypeLink.js";
 import { makeScreenPage, proposedScreenRoute, routeLabel, type MadePage } from "../modes/screenPages.js";
+import { layoutTurn } from "./layoutTurn.js";
 
 /** SR-6's no-router run lives with Make it a page's in hostComposer; still reachable from here. */
 export { askAgentForPage };
@@ -862,17 +863,21 @@ async function placeMadeReal(
   at: Frame,
   before: (ws: WorkspaceDoc) => WorkspaceDoc = (ws) => ws,
 ): Promise<{ before: WorkspaceDoc; screen: Screen } | null> {
-  const [{ workspace }, appUrl] = await Promise.all([api.getWorkspace!(), place.appUrl()]);
-  const made = withMadeReal(before(workspace), route, at);
-  if (!made.screen) return null;
-  const saved = await api.saveWorkspace!(made.ws);
+  const appUrl = await place.appUrl();
+  const put = await layoutTurn(api, async () => {
+    const { workspace } = await api.getWorkspace!();
+    const { ws, screen } = withMadeReal(before(workspace), route, at);
+    return screen && { screen, workspace, saved: await api.saveWorkspace!(ws) };
+  });
+  if (!put) return null;
+  const { screen, workspace, saved } = put;
   // Swap the one frame: the other drafts' frames (takes, explore, blank, proposals) stay mounted, their apps not reloaded.
   // It goes after the layout's frames, where the refresh's `withDrafts` puts it: an iframe moved in the page reloads.
-  const next = docOf(saved, appUrl).frames.find((f) => f.id === made.screen!.id);
+  const next = docOf(saved, appUrl).frames.find((f) => f.id === screen.id);
   if (next) place.doc.getState().mirror({ frames: withLayoutFrame(place.doc.getState().frames, at.id, next) });
-  const mine = factsOf(saved)[made.screen.id];
-  if (mine) facts.getState().mirror({ frames: { ...facts.getState().frames, [made.screen.id]: mine } });
-  return { before: workspace, screen: made.screen };
+  const mine = factsOf(saved)[screen.id];
+  if (mine) facts.getState().mirror({ frames: { ...facts.getState().frames, [screen.id]: mine } });
+  return { before: workspace, screen };
 }
 
 /**
@@ -917,13 +922,13 @@ const boxOf = (b: Box): Box => ({ x: b.x, y: b.y, w: b.w, h: b.h });
 
 /**
  * The layout with a made-real swap taken back (#1517): its live screen gone and the draft where that screen is now
- * (so a move made while it was live is kept). The same layout when there is nothing to take back.
+ * (so a move made while it was live is kept), or where it was when the pages' own look at History took it off first.
+ * The same layout when there is nothing to take back.
  */
 export function withMadeRealUndone(ws: WorkspaceDoc, rec: Pick<MadeRealSwap, "screen" | "draft">): WorkspaceDoc {
   const live = ws.screens.find((s) => s.id === rec.screen.id);
-  if (!live) return ws;
-  const box = boxOf(live);
-  const next: WorkspaceDoc = { ...ws, screens: ws.screens.filter((s) => s.id !== rec.screen.id) };
+  const box = boxOf(live ?? rec.screen);
+  const next: WorkspaceDoc = live ? { ...ws, screens: ws.screens.filter((s) => s.id !== rec.screen.id) } : ws;
   if (rec.draft?.kind === "blank") {
     const drafts = blankDraftsOf(next);
     const id = rec.draft.entry.id;
@@ -938,13 +943,16 @@ export function withMadeRealUndone(ws: WorkspaceDoc, rec: Pick<MadeRealSwap, "sc
 
 /**
  * The layout with a made-real swap made again (#1517, Redo): the draft taken out and the live screen, with its own id,
- * where the draft is now. The same layout when the screen is there already or a screen already shows its route.
+ * where the draft is now. A screen that already shows its route (the pages' own look at History put it back first)
+ * takes the draft's place instead. The same layout when the screen is there and the draft is not.
  */
 export function withMadeRealRedone(ws: WorkspaceDoc, rec: Pick<MadeRealSwap, "screen" | "draftId">): WorkspaceDoc {
-  if (ws.screens.some((s) => s.id === rec.screen.id || (s.route === rec.screen.route && !s.branch))) return ws;
   const blank = rec.draftId.startsWith("bd:") ? blankDraftsOf(ws).find((d) => d.id === rec.draftId.slice("bd:".length)) : undefined;
   const at = blank ?? ws.screens.find((s) => s.id === rec.draftId);
+  const shown = ws.screens.find((s) => s.id === rec.screen.id || (s.route === rec.screen.route && !s.branch));
+  if (shown && !at) return ws;
   const without = withoutDraftScreen(ws, rec.draftId);
+  if (shown) return { ...without, screens: without.screens.map((s) => (s === shown ? { ...rec.screen, id: s.id, ...boxOf(at!) } : s)) };
   return { ...without, screens: [...without.screens, { ...rec.screen, ...(at ? boxOf(at) : {}) }] };
 }
 
@@ -994,10 +1002,14 @@ export async function reconcileMadeReal(
     if (step?.files && !step.files.includes(rec.file)) madeReal.delete(id);
     if (live === rec.live) continue;
     rec.live = live;
-    const [{ workspace }, url] = await Promise.all([api.getWorkspace(), appUrl()]);
-    const ws = live ? withMadeRealRedone(workspace, rec) : withMadeRealUndone(workspace, rec);
-    if (ws === workspace) continue;
-    const saved = await api.saveWorkspace(ws);
+    const url = await appUrl();
+    const saved = await layoutTurn(api, async () => {
+      const { workspace } = await api.getWorkspace!();
+      const ws = live ? withMadeRealRedone(workspace, rec) : withMadeRealUndone(workspace, rec);
+      return ws === workspace ? null : api.saveWorkspace!(ws);
+    });
+    if (!saved) continue;
+    if (live) rec.screen = saved.screens.find((s) => s.route === rec.route && !s.branch) ?? rec.screen;
     const drawn = docOf(saved, url).frames;
     const now = factsOf(saved);
     if (live) {
@@ -1063,17 +1075,13 @@ export function useMadeRealUndo(
  * is not waited for; a new draft reloads the canvas through `refresh` once the daemon answers.
  */
 function blankCommands(api: InspaApi, refresh: () => void): NonNullable<FrameCommands["blank"]> & { removeDraft: (id: string) => void } {
-  let queue: Promise<unknown> = Promise.resolve();
-  const edit = <T>(f: (drafts: BlankDraft[], ws: WorkspaceDoc) => { drafts: BlankDraft[]; out: T }): Promise<T> => {
-    const run = queue.then(async () => {
+  const edit = <T>(f: (drafts: BlankDraft[], ws: WorkspaceDoc) => { drafts: BlankDraft[]; out: T }): Promise<T> =>
+    layoutTurn(api, async () => {
       const { workspace } = await api.getWorkspace!();
       const r = f(blankDraftsOf(workspace), workspace);
       await api.saveWorkspace!(withBlankDrafts(workspace, r.drafts));
       return r.out;
     });
-    queue = run.catch(() => undefined);
-    return run;
-  };
   const key = (frameId: string) => frameId.slice("bd:".length);
   return {
     exploreProject: async () => {
