@@ -265,6 +265,12 @@ const toUi: Family[] = [
     invalid: { type: "inspa:frame-error", version, stack: "" },
   },
   {
+    name: "frame-gone",
+    schema: FrameErrorToUiMessageSchema,
+    valid: { type: "inspa:frame-gone", version, afterUpdate: true },
+    invalid: { type: "inspa:frame-gone", version, afterUpdate: "yes" },
+  },
+  {
     name: "state-recipe",
     schema: StateRecipeToUiMessageSchema,
     valid: {

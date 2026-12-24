@@ -136,6 +136,7 @@ export {
   type FrameCommands,
   type FrameFacts,
   type ExploreOrigin,
+  type FrameCover,
   type FrameFix,
   type FramesData,
   type FramesProp,

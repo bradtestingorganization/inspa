@@ -42,7 +42,7 @@ const MAX_HEAD = 16 * 1024;
 
 /**
  * Which hot-reload socket `req` opens, or null for any other WebSocket (the app's own). Vite's client asks for the
- * `vite-hmr` subprotocol; Next's is `/_next/webpack-hmr`; webpack-dev-server's is `/ws` (or SockJS's `/sockjs-node`).
+ * `vite-hmr` subprotocol; Next's is `/_next/webpack-hmr` (`/_next/hmr` from 16.4); webpack-dev-server's is `/ws` (or SockJS's `/sockjs-node`).
  */
 export function hmrKind(req: Pick<IncomingMessage, "url" | "headers">): HmrKind | null {
   const protocols = String(req.headers["sec-websocket-protocol"] ?? "")
@@ -50,7 +50,7 @@ export function hmrKind(req: Pick<IncomingMessage, "url" | "headers">): HmrKind 
     .map((p) => p.trim());
   if (protocols.includes("vite-hmr")) return "vite";
   const path = (req.url ?? "/").split(/[?#]/)[0] ?? "/";
-  if (path.startsWith("/_next/webpack-hmr")) return "next";
+  if (path.startsWith("/_next/webpack-hmr") || path.startsWith("/_next/hmr")) return "next";
   if (path === "/ws" || path.startsWith("/sockjs-node")) return "webpack";
   return null;
 }

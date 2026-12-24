@@ -11,7 +11,7 @@
  *   `{ type: "error", err: { message, stack, id?, frame?, plugin?, loc?: { file?, line, column } } }` is broken;
  *   `{ type: "update" }` and `{ type: "full-reload" }` (not the `ifFallback` one) are what clears Vite's own error
  *   overlay, so they mean fixed. `loc.column` is 0-based (Rollup, esbuild); the source's column is 1-based.
- * - **Next** (webpack, `/_next/webpack-hmr`): `{ action: "built" | "sync", errors: [...] }` is broken when `errors`
+ * - **Next** (webpack, `/_next/webpack-hmr`): `{ action: "built" | "sync", errors: [...] }` (`type` in Next 16) is broken when `errors`
  *   has any (a string, or webpack's stats error `{ message, moduleName?, loc? }`) and fixed when it is empty.
  *   `building` and the rest are not about the result. webpack-hot-middleware's `/__webpack_hmr` events are read the
  *   same way (the proxy hands them over as `via: "next"`, #950). Turbopack sends the same `built` and `sync`, its
@@ -125,7 +125,9 @@ function webpackErrors(errors: unknown[], root: string): ProjectBuildStatus {
 }
 
 function nextStatus(msg: Record<string, unknown>, root: string): ProjectBuildStatus | null {
-  if (msg.action !== "built" && msg.action !== "sync") return null;
+  // Next 16 names it `type`, as the others do.
+  const what = msg.action ?? msg.type;
+  if (what !== "built" && what !== "sync") return null;
   const errors = Array.isArray(msg.errors) ? msg.errors : [];
   return errors.length ? webpackErrors(errors, root) : { ok: true };
 }

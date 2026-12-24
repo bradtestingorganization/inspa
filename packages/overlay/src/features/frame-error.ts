@@ -20,6 +20,11 @@
  *   some parts still read from the old module), which stays crashed though the code is fine. A crash a boundary caught
  *   within {@link AFTER_UPDATE_MS} of a hot update loads the page again and posts nothing; code that is really broken
  *   crashes on that load too, and posts then.
+ * - **Gone before it is a crash.** As soon as the page has nothing of its screen to show (blank after an error, about to
+ *   load again, answered with an error by the server) it posts `inspa:frame-gone`, so the editor can keep the last good
+ *   picture up; `inspa:frame-shown` follows when the screen is back without a new load.
+ * - **The server's error page too.** An answer of 500 or more that puts no screen there is told after {@link SERVER_ERROR_MS},
+ *   with what Next's error document says was thrown. It loads again once the server answers without an error.
  * - **Not a script that never came.** A dev server that is still building can leave a chunk unanswered until webpack gives
  *   up (`ChunkLoadError`). The page loads again, once: a page that was loaded again already posts it.
  * - **Not noise.** `ResizeObserver loop …` (a browser warning sent as an error), a cross-origin `Script error.` with no
@@ -55,8 +60,9 @@ import { sourceRoot } from "../runtime-source/build-root.js";
 import type { FrameSource } from "@inspa/protocol";
 import type { OverlayContext } from "../context.js";
 import type { OverlayFeature } from "../features.js";
-import { type FrameErrorMessage, PROTOCOL_VERSION } from "../protocol.js";
+import { type FrameErrorMessage, type FrameGoneMessage, PROTOCOL_VERSION } from "../protocol.js";
 import { relativeToRoot } from "../runtime-source/paths.js";
+import { SERVER_UPDATE_EVENT } from "../runtime-source/versions.js";
 import { HOT_UPDATE_EVENT } from "../style-sync.js";
 import { loadMapFor } from "../runtime-source/react19/maps.js";
 import { originalPosition } from "../runtime-source/react19/sourcemap.js";
@@ -81,6 +87,36 @@ export const STILL_SHOWN_MS = 500;
 export const QUIET_MS = 1000;
 /** A crash this soon after a hot update may be the update's: the page loads again before it is told. */
 export const AFTER_UPDATE_MS = 3000;
+
+/** What goes wrong this soon after a hot update may be a change half made. */
+export const HALF_MADE_MS = 5000;
+/** How long a loaded page may take to draw before it counts as showing nothing. */
+export const BLANK_MS = 1000;
+/** How often a page with nothing to show is looked at again. */
+export const GONE_LOOK_MS = 250;
+
+/** How long the server's error page stands before it is told, when nothing on it said what went wrong. */
+export const SERVER_ERROR_MS = 1500;
+
+/** When the server's error page first asks whether the page is fine by now, and how long at most between two asks. */
+export const LOOK_AGAIN_MS = 1000;
+const LOOK_AGAIN_MAX_MS = 30_000;
+
+/** The status the server answered this document with (200 where the browser doesn't say). */
+function answerOf(win: Window): number {
+  const nav = win.performance?.getEntriesByType?.("navigation")[0] as (PerformanceNavigationTiming & { responseStatus?: number }) | undefined;
+  return nav?.responseStatus || 200;
+}
+
+/** Whether the server answered this document with an error, and the page has not put its screen there since. */
+function serverErrorPage(win: Window): () => boolean {
+  const status = answerOf(win);
+  const href = win.location?.href;
+  // Next draws the page again in the browser after an error on the server: its error document's id then goes.
+  const ofNext = () => win.document?.documentElement?.id === "__next_error__";
+  const wasNext = ofNext();
+  return () => status >= 400 && win.location?.href === href && (!wasNext || ofNext());
+}
 
 /** Whether the page shows anything: words, or a picture or a control with a size. */
 function showsSomething(win: Window): boolean {
@@ -218,11 +254,16 @@ export interface FrameErrorOptions {
   selfUrl?: string;
   /** Loads the page again (tests stub it). Default: `location.reload()`. */
   reload?: () => void;
+  /** Whether the server now answers this page without an error (tests stub it). Default: asks it. */
+  askAgain?: () => Promise<boolean>;
 }
 
 export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOptions = {}): OverlayFeature {
   const { win } = ctx;
   const resolve = options.resolve ?? mapResolver(win);
+  const askAgain =
+    options.askAgain ??
+    (() => win.fetch(win.location.href, { headers: { accept: "text/html" }, cache: "no-store" }).then((r) => (void r.body?.cancel(), r.status < 500)));
   const reload = options.reload ?? (() => win.location.reload());
   /** When the page last took a hot update. */
   let updatedAt = -Infinity;
@@ -258,14 +299,15 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
     // Nobody said hello: nobody to tell.
     if (!ctx.parentOrigin && waitedMs >= WAIT_FOR_HELLO_MAX_MS) return void (crashed = null);
     const moved = crashed.updated || win.location?.href !== crashed.href;
-    const back = crashed.caught ? moved && Date.now() - crashed.at >= QUIET_MS : showsSomething(win);
+    const back = crashed.caught ? moved && Date.now() - crashed.at >= QUIET_MS : showsSomething(win) && !answeredError();
     if (!back) return later(look, STILL_SHOWN_MS);
     crashed = null;
+    goneTold = false;
     mark(false);
     seen.clear();
     if (ctx.parentOrigin) ctx.post({ type: "inspa:frame-shown", version: PROTOCOL_VERSION }, ctx.parentOrigin);
   };
-  const waiting: FrameErrorMessage[] = [];
+  const waiting: Array<FrameErrorMessage | FrameGoneMessage> = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
 
@@ -295,11 +337,7 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
     }
     for (const msg of waiting.splice(0)) ctx.post(msg, to);
   };
-  const send = (msg: FrameErrorMessage) => {
-    if (disposed) return;
-    if (msg.via === "boundary") mark(true);
-    if (framed && !crashed) later(look, STILL_SHOWN_MS);
-    crashed = { caught: msg.via === "boundary", at: Date.now(), href: win.location?.href ?? "", updated: false };
+  const post = (msg: FrameErrorMessage | FrameGoneMessage) => {
     const to = ctx.parentOrigin;
     if (to) {
       ctx.post(msg, to);
@@ -308,6 +346,31 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
     if (!framed || waitedMs >= WAIT_FOR_HELLO_MAX_MS) return;
     if (waiting.length < MAX_FRAME_ERRORS) waiting.push(msg);
     if (timer === null) timer = setTimeout(flush, WAIT_FOR_HELLO_MS);
+  };
+  const halfMade = () => (Date.now() - updatedAt < HALF_MADE_MS ? { afterUpdate: true } : {});
+  let goneTold = false;
+  const answeredError = serverErrorPage(win);
+  const lookGone = () => {
+    if (disposed || !goneTold || crashed) return;
+    if (!ctx.parentOrigin && waitedMs >= WAIT_FOR_HELLO_MAX_MS) return;
+    if (answeredError() || !showsSomething(win)) return later(lookGone, GONE_LOOK_MS);
+    goneTold = false;
+    if (ctx.parentOrigin) ctx.post({ type: "inspa:frame-shown", version: PROTOCOL_VERSION }, ctx.parentOrigin);
+    else for (let i = waiting.length - 1; i >= 0; i--) if (waiting[i]!.type === "inspa:frame-gone") waiting.splice(i, 1);
+  };
+  /** The page has nothing of its screen to show. `watch`: it may come back without a new load or a crash told next. */
+  const gone = (watch = true) => {
+    if (!framed || disposed || goneTold) return;
+    goneTold = true;
+    post({ type: "inspa:frame-gone", version: PROTOCOL_VERSION, ...halfMade() });
+    if (watch) later(lookGone, GONE_LOOK_MS);
+  };
+  const send = (msg: FrameErrorMessage) => {
+    if (disposed) return;
+    if (msg.via === "boundary") mark(true);
+    if (framed && !crashed) later(look, STILL_SHOWN_MS);
+    crashed = { caught: msg.via === "boundary", at: Date.now(), href: win.location?.href ?? "", updated: false };
+    post(msg);
   };
 
   const report = (thrown: unknown, fallback: string, via: "error" | "rejection" | "boundary", where?: ScriptFrame | null) => {
@@ -321,8 +384,12 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
     const waited = via === "boundary" && surviving.delete(key);
     if ((seen.has(key) && !waited) || seen.size >= MAX_FRAME_ERRORS) return;
     seen.add(key);
-    if (name === "ChunkLoadError" && framed && !loadedAgain()) return reload();
+    if (name === "ChunkLoadError" && framed && !loadedAgain()) {
+      gone(false);
+      return reload();
+    }
     if (via === "boundary" && framed && Date.now() - updatedAt < AFTER_UPDATE_MS) {
+      gone(false);
       updatedAt = -Infinity;
       reload();
       return;
@@ -333,10 +400,16 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
       message: cut(message, MESSAGE_MAX),
       stack: cut(stack, STACK_MAX),
       via,
+      ...halfMade(),
     };
     // A boundary's fallback is not the screen; for the rest, a page that goes on showing itself is fine.
-    if (via !== "boundary" && showsSomething(win)) {
+    // What the server's error page shows is not the screen either.
+    if (via !== "boundary" && showsSomething(win) && !answeredError()) {
       surviving.add(key);
+      // React takes the screen away just after it told the window.
+      later(() => {
+        if (surviving.has(key) && !showsSomething(win)) gone();
+      }, 50);
       later(() => {
         if (!surviving.delete(key)) return;
         if (showsSomething(win)) seen.delete(key);
@@ -347,6 +420,7 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
     locate();
 
     function locate() {
+      gone(via !== "boundary");
       if (!frame) {
         send(base);
         return;
@@ -409,6 +483,44 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
     seen.clear();
     if (crashed) crashed = { ...crashed, at: Date.now(), updated: true };
   };
+  const onServerUpdate = () => {
+    updatedAt = Date.now();
+  };
+  // Loaded, and nothing to show: an answer that is an error page, or code that never came.
+  // An error page loaded while the change was half made hears of no update when it is fixed: it asks, ever less often.
+  const lookAgain = (wait: number) =>
+    later(async () => {
+      if (!answeredError()) return;
+      const ok = await askAgain().catch(() => false);
+      if (disposed || !answeredError()) return;
+      if (ok) reload();
+      else lookAgain(Math.min(wait * 2, LOOK_AGAIN_MAX_MS));
+    }, wait);
+  const onLoaded = () => {
+    later(() => (answeredError() || !showsSomething(win)) && gone(), answeredError() ? 0 : BLANK_MS);
+    // The server's error page throws nothing here: it is told in its place, unless the page itself says more first.
+    const status = answerOf(win);
+    if (status < 500 || /(^|[/_-])(5\d\d|error)([/_-]|$)/i.test(win.location?.pathname ?? "")) return;
+    lookAgain(LOOK_AGAIN_MS);
+    later(() => {
+      if (crashed || !answeredError()) return;
+      // Next puts what the server threw in its error document.
+      const next = win.document.querySelector("[data-next-error-message]");
+      const message = next?.getAttribute("data-next-error-message") || `The server answered this page with an error (${status})`;
+      send({
+        type: "inspa:frame-error",
+        version: PROTOCOL_VERSION,
+        message: cut(message, MESSAGE_MAX),
+        stack: cut(next?.getAttribute("data-next-error-stack") ?? "", STACK_MAX),
+        via: "error",
+      });
+    }, SERVER_ERROR_MS);
+  };
+  if (framed) {
+    if (win.document?.readyState === "loading") win.document.addEventListener("DOMContentLoaded", onLoaded, { once: true });
+    else onLoaded();
+  }
+  win.addEventListener(SERVER_UPDATE_EVENT, onServerUpdate);
   win.addEventListener("error", onError);
   win.addEventListener("unhandledrejection", onRejection);
   win.addEventListener(HOT_UPDATE_EVENT, onHotUpdate);
@@ -420,6 +532,8 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
       unhookCommits();
       if (timer !== null) clearTimeout(timer);
       for (const t of timers) clearTimeout(t);
+      win.document?.removeEventListener("DOMContentLoaded", onLoaded);
+      win.removeEventListener(SERVER_UPDATE_EVENT, onServerUpdate);
       win.removeEventListener("error", onError);
       win.removeEventListener("unhandledrejection", onRejection);
       win.removeEventListener(HOT_UPDATE_EVENT, onHotUpdate);
