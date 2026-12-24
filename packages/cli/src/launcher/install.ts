@@ -42,7 +42,8 @@
  *
  * With the default arguments the project's lockfile is put back as it was: another version of npm writes it in its own
  * way, and opening a project must not change its files. npm refuses packages whose `peerDependencies` disagree
- * (ERESOLVE); such an install runs once more with `--force`, which still installs every peer (`--legacy-peer-deps` leaves them out, and Create React App then fails to start).
+ * (ERESOLVE); such an install runs once more with `--force`, which still installs every peer (`--legacy-peer-deps`
+ * leaves them out, and Create React App then fails to start).
  *
  * The install never asks anything (no stdin), and a run that hangs, is cancelled or outlives this
  * process is killed with its whole process tree.

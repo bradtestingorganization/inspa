@@ -533,9 +533,11 @@ export function extractLinks(text: string, file = "App.tsx"): Found[] {
       let label: string | undefined;
       // `{ layout: "/admin", path: "/profile", component: … }`: the page lists of Creative Tim's and Horizon's dashboards.
       const inLayout: { layout?: string; path?: string } = {};
+      let target: RouteTarget | undefined;
       for (const prop of node.properties) {
         if (!ts.isPropertyAssignment(prop)) continue;
         const name = propName(prop.name);
+        if (name === "component" || name === "element") target = elementTarget("element", prop.initializer) ?? elementTarget("component", prop.initializer);
         const v = stringValue(prop.initializer);
         if (v === undefined || !name) continue;
         if (name === "rel") {
@@ -546,8 +548,9 @@ export function extractLinks(text: string, file = "App.tsx"): Found[] {
         if (name === "href" || name === "to") p = linkPath(v);
         else if (LABEL_KEYS.has(name) && v.trim()) label ??= v.trim();
       }
-      if (inLayout.layout?.startsWith("/") && inLayout.path?.startsWith("/")) p ??= linkPath(joinRoute(inLayout.layout, inLayout.path.slice(1)));
-      if (p) out.push({ path: p, ...(label ? { label } : {}), source: "link", file, line: lineOf(node) });
+      const page = inLayout.layout?.startsWith("/") && inLayout.path?.startsWith("/") ? linkPath(joinRoute(inLayout.layout, inLayout.path.slice(1))) : null;
+      p ??= page;
+      if (p) out.push({ path: p, ...(label ? { label } : {}), source: "link", file, line: lineOf(node), ...(page && target ? { target } : {}) });
     } else {
       // A page an app switches to by hand: `pathname === "/board"`, or `case "/board":`.
       const [value, against] =
@@ -969,7 +972,12 @@ export function discoverRoutes(root: string): RouteDiscovery {
   const leads = links.filter((l) => !primary.some((r) => r.path === l.path) && !l.path.includes(":"));
   const drawnBy = new Map(leads.map((l) => [l, patterns.find(({ re }) => re.test(l.path))?.r]));
   const pages = complete ? leads.filter((l) => drawnBy.get(l)) : leads;
-  for (const l of pages) if (drawnBy.get(l)?.page) l.page = drawnBy.get(l)!.page!;
+  // What draws a page of a dashboard's page list; a menu's link to it may come first.
+  const listed = new Map(pages.flatMap((l) => (l.target ? [[l.path, resolver.resolve(l.file, l.target)] as const] : [])));
+  for (const l of pages) {
+    const page = drawnBy.get(l)?.page ?? listed.get(l.path);
+    if (page) l.page = page;
+  }
   // `pages/[...slug]` has no address of its own to show: the pages it draws are in the list.
   const spent = pages.some((l) => drawnBy.get(l)?.path === "/*");
   const kind: RouteDiscovery["router"] = router.length ? "react-router" : files.length ? "file-routes" : links.length ? "links" : "none";

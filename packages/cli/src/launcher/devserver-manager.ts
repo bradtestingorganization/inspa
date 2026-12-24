@@ -7,7 +7,7 @@
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { createServer } from "node:net";
 import { getFreePort, waitForHttp } from "@inspa/core";
-import { FOREGROUND, parseReadyBanner } from "../attach/start.js";
+import { SERVER_ENV, parseReadyBanner } from "../attach/start.js";
 import { kitEnv } from "../kit-dir.js";
 import { ENV_TARGET } from "./env.js";
 import { recordGroup } from "./owned.js";
@@ -281,7 +281,7 @@ export function createDevServerManager(options: DevServerManagerOptions): DevSer
       shell: viaShell,
       windowsHide: true,
       // INSPA_KIT_DIR (#713): where inspa's wireframe kit is, for drafts that import it (../kit-dir.ts).
-      env: { ...process.env, ...kitEnv(), FORCE_COLOR: "0", BROWSER: "none", ...FOREGROUND, PORT: String(port), ...options.env },
+      env: { ...process.env, ...kitEnv(), FORCE_COLOR: "0", BROWSER: "none", ...SERVER_ENV, PORT: String(port), ...options.env },
     };
     const after = Date.now();
     let said = "";

@@ -232,9 +232,8 @@ export class PageResolver {
       if (!existsSync(abs)) continue;
       const cfg = ts.readConfigFile(abs, ts.sys.readFile).config as { compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]> } } | undefined;
       const opts = cfg?.compilerOptions;
-      if (!opts?.paths) continue;
-      const baseUrl = opts.baseUrl ?? ".";
-      for (const [key, targets] of Object.entries(opts.paths)) {
+      const baseUrl = opts?.baseUrl ?? ".";
+      for (const [key, targets] of Object.entries(opts?.paths ?? {})) {
         const [prefix, suffix = ""] = key.split("*");
         this.aliases.push({
           prefix: prefix!,
@@ -243,7 +242,9 @@ export class PageResolver {
           targets: targets.map((t) => path.posix.join(baseUrl, t)),
         });
       }
-      break;
+      // `import Home from "views/home"`, looked for in `baseUrl` past the aliases: Create React App's way.
+      if (opts?.baseUrl) this.aliases.push({ prefix: "", suffix: "", exact: false, targets: [path.posix.join(baseUrl, "*")] });
+      if (opts?.paths) break;
     }
     return this.aliases;
   }

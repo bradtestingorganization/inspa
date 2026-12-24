@@ -545,6 +545,8 @@ describe.skipIf(!posix)("startDevServer", () => {
         expect(calls[0]!.args).toEqual(pm === "npm" ? ["run", "start", "--", "--host"] : ["run", "start", "--host"]);
         expect(calls[0]!.options.cwd).toBe(dir);
         expect(calls[0]!.options.env?.BROWSER).toBe("none");
+        // Create React App: a lint error would keep every later change off the page.
+        expect(calls[0]!.options.env?.DISABLE_ESLINT_PLUGIN).toBe("true");
         expect(server).toMatchObject({ kind: "started", owned: true, url: "http://localhost:5173", readyBy: "banner" });
         expect(server.command).toContain(`${pm} run start`);
         expect(server.output()).toContain("BROWSER=none");

@@ -441,6 +441,16 @@ describe("routers as real apps write them", () => {
     ).toEqual(["/admin", "/admin/data-tables", "/auth/sign-in"]);
   });
 
+  it("finds the file that draws a page of that list, also where a menu links to it first", () => {
+    const root = project({
+      "jsconfig.json": `{ "compilerOptions": { "baseUrl": "src" } }`,
+      "src/App.js": `import { Routes, Route, Link } from "react-router-dom"; export default () => <><Link to="/auth/sign-in">Sign in</Link><Routes><Route path="auth/*" element={<Auth />} /></Routes></>;`,
+      "src/routes.js": `import SignIn from "views/auth/signIn"; const routes = [{ name: "Sign In", layout: "/auth", path: "/sign-in", component: <SignIn /> }]; export default routes;`,
+      "src/views/auth/signIn/index.jsx": "function SignIn() {\n  return <main />;\n}\nexport default SignIn;",
+    });
+    expect(discoverRoutes(root).routes.find((r) => r.path === "/auth/sign-in")?.page?.file).toBe("src/views/auth/signIn/index.jsx");
+  });
+
   it("puts a page's own <Routes> under the address it is shown at", () => {
     expect(
       paths({
