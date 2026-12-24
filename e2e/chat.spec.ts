@@ -104,7 +104,8 @@ test("a new chat: the controls fit one line, a message shows its steps, answer a
   await say(page, "Make this louder");
   const e = entry(page, "Make this louder");
   await expect(e).toHaveAttribute("data-status", "working", { timeout: 5000 });
-  await expect(e.getByTestId("chat-steps")).toBeVisible();
+  await expect(e.getByTestId("chat-work")).toHaveCount(1);
+  await expect(e.getByTestId("work-words")).not.toBeEmpty();
   await expect(e.getByTestId("chat-about")).toHaveText(picked);
   await expect(page.getByTestId("chat-title")).toHaveText("Make this louder");
   await expect(page.getByTestId("composer-stop")).toBeVisible();
