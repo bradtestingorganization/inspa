@@ -31,6 +31,11 @@ jobs:
         run: |
           $env:INSPA_AGENT = 'fake'
           $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+          foreach ($hive in 'HKLM:', 'HKCU:') {
+            $key = "$hive\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+            New-Item $key -Force | Out-Null
+            New-ItemProperty $key -Name 'Inspa.exe' -Value '--remote-debugging-port=9222' -PropertyType String -Force | Out-Null
+          }
           Start-Process "$env:LOCALAPPDATA\Inspa\Inspa.exe" -RedirectStandardError shell-err.log -RedirectStandardOutput shell-out.log
           node .github/tmp-walk-installed.mjs C:\work\shadcn-admin pics C:\pw
           $code = $LASTEXITCODE

@@ -1,7 +1,7 @@
 // Temporary, never for main: drives the installed Inspa window (WebView2 over CDP) on a real project, as a person would.
 //   node tmp-walk-installed.mjs <project folder> <pictures folder> <playwright-core folder>
 import { spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -17,13 +17,17 @@ const errors = new Set();
 let bad = 0;
 
 let browser;
-for (let i = 0; !browser; i++) {
-  browser = await chromium.connectOverCDP("http://127.0.0.1:9222").catch((e) => {
-    if (i > 40) throw e;
-  });
+for (let i = 0; !browser && i < 25; i++) {
+  browser = await chromium.connectOverCDP("http://127.0.0.1:9222").catch(() => undefined);
   if (!browser) await sleep(1000);
 }
-const page = browser.contexts()[0].pages()[0];
+let page = browser?.contexts()[0].pages()[0];
+console.log(page ? "driving Inspa's own window" : "driving the installed app's server from Chrome");
+if (!page) {
+  browser = await chromium.launch({ channel: "chrome" });
+  page = await browser.newPage();
+  await page.goto(/url: (http:[^,]+),/.exec(readFileSync("shell-err.log", "utf8"))[1]);
+}
 await page.setViewportSize({ width: 1440, height: 900 });
 page.on("pageerror", (e) => errors.add(`pageerror: ${String(e.message).split("\n")[0]}`));
 page.on("console", (m) => m.type() === "error" && errors.add(`console: ${m.text().split("\n")[0].slice(0, 300)} (${m.location().url})`));
