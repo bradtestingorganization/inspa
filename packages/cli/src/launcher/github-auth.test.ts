@@ -5,7 +5,16 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createGithubAuth, GITHUB_MESSAGES, GITHUB_SCOPES, GithubAuthError, githubAuthPath, githubEndpoints, readGithubAuth, type GithubAuth } from "./github-auth.js";
+import {
+  createGithubAuth,
+  GITHUB_MESSAGES,
+  GITHUB_SCOPES,
+  GithubAuthError,
+  githubAuthPath,
+  githubEndpoints,
+  readGithubAuth,
+  type GithubAuth,
+} from "./github-auth.js";
 import { githubAuthOf, routes } from "./routes/github.js";
 import { fakeSecret } from "../../test-secrets.js";
 
@@ -34,7 +43,9 @@ async function fakeGithub(): Promise<Fake> {
   const fake: Fake = {
     base: "",
     tokenReplies: [pending],
-    deviceReply: { body: { device_code: DEVICE_CODE, user_code: "WDJB-MJHT", verification_uri: "https://github.com/login/device", expires_in: 900, interval: 5 } },
+    deviceReply: {
+      body: { device_code: DEVICE_CODE, user_code: "WDJB-MJHT", verification_uri: "https://github.com/login/device", expires_in: 900, interval: 5 },
+    },
     userReply: null,
     deviceRequests: [],
     tokenRequests: [],
@@ -146,7 +157,14 @@ describe("device flow", () => {
     expect(file).toBe(tokenFile()); // next to the Cloud credentials (configDir)
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(readdirSync(dir)).toEqual(["github.json"]); // no temp file left behind
-    expect(readGithubAuth(file)).toEqual({ token: TOKEN, login: "mona", avatarUrl: "https://avatars.example.com/u/1", scopes: ["repo"], api: fake.base, createdAt: "2026-11-14T12:00:10.000Z" });
+    expect(readGithubAuth(file)).toEqual({
+      token: TOKEN,
+      login: "mona",
+      avatarUrl: "https://avatars.example.com/u/1",
+      scopes: ["repo"],
+      api: fake.base,
+      createdAt: "2026-11-14T12:00:10.000Z",
+    });
     expect(a.token()).toBe(TOKEN);
 
     // Signed in is read from the file: no more calls to GitHub, and a new process sees it too.
@@ -187,11 +205,35 @@ describe("device flow", () => {
 
   // Each documented answer, and no network, in plain words (the acceptance table of #1470).
   it.each([
-    { name: "expired code", reply: { body: { error: "expired_token" } }, pending: false, error: "expired", message: "The code ran out of time before it was entered. Start sign-in again to get a new code." },
-    { name: "denied access", reply: { body: { error: "access_denied" } }, pending: false, error: "denied", message: "Sign-in was cancelled on GitHub. Start again when you are ready." },
-    { name: "slow_down", reply: { body: { error: "slow_down", interval: 10 } }, pending: true, error: "slow-down", message: "GitHub asked Inspa to check less often. Still waiting for you to enter the code." },
+    {
+      name: "expired code",
+      reply: { body: { error: "expired_token" } },
+      pending: false,
+      error: "expired",
+      message: "The code ran out of time before it was entered. Start sign-in again to get a new code.",
+    },
+    {
+      name: "denied access",
+      reply: { body: { error: "access_denied" } },
+      pending: false,
+      error: "denied",
+      message: "Sign-in was cancelled on GitHub. Start again when you are ready.",
+    },
+    {
+      name: "slow_down",
+      reply: { body: { error: "slow_down", interval: 10 } },
+      pending: true,
+      error: "slow-down",
+      message: "GitHub asked Inspa to check less often. Still waiting for you to enter the code.",
+    },
     { name: "offline", reply: null, pending: true, error: "offline", message: "Can't reach GitHub. Check your internet connection; Inspa will keep trying." },
-    { name: "an answer GitHub does not document", reply: { body: { error: "incorrect_device_code", access_token: "" } }, pending: false, error: "failed", message: "GitHub did not accept the sign-in. Start again, and if it keeps happening, update Inspa." },
+    {
+      name: "an answer GitHub does not document",
+      reply: { body: { error: "incorrect_device_code", access_token: "" } },
+      pending: false,
+      error: "failed",
+      message: "GitHub did not accept the sign-in. Start again, and if it keeps happening, update Inspa.",
+    },
     { name: "a broken answer", reply: { status: 500, body: "<html>oops</html>" }, pending: false, error: "failed", message: GITHUB_MESSAGES.failed },
   ])("$name → $error, in plain words", async ({ reply, pending: stillPending, error, message }) => {
     const a = auth();
@@ -256,7 +298,10 @@ describe("device flow", () => {
     { name: "an error status", reply: { status: 404, body: { error: "Not Found" } } },
     { name: "no codes", reply: { body: {} } },
     { name: "a link that is not a web page", reply: { body: { device_code: DEVICE_CODE, user_code: "AAAA-BBBB", verification_uri: "javascript:alert(1)" } } },
-    { name: "a link that opens a file", reply: { body: { device_code: DEVICE_CODE, user_code: "AAAA-BBBB", verification_uri: "file:///Applications/Calculator.app" } } },
+    {
+      name: "a link that opens a file",
+      reply: { body: { device_code: DEVICE_CODE, user_code: "AAAA-BBBB", verification_uri: "file:///Applications/Calculator.app" } },
+    },
   ])("refuses to start on $name", async ({ reply }) => {
     fake.deviceReply = reply;
     const a = auth();
@@ -280,7 +325,8 @@ describe("device flow", () => {
     const b = createGithubAuth({
       env,
       now: () => clock,
-      fetch: ((url: string, init: RequestInit) => (blockUser && String(url).endsWith("/user") ? Promise.reject(new TypeError("fetch failed")) : fetch(url, init))) as typeof fetch,
+      fetch: ((url: string, init: RequestInit) =>
+        blockUser && String(url).endsWith("/user") ? Promise.reject(new TypeError("fetch failed")) : fetch(url, init)) as typeof fetch,
     });
     let blockUser = true;
     fake.userReply = null;
@@ -349,7 +395,9 @@ describe("cancel and sign out", () => {
     fake.tokenReplies = [{ body: { error: "access_denied" } }];
     tick(5);
     expect((await a.poll()).error).toBe("denied");
-    fake.deviceReply = { body: { device_code: "second-device-code", user_code: "SECO-ND22", verification_uri: "https://github.com/login/device", expires_in: 900, interval: 5 } };
+    fake.deviceReply = {
+      body: { device_code: "second-device-code", user_code: "SECO-ND22", verification_uri: "https://github.com/login/device", expires_in: 900, interval: 5 },
+    };
     expect((await a.start()).userCode).toBe("SECO-ND22");
     expect(await a.poll()).toEqual({ signedIn: false, login: null, avatarUrl: null, pending: true });
     fake.tokenReplies = [granted];
@@ -513,7 +561,12 @@ describe("launcher routes", () => {
     await call(launcher, "GET", "/api/launcher/github/login");
 
     await call(launcher, "POST", "/api/launcher/github/login"); // sign in again as someone else, then think better of it
-    expect((await call(launcher, "DELETE", "/api/launcher/github/login")).body).toEqual({ signedIn: true, login: "mona", avatarUrl: "https://avatars.example.com/u/1", pending: false });
+    expect((await call(launcher, "DELETE", "/api/launcher/github/login")).body).toEqual({
+      signedIn: true,
+      login: "mona",
+      avatarUrl: "https://avatars.example.com/u/1",
+      pending: false,
+    });
     expect(existsSync(tokenFile())).toBe(true);
   });
 
