@@ -14,9 +14,10 @@ This folder is not one of the repo's npm workspaces: it has its own small `packa
 | Path | What |
 | --- | --- |
 | `docs/*.md` | One file per docs page. Add a new one to `SECTIONS` in `build.mjs` |
-| `src/home.html` | The home page |
-| `src/hero.js` | The working model of the app at the top of it |
-| `src/site.css` | Every style. Colors, type and motion follow `brand/README.md` and the master doc |
+| `src/home.html`, `home.css`, `home.js` | The home page: a first screen with how to get inspa, then a box with a canvas that scrolling flies over |
+| `src/logos` | The framework and AI logos, from Simple Icons (CC0) and LobeHub Icons (MIT). Add one to `LOGOS` in `build.mjs` |
+| `shop` | Pollen, the flower shop that runs in the home page, with the bridge that edits it |
+| `src/site.css` | The styles every page shares. Colors, type and motion follow `brand/README.md` and the master doc |
 | `media` | Films and screenshots of the real app |
 
 In a docs page, `[[⌘K]]` is a key, `![words](app-library)` is `media/app-library.webp` and `![words](film:hand)` is the film `media/hand.mp4`, with `hand-small.mp4` for phones and `hand.webp` as its still.
