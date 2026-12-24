@@ -177,6 +177,7 @@ button.ed-lc-style:hover code { color: var(--ink); }
 .ed-add-rows > button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .ed-add-rows > button:focus-visible { box-shadow: var(--focus-ring-inset); }
 .ed-add-rows i { grid-row: 1 / 3; align-self: center; height: 18px; box-shadow: inset 0 0 0 1px var(--line); }
+.ed-add-rows svg { grid-row: 1 / 3; place-self: center; }
 .ed-add-rows b { font-weight: 600; line-height: 18px; }
 .ed-add-rows small { grid-column: 2; color: var(--muted); font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ed-add-rows em { white-space: nowrap; grid-area: 1 / 3 / 3; align-self: center; color: var(--ok-text, var(--ink-2)); font: 600 11.5px / 16px var(--sans); }
