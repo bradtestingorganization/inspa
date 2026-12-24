@@ -377,6 +377,16 @@ export const licensesCommand = defineCommand({
   response: z.object({ packages: z.array(z.object({ name: z.string(), version: z.string(), license: z.string() })) }),
 });
 
+export const aboutCommand = defineCommand({
+  name: "launcher.about",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/setup/about",
+  summary: "Inspa's version and the system it runs on, for a problem report.",
+  request: SetupRequest,
+  response: z.object({ version: z.string(), system: z.string() }),
+});
+
 // ── the designer's repositories ──
 
 /** `owner/name` of a GitHub repository (cli `parseFullName`). */
@@ -609,6 +619,7 @@ export const launcherProjectCommands = [
   githubAccountCommand,
   githubAccountActionCommand,
   licensesCommand,
+  aboutCommand,
   reposCommand,
   cloneCommand,
   cancelCloneCommand,

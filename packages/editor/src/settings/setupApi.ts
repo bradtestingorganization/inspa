@@ -73,6 +73,8 @@ export interface SetupApi {
   agents(): Promise<AgentsSetup>;
   addAgent(agent: OwnAgent): Promise<AgentsSetup>;
   licenses(): Promise<{ packages: LicenseEntry[] }>;
+  /** Inspa's version and the system it runs on. */
+  about(): Promise<{ version: string; system: string }>;
   accounts(): Promise<AgentAccount[]>;
   onAccount(action: AccountAction, agent: AgentAccount["id"], code?: string): Promise<AgentAccount[]>;
   github(): Promise<GithubAccount>;
@@ -99,6 +101,7 @@ export function createSetupApi(project?: string | null, fetchImpl: typeof fetch 
     agents: () => call("/agents"),
     addAgent: (agent) => call("/agents", { agent }),
     licenses: () => call("/licenses"),
+    about: () => call("/about"),
     accounts: () => call<{ accounts: AgentAccount[] }>("/accounts").then((r) => r.accounts),
     onAccount: (action, agent, code) => call<{ accounts: AgentAccount[] }>(`/accounts/${action}`, { agent, ...(code ? { code } : {}) }).then((r) => r.accounts),
     github: () => call<{ github: GithubAccount }>("/github").then((r) => r.github),

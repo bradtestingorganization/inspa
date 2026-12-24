@@ -5,7 +5,7 @@
  */
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, release } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findAgentExecutable, nodeFindAgentDeps } from "@inspa/agents";
@@ -173,10 +173,20 @@ function licenses() {
   return { packages: [...seen.values()].filter((p) => !p.name.startsWith("@inspa/")).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
+const SYSTEM: Partial<Record<NodeJS.Platform, string>> = { darwin: "macOS", win32: "Windows", linux: "Linux" };
+
+/** What a problem report says about where Inspa runs: nothing of the person or their projects. */
+async function about() {
+  const os = (process.platform === "darwin" && (await run(homedir(), "sw_vers", ["-productVersion"]))) || release();
+  const version = json(fileURLToPath(new URL("../../package.json", import.meta.url)))?.version;
+  return { version: String(version ?? ""), system: `${SYSTEM[process.platform] ?? process.platform} ${os} (${process.arch})` };
+}
+
 /** Answer `<SETUP_PATH><action>` for the project at `root` (null: no project yet); null when there is no such action. */
 export async function setupReply(root: string | null, method: string, action: string, body: () => Promise<unknown>): Promise<LauncherReply | null> {
   const asked = `${method} ${action}`;
   if (asked === "GET /licenses") return { body: licenses() };
+  if (asked === "GET /about") return { body: await about() };
   if (asked === "GET /agents") return { body: await agents(root) };
   if (asked === "GET /accounts") return { body: { accounts: await agentAccounts().list() } };
   if (asked === "GET /github") return { body: { github: await githubAccount().state() } };
