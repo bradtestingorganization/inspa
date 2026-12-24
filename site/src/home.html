@@ -1,76 +1,103 @@
-<main id="main">
-<section class="open" aria-label="Introduction">
-  <canvas class="sky" aria-hidden="true"></canvas>
-  <div class="open-in">
-    <div class="open-mark" role="img" aria-label="inspa">{{lockup}}</div>
-    <div class="open-row">
-      <h1>Design on the real product</h1>
-      <div><p>inspa puts your running app on a canvas. Change it by hand or ask your own AI, and what you change is the code.</p>
-      <p class="acts"><a class="btn btn-white" href="#get">Get inspa</a><a class="btn btn-glass" href="docs/index.html">Read the docs</a></p></div>
+<main id="main" class="zoom">
+<section class="fly" aria-label="inspa">
+<div class="pin">
+<div class="world">
+  <svg class="lines" aria-hidden="true"></svg>
+  <section class="spot s-home" data-name="Home">
+    <div class="board home-board">
+      <canvas class="sky" aria-hidden="true"></canvas>
+      <div class="mark-place" role="img" aria-label="inspa">{{lockup}}</div>
+      <h1><span class="h1-in">Design on the real app</span></h1>
+      <div class="home-say"><p>Superpowers for design that isn't slop. inspa puts your running app on a canvas, and what you change there is the code.</p>
+      <p class="acts"><a class="btn b-1" href="#get">Get inspa</a><a class="btn b-2" href="docs/index.html">Read the docs</a></p></div>
+      <div class="peek">{{film:hand A heading in a flower shop app is made bigger and its last word rewritten, by hand}}</div>
     </div>
-    <div class="open-app">{{film:hand A heading in a flower shop app is made bigger and its last word rewritten, by hand}}</div>
-  </div>
-</section>
+    <div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i><u></u><b>Home</b></div>
+  </section>
 
-<section class="real" aria-labelledby="real-h">
-  <div class="real-pin">
-    <div class="side side-live">
-      <h2 id="real-h">This is the product</h2>
-      <div class="real-stage">
-        <div class="shop"><iframe src="shop/index.html" title="Pollen, a small flower shop app that really runs in this page" loading="lazy"></iframe></div>
-        <div class="tool">
-          <p class="tool-say">It's running right here. Shop for seeds, plant the garden, then switch to Edit.</p>
-          <div class="seg" role="group" aria-label="What a click does"><button type="button" data-mode="use" aria-pressed="true">Use it</button><button type="button" data-mode="edit" aria-pressed="false">Edit it</button></div>
-          <div class="tool-edit" hidden>
-            <p class="tool-name" role="status"></p>
-            <div class="tool-fields"></div>
-            <pre class="tool-code" tabindex="0" aria-label="The rule in the shop's code"></pre>
-            <button type="button" class="btn tool-undo" disabled>Undo</button>
-          </div>
-        </div>
+  <section class="spot s-shop" data-name="Shop">
+    <h2>Not a picture of an app. The&nbsp;app.</h2>
+    <div class="shop-row">
+      <div class="shop"><iframe src="shop/index.html" title="Pollen, a small flower shop app that really runs in this page"></iframe></div>
+      <div class="tool">
+        <p class="tool-say">This flower shop is running right here. Buy some seeds, then switch to Edit and change the shop itself.</p>
+        <div class="seg" role="group" aria-label="What a click does"><button type="button" data-mode="use" aria-pressed="true">Use it</button><button type="button" data-mode="edit" aria-pressed="false">Edit it</button></div>
+        <div class="tool-edit" hidden><p class="tool-name" role="status"></p><div class="tool-fields"></div><pre class="tool-code" tabindex="0" aria-label="The rule in the shop's code"></pre><button type="button" class="btn tool-undo" disabled>Undo</button></div>
       </div>
     </div>
-    <div class="side side-flat" aria-hidden="true">
-      <p class="as-h2">This is a picture</p>
-      <div class="real-stage">
-        <div class="shop"><img src="media/shop-flat.webp" alt="" width="1280" height="800"></div>
-        <div class="tool"><p class="tool-say">It looks right. Nothing in it works, nobody can use it, and someone still has to build it.</p></div>
+  </section>
+
+  <section class="spot s-slop" data-name="No slop">
+    <div class="words"><h2>Superpowers for design that isn't slop</h2><p>Ask any AI for a page and you get this one. In inspa it starts from your app: your components, your colors, your type. Then you take over by hand.</p></div>
+    <div class="slop" role="img" aria-label="The page every AI makes, with a purple gradient, a vague heading and three cards with emoji, scribbled out by hand">
+      <div class="slop-page" aria-hidden="true">
+        <span class="slop-pill">✨ Introducing the future</span>
+        <b>Unlock Your Potential</b>
+        <span class="slop-sub">The all-in-one platform to supercharge your workflow and elevate your brand.</span>
+        <span class="slop-acts"><i>Get Started →</i><i>Learn More</i></span>
+        <span class="slop-cards"><span><em>🚀</em><strong>Lightning Fast</strong>Blazing performance at any scale.</span><span><em>🔒</em><strong>Secure</strong>Enterprise-grade from day one.</span><span><em>🎯</em><strong>Seamless</strong>Works with everything you love.</span></span>
       </div>
+      <svg class="scribble" viewBox="0 0 800 500" aria-hidden="true"><path pathLength="1" d="M60 400C180 250 300 130 400 70C330 210 210 350 170 440C320 300 450 150 570 60C500 220 360 370 320 460C470 330 600 170 720 80C660 230 540 360 480 460C580 380 680 280 750 210"/></svg>
     </div>
-    <div class="wipe" aria-hidden="true"></div>
-  </div>
-</section>
+  </section>
 
-<section class="ways" aria-labelledby="ways-h">
-  <div class="ways-pin">
-    <div class="track" tabindex="0" role="group" aria-label="What you can do in inspa">
-      <div class="ways-head"><h2 id="ways-h">Everything you'd expect. On the real&nbsp;thing.</h2></div>
-      <article class="way w-hand"><div class="way-name"><b>Edit</b> <code>/hand</code></div><div class="way-in"><div><h3>Change it by hand</h3><p>Click it and change it. Two edits here, two lines in the code.</p><pre class="diff"><span class="del">- font-size: 92px;</span><span class="add">+ font-size: 108px;</span><span class="del">- Grow something loud</span><span class="add">+ Grow something wild</span></pre></div>{{shot:way-hand The design panel, open on a heading in the flower shop}}</div></article>
-      <article class="way w-ask"><div class="way-name"><b>Chat</b> <code>/ask</code></div><div class="way-in"><div><h3>Ask for it</h3><p>Your own AI edits the real code, with your own components. Every answer is one undo.</p></div>{{film:ask The chat is asked to show the flowers next to each order, and the Orders page changes}}</div></article>
-      <article class="way w-three"><div class="way-name"><b>Versions</b> <code>/three</code></div><div class="way-in"><div><h3>Get three, keep one</h3><p>Three live versions next to each other. Click around in them before you choose.</p></div>{{film:versions Three versions of a home page appear beside the original and one is kept}}</div></article>
-      <article class="way w-draw"><div class="way-name"><b>Draw</b> <code>/point</code></div><div class="way-in"><div><h3>Circle what you mean</h3><p>Scribble on the page and send it with your message.</p></div><svg class="poppy" viewBox="-130 -130 260 260" role="img" aria-label="A poppy, circled with a pencil"><g class="petals"></g><circle r="22" fill="#26201c"/><path class="pencil" pathLength="1" d="M104 -34C92 -92 34 -120 -30 -112C-96 -102 -124 -44 -116 16C-108 82 -48 120 18 114C86 106 122 52 112 -14C108 -46 96 -66 78 -84"/></svg></div></article>
-      <article class="way w-pr"><div class="way-name"><b>Pull request</b> <code>/ship</code></div><div class="way-in"><div><h3>Hand over code, not a spec</h3><p>A draft pull request with before and after. inspa never merges it. You do.</p></div>{{film:pr A pull request is created from a design, with pictures of the page before and after}}</div></article>
+  <section class="spot s-hand" data-name="Edit">
+    <div class="words"><h2>Change it by hand</h2><p>Click it and change it. Two edits here, two lines in the code.</p><pre class="diff"><span class="del">- font-size: 92px;</span><span class="add">+ font-size: 108px;</span><span class="del">- Grow something loud</span><span class="add">+ Grow something wild</span></pre></div>
+    {{film:hand A heading in a flower shop app is made bigger and its last word rewritten, by hand}}
+  </section>
+
+  <section class="spot s-ask" data-name="Chat">
+    {{film:ask The chat is asked to show the flowers next to each order, and the Orders page changes}}
+    <div class="words"><h2>Or just ask</h2><p>Your own AI edits the real app, with the components it already has. Every answer is one undo.</p></div>
+  </section>
+
+  <section class="spot s-three" data-name="Versions">
+    <div class="words"><h2>Get three. Keep one.</h2><p>Three live versions of the real app. Click around in them. The taste is yours.</p></div>
+    {{film:versions Three versions of a home page appear beside the original and one is kept}}
+  </section>
+
+  <section class="spot s-pr" data-name="Pull request">
+    {{film:pr A pull request is created from a design, with pictures of the page before and after}}
+    <div class="words"><h2>Hand over code, not a spec</h2><p>A draft pull request with before and after. inspa never merges it. You do.</p></div>
+  </section>
+
+  <section class="spot s-works" data-name="Works with">
+    <h2>Bring your app. Bring your&nbsp;AI.</h2>
+    <div class="belts">
+      <div class="belt" role="group" aria-label="Frameworks that work">{{logos:frameworks}}</div>
+      <div class="belt back" role="group" aria-label="AIs that work">{{logos:ais}}</div>
     </div>
-    <div class="map" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b></b></div>
-  </div>
-  <p class="ways-note">Filmed in the real app. The AI's replies were prepared in advance, and the waiting is sped up.</p>
-</section>
+    <p class="works-row"><a class="more" href="docs/supported-apps.html">Supported apps</a><a class="more" href="docs/agents.html">Set up your AI</a><button type="button" class="belt-stop" aria-pressed="false">Stop the logos</button></p>
+  </section>
 
-<section class="bring" aria-labelledby="bring-h">
-  <h2 id="bring-h" class="sr">Works with what you have</h2>
-  <div class="bring-row"><h3>Bring your app</h3><p class="big">Vite, Next.js, React&nbsp;Router, Remix, Astro, webpack, plain HTML</p><a class="more" href="docs/supported-apps.html">Supported apps</a></div>
-  <div class="bring-row"><h3>Bring your AI</h3><p class="big">Claude&nbsp;Code, Codex, or a key for OpenCode, OpenRouter, Z.ai, Kimi, DeepSeek</p><a class="more" href="docs/agents.html">Set up your AI</a></div>
-  <div class="bring-row"><h3>Keep your code</h3><p class="big">No account, no analytics, no upload. It runs on your computer.</p><a class="more" href="docs/security.html">Privacy and security</a></div>
-</section>
-
-<section id="get" class="end" aria-labelledby="get-h">
-  <canvas class="sky" aria-hidden="true"></canvas>
-  <div class="end-in">
-    <div><h2 id="get-h">Open your app in it</h2><p>There is no download for Mac or Windows yet. Until there is, run inspa from its source. You need Git and Node&nbsp;22.</p><p class="acts"><a class="btn btn-white" href="docs/quickstart.html">Open the quickstart</a><a class="btn btn-glass" href="{{repo}}">See the code</a></p></div>
-    <div class="term"><div class="code"><button class="copy" type="button">Copy</button><pre tabindex="0"><code>git clone {{repo}}.git
+  <section class="spot s-get" id="get" data-name="Get inspa">
+    <div class="board get-board">
+      <canvas class="sky" aria-hidden="true"></canvas>
+      <h2>Open your app in it</h2>
+      <div><p>There is no download for Mac or Windows yet. Until there is, run inspa from its source. You need Git and Node&nbsp;22.</p>
+      <div class="term"><div class="code"><button class="copy" type="button">Copy</button><pre tabindex="0"><code>git clone {{repo}}.git
 cd inspa
 npm ci &amp;&amp; npm run build</code></pre></div><p>Then, in your app's folder:</p><div class="code"><button class="copy" type="button">Copy</button><pre tabindex="0"><code>node ../inspa/packages/cli/bin/inspa.js</code></pre></div></div>
-  </div>
+      <p class="acts"><a class="btn b-1" href="docs/quickstart.html">Open the quickstart</a><a class="btn b-2" href="{{repo}}">See the code</a></p></div>
+    </div>
+  </section>
+</div>
+
+<aside class="panel" aria-label="Edit this page">
+  <p class="panel-say">This page is on a canvas too. Go on, change it.</p>
+  <p class="tool-name">Heading<span>Double-click it to rewrite it</span></p>
+  <div class="p-row"><span>Size</span><div class="num"><button type="button" data-size="-1" aria-label="Smaller">−</button><output data-out="size"></output><button type="button" data-size="1" aria-label="Bigger">+</button></div></div>
+  <div class="p-row"><span>Weight</span><div class="seg"><button type="button" data-weight="400" aria-pressed="false">Regular</button><button type="button" data-weight="700" aria-pressed="true">Bold</button></div></div>
+  <div class="p-row"><span>Light</span><div class="dots p-dots"></div></div>
+  <pre class="tool-code p-code" aria-live="polite"></pre>
+</aside>
+<nav class="mini" aria-label="Pages on the canvas"></nav>
+</div>
+</section>
+<section class="bring">
+  <h2>Your code stays yours</h2>
+  <div><p>No account, no analytics, no upload. inspa runs on your computer and edits the files in your project.</p><a class="more" href="docs/security.html">Privacy and security</a>
+  <p class="filmed">The films show the real app. The AI's replies were prepared in advance.</p></div>
 </section>
 </main>
 <script type="module" src="home.js"></script>

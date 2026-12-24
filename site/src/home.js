@@ -1,23 +1,130 @@
-// The home page: the big logo that shrinks into the bar, the picture wiped away by the running app, the pages crossed
-// sideways, and the panel that edits the app in the page.
-const $ = (selector, from = document) => from.querySelector(selector);
-const $$ = (selector, from = document) => [...from.querySelectorAll(selector)];
+// The home page is one canvas. Scrolling flies from page to page on it, the logo docks in the bar, and two panels edit
+// what is on it: one this page, the other the shop that runs in the middle of it.
+const $ = (s, from = document) => from.querySelector(s);
+const $$ = (s, from = document) => [...from.querySelectorAll(s)];
 const root = document.documentElement;
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const byHand = still || matchMedia("(max-width: 900px), (pointer: coarse)").matches;
-root.classList.toggle("still", still);
-root.classList.toggle("moving", !still);
-root.classList.toggle("by-hand", byHand);
+root.classList.add(still ? "still" : "moving");
 const clamp = (n, low = 0, high = 1) => Math.max(low, Math.min(high, n));
 const mix = (a, b, t) => a + (b - a) * t;
-const ease = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
+const ease = (t) => t * t * t * (t * (6 * t - 15) + 10);
 
-// The poppy on the drawing page is the shop's own flower.
-$(".petals").innerHTML = Array.from(
-  { length: 5 },
-  (_, i) =>
-    `<path transform="rotate(${i * 72})" d="M0 0C-46 -24 -44 -92 0 -90C44 -92 46 -24 0 0Z" fill="#f0432c" stroke="rgba(20,20,20,.13)" stroke-width="1.5"/>`,
-).join("");
+let last = "",
+  rest = 0;
+const fly = $(".fly"),
+  pin = $(".pin"),
+  world = $(".world"),
+  spots = $$(".spot"),
+  panel = $(".panel"),
+  mini = $(".mini");
+// Where each page lies on the canvas, in screens.
+const AT = {
+  home: [0, 0],
+  shop: [1.6, 0],
+  slop: [2.9, 0],
+  hand: [2.9, 1.36],
+  ask: [1.6, 1.36],
+  three: [0.3, 1.36],
+  pr: [0.3, 2.72],
+  works: [1.6, 2.72],
+  get: [2.9, 2.72],
+};
+const key = (el) => el.className.match(/s-(\w+)/)[1];
+let W = 0,
+  H = 0,
+  stops = [],
+  total = 0;
+function measure() {
+  W = pin.clientWidth;
+  H = pin.clientHeight;
+  const narrow = W <= 900;
+  // On a narrow screen the pages lie further apart, so a neighbour never shows beside the one being read.
+  for (const el of spots) {
+    const [x, y] = AT[key(el)];
+    el.style.left = `${x * W}px`;
+    el.style.top = `${y * H}px`;
+  }
+  const mid = (k, z = 1, dx = 0, dy = 0) => ({ k, x: AT[k][0] * W + W / 2 + dx, y: AT[k][1] * H + H / 2 + dy, z });
+  const all = Math.min(W / (4.6 * W), H / (4.7 * H));
+  const out = narrow ? 0.48 : Math.min(0.62, ((W - 460) / W) * 0.84);
+  const plan = [
+    [mid("home"), 0, 0.12],
+    [{ ...mid("home", out, narrow ? 0 : 160 / out, narrow ? H * 0.296 : 0), framed: 1 }, 0.9, 0.75],
+    [mid("shop"), 0.85, 0.95],
+    [mid("slop"), 0.8, 0.85],
+    [mid("hand"), 0.8, 0.6],
+    [mid("ask"), 0.8, 0.6],
+    [mid("three"), 0.8, 0.6],
+    [mid("pr"), 0.8, 0.6],
+    [mid("works"), 0.8, 0.6],
+    [{ k: "all", x: 1.95 * W, y: 1.78 * H, z: all }, 0.7, 0.25],
+    [mid("get"), 0.9, 0.15],
+  ];
+  let at = 0;
+  stops = plan.map(([s, go, stay]) => {
+    at += go * H;
+    const from = at;
+    at += stay * H;
+    return { ...s, from, to: at };
+  });
+  total = at;
+  if (!still) fly.style.height = `${total + H}px`;
+  const shop = $(".shop"),
+    frame = $("iframe"),
+    scale = shop.clientWidth > 620 ? shop.clientWidth / 1280 : 1;
+  frame.style.width = `${shop.clientWidth / scale}px`;
+  frame.style.height = `${shop.clientHeight / scale}px`;
+  frame.style.transform = `scale(${scale})`;
+  // The lines from page to page
+  const a = (k, fx, fy) => [(AT[k][0] + fx) * W, (AT[k][1] + fy) * H];
+  const line = ([x1, y1], [x2, y2]) => {
+    const n = Math.atan2(y2 - y1, x2 - x1) * 57.3;
+    return `<path d="M${x1} ${y1}L${x2} ${y2}"/><path class="tip" transform="translate(${x2} ${y2}) rotate(${n})" d="M10 0L-10 -11V11Z"/>`;
+  };
+  const right = (from, to) => line(a(from, 1.03, 0.5), a(to, -0.02, 0.5));
+  const left = (from, to) => line(a(from, -0.02, 0.5), a(to, 1.02, 0.5));
+  const down = (from, to) => line(a(from, 0.5, 1.04), a(to, 0.5, 0));
+  $(".lines").innerHTML =
+    right("home", "shop") +
+    right("shop", "slop") +
+    down("slop", "hand") +
+    left("hand", "ask") +
+    left("ask", "three") +
+    down("three", "pr") +
+    right("pr", "works") +
+    right("works", "get");
+  const s = 130 / (3.9 * W);
+  mini.innerHTML = `<div style="height:${3.72 * H * s}px">${spots
+    .map((el) => {
+      const [x, y] = AT[key(el)];
+      return `<a href="#${key(el)}" data-go="${key(el)}" aria-label="${el.dataset.name}" title="${el.dataset.name}" style="left:${x * W * s}px;top:${y * H * s}px;width:${W * s}px;height:${H * s}px"></a>`;
+    })
+    .join("")}<i></i></div>`;
+  mini.s = s;
+}
+const topOf = () => fly.getBoundingClientRect().top + scrollY;
+const goTo = (k, behavior = "smooth") => {
+  const s = stops.filter((q) => q.k === k).at(-1);
+  scrollTo({ top: topOf() + (k === "home" ? 0 : mix(s.from, s.to, 0.3)), behavior });
+};
+document.addEventListener("click", (e) => {
+  const a = e.target.closest('a[href="#get"], a[data-go], a[href="#main"]');
+  if (!a || still) return;
+  e.preventDefault();
+  goTo(a.dataset.go ?? (a.hash === "#get" ? "get" : "home"));
+});
+world.addEventListener("focusin", (e) => {
+  pin.scrollTop = pin.scrollLeft = 0;
+  const spot = e.target.closest(".spot");
+  if (!still && spot && e.target.matches(":focus-visible") && !e.target.isContentEditable) goTo(key(spot));
+});
+// Tabbing into the shop tells this page nothing but that it lost the focus.
+addEventListener("blur", () => {
+  const { activeElement } = document;
+  if (still || activeElement?.tagName !== "IFRAME") return;
+  const { left, right, top, bottom } = activeElement.getBoundingClientRect();
+  if (right < 0 || left > W || bottom < 0 || top > H) goTo("shop");
+});
 
 // The sky: the logo's spiral as light, with grain. One small shader, drawn at half size and only while it is seen.
 const SHADER = `precision highp float;
@@ -26,8 +133,8 @@ float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32);
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
 void main(){
   vec2 uv = gl_FragCoord.xy / size;
-  vec2 p = (uv - heart) * vec2(size.x / size.y, 1.);
-  p += (noise(p * 1.7 + turn * .15) - .5) * .28;
+  vec2 p = (uv - heart) * vec2(size.x / size.y, 1.) * .6;
+  p += (noise(p * 1.7 + turn * .15) - .5) * .16;
   float r = length(p) + .02;
   float arm = atan(p.y, p.x) + log(r) * 2.6 - turn;
   float wave = .5 + .5 * cos(arm);
@@ -48,12 +155,6 @@ const TINTS = [
   [0.03, 0.27, 0.2, 0.01, 0.14, 0.12, 0.08, 0.47, 0.32, 0.35, 0.74, 0.38, 0.79, 0.95, 0.42, 1, 0.98, 0.72],
 ];
 let tint = 0;
-addEventListener("message", ({ data }) => {
-  if (!data || !TINTS[data.bg]) return;
-  tint = Number(data.bg);
-  root.dataset.bg = data.bg;
-  if (still) frame(performance.now());
-});
 function sky(canvas, place) {
   const gl = canvas.getContext("webgl", { antialias: false, powerPreference: "low-power" });
   // Without WebGL the plain gradient behind it shows.
@@ -112,131 +213,155 @@ function sky(canvas, place) {
   return draw;
 }
 const skies = [
-  // Behind the big logo, and dark again where the words start.
-  sky($(".open .sky"), (canvas) => {
-    // The spiral opens to the right of the heading and is dark again where the small words start.
-    const tall = canvas.clientHeight;
-    const words = 1 - innerHeight / tall;
-    return { heart: [0.8, 1 - (innerHeight * 0.36) / tall], calm: [words - 0.02, words + 0.12], reach: 0.62 };
-  }),
-  sky($(".end .sky"), () => ({ heart: [0.46, 0.02], calm: [-1, -0.9], reach: 0.95 })),
+  // Behind the heading the spiral opens to its right, and it is dark again where the small words start.
+  sky($(".home-board .sky"), () =>
+    innerWidth > 900 ? { heart: [0.86, 0.74], calm: [0.02, 0.2], reach: 0.62 } : { heart: [0.86, 0.74], calm: [0.36, 0.5], reach: 0.6 },
+  ),
+  sky($(".get-board .sky"), () => ({ heart: [0.3, 0.98], calm: [-1, -0.9], reach: 0.72 })),
 ];
 
-// Everything that follows the scroll is worked out here, once per frame.
 const lockup = $(".lockup");
-const spiral = $(".lockup .spiral");
-const spiralLength = spiral.getTotalLength();
-const big = $(".open-mark");
-const small = $(".bar-brand img");
-const real = $(".real");
-const realPin = $(".real-pin");
-const ways = $(".ways");
-const track = $(".track");
-const pages = $$(".way");
-const map = $(".map");
-const [, , lockupWidth] = lockup.getAttribute("viewBox").split(" ").map(Number);
-let reach = 0;
-
-function measure() {
-  if (!byHand) {
-    reach = track.scrollWidth - innerWidth;
-    ways.style.height = `${reach * 1.15 + innerHeight}px`;
-    // The note under the pages sits below the pinned part.
-    ways.style.paddingBottom = "0px";
-  }
-  const box = $(".side-live .shop");
-  const wide = box.clientWidth > 620;
-  const frame = $("iframe");
-  const scale = wide ? box.clientWidth / 1280 : 1;
-  frame.style.width = `${box.clientWidth / scale}px`;
-  frame.style.height = `${box.clientHeight / scale}px`;
-  frame.style.transform = `scale(${scale})`;
-}
-
+if (!still) document.body.append(lockup); // out of the world, which moves
+const spiral = $(".lockup .spiral"),
+  place = $(".mark-place"),
+  small = $(".bar-brand img");
+const len = spiral.getTotalLength(),
+  LW = Number(lockup.getAttribute("viewBox").split(" ")[2]);
 const opened = performance.now();
-let spin = 0;
+const slop = $(".slop");
 function frame(now) {
-  // The logo: from the width of the page to its place in the bar.
-  const from = big.getBoundingClientRect();
-  const to = small.getBoundingClientRect();
-  const start = from.top + scrollY;
-  const t = still ? 0 : ease(clamp(scrollY / (start + from.height * 0.9)));
-  const width = mix(from.width, to.width, t);
-  const top = still ? start : mix(from.top + scrollY * t * 0.35, to.top, t);
-  if (!still) lockup.style.width = `${lockupWidth}px`;
-  if (!still) lockup.style.transform = `translate(${mix(from.left, to.left, t)}px, ${top}px) scale(${width / lockupWidth})`;
-  root.classList.toggle("docked", t > 0.86);
-  // The spiral draws itself in, then winds back and out again on the way up.
-  const drawn = still ? 1 : clamp((now - opened - 250) / 1300);
-  const wound = 1 - Math.sin(Math.PI * t) * 0.72;
-  spiral.style.strokeDasharray = spiralLength;
-  spiral.style.strokeDashoffset = spiralLength * (1 - ease(drawn) * wound);
-  if (!still) {
-    $(".open-app").style.setProperty("--grow", mix(0.92, 1, clamp(scrollY / (innerHeight * 0.6))));
-    spin += 0.0022;
-  }
-  for (const draw of skies) draw(1.1 + spin + scrollY * 0.0009);
-
-  // The picture is wiped off the product.
-  if (!still) {
-    const box = real.getBoundingClientRect();
-    const gone = clamp((-box.top - innerHeight * 0.25) / (innerHeight * 1.1));
-    realPin.style.setProperty("--cut", `${ease(gone) * 101}%`);
-    $(".wipe").hidden = gone === 1;
-    $(".side-live").inert = gone < 0.6;
-  }
-
-  if (!byHand) {
-    const along = clamp(-ways.getBoundingClientRect().top / (ways.offsetHeight - innerHeight - $(".ways-note").offsetHeight));
-    track.style.transform = `translate3d(${-along * reach}px, 0, 0)`;
-    let near = pages[0];
-    let least = Number.POSITIVE_INFINITY;
-    for (const page of pages) {
-      const { left, width: w } = page.getBoundingClientRect();
-      const off = Math.abs(left + w / 2 - innerWidth / 2);
-      if (off < least) [near, least] = [page, off];
-      if (page.classList.contains("w-draw")) page.style.setProperty("--drawn", clamp((innerWidth * 0.75 - left) / (innerWidth * 0.6)));
-    }
-    for (const page of pages) page.classList.toggle("on", page === near && least < innerWidth * 0.55);
-    const first = pages[0].offsetLeft;
-    const step = pages[1].offsetLeft - first;
-    const middle = along * reach + innerWidth / 2 - pages[0].offsetWidth / 2;
-    map.style.setProperty("--at", `${clamp((middle - first) / step, -0.12, 4) * 40}px`);
-  }
-  if (!still) requestAnimationFrame(frame);
+  const s = clamp(scrollY - topOf(), 0, total);
+  let i = stops.findIndex((q) => s <= q.to);
+  if (i < 0) i = stops.length - 1;
+  const b = stops[i],
+    a = stops[i - 1] ?? b;
+  const p = s >= b.from ? 1 : ease(clamp((s - a.to) / (b.from - a.to)));
+  const far = a.k !== b.k && a.k !== "all" && b.k !== "all" && !a.framed;
+  const z = a.z ** (1 - p) * b.z ** p * (1 - (far ? 0.42 : 0) * Math.sin(Math.PI * p));
+  // Zooming and travelling share one curve on the screen, so the way in never swings past its target.
+  const q = a.z === b.z ? p : (1 / a.z - 1 / z) / (1 / a.z - 1 / b.z);
+  const x = mix(a.x, b.x, far ? p : clamp(q)),
+    y = mix(a.y, b.y, far ? p : clamp(q));
+  const state = [x, y, z].map((n) => n.toFixed(3)).join();
+  if (state !== last) {
+    last = state;
+    rest = 0;
+    world.style.willChange = "transform";
+    const tx = W / 2 - x * z,
+      ty = H / 2 - y * z;
+    world.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;
+    let d = 26 * z;
+    while (d < 15) d *= 2;
+    pin.style.setProperty("--ds", `${d}px`);
+    pin.style.setProperty("--dx", `${tx % d}px`);
+    pin.style.setProperty("--dy", `${ty % d}px`);
+    const framed = clamp((a.framed ? 1 - p : b.framed ? p : 0) * 1.6);
+    root.style.setProperty("--framed", framed);
+    panel.classList.toggle("in", framed > 0.98);
+    mini.classList.toggle("in", (i > 1 && i < stops.length - 1) || (i === 1 && p === 1));
+    const m = mini.s,
+      box = $("i", mini);
+    Object.assign(box.style, { left: `${(x - W / z / 2) * m}px`, top: `${(y - H / z / 2) * m}px`, width: `${(W / z) * m}px`, height: `${(H / z) * m}px` });
+    const on = p > 0.5 ? b.k : a.k;
+    for (const l of $$("a", mini)) l.classList.toggle("on", l.dataset.go === on);
+  } else if (++rest === 6) world.style.willChange = "";
+  // The scribble is drawn as the page comes near and while it is read.
+  const at = stops.find((q) => q.k === "slop");
+  slop.style.setProperty("--drawn", clamp((s - at.from + H * 0.12) / (H * 0.6)));
+  for (const draw of skies) draw(1.1 + (now - opened) * 0.00013 + scrollY * 0.0009);
+  // The logo leaves the page for the bar while its spiral winds.
+  const t = ease(clamp(s / (H * 0.55)));
+  const to = small.getBoundingClientRect(),
+    from = { left: place.offsetLeft, top: place.offsetTop, width: place.offsetWidth };
+  const w = mix(from.width, to.width, t);
+  lockup.style.width = `${LW}px`;
+  lockup.style.transform = `translate(${mix(from.left, to.left, t)}px, ${mix(from.top, to.top, t)}px) scale(${w / LW})`;
+  root.classList.toggle("docked", t > 0.7);
+  spiral.style.strokeDasharray = len;
+  spiral.style.strokeDashoffset = len * (1 - ease(clamp((now - opened - 200) / 1100)) * (1 - Math.sin(Math.PI * t) * 0.8));
+  requestAnimationFrame(frame);
 }
-const sizes = new ResizeObserver(() => {
-  measure();
-  if (still) frame(performance.now());
+
+// The panel edits this page.
+const head = $(".h1-in"),
+  h1 = $("h1");
+const PAGE = [
+  ["Cobalt", "linear-gradient(135deg, #1f3fff 45%, #ff9dbd, #ffc22e)"],
+  ["Ember", "linear-gradient(135deg, #8d0d0b 40%, #ff5a2b, #ffe08a)"],
+  ["Garden", "linear-gradient(135deg, #06362a 40%, #1f8a5b, #d9f77a)"],
+];
+let size = 0;
+const tell = () => {
+  $("[data-out=size]").textContent = size;
+  $(".p-code").textContent = `h1 {\n  font-size: ${size}px;\n  font-weight: ${getComputedStyle(h1).fontWeight};\n}`;
+};
+const readSize = () => {
+  size = Math.round(Number.parseFloat(getComputedStyle(h1).fontSize));
+  tell();
+};
+for (const b of $$("[data-size]"))
+  b.addEventListener("click", () => {
+    size = clamp(size + 8 * b.dataset.size, 24, 400);
+    h1.style.setProperty("--size", `${size}px`);
+    tell();
+  });
+for (const b of $$("[data-weight]"))
+  b.addEventListener("click", () => {
+    h1.style.setProperty("--weight", b.dataset.weight);
+    for (const o of $$("[data-weight]")) o.setAttribute("aria-pressed", o === b);
+    tell();
+  });
+PAGE.forEach(([name, color], n) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.ariaLabel = name;
+  b.setAttribute("aria-pressed", n === 0);
+  b.style.setProperty("--c", color);
+  b.addEventListener("click", () => {
+    tint = n;
+    document.body.dataset.sky = n;
+    for (const o of $$(".p-dots button")) o.setAttribute("aria-pressed", o === b);
+  });
+  $(".p-dots").append(b);
 });
-sizes.observe(document.body);
-measure();
-requestAnimationFrame(frame);
+head.addEventListener("dblclick", () => {
+  if (!panel.classList.contains("in")) return;
+  head.contentEditable = "plaintext-only";
+  head.focus();
+  getSelection().selectAllChildren(head);
+});
+head.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === "Escape") {
+    e.preventDefault();
+    head.blur();
+  }
+});
+head.addEventListener("blur", () => {
+  head.contentEditable = "false";
+  if (!head.textContent.trim()) head.textContent = "Design on the real app";
+});
 
-// Tabbing to something in a page that is off to the side brings that page in.
-if (!byHand) {
-  const goTo = (page) => {
-    const x = page.offsetLeft - (innerWidth - page.offsetWidth) / 2;
-    const span = ways.offsetHeight - innerHeight - $(".ways-note").offsetHeight;
-    scrollTo({ top: ways.offsetTop + clamp(x / reach) * span, behavior: "smooth" });
-  };
-  track.addEventListener("focusin", (event) => {
-    $(".ways-pin").scrollLeft = 0;
-    const page = event.target.closest(".way");
-    if (page && event.target.matches(":focus-visible")) goTo(page);
-  });
-  track.addEventListener("keydown", (event) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    const now = pages.findIndex((p) => p.classList.contains("on"));
-    goTo(pages[clamp(now + step, 0, pages.length - 1)]);
-  });
-}
+new ResizeObserver(() => {
+  measure();
+  last = "";
+  readSize();
+}).observe(pin);
+measure();
+readSize();
+if (!still) requestAnimationFrame(frame);
+else for (const draw of skies) draw(1.1);
+
+const stop = $(".belt-stop");
+stop.addEventListener("click", () => {
+  const stopped = $(".belts").classList.toggle("stopped");
+  stop.setAttribute("aria-pressed", stopped);
+  stop.textContent = stopped ? "Move the logos" : "Stop the logos";
+});
+const realPin = $(".s-shop");
 
 // The panel. The shop answers with what is picked and the rule that draws it.
 const shop = $("iframe");
-const tool = $(".side-live .tool");
+const tool = $(".tool");
 const LABEL = { "font-size": "Size", height: "Height", "border-radius": "Corners", color: "Color", background: "Color" };
 const STEP = { "font-size": 4, height: 12, "border-radius": 6 };
 const MOST = { "font-size": 160, height: 320, "border-radius": 120 };

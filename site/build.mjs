@@ -64,7 +64,7 @@ function webpSize(file) {
 }
 
 function film(name, label, root) {
-  return `<div class="film"><video muted loop playsinline preload="none" width="1600" height="1000" poster="${root}media/${name}.webp" data-src="${root}media/${name}.mp4" data-small="${root}media/${name}-small.mp4" aria-label="${escape(label)}"></video><button class="film-toggle" type="button" aria-label="Play the film"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5 3.2v9.6L12.6 8z"/><path class="i-pause" d="M4.5 3.5h2.4v9H4.5zM9.1 3.5h2.4v9H9.1z"/></svg></button></div>`;
+  return `<div class="film"><video muted loop playsinline preload="none" width="2400" height="1500" poster="${root}media/${name}.webp" data-src="${root}media/${name}.mp4" data-small="${root}media/${name}-small.mp4" aria-label="${escape(label)}"></video><button class="film-toggle" type="button" aria-label="Play the film"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5 3.2v9.6L12.6 8z"/><path class="i-pause" d="M4.5 3.5h2.4v9H4.5zM9.1 3.5h2.4v9H9.1z"/></svg></button></div>`;
 }
 
 /** Screenshots are taken at double density, so they show at half their pixel size. */
@@ -122,6 +122,42 @@ function lockup() {
     });
 }
 
+/** What inspa works with. The logos in src/logos are from Simple Icons (CC0) and LobeHub Icons (MIT), in their own colors. */
+const LOGOS = {
+  frameworks: [
+    ["react", "React", "#087ea4"],
+    ["vite", "Vite", "#9135ff"],
+    ["nextjs", "Next.js"],
+    ["reactrouter", "React Router", "#ca4245"],
+    ["remix", "Remix"],
+    ["astro", "Astro", "#bc52ee"],
+    ["tanstack", "TanStack"],
+    ["webpack", "webpack", "#1c78c0"],
+    ["html5", "HTML", "#e34f26"],
+  ],
+  ais: [
+    ["claudecode", "Claude Code"],
+    ["codex", "Codex"],
+    ["opencode", "OpenCode"],
+    ["openrouter", "OpenRouter"],
+    ["zai", "Z.ai"],
+    ["kimi", "Kimi"],
+    ["deepseek", "DeepSeek"],
+  ],
+};
+/** Four of the same list, so the row is wider than any screen and starts over without a jump. Only the first is read out. */
+function logos(kind) {
+  const items = LOGOS[kind].map(([file, name, color = "#1c1b18"]) => {
+    const icon = read("src/logos", `${file}.svg`)
+      .trim()
+      .replace(/<title>.*?<\/title>/, "")
+      .replace(/<svg [^>]*?viewBox="([^"]+)"[^>]*>/, `<svg viewBox="$1" fill="${color}" aria-hidden="true">`)
+      .replaceAll('"currentColor"', `"${color}"`);
+    return `<li>${icon}${name}</li>`;
+  });
+  return `<ul>${items.join("")}</ul>${`<ul aria-hidden="true">${items.join("")}</ul>`.repeat(3)}`;
+}
+
 const shell = read("src/shell.html");
 function page({ path, title, description, body, bodyClass, root, head = "" }) {
   return fill(shell, {
@@ -161,19 +197,22 @@ await buildShop({ configFile: at("shop/vite.config.js") });
 const home = read("src/home.html")
   .replace("{{lockup}}", lockup())
   .replace(/\{\{film:(\S+) (.+?)\}\}/g, (_, name, label) => film(name, label, ""))
-  .replace(/\{\{shot:(\S+) (.+?)\}\}/g, (_, name, label) => shot(name, label, ""));
+  .replace(/\{\{logos:(\w+)\}\}/g, (_, kind) => logos(kind));
 writeFileSync(
   join(OUT, "index.html"),
+  // It has its own colors, so it is the same page in the dark.
   page({
     path: "index.html",
-    title: "inspa: design on the real product",
+    title: "inspa: design on the real app",
     description:
-      "inspa opens your running app on a canvas. Change it by hand or ask your own AI, and every change lands in your code. Free and source-available.",
+      "Superpowers for design that isn't slop. inspa puts your running app on a canvas: change it by hand or with your own AI, and what you change is the code.",
     body: home,
     bodyClass: "home",
     head: '\n<link rel="stylesheet" href="home.css">',
     root: "",
-  }),
+  })
+    .replace("<html ", '<html data-theme="light" ')
+    .replace(/<script>try.*<\/script>\n/, ""),
 );
 
 // One page that every wrong address shows, however deep, so its links are absolute.
