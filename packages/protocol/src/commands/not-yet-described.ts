@@ -5,7 +5,7 @@
  *
  * The entries below came with editor 2 as the only editor (#312): app start/restart (app-control-api.ts), Figma
  * (figma-api.ts), sample data (sample-data-api.ts), project import (import-project-api.ts), the agent's asks
- * (agent-asks-api.ts), branch and catch-up (branch-api.ts) and skills (skills-api.ts). Each gets its command schema in a follow-up of #10.
+ * (agent-asks-api.ts) and branch and catch-up (branch-api.ts). Each gets its command schema in a follow-up of #10.
  */
 export const NOT_YET_DESCRIBED: readonly string[] = [
   "/api/app/restart",
@@ -18,5 +18,4 @@ export const NOT_YET_DESCRIBED: readonly string[] = [
   "/api/session/asks/decide",
   "/api/session/branch",
   "/api/session/catch-up",
-  "/api/skills",
 ];
