@@ -139,6 +139,15 @@ export function openPlanInstructions(ctx: OpenRunContext): string[] {
 }
 
 /**
+ * The route in a plan line's screen. The prompt lists screens as `/ (Home)`, and an agent may copy that whole label;
+ * taken as an address it puts a blank `/%20(Home)` screen on the canvas.
+ */
+function planRoute(screen: string): string {
+  const first = /^(?:\/\S*|\*)/.exec(screen)?.[0] ?? /\((\/[^\s)]*)\)/.exec(screen)?.[1];
+  return first ? first.replace(/(?<=.)[,;]$/, "") : screen;
+}
+
+/**
  * The plan in an open run's answer: its `PLAN: file | screen | why` lines, in order, each file once.
  * Paths that are absolute or climb out of the project are dropped. Undefined when there is no line.
  */
@@ -151,7 +160,7 @@ export function parseOpenPlan(reply: string): OpenPlan | undefined {
     const [fileRaw = "", screenRaw = "", ...whyRaw] = m[1]!.split("|");
     const file = norm(fileRaw.replace(/`/g, ""));
     if (!safePath(file) || items.some((i) => i.file === file)) continue;
-    const screen = screenRaw.trim().replace(/`/g, "");
+    const screen = planRoute(screenRaw.trim().replace(/`/g, ""));
     const why = whyRaw.join("|").trim();
     items.push({ file, ...(screen ? { screen } : {}), ...(why ? { why } : {}) });
     if (items.length >= MAX_OPEN_PLAN_FILES) break;
@@ -168,6 +177,16 @@ export function formatOpenPlan(plan: OpenPlan): string {
 export function planScreens(plan: OpenPlan): string[] {
   const screens = [...new Set(plan.items.map((i) => i.screen).filter((s): s is string => !!s))];
   return screens.sort((a, b) => (a === "*" ? -1 : b === "*" ? 1 : 0));
+}
+
+/** An open run's context once its first pages are written: the plan's screens, and no longer "no pages yet". */
+export function withFirstPages(ctx: OpenRunContext): OpenRunContext {
+  const { emptyRouter: _was, ...rest } = ctx;
+  const screens: OpenScreen[] = [];
+  for (const { screen, file } of ctx.plan?.items ?? []) {
+    if (screen?.startsWith("/") && !screens.some((s) => s.route === screen)) screens.push({ route: screen, file });
+  }
+  return { ...rest, screens: screens.length ? screens : ctx.screens };
 }
 
 /** One line per plan item, for the run's first step: `src/billing/InvoicesPage.tsx (/invoices): bold header`. */

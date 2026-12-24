@@ -7,10 +7,9 @@
  * `url` defaults to the running Inspa app (`.inspa/server.json`). No MCP SDK import.
  */
 import { discoverTokens, loadConfig, SCREENSHOT_BROWSER_FIX, sharedScreenshotBrowser, shortError, srcSelector } from "@inspa/core";
-import { readServerInfo } from "../../selection-api.js";
 import type { McpTool, McpToolResult } from "../types.js";
 import { clip, quote, QUOTE_MAX } from "../quote.js";
-import { localUrl } from "./screenshot.js";
+import { appPage } from "./screenshot.js";
 import { inspaHere } from "../../inspa-command.js";
 
 /** The slice of a Playwright `Locator` this tool uses. */
@@ -338,13 +337,8 @@ export function createStylesTool(deps: StylesToolDeps): McpTool {
       const srcValue = src.trim();
       const props = propertyList(args?.properties);
       if (typeof props === "string") return error(props);
-      let rawUrl = args?.url;
-      if (rawUrl === undefined || rawUrl === null) {
-        const info = readServerInfo(ctx.root);
-        if (!info) return error(NOT_RUNNING);
-        rawUrl = info.url;
-      }
-      const url = localUrl(rawUrl);
+      const url = appPage(ctx.root, args?.url);
+      if (url === undefined) return error(NOT_RUNNING);
       if (typeof url === "string") return error(url);
 
       let tokens: TokenRef[] = [];

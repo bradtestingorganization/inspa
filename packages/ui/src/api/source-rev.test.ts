@@ -76,7 +76,7 @@ describe("a selection made without inspa:select is proven again before its reque
     } finally {
       (document as unknown as { querySelectorAll: unknown }).querySelectorAll = real;
     }
-    expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE }]);
+    expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE, stay: true }]);
     expect(sent).toHaveLength(1);
     expect(JSON.parse(sent[0]!.body!)).toEqual({
       selection: { src: token(THREE, R1) },
@@ -147,7 +147,7 @@ describe("#1399: the inspector's read of a selection made without inspa:select c
     const info = await withFrame(async (posted) => {
       const got = await createApi("", server(urls)).readText!(THREE, USAGE);
       // One proof: the page's answer for the element carries its call site's token too.
-      expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE }]);
+      expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE, stay: true }]);
       return got;
     });
     expect(info).toMatchObject({ editable: true, text: "Home" });
@@ -190,7 +190,7 @@ describe("#1399: the inspector's read of a selection made without inspa:select c
       // The typing ends: the next read is proven again.
       noteTyping({ type: "inspa:text-commit", version: 1, src: TWO, text: "x" });
       expect(await api.readText!(THREE)).toMatchObject({ editable: true });
-      expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE }]);
+      expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE, stay: true }]);
     });
   });
 
@@ -217,7 +217,7 @@ describe("#1399: the inspector's read of a selection made without inspa:select c
       (document as unknown as { querySelectorAll: unknown }).querySelectorAll = real;
     }
     // The element was asked; its call site was not, since the frame's typing had begun by then.
-    expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE }]);
+    expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE, stay: true }]);
   });
 
   it("a read the server answers is passed on as it was (a page of the build plugin): nothing is proven", async () => {
@@ -273,7 +273,7 @@ describe("#1586: with no tokens held, the composer's prompt on a project without
       (src) => select(src, R1),
       async (posted) => {
         const res = await withSelection(fetchImpl)("/api/edit", given);
-        expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE }]);
+        expect(posted).toEqual([{ type: "inspa:select-src", version: 1, src: THREE, stay: true }]);
         return res;
       },
     );
@@ -300,7 +300,7 @@ describe("#1586: with no tokens held, the composer's prompt on a project without
         expect(tokenFor(THREE)).toBeUndefined();
         sent.length = 0;
         expect((await withSelection(fetchImpl)("/api/edit", prompt(TWO))).status).toBe(200);
-        expect(posted.at(-1)).toEqual({ type: "inspa:select-src", version: 1, src: TWO });
+        expect(posted.at(-1)).toEqual({ type: "inspa:select-src", version: 1, src: TWO, stay: true });
       },
     );
     expect(sent).toHaveLength(1);
@@ -324,7 +324,7 @@ describe("#1586: with no tokens held, the composer's prompt on a project without
         expect(tokenFor(THREE)).toBeUndefined();
         sent.length = 0;
         expect((await withSelection(fetchImpl)("/api/edit", prompt(ROOT))).status).toBe(200);
-        expect(posted.at(-1)).toEqual({ type: "inspa:select-src", version: 1, src: ROOT });
+        expect(posted.at(-1)).toEqual({ type: "inspa:select-src", version: 1, src: ROOT, stay: true });
       },
     );
     // One request, bound: no refusal for want of a token.

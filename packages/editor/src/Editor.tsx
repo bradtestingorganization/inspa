@@ -136,7 +136,7 @@ export function Editor({
           <InspectorProvider>
             <div className="ed" data-testid="editor" data-editor="2">
               {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
-              <Canvas snapshots={snapshots} />
+              <Canvas snapshots={snapshots} {...(runs ? { runs: runs.store } : {})} />
               {runs && <RunsCanvas host={runs} />}
               {runs && <RunNotifications store={runs.store} />}
               <PeopleLayer />

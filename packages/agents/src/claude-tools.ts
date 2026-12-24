@@ -11,7 +11,7 @@ import { GUEST_DISALLOWED_TOOLS, guestToolRefusal, type RunSandbox } from "./gue
 import { WIDER_MARKER } from "./mode.js";
 import { isInside, resolveInside } from "./paths.js";
 import { buildEditPrompt, type EditPromptOptions } from "./prompt.js";
-import { skillAnswer } from "./skills.js";
+import { skillAnswer, skillNames } from "./skills.js";
 import type { AgentEvent, EditTask, WriteExpectation } from "./adapter.js";
 import { expectedWrite } from "./write-expect.js";
 import type { ClaudeContentBlock, SdkMessage, SdkUserMessage } from "./claude-sdk.js";
@@ -33,6 +33,16 @@ export function disallowedToolsFor(scoped: boolean, sandbox?: RunSandbox): strin
   const base = scoped ? SCOPED_DISALLOWED_TOOLS : DISALLOWED_TOOLS;
   return sandbox === "guest" ? [...new Set([...base, ...GUEST_DISALLOWED_TOOLS])] : base;
 }
+/**
+ * What a run starts Claude Code with: Inspa's file tools and the project's own skills, nothing else. Without `tools`
+ * Claude Code offers all of its own (Workflow, ScheduleWakeup, ...), and without `skills` it offers the ones it ships
+ * with, which it opens without asking `canUseTool`. A project skill is still answered as text (`checkToolUse`).
+ */
+export function toolOptionsFor(cwd: string, scoped: boolean, sandbox?: RunSandbox): { tools: string[]; skills: string[] } {
+  const off = new Set(disallowedToolsFor(scoped, sandbox));
+  const skills = sandbox === "guest" ? [] : skillNames(cwd);
+  return { tools: [...ALLOWED_TOOLS.filter((t) => !off.has(t)), ...(skills.length ? ["Skill"] : [])], skills };
+}
 /** Tool input keys that carry a filesystem path. */
 const PATH_KEYS = ["file_path", "path", "notebook_path"] as const;
 
@@ -43,6 +53,14 @@ export type ToolDecision = { behavior: "allow"; updatedInput: Record<string, unk
 export interface ToolScope {
   tools: readonly string[];
   files: readonly string[];
+}
+
+/** True when a call names the file that holds the running Inspa's address and token. */
+function readsServerFile(input: Record<string, unknown>, cwd: string): boolean {
+  return PATH_KEYS.some((key) => {
+    const value = input[key];
+    return typeof value === "string" && /(^|[\\/])\.inspa[\\/]server\.json$/i.test(resolve(cwd, value.trim()));
+  });
 }
 
 /**
@@ -79,6 +97,7 @@ export function checkToolUse(toolName: string, input: Record<string, unknown>, c
     if (!isInside(cwd, resolve(cwd, value))) {
       return { behavior: "deny", message: `${value} is outside the project (${cwd}); edit files inside it only.` };
     }
+    if (readsServerFile({ [key]: value }, cwd)) return { behavior: "deny", message: `${value} is Inspa's own; leave it alone.` };
     paths++;
     if (scope && !scope.files.includes(resolveInside(cwd, value).rel)) {
       return {
@@ -146,6 +165,11 @@ export class EditGuard {
   preToolUse(toolName: string, input: Record<string, unknown>): string | undefined {
     if (this.o.stopped()) return "The designer stopped this run; do not change anything.";
     if (!this.o.scope && !this.o.sandbox) {
+      // Claude Code runs these without asking (`permit` is then never called): a skill, and a read inside the project.
+      if (toolName === "Skill" || readsServerFile(input, this.o.cwd)) {
+        const decision = checkToolUse(toolName, input, this.o.cwd);
+        return decision.behavior === "deny" ? decision.message : undefined;
+      }
       // #1592: also a write that never asks for permission (`permit` is then never called).
       if (WRITE_TOOLS.has(toolName) && typeof input.file_path === "string") this.announce(toolName, input, input.file_path);
       return undefined;

@@ -20,7 +20,7 @@ const message = (m: Partial<ChatMessage>): ChatMessage => ({
   ...m,
 });
 
-function setup(refuse?: (r: EditRequest) => string | undefined, list?: Promise<unknown[]>) {
+function setup(refuse?: (r: EditRequest) => string | undefined, list?: Promise<unknown[]>, more: object = {}) {
   const store = createStore<ChatsData>(() => ({ original: false, list: [], openId: "c1", title: null, messages: [], error: null }));
   const chats = {
     store,
@@ -38,7 +38,7 @@ function setup(refuse?: (r: EditRequest) => string | undefined, list?: Promise<u
     if (reason) throw Object.assign(new Error("refused"), { reason });
     return {};
   };
-  const api = { getSession: async () => ({ steps: [] }), edit } as unknown as InspaApi;
+  const api = { getSession: async () => ({ steps: [] }), edit, ...more } as unknown as InspaApi;
   const held = { approve: async () => undefined, reject: async () => undefined, list: async () => list ?? [] };
   const c = createRunsController(api, createSessionStore(), undefined, held, undefined, undefined, undefined, chats);
   return { c, sent, show: (messages: ChatMessage[]) => store.setState({ messages }) };
@@ -91,5 +91,30 @@ it("a change that waits for a yes is one entry after a reload, also when the cha
   answer([{ id: "h1", reasons: ["behaviour"], prompt: "Louder heading", at: "2026-01-01T10:00:01.000Z" }]);
   await vi.waitUntil(() => c.store.getState().runs[0]?.message);
   expect(c.store.getState().runs.map((r) => [r.id, r.message, r.chat])).toEqual([["held-h1", "t1", "c1"]]);
+  c.dispose();
+});
+
+it("Stop on a prototype cancels it once its message has the run's name, also when Stop came first", async () => {
+  const cancels: Array<string | undefined> = [];
+  let end!: (e: Error) => void;
+  const api = {
+    getSession: async () => ({ steps: [] }),
+    newPrototype: () => new Promise((_, no) => (end = no)),
+    cancelEdit: async (id?: string) => {
+      cancels.push(id);
+      end(Object.assign(new Error("Stopped"), { reason: "cancelled" }));
+    },
+  };
+  const { c, show } = setup(undefined, undefined, api);
+  const id = c.send({ prompt: "A bigger list", target: { kind: "open" }, prototype: true });
+  await vi.waitUntil(() => end);
+  const going = message({ prompt: "A bigger list", status: "running", startedAt: new Date().toISOString() });
+  show([going]);
+  await vi.waitUntil(() => c.store.getState().runs[0]?.message);
+  c.commands.stop!([id]);
+  expect(cancels).toEqual([]);
+  show([{ ...going, runId: "j-1" }]);
+  await vi.waitUntil(() => c.store.getState().runs[0]?.state === "stopped");
+  expect(cancels).toEqual(["j-1"]);
   c.dispose();
 });

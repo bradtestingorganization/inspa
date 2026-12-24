@@ -23,6 +23,7 @@ import { ApiError, type InspaApi } from "../api.js";
 import type { TextInfo } from "../api/text.js";
 import { fillSampleData } from "./dataCommands.js";
 import { handEdit, inTurn, sendToAgent } from "./hostInspector.js";
+import { createHostSelection } from "./hostSelection.js";
 import { hereNote, PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
 /**
@@ -206,5 +207,5 @@ export function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStor
   if (editText) out.editText = (...a) => handEdit(() => editText(...a));
   if (structure) out.structure = (...a) => handEdit(() => structure(...a));
   if (reorder) out.reorder = (...a) => handEdit(() => reorder(...a));
-  return { ...base, ...out };
+  return { ...base, ...createHostSelection(doc), ...out };
 }

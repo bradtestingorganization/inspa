@@ -21,6 +21,8 @@ import { useRole } from "./people/useRole.js";
 import { canvasScene, drawnBoxes } from "./scene/canvasScene.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
 import { useLiquid } from "./useLiquid.js";
+import { createRunsStore, isLive, type RunsStore } from "./runs/store.js";
+import { useStore } from "zustand";
 import { dur, liquid, stagger } from "@inspa/kit/motion";
 
 /** What the canvas shows: nothing yet (loading), the empty card, the frames dimmed (app stopped) or the frames. */
@@ -64,6 +66,8 @@ export const riseDelay = (i: number) => i * RISE_GAP_MS;
 /** When the last of `n` frames has risen. */
 export const riseTotal = (n: number) => (n > 0 ? riseDelay(n - 1) + RISE_MS : 0);
 
+const NO_RUNS = createRunsStore();
+
 /** What is drawn on the canvas itself: a card in the middle of it would be in the way. */
 function useDrawn(): boolean {
   const { doc } = canvasScene();
@@ -78,7 +82,7 @@ function useDrawn(): boolean {
   return drawn;
 }
 
-export function EmptyCanvas() {
+export function EmptyCanvas({ runs }: { runs?: RunsStore }) {
   const loaded = useDoc((s) => s.loaded);
   const count = useDoc((s) => s.frames.length);
   const pages = useDoc((s) => s.pages);
@@ -89,6 +93,7 @@ export function EmptyCanvas() {
   const [closed, setClosed] = useState(false);
   const drawing = useView((s) => s.draw !== null);
   const drawn = useDrawn();
+  const making = useStore(runs ?? NO_RUNS, (s) => s.runs.some(isLive));
   const view = useViewApi();
   const edits = can(useRole(), "edit");
   const card = canvasCard(loaded, count, app, { ...pages, noRoutes: pages.noRoutes === true && !closed });
@@ -100,6 +105,15 @@ export function EmptyCanvas() {
     if (card === "first-page") compose({});
   }, [loaded, card]);
   if (!card || (card !== "no-routes" && (drawing || drawn))) return null;
+  // The page asked for shows up when it is written; until then the card says so, with no other way to start one.
+  if (card === "first-page" && making)
+    return (
+      <EmptyCard
+        key="making"
+        card={card}
+        words={{ title: "Making your first page", body: "It shows up here when it's ready. The chat says what is happening." }}
+      />
+    );
   const draw = edits ? () => view.getState().setDraw("rect") : undefined;
   if (card === "first-page")
     return (
@@ -262,18 +276,19 @@ function FirstPages({ load, add }: { load: () => Promise<Array<{ id: string; nam
  */
 function EmptyCard({
   card,
-  project,
+  project = null,
+  words = emptyWords(project, card),
   onClose,
   children,
 }: {
   card: Exclude<CanvasCard, null>;
-  project: string | null;
+  project?: string | null;
+  words?: { title: string; body: string };
   onClose?: () => void;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLiquid(ref, false, { spring: "soft" });
-  const words = emptyWords(project, card);
   // Esc closes the no-routes card, unless something nearer (a menu, a sheet) took the key first.
   useEffect(() => {
     if (!onClose) return;

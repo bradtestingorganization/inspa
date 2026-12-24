@@ -211,7 +211,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByTestId("composer-plus").click();
     const plus = page.getByTestId("composer-plus-menu");
     await expect(plus.getByTestId("composer-plus-context")).toContainText("Add context from the project");
-    await expect(plus.getByTestId("composer-plus-connect-mcp")).toContainText("Connect an MCP tool…");
+    await expect(plus.getByTestId("composer-plus-connect-mcp")).toContainText("Connect your own agent…");
     await page.screenshot({ path: info.outputPath(`composer-plus-menu-${theme}.png`) });
     await page.getByTestId("composer-agent").click();
     const menu = page.getByTestId("composer-agent-menu");

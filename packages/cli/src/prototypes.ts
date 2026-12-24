@@ -617,6 +617,7 @@ function prototypeFilesRules(slug: string): string[] {
     `- "src" is the file and line where the clicked element's JSX starts, and "text" is what it says. "when" is click or hover; "motion" is none, fade, rise or slide; "feel" is soft, quick or even.`,
     `- A screen opened from a row of a table gets that row as its \`row\` prop, what each column says by its heading, like { "Customer": "Stark", "Amount": "$1,840.00" }. Write such a screen to be about that row, with one real row as the prop's default (\`{ row = { ... } }\`), since it also shows on its own.`,
     `- "pretend" lists what only looks as if it works, like sending or saving. Leave it empty when nothing does.`,
+    `- Only the stylesheets the app's entry file imports are loaded with a screen. One that a page or component imports itself is not: import it in the screen too when you use its classes or variables.`,
     `- The screens render outside the app's router and providers: don't use hooks or components that need one.`,
     `- Change nothing outside ${dir} and ${dir}-*. The app itself stays as it is.`,
   ];

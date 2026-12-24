@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanupVariants, dirBytes, SCRATCH_DIR, writeAgentControls, type BundleMeasurer } from "@inspa/core";
+import { checkpoint, cleanupVariants, createSession, dirBytes, SCRATCH_DIR, writeAgentControls, type BundleMeasurer } from "@inspa/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { lockedRefusal, makeOptionsTool, MAX_COUNT, metricsLine, OPEN_HINT, optionRules, tool, type McpVariant } from "./variants.js";
 
@@ -84,6 +84,24 @@ describe("make_options MCP tool (was variants)", () => {
     expect(out).toContain(inspaHere());
     // Left in place for the board.
     expect(existsSync(path.join(repo, SCRATCH_DIR, "worktrees", variants[0]!.id))).toBe(true);
+  });
+
+  it("starts from the session's latest step, so work that isn't committed is in every option", async () => {
+    const session = await createSession(repo, { name: "Design session" });
+    writeFileSync(path.join(repo, "src/New.tsx"), "export const New = () => <p>new</p>;\n");
+    await checkpoint(session, { kind: "prompt", prompt: "a new page" });
+    const r = await tool.run({ prompt: "Make the summary stand out", src: "src/App.tsx:7:7", count: 1 }, { root: repo });
+    made = parsed(r).variants;
+    expect(git(repo, "show", `${made[0]!.branch}:src/New.tsx`)).toContain("new");
+    expect(made[0]!.filesChanged).toEqual(["src/App.tsx"]);
+    expect(text(r)).not.toContain("not included");
+  });
+
+  it("says so when there are changes no step holds", async () => {
+    writeFileSync(path.join(repo, "src/New.tsx"), "export const New = 1;\n");
+    const r = await tool.run({ prompt: "Make the summary stand out", src: "src/App.tsx:7:7", count: 1 }, { root: repo });
+    made = parsed(r).variants;
+    expect(text(r)).toContain("Your uncommitted changes in 1 file are not included");
   });
 
   it.each([0, MAX_COUNT + 1, 2.5, "3"])("count %j is an error", async (count) => {

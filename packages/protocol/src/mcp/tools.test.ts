@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  MCP_TOOLS,
-  MCP_TOOL_NAMES,
-  McpToolResultSchema,
-  isMcpToolName,
-  mcpToolInput,
-  mcpToolJsonSchema,
-} from "./index.js";
+import { MCP_TOOLS, MCP_TOOL_NAMES, McpToolResultSchema, isMcpToolName, mcpToolInput, mcpToolJsonSchema } from "./index.js";
 
 describe("MCP tools", () => {
   it("is exactly the master doc's set, reads then acts, in its order", () => {
@@ -23,13 +16,7 @@ describe("MCP tools", () => {
       "reply_comment",
       "handoff",
     ]);
-    expect(MCP_TOOL_NAMES.filter((n) => MCP_TOOLS[n].kind === "reads")).toEqual([
-      "get_canvas",
-      "get_selection",
-      "screenshot",
-      "list_tokens",
-      "get_comments",
-    ]);
+    expect(MCP_TOOL_NAMES.filter((n) => MCP_TOOLS[n].kind === "reads")).toEqual(["get_canvas", "get_selection", "screenshot", "list_tokens", "get_comments"]);
   });
 
   it("knows its names and no old ones", () => {
@@ -57,7 +44,7 @@ describe("MCP tools", () => {
     expect(schema.required.sort()).toEqual(["prompt", "src"]);
     expect(schema.properties.count).toMatchObject({ type: "integer", minimum: 1, maximum: 4, default: 3 });
     expect(schema.properties.prompt?.description).toMatch(/stand out/);
-    expect((mcpToolJsonSchema("screenshot") as { required: string[] }).required).toEqual(["url"]);
+    expect((mcpToolJsonSchema("screenshot") as { required?: string[] }).required).toBeUndefined(); // `url` defaults to the open app
     expect((mcpToolJsonSchema("handoff") as { required: string[] }).required).toEqual(["title"]);
   });
 
@@ -90,7 +77,10 @@ describe("MCP tools", () => {
     for (const name of MCP_TOOL_NAMES) expect(MCP_TOOLS[name].output, name).toBe(McpToolResultSchema);
     expect(
       McpToolResultSchema.safeParse({
-        content: [{ type: "text", text: "ok" }, { type: "image", data: "AAAA", mimeType: "image/png" }],
+        content: [
+          { type: "text", text: "ok" },
+          { type: "image", data: "AAAA", mimeType: "image/png" },
+        ],
       }).success,
     ).toBe(true);
     expect(McpToolResultSchema.safeParse({ content: [{ type: "video" }] }).success).toBe(false);

@@ -7,9 +7,8 @@
  * No MCP SDK import.
  */
 import { SCREENSHOT_BROWSER_FIX, sharedScreenshotBrowser, shortError } from "@inspa/core";
-import { readServerInfo } from "../../selection-api.js";
 import type { McpTool, McpToolResult } from "../types.js";
-import { localUrl } from "./screenshot.js";
+import { appPage } from "./screenshot.js";
 import { NOT_RUNNING } from "./session.js";
 
 /** Most entries per list (errors, warnings, failedRequests). */
@@ -121,18 +120,9 @@ function targetUrl(args: Record<string, unknown>, root: string): URL | string {
   if (rawPath !== undefined && (typeof rawPath !== "string" || rawPath.trim() === "")) {
     return '`path` must be a page path such as "/settings".';
   }
-  let base: URL;
-  if (args?.url !== undefined) {
-    const u = localUrl(args.url);
-    if (typeof u === "string") return u;
-    base = u;
-  } else {
-    const info = readServerInfo(root);
-    if (!info) return NOT_RUNNING;
-    const u = localUrl(info.url);
-    if (typeof u === "string") return u;
-    base = u;
-  }
+  const base = appPage(root, args?.url);
+  if (base === undefined) return NOT_RUNNING;
+  if (typeof base === "string") return base;
   if (typeof rawPath !== "string") return base;
   let resolved: URL;
   try {

@@ -87,7 +87,10 @@ const VALUE_KINDS = new Set<Finding["kind"]>(["color", "spacing", "font-size", "
 
 const cssVar = (name: string) => `var(${name.startsWith("--") ? name : `--${name}`})`;
 
-/** An off-system finding as a check finding: a raw value blocks; a rebuilt component is advice (it counts in the score). */
+/**
+ * An off-system finding as a check finding. A raw value blocks when there is a token to use instead; with none (a new
+ * project has no tokens at all) the agent has nothing to change it to, so it is advice, as a rebuilt component is.
+ */
 export function offTokenFinding(f: Finding): CheckFinding | undefined {
   if (VALUE_KINDS.has(f.kind)) {
     const use = f.suggestion ? `; use ${cssVar(f.suggestion)}` : "; no token is close";
@@ -98,7 +101,7 @@ export function offTokenFinding(f: Finding): CheckFinding | undefined {
       line: f.line,
       value: f.value,
       ...(f.suggestion ? { suggestion: f.suggestion } : {}),
-      blocking: true,
+      blocking: !!f.suggestion,
     };
   }
   if (f.kind === "rebuilt-component") {
@@ -440,7 +443,8 @@ export function retryNote(r: CheckResult): string {
     [
       "inspa checked the change you just made and it is not ready to land yet. Fix exactly these, use the project's tokens and components, and keep the rest of your change as it is:",
       ...lines,
-      ...(r.more ? [`(and ${r.more} more like these)`] : []),
+      // Blocking findings are kept first, so what was left out is only more of them when nothing else was kept.
+      ...(r.more && lines.length === r.findings.length ? [`(and ${r.more} more like these)`] : []),
     ].join("\n") + shots
   );
 }

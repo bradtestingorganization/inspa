@@ -162,6 +162,8 @@ export const SelectSrcMessageSchema = z.object({
    * `MAX_SELECTION`). `src` is what `inspa:select-missing` names when none is here.
    */
   srcs: z.array(z.string()).optional(),
+  /** Leave the page where it is: the location is only asked for its proof (ui source-rev.ts), not shown to anyone. */
+  stay: z.boolean().optional(),
 });
 export type SelectSrcMessage = z.infer<typeof SelectSrcMessageSchema>;
 

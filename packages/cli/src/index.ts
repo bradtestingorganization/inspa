@@ -708,6 +708,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // MCP discovery (#591): `.inspa/server.json` tells `get_selection` where this server is (and `record_step` its token, #990).
   const dropServerInfo = await writeServerInfo(opts.cwd, {
     url: inspa.url.replace(/\/$/, ""),
+    appUrl: appUrl.replace(/\/$/, ""),
     pid: process.pid,
     token: inspa.token,
   }).catch(() => () => undefined);

@@ -198,6 +198,14 @@ describe("checkStep (RN-11)", () => {
     expect(checkLine(r)).toBe("1 value off-token · on-system 50%");
   });
 
+  it("does not send a value back when the project has no token to use instead", async () => {
+    const found = checkDiff({ before: {}, after: rawAfter, tokens: [] });
+    expect(found.length).toBeGreaterThan(0);
+    const r = await checkStep({ root: "/repo", attempt: 1, files: [file], before: {}, after: rawAfter, findings: found, tokens: [] });
+    expect(r.findings).toEqual([expect.objectContaining({ kind: "off-token", value: RED, blocking: false })]);
+    expect(r.passed).toBe(true);
+  });
+
   it("passes an on-system step", async () => {
     const r = await checkStep(input(tokenAfter));
     expect(r).toMatchObject({ passed: true, findings: [], score: { share: 1 } });

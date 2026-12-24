@@ -25,15 +25,18 @@ import {
   appBundleMeasurer,
   viteLcpMeasurer,
   buildContext,
+  countUncommittedFiles,
   createVariants,
   DEFAULT_EDIT_TIMEOUT_MS,
   describeControls,
   getAgent,
+  handEditedFiles,
   lockedAmong,
   readAgentControls,
   readHouseRules,
   slugify,
   toEditContext,
+  uncommittedNote,
   type BundleMeasurer,
   type LcpMeasurer,
   type DevServerStarter,
@@ -41,6 +44,7 @@ import {
   type Variant,
 } from "@inspa/core";
 import { MAKE_OPTIONS_DEFAULT, MAKE_OPTIONS_MAX, MAKE_OPTIONS_MIN, type OptionMetrics } from "@inspa/protocol";
+import { currentSession } from "../current-session.js";
 import { lockedRefusal } from "../locks.js";
 import { protocolTool } from "../protocol-tool.js";
 import { clip, quote } from "../quote.js";
@@ -148,6 +152,12 @@ export function makeOptionsTool(deps: MakeOptionsDeps = {}): McpTool {
       }
 
       const rules = optionRules(ctx.root);
+      // As Inspa's own options (#208): from the session's latest step, which holds the work not committed yet. In a new
+      // project nothing is: from HEAD, the options would not even have the page.
+      const session = await currentSession(ctx.root);
+      const from = session && session.cur > 0 ? session.checkpoints[session.cur]?.sha : undefined;
+      const left = session && from ? (await handEditedFiles(session)).length : await countUncommittedFiles(ctx.root);
+      const note = uncommittedNote(left, from ? "session" : "head");
       const signal = AbortSignal.timeout(DEFAULT_EDIT_TIMEOUT_MS);
       let made: Variant[];
       try {
@@ -158,6 +168,7 @@ export function makeOptionsTool(deps: MakeOptionsDeps = {}): McpTool {
           task: { prompt, context, ...(rules ? { rules } : {}) },
           agent,
           startDevServer: noDevServer,
+          ...(from ? { from } : {}),
           ...(measureBundle ? { measureBundle } : {}),
           ...(measureLcp ? { measureLcp } : {}),
           signal,
@@ -181,6 +192,7 @@ export function makeOptionsTool(deps: MakeOptionsDeps = {}): McpTool {
           return `- ${v.id} (branch ${v.branch}): ${v.summary} [${v.filesChanged.join(", ") || "no files changed"}]${m ? ` (${m})` : ""}`;
         }),
         ...(variants.length < count ? [`${count - variants.length} option(s) failed and were removed.`] : []),
+        ...(note ? [note] : []),
         OPEN_HINT,
       ];
       return {

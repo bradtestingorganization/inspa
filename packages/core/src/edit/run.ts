@@ -77,7 +77,7 @@ import {
   type PartRun,
 } from "./groups.js";
 import { pickedSkill, sumUsage } from "@inspa/agents";
-import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, type OpenPlan, type OpenRunContext } from "@inspa/agents";
+import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, withFirstPages, type OpenPlan, type OpenRunContext } from "@inspa/agents";
 import { type ScreenScope, screenScopeFiles } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import {
@@ -90,6 +90,7 @@ import {
   splitSelectionToken,
   type ResolvedSelection,
 } from "../source-resolve.js";
+import { MADE_REAL_DIR } from "../scene-codegen.js";
 
 /** Input to a pluggable context builder (#7's `buildContext` fits behind this). */
 export interface BuildContextInput {
@@ -1611,6 +1612,7 @@ async function execute(
               ...task,
               prompt: `${agentPrompt}\n\n${retryNote(looked)}`,
               context: retryContext,
+              ...(task.openRun?.emptyRouter ? { openRun: withFirstPages(task.openRun) } : {}),
               check: { attempt: 2, findings: looked.findings.filter((f) => f.blocking), ...(looked.shots ? { shots: looked.shots } : {}) },
             });
             const retryRun = opts.agent.run(retryTask, runOptions(guard, rewrote));
@@ -1741,8 +1743,8 @@ async function execute(
         behaviourChange = undefined;
       }
     }
-    // #1592: said only of files that are in the edit.
-    const also = [...new Set(alsoChanged)].filter((f) => files.includes(f)).sort();
+    // #1592: said only of files that are in the edit. A prototype's screen is the agent's to write whole.
+    const also = [...new Set(alsoChanged)].filter((f) => files.includes(f) && !f.startsWith(`${MADE_REAL_DIR}/`)).sort();
     // What each call landed, once nothing more is put back (the designer scope above included).
     const groupsDone: EditGroupResult[] | undefined = outcomes ? groupResults(outcomes, files) : undefined;
     const said = [agentResult.summary, ...checkNotes, ...(scopeRevert ? [scopeRevertNote(scopeRevert)] : []), ...(also.length ? [alsoChangedNote(also)] : [])];

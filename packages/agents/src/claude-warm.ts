@@ -31,7 +31,7 @@ import { resolve } from "node:path";
 import { formatSourceLabel } from "@inspa/protocol";
 import { StartMarks } from "./claude-marks.js";
 import { followUpContext } from "./follow-up.js";
-import { DISALLOWED_TOOLS, EditGuard, claudeUserMessage, describeTool, preToolUseHooks, type ToolDecision } from "./claude-tools.js";
+import { DISALLOWED_TOOLS, EditGuard, claudeUserMessage, describeTool, preToolUseHooks, toolOptionsFor, type ToolDecision } from "./claude-tools.js";
 import type { SdkMessage, SdkUserMessage } from "./claude-sdk.js";
 import { splitHeadline } from "./headline.js";
 import { SCOPED_TOOLS, ScopedRunIncomplete, WIDER_MARKER, type ModeAttempt } from "./mode.js";
@@ -171,6 +171,7 @@ export class WarmClaudeSession {
       cwd: o.cwd,
       permissionMode: "default",
       disallowedTools: DISALLOWED_TOOLS,
+      ...toolOptionsFor(o.cwd, false),
       settingSources: ["project"],
       canUseTool: async (toolName: string, input: Record<string, unknown>): Promise<ToolDecision> => this.permit(toolName, input),
       hooks: preToolUseHooks((toolName, input) => this.preToolUse(toolName, input)),

@@ -26,9 +26,11 @@ const FOLDERS = /^(?:src|app|pages|routes|components|features|modules|lib|packag
 export function partOf(file: string): string {
   const dirs = file.replace(/:\d+(?::\d+)?$/, "").split("/");
   const last = dirs.pop() ?? "";
+  if (/(?:^|\/)inspa\/drafts\/.*\/prototype\.json$/.test(file)) return "the prototype";
   if (/\.(?:css|scss|sass|less)$|^tailwind\.config\./i.test(last)) return "the colors and styles";
   if (/\.(?:png|jpe?g|svg|webp|gif|avif|ico|woff2?)$/i.test(last)) return "the pictures and fonts";
   if (/\.(?:json|ya?ml|toml|md|mdc|lock|env.*)$|config\.[cm]?[jt]s$|^\./i.test(last)) return "how the project is set up";
+  if (/(?:^|\/)inspa\/drafts\//.test(file)) return "the prototype";
   const base = last.replace(/(?:\.(?:test|spec|stories|module|lazy|client|server|d))*\.[a-z]+$/i, "").replace(/^\[?\$?|\]$/g, "");
   const folder = [...dirs].reverse().find((d) => !FOLDERS.test(d));
   if (/^(?:layout|template|_layout|__root|_app|_document|root|main|app)$/i.test(base)) return "what every page shares";

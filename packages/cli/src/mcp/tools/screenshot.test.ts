@@ -69,7 +69,11 @@ function stubBrowser(opts: { elementMissing?: boolean; gotoFails?: boolean } = {
   return { calls, launch: async () => browser };
 }
 
-const textOf = (r: McpToolResult) => r.content.filter((c) => c.type === "text").map((c) => (c as { text: string }).text).join("\n");
+const textOf = (r: McpToolResult) =>
+  r.content
+    .filter((c) => c.type === "text")
+    .map((c) => (c as { text: string }).text)
+    .join("\n");
 const imageOf = (r: McpToolResult) => r.content.find((c) => c.type === "image") as McpImageContent | undefined;
 
 describe("mcp tool: screenshot (stubbed browser)", () => {
@@ -77,7 +81,6 @@ describe("mcp tool: screenshot (stubbed browser)", () => {
     expect(tool.name).toBe("screenshot");
     expect(tool.inputSchema).toMatchObject({
       type: "object",
-      required: ["url"],
       properties: { url: { type: "string" }, src: { type: "string" }, widths: { type: "array" }, colorScheme: { enum: ["light", "dark", "both"] } },
     });
     expect(tool.description).toContain("375");
@@ -161,7 +164,12 @@ describe("mcp tool: screenshot (stubbed browser)", () => {
     const res = await createScreenshotTool({ launch: stub.launch }).run({ url: "http://localhost:5173/", widths: [375, 768, 1280], colorScheme: "both" }, ctx);
     expect(res.isError, textOf(res)).toBeFalsy();
     expect(stub.calls.contexts.map((c) => `${c.width}/${c.colorScheme}`)).toEqual([
-      "375/light", "375/dark", "768/light", "768/dark", "1280/light", "1280/dark",
+      "375/light",
+      "375/dark",
+      "768/light",
+      "768/dark",
+      "1280/light",
+      "1280/dark",
     ]);
     expect(res.content.filter((c) => c.type === "image")).toHaveLength(6);
     expect(textOf(res)).toContain("width 768, dark: 768x800");
@@ -201,27 +209,21 @@ describe("mcp tool: screenshot (stubbed browser)", () => {
     expect(textOf(res)).toContain("src/Card.tsx:3:5");
   });
 
-  it.each([
-    "https://example.com/",
-    "http://192.168.1.10:5173/",
-    "http://localhost.evil.com/",
-    "file:///etc/passwd",
-    "ftp://localhost/",
-    "not a url",
-    "",
-    42,
-  ])("refuses non-local or invalid url %s without launching a browser", async (url) => {
-    let launched = false;
-    const res = await createScreenshotTool({
-      launch: async () => {
-        launched = true;
-        throw new Error("should not launch");
-      },
-    }).run({ url }, ctx);
-    expect(res.isError).toBe(true);
-    expect(launched).toBe(false);
-    expect(textOf(res).length).toBeGreaterThan(0);
-  });
+  it.each(["https://example.com/", "http://192.168.1.10:5173/", "http://localhost.evil.com/", "file:///etc/passwd", "ftp://localhost/", "not a url", "", 42])(
+    "refuses non-local or invalid url %s without launching a browser",
+    async (url) => {
+      let launched = false;
+      const res = await createScreenshotTool({
+        launch: async () => {
+          launched = true;
+          throw new Error("should not launch");
+        },
+      }).run({ url }, ctx);
+      expect(res.isError).toBe(true);
+      expect(launched).toBe(false);
+      expect(textOf(res).length).toBeGreaterThan(0);
+    },
+  );
 
   it("refuses bad width/height and src", async () => {
     const stub = stubBrowser();
