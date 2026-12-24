@@ -115,6 +115,8 @@ export function Field({ label, name, value, tokens = [], note: right, lead, narr
     setText(null);
     if (v === null || isMixed(v) || sameValue(v, base.current)) {
       setDraft(null);
+      // Dragged and back again: nothing to write, and nothing left on the page.
+      if (draft !== null) onRevert?.();
       return;
     }
     const back = (e?: unknown) => {

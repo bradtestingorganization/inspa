@@ -337,6 +337,7 @@ function ModeRows({ mode, onPick }: { mode: PermissionMode; onPick: (m: Permissi
 
 const WHERE: ReadonlyArray<{ id: Where; name: string; note: string }> = [
   { id: "app", name: "In my app", note: "Changes your pages. Goes in the pull request." },
+  { id: "background", name: "In the background", note: "An agent works on its own copy while you keep designing. Lands when it's done." },
   { id: "prototype", name: "Prototype", note: "Tries the idea on your app. Stays out of the pull request until you add it." },
 ];
 

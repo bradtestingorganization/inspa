@@ -313,6 +313,8 @@ export function parseEditRequest(raw: string): {
   fresh?: boolean;
   /** RN-10 (#443): the agent tries one fix itself before the failure card. */
   oneFix?: boolean;
+  /** The agent works in its own copy of the app, beside what else is going. */
+  background?: boolean;
   replaces?: string;
   /** The chat the message goes to. */
   chat?: string;
@@ -427,6 +429,7 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
       ...(planFiles.length ? { planFiles } : {}),
       ...(fresh === true ? { fresh: true } : {}),
       ...((body as { oneFix?: unknown }).oneFix === true ? { oneFix: true } : {}),
+      ...((body as { background?: unknown }).background === true ? { background: true } : {}),
       ...(typeof replaces === "string" && replaces ? { replaces: replaces.slice(0, 64) } : {}),
       ...(chat ? { chat } : {}),
       ...(route ? { route } : {}),
@@ -525,6 +528,7 @@ export function parseEditBody(body: unknown): ReturnType<typeof parseEditRequest
     ...(images.length ? { images } : {}),
     ...(fresh === true ? { fresh: true } : {}),
     ...((body as { oneFix?: unknown }).oneFix === true ? { oneFix: true } : {}),
+    ...((body as { background?: unknown }).background === true ? { background: true } : {}),
     ...(typeof replaces === "string" && replaces ? { replaces: replaces.slice(0, 64) } : {}),
     ...(chat ? { chat } : {}),
     ...(route ? { route } : screen ? { route: screen.route } : {}),

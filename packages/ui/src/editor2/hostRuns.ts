@@ -1,7 +1,10 @@
 /**
  * The editor's runs, from the host: it keeps the runs store and carries out each run with `POST /api/edit` (NDJSON
- * progress), `/api/variants` or `/api/prototypes`, each as a message of a chat (hostChats.ts). The local server runs
- * one edit at a time, so the queue is here: a prompt sent while a run is going waits and goes when it ends.
+ * progress), `/api/variants` or `/api/prototypes`, each as a message of a chat (hostChats.ts).
+ *
+ * The queue is here. Messages of one chat go one after the other. Different chats work at once: the first one works in
+ * the app's own files, where you see it happen; the others each in a copy of the app (`POST /api/edit { background }`),
+ * their change landing when it is done. A prototype and three versions wait until no one works in the app's files.
  *
  * A prompt reaches the host as a window event, {@link PROMPT_EVENT}, `{ detail: { prompt, selection } }`. One prompt
  * over many targets is one event per target.
@@ -82,6 +85,8 @@ export interface PromptDetail {
   x3?: boolean;
   /** Try it as a prototype (`POST /api/prototypes`): nothing goes in the app. */
   prototype?: boolean;
+  /** Works in a chat and a copy of its own from the start, so you can keep designing. */
+  background?: boolean;
   /** The run is itself a fix (a frame's Fix it, FR-8): it never tries another fix by itself. */
   isFix?: boolean;
   /**
@@ -256,16 +261,6 @@ export async function announceAddedRoutes(
   return added;
 }
 
-/** The newest History step number the session has now (0 when none or unknown). */
-async function lastStep(api: InspaApi): Promise<number> {
-  try {
-    const s = await api.getSession?.();
-    return s ? Math.max(0, ...s.steps.map((x) => x.n)) : 0;
-  } catch {
-    return 0;
-  }
-}
-
 async function postJson(path: string, body: unknown): Promise<void> {
   const res = await fetch(path, {
     method: "POST",
@@ -333,6 +328,9 @@ export interface RunsController extends RunsHost {
 }
 
 let seq = 0;
+
+/** The most runs that work in copies of the app at once, beside the one in its own files (the server's own limit). */
+const MAX_BESIDE = 3;
 
 /** V3-09 RN-3: a run's steps on its line and tag: plan, edit, check, land. */
 export const RUN_STEPS = 4;
@@ -412,9 +410,10 @@ export function createRunsController(
   chats?: HostChats,
 ): RunsController {
   const pending = new Map<string, Pending>();
-  /** The runs going. One at a time, except that a run waiting on the designer (RN-6, RN-7) lets the next one start. */
+  /** The runs going. */
   const going = new Set<string>();
-  const idle = () => [...going].every((id) => ["waiting", "conflict"].includes(store.getState().runs.find((r) => r.id === id)?.state ?? ""));
+  /** Those of them that work in a copy of the app. */
+  const inCopy = new Set<string>();
   let disposed = false;
   const stopping = new Set<string>();
   /** The daemon's id for each run that is going (it names the run in `/api/runs/answer` and `/resolve`). */
@@ -435,9 +434,29 @@ export function createRunsController(
   /** The server is busy with something this window didn't send (an undo, another window): asked again in a second. */
   let busy = false;
   const pump = () => {
-    if (disposed || !idle() || busy) return;
-    const next = store.getState().runs.find((r) => r.state === "queued");
-    if (next) void start(next);
+    if (disposed || busy) return;
+    const { runs } = store.getState();
+    // A run waiting on the designer (RN-6, RN-7) lets the next one start.
+    const working = runs.filter((r) => going.has(r.id) && !["waiting", "conflict"].includes(r.state));
+    /** The runs that hold their chat's next message back: the ones working, and the queued ones that can't start yet. */
+    const ahead = [...working];
+    let appTaken = working.some((r) => !inCopy.has(r.id));
+    for (const r of runs) {
+      const p = pending.get(r.id);
+      if (r.state !== "queued" || !p) continue;
+      const canCopy = !!r.chat && !p.x3 && !p.prototype && !p.fromHeldStep;
+      // A chat not known yet may be the same one.
+      const waits = ahead.some((a) => !a.chat || !r.chat || a.chat === r.chat);
+      ahead.push(r);
+      if (waits) continue;
+      if (!appTaken && !(p.background && canCopy)) {
+        appTaken = true;
+        void start(r);
+      } else if (canCopy && inCopy.size < MAX_BESIDE) {
+        inCopy.add(r.id);
+        void start(r);
+      }
+    }
   };
 
   const start = async (run: Run) => {
@@ -484,8 +503,9 @@ export function createRunsController(
     const oneFix = asksOneFix(draftFile(), p);
     // SR-6 (#1386): a run may add pages; the routes before it are what its new pages are told apart from.
     const routesAsked = routesNow(api);
-    const stepsBefore = await lastStep(api);
     const routesBefore = await routesAsked;
+    /** The History step the change landed as. */
+    let stepN: number | undefined;
     if (p.mode)
       patch(run.id, {
         leash: { ask: "Ask before edits", visual: "Visual only", auto: "Auto" }[p.mode],
@@ -493,6 +513,8 @@ export function createRunsController(
     try {
       const chat = run.chat ?? (await chats?.forNext());
       if (chat) patch(run.id, { chat });
+      // One of another chat may have waited to know this one's.
+      if (chat && !run.chat) pump();
       // ⌘. between the card going running and the edit being posted: the server has no edit to cancel yet, so the
       // stop is honoured here and nothing is sent (a stop lost in that window used to land the run).
       if (stopping.has(run.id)) throw Object.assign(new Error("Stopped"), { reason: "cancelled" });
@@ -533,6 +555,7 @@ export function createRunsController(
           ...(p.marks?.length ? { marks: p.marks } : {}),
           // RN-10: on a draft file the server sends a broken step back to the agent once before the failure card.
           ...(oneFix ? { oneFix: true } : {}),
+          ...(inCopy.has(run.id) ? { background: true } : {}),
           ...(p.fromHeldStep ? { fromHeldStep: p.fromHeldStep } : {}),
           // CM-3e (#1019): the leash rides with the request, so two runs in flight each keep their own.
           ...(p.mode ? { mode: p.mode } : {}),
@@ -548,6 +571,7 @@ export function createRunsController(
               if (at && !chat) {
                 for (const q of store.getState().runs) if (q.state === "queued" && !q.chat) patch(q.id, { chat: at });
                 chats?.joined(at);
+                pump();
               }
             }
             // V3-09 RN-3: the step segments and the agent tag's "step n of m" follow the edit's events, never back.
@@ -629,6 +653,7 @@ export function createRunsController(
             if (e.type === "files-changed" && e.files?.length === 1) patch(run.id, { file: e.files[0]!.split("/").pop()! });
             // RN-11 / RN-12: the check pass the step lands with, when the server ran it (#444); a malformed one is dropped.
             if (e.type === "done") {
+              stepN = e.step;
               const check = StepCheckSchema.safeParse((e as { check?: unknown }).check);
               if (check.success) patch(run.id, { check: check.data });
               // CM-9: a behaviour change is flagged on the run in every mode, held or not.
@@ -659,20 +684,10 @@ export function createRunsController(
           activity: undefined,
           // RN-6: a run that lands went on past its question, so the question was answered.
           question: undefined,
+          ...(stepN ? { stepN } : {}),
         });
         store.getState().say(`${saidWords(run.prompt)} landed`);
         if (routesBefore) void announceAddedRoutes(api, routesBefore, plannedOf(run.id));
-        // The run's History step: the first step the session has beyond what it had when the run began (runs go one at a time).
-        void api.getSession?.().then(
-          (s) => {
-            const n = s?.steps
-              .map((x) => x.n)
-              .filter((x) => x > stepsBefore)
-              .sort((a, b) => a - b)[0];
-            if (n) patch(run.id, { stepN: n });
-          },
-          () => undefined,
-        );
       }
     } catch (err) {
       settled = true;
@@ -743,6 +758,7 @@ export function createRunsController(
       stopping.delete(run.id);
       serverIds.delete(run.id);
       going.delete(run.id);
+      inCopy.delete(run.id);
       if (again.delete(run.id)) requeue(run.id);
       pump();
     }
@@ -827,33 +843,48 @@ export function createRunsController(
     // #1134: an open run is about no one element or screen until its plan names them.
     const where = selection ? { src: selection.src, scope: selection.tag ? ("element" as const) : ("screen" as const) } : {};
     const id = `run-${Date.now().toString(36)}-${++seq}`;
+    const background = !!rest.background && !rest.x3 && !rest.prototype && !!chats;
     const me = you();
     const { pick, said } = reach.getState();
     const known = rest.reach ?? (said || undefined);
     pending.set(id, {
       ...rest,
+      background,
       pick,
       ...(known ? { reach: known } : {}),
       ...(!rest.reach && said === "here" ? { context: [ONLY_THIS_PLACE, rest.context].filter(Boolean).join("\n\n") } : {}),
     });
-    store.getState().add({
+    const card: Run = {
       id,
       prompt,
       state: "queued",
       by: me?.id ?? SOLO,
       ...(me?.name ? { byName: me.name } : {}),
       ...where,
-      ...(chats?.store.getState().openId ? { chat: chats.store.getState().openId! } : {}),
       ...(rest.route ? { route: rest.route } : {}),
       ...aboutOf(rest),
       at: Date.now(),
-    });
+    };
+    const { openId } = chats?.store.getState() ?? {};
+    if (background) {
+      const add = (chat?: string) => {
+        store.getState().add({ ...card, ...(chat ? { chat } : {}) });
+        pump();
+      };
+      chats.fresh().then(add, () => add(openId ?? undefined));
+      return id;
+    }
+    store.getState().add({ ...card, ...(openId ? { chat: openId } : {}) });
     pump();
     // One that waits its turn goes to the chat it was sent from, whichever is open when it starts.
     const waiting = store.getState().runs.find((r) => r.id === id);
     if (waiting?.state === "queued" && !waiting.chat)
       chats?.forNext().then(
-        (chat) => chat && patch(id, { chat }),
+        (chat) => {
+          if (!chat) return;
+          patch(id, { chat });
+          pump();
+        },
         () => undefined, // Asked again when it starts.
       );
     return id;
@@ -1641,6 +1672,7 @@ export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<Doc
         ...(d.mode === "ask" || d.mode === "visual" || d.mode === "auto" ? { mode: d.mode } : {}),
         ...(d.x3 ? { x3: true } : {}),
         ...(d.prototype ? { prototype: true } : {}),
+        ...(d.background ? { background: true } : {}),
         ...(d.isFix ? { isFix: true } : {}),
         ...(Array.isArray(d.images) && d.images.length ? { images: d.images } : {}),
         ...(Array.isArray(d.marks) && d.marks.length ? { marks: d.marks } : {}),
