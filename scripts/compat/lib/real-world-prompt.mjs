@@ -26,7 +26,18 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync 
 import { basename, join, relative } from "node:path";
 import { INSPA_OWN, inspaLaunch, packageManagerEnv } from "./real-world-canvas.mjs";
 import { cleanEnv, COPY_SKIP } from "./prepare.mjs";
-import { clearCanvasPoint, dropDesigns, editedDir, loadPlaywright, notIgnored, openScreen, placeInFrame, startInspa, stopInspa } from "./measure.mjs";
+import {
+  clearCanvasPoint,
+  dropDesigns,
+  editedDir,
+  loadPlaywright,
+  notIgnored,
+  openScreen,
+  placeInFrame,
+  pressIfShown,
+  startInspa,
+  stopInspa,
+} from "./measure.mjs";
 
 /** The two prompts, as a designer types them. The fake agent's edits do not depend on the words. */
 export const SELECTED_PROMPT = "Make this stand out";
@@ -171,11 +182,7 @@ export function withRefusal(error, refused) {
 async function waitLanded(page, base, until) {
   for (; Date.now() < until; await sleep(500)) {
     // A part that other pages show too is asked about before the message is sent, or before what it wrote is kept.
-    await page
-      .locator('[data-testid="editor-reach-all"], [data-testid="run-allow"]')
-      .first()
-      .click({ timeout: 200 })
-      .catch(() => {});
+    await pressIfShown(page, page.locator('[data-testid="editor-reach-all"], [data-testid="run-allow"]'));
     const now = await runCounts(page);
     if (now.failed > base.failed) {
       const why = await page
@@ -335,15 +342,14 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
       line: null,
     });
     try {
-      // The panel names the selected element's file and line. One that comes back after it was let go is Inspa's: the log says so.
+      // The panel names the selected element's file and line. One click lets go of it, and it must not come back.
       const picked = page.locator('[data-testid="editor-inspector-src"]').filter({ hasText: /:\d+/ });
-      let clicks = 0;
+      await clickCanvas();
+      const letGoBy = Date.now() + 5000;
       for (let clear = 0; clear < 3; clear = (await picked.count()) ? 0 : clear + 1) {
-        if (clear === 0 && ++clicks > 5) throw new Error("the element stays selected after 5 clicks on the empty canvas");
-        if (clear === 0) await clickCanvas();
+        if (clear === 0 && Date.now() > letGoBy) throw new Error("the element stays selected after a click on the empty canvas");
         await sleep(400);
       }
-      if (clicks > 1) log(`the selection took ${clicks} clicks on the empty canvas to clear`);
       // Focus the first screen (its header selects it, F focuses it: SR-3), so the open run is about that screen.
       const frame = page.locator(screen.selector.replace(/ iframe\.ed-app$/, "")).first();
       const focused = () => frame.evaluate((el) => el.hasAttribute("data-focused")).catch(() => false);
