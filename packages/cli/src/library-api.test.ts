@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createLibraryApi } from "./library-api.js";
-import { dependencyUrl } from "./library-preview.js";
+import { createLibraryPreview, dependencyUrl } from "./library-preview.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
 const PAGE = `import { Card } from "./components/Card";
@@ -97,5 +97,20 @@ describe("dependencyUrl", () => {
   it("is where the served file loads the package from", () => {
     const served = `import __vite__cjsImport0 from "/node_modules/.vite/deps/react.js?v=1a2b";\nimport { X } from "/node_modules/.vite/deps/@radix-ui_react-slot.js?v=3c";`;
     expect(dependencyUrl(served, "@radix-ui/react-slot")).toBe("/node_modules/.vite/deps/@radix-ui_react-slot.js?v=3c");
+  });
+});
+
+describe("createLibraryPreview", () => {
+  it("draws a component written just after the parts were last read", async () => {
+    writeFileSync(path.join(dir, "vite.config.ts"), "export default {};\n");
+    const preview = createLibraryPreview({ root: dir, devUrl: base });
+    try {
+      const part = async (id: string) => (await fetch(`${await preview.url()}part?id=${encodeURIComponent(id)}`)).json();
+      expect(await part("src/components/Trend.tsx#Trend")).toBeNull();
+      writeFileSync(path.join(dir, "src/components/Trend.tsx"), "export function Trend() {\n  return <strong>Up</strong>;\n}\n");
+      expect(await part("src/components/Trend.tsx#Trend")).toMatchObject({ self: { local: "Trend" } });
+    } finally {
+      preview.close();
+    }
   });
 });
