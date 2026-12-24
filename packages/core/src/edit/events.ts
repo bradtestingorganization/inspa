@@ -111,8 +111,6 @@ export type EditFailureCard = NonNullable<EditErrorEvent["failure"]>;
 /** What one call of a parallel multi-select did (#1367; protocol `EditGroupResultSchema`, on the `done` event). */
 export type EditGroupResult = NonNullable<EditDoneEvent["groups"]>[number];
 
-export type EditEventType = EditEvent["type"];
-
 /** Ask first (#142): why a step was held for approval, and where. */
 export interface NeedsApproval {
   /** The run (job) id to approve or reject. */

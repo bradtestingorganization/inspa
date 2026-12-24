@@ -372,6 +372,41 @@ export const githubAccountActionCommand = defineCommand({
   response: z.object({ github: GithubAccountSchema }),
 });
 
+/** Reading designs from Figma (core `figma/read.ts`). Never holds the token. */
+const FigmaAccountSchema = z.object({ connected: z.boolean() });
+
+export const figmaAccountCommand = defineCommand({
+  name: "launcher.figma",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/setup/figma",
+  summary: "Whether Inspa has a Figma token to read designs with.",
+  request: NoRequestSchema,
+  response: z.object({ figma: FigmaAccountSchema }),
+});
+
+export const figmaAccountActionCommand = defineCommand({
+  name: "launcher.figmaAction",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/setup/figma/*",
+  summary: "`connect` with a `token` (checked, then kept on this computer), `disconnect`, or `read` the frame a `link` is to.",
+  request: z.object({ token: z.string().optional(), link: z.string().optional() }),
+  response: z.union([
+    z.object({ figma: FigmaAccountSchema }),
+    z.object({
+      design: z.object({
+        id: z.string(),
+        name: z.string(),
+        w: z.number(),
+        h: z.number(),
+        picture: z.object({ mediaType: z.enum(["image/png", "image/jpeg"]), data: z.string() }).optional(),
+        left: z.string().optional(),
+      }),
+    }),
+  ]),
+});
+
 export const licensesCommand = defineCommand({
   name: "launcher.licenses",
   group: "launcher",
@@ -623,6 +658,8 @@ export const launcherProjectCommands = [
   agentAccountActionCommand,
   githubAccountCommand,
   githubAccountActionCommand,
+  figmaAccountCommand,
+  figmaAccountActionCommand,
   licensesCommand,
   aboutCommand,
   reposCommand,

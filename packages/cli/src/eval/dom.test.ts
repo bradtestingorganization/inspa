@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { devServerFor, linkInstall, nodeModulesWith, nodeModulesWithVite, renderRoutes } from "./dom.js";
+import { devServerFor, linkInstall, nodeModulesWith, renderRoutes } from "./dom.js";
 
 let dir: string;
 beforeEach(() => {
@@ -10,20 +10,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
-});
-
-describe("nodeModulesWithVite", () => {
-  it("finds the nearest install that has Vite, past one that doesn't (a workspace app's hoisted deps)", () => {
-    const app = join(dir, "examples", "app");
-    mkdirSync(join(app, "node_modules", ".cache"), { recursive: true });
-    expect(nodeModulesWithVite(app)).toBeNull();
-    mkdirSync(join(dir, "node_modules", "vite"), { recursive: true });
-    writeFileSync(join(dir, "node_modules", "vite", "package.json"), "{}");
-    expect(nodeModulesWithVite(app)).toBe(join(dir, "node_modules"));
-    mkdirSync(join(app, "node_modules", "vite"), { recursive: true });
-    writeFileSync(join(app, "node_modules", "vite", "package.json"), "{}");
-    expect(nodeModulesWithVite(app)).toBe(join(app, "node_modules"));
-  });
 });
 
 describe("nodeModulesWith", () => {

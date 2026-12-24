@@ -8,7 +8,18 @@ import { afterAll, describe, expect, it } from "vitest";
 import { generateManifest, listSourceFiles, textElements } from "./compat/lib/generate.mjs";
 import { isRequiredIn, parseSource, resolveMode, validateManifest } from "./compat/lib/manifest.mjs";
 import { changedFiles, HYDRATION_RE, isHydrationError, JSC_STACKS, launchHelp, snapshotFiles } from "./compat/lib/measure.mjs";
-import { acquireLock, applyMode, cacheKey, cleanEnv, FIXTURES, installKind, prepareLockfileFixture, publishedFiles, resolveFixture, unlinkMode } from "./compat/lib/prepare.mjs";
+import {
+  acquireLock,
+  applyMode,
+  cacheKey,
+  cleanEnv,
+  FIXTURES,
+  installKind,
+  prepareLockfileFixture,
+  publishedFiles,
+  resolveFixture,
+  unlinkMode,
+} from "./compat/lib/prepare.mjs";
 import { compareSource, renderReport, renderTable, scoreSources, tableRow, verdict } from "./compat/lib/result.mjs";
 import { collectResults } from "./compat/report.mjs";
 import { loadManifest, parseArgs, UsageError } from "./compat/run.mjs";
@@ -51,7 +62,17 @@ describe("compat.json validation", () => {
     m.edit.element = "missing";
     m.extra = true;
     const errors = validateManifest(m).join("\n");
-    for (const part of ['unknown key "extra"', "schemaVersion must be 1", "name must be", "route must start", "modes.plugin.via", "modes.nope: unknown mode", 'elements[0].source must be "file:line:column"', '"title" is used twice', "edit.element"])
+    for (const part of [
+      'unknown key "extra"',
+      "schemaVersion must be 1",
+      "name must be",
+      "route must start",
+      "modes.plugin.via",
+      "modes.nope: unknown mode",
+      'elements[0].source must be "file:line:column"',
+      '"title" is used twice',
+      "edit.element",
+    ])
       expect(errors).toContain(part);
   });
 
@@ -94,7 +115,18 @@ describe("compat.json validation", () => {
 
   it("resolveMode fills the defaults and refuses a mode the fixture does not declare", () => {
     const m = valid();
-    expect(resolveMode(m, "zero-config")).toEqual({ mode: "zero-config", via: "proxy", link: [], copy: [], files: {}, args: [], env: {}, expected: "fail", ticket: 1518, reason: "the proxy is not on main yet" });
+    expect(resolveMode(m, "zero-config")).toEqual({
+      mode: "zero-config",
+      via: "proxy",
+      link: [],
+      copy: [],
+      files: {},
+      args: [],
+      env: {},
+      expected: "fail",
+      ticket: 1518,
+      reason: "the proxy is not on main yet",
+    });
     expect(resolveMode({ ...m, modes: { "zero-config": {} } }, "zero-config")).toMatchObject({ via: "proxy", expected: "pass", ticket: null });
     expect(resolveMode({ ...m, modes: { plugin: {} } }, "plugin").via).toBe("plugin");
     expect(() => resolveMode({ ...m, modes: { plugin: {} } }, "zero-config")).toThrow(/declares no "zero-config" mode/);
@@ -177,7 +209,8 @@ describe("generated manifests", () => {
     const customer = m.elements.find((el) => el.selector === 'th:text-is("Customer")');
     const { file, line, column } = parseSource(customer.source);
     expect(file).toBe("src/billing/InvoiceTable.tsx");
-    expect(readFileSync(join(PRODUCT, "examples", "ledgerly", file), "utf8").split("\n")[line - 1].slice(column - 1)).toMatch(/^<th scope="col">Customer<\/th>/);
+    const lines = readFileSync(join(PRODUCT, "examples", "ledgerly", file), "utf8").split("\n");
+    expect(lines[line - 1].slice(column - 1)).toMatch(/^<th scope="col">Customer<\/th>/);
   });
 });
 
@@ -205,40 +238,70 @@ describe("scoring", () => {
     expect(scoreSources([])).toMatchObject({ total: 0, accuracy: null });
   });
 
-  it("an element this mode cannot locate (a Server Component's, #1530) is right when it selects nothing and wrong when it selects anything", () => {
+  it("an element this mode cannot locate (a Server Component's, #1530) is right when it selects nothing or its exact place (#1372), and wrong anywhere else", () => {
     const server = (located) => ({ id: "s", expected: "app/page.tsx:10:9", located, rendered: true, optional: false, refuse: true });
     const s = scoreSources([entries[0], server(null)]);
     expect(s).toMatchObject({ total: 2, exact: 1, refused: 1, accuracy: 1 });
     expect(s.entries.map((e) => e.match)).toEqual(["exact", "refused"]);
     expect(verdict({ firstSelectableMs: 1, sources: s, edit: { attempted: true, success: true }, error: null }, "pass")).toMatchObject({ outcome: "pass" });
-    // Even the element's own place is wrong here: no lookup without the plugin can know it, so it was a guess.
-    const wrong = scoreSources([entries[0], server("app/page.tsx:10:9")]);
+    // Its own place: Next's dev server hands out the map that knows it.
+    const found = scoreSources([entries[0], server("app/page.tsx:10:9")]);
+    expect(found).toMatchObject({ total: 2, exact: 2, refused: 0, accuracy: 1 });
+    // The right line but another column is still a wrong answer.
+    const wrong = scoreSources([entries[0], server("app/page.tsx:10:5")]);
     expect(wrong.entries.map((e) => e.match)).toContain("wrong");
-    expect(verdict({ firstSelectableMs: 1, sources: wrong, edit: { attempted: true, success: true }, error: null }, "pass")).toMatchObject({ outcome: "fail", reasons: ["click-to-source 1/2 exact"] });
+    expect(verdict({ firstSelectableMs: 1, sources: wrong, edit: { attempted: true, success: true }, error: null }, "pass")).toMatchObject({
+      outcome: "fail",
+      reasons: ["click-to-source 1/2 exact"],
+    });
   });
 
-  const good = { firstSelectableMs: 4200, sources: scoreSources(entries.slice(0, 1)), edit: { attempted: true, success: true, fileChanged: true, pageChanged: true }, error: null };
+  const good = {
+    firstSelectableMs: 4200,
+    sources: scoreSources(entries.slice(0, 1)),
+    edit: { attempted: true, success: true, fileChanged: true, pageChanged: true },
+    error: null,
+  };
 
   it("verdict: pass, fail, expected-fail and unexpected-pass", () => {
     expect(verdict(good, "pass")).toEqual({ passed: true, outcome: "pass", ok: true, reasons: [] });
     expect(verdict(good, "fail")).toMatchObject({ outcome: "unexpected-pass", ok: false });
-    const bad = { ...good, sources: scoreSources(entries), edit: { attempted: true, success: false, fileChanged: true, pageChanged: false, error: "the page does not show the new text" } };
-    expect(verdict(bad, "pass")).toEqual({ passed: false, outcome: "fail", ok: false, reasons: ["click-to-source 1/3 exact", "direct edit failed: the page does not show the new text"] });
+    const bad = {
+      ...good,
+      sources: scoreSources(entries),
+      edit: { attempted: true, success: false, fileChanged: true, pageChanged: false, error: "the page does not show the new text" },
+    };
+    expect(verdict(bad, "pass")).toEqual({
+      passed: false,
+      outcome: "fail",
+      ok: false,
+      reasons: ["click-to-source 1/3 exact", "direct edit failed: the page does not show the new text"],
+    });
     expect(verdict(bad, "fail")).toMatchObject({ outcome: "expected-fail", ok: true });
-    const dead = { firstSelectableMs: null, sources: scoreSources([]), edit: { attempted: false, success: false }, error: "inspa exited (code 1) before starting" };
+    const dead = {
+      firstSelectableMs: null,
+      sources: scoreSources([]),
+      edit: { attempted: false, success: false },
+      error: "inspa exited (code 1) before starting",
+    };
     expect(verdict(dead, "pass").reasons).toEqual(["inspa exited (code 1) before starting"]);
     expect(verdict({ ...dead, error: null }, "pass").reasons).toEqual(["no element became selectable", "no element was scored", "direct edit failed"]);
   });
 
   it("verdict: a hydration error in the app frame fails a run that otherwise passes (#1630)", () => {
     const hydration = ["Warning: Expected server HTML to contain a matching <meta> in <head>."];
-    expect(verdict({ ...good, hydration }, "pass")).toMatchObject({ outcome: "fail", ok: false, reasons: [`the app frame logged 1 hydration error(s): ${hydration[0]}`] });
+    expect(verdict({ ...good, hydration }, "pass")).toMatchObject({
+      outcome: "fail",
+      ok: false,
+      reasons: [`the app frame logged 1 hydration error(s): ${hydration[0]}`],
+    });
     expect(verdict({ ...good, hydration: [] }, "pass").outcome).toBe("pass");
     expect(HYDRATION_RE.test("Error: Hydration failed because the initial UI does not match what was rendered on the server.")).toBe(true);
     expect(HYDRATION_RE.test("Warning: Did not expect server HTML to contain a <div> in <html>.")).toBe(true);
     expect(HYDRATION_RE.test("Failed to load resource: 404")).toBe(false);
     // #1774: a module load that a navigation cancelled, in Firefox, of the overlay's `hydration.js`, is no hydration error.
-    const cancelled = '[JavaScript Warning: "Loading failed for the module with source \u201chttp://127.0.0.1:36905/__inspa/overlay/hydration.js\u201d." {file: "http://127.0.0.1:36905/__inspa/client.js" line: 0}]';
+    const cancelled =
+      '[JavaScript Warning: "Loading failed for the module with source \u201chttp://127.0.0.1:36905/__inspa/overlay/hydration.js\u201d." {file: "http://127.0.0.1:36905/__inspa/client.js" line: 0}]';
     expect(HYDRATION_RE.test(cancelled)).toBe(true); // what the harness counted before
     expect(isHydrationError(cancelled)).toBe(false);
     expect(isHydrationError("Error: Hydration failed because the initial UI does not match what was rendered on the server.")).toBe(true);
@@ -282,7 +345,9 @@ describe("scoring", () => {
     expect(report).toContain("- c: expected src/A.tsx:6:7 → not on the page (optional)");
     expect(report).toContain("- d: expected src/A.tsx:7:7 → MISS: located nothing");
     expect(report).toContain("expected-fail: click-to-source 1/3 exact");
-    expect(renderTable([result({ timings: { install: "workspace", installMs: 0, installCached: true, firstSelectableMs: 900 } })])).toContain("| workspace | 0.9s");
+    expect(renderTable([result({ timings: { install: "workspace", installMs: 0, installCached: true, firstSelectableMs: 900 } })])).toContain(
+      "| workspace | 0.9s",
+    );
   });
 
   it("report.mjs collects every result.json under a folder, sorted", () => {
@@ -302,8 +367,25 @@ describe("scoring", () => {
 
 describe("run.mjs arguments", () => {
   it("defaults to plugin mode", () => {
-    expect(parseArgs(["examples/ledgerly"])).toEqual({ fixture: "examples/ledgerly", mode: "plugin", browser: "chromium", stacks: null, out: null, timeoutMs: 180_000, headed: false, keep: false, printManifest: false });
-    expect(parseArgs(["--mode", "zero-config", "next-app", "--out", "o", "--timeout", "30", "--headed", "--keep"])).toMatchObject({ fixture: "next-app", mode: "zero-config", out: "o", timeoutMs: 30_000, headed: true, keep: true });
+    expect(parseArgs(["examples/ledgerly"])).toEqual({
+      fixture: "examples/ledgerly",
+      mode: "plugin",
+      browser: "chromium",
+      stacks: null,
+      out: null,
+      timeoutMs: 180_000,
+      headed: false,
+      keep: false,
+      printManifest: false,
+    });
+    expect(parseArgs(["--mode", "zero-config", "next-app", "--out", "o", "--timeout", "30", "--headed", "--keep"])).toMatchObject({
+      fixture: "next-app",
+      mode: "zero-config",
+      out: "o",
+      timeoutMs: 30_000,
+      headed: true,
+      keep: true,
+    });
   });
 
   it("refuses what it does not know", () => {
@@ -347,7 +429,20 @@ describe("browsers (#1688)", () => {
   });
 
   it("the table names a browser other than Chromium, and says when its outcome is not required", () => {
-    const row = (over) => tableRow({ fixture: "f", mode: "zero-config", via: "proxy", outcome: "pass", ok: true, ticket: null, reasons: [], timings: { install: "lockfile", installMs: 0, installCached: true, firstSelectableMs: 1000 }, sources: scoreSources([]), edit: { attempted: false }, ...over })[1];
+    const row = (over) =>
+      tableRow({
+        fixture: "f",
+        mode: "zero-config",
+        via: "proxy",
+        outcome: "pass",
+        ok: true,
+        ticket: null,
+        reasons: [],
+        timings: { install: "lockfile", installMs: 0, installCached: true, firstSelectableMs: 1000 },
+        sources: scoreSources([]),
+        edit: { attempted: false },
+        ...over,
+      })[1];
     expect(row({})).toBe("zero-config (proxy)"); // a result from before the option
     expect(row({ browser: "chromium", required: true })).toBe("zero-config (proxy)");
     expect(row({ browser: "webkit", required: true })).toBe("zero-config (proxy), webkit");
@@ -356,12 +451,20 @@ describe("browsers (#1688)", () => {
   });
 
   it("a browser that does not start says how to set it up, with the system libraries WebKit needs on Linux", () => {
-    const webkit = launchHelp("webkit", new Error("browserType.launch: \nHost system is missing dependencies to run browsers.\nMissing libraries: libgtk-4.so.1"));
+    const webkit = launchHelp(
+      "webkit",
+      new Error("browserType.launch: \nHost system is missing dependencies to run browsers.\nMissing libraries: libgtk-4.so.1"),
+    );
     expect(webkit).toMatch(/^could not start webkit \(browserType\.launch: Host system is missing dependencies to run browsers\.\)/);
     expect(webkit).toContain("npx playwright install webkit");
     expect(webkit).toContain("npx playwright install-deps webkit");
     // As Playwright really prints it: a box.
-    const boxed = launchHelp("webkit", new Error("browserType.launch: \n╔══════════════════╗\n║ Host system is missing dependencies to run browsers. ║\n║ Missing libraries: ║\n╚══════════════════╝"));
+    const boxed = launchHelp(
+      "webkit",
+      new Error(
+        "browserType.launch: \n╔══════════════════╗\n║ Host system is missing dependencies to run browsers. ║\n║ Missing libraries: ║\n╚══════════════════╝",
+      ),
+    );
     expect(boxed).toMatch(/^could not start webkit \(browserType\.launch: Host system is missing dependencies to run browsers\.\)/);
     const firefox = launchHelp("firefox", new Error("Executable doesn't exist"));
     expect(firefox).toContain("npx playwright install firefox");
@@ -377,7 +480,8 @@ describe("browsers (#1688)", () => {
 });
 
 describe("working copies, the install cache and the lock", () => {
-  const lock = (name) => `${JSON.stringify({ name, version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name, version: "1.0.0" } } }, null, 2)}\n`;
+  const lock = (name) =>
+    `${JSON.stringify({ name, version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name, version: "1.0.0" } } }, null, 2)}\n`;
 
   it("the cache key follows the lockfile, Node's major and the platform", () => {
     const rt = { node: "22.4.0", platform: "darwin", arch: "arm64" };
@@ -390,7 +494,10 @@ describe("working copies, the install cache and the lock", () => {
   });
 
   it("cleanEnv drops what `npm run` says about this workspace", () => {
-    const env = cleanEnv({ INSPA_AGENT: "fake" }, { PATH: "/bin", npm_package_name: "inspa-monorepo", npm_config_local_prefix: "/repo", INIT_CWD: "/repo", npm_config_registry: "https://r" });
+    const env = cleanEnv(
+      { INSPA_AGENT: "fake" },
+      { PATH: "/bin", npm_package_name: "inspa-monorepo", npm_config_local_prefix: "/repo", INIT_CWD: "/repo", npm_config_registry: "https://r" },
+    );
     expect(env).toEqual({ PATH: "/bin", npm_config_registry: "https://r", INSPA_AGENT: "fake" });
   });
 
@@ -449,7 +556,10 @@ describe("working copies, the install cache and the lock", () => {
     }
     mkdirSync(join(first.workDir, "node_modules", "apps-own"), { recursive: true }); // the app installed this one itself
     // A "!dist/**/*.map" entry, as the real package.json has (#1666), only leaves files out: not a folder to copy.
-    writeFileSync(join(built, "package.json"), JSON.stringify({ name: "@inspa/next", files: ["dist", "!dist/**/*.map"], dependencies: { "@inspa/vite-plugin": "0.0.0" } }));
+    writeFileSync(
+      join(built, "package.json"),
+      JSON.stringify({ name: "@inspa/next", files: ["dist", "!dist/**/*.map"], dependencies: { "@inspa/vite-plugin": "0.0.0" } }),
+    );
     const copyPackages = new Map([
       ["@inspa/next", built],
       ["@inspa/vite-plugin", dep],
@@ -494,8 +604,20 @@ describe("working copies, the install cache and the lock", () => {
     mkdirSync(join(pkg, "dist", "client"), { recursive: true });
     mkdirSync(join(pkg, "dist", "internal"));
     mkdirSync(join(pkg, "maps"));
-    writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "@inspa/next", files: ["dist", "!dist/**/*.map", "!dist/internal", "maps", "!maps/notes.txt"] }));
-    for (const file of ["dist/index.js", "dist/index.js.map", "dist/client/overlay.js", "dist/client/overlay.js.map", "dist/internal/debug.js", "maps/keep.txt", "maps/notes.txt"]) writeFileSync(join(pkg, file), "x\n");
+    writeFileSync(
+      join(pkg, "package.json"),
+      JSON.stringify({ name: "@inspa/next", files: ["dist", "!dist/**/*.map", "!dist/internal", "maps", "!maps/notes.txt"] }),
+    );
+    for (const file of [
+      "dist/index.js",
+      "dist/index.js.map",
+      "dist/client/overlay.js",
+      "dist/client/overlay.js.map",
+      "dist/internal/debug.js",
+      "maps/keep.txt",
+      "maps/notes.txt",
+    ])
+      writeFileSync(join(pkg, file), "x\n");
     const app = join(tmp, "published-app");
     mkdirSync(join(app, "node_modules"), { recursive: true });
     const spec = { mode: "plugin", link: [], copy: ["@inspa/next"], files: {} };
@@ -520,7 +642,8 @@ describe("working copies, the install cache and the lock", () => {
     expect(["dist/a.js.map", "dist/deep/er/b.map", "dist/internal", "dist/internal/x.js"].filter((f) => !excluded(f))).toEqual([]);
     expect(["dist/a.js", "dist/map.js", "dist/internals.js", "other/a.map", "README.md"].filter(excluded)).toEqual([]);
     // A pattern it does not read is an error that names it, never a silent "copy everything" or "copy nothing".
-    for (const entry of ["dist/*.js", "!dist/**/*.{map,ts}", "!**", "../outside", "/abs", "!"]) expect(() => publishedFiles(["dist", entry], "copy"), entry).toThrow(/does not read/);
+    for (const entry of ["dist/*.js", "!dist/**/*.{map,ts}", "!**", "../outside", "/abs", "!"])
+      expect(() => publishedFiles(["dist", entry], "copy"), entry).toThrow(/does not read/);
   });
 
   it("resolveFixture takes a path or a name under the fixtures folder", () => {
@@ -570,8 +693,15 @@ describe("working copies, the install cache and the lock", () => {
 });
 
 describe("the fixtures folder (scripts/compat/test/fixtures)", () => {
-  const names = existsSync(FIXTURES) ? readdirSync(FIXTURES, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => e.name) : [];
-  const filesOf = (dir) => readdirSync(dir, { withFileTypes: true, recursive: true }).filter((e) => e.isFile() && !e.parentPath.split(/[\\/]/).includes("node_modules")).map((e) => e.name);
+  const names = existsSync(FIXTURES)
+    ? readdirSync(FIXTURES, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && !e.name.startsWith("."))
+        .map((e) => e.name)
+    : [];
+  const filesOf = (dir) =>
+    readdirSync(dir, { withFileTypes: true, recursive: true })
+      .filter((e) => e.isFile() && !e.parentPath.split(/[\\/]/).includes("node_modules"))
+      .map((e) => e.name);
 
   it("is outside the npm workspaces and inside a path eslint ignores", () => {
     const pkg = JSON.parse(readFileSync(join(PRODUCT, "package.json"), "utf8"));
@@ -587,14 +717,20 @@ describe("the fixtures folder (scripts/compat/test/fixtures)", () => {
       const manifest = JSON.parse(readFileSync(join(dir, "compat.json"), "utf8"));
       expect(validateManifest(manifest), `${name}/compat.json`).toEqual([]);
       expect(manifest.name).toBe(name);
-      expect(filesOf(dir).filter((f) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f)), `${name}: test files`).toEqual([]);
+      expect(
+        filesOf(dir).filter((f) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f)),
+        `${name}: test files`,
+      ).toEqual([]);
     }
   });
 });
 
 describe("preview builds (#1666)", () => {
   it("builds with only the scenario's host variables, never this shell's", () => {
-    const env = buildEnv({ NETLIFY: "true", CONTEXT: "deploy-preview" }, { PATH: "/bin", VERCEL: "1", VERCEL_ENV: "preview", INSPA_PREVIEW: "1", INPLACE_PREVIEW: "1", NODE_ENV: "test", INSPA_PREVIEW_LOGGED: "1" }); // respa-rename: keep
+    const env = buildEnv(
+      { NETLIFY: "true", CONTEXT: "deploy-preview" },
+      { PATH: "/bin", VERCEL: "1", VERCEL_ENV: "preview", INSPA_PREVIEW: "1", INPLACE_PREVIEW: "1", NODE_ENV: "test", INSPA_PREVIEW_LOGGED: "1" },
+    ); // respa-rename: keep
     expect(env).toMatchObject({ PATH: "/bin", NETLIFY: "true", CONTEXT: "deploy-preview" });
     for (const k of ["VERCEL", "VERCEL_ENV", "INSPA_PREVIEW", "INPLACE_PREVIEW", "NODE_ENV", "INSPA_PREVIEW_LOGGED"]) expect(env[k]).toBeUndefined(); // respa-rename: keep
   });
@@ -612,6 +748,10 @@ describe("preview builds (#1666)", () => {
     const seen = inspect({ all: [join(dir, "a.js"), join(dir, "index.html")], client: [join(dir, "a.js")] }, "/abs/project");
     expect(seen).toMatchObject({ stamped: true, overlay: true, leaksRoot: false });
     writeFileSync(join(dir, "a.js"), 'x("/abs/project/src")');
-    expect(inspect({ all: [join(dir, "a.js")], client: [join(dir, "a.js")] }, "/abs/project")).toMatchObject({ stamped: false, overlay: false, leaksRoot: true });
+    expect(inspect({ all: [join(dir, "a.js")], client: [join(dir, "a.js")] }, "/abs/project")).toMatchObject({
+      stamped: false,
+      overlay: false,
+      leaksRoot: true,
+    });
   });
 });

@@ -9,7 +9,6 @@ import {
   newTokenStepPrompt,
   parseNewToken,
   tokenNameProblem,
-  tokenPrefix,
   tokensWriteFile,
   TokenWriteError,
   writeToken,
@@ -78,9 +77,7 @@ describe("addTokenToCss: placement by kind", () => {
   });
 
   it("adds a :root block when the file has none", () => {
-    expect(addTokenToCss("body { margin: 0; }\n", { name: "--space-9", value: "72px" })).toBe(
-      "body { margin: 0; }\n\n:root {\n  --space-9: 72px;\n}\n",
-    );
+    expect(addTokenToCss("body { margin: 0; }\n", { name: "--space-9", value: "72px" })).toBe("body { margin: 0; }\n\n:root {\n  --space-9: 72px;\n}\n");
   });
 
   it("is not fooled by semicolons inside strings or parentheses", () => {
@@ -112,13 +109,6 @@ describe("duplicates and validation", () => {
     expect(() => parseNewToken({ name: "--x", value: "red; } body { color: blue" })).toThrow(TokenWriteError);
     expect(() => parseNewToken({ name: "--x", value: "" })).toThrow(/needs a value/);
     expect(() => parseNewToken({ name: "--x", value: "var(--x)" })).toThrow(/itself/);
-  });
-
-  it("has a default prefix per kind", () => {
-    expect(tokenPrefix("color")).toBe("--color-");
-    expect(tokenPrefix("spacing")).toBe("--space-");
-    expect(tokenPrefix("radius")).toBe("--radius-");
-    expect(tokenPrefix(undefined)).toBe("--token-");
   });
 });
 

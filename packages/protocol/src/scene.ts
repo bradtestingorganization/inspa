@@ -141,6 +141,8 @@ export const LayerSchema = z.discriminatedUnion("kind", [
     kind: z.literal("note"),
     text: z.string(),
     color: z.enum(NOTE_COLORS).optional(),
+    /** How much bigger than usual its words are: a note written from far away. */
+    scale: z.number().positive().optional(),
     author: z.string().optional(),
     /** ISO time the note was written. */
     at: z.string().optional(),

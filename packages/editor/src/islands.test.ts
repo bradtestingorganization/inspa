@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { statusKind } from "./islands.js";
 import { isTextField } from "./keys.js";
-import { appStatus, IDLE_MS, isIdle, MAX_AVATARS, personLine, presence, RELOAD_SHOW_MS, type AppState } from "./session.js";
+import { appStatus, RELOAD_SHOW_MS, type AppState } from "./session.js";
 import { createViewStore } from "./view.js";
 
 describe("V3-05: the app status chip's three kinds (data-status)", () => {
@@ -66,27 +66,6 @@ describe("app status (SH-10)", () => {
     expect(simple("stopped")).toBe("Paused");
     expect(simple("relay-lost")).toBe("Paused");
     expect(simple("none")).toBe("Paused");
-  });
-});
-
-describe("presence (SH-14)", () => {
-  it("three avatars, then +n", () => {
-    expect(presence([])).toEqual({ shown: [], more: 0 });
-    expect(presence([1, 2, 3])).toEqual({ shown: [1, 2, 3], more: 0 });
-    expect(presence([1, 2, 3, 4, 5])).toEqual({ shown: [1, 2, 3], more: 2 });
-    expect(MAX_AVATARS).toBe(3);
-  });
-
-  it("hover line: name, role, what they're on; agents say they're working", () => {
-    expect(personLine({ id: "a", name: "Maya Chen", role: "Editor", on: "Invoices" })).toBe("Maya Chen · Editor · on Invoices");
-    expect(personLine({ id: "b", name: "Claude Code", agent: true, working: true })).toBe("Claude Code · working");
-    expect(personLine({ id: "c", name: "Ana" }, true)).toBe("Ana (you)");
-  });
-
-  it("idle after five minutes", () => {
-    expect(isIdle({ id: "a", name: "a", lastActive: 0 }, IDLE_MS)).toBe(false);
-    expect(isIdle({ id: "a", name: "a", lastActive: 0 }, IDLE_MS + 1)).toBe(true);
-    expect(isIdle({ id: "a", name: "a" }, 1e12)).toBe(false);
   });
 });
 

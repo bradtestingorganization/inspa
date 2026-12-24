@@ -13,7 +13,6 @@ import type { HoverPreset, MotionAnim, MotionInfo, MotionPatch, MotionPreset, Mo
 import type { DesignTarget } from "./designModel.js";
 import { editTitle } from "./edits.js";
 import {
-  type Choice,
   clearPatch,
   FEELS,
   feelOf,
@@ -22,7 +21,6 @@ import {
   labelOf,
   LOOKS,
   lookPatch,
-  OWN,
   parseMs,
   SMOOTH,
   smoothOf,
@@ -30,6 +28,7 @@ import {
   smoothTiming,
   timingPatch,
 } from "./motionModel.js";
+import { Pick } from "./Pick.js";
 import { tip } from "../surfaces/tips.js";
 
 const NOTE = "Couldn't save that. It's back as it was.";
@@ -44,47 +43,6 @@ const Glyph = ({ d }: { d: string }) => (
 );
 
 const lessMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-function Pick<T extends string>({
-  label,
-  name = label,
-  value,
-  choices,
-  testId,
-  onPick,
-}: {
-  label: string;
-  name?: string;
-  value: string;
-  choices: ReadonlyArray<Choice<T>>;
-  testId: string;
-  onPick: (next: T) => void;
-}) {
-  return (
-    <label className="v-f ed-motion-pick">
-      <span className="k">{label}</span>
-      <select
-        className="val"
-        aria-label={name}
-        data-testid={testId}
-        value={value}
-        onChange={(e) => {
-          // A list that keeps the focus keeps Undo's keys too.
-          e.currentTarget.blur();
-          onPick(e.currentTarget.value as T);
-        }}
-      >
-        {value === OWN && <option value={OWN}>Its own</option>}
-        {choices.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.label}
-          </option>
-        ))}
-      </select>
-      <Glyph d="M4 6l4 4 4-4" />
-    </label>
-  );
-}
 
 /** A time in ms: Enter or leaving it saves, Esc puts it back. */
 function Time({ label, name, value, testId, onCommit }: { label: string; name: string; value: number; testId: string; onCommit: (ms: number) => void }) {

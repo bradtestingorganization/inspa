@@ -11,7 +11,7 @@ import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
 import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useSessionApi } from "../stores.js";
 import type { A11yLite } from "./contrast.js";
-import { cssValue, fieldValueFrom, isMixed, normColour, parseLength, sharedValue, type FieldValue, type Token } from "./fieldModel.js";
+import { cssValue, fieldValueFrom, hexOf, isMixed, normColour, parseLength, sharedValue, type FieldValue, type Token } from "./fieldModel.js";
 
 /** A token as the project declares it (`--space-3: 12px`), and what a write puts in CSS for it. */
 export const tokenRef = (t: Token) => (t.name.startsWith("--") ? `var(${t.name})` : t.name);
@@ -110,6 +110,12 @@ export function cssOf(v: FieldValue): string {
   if (isMixed(v)) return "";
   if ("token" in v) return tokenRef(v.token);
   return "variable" in v ? `var(--${v.variable})` : v.raw;
+}
+
+/** A colour the browser computed as the code should say it: its token, or `#ff0000` for `rgb(255, 0, 0)`. */
+export function colourCode(css: string, tokens: readonly Token[]): string {
+  const v = cssOf(asField(css, tokens, "colour"));
+  return /^rgb\(/.test(v) ? (hexOf(v) ?? v) : v;
 }
 
 /** A size in px, through `var()` and one `calc(a ± b)` ("calc(var(--radius) - 4px)"); null when it isn't one. */
@@ -233,6 +239,74 @@ export function sharedStyles(all: readonly Record<string, string>[], read: (s: R
 
 /** The CSS value the frame previews for a field value (the declared value, so the preview needs no variables). */
 export const previewOf = (v: FieldValue) => cssValue(v) ?? "";
+
+/** Whether the browser takes `value` for `prop`: what is typed goes in the code, so a slip must not. */
+export const canBe = (prop: string, value: string) => typeof CSS === "undefined" || typeof CSS.supports !== "function" || CSS.supports(prop, value);
+
+/** The number typed or stepped to in a field that isn't in px (`50` for 50%); null when it is none. */
+export function numberIn(v: FieldValue): number | null {
+  const n = isMixed(v) ? NaN : parseFloat(previewOf(v));
+  return Number.isFinite(n) ? n : null;
+}
+
+/** A size typed for a line: `1.5` is times the text, `24` is px. */
+export function lineHeightOf(v: FieldValue): FieldValue {
+  if (isMixed(v) || !("raw" in v)) return v;
+  if (/^(auto|normal)$/i.test(v.raw)) return { raw: "normal" };
+  const n = /^(\d*\.?\d+)px$/.exec(v.raw)?.[1];
+  return n && Number(n) > 0 && Number(n) < 4 ? { raw: n } : v;
+}
+
+/** Space between letters: `5%` is of the text's size, and none is what the font does by itself. */
+export function letterSpacingOf(v: FieldValue): FieldValue {
+  if (isMixed(v) || !("raw" in v)) return v;
+  if (/^(auto|normal|none|-?0(px)?)$/i.test(v.raw)) return { raw: "normal" };
+  const share = /^(-?\d*\.?\d+)%$/.exec(v.raw)?.[1];
+  return share ? { raw: `${Math.round(Number(share) * 100) / 10000}em` } : v;
+}
+
+/** The blur in a `filter`, in px. */
+export const blurOf = (filter: string | undefined) => parseLength(/(?:^|\s)blur\(([^()]+)\)/.exec(filter ?? "")?.[1] ?? "0") ?? 0;
+
+/** A `filter` with another blur; what else it does stays. */
+export function withBlur(filter: string | undefined, px: number): string {
+  const rest = (filter ?? "none").replace(/(^|\s)blur\([^()]*\)/, "$1").trim();
+  return [rest === "none" ? "" : rest, px > 0 ? `blur(${px}px)` : ""].filter(Boolean).join(" ") || "none";
+}
+
+export const CORNER_KEYS = ["top-left", "top-right", "bottom-right", "bottom-left"] as const;
+export type CornerKey = (typeof CORNER_KEYS)[number];
+const radiusOf = (s: Record<string, string | undefined>, k: CornerKey) => s[`border-${k}-radius`] || "0px";
+
+/** The four corners' sizes as one `border-radius`, as short as CSS allows. */
+export function cornersFrom(s: Record<string, string | undefined>): string {
+  const four = CORNER_KEYS.map((k) => radiusOf(s, k));
+  return four.every((r) => r === four[0]) ? four[0]! : four.join(" ");
+}
+
+/** One corner's write: the others stay as they are, a token stays its token. */
+export function cornerChange(s: Record<string, string | undefined>, corner: CornerKey, v: FieldValue, tokens: readonly Token[]) {
+  const say = (of: (v: FieldValue) => string) => {
+    const four = CORNER_KEYS.map((k) => of(k === corner ? v : asField(radiusOf(s, k), tokens, "space")));
+    return four.every((r) => r === four[0]) ? four[0]! : four.join(" ");
+  };
+  return { prop: "border-radius", value: say(cssOf), preview: say(previewOf), from: cornersFrom(s) };
+}
+
+/** `object-position` as one of nine places; null for one between them. */
+export function pictureSpot(value: string | undefined): { x: number; y: number } | null {
+  const [x, y] = (value ?? "").split(/\s+/).map((v) => ["0%", "50%", "100%"].indexOf(v));
+  return x !== undefined && y !== undefined && x >= 0 && y >= 0 ? { x, y } : null;
+}
+
+/** How many columns a grid's computed tracks are. */
+export const columnsOf = (tracks: string | undefined) =>
+  !tracks || tracks === "none"
+    ? 1
+    : tracks
+        .replace(/\[[^\]]*\]/g, " ")
+        .split(/\s+(?![^(]*\))/)
+        .filter(Boolean).length;
 
 export function iframeOf(id: string): HTMLIFrameElement | null {
   for (const f of document.querySelectorAll<HTMLElement>("[data-frame]")) if (f.dataset.frame === id) return f.querySelector("iframe");

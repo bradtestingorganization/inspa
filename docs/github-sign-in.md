@@ -1,7 +1,7 @@
 # GitHub sign-in
 
 Inspa signs in to GitHub with a code typed on github.com (GitHub's device flow), with no terminal and no `gh`.
-Cloning, opening a pull request's branch and creating a pull request use it. Someone whose own `git` and `gh` already
+Cloning, opening a pull request's branch, creating a pull request and putting a new project on GitHub use it. Someone whose own `git` and `gh` already
 work keeps using those: Inspa's sign-in is only used when they aren't there or aren't let in
 (`packages/cli/src/github-runner.ts`).
 
@@ -22,7 +22,7 @@ set the same name in the environment when starting Inspa.
 
 ## What it asks for, and where it is kept
 
-- It asks for `repo`, the narrowest scope that reaches private repositories.
+- It asks for `repo`, the narrowest scope that reaches private repositories. It also covers making one.
 - The token is in `github.json` in Inspa's config folder, readable only by the person. It is never in a remote address,
   a git config, a command's arguments, a log or a reply to the page. The chat's agents
   can't read it, except Codex on Windows, whose sandbox has no way to leave a file out.

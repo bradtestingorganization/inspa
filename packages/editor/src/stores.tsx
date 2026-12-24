@@ -5,7 +5,7 @@
  */
 import { createContext, useContext } from "react";
 import { useStore } from "zustand";
-import type { DesignComparison, DesignUpdates, HandoffStatus, PutInPicks, PutInPlan } from "@inspa/protocol";
+import type { DesignComparison, DesignUpdates, HandoffStatus, PublishReply, PutInPicks, PutInPlan } from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
 import { fileDepth, type FileDepth, type SessionData, type SessionReader, type SessionStore } from "./session.js";
@@ -78,6 +78,8 @@ export interface EditorCommands {
   sendHandoff?: (req: HandoffRequest) => Promise<void>;
   /** Starts GitHub's own sign-in; `handoffStatus` has its code. */
   connectGithub?: () => Promise<void>;
+  /** Puts a project that is only on this computer on GitHub (`designs.publish`). */
+  publishProject?: (req: { name: string; private: boolean; anyway?: boolean }) => Promise<PublishReply>;
   sendToEngineers?: (req: { title: string; notes: string; to: string }) => Promise<StaticHandoffSent>;
   /** The empty canvas (SH-6): Add a preview URL, Point at a route. */
   addPreviewUrl?: () => void;

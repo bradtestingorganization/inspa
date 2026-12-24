@@ -30,7 +30,7 @@ export const createLauncherRoutes =
       // Settings and Agents, for this project.
       if (path.startsWith(SETUP_PATH)) {
         setupReply(ctx.projectRoot ?? null, req.method ?? "GET", path.slice(SETUP_PATH.length), () => readJsonBody(req, { maxBytes: 10_000 })).then(
-          (r) => (r ? reply(res, r.body) : reply(res, { error: "Not found." }, 404)),
+          (r) => (r ? reply(res, r.body, r.status) : reply(res, { error: "Not found." }, 404)),
           (e: unknown) => reply(res, { error: (e as Error).message }, (e as { status?: number }).status ?? 500),
         );
         return true;

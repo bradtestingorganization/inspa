@@ -8,20 +8,6 @@
  * real agent gets the same selector and file on the prompt's `- :<state> rule:` line.
  */
 
-/** How CSS writes each state the canvas can force (#265, #368). */
-export function stateSuffix(state: string): string {
-  if (state === "expanded" || state === "selected") return `[aria-${state}="true"]`;
-  return `:${state}`;
-}
-
-/** `.btn--secondary` + `hover` → `.btn--secondary:hover` (every part of a selector list). */
-export function stateSelector(base: string, state: string): string {
-  return base
-    .split(",")
-    .map((p) => `${p.trim()}${stateSuffix(state)}`)
-    .join(", ");
-}
-
 /** The resting selector of a state selector: `.btn--secondary:hover` → `.btn--secondary`; null when it has no trailing state. */
 export function restSelector(selector: string): string | null {
   const m = /^(.+?)(?::(?:hover|focus-visible|focus|active|disabled|checked|invalid)|\[aria-(?:expanded|selected|checked|invalid)=["']?true["']?\])$/.exec(

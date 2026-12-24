@@ -184,14 +184,6 @@ export function casesInSource(code: string, file: string, name: string): Harness
   return out;
 }
 
-/** A stable key for a case: props sorted by name. */
-export const caseKey = (c: HarnessCase) =>
-  JSON.stringify(
-    Object.keys(c)
-      .sort()
-      .map((k) => [k, c[k]]),
-  );
-
 /** Props that change the look: everything but children (text) and handlers. */
 function lookKey(c: HarnessCase): string {
   const keys = Object.keys(c).filter((k) => k !== "children" && !/^on[A-Z]/.test(k));

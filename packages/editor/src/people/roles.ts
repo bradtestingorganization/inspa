@@ -35,28 +35,3 @@ export function roleOf(word: string | undefined | null): Role {
 }
 
 export const can = (role: Role, ability: Ability): boolean => ABILITIES[role].includes(ability);
-
-/** A prompt from this role runs on the host's machine in the guest sandbox (edit tools only). */
-export const runsAsGuest = (role: Role): boolean => role === "editor" || role === "contributor";
-
-/** Whether the host approves each of this role's runs (PP-8, on by default). */
-export const needsHostApproval = (role: Role): boolean => role === "contributor";
-
-/** Why a role can't do something, in a short line for a tooltip. */
-export function why(role: Role, ability: Ability): string {
-  const who = role === "viewer" ? "Viewers" : role === "reviewer" ? "Reviewers" : "Contributors";
-  if (ability === "edit") return `${who} can't edit directly`;
-  if (ability === "pick") return `${who} can't pick an option`;
-  if (ability === "prompt") return `${who} can't prompt an agent`;
-  if (ability === "handoff") return `${who} can't create a pull request`;
-  if (ability === "comment") return `${who} can't comment`;
-  return `${who} can't do that`;
-}
-
-export const ROLE_LABEL: Readonly<Record<Role, string>> = {
-  host: "Host",
-  editor: "Editor",
-  contributor: "Contributor",
-  reviewer: "Reviewer",
-  viewer: "Viewer",
-};

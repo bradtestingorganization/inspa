@@ -65,7 +65,7 @@ export function valueText(v: FieldValue): string {
   if (isMixed(v) || !("raw" in v)) return displayValue(v);
   const raw = v.raw.trim();
   if (/^(none|transparent|rgba\(0, 0, 0, 0\))$/.test(raw)) return "None";
-  if (raw === "normal") return "Auto";
+  if (/^(normal|auto)$/.test(raw)) return "Auto";
   return hexOf(raw) ?? raw.replace(/^(-?\d*\.?\d+)px$/, "$1");
 }
 
@@ -141,16 +141,16 @@ const fmtPx = (n: number) => `${Math.round(n * 100) / 100}px`;
 /**
  * ↑ (dir 1) or ↓ (dir -1). On a scale, the next token up or down (a raw value goes to the first token past it;
  * Mixed starts from the smallest or the largest), and the ends hold. With ⇧, or with no scale, the number moves by
- * 10 px or 1 px. A value with no size doesn't move.
+ * 10 px or 1 px (`by`, for a field where 1 is a lot). A value with no size doesn't move.
  */
-export function stepValue(v: FieldValue, tokens: readonly Token[], dir: 1 | -1, shift = false): FieldValue {
+export function stepValue(v: FieldValue, tokens: readonly Token[], dir: 1 | -1, shift = false, by = 1): FieldValue {
   const scale = scaleOf(tokens);
   const px = pxOf(v);
   // The project's own token object, not the scale's sized copy.
   const own = (t: Token): FieldValue => ({ token: tokens.find((o) => o.name === t.name) ?? t });
   if (shift || !scale.length) {
     if (px === null) return v;
-    return { raw: fmtPx(px + dir * (shift ? 10 : 1)) };
+    return { raw: fmtPx(px + dir * by * (shift ? 10 : 1)) };
   }
   if (px === null) return own(dir > 0 ? scale[0]! : scale[scale.length - 1]!);
   if (!isMixed(v) && "token" in v) {
@@ -162,9 +162,9 @@ export function stepValue(v: FieldValue, tokens: readonly Token[], dir: 1 | -1, 
 }
 
 /** Scrubbing: 1 px for every 2 px of drag (10 px a step with ⇧), from the size the drag started at. */
-export function scrubValue(startPx: number, dx: number, shift = false): FieldValue {
+export function scrubValue(startPx: number, dx: number, shift = false, by = 1): FieldValue {
   const steps = Math.trunc(dx / 2);
-  return { raw: fmtPx(startPx + steps * (shift ? 10 : 1)) };
+  return { raw: fmtPx(startPx + steps * by * (shift ? 10 : 1)) };
 }
 
 /** The token a typed name completes to: the first whose name starts with it, then the first that contains it. */
@@ -217,9 +217,12 @@ const hexRgb = (h: string) => {
   return `rgb(${parseInt(x.slice(0, 2), 16)}, ${parseInt(x.slice(2, 4), 16)}, ${parseInt(x.slice(4, 6), 16)})`;
 };
 
-/** A colour in the form `getComputedStyle` gives it (`rgb(r, g, b)`), so a token's `#hex` matches a computed value. */
+/** A colour in the form `getComputedStyle` gives it (`rgb(r, g, b)`, `oklch(0.5 0.1 200)`), so a token's own spelling matches a computed value. */
 export function normColour(v: string): string {
   const t = v.trim().toLowerCase();
+  // Tailwind writes `oklch(21.6% 0.006 56.043)`; the browser answers `oklch(0.216 0.006 56.043)`.
+  const ok = /^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)(?:deg)?\s*(\/[^)]*)?\)$/.exec(t);
+  if (ok) return `oklch(${+(Number(ok[1]) / (ok[2] ? 100 : 1)).toFixed(3)} ${Number(ok[3])} ${Number(ok[4])}${ok[5] ? ` ${ok[5].trim()}` : ""})`;
   return hexRgb(t) ?? t.replace(/\s+/g, " ").replace(/rgba\((\d+), (\d+), (\d+), 1\)/, "rgb($1, $2, $3)");
 }
 
@@ -283,7 +286,7 @@ export const SCRUB_STEP_PX = 12;
  * A scrub from `start` (T-INS-04): `move(dx)` steps token to token along the field's scale, one per 12 px of drag;
  * with ⌥ (or no scale) it moves raw px, 1 px for every 2 px; `cancel()` gives back the start value (Esc).
  */
-export function createScrub(start: FieldValue, tokens: readonly Token[]) {
+export function createScrub(start: FieldValue, tokens: readonly Token[], by = 1) {
   const scale = scaleOf(tokens);
   const step = (dx: number) => Math.trunc(dx / SCRUB_STEP_PX);
   return {
@@ -291,7 +294,7 @@ export function createScrub(start: FieldValue, tokens: readonly Token[]) {
     move(dx: number, alt = false): FieldValue {
       if (alt || !scale.length) {
         const px = pxOf(start);
-        return px === null ? start : scrubValue(px, dx);
+        return px === null ? start : scrubValue(px, dx, false, by);
       }
       const n = step(dx);
       let v = start;

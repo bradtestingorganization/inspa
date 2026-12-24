@@ -9,7 +9,17 @@ import { homedir, release } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findAgentExecutable, nodeFindAgentDeps } from "@inspa/agents";
-import { branchBase, readAgentControls, writeAgentControls, writeSettings } from "@inspa/core";
+import {
+  branchBase,
+  FigmaError,
+  figmaConnected,
+  forgetFigmaToken,
+  readAgentControls,
+  readFigmaDesign,
+  saveFigmaToken,
+  writeAgentControls,
+  writeSettings,
+} from "@inspa/core";
 import { agentAccounts, isAccountId, SignInRefused, type AgentAccount } from "../agent-sign-in.js";
 import { githubAccount } from "../github-account.js";
 import { devCommand } from "../attach/start.js";
@@ -109,6 +119,20 @@ async function onGithub(action: string): Promise<LauncherReply | null> {
   return { body: { github: await github.state() } };
 }
 
+/** Connect with a token, disconnect, or read the frame a link is to. The token never comes back. */
+async function onFigma(action: string, { token, link }: Record<string, unknown>): Promise<LauncherReply | null> {
+  try {
+    if (action === "read") return { body: { design: await readFigmaDesign(String(link ?? "")) } };
+    if (action === "connect") await saveFigmaToken(String(token ?? "").trim());
+    else if (action === "disconnect") await forgetFigmaToken();
+    else return null;
+  } catch (e) {
+    if (e instanceof FigmaError) return { status: e.connect ? 401 : 422, body: { error: e.message, ...(e.connect ? { connect: true } : {}) } };
+    throw e;
+  }
+  return { body: { figma: { connected: figmaConnected() } } };
+}
+
 const added = (root: string, agent: AgentName): boolean => {
   if (agent === "codex") {
     // Codex reads its servers from the home folder, which Inspa never writes to.
@@ -191,10 +215,12 @@ export async function setupReply(root: string | null, method: string, action: st
   if (asked === "GET /agents") return { body: await agents(root) };
   if (asked === "GET /accounts") return { body: { accounts: await agentAccounts().list() } };
   if (asked === "GET /github") return { body: { github: await githubAccount().state() } };
+  if (asked === "GET /figma") return { body: { figma: { connected: figmaConnected() } } };
   if (asked === "GET ") return { body: { project: root ? await projectSettings(root) : null } };
   if (method === "POST" && action.startsWith("/accounts/"))
     return onAccount(action.slice("/accounts/".length), ((await body()) ?? {}) as Record<string, unknown>);
   if (method === "POST" && action.startsWith("/github/")) return onGithub(action.slice("/github/".length));
+  if (method === "POST" && action.startsWith("/figma/")) return onFigma(action.slice("/figma/".length), ((await body()) ?? {}) as Record<string, unknown>);
   if (method !== "POST" || !["", "/agents"].includes(action)) return null;
   if (!root || projectFramework(root) === "unknown") throw new OpenError(400, "Open a project first.");
   const sent = ((await body()) ?? {}) as Record<string, unknown>;

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { run } from "./index.js";
 import { addWithInspa } from "./init-next.js";
-import { nextInstallCommand, runInit } from "./init.js";
+import { runInit } from "./init.js";
 
 /** The packages' version (`npm pack` names the tarballs after it). */
 const V: string = JSON.parse(readFileSync(new URL("../../next/package.json", import.meta.url), "utf8")).version;
@@ -187,9 +187,5 @@ describe("inspa init in a Next app", () => {
     expect(err).toContain("withInspa({ /* your existing Next config */ })");
     expect(err).toContain("npm install -D @inspa/next");
     expect(readFileSync(file, "utf8")).toBe(src);
-  });
-
-  it("uses the registry name when installed from npm", () => {
-    expect(nextInstallCommand(join(dir, "node_modules", "inspa"))).toBe("npm install -D @inspa/next");
   });
 });

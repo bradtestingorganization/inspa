@@ -15,17 +15,19 @@ import "./export.css";
 const button = () => document.querySelector<HTMLElement>('[data-testid="editor-handoff"]');
 
 export function ExportMenu() {
-  const { exports: cmd, designs: designCmd, loadHandoff } = useCommands();
+  const { exports: cmd, designs: designCmd, loadHandoff, handoffStatus, publishProject } = useCommands();
   const view = useViewApi();
   const state = useStore(exportStore);
   const ready = useSession((s) => s.handoff.ready);
   const available = useSession((s) => s.handoff.available);
   const design = useSession((s) => s.designs?.designs.find((d) => d.slug === s.designs?.open)?.name);
+  const direct = useSession((s) => !!s.designs?.original.direct);
   const into = useSession((s) => inApp(s.designs));
   const frames = useDoc((s) => s.frames);
   const overlay = useContext(OverlayContext);
   const [info, setInfo] = useState<ExportInfo | null>(null);
   const [engineers, setEngineers] = useState(false);
+  const [canPublish, setCanPublish] = useState(false);
   const [asking, setAsking] = useState(false);
   const selected = useView((s) => s.focusedFrame ?? s.selected);
   const picture = pictureTarget({
@@ -42,8 +44,13 @@ export function ExportMenu() {
       (h) => setEngineers(!!h.engineers),
       () => undefined,
     );
+    if (publishProject)
+      handoffStatus?.().then(
+        (s) => setCanPublish(!!s.publishAs),
+        () => undefined,
+      );
     return startOver;
-  }, [cmd, loadHandoff]);
+  }, [cmd, loadHandoff, handoffStatus, publishProject]);
 
   // The row that was pressed is gone once the next screen shows: focus stays in the menu, so Esc and Tab go on.
   useEffect(() => {
@@ -144,6 +151,8 @@ export function ExportMenu() {
   const changes = ready === 1 ? "your change" : `your ${ready} changes`;
   const withChanges = ready ? ` with ${changes}` : "";
   const none = design ? "There are no changes in this design yet." : "There are no changes yet. This is your original app.";
+  // In a design it is the first step of the pull request.
+  const publish = canPublish && !engineers && !design;
   const take = (scale: 1 | 2) => picture && run(`Taking a picture of ${picture.of}`, () => cmd.picture({ ...picture, scale }));
   return (
     <>
@@ -160,15 +169,28 @@ export function ExportMenu() {
           {`Write ${changes} into your own files. You can undo it.`}
         </Row>
       ) : null}
-      <Row
-        icon="M4.5 5.5v5M4.5 5.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM4.5 13.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM11.5 10.5V7a2 2 0 00-2-2H8M11.5 13.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM9.5 3L7.5 5l2 2"
-        name={engineers ? "Send to your engineers" : "Create a pull request"}
-        off={!ready ? none : !loadHandoff || !available ? "This project isn't ready for a pull request yet." : null}
-        onPick={openPr}
-        testId="export-pr"
-      >
-        {engineers ? `Send ${changes} to them on GitHub.` : `Send ${changes} to your team on GitHub to review.`}
-      </Row>
+      {publish ? (
+        <Row
+          icon="M4.5 11.5a2.75 2.75 0 01-.3-5.5 4 4 0 017.7.7 2.45 2.45 0 01-.4 4.800M8 13.500V8M6 10l2-2 2 2"
+          name="Put this project on GitHub"
+          off={null}
+          onPick={openPr}
+          testId="export-publish"
+        >
+          It is only on this computer. On GitHub, your team can see it and get pull requests.
+        </Row>
+      ) : null}
+      {publish && direct ? null : (
+        <Row
+          icon="M4.5 5.5v5M4.5 5.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM4.5 13.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM11.5 10.5V7a2 2 0 00-2-2H8M11.5 13.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM9.5 3L7.5 5l2 2"
+          name={engineers ? "Send to your engineers" : "Create a pull request"}
+          off={!ready ? none : !loadHandoff || !available ? "This project isn't ready for a pull request yet." : null}
+          onPick={openPr}
+          testId="export-pr"
+        >
+          {engineers ? `Send ${changes} to them on GitHub.` : `Send ${changes} to your team on GitHub to review.`}
+        </Row>
+      )}
       <div className="ex-row" data-off={picture ? undefined : ""} data-testid="export-picture">
         <Icon d="M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 2-2 3 2.5M10.5 6.5h.01" />
         <span>
