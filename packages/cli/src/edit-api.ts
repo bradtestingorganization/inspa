@@ -199,6 +199,7 @@ import {
   type EditEvent,
   type EditJob,
   type EditSplit,
+  nextStep,
   type Selection,
   type Snapshot,
   type BrowserStatus,
@@ -771,7 +772,8 @@ export function createEditApi(opts: EditApiOptions) {
     // Before / after (#214, #1369): the shots of the step this edit will make. The before shot starts
     // now and the edit does not wait for it: it is kept only if the files were still untouched when it
     // was on disk. The after shot is taken once the step exists (see `remember`).
-    const shotStep = session ? session.cur + 1 : undefined;
+    const shotStep = session ? nextStep(session) : undefined;
+    const shotFrom = session?.cur;
     // Open run (#1133): its context once, for the agent and for finding the screen its plan changes (#1582).
     const openRun = input.target ? openRunFor(opts.root, input.target, input.planFiles) : undefined;
     /**
@@ -790,7 +792,7 @@ export function createEditApi(opts: EditApiOptions) {
         ...(conditions ? { conditions } : {}),
         ...(session.checkpoints[session.cur] ? { baseSha: session.checkpoints[session.cur]!.sha } : {}),
         // Nothing can have changed before the agent was started; after that, ask git.
-        dirty: async () => agentStarted && (session.cur !== shotStep! - 1 || (await handEditedFiles(session)).length > 0),
+        dirty: async () => agentStarted && (session.cur !== shotFrom || (await handEditedFiles(session)).length > 0),
         ...(opts.shots.screenshot ? { screenshot: opts.shots.screenshot } : {}),
         ...(opts.shots.browserStatus ? { browserStatus: opts.shots.browserStatus } : {}),
         ...(opts.shots.timeoutMs !== undefined ? { timeoutMs: opts.shots.timeoutMs } : {}),
@@ -836,7 +838,7 @@ export function createEditApi(opts: EditApiOptions) {
               ? {
                   baseline: {
                     selectors: [input.selection, ...(input.selection.also ?? [])].map((s) => shotSelector(s)),
-                    dirty: async () => session.cur !== shotStep! - 1 || (await handEditedFiles(session).catch(() => ["?"])).length > 0,
+                    dirty: async () => session.cur !== shotFrom || (await handEditedFiles(session).catch(() => ["?"])).length > 0,
                   },
                 }
               : {},

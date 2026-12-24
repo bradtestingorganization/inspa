@@ -247,6 +247,7 @@ export function stepOf(s: SessionInfo["steps"][number]): Step {
     ...(s.runId ? { runId: s.runId } : {}),
     ...(s.check ? { check: s.check } : {}),
     ...(s.reverts?.length ? { reverts: s.reverts } : {}),
+    ...(s.back !== undefined ? { back: s.back } : {}),
   };
 }
 

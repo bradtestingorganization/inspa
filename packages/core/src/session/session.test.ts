@@ -9,8 +9,10 @@ import {
   createSession,
   diff,
   dropStep,
+  goBackTo,
   goTo,
   listSessions,
+  liveSteps,
   loadSession,
   redo,
   renameSession,
@@ -20,6 +22,7 @@ import {
   undo,
   type Session,
 } from "./session.js";
+import { revertedBy } from "./turns.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
@@ -142,11 +145,9 @@ describe("sessions", () => {
     write(SP, "export const color = 'red1';\n");
     await checkpoint(s, { kind: "manual" });
     write(SP, "export const color = 'red2';\n"); // same size, same second
-    await expect(undo(s)).rejects.toBeInstanceOf(SessionConflictError);
-    await checkpoint(s, { kind: "manual" });
-    expect((await stepDiff(s, 2)).map((d) => d.diff)).toEqual([expect.stringContaining("+export const color = 'red2';")]);
-    expect(await undo(s)).toBe(true);
+    expect(await undo(s)).toBe(true); // seen: kept as a step of its own, and taken back
     expect(read(SP)).toBe("export const color = 'red1';\n");
+    expect((await stepDiff(s, 2)).map((d) => d.diff)).toEqual([expect.stringContaining("+export const color = 'red2';")]);
   });
 
   it("records a prototype screen (a draft, #28) deleted with its whole folder (#657)", async () => {
@@ -162,7 +163,7 @@ describe("sessions", () => {
     expect(read(proto)).toBe("export default function Billing() { return null; }\n");
   });
 
-  it("undo x2, redo, and a new checkpoint truncates the redo tail", async () => {
+  it("undo x2, redo, and a new checkpoint keeps what was undone", async () => {
     await threeSteps();
     expect(await undo(s)).toBe(true);
     expect(read(SP)).toBe("export const color = 'blue';\n");
@@ -179,14 +180,71 @@ describe("sessions", () => {
 
     write(SP, "export const color = 'green';\n");
     await checkpoint(s, { kind: "prompt", prompt: "green" });
-    expect(s.checkpoints).toHaveLength(4);
-    expect(s.checkpoints[3].prompt).toBe("green");
+    expect(s.checkpoints).toHaveLength(6);
+    expect(s.checkpoints[4]).toMatchObject({ kind: "revert", back: 2, reverts: [3] });
+    expect(s.checkpoints[5]!.prompt).toBe("green");
+    expect(liveSteps(s)).toEqual([1, 2, 5]);
     expect(await redo(s)).toBe(false);
-    expect(git(repo, "rev-parse", s.ref).trim()).toBe(s.checkpoints[3].sha);
+    expect(git(repo, "rev-parse", s.ref).trim()).toBe(s.checkpoints[5]!.sha);
+
+    // Undo and redo step over what was undone before.
+    expect(await undo(s)).toBe(true);
+    expect([s.cur, read(SP)]).toEqual([2, "export const color = 'blue';\n"]);
+    expect(await undo(s)).toBe(true);
+    expect(s.cur).toBe(1);
+    expect(await redo(s)).toBe(true);
+    expect(await redo(s)).toBe(true);
+    expect([s.cur, read(SP)]).toEqual([5, "export const color = 'green';\n"]);
 
     await goTo(s, 0);
     expect(read(CRLF)).toBe("line one\r\nline two\r\nline three\r\n");
     expect(await undo(s)).toBe(false);
+  });
+
+  it("what was undone is still in the repo after git cleans up, and can be gone back to", async () => {
+    write(SP, "export const color = 'one';\n");
+    await checkpoint(s, { kind: "prompt", prompt: "one" });
+    write(SP, "export const color = 'two';\n");
+    await checkpoint(s, { kind: "prompt", prompt: "two" });
+    const undone = s.checkpoints.slice(1).map((c) => c.sha);
+    await undo(s);
+    await undo(s);
+    write(SP, "export const color = 'three';\n");
+    await checkpoint(s, { kind: "inspector", summary: "three" });
+    git(repo, "gc", "--prune=now", "--quiet");
+    for (const sha of undone) git(repo, "cat-file", "-e", sha);
+    expect(liveSteps(s)).toEqual([4]);
+    expect([...revertedBy(s).keys()].sort()).toEqual([1, 2]);
+
+    // Back to the undone one, then a change from there: what stands is that line, not the one it left.
+    expect(await goBackTo(s, 2)).toBe(4);
+    expect(read(SP)).toBe("export const color = 'two';\n");
+    expect(await redo(s)).toBe(false);
+    write(SP, "export const color = 'four';\n");
+    await checkpoint(s, { kind: "inspector", summary: "four" });
+    expect(liveSteps(s)).toEqual([1, 2, 6]);
+    expect([...revertedBy(s).keys()].sort()).toEqual([3, 4]);
+    expect((await stepDiff(s, 6))[0]!.diff).toContain("-export const color = 'two';");
+  });
+
+  it("a file saved outside Inspa is never in the way of undo and redo, and what was saved stays", async () => {
+    write(SP, "a\nb\nc\nd\ne\nf\ng\nh\n");
+    await checkpoint(s, { kind: "inspector", summary: "Letters" });
+    write(SP, "a\nB\nc\nd\ne\nf\ng\nh\n");
+    await checkpoint(s, { kind: "prompt", prompt: "capital B" });
+    write(SP, "a\nB\nc\nd\ne\nf\ng\nmine\n"); // another line of the same file
+    expect(await undo(s)).toBe(true);
+    expect(read(SP)).toBe("a\nb\nc\nd\ne\nf\ng\nmine\n");
+    expect(await redo(s)).toBe(true);
+    expect(read(SP)).toBe("a\nB\nc\nd\ne\nf\ng\nmine\n");
+    // Saved between the undo and the redo.
+    await undo(s);
+    write(SP, "a\nb\nc\nd\ne\nf\ng\nmore\n");
+    expect(await redo(s)).toBe(true);
+    expect(read(SP)).toBe("a\nB\nc\nd\ne\nf\ng\nmore\n");
+    expect(s.checkpoints[s.cur]!.prompt).toBe("capital B");
+    expect(await undo(s)).toBe(true);
+    expect(read(SP)).toBe("a\nb\nc\nd\ne\nf\ng\nmore\n");
   });
 
   it("undo takes back your change, not what the app wrote by itself after it", async () => {

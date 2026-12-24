@@ -28,7 +28,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, readdir, readFile, rename, rm, rmdir, stat, utimes, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import type { StepCheck } from "@inspa/protocol";
+import { stepsTaken, type StepCheck } from "@inspa/protocol";
 import { buildFileDiff, MAX_DIFF_FILE_BYTES, MAX_DIFF_FILES, type FileDiff } from "../edit/diff.js";
 import { writeFileAtomic } from "../atomic-write.js";
 import { DRAFTS_PATH } from "../design-workspace.js";
@@ -139,6 +139,11 @@ export interface CheckpointInput {
   pages?: string[];
   /** #879: a `revert` step: the steps it took back, so History marks those changes reverted. */
   reverts?: number[];
+  /**
+   * A `revert` step Inspa adds by itself when a change is made after an undo, so what was undone stays in the history:
+   * the files are as they were at this earlier step. It is no one's change, and History does not list it.
+   */
+  back?: number;
   /** Copied from another design (Compare): the times of the steps it is, and of this design's own that it took the place of. */
   copied?: { at: string[]; over: string[] };
   /** Add to app: what still only looks as if it works, for the pull request to list. */
@@ -726,10 +731,17 @@ export async function rebaseDesign(s: Session, tip: string): Promise<string[]> {
   if (isEditRunning(s.root)) throw new SessionBusyError();
   const { top, prefix } = await repoOf(s.root);
   const rebuilt: Checkpoint[] = [];
+  const live = new Set(liveSteps(s));
   for (const [n, c] of s.checkpoints.entries()) {
     const merged = await threeWay(top, s.base, c.sha, tip);
     if ("conflict" in merged) {
-      if (n > s.cur) break; // an undone step: it is not in the design, and a new edit would drop it too
+      if (n > s.cur) break; // undone: it is not in the design
+      if (n && !live.has(n)) {
+        // Undone, with changes made since: it keeps its place, and is empty.
+        const before = rebuilt[n - 1]!.sha;
+        rebuilt.push({ ...c, sha: await commitTree(top, await gitText(top, ["rev-parse", `${before}^{tree}`]), before, message(n, c)) });
+        continue;
+      }
       const files = [...new Set(merged.conflict)].map((p) => (p.startsWith(prefix) ? p.slice(prefix.length) : p)).sort();
       throw new SessionConflictError(files, `The new commits and this design both changed ${files.join(", ")} in the same place. Nothing was changed.`);
     }
@@ -841,19 +853,50 @@ export async function listSessions(root: string): Promise<Session[]> {
 }
 
 /**
+ * The checkpoints a new one goes after, and the commit it goes on. After an undo that is every checkpoint there is, the
+ * undone ones too, and one more that says the files went back to the current one ({@link CheckpointInput.back}): nothing
+ * is ever cut off. Changes neither the session nor the files.
+ */
+async function nextPlace(s: Session): Promise<{ list: Checkpoint[]; parent: string }> {
+  const { cur, checkpoints } = s;
+  const last = checkpoints.length - 1;
+  if (cur >= last) return { list: checkpoints, parent: shaOf(checkpoints, cur) };
+  const n = last + 1;
+  const input: CheckpointInput = {
+    kind: "revert",
+    summary: `Went back to step ${cur}`,
+    reverts: Array.from({ length: last - cur }, (_, i) => cur + 1 + i),
+    back: cur,
+  };
+  const tree = await gitText(s.root, ["rev-parse", `${shaOf(checkpoints, cur)}^{tree}`]);
+  const sha = await commitTree(s.root, tree, shaOf(checkpoints, last), message(n, input));
+  return { list: [...checkpoints, { ...input, sha, at: new Date().toISOString() }], parent: sha };
+}
+
+/** The number the next recorded step gets. */
+export const nextStep = (s: Pick<Session, "cur" | "checkpoints">): number => s.checkpoints.length + (s.cur < s.checkpoints.length - 1 ? 1 : 0);
+
+/** The steps the files are made of now, oldest first: not one that was undone. */
+export const liveSteps = (s: Pick<Session, "cur" | "checkpoints">, cur = s.cur): number[] =>
+  stepsTaken(
+    s.checkpoints.map((c, n) => ({ n, back: c.back })),
+    cur,
+  );
+
+/**
  * Record the current working tree as a new checkpoint after the current one. After
- * an undo, this drops the redo tail (like an editor). Returns the new checkpoint.
+ * an undo, the undone ones stay before it ({@link nextPlace}). Returns the new checkpoint.
  */
 export async function checkpoint(s: Session, step: CheckpointInput): Promise<Checkpoint> {
-  const parent = shaOf(s.checkpoints, s.cur);
+  const { list, parent } = await nextPlace(s);
   const tree = await worktreeTree(s.root, parent);
   const input = await credited(s.root, await calledRight(s.root, step, parent, tree));
-  const n = s.cur + 1;
+  const n = list.length;
   const sha = await commitTree(s.root, tree, parent, message(n, input));
   await git(s.root, ["update-ref", s.ref, sha]);
   const pages = await stepPages(s.root, parent, sha);
   const cp: Checkpoint = { ...input, ...(pages.length ? { pages } : {}), sha, at: new Date().toISOString() };
-  s.checkpoints = [...s.checkpoints.slice(0, n), cp];
+  s.checkpoints = [...list, cp];
   s.cur = n;
   await save(s);
   stepAdded(s, n);
@@ -879,7 +922,7 @@ async function stepPages(root: string, parent: string, sha: string): Promise<str
  * current checkpoint's.
  */
 export async function checkpointAs(s: Session, step: CheckpointInput, files: ReadonlyMap<string, string | null>): Promise<Checkpoint | undefined> {
-  const parent = shaOf(s.checkpoints, s.cur);
+  const { list, parent } = await nextPlace(s);
   const repo = await repoOf(s.root);
   const onDisk = await worktreeTree(s.root, parent);
   const tree = await withTempIndex(async (env) => {
@@ -898,11 +941,11 @@ export async function checkpointAs(s: Session, step: CheckpointInput, files: Rea
   });
   if (tree === (await gitText(s.root, ["rev-parse", `${parent}^{tree}`]))) return undefined;
   const input = await credited(s.root, await calledRight(s.root, step, parent, tree));
-  const n = s.cur + 1;
+  const n = list.length;
   const sha = await commitTree(s.root, tree, parent, message(n, input));
   await git(s.root, ["update-ref", s.ref, sha]);
   const cp: Checkpoint = { ...input, sha, at: new Date().toISOString() };
-  s.checkpoints = [...s.checkpoints.slice(0, n), cp];
+  s.checkpoints = [...list, cp];
   s.cur = n;
   await save(s);
   stepAdded(s, n);
@@ -925,7 +968,7 @@ export class SessionMovedError extends Error {
  * session, fast-forwarded to its head or merged with `git merge-tree`). Nothing on disk changes: the run wrote its
  * files in place. `parent` is the checkpoint the caller built `sha` on; when the current checkpoint is another one
  * (a step was recorded meanwhile) it throws {@link SessionMovedError} and records nothing, so the caller can build
- * again. Like {@link checkpoint}, after an undo this drops the redo tail.
+ * again. Like {@link checkpoint}, after an undo the undone steps stay before it.
  */
 export async function recordCheckpoint(s: Session, step: CheckpointInput, sha: string, parent: string): Promise<Checkpoint> {
   const input = await credited(s.root, step);
@@ -933,11 +976,18 @@ export async function recordCheckpoint(s: Session, step: CheckpointInput, sha: s
   if (cur !== parent) throw new SessionMovedError(parent, cur);
   const full = await gitText(s.root, ["rev-parse", "--verify", `${sha}^{commit}`]);
   if (shaOf(s.checkpoints, s.cur) !== parent) throw new SessionMovedError(parent, shaOf(s.checkpoints, s.cur));
-  const n = s.cur + 1;
-  const cp: Checkpoint = { ...input, sha: full, at: new Date().toISOString() };
-  s.checkpoints = [...s.checkpoints.slice(0, n), cp];
+  const place = await nextPlace(s);
+  if (shaOf(s.checkpoints, s.cur) !== parent) throw new SessionMovedError(parent, shaOf(s.checkpoints, s.cur));
+  const n = place.list.length;
+  // Made on the current step: after an undo it also goes on the undone ones, so their commits are kept.
+  const on =
+    place.parent === parent
+      ? full
+      : await gitText(s.root, ["commit-tree", `${full}^{tree}`, "-p", place.parent, "-p", full], { env: IDENTITY, input: message(n, input) });
+  const cp: Checkpoint = { ...input, sha: on, at: new Date().toISOString() };
+  s.checkpoints = [...place.list, cp];
   s.cur = n;
-  await git(s.root, ["update-ref", s.ref, full]);
+  await git(s.root, ["update-ref", s.ref, on]);
   await save(s);
   stepAdded(s, n);
   return cp;
@@ -1095,52 +1145,128 @@ async function calledRight(root: string, step: CheckpointInput, parent: string, 
   return files.length && files.every((f) => KEPT.test(f)) ? { ...step, summary: PICTURE } : step;
 }
 
-/** The checkpoint Undo goes to: before the last change made in Inspa. */
-export function undoTarget(s: Session): number {
-  let n = s.cur;
-  while (n > 0 && outside(s.checkpoints[n])) n--;
-  return (n || s.cur) - 1;
+/** What Undo takes back: the last change made in Inspa, and the checkpoint before it. Undefined when there is none. */
+function lastChange(s: Session): { change: number; to: number; top: boolean } | undefined {
+  const live = liveSteps(s);
+  if (!live.length) return undefined;
+  let i = live.length - 1;
+  while (i >= 0 && outside(s.checkpoints[live[i]!])) i--;
+  if (i < 0) i = live.length - 1;
+  return { change: live[i]!, to: live[i - 1] ?? 0, top: i === live.length - 1 };
 }
 
-/** The checkpoint Redo goes to: the next change made in Inspa, with what changed outside it right after. */
-export function redoTarget(s: Session): number {
-  let n = s.cur + 1;
-  while (outside(s.checkpoints[n + 1])) n++;
-  return n;
+/** The checkpoint Undo goes to: before the last change made in Inspa. Undefined when there is nothing to undo. */
+export const undoTarget = (s: Session): number | undefined => lastChange(s)?.to;
+
+/** The checkpoint Redo goes to: the next change made in Inspa, with what changed outside it right after. Undefined when there is none. */
+export function redoTarget(s: Session): number | undefined {
+  return redoSteps(s).at(-1);
+}
+
+function redoSteps(s: Session): number[] {
+  const newest = liveSteps(s, s.checkpoints.length - 1);
+  const here = liveSteps(s).at(-1) ?? 0;
+  // Gone back to a step that was undone: what came right after it, if anything did.
+  const from = here === 0 || newest.includes(here) ? newest.filter((n) => n > here) : [];
+  if (!from.length && here !== 0 && !newest.includes(here)) {
+    for (let n = here + 1; s.checkpoints[n] && s.checkpoints[n]!.back === undefined; n++) from.push(n);
+  }
+  let end = from.length ? 1 : 0;
+  while (end < from.length && outside(s.checkpoints[from[end]!])) end++;
+  return from.slice(0, end);
+}
+
+/** What was changed by hand since the current checkpoint, as a step of its own. False when nothing was. */
+export async function recordHandEdits(s: Session): Promise<boolean> {
+  if (!(await handEditedFiles(s)).length) return false;
+  await checkpoint(s, { kind: "manual", summary: OUTSIDE });
+  return true;
+}
+
+/** `move`; when files saved outside Inspa are in its way, they are recorded as a step first, and it goes ahead. */
+async function pastHandEdits<T>(s: Session, move: () => Promise<T>): Promise<T> {
+  try {
+    return await move();
+  } catch (e) {
+    if (!(e instanceof SessionConflictError) || !(await recordHandEdits(s))) throw e;
+    return move();
+  }
+}
+
+/** The files as `patches` leave them, on top of what is in them now. Null when they don't fit. */
+async function patched(s: Session, repo: Repo, patches: readonly Buffer[], back: boolean): Promise<{ from: string; to: string } | null> {
+  const from = await worktreeTree(s.root, shaOf(s.checkpoints, s.cur));
+  return withTempIndex(async (env) => {
+    await git(repo.top, ["read-tree", from], { env });
+    for (const input of patches) {
+      if (!input.length) continue;
+      const res = await git(repo.top, ["apply", "--cached", "--3way", ...(back ? ["-R"] : []), "-"], { env, input, ok: [0, 1] });
+      if (res.code !== 0) return null;
+    }
+    return { from, to: await gitText(repo.top, ["write-tree"], { env }) };
+  });
 }
 
 /**
- * Take back the last change made in Inspa. Returns false (and does nothing) at checkpoint 0. What changed outside Inspa
+ * Take back the last change made in Inspa. Returns false (and does nothing) when there is none. What changed outside Inspa
  * after it stays in the files; when it is in the same lines, only that is taken back.
  */
 export async function undo(s: Session): Promise<boolean> {
-  if (s.cur === 0) return false;
-  const to = undoTarget(s);
-  if (to < s.cur - 1) {
-    const repo = await repoOf(s.root);
-    const cur = shaOf(s.checkpoints, s.cur);
-    const patch = await stepPatch(s, to + 1);
-    const tree = await withTempIndex(async (env) => {
-      await git(repo.top, ["read-tree", cur], { env });
-      const res = patch.length ? await git(repo.top, ["apply", "--cached", "--3way", "-R", "-"], { env, input: patch, ok: [0, 1] }) : { code: 0 };
-      return res.code === 0 ? gitText(repo.top, ["write-tree"], { env }) : null;
-    });
-    if (tree) {
-      await moveWorktree(s, repo, cur, tree);
-      s.cur = to;
-      await save(s);
-      return true;
+  if (!lastChange(s)) return false;
+  await pastHandEdits(s, async () => {
+    const { change, to, top } = lastChange(s)!;
+    if (!top) {
+      const repo = await repoOf(s.root);
+      const tree = await patched(s, repo, [await stepPatch(s, change)], true);
+      if (tree) {
+        await moveWorktree(s, repo, tree.from, tree.to);
+        s.cur = to;
+        return save(s);
+      }
     }
-  }
-  await goTo(s, s.cur - 1);
+    await goTo(s, top ? to : (liveSteps(s).at(-2) ?? 0));
+  });
   return true;
 }
 
-/** Bring back the change {@link undo} took back. Returns false (and does nothing) at the newest checkpoint. */
+/**
+ * Bring back the change {@link undo} took back. Returns false (and does nothing) when nothing was undone. What was saved
+ * outside Inspa meanwhile stays in the files: the change is then put on top of it.
+ */
 export async function redo(s: Session): Promise<boolean> {
-  if (s.cur >= s.checkpoints.length - 1) return false;
-  await goTo(s, redoTarget(s));
+  const steps = redoSteps(s);
+  const to = steps.at(-1);
+  if (to === undefined) return false;
+  try {
+    await goTo(s, to);
+  } catch (e) {
+    if (!(e instanceof SessionConflictError)) throw e;
+    const repo = await repoOf(s.root);
+    const patch = await stepPatch(s, steps[0]!);
+    const tree = await patched(s, repo, [patch], false);
+    if (!tree) throw e;
+    if (tree.to === (await checkpointTree(s, to))) {
+      await moveWorktree(s, repo, tree.from, tree.to);
+      s.cur = to;
+      await save(s);
+    } else {
+      const { sha: _sha, at, star: _star, ...step } = s.checkpoints[steps[0]!]!;
+      const again = await applyStep(s, patch, step);
+      again.at = at; // the same change: its chat and its drafts know it by its time
+      await save(s);
+    }
+  }
   return true;
+}
+
+/** Go to checkpoint `n`; what was changed by hand since is kept as a step. Returns the checkpoint it left. */
+export async function goBackTo(s: Session, n: number): Promise<number> {
+  let from = s.cur;
+  await pastHandEdits(s, () => {
+    from = s.cur;
+    return goTo(s, n);
+  });
+  return from;
 }
 
 async function blobAt(top: string, commit: string, path: string): Promise<Buffer | "too-big"> {
@@ -1242,11 +1368,11 @@ async function rebuildWithout(repo: Repo, old: Checkpoint[], n: number): Promise
 }
 
 /** #879: a revert step's `reverts` once step `n` is gone: `n` leaves the list and the later steps move down by one. */
-export function renumberReverts<C extends Pick<Checkpoint, "reverts">>(c: C, n: number): C {
+export function renumberReverts<C extends Pick<Checkpoint, "reverts" | "back">>(c: C, n: number): C {
   if (!c.reverts) return c;
   const reverts = c.reverts.filter((r) => r !== n).map((r) => (r > n ? r - 1 : r));
-  const { reverts: _old, ...rest } = c;
-  return (reverts.length ? { ...rest, reverts } : rest) as C;
+  const { reverts: _old, back, ...rest } = c;
+  return { ...rest, ...(reverts.length ? { reverts } : {}), ...(back === undefined ? {} : { back: back >= n ? back - 1 : back }) } as C;
 }
 
 /**
@@ -1339,8 +1465,8 @@ function patchPaths(patch: Buffer): string[] {
  *    step, so the new step holds only the patch's change.
  * 3. Only the files the patch changed are written. The step is checkpointed with `input`.
  *
- * Several patches are applied one after another, as one step: all of them or none. Like {@link checkpoint}, this drops
- * the redo tail after an undo. Returns the new checkpoint.
+ * Several patches are applied one after another, as one step: all of them or none. Like {@link checkpoint}, this keeps
+ * what was undone. Returns the new checkpoint.
  */
 export async function applyStep(s: Session, patch: Buffer | Buffer[], step: CheckpointInput): Promise<Checkpoint> {
   const patches = [patch].flat().filter((p) => p.length);
@@ -1368,14 +1494,14 @@ export async function applyStep(s: Session, patch: Buffer | Buffer[], step: Chec
   if ((await changes(repo, cur, tree)).length) {
     await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
   }
-  const parent = shaOf(s.checkpoints, s.cur);
-  const n = s.cur + 1;
+  const { list, parent } = await nextPlace(s);
+  const n = list.length;
   const sha = await commitTree(repo.top, next, parent, message(n, input));
   // The working tree equals `parent` now (it was just checkpointed), so this writes only the patched files.
   await moveWorktree(s, repo, parent, sha);
   await git(repo.top, ["update-ref", s.ref, sha]);
   const cp: Checkpoint = { ...input, sha, at: new Date().toISOString() };
-  s.checkpoints = [...s.checkpoints.slice(0, n), cp];
+  s.checkpoints = [...list, cp];
   s.cur = n;
   await save(s);
   stepAdded(s, n);
@@ -1431,14 +1557,14 @@ export async function revertSteps(s: Session, steps: number[], step: CheckpointI
   if ((await changes(repo, cur, tree)).length) {
     await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
   }
-  const parent = shaOf(s.checkpoints, s.cur);
-  const n = s.cur + 1;
+  const { list, parent } = await nextPlace(s);
+  const n = list.length;
   const sha = await commitTree(repo.top, next, parent, message(n, input));
   // The working tree equals `parent` now, so this writes only the reverted files.
   await moveWorktree(s, repo, parent, sha);
   await git(repo.top, ["update-ref", s.ref, sha]);
   const cp: Checkpoint = { ...input, sha, at: new Date().toISOString() };
-  s.checkpoints = [...s.checkpoints.slice(0, n), cp];
+  s.checkpoints = [...list, cp];
   s.cur = n;
   await save(s);
   stepAdded(s, n);

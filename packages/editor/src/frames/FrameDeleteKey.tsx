@@ -8,6 +8,7 @@ import { isTextField } from "../keys.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { useCommands, useDocApi, useViewApi } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
+import { undoRouter } from "../undo/undoRouter.js";
 import { useFrameCommands } from "./facts.js";
 
 export function FrameDeleteKey(): null {
@@ -31,10 +32,10 @@ export function FrameDeleteKey(): null {
         const gone = doc.getState().notes.filter((n) => v.selectedNotes.includes(n.id));
         if (gone.length) {
           e.preventDefault();
-          for (const n of gone) removeNote(n.id);
+          const undo = undoRouter.asOne(() => gone.forEach((n) => removeNote(n.id)));
           v.setSelectedNotes([]);
           toast(gone.length === 1 ? "Removed image from canvas" : `Removed ${gone.length} images from canvas`, {
-            ...(addNote ? { undo: () => gone.forEach((n) => addNote(n)) } : {}),
+            ...(addNote ? { undo } : {}),
           });
           return;
         }

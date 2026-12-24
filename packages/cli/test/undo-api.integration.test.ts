@@ -49,8 +49,7 @@ function post(path: string, body: unknown = {}, accept?: string) {
   });
 }
 
-const edit = (accept?: string) =>
-  post("/api/edit", { selection: { src: `${FILE}:${line}:5`, component: "InvoiceTable" }, prompt: "make it pop" }, accept);
+const edit = (accept?: string) => post("/api/edit", { selection: { src: `${FILE}:${line}:5`, component: "InvoiceTable" }, prompt: "make it pop" }, accept);
 
 describe("POST /api/undo", () => {
   it("answers 409 nothing-to-undo before any edit", async () => {
@@ -173,7 +172,7 @@ describe("edits as session steps (#208)", () => {
     expect(await again.json()).toMatchObject({ ok: false, reason: "nothing-to-undo" });
   });
 
-  it("records hand edits before an edit as their own step, and refuses an undo over new hand edits", async () => {
+  it("records hand edits before an edit as their own step, and an undo keeps new hand edits", async () => {
     const { createSessionState } = await import("../src/index.js");
     const session = createSessionState(dir);
     server = await startInspaServer({
@@ -183,13 +182,14 @@ describe("edits as session steps (#208)", () => {
       edit: { root: dir, agent: new FakeAgent(), session },
     });
     await session.ensure();
+    const before = readFileSync(join(dir, FILE), "utf8");
     appendFileSync(join(dir, OTHER), "\n// my own note\n");
     expect((await edit()).status).toBe(200);
     expect(session.current()!.checkpoints.map((c) => c.kind)).toEqual(["manual", "manual", "prompt"]);
     appendFileSync(join(dir, FILE), "\n// typed by hand\n");
     const undo = await post("/api/undo");
-    expect(undo.status).toBe(409);
-    expect(await undo.json()).toMatchObject({ ok: false, reason: "conflict", files: [FILE] });
+    expect(undo.status).toBe(200);
+    expect(readFileSync(join(dir, FILE), "utf8")).toBe(`${before}\n// typed by hand\n`);
     expect(readFileSync(join(dir, OTHER), "utf8")).toContain("my own note");
   });
 });

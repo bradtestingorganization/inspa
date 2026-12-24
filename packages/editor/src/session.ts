@@ -57,6 +57,8 @@ export interface Step {
   src?: string;
   /** The files it changed (repo files only; a draft has none worth showing). */
   files?: readonly string[];
+  /** A step Inspa added by itself when a change followed an undo: the files are as after this earlier step. */
+  back?: number;
   /** When it was made (ms since the epoch). */
   at?: number;
   /** The model or agent that made it ("Claude Code", "opus"), for an agent's step. */

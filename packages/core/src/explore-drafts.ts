@@ -57,7 +57,7 @@ import {
   withStateBranch,
 } from "./prototypes.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
-import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
+import { checkpoint, liveSteps, type Checkpoint, type Session } from "./session/session.js";
 import { clipText, safeText } from "./pr-body.js";
 
 /** The ref folder explore drafts are kept under: `refs/inspa/explore/<session>`. */
@@ -1198,8 +1198,8 @@ async function reconcileRef(s: Session, top: string, refSession: string, mine: (
   const present = new Map((await listExploreDrafts(s.root, refSession)).map((r) => [r.id, r]));
   const gone: string[] = [];
   for (const note of notes) {
-    const at = s.checkpoints.findIndex((c) => c.at === note.step);
-    const live = at > 0 && at <= s.cur;
+    const at = s.checkpoints.map((c) => c.at).lastIndexOf(note.step);
+    const live = liveSteps(s).includes(at);
     const now = present.get(note.id);
     if (!live && !now) {
       if (await restoreExploreDraft(s.root, refSession, note.id)) done.restored.push(note.id);
@@ -1646,8 +1646,8 @@ export async function reconcileExploreSteps(s: Session): Promise<boolean> {
     try {
       const n = JSON.parse((await blob(top, e.sha)).toString("utf8")) as ExploreStepNote;
       if (typeof n.step !== "string" || !n.files || typeof n.files !== "object") continue;
-      const at = s.checkpoints.findIndex((c) => c.at === n.step);
-      notes.push({ ...n, path: e.path, state: at < 0 ? "gone" : at <= s.cur ? "live" : "undone" });
+      const at = s.checkpoints.map((c) => c.at).lastIndexOf(n.step);
+      notes.push({ ...n, path: e.path, state: at < 0 ? "gone" : at === 0 || liveSteps(s).includes(at) ? "live" : "undone" });
     } catch {
       /* a note that doesn't parse is skipped */
     }

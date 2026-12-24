@@ -136,20 +136,20 @@ describe("session shots (#214)", () => {
     expect(m?.before?.skipped).toBeUndefined();
   });
 
-  it("drops shots whose step was undone and replaced, or rebuilt by dropping an earlier step", async () => {
+  it("keeps the shots of a step that was undone, and drops those rebuilt by dropping an earlier step", async () => {
     const { shoot } = fakeShooter();
     await step("v1\n", shoot);
     await step("v2\n", shoot);
     expect((await readStepShots(s)).map((m) => m.n)).toEqual([1, 2]);
     await undo(s);
     writeFileSync(join(root, "App.tsx"), "other\n");
-    await checkpoint(s, { kind: "manual" }); // a new step 2 without shots
-    expect((await readStepShots(s)).map((m) => m.n)).toEqual([1]);
+    await checkpoint(s, { kind: "manual" }); // step 4, without shots, after the one that went back
+    expect((await readStepShots(s)).map((m) => m.n)).toEqual([1, 2]);
 
-    await step("x\n", shoot, undefined, "Extra.tsx"); // step 3, an independent file
-    expect((await readStepShots(s)).map((m) => m.n)).toEqual([1, 3]);
-    await dropStep(s, 2); // step 3 is rebuilt as a new step 2: its old shots no longer match
-    expect((await readStepShots(s)).map((m) => m.n)).toEqual([1]);
+    await step("x\n", shoot, undefined, "Extra.tsx"); // step 5, an independent file
+    expect((await readStepShots(s)).map((m) => m.n)).toEqual([1, 2, 5]);
+    await dropStep(s, 4); // step 5 is rebuilt as a new step 4: its old shots no longer match
+    expect((await readStepShots(s)).map((m) => m.n)).toEqual([1, 2]);
   });
 
   it("ignores a step that never completed (before shots only)", async () => {

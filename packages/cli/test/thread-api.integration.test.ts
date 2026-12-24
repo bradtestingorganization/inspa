@@ -103,15 +103,16 @@ describe("prompt thread API (#256)", () => {
     t = await thread();
     expect(t.entries[1]).toMatchObject({ step: 2, undone: true });
 
-    // Edit and rerun of t2 (undo then run, as the UI does): t3 replaces t2 and takes step 2.
+    // Edit and rerun of t2 (undo then run, as the UI does): t3 replaces t2, whose undone step stays (3 is the way back to 1).
     const r3 = await post("/api/edit", { selection: sel(), prompt: "- padding: 3px", replaces: "t2" });
     expect(r3.status).toBe(200);
     t = await thread();
     expect(t.entries.map((e) => [e.id, e.step ?? null, e.replaces ?? null, e.replacedBy ?? null])).toEqual([
       ["t1", 1, null, null],
-      ["t2", null, null, "t3"],
-      ["t3", 2, "t2", null],
+      ["t2", 2, null, "t3"],
+      ["t3", 4, "t2", null],
     ]);
+    expect(t.entries.map((e) => !!e.undone)).toEqual([false, true, false]);
 
     // (Renumbering after a drop is covered in src/thread.test.ts; here step 2 builds on step 1's line.)
     expect((await post("/api/session/drop", { n: 1 })).status).toBe(409);
