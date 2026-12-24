@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<link rel="canonical" href="{{url}}">
+<link rel="icon" href="{{root}}favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="inspa">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{url}}">
+<meta property="og:image" content="{{site}}media/social.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="inspa. Design on the real product.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#e9e7e0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#100f0d" media="(prefers-color-scheme: dark)">
+<link rel="preload" href="{{root}}fonts/instrument-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{root}}fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{root}}site.css">
+<script>try{var t=localStorage.getItem("inspa-site-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<script type="module" src="{{root}}site.js"></script>
+</head>
+<body class="{{bodyClass}}">
+<a class="skip" href="#main">Skip to the page</a>
+<header class="bar">
+  <div class="island bar-brand">
+    <a class="logo" href="{{root}}index.html" aria-label="inspa, home"><img class="on-light" src="{{root}}inspa-logo.svg" width="87" height="26" alt=""><img class="on-dark" src="{{root}}inspa-logo-on-dark.svg" width="87" height="26" alt=""></a>
+  </div>
+  <nav class="island bar-links" aria-label="Main">
+    <a class="bar-link" href="{{root}}docs/index.html">Docs</a>
+    <a class="bar-link" href="{{repo}}">GitHub</a>
+    <button class="theme" type="button" aria-label="Switch to the dark theme"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg></button>
+    <a class="btn btn-ink bar-get" href="{{root}}index.html#get">Get inspa</a>
+  </nav>
+</header>
+{{body}}
+<footer class="foot">
+  <div class="wrap foot-in">
+    <div class="foot-brand">
+      <img class="on-light" src="{{root}}inspa-logo.svg" width="117" height="35" alt="inspa" loading="lazy"><img class="on-dark" src="{{root}}inspa-logo-on-dark.svg" width="117" height="35" alt="inspa" loading="lazy">
+      <p>Free and source-available, under the <a href="{{repo}}/blob/main/LICENSE">Functional Source License</a>. Each release becomes Apache 2.0 after two years.</p>
+    </div>
+    <ul>
+      <li><a href="{{root}}docs/quickstart.html">Quickstart</a></li>
+      <li><a href="{{root}}docs/supported-apps.html">Supported apps</a></li>
+      <li><a href="{{root}}docs/agents.html">Set up your AI</a></li>
+    </ul>
+    <ul>
+      <li><a href="{{root}}docs/security.html">Privacy and security</a></li>
+      <li><a href="{{repo}}">Source code</a></li>
+      <li><a href="{{repo}}/issues">Report a problem</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

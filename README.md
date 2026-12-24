@@ -13,7 +13,7 @@ No design file in between, and no picture of the product that drifts from the co
 
 It's made for product designers who already prompt Claude Code, Cursor or v0, and want a real design tool on top of the code instead of a chat box.
 
-Website and docs: [inspa.app](https://inspa.app) ([quickstart](https://inspa.app/docs/quickstart.html)).
+Website and docs: [bradtestingorganization.github.io/inspa](https://bradtestingorganization.github.io/inspa/) ([quickstart](https://bradtestingorganization.github.io/inspa/docs/quickstart.html)). They are built from [`site`](site).
 
 ## How it works
 
@@ -46,7 +46,7 @@ Guardrails apply to every agent run: scope (element, component or screen), locke
 
 Besides its own test fixtures, the compatibility harness runs these open-source apps, at least one per framework.
 Each is pinned to a commit in [`scripts/compat/real-world.json`](scripts/compat/real-world.json), and none is copied into this repo.
-Every night the harness installs and starts each app and checks that its routes load. Opening them on the canvas is the next step and is not checked yet.
+Every night the harness installs and starts each app, opens it on the canvas and checks that it can be edited (excalidraw is only started).
 
 | App | Framework | Licence |
 | --- | --- | --- |
@@ -65,11 +65,10 @@ Every night the harness installs and starts each app and checks that its routes 
 
 ## Install
 
-Download the app for macOS or Windows from the [Releases](../../releases) page.
-It carries everything it needs: nothing to install in your project, no Node or npm on your machine.
+There is no release to download yet: for now, [build it from source](#build-from-source).
+The desktop app for macOS and Windows will carry everything it needs: nothing to install in your project, no Node or npm on your machine.
 
 Open inspa, pick your project folder, and it starts your dev server and opens the canvas.
-You can also open the same editor in a browser tab from the app.
 
 ## Free and source-available
 
@@ -118,6 +117,7 @@ cd apps/desktop/src-tauri && cargo run      # uses the repo's build and the node
 | `examples/ledgerly` | the demo app and end-to-end test target |
 | `e2e` | Playwright tests |
 | `brand` | the logo files and how to use them |
+| `site` | the website and docs, published to GitHub Pages |
 | `docs` | the architecture, the motion and polish rules, and who owns what |
 
 ## Security
