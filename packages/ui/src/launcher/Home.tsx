@@ -180,6 +180,9 @@ export function Home({
           <svg className="hm-mark" viewBox="14.5 14.5 75 75" fill="none" aria-hidden="true">
             <path d="M78 30H86V86H30V78" stroke="currentColor" strokeWidth="5" strokeLinecap="square" />
             <rect x="22" y="22" width="56" height="56" stroke="var(--sel)" strokeWidth="5" />
+            {[17.3, 73.3].flatMap((x) =>
+              [17.3, 73.3].map((y) => <rect key={`${x}-${y}`} x={x} y={y} width="9.4" height="9.4" rx="1.2" fill="var(--white)" stroke="var(--sel)" strokeWidth="3.6" />),
+            )}
             <path d="M34.5 53.3A15.5 15.5 0 0 1 65.5 53.3A8.9 8.9 0 0 1 47.7 53.3" stroke="currentColor" strokeWidth="6.2" strokeLinecap="round" />
           </svg>
           <span className="hm-tab" aria-current="page">

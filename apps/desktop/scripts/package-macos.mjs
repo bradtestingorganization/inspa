@@ -12,7 +12,10 @@
 // the ticket to it.
 //
 // The app is signed BEFORE the image is made, so the image holds the signed app (Tauri's own dmg would hold the app
-// as cargo left it). The image has the app and a link to /Applications.
+// as cargo left it). The image has the app and a link to /Applications, in a window laid out by src-tauri/installer/:
+// the background is drawn by brand-images.mjs, and dmg.DS_Store is the Finder's own record of the window (its size, the
+// background and where the two icons sit). That record names the volume "Inspa", so a renamed app needs a new one
+// (apps/desktop/README.md, "The disk image's window").
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,6 +24,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TAURI = join(DESKTOP, "src-tauri");
+const INSTALLER = join(TAURI, "installer");
 
 /** The environment variables --notarize reads: an App Store Connect API key. */
 export const NOTARY_ENV = ["APPLE_API_KEY_ID", "APPLE_API_ISSUER", "APPLE_API_KEY_PATH"];
@@ -74,6 +78,13 @@ export function plan({ app, out, identity, notarize, entitlements }, inventory, 
   steps.push(["codesign", ["--verify", "--deep", "--strict", "--verbose=2", app]]);
   steps.push(["ditto", [app, join(staging, basename(app))]]);
   steps.push(["ln", ["-s", "/Applications", join(staging, "Applications")]]);
+  const background = join(staging, ".background");
+  steps.push(["mkdir", [background]]);
+  steps.push(["tiffutil", ["-cathidpicheck", join(INSTALLER, "dmg-background.png"), join(INSTALLER, "dmg-background@2x.png"), "-out", join(background, "background.tiff")]]);
+  steps.push(["cp", [join(INSTALLER, "dmg.DS_Store"), join(staging, ".DS_Store")]]);
+  // The volume's icon, on the desktop and in the Finder's sidebar: the file, and the folder's "has a custom icon" flag.
+  steps.push(["cp", [join(TAURI, "icons", "icon.icns"), join(staging, ".VolumeIcon.icns")]]);
+  steps.push(["SetFile", ["-a", "C", staging]]);
   steps.push(["hdiutil", ["create", "-volname", basename(app, ".app"), "-srcfolder", staging, "-ov", "-format", "UDZO", out]]);
   if (identity) steps.push(["codesign", ["--force", "--timestamp", "--sign", identity, out]]);
   if (notarize) {

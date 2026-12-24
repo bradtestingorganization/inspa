@@ -1,0 +1,46 @@
+name: tmp-dmg
+on:
+  push:
+    branches: ["claude/project-thread-2n4zev"]
+    paths: [".github/workflows/tmp-dmg.yml"]
+permissions:
+  contents: read
+jobs:
+  dmg:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -x
+          sw_vers
+          mkdir -p t/Inspa.app/Contents/{MacOS,Resources} out
+          cp apps/desktop/src-tauri/icons/icon.icns t/Inspa.app/Contents/Resources/
+          printf '#!/bin/sh\nsleep 1\n' > t/Inspa.app/Contents/MacOS/x && chmod +x t/Inspa.app/Contents/MacOS/x
+          plutil -create xml1 t/Inspa.app/Contents/Info.plist
+          for kv in CFBundleExecutable=x CFBundleIdentifier=app.inspa.tmp CFBundleIconFile=icon CFBundlePackageType=APPL CFBundleName=Inspa; do plutil -insert "${kv%%=*}" -string "${kv#*=}" t/Inspa.app/Contents/Info.plist; done
+          I=apps/desktop/src-tauri/installer
+          tiffutil -cathidpicheck $I/dmg-background.png $I/dmg-background@2x.png -out t/background.tiff
+          python3 -m venv v && v/bin/pip -q install dmgbuild
+          cat > t/s.py <<'P'
+          files=["t/Inspa.app"]; symlinks={"Applications":"/Applications"}
+          background="t/background.tiff"; icon_size=112; text_size=13
+          icon_locations={"Inspa.app":(180,210),"Applications":(480,210)}
+          window_rect=((200,200),(660,428)); default_view="icon-view"
+          show_status_bar=show_tab_view=show_toolbar=show_pathbar=show_sidebar=False
+          format="UDZO"
+          P
+          v/bin/dmgbuild -s t/s.py Inspa t/template.dmg
+          hdiutil attach t/template.dmg -nobrowse -mountpoint /tmp/tpl
+          ls -la /tmp/tpl; cp /tmp/tpl/.DS_Store $I/dmg.DS_Store; cp $I/dmg.DS_Store out/dmg.DS_Store
+          hdiutil detach /tmp/tpl; rm t/template.dmg
+          sleep 5
+          node apps/desktop/scripts/package-macos.mjs --app t/Inspa.app --out out/test.dmg
+          hdiutil attach out/test.dmg
+          ls -la /Volumes/Inspa /Volumes/Inspa/.background; GetFileInfo /Volumes/Inspa
+          open /Volumes/Inspa; sleep 8; screencapture -x out/light.png
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
+          sleep 4; screencapture -x out/dark.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: tmp-dmg, path: out }
