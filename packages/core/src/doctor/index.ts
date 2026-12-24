@@ -10,6 +10,8 @@ import { AGENT_NAMES } from "../agent/index.js";
 import { CURSOR_BINS } from "@inspa/agents";
 import { CURSOR_INSTALL_HINT, signInHint } from "@inspa/agents";
 import { providerEnv, providerFor, providerLabel, ProviderConfigError } from "@inspa/agents";
+import { isModelService, MODEL_SERVICE_NAMES } from "@inspa/protocol";
+import { readModelService } from "../model-keys.js";
 import { readAgentChoice, readAgentProvider, type ProviderSetting } from "../user-settings.js";
 import { SCREENSHOT_BROWSER_FIX, type BrowserStatus } from "../screenshot-browser.js";
 
@@ -250,7 +252,11 @@ export function checkAgent(cwd: string, deps: DoctorDeps, moduleDirs: readonly s
       fix: "Reinstall Inspa, then check again.",
     };
   }
-  return { id: "agent", ok: true, message: `Agent: ${name === "openai" ? "openai (OpenAI Codex)" : name} (${sdk} found)` };
+  return {
+    id: "agent",
+    ok: true,
+    message: `Agent: ${name === "openai" ? "openai (OpenAI Codex)" : isModelService(name) ? `${name} (${MODEL_SERVICE_NAMES[name]})` : name} (${sdk} found)`,
+  };
 }
 
 /** The one thing a designer must do by hand: sign in to their own Claude Code (#1390: one wording, agents `signInHint`). */
@@ -417,6 +423,19 @@ export function checkSignIn(deps: DoctorDeps, cwd?: string): CheckResult {
       severity: "warning",
       message: o.message ? `OpenAI Codex can't run: ${o.message}` : "OpenAI Codex is not signed in, so prompts will fail until you sign in.",
       fix: o.fix ?? OPENAI_SIGN_IN_FIX,
+    };
+  }
+  if (isModelService(agent)) {
+    const name = MODEL_SERVICE_NAMES[agent];
+    const home = deps.homeDir ?? deps.env.HOME ?? deps.env.USERPROFILE;
+    if (readModelService(agent, { env: deps.env, readFile: deps.readFile, platform: deps.platform ?? "linux", ...(home ? { home } : {}) }))
+      return { id: "signin", ok: true, message: `${name} has your key` };
+    return {
+      id: "signin",
+      ok: false,
+      severity: "warning",
+      message: `No key is saved for ${name}, so prompts will fail until you add one.`,
+      fix: "Add your key in Inspa, in Settings › Agents.",
     };
   }
   if (agent !== "claude") return { id: "signin", ok: true, message: `Sign-in: not needed for the ${agent} agent` };

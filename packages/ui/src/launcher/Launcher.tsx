@@ -392,7 +392,12 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
           <HelpDialog api={setup} onClose={home} />
         ) : over === "sign-in" ? (
           <Dialog label="Sign in to chat" top={120} width={520} testId="home-sign-in-dialog" onClose={home}>
-            <SignIn api={setup} line="Inspa's chat runs on Claude Code or Codex, on your own plan. Pick one." onReady={home} onClose={home} />
+            <SignIn
+              api={setup}
+              line="Inspa's chat runs on Claude Code or Codex on your own plan, or on another AI with your own key. Pick one."
+              onReady={home}
+              onClose={home}
+            />
           </Dialog>
         ) : over === "agents" ? (
           <AgentsPage api={setup} project={current?.name ?? null} doneLabel="Go to Home" onDone={home} />

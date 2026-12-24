@@ -140,11 +140,11 @@ describe.skipIf(process.platform === "win32")("agent accounts", () => {
     expect(a.canSignOut).toBeUndefined();
   });
 
-  it("asks the agents only their own commands, and never reads their files", async () => {
+  it("asks the agents only their own commands, and reads only Inspa's own files", async () => {
     const files: string[] = [];
     accounts = make({ deps: { env, platform: process.platform, homeDir: dir, readFile: (p) => (files.push(p), read(p)) } });
     await accounts.list();
-    expect([...new Set(files)]).toEqual([join(dir, "cfg", "settings.json")]);
+    expect([...new Set(files)].sort()).toEqual([join(dir, "cfg", "model-keys.json"), join(dir, "cfg", "settings.json")]);
     expect(fakes.runs().sort()).toEqual(["claude auth status", "codex login status"]);
   });
 
@@ -190,5 +190,37 @@ describe.skipIf(process.platform === "win32")("POST /api/agents/:agent/sign-in w
     // The stand-in kept what it was given; nothing else did.
     expect(readFileSync(join(dir, "codex-key"), "utf8")).toBe(`${key}\n`);
     for (const f of readdirSync(dir)) if (f !== "codex-key" && statSync(join(dir, f)).isFile()) expect(readFileSync(join(dir, f), "utf8")).not.toContain(key);
+  });
+
+  it("adds a model service with a key once the service accepts it, runs the chat with it, and forgets it", async () => {
+    const key = randomBytes(12).toString("hex");
+    const asked: string[] = [];
+    let status = 401;
+    const fetch = (async (url: string) => {
+      asked.push(url);
+      return new Response(JSON.stringify({ error: `no ${key}` }), { status: url.endsWith("/models") ? 500 : status });
+    }) as unknown as typeof globalThis.fetch;
+    accounts = make({ fetch });
+    expect(await now("zai")).toMatchObject({ state: "no-key", service: true, inUse: false });
+    await expect(accounts.use("zai")).rejects.toThrow("Add your Z.ai key first.");
+    await expect(accounts.addKey("zai", "two words")).rejects.toThrow(/doesn't look like a key/);
+    expect(asked).toEqual([]);
+    const refused = await accounts.addKey("zai", key).catch((e: Error) => e.message);
+    expect(refused).toMatch(/didn't accept this key/);
+    expect(refused).not.toContain(key);
+    expect(await now("zai")).toMatchObject({ state: "no-key" });
+
+    status = 200;
+    await accounts.addKey("zai", ` ${key}\n`);
+    expect(await now("zai")).toMatchObject({ state: "ready", inUse: true, canSignOut: true });
+    expect(JSON.stringify(await accounts.list())).not.toContain(key);
+    expect(await accounts.current()).toMatchObject({ agent: "zai", signIn: { signedIn: true }, install: { state: "installed" } });
+    expect(readAgentChoice({ env })).toBe("zai");
+    expect(getAgentFor(dir, "edit", env).name).toBe("zai");
+
+    await accounts.signOut("zai");
+    expect(await now("zai")).toMatchObject({ state: "no-key", inUse: true });
+    expect(await accounts.current()).toMatchObject({ agent: "zai", signIn: { signedIn: false } });
+    expect(readFileSync(join(dir, "cfg", "model-keys.json"), "utf8")).not.toContain(key);
   });
 });

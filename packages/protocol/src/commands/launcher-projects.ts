@@ -22,6 +22,7 @@
  */
 
 import { z } from "zod";
+import { MODEL_SERVICE_IDS } from "../model-services.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { LauncherFolderSchema, LauncherToolchainSchema, QueryCountSchema } from "./launcher-steps.js";
 
@@ -303,12 +304,13 @@ export const addAgentCommand = defineCommand({
   response: AgentsSetupSchema,
 });
 
-/** Claude Code or Codex as Settings shows it. Never holds a token: each agent's own sign-in keeps those. */
+/** Claude Code, Codex or a model service as Settings shows it. Never holds a token or a key. */
+const AccountIdSchema = z.enum(["claude", "codex", ...MODEL_SERVICE_IDS]);
 const AgentAccountSchema = z.object({
-  id: z.enum(["claude", "codex"]),
+  id: AccountIdSchema,
   name: z.string(),
   inUse: z.boolean(),
-  state: z.enum(["missing", "getting", "signed-out", "waiting", "ready", "unknown"]),
+  state: z.enum(["missing", "getting", "signed-out", "waiting", "ready", "unknown", "no-key"]),
   detail: z.string(),
   problem: z.string().optional(),
   url: z.string().optional(),
@@ -316,6 +318,8 @@ const AgentAccountSchema = z.object({
   canGet: z.boolean().optional(),
   link: z.string().optional(),
   canSignOut: z.boolean().optional(),
+  /** A model service, on the person's own key; `link` is where to get one. */
+  service: z.literal(true).optional(),
 });
 
 export const agentAccountsCommand = defineCommand({
@@ -323,7 +327,7 @@ export const agentAccountsCommand = defineCommand({
   group: "launcher",
   method: "GET",
   path: "/api/launcher/setup/accounts",
-  summary: "Claude Code and Codex: which is here, which is signed in and which one Inspa uses.",
+  summary: "Claude Code, Codex and the model services: which is here, which is signed in or has a key, and which one Inspa uses.",
   request: NoRequestSchema,
   response: z.object({ accounts: z.array(AgentAccountSchema) }),
 });
@@ -333,8 +337,9 @@ export const agentAccountActionCommand = defineCommand({
   group: "launcher",
   method: "POST",
   path: "/api/launcher/setup/accounts/*",
-  summary: "`sign-in`, `code` (what the sign-in page showed), `cancel`, `sign-out`, `use` or `get` an agent, with the agent's own command.",
-  request: z.object({ agent: z.enum(["claude", "codex"]), code: z.string().optional() }),
+  summary:
+    "`sign-in`, `code` (what the sign-in page showed), `cancel`, `sign-out`, `use` or `get` an agent, with the agent's own command; `key` checks and saves a model service's key, sent in `code`.",
+  request: z.object({ agent: AccountIdSchema, code: z.string().optional() }),
   response: z.object({ accounts: z.array(AgentAccountSchema) }),
 });
 

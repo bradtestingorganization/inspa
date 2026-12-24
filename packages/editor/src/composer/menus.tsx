@@ -86,9 +86,15 @@ export function MentionMenu({
   );
 }
 
+interface Model {
+  id: string;
+  hint: string;
+  name?: string;
+  pick?: true;
+}
 interface ModelSettings {
   resolved: { provider: string; edit: string };
-  providers: ReadonlyArray<{ id: string; models: ReadonlyArray<{ id: string; hint: string }> }>;
+  providers: ReadonlyArray<{ id: string; models: readonly Model[] }>;
 }
 const askModels = (model?: string): Promise<ModelSettings | null> =>
   fetch("/api/settings", model === undefined ? undefined : { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) })
@@ -96,12 +102,12 @@ const askModels = (model?: string): Promise<ModelSettings | null> =>
     .then((s) => (s?.resolved && Array.isArray(s.providers) ? s : null))
     .catch(() => null);
 /** "Claude Opus"; null: the agent's own choice, so the agent is named. */
-const modelName = ({ resolved }: ModelSettings): string | null =>
+const modelName = ({ resolved, providers }: ModelSettings): string | null =>
   resolved.edit === "default"
     ? null
-    : resolved.provider === "claude"
-      ? `Claude ${resolved.edit[0]?.toUpperCase() ?? ""}${resolved.edit.slice(1)}`
-      : resolved.edit.replace(/^gpt/, "GPT");
+    : (providers.find((p) => p.id === resolved.provider)?.models.find((m) => m.id === resolved.edit)?.name ?? modelWords(resolved));
+const modelWords = (resolved: ModelSettings["resolved"]): string =>
+  resolved.provider === "claude" ? `Claude ${resolved.edit[0]?.toUpperCase() ?? ""}${resolved.edit.slice(1)}` : resolved.edit.replace(/^gpt/, "GPT");
 
 /** The model messages run on, by name, read again when the agent changes. */
 export function useModel(agent: string | undefined): [string | null, (name: string | null) => void] {
@@ -123,7 +129,11 @@ const ACCOUNT_NOTE: Record<AgentAccount["state"], string> = {
   missing: "Get it",
   getting: "Getting it",
   unknown: "Check it",
+  "no-key": "Add a key",
 };
+
+/** How many models a search shows. */
+const MODELS_SHOWN = 12;
 
 /** Which agent runs messages, and on which model. One that isn't ready opens signing in. */
 export function AgentMenu({
@@ -139,12 +149,15 @@ export function AgentMenu({
   spend?: { today: number; cap?: number };
   onSwitched?: () => void;
   onModel: (name: string | null) => void;
-  onSignIn: () => void;
+  /** `more`: to add another AI. */
+  onSignIn: (more?: true) => void;
   mode?: PermissionMode;
   onMode?: (mode: PermissionMode) => void;
 }) {
   const { all, failed, act } = useAccounts(setup);
   const used = usedAccount(all)?.id;
+  const shown = all?.filter((a) => a.state !== "no-key" || a.inUse);
+  const more = !!all && !!shown && all.length > shown.length;
   const [models, setModels] = useState<ModelSettings | null>(null);
   useEffect(() => {
     let live = true;
@@ -153,12 +166,20 @@ export function AgentMenu({
       live = false;
     };
   }, [used]);
-  const offered = models?.providers.find((p) => p.id === models.resolved.provider)?.models ?? [];
+  const [find, setFind] = useState("");
+  const every = models?.providers.find((p) => p.id === models.resolved.provider)?.models ?? [];
+  const long = every.some((m) => m.pick) && every.some((m) => !m.pick);
+  const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const offered = !long
+    ? every
+    : words.length
+      ? every.filter((m) => words.every((w) => `${m.name ?? ""} ${m.id}`.toLowerCase().includes(w))).slice(0, MODELS_SHOWN)
+      : every.filter((m) => m.pick || m.id === models?.resolved.edit);
   return (
     <div className="v-menu v-cmenu ed-cmenu ed-cmenu--agent" role="menu" aria-label="Agent" data-testid="composer-agent-menu">
       <div className="v-gh">Runs it</div>
       {all ? null : <div className="v-mnote">{failed ?? "Checking…"}</div>}
-      {all?.map((a) => (
+      {shown?.map((a) => (
         <button
           key={a.id}
           type="button"
@@ -173,15 +194,35 @@ export function AgentMenu({
           <span className="v-kind">{a.inUse && a.state === "ready" ? "In use" : ACCOUNT_NOTE[a.state]}</span>
         </button>
       ))}
+      {more ? (
+        <button type="button" role="menuitem" className="v-li" data-testid="composer-agent-more" onMouseDown={noBlur} onClick={() => onSignIn(true)}>
+          <span>Use another AI…</span>
+        </button>
+      ) : null}
       {all && failed ? (
         <div className="v-mnote" role="alert">
           {failed}
         </div>
       ) : null}
-      {models && offered.length > 1 && (
+      {models && every.length > 1 && (
         <>
           <div className="v-sep" role="separator" />
           <div className="v-gh">Model</div>
+          {long && (
+            <input
+              className="ed-model-find"
+              aria-label="Find a model"
+              placeholder={`Find one of ${every.length} models`}
+              value={find}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => setFind(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") e.stopPropagation();
+              }}
+            />
+          )}
+          {offered.length === 0 && <div className="v-mnote">No model by that name</div>}
           {offered.map((m) => (
             <button
               key={m.id}
@@ -200,6 +241,7 @@ export function AgentMenu({
               }
             >
               <span>{m.id === "default" ? "Your usual one" : (modelName({ ...models, resolved: { ...models.resolved, edit: m.id } }) ?? m.id)}</span>
+              {m.name && m.hint && <span className="v-kind">{m.hint}</span>}
             </button>
           ))}
         </>

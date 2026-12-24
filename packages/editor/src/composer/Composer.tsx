@@ -309,7 +309,7 @@ export function Composer({
   const canPrompt = !!commands.prompt || !!commands.signedOut;
   const signedIn = useRef(false);
   // Signing in, over the message box: opened by a message sent signed out (`x3` is how it was sent), or by `askToSignIn`.
-  const [signingIn, setSigningIn] = useState<{ send: boolean; x3: boolean; refused?: boolean } | null>(null);
+  const [signingIn, setSigningIn] = useState<{ send: boolean; x3: boolean; refused?: boolean; more?: boolean } | null>(null);
   const setup = useMemo(() => createSetupApi(), []);
   useEffect(() => {
     const ask = () => setSigningIn((now) => now ?? { send: false, x3: false, refused: true });
@@ -1014,12 +1014,15 @@ export function Composer({
             <SignIn
               api={setup}
               refused={!!signingIn.refused}
+              more={!!signingIn.more}
               line={
                 signingIn.refused
                   ? "You were signed out. Sign in, then try your message again."
                   : signingIn.send
                     ? "Your message goes as soon as you are signed in."
-                    : "Inspa's chat runs on Claude Code or Codex, on your own plan."
+                    : signingIn.more
+                      ? "Add one with your own key. Your chat goes on with it from the next message."
+                      : "Inspa's chat runs on Claude Code or Codex on your own plan, or on another AI with your own key."
               }
               onReady={() => {
                 signedIn.current = true;
@@ -1051,9 +1054,9 @@ export function Composer({
             spend={commands.agentSpend}
             onSwitched={commands.recheckAgent}
             onModel={setModel}
-            onSignIn={() => {
+            onSignIn={(more) => {
               store.getState().setMenu(null);
-              setSigningIn({ send: false, x3: false });
+              setSigningIn({ send: false, x3: false, ...(more ? { more } : {}) });
             }}
             {...(canPrompt
               ? {

@@ -6,7 +6,7 @@
  * A turn is one agent run (#879): the steps that share a `runId` (your prompt, the agent's reply, its changes). A pick
  * is its own entry, and every other step is a direct edit. A prompt step with no run (saved before #879) is a turn alone.
  */
-import { saidWords, stepsTaken } from "@inspa/protocol";
+import { MODEL_SERVICE_NAMES, saidWords, stepsTaken } from "@inspa/protocol";
 import type { Step } from "../session.js";
 import { words } from "../system/model.js";
 import { propWords } from "./styleWords.js";
@@ -220,6 +220,7 @@ const AGENT_NAMES: Record<string, string> = {
   codex: "Codex",
   cursor: "Cursor",
   fake: "Fake agent",
+  ...MODEL_SERVICE_NAMES,
 };
 export function agentName(id: string | undefined | null): string {
   const raw = (id ?? "").trim();

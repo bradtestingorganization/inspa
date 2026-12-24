@@ -70,7 +70,7 @@ import {
   type CheckpointKind,
   type Session,
 } from "./session.js";
-import type { Decision, OnSystemScore } from "@inspa/protocol";
+import { MODEL_SERVICE_NAMES, type Decision, type OnSystemScore } from "@inspa/protocol";
 import { threeWay } from "../agent/scheduler.js";
 import { repoPaths } from "../edit/git.js";
 import { routePath } from "./status.js";
@@ -189,7 +189,14 @@ export function behaviourChangeLine(step: Pick<SessionStep, "behaviourChange">):
 }
 
 /** How the hand-off PR names an adapter (#141). Another agent (an outside MCP client) keeps its own name. */
-const AGENT_LABELS: Record<string, string> = { claude: "Claude Code", openai: "Codex", codex: "Codex", cursor: "Cursor", fake: "Fake agent" };
+const AGENT_LABELS: Record<string, string> = {
+  claude: "Claude Code",
+  openai: "Codex",
+  codex: "Codex",
+  cursor: "Cursor",
+  fake: "Fake agent",
+  ...MODEL_SERVICE_NAMES,
+};
 
 /** `$0.04`, or `<$0.01` for a run that cost less than a cent. */
 function usd(n: number): string {

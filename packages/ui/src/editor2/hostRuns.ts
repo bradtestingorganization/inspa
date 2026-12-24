@@ -38,7 +38,7 @@ import {
   type RunsStore,
   type SessionStore,
 } from "@inspa/editor";
-import { saidAbout, saidWords, StepCheckSchema, withNotes } from "@inspa/protocol";
+import { MODEL_SERVICE_NAMES, saidAbout, saidWords, StepCheckSchema, withNotes } from "@inspa/protocol";
 import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi, OpenEditTarget } from "../api.js";
 import { optionHunks } from "../combine.js";
@@ -348,7 +348,14 @@ export function stepAfter(cur: number | undefined, e: Pick<EditStreamEvent, "typ
 }
 
 /** The agent's product name for the line, tag and cards (V3-09 agent tag): "Claude Code", never its id ("claude"). */
-const PRODUCTS: Readonly<Record<string, string>> = { claude: "Claude Code", openai: "Codex", codex: "Codex", cursor: "Cursor", fake: "Fake agent" };
+const PRODUCTS: Readonly<Record<string, string>> = {
+  claude: "Claude Code",
+  openai: "Codex",
+  codex: "Codex",
+  cursor: "Cursor",
+  fake: "Fake agent",
+  ...MODEL_SERVICE_NAMES,
+};
 export function agentProduct(id: string): string {
   return PRODUCTS[id.toLowerCase()] ?? id;
 }

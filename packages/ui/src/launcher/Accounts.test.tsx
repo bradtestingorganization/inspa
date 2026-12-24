@@ -65,6 +65,53 @@ describe("the agents the chat can run", () => {
   });
 });
 
+const OPENCODE: AgentAccount = {
+  id: "opencode",
+  name: "OpenCode",
+  inUse: false,
+  state: "no-key",
+  detail: "Many models",
+  service: true,
+  link: "https://key.example.test",
+};
+
+describe("another AI, with the person's own key", () => {
+  it("is out of the way until asked for; a refused key says why and stays to be mended", async () => {
+    const { api, onAccount } = fakeApi([CLAUDE, OPENCODE]);
+    render(<Rows api={api} />);
+    fireEvent.click(await page.findByRole("button", { name: "Choose" }));
+    fireEvent.click(page.getByRole("button", { name: "Add a key: OpenCode" }));
+    const field = page.getByLabelText<HTMLInputElement>("OpenCode API key");
+    expect(field.type).toBe("password");
+    onAccount.mockRejectedValueOnce(new Error("OpenCode didn't accept this key."));
+    fireEvent.change(field, { target: { value: " abc " } });
+    await act(async () => fireEvent.click(page.getByRole("button", { name: "Add" })));
+    expect(onAccount).toHaveBeenCalledWith("key", "opencode", "abc");
+    expect(page.getByRole("alert").textContent).toBe("OpenCode didn't accept this key.");
+    onAccount.mockResolvedValueOnce([CLAUDE, { ...OPENCODE, state: "ready", inUse: true, detail: "Runs on your own key", canSignOut: true }]);
+    await act(async () => fireEvent.click(page.getByRole("button", { name: "Add" })));
+    expect(page.queryByLabelText("OpenCode API key")).toBeNull();
+    fireEvent.click(page.getByRole("button", { name: "Remove key: OpenCode" }));
+    expect(page.getByText(/deletes the key from this computer/)).toBeTruthy();
+  });
+
+  it("at the message box: goes on once one is added, not before", async () => {
+    const ready = claude({ state: "ready", detail: "Signed in" });
+    const { api, onAccount } = fakeApi([ready, OPENCODE]);
+    const onReady = vi.fn();
+    render(<SignIn api={api} line="" more onReady={onReady} onClose={() => {}} />);
+    fireEvent.click(await page.findByRole("button", { name: "Add a key: OpenCode" }));
+    expect(onReady).not.toHaveBeenCalled();
+    fireEvent.change(page.getByLabelText("OpenCode API key"), { target: { value: "abc" } });
+    onAccount.mockResolvedValueOnce([
+      { ...ready, inUse: false },
+      { ...OPENCODE, state: "ready", inUse: true, detail: "" },
+    ]);
+    await act(async () => fireEvent.click(page.getByRole("button", { name: "Add" })));
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("signing in at the message box", () => {
   it("goes on once the agent in use is ready", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

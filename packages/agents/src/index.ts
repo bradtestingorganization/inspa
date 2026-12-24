@@ -37,6 +37,7 @@ export * from "./history.js";
 export * from "./leases.js";
 export * from "./look-tools.js";
 export * from "./mode.js";
+export * from "./model-services.js";
 export * from "./open-run.js";
 export * from "./openai.js";
 export * from "./screen.js";
