@@ -42,7 +42,7 @@ test("a link from sign-in to turned off", async ({ page, context }) => {
   await (await allow).close();
   cloud!.allowed = true;
   await expect(page.getByTestId("share-create")).toBeVisible({ timeout: 20_000 });
-  const axe = await new AxeBuilder({ page }).include(".sh-menu").analyze();
+  const axe = await new AxeBuilder({ page }).include("[data-testid=editor-share-pop]").analyze();
   expect(axe.violations.map((v) => v.id)).toEqual([]);
 
   await page.getByTestId("share-create").click();
