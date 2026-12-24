@@ -1,4 +1,4 @@
-# Temporary, never for main: opens the 0.2.8 disk image on a Mac and takes pictures of its window and of the app.
+# Temporary, never for main: opens the 0.2.9 disk image on a Mac and takes pictures of its window and of the app.
 name: tmp-dmg-window
 on:
   push:
@@ -16,7 +16,7 @@ jobs:
       - name: Get the disk image
         run: |
           for i in $(seq 40); do
-            gh run download 51615609870 --repo "$GITHUB_REPOSITORY" -n inspa-aarch64-apple-darwin -D dl && break
+            gh run download 51631282597 --repo "$GITHUB_REPOSITORY" -n inspa-aarch64-apple-darwin -D dl && break
             sleep 15
           done
           ls -l dl
