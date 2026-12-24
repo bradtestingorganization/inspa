@@ -289,7 +289,7 @@ export const playwrightScreenshotter: Screenshotter = (...args) => screenshotter
  * Chromium here (#1185): the shared browser tries Edge and Chrome first, and on a CI runner that
  * has them a cold system-browser launch alone can take most of a minute.
  */
-export function screenshotterWith(launch: () => Promise<import("playwright").Browser>): Screenshotter {
+export function screenshotterWith(launch: () => Promise<import("playwright-core").Browser>): Screenshotter {
   return async (requests, onShot) => {
     const browser = await launch();
     try {
