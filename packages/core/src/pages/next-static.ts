@@ -10,7 +10,7 @@
  */
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 
 const CODE = /\.(?:[jt]sx?|mjs)$/;
 const PAGE = /^page\.(?:[jt]sx?|mdx?)$/;

@@ -23,7 +23,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { findJsxElement } from "./text.js";
 import { lineStart, scriptKind } from "./move.js";
@@ -168,7 +168,10 @@ export function pickLayoutPrimitive(catalog: ReadonlyArray<PrimitiveCandidate>, 
     const g = gapOf(c);
     return { name: c.name, file: c.file, kind, attrs, ...(g ? { gapProp: { name: g.name, type: g.type, ...(g.values ? { values: g.values } : {}) } } : {}) };
   };
-  for (const [n, kind] of [["Stack", "stack"], ["Flex", "flex"]] as const) {
+  for (const [n, kind] of [
+    ["Stack", "stack"],
+    ["Flex", "flex"],
+  ] as const) {
     const c = byName(n);
     if (!c) continue;
     const dir = directionAttr(c, direction);
@@ -252,7 +255,8 @@ export function wrapJsxSiblings(code: string, file: string, locs: ReadonlyArray<
   const els: El[] = [];
   for (const l of locs) {
     const el = findJsxElement(sf, l.line, l.column ?? 1);
-    if (!el) throw new WrapError("not-found", `No JSX element starts at ${file}:${l.line}:${l.column ?? 1}; the file may have changed. Reload the app and try again.`);
+    if (!el)
+      throw new WrapError("not-found", `No JSX element starts at ${file}:${l.line}:${l.column ?? 1}; the file may have changed. Reload the app and try again.`);
     if (!els.includes(el)) els.push(el);
   }
   if (els.length < 2) throw new WrapError("too-few", "Select at least two elements to wrap them in a stack.");

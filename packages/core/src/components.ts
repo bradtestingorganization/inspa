@@ -28,7 +28,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { type InspaConfig, loadConfig, walkProjectFiles } from "./context.js";
 import { FileCache } from "./file-cache.js";
 import { isNextProject } from "./routes.js";

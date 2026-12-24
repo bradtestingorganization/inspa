@@ -25,7 +25,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { detectAssetsFolder } from "./assets.js";
 import { resolveInsideRoot } from "./context.js";
 import { buildFileDiff, type FileDiff } from "./edit/diff.js";
@@ -71,9 +71,106 @@ const MAX_LIBRARY_ICONS = 3000;
 
 /** Stand-ins when a library is in package.json but not installed (e.g. before `npm install`). */
 const COMMON = {
-  lucide: ["ArrowLeft", "ArrowRight", "Bell", "Calendar", "Check", "ChevronDown", "ChevronRight", "CircleHelp", "Copy", "Download", "Ellipsis", "ExternalLink", "Eye", "File", "Filter", "Heart", "House", "Info", "Link", "Lock", "LogOut", "Mail", "Menu", "Minus", "Pencil", "Plus", "RefreshCw", "Search", "Settings", "Share", "Star", "Trash2", "Upload", "User", "X"],
-  heroicons: ["ArrowDownTrayIcon", "ArrowLeftIcon", "ArrowRightIcon", "ArrowUpTrayIcon", "BellIcon", "CalendarIcon", "CheckIcon", "ChevronDownIcon", "ChevronRightIcon", "Cog6ToothIcon", "DocumentIcon", "EnvelopeIcon", "EyeIcon", "FunnelIcon", "HeartIcon", "HomeIcon", "InformationCircleIcon", "LinkIcon", "LockClosedIcon", "MagnifyingGlassIcon", "MinusIcon", "PencilIcon", "PlusIcon", "QuestionMarkCircleIcon", "ShareIcon", "StarIcon", "TrashIcon", "UserIcon", "XMarkIcon"],
-  radix: ["ArrowLeftIcon", "ArrowRightIcon", "BellIcon", "CalendarIcon", "CheckIcon", "ChevronDownIcon", "ChevronRightIcon", "CopyIcon", "Cross2Icon", "DownloadIcon", "EnvelopeClosedIcon", "ExternalLinkIcon", "EyeOpenIcon", "FileIcon", "GearIcon", "HeartIcon", "HomeIcon", "InfoCircledIcon", "Link2Icon", "LockClosedIcon", "MagnifyingGlassIcon", "MinusIcon", "Pencil1Icon", "PlusIcon", "QuestionMarkCircledIcon", "Share1Icon", "StarIcon", "TrashIcon", "UploadIcon", "PersonIcon"],
+  lucide: [
+    "ArrowLeft",
+    "ArrowRight",
+    "Bell",
+    "Calendar",
+    "Check",
+    "ChevronDown",
+    "ChevronRight",
+    "CircleHelp",
+    "Copy",
+    "Download",
+    "Ellipsis",
+    "ExternalLink",
+    "Eye",
+    "File",
+    "Filter",
+    "Heart",
+    "House",
+    "Info",
+    "Link",
+    "Lock",
+    "LogOut",
+    "Mail",
+    "Menu",
+    "Minus",
+    "Pencil",
+    "Plus",
+    "RefreshCw",
+    "Search",
+    "Settings",
+    "Share",
+    "Star",
+    "Trash2",
+    "Upload",
+    "User",
+    "X",
+  ],
+  heroicons: [
+    "ArrowDownTrayIcon",
+    "ArrowLeftIcon",
+    "ArrowRightIcon",
+    "ArrowUpTrayIcon",
+    "BellIcon",
+    "CalendarIcon",
+    "CheckIcon",
+    "ChevronDownIcon",
+    "ChevronRightIcon",
+    "Cog6ToothIcon",
+    "DocumentIcon",
+    "EnvelopeIcon",
+    "EyeIcon",
+    "FunnelIcon",
+    "HeartIcon",
+    "HomeIcon",
+    "InformationCircleIcon",
+    "LinkIcon",
+    "LockClosedIcon",
+    "MagnifyingGlassIcon",
+    "MinusIcon",
+    "PencilIcon",
+    "PlusIcon",
+    "QuestionMarkCircleIcon",
+    "ShareIcon",
+    "StarIcon",
+    "TrashIcon",
+    "UserIcon",
+    "XMarkIcon",
+  ],
+  radix: [
+    "ArrowLeftIcon",
+    "ArrowRightIcon",
+    "BellIcon",
+    "CalendarIcon",
+    "CheckIcon",
+    "ChevronDownIcon",
+    "ChevronRightIcon",
+    "CopyIcon",
+    "Cross2Icon",
+    "DownloadIcon",
+    "EnvelopeClosedIcon",
+    "ExternalLinkIcon",
+    "EyeOpenIcon",
+    "FileIcon",
+    "GearIcon",
+    "HeartIcon",
+    "HomeIcon",
+    "InfoCircledIcon",
+    "Link2Icon",
+    "LockClosedIcon",
+    "MagnifyingGlassIcon",
+    "MinusIcon",
+    "Pencil1Icon",
+    "PlusIcon",
+    "QuestionMarkCircledIcon",
+    "Share1Icon",
+    "StarIcon",
+    "TrashIcon",
+    "UploadIcon",
+    "PersonIcon",
+  ],
 };
 
 const isDir = (abs: string) => {
@@ -230,7 +327,13 @@ export function detectIcons(root: string): IconCatalog {
       const code = readText(join(root, file));
       if (!code) continue;
       for (const c of exportedComponents(code, file)) {
-        icons.push({ name: c.name, from: file, source: "local", ...(c.default ? { default: true } : {}), ...(/\.[jt]sx$/.test(file) ? { preview: true } : {}) });
+        icons.push({
+          name: c.name,
+          from: file,
+          source: "local",
+          ...(c.default ? { default: true } : {}),
+          ...(/\.[jt]sx$/.test(file) ? { preview: true } : {}),
+        });
         count++;
       }
     }
@@ -313,7 +416,8 @@ function iconImportOf(sf: ts.SourceFile, el: JsxEl, file: string, catalog: IconC
   for (const st of sf.statements) {
     if (!ts.isImportDeclaration(st) || !st.importClause || st.importClause.isTypeOnly || !ts.isStringLiteral(st.moduleSpecifier)) continue;
     const c = st.importClause;
-    const binds = c.name?.text === name || (c.namedBindings && ts.isNamedImports(c.namedBindings) && c.namedBindings.elements.some((e) => e.name.text === name));
+    const binds =
+      c.name?.text === name || (c.namedBindings && ts.isNamedImports(c.namedBindings) && c.namedBindings.elements.some((e) => e.name.text === name));
     if (!binds) continue;
     const spec = st.moduleSpecifier.text;
     return isIconSpecifier(spec, file, catalog) ? { name, from: spec } : null;
@@ -328,7 +432,11 @@ function iconImportOf(sf: ts.SourceFile, el: JsxEl, file: string, catalog: IconC
 export function iconAt(code: string, file: string, target: { line: number; column: number }, catalog: IconCatalog): IconAt {
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
   const el = findJsxElement(sf, target.line, target.column);
-  if (!el) throw new IconSwapError("not-found", `No JSX element starts at ${file}:${target.line}:${target.column}; the file may have changed. Reload the app and try again.`);
+  if (!el)
+    throw new IconSwapError(
+      "not-found",
+      `No JSX element starts at ${file}:${target.line}:${target.column}; the file may have changed. Reload the app and try again.`,
+    );
   const pos = (n: JsxEl) => {
     const lc = sf.getLineAndCharacterOfPosition(n.getStart(sf));
     return { line: lc.line + 1, column: lc.character + 1 };
@@ -374,15 +482,24 @@ export interface IconRewrite {
 export function rewriteIconSwap(code: string, file: string, target: { line: number; column: number }, icon: RepoIcon, catalog: IconCatalog): IconRewrite {
   const at = iconAt(code, file, target, catalog);
   const imp = iconImport(code, file, icon);
-  if (at.name === icon.name && (at.from === imp.from || resolveSame(file, at.from, imp.from))) throw new IconSwapError("same", `This already is the ${icon.name} icon.`);
+  if (at.name === icon.name && (at.from === imp.from || resolveSame(file, at.from, imp.from)))
+    throw new IconSwapError("same", `This already is the ${icon.name} icon.`);
   try {
     const r = rewriteJsxSwap(code, file, { line: at.line, column: at.column }, { name: icon.name }, imp);
     // Imports above move the target by whole lines; a wrapper keeps its column.
     const pos = at.wrapped ? { line: target.line + (r.line - at.line), column: target.column } : { line: r.line, column: r.column };
-    return { code: r.code, from: at, to: icon, ...pos, ...(r.importAdded ? { importAdded: r.importAdded } : {}), ...(r.importRemoved ? { importRemoved: r.importRemoved } : {}) };
+    return {
+      code: r.code,
+      from: at,
+      to: icon,
+      ...pos,
+      ...(r.importAdded ? { importAdded: r.importAdded } : {}),
+      ...(r.importRemoved ? { importRemoved: r.importRemoved } : {}),
+    };
   } catch (e) {
     if (e instanceof SwapEditError) {
-      const reason: IconSwapRefusal = e.reason === "same" ? "same" : e.reason === "name-clash" ? "name-clash" : e.reason === "not-found" ? "not-found" : "invalid";
+      const reason: IconSwapRefusal =
+        e.reason === "same" ? "same" : e.reason === "name-clash" ? "name-clash" : e.reason === "not-found" ? "not-found" : "invalid";
       throw new IconSwapError(reason, e.message.replace("the library's", "that icon"));
     }
     throw e;
@@ -419,7 +536,9 @@ function jsxToSvg(sf: ts.SourceFile, el: JsxEl): string {
     if (value !== undefined) attrs.push(`${attrName(name)}="${escAttr(value)}"`);
   }
   if (tag === "svg" && !attrs.some((a) => a.startsWith("xmlns="))) attrs.unshift('xmlns="http://www.w3.org/2000/svg"');
-  const kids = ts.isJsxElement(el) ? el.children.filter((c): c is JsxEl => ts.isJsxElement(c) || ts.isJsxSelfClosingElement(c)).map((c) => jsxToSvg(sf, c)) : [];
+  const kids = ts.isJsxElement(el)
+    ? el.children.filter((c): c is JsxEl => ts.isJsxElement(c) || ts.isJsxSelfClosingElement(c)).map((c) => jsxToSvg(sf, c))
+    : [];
   const open = `<${tag}${attrs.length ? ` ${attrs.join(" ")}` : ""}`;
   return kids.length ? `${open}>${kids.join("")}</${tag}>` : `${open}/>`;
 }

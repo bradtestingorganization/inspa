@@ -17,7 +17,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { type InspaConfig, loadConfig } from "./context.js";
 import { componentScan, type ComponentProp } from "./components.js";
 import { discoverRoutes, isNextProject, type RouteDiscovery } from "./routes.js";

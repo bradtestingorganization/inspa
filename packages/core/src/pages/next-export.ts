@@ -15,7 +15,7 @@ import { spawn } from "node:child_process";
 import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { dropRoutes, failedRoutes, makeStatic } from "./next-static.js";
 import { packagesRoot, stageProject } from "./staging.js";
 import { bareBuildEnv, SnapshotBuildError } from "./build.js";

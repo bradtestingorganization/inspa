@@ -95,16 +95,6 @@
 /* The frame (FR-1). Its --white ground has no specificity, so canvas.css's .k-frame-loading (transparent, its ::after
    in --k-last) and .k-frame-ready (--k-last) win whichever stylesheet loads last: no white flash under a dark app. */
 :where(.v-frame) { background: var(--white); }
-.v-frame {
-  position: absolute;
-  box-sizing: border-box;
-  overflow: hidden;
-  border-radius: 4px;
-  box-shadow: var(--sh-frame);
-}
-.v-frame--hover { box-shadow: 0 0 0 var(--v-px) var(--line-strong), var(--sh-frame-drop); }
-/* After hover: a selected frame under the pointer keeps its blue ring. */
-.v-frame--sel { box-shadow: 0 0 0 calc(1.5 * var(--v-px)) var(--sel), var(--sh-frame-drop); }
 
 /* Frame status (FR-8): a frame that can't show its screen. Snapshot and Build broken fade the whole frame; Build broken
    wins when both apply. */
@@ -160,77 +150,6 @@
 .v-fstat--err { box-shadow: var(--sh-2), inset 0 0 0 calc(1.5 * var(--v-px)) var(--danger); }
 .v-fstat--err > b { color: var(--danger); }
 
-/* The viewport edge (E04 anatomy 8) */
-.v-edge {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 100%;
-  z-index: 1;
-  width: calc(24 * var(--v-px));
-  margin-left: calc(-8 * var(--v-px));
-  outline: none;
-  cursor: ew-resize;
-  touch-action: none;
-}
-.v-edge::before {
-  content: "";
-  position: absolute;
-  left: calc(8 * var(--v-px));
-  top: 50%;
-  translate: 0 -50%;
-  width: calc(6 * var(--v-px));
-  height: min(calc(60 * var(--v-px)), 50%);
-  border-radius: calc(3 * var(--v-px));
-  background: var(--sel);
-  opacity: 0;
-}
-.v-edge:is(:hover, :focus-visible, .v-edge--drag)::before { opacity: 1; }
-.v-edge:focus-visible::before { box-shadow: var(--focus-ring); }
-.v-edge-readout {
-  position: absolute;
-  left: calc(22 * var(--v-px));
-  top: 50%;
-  translate: 0 -50%;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  height: calc(18 * var(--v-px));
-  padding: 0 calc(6 * var(--v-px));
-  border-radius: calc(3 * var(--v-px));
-  background: var(--ink);
-  color: var(--on-ink);
-  font: var(--fw-medium) calc(11 * var(--v-px)) / 1 var(--mono);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  pointer-events: none;
-}
-.v-edge:not(.v-edge--drag) > .v-edge-readout { display: none; }
-/* The bottom edge: the same strip turned on its side. After .v-edge, so each reset wins at equal specificity. */
-.v-edge--b {
-  top: 100%;
-  right: 0;
-  bottom: auto;
-  left: 0;
-  width: auto;
-  height: calc(24 * var(--v-px));
-  margin-left: 0;
-  margin-top: calc(-8 * var(--v-px));
-  cursor: ns-resize;
-}
-.v-edge--b::before {
-  left: 50%;
-  top: calc(8 * var(--v-px));
-  translate: -50% 0;
-  width: min(calc(60 * var(--v-px)), 50%);
-  height: calc(6 * var(--v-px));
-}
-.v-edge--b > .v-edge-readout {
-  left: 50%;
-  top: calc(22 * var(--v-px));
-  translate: -50% 0;
-}
-
 /* Spread (FR-7): the bracket, its label and Collapse */
 .v-spread {
   position: absolute;
@@ -270,6 +189,3 @@
 .v-spread > button:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
 
 /* Motion: Snapshot and Build broken crossfade (opacity only); everything else changes in the same frame. */
-@media (prefers-reduced-motion: no-preference) {
-  .v-frame { transition: opacity var(--dur-fade) linear; }
-}

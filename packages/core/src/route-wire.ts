@@ -19,7 +19,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { discoverRoutes, emptyRoutesElement, joinRoute, type RouteDiscovery } from "./routes.js";
 
 export type RouteWireReason =
