@@ -338,7 +338,7 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
   it("holds the pictures nobody asked for yet back while a design's app starts, never one that is asked for", async () => {
     const urls: string[] = [];
     let go!: () => void;
-    const started = new Promise<void>((r) => (go = r));
+    let started: Promise<void> | undefined = new Promise<void>((r) => (go = r));
     const api = createCanvasShotApi({
       appUrl: "http://127.0.0.1:5173/",
       shoot: async (req) => (urls.push(new URL(req.url).pathname), PNG),
@@ -349,6 +349,7 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
     try {
       await api.frames.take({ route: "/asked", width: 1280, height: 800, theme: null }, "fp");
       expect(urls).toEqual(["/asked"]);
+      started = undefined;
       go();
       await vi.waitFor(() => expect(urls).toEqual(["/asked", "/", "/a"]));
     } finally {

@@ -178,7 +178,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     // #1631: a cold dev server's first load is done before the first tile is asked for. Not where the browser check is
     // skipped (unit tests, most e2e specs: no headless browser at startup, #977).
     ...(!opts.canvasShooter && !opts.spare && process.env.INSPA_SKIP_BROWSER_CHECK !== "1" ? { warm: () => firstPages(projectRoot) } : {}),
-    ...(opts.designs ? { hold: opts.designs.loading } : {}),
+    ...(opts.designs ? { hold: opts.designs.first } : {}),
   });
   const events = opts.events ?? createEventBus();
   const routes = createRoutes({

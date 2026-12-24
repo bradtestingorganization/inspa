@@ -87,8 +87,11 @@ export interface DesignsApi {
    * start its app and load the page there. Making it at the first change leaves the page waiting for all of that.
    */
   selected: (page?: string) => void;
-  /** Settles when the design made ahead has loaded its page; undefined when none is on its way. Never rejects. */
-  loading: () => Promise<void> | undefined;
+  /**
+   * What the original app's background work waits for: the page of the design made ahead, or, with a design open, the
+   * original app being opened again. Undefined: nothing. Never rejects.
+   */
+  first: () => Promise<void> | undefined;
   /** Stop every design. */
   close: () => Promise<void>;
 }
@@ -223,6 +226,18 @@ export function createDesignsApi(o: {
     return going;
   }
 
+  /** Set while a design is open. */
+  let away: { over: Promise<void>; end: () => void } | undefined;
+  const leave = () => {
+    let end = () => {};
+    const over = new Promise<void>((ok) => (end = ok));
+    away ??= { over, end };
+  };
+  const back = () => {
+    away?.end();
+    away = undefined;
+  };
+
   async function openDesign(slug: string, ifNone = false): Promise<string> {
     let url: string;
     if (slug === ORIGINAL_APP) {
@@ -238,7 +253,11 @@ export function createDesignsApi(o: {
     if (ifNone && open !== null) return running.get(open)?.appUrl ?? o.originalUrl();
     if (open !== slug) {
       open = slug;
-      if (slug !== ORIGINAL_APP) void dropSpare();
+      if (slug === ORIGINAL_APP) back();
+      else {
+        leave();
+        void dropSpare();
+      }
       // The client connects again, and gets the events of what is open now.
       for (const socket of sockets) socket.destroy();
     }
@@ -656,9 +675,10 @@ export function createDesignsApi(o: {
       return true;
     },
     selected,
-    loading: () => loading,
+    first: () => away?.over ?? loading,
     async close() {
       closed = true;
+      back();
       const dropped = dropSpare();
       await Promise.all([...starting.values()].map((p) => p.catch(() => undefined)));
       await Promise.all([...stopping.values(), ...[...running.keys()].map(stop), dropped]);
