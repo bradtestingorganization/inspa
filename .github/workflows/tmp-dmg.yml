@@ -21,7 +21,7 @@ jobs:
           for kv in CFBundleExecutable=x CFBundleIdentifier=app.inspa.tmp CFBundleIconFile=icon CFBundlePackageType=APPL CFBundleName=Inspa; do plutil -insert "${kv%%=*}" -string "${kv#*=}" t/Inspa.app/Contents/Info.plist; done
           node apps/desktop/scripts/package-macos.mjs --app t/Inspa.app --out out/test.dmg
           hdiutil attach out/test.dmg
-          ls -la /Volumes/Inspa /Volumes/Inspa/.background; GetFileInfo /Volumes/Inspa
+          ls -la /Volumes/Inspa; GetFileInfo /Volumes/Inspa
           open /Volumes/Inspa; sleep 8; screencapture -x out/light.png
           osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
           sleep 4; screencapture -x out/dark.png

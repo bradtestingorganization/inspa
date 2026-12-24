@@ -82,13 +82,8 @@ export function main(argv) {
   if (!has("cargo", ["tauri", "--version"])) throw new Error("the Tauri CLI is missing: cargo install tauri-cli --version 2.12.4 --locked");
 
   if (opts.bundle) {
-    run(process.execPath, [join(DESKTOP, "scripts", "bundle-runtime.mjs"), "--target", "x86_64-pc-windows-msvc", ...(opts.build ? [] : ["--no-build"])], {
-      cwd: PRODUCT,
-    });
-  } else if (
-    !existsSync(join(TAURI, "resources", "runtime", "node.exe")) ||
-    !existsSync(join(TAURI, "resources", "app", "node_modules", "inspa", "bin", "inspa.js"))
-  ) {
+    run(process.execPath, [join(DESKTOP, "scripts", "bundle-runtime.mjs"), "--target", "x86_64-pc-windows-msvc", ...(opts.build ? [] : ["--no-build"])], { cwd: PRODUCT });
+  } else if (!existsSync(join(TAURI, "resources", "runtime", "node.exe")) || !existsSync(join(TAURI, "resources", "app", "node_modules", "inspa", "bin", "inspa.js"))) {
     throw new Error("--no-bundle, but src-tauri/resources/ has no runtime and app yet: run once without it");
   }
 
