@@ -594,6 +594,9 @@ test("a click with the eraser takes an empty shape or a drawn screen by its midd
   await expect(layers(page)).toHaveCount(3);
   // The name over a drawn screen has its own background, so a page behind it can't hide it.
   expect(await page.getByTestId("scene-sketch-tag").evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+  await page.emulateMedia({ colorScheme: "dark" }); // nor does it glow in the dark
+  await expect(page.locator("[data-layer][data-sketch]")).toHaveCSS("filter", "none");
+  await page.emulateMedia({ colorScheme: "light" });
 
   await page.keyboard.press("Shift+E");
   await drag(page, [cx - 130, cy], [cx - 60, cy]);

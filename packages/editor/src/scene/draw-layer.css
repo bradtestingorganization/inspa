@@ -4,9 +4,9 @@
 .ed-draw { --tag-ink: var(--ink); --tag-bg: var(--float); --tag-muted: var(--muted); position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none; z-index: 1; }
 .ed-draw > [data-scene] { width: 0 !important; height: 0 !important; overflow: visible; }
 /* The inks are dark in both themes (message.ts): on the dark canvas a drawing gets a light edge, unseen over a light page. */
-:root[data-theme="dark"] .ed-draw > [data-scene] > [data-layer] { filter: drop-shadow(0 0 calc(1 * var(--ed-px, 1px)) white) drop-shadow(0 0 calc(1 * var(--ed-px, 1px)) white); }
+:root[data-theme="dark"] .ed-draw > [data-scene] > [data-layer]:not([data-sketch], [data-kind="note"]) { filter: drop-shadow(0 0 calc(1 * var(--ed-px, 1px)) white) drop-shadow(0 0 calc(1 * var(--ed-px, 1px)) white); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .ed-draw > [data-scene] > [data-layer] { filter: drop-shadow(0 0 calc(1 * var(--ed-px, 1px)) white) drop-shadow(0 0 calc(1 * var(--ed-px, 1px)) white); }
+  :root:not([data-theme="light"]) .ed-draw > [data-scene] > [data-layer]:not([data-sketch], [data-kind="note"]) { filter: drop-shadow(0 0 calc(1 * var(--ed-px, 1px)) white) drop-shadow(0 0 calc(1 * var(--ed-px, 1px)) white); }
 }
 .ed-canvas[data-draw] .ed-draw [data-layer] { pointer-events: auto; }
 .ed-canvas[data-draw] { cursor: default; }
