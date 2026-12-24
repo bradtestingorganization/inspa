@@ -65,7 +65,7 @@ import { TokenPicker } from "./TokenPicker.js";
 import { tokenEditTarget } from "./tokenEdit.js";
 import { useLiveTokenPreview } from "../system/livePreview.js";
 import { useInspector, useInspectorApi } from "./store.js";
-import { useWriteScope } from "./writeScope.js";
+import { scopeFor, useWriteScope } from "./writeScope.js";
 import { MotionSection } from "./Motion.js";
 import { Seg } from "./Seg.js";
 import { editTitle, unsaved } from "./edits.js";
@@ -398,7 +398,6 @@ export function DesignSections({
   const written = useRef(new Map<string, { from: string | undefined; now: string }>());
   useEffect(() => written.current.clear(), [target.styles]);
   const scope = useWriteScope(frame);
-  const plain = scope.states.length === 1 && scope.states[0] === "";
   const [picking, setPicking] = useState<string | null>(null);
   const pickPresence = usePresence(picking);
   const [corners, setCorners] = useState(false);
@@ -477,13 +476,17 @@ export function DesignSections({
     ...own,
   });
 
-  // The media query and themes a CSS write goes under; left out, the element's own rule.
-  const cssFields = scope.tailwind
-    ? {}
-    : {
-        ...(scope.css.media ? { media: scope.css.media } : {}),
-        ...(scope.css.themes.length === 1 && scope.css.themes[0] === "light" ? {} : { themes: scope.css.themes }),
-      };
+  /** The states a Tailwind write is under, or the media query and themes a CSS one goes into; neither, for the element's own. */
+  const under = (props: readonly string[]) => {
+    const { states, css } = scopeFor(scope, props);
+    const plain = states.length === 1 && states[0] === "";
+    return {
+      ...(plain ? (frame ? { width: frame.w } : {}) : { states }),
+      ...(scope.tailwind
+        ? {}
+        : { ...(css.media ? { media: css.media } : {}), ...(css.themes.length === 1 && css.themes[0] === "light" ? {} : { themes: css.themes }) }),
+    };
+  };
   const what =
     els.length > 1 ? `${els.length} elements` : `${els[0] ? calledOf(els[0]) : ""}${els[0]?.isComponent && els[0].usage && !onlyHere ? ", all uses" : ""}`;
   /** Writes what `build` says for each picked element, once per place in the code. `said` is how Your edits lists it. */
@@ -521,8 +524,7 @@ export function DesignSections({
         ...(el.usage ? { usage: el.usage } : {}),
         ...(el.isComponent ? { appliesTo: here ? ("one" as const) : ("component" as const) } : {}),
         ...(frame?.route ? { route: frame.route } : {}),
-        ...(plain ? (frame ? { width: frame.w } : {}) : { states: scope.states }),
-        ...cssFields,
+        ...under(changes.map((c) => c.prop)),
       });
       let ok: unknown = false;
       try {

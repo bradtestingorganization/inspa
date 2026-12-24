@@ -4,22 +4,25 @@
  *
  * - The size is the app breakpoint that holds the frame's viewport width: the widest breakpoint at or under it
  *   (min-width, mobile first, as Tailwind reads `md:`), or `base` under the narrowest.
- * - The breakpoints are the widths the project's CSS declares (the host reads them from `/api/breakpoints`), named
- *   as Tailwind names them when the width is one of Tailwind's (768 is md), else by the width itself ("900"). A
+ * - The breakpoints are the screens the project's Tailwind has, by their own names (`/api/app/viewports`), else the
+ *   widths its CSS declares (`/api/breakpoints`), named as Tailwind names them when the width is one of Tailwind's (768 is md), else by the width itself ("900"). A
  *   project that declares none gets Tailwind's default screens (sm 640, md 768, lg 1024, xl 1280, 2xl 1536): the
  *   same names a Tailwind project's `md:` means without a config, so the chip never says nothing.
- * - The theme is the frame's theme: light until the theme chip (FR-6, #489) puts one on the frame.
+ * - The theme is the frame's theme (FR-6, #489): light unless the frame is shown dark.
  * - The menu (IN-3): All sizes, md and up, md only; Light only, Light and dark, each with the prefix it writes
  *   (`md:`, `md:max-lg:`, `dark:`), or in a project without Tailwind the media query's width.
  * - The default follows the frame being edited: its size and up, its theme only. The chip only records a choice (the
  *   inspector store); the writes are the next ticket's.
  */
+import type { AppBreakpoint } from "../frames/facts.js";
 import { deviceName } from "../frames/sizes.js";
 
 export interface Breakpoint {
   name: string;
   /** Its min-width, in CSS px. */
   width: number;
+  /** The project's own Tailwind screen: its name is a variant (`tablet:`). */
+  screen?: true;
 }
 
 /** Tailwind's default screens: the names a breakpoint width gets, and the scale for a project that declares none. */
@@ -34,8 +37,13 @@ export const TAILWIND_SCREENS: readonly Breakpoint[] = Object.freeze([
 /** The size under the narrowest breakpoint (unprefixed in Tailwind). */
 export const BASE = "base";
 
-/** The project's breakpoints from their widths: named, one per width, narrowest first; Tailwind's when there are none. */
-export function namedBreakpoints(widths: readonly number[] | null | undefined): Breakpoint[] {
+/**
+ * The project's breakpoints, narrowest first: the screens its Tailwind has (`app`, by their own names), else the widths its
+ * CSS declares, one per width, else Tailwind's.
+ */
+export function namedBreakpoints(widths: readonly number[] | null | undefined, app: readonly AppBreakpoint[] = []): Breakpoint[] {
+  const screens = app.flatMap((b) => (b.name && b.width > 0 && /^tailwind-/.test(b.source) ? [{ name: b.name, width: b.width, screen: true as const }] : []));
+  if (screens.length) return screens.sort((x, y) => x.width - y.width);
   const ws = [...new Set((widths ?? []).filter((w) => Number.isFinite(w) && w > 0).map((w) => Math.round(w)))].sort((a, b) => a - b);
   if (!ws.length) return [...TAILWIND_SCREENS];
   return ws.map((width) => ({ name: TAILWIND_SCREENS.find((s) => s.width === width)?.name ?? String(width), width }));
@@ -46,6 +54,7 @@ export interface SizeAt {
   name: string;
   /** Its min-width (0 for base). */
   width: number;
+  screen?: true;
   /** The next breakpoint up, which bounds "md only"; null for the widest. */
   next: Breakpoint | null;
 }
@@ -56,7 +65,7 @@ export function sizeAt(width: number, breakpoints: readonly Breakpoint[]): SizeA
   let at: Breakpoint | null = null;
   for (const b of bps) if (b.width <= width) at = b;
   const next = bps.find((b) => b.width > (at?.width ?? width)) ?? null;
-  return at ? { name: at.name, width: at.width, next } : { name: BASE, width: 0, next };
+  return at ? { ...at, next } : { name: BASE, width: 0, next };
 }
 
 export type Theme = "light" | "dark";
@@ -93,8 +102,8 @@ const isScreen = (name: string) => TAILWIND_SCREENS.some((s) => s.name === name)
  * for a width Tailwind has no name for (a bare `900:` is no variant at all, so the class would do nothing). Tailwind's
  * `max-[900px]` is below 900, as `max-md` is below md.
  */
-const minVariant = (b: { name: string; width: number }) => (isScreen(b.name) ? b.name : `min-[${b.width}px]`);
-const maxVariant = (b: { name: string; width: number }) => (isScreen(b.name) ? `max-${b.name}` : `max-[${b.width}px]`);
+const minVariant = (b: Breakpoint) => (b.screen || isScreen(b.name) ? b.name : `min-[${b.width}px]`);
+const maxVariant = (b: Breakpoint) => (b.screen || isScreen(b.name) ? `max-${b.name}` : `max-[${b.width}px]`);
 
 /**
  * The size rows of the menu, for the frame's size. Under every breakpoint "and up" is All sizes, so it is left out;

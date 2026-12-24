@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   appendDeclaration,
   declarationsOf,
-  editStyleRule,
   parseStyleRuleEdit,
   rendersAs,
   staticClasses,
@@ -13,6 +12,7 @@ import {
   styleRuleEditSummary,
   topLevelRules,
 } from "../index.js";
+import { editOwnRule as editStyleRule } from "./style-rule.js";
 
 const TOKENS = [
   { name: "--space-2", value: "8px" },

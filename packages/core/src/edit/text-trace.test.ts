@@ -267,6 +267,21 @@ export function App() {
     });
   });
 
+  it("follows children, or the component's own text, through the place it is used (excalidraw, #2027)", () => {
+    const files = {
+      "pkg/locales/en.json": `{ "menu": { "hint": "Export, languages" }, "own": "Tools" }\n`,
+      "pkg/Hints.tsx": `const MenuHint = ({ children }) => {\n  return <div className="hint">{children || t("own")}</div>;\n};\nexport { MenuHint };\n`,
+      "app/Welcome.tsx": `import { Hints } from "@x/pkg";\nexport const Welcome = () => (\n  <Hints.MenuHint>\n    {t("menu.hint")}\n  </Hints.MenuHint>\n);\n`,
+    };
+    const at = loc(files, "pkg/Hints.tsx", "<div");
+    const used = loc(files, "app/Welcome.tsx", "<Hints.MenuHint");
+    expect(traceElementText(memoryProject(files), at, "Export, languages", used)).toMatchObject({
+      found: true,
+      source: { kind: "locale", file: "pkg/locales/en.json", via: "menu.hint" },
+    });
+    expect(traceElementText(memoryProject(files), at, "Tools", used)).toMatchObject({ found: true, source: { via: "own" } });
+  });
+
   it("stays untraced for a computed key, a value that isn't the rendered text, or no locale files", () => {
     expect(trace(base, "src/App.tsx", "<em", "Invoices")).toMatchObject({ found: false, reason: "untraced", expr: "t(key)" });
     expect(trace(base, "src/App.tsx", "<h1", "Bills")).toMatchObject({ found: false, reason: "untraced", expr: `t("title")` });

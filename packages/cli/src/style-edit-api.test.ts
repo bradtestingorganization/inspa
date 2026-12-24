@@ -93,9 +93,6 @@ describe("POST /api/style-edit (#1373)", () => {
   });
 
   it("refusals leave the files alone and are for the agent (422 agent: true)", async () => {
-    const shared = await post({ src: "src/Card.tsx:7:7", changes: [{ prop: "padding", value: "var(--space-3)", from: "8px" }], direct: "more padding" });
-    expect(shared.status).toBe(422);
-    expect(await shared.json()).toMatchObject({ ok: false, reason: "shared", agent: true });
     const mismatch = await post({ src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", from: "24px" }] });
     expect(await mismatch.json()).toMatchObject({ ok: false, reason: "mismatch", agent: true });
     expect(await css()).toBe(CSS);

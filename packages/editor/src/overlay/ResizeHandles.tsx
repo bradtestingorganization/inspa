@@ -153,7 +153,11 @@ export function ResizeHandles() {
         isComponent: sel.isComponent,
         // #995: an instance whose className is computed (Button) is sized at its call site.
         ...(sel.usage ? { usage: sel.usage, callSite: true } : {}),
-        changes: changes.map((c) => ({ prop: c.prop, value: c.value, from: c.from })),
+        // What the code says for it (`60%`), so a size that isn't in px is found there too.
+        changes: changes.map(({ prop, value, from }) => {
+          const authored = own.current[`authored-${prop}`];
+          return { prop, value, from, ...(authored ? { authored } : {}) };
+        }),
         ...(frame ? { width: frame.w } : {}),
         ...(frame?.route ? { route: frame.route } : {}),
       });

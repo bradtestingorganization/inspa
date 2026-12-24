@@ -85,6 +85,18 @@ describe("editTailwindClasses", () => {
     expect(tailwindEditSummary(r)).toBe("<div> p-4 → p-6; <p> bg-blue-600 (Tailwind classes)");
   });
 
+  it("changes the project's own size (`tablet:`) where that one shows", async () => {
+    dir = mkdtempSync(join(tmpdir(), "tw-edit-"));
+    writeFileSync(join(dir, "app.css"), `@import "tailwindcss";\n@theme { --breakpoint-tablet: 56.25rem; }\n`);
+    const file = join(dir, "A.tsx");
+    writeFileSync(file, `export const A = () => <p className="p-4 tablet:p-8 min-[1300px]:p-10">x</p>;\n`);
+    const at = (width: number) => editTailwindClasses(dir, [{ src: "A.tsx:1:24", width, changes: pad }], theme);
+    await at(1000);
+    expect(readFileSync(file, "utf8")).toContain(`"p-4 tablet:p-6 min-[1300px]:p-10"`);
+    await at(1440);
+    expect(readFileSync(file, "utf8")).toContain(`"p-4 tablet:p-6 min-[1300px]:p-6"`);
+  });
+
   it("changes what an inline style sets there, where a class would not show", async () => {
     dir = mkdtempSync(join(tmpdir(), "tw-edit-"));
     const file = join(dir, "A.tsx");
