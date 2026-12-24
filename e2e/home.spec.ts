@@ -76,6 +76,28 @@ test("an app that stops while starting says why, shows no secret, and opens once
   await expect(page.getByTestId("devserver-log")).toContainText("Missing environment variable: STRIPE_SECRET_KEY");
   expect(await page.content()).not.toContain(SECRET);
 
+  // Reporting it: the person sees what would be sent, with what the app printed and no secret, and nothing goes before they press.
+  const asked: string[] = [];
+  await page.context().route(/github\.com/, (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: "text/html", headers: { "access-control-allow-origin": "*" }, body: "GitHub" });
+  });
+  await page.getByTestId("stopped-report").click();
+  await expect(page.getByTestId("report-send")).toBeDisabled();
+  await page.getByTestId("report-message").fill("It won't open");
+  await expect(page.getByTestId("report-text")).toContainText("It won't open");
+  await expect(page.getByTestId("report-text")).toContainText("STRIPE_SECRET_KEY");
+  await expect(page.getByTestId("report-text")).not.toContainText(SECRET);
+  expect(asked).toEqual([]);
+  const github = page.context().waitForEvent("page", { timeout: 15_000 });
+  await page.getByTestId("report-send").click({ timeout: 10_000 });
+  expect((await github).url()).toContain("/issues/new?");
+  await (await github).close();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("report")).toHaveCount(0);
+  // Only the report closes: the way forward is still there.
+  await expect(page.getByTestId("launcher-stopped")).toBeVisible();
+
   writeFileSync(join(crashing, "fixed.flag"), "");
   await page.getByRole("button", { name: "Try again" }).click();
   await page.waitForURL(leftHome, { timeout: 120_000 });
