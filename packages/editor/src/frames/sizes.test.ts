@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VIEWPORTS, type AppViewports } from "./facts.js";
 import {
+  canvasSizes as sizesOn,
+  makeRoom,
+  noteTyped,
+  parseSide,
   canvasSizes,
   currentRow,
   deviceName,
@@ -42,6 +46,34 @@ describe("a page on another device", () => {
   it("never runs into the page below it", () => {
     expect(row(grid[0]!, grid, "Tablet")).toMatchObject({ width: 834, height: 888 });
     expect(row(grid[2]!, grid, "Tablet")).toMatchObject({ width: 834, height: 1112 });
+  });
+});
+
+describe("a size typed for a page", () => {
+  const box = (id: string, x: number, y: number, w = 1280, h = 800) => ({ id, x, y, w, h });
+  it("is held to the range, and nothing but a number is taken", () => {
+    expect([parseSide("1920"), parseSide(" 800px "), parseSide("9"), parseSide("99999"), parseSide("wide"), parseSide("")]).toEqual([
+      1920,
+      800,
+      240,
+      3840,
+      null,
+      null,
+    ]);
+  });
+  it("moves the pages beside and below out of the way, and only when they would be covered", () => {
+    const all = [box("a", 0, 0), box("b", 1400, 0), box("c", 0, 1000), box("d", 1400, 1000)];
+    expect(makeRoom(all[0]!, 390, 844, all)).toEqual([
+      { id: "c", x: 0, y: 1044 },
+      { id: "d", x: 1400, y: 1044 },
+    ]);
+    expect(makeRoom(all[0]!, 1920, 800, all)).toEqual([{ id: "b", x: 2040, y: 0 }]);
+    expect(makeRoom(all[0]!, 834, 800, all)).toEqual([]);
+  });
+  it("is not what Desktop goes back to", () => {
+    sizesOn(box("t", 0, 0), []);
+    noteTyped("t", 1920, 1080);
+    expect(sizesOn(box("t", 0, 0, 1920, 1080), []).desktop).toEqual({ w: 1280, h: 800 });
   });
 });
 
