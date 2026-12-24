@@ -101,7 +101,7 @@ export function describeOpenRun(ctx: OpenRunContext): string[] {
   } else if (ctx.emptyRouter) {
     lines.push(
       `This project is new and has no pages yet: <Routes> in ${ctx.emptyRouter} is empty, and the designer sees an empty canvas.`,
-      `Make its first page: a component file in src/pages, with its <Route path="/"> in ${ctx.emptyRouter}. It goes at / whatever the page is, because that is what the app opens on. Make further pages only when the request asks for them.`,
+      `Make its first page: a component file in src/pages, with its <Route path="/"> in ${ctx.emptyRouter}. It goes at / whatever the page is, because that is what the app opens on. Make further pages only when the request asks for them. Write the page's file before you import it in ${ctx.emptyRouter}: the app is running, and an import of a file that isn't there yet breaks it.`,
       "Build it from the components and styles the project already has, with believable content.",
     );
   } else if (ctx.entry?.length) {

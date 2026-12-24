@@ -113,7 +113,7 @@ export function OpenPage({ api, project, onOpen, onClose }: { api: LauncherApi; 
                   {d.name}
                 </option>
               ))}
-              <option value={ORIGINAL}>Original app</option>
+              <option value={ORIGINAL}>{project.direct ? "Main" : "Original app"}</option>
             </select>
           </label>
         )}

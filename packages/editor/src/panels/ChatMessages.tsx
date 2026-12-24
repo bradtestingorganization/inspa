@@ -1,5 +1,5 @@
 /** The messages of the open chat: what you said, what the agent did and answered, what changed, and what it asks. */
-import { ORIGINAL_APP } from "@inspa/protocol";
+import { startsDesign } from "../designs/model.js";
 import { useContext, useState, useSyncExternalStore } from "react";
 import { ApprovalCard, ClashCard, FailureCard, QuestionCard, useFlyTo, VersionsCard } from "../runs/cards.js";
 import { aboutText, saidText, spoken, versionName, type ChatItem, type ChatMessage } from "../runs/chats.js";
@@ -34,7 +34,7 @@ const SHOWN = 4;
 
 function Steps({ message, run, working }: { message: ChatMessage | undefined; run: Run | undefined; working: boolean }) {
   // The first change to the original app makes a design and starts its app, which takes a few seconds.
-  const first = useSession((s) => s.designs?.open === ORIGINAL_APP);
+  const first = useSession((s) => startsDesign(s.designs));
   const landing = run?.state === "landing";
   const lines = stepLines(message?.steps ?? [], working && !landing && !run?.stopping);
   if (working) {

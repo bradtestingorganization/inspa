@@ -4,6 +4,7 @@
  * page open, pages picked, or drawing).
  */
 import { ORIGINAL_APP } from "@inspa/protocol";
+import { startsDesign } from "../designs/model.js";
 import { useEffect, useRef, useState } from "react";
 import { ThumbsContext } from "../inspector/thumbs.js";
 import { useStore } from "zustand";
@@ -44,6 +45,8 @@ export function chatWords(s: {
   drawing: boolean;
   /** The original is open: the next change starts a design. */
   original?: boolean;
+  /** A project Inspa started is open itself: changes go straight into it. */
+  direct?: boolean;
   /** A new project with no page yet. */
   blank?: boolean;
 }): ChatWords {
@@ -88,7 +91,9 @@ export function chatWords(s: {
         ]
       : [
           "Describe it here, or pick Edit and change it by hand. To talk about one page, click it first.",
-          "Everything you change stays in this design. The original stays as it is.",
+          s.direct
+            ? "Your changes go straight into the project. To try something on the side, start a new design."
+            : "Everything you change stays in this design. The original stays as it is.",
         ],
     suggestions: firstAsks(s.frames),
   };
@@ -213,10 +218,18 @@ function Empty({ original, prototype }: { original: boolean; prototype: boolean 
   const selection = useView((v) => v.selection);
   const drawing = useView((v) => v.draw !== null || v.drawSelection.length > 0);
   // Which design is open, once it is known.
-  const open = useSession((s) => s.designs?.open);
+  const list = useSession((s) => s.designs);
   if (prototype && !drawing) return <NewPrototype frames={frames} />;
   if (!loaded) return null;
-  const words = chatWords({ frames, focused, selection, drawing, original: open === undefined ? original : open === ORIGINAL_APP, blank });
+  const words = chatWords({
+    frames,
+    focused,
+    selection,
+    drawing,
+    original: list ? startsDesign(list) : original,
+    direct: list?.open === ORIGINAL_APP && list.original.direct === true,
+    blank,
+  });
   return (
     <>
       <b>{words.title}</b>

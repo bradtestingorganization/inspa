@@ -26,6 +26,8 @@ export interface HomeProject {
   branch: string | null;
   /** Why it can have no designs. */
   noDesigns?: string;
+  /** Inspa started it, and changes go into the project itself. */
+  direct?: boolean;
   picture: number | null;
   designs: HomeDesign[];
 }

@@ -308,7 +308,7 @@ const designDevServer: ConnectDeps = {
   starting: () => Promise.resolve([]),
   silent: () => Promise.resolve([]),
   start: async (project, o) => {
-    const port = await getFreePort();
+    const port = o?.ports?.[0] ?? (await getFreePort());
     return startDevServer(
       // npm finds the project's own tools in the folders above the worktree; pnpm and yarn look in the worktree only.
       { ...project, packageManager: "npm" },
@@ -506,11 +506,12 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         if (frame.event.type === "file.changed") frameStatus.filesChanged(frame.event.files);
       })
     : () => {};
-  // Build broken on the plugin path (#1763): a Vite app opened directly has no proxy to tap, so the daemon listens on
-  // the dev server's hot-reload socket itself and reads it for the build (./vite-hmr-listener.ts). It clears no
-  // crash: the page's own hot updates do that, through the file change above.
+  // Build broken (#1763): the daemon listens on a Vite dev server's hot-reload socket itself and reads it for the build
+  // (./vite-hmr-listener.ts). Behind the proxy too: Vite says an error is fixed only to who is connected then, and with
+  // no page open (a new project's empty canvas) nobody was, so the error stayed for good. It clears no crash: the
+  // page's own hot updates do that.
   const viteHmr =
-    !app.proxied && findViteConfig(opts.cwd)
+    (!app.proxied || connected.how !== "url") && findViteConfig(opts.cwd)
       ? listenToViteHmr({ devUrl, onSignal: (signal) => signal.kind === "hmr" && frameStatus.buildMessage(signal.via, signal.message) })
       : undefined;
   const stopCrashClearing = () => {
@@ -574,9 +575,15 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     start: async (restart) => {
       if (restart || !dev || !running()) await stopDev();
       else return dev.url;
-      const again = await plan.connect();
+      // The proxy, the frames and the screenshots all keep the address the app had.
+      const again = await plan.connect(Number(new URL(devUrl).port) || undefined);
+      if (new URL(again.url).port !== new URL(devUrl).port) {
+        await again.stop();
+        throw new Error(`Another program now uses the app's address, ${devUrl}. Close it, or close the project and open it again.`);
+      }
       dev = again.started;
       devExit = undefined;
+      frameStatus.restarted();
       watchDev(dev);
       return again.url;
     },

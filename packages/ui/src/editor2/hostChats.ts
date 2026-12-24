@@ -4,6 +4,8 @@
  * a reload, or another window, follows it too.
  */
 import type { ChatMessage, ChatsData, ChatsHost, ChatSummary, SessionStore } from "@inspa/editor";
+import { startsDesign } from "@inspa/editor";
+import type { DesignsList } from "@inspa/protocol";
 import { createStore } from "zustand/vanilla";
 
 /** Changes that come together are read once. */
@@ -63,8 +65,8 @@ export function createHostChats(session: SessionStore, fetchImpl: typeof fetch =
   let again = false;
 
   const readOriginal = () =>
-    read<{ open: string | null }>("/api/designs").then(
-      (d) => store.setState({ original: d.open === "original" }),
+    read<DesignsList>("/api/designs").then(
+      (d) => store.setState({ original: startsDesign(d) }),
       () => undefined,
     );
 

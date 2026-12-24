@@ -10,7 +10,7 @@ import { panelLink } from "../panels/panelLink.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { Slider } from "../surfaces/compare.js";
 import { toast } from "../surfaces/toasts.js";
-import { bare, pagesOf, plural, whatOf, why } from "./model.js";
+import { bare, originalName, pagesOf, plural, whatOf, why } from "./model.js";
 import { Seg } from "./Seg.js";
 import "./designs.css";
 
@@ -104,7 +104,7 @@ export function Compare({ onClose }: { onClose: () => void }) {
   const pages: readonly Frame[] = [...shown, ...others];
   const differs = (p: Frame) => changed.some((c) => c.page === bare(p.route));
   const page = pages.find((p) => p.id === picked) ?? pages.find(differs) ?? pages[0];
-  const nameOf = (slug: string) => (slug === ORIGINAL_APP ? "Original app" : (list?.designs.find((d) => d.slug === slug)?.name ?? slug));
+  const nameOf = (slug: string) => (slug === ORIGINAL_APP ? originalName(list) : (list?.designs.find((d) => d.slug === slug)?.name ?? slug));
   // Changes made on no page can show anywhere.
   const rows = changed.filter((c) => c.page === null || (page && c.page === bare(page.route))).flatMap((c) => c.differences);
   const side = (slug: string, url: string | Error | null, onPick: (slug: string) => void) => (
@@ -266,7 +266,7 @@ function Side({ slug, onPick, onClose, children }: { slug: string; onPick: (slug
     <div className="ds-side" data-testid="compare-side">
       <div className="ds-side-h">
         <select className="ds-which" aria-label="Design" value={slug} onChange={(e) => onPick(e.target.value)}>
-          <option value={ORIGINAL_APP}>Original app</option>
+          <option value={ORIGINAL_APP}>{originalName(list)}</option>
           {list.designs.map((x) => (
             <option key={x.slug} value={x.slug}>
               {x.name}

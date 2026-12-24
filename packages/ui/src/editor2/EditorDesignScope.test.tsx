@@ -40,7 +40,7 @@ async function mount(styling: string | null, breakpoints: readonly number[] | un
   const view = createViewStore({ tool: "edit", reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
   const doc = createDocStore({ frames: [INV], loaded: true });
   const session = createSessionStore({ app: { state: "running", url: ORIGIN } });
-  session.getState().mirror({ facts: { ...session.getState().facts, styling }, ...(open === undefined ? {} : { designs: { designs: [], open } as never }) });
+  session.getState().mirror({ facts: { ...session.getState().facts, styling }, ...(open === undefined ? {} : { designs: { designs: [], original: {}, open } as never }) });
   render(<Editor session={session} doc={doc} view={view} commands={commands} snapshots={NO_SNAPSHOTS} breakpoints={breakpoints} />);
   const win = document.querySelector<HTMLIFrameElement>(`[data-frame="inv"] iframe`)!.contentWindow!;
   // The frame answers the editor's asks: its boxes, and the selected element's computed styles.

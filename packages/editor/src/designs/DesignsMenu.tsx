@@ -8,7 +8,7 @@ import { useCommands, useDoc, useSession, useSessionApi, useViewApi } from "../s
 import { confirm } from "../surfaces/Overlays.js";
 import { RowMenu } from "../surfaces/RowMenu.js";
 import { toast } from "../surfaces/toasts.js";
-import { capital, deleteWords, designLine, pagesOf, plural, when, why } from "./model.js";
+import { capital, deleteWords, designLine, originalName, pagesOf, plural, when, why } from "./model.js";
 import "./designs.css";
 
 const crumb = () => document.querySelector<HTMLElement>('[data-testid="editor-session"]');
@@ -91,8 +91,8 @@ export function DesignsMenu() {
           );
         })}
         {list.designs.length ? <hr className="ds-hr" /> : null}
-        <Row slug={ORIGINAL_APP} name="Original app" on={!current} busy={busy === ORIGINAL_APP} disabled={busy !== null} onOpen={open} page={home}>
-          <span className="ds-line">{original.baseRef ? `As it is on ${original.baseRef}` : "Your app as it is"}</span>
+        <Row slug={ORIGINAL_APP} name={originalName(list)} on={!current} busy={busy === ORIGINAL_APP} disabled={busy !== null} onOpen={open} page={home}>
+          <span className="ds-line">{original.direct ? "The project itself" : original.baseRef ? `As it is on ${original.baseRef}` : "Your app as it is"}</span>
         </Row>
       </div>
       {original.uncommitted.length > 0 && (

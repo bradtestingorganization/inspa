@@ -20,6 +20,7 @@ import {
   originalApp,
   removeDesign,
   sessionStatus,
+  startedHere,
   type Session,
 } from "@inspa/core";
 import { ORIGINAL_APP } from "@inspa/protocol";
@@ -91,12 +92,18 @@ async function projectOf(launcher: LauncherContext, recent: ReturnType<typeof li
   };
   if (missing) return { ...project, branch: null, picture: null, designs: [] };
   const unavailable = await designsUnavailable(root);
-  const [original, designs] = unavailable
-    ? [null, []]
-    : await Promise.all([originalApp(root).catch(() => null), listDesigns(root).then((all) => Promise.all(all.map((s) => designOf(s, prs))))]);
+  const [original, designs, direct] = unavailable
+    ? [null, [], false]
+    : await Promise.all([
+        originalApp(root).catch(() => null),
+        listDesigns(root).then((all) => Promise.all(all.map((s) => designOf(s, prs)))),
+        startedHere(root),
+      ]);
   return {
     ...project,
     branch: original?.baseRef ?? null,
+    /** Inspa started it, and changes go into the project itself. */
+    ...(direct ? { direct } : {}),
     /** Why there is no New design, in a sentence. */
     ...(unavailable ? { noDesigns: unavailable.message } : {}),
     picture: pictureOf(root)?.at ?? null,

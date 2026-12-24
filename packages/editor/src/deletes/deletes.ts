@@ -4,6 +4,7 @@
  */
 import { useMemo } from "react";
 import { ORIGINAL_APP } from "@inspa/protocol";
+import { startsDesign } from "../designs/model.js";
 import type { Frame } from "../doc.js";
 import type { Prototype } from "../drafts/prototypes.js";
 import { prototypes } from "../drafts/prototypes.js";
@@ -37,11 +38,13 @@ export function linkWords(names: readonly string[], menu: boolean): string {
 }
 
 /** What a page's question says. */
-export function pageWords(plan: { links: string[]; menu: boolean }, names: (route: string) => string, original: boolean): string {
+export function pageWords(plan: { links: string[]; menu: boolean }, names: (route: string) => string, on: "original" | "project" | "design"): string {
   const links = plan.links.length + (plan.menu ? 1 : 0);
-  const where = original
-    ? "This starts a new design without the page. Your original app keeps it."
-    : "It goes from this design only. Your original app stays as it is.";
+  const where = {
+    original: "This starts a new design without the page. Your original app keeps it.",
+    project: "It goes from your project.",
+    design: "It goes from this design only. Your original app stays as it is.",
+  }[on];
   const to = links
     ? ` ${linkWords(plan.links.map(names), plan.menu).replace(/^a part/, "A part")} still ${links === 1 ? "links" : "link"} to it, and ${links === 1 ? "that link" : "those links"} will lead nowhere.`
     : "";
@@ -68,10 +71,10 @@ export function useDeletes() {
     if (!deletes) return null;
     const go = async (what: Parameters<DeleteCommands["remove"]>[0], name: string): Promise<boolean> => {
       try {
-        const from = session.getState().designs?.open;
+        const first = startsDesign(session.getState().designs);
         const { step } = await deletes.remove(what, name);
         // On the original app this made a design, which says so itself: that first, so the Undo stays in front.
-        for (let i = 0; i < 20 && from === ORIGINAL_APP && session.getState().designs?.open === from; i++) await new Promise((r) => setTimeout(r, 100));
+        for (let i = 0; i < 20 && first && startsDesign(session.getState().designs); i++) await new Promise((r) => setTimeout(r, 100));
         toast(`Deleted ${name}`, undoStep(session, cmd, step));
         return true;
       } catch (e) {
@@ -88,10 +91,10 @@ export function useDeletes() {
           return void toast(why(e, "This page can't be deleted"));
         }
         const names = (route: string) => doc.getState().frames.find((f) => f.route === route)?.name ?? route;
-        const open = session.getState().designs?.open;
+        const list = session.getState().designs;
         const ok = await confirm({
           title: `Delete the page ${frame.name}?`,
-          body: pageWords(plan, names, open === ORIGINAL_APP),
+          body: pageWords(plan, names, startsDesign(list) ? "original" : list?.open === ORIGINAL_APP ? "project" : "design"),
           action: "Delete page",
           danger: true,
           ...(opener ? { opener } : {}),

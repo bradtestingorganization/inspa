@@ -151,7 +151,7 @@ export function Home({
       if (!q || has(p.name)) return [{ project: p, designs: p.designs, original: !p.missing, pages: [] as HomePage[] }];
       const designs = p.designs.filter((d) => has(d.name));
       const found = (pages[p.path] ?? []).filter((page) => has(page.label, page.path)).slice(0, 8);
-      const original = !p.missing && has("Original app");
+      const original = !p.missing && has(p.direct ? "Main" : "Original app");
       return designs.length || found.length || original ? [{ project: p, designs, original, pages: found }] : [];
     });
   }, [projects, pages, q]);
@@ -319,9 +319,9 @@ export function Home({
                 {original ? (
                   <Card
                     testId="home-original"
-                    name="Original app"
+                    name={p.direct ? "Main" : "Original app"}
                     picture={p.picture === null ? null : pictureUrl(p.path, ORIGINAL, p.picture)}
-                    line={p.branch ? `As it is on ${p.branch}` : "As it is in the folder"}
+                    line={p.direct ? "The project itself" : p.branch ? `As it is on ${p.branch}` : "As it is in the folder"}
                     onOpen={() => onOpen(p, p.noDesigns ? {} : { design: ORIGINAL })}
                   />
                 ) : null}

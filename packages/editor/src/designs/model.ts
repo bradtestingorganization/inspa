@@ -1,7 +1,13 @@
-import type { Design, DesignComparison } from "@inspa/protocol";
+import { ORIGINAL_APP, type Design, type DesignComparison, type DesignsList } from "@inspa/protocol";
 import type { Frame } from "../doc.js";
 import { relativeTime } from "../history/turns.js";
 import { plainName } from "../inspector/context.js";
+
+/** The next change starts a new design: the original app is open, and it is not a project Inspa started, which takes changes itself. */
+export const startsDesign = (d: DesignsList | null | undefined): boolean => d?.open === ORIGINAL_APP && !d.original.direct;
+
+/** What the original app is called: a project Inspa started is the work itself. */
+export const originalName = (d: DesignsList | null | undefined): string => (d?.original.direct ? "Main" : "Original app");
 
 /** A page's address without its query. */
 export const bare = (route: string) => route.split("?")[0]!;

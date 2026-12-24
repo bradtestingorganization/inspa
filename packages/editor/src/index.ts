@@ -57,6 +57,7 @@ export {
   type SessionStore,
   type Step,
 } from "./session.js";
+export { startsDesign } from "./designs/model.js";
 export {
   arrowBetween,
   chromeScale,

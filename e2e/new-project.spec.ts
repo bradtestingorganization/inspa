@@ -1,5 +1,5 @@
 // A new project, from Home to its first page: it opens on an empty canvas with the chat ready, and nothing is made until
-// the person makes it. A ready-made page becomes `/`, in a design; undo empties the canvas again and redo brings the
+// the person makes it. A ready-made page becomes `/`, in the project itself (no design is made for it); undo empties the canvas again and redo brings the
 // page back; a page asked for in the chat gets its route too. The project is still empty when it is opened later.
 // No network: a fake `npm install` links the packages this repo has; anything else goes to the real npm.
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -111,9 +111,11 @@ test("it opens empty with the chat ready; a ready-made page becomes /; undo and 
   await expect(home(page).getByRole("heading", { name: "Dashboard" })).toBeVisible({ timeout: 90_000 });
   await expect(card(page)).toHaveCount(0);
   await expect(frames(page)).toHaveCount(1);
-  // The first change went into a design; the original is as it was.
+  // The page is in the project itself, not in a design beside an empty original.
   const dir = join(tmp, "projects", "client-portal");
-  expect(existsSync(join(dir, "src/pages"))).toBe(false);
+  expect(existsSync(join(dir, "src/pages"))).toBe(true);
+  expect(existsSync(join(dir, ".inspa/worktrees/designs"))).toBe(false);
+  await expect(page.getByTestId("editor-session")).toHaveText("Main");
 
   await page.getByTestId("editor-canvas").click({ position: { x: 700, y: 60 } });
   await page.keyboard.press("ControlOrMeta+z");
@@ -138,5 +140,6 @@ test("the first page can be asked for in the chat, and gets its route", async ({
   await page.keyboard.press("Enter");
   await expect(home(page).getByRole("heading", { name: "A page for a small bakery" })).toBeVisible({ timeout: 90_000 });
   await expect(card(page)).toHaveCount(0);
-  expect(readFileSync(join(tmp, "projects", "bakery", "src/App.tsx"), "utf8")).not.toContain("<Route ");
+  expect(readFileSync(join(tmp, "projects", "bakery", "src/App.tsx"), "utf8")).toContain("<Route ");
+  expect(existsSync(join(tmp, "projects", "bakery", ".inspa/worktrees/designs"))).toBe(false);
 });

@@ -119,6 +119,23 @@ describe("planDevServer", () => {
     expect(server.stops).toBe(1);
   });
 
+  it("starts it again on the port it had: the proxy and the frames keep that address", async () => {
+    const seen: unknown[] = [];
+    const plan = planDevServer({
+      cwd: DIR,
+      out: sink().out,
+      ...deps({
+        find: async () => nothing,
+        start: async (_p, o) => {
+          seen.push({ env: o?.env, ports: o?.ports, args: o?.args });
+          return started("http://localhost:5179");
+        },
+      }),
+    });
+    await plan.connect(5179);
+    expect(seen).toEqual([{ env: { PORT: "5179" }, ports: [5179], args: ["--port", "5179"] }]);
+  });
+
   it("uses the detected package manager and script name in the command it prints", async () => {
     const { lines, out } = sink();
     const plan = planDevServer({

@@ -177,8 +177,9 @@ export function walkFiles(root) {
   return out;
 }
 
-/** Files nothing runs: source maps and TypeScript declarations. */
+/** Files nothing runs: source maps and TypeScript declarations, but not TypeScript's own `lib.*.d.ts`: the type check reads those. */
 export function isPrunable(file) {
+  if (/[\\/]node_modules[\\/]typescript[\\/]lib[\\/]lib\.[\w.]*d\.ts$/.test(file)) return false;
   return /\.map$/.test(file) || /\.d\.[cm]?ts$/.test(file);
 }
 

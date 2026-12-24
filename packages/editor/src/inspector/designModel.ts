@@ -270,7 +270,7 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[],
   const original = useRef(false);
   useEffect(() => {
     const d = session.getState().designs;
-    original.current = !!d && (!d.open || d.open === ORIGINAL_APP);
+    original.current = !!d && (!d.open || d.open === ORIGINAL_APP) && !d.original.direct;
   }, [session, src]);
   useEffect(() => {
     if (!id || !src) return;

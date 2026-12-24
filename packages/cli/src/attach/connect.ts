@@ -46,7 +46,7 @@
  */
 import path from "node:path";
 import { getFreePort } from "@inspa/core";
-import { detectProject, nodeDetectFs, type DetectedProject, type DetectFs } from "../detect/index.js";
+import { detectProject, nodeDetectFs, portArgs, type DetectedProject, type DetectFs } from "../detect/index.js";
 import { findWorkspace, listApps, nodeWorkspaceFs } from "../workspace/index.js";
 import { findRunningDevServer, fingerprint, isInside, type AttachedDevServer, type FindOptions, type FindResult } from "./find.js";
 import { httpProbe, type Probe } from "./probe.js";
@@ -142,7 +142,8 @@ export interface ConnectedDevServer {
 
 export interface DevServerPlan {
   project: DetectedProject;
-  connect(): Promise<ConnectedDevServer>;
+  /** `port`: where to start it, for a restart: the app's address must stay the one everything already uses. */
+  connect(port?: number): Promise<ConnectedDevServer>;
 }
 
 /** The sentence the unknown-project and no-dev-script messages share (https://inspa.app/docs/troubleshooting.html quotes it). */
@@ -284,7 +285,7 @@ export function planDevServer(opts: ConnectOptions): DevServerPlan {
   }
   if (project.framework === "unknown" && !opts.run) throw new ConnectError(opts.cannotStart ?? unknownProjectMessage(project));
 
-  const connect = async (): Promise<ConnectedDevServer> => {
+  const connect = async (again?: number): Promise<ConnectedDevServer> => {
     const find = opts.find ?? findRunningDevServer;
     const look = async () => {
       const found = await find(project, opts.fs ? { fs: opts.fs } : {});
@@ -372,12 +373,13 @@ export function planDevServer(opts: ConnectOptions): DevServerPlan {
     }
     // A CRA with no port of its own gets a free one (see step 4 in the header, #1690), and only that port is watched.
     const ownPort =
-      !run && project.framework === "cra" && project.portSource === "default" && !process.env.PORT ? await (opts.freePort ?? getFreePort)() : null;
+      again ?? (!run && project.framework === "cra" && project.portSource === "default" && !process.env.PORT ? await (opts.freePort ?? getFreePort)() : null);
     let started: StartedDevServer;
     try {
       started = await (opts.start ?? startDevServer)(project, {
         ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
         ...(ownPort !== null ? { env: { PORT: String(ownPort) }, ports: [ownPort] } : {}),
+        ...(again !== undefined && !run ? { args: portArgs(project, String(again), opts.fs ?? nodeDetectFs) } : {}),
         probe: ownedProbe(project, find, opts.probe),
         ...(run ? { run: { command: run.command, args: run.args, cwd: run.cwd } } : {}),
       });

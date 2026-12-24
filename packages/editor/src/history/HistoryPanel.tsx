@@ -34,6 +34,7 @@ export function HistoryPanel() {
   const cur = useSession((s) => s.cur);
   const you = useSession((s) => s.you?.name ?? null);
   const design = useSession((s) => s.designs?.designs.find((d) => d.slug === s.designs?.open));
+  const first = useSession((s) => !s.designs?.original.direct);
   const base = useSession((s) => s.designs?.original.baseRef);
   const frames = useDoc((d) => d.frames);
   const viewing = useView((s) => s.historyViewing?.n ?? null);
@@ -69,7 +70,10 @@ export function HistoryPanel() {
         <div className="v-list">
           <div className="v-pstate" data-testid="history-empty">
             <b>Nothing has changed</b>
-            <span>This is your app as it is. The first change you make starts a design, and its steps are listed here.</span>
+            <span>
+              This is your app as it is.{" "}
+              {first ? "The first change you make starts a design, and its steps are listed here." : "The changes you make are listed here."}
+            </span>
           </div>
         </div>
       ) : (
