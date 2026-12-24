@@ -649,6 +649,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   try {
     inspa = await startInspaServer({
       ...(designs ? { designs } : { nested: true }),
+      ...(opts.design?.spare ? { spare: true } : {}),
       uiDir,
       appUrl,
       port: opts.port,

@@ -86,6 +86,8 @@ export interface InspaServerOptions {
   designs?: DesignsApi;
   /** This server is a design's, inside another daemon: what the process shares outlives it. */
   nested?: boolean;
+  /** A design made ahead for the first change (designs-api.ts): no pictures of its pages are taken before they are asked for, so its app has time for the page it is made for. */
+  spare?: boolean;
 }
 
 export interface InspaServer {
@@ -175,7 +177,8 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     ...(opts.canvasShooter ? { shoot: opts.canvasShooter } : {}),
     // #1631: a cold dev server's first load is done before the first tile is asked for. Not where the browser check is
     // skipped (unit tests, most e2e specs: no headless browser at startup, #977).
-    ...(!opts.canvasShooter && process.env.INSPA_SKIP_BROWSER_CHECK !== "1" ? { warm: () => firstPages(projectRoot) } : {}),
+    ...(!opts.canvasShooter && !opts.spare && process.env.INSPA_SKIP_BROWSER_CHECK !== "1" ? { warm: () => firstPages(projectRoot) } : {}),
+    ...(opts.designs ? { hold: opts.designs.loading } : {}),
   });
   const events = opts.events ?? createEventBus();
   const routes = createRoutes({

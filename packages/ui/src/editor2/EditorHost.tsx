@@ -421,7 +421,9 @@ export function EditorHost({ api: apiProp, search, go = defaultGo, store: storeP
     };
     const tell = () => store.getState().mirror({ saving: progressNow() });
     // A change that was being saved is said to be saved when its step is there too.
-    const offProgress = watchProgress((now) => (now !== "code" && store.getState().saving === "code" && document.visibilityState !== "hidden" ? read() : tell()));
+    const offProgress = watchProgress((now) =>
+      now !== "code" && store.getState().saving === "code" && document.visibilityState !== "hidden" ? read() : tell(),
+    );
     const offDesign = store.subscribe((s, prev) => void (s.designs?.open !== prev.designs?.open && read()));
     read();
     const t = setInterval(read, SESSION_POLL_MS);

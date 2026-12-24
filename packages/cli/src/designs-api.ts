@@ -46,6 +46,8 @@ const TOUCH_AGAIN_MS = [1000, 3000, 8000];
 const SPARE_IDLE_MS = 10 * 60_000;
 /** A page is asked for again when it fails: an app's own build can still be writing what the page needs. */
 const PAGE_TRIES = 3;
+/** A page that hasn't come by then is not waited for. */
+const PAGE_WAIT_MS = 60_000;
 
 /** 200 ms apart. */
 const STOP_TRIES = 75;
@@ -80,6 +82,8 @@ export interface DesignsApi {
    * start its app and load the page there. Making it at the first change leaves the page waiting for all of that.
    */
   selected: (page?: string) => void;
+  /** Settles when the design made ahead has loaded its page; undefined when none is on its way. Never rejects. */
+  loading: () => Promise<void> | undefined;
   /** Stop every design. */
   close: () => Promise<void>;
 }
@@ -290,16 +294,16 @@ export function createDesignsApi(o: {
     idle?: ReturnType<typeof setTimeout>;
   }
   let spare: Spare | undefined;
+  let loading: Promise<void> | undefined;
 
   /** Asks the spare design's app for a page, so that it is built by the time it is looked at. */
   async function load(of: Spare, page: string): Promise<void> {
-    if (of.pages.has(page)) return;
     of.pages.set(page, false);
     const s = await of.made;
     for (let n = 0; s && n < PAGE_TRIES; n++) {
       const app = running.get(s.design!.slug)?.appUrl;
       if (!app) return;
-      const r = await fetch(new URL(page, app)).catch(() => undefined);
+      const r = await fetch(new URL(page, app), { signal: AbortSignal.timeout(PAGE_WAIT_MS) }).catch(() => undefined);
       await r?.arrayBuffer().catch(() => undefined);
       if (r?.ok) return void of.pages.set(page, true);
       await new Promise((ok) => setTimeout(ok, 1000));
@@ -329,7 +333,11 @@ export function createDesignsApi(o: {
     clearTimeout(spare.idle);
     spare.idle = setTimeout(() => void dropSpare(), SPARE_IDLE_MS);
     spare.idle.unref();
-    if (/^\/(?!\/)/.test(page)) void load(spare, page);
+    if (!/^\/(?!\/)/.test(page) || spare.pages.has(page)) return;
+    const mine: Promise<void> = Promise.all([loading, load(spare, page)]).then(() => {
+      if (loading === mine) loading = undefined;
+    });
+    loading = mine;
   }
 
   async function removeSpare(s: Session | undefined): Promise<void> {
@@ -589,6 +597,7 @@ export function createDesignsApi(o: {
       return true;
     },
     selected,
+    loading: () => loading,
     async close() {
       closed = true;
       const dropped = dropSpare();
