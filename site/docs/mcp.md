@@ -32,6 +32,8 @@ With your app open in inspa, pick something and ask your agent:
 - "Do what my comments in inspa say."
 - "Check this page at phone size in inspa."
 
+When your agent isn't sure what you want, it can ask. The question shows at the top of the chat in inspa, and your answer goes back to the agent.
+
 ## The tools it gets
 
 | Tool | What it does |

@@ -40,6 +40,7 @@ import type { RunsHost } from "./runs/cards.js";
 import { RunsCanvas } from "./runs/RunsCanvas.js";
 import { FrameDeleteKey } from "./frames/FrameDeleteKey.js";
 import { EDITOR_WRITES, OVERLAY_WRITES, readOnlyWhile } from "./history/readOnly.js";
+import { OutsideQuestionsFeed } from "./panels/OutsideQuestions.js";
 import { RunNotifications } from "./surfaces/Overlays.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
@@ -154,6 +155,7 @@ export function Editor({
               <Canvas snapshots={snapshots} {...(runs ? { runs: runs.store } : {})} />
               {runs && <RunsCanvas host={runs} />}
               {runs && <RunNotifications store={runs.store} />}
+              <OutsideQuestionsFeed />
               <PeopleLayer />
               {/* V3-04 › DOM contract: the default chrome (the islands ⌘\ hides), one element that gains data-hidden. It
                     lays nothing out (display: contents), so each island keeps its own place and motion. */}

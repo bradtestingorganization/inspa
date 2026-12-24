@@ -27,6 +27,7 @@ import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { useDoc, useSession, useView } from "../stores.js";
 import { RowMenu } from "../surfaces/RowMenu.js";
 import { Agents } from "./Agents.js";
+import { OutsideQuestions } from "./OutsideQuestions.js";
 import { useArrivals } from "./arrivals.js";
 import { ChatEntry } from "./ChatMessages.js";
 import { ReviewsLine, ReviewsList } from "./Reviews.js";
@@ -174,6 +175,7 @@ export function ChatPanel({ runs = NO_RUNS, snapshots }: { runs?: RunsHost; snap
       </header>
       {chats && <Agents runs={runs} chats={chats} />}
       <ReviewsLine onOpen={() => setReviewing(true)} />
+      <OutsideQuestions />
       <div
         className="ed-chat"
         data-testid="chat-body"

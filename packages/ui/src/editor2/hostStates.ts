@@ -20,7 +20,7 @@
  * - A frame saved in a declared state loads its plain route first (the editor host doesn't know the declaration until
  *   a frame says `inspa:ready`); once it is known the frame is pointed at the state's route.
  */
-import { fixtureStates, type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesProp } from "@inspa/editor";
+import { fixtureStates, QUESTIONS_CHANGED, type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesProp } from "@inspa/editor";
 import { useEffect, useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
 import { isPinId, screenRoute, type Screen, type WorkspaceDoc } from "../canvasModel.js";
@@ -287,9 +287,13 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
         socket?.addEventListener("message", (e) => {
           const changed = statesChangedOf(e.data);
           if (changed) takeThumbs(changed.frameId, changed.report);
+          else if (typeof e.data === "string" && e.data.includes('"type":"question.')) window.dispatchEvent(new Event(QUESTIONS_CHANGED));
         });
         // One that opened while this was not connected closed nothing here.
-        socket?.addEventListener("open", () => retry && window.dispatchEvent(new Event(EVENTS_CLOSED)));
+        socket?.addEventListener("open", () => {
+          if (retry) window.dispatchEvent(new Event(EVENTS_CLOSED));
+          window.dispatchEvent(new Event(QUESTIONS_CHANGED));
+        });
         // The daemon closes it when another design opens; the next one is that design's.
         socket?.addEventListener("close", () => {
           if (closed) return;

@@ -32,6 +32,9 @@
  *   POST /api/runs/pause              → { ok, paused: true, queued }: queued runs wait until resumed (going runs go
  *                                       on and land; an MCP client's claim is still granted)
  *   POST /api/runs/resume             → { ok, paused: false, queued }: queued runs start again, in order
+ *   POST /api/questions/ask { client?, question, options?, elementId? } → { ok, answer }, held until the designer
+ *                                       answers; 409 `nobody` when no editor is open, 410 `withdrawn` when the asker left
+ *   GET  /api/questions               → { questions }: the ones waiting
  *   POST /api/questions/answer { questionId, answer } → { ok, questionId }; 404 `not-found`
  *   POST /api/coordination/call { client?, tool, args? } → { ok, result }: `inspa mcp`'s bridge (protocol
  *                                       `coordinationCommands`): one coordination tool (`claim_scope`, `release_scope`,
@@ -50,7 +53,7 @@
  *
  * The stdio `inspa mcp` reaches this coordinator through `/api/coordination/*` (mcp/coordination-bridge.ts), so an
  * agent in the user's own terminal holds its leases on this scheduler, beside inspa's own runs. Its `ask_designer`
- * stays the runs desk's (`/api/runs/ask`) until the editor renders `question.asked`.
+ * asks for the run of Inspa's own that is going (`/api/runs/ask`), else through `/api/questions/ask`.
  *
  * Lanes (#144): with {@link DaemonRunsOptions.lanes} (the daemon passes Settings' `lanes`, read each time a run may
  * take one, and a dev server per lane from the dev-server manager), a run whose files another run holds works in
@@ -85,11 +88,13 @@ import {
 } from "@inspa/core";
 import {
   answerQuestionCommand,
+  askQuestionCommand,
   cancelRunCommand,
   coordinationCallCommand,
   coordinationTouchCommand,
   editQueuedRunCommand,
   enqueueRunsCommand,
+  listQuestionsCommand,
   pauseQueueCommand,
   reorderRunsCommand,
   resumeQueueCommand,
@@ -98,7 +103,7 @@ import {
   type DaemonEvent,
   type SourceLocation,
 } from "@inspa/protocol";
-import { commandRoute, type CommandReply, type CommandRoute } from "./command-routes.js";
+import { commandRead, commandRoute, type CommandReply, type CommandRoute } from "./command-routes.js";
 import type { EventBus } from "./event-bus.js";
 import { answerQuestionCommandHandler, ScopeCoordinator } from "./mcp/coordination.js";
 import { coordinationTools } from "./mcp/coordination-tools.js";
@@ -115,6 +120,8 @@ export const SCHEDULER_ROUTE_PATHS = {
   edit: "/api/runs/edit",
   pause: "/api/runs/pause",
   resume: "/api/runs/resume",
+  ask: "/api/questions/ask",
+  questions: "/api/questions",
   answer: "/api/questions/answer",
   coordinationCall: "/api/coordination/call",
   coordinationTouch: "/api/coordination/touch",
@@ -135,6 +142,8 @@ export interface DaemonRunsOptions {
   lanes?: RunLaneOptions;
   /** The design session's ceiling on all its runs together (Settings' `sessionBudget`, read on every step). Absent: none. */
   sessionBudget?: RunSchedulerOptions["sessionBudget"];
+  /** Whether an editor is open to answer a question. Absent: yes. */
+  watched?: () => boolean;
   /** Lease lifetime without a heartbeat (tests). Default the scheduler's 30 s. */
   leaseTtlMs?: number;
   /** An event the bus refused (a daemon bug). Default: logged; the scheduler goes on either way. */
@@ -378,6 +387,19 @@ export function createDaemonRuns(opts: DaemonRunsOptions): DaemonRuns {
       scheduler.resume();
       return [200, { ok: true, paused: scheduler.paused, queued: scheduler.queued() }];
     }),
+    commandRoute(askQuestionCommand, BODY, async (body, c) => {
+      const parsed = askQuestionCommand.request.safeParse(body);
+      if (!parsed.success) return invalid(parsed.error);
+      if (opts.watched?.() === false) return [409, { error: "Inspa isn't open in a window, so there is nobody to ask.", reason: "nobody" }];
+      const { client, ...question } = parsed.data;
+      // The question goes when its agent stops waiting.
+      const left = new AbortController();
+      const { outgoing } = c.env;
+      outgoing.once("close", () => outgoing.writableEnded || left.abort());
+      const answer = await coordinator.ask(client, question, left.signal);
+      return answer === undefined ? [410, { error: "The question was withdrawn.", reason: "withdrawn" }] : [200, { ok: true, answer }];
+    }),
+    commandRead(listQuestionsCommand, {}, () => ({ questions: coordinator.questions() })),
     commandRoute(answerQuestionCommand, BODY, (body) => {
       const { status, body: reply } = answerQuestionCommandHandler(coordinator, body);
       return [status, reply];

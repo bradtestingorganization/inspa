@@ -63,6 +63,8 @@ export interface OverlayCommands {
   locks?: OverlayFeed<readonly string[]>;
   /** OV-11: the key a lock is kept under, for an element's `data-inspa-src` (the host's `lockKeyOf`). */
   lockKeyOf?(src: string): string;
+  /** OV-11: where the page at `route` is written, `file:line` of its component; null when the host doesn't know. */
+  pageSrc?(route: string): string | null;
   /**
    * OV-5: the distances from the selected box `from` to `to` (another element, or the selection's parent), each named
    * with the project's spacing token when it equals one. Synchronous: it runs on every hover change while ⌥ is held.

@@ -10,8 +10,8 @@
  *   the client's leases.
  * - `coordination.touch { client? }`: a sign of life from `client` (any other tool call it made): its leases are renewed.
  *
- * `ask_designer` is not bridged: `inspa mcp` keeps the runs desk's (`POST /api/runs/ask`, the run card), because the
- * editor does not render the coordinator's `question.asked` card yet. {@link BRIDGED_COORDINATION_TOOLS} is the set.
+ * `ask_designer` is not bridged: it waits on the designer, so it has routes of its own (`/api/runs/ask` for a run of
+ * Inspa's, else `/api/questions/ask`). {@link BRIDGED_COORDINATION_TOOLS} is the set.
  */
 
 import { z } from "zod";

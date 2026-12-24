@@ -21,6 +21,7 @@
  *    is only printed.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import type { CliIO } from "./index.js";
 import { inspaHere, inspaHereParts } from "./inspa-command.js";
@@ -526,6 +527,24 @@ export function detectAgents(cwd: string): AgentName[] {
   return out;
 }
 
+/**
+ * Whether Inspa's Claude Code plugin is on for this folder: it brings the same server, hooks and skills, so writing them
+ * too would run them twice. The nearest settings file that names it decides, as in Claude Code.
+ */
+export function claudePluginOn(cwd: string, home = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude")): boolean {
+  for (const file of [join(cwd, ".claude", "settings.local.json"), join(cwd, ".claude", "settings.json"), join(home, "settings.json")]) {
+    try {
+      const { enabledPlugins } = JSON.parse(readFileSync(file, "utf8")) as { enabledPlugins?: unknown };
+      if (!isObject(enabledPlugins)) continue;
+      const said = Object.entries(enabledPlugins).filter(([name]) => name.startsWith("inspa@"));
+      if (said.length) return said.some(([, on]) => on !== false);
+    } catch {
+      // Missing or not JSON: it says nothing.
+    }
+  }
+  return false;
+}
+
 /** Every change `init --agent <agent>` would make in `cwd` (or, with `remove`, undo). Throws Refused. */
 export function planAgent(cwd: string, agent: AgentName, opts: Pick<InitAgentOptions, "writeAgentsMd" | "remove"> = {}): FileChange[] {
   const remove = !!opts.remove;
@@ -658,6 +677,12 @@ export async function runInitAgent(io: CliIO, cwd: string, opts: InitAgentOption
 
   const plans: Array<{ agent: AgentName; changes: FileChange[] }> = [];
   try {
+    if (!opts.remove && agents.includes("claude") && claudePluginOn(cwd)) {
+      agents = agents.filter((a) => a !== "claude");
+      io.out("Inspa for claude: the Inspa plugin is on in Claude Code and covers this folder, so nothing was written.\n");
+      if (planAgent(cwd, "claude", { remove: true }).some(isWrite))
+        io.out("This folder also has files from an earlier `inspa init`, so Claude Code has Inspa twice. Take them out: inspa init --agent claude --remove\n");
+    }
     for (const agent of agents) plans.push({ agent, changes: planAgent(cwd, agent, opts) });
   } catch (e) {
     if (e instanceof Refused) {

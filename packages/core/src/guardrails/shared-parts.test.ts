@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { changedParts, changedSelectors, onOtherPages, partAt, partsToAsk, saysEverywhere } from "./shared-parts.js";
+import { discoverRoutes } from "../routes.js";
+import { changedParts, changedSelectors, lockAround, onOtherPages, partAt, partsToAsk, saysEverywhere } from "./shared-parts.js";
 
 let root: string;
 const FILES: Record<string, string> = {
@@ -34,6 +35,22 @@ beforeAll(() => {
   }
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+describe("lockAround", () => {
+  it("covers what is inside the locked element, also in components only it draws, and leaves shared ones free", () => {
+    const tasks = "src/features/Tasks.tsx:3";
+    expect(lockAround(root, [tasks], "src/features/Tasks.tsx:3:16")).toBe(tasks);
+    expect(lockAround(root, [tasks], "src/features/Tasks.tsx:6:10")).toBe(tasks); // Row, drawn in it alone
+    expect(lockAround(root, [tasks], "src/ui/Button.tsx:8:10")).toBeNull(); // also on the sign-in page
+    expect(lockAround(root, [tasks], "src/features/Roster.tsx:2:10")).toBeNull();
+    expect(lockAround(root, [tasks, "src/features/sign-in.tsx:3"], "src/ui/Button.tsx:8:10")).not.toBeNull(); // everywhere it is drawn
+    // A page locked from its menu: the line its component is declared on.
+    const page = discoverRoutes(root).routes.find((r) => r.path === "/tasks")!.page!;
+    expect(lockAround(root, [`${page.file}:${page.line}`], "src/features/Tasks.tsx:6:10")).toBe("src/features/Tasks.tsx:2");
+    expect(lockAround(root, [], "src/features/Tasks.tsx:3")).toBeNull();
+    expect(lockAround(root, [tasks], "not a place")).toBeNull();
+  });
+});
 
 describe("changedParts", () => {
   it("counts the places and pages of a component, through feature folders and layouts", () => {

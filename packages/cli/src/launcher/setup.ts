@@ -24,7 +24,7 @@ import { agentAccounts, isAccountId, SignInRefused, type AgentAccount } from "..
 import { githubAccount } from "../github-account.js";
 import { devCommand } from "../attach/start.js";
 import { detectProject, nodeDetectFs } from "../detect/index.js";
-import { AGENTS, codexToml, isAgentName, mcpServerEntry, planAgent, runInitAgent, type AgentName } from "../init-agent.js";
+import { AGENTS, claudePluginOn, codexToml, isAgentName, mcpServerEntry, planAgent, runInitAgent, type AgentName } from "../init-agent.js";
 import type { LauncherReply } from "./server.js";
 import { OpenError, projectFramework } from "./session.js";
 import { projectName } from "../routes/meta.js";
@@ -143,7 +143,7 @@ const added = (root: string, agent: AgentName): boolean => {
     }
   }
   try {
-    return planAgent(root, agent)[0]!.outcome === "unchanged";
+    return (agent === "claude" && claudePluginOn(root)) || planAgent(root, agent)[0]!.outcome === "unchanged";
   } catch {
     return false; // its config file can't be read: adding says why
   }

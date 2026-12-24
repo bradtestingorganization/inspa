@@ -227,11 +227,12 @@ describe("the edit runner holds a step that needs approval (runEdit, askFirst)",
     expect(dep).toMatchObject({ type: "done", needsApproval: { reasons: ["dependency", "behaviour"], dependencies: ["left-pad"] } });
     expect(readFileSync(path.join(dir, "package.json"), "utf8")).not.toContain("left-pad");
 
-    writeAgentControls(dir, { lock: "src/App.tsx:7:7" }); // the <section>; the selection is the <p> inside it
+    writeAgentControls(dir, { lock: "src/App.tsx:7:7" }); // the <section>
+    const heading = { src: "src/App.tsx:6:7", component: "App" }; // beside it: one inside is refused before it runs
     const app = readFileSync(path.join(dir, "src/App.tsx"), "utf8");
     const locked = await runEdit({
       root: dir,
-      selection,
+      selection: heading,
       prompt: "four",
       agent: writer({ "src/App.tsx": app.replace("3 invoices due", "4 invoices due") }),
       askFirst: {},
@@ -241,7 +242,7 @@ describe("the edit runner holds a step that needs approval (runEdit, askFirst)",
 
     const small = await runEdit({
       root: dir,
-      selection,
+      selection: heading,
       prompt: "title",
       agent: writer({ "src/App.tsx": app.replace("<h1>Invoices", "<h1>Bills") }),
       askFirst: {},
