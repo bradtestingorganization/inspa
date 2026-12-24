@@ -6,7 +6,7 @@
  *
  * The geometry is pure and unit tested; `glide` and `flyTo` drive the view store on animation frames.
  */
-import { CAMERA_SHIFT_MS, cameraShiftProgress, createFlight, fitBox, runFlight, type Camera } from "../camera.js";
+import { CAMERA_SHIFT_MS, cameraShiftProgress, createFlight, fitBox, runFlight, type Camera, type Insets } from "../camera.js";
 import { HEADER_ROOM, type Frame } from "../doc.js";
 import { RAIL_LEFT, RAIL_WIDTH } from "../panels/geometry.js";
 import type { CameraRequest } from "../cameraRequest.js";
@@ -147,16 +147,10 @@ export function glide(view: ViewStore, to: Camera, ms = GLIDE_MS, kind: CameraRe
 }
 
 /**
- * IN-11: flies the camera to `f` (the F flight, spring.camera), fitting it in what the inspector leaves of a `vw` × `vh`
+ * IN-11: flies the camera to `f` (the F flight, spring.camera), fitting it in what `insets` leave of a `vw` × `vh`
  * canvas, at most at 100%. Returns stop; any other camera change stops it too.
  */
-export function flyTo(view: ViewStore, f: Pick<Frame, "x" | "y" | "w" | "h">, vw: number, vh: number, panelWidth: number): () => void {
-  const insets = {
-    top: 72,
-    right: EDGE + panelWidth + CLEAR,
-    bottom: 88,
-    left: RAIL_EDGE,
-  };
+export function flyTo(view: ViewStore, f: Pick<Frame, "x" | "y" | "w" | "h">, vw: number, vh: number, insets: Insets): () => void {
   const to = fitBox({ x: f.x, y: f.y - HEADER_ROOM, w: f.w, h: f.h + HEADER_ROOM }, vw, vh, insets, 1);
   const { camera, reducedMotion } = view.getState();
   const flight = createFlight(camera, to, vw, vh, reducedMotion);
