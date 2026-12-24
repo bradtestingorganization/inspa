@@ -24,7 +24,7 @@ import { EditorContext, useCommands, useView, useViewApi } from "./stores.js";
 import { FrameStatus, useFrameStatusClass, useShowsSnapshot } from "./frames/FrameStatus.js";
 import { COMING_SOON } from "./frames/commands.js";
 import { useFrameCommands, useFrameFacts } from "./frames/facts.js";
-import { useFrameHolding, useFrameRipples, useFrameSkeletons } from "./runs/editingFrames.js";
+import { useFrameAura, useFrameHolding, useFrameRipples, useFrameSkeletons } from "./runs/editingFrames.js";
 
 interface LodContextValue {
   detail: DetailStore;
@@ -118,6 +118,9 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   const { snapshots } = useLod();
   const facts = useFrameFacts(f.id);
   const cover = detail === "live" ? facts?.cover : undefined;
+  // Said on the opened page only, and not where the agent's own tag already says it is working there.
+  const opened = useView((s) => s.focusedFrame === f.id);
+  const agentHere = useFrameAura(f.id) !== null;
   const kept = cover ? (snapshots.good?.(f.id) ?? null) : null;
   const [settledSnap, setSettledSnap] = useState<string | null>(null);
   const [holdBanner, setHoldBanner] = useState<{ url: string; closing: boolean } | null>(null);
@@ -237,7 +240,7 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           <FrameSkeleton opening={false} />
         </div>
       )}
-      {cover === "updating" && (
+      {cover === "updating" && opened && !agentHere && (
         <div className="v-fstat ed-updating" role="status" data-testid="editor-frame-updating">
           Updating the page…
         </div>

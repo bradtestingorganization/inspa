@@ -85,7 +85,8 @@ export function createDaemonSnapshots(
         const old = shown.get(id);
         const t = tries.get(id);
         if (old && t?.path === path && t.n >= MAX_TRIES - 1) {
-          forget(id);
+          shown.delete(id);
+          drop(id, old.url);
         }
         throw new Error("the page was still empty");
       }
