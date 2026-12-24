@@ -99,7 +99,11 @@ await step("pages", async () => {
   for (const until = Date.now() + 90_000; Date.now() < until; await sleep(1000)) {
     got = await frames.evaluateAll((els) => ({
       pages: els.map((e) => e.getAttribute("aria-label")),
-      drawn: els.filter((e) => e.querySelector("iframe.ed-app") || [...e.querySelectorAll("img")].some((i) => i.complete && i.naturalWidth > 0)).length,
+      drawn: els.filter(
+        (e) =>
+          e.querySelector('iframe.ed-app, [data-testid="editor-frame-needs-example"]') ||
+          [...e.querySelectorAll("img")].some((i) => i.complete && i.naturalWidth > 0),
+      ).length,
     }));
     if (got.pages.length > 1 && got.drawn === got.pages.length) return got;
   }
@@ -156,10 +160,7 @@ await step("chat", async () => {
   const at = await place();
   await page.mouse.click(at.x, at.y);
   await sleep(1000);
-  await page
-    .locator('[data-testid="rail-chat"]')
-    .click({ timeout: 5000 })
-    .catch(() => {});
+  if (!(await page.getByTestId("composer-input").isVisible())) await page.locator('[data-testid="rail-chat"]').click({ timeout: 5000 });
   await page.getByTestId("composer-input").click();
   await page.getByTestId("composer-input").fill("Make this louder");
   await page.keyboard.press("Enter");

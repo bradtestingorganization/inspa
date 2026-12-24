@@ -39,6 +39,7 @@ jobs:
           Start-Process "$env:LOCALAPPDATA\Inspa\Inspa.exe" -RedirectStandardError shell-err.log -RedirectStandardOutput shell-out.log
           node .github/tmp-walk-installed.mjs C:\work\shadcn-admin pics C:\pw
           $code = $LASTEXITCODE
+          .\.github\tmp-own-window.ps1
           Get-Content shell-err.log, shell-out.log -ErrorAction SilentlyContinue | Select-Object -Last 60
           Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '*\Inspa\*' -or $_.CommandLine -like '*shadcn-admin*' } | ForEach-Object { "$($_.Name) $([int]($_.WorkingSetSize/1MB)) MB $($_.CommandLine)".Substring(0, [Math]::Min(220, "$($_.Name) $([int]($_.WorkingSetSize/1MB)) MB $($_.CommandLine)".Length)) }
           exit $code
