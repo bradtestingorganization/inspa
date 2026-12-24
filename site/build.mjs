@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Marked } from "marked";
+import { build as buildShop } from "vite";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRAND = join(HERE, "../brand");
@@ -110,8 +111,19 @@ function renderDoc(file) {
   return { file, ...meta, html, headings };
 }
 
+/** The logo as parts the home page can move and recolor: the ink, the blue frame, its handles, the spiral and the name. */
+function lockup() {
+  let paths = 0;
+  return readFileSync(join(BRAND, "inspa-logo.svg"), "utf8")
+    .replace(/<svg [^>]*viewBox="([^"]+)"[^>]*><title>.*?<\/title>/, '<svg class="lockup" viewBox="$1" aria-hidden="true">')
+    .replace(/<(path|rect) ([^>]*)>/g, (_, tag, rest) => {
+      const kind = tag === "rect" ? (rest.includes('fill="none"') ? "blue" : "grip") : ["ink", "ink spiral", "word"][paths++];
+      return `<${tag} class="${kind}" ${rest}>`;
+    });
+}
+
 const shell = read("src/shell.html");
-function page({ path, title, description, body, bodyClass, root }) {
+function page({ path, title, description, body, bodyClass, root, head = "" }) {
   return fill(shell, {
     title: escape(title),
     description: escape(description),
@@ -121,6 +133,7 @@ function page({ path, title, description, body, bodyClass, root }) {
     body: body.replaceAll("{{repo}}", REPO).replaceAll("{{root}}", root),
     bodyClass,
     root,
+    head,
   });
 }
 
@@ -128,7 +141,7 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(join(OUT, "docs"), { recursive: true });
 mkdirSync(join(OUT, "fonts"));
 cpSync(at("media"), join(OUT, "media"), { recursive: true });
-for (const file of ["site.css", "site.js", "hero.js", "docs.js"]) cpSync(at("src", file), join(OUT, file));
+for (const file of ["site.css", "site.js", "home.css", "home.js", "docs.js"]) cpSync(at("src", file), join(OUT, file));
 for (const file of ["inspa-logo.svg", "inspa-logo-on-dark.svg", "favicon.svg"]) cpSync(join(BRAND, file), join(OUT, file));
 for (const font of [
   "instrument-sans-latin-400-normal",
@@ -144,7 +157,9 @@ for (const font of [
 // GitHub Pages would otherwise run the files through Jekyll.
 writeFileSync(join(OUT, ".nojekyll"), "");
 
+await buildShop({ configFile: at("shop/vite.config.js") });
 const home = read("src/home.html")
+  .replace("{{lockup}}", lockup())
   .replace(/\{\{film:(\S+) (.+?)\}\}/g, (_, name, label) => film(name, label, ""))
   .replace(/\{\{shot:(\S+) (.+?)\}\}/g, (_, name, label) => shot(name, label, ""));
 writeFileSync(
@@ -156,6 +171,7 @@ writeFileSync(
       "inspa opens your running app on a canvas. Change it by hand or ask your own AI, and every change lands in your code. Free and source-available.",
     body: home,
     bodyClass: "home",
+    head: '\n<link rel="stylesheet" href="home.css">',
     root: "",
   }),
 );
