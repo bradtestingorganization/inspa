@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findRepeats, makeRepeat, repeatAt } from "./edit/repeats.js";
-import { styleUses, libraryParts, libraryRules, libraryStatuses, readLibrarySettings, withNote, writeLibrarySettings } from "./library.js";
+import { styleUses, libraryGroups, libraryParts, libraryRules, libraryStatuses, readLibrarySettings, withNote, writeLibrarySettings } from "./library.js";
 import { readHouseRules } from "./rules.js";
 
 let root: string;
@@ -101,6 +101,50 @@ it("counts a color in classes and in var(), and not where another is made from i
         { file: "src/a.css", n: 1 },
       ],
     },
+  });
+});
+
+describe("the libraries a project uses", () => {
+  const DIALOG = `import * as DialogPrimitive from "@radix-ui/react-dialog";
+const Dialog = DialogPrimitive.Root;
+function DialogContent(props: object) { return <div {...props} />; }
+export { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter };
+`;
+  const shadcn = () => {
+    put("components.json", JSON.stringify({ aliases: { ui: "@/components/ui", utils: "@/lib/utils" } }));
+    put("tsconfig.json", JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }));
+    put("src/components/ui/button.tsx", "export function Button(props: object) { return <button {...props} />; }\n");
+    put("src/components/ui/input.tsx", "export function Input(props: object) { return <input {...props} />; }\n");
+    put("src/components/ui/dialog.tsx", DIALOG);
+  };
+
+  it("shows a shadcn part that is nothing on its own as a whole one, in the way its version is written", () => {
+    shadcn();
+    const dialog = () => libraryParts(root).find((p) => p.name === "Dialog")!;
+    expect(dialog()).toMatchObject({ library: "shadcn", opens: "defaultOpen", id: "src/components/ui/dialog.tsx#Dialog" });
+    expect(dialog().snippet!.jsx).toContain("<DialogTrigger asChild>");
+    expect(dialog().snippet!.imports.map((i) => i.file)).toContain("src/components/ui/button.tsx");
+    put("src/components/ui/dialog.tsx", DIALOG.replace("@radix-ui/react-dialog", "@base-ui/react/dialog"));
+    expect(dialog().snippet!.jsx).toContain('<DialogTrigger render={<Button variant="outline" />}>');
+  });
+
+  it("says which of shadcn's parts the project hasn't got", () => {
+    shadcn();
+    const missing = libraryGroups(root)
+      .find((g) => g.id === "shadcn")!
+      .missing.map((m) => m.name);
+    expect(missing).toContain("accordion");
+    expect(missing).not.toContain("dialog");
+  });
+
+  it("lists the parts of an installed package, with the look each has when nothing is said", () => {
+    const button = libraryParts(root).find((p) => p.id === "antd#Button")!;
+    expect(button).toMatchObject({ library: "antd", from: "antd", file: "", uses: 0 });
+    expect(button.kinds.map((k) => [k.prop, k.default])).toEqual([
+      ["type", "primary"],
+      ["size", "middle"],
+    ]);
+    expect(libraryGroups(root).map((g) => g.id)).toEqual(["antd"]);
   });
 });
 

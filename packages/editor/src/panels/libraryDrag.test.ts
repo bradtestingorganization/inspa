@@ -83,6 +83,17 @@ describe("spotFrom", () => {
     const between = spotFrom(buildTree([box("list", 0, 0, 400, 400), box("a", 0, 0, 400, 100), box("b", 0, 100, 400, 100)]), "f", 200, 350)!;
     expect(between.where).toBe("after");
   });
+  it("lands beside a button or a line of text, never inside, also over the icon in it", () => {
+    const t = buildTree([
+      box("bar", 0, 0, 400, 100),
+      box("b1", 0, 0, 200, 100, { tag: "button" }),
+      box("icon", 80, 30, 40, 40, { tag: "svg" }),
+      box("b2", 200, 0, 200, 100, { tag: "button" }),
+    ]);
+    expect(spotFrom(t, "f", 90, 50)).toMatchObject({ site: "b1", where: "before" });
+    expect(spotFrom(t, "f", 115, 50)).toMatchObject({ site: "b1", where: "after" });
+    expect(spotFrom(t, "f", 320, 50)).toMatchObject({ site: "b2", where: "after" });
+  });
   it("uses x in a row of siblings", () => {
     const s = spotFrom(tree, "f", 205, 450)!;
     expect(s).toMatchObject({ site: "b2", where: "before" });

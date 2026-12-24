@@ -169,6 +169,7 @@ export function removePrototype(root: string, slug: string): string[] {
 export function removeComponent(root: string, id: string): string[] {
   const part = libraryParts(root).find((p) => p.id === id);
   if (!part) throw new RemoveError("This component isn't in the app any more.");
+  if (part.from) throw new RemoveError(`${part.name} comes from a package, so there is no file of it to delete.`);
   const by = importedBy(root, part.file, []).length;
   if (part.uses || by)
     throw new RemoveError(

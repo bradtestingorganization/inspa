@@ -6,14 +6,15 @@
  * use it"), which library new screens are built with, and repeats marked as not a component. The first two are read by
  * every agent run with the house rules (rules.ts).
  */
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts = require("typescript");
 import { writeFileAtomicSync } from "@inspa/agents";
 import { type CallSite, type CatalogComponent, type ComponentProp, componentScan } from "./components.js";
 import { type CatalogueUse, usedOnRoutes } from "./component-catalogue.js";
 import { type InspaConfig, loadConfig, resolveInsideRoot, walkProjectFiles } from "./context.js";
-import { draftImportResolver } from "./draft-imports.js";
+import { draftImportResolver, resolveDraftImport } from "./draft-imports.js";
+import { type LibraryExample, PACKAGE_EXAMPLES, SHADCN_EXAMPLES } from "./library-examples.js";
 import { FileCache } from "./file-cache.js";
 import { discoverRoutes } from "./routes.js";
 import { scriptKind } from "./edit/move.js";
@@ -181,17 +182,21 @@ const major = (range: string | undefined): number | undefined => {
   return m ? Number(m[1]) : undefined;
 };
 
-/** Each well-known library against this project: in use already, addable, or why not. */
-export function libraryStatuses(root: string): LibraryStatus[] {
-  let deps: Record<string, string> = {};
-  let pkg = false;
+/** Every package the project lists, or null without a package.json. */
+function packagesOf(root: string): Record<string, string> | null {
   try {
     const p = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as Record<string, Record<string, string> | undefined>;
-    pkg = true;
-    deps = { ...p.peerDependencies, ...p.devDependencies, ...p.dependencies };
+    return { ...p.peerDependencies, ...p.devDependencies, ...p.dependencies };
   } catch {
-    /* no package.json: nothing can be installed */
+    return null;
   }
+}
+
+/** Each well-known library against this project: in use already, addable, or why not. */
+export function libraryStatuses(root: string): LibraryStatus[] {
+  const found = packagesOf(root);
+  const pkg = !!found;
+  const deps = found ?? {};
   return DESIGN_LIBRARIES.map((l) => {
     const inUse = l.id === "shadcn" ? existsSync(path.join(root, "components.json")) : !!deps[l.marker];
     const react = major(deps.react);
@@ -269,6 +274,35 @@ export interface LibraryPart {
   /** With no example of its own on a page: the props it needs, or null when they can't be made up. */
   props0: Record<string, string | number | boolean> | null;
   note?: string;
+  /** The library it came with, by its {@link DESIGN_LIBRARIES} id. */
+  library?: string;
+  /** The package it comes from, when it is not a file of the project (`file` is empty then). */
+  from?: string;
+  /** What it is for, in a few words. */
+  about?: string;
+  /** An ordinary use of it with what goes inside, and what that use needs. */
+  snippet?: PartSnippet;
+  /** What can be switched on and off. */
+  flags: string[];
+  /** The prop that draws it open, when part of it opens over the page. */
+  opens?: string;
+}
+
+/** Names from one module: a file of the project or a package. */
+export interface SnippetImport {
+  names: string[];
+  file?: string;
+  from?: string;
+}
+
+export interface PartSnippet {
+  jsx: string;
+  /** The part itself in it, as written: `Dialog`, `Tabs.Root`. */
+  tag: string;
+  imports: SnippetImport[];
+  css?: string[];
+  /** What goes round it where the project doesn't have it already. */
+  around?: { tag: string; open: string; imports: SnippetImport[] };
 }
 
 const textOf = (n: ts.PropertyName | undefined): string | undefined =>
@@ -463,6 +497,108 @@ function standalone(
   return { code, imports, src: site.src, size, text, ...(words ? { words } : {}) };
 }
 
+/** Where shadcn/ui's parts are in the project (`src/components/ui`), or null. */
+export function shadcnFolder(root: string): string | null {
+  let aliases: Record<string, unknown> | undefined;
+  try {
+    aliases = (JSON.parse(readFileSync(path.join(root, "components.json"), "utf8")) as { aliases?: Record<string, unknown> }).aliases;
+  } catch {
+    return null;
+  }
+  const ui = typeof aliases?.ui === "string" ? aliases.ui : typeof aliases?.components === "string" ? `${aliases.components}/ui` : "";
+  const at = ui && resolveDraftImport(root, ui, root);
+  for (const dir of [at && path.relative(root, at), "src/components/ui", "components/ui"]) {
+    if (dir && !dir.startsWith("..") && existsSync(path.join(root, dir))) return dir.split(path.sep).join("/");
+  }
+  return null;
+}
+
+/** The names a file exports itself: `export { A, B as C }`, `export function D`, `export const E`. */
+function exportNames(code: string): string[] {
+  const listed = [...code.matchAll(/export\s*\{([^}]*)\}/g)].flatMap((m) =>
+    m[1]!.split(",").map(
+      (n) =>
+        n
+          .trim()
+          .split(/\s+as\s+/)
+          .pop()!,
+    ),
+  );
+  return [...listed, ...[...code.matchAll(/export\s+(?:async\s+)?(?:function|const|class)\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]!)].filter((n) =>
+    /^[A-Z]/.test(n),
+  );
+}
+
+/** The components an example is made of (`Tabs.List` is `Tabs`). */
+const tagsIn = (jsx: string): string[] => [...new Set([...jsx.matchAll(/<([A-Z]\w*)/g)].map((m) => m[1]!))];
+
+/** A shadcn/ui example for the file it is about, or null when the project's copy lacks one of its pieces. */
+function shadcnSnippet(e: LibraryExample, name: string, code: string, fileOf: ReadonlyMap<string, string>): PartSnippet | null {
+  const base = /["']@base-ui/.test(code);
+  const button = fileOf.has("Button");
+  const jsx = e.jsx
+    .replace("$one", base ? 'defaultValue={["shipping"]}' : 'type="single" collapsible defaultValue="shipping"')
+    .replace("$first", base ? 'defaultValue={["left"]}' : 'type="single" defaultValue="left"')
+    .replace(/^( *)<(\w+) \$button>(.*)<\/\2>$/gm, (_, pad: string, tag: string, words: string) =>
+      !button
+        ? `${pad}<${tag}>${words}</${tag}>`
+        : base
+          ? `${pad}<${tag} render={<Button variant="outline" />}>${words}</${tag}>`
+          : `${pad}<${tag} asChild>\n${pad}  <Button variant="outline">${words}</Button>\n${pad}</${tag}>`,
+    );
+  const by = new Map<string, string[]>();
+  for (const n of tagsIn(jsx)) {
+    const file = fileOf.get(n);
+    if (!file) return null;
+    by.set(file, [...(by.get(file) ?? []), n]);
+  }
+  return { jsx, tag: name, imports: [...by].map(([file, names]) => ({ names, file })) };
+}
+
+/** An example as something to draw: with what goes round it, since a preview has no app round it. */
+function drawnFrom(s: PartSnippet, src: string): PartExample {
+  const around = s.around;
+  const body = around ? `${around.open}${s.jsx}</${around.tag}>` : s.jsx;
+  return {
+    code: compile(body),
+    imports: [...s.imports, ...(around?.imports ?? [])].flatMap((i) =>
+      i.names.map((n) => ({ local: n, imported: n, spec: i.from ?? "", ...(i.file ? { file: i.file } : {}) })),
+    ),
+    src,
+    ...(wordsIn(s) ? { words: wordsIn(s) } : {}),
+  };
+}
+
+/** What the part says in its example, when all that is inside it is words. */
+function wordsIn({ jsx, tag }: PartSnippet): string | undefined {
+  return new RegExp(`<${tag.replace(".", "\\.")}(?:\\s[^<>]*)?>\\s*([^<{]+?)\\s*</${tag.replace(".", "\\.")}>`).exec(jsx)?.[1];
+}
+
+/** A known library the project uses: its parts, and those of shadcn/ui it doesn't have yet. */
+export interface LibraryGroup {
+  id: string;
+  name: string;
+  docs: string;
+  missing: Array<{ name: string; line: string }>;
+}
+
+export function libraryGroups(root: string): LibraryGroup[] {
+  const folder = shadcnFolder(root);
+  return libraryStatuses(root)
+    .filter((l) => (l.id === "shadcn" ? !!folder : l.inUse && !!PACKAGE_EXAMPLES[l.id]))
+    .map((l) => ({
+      id: l.id,
+      name: l.name,
+      docs: l.docs,
+      missing:
+        l.id === "shadcn"
+          ? Object.entries(SHADCN_EXAMPLES)
+              .filter(([n]) => ![".tsx", ".jsx"].some((ext) => existsSync(path.join(root, folder!, n + ext))))
+              .map(([name, { line }]) => ({ name, line }))
+          : [],
+    }));
+}
+
 const pascal = (s: string) => s.replace(/(^|[-_.])(\w)/g, (_, __, c: string) => c.toUpperCase());
 
 /** Props a part can't do without that a literal can fill; null when one needs real data. */
@@ -504,18 +640,46 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
     return sf;
   };
   const resolve = draftImportResolver(root);
-  const used = usedOnRoutes(components, callSites, discoverRoutes(root));
+  const routes = discoverRoutes(root);
+  const used = usedOnRoutes(components, callSites, routes);
   const parts: LibraryPart[] = [];
+  const folder = shadcnFolder(root);
+  /** Which of shadcn/ui's files has each of its pieces. */
+  const uiFile = new Map<string, string>();
+  if (folder) {
+    for (const f of readdirSync(path.join(root, folder))) {
+      if (!/^[^.]+\.[jt]sx$/.test(f)) continue;
+      const file = `${folder}/${f}`;
+      for (const n of exportNames(source(file).text)) uiFile.set(n, file);
+      if (SHADCN_EXAMPLES[f.replace(/\.\w+$/, "")] && !byFile.has(file)) byFile.set(file, []);
+    }
+  }
   for (const [file, all] of byFile) {
     const text = source(file).text;
+    const known = folder && path.posix.dirname(file) === folder ? SHADCN_EXAMPLES[path.posix.basename(file).replace(/\.\w+$/, "")] : undefined;
     const exported = all.filter((c) =>
       new RegExp(
         `export\\s+(?:default\\s+)?(?:async\\s+)?(?:function|const|class)\\s+${c.name}\\b|export\\s*(?:default\\s+${c.name}\\b|\\{[^}]*\\b${c.name}\\b)`,
       ).test(text),
     );
-    if (!exported.length) continue;
     const base = pascal(path.posix.basename(file).replace(/\.[^.]+$/, ""));
-    const main = exported.find((c) => c.name === base) ?? exported.find((c) => c.name.toLowerCase() === base.toLowerCase()) ?? exported[0]!;
+    const named = exported.find((c) => c.name === base) ?? exported.find((c) => c.name.toLowerCase() === base.toLowerCase());
+    // `const Dialog = DialogPrimitive.Root` is no component the scan knows, and still the one the file is about.
+    const alias = named || !known ? undefined : exportNames(text).find((n) => n.toLowerCase() === base.toLowerCase());
+    const main =
+      named ??
+      (alias
+        ? {
+            name: alias,
+            file,
+            line: text.slice(0, Math.max(0, text.search(new RegExp(`\\b${alias}\\b`)))).split("\n").length,
+            props: [],
+            extends: [],
+            description: undefined,
+          }
+        : ((known && exported.find((c) => c.name === tagsIn(known.jsx)[0])) ?? exported[0]));
+    if (!main) continue;
+    const snippet = known && shadcnSnippet(known, main.name, text, uiFile);
     // A use inside the part's own file is how it is built, not where it is used.
     const sites = (callSites.get(main.name) ?? []).filter((s) => s.file !== file);
     const kinds: PartKind[] = [];
@@ -531,7 +695,7 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
     const rank = (e: { text: boolean; size: number }, kind: boolean) => (e.text ? 0 : 1000) + (kind ? 500 : 0) + e.size;
     let example: ReturnType<typeof standalone> = null;
     let best = Infinity;
-    for (const s of sites.slice(0, 40)) {
+    for (const s of snippet ? [] : sites.slice(0, 40)) {
       const e = standalone(s.file, source(s.file), s, root, resolve);
       const at = e
         ? rank(
@@ -560,10 +724,70 @@ export function libraryParts(root: string, config: InspaConfig = loadConfig(root
       kinds,
       exportName: new RegExp(`export\\s+default\\s+(?:(?:async\\s+)?function\\s+|class\\s+)?${main.name}\\b`).test(text) ? "default" : main.name,
       takesChildren,
-      example: example ? { code: compile(example.code), imports: example.imports, src: example.src, ...(example.words ? { words: example.words } : {}) } : null,
+      example: snippet
+        ? drawnFrom(snippet, "")
+        : example
+          ? { code: compile(example.code), imports: example.imports, src: example.src, ...(example.words ? { words: example.words } : {}) }
+          : null,
       props0: neededProps(main.props),
       ...(notes[id] ? { note: notes[id] } : {}),
+      ...(folder && path.posix.dirname(file) === folder ? { library: "shadcn" } : {}),
+      ...(snippet ? { snippet, about: known!.line, ...(known!.opens ? { opens: known!.opens } : {}) } : {}),
+      flags: [
+        ...new Set([
+          ...main.props.filter((p) => /^\s*boolean\s*$/.test(p.type) && !/^(default|initial|asChild$)/.test(p.name)).map((p) => p.name),
+          ...(snippet ? (known!.flags ?? []) : []),
+        ]),
+      ],
     });
+  }
+  const deps = packagesOf(root) ?? {};
+  for (const lib of DESIGN_LIBRARIES) {
+    const pkg = PACKAGE_EXAMPLES[lib.id];
+    if (!pkg || !deps[lib.marker]) continue;
+    const own = pkg.around;
+    const around = own && { tag: own.tag, open: own.open, imports: [{ names: own.imports, from: pkg.from }] };
+    for (const [name, e] of Object.entries(pkg.parts)) {
+      const tag = new RegExp(`<${name}\\.Root\\b`).test(e.jsx) ? `${name}.Root` : name;
+      const id = `${pkg.from}#${name}`;
+      const sites = [name, `${name}.Root`]
+        .flatMap((n) => callSites.get(n) ?? [])
+        .filter((s) => importsOf(source(s.file)).get(name)?.spec.startsWith(lib.marker));
+      const snippet: PartSnippet = {
+        jsx: e.jsx,
+        tag,
+        imports: [{ names: tagsIn(e.jsx), from: pkg.from }],
+        ...(pkg.css ? { css: pkg.css } : {}),
+        ...(around ? { around } : {}),
+      };
+      parts.push({
+        id,
+        name,
+        file: "",
+        line: 0,
+        uses: sites.length,
+        places: sites.map((s) => s.src),
+        pages: sites.length ? (usedOnRoutes([...components, { name, file: "" }], new Map([...callSites, [name, sites]]), routes).get(name) ?? []) : [],
+        props: [],
+        with: [],
+        kinds: Object.entries(e.kinds ?? {}).map(([prop, values]) => {
+          const set = new RegExp(`<${tag.replace(".", "\\.")}[^>]*\\s${prop}="([^"]+)"`).exec(e.jsx)?.[1];
+          const middle = prop === "size" ? (e.size ?? values.find((v) => ["medium", "middle", "md", "2"].includes(v))) : values[0];
+          return { prop, values, ...(set || middle ? { default: set ?? middle } : {}) };
+        }),
+        exportName: name,
+        takesChildren: false,
+        example: drawnFrom(snippet, ""),
+        props0: null,
+        ...(notes[id] ? { note: notes[id] } : {}),
+        library: lib.id,
+        from: pkg.from,
+        about: e.line,
+        snippet,
+        flags: e.flags ?? [],
+        ...(e.opens ? { opens: e.opens } : {}),
+      });
+    }
   }
   return parts.sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name));
 }

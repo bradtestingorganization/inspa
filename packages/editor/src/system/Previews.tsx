@@ -4,17 +4,21 @@
  * what it drew. A part that can't be drawn on its own says so in its box.
  */
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { useLibrary } from "./libraryView.js";
+import { useLibrary, useLibraryApi } from "./libraryView.js";
 
 export interface PreviewCell {
   /** One per box in a `Previews`. */
   key: string;
   /** `file#Name`, or `file:line:column` for a piece of a page. */
   id: string;
-  props?: Record<string, string>;
+  props?: Readonly<Record<string, string | number | boolean>>;
   state?: "hover" | "focus-visible" | "disabled";
   words?: string;
   dark?: boolean;
+  /** Drawn, but not to be seen yet. */
+  away?: boolean;
+  /** Has the whole preview to itself, so what it opens shows. */
+  free?: boolean;
 }
 
 /** How the part itself is painted, as the browser worked it out. */
@@ -32,14 +36,30 @@ interface Drawn {
 
 const DrawnContext = createContext<Readonly<Record<string, Drawn>> | null>({});
 
-export function Previews({ children, className, onLook }: { children: ReactNode; className?: string; onLook?: (key: string, look: PreviewLook) => void }) {
+export function Previews({
+  children,
+  className,
+  onLook,
+  onDrawn,
+  live = false,
+}: {
+  children: ReactNode;
+  className?: string;
+  onLook?: (key: string, look: PreviewLook) => void;
+  onDrawn?: (key: string, status: Drawn["status"]) => void;
+  /** The parts can be used: clicked, typed in, opened. */
+  live?: boolean;
+}) {
   const url = useLibrary((s) => s.data?.preview ?? null);
+  const library = useLibraryApi();
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [drawn, setDrawn] = useState<Record<string, Drawn>>({});
   const [failed, setFailed] = useState(false);
   const look = useRef(onLook);
   look.current = onLook;
+  const told = useRef(onDrawn);
+  told.current = onDrawn;
   useEffect(() => {
     const el = box.current;
     if (!el || !url) return;
@@ -68,11 +88,15 @@ export function Previews({ children, className, onLook }: { children: ReactNode;
         ready = true;
         sent = "";
         soon();
-      } else if (m.failed) setFailed(true);
-      else if (m.key && m.status) {
+      } else if (m.failed) {
+        setFailed(true);
+        // Without previews every part is listed by name, as in an app that has none.
+        library.setState((s) => ({ data: s.data && { ...s.data, preview: null } }));
+      } else if (m.key && m.status) {
         const { key, status } = m;
         setDrawn((d) => ({ ...d, [key]: { status, ...(m.look ? { look: m.look } : {}) } }));
         if (m.look) look.current?.(key, m.look);
+        told.current?.(key, status);
       }
     };
     window.addEventListener("message", onMessage);
@@ -86,23 +110,42 @@ export function Previews({ children, className, onLook }: { children: ReactNode;
       changes.disconnect();
       cancelAnimationFrame(raf);
     };
-  }, [url]);
+  }, [url, library]);
   return (
     <DrawnContext.Provider value={url && !failed ? drawn : null}>
       <div ref={box} className={`ed-pvs${className ? ` ${className}` : ""}`}>
         {children}
-        {url && !failed && <iframe ref={frame} src={url} title="Your components, drawn live" className="ed-pvs-page" tabIndex={-1} aria-hidden="true" />}
+        {url && !failed && (
+          <iframe
+            ref={frame}
+            src={url}
+            title={live ? "The component, ready to use" : "Your components, drawn live"}
+            className="ed-pvs-page"
+            {...(live ? { "data-live": "" } : { tabIndex: -1, "aria-hidden": true })}
+          />
+        )}
       </div>
     </DrawnContext.Provider>
   );
 }
 
-export function Tile({ cell, className, alone = "Shows only inside a page" }: { cell: PreviewCell; className?: string; alone?: string }) {
+export function Tile({
+  cell,
+  className,
+  alone = "Shows only inside a page",
+  waiting = null,
+}: {
+  cell: PreviewCell;
+  className?: string;
+  alone?: string;
+  /** What the box says until the part is drawn. */
+  waiting?: string | null;
+}) {
   const drawn = useContext(DrawnContext);
   const mine = drawn?.[cell.key];
   return (
     <span className={`ed-pv${className ? ` ${className}` : ""}`} data-cell={JSON.stringify(cell)} data-status={drawn ? (mine?.status ?? "drawing") : "off"}>
-      {!drawn ? "No preview in this app" : mine?.status === "alone" ? alone : null}
+      {!drawn ? "No preview in this app" : mine?.status === "alone" ? alone : mine ? null : waiting}
     </span>
   );
 }

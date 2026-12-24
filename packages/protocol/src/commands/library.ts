@@ -25,6 +25,8 @@ export const libraryCommand = defineCommand({
     parts: z.array(z.looseObject({ id: z.string(), name: z.string(), file: z.string(), uses: z.number(), words: z.string().nullable(), drawn: z.boolean() })),
     uses: z.record(z.string(), z.object({ n: z.number(), files: z.array(z.object({ file: z.string(), n: z.number() })) })),
     preview: z.string().nullable(),
+    /** The libraries in use, each with the parts it has that the project hasn't yet. */
+    groups: z.array(z.object({ id: z.string(), name: z.string(), docs: z.string(), missing: z.array(z.object({ name: z.string(), line: z.string() })) })),
     newScreens,
   }),
 });
@@ -112,6 +114,16 @@ export const addLibraryCommand = defineCommand({
   response: Written,
 });
 
+export const addPartsCommand = defineCommand({
+  name: "components.library-add-parts",
+  group: "components",
+  method: "POST",
+  path: "/api/library/add-parts",
+  summary: "Copy more of shadcn/ui's components into the project, by their names there (`accordion`).",
+  request: z.object({ names: z.array(z.string()).min(1), route }),
+  response: Written,
+});
+
 export const newScreensCommand = defineCommand({
   name: "components.library-new-screens",
   group: "components",
@@ -132,5 +144,6 @@ export const libraryCommands = [
   notComponentCommand,
   libraryNoteCommand,
   addLibraryCommand,
+  addPartsCommand,
   newScreensCommand,
 ];

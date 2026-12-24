@@ -82,6 +82,32 @@ test("shows the project's real parts, and one with every kind it comes in", asyn
   expect(errors).toEqual([]);
 });
 
+test("a component goes on a page the way it was set, by clicking the place, and undo takes it off", async ({ page }) => {
+  await open(page);
+  const button = page.locator('[data-testid="library-part"][data-name="Button"]');
+  await expect(button).toBeVisible({ timeout: 30_000 });
+  await button.click();
+  const aside = page.getByTestId("library-part-aside");
+  await aside.getByRole("textbox", { name: "Label" }).fill("Set in the library");
+  await expect(page.getByTestId("library-component")).toContainText(">Set in the library</Button>");
+  await page.getByTestId("library-put").click();
+  await expect(page.getByTestId("library-placing")).toContainText("Click where Button goes");
+  const frame = page.getByTestId("editor-frame");
+  const box = (await frame.boundingBox())!;
+  const to = { x: box.x + Math.min(box.width, 600) / 2, y: box.y + Math.min(box.height, 300) / 2 };
+  await page.mouse.move(to.x - 40, to.y - 40);
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await expect(page.getByTestId("library-ghost")).toBeVisible();
+  await expect(page.locator(".ed-ld > [data-on]").first()).toBeVisible({ timeout: 15_000 });
+  await page.mouse.click(to.x, to.y);
+  await expect(page.getByTestId("library-note")).toContainText("Button is on the page", { timeout: 60_000 });
+  await expect(page.getByTestId("library-placing")).toHaveCount(0);
+  const shown = page.frameLocator('[data-testid="editor-frame"] iframe').getByText("Set in the library");
+  await expect(shown.first()).toBeVisible({ timeout: 60_000 });
+  expect(await undo(page)).toBe(200);
+  await expect(shown).toHaveCount(0, { timeout: 60_000 });
+});
+
 test("a color changes on the page before it is saved, saving writes one line, and undo puts it back", async ({ page }) => {
   await open(page);
   await page.getByTestId("library-colors").first().click();
