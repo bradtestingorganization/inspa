@@ -8,7 +8,7 @@
  * Turn into a comment is left out until a comment can pin to what is under a note: the comments endpoint takes an
  * element's source line, and the canvas can't yet ask a frame which element sits under a point (#742).
  */
-import { memo, useEffect } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { attachToComposer, composerListening } from "../composer/attach.js";
 import type { Frame } from "../doc.js";
 import { useCommands, useDoc, useDocApi, useView, useViewApi } from "../stores.js";
@@ -86,6 +86,18 @@ const NoteView = memo(function NoteView({ note, frame }: { note: CanvasNote; fra
   const view = useViewApi();
   const picked = useView((s) => s.selectedNotes.includes(note.id));
   const at = notePosition(note, frame ? [frame] : []);
+  // The field keeps its own text while it is typed in; an Undo changes the note from outside.
+  const field = useRef<HTMLTextAreaElement | null>(null);
+  const drawn = useCallback((el: HTMLTextAreaElement | null) => {
+    field.current = el;
+    fitHeight(el);
+  }, []);
+  useEffect(() => {
+    const el = field.current;
+    if (!el || el.value === note.text || el === document.activeElement) return;
+    el.value = note.text;
+    fitHeight(el);
+  }, [note.text]);
   if (note.image)
     return (
       <div
@@ -128,7 +140,7 @@ const NoteView = memo(function NoteView({ note, frame }: { note: CanvasNote; fra
         rows={3}
         data-note-id={note.id}
         // As tall as its text: it grows while typed into, and it never scrolls.
-        ref={fitHeight}
+        ref={drawn}
         onInput={(e) => fitHeight(e.currentTarget)}
         onBlur={(e) => {
           const text = e.currentTarget.value;

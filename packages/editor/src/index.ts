@@ -225,6 +225,7 @@ export {
   type ToastOptions,
   type ToastQueue,
 } from "./surfaces/toasts.js";
+export { undoRouter } from "./undo/undoRouter.js";
 export type { StepShotsView } from "./history/turns.js";
 export { BANNER_ORDER, START_IT_YOURSELF, banners, pickBanner, sessionSignals, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";

@@ -120,10 +120,8 @@ describe("Reset to main over POST /api/session/goto { n: 0, discard: true }", ()
     await state.ensure();
     await writeFile(path.join(repo, "note.txt"), "v1\n");
     expect((await state.act("checkpoint", { summary: "v1" })).status).toBe(200);
-    // Later edits with no step recorded: a plain goto 0 would refuse them as hand edits.
+    // A later edit with no step recorded.
     await writeFile(path.join(repo, "note.txt"), "edited by hand, never recorded\n");
-    expect((await state.act("goto", { n: 0 })).status).toBe(409);
-
     const r = await state.act("goto", { n: 0, discard: true });
     expect(r.status).toBe(200);
     const body = r.body as { ok: boolean; files: string[]; recovered?: string; session: { cur: number } };

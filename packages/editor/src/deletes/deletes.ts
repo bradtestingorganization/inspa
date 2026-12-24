@@ -12,6 +12,7 @@ import type { ChatSummary } from "../runs/chats.js";
 import { useCommands, useDocApi, useSessionApi } from "../stores.js";
 import { confirm } from "../surfaces/Confirm.js";
 import { toast } from "../surfaces/toasts.js";
+import { undoRouter } from "../undo/undoRouter.js";
 import type { LibraryPart } from "../system/commands.js";
 
 export interface DeleteCommands {
@@ -52,13 +53,13 @@ export function pageWords(plan: { links: string[]; menu: boolean }, names: (rout
 }
 
 /** Back from the step that deleted it: plain Undo while it is the last one, else that step alone. */
-const undoStep = (session: ReturnType<typeof useSessionApi>, cmd: ReturnType<typeof useCommands>, step: number | undefined) => {
+const undoStep = (cmd: ReturnType<typeof useCommands>, step: number | undefined) => {
   if (step === undefined || !cmd.revertSteps) return {};
   return {
-    undo: () => {
-      if (session.getState().cur === step && cmd.undo) return cmd.undo();
+    isStep: true,
+    undo: undoRouter.ofStep(step, () => {
       cmd.revertSteps!([step]).catch((e: unknown) => toast(why(e, "It couldn't be brought back. Try Undo in History.")));
-    },
+    }),
   };
 };
 
@@ -75,7 +76,7 @@ export function useDeletes() {
         const { step } = await deletes.remove(what, name);
         // On the original app this made a design, which says so itself: that first, so the Undo stays in front.
         for (let i = 0; i < 20 && first && startsDesign(session.getState().designs); i++) await new Promise((r) => setTimeout(r, 100));
-        toast(`Deleted ${name}`, undoStep(session, cmd, step));
+        toast(`Deleted ${name}`, undoStep(cmd, step));
         return true;
       } catch (e) {
         toast(why(e, "It wasn't deleted"));
