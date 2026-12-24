@@ -93,7 +93,7 @@
   border-radius: 2px;
   background: var(--measure);
   color: var(--white);
-  font: var(--fw-medium) 10px / 1 var(--mono);
+  font: var(--fw-medium) var(--fs-mark) / 1 var(--mono);
   font-variant-numeric: tabular-nums;
 }
 .k-pad { background: var(--measure-soft); }
@@ -182,7 +182,7 @@
 .k-pin {
   width: 22px;
   height: 22px;
-  border-radius: 11px 11px 11px 2px;
+  border-radius: var(--r-3) var(--r-3) var(--r-3) 2px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -198,7 +198,7 @@
    The aura is .k-agent's hairline and its ::before blooms (no pending rule takes ::before), so each composes with it:
    a generating frame sits inside the aura. */
 :where(.k-new, .k-frame-loading, .k-frame-ready) { position: relative; }
-.k-generating { border-radius: 4px; background: var(--paper); }
+.k-generating { border-radius: var(--r-1); background: var(--paper); }
 /* A skeleton bar takes the frame's own tone (E04 FR-8 Loading, #535): the frame's ground (`--k-last`, the app's last
    colour, else --white) mixed a little toward a fixed mid grey, so a white frame shows light greys in every editor theme
    and a dark app's frame shows its own dark greys. Never --fill, which is the editor's chrome. */
@@ -206,18 +206,18 @@
   --k-ground: var(--k-last, var(--white));
   display: block;
   position: relative;
-  border-radius: 4px;
+  border-radius: var(--r-1);
   background: radial-gradient(120% 140% at 30% 40%,
     color-mix(in srgb, var(--k-ground) 94%, var(--skel-tint)) 0,
     color-mix(in srgb, var(--k-ground) 86%, var(--skel-tint)) 70%);
 }
-.k-new { border-radius: 4px; background: var(--white); }
+.k-new { border-radius: var(--r-1); background: var(--white); }
 .k-new::after {
   content: "";
   position: absolute;
   inset: 20px;
   border: 1.5px dashed var(--line-strong);
-  border-radius: 4px;
+  border-radius: var(--r-1);
   pointer-events: none;
 }
 /* Frame loads (POL-Motion): the app is hidden until it is ready, so its first white paint never shows, and the kit

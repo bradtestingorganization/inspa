@@ -12,7 +12,7 @@ describe("@inspa/kit handoff", () => {
     expect(decl(pop, "width")).toBe("360px");
     expect(decl(pop, "top")).toBe("64px");
     expect(decl(pop, "right")).toBe("12px");
-    expect(decl(pop, "border-radius")).toBe("18px");
+    expect(decl(pop, "border-radius")).toBe("var(--r-5)");
   });
 
   it("uses only the inspa tokens", () => {

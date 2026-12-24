@@ -77,26 +77,26 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
-  background: var(--paper);
+  border-radius: var(--r-5);
+  background: var(--float);
   box-shadow: var(--sh-3);
   color: var(--ink);
   font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
   overflow: hidden;
   --e-from: translateY(8px);
 }
-.e-sheet-h { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
-.e-sheet-h h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: var(--fw-semibold); letter-spacing: -0.01em; flex: 1; }
+.e-sheet-h { display: flex; align-items: center; gap: 10px; padding: 24px 24px 0; }
+.e-sheet-h h2 { margin: 0; font-size: var(--fs-heading); line-height: var(--lh-heading); font-weight: var(--fw-semibold); letter-spacing: -0.01em; flex: 1; }
 
 /* Sheet sizes (E12 SF-1): one anatomy in three sizes. Centred without a transform, which the rise owns. */
 .e-sheet--md { inset: 0; width: 720px; max-width: calc(100% - 96px); height: fit-content; max-height: 80%; margin: auto; }
 .e-sheet--lg { inset: 48px; }
 .e-sheet--full { inset: 0; border-radius: 0; box-shadow: none; }
-:is(.e-sheet--md, .e-sheet--lg, .e-sheet--full) > .e-sheet-h { box-sizing: border-box; flex: none; height: 56px; padding: 0 12px 0 20px; }
+:is(.e-sheet--md, .e-sheet--lg, .e-sheet--full) > .e-sheet-h { box-sizing: border-box; flex: none; align-items: flex-start; padding: 24px 16px 0 24px; }
 :is(.e-sheet--md, .e-sheet--lg, .e-sheet--full) .e-sheet-h .t { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 :is(.e-sheet--md, .e-sheet--lg, .e-sheet--full) .e-sheet-h .sub { color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.e-sheet-b { flex: 1 1 auto; min-height: 0; padding: 16px 20px; overflow: auto; }
-.e-sheet-f { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.e-sheet-b { flex: 1 1 auto; min-height: 0; padding: 16px 24px 24px; overflow: auto; }
+.e-sheet-f { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 24px; padding: 15px 0 24px; border-top: 1px solid var(--line); }
 
 /* Hidden (Tab), mounting and unmounting: the pose each surface slides from and back to. Hidden islands take no input. */
 :is(.e-isl, .e-panel, .e-sheet):is([data-hidden], [data-starting-style], [data-ending-style]) { opacity: 0; transform: var(--e-from); }

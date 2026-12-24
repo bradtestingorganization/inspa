@@ -5,9 +5,9 @@
  *
  * Everything written is put back when a step fails, so a project is never left half set up.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { type DesignLibrary, libraryById, readLibrarySettings, resolveDraftImport, writeLibrarySettings } from "@inspa/core";
+import { type DesignLibrary, libraryById, readLibrarySettings, resolveDraftImport, shadcnFolder, writeLibrarySettings } from "@inspa/core";
 import { runInstall } from "./launcher/install.js";
 import { type DetectedPackageManager, detectPackageManager, ensurePackageManager, MANAGER_NAMES, spawnLines } from "./launcher/package-manager.js";
 
@@ -20,13 +20,18 @@ export class LibraryAddError extends Error {}
 
 /** Runs a package manager or a project's own command in `cwd`; resolves with why it failed, or null. */
 export type Runner = (
-  cmd: { pm: DetectedPackageManager; packages: string[]; cwd: string } | { bin: string; args: string[]; cwd: string },
+  cmd: { pm: DetectedPackageManager; packages: string[]; cwd: string } | { bin: string; args: string[]; cwd: string; env?: NodeJS.ProcessEnv },
 ) => Promise<string | null>;
 
 const run: Runner = async (cmd) => {
   if ("bin" in cmd) {
     const last: string[] = [];
-    const done = await spawnLines(cmd.bin, cmd.args, { cwd: cmd.cwd, timeoutMs: 5 * 60_000, onLine: (l) => void (l.trim() && last.push(l.trim())) }).done;
+    const done = await spawnLines(cmd.bin, cmd.args, {
+      cwd: cmd.cwd,
+      ...(cmd.env ? { env: cmd.env } : {}),
+      timeoutMs: 5 * 60_000,
+      onLine: (l) => void (l.trim() && last.push(l.trim())),
+    }).done;
     return done.code === 0 ? null : (done.spawnError?.message ?? (last.slice(-2).join(" ") || "It stopped before it was done."));
   }
   const tool = await ensurePackageManager(cmd.pm.name, { version: cmd.pm.version, cwd: cmd.pm.root });
@@ -151,6 +156,58 @@ export function addPlan(root: string, lib: DesignLibrary): string[] {
     ];
   }
   return [`Installs ${lib.packages.join(", ")} with ${pm}`, "New screens and prototypes are built with it", "Pages you already have stay as they are"];
+}
+
+/** Copies more of shadcn/ui's parts in with its own tool, which installs what they need. Resolves with the files that are new. */
+export async function addParts(root: string, names: readonly string[], runner: Runner = run): Promise<string[]> {
+  const folder = shadcnFolder(root);
+  if (!folder) throw new LibraryAddError("This project has no shadcn/ui yet. Add the library first.");
+  const pm = detectPackageManager(root);
+  const own = [path.join(root, "package.json"), path.join(root, "components.json"), ...(pm.lockfile ? [pm.lockfile] : []), ...sheetsOf(root)];
+  const before = new Map(own.filter(existsSync).map((f) => [f, readFileSync(f)]));
+  // The tool stops to ask when a part it builds on was changed here, so it may write over them, and they are put back.
+  const list = () => sharedFiles(root, folder);
+  const had = new Map(list().map((f) => [f, readFileSync(path.join(root, f))]));
+  const npm = await ensurePackageManager("npm", { cwd: root });
+  const tool = await ensurePackageManager(pm.name, { version: pm.version, cwd: pm.root });
+  const why =
+    npm.ok && tool.ok
+      ? await runner({
+          bin: npm.bin,
+          args: ["exec", "--yes", "--", "shadcn@latest", "add", ...names, "--yes", "--overwrite"],
+          cwd: root,
+          env: { ...process.env, ...tool.env },
+        })
+      : `${MANAGER_NAMES[npm.ok ? pm.name : "npm"]} isn't on this computer and couldn't be fetched.`;
+  const added = list().filter((f) => !had.has(f));
+  for (const [f, was] of had) if (!was.equals(readFileSync(path.join(root, f)))) writeFileSync(path.join(root, f), was);
+  if (why || !added.length) {
+    for (const [file, was] of before) writeFileSync(file, was);
+    for (const f of added) rmSync(path.join(root, f), { force: true });
+    throw new LibraryAddError(`Couldn't add ${names.join(", ")}. ${why ?? "Its tool added nothing."} Nothing was changed.`);
+  }
+  restartBundler(root);
+  return [...added, "package.json"];
+}
+
+/** The files shadcn/ui's tool may write: its parts, and the helpers and hooks they share. */
+function sharedFiles(root: string, folder: string): string[] {
+  const { aliases = {} } = readJson(path.join(root, "components.json")) as { aliases?: Record<string, string> };
+  const dirs = [aliases.lib, aliases.hooks]
+    .map((a) => a && resolveDraftImport(root, a, root))
+    .map((d) => d && path.relative(root, d).split(path.sep).join("/"));
+  return [...new Set([folder, ...dirs])].flatMap((dir) => {
+    if (!dir || dir.startsWith("..") || !existsSync(path.join(root, dir)) || !statSync(path.join(root, dir)).isDirectory()) return [];
+    return readdirSync(path.join(root, dir))
+      .filter((f) => /\.[jt]sx?$/.test(f))
+      .map((f) => `${dir}/${f}`);
+  });
+}
+
+/** The stylesheet shadcn/ui's tool adds colors to. */
+function sheetsOf(root: string): string[] {
+  const css = tailwindCss(root);
+  return css ? [path.join(root, css)] : [];
 }
 
 /** Adds the library and makes it what new screens use. Throws {@link LibraryAddError} with nothing changed. */

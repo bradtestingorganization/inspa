@@ -107,7 +107,7 @@ describe("@inspa/kit composer (#420)", () => {
     expect(decl(comp, "height")).toBe("48px");
     expect(decl(comp, "padding")).toBe("6px");
     expect(decl(comp, "gap")).toBe("2px");
-    expect(decl(comp, "border-radius")).toBe("14px");
+    expect(decl(comp, "border-radius")).toBe("var(--r-4)");
     expect(decl(comp, "background")).toBe("var(--paper)");
     expect(decl(comp, "box-shadow")).toBe("var(--sh-2)");
     expect(decl(comp, "box-sizing")).toBe("border-box");
@@ -121,7 +121,7 @@ describe("@inspa/kit composer (#420)", () => {
     const ib = rule(".v-comp .v-ib");
     expect(decl(ib, "width")).toBe("34px");
     expect(decl(ib, "height")).toBe("34px");
-    expect(decl(ib, "border-radius")).toBe("9px");
+    expect(decl(ib, "border-radius")).toBe("var(--r-3)");
     // Same specificity as .v-ib:hover and .v-ib--ink: a fill or colour here would fight them on load order.
     expect(
       ib
@@ -133,10 +133,10 @@ describe("@inspa/kit composer (#420)", () => {
     for (const sel of top.keys()) expect(sel).not.toMatch(/^\.v-(?:ib|li|gh|sep|div|menu)\b/);
   });
 
-  it("CM-4 chips: 24 px at 5 px radius, mono 500 11 in ink-2 on the fill with a line-strong inset; targets are blue", () => {
+  it("CM-4 chips: 24 px at 4 px radius, mono 500 11 in ink-2 on the fill with a line-strong inset; targets are blue", () => {
     const chip = rule(".v-chip2");
     expect(decl(chip, "height")).toBe("24px");
-    expect(decl(chip, "border-radius")).toBe("5px");
+    expect(decl(chip, "border-radius")).toBe("var(--r-1)");
     expect(decl(chip, "padding")).toBe("0 7px");
     expect(decl(chip, "gap")).toBe("5px");
     expect(decl(chip, "background")).toBe("var(--fill)");
@@ -156,11 +156,11 @@ describe("@inspa/kit composer (#420)", () => {
     expect(decl(rule(".v-chip2--sel:focus-visible"), "box-shadow")).toBe("inset 0 0 0 1px var(--sel), var(--focus-ring)");
   });
 
-  it("CM-10 send: 28 px at 7 px radius, on-ink on ink; off is muted on fill-on with no hover; the kit ring on focus", () => {
+  it("CM-10 send: 28 px at 6 px radius, on-ink on ink; off is muted on fill-on with no hover; the kit ring on focus", () => {
     const send = rule(".v-send");
     expect(decl(send, "width")).toBe("28px");
     expect(decl(send, "height")).toBe("28px");
-    expect(decl(send, "border-radius")).toBe("7px");
+    expect(decl(send, "border-radius")).toBe("var(--r-2)");
     expect(decl(send, "background")).toBe("var(--ink)");
     expect(decl(send, "color")).toBe("var(--on-ink)");
     expect(decl(send, "border")).toBe("0");
@@ -176,11 +176,11 @@ describe("@inspa/kit composer (#420)", () => {
     expect(decl(focus, "box-shadow")).toBe("var(--focus-ring)");
   });
 
-  it("CM-11 suggestions: 720 px, 6 px padding, 12 px radius, sh-3 on the floating ground; 32 px rows with .k2", () => {
+  it("CM-11 suggestions: 720 px, 6 px padding, 14 px radius, sh-3 on the floating ground; 32 px rows with .k2", () => {
     const sugg = rule(".v-sugg");
     expect(decl(sugg, "width")).toBe("720px");
     expect(decl(sugg, "padding")).toBe("6px");
-    expect(decl(sugg, "border-radius")).toBe("12px");
+    expect(decl(sugg, "border-radius")).toBe("var(--r-4)");
     expect(decl(sugg, "box-shadow")).toBe("var(--sh-3)");
     // --float is white in light and one step up in dark (menus and popovers float).
     expect(decl(sugg, "background")).toBe("var(--float)");
@@ -189,7 +189,7 @@ describe("@inspa/kit composer (#420)", () => {
     expect(decl(li, "height")).toBe("32px");
     expect(decl(li, "margin")).toBe("0");
     // Inner radius = outer minus padding.
-    expect(decl(li, "border-radius")).toBe("6px");
+    expect(decl(li, "border-radius")).toBe("var(--r-2)");
     // Self-sufficient before menu.css (#418), yet no fill or colour, so its --on / --sel / --dim still apply after.
     expect(decl(li, "display")).toBe("flex");
     expect(decl(li, "padding")).toBe("0 8px");
@@ -289,7 +289,7 @@ describe("@inspa/kit composer, focused and the rest of E10 (#521)", () => {
     const ib = rule(".v-cib");
     expect(decl(ib, "width")).toBe("28px");
     expect(decl(ib, "height")).toBe("28px");
-    expect(decl(ib, "border-radius")).toBe("7px");
+    expect(decl(ib, "border-radius")).toBe("var(--r-2)");
     expect(decl(ib, "color")).toBe("var(--ink-2)");
     expect(decl(rule(".v-cib:hover"), "background")).toBe("var(--fill-hover)");
     expect(decl(rule(".v-cib:active"), "background")).toBe("var(--fill-on)");
@@ -304,7 +304,7 @@ describe("@inspa/kit composer, focused and the rest of E10 (#521)", () => {
   it("CM-7 / CM-8 / CM-3e .v-mod: 26 px at 6 px radius, paper with a line-strong inset, mono 600 11 in ink-2", () => {
     const mod = rule(".v-mod");
     expect(decl(mod, "height")).toBe("26px");
-    expect(decl(mod, "border-radius")).toBe("6px");
+    expect(decl(mod, "border-radius")).toBe("var(--r-2)");
     expect(decl(mod, "padding")).toBe("0 7px");
     expect(decl(mod, "background")).toBe("var(--paper)");
     expect(decl(mod, "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong)");
@@ -331,14 +331,14 @@ describe("@inspa/kit composer, focused and the rest of E10 (#521)", () => {
     expect(specificity(".v-spend.v-li")).toEqual([0, 2, 0]);
   });
 
-  it("CM-5 mentions: 20 px grey chips at 4 px radius, fill with a line-strong inset, mono 500 11.5 in ink", () => {
+  it("CM-5 mentions: 20 px grey chips at 4 px radius, fill with a line-strong inset, mono 500 12 in ink", () => {
     const m = rule(".v-mention");
     expect(decl(m, "height")).toBe("20px");
-    expect(decl(m, "border-radius")).toBe("4px");
+    expect(decl(m, "border-radius")).toBe("var(--r-1)");
     expect(decl(m, "padding")).toBe("0 5px");
     expect(decl(m, "background")).toBe("var(--fill)");
     expect(decl(m, "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong)");
-    expect(decl(m, "font")).toBe("var(--fw-medium) 11.5px / 1 var(--mono)");
+    expect(decl(m, "font")).toBe("var(--fw-medium) var(--fs-small) / 1 var(--mono)");
     expect(decl(m, "color")).toBe("var(--ink)");
     // The @ list is .v-sugg; its group heads carry a right-hand hint ("@file: narrows").
     expect(decl(rule(".v-sugg .v-gh .r"), "margin-left")).toBe("auto");
@@ -475,7 +475,7 @@ describe("@inspa/kit composer input menus and dictation (#607)", () => {
   // The two editor themes (29 Nov), with dark in each of its sheets.
   const both = { "Neutral light": neutral, "dark (OS)": darkMedia, ".e-dark": eDark } as const;
 
-  it("CM-3 menus: a 320 px .v-menu rising from the composer's bottom-left corner on the popover motion; 28 px rows", () => {
+  it("CM-3 menus: a 320 px .v-menu rising from the composer's bottom-left corner on the popover motion; 30 px rows", () => {
     const m = rule(".v-cmenu.v-menu");
     expect(decl(m, "width")).toBe("320px");
     expect(decl(m, "transform-origin")).toBe("bottom left");
@@ -487,7 +487,7 @@ describe("@inspa/kit composer input menus and dictation (#607)", () => {
     expect(menuCss).toMatch(/\.v-menu \{ transition: transform var\(--dur-1\) var\(--ease-out\), opacity var\(--dur-1\) var\(--ease-out\); \}/);
     expect(menuCss).toMatch(/\.v-menu\[data-ending-style\] \{ transition: transform var\(--dur-1\) var\(--ease-exit\)/);
     // Rows are menu.css's --row (28 px): nothing here sets a one-line row's height.
-    expect(light).toMatch(/--row: 28px;/);
+    expect(light).toMatch(/--row: 30px;/);
     for (const [sel, body] of top) if (/^\.v-cmenu \.v-li(?:$|:)/.test(sel)) expect(decl(body, "height"), sel).toBeUndefined();
     expect(decl(rule(".v-cmenu.v-menu .v-gh"), "padding")).toBe("6px 8px 2px");
     expect(decl(rule(".v-cmenu.v-menu .v-gh:first-child"), "padding-top")).toBe("4px");

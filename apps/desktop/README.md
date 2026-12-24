@@ -41,15 +41,21 @@ What `bundle-runtime.mjs` guarantees (#1468; tests: `npx vitest run apps/desktop
 - **No agent executables.**
   `--omit=optional` keeps the Claude Code and Codex binaries out, and the script fails if an `@anthropic-ai/claude-agent-sdk-*` or `@openai/codex-*` platform package got in;
   source maps and `.d.ts` files are removed.
+- **Only what runs.**
+  `slim-app.mjs` packs the CLI and the packages it uses into a few files, and keeps of every other package only the files something can reach (80 to 32 MiB, 6,200 to 1,000 files).
+  A file Node opens by its path (a route, an MCP tool, a worker) must be in its `ENTRIES`; a file the code reads must be in `KEPT`.
+  The home screen starts without loading the TypeScript compiler: a module of ours may use `ts` inside functions only, not on its top level.
+  On a Mac, `node` is stripped of its debug names (24 MB) and signed again.
+  To run the browser tests against a packed app: `INSPA_CLI_BIN=<out>/app/node_modules/inspa/bin/inspa.js npx playwright test`.
 - **Inventory and budget.**
   `resources/macho.txt` lists every Mach-O file (what #1486 signs: today only `runtime/bin/node`), and any Mach-O other than `runtime/bin/node` fails the build, whatever package it came in;
-  sizes are printed per folder and the script fails over 280 MiB for `runtime/`, `app/` and `sample/` together.
+  sizes are printed per folder and the script fails over 165 MiB for `runtime/`, `app/` and `sample/` together.
 - **The sample app, source only.**
   `resources/sample/` holds examples/ledgerly's source as a template (no tests, dependencies pinned to the lockfile's versions), `setup.mjs` and `sample.json` (#1396, ON-5; `scripts/sample.mjs`).
   By the founder's call on #1396 its run dependencies (40-45 MiB, mostly Vite's native bundler) are not shipped: on first use `setup.mjs --to <folder>` copies the template to a folder the user can write to, installs them there with the bundled npm (network, once), copies `@inspa/vite-plugin` in from `app/`, and prints its progress as JSON lines.
   The shell passes the folder to the launcher as `INSPA_DESKTOP_SAMPLE`. `--no-sample` leaves it out.
 - **Checked outside the repo.**
-  The result is copied to a temp folder and `node`, `npm`, `npx`, `corepack` and `inspa --version` run there under `env -i PATH=/usr/bin:/bin` (inside the repo, Node would find a missing package in `product/node_modules`).
+  The result is copied to a temp folder and `node`, `npm`, `npx`, `corepack` and `inspa --version` run there under `env -i PATH=/usr/bin:/bin`, and the launcher must start and serve the home screen (inside the repo, Node would find a missing package in `product/node_modules`).
   There the sample is set up and started with only the runtime on PATH, and its page and `/api/invoices` must answer (`apps/desktop/test/sample.test.ts` does the same on every CI run, from this repo's packages).
 - **Targets.**
   `--target aarch64-apple-darwin` (the default on Apple silicon) or `x86_64-apple-darwin` (built on any Mac; checked only on an Intel one).

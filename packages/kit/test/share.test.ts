@@ -21,8 +21,8 @@ describe("@inspa/kit share and roles (#676)", () => {
     expect(css.match(/\.v-pop--[\w-]+/g)?.filter((s) => /share/.test(s) && s !== ".v-pop--share") ?? []).toEqual([]);
   });
 
-  it("rows are 28 px (people, links, session rules, export) and a person's avatar is 22 px", () => {
-    expect(tokens).toMatch(/--row:\s*28px;/);
+  it("rows are 30 px (people, links, session rules, export) and a person's avatar is 22 px", () => {
+    expect(tokens).toMatch(/--row:\s*30px;/);
     // People and the session rules and export rows are .v-li (menu.css), whose height is --row.
     const menu = ruleOf(read("menu.css"));
     expect(decl(menu(".v-li"), "height")).toBe("var(--row)");
@@ -33,7 +33,7 @@ describe("@inspa/kit share and roles (#676)", () => {
     expect(decl(rule(".v-link-kind:not(:has(> .d))"), "height")).toBe("var(--row)");
     // The invite field is the 30 px control.
     expect(decl(rule(".v-invite .v-f"), "height")).toBe("var(--control)");
-    expect(tokens).toMatch(/--control:\s*30px;/);
+    expect(tokens).toMatch(/--control:\s*32px;/);
   });
 
   it("invite: focused, invalid-email and sending states", () => {

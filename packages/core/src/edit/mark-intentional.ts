@@ -62,14 +62,15 @@ function nodeAt(sf: ts.SourceFile, pos: number): ts.Node {
   }
 }
 
-const TEXT_TOKENS = new Set([
+/** A function, so loading this module does not load TypeScript (the packed app: slim-app.mjs). */
+const textTokens = () => [
   ts.SyntaxKind.StringLiteral,
   ts.SyntaxKind.NoSubstitutionTemplateLiteral,
   ts.SyntaxKind.TemplateHead,
   ts.SyntaxKind.TemplateMiddle,
   ts.SyntaxKind.TemplateTail,
   ts.SyntaxKind.RegularExpressionLiteral,
-]);
+];
 
 type CommentForm = "jsx" | "block" | "line";
 
@@ -77,7 +78,7 @@ type CommentForm = "jsx" | "block" | "line";
 function commentFormAt(sf: ts.SourceFile, pos: number): CommentForm | undefined {
   const deep = nodeAt(sf, pos);
   if (deep.kind === ts.SyntaxKind.JsxText) return "jsx";
-  if (TEXT_TOKENS.has(deep.kind) && startOf(deep, sf) < pos) return undefined;
+  if (textTokens().includes(deep.kind) && startOf(deep, sf) < pos) return undefined;
   // The outermost node that starts exactly here, then what it sits in.
   let top = deep;
   while (top.parent && top.parent.kind !== ts.SyntaxKind.SourceFile && startOf(top.parent, sf) === pos) top = top.parent;

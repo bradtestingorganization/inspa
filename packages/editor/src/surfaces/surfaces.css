@@ -35,7 +35,7 @@
   border-radius: 50%;
   background: var(--danger);
   color: var(--paper);
-  font: 700 10px/1 var(--sans);
+  font: 700 var(--fs-mark)/1 var(--sans);
   font-style: normal;
 }
 
@@ -150,7 +150,7 @@
 /* sel-soft is see-through, so the label lays it over the paper colour to stay solid in both themes. */
 .ed-drop[data-target="element"] .ed-drop-label {
   padding: 12px 18px;
-  border-radius: 10px;
+  border-radius: var(--r-3);
   background: linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper);
   box-shadow: var(--sh-2);
 }
@@ -189,7 +189,7 @@
   top: 0;
   height: var(--row, 28px);
   z-index: 0;
-  border-radius: 6px;
+  border-radius: var(--r-2);
   background: var(--fill-hover);
   opacity: 0;
   pointer-events: none;
@@ -291,7 +291,7 @@
   height: 26px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--paper);
   color: var(--ink);
   box-shadow: var(--sh-isl);
@@ -350,7 +350,7 @@
   margin-top: 8px;
   padding: 12px 14px;
   overflow: auto;
-  border-radius: 12px;
+  border-radius: var(--r-4);
   background: var(--paper);
   box-shadow: var(--sh-3);
   color: var(--ink-2);
@@ -358,14 +358,14 @@
 }
 .ed-build-detail pre {
   margin: 0;
-  font: var(--fw-regular) 11.5px / 16px var(--mono);
+  font: var(--fw-regular) var(--fs-small) / 16px var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .ed-build-detail-where {
   display: block;
   margin-top: 8px;
-  font: var(--fw-medium) 11.5px / 16px var(--mono);
+  font: var(--fw-medium) var(--fs-small) / 16px var(--mono);
   color: var(--ink);
 }
 /* It comes down from the banner on the 120 ms fade with a short drop (transform and opacity only); reduced motion: none. */

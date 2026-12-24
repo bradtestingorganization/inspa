@@ -52,7 +52,8 @@
   --code-del: #f0a6d4;
   --sh-1: 0 0 0 1px rgba(0, 0, 0, 0.35);
   --sh-2: 0 0 0 1px #36342f, 0 8px 24px rgba(0, 0, 0, 0.45);
-  --sh-isl: var(--sh-2);
+  --sh-isl: 0 0 0 1px #36342f, 0 6px 18px -4px rgba(0, 0, 0, 0.5);
+  --sh-lift: 0 0 0 1px #36342f, 0 18px 44px -10px rgba(0, 0, 0, 0.6);
   --sh-3: 0 0 0 1px #36342f, 0 24px 64px rgba(0, 0, 0, 0.6);
   --sh-frame: 0 0 0 1px rgba(0, 0, 0, 0.35);
   --sh-frame-drop: 0 0 0 1px rgba(0, 0, 0, 0.35);
@@ -150,7 +151,8 @@
     --code-del: #f0a6d4;
     --sh-1: 0 1px 2px rgba(28, 27, 24, 0.08);
     --sh-2: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 8px 24px rgba(28, 27, 24, 0.1);
-    --sh-isl: var(--sh-2);
+    --sh-isl: 0 0 0 0.5px rgba(28, 27, 24, 0.1), 0 1px 2px rgba(28, 27, 24, 0.06), 0 6px 18px -4px rgba(28, 27, 24, 0.1);
+    --sh-lift: 0 0 0 0.5px rgba(28, 27, 24, 0.1), 0 2px 4px rgba(28, 27, 24, 0.06), 0 18px 44px -10px rgba(28, 27, 24, 0.22);
     --sh-3: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 24px 64px rgba(28, 27, 24, 0.18);
     --sh-frame: 0 1px 2px color-mix(in srgb, var(--ink) 10%, transparent), 0 6px 20px color-mix(in srgb, var(--ink) 8%, transparent);
     --sh-frame-drop: 0 6px 20px color-mix(in srgb, var(--ink) 8%, transparent);

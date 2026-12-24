@@ -66,11 +66,11 @@
   flex-direction: column;
   width: 248px;
   padding: var(--pad-popover);
-  border-radius: var(--r-3);
+  border-radius: var(--r-4);
   background: var(--float);
-  box-shadow: var(--sh-3);
+  box-shadow: var(--sh-lift);
   color: var(--ink);
-  font: var(--fw-regular) 12.5px / var(--lh-ui) var(--sans);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
   transform-origin: var(--transform-origin, top left);
 }
 .v-menu:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.97); }
@@ -99,7 +99,7 @@
   height: var(--row);
   margin: 0 6px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--r-2);
   background: transparent;
   color: var(--ink);
   font-size: var(--fs-small);
@@ -108,9 +108,11 @@
   cursor: default;
   outline: none;
 }
-.v-menu .v-li { margin: 0; }
+.v-menu .v-li { margin: 0; border-radius: var(--r-3); }
+/* The current one of a set (role="menuitemradio"): a check at the end of its row, as in every menu that picks. */
+.v-tick { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .v-li:has(> .v-tn) { height: 38px; }
-.v-li .r { margin-left: auto; font: var(--fw-regular) 10.5px var(--mono); color: var(--muted); }
+.v-li .r { margin-left: auto; font: var(--fw-regular) var(--fs-label) var(--mono); color: var(--muted); }
 .v-li .q { color: var(--muted); font-style: italic; }
 .v-li .k2 { display: inline-flex; gap: 3px; margin-left: auto; color: var(--muted); font: var(--fw-regular) var(--fs-label) var(--mono); }
 .v-li--on { background: var(--fill); font-weight: var(--fw-semibold); }

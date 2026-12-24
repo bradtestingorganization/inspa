@@ -31,15 +31,15 @@ describe("@inspa/kit menu (#418)", () => {
     expect(decl(rule(".v-menu .v-gh"), "padding")).toBe("6px 8px 2px");
   });
 
-  it("row: 28 px, 8 px padding, 6 px radius, 12 px ink on one line; flush in a menu; a muted mono detail and shortcut slot", () => {
+  it("row: 30 px, 8 px padding, 6 px radius, 12 px ink on one line; flush in a menu; a muted mono detail and shortcut slot", () => {
     const li = rule(".v-li");
     expect(decl(li, "height")).toBe("var(--row)");
-    expect(tokens).toMatch(/--row:\s*28px;/);
+    expect(tokens).toMatch(/--row:\s*30px;/);
     expect(decl(li, "box-sizing")).toBe("border-box");
     expect(decl(li, "gap")).toBe("8px");
     expect(decl(li, "padding")).toBe("0 8px");
     expect(decl(li, "margin")).toBe("0 6px");
-    expect(decl(li, "border-radius")).toBe("6px");
+    expect(decl(li, "border-radius")).toBe("var(--r-2)");
     expect(decl(li, "font-size")).toBe("var(--fs-small)");
     expect(decl(li, "color")).toBe("var(--ink)");
     expect(decl(li, "white-space")).toBe("nowrap");
@@ -47,7 +47,7 @@ describe("@inspa/kit menu (#418)", () => {
     expect(decl(rule(".v-menu .v-li"), "margin")).toBe("0");
     const r = rule(".v-li .r");
     expect(decl(r, "margin-left")).toBe("auto");
-    expect(decl(r, "font")).toBe("var(--fw-regular) 10.5px var(--mono)");
+    expect(decl(r, "font")).toBe("var(--fw-regular) var(--fs-label) var(--mono)");
     expect(decl(r, "color")).toBe("var(--muted)");
     const k2 = rule(".v-li .k2");
     expect(decl(k2, "margin-left")).toBe("auto");
@@ -79,7 +79,7 @@ describe("@inspa/kit menu (#418)", () => {
     expect(decl(tn, "height")).toBe("30px");
     expect(decl(tn, "flex")).toBe("none");
     expect(decl(tn, "border-radius")).toBe("var(--r-1)");
-    expect(tokens).toMatch(/--r-1:\s*3px;/);
+    expect(tokens).toMatch(/--r-1:\s*4px;/);
     expect(decl(tn, "background")).toBe("var(--white)");
     expect(decl(tn, "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong)");
     expect(decl(rule(".v-tn--loading"), "background")).toBe("var(--fill)");
