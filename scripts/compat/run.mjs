@@ -235,6 +235,7 @@ export async function main(argv, { log = (line) => console.log(`[compat] ${line}
       t0: started.t0,
       manifest,
       workDir: prepared.workDir,
+      appDir: manifest.app ? join(prepared.workDir, manifest.app) : prepared.workDir,
       via: modeSpec.via,
       browser: opts.browser,
       stacks: opts.stacks,

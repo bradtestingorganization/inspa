@@ -36,6 +36,7 @@ import { CompareSlider } from "./surfaces/compare.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { BuildBanner } from "./frames/BuildBanner.js";
 import { Navigator } from "./Navigator.js";
+import { overlayLink } from "./layers/overlayLink.js";
 import { OverlayLayer } from "./overlay/OverlayLayer.js";
 import { overlayHandled, OverlayContext, type OverlayStore } from "./overlay/selection.js";
 import type { SnapshotSource } from "./snapshots.js";
@@ -978,7 +979,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
 
     // A pan or a marquee in progress: where it started, and whether it has moved past a click yet.
     let baseLayers: readonly DrawnRef[] = [];
-    let drag: { id: number; sx: number; sy: number; cam: Camera; moved: boolean; mode: "pan" | "marquee" } | null = null;
+    let drag: { id: number; sx: number; sy: number; cam: Camera; moved: boolean; mode: "pan" | "marquee"; press: boolean } | null = null;
     // The pan's last moves (time, x, y), for the momentum when it is let go (V3-02 MO-CV-4).
     let trail: { t: number; x: number; y: number }[] = [];
     const hideMarquee = () => {
@@ -1024,7 +1025,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       // Space and the middle button pan; a plain press on the empty canvas is a marquee (the Select tool), which
       // clears the selection when it does not move. Round a page open alone there is nothing to pick.
       const mode = button === 0 && !space && !view.getState().focusedFrame ? "marquee" : "pan";
-      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, cam: cam(), moved: false, mode };
+      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, cam: cam(), moved: false, mode, press: button === 0 && !space };
       trail = [];
       // ⇧ adds to the drawn layers already picked.
       baseLayers = e.shiftKey ? view.getState().drawSelection : [];
@@ -1080,8 +1081,10 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     };
     const onUp = (e: PointerEvent) => {
       if (!drag || drag.id !== e.pointerId) return;
-      const { moved, mode } = drag;
+      const { moved, mode, press } = drag;
       if (!moved && mode === "marquee") view.getState().select(null);
+      // Beside a page open alone, a click lets go of the element and the page stays open.
+      else if (!moved && press) overlayLink(view)?.store.getState().select(null);
       drag = null;
       hideMarquee();
       delete el.dataset.panning;

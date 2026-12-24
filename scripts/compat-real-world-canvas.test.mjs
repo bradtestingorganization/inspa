@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { canvasManifest, INSPA_OWN, inspaLaunch, judgeCanvas, runCanvas, validateCanvas } from "./compat/lib/real-world-canvas.mjs";
+import { canvasManifest, INSPA_OWN, inspaLaunch, judgeCanvas, packageManagerEnv, runCanvas, validateCanvas } from "./compat/lib/real-world-canvas.mjs";
 import { loadRealWorld, validateRealWorld } from "./compat/lib/real-world.mjs";
 import { parseArgs, realWorldMain, UsageError } from "./compat/matrix.mjs";
 
@@ -180,10 +180,35 @@ describe("runCanvas", () => {
     expect(readFileSync(join(dir, "index.html"), "utf8")).toBe("<h1>Hello</h1>\n");
   });
 
+  it("a file the app's own dev server writes is no part of the edit, when the entry names it", () => {
+    const measured = seen();
+    measured.edit.changedFiles = ["src/Counter.tsx", "app/tags.json"];
+    expect(judgeCanvas(measured, canvas()).ok).toBe(false);
+    expect(judgeCanvas(measured, { ...canvas(), generated: ["app/tags.json"] }).ok).toBe(true);
+    expect(validateCanvas({ ...canvas(), generated: ["../out.json"] }, "app")).toHaveLength(1);
+  });
+
   it("inspaLaunch: the proxy on the dev server for every framework but html-css", () => {
     expect(inspaLaunch(app({ framework: "html-css" }), "http://x")).toEqual({ args: [], via: "static" });
     for (const framework of ["next-app", "next-pages", "vite-react", "react-router7", "tanstack-start", "astro-react"])
       expect(inspaLaunch(app({ framework }), "http://x")).toEqual({ args: ["--url", "http://x", "--proxy"], via: "proxy" });
+    // An app Inspa must start itself is not handed the server the harness ran.
+    expect(inspaLaunch(app({ framework: "webpack-react", canvas: { ...canvas(), startedByInspa: true } }), "http://x")).toEqual({
+      args: ["--proxy"],
+      via: "proxy",
+    });
+    expect(validateCanvas({ ...canvas(), startedByInspa: "yes" }, "app")).toEqual(["app.canvas.startedByInspa must be true or false"]);
+  });
+
+  it.skipIf(process.platform === "win32")("an app's own package manager is on the PATH only where the machine has none", () => {
+    const pnpm = app({ install: ["npx", "--yes", "pnpm@9.15.0", "install"] });
+    const bin = fresh();
+    const { PATH } = packageManagerEnv(pnpm, { PATH: bin });
+    expect(PATH.endsWith(`:${bin}`)).toBe(true);
+    expect(readFileSync(join(PATH.split(":")[0], "pnpm"), "utf8")).toContain('exec npx --yes pnpm@9.15.0 "$@"');
+    writeFileSync(join(bin, "pnpm"), "");
+    expect(packageManagerEnv(pnpm, { PATH: bin })).toEqual({});
+    expect(packageManagerEnv(app({ install: ["npm", "ci"] }), { PATH: bin })).toEqual({});
   });
 
   it("every html-css app in real-world.json has a canvas entry that edits an .html file in place (C07)", () => {
@@ -274,6 +299,19 @@ describe("matrix.mjs --real-world with a canvas entry", () => {
     };
     return { deps, ran };
   };
+
+  it("stops the harness's own dev server before the canvas of an app that Inspa starts", async () => {
+    const { deps } = setup();
+    const apps = [app({ name: "drawn", canvas: canvas() }), app({ name: "own", canvas: { ...canvas(), startedByInspa: true } })];
+    writeFileSync(deps.file, JSON.stringify({ schemaVersion: 1, apps }));
+    const order = [];
+    deps.stop = async (child) => void order.push(`stop ${child.pid}`);
+    const canvasOk = deps.canvas;
+    deps.canvas = (a, ...rest) => (order.push(`canvas ${a.name}`), canvasOk(a, ...rest));
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await realWorldMain(parseArgs(["--real-world", "all", "--out", fresh()]), deps).finally(() => stdout.mockRestore());
+    expect(order.slice(0, 4)).toEqual(["canvas drawn", "stop drawn", "stop own", "canvas own"]);
+  });
 
   it("never retries a canvas that throws once the dev server is up: a product failure in the engine lane", async () => {
     const { deps, ran } = setup();

@@ -20,6 +20,7 @@ import type { Frame } from "./doc.js";
 import { CROSSFADE_MS, showSkeleton, showSnapshotSkeleton, SKELETON_MS, tierChange, type Detail, type TierChange } from "./lod.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { matchRoute, needsExample } from "./flow/routes.js";
+import { HISTORY_MOVED_EVENT } from "./overlay/useDirectEdit.js";
 import { EditorContext, useCommands, useView, useViewApi } from "./stores.js";
 import { FrameStatus, useFrameStatusClass, useShowsSnapshot } from "./frames/FrameStatus.js";
 import { COMING_SOON } from "./frames/commands.js";
@@ -445,7 +446,16 @@ function LiveApp({
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
   }, [f.id, f.recipe]);
+  // An undo or redo while the page is on its way: it may have been sent the code from before, and it can't hear of the
+  // change until its scripts run. It would show what was undone from then on, so it is loaded again before it is shown.
+  const outdated = useRef(false);
+  const [again, setAgain] = useState(0);
   const appears = () => {
+    if (outdated.current) {
+      outdated.current = false;
+      setLanded(false);
+      return setAgain((n) => n + 1);
+    }
     setLoaded(true);
     onPaint();
   };
@@ -459,6 +469,14 @@ function LiveApp({
     };
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
+  }, [loaded]);
+  useEffect(() => {
+    if (loaded) return;
+    const on = () => {
+      outdated.current = true;
+    };
+    window.addEventListener(HISTORY_MOVED_EVENT, on);
+    return () => window.removeEventListener(HISTORY_MOVED_EVENT, on);
   }, [loaded]);
   // Under the page it takes over from it has time to draw: many load first and draw a second later, white until then.
   const [landed, setLanded] = useState(false);
@@ -501,6 +519,7 @@ function LiveApp({
     <>
       {skeleton && <FrameSkeleton opening />}
       <iframe
+        key={again}
         ref={ref}
         className={held ? "ed-held" : "ed-app"}
         aria-hidden={held || undefined}
