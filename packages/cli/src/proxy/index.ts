@@ -104,12 +104,13 @@ import http, { type IncomingMessage, type OutgoingHttpHeaders, type Server, type
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import tls from "node:tls";
-import { pipeline, Transform, type Duplex } from "node:stream";
+import { pipeline, Readable, Transform, type Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { CLIENT_PATH, createHtmlInjector, injectionOffset, SCRIPT_TAG, VITE_CLIENT_URL } from "./inject.js";
 import { prototypeAsked, prototypePage } from "./prototype.js";
 import { EARLY_PATH, EARLY_TAG, loadEarlySource } from "./react19/early.js";
+import { isCutShort, isNextChunk } from "./next-chunk.js";
 import { hotUpdateTapSource } from "./hot-update-tap.js";
 import { hashSource } from "@inspa/core";
 import { createUsesPool, type UsesPool } from "./react19/runtime-uses-pool.js";
@@ -326,6 +327,9 @@ const NEXT_DEV_FILE = /^[^?#]*\/(?:_next\/|__nextjs)/;
  */
 const START_RETRIES = 3;
 const START_RETRY_MS = 1000;
+/** How often a script of Next's that was cut short is asked for again (./next-chunk.ts), and how long after. */
+const CHUNK_RETRIES = 10;
+const CHUNK_RETRY_MS = 200;
 
 const FRAME_DESTS = new Set(["document", "iframe", "frame", "embed", "object"]);
 
@@ -710,6 +714,9 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     // makes the page wait (#1614: about 30 ms a load on webpack-babel-react18). Next's scripts are left alone.
     if (acceptEncoding !== undefined && early !== null && runtimeEditing.enabled() && mayBeWebpackRuntime(req))
       setHeader(headers, "accept-encoding", "identity");
+    // Read to its end before it is sent (./next-chunk.ts), so asked for as it is.
+    const chunk = isNextChunk(req.method, url) && req.headers.range === undefined;
+    if (chunk) setHeader(headers, "accept-encoding", "identity");
     // A page is always answered in full (no 304 from a copy the browser kept): the proxy has to see every
     // page it serves to know whether it loads scripts with Subresource Integrity (./webpack-runtime.ts).
     if (early !== null && FRAME_DESTS.has(first(req.headers["sec-fetch-dest"]))) {
@@ -785,7 +792,20 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
         }
         sendText(res, 502, `Inspa proxy: could not reach the dev server at ${target} (${why}). Is it still running?\n`);
       });
-      asked.on("response", (up) => {
+      asked.on("response", (from) => {
+        if (!chunk || from.statusCode !== 200 || from.headers["content-encoding"]) return answer(from);
+        const parts: Buffer[] = [];
+        from.on("data", (part: Buffer) => void parts.push(part));
+        from.on("error", () => res.destroy());
+        from.on("end", () => {
+          if (res.destroyed) return;
+          const body = Buffer.concat(parts);
+          if (again > 0 && isCutShort(body)) return void setTimeout(() => !res.destroyed && ask(again - 1), CHUNK_RETRY_MS);
+          const { statusCode, statusMessage, headers, rawHeaders } = from;
+          answer(Object.assign(Readable.from([body]), { statusCode, statusMessage, headers, rawHeaders }) as unknown as IncomingMessage);
+        });
+      });
+      const answer = (up: IncomingMessage): void => {
         if (answered) {
           up.destroy();
           return;
@@ -836,13 +856,13 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
           up.destroy();
           answerFailure(res, err, 502, log);
         }
-      });
+      };
 
       // Asked again, the request (a page's GET) has no body left to send.
       if (req.readableEnded) asked.end();
       else req.pipe(asked);
     };
-    ask(START_RETRIES);
+    ask(chunk ? CHUNK_RETRIES : START_RETRIES);
   };
 
   // Hot reload over WebSocket (#1425): upgrades go to the dev server as raw sockets.
