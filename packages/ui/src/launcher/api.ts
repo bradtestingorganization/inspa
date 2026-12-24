@@ -15,6 +15,8 @@ export class LauncherApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The folder is there, and opens on the address its app runs on. */
+    readonly askUrl = false,
   ) {
     super(message);
     this.name = "LauncherApiError";
@@ -91,11 +93,15 @@ export function createLauncherApi(base = "", fetchImpl: typeof fetch = (...args)
     } catch {
       throw new LauncherApiError(0, NO_ANSWER);
     }
-    const body = (await res.json().catch(() => null)) as { error?: unknown; chooseApp?: unknown } | null;
+    const body = (await res.json().catch(() => null)) as { error?: unknown; chooseApp?: unknown; askUrl?: unknown } | null;
     const choice = res.status === 300 ? appChoiceOf(body?.chooseApp) : null;
     if (choice) throw new ChooseAppError(typeof body?.error === "string" && body.error ? body.error : "This folder holds several apps. Choose one.", choice);
     if (!res.ok)
-      throw new LauncherApiError(res.status, typeof body?.error === "string" && body.error ? body.error : `Something went wrong (${res.status}). Try again.`);
+      throw new LauncherApiError(
+        res.status,
+        typeof body?.error === "string" && body.error ? body.error : `Something went wrong (${res.status}). Try again.`,
+        body?.askUrl === true,
+      );
     return body as T;
   }
   const post = <T>(path: string, body: unknown = {}, signal?: AbortSignal) =>

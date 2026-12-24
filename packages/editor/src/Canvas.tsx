@@ -347,11 +347,18 @@ function useOpenPage(
     const f = id ? s.frames.find((x) => x.id === id) : undefined;
     return f ? `${f.w}x${f.h}` : null;
   });
-  const back = useRef<Camera | null>(null);
+  const back = useRef<{ camera: Camera; safe: Insets } | null>(null);
   useEffect(() => {
     if (!id) {
-      if (back.current) motion.fly(back.current, "user");
+      const was = back.current;
+      const el = root.current;
       back.current = null;
+      if (!was || !el) return;
+      // A panel that opened over the page is still there: the pages that were in sight stay clear of it.
+      const now = canvasSafeArea(el);
+      const less = now.left > was.safe.left + 0.5 || now.right > was.safe.right + 0.5;
+      const to = less ? keepInSafe(was.camera, frames.current.map(frameBox), was.safe, now, el.clientWidth, el.clientHeight) : null;
+      motion.fly(to ?? was.camera, "user");
       return;
     }
     // The page was taken off the canvas: all pages again.
@@ -360,7 +367,7 @@ function useOpenPage(
     const page = frames.current.find((f) => f.id === id);
     if (!canvas || !page) return;
     touched.current = true;
-    back.current ??= view.getState().camera;
+    back.current ??= { camera: view.getState().camera, safe: canvasSafeArea(canvas) };
     motion.fly(openPageCamera(canvas, page));
   }, [id, size, view, frames, root, motion, touched]);
 }

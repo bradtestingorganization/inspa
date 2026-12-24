@@ -39,13 +39,13 @@ const NO_SIZE: SizeAt = { name: BASE, width: 0, next: null };
 export function useWriteScope(frame: Frame | null): WriteScope {
   const breakpoints = useContext(BreakpointsContext);
   const styling = useSession((s) => s.facts.styling);
-  const chosen = useInspector((s) => chosenScope(s, frame?.id ?? null));
   const w = frame ? frame.w : null;
+  const size = useMemo(() => (w === null ? NO_SIZE : sizeAt(w, namedBreakpoints(breakpoints))), [w, breakpoints]);
+  const chosen = useInspector((s) => chosenScope(s, frame?.id ?? null, size.name));
   const theme = themeOf(frame);
   return useMemo(() => {
     const tailwind = isTailwind(styling);
-    const size = w === null ? NO_SIZE : sizeAt(w, namedBreakpoints(breakpoints));
     const scope = validScope(chosen ?? EVERY_SIZE, size, tailwind);
     return { size, theme, scope, tailwind, states: tailwindStates(scope, size, theme), css: cssScope(scope, size, theme) };
-  }, [w, theme, breakpoints, styling, chosen]);
+  }, [size, theme, styling, chosen]);
 }

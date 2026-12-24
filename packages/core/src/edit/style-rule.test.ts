@@ -412,12 +412,29 @@ describe("editStyleRule at the scope chip's size and theme (IN-3, #703)", () => 
     );
   });
 
+  it("a size keeps its own value: a wider one stays below the new block, and one that never shows at the same time doesn't matter", async () => {
+    const lg = "\n@media (min-width: 1024px) {\n  .card { padding: var(--space-4); }\n}\n";
+    const root = await project({ "src/Card.css": CARD_CSS + lg });
+    expect(await reason(editStyleRule(root, { src: CARD, changes: [pad], media: "(min-width: 768px)" }, TOKENS))).toBe("written");
+    const out = await css(root);
+    expect(out.indexOf("(min-width: 768px)")).toBeGreaterThan(out.indexOf("background: #ffffff"));
+    expect(out.indexOf("(min-width: 768px)")).toBeLessThan(out.indexOf("(min-width: 1024px)"));
+    expect(out.endsWith(lg)).toBe(true);
+    // A phone's own value, next to a desktop rule.
+    const phone = await project({ "src/Card.css": CARD_CSS + lg });
+    expect(await reason(editStyleRule(phone, { src: CARD, changes: [pad], media: "(max-width: 639px)" }, TOKENS))).toBe("written");
+    // The other way round the 640 rule would win over the new block at 768 and up, so nothing is written.
+    const sm = await project({ "src/Card.css": CARD_CSS + lg.replace("1024px", "640px") });
+    expect(await reason(editStyleRule(sm, { src: CARD, changes: [pad], media: "(min-width: 768px)" }, TOKENS))).toBe("ambiguous");
+    expect(await css(sm)).toBe(CARD_CSS + lg.replace("1024px", "640px"));
+  });
+
   it("refuses when another size's rule sets the property, a media rule comes first, or size and dark come together", async () => {
     const root = await project();
     // .card-title's padding is also set under @media (max-width: 600px).
     expect(
       await reason(
-        editStyleRule(root, { src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", from: "8px" }], media: "(min-width: 768px)" }, TOKENS),
+        editStyleRule(root, { src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", from: "8px" }], media: "(min-width: 480px)" }, TOKENS),
       ),
     ).toBe("ambiguous");
     expect(await reason(editStyleRule(root, { src: CARD, changes: [pad], media: "(min-width: 768px)", themes: ["dark"] }, TOKENS))).toBe("ambiguous");

@@ -184,7 +184,8 @@ export function ExportMenu() {
       <Row
         icon="M4 1.5h5l3.5 3.5v9.5H4zM8 6v4M6 8h4M6 12h4"
         name="The changes as a patch file"
-        off={ready ? null : none}
+        // A project Inspa started keeps its changes when a design is made from it, though none is waiting to be sent.
+        off={ready || info?.changed ? null : none}
         onPick={() => run("Writing the patch", cmd.patch)}
         testId="export-patch"
       >

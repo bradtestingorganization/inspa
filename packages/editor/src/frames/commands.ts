@@ -27,7 +27,7 @@ export interface FrameCommands {
   switchState?: (id: string, state: string) => void;
   /** FR-3: ⌥-pick in the state menu: that state as its own frame, beside this one. */
   openState?: (id: string, state: string) => void;
-  /** FR-3: "Add a state from a fixture": the recorder's fixtures (P0-1). */
+  /** FR-3: "Add one from sample data": the recorder's fixtures (P0-1). */
   addFixtureState?: (id: string) => void;
   /** FR-7: "Spread states ⇧S" in the state menu. */
   spreadStates?: (id: string) => void;

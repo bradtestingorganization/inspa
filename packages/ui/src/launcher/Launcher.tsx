@@ -172,7 +172,7 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
         if (result.kind === "cancelled") return;
         if (result.kind === "failed") {
           setHidden(false);
-          return setFailure({ message: result.message, ...(opts?.url ? { url: opts.url } : {}) });
+          return setFailure({ message: result.message, ...(result.unread ? { unread: true } : {}), ...(opts?.url ? { url: opts.url } : {}) });
         }
         if (hiding.current) {
           close();
@@ -218,8 +218,30 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
     };
   }, [cancel, load]);
 
+  const [folder, setFolder] = useState<{ checking: boolean; wrong: string | null }>({ checking: false, wrong: null });
+  /** A typed path can be wrong: said where it was typed, before anything opens. */
+  const openTyped = async (path: string) => {
+    setFolder({ checking: true, wrong: null });
+    const wrong = await api.post("/api/launcher/recents", { path }).then(
+      () => null,
+      // A refused path is a mistake to correct here. Anything else, opening it says.
+      (e: unknown) => (e instanceof LauncherApiError && (e.status === 422 || e.status === 400) && !e.askUrl ? e : null),
+    );
+    // Closed while it was looked up.
+    if (!typing.current) return;
+    setFolder({
+      checking: false,
+      wrong: wrong && (wrong.status === 400 ? "Enter the full path, from the top of your disk." : `${wrong.message} Check the path.`),
+    });
+    if (!wrong) start(path);
+  };
+  const typing = useRef(false);
+  typing.current = over === "folder";
   const openFolder = async () => {
-    if (!picker) return setOver("folder");
+    if (!picker) {
+      setFolder({ checking: false, wrong: null });
+      return setOver("folder");
+    }
     const picked = await picker();
     if (picked) start(picked);
   };
@@ -316,8 +338,8 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
               className="hm-folder"
               onSubmit={(e) => {
                 e.preventDefault();
-                const folder = String(new FormData(e.currentTarget).get("folder")).trim();
-                if (folder) start(folder);
+                const path = String(new FormData(e.currentTarget).get("folder")).trim();
+                if (path && !folder.checking) void openTyped(path);
               }}
             >
               <label className="st-lab">
@@ -330,14 +352,22 @@ export function Launcher({ steps = foundSteps, api: givenApi, navigate, pickFold
                   placeholder="The full path of the project's folder"
                   autoComplete="off"
                   spellCheck={false}
+                  aria-invalid={folder.wrong ? true : undefined}
+                  aria-describedby={folder.wrong ? "hm-folder-wrong" : undefined}
+                  onChange={() => folder.wrong && setFolder({ checking: false, wrong: null })}
                 />
               </label>
+              {folder.wrong ? (
+                <p className="st-bad" id="hm-folder-wrong" role="alert">
+                  {folder.wrong}
+                </p>
+              ) : null}
               <div className="st-line hm-foot">
                 <span className="grow" />
                 <button type="button" className="st-btn" onClick={home}>
                   Cancel
                 </button>
-                <button type="submit" className="st-btn st-btn--primary">
+                <button type="submit" className="st-btn st-btn--primary" disabled={folder.checking}>
                   Open
                 </button>
               </div>
