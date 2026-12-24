@@ -11,6 +11,7 @@
 import "./handles.css";
 import { PROTOCOL_VERSION, type UiToOverlayMessage } from "@inspa/protocol";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { cssSize } from "../inspector/designModel.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { hasHandles } from "./hit.js";
@@ -63,12 +64,18 @@ export function ResizeHandles() {
   const [busy, setBusy] = useState(false);
   /** Which axes are Hug in the source (the overlay's `authored-width`), asked when the selection changes. */
   const hug = useRef<Partial<Record<SizeProp, boolean>>>({});
+  /** The element's styles, asked with it: whether its CSS size counts its padding and borders. */
+  const own = useRef<Record<string, string>>({});
+  const css = (prop: SizeProp, size: string) => cssSize(own.current, prop, size);
   const bridge = useRef<Bridge | null>(null);
 
   // One bridge to the selection's frame: the authored size (for "Hug" in the label) and the mid-drag preview.
   const key = sel ? elementKey(sel) : "";
+  const picked = useRef(key);
+  picked.current = key;
   useEffect(() => {
     hug.current = {};
+    own.current = {};
     if (!sel || !frame?.src) return;
     const origin = frameOrigin(frame.src, location.href);
     if (!origin) return;
@@ -87,6 +94,7 @@ export function ResizeHandles() {
     void b.request({ type: "inspa:inspect", ...targetOf(sel), nth: sel.nth } as never, "inspa:styles", 4000).then((m) => {
       const styles = (m as { found?: boolean; styles?: Record<string, string> } | null)?.styles;
       if (!live || !styles) return;
+      own.current = styles;
       hug.current = { width: isHug(styles["authored-width"]), height: isHug(styles["authored-height"]) };
       // OV-2: an element whose size can't be set (inline text, contents, none) gets no handles: the box alone.
       // V3-03 T-SEL-04: and no handles on text or a table cell either.
@@ -183,13 +191,19 @@ export function ResizeHandles() {
     const start = { width: sel.box.width, height: sel.box.height };
     drag.current = { edge, x: e.clientX, y: e.clientY, zoom: view.getState().camera.zoom, start, next: {}, pointer: e.pointerId };
     setLabel(resizeLabel(resizeSize(edge, start, 0, 0), start, hug.current, simple));
+    // Its padding can have changed since it was picked.
+    const of = key;
+    void bridge.current?.request({ type: "inspa:inspect", ...targetOf(sel), nth: sel.nth } as never, "inspa:styles", 4000).then((m) => {
+      const styles = (m as { styles?: Record<string, string> } | null)?.styles;
+      if (styles && of === picked.current) own.current = styles;
+    });
   };
   const move = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.pointer) return;
     const next = resizeSize(d.edge, d.start, (e.clientX - d.x) / d.zoom, (e.clientY - d.y) / d.zoom, e.altKey);
     d.next = next;
-    preview(resizeChanges(next, d.start));
+    preview(resizeChanges(next, d.start, css));
     setLabel(resizeLabel(next, d.start, hug.current, simple));
   };
   const up = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -197,7 +211,7 @@ export function ResizeHandles() {
     if (!d || e.pointerId !== d.pointer) return;
     drag.current = null;
     setLabel(null);
-    const changes = resizeChanges(d.next, d.start);
+    const changes = resizeChanges(d.next, d.start, css);
     if (changes.length) void commit(changes);
     else discard();
   };

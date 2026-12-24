@@ -81,7 +81,8 @@ export function readGridContext(el: Element, win: Window = window): Record<strin
 /**
  * Hug / Fill / Fixed (#422): the parent's layout and content-box size, and the
  * element's outer (border box + margins) size, so the inspector can tell which
- * CSS Fill needs and whether the element already fills. Empty without a parent.
+ * CSS Fill needs and whether the element already fills; for a `content-box` element, the padding and borders its CSS
+ * size leaves out (`edges-width`, `edges-height`). Empty without a parent.
  */
 export function readSizingContext(el: Element, win: Window = window): Record<string, string> {
   const parent = el.parentElement;
@@ -102,6 +103,13 @@ export function readSizingContext(el: Element, win: Window = window): Record<str
     out["parent-height"] = `${parent.clientHeight - num(pget("padding-top")) - num(pget("padding-bottom"))}px`;
     out["outer-width"] = `${Math.round((r.width + get("margin-left") + get("margin-right")) * 100) / 100}px`;
     out["outer-height"] = `${Math.round((r.height + get("margin-top") + get("margin-bottom")) * 100) / 100}px`;
+  }
+  // What a `width` in the CSS leaves out of the box on the page: its padding and borders, unless it counts them.
+  const own = win.getComputedStyle(el);
+  if (own.getPropertyValue("box-sizing").trim() === "content-box") {
+    const sum = (...props: string[]) => Math.round(props.reduce((n, p) => n + num(own.getPropertyValue(p)), 0) * 100) / 100;
+    out["edges-width"] = `${sum("padding-left", "padding-right", "border-left-width", "border-right-width")}px`;
+    out["edges-height"] = `${sum("padding-top", "padding-bottom", "border-top-width", "border-bottom-width")}px`;
   }
   const authored = readAuthoredSizes(el, win);
   if (authored) {
