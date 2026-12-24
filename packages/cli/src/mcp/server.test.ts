@@ -58,6 +58,17 @@ describe("inspa mcp server", () => {
     expect(client.getServerVersion()).toMatchObject({ name: "inspa", version: "test" });
   });
 
+  it("offers only the tools it is told to, with other instructions", async () => {
+    const only = createMcpServer({ root: invoices, only: ["screenshot", "get_styles"], coordinationBridge: false });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const looking = new Client({ name: "test", version: "0" });
+    await Promise.all([only.connect(a), looking.connect(b)]);
+    expect((await looking.listTools()).tools.map((t) => t.name)).toEqual(["get_styles", "screenshot"]);
+    expect(looking.getInstructions()).toContain("take one `screenshot`");
+    expect(JSON.stringify(await looking.callTool({ name: "record_step", arguments: { summary: "x" } }))).toContain("Unknown tool");
+    await looking.close();
+  });
+
   it("registers every tool file", async () => {
     // The registry is the tools/ folder (tools/index.ts discovers it); a hand-written list here once pinned
     // an incomplete registry as "correct". tools/registry.test.ts checks registry == folder.

@@ -76,7 +76,7 @@ import {
   type PartOutcome,
   type PartRun,
 } from "./groups.js";
-import { pickedSkill, sumUsage } from "@inspa/agents";
+import { type LookServer, pickedSkill, sumUsage } from "@inspa/agents";
 import { OPEN_RUN_GUEST_REFUSAL, openRunUnsupported, planOpenRun, planScreens, withFirstPages, type OpenPlan, type OpenRunContext } from "@inspa/agents";
 import { type ScreenScope, screenScopeFiles } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
@@ -236,6 +236,8 @@ export interface RunEditOptions {
    * starts. Unset: the host's own run, unsandboxed.
    */
   sandbox?: RunSandbox;
+  /** Inspa's MCP server for the app open in `root`: every agent call of this edit gets its looking tools. Unset: none. */
+  look?: LookServer;
   /**
    * RN-6: how the agent's `ask_designer` reaches the designer. While a question waits the run is parked: it does not
    * hold the root, so another edit may start, and it takes the root again when the answer comes (RN-7 is what
@@ -298,6 +300,14 @@ function parked(root: string, jobId: string, ask: NonNullable<RunEditOptions["as
       running.set(root, jobId);
     }
   };
+}
+
+/** The `ask` of each run that has one, for an agent that can only ask through the daemon (Codex, over MCP). */
+const asking = new Map<string, NonNullable<RunEditOptions["ask"]>>();
+
+/** Ask the designer as run `jobId` does itself: the run is parked meanwhile and keeps the answer. Undefined when it isn't going. */
+export function askAsRun(jobId: string, question: Parameters<NonNullable<RunEditOptions["ask"]>>[0]): Promise<string> | undefined {
+  return asking.get(jobId)?.(question);
 }
 
 /** True if an edit job is running for `root`. */
@@ -550,6 +560,7 @@ export function runEdit(opts: RunEditOptions): EditJob {
   let resolveResult!: (e: Extract<EditEvent, { type: "done" | "error" }>) => void;
   const result = new Promise<Extract<EditEvent, { type: "done" | "error" }>>((r) => (resolveResult = r));
   const emit = (e: EditEvent) => {
+    if (isTerminalEvent(e)) asking.delete(id);
     if (isTerminalEvent(e) && running.get(root) === id) running.delete(root); // free the root before anyone sees "done"
     queue.push(e);
     if (isTerminalEvent(e)) resolveResult(e);
@@ -1378,6 +1389,7 @@ async function execute(
             return answer;
           }
         : undefined;
+      if (recordedAsk) asking.set(jobId, recordedAsk);
       /** The task again for a fresh call later in this run: with the designer's answers so far (#1201). */
       const withAnswers = (t: EditTask): EditTask => (answers.length ? { ...t, answers: [...answers] } : t);
       /** How one agent call is run: its landing guard, and the set its writes go into. */
@@ -1386,6 +1398,7 @@ async function execute(
         signal,
         runId: jobId,
         ...(recordedAsk ? { ask: recordedAsk } : {}),
+        ...(opts.look ? { look: opts.look } : {}),
         beforeWrite: guard.beforeWrite,
         afterWrite: guard.afterWrite,
         onMark,

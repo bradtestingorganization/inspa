@@ -21,6 +21,13 @@ describe("appPage", () => {
     expect(href("http://localhost:4700/")).toBe("http://127.0.0.1:4701/");
   });
 
+  it("takes a path alone as a page of the app", async () => {
+    expect(appPage(root, "/settings")).toBeUndefined();
+    await writeServerInfo(root, { url: "http://127.0.0.1:4700", appUrl: "http://127.0.0.1:4701", pid: process.pid });
+    expect(href("/settings?tab=1")).toBe("http://127.0.0.1:4701/settings?tab=1");
+    expect(href("//example.com/")).not.toContain("4701");
+  });
+
   it("leaves any other local address alone, and refuses one that isn't local", async () => {
     await writeServerInfo(root, { url: "http://127.0.0.1:4700", appUrl: "http://127.0.0.1:4701", pid: process.pid });
     expect(href("http://localhost:5173/settings")).toBe("http://localhost:5173/settings");

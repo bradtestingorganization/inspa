@@ -35,6 +35,8 @@ describe("parseArgs", () => {
     expect(parseArgs(["mcp"]).command).toBe("mcp");
     expect(parseArgs(["mcp", "--root", "app"])).toMatchObject({ command: "mcp", root: "app" });
     expect(parseArgs(["mcp", "--root=app"]).root).toBe("app");
+    expect(parseArgs(["mcp", "--tools", "screenshot, get_styles"]).tools).toEqual(["screenshot", "get_styles"]);
+    expect(() => parseArgs(["--tools", "screenshot"])).toThrow(/only applies to `inspa mcp`/);
     expect(() => parseArgs(["--root", "app"])).toThrow(/only applies to `inspa mcp`/);
   });
 });

@@ -79,7 +79,10 @@ export function localUrl(raw: unknown): URL | string {
 export function appPage(root: string, raw: unknown): URL | string | undefined {
   const info = readServerInfo(root);
   if (raw === undefined || raw === null) return info ? localUrl(info.appUrl ?? info.url) : undefined;
-  const page = localUrl(raw);
+  // A path alone is a page of the app.
+  const path = typeof raw === "string" && /^\/(?!\/)/.test(raw.trim()) ? raw.trim() : undefined;
+  if (path && !info) return undefined;
+  const page = localUrl(path ? new URL(path, info!.appUrl ?? info!.url).href : raw);
   if (typeof page === "string" || !info?.appUrl) return page;
   const own = localUrl(info.url);
   if (typeof own === "string" || own.port !== page.port) return page;

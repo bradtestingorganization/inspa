@@ -316,7 +316,8 @@ export function createStylesTool(deps: StylesToolDeps): McpTool {
         src: { type: "string", description: "data-inspa-src value (file:line:col) of the element." },
         url: {
           type: "string",
-          description: "Page on the local dev server (localhost only). Default: the running Inspa app from .inspa/server.json.",
+          description:
+            "Page showing the element: its path in the app, or a URL on the local dev server (localhost only). Default: the running Inspa app from .inspa/server.json.",
         },
         properties: {
           type: "array",

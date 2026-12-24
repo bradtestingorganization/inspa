@@ -33,6 +33,7 @@ import { StartMarks } from "./claude-marks.js";
 import { followUpContext } from "./follow-up.js";
 import { DISALLOWED_TOOLS, EditGuard, claudeUserMessage, describeTool, preToolUseHooks, toolOptionsFor, type ToolDecision } from "./claude-tools.js";
 import type { SdkMessage, SdkUserMessage } from "./claude-sdk.js";
+import { claudeLookServer, type LookServer } from "./look-tools.js";
 import { splitHeadline } from "./headline.js";
 import { SCOPED_TOOLS, ScopedRunIncomplete, WIDER_MARKER, type ModeAttempt } from "./mode.js";
 import type { EditPromptOptions } from "./prompt.js";
@@ -123,6 +124,8 @@ export interface WarmSessionOptions {
   startup: StartupFn;
   /** RN-6: builds the in-process `ask_designer` MCP server, asking through the run that is going (claude-ask.ts). */
   askServer?: ((current: () => RunOptions["ask"] | undefined) => unknown) | undefined;
+  /** Inspa's MCP server: its looking tools (look-tools.ts). */
+  look?: LookServer | undefined;
   /** Called once, when the session starts, for the shared components it is primed with. */
   primer?: (() => SessionPrimer) | undefined;
   idleMs?: number | undefined;
@@ -173,12 +176,14 @@ export class WarmClaudeSession {
       disallowedTools: DISALLOWED_TOOLS,
       ...toolOptionsFor(o.cwd, false),
       settingSources: ["project"],
+      strictMcpConfig: true,
       canUseTool: async (toolName: string, input: Record<string, unknown>): Promise<ToolDecision> => this.permit(toolName, input),
       hooks: preToolUseHooks((toolName, input) => this.preToolUse(toolName, input)),
     };
     if (o.model) options.model = o.model;
     if (o.env) options.env = o.env;
-    if (o.askServer) options.mcpServers = { inspa: o.askServer(() => this.ask) };
+    if (o.look || o.askServer)
+      options.mcpServers = { ...(o.look ? claudeLookServer(o.look) : {}), ...(o.askServer ? { inspa: o.askServer(() => this.ask) } : {}) };
     let starting: Promise<WarmQueryLike>;
     try {
       starting = o.startup({ options });

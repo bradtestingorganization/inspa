@@ -8,6 +8,7 @@
  */
 import { resolve } from "node:path";
 import { GUEST_DISALLOWED_TOOLS, guestToolRefusal, type RunSandbox } from "./guest-sandbox.js";
+import { isLookTool } from "./look-tools.js";
 import { WIDER_MARKER } from "./mode.js";
 import { isInside, resolveInside } from "./paths.js";
 import { buildEditPrompt, type EditPromptOptions } from "./prompt.js";
@@ -75,6 +76,8 @@ function readsServerFile(input: Record<string, unknown>, cwd: string): boolean {
 export function checkToolUse(toolName: string, input: Record<string, unknown>, cwd: string, scope?: ToolScope, sandbox?: RunSandbox): ToolDecision {
   // RN-6: the designer question is not a file tool; it never edits anything.
   if (toolName === "mcp__inspa__ask_designer" && sandbox !== "guest") return { behavior: "allow", updatedInput: input };
+  // Only Inspa's own server has these names (`strictMcpConfig`), and they only look.
+  if (isLookTool(toolName) && sandbox !== "guest") return { behavior: "allow", updatedInput: input };
   if (sandbox === "guest") {
     const refusal = guestToolRefusal(toolName, input, cwd);
     if (refusal) return { behavior: "deny", message: refusal };

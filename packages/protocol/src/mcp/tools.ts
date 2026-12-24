@@ -61,7 +61,9 @@ export const MCP_TOOLS = {
       url: z
         .string()
         .optional()
-        .describe("Page on the local dev server, e.g. http://localhost:5173/settings. Default: the first page of the app open in Inspa."),
+        .describe(
+          "Page to capture: its path in the app open in Inspa, e.g. /settings, or a URL on the local dev server. Default: the first page of the app open in Inspa.",
+        ),
       src: Src.optional().describe("Optional data-inspa-src value (file:line:col) of the element to capture."),
       width: z.number().optional().describe(`Viewport width in px (default ${SCREENSHOT_DEFAULT_WIDTH}). Don't combine with \`widths\`.`),
       widths: z

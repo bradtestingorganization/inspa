@@ -97,6 +97,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AnswerRunRequestSchema, AskRunRequestSchema, MAX_QUICK_ANSWERS, ResolveRunRequestSchema, saidWords, type EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
+import { lookServer } from "./inspa-command.js";
 import { checkViews, pageRenderer } from "./check-render.js";
 import { pinnedRecipes } from "./pinned-state.js";
 import { describeIssues } from "./command-check.js";
@@ -172,6 +173,7 @@ import {
   labelFromPath,
   isDraftName,
   screenDraftSlugs,
+  askAsRun,
   getAgentFor,
   openRunContext,
   screenScope,
@@ -310,7 +312,7 @@ const STATUS: Record<EditErrorReason, number> = {
 export function prepareEditAgent(opts: Pick<EditApiOptions, "root" | "agent">): void {
   try {
     const agent = typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"));
-    agent.prepare?.({ cwd: opts.root, primer: () => sessionPrimer(opts.root) });
+    agent.prepare?.({ cwd: opts.root, primer: () => sessionPrimer(opts.root), look: lookServer(opts.root) });
   } catch {
     /* nothing to warm */
   }
@@ -916,6 +918,7 @@ export function createEditApi(opts: EditApiOptions) {
       askFirst: Object.assign(askFirstOpts, { step: askFirstStep }),
       // RN-6: the agent's ask_designer; the run waits on the designer's answer (and may clash, RN-7).
       ask: (q) => desk.ask(job.id, q),
+      look: lookServer(opts.root),
       signal: controller.signal, // a cancel during setup cancels the job at once
       ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
     });
@@ -1284,11 +1287,8 @@ export function createEditApi(opts: EditApiOptions) {
           const runId = q.runId ?? desk.find(q.target);
           if (!runId) return sendJson(res, 409, { ok: false, error: "No Inspa run is going to ask for.", reason: "no-run" });
           const quick = (q.quickAnswers ?? []).filter((x) => !!x.trim()).slice(0, MAX_QUICK_ANSWERS);
-          const answer = await desk.ask(runId, {
-            text: q.text,
-            ...(quick.length ? { quickAnswers: quick } : {}),
-            ...(q.target !== undefined ? { target: q.target } : {}),
-          });
+          const question = { text: q.text, ...(quick.length ? { quickAnswers: quick } : {}), ...(q.target !== undefined ? { target: q.target } : {}) };
+          const answer = await (askAsRun(runId, question) ?? desk.ask(runId, question));
           return sendJson(res, 200, { ok: true, runId, answer });
         }
         if (path === "/api/runs/answer") {
