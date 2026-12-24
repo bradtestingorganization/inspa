@@ -36,7 +36,7 @@ import { spawn } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { configDir, type Env } from "../config-dir.js";
-import { askpassPath, cloneRepo, CloneError, parseFullName, resolveDestination, type CloneRun, type CloneStep } from "./clone.js";
+import { askpassEnv, cloneRepo, CloneError, parseFullName, resolveDestination, type CloneRun, type CloneStep } from "./clone.js";
 import { listRecents } from "./recents.js";
 
 // ---------------------------------------------------------------- the request
@@ -607,14 +607,7 @@ function fetchEnv(token: string | null, origin: string | null, env: Env): NodeJS
     return {};
   }
   if (u.protocol !== "https:" || u.hostname !== "github.com" || u.username || u.password) return {};
-  return {
-    GIT_ASKPASS: askpassPath(env),
-    INSPA_GIT_ORIGIN: u.origin,
-    INSPA_GIT_SCHEME: "https",
-    INSPA_GIT_HOST: u.host,
-    INSPA_GIT_USER: "x-access-token",
-    INSPA_GIT_TOKEN: token,
-  };
+  return askpassEnv(u, token, env);
 }
 
 const short = (sha: string) => sha.slice(0, 7);

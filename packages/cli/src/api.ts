@@ -100,6 +100,7 @@ import { frameworkDevServer } from "./devserver.js";
 import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 import { handoffIdProblem } from "./handoff-body.js";
+import { githubPrReader, githubRunner } from "./github-runner.js";
 import { createHandoffStatus } from "./handoff-status.js";
 import { readSessionHandoffBody, SessionHandoffBodyError, type SessionHandoffBody } from "./session-handoff-body.js";
 import { parseChatId, parseOpenTarget, parsePlanFiles, parseRoute, parseShotView, shotConditions, shotUrl, type OpenTarget } from "./edit-routes/request.js";
@@ -544,7 +545,6 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     variants = [];
     lastPlan = undefined;
     if (old.length) await core.cleanupVariants({ root: opts.root, variants: old });
-    handoffStatus.close();
     await closePreview();
     compareState = "off";
     await compareBase.stop();
@@ -1150,6 +1150,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       root: picked.worktree,
       branch: picked.branch,
       baseRef: picked.baseRef,
+      run: githubRunner,
       beforeUrl,
       afterUrl: picked.url,
       prompt,
@@ -1212,6 +1213,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     try {
       const result = await handoff(session, {
         baseRef,
+        run: githubRunner,
         onProgress: status.progress,
         ...(read.title ? { title: read.title } : {}),
         ...(read.draft ? {} : { draft: false }),
@@ -1285,7 +1287,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     root: opts.root,
     session: () => opts.session?.current() ?? undefined,
     into: async () => (await handoffTarget()).baseRef,
-    prReader: opts.prReader === undefined ? core.ghPrReader() : opts.prReader,
+    prReader: opts.prReader === undefined ? githubPrReader() : opts.prReader,
   });
 
   /** The base branch a session handoff targets: `opts.baseRef`, else the checked-out branch, else `main`. */

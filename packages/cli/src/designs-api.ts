@@ -27,6 +27,7 @@ import {
   type Command,
 } from "@inspa/protocol";
 import { type CommandReply, type CommandRoute, commandReadReply, commandRoute } from "./command-routes.js";
+import { githubPrReader } from "./github-runner.js";
 import { TOKEN_HEADER } from "./guard.js";
 import { sendJson } from "./http.js";
 import type { InspaServer } from "./server.js";
@@ -109,7 +110,7 @@ export function createDesignsApi(o: {
   prReader?: core.PrReader | null;
 }): DesignsApi {
   const { root } = o;
-  const prReader = o.prReader === undefined ? core.ghPrReader() : o.prReader;
+  const prReader = o.prReader === undefined ? githubPrReader() : o.prReader;
   /** Least recently used first. */
   const running = new Map<string, DesignDaemon>();
   const starting = new Map<string, Promise<DesignDaemon>>();

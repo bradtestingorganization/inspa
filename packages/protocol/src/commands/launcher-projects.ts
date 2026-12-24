@@ -288,7 +288,7 @@ export const agentsSetupCommand = defineCommand({
   group: "launcher",
   method: "GET",
   path: "/api/launcher/setup/agents",
-  summary: "Which coding agents are on this computer, signed in and connected to the project, and whether GitHub's own tool is. Starts no agent.",
+  summary: "Which coding agents are on this computer, signed in and connected to the project, and whether GitHub is connected. Starts no agent.",
   request: SetupRequest,
   response: AgentsSetupSchema,
 });
@@ -336,6 +336,35 @@ export const agentAccountActionCommand = defineCommand({
   summary: "`sign-in`, `code` (what the sign-in page showed), `cancel`, `sign-out`, `use` or `get` an agent, with the agent's own command.",
   request: z.object({ agent: z.enum(["claude", "codex"]), code: z.string().optional() }),
   response: z.object({ accounts: z.array(AgentAccountSchema) }),
+});
+
+/** GitHub on this computer (cli `github-account.ts`). Never holds a token. */
+const GithubAccountSchema = z.object({
+  state: z.enum(["connected", "waiting", "signed-out", "missing"]),
+  login: z.string().optional(),
+  code: z.string().optional(),
+  url: z.string().optional(),
+  problem: z.string().optional(),
+});
+
+export const githubAccountCommand = defineCommand({
+  name: "launcher.github",
+  group: "launcher",
+  method: "GET",
+  path: "/api/launcher/setup/github",
+  summary: "Whether GitHub is connected, and the code to type there while it is being connected.",
+  request: NoRequestSchema,
+  response: z.object({ github: GithubAccountSchema }),
+});
+
+export const githubAccountActionCommand = defineCommand({
+  name: "launcher.githubAction",
+  group: "launcher",
+  method: "POST",
+  path: "/api/launcher/setup/github/*",
+  summary: "`connect` GitHub, `cancel` a sign-in that is waiting, or `sign-out`.",
+  request: NoRequestSchema,
+  response: z.object({ github: GithubAccountSchema }),
 });
 
 export const licensesCommand = defineCommand({
@@ -577,6 +606,8 @@ export const launcherProjectCommands = [
   addAgentCommand,
   agentAccountsCommand,
   agentAccountActionCommand,
+  githubAccountCommand,
+  githubAccountActionCommand,
   licensesCommand,
   reposCommand,
   cloneCommand,

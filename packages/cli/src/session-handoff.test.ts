@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as core from "@inspa/core";
 import type { CommandRunner, SessionHandoffOptions } from "@inspa/core";
 import { HandoffStatusSchema } from "@inspa/protocol";
+import { createGithubAccount } from "./github-account.js";
 import { createHandoffStatus } from "./handoff-status.js";
 import { createVariantsApi, type BasePreviewFn, type VariantsApi } from "./api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
@@ -443,11 +444,13 @@ describe("GET /api/session/handoff", () => {
       session: () => undefined,
       into: async () => "main",
       prReader: null,
-      login: (_cmd, onLine) => {
-        onLine("! First copy your one-time code: AB12-CD34");
-        onLine("Open this URL to continue in your web browser: https://github.com/login/device");
-        return new Promise((r) => (finish = r));
-      },
+      github: createGithubAccount({
+        login: (_cmd, onLine) => {
+          onLine("! First copy your one-time code: AB12-CD34");
+          onLine("Open this URL to continue in your web browser: https://github.com/login/device");
+          return new Promise((r) => (finish = r));
+        },
+      }),
     });
     server = createServer((req, res) => void routes.handle(req, res, req.url!));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));

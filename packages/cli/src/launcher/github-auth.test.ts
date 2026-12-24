@@ -388,6 +388,7 @@ describe("configuration", () => {
   it("talks to github.com by default, and only to an API base a token may be sent to", () => {
     expect(githubEndpoints({})).toEqual({
       api: "https://api.github.com",
+      web: "https://github.com",
       deviceCode: "https://github.com/login/device/code",
       accessToken: "https://github.com/login/oauth/access_token",
       user: "https://api.github.com/user",
