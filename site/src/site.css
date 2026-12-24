@@ -82,6 +82,7 @@ code, pre, kbd { font-family: var(--mono); }
 .bar-link:hover, .theme:hover { background: var(--fill); }
 .theme { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 8px; margin-right: 4px; }
 .theme svg { width: 20px; }
+.bar-cloud { margin-right: 6px; padding: 0 16px; }
 
 .lost { background: var(--canvas) radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 20px 20px; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--fill); border-radius: 8px; padding: 2px; }
@@ -202,7 +203,7 @@ th { font-weight: 600; border-color: var(--line-strong); }
   .logo { padding: 0 12px; }
   .bar-links { padding: 0 6px; gap: 0; }
   .bar-link { padding: 0 10px; }
-  .bar-get { display: none; }
+  .bar-get, .bar-link + .bar-link { display: none; } .bar-cloud { padding: 0 12px; margin: 0; }
   .theme { margin: 0; }
   .foot-in { grid-template-columns: 1fr 1fr; gap: 28px; }
   .foot-brand { grid-column: 1 / -1; }

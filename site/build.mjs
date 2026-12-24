@@ -17,6 +17,8 @@ const require = createRequire(import.meta.url);
 /** Where the site is served. The deploy passes the real address, so a custom domain needs no change here. */
 const SITE_URL = `${(process.env.SITE_URL || "https://bradtestingorganization.github.io/inspa").replace(/\/+$/, "")}/`;
 const REPO = "https://github.com/bradtestingorganization/inspa";
+/** Opens sign-in, or your shared links when you are signed in. Accounts are by invitation. */
+const CLOUD = "https://inspa-cloud.grumpygame.workers.dev/";
 
 /** The docs, in reading order. Each file starts with its title and description. */
 const SECTIONS = [
@@ -166,6 +168,7 @@ function page({ path, title, description, body, bodyClass, root, head = "" }) {
     url: SITE_URL + path.replace(/index\.html$/, ""),
     site: SITE_URL,
     repo: REPO,
+    cloud: CLOUD,
     body: body.replaceAll("{{repo}}", REPO).replaceAll("{{root}}", root),
     bodyClass,
     root,
