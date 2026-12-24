@@ -96,7 +96,8 @@ export function plan({ app, out, identity, notarize, entitlements }, inventory, 
   steps.push(["hdiutil", ["attach", writable, "-nobrowse", "-noautoopen", "-mountpoint", mount]]);
   steps.push(["SetFile", ["-a", "C", mount]]);
   steps.push(["hdiutil", ["detach", mount, "-force"]]);
-  steps.push(["hdiutil", ["convert", writable, "-ov", "-format", "UDZO", "-o", out]]);
+  // ULMO (LZMA) downloads a third smaller than UDZO (zlib), and every macOS the app supports opens it (10.15 and up).
+  steps.push(["hdiutil", ["convert", writable, "-ov", "-format", "ULMO", "-o", out]]);
   if (identity) steps.push(["codesign", ["--force", "--timestamp", "--sign", identity, out]]);
   if (notarize) {
     const missing = NOTARY_ENV.filter((k) => !env[k]);

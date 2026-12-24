@@ -1,17 +1,17 @@
 /* The Export menu (prefix ex-), on the designs menu's surface. */
 .ed-pop.ex-menu { width: 360px; }
-.ex-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; flex: none; padding: 9px 10px; border-radius: 10px; cursor: default; }
+.ex-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; flex: none; padding: 9px 10px; border-radius: var(--r-3); cursor: default; }
 button.ex-row:not([data-off]):hover { background: var(--fill); }
 .ex-row:focus-visible { box-shadow: inset 0 0 0 2px var(--sel); }
 .ex-row > svg { width: 16px; height: 16px; flex: none; align-self: flex-start; margin-top: 2px; }
 .ex-row > span:not(.ex-sizes) { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .ex-row b { overflow: hidden; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
 .ex-row[data-off] :is(b, svg) { color: var(--muted); }
-.ex-why { color: var(--muted); font-size: 12px; line-height: 17px; }
+.ex-why { color: var(--muted); font-size: var(--fs-small); line-height: 17px; }
 .ex-sizes { display: flex; gap: 4px; }
 .ed .ex-menu .ex-sizes .ip-kit-btn { padding: 0 9px; }
 .ds-menu > .ex-note { margin-top: 4px; padding: 10px 10px 8px; border-top: 1px solid var(--line); }
-.ex-error { margin: 0 6px 6px; padding: 10px 12px; border-radius: 10px; background: var(--danger-soft); color: var(--danger-text, var(--danger)); font-size: 12px; line-height: 17px; }
+.ex-error { margin: 0 6px 6px; padding: 10px 12px; border-radius: var(--r-3); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-small); line-height: 17px; }
 .ex-state { display: grid; grid-template-columns: 20px 1fr; align-items: start; gap: 4px 10px; padding: 10px; }
 .ex-state b, .ex-form b { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .ex-state p { overflow-wrap: anywhere; }

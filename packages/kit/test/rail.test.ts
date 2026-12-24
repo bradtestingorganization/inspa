@@ -25,11 +25,11 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(pkg.files).toContain("rail.css");
   });
 
-  it("PN-1 dock and rail: one island (12 px radius, sh-2, paper), a 40 px rail of 32 px buttons 2 px apart", () => {
+  it("PN-1 dock and rail: one island (14 px radius, sh-2, paper), a 40 px rail of 32 px buttons 2 px apart", () => {
     const d = rule(".v-dock");
     expect(decl(d, "display")).toBe("flex");
     expect(decl(d, "border-radius")).toBe("var(--r-4)");
-    expect(tokens).toMatch(/--r-4:\s*12px;/);
+    expect(tokens).toMatch(/--r-4:\s*14px;/);
     expect(decl(d, "box-shadow")).toBe("var(--sh-2)");
     expect(decl(d, "background")).toBe("var(--paper)");
     expect(decl(d, "overflow")).toBe("hidden");
@@ -70,12 +70,12 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(decl(rule(":is(.v-pan-edge ~ .v-list, .v-list:has(~ .v-pan-edge)) > :is(.v-li, .v-sep)"), "margin-right")).toBe("0");
   });
 
-  it("header: 40 px, 12 px in, a 12.5 px semibold title, a muted mono count and 26 px buttons", () => {
+  it("header: 40 px, 12 px in, a 13 px semibold title, a muted mono count and 26 px buttons", () => {
     const h = rule(".v-ph");
     expect(decl(h, "height")).toBe("40px");
     expect(decl(h, "padding")).toBe("0 6px 0 12px");
     expect(decl(h, "gap")).toBe("6px");
-    expect(decl(rule(".v-ph b"), "font-size")).toBe("12.5px");
+    expect(decl(rule(".v-ph b"), "font-size")).toBe("var(--fs-ui)");
     expect(decl(rule(".v-ph b"), "flex")).toBe("1");
     expect(decl(rule(".v-ph b"), "font-weight")).toBe("var(--fw-semibold)");
     expect(decl(rule(".v-ph .n"), "color")).toBe("var(--muted)");
@@ -84,9 +84,9 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(decl(rule(".v-ph .v-ib"), "height")).toBe("26px");
   });
 
-  it("search: 30 px on the fill, 8 px in, a 13 px glyph, an input in ink with a muted placeholder, an inset focus ring", () => {
+  it("search: 32 px on the fill, 8 px in, a 13 px glyph, an input in ink with a muted placeholder, an inset focus ring", () => {
     const s = rule(".v-search");
-    expect(px(decl(s, "height"))).toBe(30);
+    expect(px(decl(s, "height"))).toBe(32);
     expect(decl(s, "margin")).toBe("0 8px 6px");
     expect(decl(s, "padding")).toBe("0 8px");
     expect(decl(s, "border-radius")).toBe("var(--r-3)");
@@ -185,7 +185,7 @@ describe("@inspa/kit panel bodies (#522)", () => {
     expect(rules(css).has(":where(button, a):where(.v-filter, .v-tw, .v-pan-edge, .v-lock, .v-libc, .v-chk, .v-thr, .v-tok, .v-sp)")).toBe(true);
     // Row buttons are shell.css's .v-tb at 24 px.
     const sm = rule(".v-tb--sm");
-    expect(px(decl(sm, "height"))).toBe(24);
+    expect(px(decl(sm, "height"))).toBe(26);
     expect(decl(sm, "font-size")).toBe("var(--fs-small)");
   });
 

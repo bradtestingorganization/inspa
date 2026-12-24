@@ -37,7 +37,7 @@ describe("package-macos plan", () => {
       `hdiutil attach ${STAGING}.rw.dmg -nobrowse -noautoopen -mountpoint ${STAGING}.mount`,
       `SetFile -a C ${STAGING}.mount`,
       `hdiutil detach ${STAGING}.mount -force`,
-      `hdiutil convert ${STAGING}.rw.dmg -ov -format UDZO -o ${DMG}`,
+      `hdiutil convert ${STAGING}.rw.dmg -ov -format ULMO -o ${DMG}`,
     ]);
     expect(steps.some(([cmd]) => cmd === "xcrun")).toBe(false);
   });
@@ -101,6 +101,14 @@ describe("installer pictures", () => {
     expect(bmp(read(nsis.headerImage))).toEqual(["BM", 150, 57, 24]);
     expect(bmp(read(nsis.sidebarImage))).toEqual(["BM", 164, 314, 24]);
     for (const icon of [nsis.installerIcon, nsis.uninstallerIcon]) expect(read(icon).readUInt16LE(2)).toBe(1);
+  });
+
+  it("names the Windows app Inspa.exe and takes an update from inspa-desktop.exe with it, so Windows shows the new icon", () => {
+    const conf = JSON.parse(read("tauri.windows.conf.json").toString());
+    expect(conf.mainBinaryName).toBe("Inspa");
+    const hooks = read(conf.bundle.windows.nsis.installerHooks).toString();
+    expect(hooks).toMatch(/!macro NSIS_HOOK_PREINSTALL\n\s+!insertmacro CheckIfAppIsRunning "\$INSTDIR\\inspa-desktop\.exe"/);
+    expect(hooks).toMatch(/!macro NSIS_HOOK_POSTINSTALL\n[\s\S]*SetShortcutTarget "\$\{TASKBAR_PIN\}" "\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe"/);
   });
 
   it("has the Mac window's background at both scales, and the record that lays it out", () => {

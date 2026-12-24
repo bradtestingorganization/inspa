@@ -41,6 +41,8 @@ export interface TypeCheckOptions {
   budgetMs?: number;
   /** For tests: the clock. */
   now?: () => number;
+  /** How long the check's thread is kept once idle, in ms (default {@link TYPE_CHECK_IDLE_MS}). */
+  idleMs?: number;
 }
 
 const slash = (p: string) => p.replace(/\\/g, "/");
@@ -279,10 +281,29 @@ export function readTypes(root: string, file: string): void {
 type Answer = { id: number; findings?: CheckFinding[]; error?: string };
 let thread: Worker | undefined;
 let nextId = 0;
+let idle: NodeJS.Timeout | undefined;
+/**
+ * How long the thread outlives its last use. It holds the types of the whole project (300 to 600 MB), so it is not kept
+ * for a session nobody is editing; the next edit starts it again while the agent is still writing ({@link typeCheck}).
+ */
+export const TYPE_CHECK_IDLE_MS = 2 * 60_000;
 const waiting = new Map<number, (answer: Omit<Answer, "id">) => void>();
 
-/** The thread, started once and again after it is lost; undefined where it can't run (the sources, in tests). */
-function checkerThread(): Worker | undefined {
+/** Lets the thread, and the memory it holds, go once it has been idle. */
+function stopWhenIdle(idleMs: number): void {
+  clearTimeout(idle);
+  idle = setTimeout(() => {
+    if (waiting.size) return stopWhenIdle(idleMs);
+    const w = thread;
+    thread = undefined;
+    void w?.terminate();
+  }, idleMs);
+  idle.unref();
+}
+
+/** The thread, started once and again after it is lost or let go; undefined where it can't run (the sources, in tests). */
+function checkerThread(idleMs = TYPE_CHECK_IDLE_MS): Worker | undefined {
+  stopWhenIdle(idleMs);
   if (thread) return thread;
   const file = fileURLToPath(new URL("./check-types-worker.js", import.meta.url));
   if (!existsSync(file)) return undefined;
@@ -301,7 +322,7 @@ function checkerThread(): Worker | undefined {
 
 /** {@link checkTypes} off the main thread. An answer that comes after the budget is not waited for. */
 async function checkTypesInThread(input: TypeCheckInput, options: TypeCheckOptions): Promise<CheckFinding[]> {
-  const w = options.now ? undefined : checkerThread();
+  const w = options.now ? undefined : checkerThread(options.idleMs);
   if (!w) return checkTypes(input, options);
   const { root, files, before, after } = input;
   const budgetMs = options.budgetMs ?? TYPE_CHECK_BUDGET_MS;
@@ -314,6 +335,7 @@ async function checkTypesInThread(input: TypeCheckInput, options: TypeCheckOptio
   });
   clearTimeout(timer);
   waiting.delete(id);
+  stopWhenIdle(options.idleMs ?? TYPE_CHECK_IDLE_MS);
   return answer.findings ?? [couldNot(answer.error ?? "the type check stopped.")];
 }
 
@@ -325,7 +347,7 @@ async function checkTypesInThread(input: TypeCheckInput, options: TypeCheckOptio
 export function typeCheck({ first, ...options }: TypeCheckOptions & { first?: { root: string; file: string } } = {}): CheckCritic {
   let last: { key: string; findings: CheckFinding[] } | undefined;
   // Started now, on the file the agent is asked about, so the project's types are read by the time it has written something.
-  if (!options.now) checkerThread()?.postMessage({ first });
+  if (!options.now) checkerThread(options.idleMs)?.postMessage({ first });
   return {
     name: TYPE_CHECK_NAME,
     async review(input) {

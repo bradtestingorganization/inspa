@@ -28,6 +28,8 @@ export interface InsertRequest {
   component: { name: string; file: string };
   props?: Record<string, string | number | boolean>;
   children?: string;
+  /** The Library's id of it: its whole example goes in. */
+  part?: string;
   route?: string;
 }
 

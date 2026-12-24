@@ -24,6 +24,8 @@ export type LibrarySection = "components" | "colors" | "text" | "spacing";
 export type LibraryAt =
   | { at: "everything"; section?: LibrarySection }
   | { at: "component"; id: string }
+  /** A library the project uses, by its id. */
+  | { at: "library"; id: string }
   /** A color, a text size, a space or a corner, with the pages in view. */
   | { at: "style"; name: string }
   | { at: "repeats"; id?: string }
@@ -31,6 +33,11 @@ export type LibraryAt =
   | { at: "insert"; id?: string }
   /** A new component: the parts and steps there were when it was asked for. */
   | { at: "new"; ask: string; before: readonly string[]; since: number };
+
+export interface ChosenLook {
+  props: Readonly<Record<string, string | number | boolean>>;
+  words?: string;
+}
 
 export interface LibraryView {
   /** The Library panel is open. */
@@ -44,6 +51,10 @@ export interface LibraryView {
   tokens: LibToken[];
   /** Null until the pages were looked through. */
   repeats: Repeat[] | null;
+  /** Which parts can be drawn on their own, as the last look at each said. */
+  drawn: Readonly<Record<string, "drawn" | "alone">>;
+  /** How each part was last set on its screen, which is how it goes on a page. */
+  chosen: Readonly<Record<string, ChosenLook>>;
   error: string | null;
   go: (at: LibraryAt) => void;
 }
@@ -61,6 +72,8 @@ export function libraryStore(view: ViewStore): StoreApi<LibraryView> {
       data: null,
       tokens: [],
       repeats: null,
+      drawn: {},
+      chosen: {},
       error: null,
       go: (at) => {
         // Only Insert is about what is picked on a page: elsewhere its bar and panel would lie over this one.
@@ -80,6 +93,17 @@ export function libraryStore(view: ViewStore): StoreApi<LibraryView> {
 
 export const useLibraryApi = (): StoreApi<LibraryView> => libraryStore(useViewApi());
 export const useLibrary = <T>(pick: (s: LibraryView) => T): T => useStore(useLibraryApi(), pick);
+
+/** Whether a part is worth a place in a list: it can be drawn on its own, or nothing has looked yet and it likely can. */
+export const showsAlone = ({ drawn, data }: Pick<LibraryView, "drawn" | "data">, part: LibraryPart): boolean =>
+  !data?.preview || (drawn[part.id] ? drawn[part.id] === "drawn" : part.drawn);
+
+/** The parts that can be drawn on their own; the others only make sense inside a page, and stay out of every list. */
+export function useShownParts(): readonly LibraryPart[] {
+  const data = useLibrary((s) => s.data);
+  const drawn = useLibrary((s) => s.drawn);
+  return useMemo(() => (data?.parts ?? []).filter((p) => showsAlone({ drawn, data }, p)), [data, drawn]);
+}
 
 const NO_USES = {};
 export function useStyles(): LibraryStyles {

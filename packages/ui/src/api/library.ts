@@ -22,6 +22,7 @@ export function libraryApi({ call, postJson }: Http): Required<LibraryApi> {
       notComponent: async (id) => void (await postJson("/api/library/not-component", { id })),
       setNote: async (id, text) => void (await postJson("/api/library/note", { id, text })),
       add: (id) => postJson("/api/library/add", { id }),
+      addParts: (names) => postJson("/api/library/add-parts", { names }),
       setNewScreens: async (id) => void (await postJson("/api/library/new-screens", { id })),
     },
   };

@@ -215,26 +215,25 @@ export class ScreenshotBrowser<B extends LaunchedBrowser = LaunchedBrowser> {
   }
 }
 
-/** Playwright's own CLI (`playwright/cli.js`) for the Playwright version Inspa depends on. */
+/** Playwright's own CLI (`playwright-core/cli.js`) for the Playwright version Inspa depends on. */
 export function playwrightCliPath(): string {
-  const pkg = createRequire(import.meta.url).resolve("playwright/package.json");
+  const pkg = createRequire(import.meta.url).resolve("playwright-core/package.json");
   return path.join(path.dirname(pkg), "cli.js");
 }
 
 /** Real deps: Playwright `chromium.launch`, and `playwright install --only-shell chromium`. */
-export function playwrightBrowserDeps(): ScreenshotBrowserDeps<import("playwright").Browser> {
+export function playwrightBrowserDeps(): ScreenshotBrowserDeps<import("playwright-core").Browser> {
   return {
     async launch(channel) {
-      const { chromium } = await import("playwright");
+      const { chromium } = await import("playwright-core");
       return chromium.launch(channel ? { channel, headless: true } : { headless: true });
     },
     install() {
       return new Promise<void>((resolve, reject) => {
-        const child = spawn(
-          process.execPath,
-          [playwrightCliPath(), "install", "--only-shell", "--no-progress", "chromium"],
-          { stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
-        );
+        const child = spawn(process.execPath, [playwrightCliPath(), "install", "--only-shell", "--no-progress", "chromium"], {
+          stdio: ["ignore", "pipe", "pipe"],
+          windowsHide: true,
+        });
         let output = "";
         child.stdout.on("data", (d: Buffer) => (output += d.toString()));
         child.stderr.on("data", (d: Buffer) => (output += d.toString()));
@@ -242,7 +241,10 @@ export function playwrightBrowserDeps(): ScreenshotBrowserDeps<import("playwrigh
         child.on("exit", (code) => {
           if (code === 0) resolve();
           else {
-            const lines = output.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+            const lines = output
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .filter(Boolean);
             const err = lines.find((l) => /error|fail/i.test(l)) ?? lines.at(-1) ?? `exit code ${code}`;
             reject(new Error(err));
           }
@@ -252,9 +254,9 @@ export function playwrightBrowserDeps(): ScreenshotBrowserDeps<import("playwrigh
   };
 }
 
-let shared: ScreenshotBrowser<import("playwright").Browser> | undefined;
+let shared: ScreenshotBrowser<import("playwright-core").Browser> | undefined;
 
 /** The process-wide screenshot browser used by the default handoff screenshotter. */
-export function sharedScreenshotBrowser(): ScreenshotBrowser<import("playwright").Browser> {
+export function sharedScreenshotBrowser(): ScreenshotBrowser<import("playwright-core").Browser> {
   return (shared ??= new ScreenshotBrowser(playwrightBrowserDeps()));
 }

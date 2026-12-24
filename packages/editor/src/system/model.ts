@@ -161,6 +161,17 @@ export const kindTitle = (prop: string): string => (/^(variant|kind|tone|intent|
 export const usual = (part: Pick<LibraryPart, "kinds">): Record<string, string> =>
   Object.fromEntries(part.kinds.flatMap((k) => (k.default ? [[k.prop, k.default]] : [])));
 
+/** The props of `look` that say something: one set back to what it is anyway is left out of the code. */
+export function setProps(
+  part: Pick<LibraryPart, "kinds" | "props" | "snippet">,
+  look: { props: Readonly<Record<string, string | number | boolean>> } | undefined,
+) {
+  const plain = (name: string) => part.kinds.find((k) => k.prop === name)?.default ?? part.props.find((p) => p.name === name)?.default ?? "false";
+  return Object.fromEntries(
+    Object.entries(look?.props ?? {}).filter(([name, v]) => String(v) !== plain(name) || new RegExp(`\\s${name}[\\s=/>]`).test(part.snippet?.jsx ?? "")),
+  );
+}
+
 /** WCAG contrast of two colors' bytes. */
 export function contrast(a: readonly number[], b: readonly number[]): number {
   const lum = (c: readonly number[]) => {

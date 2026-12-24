@@ -20,7 +20,7 @@
  * panel is laid out at its full width and revealed by the island's clip-path (Rail.tsx useSideMorph, MO-LS-1, 2);
  * nothing here animates width.
  */
-.ed-side { border-radius: 14px; background: var(--float); }
+.ed-side { border-radius: var(--r-4); background: var(--float); }
 .ed-side .v-railcol { position: relative; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; width: 44px; height: 100%; padding: 6px; }
 .ed-side .ed-rail-end { margin-top: auto; }
 .ed-side .v-railcol > .v-ib { position: relative; z-index: 1; }
@@ -32,7 +32,7 @@
   width: 32px;
   height: 32px;
   z-index: 0;
-  border-radius: 9px;
+  border-radius: var(--r-3);
   background: var(--fill-on);
   opacity: 0;
   pointer-events: none;
@@ -111,7 +111,7 @@
   position: absolute;
   inset: 0;
   z-index: 1;
-  border-radius: 4px;
+  border-radius: var(--r-1);
   box-shadow: 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel);
   pointer-events: none;
   animation: ed-ring-pulse var(--dur-glide) linear forwards;
@@ -135,4 +135,4 @@
 }
 
 .ed-side .v-ph { height: 44px; padding: 0 6px 0 14px; }
-.ed-side .v-ph b { font-size: 13px; }
+.ed-side .v-ph b { font-size: var(--fs-ui); }

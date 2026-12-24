@@ -66,6 +66,10 @@ export function layoutOf(boxes: readonly Box[]): "col" | "row" | "free" {
 const beside = (b: MarkBox, where: "before" | "after") =>
   b.usage && b.component ? { beside: `${where === "before" ? "Before" : "After"} ${b.component}` } : {};
 
+/** What holds words or a picture, not other components: a drop on one lands beside it. */
+const WHOLE = /^(button|input|textarea|select|label|img|picture|video|canvas|svg|hr|h[1-6]|p|span|code)$/;
+export const isWhole = (tag: string): boolean => WHOLE.test(tag);
+
 const BAR = 2;
 /** The insertion bar at `edge` across `box`, along the stack's axis. */
 function bar(box: Box, edge: number, axis: "x" | "y"): Rect {
@@ -80,14 +84,22 @@ const rectOf = (b: Box): Rect => ({ x: b.x, y: b.y, w: b.width, h: b.height });
  * quarter (left or right in a row) it lands beside the element, and the bar is that edge.
  */
 export function spotFrom(tree: BoxTree, frameId: string, x: number, y: number): DropSpot | null {
-  const hit = hitTest(tree, x, y, true);
+  let hit = hitTest(tree, x, y, true);
   if (!hit) return null;
+  let whole = isWhole(hit.box.tag);
+  // An icon in a button: beside the button.
+  for (let up = hit.parent; up !== null; up = tree.nodes[up]!.parent) {
+    if (!isWhole(tree.nodes[up]!.box.tag)) continue;
+    hit = tree.nodes[up]!;
+    whole = true;
+  }
   const b = hit.box;
   const site = (m: MarkBox) => m.usage ?? m.src;
   const name = b.component || b.tag;
   const sibs = (hit.parent === null ? tree.roots : tree.nodes[hit.parent]!.children).map((i) => tree.nodes[i]!.box);
   const axis = layoutOf(sibs) === "row" ? "x" : "y";
-  const where = whereIn(b, axis === "x" ? x : y, axis);
+  const at = whereIn(b, axis === "x" ? x : y, axis);
+  const where = whole && at === "inside" ? ((axis === "x" ? x - b.x < b.width / 2 : y - b.y < b.height / 2) ? "before" : "after") : at;
   if (where !== "inside") {
     const parent = hit.parent === null ? b : tree.nodes[hit.parent]!.box;
     const edge = where === "before" ? (axis === "x" ? b.x : b.y) : axis === "x" ? b.x + b.width : b.y + b.height;

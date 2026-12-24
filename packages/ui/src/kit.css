@@ -126,12 +126,25 @@ textarea::placeholder, input::placeholder { color: var(--ip-muted); }
   .ip-link-btn, .ip-insp-suggest,
   .ip-seg .ip-toggle):focus-visible:focus-visible { box-shadow: var(--ip-focus-ring); }
 
-/* Checkboxes, radios and ranges are ink when on: blue is not "on", blue is "selected". */
-:where(input[type="checkbox"], input[type="radio"], input[type="range"]) { accent-color: var(--ip-primary); }
+/* Checkboxes and radios are drawn, not the browser's: a hairline box, and when on the same box in ink with an ink tick
+   (or dot) in it, never a solid block. It is the ring a picked card wears. Ink, not blue: blue is "selected". */
+:where(input[type="range"]) { accent-color: var(--ip-primary); }
+:is(input[type="checkbox"], input[type="radio"]) {
+  appearance: none; box-sizing: border-box; flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 40%, transparent); border-radius: var(--r-1); background: transparent; color: var(--ink);
+}
+:where(input[type="checkbox"], input[type="radio"]) { margin: 0; }
+input[type="radio"] { border-radius: 50%; }
+:is(input[type="checkbox"], input[type="radio"]):checked { border-color: currentColor; }
+:is(input[type="checkbox"], input[type="radio"]):checked::before { content: ""; background: currentColor; }
+input[type="checkbox"]:checked::before { width: 16px; height: 16px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 8.3l2.4 2.4 4.6-5'/%3E%3C/svg%3E") center / 16px no-repeat; }
+input[type="radio"]:checked::before { width: 7px; height: 7px; border-radius: 50%; }
+/* Forced colors drop the drawn tick's ground: the browser's own control again. */
+@media (forced-colors: active) { :is(input[type="checkbox"], input[type="radio"]) { appearance: auto; } }
 :where(input[type="checkbox"], input[type="radio"], input[type="range"]) { cursor: pointer; }
-/* Checkboxes, radios and switches (role="switch" on a checkbox): hover and pressed nudge the native control,
+/* Checkboxes, radios and switches (role="switch" on a checkbox): hover darkens the box, a press nudges it,
    focus uses the ring above, disabled dims it and drops the pointer. */
-:where(input[type="checkbox"], input[type="radio"]):not(:disabled, [aria-disabled="true"]):hover { filter: brightness(0.96); }
+:is(input[type="checkbox"], input[type="radio"]):not(:disabled, [aria-disabled="true"]):hover { border-color: var(--ink); }
 :where(input[type="checkbox"], input[type="radio"]):not(:disabled, [aria-disabled="true"]):active { transform: scale(0.92); }
 :where(input[type="checkbox"], input[type="radio"], input[type="range"]):is(:disabled, [aria-disabled="true"]) { opacity: 0.45; cursor: default; }
 
@@ -142,22 +155,22 @@ kbd { font-family: var(--ip-font-pixel); }
 /* Button: a fill with no outline. Primary is ink, never blue; danger is the soft red. */
 .ip-kit-btn {
   box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-4);
-  height: var(--control); padding: 0 var(--space-12); white-space: nowrap; flex: none;
+  height: var(--control); padding: 0 12px; white-space: nowrap; flex: none;
   font: inherit; font-family: var(--sans); font-size: var(--ip-fs-md); font-weight: var(--fw-medium); line-height: 1;
-  color: var(--ink); background: var(--fill); border: 0; border-radius: var(--r-1); cursor: pointer;
+  color: var(--ink); background: var(--fill); border: 0; border-radius: var(--r-3); cursor: pointer;
 }
 .ip-kit-btn:not(:disabled, [aria-disabled="true"], [data-disabled]):hover { background-color: var(--fill-hover); }
 .ip-kit-btn:not(:disabled, [aria-disabled="true"], [data-disabled]):active { background-color: var(--fill-on); }
 .ip-kit-btn--primary { color: var(--on-ink); background: var(--ink); font-weight: var(--fw-semibold); }
 .ip-kit-btn--primary:not(:disabled, [aria-disabled="true"], [data-disabled]):is(:hover, :active) { background-color: var(--ink-2); }
 .ip-kit-btn--ghost { background: transparent; }
-.ip-kit-btn--sm { height: var(--control-sm); padding: 0 var(--space-8); font-size: var(--ip-fs-sm); }
+.ip-kit-btn--sm { height: var(--control-sm); padding: 0 9px; border-radius: var(--r-2); font-size: var(--ip-fs-sm); }
 .ip-kit-btn:is(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--muted); opacity: 0.6; cursor: default; }
 .ip-kit-btn:focus-visible:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
 .ip-kit-input {
   box-sizing: border-box; height: var(--control); min-width: 0; padding: 0 var(--space-8);
   font: inherit; font-family: var(--sans); font-size: var(--ip-fs-md); color: var(--ink);
-  background: var(--fill); border: 0; border-radius: var(--r-1); outline: none;
+  background: var(--fill); border: 0; border-radius: var(--r-3); outline: none;
 }
 .ip-kit-input::placeholder { color: var(--muted); }
 .ip-kit-input:not(:disabled, [aria-disabled="true"], [data-disabled], :focus):hover { background-color: var(--fill-hover); }

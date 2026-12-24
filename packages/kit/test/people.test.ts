@@ -61,7 +61,7 @@ describe("@inspa/kit people on the canvas (#637)", () => {
     const pin = rule(".v-pin");
     expect(px(decl(pin, "width"))).toBe(24);
     expect(px(decl(pin, "height"))).toBe(24);
-    expect(decl(pin, "border-radius")).toBe("12px 12px 12px 3px");
+    expect(decl(pin, "border-radius")).toBe("var(--r-4) var(--r-4) var(--r-4) var(--r-1)");
     expect(decl(pin, "background")).toBe("var(--note)");
     expect(decl(rule(".v-pin--res"), "background")).toBe("var(--muted)");
     expect(decl(rule(".v-pin--agent"), "background")).toBe("conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1))");

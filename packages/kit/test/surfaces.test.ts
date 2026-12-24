@@ -20,7 +20,7 @@ describe("@inspa/kit surfaces (#462)", () => {
     expect(pkg.files).toContain("surfaces.css");
   });
 
-  it("popover (SF-2): 12 px radius, 14 px padding, sh-3, a 10 px column of 12.5 / 18 px ink-2 on the floating ground", () => {
+  it("popover (SF-2): 14 px radius, 14 px padding, sh-3, a 10 px column of 13 / 18 px ink-2 on the floating ground", () => {
     const p = rule(".v-pop");
     expect(decl(p, "box-sizing")).toBe("border-box");
     expect(decl(p, "display")).toBe("flex");
@@ -29,10 +29,10 @@ describe("@inspa/kit surfaces (#462)", () => {
     expect(decl(p, "padding")).toBe("var(--pad-panel)");
     expect(tokens).toMatch(/--pad-panel:\s*14px;/);
     expect(decl(p, "border-radius")).toBe("var(--r-4)");
-    expect(tokens).toMatch(/--r-4:\s*12px;/);
+    expect(tokens).toMatch(/--r-4:\s*14px;/);
     expect(decl(p, "box-shadow")).toBe("var(--sh-3)");
     expect(decl(p, "color")).toBe("var(--ink-2)");
-    expect(decl(p, "font")).toBe("var(--fw-regular) 12.5px / var(--lh-ui) var(--sans)");
+    expect(decl(p, "font")).toBe("var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans)");
     expect(tokens).toMatch(/--lh-ui:\s*18px;/);
     // --float is paper in light (the doc's ground) and one step lighter in dark (#367).
     expect(decl(p, "background")).toBe("var(--float)");
@@ -128,7 +128,7 @@ describe("@inspa/kit surfaces (#462)", () => {
     expect(order.indexOf(".v-banner > button.p:active")).toBeGreaterThan(order.indexOf(".v-banner > button.p"));
   });
 
-  it("toast (SF-4): 38 px, 14 px in and 8 px before its action, 8 px radius, 13 px on-ink on ink, sh-2; a 24 px action; three at most", () => {
+  it("toast (SF-4): 38 px, 14 px in and 8 px before its action, 9 px radius, 13 px on-ink on ink, sh-2; a 26 px action; three at most", () => {
     const t = rule(".v-toast");
     expect(decl(t, "box-sizing")).toBe("border-box");
     expect(decl(t, "display")).toBe("inline-flex");
@@ -138,7 +138,7 @@ describe("@inspa/kit surfaces (#462)", () => {
     expect(decl(t, "padding")).toBe("0 8px 0 14px");
     expect(decl(rule(".v-toast:not(:has(> button))"), "padding-right")).toBe("14px");
     expect(decl(t, "border-radius")).toBe("var(--r-3)");
-    expect(tokens).toMatch(/--r-3:\s*8px;/);
+    expect(tokens).toMatch(/--r-3:\s*9px;/);
     expect(decl(t, "background")).toBe("var(--ink)");
     expect(decl(t, "color")).toBe("var(--on-ink)");
     expect(decl(t, "box-shadow")).toBe("var(--sh-2)");
@@ -146,7 +146,7 @@ describe("@inspa/kit surfaces (#462)", () => {
     expect(decl(t, "white-space")).toBe("nowrap");
     const btn = rule(".v-toast > button");
     expect(decl(btn, "height")).toBe("var(--control-sm)");
-    expect(tokens).toMatch(/--control-sm:\s*24px;/);
+    expect(tokens).toMatch(/--control-sm:\s*26px;/);
     expect(decl(btn, "padding")).toBe("0 8px");
     expect(decl(btn, "font-size")).toBe("var(--fs-small)");
     expect(decl(btn, "background")).toBe("color-mix(in srgb, var(--on-ink) 12%, transparent)");
@@ -162,14 +162,14 @@ describe("@inspa/kit surfaces (#462)", () => {
     expect(decl(rule(".v-toasts > .v-toast:nth-last-child(n + 4)"), "display")).toBe("none");
   });
 
-  it("tooltip (SF-5): 26 px, 8 px in, 5 px radius, 12 px on-ink on ink; the key an 18 px mono kbd on a 14% on-ink tint", () => {
+  it("tooltip (SF-5): 26 px, 8 px in, 6 px radius, 12 px on-ink on ink; the key an 18 px mono kbd on a 14% on-ink tint", () => {
     const t = rule(".v-tip");
     expect(decl(t, "display")).toBe("inline-flex");
     expect(decl(t, "gap")).toBe("8px");
     expect(decl(t, "height")).toBe("26px");
     expect(decl(t, "padding")).toBe("0 8px");
     expect(decl(t, "border-radius")).toBe("var(--r-2)");
-    expect(tokens).toMatch(/--r-2:\s*5px;/);
+    expect(tokens).toMatch(/--r-2:\s*6px;/);
     expect(decl(t, "background")).toBe("var(--ink)");
     expect(decl(t, "color")).toBe("var(--on-ink)");
     expect(decl(t, "font")).toBe("var(--fw-regular) var(--fs-small) / 1 var(--sans)");
@@ -183,7 +183,7 @@ describe("@inspa/kit surfaces (#462)", () => {
     expect(decl(k, "font")).toBe("var(--fw-medium) var(--fs-label) / 1 var(--mono)");
   });
 
-  it("confirm (SF-7): 420 px, 20 px padding, 12 px radius, sh-3, a 12 px column; 15 px question; 30 px buttons on the right", () => {
+  it("confirm (SF-7): 420 px, 20 px padding, 14 px radius, sh-3, a 12 px column; 14 px question; 32 px buttons on the right", () => {
     const c = rule(".v-confirm");
     expect(decl(c, "width")).toBe("420px");
     expect(decl(c, "padding")).toBe("20px");
@@ -194,13 +194,13 @@ describe("@inspa/kit surfaces (#462)", () => {
     expect(decl(c, "gap")).toBe("12px");
     expect(decl(c, "color")).toBe("var(--ink-2)");
     expect(decl(c, "font")).toBe("var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans)");
-    expect(decl(rule(".v-confirm .t"), "font-size")).toBe("15px");
+    expect(decl(rule(".v-confirm .t"), "font-size")).toBe("var(--fs-body)");
     expect(decl(rule(".v-confirm .t"), "color")).toBe("var(--ink)");
     expect(decl(rule(".v-confirm .a"), "justify-content")).toBe("flex-end");
     expect(decl(rule(".v-confirm .a"), "gap")).toBe("8px");
     const btn = rule(".v-toast > button, .v-confirm .a > button, .v-copy > button");
     expect(decl(btn, "height")).toBe("var(--control)");
-    expect(tokens).toMatch(/--control:\s*30px;/);
+    expect(tokens).toMatch(/--control:\s*32px;/);
     expect(decl(btn, "padding")).toBe("0 12px");
     expect(decl(btn, "border-radius")).toBe("var(--r-1)");
     expect(decl(btn, "background")).toBe("var(--fill)");
@@ -219,13 +219,13 @@ describe("@inspa/kit surfaces (#462)", () => {
     );
   });
 
-  it("drop (SF-8): a 10 px card with a 2 px sel ring on sel-soft over paper, 12.5 px semibold sel-text, a 20 px icon", () => {
+  it("drop (SF-8): a 9 px-cornered card with a 2 px sel ring on sel-soft over paper, 13 px semibold sel-text, a 20 px icon", () => {
     const d = rule(".v-drop");
-    expect(decl(d, "border-radius")).toBe("10px");
+    expect(decl(d, "border-radius")).toBe("var(--r-3)");
     expect(decl(d, "background")).toBe("linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper)");
     expect(decl(d, "box-shadow")).toBe("inset 0 0 0 2px var(--sel)");
     expect(decl(d, "color")).toBe("var(--sel-text)");
-    expect(decl(d, "font")).toBe("var(--fw-semibold) 12.5px / var(--lh-ui) var(--sans)");
+    expect(decl(d, "font")).toBe("var(--fw-semibold) var(--fs-ui) / var(--lh-ui) var(--sans)");
     expect(decl(d, "gap")).toBe("6px");
     expect(decl(d, "pointer-events")).toBe("none");
     expect(decl(rule(".v-drop svg"), "width")).toBe("20px");
