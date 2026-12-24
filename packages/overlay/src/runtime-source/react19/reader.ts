@@ -489,7 +489,11 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
    * on it, through the module map Next's dev server hands out. `"server"` when it cannot be known.
    */
   function locateServer(fiber: FiberLike, win: Window | null, root: string, hints?: ReadHints): Outcome {
-    const host = committedHost(fiber, hints, true);
+    return locateServerElement(committedHost(fiber, hints, true), win, root, hints);
+  }
+
+  /** The same for any fiber whose element the server made: a host element, or a Client Component a Server Component uses. */
+  function locateServerElement(host: FiberLike, win: Window | null, root: string, hints?: ReadHints): Outcome {
     const holder = ((elementOf(host, hints) ?? host) as { _debugStack?: unknown })._debugStack;
     if (!isObject(holder)) return "server";
     const known = serverSettled.get(holder);
@@ -498,7 +502,7 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
       serverSettled.set(holder, { root, outcome });
       return outcome;
     };
-    const frame = serverFrameOfStack(holder.stack);
+    const frame = serverFrameOfStack(Array.isArray(holder) ? holder : holder.stack);
     // Only Next's App Router (its flight data, `self.__next_f`) has the endpoint the map is asked of.
     if (!frame || !win || !loader.loadMap || !("__next_f" in win)) return settle("server");
     let mapUrl: string;
@@ -636,6 +640,17 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
       if (call && capture && isObject(call.element)) {
         const at = locateCall(call, capture, root); // "pending": the element is stamped again when the map is in
         const checked = typeof at === "string" ? null : check(at, root, versions);
+        if (checked === "stale") usageStale = true;
+        else if (checked && checked !== "pending") {
+          const { mark: found, ...usageAt } = checked;
+          usage = usageAt;
+          usageMark = found;
+        }
+      } else if (instance && isServerElement(instance)) {
+        // A Client Component a Server Component uses: the server's stack names the place, as it does for a host element.
+        const { versions, win } = pageOf(host.stateNode);
+        const at = locateServerElement(instance, win, root, hints);
+        const checked = typeof at === "string" ? null : check(at, root, versions, true);
         if (checked === "stale") usageStale = true;
         else if (checked && checked !== "pending") {
           const { mark: found, ...usageAt } = checked;

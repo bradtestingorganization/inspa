@@ -118,6 +118,32 @@ describe("the React 19 reader on a Server Component's element (#1372)", () => {
     expect(reader.miss!(fiber, ROOT)).toBeNull();
   });
 
+  it("the root of a Client Component that a Server Component uses has its place in the server file as its usage", async () => {
+    w.__next_f = [];
+    const page = PAGE.replace("<h1>Invoices</h1>", '<List title="Invoices" />');
+    const mapOf = (file: string, text: string) =>
+      JSON.stringify({ version: 3, sources: [`file://${ROOT}/${file}`], sourcesContent: [text], mappings: ";SAEI" });
+    const maps: MapLoader = {
+      load: async () => null,
+      loadMap: async (url) => decodeSourceMap(url.includes("List") ? mapOf("components/List.tsx", PAGE) : mapOf("app/page.tsx", page), url),
+    };
+    const reader = createReact19Reader({ maps });
+    const h1 = serverFiber(serverStack("List (about://React/Server/webpack-internal:///(rsc)/./components/List.tsx?3:2:10)"));
+    const list = { ...serverFiber(), tag: 0, type: function List() {}, stateNode: null, memoizedProps: { title: "Invoices" } };
+    // Next 15.5 with React 19.2: the page came before List's code did, so the stack is as the server sent it.
+    Object.assign(list, { _debugStack: [["Page", "webpack-internal:///(rsc)/./app/page.tsx", 2, 10, 1, 1, false]] });
+    Object.assign(h1, { return: list, _debugOwner: list });
+    for (let i = 0; i < 3; i++) {
+      reader.read(h1, ROOT);
+      await new Promise((r) => setTimeout(r));
+    }
+    expect(reader.read(h1, ROOT)).toMatchObject({
+      file: "components/List.tsx",
+      component: "List",
+      usage: { file: "app/page.tsx", line: 3, column: 5 },
+    });
+  });
+
   it("stays `server` off Next's App Router, or when the dev server has no map for the module", async () => {
     const { maps, asked } = loader();
     const reader = createReact19Reader({ maps });

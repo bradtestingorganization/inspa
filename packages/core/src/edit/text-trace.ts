@@ -72,6 +72,7 @@ export interface TextProject {
 const LOCALE_FILE_RE = /(^|\/)(locales?|messages|i18n|lang|langs|translations)\/([^/]+\/)?[^/]+\.json$/i;
 const MAX_LOCALE_FILES = 200;
 
+const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx"];
 const SOURCE_RE = /\.(tsx?|jsx?|mjs|cjs)$/i;
 const SKIP_FILE_RE = /(\.d\.ts|\.(test|spec|stories)\.[cm]?[jt]sx?)$/i;
 const SKIP_DIRS = new Set(["node_modules", "dist", "build", "coverage", "e2e", "__tests__", "test", "tests"]);
@@ -193,6 +194,8 @@ export class TextTracer {
   constructor(
     private readonly project: TextProject,
     private readonly text: string | null,
+    /** Where the traced element's own component is used (`<PageHeader title="…">`), when the page knows. */
+    private callSite?: { file: string; line: number; column?: number },
   ) {}
 
   /** Collect mode: skip a search done before. */
@@ -359,26 +362,38 @@ export class TextTracer {
     const home = this.fileOf(sf);
     if (!this.once(`prop:${home}:${fn.pos}:${prop}`)) return;
     const via = `<${name} ${prop}>`;
+    // The use the page rendered decides between several that pass the same words. It is the traced element's own
+    // component's, so only the first prop asked for is looked up in it.
+    const used = this.callSite;
+    this.callSite = undefined;
+    const site = used && this.parse(used.file);
+    const el = site && findJsxElement(site, used.line, used.column ?? 1);
+    if (site && el && (ts.isJsxElement(el) || ts.isJsxSelfClosingElement(el))) {
+      const before = this.hits.length;
+      this.passed(site, el, prop, rank, depth, via);
+      if (this.hits.length > before) return;
+    }
+    const isDefault = isDefaultExport(sf, fn, name);
     for (const file of this.project.files()) {
       const site = this.parse(file);
-      if (!site || !site.text.includes(`<${name}`)) continue;
+      if (!site || !(site.text.includes(`<${name}`) || (isDefault && site.text.includes(posix.basename(home).replace(/\.\w+$/, ""))))) continue;
       const visit = (node: ts.Node): void => {
-        if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
-          const open = ts.isJsxElement(node) ? node.openingElement : node;
-          if (open.tagName.getText(site) === name && this.refersTo(site, open.tagName, name, home)) {
-            if (prop === "children" && ts.isJsxElement(node)) this.children(site, node, rank + 1, depth + 1, via);
-            for (const a of open.attributes.properties) {
-              if (!ts.isJsxAttribute(a) || a.name.getText(site) !== prop || !a.initializer) continue;
-              if (ts.isStringLiteral(a.initializer)) this.literal(site, a.initializer, rank + 1, via, "prop");
-              else if (ts.isJsxExpression(a.initializer) && a.initializer.expression) {
-                this.expr(site, a.initializer.expression, rank + 1, depth + 1);
-              }
-            }
-          }
+        if ((ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) && this.refersTo(site, tagOf(node), name, home, isDefault)) {
+          this.passed(site, node, prop, rank, depth, via);
         }
         ts.forEachChild(node, visit);
       };
       visit(site);
+    }
+  }
+
+  /** What one use of a component passes as `prop`. */
+  private passed(site: ts.SourceFile, node: ts.JsxElement | ts.JsxSelfClosingElement, prop: string, rank: number, depth: number, via: string): void {
+    if (prop === "children" && ts.isJsxElement(node)) this.children(site, node, rank + 1, depth + 1, via);
+    for (const a of (ts.isJsxElement(node) ? node.openingElement : node).attributes.properties) {
+      if (!ts.isJsxAttribute(a) || a.name.getText(site) !== prop || !a.initializer) continue;
+      if (ts.isStringLiteral(a.initializer)) this.literal(site, a.initializer, rank + 1, via, "prop");
+      else if (ts.isJsxExpression(a.initializer) && a.initializer.expression) this.expr(site, a.initializer.expression, rank + 1, depth + 1);
     }
   }
 
@@ -391,13 +406,13 @@ export class TextTracer {
     else if (ts.isJsxExpression(k) && k.expression) this.expr(sf, k.expression, rank, depth, via);
   }
 
-  /** Is the tag `<Name>` in `site` the component defined in `home`? */
-  private refersTo(site: ts.SourceFile, tag: ts.Node, name: string, home: string): boolean {
+  /** Is `tag` in `site` the component `name` defined in `home`? A default import can call it anything. */
+  private refersTo(site: ts.SourceFile, tag: ts.Node, name: string, home: string, isDefault: boolean): boolean {
     if (!ts.isIdentifier(tag)) return false;
     const siteFile = this.fileOf(site);
-    const b = findBinding(site, tag, name);
-    if (!b) return siteFile === home;
-    if (b.kind !== "import") return siteFile === home;
+    const b = findBinding(site, tag, tag.text);
+    if (b?.kind !== "import") return tag.text === name && siteFile === home;
+    if (tag.text !== name && !(b.name === "default" ? isDefault : b.name === name)) return false;
     return resolveModule(this.project, siteFile, b.module) === home;
   }
 
@@ -604,37 +619,100 @@ function componentName(fn: ts.SignatureDeclaration): string | undefined {
   return undefined;
 }
 
-/** Resolve a relative import to a project file: `./PageHeader.js` → `src/layout/PageHeader.tsx`. */
+function tagOf(node: ts.JsxElement | ts.JsxSelfClosingElement): ts.Node {
+  return (ts.isJsxElement(node) ? node.openingElement : node).tagName;
+}
+
+/** Is `fn` (the component `name`) what its module exports as default? */
+function isDefaultExport(sf: ts.SourceFile, fn: ts.SignatureDeclaration, name: string): boolean {
+  if (ts.isFunctionDeclaration(fn) && fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)) return true;
+  return sf.statements.some((st) => {
+    if (!ts.isExportAssignment(st)) return false;
+    let e = unwrap(st.expression);
+    while (ts.isCallExpression(e) && e.arguments[0]) e = unwrap(e.arguments[0]); // memo(PageHeader)
+    return ts.isIdentifier(e) && e.text === name;
+  });
+}
+
+/** What imports resolve against, read once per project. */
+interface Modules {
+  files: Set<string>;
+  /** Per directory with a tsconfig/jsconfig that sets them: its `paths` and `baseUrl`; null when it has none. */
+  aliases: Map<string, ((spec: string) => string[]) | null>;
+}
+const modules = new WeakMap<TextProject, Modules>();
+
+/** The aliases the config in `dir` sets (`"@/*": ["./src/*"]`), as the project paths a specifier can mean. */
+function aliasesIn(project: TextProject, dir: string): ((spec: string) => string[]) | null {
+  for (const name of ["tsconfig.json", "tsconfig.app.json", "jsconfig.json"]) {
+    const file = posix.join(dir, name);
+    const text = project.read(file);
+    if (text === undefined) continue;
+    const config = ts.parseConfigFileTextToJson(file, text).config as { compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]> } } | undefined;
+    const { baseUrl, paths } = config?.compilerOptions ?? {};
+    if (!paths && baseUrl === undefined) continue;
+    const base = posix.join(dir, baseUrl ?? ".");
+    return (spec) => {
+      const out: string[] = [];
+      for (const [pattern, targets] of Object.entries(paths ?? {})) {
+        const [before = "", after] = pattern.split("*");
+        if (after === undefined ? spec !== pattern : spec.length < before.length + after.length || !spec.startsWith(before) || !spec.endsWith(after)) continue;
+        const star = after === undefined ? "" : spec.slice(before.length, spec.length - after.length);
+        for (const t of targets)
+          out.push(
+            posix.join(
+              base,
+              t.replace("*", () => star),
+            ),
+          );
+      }
+      if (baseUrl !== undefined) out.push(posix.join(base, spec));
+      return out;
+    };
+  }
+  return null;
+}
+
+/**
+ * Resolve an import to a project file: `./PageHeader.js` → `src/layout/PageHeader.tsx`, and
+ * `@/layout/PageHeader` through the `paths` or `baseUrl` of the nearest tsconfig that sets them.
+ */
 export function resolveModule(project: TextProject, from: string, spec: string): string | undefined {
-  if (!spec.startsWith(".")) return undefined;
-  const base = posix.normalize(posix.join(posix.dirname(from), spec));
-  const stem = base.replace(/\.(m|c)?jsx?$/i, "");
-  const tries = [
-    base,
-    `${stem}.ts`,
-    `${stem}.tsx`,
-    `${stem}.js`,
-    `${stem}.jsx`,
-    `${base}/index.ts`,
-    `${base}/index.tsx`,
-    `${base}/index.js`,
-    `${base}/index.jsx`,
-  ];
-  const files = new Set(project.files());
-  return tries.find((t) => files.has(t));
+  let known = modules.get(project);
+  if (!known) modules.set(project, (known = { files: new Set(project.files()), aliases: new Map() }));
+  const { files, aliases } = known;
+  let bases: string[] = [];
+  if (spec.startsWith(".")) bases = [posix.join(posix.dirname(from), spec)];
+  else {
+    for (let dir = posix.dirname(from); ; dir = posix.dirname(dir)) {
+      if (!aliases.has(dir)) aliases.set(dir, aliasesIn(project, dir));
+      const alias = aliases.get(dir);
+      if (alias) bases = alias(spec);
+      if (alias || dir === ".") break;
+    }
+  }
+  for (const base of bases) {
+    const stem = base.replace(/\.(m|c)?jsx?$/i, "");
+    const tries = [base, ...EXTENSIONS.map((e) => stem + e), ...EXTENSIONS.map((e) => `${base}/index${e}`)];
+    const file = tries.find((t) => files.has(t));
+    if (file) return file;
+  }
+  return undefined;
 }
 
 /**
  * Trace the text of the element at `file:line:column` whose only child is an expression.
  * Returns undefined when the element doesn't have exactly one expression child (the caller's
- * static-text path applies), or the trace otherwise.
+ * static-text path applies), or the trace otherwise. `usage` is where the element's component is
+ * used on the page: a prop is read there first.
  */
 export function traceElementText(
   project: TextProject,
   where: { file: string; line: number; column?: number },
   text: string,
+  usage?: { file: string; line: number; column?: number },
 ): (TextTrace & { hits?: TextHit[] }) | undefined {
-  const t = new TextTracer(project, normalizeText(text));
+  const t = new TextTracer(project, normalizeText(text), usage);
   const sf = t.parse(where.file);
   if (!sf) return undefined;
   const el = findJsxElement(sf, where.line, where.column ?? 1);
