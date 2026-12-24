@@ -1,0 +1,40 @@
+# Temporary, never for main: opens the 0.2.8 disk image on a Mac and takes pictures of its window and of the app.
+name: tmp-dmg-window
+on:
+  push:
+    branches: ["claude/project-thread-1thf8o"]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  look:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get the disk image
+        run: |
+          for i in $(seq 40); do
+            gh run download 51615609870 --repo "$GITHUB_REPOSITORY" -n inspa-aarch64-apple-darwin -D dl && break
+            sleep 15
+          done
+          ls -l dl
+      - name: Open it and look
+        run: |
+          mkdir pics
+          hdiutil attach dl/*.dmg
+          ls -la /Volumes/Inspa
+          open /Volumes/Inspa
+          sleep 12
+          screencapture -x pics/1-dmg-window.png
+          ditto /Volumes/Inspa/Inspa.app /Applications/Inspa.app
+          open /Applications/Inspa.app
+          sleep 40
+          screencapture -x pics/2-app.png
+          pgrep -fl Inspa || echo "::warning::Inspa is not running"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dmg-window
+          path: pics/*
