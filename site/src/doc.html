@@ -1,0 +1,20 @@
+<div class="docs-grid">
+  <aside class="docs-side">
+    <button class="search-open" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m10.2 10.2 3.3 3.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Search the docs<kbd>/</kbd></button>
+    <details class="docs-menu"><summary>All pages</summary><nav aria-label="Docs">{{menu}}</nav></details>
+  </aside>
+  <main id="main" class="doc">
+    <h1>{{title}}</h1>
+    <p class="doc-lede">{{description}}</p>
+    {{content}}
+    <nav class="pager" aria-label="Previous and next page">{{pager}}</nav>
+    <p class="doc-edit"><a href="{{edit}}">Suggest a change to this page</a></p>
+  </main>
+  <nav class="docs-toc" aria-label="On this page">{{toc}}</nav>
+</div>
+<dialog class="search" aria-label="Search the docs">
+  <form method="dialog"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="search-results"><button type="submit">Close</button></form>
+  <ul id="search-results" role="listbox" aria-label="Results"></ul>
+  <p class="search-none" role="status"></p>
+</dialog>
+<script type="module" src="../docs.js"></script>
