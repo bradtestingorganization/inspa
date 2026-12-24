@@ -61,8 +61,6 @@ export function dropAt(p: FlightPath, px: number, py: number): Pt {
   return { x, y };
 }
 
-/** MO-CM-10's beats, in ms from ↵. */
-export const GATHER_MS = 160;
 export const FLY_FROM_MS = 120;
 export const SINK_MS = 80;
 export const RIPPLE_MS = 420;

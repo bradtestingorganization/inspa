@@ -104,15 +104,7 @@ export {
   type CloudDeps,
   type Credentials,
 } from "./cloud-auth.js";
-export {
-  detectFramework,
-  findNextConfig,
-  findViteConfig,
-  parseLocalUrl,
-  spawnDevServer,
-  type DevServer,
-  type Framework,
-} from "./devserver.js";
+export { detectFramework, findNextConfig, findViteConfig, type DevServer, type Framework } from "./devserver.js";
 export { doctor, formatResults, type DoctorOptions } from "./doctor.js";
 export {
   createEditApi,

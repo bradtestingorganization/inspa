@@ -151,8 +151,3 @@ export function statusAnnouncement(
       return null;
   }
 }
-
-/** How much a frame dims under a broken build. */
-export const BUILD_BROKEN_OPACITY = 0.4;
-/** How a snapshot frame draws its last picture. */
-export const SNAPSHOT_OPACITY = 0.6;

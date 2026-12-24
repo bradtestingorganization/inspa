@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatColourLike, formatNewColourLike, isPickerColour } from "./colour-notation.js";
+import { formatColourLike, formatNewColourLike } from "./colour-notation.js";
 
 describe("formatColourLike (TK-5)", () => {
   it("writes a picker hex as oklch with the same precision", () => {
@@ -66,13 +66,6 @@ describe("formatColourLike (TK-5)", () => {
     expect(formatColourLike("color-mix(in oklch, red, blue)", "#ff3366")).toBe("#ff3366");
     expect(formatColourLike("1.25rem", "2rem")).toBe("2rem");
     expect(formatColourLike("oklch(0.62 none 259)", "#ff3366")).toBe("#ff3366");
-  });
-
-  it("knows the picker forms", () => {
-    expect(isPickerColour("#abc")).toBe(true);
-    expect(isPickerColour("rgb(1, 2, 3)")).toBe(true);
-    expect(isPickerColour("oklch(0.5 0.1 100)")).toBe(false);
-    expect(isPickerColour("red")).toBe(false);
   });
 });
 

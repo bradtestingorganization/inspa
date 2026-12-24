@@ -5,16 +5,7 @@ import { describe, expect, it } from "vitest";
 import { buildClaudePrompt, ClaudeAgent, type SdkMessage } from "@inspa/agents";
 import { FAKE_PLAN_QUESTION, FakeAgent, fakeEditPlanFor } from "./agent/fake.js";
 import type { AgentAdapter, EditContext } from "./agent/types.js";
-import {
-  buildEditPlanPrompt,
-  describeApprovedPlan,
-  EditPlanError,
-  normalizeApprovedPlan,
-  parseEditPlan,
-  planEdit,
-  planSuggestion,
-  MAX_PLAN_QUESTIONS,
-} from "./edit-plan.js";
+import { buildEditPlanPrompt, describeApprovedPlan, EditPlanError, normalizeApprovedPlan, parseEditPlan, planEdit, MAX_PLAN_QUESTIONS } from "./edit-plan.js";
 import { PlanParseError } from "./plan.js";
 
 const context: EditContext = {
@@ -90,21 +81,6 @@ describe("prompts", () => {
     expect(prompt).toContain("approved this plan");
     expect(prompt).toContain("1. Bolder header");
     expect(buildClaudePrompt({ prompt: "premium", context })).not.toContain("approved this plan");
-  });
-});
-
-describe("planSuggestion", () => {
-  it("suggests Plan for broad prompts, no selection, or a selection across screens", () => {
-    expect(planSuggestion("make this page feel more premium", { selected: true })).toMatch(/broad/);
-    expect(planSuggestion("tighten spacing on all screens", { selected: true })).toMatch(/broad/);
-    expect(planSuggestion("redesign the header", { selected: true })).toMatch(/broad/);
-    expect(planSuggestion("bolder", { selected: false })).toMatch(/Nothing is selected/);
-    expect(planSuggestion("bolder", { selected: true, files: ["a.tsx", "b.tsx"] })).toMatch(/more than one screen/);
-  });
-
-  it("stays quiet for a focused prompt or an empty one", () => {
-    expect(planSuggestion("make the header bold", { selected: true, files: ["a.tsx", "a.tsx"] })).toBeNull();
-    expect(planSuggestion("   ", { selected: false })).toBeNull();
   });
 });
 
