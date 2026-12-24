@@ -206,7 +206,7 @@ function DrawSection({ layer }: { layer: Layer }) {
           name={open.label}
           value={fieldValue(open.ref, tokens)}
           tokens={listFor(open)}
-          kind={open.kind === "color" ? "Colour" : open.kind === "font-size" ? "Type" : open.kind === "radius" ? "Radius" : "Space"}
+          kind={open.kind === "color" ? "Color" : open.kind === "font-size" ? "Type" : open.kind === "radius" ? "Radius" : "Space"}
           swatches={open.kind === "color"}
           onPick={(v) => {
             setPicking(null);

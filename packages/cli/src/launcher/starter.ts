@@ -247,11 +247,11 @@ export function Button({ variant = "primary", style, ...rest }: ButtonHTMLAttrib
   );
 }
 `,
-    "src/components/Card.tsx": `import type { ReactNode } from "react";
+    "src/components/Card.tsx": `import type { HTMLAttributes } from "react";
 
-export function Card({ children }: { children: ReactNode }) {
+export function Card({ children, style, ...rest }: HTMLAttributes<HTMLElement>) {
   return (
-    <section style={{ padding: "var(--space-5)", background: "var(--color-surface)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-lg)" }}>
+    <section {...rest} style={{ padding: "var(--space-5)", background: "var(--color-surface)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-lg)", ...style }}>
       {children}
     </section>
   );
@@ -273,11 +273,11 @@ export function Field({ label, style, ...rest }: InputHTMLAttributes<HTMLInputEl
 `,
     "src/components/Select.tsx": `import type { SelectHTMLAttributes } from "react";
 
-export function Select({ label, options, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & { label: string; options: string[] }) {
+export function Select({ label, options, style, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & { label: string; options: string[] }) {
   return (
     <label style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)", fontWeight: 600 }}>
       {label}
-      <select {...rest} style={{ height: 36, padding: "0 var(--space-3)", font: "inherit", fontWeight: 400, borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)", background: "var(--color-surface)" }}>
+      <select {...rest} style={{ height: 36, padding: "0 var(--space-3)", font: "inherit", fontWeight: 400, borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)", background: "var(--color-surface)", ...style }}>
         {options.map((o) => (
           <option key={o}>{o}</option>
         ))}
@@ -288,31 +288,31 @@ export function Select({ label, options, ...rest }: SelectHTMLAttributes<HTMLSel
 `,
     "src/components/Checkbox.tsx": `import type { InputHTMLAttributes } from "react";
 
-export function Checkbox({ label, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+export function Checkbox({ label, style, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
   return (
     <label style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
-      <input type="checkbox" {...rest} style={{ width: 16, height: 16, margin: 0, accentColor: "var(--color-accent)" }} />
+      <input type="checkbox" {...rest} style={{ width: 16, height: 16, margin: 0, accentColor: "var(--color-accent)", ...style }} />
       {label}
     </label>
   );
 }
 `,
-    "src/components/Badge.tsx": `import type { ReactNode } from "react";
+    "src/components/Badge.tsx": `import type { HTMLAttributes } from "react";
 
-export function Badge({ children }: { children: ReactNode }) {
+export function Badge({ children, style, ...rest }: HTMLAttributes<HTMLSpanElement>) {
   return (
-    <span style={{ display: "inline-block", padding: "1px var(--space-2)", fontSize: 12, fontWeight: 600, borderRadius: "var(--radius-md)", color: "#fff", background: "var(--color-accent)" }}>
+    <span {...rest} style={{ display: "inline-block", padding: "1px var(--space-2)", fontSize: 12, fontWeight: 600, borderRadius: "var(--radius-md)", color: "#fff", background: "var(--color-accent)", ...style }}>
       {children}
     </span>
   );
 }
 `,
-    "src/components/Table.tsx": `import type { ReactNode } from "react";
+    "src/components/Table.tsx": `import type { CSSProperties, ReactNode } from "react";
 
-export function Table({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
+export function Table({ columns, rows, style }: { columns: string[]; rows: ReactNode[][]; style?: CSSProperties }) {
   const cell = { padding: "var(--space-3)", textAlign: "left", borderBottom: "1px solid var(--color-border)" } as const;
   return (
-    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+    <table style={{ width: "100%", borderCollapse: "collapse", ...style }}>
       <thead>
         <tr>
           {columns.map((c) => (
@@ -337,11 +337,11 @@ export function Table({ columns, rows }: { columns: string[]; rows: ReactNode[][
   );
 }
 `,
-    "src/components/Notice.tsx": `import type { ReactNode } from "react";
+    "src/components/Notice.tsx": `import type { CSSProperties, ReactNode } from "react";
 
-export function Notice({ title, children }: { title: string; children?: ReactNode }) {
+export function Notice({ title, children, style }: { title: string; children?: ReactNode; style?: CSSProperties }) {
   return (
-    <div role="status" style={{ padding: "var(--space-3) var(--space-4)", borderRadius: "var(--radius-md)", background: "var(--color-accent-soft)" }}>
+    <div role="status" style={{ padding: "var(--space-3) var(--space-4)", borderRadius: "var(--radius-md)", background: "var(--color-accent-soft)", ...style }}>
       <strong>{title}</strong>
       {children ? <div style={{ color: "var(--color-text-2)" }}>{children}</div> : null}
     </div>

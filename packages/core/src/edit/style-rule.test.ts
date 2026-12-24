@@ -297,7 +297,8 @@ describe("editStyleRule (#1373)", () => {
     const root = await project();
     const change = { prop: "padding", value: "var(--space-3)", from: "8px" };
     expect(await reason(editStyleRule(root, { src: "src/Card.tsx:8:7", changes: [change] }, TOKENS))).toBe("no-class");
-    expect(await reason(editStyleRule(root, { src: "src/Card.tsx:9:7", changes: [change] }, TOKENS))).toBe("mismatch");
+    // Its own inline style holds the padding, and wins over the rule.
+    expect((await editStyleRule(root, { src: "src/Card.tsx:9:7", changes: [change] }, TOKENS)).files).toEqual(["src/Card.tsx"]);
     expect(await reason(editStyleRule(root, { src: "src/Missing.tsx:1:1", changes: [change] }, TOKENS))).toBe("not-found");
     expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "padding", value: "var(--space-2)", from: "8px" }] }, TOKENS))).toBe("unchanged");
     const modules = await project({ "src/Card.css": "", "src/Card.module.css": ".card-title { padding: 8px; }\n" });

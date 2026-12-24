@@ -187,12 +187,12 @@ test("TK-5: Make a token from the inspector's colour field writes it in its oklc
   await expect(fill).not.toHaveAttribute("data-state", "token");
 
   await expect(page.getByTestId("editor-design-swatches")).toBeVisible({ timeout: 15_000 });
-  // ⌥-click Fill: the token picker, then "Make a token from this colour" and a name.
+  // ⌥-click Fill: the token picker, then "Make a token from this color" and a name.
   await fill.locator("input").click({ modifiers: ["Alt"] });
   const picker = page.getByTestId("editor-tokpick");
   await expect(picker).toBeVisible();
   const make = picker.getByTestId("editor-tokpick-propose");
-  await expect(make).toContainText("Make a token from this colour");
+  await expect(make).toContainText("Make a token from this color");
   await make.click();
   const form = picker.getByTestId("editor-tokpick-make");
   await expect(form).toBeVisible();

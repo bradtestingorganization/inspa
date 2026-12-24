@@ -139,12 +139,12 @@ describe("Design writes follow the scope chip (IN-3)", () => {
 
   it("text's own colour is in sight, and plain text doesn't call its background Fill", async () => {
     await mount("Tailwind v4");
-    const colour = await screen.findByRole("textbox", { name: "Text colour" });
+    const colour = await screen.findByRole("textbox", { name: "Text color" });
     expect(colour).toBeTruthy();
     expect(screen.getByRole("textbox", { name: "Fill" })).toBeTruthy();
     cleanup();
     await mount("Tailwind v4", undefined, undefined, { tag: "h1", component: undefined });
-    expect(await screen.findByRole("textbox", { name: "Text colour" })).toBeTruthy();
+    expect(await screen.findByRole("textbox", { name: "Text color" })).toBeTruthy();
     expect(screen.getByRole("textbox", { name: "Background" })).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: "Fill" })).toBeNull();
   });

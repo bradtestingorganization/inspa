@@ -95,7 +95,7 @@ interface FieldSpec {
   change: (v: FieldValue, s: Styles) => Edit;
   /** The tokens the picker lists, when they differ from the field's own (shadows: the field doesn't step them). */
   pick?: readonly Token[];
-  /** The picker's group for a token with none ("Colour", "Space"). */
+  /** The picker's group for a token with none ("Color", "Space"). */
   group?: string;
 }
 
@@ -460,7 +460,7 @@ export function DesignSections({
         name={open.spec.name}
         value={value}
         tokens={open.spec.pick ?? open.list}
-        kind={open.spec.group ?? (open.spec.kind === "colour" ? "Colour" : "Space")}
+        kind={open.spec.group ?? (open.spec.kind === "colour" ? "Color" : "Space")}
         swatches={open.spec.kind === "colour"}
         onPreview={(v) => {
           show([open.spec.change(v, first)]);
@@ -514,14 +514,14 @@ export function DesignSections({
   const filled = all.every((s) => !/^(transparent|rgba\(0, 0, 0, 0\))?$/.test(s["background-color"] ?? ""));
   const fillName = plainText ? "Background" : "Fill";
   const fill = prop("fill", "", fillName, "background-color", "colour", colour);
-  const ink = prop("text", "Colour", "Text colour", "color", "colour", colour);
+  const ink = prop("text", "Color", "Text color", "color", "colour", colour);
   const size: FieldSpec = prop("size", "Size", "Font size", "font-size", "space", type, { group: "Type" });
   const line = prop("lh", "Line", "Line height", "line-height", "raw", NO_TOKENS, {
     change: (v, s) => edit("line-height", !isMixed(v) && "raw" in v && /^auto$/i.test(v.raw) ? { raw: "normal" } : v, s["line-height"]),
   });
   const corner = prop("radius", "Radius", "Radius", "border-radius", "space", radius, { from: "border-top-left-radius", group: "Radius" });
   const shade = prop("shadow", "", "Shadow", "box-shadow", "raw", NO_TOKENS, { pick: shadow, group: "Shadow", read: (s) => shadowField(s, shadow) });
-  const strokeColour = prop("bc", "", "Stroke colour", "border-color", "colour", colour, { from: "border-top-color", group: "Colour" });
+  const strokeColour = prop("bc", "", "Stroke color", "border-color", "colour", colour, { from: "border-top-color", group: "Color" });
   const strokeWidth = prop("bw", "Width", "Stroke width", "border-width", "raw", NO_TOKENS, { from: "border-top-width" });
   const weight = prop("weight", "Weight", "Weight", "font-weight", "raw", NO_TOKENS);
   // A weight is a choice, not a field, but Copy style takes it along.
@@ -728,7 +728,7 @@ export function DesignSections({
           </div>
           {plainText && (
             <Swatches
-              label="Text colours"
+              label="Text colors"
               testId="editor-design-text-swatches"
               colours={colour}
               value={sharedStyles(all, ink.read)}
@@ -741,7 +741,7 @@ export function DesignSections({
       <Section title={fillName}>
         {(!plainText || filled) && (
           <Swatches
-            label="Fill colours"
+            label="Fill colors"
             testId="editor-design-swatches"
             colours={colour}
             value={sharedStyles(all, fill.read)}

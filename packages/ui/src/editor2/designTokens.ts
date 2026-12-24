@@ -17,7 +17,7 @@ export interface DesignToken {
 
 const AUDIT_MS = 800;
 
-const GROUP: Record<TokenKind, string> = { color: "Colour", spacing: "Space", radius: "Radius", other: "Other" };
+const GROUP: Record<TokenKind, string> = { color: "Color", spacing: "Space", radius: "Radius", other: "Other" };
 
 export async function designTokens(api: Pick<InspaApi, "getTokens" | "getSystemAudit">): Promise<DesignToken[]> {
   if (!api.getTokens) return [];

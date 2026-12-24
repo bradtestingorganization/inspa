@@ -69,7 +69,7 @@ describe("directWriteSupport (#1493)", () => {
     ["a plain class with its own rule", '<h2 className="card-title"', true, undefined],
     ["a class joined by cn() from plain strings", "<u className={cn(", true, undefined],
     ["a CSS module class (className read from an object)", "<span className={styles.badge}", false, "no-class"],
-    ["inline styles", "<footer style=", false, "mismatch"],
+    ["inline styles written out in the page", "<footer style=", true, undefined],
     ["no className", "<em>", false, "no-class"],
     ["a className built in a template", "<p className={`card-note", false, "no-class"],
     ["a class styled only inside another selector", '<small className="card-hint"', false, "no-rule"],
@@ -104,7 +104,7 @@ describe("directWriteSupport (#1493)", () => {
 
   it("is the edit's own answer: what it calls agent only, editStyleRule refuses with the same reason and sentence", async () => {
     const root = await project();
-    for (const open of ["<footer style=", "<span className={styles.badge}", '<small className="card-hint"', '<b className="card-row">One', '<i className="card-nest"']) {
+    for (const open of ["<span className={styles.badge}", '<small className="card-hint"', '<b className="card-row">One', '<i className="card-nest"']) {
       const got = await directWriteSupport(root, card(open), { tailwind: false });
       const refused = await editStyleRule(root, { src: card(open), changes: [{ prop: "padding", value: "12px", from: "8px" }] }, []).then(
         () => null,
@@ -137,8 +137,11 @@ describe("directWriteSupport on the Invoices demo (#1493)", () => {
     expect(await support("src/layout/PageHeader.tsx", '<h1 className="page-header__title"')).toEqual({ direct: true, via: "css-rule" });
   });
 
+  it("an element with inline styles, the first summary total, is direct", async () => {
+    expect(await support("src/billing/InvoicesPage.tsx", '<strong className="invoice-summary__value" style=')).toEqual({ direct: true, via: "css-rule" });
+  });
+
   it.each([
-    ["inline styles: the first summary total", "src/billing/InvoicesPage.tsx", '<strong className="invoice-summary__value" style=', "mismatch"],
     ["a shared class: a summary label", "src/billing/InvoicesPage.tsx", '<span className="invoice-summary__label"', "shared"],
     ["a className built in code: a sidebar link", "src/layout/Sidebar.tsx", "<a\n", "no-class"],
     ["a className built in a template: the status pill", "src/components/StatusPill.tsx", "<span className={`pill", "no-class"],
