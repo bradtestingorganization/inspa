@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
-        codex: ["0.167.0", "0.150.0"]
+        codex: ["0.167.0", "0.180.0"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
