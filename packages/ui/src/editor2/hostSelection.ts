@@ -23,7 +23,10 @@ export function selectionBody(elements: readonly ElementRef[], page?: string) {
   };
 }
 
-export function createHostSelection(doc: DocStore, fetchImpl: typeof fetch = withSelection((...a) => fetch(...a))): Required<Pick<OverlayCommands, "selected">> {
+export function createHostSelection(
+  doc: DocStore,
+  fetchImpl: typeof fetch = withSelection((...a) => fetch(...a)),
+): Required<Pick<OverlayCommands, "selected">> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let sent = "null";
   return {
