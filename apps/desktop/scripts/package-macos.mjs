@@ -81,17 +81,22 @@ export function plan({ app, out, identity, notarize, entitlements }, inventory, 
   steps.push(["codesign", ["--verify", "--deep", "--strict", "--verbose=2", app]]);
   steps.push(["ditto", [app, join(staging, basename(app))]]);
   steps.push(["ln", ["-s", "/Applications", join(staging, "Applications")]]);
-  const background = join(staging, ".background");
-  steps.push(["mkdir", [background]]);
+  // The names dmg.DS_Store points at, and the volume's own icon (on the desktop and in the window's title bar).
   steps.push([
     "tiffutil",
-    ["-cathidpicheck", join(INSTALLER, "dmg-background.png"), join(INSTALLER, "dmg-background@2x.png"), "-out", join(background, "background.tiff")],
+    ["-cathidpicheck", join(INSTALLER, "dmg-background.png"), join(INSTALLER, "dmg-background@2x.png"), "-out", join(staging, ".background.tiff")],
   ]);
   steps.push(["cp", [join(INSTALLER, "dmg.DS_Store"), join(staging, ".DS_Store")]]);
-  // The volume's icon, on the desktop and in the Finder's sidebar: the file, and the folder's "has a custom icon" flag.
   steps.push(["cp", [join(TAURI, "icons", "icon.icns"), join(staging, ".VolumeIcon.icns")]]);
-  steps.push(["SetFile", ["-a", "C", staging]]);
-  steps.push(["hdiutil", ["create", "-volname", basename(app, ".app"), "-srcfolder", staging, "-ov", "-format", "UDZO", out]]);
+  // The Finder shows that icon only when the volume's root has the "custom icon" flag, which hdiutil does not copy from
+  // the folder: so make a writable image, set the flag on the mounted volume, then compress it.
+  const writable = `${staging}.rw.dmg`;
+  const mount = `${staging}.mount`;
+  steps.push(["hdiutil", ["create", "-volname", basename(app, ".app"), "-srcfolder", staging, "-ov", "-format", "UDRW", writable]]);
+  steps.push(["hdiutil", ["attach", writable, "-nobrowse", "-noautoopen", "-mountpoint", mount]]);
+  steps.push(["SetFile", ["-a", "C", mount]]);
+  steps.push(["hdiutil", ["detach", mount, "-force"]]);
+  steps.push(["hdiutil", ["convert", writable, "-ov", "-format", "UDZO", "-o", out]]);
   if (identity) steps.push(["codesign", ["--force", "--timestamp", "--sign", identity, out]]);
   if (notarize) {
     const missing = NOTARY_ENV.filter((k) => !env[k]);
@@ -123,7 +128,9 @@ export function main(argv, env = process.env) {
       if (r.status !== 0) throw new Error(`${cmd} ${args[0]} failed (${r.error?.message ?? `exit ${r.status}`})`);
     }
   } finally {
-    rmSync(staging, { recursive: true, force: true });
+    // Still mounted only when a step failed in between; detaching what is not mounted just fails.
+    if (existsSync(`${staging}.mount`)) spawnSync("hdiutil", ["detach", `${staging}.mount`, "-force"], { stdio: "ignore" });
+    for (const path of [staging, `${staging}.rw.dmg`]) rmSync(path, { recursive: true, force: true });
   }
   const how = opts.notarize ? "signed, notarized and stapled" : opts.identity ? "signed, NOT notarized" : "ad-hoc signed only (Gatekeeper warns on first open)";
   console.log(`\n${opts.out}: ${how}`);
