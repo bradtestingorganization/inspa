@@ -335,7 +335,15 @@ export async function drivePrompts({ url, appDir, targets, timeoutMs = 240_000, 
       line: null,
     });
     try {
-      await clickCanvas();
+      // The panel names the selected element's file and line. One that comes back after it was let go is Inspa's: the log says so.
+      const picked = page.locator('[data-testid="editor-inspector-src"]').filter({ hasText: /:\d+/ });
+      let clicks = 0;
+      for (let clear = 0; clear < 3; clear = (await picked.count()) ? 0 : clear + 1) {
+        if (clear === 0 && ++clicks > 5) throw new Error("the element stays selected after 5 clicks on the empty canvas");
+        if (clear === 0) await clickCanvas();
+        await sleep(400);
+      }
+      if (clicks > 1) log(`the selection took ${clicks} clicks on the empty canvas to clear`);
       // Focus the first screen (its header selects it, F focuses it: SR-3), so the open run is about that screen.
       const frame = page.locator(screen.selector.replace(/ iframe\.ed-app$/, "")).first();
       const focused = () => frame.evaluate((el) => el.hasAttribute("data-focused")).catch(() => false);
