@@ -12,7 +12,7 @@
  * This changes the shared tokens, so callers record it as a `tokens` session step
  * (labelled "Design system" in History and in the handoff).
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { isBase64 } from "@inspa/protocol";
@@ -177,13 +177,20 @@ export function parseAddFont(raw: unknown): AddFontRequest {
   return { source: "local", ...base, mediaType: r.mediaType as FontMediaType, data: r.data };
 }
 
-/** Where `@import`s go: after a leading `@charset`, comments and existing `@import`s. */
-function importInsertAt(css: string): number {
+/**
+ * Where a rule goes among the first lines: after a leading `@charset`, comments and existing `@import`s. With `remote`,
+ * before the first import of a file: a bundler puts that file's rules in its place (`@import "tailwindcss"`), and a
+ * browser drops an `@import` of an address that comes after a rule.
+ */
+function importInsertAt(css: string, remote = false): number {
   // A `;` inside a quoted string (e.g. Google Fonts' `wght@400;500`) does not end the rule.
   const body = String.raw`(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^;"'])*;`;
   const re = new RegExp(String.raw`\s*(?:\/\*[\s\S]*?\*\/|@charset\s+${body}|@import\s+${body})`, "y");
   let at = 0;
-  for (let m = re.exec(css); m; m = re.exec(css)) at = re.lastIndex;
+  for (let m = re.exec(css); m; m = re.exec(css)) {
+    if (remote && /^\s*@import/.test(m[0]) && !/^\s*@import\s+(?:url\(\s*)?["']?(?:https?:)?\/\//.test(m[0])) break;
+    at = re.lastIndex;
+  }
   return at;
 }
 
@@ -199,7 +206,8 @@ export interface FontCssInput {
 
 /**
  * The tokens CSS with a font added: the `@import` (or `@font-face`) near the top and
- * the token at the end of the first `:root { … }` block (a new `:root` block when there is none).
+ * the token at the end of the first `@theme { … }` block (Tailwind 4, which makes its `font-*` class from it), else of
+ * the first `:root { … }` block (a new `:root` block when there is none).
  * Throws FontError when the token already exists.
  */
 export function addFontToCss(css: string, font: FontCssInput): string {
@@ -208,7 +216,7 @@ export function addFontToCss(css: string, font: FontCssInput): string {
     throw new FontError(`The design system already has ${font.token}`);
   }
   let out = css;
-  const at = importInsertAt(out);
+  const at = importInsertAt(out, !!font.importUrl);
   const head = font.importUrl
     ? `@import url("${font.importUrl}");\n`
     : font.face
@@ -219,13 +227,15 @@ export function addFontToCss(css: string, font: FontCssInput): string {
     out = `${before}${before ? "\n" : ""}${head}\n${out.slice(at).replace(/^\s+/, "")}`;
   }
   const decl = `  ${font.token}: ${font.value};`;
-  const root = /:root\s*\{/.exec(out);
+  // A `@theme` in a comment is not one: comments are blanked, so places stay the same.
+  const code = out.replace(/\/\*[\s\S]*?\*\//g, (c) => " ".repeat(c.length));
+  const root = /@theme\b[^{;]*\{/.exec(code) ?? /:root\s*\{/.exec(code);
   if (!root) return `${out.replace(/\s*$/, "\n")}\n:root {\n${decl}\n}\n`;
   // End of that block: the matching closing brace.
   let depth = 0;
   for (let i = root.index + root[0].length - 1; i < out.length; i++) {
-    if (out[i] === "{") depth++;
-    else if (out[i] === "}" && --depth === 0) {
+    if (code[i] === "{") depth++;
+    else if (code[i] === "}" && --depth === 0) {
       const before = out.slice(0, i).replace(/\s*$/, "");
       return `${before}\n\n  /* Added with Inspa */\n${decl}\n${out.slice(i)}`;
     }
@@ -239,11 +249,40 @@ export interface AddFontResult {
   value: string;
   /** Root-relative tokens file that got the token. */
   tokensFile: string;
-  /** Every root-relative file written (the tokens file, plus the font file for a local font). */
+  /** Every root-relative file written (the tokens file, plus the font file for a local font); none when the project had the font. */
   files: string[];
 }
 
-/** The project's CSS tokens file to add fonts to (the first discovered `.css`), root-relative. */
+/** Where an app names the stylesheet every page loads. */
+const ENTRIES = [
+  ...["main", "index"].flatMap((n) => ["tsx", "jsx", "ts", "js"].map((e) => `src/${n}.${e}`)),
+  ...["app/layout", "src/app/layout", "pages/_app", "src/pages/_app", "app/root", "src/app/root", "src/root", "src/routes/__root"].flatMap((n) =>
+    ["tsx", "jsx", "js"].map((e) => `${n}.${e}`),
+  ),
+  "index.html",
+];
+
+/** The first stylesheet of its own that an entry file of the app loads, root-relative. */
+function globalStylesheet(root: string): string | undefined {
+  for (const entry of ENTRIES) {
+    let code: string;
+    try {
+      code = readFileSync(path.join(root, entry), "utf8");
+    } catch {
+      continue;
+    }
+    for (const [, spec] of code.matchAll(/["']([^"'\s]+\.css)(?:\?[^"']*)?["']/g)) {
+      if (/^(?:https?:)?\/\//.test(spec!) || /\.module\.css$/.test(spec!)) continue;
+      const alias = /^[@~]\/(.+)$/.exec(spec!)?.[1];
+      const near = entry === "index.html" ? [spec!.replace(/^\//, "")] : /^\.\.?\//.test(spec!) ? [path.posix.join(path.posix.dirname(entry), spec!)] : [];
+      const found = [...near, ...(alias ? [`src/${alias}`, `app/${alias}`, alias] : [])].find((f) => !f.startsWith("../") && existsSync(path.join(root, f)));
+      if (found) return path.posix.normalize(found);
+    }
+  }
+  return undefined;
+}
+
+/** The project's CSS file to add fonts to, root-relative: the first discovered tokens file, else the stylesheet every page loads. */
 export function fontTokensFile(root: string): string {
   let files: string[];
   try {
@@ -251,10 +290,8 @@ export function fontTokensFile(root: string): string {
   } catch (err) {
     throw new FontError((err as Error).message);
   }
-  const css = files.find((f) => f.endsWith(".css"));
-  if (!css) {
-    throw new FontError('Adding a font needs a CSS tokens file (tokens.css, theme.css or *.tokens.css, or one named in inspa.config.json "tokens")');
-  }
+  const css = files.find((f) => f.endsWith(".css")) ?? globalStylesheet(root);
+  if (!css) throw new FontError("Inspa didn't find the stylesheet every page of this app loads, so it can't add a font here. Ask for it in the chat instead.");
   return css;
 }
 
@@ -265,6 +302,9 @@ export async function addFont(root: string, req: AddFontRequest): Promise<AddFon
   const token = fontTokenName(req.family);
   const value = fontStack(req.family, req.category);
   const css = await readFile(abs, "utf8");
+  // A Google font is the same font each time. A file could be another one of that name, so it is refused below.
+  if (req.source === "google" && css.includes(googleFontsUrl(req.family)) && new RegExp(`${token}\\s*:`).test(css))
+    return { family: req.family, token, value, tokensFile, files: [] };
   const files = [tokensFile];
   let next: string;
   if (req.source === "google") {

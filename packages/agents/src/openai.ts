@@ -166,6 +166,8 @@ export interface OpenAIAgentOptions {
   env?: Record<string, string | undefined>;
   /** The Codex executable (#1390), read on every run; undefined leaves it to the SDK (the one it ships with). */
   executable?: () => string | undefined;
+  /** Files outside the project that hold a sign-in of Inspa's: left out of what Codex can read, like its server file. */
+  privateFiles?: () => string[];
 }
 
 /** Options for the SDK's `new Codex(...)`. */
@@ -242,11 +244,11 @@ function serverFilesAbove(cwd: string): string[] {
 
 /**
  * Codex's shell reads the whole disk, Inspa's own token included, and `sandbox_mode` has no way to leave a file out.
- * This is the same sandbox as a permission profile, less that file; undefined when there is no such file.
+ * This is the same sandbox as a permission profile, less that file and `privateFiles`; undefined when there is none.
  * Codex takes a profile or the older sandbox settings, never both, so a run with one passes no `sandboxMode`.
  */
-export function codexKeyFileProfile(cwd: string, mode: "edit" | "plan"): string[] | undefined {
-  const files = serverFilesAbove(cwd);
+export function codexKeyFileProfile(cwd: string, mode: "edit" | "plan", privateFiles: readonly string[] = []): string[] | undefined {
+  const files = [...serverFilesAbove(cwd), ...privateFiles.filter((f) => statSync(f, { throwIfNoEntry: false })?.isFile()).map((f) => realpathSync(f))];
   if (!files.length) return undefined;
   const rules = [...(mode === "edit" ? [":slash_tmp", ":tmpdir"].map((k) => [k, "read"]) : []), ...files.map((f) => [f, "deny"])];
   const filesystem = rules.map(([key, access]) => `${JSON.stringify(key)}="${access}"`).join(",");
@@ -523,7 +525,7 @@ export class OpenAIAgent implements AgentAdapter {
     const exe = this.options.executable?.();
     if (exe) options = { ...options, codexPathOverride: exe };
     // Not on Windows: its default sandbox refuses to start with a file left out. An older Codex would ignore the profile.
-    const profile = process.platform === "win32" ? undefined : codexKeyFileProfile(cwd, mode);
+    const profile = process.platform === "win32" ? undefined : codexKeyFileProfile(cwd, mode, this.options.privateFiles?.());
     const useProfile = !!profile && (!exe || takesProfile(await codexVersion(exe)));
     if (useProfile) {
       const { sandbox_workspace_write: _legacy, ...config } = options.config;

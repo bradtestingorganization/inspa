@@ -6,18 +6,21 @@
  *
  * ## Interface
  * `createGithubAuth({ env?, fetch?, now? })` returns a {@link GithubAuth}:
- * - `configured`: is there a client id (`INSPA_GITHUB_CLIENT_ID`)? Without one nothing can start.
+ * - `configured`: is there a client id (see Configuration)? Without one nothing can start.
  * - `start()` asks GitHub for a device code and resolves `{ userCode, verificationUri, expiresIn, interval }`.
  *   It replaces a sign-in that was still waiting.
  * - `poll()` asks GitHub at most once per `interval` seconds whether the code was entered, and resolves
  *   a {@link GithubStatus}: `{ signedIn, login, avatarUrl, pending, error?, message? }`. Call it as often
  *   as you like: calls inside the interval answer from memory.
  * - `cancel()` forgets a waiting sign-in (an answer that arrives later is thrown away).
+ * - `login()` is the account that is signed in, from memory: GitHub is not asked.
  * - `logout()` cancels and deletes the stored token.
  * - `token()` is for code in this process that calls GitHub (clone, pull requests). Never send it on.
  *
  * ## Configuration
- * - `INSPA_GITHUB_CLIENT_ID`: the OAuth app's client id (public, not a secret). Unset = not configured.
+ * - The OAuth app's client id (public, not a secret). A release build carries it: the Actions variable
+ *   `INSPA_GITHUB_CLIENT_ID`, which the CLI's build writes to `dist/github-client.json` (scripts/write-github-client.mjs).
+ *   The environment variable of the same name wins over it. Neither = not configured.
  * - `INSPA_GITHUB_API`: one base URL for all three endpoints (`/login/device/code`,
  *   `/login/oauth/access_token`, `/user`), for tests against a fake GitHub. Unset = github.com and
  *   api.github.com. It must be https, or http on this computer, so a token never crosses the network in clear.
@@ -40,6 +43,16 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { configDir, type Env } from "../config-dir.js";
+
+/** The client id this build was made with (`dist/github-client.json`), or null. */
+export function builtClientId(file: string | URL = new URL("../github-client.json", import.meta.url)): string | null {
+  try {
+    const { clientId } = JSON.parse(readFileSync(file, "utf8")) as { clientId?: unknown };
+    return typeof clientId === "string" && clientId ? clientId : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The narrowest scopes the app needs; see "Scopes" above. */
 export const GITHUB_SCOPES: readonly string[] = ["repo"];
@@ -94,6 +107,8 @@ export interface GithubAuth {
   poll(): Promise<GithubStatus>;
   cancel(): void;
   logout(): void;
+  /** The account that is signed in. Reads the stored sign-in; asks GitHub nothing. */
+  login(): string | null;
   token(): string | null;
 }
 
@@ -102,6 +117,8 @@ export interface GithubAuthDeps {
   fetch?: typeof fetch;
   /** Milliseconds since the epoch; tests move the clock instead of waiting. */
   now?: () => number;
+  /** The client id to use when the environment names none. Default: {@link builtClientId}. */
+  clientId?: string | null;
 }
 
 // ---------------------------------------------------------------- the stored token
@@ -148,6 +165,8 @@ export const deleteGithubAuth = (file: string): void => rmSync(file, { force: tr
 
 interface Endpoints {
   api: string;
+  /** Where repositories are cloned from and pushed to. */
+  web: string;
   deviceCode: string;
   accessToken: string;
   user: string;
@@ -161,6 +180,7 @@ export function githubEndpoints(env: Env = process.env): Endpoints | null {
   if (!raw) {
     return {
       api: "https://api.github.com",
+      web: "https://github.com",
       deviceCode: "https://github.com/login/device/code",
       accessToken: "https://github.com/login/oauth/access_token",
       user: "https://api.github.com/user",
@@ -174,7 +194,7 @@ export function githubEndpoints(env: Env = process.env): Endpoints | null {
   }
   if (url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK.has(url.hostname))) return null;
   const api = `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
-  return { api, deviceCode: `${api}/login/device/code`, accessToken: `${api}/login/oauth/access_token`, user: `${api}/user` };
+  return { api, web: url.origin, deviceCode: `${api}/login/device/code`, accessToken: `${api}/login/oauth/access_token`, user: `${api}/user` };
 }
 
 // ---------------------------------------------------------------- the flow
@@ -195,7 +215,8 @@ const seconds = (v: unknown, fallback: number, max: number) => (typeof v === "nu
 export function createGithubAuth(deps: GithubAuthDeps = {}): GithubAuth {
   const env = () => deps.env ?? process.env;
   const now = deps.now ?? Date.now;
-  const clientId = () => env().INSPA_GITHUB_CLIENT_ID?.trim() || null;
+  const built = deps.clientId === undefined ? builtClientId() : deps.clientId;
+  const clientId = () => env().INSPA_GITHUB_CLIENT_ID?.trim() || built;
   const file = () => githubAuthPath(env());
 
   // Kept in this closure, not on the returned object, so printing or serialising the object shows no secret.
@@ -354,6 +375,8 @@ export function createGithubAuth(deps: GithubAuthDeps = {}): GithubAuth {
       cancel();
       deleteGithubAuth(file());
     },
+
+    login: () => readGithubAuth(file())?.login ?? null,
 
     token: () => readGithubAuth(file())?.token ?? null,
   };

@@ -36,6 +36,7 @@ import {
 import type { CliIO } from "./index.js";
 import { checkDevServer, type DevServerCheckOptions, type DoctorLine } from "./doctor-devserver.js";
 import { boundedRunner, DOCTOR_COMMAND_BUDGET_MS, plainRunner, type BoundedRunner } from "./doctor-exec.js";
+import { githubAuthPath, readGithubAuth } from "./launcher/github-auth.js";
 import { nodeWorkspaceFs } from "./workspace/index.js";
 import { commandFor, INSTALL_HINT, nodeWhereDeps, whereInspa, type WhereDeps } from "./where.js";
 import { doctorRedactor, nodeProjectDoctorDeps, runProjectChecks, type ProjectDoctorDeps, type ProjectSummary } from "./doctor-project.js";
@@ -163,6 +164,13 @@ export async function doctorTimings(io: CliIO, cwd: string = process.cwd()): Pro
   return 0;
 }
 
+/** `gh`, or else Inspa's own sign-in, which does the same. */
+function checkGithub(dir: string, deps: DoctorDeps): CheckResult {
+  const gh = checkGh(dir, deps);
+  const own = gh.ok ? null : readGithubAuth(githubAuthPath(deps.env));
+  return own ? { id: "gh", ok: true, message: `Signed in to GitHub in Inspa as ${own.login}` } : gh;
+}
+
 /** A line whose command did not answer in time says so, as a warning, instead of guessing from no answer. */
 function lateCommands(lines: CheckResult[], runner: BoundedRunner, env: Record<string, string | undefined>): DoctorLine[] {
   const late = new Set(runner.timedOut());
@@ -260,7 +268,7 @@ async function checkAndReport(io: CliIO, options: DoctorOptions, { cwd, deps, ru
   await asked;
   const dir = project?.dir ?? cwd;
   lines.push(
-    ...lateCommands([checkGh(dir, deps), checkAgent(dir, deps, moduleDirs), checkSignIn(deps, dir), checkAgents(dir, deps, moduleDirs)], runner, deps.env),
+    ...lateCommands([checkGithub(dir, deps), checkAgent(dir, deps, moduleDirs), checkSignIn(deps, dir), checkAgents(dir, deps, moduleDirs)], runner, deps.env),
   );
   if (options.command !== false) lines.push(checkInspaCommand({ ...nodeWhereDeps(dir, deps.env), ...options.command }));
   if (deep) {

@@ -125,6 +125,11 @@ describe("rewriteClassList", () => {
     expect(rw("text-sm text-red-500", { prop: "font-size", value: "16px" }).classes).toBe("text-base text-red-500");
     expect(rw("text-sm", { prop: "font-size", value: "13px" }).classes).toBe("text-[13px]");
     expect(rw("font-normal font-sans", { prop: "font-weight", value: "700" }).classes).toBe("font-bold font-sans");
+    // A font is not a weight, whichever way it is written.
+    const inter = { prop: "font-family", value: "var(--font-inter)", token: "--font-inter" };
+    expect(rw("font-bold font-sans", inter).classes).toBe("font-bold font-[family-name:var(--font-inter)]");
+    expect(rw("font-(family-name:--font-inter) font-bold", { ...inter, value: "var(--font-sans)", token: "--font-sans" }).classes).toBe("font-sans font-bold");
+    expect(rw("font-[family-name:var(--font-inter)]", { prop: "font-weight", value: "700" }).classes).toBe("font-[family-name:var(--font-inter)] font-bold");
     expect(rw("", { prop: "line-height", value: "1.25" }).classes).toBe("leading-tight");
     expect(rw("", { prop: "letter-spacing", value: "var(--tracking-wide)", token: "--tracking-wide" }).classes).toBe("tracking-wide");
   });
