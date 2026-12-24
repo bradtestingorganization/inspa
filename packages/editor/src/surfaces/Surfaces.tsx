@@ -243,14 +243,7 @@ function BannerSlot() {
             </button>
           )}
           {b.kind === "viewing" && !closing && goBack && (
-            <button
-              type="button"
-              className="p"
-              disabled={goBack.busy}
-              onClick={goBack.run}
-              {...tip(goBack.does)}
-              data-testid="history-banner-restore"
-            >
+            <button type="button" className="p" disabled={goBack.busy} onClick={goBack.run} {...tip(goBack.does)} data-testid="history-banner-restore">
               {goBack.busy ? "Going back…" : "Go back to this"}
             </button>
           )}

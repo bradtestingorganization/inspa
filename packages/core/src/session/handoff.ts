@@ -59,7 +59,17 @@ import { appTree, designContents } from "./contents.js";
 import { designerNotesSection, type DesignerNote } from "./notes.js";
 import type { DesignerScope } from "../context.js";
 import { designerScope, designerScopeSection } from "../designer-scope.js";
-import { changedFiles, checkpointTree, liveSteps, stepAuthor, withoutSteps, type Checkpoint, type CheckpointInput, type CheckpointKind, type Session } from "./session.js";
+import {
+  changedFiles,
+  checkpointTree,
+  liveSteps,
+  stepAuthor,
+  withoutSteps,
+  type Checkpoint,
+  type CheckpointInput,
+  type CheckpointKind,
+  type Session,
+} from "./session.js";
 import type { Decision, OnSystemScore } from "@inspa/protocol";
 import { threeWay } from "../agent/scheduler.js";
 import { repoPaths } from "../edit/git.js";

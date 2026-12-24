@@ -131,7 +131,11 @@ describe("session history API (#205)", () => {
     expect(second).toBeGreaterThan(line);
     const col = lines[second - 1]!.indexOf("<") + 1;
     const res = await post("/api/edit", {
-      selection: { src: `${FILE}:${line}:5`, component: "InvoiceTable", also: [{ src: `${FILE}:${second}:${col}`, component: "Row", usage: `${FILE}:${second}:${col}` }] },
+      selection: {
+        src: `${FILE}:${line}:5`,
+        component: "InvoiceTable",
+        also: [{ src: `${FILE}:${second}:${col}`, component: "Row", usage: `${FILE}:${second}:${col}` }],
+      },
       prompt: "- padding: 4px",
     });
     expect(res.status).toBe(200);
@@ -172,7 +176,10 @@ describe("session history API (#205)", () => {
     const original = read();
     await edit(1);
     // A second file edited by the next step, so dropping step 1 doesn't clash with it.
-    const other = await post("/api/edit", { selection: { src: `src/App.tsx:${firstJsxLine(readFileSync(join(dir, "src/App.tsx"), "utf8"))}:5` }, prompt: "- padding: 9px" });
+    const other = await post("/api/edit", {
+      selection: { src: `src/App.tsx:${firstJsxLine(readFileSync(join(dir, "src/App.tsx"), "utf8"))}:5` },
+      prompt: "- padding: 9px",
+    });
     expect(other.status).toBe(200);
     const res = await post("/api/session/drop", { n: 1 });
     expect(await res.json()).toMatchObject({ ok: true, files: [FILE], session: { cur: 1 } });
@@ -197,7 +204,10 @@ describe("session history API (#205)", () => {
     await serve(createSessionState(dir));
     const original = read();
     await edit(1);
-    const other = await post("/api/edit", { selection: { src: `src/App.tsx:${firstJsxLine(readFileSync(join(dir, "src/App.tsx"), "utf8"))}:5` }, prompt: "- padding: 9px" });
+    const other = await post("/api/edit", {
+      selection: { src: `src/App.tsx:${firstJsxLine(readFileSync(join(dir, "src/App.tsx"), "utf8"))}:5` },
+      prompt: "- padding: 9px",
+    });
     expect(other.status).toBe(200);
     const app = readFileSync(join(dir, "src/App.tsx"), "utf8");
     const res = await post("/api/session/revert", { n: 1 });

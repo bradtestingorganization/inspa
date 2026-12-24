@@ -541,10 +541,7 @@ export class Thread {
   /** Where an entry's step is in the session: `n`, 0 when it was dropped, undefined when it made none. */
   private stepOf(e: ThreadEntry, s: Session | undefined): number | undefined {
     if (!e.stepAt || !s) return undefined;
-    return Math.max(
-      0,
-      s.checkpoints.map((c) => c.at).lastIndexOf(e.stepAt),
-    );
+    return Math.max(0, s.checkpoints.map((c) => c.at).lastIndexOf(e.stepAt));
   }
 
   /** Its change is in the design: not held or rejected, not dropped, not undone. */

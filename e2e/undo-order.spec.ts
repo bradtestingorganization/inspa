@@ -116,12 +116,7 @@ async function ask(page: Page, text: string) {
   await pick(page, "Status", "th");
   await page.getByTestId("composer-input").fill(text);
   await page.keyboard.press("Enter");
-  await expect(
-    page
-      .getByTestId("chat-entry")
-      .filter({ hasText: text })
-      .getByTestId("chat-changes"),
-  ).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByTestId("chat-entry").filter({ hasText: text }).getByTestId("chat-changes")).toBeVisible({ timeout: 90_000 });
 }
 
 test("⌘Z takes back the last thing done, whatever it was, and ⌘⇧Z brings each back", async ({ page }) => {
@@ -180,7 +175,12 @@ test("a change made after an undo keeps the undone one in History, and going bac
 
   await canvasKeys(page);
   await page.keyboard.press("Shift+H");
-  await expect(page.getByTestId("history-entry").filter({ hasText: /weight|bold/i }).first()).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page
+      .getByTestId("history-entry")
+      .filter({ hasText: /weight|bold/i })
+      .first(),
+  ).toBeVisible({ timeout: 30_000 });
   const row = page.getByTestId("history-entry").filter({ hasText: "Make this louder" });
   await expect(row).toContainText("undone");
   await row.click();

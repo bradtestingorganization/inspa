@@ -948,7 +948,10 @@ export async function recordCheckpoint(s: Session, step: CheckpointInput, sha: s
   if (shaOf(s.checkpoints, s.cur) !== parent) throw new SessionMovedError(parent, shaOf(s.checkpoints, s.cur));
   const n = place.list.length;
   // Made on the current step: after an undo it also goes on the undone ones, so their commits are kept.
-  const on = place.parent === parent ? full : await gitText(s.root, ["commit-tree", `${full}^{tree}`, "-p", place.parent, "-p", full], { env: IDENTITY, input: message(n, input) });
+  const on =
+    place.parent === parent
+      ? full
+      : await gitText(s.root, ["commit-tree", `${full}^{tree}`, "-p", place.parent, "-p", full], { env: IDENTITY, input: message(n, input) });
   const cp: Checkpoint = { ...input, sha: on, at: new Date().toISOString() };
   s.checkpoints = [...place.list, cp];
   s.cur = n;
