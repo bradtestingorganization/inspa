@@ -92,8 +92,11 @@ import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
 const CLICK_SLOP = 4;
 /** Zooms this close (relative) draw the connectors the same: a settled zoom that moved less is not written again. */
 const SAME_ZOOM = 1e-3;
-/** CS-1: how long the first fit waits for the project's name (and so its saved camera) before it fits all the same. */
-const FIRST_FIT_WAIT_MS = 600;
+/**
+ * CS-1: how long the first fit waits for the project's name and which design is open (and so its saved camera) before it
+ * fits all the same. On a busy computer they can take over a second: a fit before them loses the person's place.
+ */
+const FIRST_FIT_WAIT_MS = 3000;
 
 export function Canvas({ snapshots, runs }: { snapshots?: SnapshotSource; runs?: RunsStore }) {
   useShowArrivals();
