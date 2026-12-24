@@ -45,9 +45,14 @@ export function routeFor<R extends RouteRef>(routes: readonly R[], path: string)
 /** A route pattern (`/invoices/:id`, `/docs/*`) has no page of its own to load: it needs an example URL. */
 export const needsExample = (route: string): boolean => segments(route).some((s) => s.startsWith(":") || s.startsWith("*"));
 
-/** The app's pages, one per route in route order, no duplicates. */
+/** A page someone lands on when something went wrong: `/404`, `/errors/500`, `/not-found`. */
+const ERROR_PAGE = /^(?:[45]\d\d|_?errors?|not-?found|forbidden|unauthori[sz]ed)$/i;
+
+/** The app's pages, one per route in route order, no duplicates. Error pages come last: nobody opens an app to work on those. */
 export function pagesOf(routes: readonly RouteRef[]): string[] {
-  return [...new Set(routes.filter((r) => r.path.startsWith("/")).map((r) => routePath(r.path)))];
+  const all = [...new Set(routes.filter((r) => r.path.startsWith("/")).map((r) => routePath(r.path)))];
+  const isError = (path: string) => segments(path).some((s) => ERROR_PAGE.test(s));
+  return [...all.filter((p) => !isError(p)), ...all.filter(isError)];
 }
 
 /** Pages with no screen on the canvas yet. A route with parameters is there as itself or as an example of it. */
