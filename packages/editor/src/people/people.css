@@ -1,7 +1,7 @@
 /* The people layer (master doc › E13 People): above the canvas, under the islands. The kit draws the pieces
    (@inspa/kit/people.css); this places them. The layer takes no pointer, only what it draws does. */
 .ed-ppl { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; }
-.ed-ppl-pins, .ed-ppl-layer { position: absolute; inset: 0; }
+.ed-ppl-pins { position: absolute; inset: 0; }
 .ed-ppl-at { position: absolute; left: 0; top: 0; will-change: transform; }
 .ed-ppl-at > .v-pin { position: static; width: 26px; height: 26px; border-radius: 13px 13px 13px 3px; pointer-events: auto; border: 0; cursor: pointer; padding: 0; }
 .ed-ppl-at[data-detached] > .v-pin { outline: 1.5px dashed var(--note); outline-offset: 2px; }
@@ -12,12 +12,6 @@
 .ed-men-name { color: var(--sel); font-weight: var(--fw-semibold); }
 .ed-men-wrap { position: relative; }
 .ed-men { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 1; }
-.ed-ppl-marker { border: 0; background: none; padding: 0; }
-.ed-ppl-marker:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 12px; }
-.ed-ppl-guests { position: absolute; top: 64px; right: 12px; width: 320px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
-.ed-ppl-guests > * { pointer-events: auto; }
-.ed-cm-hidden { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.ed-ro-note { color: var(--muted); font-size: var(--fs-label); padding: 6px 12px; }
 
 /* The new-comment box (people/InlineComment.tsx), at the selected object. */
 .ed-icom { position: absolute; left: 0; top: 0; z-index: 3; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 14px; background: var(--float); color: var(--ink); box-shadow: var(--sh-lift); pointer-events: auto; animation: k-fade var(--dur-fade) var(--ease-fade) both; }

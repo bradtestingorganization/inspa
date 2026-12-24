@@ -97,10 +97,4 @@ describe("the live mark is the inspa mark (#133)", () => {
     expect(rule(css, '.ip-live[data-state="error"]::after')).toBe("background: var(--ip-danger);");
     expect(mediaBlock(css, "(prefers-reduced-motion: no-preference)")).not.toMatch(/warn|unknown|error/);
   });
-
-  it("puts the mark in the top bar at 24 px", () => {
-    expect(rule(read("inspa-home.css").replace(/\/\*[\s\S]*?\*\//g, ""), ".ip-inspa-home .ip-live")).toBe(
-      "width: var(--ip-space-24); height: var(--ip-space-24);",
-    );
-  });
 });

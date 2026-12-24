@@ -108,19 +108,6 @@ describe("@inspa/kit share and roles (#676)", () => {
     expect(fixture).toMatch(/>Export<span class="r">/);
   });
 
-  it("role chip: a small muted sans label, used in the presence hover and thread replies", () => {
-    const r = rule(".v-role");
-    expect(decl(r, "height")).toBe("16px");
-    expect(decl(r, "background")).toBe("var(--fill)");
-    expect(decl(r, "color")).toBe("var(--ink-2)");
-    expect(decl(r, "font")).toBe("var(--fw-medium) var(--fs-label) / 1 var(--sans)");
-    expect(fixture).toMatch(/<div class="v-avcard"[^>]*><b>Maya Chen<\/b><span class="m"><span class="v-role">Editor<\/span> on Invoices<\/span><\/div>/);
-    // Idle and following you are already on main (shell.css).
-    const shell = ruleOf(read("shell.css"));
-    expect(decl(shell(".v-av--idle"), "opacity")).toBe("0.6");
-    expect(decl(shell(".v-av--follow"), "box-shadow")).toMatch(/var\(--live\)/);
-  });
-
   it("uses only the inspa tokens: no literal colour in the stylesheet", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(css).not.toMatch(/rgba?\(/);

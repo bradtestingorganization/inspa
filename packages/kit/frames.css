@@ -75,8 +75,7 @@
  */
 
 /* The frame header (FR-2) */
-.v-fh,
-.e-fh {
+.v-fh {
   position: absolute;
   display: flex;
   align-items: center;
@@ -86,16 +85,14 @@
   font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
   white-space: nowrap;
 }
-.v-fh b,
-.e-fh b {
+.v-fh b {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--ink);
   font-weight: var(--fw-semibold);
 }
-.v-fh .m,
-.e-fh .m { flex: none; font-family: var(--mono); font-size: var(--fs-label); color: var(--muted); }
+.v-fh .m { flex: none; font-family: var(--mono); font-size: var(--fs-label); color: var(--muted); }
 
 /* Header chips (FR-3, FR-5, FR-6, FR-11) */
 .v-chip {
@@ -147,138 +144,3 @@
   font-weight: var(--fw-semibold);
 }
 .v-chip:is(.v-chip--pin, .v-chip--err):focus-visible { box-shadow: var(--focus-ring); }
-
-/* An explore draft (FR-19) or a pasted Figma frame (FR-20): a dashed ring in place of the solid one. Inset, so the
-   drawn chip and its hit area keep their size; focus keeps the dash under the kit ring (an open explore chip keeps the
-   1.5 px ink ring, from the rules above). */
-.v-chip--explore {
-  box-shadow: none;
-  outline: 1px dashed var(--ink-2);
-  outline-offset: -1px;
-  color: var(--ink);
-  font-weight: var(--fw-semibold);
-}
-.v-chip--explore:focus-visible { outline: 1px dashed var(--ink-2); box-shadow: var(--focus-ring); }
-
-/* The fidelity dial (FR-18, E15), frame size: Lo-fi, Mid, Real as one segmented control, drawn 22 px like the chips
-   so it sits in a frame's header row or its menu. The whole-canvas dial is the island size: .v-seg (shell.css). The
-   look is E15's .dial: a --fill track, 2 px padding, the level showing on paper with sh-1. Items are drawn 18 px; the
-   ::before hit area adds the track's 2 px and 1 px more above and below (24 px, SY-2), never sideways, so neighbours
-   don't overlap. The switch is instant (nothing animates). The frame's layer itself is @inspa/kit/fidelity.css. */
-.v-dial {
-  box-sizing: border-box;
-  display: inline-flex;
-  flex: none;
-  gap: 2px;
-  height: 22px;
-  padding: 2px;
-  border-radius: 6px;
-  background: var(--fill);
-}
-.v-dial > * {
-  position: relative;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  margin: 0;
-  padding: 0 7px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
-  font: var(--fw-medium) var(--fs-label) / 1 var(--sans);
-  white-space: nowrap;
-  cursor: default;
-}
-.v-dial > *::before { content: ""; position: absolute; inset: -3px 0; }
-.v-dial > :hover { color: var(--ink); }
-/* The level showing keeps the others' weight (E15's .dial bolds it): a bolder label is wider, and the header would
-   shift on every ⇧F. Paper, sh-1 and ink mark it. */
-.v-dial > :is(.on, [aria-pressed="true"], [aria-checked="true"]) {
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: var(--sh-1);
-}
-.v-dial > :focus-visible { z-index: 1; outline: none; box-shadow: var(--focus-ring); }
-.v-dial > :is(.on, [aria-pressed="true"], [aria-checked="true"]):focus-visible { box-shadow: var(--sh-1), var(--focus-ring); }
-.v-dial > :is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
-
-/* E00's state switcher: replaced by the state chip and the state menu (above, and @inspa/kit/menu.css) */
-.e-states {
-  display: inline-flex;
-  gap: 1px;
-  padding: 2px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--paper) 70%, transparent);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.e-states > * {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  margin: 0;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
-  font: var(--fw-regular) 10.5px / 1 var(--sans);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  cursor: default;
-}
-.e-states > :hover { background: var(--fill-hover); color: var(--ink); }
-.e-states > :active { background: var(--fill-on); color: var(--ink); }
-.e-states > :is(.on, [aria-pressed="true"], [aria-checked="true"]),
-.e-states > :is(.on, [aria-pressed="true"], [aria-checked="true"]):is(:hover, :active) { background: var(--ink); color: var(--on-ink); }
-/* Raised so the shown (ink) neighbour 1 px away never covers the ring (#363 QA). */
-.e-states > :focus-visible { position: relative; z-index: 1; outline: none; box-shadow: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel); }
-.e-states > :is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
-
-/* The state stack (FR-4): the frame's other states, offset behind it, and the count of the rest */
-.v-behind,
-.e-behind {
-  position: absolute;
-  box-sizing: border-box;
-  border-radius: 4px;
-  background: var(--white);
-  box-shadow: var(--sh-1);
-  translate: calc(var(--e-i, 1) * 6px) calc(var(--e-i, 1) * 6px);
-}
-.v-stackn {
-  position: absolute;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 9px;
-  background: var(--ink);
-  color: var(--on-ink);
-  font: var(--fw-semibold) 10px / 1 var(--mono);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-/* Flow arrows */
-.e-flow {
-  --e-px: calc(1px / var(--k-zoom, 1));
-  position: absolute;
-  box-sizing: content-box;
-  height: 0;
-  border-top: calc(1.5 * var(--e-px)) solid var(--muted);
-  pointer-events: none;
-}
-.e-flow::after {
-  content: "";
-  position: absolute;
-  right: calc(-1 * var(--e-px));
-  top: calc(-4.5 * var(--e-px));
-  border: calc(4 * var(--e-px)) solid transparent;
-  border-left: calc(6 * var(--e-px)) solid var(--muted);
-  border-right: 0;
-}
-.e-flow--down { transform: rotate(90deg); transform-origin: 0 0; }

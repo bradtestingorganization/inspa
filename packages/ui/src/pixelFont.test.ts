@@ -17,12 +17,18 @@ function rulesUsing(src: string, needle: string): { selectors: string[]; body: s
   for (const m of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     const [, sel = "", body = ""] = m;
     if (!body.includes(needle)) continue;
-    out.push({ selectors: sel.split(",").map((s) => s.trim()).filter(Boolean), body });
+    out.push({
+      selectors: sel
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      body,
+    });
   }
   return out;
 }
 
-const ALLOWED = new Set(["kbd", ".ip-kbd", ".ip-logo", ".ip-cm-badge", ".ip-tokens-count", ".ip-audit-count", ".ip-empty > p:first-child"]);
+const ALLOWED = new Set(["kbd"]);
 
 describe("Geist Pixel accent font (#743)", () => {
   it("is a token in tokens.css, bundled from @fontsource/geist-pixel with the Studio mono fallback", () => {
@@ -49,12 +55,5 @@ describe("Geist Pixel accent font (#743)", () => {
     }
     expect(new Set(used)).toEqual(ALLOWED);
     for (const s of used) expect(s).not.toMatch(/\b(body|html|input|textarea|select)\b|insp-input/);
-  });
-
-  it("keyboard hints are no longer forced back to the mono face after the kit", () => {
-    // Every stylesheet (found, not listed): the only face a rule may give .ip-kbd is the pixel one.
-    const faces = cssFiles.flatMap((f) => rulesUsing(css(f), "font-family").filter((r) => r.selectors.includes(".ip-kbd")));
-    expect(faces.length).toBeGreaterThan(0);
-    for (const r of faces) expect(r.body).toMatch(/font-family:\s*var\(--ip-font-pixel\)/);
   });
 });
