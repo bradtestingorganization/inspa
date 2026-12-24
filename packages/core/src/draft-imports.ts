@@ -22,7 +22,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { DESIGN_DRAFTS_DIR, findDesignWorkspace, isDraftName } from "./design-workspace.js";
 import { SCRATCH_DIR } from "./scratch.js";
 

@@ -11,7 +11,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { isNextProject } from "../routes.js";
 import type { Finding } from "./offSystem.js";
 
@@ -41,11 +41,7 @@ const HOOK_MODULES = new Set(["react", "next/navigation"]);
 const BROWSER_GLOBALS = new Set(["window", "document", "localStorage", "sessionStorage"]);
 
 /** Findings for changed App Router files that need `"use client"`; one per file, sorted by file. */
-export async function checkNextClientBoundary({
-  root,
-  files,
-  read,
-}: CheckNextClientBoundaryInput): Promise<ClientBoundaryFinding[]> {
+export async function checkNextClientBoundary({ root, files, read }: CheckNextClientBoundaryInput): Promise<ClientBoundaryFinding[]> {
   if (!isNextProject(root)) return [];
   const candidates = [...new Set(files.map((f) => f.replace(/\\/g, "/").replace(/^\.\//, "")))]
     .filter((f) => APP_DIR.test(f) && SOURCE_EXT.test(f) && !NOT_COMPONENT.test(f))

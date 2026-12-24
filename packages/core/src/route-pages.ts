@@ -10,7 +10,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 
 /** What a route renders, as written in the router file. */
 export type RouteTarget = { kind: "name"; name: string } | { kind: "import"; spec: string; name?: string };

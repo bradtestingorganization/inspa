@@ -5,7 +5,7 @@
  * An inline style wins over the stylesheet, so a property the object doesn't have can be added and is sure to show. What
  * isn't written out (`color: primary ? "#fff" : ink`, `style={cell}`) is refused, and the agent makes the change.
  */
-import ts from "typescript";
+import ts = require("typescript");
 import { longhandsOf, namesFor, scriptKind, valueParts } from "./style-values.js";
 import { findJsxElement } from "./text.js";
 

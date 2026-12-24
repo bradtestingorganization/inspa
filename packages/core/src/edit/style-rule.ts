@@ -29,7 +29,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { writeFileAtomic } from "../atomic-write.js";
 import { assertInDesignerScope } from "../designer-scope.js";
 import { tokenNamePattern, tokenSourceFiles } from "../token-refs.js";

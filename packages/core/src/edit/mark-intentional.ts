@@ -18,7 +18,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { resolveInsideRoot } from "../context.js";
 import { assertInDesignerScope } from "../designer-scope.js";
 import { applyRules, checkRulesFor, IGNORE_KINDS, IGNORE_NEXT_LINE, ignoredKindsAt, isIgnored, parseIgnores } from "../guardrails/rules.js";
@@ -118,7 +118,11 @@ export function markIntentional(code: string, file: string, target: MarkTarget, 
   if (!(IGNORE_KINDS as readonly string[]).includes(kind)) throw new MarkIntentionalError("invalid", `\`${kind}\` isn't a kind the design check knows.`);
   const sf = parse(file, code);
   const el = findJsxElement(sf, target.line, target.column);
-  if (!el) throw new MarkIntentionalError("not-found", `No element at ${file}:${target.line}:${target.column}; the code may have changed. Reload the app and try again.`);
+  if (!el)
+    throw new MarkIntentionalError(
+      "not-found",
+      `No element at ${file}:${target.line}:${target.column}; the code may have changed. Reload the app and try again.`,
+    );
   const open = ts.isJsxElement(el) ? el.openingElement : el;
   const tag = open.tagName.getText(sf);
   const start = sf.getLineAndCharacterOfPosition(el.getStart(sf));
@@ -146,7 +150,11 @@ export function markIntentional(code: string, file: string, target: MarkTarget, 
   const indent = /^\s*/.exec(text)![0];
   const lineStart = sf.getPositionOfLineAndCharacter(line - 1, indent.length);
   const form = commentFormAt(sf, lineStart);
-  if (!form) throw new MarkIntentionalError("cant-place", `<${tag}> is written inside a string, so a comment can't go above it. Add \`${IGNORE_NEXT_LINE} ${kind}\` in the code by hand.`);
+  if (!form)
+    throw new MarkIntentionalError(
+      "cant-place",
+      `<${tag}> is written inside a string, so a comment can't go above it. Add \`${IGNORE_NEXT_LINE} ${kind}\` in the code by hand.`,
+    );
   lines.splice(line - 1, 0, indent + commentText(form, kind));
   return verify(file, sf, lines.join(eol), { tag, line: line + 1, column, how: "comment" }, kind);
 }
@@ -157,7 +165,10 @@ function verify(file: string, before: ts.SourceFile, code: string, out: Omit<Mar
   const el = findJsxElement(after, out.line, out.column);
   const tag = el ? (ts.isJsxElement(el) ? el.openingElement : el).tagName.getText(after) : undefined;
   if (parseErrors(after) > parseErrors(before) || tag !== out.tag || !isIgnored(parseIgnores(code), out.line, kind)) {
-    throw new MarkIntentionalError("cant-place", `Couldn't place a comment above <${out.tag}> safely. Add \`${IGNORE_NEXT_LINE} ${kind}\` in the code by hand.`);
+    throw new MarkIntentionalError(
+      "cant-place",
+      `Couldn't place a comment above <${out.tag}> safely. Add \`${IGNORE_NEXT_LINE} ${kind}\` in the code by hand.`,
+    );
   }
   return { code, ...out };
 }

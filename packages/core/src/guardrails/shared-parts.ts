@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { fileRouteReach } from "../component-catalogue.js";
 import { componentScan } from "../components.js";
 import { walkProjectFiles } from "../context.js";

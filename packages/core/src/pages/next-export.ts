@@ -16,7 +16,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, syml
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { bareBuildEnv, SnapshotBuildError } from "./build.js";
 import { snapshotUrl } from "./support.js";
 

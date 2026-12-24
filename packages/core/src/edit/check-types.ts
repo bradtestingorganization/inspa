@@ -22,7 +22,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { CheckFinding } from "@inspa/protocol";
-import ts from "typescript";
+import ts = require("typescript");
 import type { CheckCritic, CheckInput } from "./check-pass.js";
 
 /** The name on its findings (`by`). */

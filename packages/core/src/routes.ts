@@ -24,7 +24,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts = require("typescript");
 import { walkProjectFiles } from "./context.js";
 import { FileCache } from "./file-cache.js";
 import { PageResolver, type RouteTarget } from "./route-pages.js";

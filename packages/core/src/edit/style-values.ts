@@ -1,5 +1,5 @@
 /** What the stylesheet edits (style-rule.ts) and the inline ones (inline-style.ts) both read out of a CSS value or a JSX file. */
-import ts from "typescript";
+import ts = require("typescript");
 
 /** Longhands that, next to their shorthand in one rule, make the result depend on their order. */
 export function longhandsOf(prop: string): RegExp | null {
