@@ -127,10 +127,12 @@ export function useHostFrameOps(
       // own Remove (hostDrafts.ts), which this one used to shadow, so Remove from canvas did nothing on them.
       remove: (id) => {
         if (DRAFT_FRAME.test(id) && frames.commands?.remove) return frames.commands.remove(id);
-        // Undoable: the layout as it was goes back from the toast's Undo (the session's ⌘Z doesn't cover the layout).
+        // Undoable: the layout as it was goes back.
+        const without = (ws: WorkspaceDoc) =>
+          ws.scratch?.some((d) => d.id === id) ? { ...ws, scratch: removeItem(ws.scratch, id) } : screen(ws, id) ? removeScreen(ws, id) : null;
         let before: WorkspaceDoc | null = null;
         void save((ws) => {
-          const next = ws.scratch?.some((d) => d.id === id) ? { ...ws, scratch: removeItem(ws.scratch, id) } : screen(ws, id) ? removeScreen(ws, id) : null;
+          const next = without(ws);
           if (next) before = ws;
           return next;
         }).then((ok) => {
@@ -138,6 +140,7 @@ export function useHostFrameOps(
           const was = before;
           toast("Removed from canvas", {
             undo: () => void save((ws) => (ws.screens.some((s) => s.id === screenOf(id)) && !ws.scratch?.some((d) => d.id === id) ? null : was)),
+            redo: () => void save(without),
           });
         });
       },

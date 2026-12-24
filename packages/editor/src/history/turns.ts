@@ -6,7 +6,7 @@
  * A turn is one agent run (#879): the steps that share a `runId` (your prompt, the agent's reply, its changes). A pick
  * is its own entry, and every other step is a direct edit. A prompt step with no run (saved before #879) is a turn alone.
  */
-import { MODEL_SERVICE_NAMES, saidWords } from "@inspa/protocol";
+import { MODEL_SERVICE_NAMES, saidWords, stepsTaken } from "@inspa/protocol";
 import type { Step } from "../session.js";
 import { words } from "../system/model.js";
 import { propWords } from "./styleWords.js";
@@ -31,7 +31,7 @@ export interface HistoryEntry {
   /** One line: the agent's summary, or what the edit did. */
   line: string;
   at?: number;
-  /** Every change in it is after the step the files are at (undone). */
+  /** Every change in it was undone. */
   undone: boolean;
 }
 
@@ -80,6 +80,7 @@ export function entriesOf(steps: readonly Step[], cur: number, you: string | nul
   const groups: Step[][] = [];
   const byRun = new Map<string, Step[]>();
   for (const s of steps) {
+    if (s.back !== undefined) continue; // what Inspa adds by itself after an undo
     const turn = s.runId !== undefined && entryKind(s) === "prompt";
     const run = turn ? byRun.get(s.runId!) : undefined;
     if (run) {
@@ -92,8 +93,9 @@ export function entriesOf(steps: readonly Step[], cur: number, you: string | nul
   }
   // Oldest first, so a revert reads the entries it took back (an Undo restore reads the restore's own line).
   const out: HistoryEntry[] = [];
+  const live = new Set(stepsTaken(steps, cur));
   for (const g of groups) {
-    const e = entryOf(g, cur, you);
+    const e = entryOf(g, live, you);
     if (e.kind === "revert") {
       const ns = e.steps.flatMap(revertedSteps);
       // Its change row reads the same words: a revert entry is one step, and its label is the daemon's numbers.
@@ -183,7 +185,7 @@ export function revertLine(reverted: readonly number[], earlier: readonly Histor
   return ns.size > 1 ? `Undid ${changes(ns.size)}` : "Undid a change";
 }
 
-function entryOf(g: readonly Step[], cur: number, you: string | null): HistoryEntry {
+function entryOf(g: readonly Step[], live: ReadonlySet<number>, you: string | null): HistoryEntry {
   const first = g[0]!;
   const last = g[g.length - 1]!;
   const kind = entryKind(first);
@@ -202,7 +204,7 @@ function entryOf(g: readonly Step[], cur: number, you: string | null): HistoryEn
     ...(target ? { target } : {}),
     line: kind === "edit" ? plainLine(prompt ?? summary ?? last.label) : (summary ?? last.label),
     ...(first.at !== undefined ? { at: first.at } : {}),
-    undone: g.every((s) => s.n > cur),
+    undone: g.every((s) => !live.has(s.n)),
   };
 }
 

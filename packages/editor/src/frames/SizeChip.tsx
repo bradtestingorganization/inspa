@@ -15,6 +15,7 @@ import { createPortal } from "react-dom";
 import type { Frame } from "../doc.js";
 import { useDoc, useView } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
+import { undoRouter } from "../undo/undoRouter.js";
 import { COMING_SOON } from "./commands.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
@@ -269,10 +270,8 @@ export function SizeRows({ frame, width, simple, close }: { frame: Frame; width:
     close(true);
     if (alt && commands.addSized) return commands.addSized(frame.id, w, h);
     if (!commands.resize || (w === frame.w && h === frame.h)) return;
-    const was = { w: frame.w, h: frame.h };
-    commands.resize(frame.id, w, h);
-    // Like a removed frame: the layout isn't in the session's ⌘Z, so the toast's Undo puts the size back.
-    toast(`Resized to ${sizeText(w, h)}`, { undo: () => commands.resize?.(frame.id, was.w, was.h) });
+    const undo = undoRouter.asOne(() => commands.resize?.(frame.id, w, h));
+    toast(`Resized to ${sizeText(w, h)}`, { undo });
   };
   const disabled = !commands.resize;
   const groups: { key: string; title: string | null; rows: typeof rows }[] = [

@@ -3,7 +3,7 @@
  * Detach instance and the Code tab's diff, each over the daemon's direct-edit endpoints (no agent). Each is one History
  * step the daemon records itself; a refusal rejects with the daemon's own words.
  */
-import { BY_HAND_NOTE, toast, type DesignWrite, type EditorCommands, type MotionPatch } from "@inspa/editor";
+import { BY_HAND_NOTE, toast, undoRouter, type DesignWrite, type EditorCommands, type MotionPatch } from "@inspa/editor";
 import { ApiError, type InspaApi } from "../api.js";
 import { STALE_SOURCE } from "../api/http.js";
 import { designHeadline, designPrompt } from "../design.js";
@@ -206,7 +206,11 @@ export function inTurn<T>(write: () => Promise<T>): Promise<T> {
 }
 
 /** A hand edit from the moment it is made: it can look up how many places it changes, and ask about them, before its turn to write. */
-export const handEdit = <T>(edit: () => Promise<T>): Promise<T> => track(edit());
+export const handEdit = <T>(edit: () => Promise<T>): Promise<T> => {
+  const made = track(edit());
+  undoRouter.saving(made);
+  return made;
+};
 
 /** A step back or forward, after every hand edit made before it, so it never takes back the edit before the one just made. */
 export function afterEdits<T>(step: () => Promise<T>): Promise<T> {

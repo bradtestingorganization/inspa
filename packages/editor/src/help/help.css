@@ -1,0 +1,16 @@
+/* Help and Report a problem: st- dialogs (@inspa/kit/sheets.css) whose middle scrolls. */
+.hp-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.hp-topic { border-top: 1px solid var(--line); }
+.hp-topic > summary { display: flex; align-items: center; justify-content: space-between; padding: 10px 2px; font-weight: var(--fw-semibold); list-style: none; cursor: pointer; }
+.hp-topic > summary::-webkit-details-marker { display: none; }
+.hp-topic > summary::after { content: ""; flex: none; width: 5px; height: 5px; margin: 0 6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+.hp-topic[open] > summary::after { rotate: 225deg; }
+.hp-topic > summary:focus-visible { outline: 0; border-radius: var(--r-2); box-shadow: inset 0 0 0 2px var(--sel); }
+.hp-topic > p { padding: 0 32px 12px 2px; }
+.hp-form { display: flex; flex-direction: column; gap: 10px; padding: 3px; }
+.hp-form > .st-lab { margin-bottom: -5px; }
+.st-in.hp-message { flex: none; height: auto; padding: 9px 10px; resize: vertical; }
+.hp-check { display: flex; align-items: center; gap: 8px; }
+.hp-check > input { margin: 0; accent-color: var(--ink); }
+.hp-sent { max-height: 180px; margin-top: 5px; overflow: auto; }
+.st-dlg[data-testid="report"] a { color: inherit; }

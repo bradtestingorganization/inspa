@@ -15,7 +15,7 @@ export function removeStep(
   if (!cmds.removeFlowStep || !flow.steps.includes(frame.id)) return "none";
   if (flow.steps.length < 2) return "last";
   cmds.removeFlowStep(flow.id, frame.id);
-  const { newFlow } = cmds;
-  toast(`Removed ${frame.name} from ${flow.name}`, newFlow ? { undo: () => newFlow(flow) } : {});
+  const { newFlow, removeFlowStep } = cmds;
+  toast(`Removed ${frame.name} from ${flow.name}`, newFlow ? { undo: () => newFlow(flow), redo: () => removeFlowStep(flow.id, frame.id) } : {});
   return "removed";
 }

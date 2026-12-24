@@ -8,6 +8,7 @@ import { partOf, stepLines, type StepLine } from "../runs/steps.js";
 import { canResend, isLive, needsYou, optionsDecided, type Run, type RunsCommands } from "../runs/store.js";
 import { AddedCard, PrototypeCard } from "../drafts/PrototypeCard.js";
 import { matchRoute, needsExample } from "../flow/routes.js";
+import { isUndone } from "../history/restore.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { drawnIn } from "../scene/message.js";
 import { useCommands, useDoc, useSession } from "../stores.js";
@@ -88,9 +89,7 @@ function Changes({ m }: { m: ChatMessage }) {
   const shown = useShownPages();
   const fly = useFlyTo();
   const { revertSteps } = useCommands();
-  const undone = useSession(
-    (s) => m.undone || s.steps.some((x) => m.step !== undefined && x.reverts?.includes(m.step) && !s.steps.some((y) => y.reverts?.includes(x.n))),
-  );
+  const undone = useSession((s) => m.undone || (m.step !== undefined && isUndone(s.steps, s.cur, m.step)));
   const pages = m.pages ?? [];
   const parts = pages.length ? [] : [...new Set(m.files.map((f) => upper(partOf(f).replace(/^the /, ""))))];
   const step = m.step;
