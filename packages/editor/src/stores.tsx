@@ -153,6 +153,8 @@ export interface DesignCommands {
 export interface ExportInfo {
   /** What a file or folder with the project in it is called. */
   name: string;
+  /** Files a patch would hold. */
+  changed: number;
   /** The person's Downloads folder. */
   downloads: string;
 }
