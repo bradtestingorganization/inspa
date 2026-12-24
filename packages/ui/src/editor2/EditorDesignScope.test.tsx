@@ -1,7 +1,7 @@
 // IN-3 (#547): the Design tab's writes go where the scope chip says, in a real Editor under jsdom. The frame is 900 px
 // wide (md between 768 and 1024): All sizes (the default) writes
 // the plain class, "md and up" writes under `md`, "md only" under `md:max-lg`, and "Light and dark" the plain class and its `dark:` twin.
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createDocStore, createSessionStore, createViewStore, Editor, NO_SNAPSHOTS, type DesignWrite, type EditorCommands, type Frame } from "@inspa/editor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,8 +26,9 @@ const send = (win: Window, data: unknown) => window.dispatchEvent(new MessageEve
 /** The previews the frame was sent. */
 let previews: unknown[][] = [];
 let padding = "4px 12px";
+let page: ReturnType<typeof createDocStore>;
 
-async function mount(styling: string | null, breakpoints: readonly number[] | undefined = [768, 1024], open?: string | null) {
+async function mount(styling: string | null, breakpoints: readonly number[] | undefined = [768, 1024], open?: string | null, box: object = {}) {
   previews = [];
   padding = "4px 12px";
   const writes: DesignWrite[] = [];
@@ -39,6 +40,7 @@ async function mount(styling: string | null, breakpoints: readonly number[] | un
   };
   const view = createViewStore({ tool: "edit", reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
   const doc = createDocStore({ frames: [INV], loaded: true });
+  page = doc;
   const session = createSessionStore({ app: { state: "running", url: ORIGIN } });
   session
     .getState()
@@ -51,7 +53,16 @@ async function mount(styling: string | null, breakpoints: readonly number[] | un
     if (m.type === "inspa:style-preview") previews.push(m.changes);
     if (m.type === "inspa:get-boxes")
       queueMicrotask(() =>
-        send(win, { type: "inspa:boxes", version: 1, requestId: m.requestId, scrollX: 0, scrollY: 0, width: 900, height: 400, boxes: BOXES }),
+        send(win, {
+          type: "inspa:boxes",
+          version: 1,
+          requestId: m.requestId,
+          scrollX: 0,
+          scrollY: 0,
+          width: 900,
+          height: 400,
+          boxes: BOXES.map((b) => ({ ...b, ...box })),
+        }),
       );
     if (m.type === "inspa:inspect")
       queueMicrotask(() => send(win, { type: "inspa:styles", version: 1, requestId: m.requestId, found: true, styles: { padding } }));
@@ -115,6 +126,29 @@ describe("Design writes follow the scope chip (IN-3)", () => {
     expect(writes.map((w) => w.states)).toEqual([["md:max-lg"]]);
   });
 
+  it("a tablet frame offers its own size at the top of the panel, without More", async () => {
+    const writes = await mount("Tailwind v4");
+    const sizes = await screen.findByTestId("editor-sizes");
+    const tablet = within(sizes).getByRole("radio", { name: "Tablet only" });
+    expect(within(sizes).getByRole("radio", { name: "All sizes" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(tablet);
+    expect(tablet.getAttribute("aria-checked")).toBe("true");
+    await stepPaddingX();
+    expect(writes.map((w) => w.states)).toEqual([["md:max-lg"]]);
+  });
+
+  it("text's own colour is in sight, and plain text doesn't call its background Fill", async () => {
+    await mount("Tailwind v4");
+    const colour = await screen.findByRole("textbox", { name: "Text colour" });
+    expect(colour).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Fill" })).toBeTruthy();
+    cleanup();
+    await mount("Tailwind v4", undefined, undefined, { tag: "h1", component: undefined });
+    expect(await screen.findByRole("textbox", { name: "Text colour" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Background" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Fill" })).toBeNull();
+  });
+
   it("the default, all sizes, writes the plain class: no states", async () => {
     const writes = await mount("Tailwind v4");
     await stepPaddingX();
@@ -145,6 +179,14 @@ describe("Design writes follow the scope chip (IN-3)", () => {
     await act(async () => send(win, { type: "inspa:ready", version: 1, url: "x" }));
     await act(async () => new Promise((r) => setTimeout(r, 0)));
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Padding X" }).value).toBe("20");
+  });
+
+  it("reads the element again when its page changes size", async () => {
+    await mount("Tailwind v4");
+    const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Padding X" });
+    padding = "4px 20px";
+    act(() => page.setState({ frames: [{ ...INV, w: 390 }] }));
+    await waitFor(() => expect(field.value).toBe("20"));
   });
 
   it("Light and dark writes the class and its dark: twin", async () => {

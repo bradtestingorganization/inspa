@@ -36,7 +36,7 @@ import { PropsSection } from "./Props.js";
 import { fitFrames } from "../camera.js";
 import { canvasSafeArea } from "../canvasCamera.js";
 import { CLEAR, clearShift, clearShiftAll, elementRect, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
-import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
+import { deviceOnly, scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
 import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi, type InspectorTab } from "./store.js";
 import { BreakpointsContext, useWriteScope } from "./writeScope.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
@@ -442,6 +442,7 @@ function SelectionContext({ what }: { what: Exclude<Inspected, { kind: "none" | 
           />
         )}
         {asking && <ReachQuestion part={asking.part} />}
+        {frame && !section && commands.writeStyle && <SizeChoice frame={frame} />}
       </div>
       <div className="ed-insp-body" role="tabpanel" id={`${ids}-panel`} aria-label="Design">
         <DesignSections frame={frame} els={els} onlyHere={reach === "here"} scopeChip={frame && !section && <ScopeChip frame={frame} />}>
@@ -529,6 +530,26 @@ function SourceLine({ src, open }: { src: string; open: ((src: string) => void) 
   );
 }
 
+/** On a phone or tablet frame, whether an edit is for that size or for every size. More's chip has the rest. */
+function SizeChoice({ frame }: { frame: Frame }) {
+  const store = useInspectorApi();
+  const { size, scope } = useWriteScope(frame);
+  const only = deviceOnly(frame.w, size);
+  if (!only) return null;
+  return (
+    <Seg
+      label="Changes apply at"
+      testId="editor-sizes"
+      options={[
+        { id: "all", label: "All sizes" },
+        { id: "only", label: only },
+      ]}
+      value={scope.size === "up" ? null : scope.size}
+      onChange={(next) => store.getState().setScope(frame.id, { ...scope, size: next }, size.name)}
+    />
+  );
+}
+
 /** IN-3: the scope chip and its menu. */
 function ScopeChip({ frame }: { frame: Frame }) {
   const store = useInspectorApi();
@@ -559,7 +580,7 @@ function ScopeChip({ frame }: { frame: Frame }) {
           scope={scope}
           tailwind={tailwind}
           onPick={(next) => {
-            store.getState().setScope(frame.id, next);
+            store.getState().setScope(frame.id, next, size.name);
             setMenu(false);
             chip.current?.focus();
           }}

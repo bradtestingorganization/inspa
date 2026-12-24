@@ -105,8 +105,8 @@ export function fixtureStates(
 /** The menu's right-hand hint for a state in Pro: where it comes from (live, the app's fixture, a held or failed request). */
 export function stateHint(s: Pick<FrameStateFact, "id" | "kind">): string {
   if (s.kind === "pinned") return "pinned";
-  if (s.id === LIVE_STATE) return "live";
-  if (s.id === "loading") return "held";
-  if (s.id === "request-error") return "failed";
-  return "fixture";
+  if (s.id === LIVE_STATE) return "as it is now";
+  if (s.id === "loading") return "still loading";
+  if (s.id === "request-error") return "didn't load";
+  return "sample data";
 }

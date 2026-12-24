@@ -2,7 +2,7 @@
  * The state chip and its menu (FR-3; master doc › E04 Frames, anatomy callout 2 and the "Every part, specified" row):
  * "Overdue · 2 of 3", the state showing and its place among the states (V3-02 › Header chips, AU-4), then a chevron;
  * "Data" is a row of its menu, not the chip's label. Its menu lists the states
- * "From fixtures", then "Pinned", each row with a thumbnail, and after them "Add a state from a fixture", "Pin the
+ * "How the page can look", then "Pinned", each row with a thumbnail, and after them "Add one from sample data", "Pin the
  * app's current state ⌘⇧S" and "Spread states ⇧S". Picking switches this frame only (`FrameCommands.switchState`);
  * ⌥-pick asks for that state as its own frame (`FrameCommands.openState`). ← → cycle the states while the frame is
  * selected and nothing else has the keyboard (`useStateKeys`). Simple (SY-3) calls it "Looks like": Normal, Empty,
@@ -90,7 +90,7 @@ export function StateChip({ frame }: { frame: Frame }) {
   const groups: Array<{ id: string; head: string; rows: FrameStateFact[] }> = [
     {
       id: "fixtures",
-      head: simple ? "Looks like" : "From fixtures",
+      head: simple ? "Looks like" : "How the page can look",
       rows: list.filter((s) => s.kind === "fixture"),
     },
     {
@@ -179,7 +179,7 @@ export function StateChip({ frame }: { frame: Frame }) {
             {!simple && (
               <ActionRow
                 id="add-fixture"
-                label="Add a state from a fixture"
+                label="Add one from sample data"
                 run={commands.addFixtureState && (() => (close(true), commands.addFixtureState!(frame.id)))}
               />
             )}
