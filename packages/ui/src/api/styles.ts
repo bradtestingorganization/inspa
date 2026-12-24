@@ -29,8 +29,8 @@ export interface StyleEditRequest {
   usage?: string;
   /** With `usage`: only that use may change; a rule every use shares is refused (`shared`), never written. */
   only?: boolean;
-  /** `from`: the element's computed value before the change, which the server checks against the rule. */
-  changes: Array<{ prop: string; value: string; token?: string; from: string }>;
+  /** `from`: the element's computed value before the change, which the server checks against the rule; `fontSize`, its computed font size, says what `1.2` and `1em` are worth there. */
+  changes: Array<{ prop: string; value: string; token?: string; from: string; fontSize?: string }>;
   /** The text the designer typed: the step's headline, and what marks it "Direct write". */
   direct?: string;
   /** What the step is called: "Button · Fill · brand → ink". */
