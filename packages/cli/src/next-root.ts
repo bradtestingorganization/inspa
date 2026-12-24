@@ -2,19 +2,20 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-/** For a folder inside a design's worktree: the user's project, and the top of its repository (in a monorepo the packages can be there). */
-export function designHome(dir: string): { project: string; top: string } | undefined {
+/** For a folder inside a design's worktree: that worktree, the user's project, and the top of its repository (in a monorepo the packages can be there). */
+export function designHome(dir: string): { worktree: string; project: string; top: string } | undefined {
   const at = path.resolve(dir).split(path.sep);
   const i = at.findIndex((part, n) => part === ".inspa" && at[n + 1] === "worktrees");
   if (i < 0) return undefined;
+  const worktree = at.slice(0, i + (at[i + 2] === "designs" ? 4 : 3)).join(path.sep);
   const project = at.slice(0, i).join(path.sep);
   let top = project;
   while (!existsSync(path.join(top, ".git"))) {
     const up = path.dirname(top);
-    if (up === top) return { project, top: project };
+    if (up === top) return { worktree, project, top: project };
     top = up;
   }
-  return { project, top };
+  return { worktree, project, top };
 }
 
 /**

@@ -71,6 +71,25 @@ require("module").syncBuiltinESMExports();
 `;
 
 /**
+ * A config can name a package's files by where they are (`path.resolve(__dirname, "node_modules/…")`): the styles webpack
+ * may load, fonts to copy. A design has no packages of its own, so webpack refused every style and the page was only an
+ * error. Such a path that is not in the design leads to the same one in the project. A folder with a dot in front is a
+ * tool's own cache, and stays the design's.
+ */
+const packagePaths = (worktree: string, top: string) => `const mine = ${JSON.stringify(worktree + path.sep)};
+for (const name of ["resolve", "join"]) {
+  const plain = path[name];
+  path[name] = (...parts) => {
+    const at = plain(...parts);
+    if (!at.startsWith(mine) || !/[\\\\/]node_modules[\\\\/][^.]/.test(at.slice(mine.length - 1)) || existsSync(at)) return at;
+    const theirs = plain(top, at.slice(mine.length));
+    return existsSync(theirs) ? theirs : at;
+  };
+}
+require("module").syncBuiltinESMExports();
+`;
+
+/**
  * `NODE_OPTIONS` for the dev server of a design's app in `dir`, or nothing. An existing NODE_OPTIONS is kept. A Next app
  * gets none: it has no Vite, and Next hands two `--require`s (sample-data's is the other) to its server as one file name.
  */
@@ -80,7 +99,7 @@ export function viteRootEnv(dir: string, env: NodeJS.ProcessEnv = process.env): 
   const modules = path.join(path.resolve(dir), "node_modules");
   if (!home || !existsSync(modules) || isNextProject(dir)) return {};
   const file = path.join(modules, ".inspa-vite-root.cjs");
-  writeFileSync(file, preload(home.top) + sidePorts);
+  writeFileSync(file, preload(home.top) + sidePorts + packagePaths(home.worktree, home.top));
   const mine = `--require ${JSON.stringify(file)}`;
   const existing = env.NODE_OPTIONS?.trim();
   return { NODE_OPTIONS: existing ? `${existing} ${mine}` : mine };

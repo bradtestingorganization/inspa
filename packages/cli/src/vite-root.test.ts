@@ -87,3 +87,25 @@ it("a design's pages get Vite's updates from the design, when the original app h
     original.close();
   }
 });
+
+it("a config that names a package's files by their place finds the project's, and caches stay in the design", () => {
+  const app = path.join(top, "paths", "web");
+  const worktree = path.join(app, ".inspa", "worktrees", "designs", "one");
+  const design = path.join(worktree, "web");
+  mkdirSync(path.join(top, "paths", ".git"), { recursive: true });
+  for (const dir of ["styles", ".cache"]) mkdirSync(path.join(app, "node_modules", dir), { recursive: true });
+  mkdirSync(path.join(top, "paths", "node_modules", "fonts"), { recursive: true });
+  mkdirSync(path.join(design, "node_modules"), { recursive: true });
+  writeFileSync(path.join(design, "package.json"), "{}");
+  const script = `import path, { join } from "node:path";
+    console.log(JSON.stringify([path.resolve("node_modules/styles"), join(process.cwd(), "../node_modules/fonts"), path.resolve("node_modules/.cache"), path.resolve("node_modules/none"), path.resolve("src")]))`;
+  const env = { ...process.env, ...viteRootEnv(design, {}) };
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: design, env, encoding: "utf8" });
+  expect(JSON.parse(out)).toEqual([
+    path.join(app, "node_modules", "styles"),
+    path.join(top, "paths", "node_modules", "fonts"),
+    path.join(design, "node_modules", ".cache"),
+    path.join(design, "node_modules", "none"),
+    path.join(design, "src"),
+  ]);
+});
