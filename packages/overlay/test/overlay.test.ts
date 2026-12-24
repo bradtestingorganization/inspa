@@ -1076,13 +1076,13 @@ describe("previewCss / readComputedStyle (#189)", () => {
     expect(
       previewCss("p1", [
         { prop: "padding", value: " 8px " },
-        { prop: "position", value: "fixed" },
+        { prop: "cursor", value: "none" },
         { prop: "color", value: "red; } body { display:none" },
         { prop: "gap", value: "1px !important" },
         { prop: "margin", value: "" },
       ]),
     ).toBe('[data-inspa-preview="p1"] { padding: 8px !important; }');
-    expect(previewCss("p2", [{ prop: "position", value: "fixed" }])).toBe("");
+    expect(previewCss("p2", [{ prop: "cursor", value: "none" }])).toBe("");
   });
 
   it("rebuilds shorthands from longhands when the browser leaves them empty", () => {
@@ -1151,6 +1151,15 @@ describe("previewCss / readComputedStyle (#189)", () => {
       "authored-width": "",
       "authored-height": "",
       "authored-flex-basis": "",
+      "authored-min-width": "",
+      "authored-max-width": "",
+      "authored-min-height": "",
+      "authored-max-height": "",
+      "authored-top": "",
+      "authored-right": "",
+      "authored-bottom": "",
+      "authored-left": "",
+      "authored-grid-template-columns": "",
     });
     expect(readSizingContext(document.createElement("div"), fakeWin)).toEqual({});
   });

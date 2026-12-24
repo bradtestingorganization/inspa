@@ -46,6 +46,8 @@ export interface FieldProps {
   tokens?: readonly Token[];
   /** The muted note on the right, in place of a token's size ("100%" for a colour). */
   note?: string | null;
+  /** How far one step of ↑ ↓ or a drag goes where there are no tokens; 1 when left out. */
+  step?: number;
   /** Too narrow for a token's name: its size in its place. */
   narrow?: boolean;
   /** Between the name and the value: a size's Hug, Fill or Fixed. */
@@ -62,8 +64,24 @@ export interface FieldProps {
 }
 
 const NOTE_MS = 2400;
+/** The longest a first change's own copy of the app takes to show, about. */
+const SAVED_MS = 6000;
 
-export function Field({ label, name, value, tokens = [], note: right, lead, narrow = false, onPreview, onCommit, onRevert, onPick, testId }: FieldProps) {
+export function Field({
+  label,
+  name,
+  value,
+  tokens = [],
+  note: right,
+  lead,
+  narrow = false,
+  step = 1,
+  onPreview,
+  onCommit,
+  onRevert,
+  onPick,
+  testId,
+}: FieldProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const chipRef = useRef<HTMLSpanElement>(null);
@@ -79,11 +97,20 @@ export function Field({ label, name, value, tokens = [], note: right, lead, narr
   const [scrubbing, setScrubbing] = useState(false);
   // A write in flight: a blur while it is out doesn't write it again.
   const pending = useRef<FieldValue | null>(null);
+  // Written, and the page hasn't been read since: shown until it is, so the old value doesn't flash back.
+  const [saved, setSaved] = useState<FieldValue | null>(null);
   // A primary press on the token pill while the field wasn't focused: where it began, so a click opens the picker.
   const pillPress = useRef<{ x: number; y: number } | null>(null);
-  const shown = draft ?? value;
+  const shown = draft ?? saved ?? value;
   const mixed = isMixed(shown);
 
+  const valueKey = isMixed(value) ? "" : JSON.stringify(value);
+  useEffect(() => setSaved(null), [valueKey]);
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(null), SAVED_MS);
+    return () => clearTimeout(t);
+  }, [saved]);
   useEffect(() => {
     if (!note) return;
     const t = setTimeout(() => setNote(null), NOTE_MS);
@@ -96,7 +123,7 @@ export function Field({ label, name, value, tokens = [], note: right, lead, narr
   }, [spring]);
 
   const begin = () => {
-    if (draft === null) base.current = value;
+    if (draft === null) base.current = saved ?? value;
   };
   const preview = (v: FieldValue) => {
     begin();
@@ -139,7 +166,12 @@ export function Field({ label, name, value, tokens = [], note: right, lead, narr
       const newest = () => pending.current === v;
       void (r as Promise<boolean | void>)
         .then(
-          (ok) => newest() && (ok === false ? back() : setDraft(null)),
+          (ok) => {
+            if (!newest()) return;
+            if (ok === false) return back();
+            setDraft(null);
+            setSaved(v);
+          },
           (e) => newest() && back(e),
         )
         .finally(() => newest() && (pending.current = null));
@@ -158,7 +190,7 @@ export function Field({ label, name, value, tokens = [], note: right, lead, narr
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
       const from = text !== null ? (parseTyped(text, tokens) ?? shown) : shown;
-      preview(stepValue(from, tokens, e.key === "ArrowUp" ? 1 : -1, e.shiftKey));
+      preview(stepValue(from, tokens, e.key === "ArrowUp" ? 1 : -1, e.shiftKey, step));
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (text !== null) {
@@ -208,7 +240,7 @@ export function Field({ label, name, value, tokens = [], note: right, lead, narr
   const startScrub = (e: ReactPointerEvent<HTMLElement>, el: HTMLElement) => {
     if ((e.button ?? 0) !== 0 || pxOf(shown) === null) return false;
     begin();
-    scrub.current = { id: e.pointerId, x: e.clientX, model: createScrub(shown, tokens), moved: false, step: 0 };
+    scrub.current = { id: e.pointerId, x: e.clientX, model: createScrub(shown, tokens, step), moved: false, step: 0 };
     try {
       el.setPointerCapture(e.pointerId);
     } catch {

@@ -19,6 +19,8 @@ export interface DesignChange {
   from: string;
   /** The element's computed font size, which `line-height: 1.2` and `1em` in its rule are measured by. */
   fontSize?: string;
+  /** What the page's CSS says there, where the browser computes something else (`width: 50%` is `640px`). */
+  authored?: string;
 }
 
 /** A Design-tab write: the element's source and its changes (#547). */

@@ -29,6 +29,7 @@ import type {
 import type { CheckFinding, CheckResult, StepCheck } from "@inspa/protocol";
 import { checkLine, checkStep, retryNote, stepCheck, type CheckPassOptions, type CheckStepInput } from "./check-pass.js";
 import { writeAsset } from "../assets.js";
+import { bringDesigns, type BroughtDesign } from "../figma/bring.js";
 import type { ApprovedPlan } from "../edit-plan.js";
 import { sessionPrimer } from "../agent/primer.js";
 import { tokenAgentNote, writeToken, type NewToken } from "../tokens-write.js";
@@ -625,6 +626,8 @@ async function execute(
       return [];
     }
   };
+  /** The Figma designs the message carries. */
+  let figma: BroughtDesign | null = null;
   /** Every file an agent call said it wrote (`file-changed`), for the hold-back (RN-10). */
   const agentWrote = new Set<string>();
   /** `oneFix`: the agent's step failed and it was sent back once with the error (RN-10 `triedFix`). */
@@ -719,6 +722,7 @@ async function execute(
       failure: undefined,
       note: `Inspa could not hold the step back: ${errMessage(err)}`,
     }));
+    await figma?.dropUnused(await changedSoFar()).catch(() => undefined);
     const files = await changedSoFar();
     if (files.length) emit({ type: "files-changed", jobId, files });
     const agent = f.agent ? { agentErrorKind: f.agent.kind, ...(f.agent.hint ? { hint: f.agent.hint } : {}) } : {};
@@ -875,6 +879,13 @@ async function execute(
       }
     }
 
+    try {
+      figma = await bringDesigns(root, opts.prompt);
+    } catch (err) {
+      throw new EditFailure("invalid-request", `Could not add the design's pictures: ${errMessage(err)}`);
+    }
+    if (figma) prompt = `${prompt}\n\n${figma.note}`;
+
     // Designer scope (#737): the agent is told which files it may change; others are put back below.
     let scope: ReturnType<typeof designerScope>;
     try {
@@ -885,7 +896,7 @@ async function execute(
     const agentPrompt = scope ? `${prompt}\n\n${scopeInstructions(scope)}` : prompt;
 
     // Build from a reference image: the project's component inventory.
-    const design = opts.images?.length ? sessionPrimer(root) : {};
+    const design = opts.images?.length || figma ? sessionPrimer(root) : {};
     // Parallel multi-select (#1367): elements in several files run as one agent call per file, at the
     // same time. Only a plain request is split: anything that needs the whole project (an option, a
     // plan, a drawing, reference images, a design to build from, a file Inspa adds first) stays one call.
@@ -952,7 +963,7 @@ async function execute(
     // The landing check (#1592): what each selected element's file holds as the agent starts, one guard per agent call.
     // What Inspa itself wrote for this edit so far (a seed, a token, an asset): not a change under the run.
     const ownWrites = new Map<string, string | null>();
-    if (opts.seed || opts.token || opts.asset || resumed) {
+    if (opts.seed || opts.token || opts.asset || figma || resumed) {
       for (const f of await changedSoFar()) ownWrites.set(f, await readFile(resolve(root, f), "utf8").catch(() => null));
     }
     /** What files held before the agent ran, for the landing check: undefined when it is not known. */
@@ -1375,7 +1386,7 @@ async function execute(
         ...(opts.asset ? { asset: { path: opts.asset.path, importHint: opts.asset.importHint } } : {}),
         ...design,
         // Scoped mode (#1370): a new screen is built from the whole project, never scoped to its seed file.
-        ...(opts.mode === "open" || opts.seed ? { mode: "open" as const } : {}),
+        ...(opts.mode === "open" || opts.seed || figma ? { mode: "open" as const } : {}),
         ...(opts.openRun ? { openRun: opts.openRun } : {}),
       };
       /**
@@ -1684,6 +1695,7 @@ async function execute(
       ...(Object.keys(startDetail).length ? { start: startDetail } : {}),
     };
 
+    await figma?.dropUnused(await changedSoFar()).catch(() => undefined);
     let files = await changedSoFar();
     // Parallel multi-select (#1367): hold each call to its own files, put a failed call's files back,
     // and keep what the others landed. No call landed anything: the edit failed.
@@ -1769,9 +1781,11 @@ async function execute(
     // Read while the files still hold the change: a held one goes back.
     const reached = opts.askFirst && diffs ? changedParts(root, diffs) : [];
     if (opts.askFirst && files.length && before) {
-      const gathered = await stepChangeSet(root, files, baseline, controls.locks).catch(
+      // A design's pictures are not files the agent chose to change.
+      const counted = files.filter((f) => !figma?.files.includes(f));
+      const gathered = await stepChangeSet(root, counted, baseline, controls.locks).catch(
         // Unreadable: the files rule still holds, and a lock in a changed file counts as changed.
-        (): StepChangeSet => ({ files, locked: controls.locks.filter((l) => files.includes(l.replace(/:\d+$/, ""))) }),
+        (): StepChangeSet => ({ files: counted, locked: controls.locks.filter((l) => files.includes(l.replace(/:\d+$/, ""))) }),
       );
       const at = opts.askFirst.reach;
       const shared = at && at.said !== "all" ? partsToAsk(reached, at) : [];

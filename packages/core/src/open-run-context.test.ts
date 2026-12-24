@@ -36,7 +36,12 @@ describe("openRunContext (#1133)", () => {
     expect(entryFiles(tmp)).toEqual(["src/main.tsx", "src/App.tsx", "src/Counter.tsx"]);
     const { openRun, anchor } = openRunContext(tmp);
     expect(openRun).toEqual({ screens: [], entry: ["src/main.tsx", "src/App.tsx", "src/Counter.tsx"] });
-    expect(anchor).toBe("src/main.tsx:1");
+    // main.tsx draws nothing, so no element there could be named.
+    expect(anchor).toBe("src/App.tsx:1");
+  });
+
+  it("starts from a page that draws something when the home page only redirects", () => {
+    expect(openRunContext(fixture("next16-app")).anchor).toMatch(/^app\/(clients|invoices)\/page\.jsx:1$/);
   });
 
   it("names the page discovery resolves even when its file name doesn't match the URL (#1387)", () => {

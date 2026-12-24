@@ -6,7 +6,7 @@
  * isn't written out (`color: primary ? "#fff" : ink`, `style={cell}`) is refused, and the agent makes the change.
  */
 import ts = require("typescript");
-import { longhandsOf, namesFor, scriptKind, valueParts } from "./style-values.js";
+import { borderPart, longhandsOf, namesFor, saysAbout, scriptKind, valueParts, withBorderPart } from "./style-values.js";
 import { findJsxElement } from "./text.js";
 
 interface InlineChange {
@@ -29,13 +29,6 @@ export type InlineStyleEdit = {
 
 const kebab = (name: string) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 const camel = (prop: string) => prop.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
-const LINE = /^(?:none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/;
-
-/** Which part of `1px solid var(--line)` a border property is, or -1 when the border isn't written as those three. */
-function borderPart(prop: string, parts: readonly string[]): number {
-  if (parts.length !== 3 || !LINE.test(parts[1]!)) return -1;
-  return ["border-width", "border-style", "border-color"].indexOf(prop);
-}
 
 /** A number where React takes one (`fontWeight: 600`, `width: 40` for 40px), a string otherwise, in the file's quotes. */
 function written(value: string, wasNumber: boolean, quote: string): string {
@@ -44,6 +37,30 @@ function written(value: string, wasNumber: boolean, quote: string): string {
   if (wasNumber && /^-?\d+(?:\.\d+)?px$/.test(v)) return v.slice(0, -2);
   const text = JSON.stringify(v).slice(1, -1);
   return quote === "'" ? `'${text.replace(/\\"/g, '"').replace(/'/g, "\\'")}'` : `"${text}"`;
+}
+
+/**
+ * Which of `props` the element's own inline style sets, whole or in part (`padding: 16` for `padding-left`): a class says
+ * nothing there, so a change to one of these belongs in the inline style.
+ */
+export function setInline(code: string, file: string, line: number, column: number, props: readonly string[]): string[] {
+  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const el = findJsxElement(sf, line, column);
+  if (!el) return [];
+  const open = ts.isJsxElement(el) ? el.openingElement : el;
+  const attr = open.attributes.properties.find((p) => ts.isJsxAttribute(p) && p.name.getText(sf) === "style") as ts.JsxAttribute | undefined;
+  const object = attr?.initializer && ts.isJsxExpression(attr.initializer) ? attr.initializer.expression : undefined;
+  if (!object || !ts.isObjectLiteralExpression(object)) return [];
+  const own = object.properties.flatMap((p) => {
+    return p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? [kebab(p.name.text)] : [];
+  });
+  return props.filter((prop) => {
+    const whole =
+      /^(padding|margin)-/.exec(prop)?.[1] ?? (/^border-\w+-\w+-radius$/.test(prop) ? "border-radius" : /^(row|column)-gap$/.test(prop) ? "gap" : "");
+    const names = [...namesFor(prop), whole];
+    const parts = longhandsOf(prop);
+    return own.some((name) => names.includes(name) || parts?.test(name));
+  });
 }
 
 /**
@@ -105,8 +122,11 @@ export function inlineStyleEdit(
     const names = namesFor(c.prop);
     const long = longhandsOf(c.prop);
     if (long && own.some((p) => long.test(nameOf(p)))) return refuse(`<${tag}> sets ${c.prop} side by side, so the agent will make this change.`, forwards);
-    const border = /^border-(?:width|style|color)$/.test(c.prop);
-    const all = own.filter((p) => names.includes(nameOf(p)) || (border && nameOf(p) === "border"));
+    const says = (p: ts.ObjectLiteralElementLike) => {
+      const v = ts.isPropertyAssignment(p) ? p.initializer : undefined;
+      return !v || !(ts.isStringLiteral(v) || ts.isNoSubstitutionTemplateLiteral(v)) || saysAbout(c.prop, nameOf(p), v.text);
+    };
+    const all = own.filter((p) => names.includes(nameOf(p)) && says(p));
     // One before `...shared` may not be what shows; a new one after it does.
     const setters = all.filter((p) => own.indexOf(p) > spread);
     if (!setters.length) {
@@ -124,13 +144,11 @@ export function inlineStyleEdit(
     const parts = valueParts(old);
     let next = c.value.trim();
     if (nameOf(set) === "border") {
-      const part = borderPart(c.prop, parts);
-      if (part < 0) return refuse(`The border of <${tag}> isn't written as a width, a line and a color, so the agent will make this change.`, forwards);
+      if (borderPart(c.prop, old) === null)
+        return refuse(`The border of <${tag}> isn't written as a width, a line and a color, so the agent will make this change.`, forwards);
       // Another change to the same border may have come first.
       const earlier = splices.find((s) => s.start === value.getStart(sf));
-      const now = earlier ? valueParts(earlier.text.slice(1, -1)) : parts;
-      now[part] = next;
-      next = now.join(" ");
+      next = withBorderPart(c.prop, earlier ? earlier.text.slice(1, -1) : old, next);
       if (earlier) splices.splice(splices.indexOf(earlier), 1);
     } else if (nameOf(set) === "background" && parts.length !== 1) {
       return refuse(`The background of <${tag}> is more than a color, so the agent will make this change.`, forwards);

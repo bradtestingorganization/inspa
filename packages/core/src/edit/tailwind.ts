@@ -25,6 +25,7 @@ import { rewriteClassList, type ClassChange } from "../tailwind/classes.js";
 import type { TailwindTheme } from "../tailwind/theme.js";
 import { buildFileDiff, type FileDiff } from "./diff.js";
 import { forwardedClassName } from "./style-rule.js";
+import { inlineStyleEdit, setInline } from "./inline-style.js";
 import { findJsxElement } from "./text.js";
 import { type ResolvedSource, commitSource, readResolved, resolveSource } from "../source-resolve.js";
 
@@ -302,9 +303,34 @@ export async function editTailwindClasses(root: string, items: readonly Tailwind
     for (const { item, line, column } of list) {
       const inside = item.definition ? await passesClassOn(root, item.definition) : undefined;
       if (inside === null) throw new TailwindEditError("no-classname", "This component doesn't pass a className on, so the agent will make this change.");
-      const r = rewriteTailwindClassName(code, file, line, column, item.changes, theme, !!item.definition, item.width, inside);
-      code = r.code;
-      out.unshift({ src: item.src, file, tag: r.tag, before: r.before, after: r.after, added: r.added, removed: r.removed, offSystem: r.offSystem });
+      // An inline style beats any class: what it sets is changed there. A hover's class can't win over it either way.
+      const plain = item.changes.filter((c) => !c.state);
+      const own = setInline(
+        code,
+        file,
+        line,
+        column,
+        plain.map((c) => c.prop),
+      );
+      const inline = plain.filter((c) => own.includes(c.prop));
+      const classes = item.changes.filter((c) => !inline.includes(c));
+      const done: TailwindEditResult["items"][number] = { src: item.src, file, tag: "", before: "", after: "", added: [], removed: [], offSystem: [] };
+      if (inline.length) {
+        const r = inlineStyleEdit(code, file, line, column, inline)!;
+        if ("reason" in r && (r.reason !== "unchanged" || !classes.length))
+          throw new TailwindEditError(r.reason === "unchanged" ? "unchanged" : "expression", r.message);
+        done.tag = r.tag;
+        if ("code" in r) {
+          code = r.code;
+          done.added = inline.map((c) => `${c.prop}: ${c.value}`);
+        }
+      }
+      if (classes.length) {
+        const r = rewriteTailwindClassName(code, file, line, column, classes, theme, !!item.definition, item.width, inside);
+        code = r.code;
+        Object.assign(done, { tag: r.tag, before: r.before, after: r.after, added: [...done.added, ...r.added], removed: r.removed, offSystem: r.offSystem });
+      }
+      out.unshift(done);
     }
     writes.push({ abs, file, before, after: code, source });
   }

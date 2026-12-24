@@ -123,6 +123,22 @@ export const INSPECTED_PROPERTIES = [
   "row-gap",
   "grid-column",
   "grid-row",
+  "max-width",
+  "max-height",
+  "aspect-ratio",
+  "flex-wrap",
+  "position",
+  "top",
+  "right",
+  "bottom",
+  "left",
+  "z-index",
+  "background-image",
+  "object-fit",
+  "object-position",
+  "font-style",
+  "text-decoration",
+  "rotate",
 ] as const;
 
 /**

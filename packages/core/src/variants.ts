@@ -17,6 +17,7 @@ import { getFreePort, npmDevServer, type DevServerStarter, type RunningDevServer
 import { applyHouseRules, readHouseRules, type HouseRules } from "./rules.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { DEFAULT_MODEL } from "./settings.js";
+import { bringDesigns } from "./figma/bring.js";
 import { fileContents, fileDiffs, headBaseline, type FileDiff } from "./edit/diff.js";
 import { repoPaths, snapshotTree } from "./edit/git.js";
 import { DRAFTS_PATH, isDraftName } from "./design-workspace.js";
@@ -413,6 +414,8 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
         ...(direction ? { direction } : {}),
         ...(attempt && attempt > 1 ? { attempt } : {}),
       };
+      const figma = await bringDesigns(m.appDir, task.prompt);
+      if (figma) task = { ...task, prompt: `${task.prompt}\n\n${figma.note}`, images: [...(task.images ?? []), ...figma.images] };
       // Open run (#1308, OP-3): each option plans in its own sandbox first, then edits only its plan's files.
       if (task.openRun) {
         const planOpen = agent.planOpen?.bind(agent);
@@ -426,6 +429,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
         );
       }
       const result = await agent.run(task, { cwd: m.appDir, signal: opts.signal, onEvent });
+      await figma?.dropUnused(result.changedFiles);
       const openPlan = task.openRun?.plan;
       const elapsedMs = Date.now() - started;
       // An open option is described against its own plan (its first file), not the entry it was anchored on.
