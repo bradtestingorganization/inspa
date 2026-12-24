@@ -46,8 +46,8 @@ export interface DirectEdit {
 export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
   const d = useRef(deps);
   d.current = deps;
-  /** Where the text being edited lives (`at`), by src, for the commit. */
-  const editing = useRef(new Map<string, string | undefined>());
+  /** Where the text being edited lives (`at`) and the `usage` it was found through, by src, for the commit. */
+  const editing = useRef(new Map<string, { at?: string; usage?: string }>());
 
   /** The text edit asked for and not ended yet, to ask again when the page is replaced (a first change's new design). */
   const asking = useRef<{ frameId: string; src: string; usage?: string; stop: () => TypedAhead } | null>(null);
@@ -97,7 +97,8 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
           const p = text.getState().pending;
           return !!p && p.frameId === frameId && p.src === src;
         };
-        void read(frameId, src, usage ?? m.usage, m.text).then(
+        const used = usage ?? m.usage;
+        void read(frameId, src, used, m.text).then(
           (info) => {
             if (asking.current !== mine) return;
             if (!ours()) return void stop();
@@ -106,7 +107,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
               stop();
               return notify(info.message ?? "Inspa can't tell where these words come from. Ask for the change in the chat.", true, info.offer);
             }
-            editing.current.set(src, info.at);
+            editing.current.set(src, { at: info.at, usage: used });
             b.post({ type: "inspa:text-begin", version: PROTOCOL_VERSION, src, ...keys.stop() });
             // OV-9: no handles while typing, and the chip says so (the layer reads this).
             text.getState().begin(frameId, src);
@@ -173,9 +174,10 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     const f = iframe(frameId);
     if (f && document.activeElement === f) f.blur();
     if (m.type === "inspa:text-cancel") return void editing.current.delete(m.src);
-    const at = editing.current.get(m.src);
+    // Written where it was read: the use of the component that the lookup was given, not only the frame's own.
+    const { at, usage = m.usage } = editing.current.get(m.src) ?? {};
     editing.current.delete(m.src);
-    void commands.editText?.(frameId, { src: m.src, ...(m.usage ? { usage: m.usage } : {}), text: m.text, before: m.before, ...(at ? { at } : {}) }).then(
+    void commands.editText?.(frameId, { src: m.src, ...(usage ? { usage } : {}), text: m.text, before: m.before, ...(at ? { at } : {}) }).then(
       (msg) => {
         notify(msg || "Text changed");
         // Written: what shows the element's source reads it now, not when the page's hot update comes.

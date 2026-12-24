@@ -27,7 +27,12 @@ class FakeChannel extends EventTarget {
     this.dispatchEvent(new MessageEvent("message", { data: typeof message === "string" ? message : JSON.stringify(message) }));
   }
 }
-class FakeSocket extends FakeChannel {}
+class FakeSocket extends FakeChannel {
+  sent: unknown[] = [];
+  send(data: unknown): void {
+    this.sent.push(data);
+  }
+}
 class FakeSource extends FakeChannel {}
 
 const w = window as unknown as Record<string, unknown>;
@@ -144,6 +149,31 @@ describe("inspa:hot-update in proxy mode (FR-8, #950)", () => {
     ws.receive({ type: "serverComponentChanges", hash: "2" });
     expect(heard).toEqual([HOT_UPDATE_EVENT, SERVER_UPDATE_EVENT, HOT_UPDATE_EVENT]);
     for (const name of [HOT_UPDATE_EVENT, SERVER_UPDATE_EVENT]) window.removeEventListener(name, hear);
+  });
+
+  it("Next on webpack: a second `building` waits for the first update to be in, so the page's refresh is never left waiting", () => {
+    const ws = open("ws://127.0.0.1:53586/_next/webpack-hmr") as FakeSocket;
+    // What Next's client does (hot-reloader-app.js): one promise per `building`, and only the last one is resolved.
+    let resolveLast = () => {};
+    const waiting: boolean[] = [];
+    ws.addEventListener("message", (e) => {
+      if (JSON.parse((e as MessageEvent).data as string).action !== "building") return;
+      const i = waiting.push(true) - 1;
+      resolveLast = () => (waiting[i] = false);
+    });
+    const applied = () => {
+      resolveLast();
+      ws.send(JSON.stringify({ event: "client-hmr-latency" }));
+    };
+    ws.receive({ action: "building" });
+    ws.receive({ action: "built", hash: "a", errors: [] });
+    ws.receive({ action: "building" }); // before the first is in
+    applied();
+    expect(waiting).toEqual([false]);
+    expect(ws.sent).toHaveLength(1);
+    ws.receive({ action: "building" });
+    applied();
+    expect(waiting).toEqual([false, false]);
   });
 
   it("Turbopack: a turbopack-message makes an identical throw post again, once; building, built and sync fire nothing", async () => {

@@ -331,14 +331,18 @@ async function staticText(root: string, src: string, usage?: string): Promise<{ 
 /** The text tracer (#337) for an element whose text is an expression: its own src, then its usage. */
 function traced(root: string, project: TextProject, src: string, usage: string | undefined, text: string): { info: TextInspection; hit?: TextHit } | undefined {
   let first: TextInspection | undefined;
-  for (const where of usage ? [src, usage] : [src]) {
-    let loc;
+  const locate = (where: string) => {
     try {
-      loc = resolveSource(root, where);
+      return resolveSource(root, where);
     } catch {
-      continue;
+      return undefined;
     }
-    const t = traceElementText(project, loc, text);
+  };
+  const used = usage ? locate(usage) : undefined;
+  for (const where of usage ? [src, usage] : [src]) {
+    const loc = where === usage ? used : locate(where);
+    if (!loc) continue;
+    const t = traceElementText(project, loc, text, where === src ? used : undefined);
     if (!t) continue;
     if (t.found) {
       const s = t.source;

@@ -57,6 +57,29 @@ describe("traceElementText (#337)", () => {
     expect(trace(files, "src/layout/PageHeader.tsx", "<h1", "Invoices")).toMatchObject({ found: false, reason: "untraced", expr: "title" });
   });
 
+  it("a prop: through a tsconfig alias, a default import under another name, and `baseUrl`", () => {
+    const files = {
+      "tsconfig.json": `{ "compilerOptions": { "baseUrl": ".", /* the app's own */ "paths": { "@/*": ["./src/*"] } } }`,
+      "src/PageHeader.tsx": HEADER.replace("export function", "export default function"),
+      "app/bills/page.tsx": `import Header from "@/PageHeader";\nexport default () => <Header title="Bills" />;\n`,
+      "app/users/page.tsx": `import Top from "src/PageHeader";\nexport default () => <Top title="People" />;\n`,
+      "app/other/page.tsx": `import { PageHeader } from "@/elsewhere/PageHeader";\nexport default () => <PageHeader title="Bills" />;\n`,
+    };
+    expect(trace(files, "src/PageHeader.tsx", "<h1", "Bills")).toMatchObject({ found: true, source: { file: "app/bills/page.tsx", line: 2 } });
+    expect(trace(files, "src/PageHeader.tsx", "<h1", "People")).toMatchObject({ found: true, source: { file: "app/users/page.tsx", line: 2 } });
+  });
+
+  it("a prop: of two uses that pass the same words, the one the page rendered", () => {
+    const use = `import { PageHeader } from "./PageHeader";\nexport const P = () => <PageHeader title="All posts" />;\n`;
+    const files = { "src/PageHeader.tsx": HEADER, "src/One.tsx": use, "src/Two.tsx": use };
+    const at = loc(files, "src/PageHeader.tsx", "<h1");
+    expect(traceElementText(memoryProject(files), at, "All posts")).toMatchObject({ found: false, reason: "ambiguous" });
+    expect(traceElementText(memoryProject(files), at, "All posts", loc(files, "src/Two.tsx", "<PageHeader"))).toMatchObject({
+      found: true,
+      source: { file: "src/Two.tsx", line: 2 },
+    });
+  });
+
   it("a label map: MAP[key] in the same file, and through an import", () => {
     const pill = `import type { S } from "./data";\nexport const STATUS_LABEL: Record<S, string> = {\n  Paid: "Paid",\n  Overdue: "Overdue",\n} as const;\nexport const Pill = ({ status }: { status: S }) => <span>{STATUS_LABEL[status]}</span>;\n`;
     const files = { "src/Pill.tsx": pill };

@@ -158,8 +158,15 @@ const SERVER_URL = /^(?:about|rsc):\/\/React\/[^/]+\/(.+?)(?:\?\d+)?$/;
  * the server, whose position is in the server's generated code of that module. Null for any other
  * stack, or a server frame of a shape this does not know. Only V8's notation (Node's, the engine the
  * server ran): a server frame in another notation is not read.
+ *
+ * An element that was waiting for its Client Component's code keeps the stack as it was sent instead of
+ * a replayed one: `[[name, url, line, column, …], …]`.
  */
 export function serverFrameOfStack(stack: unknown): StackFrame | null {
+  if (Array.isArray(stack)) {
+    const [, url, line, column] = Array.isArray(stack[0]) ? (stack[0] as unknown[]) : [];
+    return typeof url === "string" && url && typeof line === "number" && typeof column === "number" ? { url, line, column } : null;
+  }
   if (typeof stack !== "string" || !stack) return null;
   const lines = stack.split("\n", 4);
   const i = parseLine(lines[0] ?? "") ? 0 : 1;

@@ -20,6 +20,13 @@
  * - webpack-dev-server (`/ws`, `/sockjs-node`): `invalid`, then `ok` or `warnings`, on the same socket (`still-ok`:
  *   nothing new was emitted, so nothing ran).
  *
+ * It also keeps the page out of a hang in Next's webpack client. On `building` the client makes a new promise that the
+ * page's own refresh waits for (`waitForWebpackRuntimeHotUpdate`), and it resolves only the last one it made. A second
+ * `building` before the first update was applied leaves a refresh waiting for good: the page shows the old words until
+ * it is loaded again, and never asks the server again. With several pages open the dev server builds often enough for
+ * an undo to do that. So a `building` that comes before the client said the last update is in (`client-hmr-latency`,
+ * sent right after it resolves) is kept from it: the promise it has then covers both builds.
+ *
  * What a channel says on connect (`sync`, `ok`) has no start before it and fires nothing; a build that ended with
  * errors ran nothing. The listener is added when the socket is made, before the dev server's client adds its own,
  * so the overlay forgets before the new code runs (and throws). The wrappers are `Proxy`s of the real
@@ -70,8 +77,19 @@ export function tapHotUpdates(win: object, eventName: string, serverEventName: s
       if (path === "/ws" || path.indexOf("/sockjs-node") === 0) return "webpack";
       return null;
     };
-    const listen = (channel: { addEventListener?: (t: string, f: (e: { data?: unknown }) => void) => void }, kind: string): void => {
+    type Message = { data?: unknown; stopImmediatePropagation?: () => void };
+    type Channel = { addEventListener?: (t: string, f: (e: Message) => void) => void; send?: (data: unknown) => void };
+    const listen = (channel: Channel, kind: string): void => {
       let building = false;
+      /** Next's client was told of a build and has not said yet that its update is in. */
+      let applying = false;
+      const send = channel.send;
+      if (kind === "next" && typeof send === "function") {
+        channel.send = (data) => {
+          if (typeof data === "string" && data.indexOf('"client-hmr-latency"') >= 0) applying = false;
+          send.call(channel, data);
+        };
+      }
       let turbopack = false;
       let lastHash: unknown;
       channel.addEventListener?.("message", (e) => {
@@ -100,6 +118,10 @@ export function tapHotUpdates(win: object, eventName: string, serverEventName: s
         }
         if (what === "building" || what === "invalid") {
           building = true;
+          if (kind === "next" && typeof send === "function") {
+            if (applying) e.stopImmediatePropagation?.();
+            applying = true;
+          }
           return;
         }
         const ended = kind === "next" ? what === "built" || what === "sync" : what === "ok" || what === "still-ok" || what === "warnings" || what === "errors";
